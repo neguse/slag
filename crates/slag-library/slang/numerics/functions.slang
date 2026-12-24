@@ -8,13 +8,13 @@ module numerics;
 
 __exported import slang.numerics.__types;
 
-#define PURE [__readNone] [OverloadRank(-10)] public
+#define PURE [__unsafeForceInlineEarly] [__readNone] [OverloadRank(-10)] public
 
 // Conversions between built-in types. A number becomes `true` if it is not zero.
 
-[__readNone]
+[__unsafeForceInlineEarly] [__readNone]
 public TDestination convertBuiltinScalar<TDestination : IBuiltinScalarTypeDispatchMarker, TSource : IBuiltinScalarTypeDispatchMarker>(TSource value) { return __intCast<TDestination>(value); }
-[__readNone]
+[__unsafeForceInlineEarly] [__readNone]
 public vector<TDestination, N> convertBuiltinVector<TDestination : IBuiltinScalarTypeDispatchMarker, TSource : IBuiltinScalarTypeDispatchMarker, let N : int>(vector<TSource, N> value)
 {
     vector<TDestination, N> result;
@@ -23,7 +23,7 @@ public vector<TDestination, N> convertBuiltinVector<TDestination : IBuiltinScala
         result[i] = __intCast<TDestination>(value[i]);
     return result;
 }
-[__readNone]
+[__unsafeForceInlineEarly] [__readNone]
 public matrix<TDestination, R, C, L> convertBuiltinMatrix<TDestination : IBuiltinScalarTypeDispatchMarker, TSource : IBuiltinScalarTypeDispatchMarker, let R : int, let C : int, let L : MatrixLayoutMode>(matrix<TSource, R, C, L> value)
 {
     matrix<TDestination, R, C, L> result;
@@ -43,7 +43,7 @@ PURE T.Scalar dot<T : IDotProduct>(T left, T right) { return left.dotProductWith
 // Operators.
 
 #define COMPARE(OP, BOUND, RESULT, RANK, ...) \
-    [OverloadRank(RANK)] public RESULT operator OP<T : BOUND>(T v0, T v1) { return __VA_ARGS__; }
+    [__unsafeForceInlineEarly] [OverloadRank(RANK)] public RESULT operator OP<T : BOUND>(T v0, T v1) { return __VA_ARGS__; }
 COMPARE(==, IEquatable, bool, -9, v0.isEqualTo(v1))
 COMPARE(!=, IEquatable, bool, -9, !v0.isEqualTo(v1))
 COMPARE(<, IPartiallyOrdered, bool, -9, v0.isLessThan(v1))
@@ -58,15 +58,15 @@ COMPARE(>, IComponentwiseOrdered, T.Mask, -11, v1.isLessThan(v0))
 COMPARE(>=, IComponentwiseOrdered, T.Mask, -11, v1.isLessThanOrEqualTo(v0))
 
 #define PREFIX(OP, BOUND, ...) \
-    [OverloadRank(-4)] public __prefix T operator OP<T : BOUND>(T v0) { return __VA_ARGS__; }
+    [__unsafeForceInlineEarly] [OverloadRank(-4)] public __prefix T operator OP<T : BOUND>(T v0) { return __VA_ARGS__; }
 PREFIX(+, IAdditive, v0)
 PREFIX(-, ISignedNumeric, v0.negated())
 PREFIX(~, IIntegerType, v0.bitwiseNot())
 
 // An operator with two operands, and the one that stores the result in the first of them.
 #define BINARY(OP, BOUND, SECOND, METHOD) \
-    [OverloadRank(-4)] public T operator OP<T : BOUND>(T v0, SECOND v1) { return v0.METHOD(v1); } \
-    [OverloadRank(-4)] public T operator OP##=<T : BOUND>(in out T left, SECOND right) \
+    [__unsafeForceInlineEarly] [OverloadRank(-4)] public T operator OP<T : BOUND>(T v0, SECOND v1) { return v0.METHOD(v1); } \
+    [__unsafeForceInlineEarly] [OverloadRank(-4)] public T operator OP##=<T : BOUND>(in out T left, SECOND right) \
     { \
         left = left.METHOD(right); \
         return left; \
@@ -85,12 +85,12 @@ BINARY(<<, IIntegerType, T.ShiftAmount, shiftedLeftBy)
 BINARY(>>, IIntegerType, T.ShiftAmount, shiftedRightBy)
 
 #define STEP(OP, METHOD) \
-    [OverloadRank(-4)] public __prefix T operator OP<T : INumeric>(in out T value) \
+    [__unsafeForceInlineEarly] [OverloadRank(-4)] public __prefix T operator OP<T : INumeric>(in out T value) \
     { \
         value = value.METHOD(T.one()); \
         return value; \
     } \
-    [OverloadRank(-4)] public __postfix T operator OP<T : INumeric>(in out T value) \
+    [__unsafeForceInlineEarly] [OverloadRank(-4)] public __postfix T operator OP<T : INumeric>(in out T value) \
     { \
         let original = value; \
         value = value.METHOD(T.one()); \
@@ -152,7 +152,7 @@ PURE void sincos<T : ITrigonometricFunctions>(T value, out T sineResult, out T c
 // Functions that follow from others.
 
 #define SMALLEST_OR_GREATEST(NAME, NAME3, FLOAT_NAME, FLOAT_NAME3, METHOD) \
-    [__readNone] [OverloadRank(-9)] public T NAME<T : INumericExtrema>(T left, T right) { return left.METHOD(right); } \
+    [__unsafeForceInlineEarly] [__readNone] [OverloadRank(-9)] public T NAME<T : INumericExtrema>(T left, T right) { return left.METHOD(right); } \
     PURE T NAME3<T : INumericExtrema>(T x, T y, T z) { return x.METHOD(y.METHOD(z)); } \
     PURE T FLOAT_NAME<T : IFloatingPoint & INumericExtrema>(T x, T y) { return x.METHOD(y); } \
     PURE T FLOAT_NAME3<T : IFloatingPoint & INumericExtrema>(T x, T y, T z) { return x.METHOD(y.METHOD(z)); }

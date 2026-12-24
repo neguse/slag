@@ -83,8 +83,8 @@ struct DifferentialPair<T : IDifferentiable> : IDifferentiable
     property T v { [Differentiable] [__op("field.0")] get; }
     property T.Differential d { [Differentiable] [__op("field.1")] get; }
 
-    T.Differential getDifferential() { return d; }
-    T getPrimal() { return p; }
+    [__unsafeForceInlineEarly] T.Differential getDifferential() { return d; }
+    [__unsafeForceInlineEarly] T getPrimal() { return p; }
 
     [Differentiable]
     static Differential dzero()
@@ -138,14 +138,17 @@ T __mul_p_d<T : __BuiltinFloatingPointType>(T a, T b) { return a * b; }
 [Differentiable]
 vector<T, N> __mul_p_d<T : __BuiltinFloatingPointType, let N : int>(vector<T, N> a, vector<T, N> b) { return a * b; }
 
+[__unsafeForceInlineEarly]
 void updatePrimal<T : IDifferentiable>(inout DifferentialPair<T> p, T newPrimal)
 {
     p = DifferentialPair<T>(newPrimal, p.d);
 }
+[__unsafeForceInlineEarly]
 void updateDiff<T : IDifferentiable>(inout DifferentialPair<T> p, T.Differential newDiff)
 {
     p = DifferentialPair<T>(p.p, newDiff);
 }
+[__unsafeForceInlineEarly]
 void updatePair<T : IDifferentiable>(inout DifferentialPair<T> p, T newPrimal, T.Differential newDiff)
 {
     p = DifferentialPair<T>(newPrimal, newDiff);

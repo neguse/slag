@@ -249,6 +249,12 @@ derivative: lit(*
 derivative: CoopVec<*
 derivative: *(CoopVec<*
 
+# Nothing has a derivative through operations between lanes, on memory that threads share, or on textures. So it makes no difference where the bodies of these stand.
+derivative: WaveMask*
+derivative: WaveMulti*
+derivative: *Interlocked*
+derivative: *=<T>(__ref Atomic<T>*
+
 # Whole numbers have no derivatives, so it makes no difference that these functions could have some.
 derivative: * where T : __BuiltinIntegerType
 

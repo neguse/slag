@@ -69,6 +69,7 @@ extension<T, let N : int> Array<T, N> : IEnumerable<T>
 {
     typealias Cursor = int;
     int makeCursor() { return 0; }
+    [ForceInline]
     Optional<T> readAndMoveNext(inout int cursor)
     {
         if (cursor >= N)

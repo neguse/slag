@@ -1,0 +1,92 @@
+error[E41022]: the derivative gets lost here, because 'square' has no reverse derivative
+  --> derivatives_in_place.slang:10:50
+   |
+10 | [Differentiable] float a(float x) { return around(x); }
+   |                                                  ^
+   |
+note: the body of 'around' stands in the place of the call, and the derivative gets lost here
+ --> derivatives_in_place.slang:4:65
+  |
+4 | [__unsafeForceInlineEarly] float around(float x) { return square(x) + 1; }
+  |                                                                 -
+  |
+help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'square' with '[Differentiable]'
+
+error[E41022]: the derivative gets lost here, because 'square' has no reverse derivative
+  --> derivatives_in_place.slang:11:49
+   |
+11 | [Differentiable] float b(float x) { return twice(x); }
+   |                                                 ^
+   |
+note: the body of 'twice' stands in the place of the call, and the derivative gets lost here
+ --> derivatives_in_place.slang:5:64
+  |
+5 | [__unsafeForceInlineEarly] float twice(float x) { return around(x); }
+  |                                                                -
+  |
+note: the body of 'around' stands in the place of the call, and the derivative gets lost here
+ --> derivatives_in_place.slang:4:65
+  |
+4 | [__unsafeForceInlineEarly] float around(float x) { return square(x) + 1; }
+  |                                                                 -
+  |
+help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'square' with '[Differentiable]'
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivatives_in_place.slang:12:50
+   |
+12 | [Differentiable] float c(float x) { return stored(x); }
+   |                                                  ^
+   |
+note: the body of 'stored' stands in the place of the call, and the derivative gets lost here
+ --> derivatives_in_place.slang:6:65
+  |
+6 | [__unsafeForceInlineEarly] float stored(float x) { Plain p; p.a = x; return p.a; }
+  |                                                                 -
+  |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41022]: the derivative gets lost here, because 'square' has no reverse derivative
+  --> derivatives_in_place.slang:14:59
+   |
+14 | [Differentiable] float e(float x) { float y; float z; both(x, y, z); return z; }
+   |                                                           ^
+   |
+note: the body of 'both' stands in the place of the call, and the derivative gets lost here
+ --> derivatives_in_place.slang:7:92
+  |
+7 | [__unsafeForceInlineEarly] void both(float x, out float y, out float z) { y = x; z = square(x); }
+  |                                                                                            -
+  |
+help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'square' with '[Differentiable]'
+
+error[E41022]: the derivative gets lost here, because '*' has no reverse derivative
+  --> derivatives_in_place.slang:18:86
+   |
+18 | [Differentiable] T g<T : IArithmetic>(T x) where T : IDifferentiable { return product(x, x); }
+   |                                                                                      ^
+   |
+note: the body of 'product' stands in the place of the call, and the derivative gets lost here
+ --> derivatives_in_place.slang:8:76
+  |
+8 | [__unsafeForceInlineEarly] T product<T : IArithmetic>(T a, T b) { return a * b; }
+  |                                                                            -
+  |
+help: write 'no_diff' in front of the call if no derivative is wanted, or call it in a function that names a '[BackwardDerivative]'
+
+error[E41022]: the derivative gets lost here, because '*' has no reverse derivative
+  --> derivatives_in_place.slang:19:81
+   |
+19 | [Differentiable] T h<T : IArithmetic>(T x) where T : IDifferentiable { return x * x; }
+   |                                                                                 ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted, or call it in a function that names a '[BackwardDerivative]'
+
+warning[E41022]: the derivative gets lost here, because this function has none
+  --> derivatives_in_place.slang:23:59
+   |
+23 | [Differentiable] half2 j(float x) { return bit_cast<half2>(x); }
+   |                                                           ^
+   |
+help: write 'no_diff' in front of the call if no derivative is wanted
+

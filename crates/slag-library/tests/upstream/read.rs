@@ -798,6 +798,8 @@ impl Reader<'_> {
                     "Differentiable" | "BackwardDifferentiable" => mark("derivative", ""),
                     "ForwardDifferentiable" => mark("derivative", "forward"),
                     "TreatAsDifferentiable" => mark("derivative", "zero"),
+                    "ForceInline" => mark("in place", "in place"),
+                    "__unsafeForceInlineEarly" => mark("in place", "in place early"),
                     _ => None,
                 },
                 _ => None,

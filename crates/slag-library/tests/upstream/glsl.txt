@@ -16,3 +16,7 @@ missing: __imageTexelPointer<*
 
 # Upstream keeps the place of a counter outside of the type.
 extra: atomic_uint.*
+
+# Reading a texture has no derivative, so it makes no difference where the bodies of these stand.
+derivative: texture*(_Texture<*
+derivative: shadow*(_Texture<*

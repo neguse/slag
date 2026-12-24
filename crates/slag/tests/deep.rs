@@ -745,6 +745,32 @@ fn generic_code_that_always_needs_more_of_itself_is_an_error() {
     });
 }
 
+/// Each body stands in the place of two calls in the next one, so there are more copies than anyone could look at one by one.
+#[test]
+fn bodies_inside_of_bodies_are_looked_at_once() {
+    let source = |n: usize| {
+        let more = repeat(n, |i| {
+            format!(
+                "[__unsafeForceInlineEarly] float g{}(float x) {{ return g{i}(x) * g{i}(x + 1); }}\n",
+                i + 1
+            )
+        });
+        let first = "float cut(float x) { return x; }
+            [__unsafeForceInlineEarly] float g0(float x) { return cut(x) * x; }\n";
+        both_derivatives(&format!("{first}{more}"), &format!("x = g{n}(x);"))
+    };
+    on_a_small_stack(move || {
+        for n in [3, 30] {
+            let answer = compile(&source(n));
+            assert_eq!(codes(&answer), ["E41022"], "{}", pages(&answer));
+        }
+        for n in [40, 1000] {
+            let answer = compile(&source(n));
+            assert_eq!(codes(&answer), ["S0001"], "{}", pages(&answer));
+        }
+    });
+}
+
 #[test]
 fn derivatives_that_grow_without_end_are_refused() {
     // Each derivative of a derivative is several times as large as the one before.

@@ -7,7 +7,7 @@
 //! At points where a function has no derivative, the factors are those that upstream chooses.
 
 use super::make::{FieldDual, Make};
-use slag_base::List;
+use slag_base::{List, text};
 use slag_ir::*;
 use slag_sema::Res;
 
@@ -28,6 +28,9 @@ pub(crate) trait Values<'a> {
     fn arg(&mut self, i: usize) -> Res<Val>;
     fn result(&mut self) -> Res<Val>;
 }
+
+/// How many elements of an array get instructions of their own.
+const MOST_ELEMENTS: i64 = 256;
 
 /// Whether a derivative can flow through an instruction without regions and calls.
 pub(crate) fn has_rule(op: Op) -> bool {
@@ -51,6 +54,7 @@ pub(crate) fn has_rule(op: Op) -> bool {
                 | Op::MakeDyn
                 | Op::OpenDyn
                 | Op::AsType
+                | Op::Reinterpret
         )
 }
 
@@ -427,6 +431,10 @@ pub(crate) fn forward<'a>(
             let d = full(m, 0)?;
             m.b.val(op, inst.data, &[d], to)
         }
+        Op::Reinterpret => {
+            let d = full(m, 0)?;
+            m.reinterpret(d, arg_types[0], ty)?
+        }
         Op::MakeDyn => {
             let d = full(m, 0)?;
             let inner = m.differential(arg_types[0])?.unwrap_or(TermId::ERROR);
@@ -613,6 +621,7 @@ pub(crate) fn backward<'a>(
             }
             Op::WithSwizzle => m.b.val(Op::Swizzle, inst.data, &[d], to),
             Op::Cast => m.op(Op::Cast, &[d], to),
+            Op::Reinterpret => m.reinterpret(d, ty, t)?,
             Op::MakeDyn => m.derivative_inside(d, t, to)?,
             Op::OpenDyn | Op::AsType => m.derivative_box(d, from, to)?,
             Op::Transpose => m.op(Op::Transpose, &[d], to),
@@ -670,6 +679,92 @@ impl Make<'_> {
     pub fn zeros_of(&mut self, ty: TermId) -> Res<List<Val>> {
         let fields = self.fields(ty)?;
         Ok(fields.into_iter().map(|t| self.zero(t)).collect())
+    }
+    /// The derivative of a value that keeps its bits under another type, given that of the value before.
+    ///
+    /// Parts without a derivative move the others, so each derivative first goes to the place of its own part.
+    fn reinterpret(&mut self, d: Val, from: TermId, to: TermId) -> Res<Val> {
+        let whole = self.whole_with(d, from)?;
+        let new = self.op(Op::Reinterpret, &[whole], to);
+        self.derivative_of(new, to)
+    }
+    /// Whether the derivative of a value has the type of the value itself.
+    fn is_like_its_derivative(&mut self, ty: TermId) -> Res<bool> {
+        let d = self.differential(ty)?;
+        Ok(d.is_some_and(|d| self.w.same_type(d, ty)))
+    }
+    /// The elements of an array one by one. `None` when it has too many, which is reported.
+    fn elements(&mut self, ty: TermId) -> Res<Option<(TermId, i64)>> {
+        let Some((elem, n)) = self.w.as_array(ty) else {
+            return Ok(None);
+        };
+        let n = self.length(n);
+        if n > MOST_ELEMENTS {
+            let name = self.w.show(ty);
+            self.env().unsupported(text!(
+                "the derivative of 'reinterpret' for the {n} elements of '{name}'"
+            ));
+        }
+        Ok(Some((elem, n.min(MOST_ELEMENTS))))
+    }
+    /// A value of a type with the parts of a derivative in the place of its own, and zeros where there is none.
+    fn whole_with(&mut self, d: Val, ty: TermId) -> Res<Val> {
+        if self.is_like_its_derivative(ty)? {
+            return Ok(d);
+        }
+        let mut parts = List::new();
+        if let Some((elem, n)) = self.elements(ty)? {
+            let part = self.differential(elem)?.unwrap_or(TermId::ERROR);
+            for i in 0..n {
+                let x = self.elem(d, i, part);
+                parts.push(self.whole_with(x, elem)?);
+            }
+            return Ok(self.tuple(&parts, ty));
+        }
+        for (i, t) in self.fields(ty)?.into_iter().enumerate() {
+            parts.push(match self.field_dual(ty, i as u32)? {
+                FieldDual::Field(at) => {
+                    let part = self.differential(t)?.unwrap_or(TermId::ERROR);
+                    let x = self.b.val(Op::Field, at, &[d], part);
+                    self.whole_with(x, t)?
+                }
+                FieldDual::Same(at) => self.b.val(Op::Field, at, &[d], t),
+                FieldDual::None => self.zero(t),
+            });
+        }
+        Ok(self.tuple(&parts, ty))
+    }
+    /// The opposite of [`Make::whole_with`]: what the parts with a derivative hold.
+    fn derivative_of(&mut self, v: Val, ty: TermId) -> Res<Val> {
+        if self.is_like_its_derivative(ty)? {
+            return Ok(v);
+        }
+        let to = self.differential(ty)?.unwrap_or(TermId::ERROR);
+        if let Some((elem, n)) = self.elements(ty)? {
+            let mut parts = List::new();
+            for i in 0..n {
+                let x = self.elem(v, i, elem);
+                parts.push(self.derivative_of(x, elem)?);
+            }
+            return Ok(self.tuple(&parts, to));
+        }
+        let mut parts = self.zeros_of(to)?;
+        for (i, t) in self.fields(ty)?.into_iter().enumerate() {
+            let i = i as u32;
+            let dual = self.field_dual(ty, i)?;
+            let (FieldDual::Field(at) | FieldDual::Same(at)) = dual else {
+                continue;
+            };
+            let x = self.b.val(Op::Field, i, &[v], t);
+            let x = match dual {
+                FieldDual::Field(_) => self.derivative_of(x, t)?,
+                _ => x,
+            };
+            if let Some(p) = parts.get_mut(at as usize) {
+                *p = x;
+            }
+        }
+        Ok(self.tuple(&parts, to))
     }
     /// The sum of all elements that `splat` would have filled with one value.
     fn total(&mut self, d: Val, from: TermId, to: TermId) -> Res<Val> {

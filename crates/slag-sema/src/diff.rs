@@ -328,6 +328,64 @@ impl World {
         }
         Ok(false)
     }
+    /// Whether the source wants the body of a function in the place of each call.
+    fn wants_its_place(&self, f: Sym) -> bool {
+        let names = [self.attrs.force_inline, self.attrs.force_inline_early];
+        !self.is_made(f) && names.iter().any(|&n| self.has_attr(f, n))
+    }
+    /// Whether the body of a function without derivatives stands in the place of its calls even before the program is checked for lost ones.
+    pub fn is_early(&mut self, f: Sym) -> Res<bool> {
+        Ok(self.has_attr(f, self.attrs.force_inline_early) && self.is_in_place(f)?)
+    }
+    /// Whether derivatives go through calls of a function because its body stands in their place, and not because it promises any.
+    ///
+    /// What `no_diff` says about its parameters has no meaning then, because the arguments take their place.
+    pub fn is_in_place(&mut self, f: Sym) -> Res<bool> {
+        Ok(self.wants_its_place(f)
+            && !self.is_differentiable(f)?
+            && !self.is_trivial(f)?
+            && !self.is_detach(f))
+    }
+    /// Whether the body of a function stands in the place of calls through a requirement, so that the interface hides no derivatives.
+    ///
+    /// The functions of the library, such as the operators of numbers, are instructions there.
+    /// A derivative that the program gives belongs to the function, and callers through the interface do not know of it.
+    pub fn takes_place_of(&mut self, req: Sym, f: Sym) -> Res<bool> {
+        if self.is_library(f) {
+            return Ok(true);
+        }
+        if !self.wants_its_place(f) || self.differs_in_no_diff(req, f)? {
+            return Ok(false);
+        }
+        for kind in Custom::ALL {
+            if self.has_custom(kind, f)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    /// Whether a function has `no_diff` at other places than the requirement that it fulfils.
+    ///
+    /// 'slangc' puts a function of its own between two such, and that one does not stand in the place of its calls.
+    fn differs_in_no_diff(&mut self, req: Sym, f: Sym) -> Res<bool> {
+        let (wanted, own) = (self.params_with_this(req)?, self.params_with_this(f)?);
+        let mut both = wanted.iter().zip(&own);
+        if wanted.len() != own.len() || both.any(|(a, b)| a.no_diff != b.no_diff) {
+            return Ok(true);
+        }
+        let (r, s) = (self.sig(req)?, self.sig(f)?);
+        let (r, s) = (&self.sig_table[r], &self.sig_table[s]);
+        if r.no_diff_result != s.no_diff_result {
+            return Ok(true);
+        }
+        // A method that promises derivatives leaves out that of an object without one, as if it said so.
+        let Some(this) = own.first().filter(|_| s.this.is_some()) else {
+            return Ok(false);
+        };
+        let ty = this.ty;
+        let cx = self.generics(f)?;
+        Ok(self.is_marked(f) && self.role(cx, ty, false)? == Role::Plain)
+    }
     /// Whether a derivative goes through calls of a function with these arguments.
     pub fn takes_part(&mut self, func: TermId) -> Res<bool> {
         let Term::Ref { sym, .. } = self.terms.get(func) else {
@@ -649,7 +707,7 @@ impl World {
     /// A function as its derivatives see it, for the arguments that it has.
     ///
     /// Its declaration decides what is differentiable: a parameter of a type `T` that need not be has no derivative, whatever `T` is.
-    /// But functions of the library stand for instructions, and a `__func_extension` is written for certain types, so for these the real types count.
+    /// But functions of the library stand for instructions, a `__func_extension` is written for certain types, and a body in the place of a call is not generic any more, so for these the real types count.
     pub fn view(&mut self, func: TermId) -> Res<View> {
         let Term::Ref { sym, args } = self.terms.get(func) else {
             // No function has been found, which has been reported.
@@ -671,7 +729,11 @@ impl World {
         }
         let cx = self.generics(sym)?;
         let mut v = self.own_view(sym, cx)?;
-        if self.is_library(sym) || self.is_extended(func)? {
+        let is_in_place = self.is_in_place(sym)?;
+        if is_in_place {
+            v.params.iter_mut().for_each(|p| p.no_diff = false);
+        }
+        if is_in_place || self.is_library(sym) || self.is_extended(func)? {
             v.fill(self, args)?;
             v.cx = GenericsId(0);
             v.args = ListId::EMPTY;

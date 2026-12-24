@@ -120,7 +120,7 @@ extension<T : FLOAT, let N : int> VECTOR : IDifferentiableArithmetic {}
 [__op("cast")] NEEDS CoopVec<T, N> __float_to_int_cast<T : NUMBER, U : NUMBER, let N : int>(CoopVec<U, N> val);
 
 NEEDS VECTOR operator* OF(NUMBER)(VECTOR lhs, const T rhs) { return lhs.mul(VECTOR(rhs)); }
-NEEDS VECTOR operator* OF(NUMBER)(const T lhs, VECTOR rhs) { return rhs.mul(VECTOR(lhs)); }
+[ForceInline] NEEDS VECTOR operator* OF(NUMBER)(const T lhs, VECTOR rhs) { return rhs.mul(VECTOR(lhs)); }
 
 [__op("min")] [Differentiable] WITH_OPTIX VECTOR min OF(FLOAT)(VECTOR x, VECTOR y);
 [__op("max")] [Differentiable] WITH_OPTIX VECTOR max OF(FLOAT)(VECTOR x, VECTOR y);

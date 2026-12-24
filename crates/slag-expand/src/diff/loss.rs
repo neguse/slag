@@ -5,7 +5,7 @@
 //! Going forward, it finds the values that carry a derivative; one of them must not be stored where there is no room for it.
 
 use super::make::const_type;
-use slag_base::{Diag, List, Map, Set, Table, Text, text};
+use slag_base::{Code, Diag, List, Map, Set, Severity, Table, Text, text};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::{Derived, GenericsId, Kind, Level, Res, Role, World};
@@ -30,11 +30,49 @@ struct Callee {
     is_given: bool,
     /// It is `detach`: the derivative ends there, although one is expected from the argument.
     detaches: bool,
+    /// Its result says that it has no derivative.
+    gives_nothing: bool,
+    /// It comes with the compiler, and what it puts into its arguments has no derivative, as with some operators that assign.
+    ///
+    /// What a function of the user does to the derivative of such an argument is up to the user.
+    replaces: bool,
+    /// What gets lost in a body that has taken the place of the call already.
+    lost: List<Loss>,
+}
+
+/// A derivative that gets lost in a body that stands in the place of its call.
+#[derive(Clone, Debug)]
+struct Loss {
+    to: End,
+    what: Diag,
+}
+
+/// On the way to what a derivative gets lost.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum End {
+    Result,
+    /// What the caller finds in a variable that it passes.
+    Param(usize),
+    /// A place without room for a derivative, whatever the caller does.
+    Inside,
+}
+
+/// The bodies that stand in the place of calls while one function is checked.
+#[derive(Default)]
+struct Around {
+    /// The functions in whose bodies the current one stands, the checked one first.
+    funcs: List<Sym>,
+    /// What gets lost in those that have been looked at, by the function with its arguments.
+    known: Map<TermId, List<Loss>>,
 }
 
 struct Flow<'a> {
     w: &'a mut World,
     body: &'a Body<Generic>,
+    /// The types of its values, for the caller when the body stands in the place of a call.
+    types: Table<ValueId, TermId>,
+    /// What its calls call, likewise.
+    callees: Map<InstId, TermId>,
     /// The constraints that say which types are differentiable.
     cx: GenericsId,
     level: Level,
@@ -49,8 +87,10 @@ struct Flow<'a> {
     /// The variables of parameters without a derivative that the function writes to.
     muted: Set<ValueId>,
     calls: Map<InstId, Callee>,
-    /// Calls that put something without a derivative into a variable from which one is expected.
-    cuts: Set<InstId>,
+    /// Calls that put something without a derivative into a variable from which one is expected, and the argument.
+    cuts: Set<(InstId, usize)>,
+    /// What the caller expects a derivative from. A function on its own does not know its callers.
+    end: End,
     /// From which values a derivative is expected, or which values carry one.
     on: Table<ValueId, bool>,
     /// The states where regions start, and where constructs end.
@@ -76,19 +116,54 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
         )));
     }
     let level = w.marked_level(sym);
-    let Some(f) = bodies.copying(w, sym)? else {
-        return Ok(());
-    };
     let cx = w.generics(sym)?;
+    check_body(w, bodies, sym, (cx, None), level, &mut Around::default())?;
+    Ok(())
+}
+/// Reports what gets lost in the body of a function.
+///
+/// When the body stands in the place of a call, the losses are given back instead, because it depends on the caller which of them count.
+/// Then the arguments are those of that call, and the constraints are those of the function around.
+fn check_body(
+    w: &mut World,
+    bodies: &mut Bodies,
+    sym: Sym,
+    (cx, args): (GenericsId, Option<ListId>),
+    level: Level,
+    around: &mut Around,
+) -> Res<List<Loss>> {
+    let mut lost = List::new();
+    let Some(f) = bodies.copying(w, sym)? else {
+        return Ok(lost);
+    };
+    let is_in_place = !around.funcs.is_empty();
+    let before = w.diags.len();
     let sig = w.sig(sym)?;
-    let (result, no_diff) = {
+    let (mut result, no_diff) = {
         let s = &w.sig_table[sig];
         (s.result, s.no_diff_result)
     };
+    let walk = f.body.walk();
+    let mut types = f.body.values.clone();
+    let mut callees = Map::new();
+    if let Some(args) = args {
+        result = w.fill(result, args)?;
+        for (_, ty) in types.iter_mut() {
+            *ty = w.fill(*ty, args)?;
+        }
+        for &id in &walk {
+            let i = &f.body.insts[id];
+            if i.op == Op::Call {
+                callees.insert(id, w.fill(TermId(i.data), args)?);
+            }
+        }
+    }
     let gives = w.role(cx, result, no_diff)? != Role::Plain;
     let mut flow = Flow {
         w,
         body: &f.body,
+        types,
+        callees,
         cx,
         level,
         gives,
@@ -99,29 +174,52 @@ pub fn check_derivatives(w: &mut World, bodies: &mut Bodies, sym: Sym) -> Res<()
         muted: Set::new(),
         calls: Map::new(),
         cuts: Set::new(),
+        end: End::Result,
         on: Table::new(),
         starts: Map::new(),
         ends: Map::new(),
         changed: false,
     };
-    let walk = f.body.walk();
     let sig = &flow.w.sig_table[sig];
     let (has_this, no_diff_this) = (sig.this.is_some(), sig.no_diff_this);
-    if has_this && !no_diff_this {
+    if has_this && !no_diff_this && !is_in_place {
         flow.members_of_this(&walk)?;
     }
     // A function that only has derivatives of its own is not looked into.
     if level == Level::None || flow.goes_back_twice(&walk) {
-        return Ok(());
+        flow.take(before, End::Inside, &mut lost, is_in_place);
+        return Ok(lost);
     }
-    flow.loops(&walk);
-    flow.find_calls(&walk)?;
-    flow.find_wholes(&walk);
-    let given = w_params(flow.w, sym)?;
+    if !is_in_place {
+        flow.loops(&walk);
+    }
+    around.funcs.push(sym);
+    let found = flow.find_calls(&walk, bodies, around);
+    around.funcs.pop();
+    found?;
+    flow.take(before, End::Inside, &mut lost, is_in_place);
+    let mut given = w_params(flow.w, sym)?;
+    if is_in_place {
+        // Without a call, there is nobody whom these marks could tell something.
+        given.iter_mut().for_each(|no_diff| *no_diff = false);
+        flow.find_wholes(&walk, true);
+        let params: List<ValueId> = f.body.params().iter().collect();
+        for (k, v) in params.into_iter().enumerate() {
+            if flow.wholes.contains_key(&v) && flow.can(flow.types[v])? {
+                flow.end = End::Param(k);
+                flow.expected(&walk)?;
+                flow.take(before, flow.end, &mut lost, true);
+            }
+        }
+        flow.end = End::Result;
+    }
+    flow.find_wholes(&walk, false);
     flow.find_rooms(&walk, &given)?;
     flow.expected(&walk)?;
+    flow.take(before, End::Result, &mut lost, is_in_place);
     flow.carried(&walk, &given)?;
-    Ok(())
+    flow.take(before, End::Inside, &mut lost, is_in_place);
+    Ok(lost)
 }
 /// Whether each parameter says that it has no derivative.
 fn w_params(w: &mut World, sym: Sym) -> Res<List<bool>> {
@@ -142,9 +240,55 @@ impl Flow<'_> {
         let d = Diag::error(code, self.w.sources.token(loc), message);
         self.w.diags.push(d.help(help));
     }
+    /// Takes back what was reported, for the caller to decide about.
+    fn take(&mut self, before: usize, to: End, lost: &mut List<Loss>, is_in_place: bool) {
+        if !is_in_place {
+            return;
+        }
+        for d in self.w.diags.split_off(before).iter() {
+            lost.push(Loss {
+                to,
+                what: d.clone(),
+            });
+        }
+    }
+    /// Reports at a call what gets lost in the body that stands in its place.
+    fn report_inside(&mut self, id: InstId, to: End) {
+        let i = self.body.insts[id];
+        let Some(c) = self.calls.get(&id) else {
+            return;
+        };
+        let sym = self.callee(id);
+        let name = self.w.title(sym);
+        // One of them is enough to find the others.
+        if let Some(l) = c.lost.iter().find(|l| l.to == to) {
+            let mut d = Diag {
+                labels: List::new(),
+                notes: List::new(),
+                token: None,
+                ..l.what.clone()
+            };
+            d = d
+                .label(self.w.sources.token(i.loc), "")
+                .note(
+                    l.what.span(),
+                    text!("the body of '{name}' stands in the place of the call, and the derivative gets lost here"),
+                );
+            d.notes.extend(l.what.notes.iter().take(SHOWN).cloned());
+            self.w.diags.push(d);
+        }
+    }
+    /// The function that a call names.
+    fn callee(&self, id: InstId) -> Sym {
+        slag_lower::callee_of(self.w, self.called(id))
+    }
+    fn called(&self, id: InstId) -> TermId {
+        let written = TermId(self.body.insts[id].data);
+        self.callees.get(&id).copied().unwrap_or(written)
+    }
     fn ty(&mut self, v: Val) -> Res<TermId> {
         match v.as_value() {
-            Some(v) => Ok(self.body.values[v]),
+            Some(v) => Ok(self.types[v]),
             None => const_type(self.w, v.as_const().unwrap_or(TermId::ERROR)),
         }
     }
@@ -189,7 +333,7 @@ impl Flow<'_> {
             let member = match i.op {
                 Op::Field | Op::FieldPtr => self.field(base, i.data)?,
                 Op::Call => {
-                    let callee = slag_lower::callee_of(self.w, TermId(i.data));
+                    let callee = self.callee(id);
                     let around = self.w.syms[callee].parent;
                     (self.w.kind(callee).is_accessor() && self.w.kind(around) == Kind::Property)
                         .then_some(around)
@@ -200,7 +344,7 @@ impl Flow<'_> {
                 continue;
             };
             let ty = match (i.op, i.results.first()) {
-                (_, Some(r)) => self.body.values[r],
+                (_, Some(r)) => self.types[r],
                 // What is written to a property.
                 _ => match self.body.args(id).last() {
                     Some(&v) => self.ty(v)?,
@@ -229,7 +373,7 @@ impl Flow<'_> {
             if i.op != Op::Call {
                 continue;
             }
-            let callee = slag_lower::callee_of(self.w, TermId(i.data));
+            let callee = self.callee(id);
             if self.w.how_derived(callee) == Some(Derived::Backward) {
                 found = true;
                 self.report(
@@ -264,15 +408,15 @@ impl Flow<'_> {
             }
         }
     }
-    fn find_calls(&mut self, walk: &[InstId]) -> Res<()> {
+    fn find_calls(&mut self, walk: &[InstId], bodies: &mut Bodies, around: &mut Around) -> Res<()> {
         for &id in walk {
             let i = self.body.insts[id];
             if i.op != Op::Call {
                 continue;
             }
-            let sym = slag_lower::callee_of(self.w, TermId(i.data));
+            let sym = self.callee(id);
             let args = self.body.args(id);
-            if let Term::Param(_) = self.w.terms.get(TermId(i.data)) {
+            if let Term::Param(_) = self.w.terms.get(self.called(id)) {
                 // The type of a parameter that takes a function does not say that the function has a derivative.
                 let mut params = List::new();
                 for &a in args {
@@ -291,6 +435,9 @@ impl Flow<'_> {
                         is_library: false,
                         is_given: false,
                         detaches: false,
+                        gives_nothing: false,
+                        replaces: false,
+                        lost: List::new(),
                     },
                 );
                 continue;
@@ -298,26 +445,48 @@ impl Flow<'_> {
             if sym.is_none() {
                 continue;
             }
+            let is_in_place = self.w.is_in_place(sym)?;
+            let is_early = is_in_place && self.w.is_early(sym)?;
             let mut params = List::new();
             let mut is_exempt = true;
             for (p, &a) in self.w.passed_params(sym)?.iter().zip(args) {
                 let ty = self.ty(a)?;
-                let can = !p.no_diff && self.can(ty)?;
+                let can = (is_early || !p.no_diff) && self.can(ty)?;
                 is_exempt &= !can || self.is_constant(a);
                 params.push((p.pass, can));
             }
             let mut gives_pointer = false;
             for r in i.results.iter() {
-                let role = self.w.role(self.cx, self.body.values[r], false)?;
+                let role = self.w.role(self.cx, self.types[r], false)?;
                 gives_pointer |= matches!(role, Role::Pointer { .. });
             }
             let is_library = self.w.is_library(sym);
             let stands_for = self.w.ops.get(&sym).map(|&(op, _)| op);
+            let is_given = self.w.comes_with_compiler(sym);
+            let mut lost = List::new();
             let level = match stands_for {
                 // These are written as operators or conversions, and no function is called.
                 Some(op) if is_library && is_plain(op) => Level::Both,
+                // The body of such a function has taken the place of the call already.
+                // One that calls itself has no end, which is reported when the program is put together.
+                _ if is_early => {
+                    lost = self.lost_inside(id, sym, bodies, around)?;
+                    // Nobody can look into what comes with the compiler, so the function as a whole has no derivative there.
+                    let has_none = lost.iter().any(|l| l.to != End::Inside);
+                    if is_given {
+                        lost.clear();
+                    }
+                    match is_given && has_none {
+                        true => Level::None,
+                        false => Level::Both,
+                    }
+                }
                 _ => self.w.level(sym)?,
             };
+            let sig = self.w.sig(sym)?;
+            let gives_nothing = self.w.sig_table[sig].no_diff_result;
+            // Derivatives go through a body that takes the place of the call later.
+            let replaces = is_given && level == Level::None && (is_early || !is_in_place);
             let has_source = !is_library && {
                 let (is_given, is_pure) = self.w.sources_of_derivative(sym)?;
                 !is_pure && (!is_exempt || is_given && !params.iter().any(|p| p.1))
@@ -331,12 +500,47 @@ impl Flow<'_> {
                     has_source,
                     gives_pointer,
                     is_library,
-                    is_given: self.w.comes_with_compiler(sym),
+                    is_given,
                     detaches: self.w.is_detach(sym),
+                    gives_nothing,
+                    replaces,
+                    lost,
                 },
             );
         }
         Ok(())
+    }
+    /// What gets lost in the body that has taken the place of a call.
+    fn lost_inside(
+        &mut self,
+        id: InstId,
+        sym: Sym,
+        bodies: &mut Bodies,
+        around: &mut Around,
+    ) -> Res<List<Loss>> {
+        let func = self.called(id);
+        if let Some(known) = around.known.get(&func) {
+            return Ok(known.clone());
+        }
+        if around.funcs.contains(&sym) {
+            return Ok(List::new());
+        }
+        if around.funcs.len() > NESTED {
+            let at = self.w.sources.token(self.body.insts[id].loc);
+            self.w.diags.push(Diag::unsupported(
+                at,
+                "derivatives through so many functions with '[__unsafeForceInlineEarly]' that call each other",
+            ));
+            return Ok(List::new());
+        }
+        let args = match self.w.terms.get(func) {
+            Term::Ref { args, .. } => args,
+            _ => ListId::EMPTY,
+        };
+        let like = (self.cx, Some(args));
+        let lost = check_body(self.w, bodies, sym, like, self.level, around)?;
+        around.known.insert(func, lost.clone());
+        Ok(lost)
     }
     /// Whether an instruction stands for a function without a derivative whose arguments could have one.
     fn is_flat(&mut self, id: InstId) -> Res<bool> {
@@ -351,13 +555,19 @@ impl Flow<'_> {
         // The constructors of a cooperative vector from one number or from numbers of another type have no derivative.
         let changes = match (i.op, self.body.args(id)) {
             (Op::Splat | Op::Cast, &[a]) => {
-                let (from, to) = (self.ty(a)?, self.body.values[i.results.at(0)]);
+                let (from, to) = (self.ty(a)?, self.types[i.results.at(0)]);
                 self.w.as_coop_vec(to).is_some() && !self.w.same_type(from, to)
             }
             _ => false,
         };
         if is_plain(i.op) && i.op != Op::Div && !changes {
             return Ok(false);
+        }
+        if let (Op::BitCast, &[a]) = (i.op, self.body.args(id)) {
+            let (from, to) = (self.ty(a)?, self.types[i.results.at(0)]);
+            if self.w.same_type(from, to) {
+                return Ok(false);
+            }
         }
         for &a in self.body.args(id) {
             let ty = self.ty(a)?;
@@ -400,7 +610,15 @@ impl Flow<'_> {
         }
         false
     }
-    fn find_wholes(&mut self, walk: &[InstId]) {
+    /// Finds the variables that are only read and written as a whole.
+    ///
+    /// `with_params` counts those of the caller among them, which are the addresses that the function gets.
+    fn find_wholes(&mut self, walk: &[InstId], with_params: bool) {
+        self.wholes = Map::new();
+        let is_var = |f: &Self, a: ValueId| match f.defs[a] {
+            Some(d) => f.body.insts[d].op == Op::Var,
+            None => with_params && f.is_address(f.types[a]),
+        };
         let mut parts: Table<ValueId, bool> = Table::new();
         parts.resize(self.body.values.len(), false);
         // An address that only leads to loads keeps the variable whole. Uses come after definitions, so going backward sees them first.
@@ -412,18 +630,17 @@ impl Flow<'_> {
                 };
                 let keeps = match i.op {
                     Op::Load => true,
-                    Op::Store => {
-                        let is_var = self.defs[a].is_some_and(|d| self.body.insts[d].op == Op::Var);
-                        n == 0 && is_var
-                    }
+                    Op::Store => n == 0 && is_var(self, a),
                     Op::FieldPtr | Op::ElemPtr => n == 0 && !parts[i.results.at(0)],
-                    Op::Call => {
-                        let is_var = self.defs[a].is_some_and(|d| self.body.insts[d].op == Op::Var);
-                        is_var && self.replaces(id, n)
-                    }
+                    Op::Call => is_var(self, a) && (self.replaces(id, n) || self.cuts_off(id, n)),
                     _ => false,
                 };
                 parts[a] |= !keeps;
+            }
+        }
+        for v in self.body.params().iter() {
+            if is_var(self, v) && !parts[v] {
+                self.wholes.insert(v, self.wholes.len());
             }
         }
         for &id in walk {
@@ -434,13 +651,15 @@ impl Flow<'_> {
             }
         }
     }
-    /// Whether a call is a function that comes with the compiler, changes an argument, and has no derivative, such as an operator that assigns.
-    ///
-    /// What a function of the user does to the derivative of such an argument is up to the user.
+    /// Whether a call puts something without a derivative into an argument.
     fn replaces(&self, id: InstId, n: usize) -> bool {
-        self.calls.get(&id).is_some_and(|c| {
-            c.is_given && c.level == Level::None && c.params.get(n) == Some(&(Pass::InOut, true))
-        })
+        let c = self.calls.get(&id);
+        c.is_some_and(|c| c.replaces && c.params.get(n) == Some(&(Pass::InOut, true)))
+    }
+    /// Whether a derivative gets lost in the body of a call on the way to what the caller finds in an argument.
+    fn cuts_off(&self, id: InstId, n: usize) -> bool {
+        let c = self.calls.get(&id);
+        c.is_some_and(|c| c.lost.iter().any(|l| l.to == End::Param(n)))
     }
     /// The variable that an address points into, if that is only written as a whole.
     fn whole(&self, address: Val) -> Option<usize> {
@@ -459,7 +678,7 @@ impl Flow<'_> {
     fn find_rooms(&mut self, walk: &[InstId], no_diff: &[bool]) -> Res<()> {
         self.rooms.resize(self.body.values.len(), false);
         for (v, &no_diff) in self.body.params().iter().zip(no_diff) {
-            self.rooms[v] = !no_diff && self.can(self.body.values[v])?;
+            self.rooms[v] = !no_diff && self.can(self.types[v])?;
         }
         self.find_muted(no_diff);
         for &id in walk {
@@ -473,7 +692,7 @@ impl Flow<'_> {
                     .is_some_and(|b: ValueId| f.rooms[b])
             };
             self.rooms[r] = match i.op {
-                Op::Var => !self.muted.contains(&r) && self.can(self.body.values[r])?,
+                Op::Var => !self.muted.contains(&r) && self.can(self.types[r])?,
                 Op::ElemPtr => has_room(self),
                 Op::FieldPtr => has_room(self) && self.field_has_room(base, i.data)?,
                 _ => false,
@@ -635,27 +854,43 @@ impl Flow<'_> {
         for &id in walk {
             let i = self.body.insts[id];
             let is_wanted = i.results.first().is_some_and(|r| self.on[r]);
-            let Some(c) = self.calls.get(&id) else {
+            let is_cut = (0..i.args.len()).any(|k| self.cuts.contains(&(id, k)));
+            let Some(c) = self.calls.get(&id).cloned() else {
                 if is_wanted && self.is_flat(id)? {
-                    self.report(
-                        41022,
-                        i.loc,
-                        text!("the derivative gets lost here, because this function has none"),
-                        text!("write 'no_diff' in front of the call if no derivative is wanted"),
-                    );
+                    let severity = match i.op {
+                        // Upstream accepts it without a word, and the derivative is zero.
+                        Op::BitCast => Severity::Warning,
+                        _ => Severity::Error,
+                    };
+                    let what =
+                        text!("the derivative gets lost here, because this function has none");
+                    let at = self.w.sources.token(i.loc);
+                    let d = Diag::new(severity, Code::upstream(41022), at, what);
+                    self.w.diags.push(d.help(text!(
+                        "write 'no_diff' in front of the call if no derivative is wanted"
+                    )));
                 }
                 continue;
             };
+            if !c.is_exempt && is_wanted && !c.gives_nothing {
+                self.report_inside(id, End::Result);
+            }
+            for k in 0..i.args.len() {
+                if !c.is_exempt && self.cuts.contains(&(id, k)) {
+                    self.report_inside(id, End::Param(k));
+                }
+            }
             let needed = if c.gives_pointer {
                 Level::Forward
             } else {
                 self.level
             };
-            if !is_wanted && !self.cuts.contains(&id) || c.is_exempt || c.level >= needed {
+            let is_lost = is_wanted && !c.gives_nothing || is_cut;
+            if !is_lost || c.is_exempt || c.level >= needed {
                 continue;
             }
-            let sym = slag_lower::callee_of(self.w, TermId(i.data));
-            let (name, or) = if let Term::Param(_) = self.w.terms.get(TermId(i.data)) {
+            let sym = self.callee(id);
+            let (name, or) = if let Term::Param(_) = self.w.terms.get(self.called(id)) {
                 (
                     text!("the type of a function in a parameter"),
                     text!("take a value of 'IDifferentiableFunc' instead of a function"),
@@ -678,7 +913,7 @@ impl Flow<'_> {
                 Level::Both => "reverse",
                 _ => "forward",
             };
-            let help = match self.cuts.contains(&id) {
+            let help = match is_cut {
                 true => text!("write the assignment out, as in 'x = x + y'"),
                 false => text!(
                     "write 'no_diff' in front of the call if no derivative is wanted, or {or}"
@@ -703,7 +938,12 @@ impl Flow<'_> {
             match i.op {
                 Op::Return => {
                     s = self.nothing();
-                    if self.gives {
+                    if let End::Param(k) = self.end {
+                        let v = self.body.params().at(k);
+                        if let Some(&n) = self.wholes.get(&v) {
+                            s[n] = true;
+                        }
+                    } else if self.gives {
                         for &a in args {
                             self.set(a)?;
                         }
@@ -763,13 +1003,14 @@ impl Flow<'_> {
                     let Some(c) = self.calls.get(&id).cloned() else {
                         continue;
                     };
-                    let is_wanted = i.results.first().is_some_and(|r| self.on[r]);
+                    let is_wanted =
+                        !c.gives_nothing && i.results.first().is_some_and(|r| self.on[r]);
                     for (k, &a) in args.iter().enumerate() {
-                        if self.replaces(id, k)
+                        if (self.replaces(id, k) || self.cuts_off(id, k))
                             && let Some(n) = self.whole(a)
                         {
                             if s[n] && i.flags & flags::NO_DIFF == 0 {
-                                self.cuts.insert(id);
+                                self.cuts.insert((id, k));
                             }
                             s[n] = false;
                         }
@@ -848,6 +1089,11 @@ impl Flow<'_> {
             if c.level == Level::None || i.flags & flags::NO_DIFF != 0 {
                 continue;
             }
+            let passes =
+                |(&a, &(p, can)): (&Val, &(Pass, bool))| can && p != Pass::Out && self.is_on(a);
+            if args.iter().zip(&c.params).any(passes) {
+                self.report_inside(id, End::Inside);
+            }
             for (&a, (pass, can)) in args.iter().zip(c.params) {
                 let writes = matches!(pass, Pass::Out | Pass::InOut | Pass::Ref);
                 if can && writes && !has_room(self, a) {
@@ -874,10 +1120,7 @@ impl Flow<'_> {
         {
             return Ok(false);
         }
-        if i.results
-            .iter()
-            .any(|r| self.is_matrix(self.body.values[r]))
-        {
+        if i.results.iter().any(|r| self.is_matrix(self.types[r])) {
             return Ok(true);
         }
         let changed = args.first().filter(|_| i.op == Op::Call);
@@ -969,6 +1212,7 @@ impl Flow<'_> {
                     let mut carries = args.iter().any(|&a| self.is_on(a));
                     if let Some(c) = self.calls.get(&id) {
                         carries = !c.detaches
+                            && !c.gives_nothing
                             && c.level >= self.level
                             && (c.has_source
                                 || args
@@ -987,6 +1231,11 @@ impl Flow<'_> {
         Ok(())
     }
 }
+
+/// How many bodies may stand inside each other.
+const NESTED: usize = 32;
+/// How many of these bodies a message shows.
+const SHOWN: usize = 7;
 
 const WRITTEN: &str = "the derivative gets lost, because there is no room for it in the variable that this call writes";
 const COPY: &str = "pass a local variable, and copy it afterwards";
@@ -1014,5 +1263,7 @@ fn is_plain(op: Op) -> bool {
             | Op::Div
             | Op::Rem
             | Op::CreateDyn
+            | Op::Reinterpret
+            | Op::NonUniform
     )
 }

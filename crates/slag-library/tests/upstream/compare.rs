@@ -359,6 +359,8 @@ fn differences(
     let derivative = |i: &Item, lib: &Library| match i.mark("derivative") {
         given if given != "no" => given,
         _ if lib.gives_derivative(i) => "yes".into(),
+        // A derivative goes through what stands in the place of the call.
+        _ if i.has_body && other.has_body && item.can_pass_derivative() => i.mark("in place"),
         _ => "no".into(),
     };
     let (a, b) = (derivative(item, of), derivative(other, by));
@@ -453,6 +455,25 @@ pub fn compare(theirs: &Library, ours: &Library) -> Vec<Difference> {
 }
 
 impl Item {
+    /// Whether numbers with a derivative can go in and come out.
+    fn can_pass_derivative(&self) -> bool {
+        let can = |t: &Term| match t {
+            Term::Param(p) => self.generics.get(*p).is_some_and(|g| g.ty.is_none()),
+            Term::Is(name, args) => match (name.as_str(), args.first()) {
+                ("float" | "half" | "double" | "Optional" | "DifferentialPair", _) => true,
+                ("vector" | "matrix" | "Array" | "CoopVec", Some(Term::Is(of, _))) => {
+                    matches!(of.as_str(), "float" | "half" | "double")
+                }
+                ("vector" | "matrix" | "Array" | "CoopVec", _) => true,
+                (name, Some(_)) => name.starts_with('.'),
+                _ => false,
+            },
+        };
+        let mut inputs = self.params.iter().filter(|p| !p.pass.starts_with("out"));
+        let mut outputs = self.params.iter().filter(|p| p.pass.contains("out"));
+        let takes = self.owner.as_ref().is_some_and(can) || inputs.any(|p| can(&p.ty));
+        takes && (self.result.as_ref().is_some_and(can) || outputs.any(|p| can(&p.ty)))
+    }
     /// Names with two underscores are the library's own business.
     fn is_own(&self) -> bool {
         let is_own = |t: &Option<Term>| match t {

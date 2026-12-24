@@ -228,7 +228,11 @@ impl Close<'_> {
             return Ok(None);
         }
         if !self.w.is_differentiable(req)? {
-            return Ok(Some(Hidden::All));
+            let shows = match self.w.terms.get(func) {
+                Term::Ref { sym, .. } => self.w.takes_place_of(req, sym)?,
+                _ => false,
+            };
+            return Ok((!shows).then_some(Hidden::All));
         }
         let cx = self.w.generics(req)?;
         let mut roles = List::new();
@@ -500,7 +504,7 @@ impl Edit<Generic, Generic> for Close<'_> {
                 }
                 true
             }
-            Op::Cast => {
+            Op::Cast | Op::BitCast | Op::Reinterpret => {
                 let args = c.vals(c.src.args(id), self);
                 let to = self.ty(c.src.values[i.results.at(0)]);
                 let from = self.val_type(c, args[0]);

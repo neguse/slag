@@ -49,9 +49,9 @@ NEEDS [__op("atan2")] VECTOR atan<T : FLOAT, let N : int>(VECTOR y, VECTOR x);
 [ForceInline] NEEDS VECTOR mod<T : FLOAT, let N : int>(VECTOR x, VECTOR y) { FLOOR_MOD(VECTOR) }
 #undef FLOOR_MOD
 
-[ForceInline] NEEDS VECTOR min<T : FLOAT, let N : int>(VECTOR x, T y) { return min(x, VECTOR(y)); }
-[ForceInline] NEEDS VECTOR max<T : FLOAT, let N : int>(VECTOR x, T y) { return max(x, VECTOR(y)); }
-[ForceInline] NEEDS VECTOR clamp<T : FLOAT, let N : int>(VECTOR x, T minBound, T maxBound) { return clamp(x, VECTOR(minBound), VECTOR(maxBound)); }
+NEEDS VECTOR min<T : FLOAT, let N : int>(VECTOR x, T y) { return min(x, VECTOR(y)); }
+NEEDS VECTOR max<T : FLOAT, let N : int>(VECTOR x, T y) { return max(x, VECTOR(y)); }
+NEEDS VECTOR clamp<T : FLOAT, let N : int>(VECTOR x, T minBound, T maxBound) { return clamp(x, VECTOR(minBound), VECTOR(maxBound)); }
 
 NEEDS [__op("lerp")] T mix<T : FLOAT>(T x, T y, T a);
 NEEDS [__op("lerp")] VECTOR mix<T : FLOAT, let N : int>(VECTOR x, VECTOR y, VECTOR a);

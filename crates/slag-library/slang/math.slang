@@ -179,7 +179,7 @@ TERNARY(SMOOTH, lerp, "lerp", FLOAT, x, y, s)
     NEEDS [OverloadRank(-1)] [__op(OP)] VECTOR NAME VECTORS(NUMBER)(VECTOR x, VECTOR y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] matrix<T, N, M, L> NAME<T : NUMBER, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
     NEEDS [OverloadRank(-11)] [Differentiable] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
-    NEEDS [OverloadRank(-12)] T NAME<T : IInteger>(T x, T y) { return x.METHOD(y); }
+    [ForceInline] NEEDS [OverloadRank(-12)] T NAME<T : IInteger>(T x, T y) { return x.METHOD(y); }
 
 EXTREMUM(max, "max", __max)
 EXTREMUM(min, "min", __min)
@@ -252,28 +252,28 @@ void sincos<T : FLOAT, let N : int, let M : int, let L1 : MatrixLayoutMode, let 
 [__op("modf")] T __modf<T>(T x, out T whole);
 NEEDS [__op("modf")] T modf SCALARS(FLOAT)(T x, out T ip);
 NEEDS [__op("modf")] VECTOR modf VECTORS(FLOAT)(VECTOR x, out VECTOR ip);
-NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L> ip)
+[ForceInline] NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<T, N, M, L> ip)
 {
     MATRIX_ whole;
     MATRIX_ fraction = __modf(x, whole);
     ip = whole;
     return fraction;
 }
-NEEDS T modf SCALARS(FLOAT)(T x, out int ip)
+[ForceInline] NEEDS T modf SCALARS(FLOAT)(T x, out int ip)
 {
     T whole;
     T fraction = __modf(x, whole);
     ip = __cast<int>(whole);
     return fraction;
 }
-NEEDS VECTOR modf VECTORS(FLOAT)(VECTOR x, out vector<int, N> ip)
+[ForceInline] NEEDS VECTOR modf VECTORS(FLOAT)(VECTOR x, out vector<int, N> ip)
 {
     VECTOR whole;
     VECTOR fraction = __modf(x, whole);
     ip = __cast<vector<int, N>>(whole);
     return fraction;
 }
-NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> ip)
+[ForceInline] NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> ip)
 {
     MATRIX_ whole;
     MATRIX_ fraction = __modf(x, whole);
@@ -283,7 +283,7 @@ NEEDS MATRIX_ modf<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode
 
 NEEDS [__op("frexp")] T frexp SCALARS(FLOAT)(T x, out int exp);
 NEEDS [__op("frexp")] VECTOR frexp VECTORS(FLOAT)(VECTOR x, out vector<int, N> exp);
-NEEDS MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> exp)
+[ForceInline] NEEDS MATRIX_ frexp<T : FLOAT, let N : int, let M : int, let L : MatrixLayoutMode>(MATRIX_ x, out matrix<int, N, M, L> exp)
 {
     MATRIX_ mantissa;
     for (int i = 0; i < N; i++)
@@ -466,9 +466,9 @@ matrix<T, R, C> mul<T : LOGICAL, let R : int, let N : int, let C : int>(matrix<T
     SAME_BITS2(NAME, TO, FROM) \
     SAME_BITS_MATRIX(NAME, TO, FROM)
 #define UNCHANGED(NAME, TYPE) \
-    TYPE NAME(TYPE x) { return x; } \
-    vector<TYPE, N> NAME<let N : int>(vector<TYPE, N> x) { return x; } \
-    matrix<TYPE, N, M> NAME<let N : int, let M : int>(matrix<TYPE, N, M> x) { return x; }
+    [__unsafeForceInlineEarly] TYPE NAME(TYPE x) { return x; } \
+    [__unsafeForceInlineEarly] vector<TYPE, N> NAME<let N : int>(vector<TYPE, N> x) { return x; } \
+    [__unsafeForceInlineEarly] matrix<TYPE, N, M> NAME<let N : int, let M : int>(matrix<TYPE, N, M> x) { return x; }
 
 UNCHANGED(asfloat, float)
 UNCHANGED(asint, int)
@@ -649,7 +649,7 @@ NEEDS int16_t4 unpack_s8s16(int8_t4_packed packed) { return unpackInt4x8ToInt16(
 {
     return dot(unpackInt4x8ToInt32(x), unpackInt4x8ToInt32(y)) + acc;
 }
-[require(ALL, sm_6_4)] float dot2add(half2 x, half2 y, float acc) { return dot(x, y) + acc; }
+[ForceInline] [require(ALL, sm_6_4)] float dot2add(half2 x, half2 y, float acc) { return dot(x, y) + acc; }
 
 // Small functions from earlier versions of HLSL.
 
@@ -724,4 +724,4 @@ NEEDS [__op("barrier.sync.shared")] void GroupMemoryBarrierWithGroupSync();
 
 [require(glsl_hlsl_spirv, nonuniformqualifier)] [require(cpp_cuda_metal_wgsl)]
 [__op("nonuniform")] T NonUniformResourceIndex SCALARS(NUMBER)(T index);
-[deprecated("NonUniformResourceIndex on a type other than uint/int is deprecated and has no effect")] T NonUniformResourceIndex<T>(T value) { return value; }
+[deprecated("NonUniformResourceIndex on a type other than uint/int is deprecated and has no effect")] [__unsafeForceInlineEarly] T NonUniformResourceIndex<T>(T value) { return value; }

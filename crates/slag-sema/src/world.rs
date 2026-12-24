@@ -707,6 +707,7 @@ attr_names! {
     fastopt "fastopt",
     max_iters "MaxIters",
     force_inline "ForceInline",
+    force_inline_early "__unsafeForceInlineEarly",
     prelude "RequirePrelude",
     noinline "noinline",
     early_depth "earlydepthstencil",

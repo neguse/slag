@@ -54,6 +54,8 @@ pub(crate) struct Diff {
     kept: Map<TermId, u64>,
     /// Whether a function calls a way back that the program gives. It may do more than to compute derivatives.
     acts: Map<TermId, bool>,
+    /// Whether derivatives go through the calls of a function only because its body stands in their place.
+    in_place: Map<Sym, bool>,
     /// The functions whose bodies are being made.
     open: List<TermId>,
     /// The functions that are being split.
@@ -504,9 +506,35 @@ impl<'a> Env<'a> {
             _ => Ok(false),
         }
     }
+    /// Whether derivatives go through the calls of a function because its body stands in their place.
+    fn is_in_place(&mut self, func: TermId) -> Res<bool> {
+        let Term::Ref { sym, .. } = self.w.terms.get(func) else {
+            return Ok(false);
+        };
+        if let Some(&known) = self.d.in_place.get(&sym) {
+            return Ok(known);
+        }
+        let mut is_in_place = self.w.is_in_place(sym)?;
+        if is_in_place {
+            // Like 'slangc', this leaves out those that take derivatives themselves or hold code of a target.
+            is_in_place = match self.bodies.copying(self.w, sym)? {
+                Some(f) => !f.body.insts.iter().any(|(_, i)| match i.op {
+                    Op::Asm | Op::Native | Op::NativeRead => true,
+                    Op::Call => match self.w.terms.get(TermId(i.data)) {
+                        Term::Ref { sym, .. } => self.w.how_derived(sym).is_some(),
+                        _ => false,
+                    },
+                    _ => false,
+                }),
+                None => false,
+            };
+        }
+        self.d.in_place.insert(sym, is_in_place);
+        Ok(is_in_place)
+    }
     /// What a call of a function does to derivatives.
     pub fn treatment(&mut self, func: TermId) -> Res<Treatment> {
-        if self.w.takes_part(func)? {
+        if self.w.takes_part(func)? || self.is_in_place(func)? {
             Ok(Treatment::Differentiable)
         } else {
             Ok(Treatment::Constant)

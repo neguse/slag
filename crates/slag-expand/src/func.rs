@@ -1178,12 +1178,16 @@ impl Expansion {
     fn inline_of(&self, w: &World, s: Sym) -> Inline {
         let ast = w.ast_of(s);
         let d = w.syms[s].decl;
+        let has = |mark| ast.attr(d, mark).is_some();
+        let is_library = w.has(s, flag::LIBRARY);
+        // The short ones of the library take the place of a call without the names of their parameters, which nobody would know.
+        let asks = has(w.attrs.force_inline) || !is_library && has(w.attrs.force_inline_early);
         // The value of a default argument is nearly always a constant, and the callee may need to know it.
-        if w.gives_default(s) || ast.attr(d, w.attrs.force_inline).is_some() {
+        if w.gives_default(s) || asks {
             Inline::Always
-        } else if ast.attr(d, w.attrs.noinline).is_some() {
+        } else if has(w.attrs.noinline) {
             Inline::Never
-        } else if w.has(s, flag::LIBRARY) {
+        } else if is_library {
             Inline::Small
         } else {
             Inline::Free

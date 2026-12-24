@@ -14,16 +14,18 @@ __exported import slang.numerics.differentiable.__types;
 PURE T select<T : IDifferentiableNumericShapedType>(no_diff T.Mask condition, T ifTrue, T ifFalse) { return T.selectComponents(condition, ifTrue, ifFalse); }
 
 // The type itself says what the derivatives of its product are.
+[ForceInline]
 [__readNone]
 [OverloadRank(-9)]
 [ForwardDerivative(__numericsForwardDifferentiateDot)]
 [BackwardDerivative(__numericsBackwardDifferentiateDot)]
 public T.Scalar dot<T : IDifferentiableDotProduct>(T left, T right) { return left.dotProductWith(right); }
-[__readNone]
+[ForceInline] [__readNone]
 public DifferentialPair<T.Scalar> __numericsForwardDifferentiateDot<T : IDifferentiableDotProduct>(DifferentialPair<T> left, DifferentialPair<T> right)
 {
     return T.forwardDifferentiateDotProduct(left, right);
 }
+[ForceInline]
 public void __numericsBackwardDifferentiateDot<T : IDifferentiableDotProduct>(inout DifferentialPair<T> left, inout DifferentialPair<T> right, T.Scalar.Differential outputDifferential)
 {
     T.backwardDifferentiateDotProduct(left, right, outputDifferential);

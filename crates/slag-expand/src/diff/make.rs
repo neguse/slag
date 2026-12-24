@@ -296,7 +296,7 @@ impl<'a> Make<'a> {
         self.tuple(&parts, ty)
     }
     /// A tuple of some elements. An empty one is a constant, because nothing makes it.
-    fn tuple(&mut self, parts: &[Val], ty: TermId) -> Val {
+    pub fn tuple(&mut self, parts: &[Val], ty: TermId) -> Val {
         match parts {
             [] => self.zero(ty),
             _ => self.op(Op::Make, parts, ty),

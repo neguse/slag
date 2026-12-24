@@ -715,13 +715,13 @@ struct __Result<T, E> {}
 [OverloadRank(-10)] bool operator<= <T : IComparable>(T v0, T v1) { return v0.lessThanOrEquals(v1); }
 [OverloadRank(-10)] bool operator!= <T : IComparable>(T v0, T v1) { return !v0.equals(v1); }
 
-[OverloadRank(-3)] T operator+ <T : IArithmetic>(T v0, T v1) { return v0.add(v1); }
-[OverloadRank(-3)] T operator- <T : IArithmetic>(T v0, T v1) { return v0.sub(v1); }
-[OverloadRank(-3)] T operator* <T : IArithmetic>(T v0, T v1) { return v0.mul(v1); }
-[OverloadRank(-3)] T operator/ <T : IArithmetic>(T v0, T v1) { return v0.div(v1); }
-[OverloadRank(-3)] T operator% <T : IArithmetic>(T v0, T v1) { return v0.mod(v1); }
-[OverloadRank(-3)] __prefix T operator- <T : IArithmetic>(T v0) { return v0.neg(); }
-[OverloadRank(-3)] __prefix T operator+ <T : IArithmetic>(T v0) { return v0; }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] T operator+ <T : IArithmetic>(T v0, T v1) { return v0.add(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] T operator- <T : IArithmetic>(T v0, T v1) { return v0.sub(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] T operator* <T : IArithmetic>(T v0, T v1) { return v0.mul(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] T operator/ <T : IArithmetic>(T v0, T v1) { return v0.div(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] T operator% <T : IArithmetic>(T v0, T v1) { return v0.mod(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] __prefix T operator- <T : IArithmetic>(T v0) { return v0.neg(); }
+[__unsafeForceInlineEarly] [OverloadRank(-3)] __prefix T operator+ <T : IArithmetic>(T v0) { return v0; }
 
 [Differentiable] [OverloadRank(-2)] T operator+ <T : IFloat>(T v0, T v1) { return v0.add(v1); }
 [Differentiable] [OverloadRank(-2)] T operator- <T : IFloat>(T v0, T v1) { return v0.sub(v1); }
@@ -738,16 +738,16 @@ struct __Result<T, E> {}
 [Differentiable] [OverloadRank(-1)] __prefix T operator- <T : IDifferentiableArithmetic>(T v0) { return v0.neg(); }
 [Differentiable] [OverloadRank(-1)] __prefix T operator+ <T : IDifferentiableArithmetic>(T v0) { return v0; }
 
-[OverloadRank(-10)] T operator& <T : ILogical>(T v0, T v1) { return v0.bitAnd(v1); }
-[OverloadRank(-10)] T operator| <T : ILogical>(T v0, T v1) { return v0.bitOr(v1); }
-[OverloadRank(-10)] T operator^ <T : ILogical>(T v0, T v1) { return v0.bitXor(v1); }
-[OverloadRank(-10)] T operator&& <T : ILogical>(T v0, T v1) { return v0.and(v1); }
-[OverloadRank(-10)] T operator|| <T : ILogical>(T v0, T v1) { return v0.or(v1); }
-[OverloadRank(-10)] T operator&= <T : ILogical>(inout T v0, T v1) { v0 = v0 & v1; return v0; }
-[OverloadRank(-10)] T operator|= <T : ILogical>(inout T v0, T v1) { v0 = v0 | v1; return v0; }
-[OverloadRank(-10)] T operator^= <T : ILogical>(inout T v0, T v1) { v0 = v0 ^ v1; return v0; }
-[OverloadRank(-10)] __prefix T operator~ <T : ILogical>(T v0) { return v0.bitNot(); }
-[OverloadRank(-10)] __prefix T operator! <T : ILogical>(T v0) { return v0.not(); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator& <T : ILogical>(T v0, T v1) { return v0.bitAnd(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator| <T : ILogical>(T v0, T v1) { return v0.bitOr(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator^ <T : ILogical>(T v0, T v1) { return v0.bitXor(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator&& <T : ILogical>(T v0, T v1) { return v0.and(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator|| <T : ILogical>(T v0, T v1) { return v0.or(v1); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator&= <T : ILogical>(inout T v0, T v1) { v0 = v0 & v1; return v0; }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator|= <T : ILogical>(inout T v0, T v1) { v0 = v0 | v1; return v0; }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] T operator^= <T : ILogical>(inout T v0, T v1) { v0 = v0 ^ v1; return v0; }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] __prefix T operator~ <T : ILogical>(T v0) { return v0.bitNot(); }
+[__unsafeForceInlineEarly] [OverloadRank(-10)] __prefix T operator! <T : ILogical>(T v0) { return v0.not(); }
 
 [__op("eq")] bool operator== <E : __EnumType>(E left, E right);
 [__op("ne")] bool operator!= <E : __EnumType>(E left, E right);
@@ -759,14 +759,14 @@ struct __Result<T, E> {}
 // Functions that choose, compare and print.
 
 /// The left side has been computed before the right one, so nothing is left to do.
-U operator, <T, U>(T left, U right) { return right; }
+[__unsafeForceInlineEarly] U operator, <T, U>(T left, U right) { return right; }
 
 [__op("select")] T select<T>(bool condition, T ifTrue, T ifFalse);
 [__op("select")] vector<T, N> select<T, let N : int>(vector<bool, N> condition, vector<T, N> ifTrue, vector<T, N> ifFalse);
 [__op("select")] matrix<T, N, M> select<T, let N : int, let M : int>(matrix<bool, N, M> condition, matrix<T, N, M> ifTrue, matrix<T, N, M> ifFalse);
 
-Optional<T> select<T>(bool condition, __none_t ifTrue, T ifFalse) { return select(condition, Optional<T>(none), Optional<T>(ifFalse)); }
-Optional<T> select<T>(bool condition, T ifTrue, __none_t ifFalse) { return select(condition, Optional<T>(ifTrue), Optional<T>(none)); }
+[__unsafeForceInlineEarly] Optional<T> select<T>(bool condition, __none_t ifTrue, T ifFalse) { return select(condition, Optional<T>(none), Optional<T>(ifFalse)); }
+[__unsafeForceInlineEarly] Optional<T> select<T>(bool condition, T ifTrue, __none_t ifFalse) { return select(condition, Optional<T>(ifTrue), Optional<T>(none)); }
 
 [OverloadRank(-10)] [__op("and")] bool and(bool v0, bool v1);
 [OverloadRank(-10)] [__op("and")] vector<bool, N> and<let N : int>(vector<bool, N> v0, vector<bool, N> v1);
@@ -794,7 +794,7 @@ T createDynamicObject<T>(uint typeId) { return createDynamicObject<T, uint>(type
 [__magic("static_assert")] void static_assert(constexpr bool condition, NativeString errorMessage);
 
 /// Uses a value for nothing, so that no warning says that it is unused.
-void unused<T>(inout T value) {}
+[ForceInline] void unused<T>(inout T value) {}
 /// Says that it is intended that nothing writes to a variable.
 [__magic("nothing")] void unmodified<T>(out T value);
 
