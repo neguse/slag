@@ -176,7 +176,7 @@ impl Expansion {
             Some((s, _)) => w.value_size(s)?,
             None => None,
         };
-        let name = w.show(interface);
+        let name = w.code_name_of_type(interface)?;
         let id = self.new_struct(w, &name);
         let bits = self.new_struct(w, &text!("{name}_bits"));
         let pair = self.module.types.vector(Scalar::U32, 2);
@@ -228,7 +228,7 @@ impl Expansion {
                 if let Some(b) = self.dynamic.bits.get(&key) {
                     return Ok(Some(Type::Struct(b.id)));
                 }
-                let name = w.show(t);
+                let name = w.code_name_of_type(t)?;
                 let id = self.new_struct(w, &name);
                 self.dynamic.bits.insert(
                     key,
@@ -706,7 +706,10 @@ impl Replace<'_> {
         });
         let name = match name {
             Sym::NONE => self.w.names.add(op.name()),
-            s => self.x.plain_name(self.w, s),
+            s => {
+                let name = self.x.code_name(self.w, s);
+                self.caught(name)?
+            }
         };
         let f = self
             .x

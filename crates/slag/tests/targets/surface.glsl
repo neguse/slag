@@ -1,17 +1,23 @@
 #version 450
 #extension GL_ARB_shader_draw_parameters : require
 
-layout(location = 0) in vec3 position_0;
+layout(location = 0)
+in vec3 position_0;
 
-layout(location = 1) in vec3 normal_0;
+layout(location = 1)
+in vec3 normal_0;
 
-layout(location = 2) in vec2 uv_0;
+layout(location = 2)
+in vec2 uv_0;
 
-layout(location = 0) out vec3 entryPointParam_vertex_main_normal_0;
+layout(location = 0)
+out vec3 entryPointParam_vertex_main_normal_0;
 
-layout(location = 1) out vec2 entryPointParam_vertex_main_uv_0;
+layout(location = 1)
+out vec2 entryPointParam_vertex_main_uv_0;
 
-layout(location = 2) flat out uint entryPointParam_vertex_main_material_0;
+flat layout(location = 2)
+out uint entryPointParam_vertex_main_material_0;
 
 struct Light_0
 {
@@ -27,7 +33,8 @@ struct SLANG_ParameterGroup_Frame_0
     int light_count_0;
 };
 
-layout(std140, binding = 0) uniform block_SLANG_ParameterGroup_Frame_0
+layout(binding = 0)
+layout(std140) uniform block_SLANG_ParameterGroup_Frame_0
 {
     vec4 view_projection_0[4];
     Light_0 lights_0[2];
@@ -45,13 +52,17 @@ void main()
 
 #version 450
 
-layout(location = 0) in vec3 i_normal_0;
+layout(location = 0)
+in vec3 i_normal_0;
 
-layout(location = 1) in vec2 i_uv_0;
+layout(location = 1)
+in vec2 i_uv_0;
 
-layout(location = 2) flat in uint i_material_0;
+flat layout(location = 2)
+in uint i_material_0;
 
-layout(location = 0) out vec4 entryPointParam_fragment_main_0;
+layout(location = 0)
+out vec4 entryPointParam_fragment_main_0;
 
 struct Light_0
 {
@@ -67,16 +78,19 @@ struct SLANG_ParameterGroup_Frame_0
     int light_count_0;
 };
 
-layout(std140, binding = 0) uniform block_SLANG_ParameterGroup_Frame_0
+layout(binding = 0)
+layout(std140) uniform block_SLANG_ParameterGroup_Frame_0
 {
     vec4 view_projection_0[4];
     Light_0 lights_0[2];
     int light_count_0;
 } Frame_0;
 
-layout(binding = 1) uniform texture2D albedo_0;
+layout(binding = 1)
+uniform texture2D albedo_0;
 
-layout(binding = 2) uniform sampler linear_sampler_0;
+layout(binding = 2)
+uniform sampler linear_sampler_0;
 
 struct Light_1
 {

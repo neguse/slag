@@ -33,8 +33,8 @@
                OpName %from_0 "from"
                OpName %i_0 "i"
                OpName %group "group"
-               OpName %GlobalParams "GlobalParams"
-               OpMemberName %GlobalParams 0 "view"
+               OpName %GlobalParams_std140 "GlobalParams_std140"
+               OpMemberName %GlobalParams_std140 0 "view"
                OpName %globalParams "globalParams"
                OpName %c "c"
                OpName %c_0 "c"
@@ -49,8 +49,8 @@
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
                OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
                OpDecorate %_arr_v4float_int_4 ArrayStride 16
-               OpMemberDecorate %GlobalParams 0 Offset 0
-               OpDecorate %GlobalParams Block
+               OpMemberDecorate %GlobalParams_std140 0 Offset 0
+               OpDecorate %GlobalParams_std140 Block
                OpDecorate %globalParams Binding 0
                OpDecorate %globalParams DescriptorSet 0
                OpDecorate %gl_Position BuiltIn Position
@@ -99,9 +99,9 @@
      %uint_3 = OpConstant %uint 3
     %v4float = OpTypeVector %float 4
 %_arr_v4float_int_4 = OpTypeArray %v4float %int_4
-%GlobalParams = OpTypeStruct %_arr_v4float_int_4
-%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
-%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%GlobalParams_std140 = OpTypeStruct %_arr_v4float_int_4
+%_ptr_Uniform_GlobalParams_std140 = OpTypePointer Uniform %GlobalParams_std140
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams_std140 Uniform
 %_ptr_Uniform__arr_v4float_int_4 = OpTypePointer Uniform %_arr_v4float_int_4
 %_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
      %uint_2 = OpConstant %uint 2

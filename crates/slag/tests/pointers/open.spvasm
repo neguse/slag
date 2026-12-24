@@ -17,10 +17,10 @@
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %result "result"
-               OpName %GlobalParams "GlobalParams"
-               OpMemberName %GlobalParams 0 "numbers"
-               OpMemberName %GlobalParams 1 "pairs"
-               OpMemberName %GlobalParams 2 "deep"
+               OpName %GlobalParams_std140 "GlobalParams_std140"
+               OpMemberName %GlobalParams_std140 0 "numbers"
+               OpMemberName %GlobalParams_std140 1 "pairs"
+               OpMemberName %GlobalParams_std140 2 "deep"
                OpName %globalParams "globalParams"
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
@@ -38,10 +38,10 @@
                OpDecorate %_arr__arr_v4float_int_3_int_2 ArrayStride 48
                OpDecorate %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 ArrayStride 96
                OpDecorate %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int ArrayStride 8
-               OpMemberDecorate %GlobalParams 0 Offset 0
-               OpMemberDecorate %GlobalParams 1 Offset 8
-               OpMemberDecorate %GlobalParams 2 Offset 16
-               OpDecorate %GlobalParams Block
+               OpMemberDecorate %GlobalParams_std140 0 Offset 0
+               OpMemberDecorate %GlobalParams_std140 1 Offset 8
+               OpMemberDecorate %GlobalParams_std140 2 Offset 16
+               OpDecorate %GlobalParams_std140 Block
                OpDecorate %globalParams Binding 0
                OpDecorate %globalParams DescriptorSet 0
                OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
@@ -50,6 +50,7 @@
                OpDecorate %RWStructuredBuffer_0 Block
                OpDecorate %list Binding 1
                OpDecorate %list DescriptorSet 0
+               OpDecorate %shared_pointer AliasedPointer
        %void = OpTypeVoid
         %int = OpTypeInt 32 1
 %_ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %int
@@ -73,9 +74,9 @@
 %_arr__arr_v4float_int_3_int_2 = OpTypeArray %_arr_v4float_int_3 %int_2
 %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 = OpTypePointer PhysicalStorageBuffer %_arr__arr_v4float_int_3_int_2
 %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %_ptr_PhysicalStorageBuffer_int
-%GlobalParams = OpTypeStruct %_ptr_PhysicalStorageBuffer_int %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int
-%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
-%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%GlobalParams_std140 = OpTypeStruct %_ptr_PhysicalStorageBuffer_int %_ptr_PhysicalStorageBuffer__arr__arr_v4float_int_3_int_2 %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int
+%_ptr_Uniform_GlobalParams_std140 = OpTypePointer Uniform %GlobalParams_std140
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams_std140 Uniform
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_int = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_int
       %int_1 = OpConstant %int 1
 %_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int

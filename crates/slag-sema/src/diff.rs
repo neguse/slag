@@ -27,6 +27,15 @@ pub enum Derived {
 }
 
 impl Derived {
+    /// What the name of such a derivative starts with in the code of a target.
+    pub(crate) fn prefix(self) -> &'static str {
+        match self {
+            Derived::Forward => "s_fwd_",
+            Derived::Backward => "s_bwd_",
+            Derived::Apply => "s_apply_",
+            Derived::Propagate => "s_bwdProp_",
+        }
+    }
     /// With what a program gives such a derivative itself.
     pub fn given_by(self) -> Custom {
         match self {

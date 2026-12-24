@@ -1,10 +1,16 @@
 #version 450
 
-layout(rgba32f, binding = 0) uniform image2DMS image_0;
+layout(rgba32f)
+layout(binding = 0)
+uniform image2DMS image_0;
 
-layout(r32ui, binding = 1) uniform uimage2DMSArray numbers_0;
+layout(r32ui)
+layout(binding = 1)
+uniform uimage2DMSArray numbers_0;
 
-layout(rg32f, binding = 2) uniform writeonly image2DMS pairs_0;
+layout(rg32f)
+layout(binding = 2)
+uniform writeonly image2DMS pairs_0;
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()

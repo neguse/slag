@@ -97,7 +97,7 @@ bool is_hidden_0(float3 place_1, Scene_0 constant* far_0)
         }
         search_1 = search_1 + 1U;
     }
-    return uint(search_0.get_committed_intersection_type()) != 0U && search_1 < 10U;
+    return (uint(search_0.get_committed_intersection_type()) != 0U) && (search_1 < 10U);
 }
 
 [[kernel]] void nearest(uint3 id_0 [[thread_position_in_grid]], raytracing::instance_acceleration_structure scene_0 [[buffer(0)]], float4 device* results_0 [[buffer(2)]])
@@ -112,9 +112,9 @@ bool is_hidden_0(float3 place_1, Scene_0 constant* far_0)
         {
             break;
         }
-        if(uint(query_0.get_candidate_intersection_type()) - 1U == 0U)
+        if((uint(query_0.get_candidate_intersection_type()) - 1U) == 0U)
         {
-            if(query_0.get_candidate_triangle_distance() > 1.0f && query_0.get_candidate_triangle_barycentric_coord().x < 0.5f)
+            if((query_0.get_candidate_triangle_distance() > 1.0f) && (query_0.get_candidate_triangle_barycentric_coord().x < 0.5f))
             {
                 query_0.commit_triangle_intersection();
             }

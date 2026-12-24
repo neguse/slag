@@ -261,6 +261,15 @@ fn partial_arguments<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Table<Func
     all
 }
 
+/// Whether a body is not much longer than its call: a few instructions without branches.
+///
+/// In place of the call they say more than the name of a function that the source does not have.
+pub fn is_short<P: Phase>(body: &Body<P>) -> bool {
+    const MOST: usize = 6;
+    let insts = body.insts_of(body.root);
+    insts.len() <= MOST && insts.iter().all(|&i| body.insts[i].regions.is_empty())
+}
+
 /// Puts the bodies of functions in the place of their calls.
 ///
 /// `wanted` chooses functions. A call that passes an address other than that of a whole variable is always replaced,

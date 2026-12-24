@@ -1,18 +1,23 @@
 #version 450
 
-layout(constant_id = 4) const int samples_0 = 4;
+layout(constant_id = 4)
+const int samples_0 = 4;
 
-layout(constant_id = 1) const bool has_shadows_0 = true;
+layout(constant_id = 1)
+const bool has_shadows_0 = true;
 
-layout(constant_id = 2) const float exposure_0 = 1.5;
+layout(constant_id = 2)
+const float exposure_0 = 1.5;
 
-layout(constant_id = 3) const int filter_0 = 1;
+layout(constant_id = 3)
+const int filter_0 = 1;
 
-layout(constant_id = 0) const uint seed_0 = 0U;
+layout(constant_id = 0)
+const uint seed_0 = 0U;
 
 float scale_0;
 
-layout(std430, binding = 2, set = 1) buffer StructuredBuffer_float_0
+layout(std430, binding = 2, set = 1) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } result_0;

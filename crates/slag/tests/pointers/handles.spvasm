@@ -9,9 +9,9 @@
                OpExecutionMode %compute_main LocalSize 1 1 1
                OpSource Slang 1
                OpName %power "power"
-               OpName %Light "Light"
-               OpMemberName %Light 0 "color"
-               OpMemberName %Light 1 "power"
+               OpName %Light_std140 "Light_std140"
+               OpMemberName %Light_std140 0 "color"
+               OpMemberName %Light_std140 1 "power"
                OpName %sun "sun"
                OpName %power_0 "power"
                OpName %moon "moon"
@@ -19,9 +19,9 @@
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %result "result"
-               OpMemberDecorate %Light 0 Offset 0
-               OpMemberDecorate %Light 1 Offset 12
-               OpDecorate %Light Block
+               OpMemberDecorate %Light_std140 0 Offset 0
+               OpMemberDecorate %Light_std140 1 Offset 12
+               OpDecorate %Light_std140 Block
                OpDecorate %sun Binding 0
                OpDecorate %sun DescriptorSet 0
                OpDecorate %moon Binding 1
@@ -36,12 +36,12 @@
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
     %v3float = OpTypeVector %float 3
-      %Light = OpTypeStruct %v3float %float
-%_ptr_Uniform_Light = OpTypePointer Uniform %Light
-        %sun = OpVariable %_ptr_Uniform_Light Uniform
+%Light_std140 = OpTypeStruct %v3float %float
+%_ptr_Uniform_Light_std140 = OpTypePointer Uniform %Light_std140
+        %sun = OpVariable %_ptr_Uniform_Light_std140 Uniform
       %int_1 = OpConstant %int 1
 %_ptr_Uniform_float = OpTypePointer Uniform %float
-       %moon = OpVariable %_ptr_Uniform_Light Uniform
+       %moon = OpVariable %_ptr_Uniform_Light_std140 Uniform
        %void = OpTypeVoid
          %22 = OpTypeFunction %void
 %_runtimearr_float = OpTypeRuntimeArray %float

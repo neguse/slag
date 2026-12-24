@@ -588,6 +588,8 @@ impl Emitter<'_> {
         params: &mut List<Text>,
     ) -> Expr {
         let t = self.m.ty(ty);
+        // It is a member of a struct for one stage, where the names of the structs around it in the source say nothing.
+        let hint = last_name(hint);
         // Vertex buffers know nothing of system values, whatever the source calls the attributes.
         let system = io
             .system
@@ -616,10 +618,11 @@ impl Emitter<'_> {
             return Expr::atom(name);
         }
         let attribute = self.varying_attribute(stage, true, io, t);
+        let how = self.interpolation(stage, true, io, t);
         let d = self.declare(ty, &name, Stored::default());
         body.push_str(&match self.lang {
-            Lang::Metal => text!("    {d}{attribute};\n"),
-            _ => text!("    {attribute} {d},\n"),
+            Lang::Metal => text!("    {how}{d}{attribute};\n"),
+            _ => text!("    {how}{attribute} {d},\n"),
         });
         Expr::new(text!("{stage_in}.{name}"), Prec::Postfix)
     }
@@ -811,13 +814,14 @@ impl Emitter<'_> {
             };
             let d = self.declare_text(&ty, &name);
             let attribute = self.varying_attribute(stage, false, io, t);
+            let how = self.interpolation(stage, false, io, t);
             body.push_str(&match (self.lang, t) {
                 (Lang::Metal, Type::Array { elem, len, .. }) => {
                     let elem = self.type_name(elem);
-                    text!("    {elem} {name}{attribute}[{len}];\n")
+                    text!("    {how}{elem} {name}{attribute}[{len}];\n")
                 }
-                (Lang::Metal, _) => text!("    {d}{attribute};\n"),
-                _ => text!("    {attribute} {d},\n"),
+                (Lang::Metal, _) => text!("    {how}{d}{attribute};\n"),
+                _ => text!("    {how}{attribute} {d},\n"),
             });
         }
         let name = self.namer.fresh(word);
@@ -965,11 +969,13 @@ impl Emitter<'_> {
                 let Some(&stage) = self.returned.get(&s) else {
                     return Default::default();
                 };
-                let a = self.varying_attribute(stage, false, io, self.m.ty(ty));
+                let t = self.m.ty(ty);
+                let a = self.varying_attribute(stage, false, io, t);
+                let how = self.interpolation(stage, false, io, t);
                 if self.lang == Lang::Metal {
-                    (Text::new(), a)
+                    (how, a)
                 } else {
-                    (text!("{a} "), Text::new())
+                    (text!("{how}{a} "), Text::new())
                 }
             }
             _ => Default::default(),
@@ -1059,7 +1065,6 @@ impl Emitter<'_> {
                 self.lang.name()
             ));
         }
-        let integer = t.scalar().is_some_and(Scalar::is_int);
         if self.lang == Lang::Metal {
             if stage == Stage::Vertex && is_input {
                 let n = self.location(io);
@@ -1075,55 +1080,48 @@ impl Emitter<'_> {
             } else {
                 Text::new()
             };
-            let mut a = text!(" [[user({name}{index})]]");
-            let i = &io.interp;
-            // Only the stage that receives the value says how it is interpolated.
-            if is_input {
-                let place = if i.centroid {
-                    "centroid"
-                } else if i.sample {
-                    "sample"
-                } else {
-                    "center"
-                };
+            return text!(" [[user({name}{index})]]");
+        }
+        let n = self.location(io);
+        text!("@location({n})")
+    }
+    /// How a value between the stages is interpolated, in front of its declaration. Nothing when the language does it that way anyway.
+    fn interpolation(&self, stage: Stage, is_input: bool, io: &Io, t: Type) -> Text {
+        let is_metal = self.lang == Lang::Metal;
+        let is_outside =
+            stage == Stage::Vertex && is_input || stage == Stage::Fragment && !is_input;
+        // In Metal only the stage that receives the value says how.
+        if io.system.is_some() || is_outside || is_metal && !is_input {
+            return Text::new();
+        }
+        let i = &io.interp;
+        let place = match (i.centroid, i.sample) {
+            (true, _) => "centroid",
+            (_, true) => "sample",
+            _ => "center",
+        };
+        let is_usual = place == "center" && !i.no_perspective;
+        let integer = t.scalar().is_some_and(Scalar::is_int);
+        match (is_metal, i.flat || integer && !is_metal) {
+            (true, true) => "[[flat]] ".into(),
+            (false, true) => "@interpolate(flat) ".into(),
+            _ if is_usual => Text::new(),
+            (true, _) => {
+                let way = if i.no_perspective { "no_" } else { "" };
+                text!("[[{place}_{way}perspective]] ")
+            }
+            _ => {
                 let way = if i.no_perspective {
-                    "no_perspective"
+                    "linear"
                 } else {
                     "perspective"
                 };
-                if i.flat {
-                    a.push_str(" [[flat]]");
-                } else if (place, way) != ("center", "perspective") {
-                    a.push_str(&text!(" [[{place}_{way}]]"));
+                match place {
+                    "center" => text!("@interpolate({way}) "),
+                    _ => text!("@interpolate({way}, {place}) "),
                 }
             }
-            return a;
         }
-        let n = self.location(io);
-        let mut a = text!("@location({n})");
-        let i = &io.interp;
-        let between =
-            !(stage == Stage::Vertex && is_input || stage == Stage::Fragment && !is_input);
-        if between {
-            let place = if i.centroid {
-                ", centroid"
-            } else if i.sample {
-                ", sample"
-            } else {
-                ""
-            };
-            let way = if i.no_perspective {
-                "linear"
-            } else {
-                "perspective"
-            };
-            if i.flat || integer {
-                a.push_str(" @interpolate(flat)");
-            } else if !place.is_empty() || i.no_perspective {
-                a.push_str(&text!(" @interpolate({way}{place})"));
-            }
-        }
-        a
     }
     fn location(&mut self, io: &Io) -> u32 {
         if io.location.is_none() {
@@ -1309,7 +1307,7 @@ impl Emitter<'_> {
             d = text!("{}{}", &d[..at + 1], &d[end..]);
         }
         self.decls.push_str(&text!(
-            "{patch}layout(location = {n}{second}) {words}{way} {d};\n\n"
+            "{patch}{words}layout(location = {n}{second})\n{way} {d};\n\n"
         ));
         Expr::atom(name)
     }
@@ -1467,4 +1465,17 @@ fn all_uses_are_fields(body: &Body<Target>, v: ValueId) -> bool {
 /// Factors of tessellation are arrays, which have no other type to convert to.
 fn is_factor(s: System) -> bool {
     matches!(s, System::TessFactor | System::InsideTessFactor)
+}
+
+/// The last name in a path such as `input.lights.0`, with the numbers behind it.
+fn last_name(path: &str) -> &str {
+    let mut at = path.len();
+    while let Some(dot) = path[..at].rfind('.') {
+        let part = &path[dot + 1..at];
+        if !part.bytes().all(|b| b.is_ascii_digit()) {
+            return &path[dot + 1..];
+        }
+        at = dot;
+    }
+    path
 }

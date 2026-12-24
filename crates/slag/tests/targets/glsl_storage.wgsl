@@ -1,22 +1,22 @@
 @binding(0) @group(0) var<storage, read_write> Numbers_0 : array<f32>;
 
-struct Item_0
+struct Item_std430_0
 {
     color_0 : vec4<f32>,
     next_0 : i32,
 };
 
-@binding(1) @group(0) var<storage, read> items_0 : array<Item_0>;
+@binding(1) @group(0) var<storage, read> items_0 : array<Item_std430_0>;
 
 @binding(3) @group(0) var<storage, read_write> Others_0 : array<f32>;
 
-struct SLANG_ParameterGroup_Totals_0
+struct SLANG_ParameterGroup_Totals_std430_0
 {
     sum_0 : vec4<f32>,
     counts_0 : array<i32, i32(4)>,
 };
 
-@binding(2) @group(0) var<storage, read_write> totals_0 : array<SLANG_ParameterGroup_Totals_0>;
+@binding(2) @group(0) var<storage, read_write> totals_0 : array<SLANG_ParameterGroup_Totals_std430_0>;
 
 @compute
 @workgroup_size(8, 1, 1)

@@ -17,6 +17,15 @@ warning[E41016]: 'image' is used here, but nothing has set it before
    |
 help: set 'image' first, or give it a value where it is declared
 
+error[E56004]: a resource is used here, but there is none
+  --> resources_never_set.slang:14:33
+   |
+14 |     colors[0] = pages[kind].Load(int3(0));
+   |                                 ^ this comes from an 'Optional' that is always 'none'
+   |
+help: ask 'hasValue' before the resource is used
+note: only for spirv
+
 warning[E41016]: 'list' is used here, but nothing has set it before
   --> resources_never_set.slang:22:5
    |
@@ -34,14 +43,5 @@ error[E56003]: a resource is used here that has never been set
    |                ^
    |
 help: give the variable a value on every way that leads here
-note: only for spirv
-
-error[E56004]: a resource is used here, but there is none
-  --> resources_never_set.slang:36:41
-   |
-36 |     colors[0] = holder.find().value.Load(int3(0));
-   |                                         ^ this comes from an 'Optional' that is always 'none'
-   |
-help: ask 'hasValue' before the resource is used
 note: only for spirv
 

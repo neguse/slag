@@ -9,33 +9,33 @@
                OpEntryPoint Vertex %vs_main "main" %gl_VertexIndex %8 %gl_Position %color
                OpSource Slang 1
                OpName %vs_main "vs_main"
-               OpName %V "V"
-               OpMemberName %V 0 "pos"
-               OpMemberName %V 1 "pad0"
-               OpMemberName %V 2 "color"
+               OpName %V_std430 "V_std430"
+               OpMemberName %V_std430 0 "pos"
+               OpMemberName %V_std430 1 "pad0"
+               OpMemberName %V_std430 2 "color"
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %verts "verts"
                OpName %pos "pos"
-               OpName %Uniforms "Uniforms"
-               OpMemberName %Uniforms 0 "mvp"
+               OpName %Uniforms_std140 "Uniforms_std140"
+               OpMemberName %Uniforms_std140 0 "mvp"
                OpName %u "u"
                OpName %mvp "mvp"
                OpName %color "color"
                OpDecorate %gl_VertexIndex BuiltIn VertexIndex
                OpDecorate %8 BuiltIn BaseVertex
-               OpMemberDecorate %V 0 Offset 0
-               OpMemberDecorate %V 1 Offset 12
-               OpMemberDecorate %V 2 Offset 16
-               OpDecorate %_runtimearr_V ArrayStride 32
+               OpMemberDecorate %V_std430 0 Offset 0
+               OpMemberDecorate %V_std430 1 Offset 12
+               OpMemberDecorate %V_std430 2 Offset 16
+               OpDecorate %_runtimearr_V_std430 ArrayStride 32
                OpMemberDecorate %StructuredBuffer 0 Offset 0
                OpDecorate %StructuredBuffer Block
                OpDecorate %verts Binding 1
                OpDecorate %verts DescriptorSet 0
                OpDecorate %verts NonWritable
                OpDecorate %_arr_v4float_int_4 ArrayStride 16
-               OpMemberDecorate %Uniforms 0 Offset 0
-               OpDecorate %Uniforms Block
+               OpMemberDecorate %Uniforms_std140 0 Offset 0
+               OpDecorate %Uniforms_std140 Block
                OpDecorate %u Binding 0
                OpDecorate %u DescriptorSet 0
                OpDecorate %gl_Position BuiltIn Position
@@ -51,18 +51,18 @@
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
     %v4float = OpTypeVector %float 4
-          %V = OpTypeStruct %v3float %float %v4float
-%_runtimearr_V = OpTypeRuntimeArray %V
-%StructuredBuffer = OpTypeStruct %_runtimearr_V
+   %V_std430 = OpTypeStruct %v3float %float %v4float
+%_runtimearr_V_std430 = OpTypeRuntimeArray %V_std430
+%StructuredBuffer = OpTypeStruct %_runtimearr_V_std430
 %_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
       %verts = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
-%_ptr_StorageBuffer_V = OpTypePointer StorageBuffer %V
+%_ptr_StorageBuffer_V_std430 = OpTypePointer StorageBuffer %V_std430
 %_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
       %int_4 = OpConstant %int 4
 %_arr_v4float_int_4 = OpTypeArray %v4float %int_4
-   %Uniforms = OpTypeStruct %_arr_v4float_int_4
-%_ptr_Uniform_Uniforms = OpTypePointer Uniform %Uniforms
-          %u = OpVariable %_ptr_Uniform_Uniforms Uniform
+%Uniforms_std140 = OpTypeStruct %_arr_v4float_int_4
+%_ptr_Uniform_Uniforms_std140 = OpTypePointer Uniform %Uniforms_std140
+          %u = OpVariable %_ptr_Uniform_Uniforms_std140 Uniform
 %_ptr_Uniform__arr_v4float_int_4 = OpTypePointer Uniform %_arr_v4float_int_4
 %_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
       %int_1 = OpConstant %int 1
@@ -79,7 +79,7 @@
           %9 = OpLoad %uint %gl_VertexIndex
          %10 = OpLoad %uint %8
          %11 = OpISub %uint %9 %10
-         %23 = OpAccessChain %_ptr_StorageBuffer_V %verts %int_0 %11
+         %23 = OpAccessChain %_ptr_StorageBuffer_V_std430 %verts %int_0 %11
          %25 = OpAccessChain %_ptr_StorageBuffer_v3float %23 %int_0
         %pos = OpLoad %v3float %25
          %33 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %u %int_0

@@ -11,44 +11,44 @@
                OpName %main "main"
                OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
                OpName %i "i"
-               OpName %SLANG_ParameterGroup_Numbers "SLANG_ParameterGroup_Numbers"
-               OpMemberName %SLANG_ParameterGroup_Numbers 0 "numbers"
+               OpName %SLANG_ParameterGroup_Numbers_std430 "SLANG_ParameterGroup_Numbers_std430"
+               OpMemberName %SLANG_ParameterGroup_Numbers_std430 0 "numbers"
                OpName %Numbers "Numbers"
-               OpName %Item "Item"
-               OpMemberName %Item 0 "color"
-               OpMemberName %Item 1 "next"
-               OpName %SLANG_ParameterGroup_Items "SLANG_ParameterGroup_Items"
-               OpMemberName %SLANG_ParameterGroup_Items 0 "list"
+               OpName %Item_std430 "Item_std430"
+               OpMemberName %Item_std430 0 "color"
+               OpMemberName %Item_std430 1 "next"
+               OpName %SLANG_ParameterGroup_Items_std430 "SLANG_ParameterGroup_Items_std430"
+               OpMemberName %SLANG_ParameterGroup_Items_std430 0 "list"
                OpName %items "items"
-               OpName %SLANG_ParameterGroup_Totals "SLANG_ParameterGroup_Totals"
-               OpMemberName %SLANG_ParameterGroup_Totals 0 "sum"
-               OpMemberName %SLANG_ParameterGroup_Totals 1 "counts"
+               OpName %SLANG_ParameterGroup_Totals_std430 "SLANG_ParameterGroup_Totals_std430"
+               OpMemberName %SLANG_ParameterGroup_Totals_std430 0 "sum"
+               OpMemberName %SLANG_ParameterGroup_Totals_std430 1 "counts"
                OpName %totals "totals"
-               OpName %SLANG_ParameterGroup_Others "SLANG_ParameterGroup_Others"
-               OpMemberName %SLANG_ParameterGroup_Others 0 "others"
+               OpName %SLANG_ParameterGroup_Others_std430 "SLANG_ParameterGroup_Others_std430"
+               OpMemberName %SLANG_ParameterGroup_Others_std430 0 "others"
                OpName %Others "Others"
                OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
                OpDecorate %_runtimearr_float ArrayStride 4
-               OpMemberDecorate %SLANG_ParameterGroup_Numbers 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_Numbers Block
+               OpMemberDecorate %SLANG_ParameterGroup_Numbers_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Numbers_std430 Block
                OpDecorate %Numbers Binding 0
                OpDecorate %Numbers DescriptorSet 0
-               OpMemberDecorate %Item 0 Offset 0
-               OpMemberDecorate %Item 1 Offset 16
-               OpDecorate %_runtimearr_Item ArrayStride 32
-               OpMemberDecorate %SLANG_ParameterGroup_Items 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_Items Block
+               OpMemberDecorate %Item_std430 0 Offset 0
+               OpMemberDecorate %Item_std430 1 Offset 16
+               OpDecorate %_runtimearr_Item_std430 ArrayStride 32
+               OpMemberDecorate %SLANG_ParameterGroup_Items_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Items_std430 Block
                OpDecorate %items Binding 1
                OpDecorate %items DescriptorSet 0
                OpDecorate %items NonWritable
                OpDecorate %_arr_int_int_4 ArrayStride 4
-               OpMemberDecorate %SLANG_ParameterGroup_Totals 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Totals 1 Offset 16
-               OpDecorate %SLANG_ParameterGroup_Totals Block
+               OpMemberDecorate %SLANG_ParameterGroup_Totals_std430 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Totals_std430 1 Offset 16
+               OpDecorate %SLANG_ParameterGroup_Totals_std430 Block
                OpDecorate %totals Binding 2
                OpDecorate %totals DescriptorSet 0
-               OpMemberDecorate %SLANG_ParameterGroup_Others 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_Others Block
+               OpMemberDecorate %SLANG_ParameterGroup_Others_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Others_std430 Block
                OpDecorate %Others Binding 3
                OpDecorate %Others DescriptorSet 0
        %void = OpTypeVoid
@@ -61,15 +61,15 @@
       %int_0 = OpConstant %int 0
       %float = OpTypeFloat 32
 %_runtimearr_float = OpTypeRuntimeArray %float
-%SLANG_ParameterGroup_Numbers = OpTypeStruct %_runtimearr_float
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Numbers = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Numbers
-    %Numbers = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Numbers StorageBuffer
+%SLANG_ParameterGroup_Numbers_std430 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Numbers_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Numbers_std430
+    %Numbers = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Numbers_std430 StorageBuffer
     %v4float = OpTypeVector %float 4
-       %Item = OpTypeStruct %v4float %int
-%_runtimearr_Item = OpTypeRuntimeArray %Item
-%SLANG_ParameterGroup_Items = OpTypeStruct %_runtimearr_Item
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Items = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Items
-      %items = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Items StorageBuffer
+%Item_std430 = OpTypeStruct %v4float %int
+%_runtimearr_Item_std430 = OpTypeRuntimeArray %Item_std430
+%SLANG_ParameterGroup_Items_std430 = OpTypeStruct %_runtimearr_Item_std430
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Items_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Items_std430
+      %items = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Items_std430 StorageBuffer
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
      %uint_1 = OpConstant %uint 1
       %int_1 = OpConstant %int 1
@@ -77,14 +77,14 @@
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
       %int_4 = OpConstant %int 4
 %_arr_int_int_4 = OpTypeArray %int %int_4
-%SLANG_ParameterGroup_Totals = OpTypeStruct %v4float %_arr_int_int_4
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Totals = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Totals
-     %totals = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Totals StorageBuffer
+%SLANG_ParameterGroup_Totals_std430 = OpTypeStruct %v4float %_arr_int_int_4
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Totals_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Totals_std430
+     %totals = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Totals_std430 StorageBuffer
      %uint_4 = OpConstant %uint 4
       %int_3 = OpConstant %int 3
-%SLANG_ParameterGroup_Others = OpTypeStruct %_runtimearr_float
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Others = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Others
-     %Others = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Others StorageBuffer
+%SLANG_ParameterGroup_Others_std430 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Others_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Others_std430
+     %Others = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Others_std430 StorageBuffer
      %uint_2 = OpConstant %uint 2
        %main = OpFunction %void None %3
           %4 = OpLabel

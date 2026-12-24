@@ -7,7 +7,8 @@ struct Lamp_0
     float reach_0[2];
 };
 
-layout(std140, binding = 0) uniform block_Lamp_0
+layout(binding = 0)
+layout(std140) uniform block_Lamp_0
 {
     vec3 color_0;
     float power_0;
@@ -19,17 +20,19 @@ struct Tint_0
     float amount_0;
 };
 
-layout(std140, binding = 1) uniform block_Tint_0
+layout(binding = 1)
+layout(std140) uniform block_Tint_0
 {
     float amount_0;
 } tints_0[2];
 
-layout(std140, binding = 2) uniform block_vec4_0
+layout(binding = 2)
+layout(std140) uniform block_vec4_0
 {
     vec4 _data;
 } plain_0[2];
 
-layout(std430, binding = 3) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 3) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } result_0;

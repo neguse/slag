@@ -2,17 +2,23 @@
 #extension GL_EXT_control_flow_attributes : require
 // Before all code.
 
-layout(location = 0) in vec2 at_0;
+layout(location = 0)
+in vec2 at_0;
 
-layout(location = 1) flat in ivec2 k_0;
+flat layout(location = 1)
+in ivec2 k_0;
 
-layout(location = 0) out vec4 entryPointParam_pixel_0;
+layout(location = 0)
+out vec4 entryPointParam_pixel_0;
 
-layout(binding = 0) uniform texture2D image_0;
+layout(binding = 0)
+uniform texture2D image_0;
 
-layout(binding = 1) uniform sampler2D pair_0;
+layout(binding = 1)
+uniform sampler2D pair_0;
 
-layout(binding = 2) uniform sampler smooth_sampler_0;
+layout(binding = 2)
+uniform sampler smooth_sampler_0;
 
 float one_of_0(float x_0)
 {

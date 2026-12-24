@@ -15,9 +15,9 @@
                OpMemberName %Row 0 "weight"
                OpMemberName %Row 1 "cells"
                OpName %row "row"
-               OpName %Row_0 "Row"
-               OpMemberName %Row_0 0 "weight"
-               OpMemberName %Row_0 1 "cells"
+               OpName %Row_std430 "Row_std430"
+               OpMemberName %Row_std430 0 "weight"
+               OpMemberName %Row_std430 1 "cells"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %rows "rows"
@@ -29,9 +29,9 @@
                OpName %result "result"
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
                OpDecorate %_arr_float_int_64_0 ArrayStride 4
-               OpMemberDecorate %Row_0 0 Offset 0
-               OpMemberDecorate %Row_0 1 Offset 4
-               OpDecorate %_runtimearr_Row_0 ArrayStride 260
+               OpMemberDecorate %Row_std430 0 Offset 0
+               OpMemberDecorate %Row_std430 1 Offset 4
+               OpDecorate %_runtimearr_Row_std430 ArrayStride 260
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %rows Binding 0
@@ -69,9 +69,9 @@
    %uint_264 = OpConstant %uint 264
       %int_0 = OpConstant %int 0
 %_arr_float_int_64_0 = OpTypeArray %float %int_64
-      %Row_0 = OpTypeStruct %float %_arr_float_int_64_0
-%_runtimearr_Row_0 = OpTypeRuntimeArray %Row_0
-%RWStructuredBuffer = OpTypeStruct %_runtimearr_Row_0
+ %Row_std430 = OpTypeStruct %float %_arr_float_int_64_0
+%_runtimearr_Row_std430 = OpTypeRuntimeArray %Row_std430
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Row_std430
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
        %rows = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
@@ -83,7 +83,7 @@
 %_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
     %float_2 = OpConstant %float 2
          %50 = OpConstantComposite %v3float %float_2 %float_2 %float_2
-%_ptr_StorageBuffer_Row_0 = OpTypePointer StorageBuffer %Row_0
+%_ptr_StorageBuffer_Row_std430 = OpTypePointer StorageBuffer %Row_std430
 %_runtimearr_float = OpTypeRuntimeArray %float
 %RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_float
 %_ptr_StorageBuffer_RWStructuredBuffer_1 = OpTypePointer StorageBuffer %RWStructuredBuffer_1
@@ -109,7 +109,7 @@
          %51 = OpFMul %v3float %48 %50
                OpStore %47 %51
          %52 = OpIAdd %int %i %int_1
-         %54 = OpAccessChain %_ptr_StorageBuffer_Row_0 %rows %int_0 %52
+         %54 = OpAccessChain %_ptr_StorageBuffer_Row_std430 %rows %int_0 %52
          %55 = OpAccessChain %_ptr_Workgroup_int %ids %i
          %56 = OpLoad %int %55
          %61 = OpAccessChain %_ptr_StorageBuffer_float %54 %int_0

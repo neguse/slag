@@ -19,10 +19,10 @@
                OpName %t "t"
                OpName %main "main"
                OpName %id "id"
-               OpName %Lamp_0 "Lamp"
-               OpMemberName %Lamp_0 0 "color"
-               OpMemberName %Lamp_0 1 "power"
-               OpMemberName %Lamp_0 2 "reach"
+               OpName %Lamp_std140 "Lamp_std140"
+               OpMemberName %Lamp_std140 0 "color"
+               OpMemberName %Lamp_std140 1 "power"
+               OpMemberName %Lamp_std140 2 "reach"
                OpName %lamps "lamps"
                OpName %first "first"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
@@ -31,15 +31,15 @@
                OpName %ConstantBuffer "ConstantBuffer"
                OpMemberName %ConstantBuffer 0 "__member0"
                OpName %plain "plain"
-               OpName %Tint "Tint"
-               OpMemberName %Tint 0 "amount"
+               OpName %Tint_std140 "Tint_std140"
+               OpMemberName %Tint_std140 0 "amount"
                OpName %tints "tints"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_arr_float_int_2_0 ArrayStride 16
-               OpMemberDecorate %Lamp_0 0 Offset 0
-               OpMemberDecorate %Lamp_0 1 Offset 12
-               OpMemberDecorate %Lamp_0 2 Offset 16
-               OpDecorate %Lamp_0 Block
+               OpMemberDecorate %Lamp_std140 0 Offset 0
+               OpMemberDecorate %Lamp_std140 1 Offset 12
+               OpMemberDecorate %Lamp_std140 2 Offset 16
+               OpDecorate %Lamp_std140 Block
                OpDecorate %lamps Binding 0
                OpDecorate %lamps DescriptorSet 0
                OpDecorate %_runtimearr_v4float ArrayStride 16
@@ -51,8 +51,8 @@
                OpDecorate %ConstantBuffer Block
                OpDecorate %plain Binding 2
                OpDecorate %plain DescriptorSet 0
-               OpMemberDecorate %Tint 0 Offset 0
-               OpDecorate %Tint Block
+               OpMemberDecorate %Tint_std140 0 Offset 0
+               OpDecorate %Tint_std140 Block
                OpDecorate %tints Binding 1
                OpDecorate %tints DescriptorSet 0
       %float = OpTypeFloat 32
@@ -73,12 +73,12 @@
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
 %_arr_float_int_2_0 = OpTypeArray %float %int_2
-     %Lamp_0 = OpTypeStruct %v3float %float %_arr_float_int_2_0
+%Lamp_std140 = OpTypeStruct %v3float %float %_arr_float_int_2_0
       %int_3 = OpConstant %int 3
-%_arr_Lamp_0_int_3 = OpTypeArray %Lamp_0 %int_3
-%_ptr_Uniform__arr_Lamp_0_int_3 = OpTypePointer Uniform %_arr_Lamp_0_int_3
-      %lamps = OpVariable %_ptr_Uniform__arr_Lamp_0_int_3 Uniform
-%_ptr_Uniform_Lamp_0 = OpTypePointer Uniform %Lamp_0
+%_arr_Lamp_std140_int_3 = OpTypeArray %Lamp_std140 %int_3
+%_ptr_Uniform__arr_Lamp_std140_int_3 = OpTypePointer Uniform %_arr_Lamp_std140_int_3
+      %lamps = OpVariable %_ptr_Uniform__arr_Lamp_std140_int_3 Uniform
+%_ptr_Uniform_Lamp_std140 = OpTypePointer Uniform %Lamp_std140
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
 %_ptr_Uniform_float = OpTypePointer Uniform %float
 %_ptr_Uniform__arr_float_int_2_0 = OpTypePointer Uniform %_arr_float_int_2_0
@@ -96,10 +96,10 @@
 %_ptr_Uniform__arr_ConstantBuffer_int_2 = OpTypePointer Uniform %_arr_ConstantBuffer_int_2
       %plain = OpVariable %_ptr_Uniform__arr_ConstantBuffer_int_2 Uniform
 %_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
-       %Tint = OpTypeStruct %float
-%_arr_Tint_int_2 = OpTypeArray %Tint %int_2
-%_ptr_Uniform__arr_Tint_int_2 = OpTypePointer Uniform %_arr_Tint_int_2
-      %tints = OpVariable %_ptr_Uniform__arr_Tint_int_2 Uniform
+%Tint_std140 = OpTypeStruct %float
+%_arr_Tint_std140_int_2 = OpTypeArray %Tint_std140 %int_2
+%_ptr_Uniform__arr_Tint_std140_int_2 = OpTypePointer Uniform %_arr_Tint_std140_int_2
+      %tints = OpVariable %_ptr_Uniform__arr_Tint_std140_int_2 Uniform
       %shine = OpFunction %v3float None %9
        %lamp = OpFunctionParameter %Lamp
    %distance = OpFunctionParameter %float
@@ -126,7 +126,7 @@
          %32 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
          %38 = OpCompositeExtract %uint %id 1
-         %46 = OpAccessChain %_ptr_Uniform_Lamp_0 %lamps %38
+         %46 = OpAccessChain %_ptr_Uniform_Lamp_std140 %lamps %38
          %48 = OpAccessChain %_ptr_Uniform_v3float %46 %int_0
          %49 = OpLoad %v3float %48
          %51 = OpAccessChain %_ptr_Uniform_float %46 %int_1
@@ -141,7 +141,7 @@
          %63 = OpCompositeExtract %uint %id 2
          %64 = OpCompositeExtract %uint %id 0
          %70 = OpFunctionCall %v3float %shine %first %float_1
-         %71 = OpAccessChain %_ptr_Uniform_Lamp_0 %lamps %63
+         %71 = OpAccessChain %_ptr_Uniform_Lamp_std140 %lamps %63
          %72 = OpAccessChain %_ptr_Uniform_v3float %71 %int_0
          %73 = OpLoad %v3float %72
          %74 = OpAccessChain %_ptr_Uniform_float %71 %int_1

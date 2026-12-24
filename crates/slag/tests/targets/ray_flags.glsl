@@ -2,9 +2,10 @@
 #extension GL_EXT_ray_tracing : require
 #extension GL_EXT_ray_query : require
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_float_0
+layout(std430, binding = 1) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } results_0;
@@ -45,9 +46,10 @@ struct Payload_0
 layout(location = 0) rayPayloadEXT
 Payload_0 payload_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_float_0
+layout(std430, binding = 1) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } results_0;

@@ -105,7 +105,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
     let id = e.funcs[f].id;
     e.w.name(id, e.names.get(func.name));
     let control = match func.inline {
-        Inline::Free => function_control::None,
+        Inline::Free | Inline::Small => function_control::None,
         Inline::Never => function_control::DontInline,
         Inline::Always => function_control::Inline,
     };
@@ -534,9 +534,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 let ty = self.e.type_id(to);
                 let base = self.temporary(ty);
-                if matches!(self.e.m.ty(to), Type::Ptr { .. }) {
-                    self.e.w.decorate(base, decoration::AliasedPointer, &[]);
-                }
+                self.e.note_address(base, to);
                 self.e.w.name(base, self.e.names.get(Name(i.data)));
                 self.values[v] = Value::Place(Place {
                     base,
@@ -1215,6 +1213,13 @@ impl<'a> Body<'_, 'a> {
                     )
                 }
             }
+            Type::Texture(Texture {
+                shape: TexShape::Subpass,
+                ..
+            }) => (
+                InputAttachmentArrayDynamicIndexing,
+                InputAttachmentArrayNonUniformIndexing,
+            ),
             Type::Texture(t) if t.is_storage() => (
                 StorageImageArrayDynamicIndexing,
                 StorageImageArrayNonUniformIndexing,

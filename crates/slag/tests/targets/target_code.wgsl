@@ -12,7 +12,7 @@ enable f16;
 struct pixelInput_0
 {
     @location(0) at_0 : vec2<f32>,
-    @location(1) @interpolate(flat) k_0 : vec2<i32>,
+    @interpolate(flat) @location(1) k_0 : vec2<i32>,
 };
 
 struct pixelOutput_0

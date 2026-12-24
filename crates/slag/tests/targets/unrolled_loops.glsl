@@ -1,12 +1,16 @@
 #version 450
 
-layout(location = 0) in vec2 uv_0;
+layout(location = 0)
+in vec2 uv_0;
 
-layout(location = 0) out vec4 entryPointParam_blur_0;
+layout(location = 0)
+out vec4 entryPointParam_blur_0;
 
-layout(binding = 0) uniform texture2D image_0;
+layout(binding = 0)
+uniform texture2D image_0;
 
-layout(binding = 1) uniform sampler taps_0;
+layout(binding = 1)
+uniform sampler taps_0;
 
 void main()
 {
@@ -15,17 +19,22 @@ void main()
 
 #version 450
 
-layout(location = 0) in vec2 uv_0;
+layout(location = 0)
+in vec2 uv_0;
 
-layout(location = 1) flat in int key_0;
+flat layout(location = 1)
+in int key_0;
 
-layout(location = 0) out vec4 entryPointParam_find_0;
+layout(location = 0)
+out vec4 entryPointParam_find_0;
 
-layout(binding = 0) uniform texture2D image_0;
+layout(binding = 0)
+uniform texture2D image_0;
 
-layout(binding = 1) uniform sampler taps_0;
+layout(binding = 1)
+uniform sampler taps_0;
 
-layout(std430, binding = 2) readonly buffer StructuredBuffer_int_0
+layout(std430, binding = 2) readonly buffer StructuredBuffer_int_t_0
 {
     int _data[];
 } keys_0;

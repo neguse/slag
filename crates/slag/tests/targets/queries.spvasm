@@ -50,8 +50,8 @@
                OpName %is_hidden "is_hidden"
                OpName %place_1 "place"
                OpName %search "search"
-               OpName %Scene "Scene"
-               OpMemberName %Scene 0 "reach"
+               OpName %Scene_std140 "Scene_std140"
+               OpMemberName %Scene_std140 0 "reach"
                OpName %far "far"
                OpName %ray_3 "ray"
                OpName %far_geometry "far.geometry"
@@ -68,8 +68,8 @@
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %results Binding 1
                OpDecorate %results DescriptorSet 0
-               OpMemberDecorate %Scene 0 Offset 0
-               OpDecorate %Scene Block
+               OpMemberDecorate %Scene_std140 0 Offset 0
+               OpDecorate %Scene_std140 Block
                OpDecorate %far Binding 0
                OpDecorate %far DescriptorSet 1
                OpDecorate %far_geometry Binding 1
@@ -126,9 +126,9 @@
      %shared = OpVariable %_ptr_Private_28 Private
      %uint_3 = OpConstant %uint 3
         %257 = OpTypeFunction %bool %v3float
-      %Scene = OpTypeStruct %float
-%_ptr_Uniform_Scene = OpTypePointer Uniform %Scene
-        %far = OpVariable %_ptr_Uniform_Scene Uniform
+%Scene_std140 = OpTypeStruct %float
+%_ptr_Uniform_Scene_std140 = OpTypePointer Uniform %Scene_std140
+        %far = OpVariable %_ptr_Uniform_Scene_std140 Uniform
 %_ptr_Uniform_float = OpTypePointer Uniform %float
 %far_geometry = OpVariable %_ptr_UniformConstant_37 UniformConstant
    %uint_516 = OpConstant %uint 516

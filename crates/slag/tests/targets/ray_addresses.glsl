@@ -7,12 +7,12 @@ struct Node_0
     uint mask_0;
 };
 
-layout(std430, binding = 1) readonly buffer StructuredBuffer_Node_0
+layout(std430, binding = 1) readonly buffer StructuredBuffer_Node_t_0
 {
     Node_0 _data[];
 } nodes_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_float_0
+layout(std430, binding = 2) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } distances_0;
@@ -22,7 +22,8 @@ struct GlobalParams_0
     uvec2 world_0;
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     uvec2 world_0;
 } globalParams_0;

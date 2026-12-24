@@ -17,17 +17,17 @@ struct Row_1
     float cells_1[64];
 };
 
-layout(std430, binding = 0) buffer StructuredBuffer_Row_0
+layout(std430, binding = 0) buffer StructuredBuffer_Row_t_0
 {
     Row_1 _data[];
 } rows_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec3_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec3_t_0
 {
     vec3 _data[];
 } points_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_float_0
+layout(std430, binding = 2) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } result_0;

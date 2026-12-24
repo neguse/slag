@@ -8,14 +8,14 @@
                OpEntryPoint GLCompute %step_main "step_main" %gl_GlobalInvocationID %gl_LocalInvocationIndex
                OpExecutionMode %step_main LocalSize 16 1 1
                OpSource Slang 1
-               OpName %at "at"
+               OpName %Gravity_at "Gravity.at"
                OpName %position "position"
                OpName %pull "pull"
                OpName %position_0 "position"
                OpName %Spring "Spring"
                OpMemberName %Spring 0 "center"
                OpMemberName %Spring 1 "stiffness"
-               OpName %at_0 "at"
+               OpName %Spring_at "Spring.at"
                OpName %this "this"
                OpName %position_1 "position"
                OpName %pull_0 "pull"
@@ -25,19 +25,19 @@
                OpName %id "id"
                OpName %index "index"
                OpName %alive "alive"
-               OpName %Spring_0 "Spring"
-               OpMemberName %Spring_0 0 "center"
-               OpMemberName %Spring_0 1 "stiffness"
-               OpName %Settings "Settings"
-               OpMemberName %Settings 0 "spring"
-               OpMemberName %Settings 1 "step"
-               OpMemberName %Settings 2 "count"
+               OpName %Spring_std140 "Spring_std140"
+               OpMemberName %Spring_std140 0 "center"
+               OpMemberName %Spring_std140 1 "stiffness"
+               OpName %Settings_std140 "Settings_std140"
+               OpMemberName %Settings_std140 0 "spring"
+               OpMemberName %Settings_std140 1 "step"
+               OpMemberName %Settings_std140 2 "count"
                OpName %settings "settings"
-               OpName %Particle "Particle"
-               OpMemberName %Particle 0 "position"
-               OpMemberName %Particle 1 "age"
-               OpMemberName %Particle 2 "velocity"
-               OpMemberName %Particle 3 "flags"
+               OpName %Particle_std430 "Particle_std430"
+               OpMemberName %Particle_std430 0 "position"
+               OpMemberName %Particle_std430 1 "age"
+               OpMemberName %Particle_std430 2 "velocity"
+               OpMemberName %Particle_std430 3 "flags"
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %before "before"
@@ -62,19 +62,19 @@
                OpName %log "log"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
-               OpMemberDecorate %Spring_0 0 Offset 0
-               OpMemberDecorate %Spring_0 1 Offset 12
-               OpMemberDecorate %Settings 0 Offset 0
-               OpMemberDecorate %Settings 1 Offset 16
-               OpMemberDecorate %Settings 2 Offset 20
-               OpDecorate %Settings Block
+               OpMemberDecorate %Spring_std140 0 Offset 0
+               OpMemberDecorate %Spring_std140 1 Offset 12
+               OpMemberDecorate %Settings_std140 0 Offset 0
+               OpMemberDecorate %Settings_std140 1 Offset 16
+               OpMemberDecorate %Settings_std140 2 Offset 20
+               OpDecorate %Settings_std140 Block
                OpDecorate %settings Binding 0
                OpDecorate %settings DescriptorSet 0
-               OpMemberDecorate %Particle 0 Offset 0
-               OpMemberDecorate %Particle 1 Offset 12
-               OpMemberDecorate %Particle 2 Offset 16
-               OpMemberDecorate %Particle 3 Offset 28
-               OpDecorate %_runtimearr_Particle ArrayStride 32
+               OpMemberDecorate %Particle_std430 0 Offset 0
+               OpMemberDecorate %Particle_std430 1 Offset 12
+               OpMemberDecorate %Particle_std430 2 Offset 16
+               OpMemberDecorate %Particle_std430 3 Offset 28
+               OpDecorate %_runtimearr_Particle_std430 ArrayStride 32
                OpMemberDecorate %StructuredBuffer 0 Offset 0
                OpDecorate %StructuredBuffer Block
                OpDecorate %before Binding 1
@@ -116,31 +116,31 @@
    %uint_264 = OpConstant %uint 264
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
-   %Spring_0 = OpTypeStruct %v3float %float
-   %Settings = OpTypeStruct %Spring_0 %float %uint
-%_ptr_Uniform_Settings = OpTypePointer Uniform %Settings
-   %settings = OpVariable %_ptr_Uniform_Settings Uniform
+%Spring_std140 = OpTypeStruct %v3float %float
+%Settings_std140 = OpTypeStruct %Spring_std140 %float %uint
+%_ptr_Uniform_Settings_std140 = OpTypePointer Uniform %Settings_std140
+   %settings = OpVariable %_ptr_Uniform_Settings_std140 Uniform
       %int_2 = OpConstant %int 2
 %_ptr_Uniform_uint = OpTypePointer Uniform %uint
-   %Particle = OpTypeStruct %v3float %float %v3float %uint
-%_runtimearr_Particle = OpTypeRuntimeArray %Particle
-%StructuredBuffer = OpTypeStruct %_runtimearr_Particle
+%Particle_std430 = OpTypeStruct %v3float %float %v3float %uint
+%_runtimearr_Particle_std430 = OpTypeRuntimeArray %Particle_std430
+%StructuredBuffer = OpTypeStruct %_runtimearr_Particle_std430
 %_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
      %before = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
-%_ptr_StorageBuffer_Particle = OpTypePointer StorageBuffer %Particle
+%_ptr_StorageBuffer_Particle_std430 = OpTypePointer StorageBuffer %Particle_std430
 %_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
       %int_1 = OpConstant %int 1
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
       %int_3 = OpConstant %int 3
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
-%_ptr_Uniform_Spring_0 = OpTypePointer Uniform %Spring_0
+%_ptr_Uniform_Spring_std140 = OpTypePointer Uniform %Spring_std140
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
 %_ptr_Uniform_float = OpTypePointer Uniform %float
      %uint_3 = OpConstant %uint 3
   %float_0_5 = OpConstant %float 0.5
         %119 = OpConstantComposite %v3float %float_0_5 %float_0_5 %float_0_5
      %uint_4 = OpConstant %uint 4
-%RWStructuredBuffer = OpTypeStruct %_runtimearr_Particle
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Particle_std430
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
       %after = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_runtimearr_uint = OpTypeRuntimeArray %uint
@@ -150,7 +150,7 @@
         %log = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
      %uint_5 = OpConstant %uint 5
      %uint_6 = OpConstant %uint 6
-         %at = OpFunction %v3float None %8
+ %Gravity_at = OpFunction %v3float None %8
    %position = OpFunctionParameter %v3float
          %10 = OpLabel
                OpReturnValue %13
@@ -158,10 +158,10 @@
        %pull = OpFunction %v3float None %8
  %position_0 = OpFunctionParameter %v3float
          %15 = OpLabel
-         %16 = OpFunctionCall %v3float %at %position_0
+         %16 = OpFunctionCall %v3float %Gravity_at %position_0
                OpReturnValue %16
                OpFunctionEnd
-       %at_0 = OpFunction %v3float None %18
+  %Spring_at = OpFunction %v3float None %18
        %this = OpFunctionParameter %Spring
  %position_1 = OpFunctionParameter %v3float
          %21 = OpLabel
@@ -176,7 +176,7 @@
       %force = OpFunctionParameter %Spring
  %position_2 = OpFunctionParameter %v3float
          %29 = OpLabel
-         %30 = OpFunctionCall %v3float %at_0 %force %position_2
+         %30 = OpFunctionCall %v3float %Spring_at %force %position_2
                OpReturnValue %30
                OpFunctionEnd
   %step_main = OpFunction %void None %32
@@ -199,7 +199,7 @@
                OpBranchConditional %63 %65 %64
          %65 = OpLabel
          %66 = OpCompositeExtract %uint %id 0
-         %73 = OpAccessChain %_ptr_StorageBuffer_Particle %before %int_0 %66
+         %73 = OpAccessChain %_ptr_StorageBuffer_Particle_std430 %before %int_0 %66
          %75 = OpAccessChain %_ptr_StorageBuffer_v3float %73 %int_0
           %p = OpLoad %v3float %75
          %79 = OpAccessChain %_ptr_StorageBuffer_float %73 %int_1
@@ -209,7 +209,7 @@
          %85 = OpAccessChain %_ptr_StorageBuffer_uint %73 %int_3
         %p_2 = OpLoad %uint %85
          %87 = OpFunctionCall %v3float %pull %p
-         %89 = OpAccessChain %_ptr_Uniform_Spring_0 %settings %int_0
+         %89 = OpAccessChain %_ptr_Uniform_Spring_std140 %settings %int_0
          %91 = OpAccessChain %_ptr_Uniform_v3float %89 %int_0
          %92 = OpLoad %v3float %91
          %94 = OpAccessChain %_ptr_Uniform_float %89 %int_1
@@ -246,7 +246,7 @@
         %124 = OpPhi %v3float %p_6 %115 %p_3 %116 %p_3 %117
         %p_8 = OpPhi %uint %p_2 %115 %p_7 %116 %p_2 %117
         %126 = OpCompositeExtract %uint %id 0
-        %130 = OpAccessChain %_ptr_StorageBuffer_Particle %after %int_0 %126
+        %130 = OpAccessChain %_ptr_StorageBuffer_Particle_std430 %after %int_0 %126
         %131 = OpAccessChain %_ptr_StorageBuffer_v3float %130 %int_0
                OpStore %131 %p_4
         %132 = OpAccessChain %_ptr_StorageBuffer_float %130 %int_1

@@ -170,7 +170,7 @@ RaytracingAccelerationStructure scene;
 }";
     let code = accepted(twins, Stage::Miss, 7);
     has(&code, "define void @run(%struct.Up_");
-    for (name, bits) in [("Up_0", 0x201), ("Up_1", 0x102)] {
+    for (name, bits) in [("Up_0", 0x201), ("down.Up_0", 0x102)] {
         has(&code, &format!("%struct.{name} undef, !"));
         has(&code, &format!("= !{{i32 0, i32 {bits}}}"));
     }

@@ -1,8 +1,9 @@
 #version 450
 
-layout(constant_id = 0) const int columns_0 = 4;
+layout(constant_id = 0)
+const int columns_0 = 4;
 
-layout(std430, binding = 0) buffer StructuredBuffer_uint_0
+layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } result_0;

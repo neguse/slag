@@ -91,7 +91,12 @@ impl<'a> Emitter<'a> {
                 let target = InstId(inst.data);
                 let results = self.exit(target).results;
                 self.assign(&results, body.args(i));
-                if matches!(body.insts[target].op, Op::Loop | Op::Switch) {
+                let left = &body.insts[target];
+                // In WGSL a case ends at its last statement, and nothing falls into the next one.
+                let ends_case = self.lang == Lang::Wgsl
+                    && left.op == Op::Switch
+                    && left.regions.iter().any(|r| body.terminator(r) == Some(i));
+                if matches!(left.op, Op::Loop | Op::Switch) && !ends_case {
                     self.put("break;");
                 }
             }

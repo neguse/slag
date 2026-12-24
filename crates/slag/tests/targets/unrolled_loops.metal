@@ -16,7 +16,7 @@ struct pixelOutput_0
 struct pixelInput_1
 {
     float2 uv_1 [[user(UV)]];
-    int key_0 [[user(KEY)]] [[flat]];
+    [[flat]] int key_0 [[user(KEY)]];
 };
 
 struct pixelOutput_1

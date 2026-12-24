@@ -19,12 +19,12 @@ struct Histogram_1
     int lanes_1[8];
 };
 
-layout(std430, binding = 0) buffer StructuredBuffer_Histogram_0
+layout(std430, binding = 0) buffer StructuredBuffer_Histogram_t_0
 {
     Histogram_1 _data[];
 } histograms_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_int_0
+layout(std430, binding = 1) buffer StructuredBuffer_int_t_0
 {
     int _data[];
 } result_0;
@@ -36,7 +36,7 @@ void main()
     atomicAdd(hits_0, 1);
     atomicAdd(hits_0, 1);
     int _S1 = i_0 / 32;
-    atomicOr(bits_0[_S1 - 4 * (_S1 / 4)], 1 << (i_0 - 32 * (i_0 / 32) & 31));
+    atomicOr(bits_0[_S1 - 4 * (_S1 / 4)], 1 << ((i_0 - 32 * (i_0 / 32)) & 31));
     int lane_0 = i_0 - 8 * (i_0 / 8);
     atomicAdd(sums_0.total_0, 1);
     atomicAdd(sums_0.lanes_0[lane_0], 1);

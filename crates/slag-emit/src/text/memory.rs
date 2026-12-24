@@ -7,7 +7,7 @@
 use super::Emitter;
 use super::blocks::{Member, Shape};
 use crate::Length;
-use slag_base::{List, Text, text};
+use slag_base::{List, Set, Text, text};
 use slag_ir::*;
 
 /// The rules by which a language places what it declares.
@@ -377,7 +377,14 @@ impl Emitter<'_> {
             self.forms.insert((s, abi), form);
             return name;
         }
-        let name = self.namer.fresh(self.names.get(def.name));
+        let suffix = match self.lang {
+            Lang::Wgsl => def.suffix(),
+            // The rules of all its buffers are those of its compiler, whatever they are called here.
+            Lang::Metal if self.differs_in_memory(s) => "_natural",
+            _ => "",
+        };
+        let hint = text!("{}{suffix}", self.names.get(def.name));
+        let name = self.namer.fresh(&hint);
         // Registered first, so that a struct that contains itself ends here and not in an endless recursion.
         let form = StructForm {
             name: name.clone(),
@@ -464,6 +471,37 @@ impl Emitter<'_> {
             body.push_str(&text!("    {before}{d}{after}{end}\n"));
         }
         body
+    }
+    /// Whether Metal declares the struct in memory with other types than for a value, so that both need names of their own.
+    fn differs_in_memory(&self, s: StructId) -> bool {
+        let m = self.m;
+        let mut open = List::from([s]);
+        let mut seen = Set::new();
+        while let Some(s) = open.pop() {
+            let def = &m.structs[s];
+            let Some(memory) = def.memory else {
+                continue;
+            };
+            if !seen.insert(s) {
+                continue;
+            }
+            for (i, f) in def.fields.iter().enumerate() {
+                let at = f.offset.unwrap_or(0);
+                let next = def.fields.get(i + 1).and_then(|f| f.offset);
+                let room = next.unwrap_or(memory.size).saturating_sub(at);
+                let mut t = f.ty;
+                while let Some((elem, _)) = Length::of(m.ty(t)) {
+                    t = elem;
+                }
+                match m.ty(t) {
+                    Type::Struct(inner) => open.push(inner),
+                    Type::Matrix { .. } | Type::Scalar(Scalar::Bool) => return true,
+                    _ if self.wants_packing(f.ty, at, memory.align, room) => return true,
+                    _ => {}
+                }
+            }
+        }
+        false
     }
     fn is_raised(&self, t: TypeId, abi: Abi) -> bool {
         let mut t = t;

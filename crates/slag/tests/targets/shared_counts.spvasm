@@ -17,9 +17,9 @@
                OpMemberName %Histogram 0 "total"
                OpMemberName %Histogram 1 "lanes"
                OpName %sums "sums"
-               OpName %Histogram_0 "Histogram"
-               OpMemberName %Histogram_0 0 "total"
-               OpMemberName %Histogram_0 1 "lanes"
+               OpName %Histogram_std430 "Histogram_std430"
+               OpMemberName %Histogram_std430 0 "total"
+               OpMemberName %Histogram_std430 1 "lanes"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %histograms "histograms"
@@ -29,9 +29,9 @@
                OpName %result "result"
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
                OpDecorate %_arr_int_int_8_0 ArrayStride 4
-               OpMemberDecorate %Histogram_0 0 Offset 0
-               OpMemberDecorate %Histogram_0 1 Offset 4
-               OpDecorate %_runtimearr_Histogram_0 ArrayStride 36
+               OpMemberDecorate %Histogram_std430 0 Offset 0
+               OpMemberDecorate %Histogram_std430 1 Offset 4
+               OpDecorate %_runtimearr_Histogram_std430 ArrayStride 36
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %histograms Binding 0
@@ -65,12 +65,12 @@
        %sums = OpVariable %_ptr_Workgroup_Histogram Workgroup
       %int_0 = OpConstant %int 0
 %_arr_int_int_8_0 = OpTypeArray %int %int_8
-%Histogram_0 = OpTypeStruct %int %_arr_int_int_8_0
-%_runtimearr_Histogram_0 = OpTypeRuntimeArray %Histogram_0
-%RWStructuredBuffer = OpTypeStruct %_runtimearr_Histogram_0
+%Histogram_std430 = OpTypeStruct %int %_arr_int_int_8_0
+%_runtimearr_Histogram_std430 = OpTypeRuntimeArray %Histogram_std430
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Histogram_std430
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
  %histograms = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
-%_ptr_StorageBuffer_Histogram_0 = OpTypePointer StorageBuffer %Histogram_0
+%_ptr_StorageBuffer_Histogram_std430 = OpTypePointer StorageBuffer %Histogram_std430
 %_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
 %_runtimearr_int = OpTypeRuntimeArray %int
 %RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_int
@@ -96,7 +96,7 @@
          %39 = OpAtomicIAdd %int %38 %uint_1 %uint_0 %int_1
          %40 = OpAccessChain %_ptr_Workgroup_int %sums %int_1 %lane
          %41 = OpAtomicIAdd %int %40 %uint_1 %uint_0 %int_1
-         %49 = OpAccessChain %_ptr_StorageBuffer_Histogram_0 %histograms %int_0 %int_1
+         %49 = OpAccessChain %_ptr_StorageBuffer_Histogram_std430 %histograms %int_0 %int_1
      %lane_0 = OpSRem %int %i %int_8
          %52 = OpAccessChain %_ptr_StorageBuffer_int %49 %int_0
          %53 = OpAtomicIAdd %int %52 %uint_1 %uint_0 %int_1

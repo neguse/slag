@@ -28,25 +28,15 @@ struct Pair_0
     int count_1;
 };
 
-int device* x24init_0(ulong val_0)
-{
-    return ((int device*)val_0);
-}
-
 array<Node_0, int(3)> chain_0()
 {
-    return array<Node_0, int(3)>{ Node_0{ ((int device*)0), float2(1.0f) }, Node_0{ ((int device*)0), float2(2.0f) }, Node_0{ x24init_0(16ULL), float2(3.0f) } };
-}
-
-bool x3Dx3D_0(int device* p1_0, int device* p2_0)
-{
-    return ulong(p1_0) == ulong(p2_0);
+    return array<Node_0, int(3)>{ Node_0{ ((int device*)0), float2(1.0f) }, Node_0{ ((int device*)0), float2(2.0f) }, Node_0{ ((int device*)16ULL), float2(3.0f) } };
 }
 
 int read_0(int device* p_0)
 {
     int _S1;
-    if(x3Dx3D_0(p_0, ((int device*)0)))
+    if(ulong(p_0) == 0ULL)
     {
         _S1 = int(-1);
     }

@@ -15,17 +15,17 @@ layout(std430, binding = 1) buffer ByteAddressBuffer_1
     uint _data[];
 } bytes_0;
 
-layout(std430, binding = 2) coherent buffer ByteAddressBuffer_2
+coherent layout(std430, binding = 2) buffer ByteAddressBuffer_2
 {
     uint _data[];
 } seen_0;
 
-layout(std430, binding = 3) buffer StructuredBuffer_float_0
+layout(std430, binding = 3) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } list_0;
 
-struct Tuplex3Chalfx2Cx20halfx2Cx20halfx2Cx20halfx2Cx20halfx2Cx20halfx3E_0
+struct Tuple_0
 {
     float16_t value0_0;
     float16_t value1_0;
@@ -41,14 +41,7 @@ struct Layer_0
     float16_t small_0[6];
 };
 
-const float16_t _S5[6] = float16_t[6](0.5HF, 0.5HF, 0.5HF, 0.5HF, 0.5HF, 0.5HF);
-
-layout(std430, binding = 1) buffer ByteAddressBuffer_3
-{
-    float16_t _data[];
-} bytes_1;
-
-struct Tuplex3Cfloatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx3E_0
+struct Tuple_1
 {
     float value0_1;
     float value1_1;
@@ -60,109 +53,32 @@ struct Tuplex3Cfloatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx2
     float value7_0;
 };
 
-const float _S37[8] = float[8](2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0);
+layout(std430, binding = 1) buffer ByteAddressBuffer_3
+{
+    float16_t _data[];
+} bytes_1;
 
 const int _S38[8] = int[8](3, 3, 3, 3, 3, 3, 3, 3);
 
-float[8] load_0(int byteOffset16ByteAligned_0)
-{
-    uint _S1 = uint(byteOffset16ByteAligned_0);
-    float _S2[8] = float[8](uintBitsToFloat(weights_0._data[_S1 / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 4U) / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 8U) / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 12U) / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 16U) / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 20U) / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 24U) / 4U]), uintBitsToFloat(weights_0._data[(_S1 + 28U) / 4U]));
-    return _S2;
-}
-
-float[8] x2A_0(float lhs_0[8], float rhs_0)
-{
-    return float[8](lhs_0[0U] * rhs_0, lhs_0[1U] * rhs_0, lhs_0[2U] * rhs_0, lhs_0[3U] * rhs_0, lhs_0[4U] * rhs_0, lhs_0[5U] * rhs_0, lhs_0[6U] * rhs_0, lhs_0[7U] * rhs_0);
-}
-
 float[8] activate_0(float x_0[8])
 {
-    float _S3[8] = x2A_0(x_0, 0.25);
-    float _S4[8] = float[8](clamp(max(x_0[0U], _S3[0U]), -1.0, 6.0), clamp(max(x_0[1U], _S3[1U]), -1.0, 6.0), clamp(max(x_0[2U], _S3[2U]), -1.0, 6.0), clamp(max(x_0[3U], _S3[3U]), -1.0, 6.0), clamp(max(x_0[4U], _S3[4U]), -1.0, 6.0), clamp(max(x_0[5U], _S3[5U]), -1.0, 6.0), clamp(max(x_0[6U], _S3[6U]), -1.0, 6.0), clamp(max(x_0[7U], _S3[7U]), -1.0, 6.0));
-    return _S4;
+    float _S1[8] = float[8](clamp(max(x_0[0U], x_0[0U] * 0.25), -1.0, 6.0), clamp(max(x_0[1U], x_0[1U] * 0.25), -1.0, 6.0), clamp(max(x_0[2U], x_0[2U] * 0.25), -1.0, 6.0), clamp(max(x_0[3U], x_0[3U] * 0.25), -1.0, 6.0), clamp(max(x_0[4U], x_0[4U] * 0.25), -1.0, 6.0), clamp(max(x_0[5U], x_0[5U] * 0.25), -1.0, 6.0), clamp(max(x_0[6U], x_0[6U] * 0.25), -1.0, 6.0), clamp(max(x_0[7U], x_0[7U] * 0.25), -1.0, 6.0));
+    return _S1;
 }
 
-float[8] x2F_0(float v0_0[8], float v1_0[8])
-{
-    return float[8](v0_0[0U] / v1_0[0U], v0_0[1U] / v1_0[1U], v0_0[2U] / v1_0[2U], v0_0[3U] / v1_0[3U], v0_0[4U] / v1_0[4U], v0_0[5U] / v1_0[5U], v0_0[6U] / v1_0[6U], v0_0[7U] / v1_0[7U]);
-}
-
-float[8] x2D_0(float v0_1[8], float v1_1[8])
-{
-    return float[8](v0_1[0U] - v1_1[0U], v0_1[1U] - v1_1[1U], v0_1[2U] - v1_1[2U], v0_1[3U] - v1_1[3U], v0_1[4U] - v1_1[4U], v0_1[5U] - v1_1[5U], v0_1[6U] - v1_1[6U], v0_1[7U] - v1_1[7U]);
-}
-
-float16_t[6] x24init_0(Tuplex3Chalfx2Cx20halfx2Cx20halfx2Cx20halfx2Cx20halfx2Cx20halfx3E_0 args_0)
+float16_t[6] CoopVec_x24init_0(Tuple_0 args_0)
 {
     return float16_t[6](args_0.value0_0, args_0.value1_0, args_0.value2_0, args_0.value3_0, args_0.value4_0, args_0.value5_0);
-}
-
-float16_t[6] x2B_0(float16_t v0_2[6], float16_t v1_2[6])
-{
-    return float16_t[6](v0_2[0U] + v1_2[0U], v0_2[1U] + v1_2[1U], v0_2[2U] + v1_2[2U], v0_2[3U] + v1_2[3U], v0_2[4U] + v1_2[4U], v0_2[5U] + v1_2[5U]);
 }
 
 void change_0(inout Layer_0 layer_0, uint at_0)
 {
     layer_0.scale_0[at_0] = layer_0.scale_0[at_0] + 1.0;
-    layer_0.small_0 = x2B_0(layer_0.small_0, _S5);
+    float16_t v0_0[6] = layer_0.small_0;
+    layer_0.small_0 = float16_t[6](v0_0[0U] + 0.5HF, v0_0[1U] + 0.5HF, v0_0[2U] + 0.5HF, v0_0[3U] + 0.5HF, v0_0[4U] + 0.5HF, v0_0[5U] + 0.5HF);
 }
 
-void store_0(float this_0[8], int byteOffset16ByteAligned_1)
-{
-    uint _S6 = uint(byteOffset16ByteAligned_1);
-    bytes_0._data[_S6 / 4U] = floatBitsToUint(this_0[0U]);
-    bytes_0._data[(_S6 + 4U) / 4U] = floatBitsToUint(this_0[1U]);
-    bytes_0._data[(_S6 + 8U) / 4U] = floatBitsToUint(this_0[2U]);
-    bytes_0._data[(_S6 + 12U) / 4U] = floatBitsToUint(this_0[3U]);
-    bytes_0._data[(_S6 + 16U) / 4U] = floatBitsToUint(this_0[4U]);
-    bytes_0._data[(_S6 + 20U) / 4U] = floatBitsToUint(this_0[5U]);
-    bytes_0._data[(_S6 + 24U) / 4U] = floatBitsToUint(this_0[6U]);
-    bytes_0._data[(_S6 + 28U) / 4U] = floatBitsToUint(this_0[7U]);
-}
-
-void store_1(float16_t this_1[6], int byteOffset16ByteAligned_2)
-{
-    uint _S7 = uint(byteOffset16ByteAligned_2);
-    float16_t _S8 = this_1[0U];
-    bytes_1._data[_S7 / 2U] = _S8;
-    float16_t _S9 = this_1[1U];
-    uint _S10 = _S7 + 2U;
-    bytes_1._data[_S10 / 2U] = _S9;
-    float16_t _S11 = this_1[2U];
-    uint _S12 = _S7 + 4U;
-    bytes_1._data[_S12 / 2U] = _S11;
-    float16_t _S13 = this_1[3U];
-    uint _S14 = _S7 + 6U;
-    bytes_1._data[_S14 / 2U] = _S13;
-    float16_t _S15 = this_1[4U];
-    uint _S16 = _S7 + 8U;
-    bytes_1._data[_S16 / 2U] = _S15;
-    float16_t _S17 = this_1[5U];
-    uint _S18 = _S7 + 10U;
-    bytes_1._data[_S18 / 2U] = _S17;
-}
-
-float[8] x2D_1(float v0_3[8])
-{
-    return float[8](-v0_3[0U], -v0_3[1U], -v0_3[2U], -v0_3[3U], -v0_3[4U], -v0_3[5U], -v0_3[6U], -v0_3[7U]);
-}
-
-void store_2(float this_2[8], int byteOffset16ByteAligned_3)
-{
-    uint _S19 = uint(byteOffset16ByteAligned_3);
-    seen_0._data[_S19 / 4U] = floatBitsToUint(this_2[0U]);
-    seen_0._data[(_S19 + 4U) / 4U] = floatBitsToUint(this_2[1U]);
-    seen_0._data[(_S19 + 8U) / 4U] = floatBitsToUint(this_2[2U]);
-    seen_0._data[(_S19 + 12U) / 4U] = floatBitsToUint(this_2[3U]);
-    seen_0._data[(_S19 + 16U) / 4U] = floatBitsToUint(this_2[4U]);
-    seen_0._data[(_S19 + 20U) / 4U] = floatBitsToUint(this_2[5U]);
-    seen_0._data[(_S19 + 24U) / 4U] = floatBitsToUint(this_2[6U]);
-    seen_0._data[(_S19 + 28U) / 4U] = floatBitsToUint(this_2[7U]);
-}
-
-void store_3(float this_3[8], int byteOffset16ByteAligned_4)
+void CoopVec_store_0(float this_0[8], int byteOffset16ByteAligned_0)
 {
     int i_0 = 0;
     for(;;)
@@ -171,46 +87,12 @@ void store_3(float this_3[8], int byteOffset16ByteAligned_4)
         {
             break;
         }
-        list_0._data[uint(byteOffset16ByteAligned_4) / 4U + uint(i_0)] = this_3[i_0];
+        list_0._data[uint(byteOffset16ByteAligned_0) / 4U + uint(i_0)] = this_0[i_0];
         i_0 = i_0 + 1;
     }
 }
 
-int[8] x25_0(int v0_4[8], int v1_3[8])
-{
-    int _S20 = v0_4[0U];
-    int _S21 = v1_3[0U];
-    int _S22 = v0_4[1U];
-    int _S23 = v1_3[1U];
-    int _S24 = v0_4[2U];
-    int _S25 = v1_3[2U];
-    int _S26 = v0_4[3U];
-    int _S27 = v1_3[3U];
-    int _S28 = v0_4[4U];
-    int _S29 = v1_3[4U];
-    int _S30 = v0_4[5U];
-    int _S31 = v1_3[5U];
-    int _S32 = v0_4[6U];
-    int _S33 = v1_3[6U];
-    int _S34 = v0_4[7U];
-    int _S35 = v1_3[7U];
-    return int[8](_S20 - _S21 * (_S20 / _S21), _S22 - _S23 * (_S22 / _S23), _S24 - _S25 * (_S24 / _S25), _S26 - _S27 * (_S26 / _S27), _S28 - _S29 * (_S28 / _S29), _S30 - _S31 * (_S30 / _S31), _S32 - _S33 * (_S32 / _S33), _S34 - _S35 * (_S34 / _S35));
-}
-
-void store_4(int this_4[8], int byteOffset16ByteAligned_5)
-{
-    uint _S36 = uint(byteOffset16ByteAligned_5);
-    bytes_0._data[_S36 / 4U] = uint(this_4[0U]);
-    bytes_0._data[(_S36 + 4U) / 4U] = uint(this_4[1U]);
-    bytes_0._data[(_S36 + 8U) / 4U] = uint(this_4[2U]);
-    bytes_0._data[(_S36 + 12U) / 4U] = uint(this_4[3U]);
-    bytes_0._data[(_S36 + 16U) / 4U] = uint(this_4[4U]);
-    bytes_0._data[(_S36 + 20U) / 4U] = uint(this_4[5U]);
-    bytes_0._data[(_S36 + 24U) / 4U] = uint(this_4[6U]);
-    bytes_0._data[(_S36 + 28U) / 4U] = uint(this_4[7U]);
-}
-
-bool _before_0(int this_5[8], int other_0[8], bool same_0)
+bool CoopVec_before_0(int this_1[8], int other_0[8], bool same_0)
 {
     int i_1 = 0;
     for(;;)
@@ -219,11 +101,11 @@ bool _before_0(int this_5[8], int other_0[8], bool same_0)
         {
             break;
         }
-        if(this_5[i_1] < other_0[i_1])
+        if(this_1[i_1] < other_0[i_1])
         {
             return true;
         }
-        if(this_5[i_1] > other_0[i_1])
+        if(this_1[i_1] > other_0[i_1])
         {
             return false;
         }
@@ -232,17 +114,7 @@ bool _before_0(int this_5[8], int other_0[8], bool same_0)
     return same_0;
 }
 
-bool lessThan_0(int this_6[8], int other_1[8])
-{
-    return _before_0(this_6, other_1, false);
-}
-
-float[8] x24init_1()
-{
-    return float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-}
-
-float[8] x24init_2(Tuplex3Cfloatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx3E_0 args_1)
+float[8] CoopVec_x24init_1(Tuple_1 args_1)
 {
     return float[8](args_1.value0_1, args_1.value1_1, args_1.value2_1, args_1.value3_1, args_1.value4_1, args_1.value5_1, args_1.value6_0, args_1.value7_0);
 }
@@ -250,19 +122,83 @@ float[8] x24init_2(Tuplex3Cfloatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx
 layout(local_size_x = 8, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
-    float x_1[8] = load_0(32);
+    float _S2 = uintBitsToFloat(weights_0._data[8U]);
+    float _S3 = uintBitsToFloat(weights_0._data[9U]);
+    float _S4 = uintBitsToFloat(weights_0._data[10U]);
+    float _S5 = uintBitsToFloat(weights_0._data[11U]);
+    float _S6 = uintBitsToFloat(weights_0._data[12U]);
+    float _S7 = uintBitsToFloat(weights_0._data[13U]);
+    float _S8 = uintBitsToFloat(weights_0._data[14U]);
+    float _S9 = uintBitsToFloat(weights_0._data[15U]);
     Layer_0 layer_1;
-    layer_1.scale_0 = x2D_0(x2F_0(activate_0(x_1), _S37), x_1);
-    layer_1.small_0 = x24init_0(Tuplex3Chalfx2Cx20halfx2Cx20halfx2Cx20halfx2Cx20halfx2Cx20halfx3E_0(1.0HF, 2.0HF, 3.0HF, 4.0HF, 5.0HF, float16_t(gl_GlobalInvocationID.x)));
+    float v0_1[8] = activate_0(float[8](_S2, _S3, _S4, _S5, _S6, _S7, _S8, _S9));
+    layer_1.scale_0 = float[8](v0_1[0U] / 2.0 - _S2, v0_1[1U] / 2.0 - _S3, v0_1[2U] / 2.0 - _S4, v0_1[3U] / 2.0 - _S5, v0_1[4U] / 2.0 - _S6, v0_1[5U] / 2.0 - _S7, v0_1[6U] / 2.0 - _S8, v0_1[7U] / 2.0 - _S9);
+    layer_1.small_0 = CoopVec_x24init_0(Tuple_0(1.0HF, 2.0HF, 3.0HF, 4.0HF, 5.0HF, float16_t(gl_GlobalInvocationID.x)));
     change_0(layer_1, gl_GlobalInvocationID.x & 7U);
-    store_0(layer_1.scale_0, 64);
-    store_1(layer_1.small_0, 128);
-    store_2(x2D_1(x_1), 0);
-    store_3(float[8](exp(x_1[0U]), exp(x_1[1U]), exp(x_1[2U]), exp(x_1[3U]), exp(x_1[4U]), exp(x_1[5U]), exp(x_1[6U]), exp(x_1[7U])), 16);
-    int whole_0[8] = int[8](int(x_1[0U]), int(x_1[1U]), int(x_1[2U]), int(x_1[3U]), int(x_1[4U]), int(x_1[5U]), int(x_1[6U]), int(x_1[7U]));
-    store_4(x25_0(whole_0, _S38), 256);
+    float this_2[8] = layer_1.scale_0;
+    bytes_0._data[16U] = floatBitsToUint(this_2[0U]);
+    bytes_0._data[17U] = floatBitsToUint(this_2[1U]);
+    bytes_0._data[18U] = floatBitsToUint(this_2[2U]);
+    bytes_0._data[19U] = floatBitsToUint(this_2[3U]);
+    bytes_0._data[20U] = floatBitsToUint(this_2[4U]);
+    bytes_0._data[21U] = floatBitsToUint(this_2[5U]);
+    bytes_0._data[22U] = floatBitsToUint(this_2[6U]);
+    bytes_0._data[23U] = floatBitsToUint(this_2[7U]);
+    float16_t this_3[6] = layer_1.small_0;
+    float16_t _S10 = this_3[0U];
+    bytes_1._data[64U] = _S10;
+    float16_t _S11 = this_3[1U];
+    bytes_1._data[65U] = _S11;
+    float16_t _S12 = this_3[2U];
+    bytes_1._data[66U] = _S12;
+    float16_t _S13 = this_3[3U];
+    bytes_1._data[67U] = _S13;
+    float16_t _S14 = this_3[4U];
+    bytes_1._data[68U] = _S14;
+    float16_t _S15 = this_3[5U];
+    bytes_1._data[69U] = _S15;
+    float _S16 = -_S3;
+    float _S17 = -_S4;
+    float _S18 = -_S5;
+    float _S19 = -_S6;
+    float _S20 = -_S7;
+    float _S21 = -_S8;
+    float _S22 = -_S9;
+    seen_0._data[0U] = floatBitsToUint(-_S2);
+    seen_0._data[1U] = floatBitsToUint(_S16);
+    seen_0._data[2U] = floatBitsToUint(_S17);
+    seen_0._data[3U] = floatBitsToUint(_S18);
+    seen_0._data[4U] = floatBitsToUint(_S19);
+    seen_0._data[5U] = floatBitsToUint(_S20);
+    seen_0._data[6U] = floatBitsToUint(_S21);
+    seen_0._data[7U] = floatBitsToUint(_S22);
+    CoopVec_store_0(float[8](exp(_S2), exp(_S3), exp(_S4), exp(_S5), exp(_S6), exp(_S7), exp(_S8), exp(_S9)), 16);
+    int _S23 = int(_S2);
+    int _S24 = int(_S3);
+    int _S25 = int(_S4);
+    int _S26 = int(_S5);
+    int _S27 = int(_S6);
+    int _S28 = int(_S7);
+    int _S29 = int(_S8);
+    int _S30 = int(_S9);
+    int whole_0[8] = int[8](_S23, _S24, _S25, _S26, _S27, _S28, _S29, _S30);
+    int _S31 = _S24 - 3 * (_S24 / 3);
+    int _S32 = _S25 - 3 * (_S25 / 3);
+    int _S33 = _S26 - 3 * (_S26 / 3);
+    int _S34 = _S27 - 3 * (_S27 / 3);
+    int _S35 = _S28 - 3 * (_S28 / 3);
+    int _S36 = _S29 - 3 * (_S29 / 3);
+    int _S37 = _S30 - 3 * (_S30 / 3);
+    bytes_0._data[64U] = uint(_S23 - 3 * (_S23 / 3));
+    bytes_0._data[65U] = uint(_S31);
+    bytes_0._data[66U] = uint(_S32);
+    bytes_0._data[67U] = uint(_S33);
+    bytes_0._data[68U] = uint(_S34);
+    bytes_0._data[69U] = uint(_S35);
+    bytes_0._data[70U] = uint(_S36);
+    bytes_0._data[71U] = uint(_S37);
     float _S39;
-    if(lessThan_0(whole_0, _S38))
+    if(CoopVec_before_0(whole_0, _S38, false))
     {
         _S39 = layer_1.scale_0[gl_GlobalInvocationID.x & 7U];
     }
@@ -273,7 +209,7 @@ void main()
     list_0._data[0] = _S39;
     if(gl_GlobalInvocationID.x == 0U)
     {
-        float this_7[8] = float[8](tanh(x_1[0U]), tanh(x_1[1U]), tanh(x_1[2U]), tanh(x_1[3U]), tanh(x_1[4U]), tanh(x_1[5U]), tanh(x_1[6U]), tanh(x_1[7U]));
+        float this_4[8] = float[8](tanh(_S2), tanh(_S3), tanh(_S4), tanh(_S5), tanh(_S6), tanh(_S7), tanh(_S8), tanh(_S9));
         int i_2 = 0;
         for(;;)
         {
@@ -281,12 +217,12 @@ void main()
             {
                 break;
             }
-            shared_list_0[16U + uint(i_2)] = this_7[i_2];
+            shared_list_0[16U + uint(i_2)] = this_4[i_2];
             i_2 = i_2 + 1;
         }
     }
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
-    float result_0[8] = x24init_1();
+    float result_0[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     int i_3 = 0;
     for(;;)
     {
@@ -298,6 +234,6 @@ void main()
         i_3 = i_3 + 1;
     }
     list_0._data[1] = result_0[3];
-    float table_0[8] = x24init_2(Tuplex3Cfloatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx2Cx20floatx3E_0(1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0));
+    float table_0[8] = CoopVec_x24init_1(Tuple_1(1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0));
     list_0._data[2] = table_0[gl_GlobalInvocationID.x & 7U];
 }

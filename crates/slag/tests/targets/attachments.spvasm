@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 74
+; Bound: 65
 ; Schema: 0
                OpCapability Shader
                OpCapability InputAttachment
@@ -12,9 +12,6 @@
                OpName %read "read"
                OpName %scale "scale"
                OpName %albedo "albedo"
-               OpName %Load "Load"
-               OpName %location "location"
-               OpName %tints "tints"
                OpName %both "both"
                OpName %more "more"
                OpName %depths "depths"
@@ -24,12 +21,11 @@
                OpName %uv_0 "uv"
                OpName %ids "ids"
                OpName %id "id"
+               OpName %tints "tints"
                OpName %entryPointParam_resolve "entryPointParam_resolve"
                OpDecorate %albedo Binding 2
                OpDecorate %albedo DescriptorSet 0
                OpDecorate %albedo InputAttachmentIndex 1
-               OpDecorate %tints Binding 3
-               OpDecorate %tints DescriptorSet 0
                OpDecorate %depths Binding 1
                OpDecorate %depths DescriptorSet 0
                OpDecorate %depths InputAttachmentIndex 2
@@ -38,86 +34,77 @@
                OpDecorate %ids Binding 0
                OpDecorate %ids DescriptorSet 0
                OpDecorate %ids InputAttachmentIndex 3
+               OpDecorate %tints Binding 3
+               OpDecorate %tints DescriptorSet 0
                OpDecorate %entryPointParam_resolve Location 0
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
-          %7 = OpTypeFunction %v3float %float
-         %10 = OpTypeImage %float SubpassData 2 0 0 2 Unknown
-%_ptr_UniformConstant_10 = OpTypePointer UniformConstant %10
-     %albedo = OpVariable %_ptr_UniformConstant_10 UniformConstant
+          %6 = OpTypeFunction %v3float %float
+          %9 = OpTypeImage %float SubpassData 2 0 0 2 Unknown
+%_ptr_UniformConstant_9 = OpTypePointer UniformConstant %9
+     %albedo = OpVariable %_ptr_UniformConstant_9 UniformConstant
         %int = OpTypeInt 32 1
       %v2int = OpTypeVector %int 2
-         %16 = OpConstantNull %v2int
+         %15 = OpConstantNull %v2int
     %v4float = OpTypeVector %float 4
-      %v3int = OpTypeVector %int 3
-         %23 = OpTypeFunction %v4float %v3int
-         %28 = OpTypeImage %float 2D 2 0 0 1 Unknown
-%_ptr_UniformConstant_28 = OpTypePointer UniformConstant %28
-      %tints = OpVariable %_ptr_UniformConstant_28 UniformConstant
     %v2float = OpTypeVector %float 2
-         %34 = OpTypeFunction %v2float %v2float
-     %depths = OpVariable %_ptr_UniformConstant_10 UniformConstant
+         %22 = OpTypeFunction %v2float %v2float
+     %depths = OpVariable %_ptr_UniformConstant_9 UniformConstant
        %void = OpTypeVoid
-         %44 = OpTypeFunction %void
+         %32 = OpTypeFunction %void
 %_ptr_Input_v4float = OpTypePointer Input %v4float
 %gl_FragCoord = OpVariable %_ptr_Input_v4float Input
 %_ptr_Input_v2float = OpTypePointer Input %v2float
          %uv = OpVariable %_ptr_Input_v2float Input
-         %52 = OpTypeImage %int SubpassData 2 0 0 2 Unknown
-%_ptr_UniformConstant_52 = OpTypePointer UniformConstant %52
-        %ids = OpVariable %_ptr_UniformConstant_52 UniformConstant
+         %40 = OpTypeImage %int SubpassData 2 0 0 2 Unknown
+%_ptr_UniformConstant_40 = OpTypePointer UniformConstant %40
+        %ids = OpVariable %_ptr_UniformConstant_40 UniformConstant
       %v4int = OpTypeVector %int 4
+         %54 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_54 = OpTypePointer UniformConstant %54
+      %tints = OpVariable %_ptr_UniformConstant_54 UniformConstant
 %_ptr_Output_v4float = OpTypePointer Output %v4float
 %entryPointParam_resolve = OpVariable %_ptr_Output_v4float Output
-       %read = OpFunction %v3float None %7
+       %read = OpFunction %v3float None %6
       %scale = OpFunctionParameter %float
-          %9 = OpLabel
-         %13 = OpLoad %10 %albedo
-         %18 = OpImageRead %v4float %13 %16
-         %19 = OpVectorShuffle %v3float %18 %18 0 1 2
-         %20 = OpCompositeConstruct %v3float %scale %scale %scale
-         %21 = OpFMul %v3float %19 %20
-               OpReturnValue %21
+          %8 = OpLabel
+         %12 = OpLoad %9 %albedo
+         %17 = OpImageRead %v4float %12 %15
+         %18 = OpVectorShuffle %v3float %17 %17 0 1 2
+         %19 = OpCompositeConstruct %v3float %scale %scale %scale
+         %20 = OpFMul %v3float %18 %19
+               OpReturnValue %20
                OpFunctionEnd
-       %Load = OpFunction %v4float None %23
-   %location = OpFunctionParameter %v3int
-         %25 = OpLabel
-         %26 = OpVectorShuffle %v2int %location %location 0 1
-         %27 = OpCompositeExtract %int %location 2
-         %31 = OpLoad %28 %tints
-         %32 = OpImageFetch %v4float %31 %26 Lod %27
-               OpReturnValue %32
-               OpFunctionEnd
-       %both = OpFunction %v2float None %34
+       %both = OpFunction %v2float None %22
        %more = OpFunctionParameter %v2float
-         %36 = OpLabel
-         %38 = OpLoad %10 %depths
-         %39 = OpImageRead %v4float %38 %16
-         %40 = OpCompositeExtract %float %39 0
-         %41 = OpCompositeConstruct %v2float %40 %40
-         %42 = OpFAdd %v2float %more %41
-               OpReturnValue %42
+         %24 = OpLabel
+         %26 = OpLoad %9 %depths
+         %27 = OpImageRead %v4float %26 %15
+         %28 = OpCompositeExtract %float %27 0
+         %29 = OpCompositeConstruct %v2float %28 %28
+         %30 = OpFAdd %v2float %more %29
+               OpReturnValue %30
                OpFunctionEnd
-    %resolve = OpFunction %void None %44
-         %45 = OpLabel
+    %resolve = OpFunction %void None %32
+         %33 = OpLabel
       %place = OpLoad %v4float %gl_FragCoord
        %uv_0 = OpLoad %v2float %uv
-         %55 = OpLoad %52 %ids
-         %id = OpImageRead %v4int %55 %16
-         %58 = OpCompositeExtract %float %uv_0 0
-         %59 = OpFunctionCall %v3float %read %58
-         %60 = OpCompositeExtract %int %id 1
-         %61 = OpConvertSToF %float %60
-         %62 = OpCompositeConstruct %v4float %59 %61
-         %63 = OpVectorShuffle %v2float %place %place 0 1
-         %64 = OpConvertFToS %v2int %63
-         %65 = OpCompositeExtract %int %id 0
-         %66 = OpCompositeConstruct %v3int %64 %65
-         %67 = OpFunctionCall %v4float %Load %66
-         %68 = OpFAdd %v4float %62 %67
-         %69 = OpFunctionCall %v2float %both %uv_0
-         %70 = OpVectorShuffle %v4float %69 %69 0 1 0 1
-         %71 = OpFAdd %v4float %68 %70
-               OpStore %entryPointParam_resolve %71
+         %43 = OpLoad %40 %ids
+         %id = OpImageRead %v4int %43 %15
+         %46 = OpCompositeExtract %float %uv_0 0
+         %47 = OpFunctionCall %v3float %read %46
+         %48 = OpCompositeExtract %int %id 1
+         %49 = OpConvertSToF %float %48
+         %50 = OpCompositeConstruct %v4float %47 %49
+         %51 = OpVectorShuffle %v2float %place %place 0 1
+         %52 = OpConvertFToS %v2int %51
+         %53 = OpCompositeExtract %int %id 0
+         %57 = OpLoad %54 %tints
+         %58 = OpImageFetch %v4float %57 %52 Lod %53
+         %59 = OpFAdd %v4float %50 %58
+         %60 = OpFunctionCall %v2float %both %uv_0
+         %61 = OpVectorShuffle %v4float %60 %60 0 1 0 1
+         %62 = OpFAdd %v4float %59 %61
+               OpStore %entryPointParam_resolve %62
                OpReturn
                OpFunctionEnd

@@ -9,34 +9,34 @@
                OpEntryPoint GLCompute %compute_main "compute_main" %gl_GlobalInvocationID %roots
                OpExecutionMode %compute_main LocalSize 1 1 1
                OpSource Slang 1
-               OpName %Point "Point"
-               OpMemberName %Point 0 "at"
-               OpMemberName %Point 1 "weight"
-               OpMemberName %Point 2 "turn"
+               OpName %Point_natural "Point_natural"
+               OpMemberName %Point_natural 0 "at"
+               OpMemberName %Point_natural 1 "weight"
+               OpMemberName %Point_natural 2 "turn"
                OpName %weight "weight"
                OpName %from "from"
                OpName %compute_main "compute_main"
                OpName %id "id"
-               OpName %Roots "Roots"
-               OpMemberName %Roots 0 "points"
-               OpMemberName %Roots 1 "colors"
+               OpName %Roots_std140 "Roots_std140"
+               OpMemberName %Roots_std140 0 "points"
+               OpMemberName %Roots_std140 1 "colors"
                OpName %roots "roots"
                OpName %p "p"
                OpName %p_0 "p"
                OpName %p_1 "p"
                OpName %color "color"
                OpDecorate %_arr_v3float_int_3 ArrayStride 12
-               OpMemberDecorate %Point 0 Offset 0
-               OpMemberDecorate %Point 1 Offset 12
-               OpMemberDecorate %Point 2 Offset 16
-               OpDecorate %_ptr_PhysicalStorageBuffer_Point ArrayStride 52
+               OpMemberDecorate %Point_natural 0 Offset 0
+               OpMemberDecorate %Point_natural 1 Offset 12
+               OpMemberDecorate %Point_natural 2 Offset 16
+               OpDecorate %_ptr_PhysicalStorageBuffer_Point_natural ArrayStride 52
                OpDecorate %from Aliased
                OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_ptr_PhysicalStorageBuffer_v4float ArrayStride 16
-               OpMemberDecorate %Roots 0 Offset 0
-               OpMemberDecorate %Roots 1 Offset 8
-               OpDecorate %Roots Block
+               OpMemberDecorate %Roots_std140 0 Offset 0
+               OpMemberDecorate %Roots_std140 1 Offset 8
+               OpDecorate %Roots_std140 Block
                OpDecorate %roots Binding 0
                OpDecorate %roots DescriptorSet 0
                OpDecorate %_ptr_PhysicalStorageBuffer_v3float ArrayStride 12
@@ -46,9 +46,9 @@
         %int = OpTypeInt 32 1
       %int_3 = OpConstant %int 3
 %_arr_v3float_int_3 = OpTypeArray %v3float %int_3
-      %Point = OpTypeStruct %v3float %float %_arr_v3float_int_3
-%_ptr_PhysicalStorageBuffer_Point = OpTypePointer PhysicalStorageBuffer %Point
-         %10 = OpTypeFunction %float %_ptr_PhysicalStorageBuffer_Point
+%Point_natural = OpTypeStruct %v3float %float %_arr_v3float_int_3
+%_ptr_PhysicalStorageBuffer_Point_natural = OpTypePointer PhysicalStorageBuffer %Point_natural
+         %10 = OpTypeFunction %float %_ptr_PhysicalStorageBuffer_Point_natural
       %int_1 = OpConstant %int 1
 %_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
        %void = OpTypeVoid
@@ -60,10 +60,10 @@
       %int_0 = OpConstant %int 0
     %v4float = OpTypeVector %float 4
 %_ptr_PhysicalStorageBuffer_v4float = OpTypePointer PhysicalStorageBuffer %v4float
-      %Roots = OpTypeStruct %_ptr_PhysicalStorageBuffer_Point %_ptr_PhysicalStorageBuffer_v4float
-%_ptr_Uniform_Roots = OpTypePointer Uniform %Roots
-      %roots = OpVariable %_ptr_Uniform_Roots Uniform
-%_ptr_Uniform__ptr_PhysicalStorageBuffer_Point = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Point
+%Roots_std140 = OpTypeStruct %_ptr_PhysicalStorageBuffer_Point_natural %_ptr_PhysicalStorageBuffer_v4float
+%_ptr_Uniform_Roots_std140 = OpTypePointer Uniform %Roots_std140
+      %roots = OpVariable %_ptr_Uniform_Roots_std140 Uniform
+%_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Point_natural
 %_ptr_PhysicalStorageBuffer_v3float = OpTypePointer PhysicalStorageBuffer %v3float
       %int_2 = OpConstant %int 2
 %_ptr_PhysicalStorageBuffer__arr_v3float_int_3 = OpTypePointer PhysicalStorageBuffer %_arr_v3float_int_3
@@ -72,7 +72,7 @@
      %uint_2 = OpConstant %uint 2
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_v4float
      %weight = OpFunction %float None %10
-       %from = OpFunctionParameter %_ptr_PhysicalStorageBuffer_Point
+       %from = OpFunctionParameter %_ptr_PhysicalStorageBuffer_Point_natural
          %12 = OpLabel
          %15 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %from %int_1
          %16 = OpLoad %float %15 Aligned 4
@@ -81,10 +81,10 @@
 %compute_main = OpFunction %void None %18
          %19 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-         %32 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point %roots %int_0
-         %33 = OpLoad %_ptr_PhysicalStorageBuffer_Point %32
+         %32 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
+         %33 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %32
          %34 = OpCompositeExtract %uint %id 0
-         %35 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Point %33 %34
+         %35 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Point_natural %33 %34
          %37 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %35 %int_0
           %p = OpLoad %v3float %37 Aligned 16
          %39 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %35 %int_1
@@ -96,12 +96,12 @@
          %49 = OpLoad %v3float %48 Aligned 4
          %51 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %43 %uint_2
          %52 = OpLoad %v3float %51 Aligned 8
-         %53 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point %roots %int_0
-         %54 = OpLoad %_ptr_PhysicalStorageBuffer_Point %53
+         %53 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
+         %54 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %53
          %55 = OpFunctionCall %float %weight %54
         %p_1 = OpFAdd %float %p_0 %55
-         %57 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point %roots %int_0
-         %58 = OpLoad %_ptr_PhysicalStorageBuffer_Point %57
+         %57 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
+         %58 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %57
          %59 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %58 %int_0
                OpStore %59 %p Aligned 32
          %60 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %58 %int_1

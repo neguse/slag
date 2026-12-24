@@ -3,7 +3,7 @@
 #include <metal_texture>
 using namespace metal;
 
-struct Item_0
+struct Item_natural_0
 {
     int count_0;
     packed_float3 place_0;
@@ -14,10 +14,10 @@ struct GlobalParams_0
 {
     packed_float3 device* places_0;
     array<packed_float3, int(2)> device* pairs_0;
-    Item_0 device* items_0;
+    Item_natural_0 device* items_0;
 };
 
-[[kernel]] void compute_main(uint3 id_0 [[thread_position_in_grid]], Item_0 device* buffer_0 [[buffer(1)]], float device* result_0 [[buffer(2)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
+[[kernel]] void compute_main(uint3 id_0 [[thread_position_in_grid]], Item_natural_0 device* buffer_0 [[buffer(1)]], float device* result_0 [[buffer(2)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
 {
     threadgroup array<int, int(16)> shared_0;
     result_0[int(0)] = float3(*(globalParams_0->places_0 + id_0.x)).y + float3((*(globalParams_0->pairs_0 + id_0.x))[int(1)]).z;

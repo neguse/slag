@@ -16,7 +16,7 @@ struct Seen_0
 
 struct pixelInput_0
 {
-    uint view_2 [[user(VIEW)]] [[flat]];
+    [[flat]] uint view_2 [[user(VIEW)]];
 };
 
 struct pixelOutput_0

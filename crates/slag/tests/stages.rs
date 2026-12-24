@@ -228,8 +228,8 @@ void run() { color = twice().xyxy; }";
     let slag::Code::Text(code) = &answer.outputs[0].code[0] else {
         panic!("{}", pages(&answer))
     };
-    assert!(code.contains("layout(location = 0) in vec2 uv_"), "{code}");
-    assert!(code.contains("layout(location = 0) out vec4 "), "{code}");
+    assert!(code.contains("layout(location = 0)\nin vec2 uv_"), "{code}");
+    assert!(code.contains("layout(location = 0)\nout vec4 "), "{code}");
     assert!(!code.contains("uniform"), "{code}");
 }
 

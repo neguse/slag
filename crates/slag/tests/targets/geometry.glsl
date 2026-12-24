@@ -5,18 +5,22 @@ layout(invocations = 2) in;
 layout(max_vertices = 6) out;
 layout(triangle_strip) out;
 
-layout(location = 0) in vec2 corners_uv_0[3];
+layout(location = 0)
+in vec2 corners_uv_0[3];
 
-layout(location = 1) in uint corners_id_0[3];
+layout(location = 1)
+in uint corners_id_0[3];
 
-layout(location = 0) out vec3 to_color_0;
+layout(location = 0)
+out vec3 to_color_0;
 
 struct GlobalParams_0
 {
     vec4 view_0[4];
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     vec4 view_0[4];
 } globalParams_0;
@@ -63,7 +67,8 @@ layout(lines_adjacency) in;
 layout(max_vertices = 1) out;
 layout(points) out;
 
-layout(location = 0) out vec3 to_color_0;
+layout(location = 0)
+out vec3 to_color_0;
 
 void main()
 {

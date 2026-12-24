@@ -241,7 +241,8 @@ impl Emitter<'_> {
             let fields: List<u32> = def.fields.iter().map(|f| e.type_id(f.ty)).collect();
             e.open_structs.pop();
             let id = e.w.declare_new(op::TypeStruct, None, &fields);
-            e.w.name(id, e.names.get(def.name));
+            let name = text!("{}{}", e.names.get(def.name), def.suffix());
+            e.w.name(id, &name);
             for (i, f) in def.fields.iter().enumerate() {
                 e.w.name_member(id, i as u32, e.names.get(f.name));
                 if let Some(o) = f.offset {

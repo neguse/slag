@@ -268,6 +268,8 @@ pub enum Inline {
     Never,
     /// Asked for by `[ForceInline]`, or needed because the function cannot exist on its own.
     Always,
+    /// It belongs to the library, so nobody misses it in the code of a target.
+    Small,
 }
 
 /// How many threads a group has in one direction.

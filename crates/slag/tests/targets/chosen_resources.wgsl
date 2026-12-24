@@ -16,50 +16,35 @@
 
 @binding(9) @group(0) var ground_sampler_0 : sampler;
 
-struct Item_0
+struct Item_std140_0
 {
     weights_0 : array<vec4<f32>, i32(2)>,
     count_0 : i32,
 };
 
-@binding(10) @group(0) var<uniform> day_0 : Item_0;
+@binding(10) @group(0) var<uniform> day_0 : Item_std140_0;
 
-@binding(11) @group(0) var<uniform> night_0 : Item_0;
+@binding(11) @group(0) var<uniform> night_0 : Item_std140_0;
 
-struct Item_1
+struct Item_std430_0
 {
     weights_1 : array<vec4<f32>, i32(2)>,
     count_1 : i32,
 };
 
-@binding(12) @group(0) var<storage, read_write> first_0 : array<Item_1>;
+@binding(12) @group(0) var<storage, read_write> first_0 : array<Item_std430_0>;
 
-@binding(13) @group(0) var<storage, read_write> second_0 : array<Item_1>;
+@binding(13) @group(0) var<storage, read_write> second_0 : array<Item_std430_0>;
 
 @binding(14) @group(0) var<storage, read_write> colors_0 : array<vec4<f32>>;
 
-struct GlobalParams_0
+struct GlobalParams_std140_0
 {
     kind_0 : i32,
     layer_0 : u32,
 };
 
-@binding(0) @group(0) var<uniform> globalParams_0 : GlobalParams_0;
-
-fn Load_0(location_0 : vec3<i32>) -> vec4<f32>
-{
-    return textureLoad(stone_0, location_0.xy, location_0.z);
-}
-
-fn Load_1(location_1 : vec3<i32>) -> vec4<f32>
-{
-    return textureLoad(grass_0, location_1.xy, location_1.z);
-}
-
-fn Load_2(this_0 : u32, location_2 : vec3<i32>) -> vec4<f32>
-{
-    return textureLoad(layers_0[this_0], location_2.xy, location_2.z);
-}
+@binding(0) @group(0) var<uniform> globalParams_0 : GlobalParams_std140_0;
 
 @compute
 @workgroup_size(4, 4, 1)
@@ -85,30 +70,27 @@ fn main(@builtin(global_invocation_id) id_0 : vec3<u32>)
     case u32(0) :
         {
             _S5 = true;
-            break;
         }
     case u32(1) :
         {
             _S5 = false;
             _S6 = globalParams_0.layer_0;
-            break;
         }
     default :
         {
             _S5 = false;
             _S6 = u32(2);
-            break;
         }
     }
-    var _S7 : vec3<i32> = vec3<i32>(vec2<i32>(id_0.xy), i32(0));
+    var _S7 : vec2<i32> = vec2<i32>(id_0.xy);
     var _S8 : vec4<f32>;
     if(_S5)
     {
-        _S8 = Load_1(_S7);
+        _S8 = textureLoad(grass_0, _S7, i32(0));
     }
     else
     {
-        _S8 = Load_2(_S6, _S7);
+        _S8 = textureLoad(layers_0[_S6], _S7, i32(0));
     }
     var _S9 : bool = true;
     var sum_1 : vec4<f32> = sum_0 + _S8;
@@ -119,15 +101,15 @@ fn main(@builtin(global_invocation_id) id_0 : vec3<u32>)
         {
             break;
         }
-        var _S10 : vec3<i32> = vec3<i32>(i_0, i32(0), i32(0));
+        var _S10 : vec2<i32> = vec2<i32>(i_0, i32(0));
         var _S11 : vec4<f32>;
         if(_S9)
         {
-            _S11 = Load_1(_S10);
+            _S11 = textureLoad(grass_0, _S10, i32(0));
         }
         else
         {
-            _S11 = Load_0(_S10);
+            _S11 = textureLoad(stone_0, _S10, i32(0));
         }
         _S9 = !_S9;
         sum_1 = sum_1 + _S11;

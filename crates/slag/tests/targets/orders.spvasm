@@ -13,9 +13,9 @@
                OpName %work "work"
                OpName %id "id"
                OpName %at "at"
-               OpName %Job "Job"
-               OpMemberName %Job 0 "kind"
-               OpMemberName %Job 1 "weight"
+               OpName %Job_std430 "Job_std430"
+               OpMemberName %Job_std430 0 "kind"
+               OpMemberName %Job_std430 1 "weight"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %jobs "jobs"
@@ -31,9 +31,9 @@
                OpName %entryPointParam_paint "entryPointParam_paint"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
-               OpMemberDecorate %Job 0 Offset 0
-               OpMemberDecorate %Job 1 Offset 4
-               OpDecorate %_runtimearr_Job ArrayStride 8
+               OpMemberDecorate %Job_std430 0 Offset 0
+               OpMemberDecorate %Job_std430 1 Offset 4
+               OpDecorate %_runtimearr_Job_std430 ArrayStride 8
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %jobs Binding 0
@@ -62,9 +62,9 @@
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
       %float = OpTypeFloat 32
-        %Job = OpTypeStruct %uint %float
-%_runtimearr_Job = OpTypeRuntimeArray %Job
-%RWStructuredBuffer = OpTypeStruct %_runtimearr_Job
+ %Job_std430 = OpTypeStruct %uint %float
+%_runtimearr_Job_std430 = OpTypeRuntimeArray %Job_std430
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Job_std430
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
        %jobs = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
       %int_1 = OpConstant %int 1

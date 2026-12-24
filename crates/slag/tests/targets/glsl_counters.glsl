@@ -3,12 +3,12 @@
 
 shared uint most_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_uint_0
+layout(std430, binding = 1) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } first_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_uint_1
+layout(std430, binding = 2) buffer StructuredBuffer_uint_t_1
 {
     uint _data[];
 } other_0;

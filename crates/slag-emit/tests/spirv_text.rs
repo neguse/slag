@@ -14,7 +14,7 @@ fn both_forms_are_those_of_spirv_dis() {
     let raw = TextOptions {
         friendly_names: false,
         header: true,
-        sections: false,
+        comments: false,
     };
     assert!(*disassemble(&words, raw).unwrap() == *RAW);
     assert!(*disassemble(&words, TextOptions::default()).unwrap() == *FRIENDLY);
@@ -27,7 +27,7 @@ fn raw_ids_and_no_header() {
     let raw = TextOptions {
         friendly_names: false,
         header: false,
-        sections: false,
+        comments: false,
     };
     assert_eq!(
         &*disassemble(&words, raw).unwrap(),
@@ -45,7 +45,7 @@ fn sections_have_headings() {
     let source = "OpCapability Shader\nOpName %1 \"f\"\nOpDecorate %4 Location 0\n%2 = OpTypeVoid\n%3 = OpTypeFunction %2\n%1 = OpFunction %2 None %3\n%5 = OpLabel\nOpReturn\nOpFunctionEnd\n";
     let options = TextOptions {
         header: false,
-        sections: true,
+        comments: true,
         ..TextOptions::default()
     };
     let text = disassemble(&assemble(source, (1, 0)).unwrap(), options).unwrap();

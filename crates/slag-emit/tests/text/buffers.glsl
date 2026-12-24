@@ -14,7 +14,8 @@ struct Cb_0
     vec2 last_0;
 };
 
-layout(std140, binding = 0) uniform block_Cb_0
+layout(binding = 0)
+layout(std140) uniform block_Cb_0
 {
     float weights_0[4];
     Inner_0 inner_0;
@@ -30,12 +31,12 @@ struct Item_0
     vec2 uv_0;
 };
 
-layout(std430, binding = 1) buffer StructuredBuffer_Item_0
+layout(std430, binding = 1) buffer StructuredBuffer_Item_t_0
 {
     Item_0 _data[];
 } items_0;
 
-layout(std430, binding = 2) readonly buffer StructuredBuffer_uint_0
+layout(std430, binding = 2) readonly buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } reads_0;
@@ -50,7 +51,8 @@ struct Push_0
     vec4 offset_0;
 };
 
-layout(std430, push_constant) uniform block_Push_0
+layout(push_constant)
+layout(std430) uniform block_Push_0
 {
     vec4 offset_0;
 } push_0;

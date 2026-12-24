@@ -1,40 +1,40 @@
 requires immediate_address_space;
 
-struct Inner_0
+struct Inner_std140_0
 {
     a_0 : vec3<f32>,
 };
 
-struct Cb_0
+struct Cb_std140_0
 {
     weights_0 : array<vec4<f32>, i32(4)>,
-    inner_0 : Inner_0,
+    inner_0 : Inner_std140_0,
     tint_0 : vec3<f32>,
     flag_0 : u32,
     last_0 : vec2<f32>,
 };
 
-@binding(0) @group(0) var<uniform> cb_0 : Cb_0;
+@binding(0) @group(0) var<uniform> cb_0 : Cb_std140_0;
 
-struct Item_0
+struct Item_std430_0
 {
     pos_0 : vec3<f32>,
     id_0 : u32,
     uv_0 : vec2<f32>,
 };
 
-@binding(1) @group(0) var<storage, read_write> items_0 : array<Item_0>;
+@binding(1) @group(0) var<storage, read_write> items_0 : array<Item_std430_0>;
 
 @binding(2) @group(0) var<storage, read> reads_0 : array<u32>;
 
 @binding(3) @group(0) var<storage, read_write> raw_0 : array<u32>;
 
-struct Push_0
+struct Push_std430_0
 {
     offset_0 : vec4<f32>,
 };
 
-var<immediate> push_0 : Push_0;
+var<immediate> push_0 : Push_std430_0;
 
 fn weight_0(i_0 : i32) -> f32
 {
@@ -51,7 +51,7 @@ fn main_cs(@builtin(global_invocation_id) dispatchThreadID_0 : vec3<u32>)
     var _S3 : u32 = reads_0[_S2];
     items_0[_S2].id_0 = _S3;
     items_0[_S2 + u32(1)] = items_0[_S2];
-    items_0[_S2 + u32(2)] = Item_0(vec3<f32>(1.0f, 2.0f, 3.0f), _S3, vec2<f32>(0.0f));
+    items_0[_S2 + u32(2)] = Item_std430_0(vec3<f32>(1.0f, 2.0f, 3.0f), _S3, vec2<f32>(0.0f));
     var _S4 : u32 = raw_0[u32(4)];
     var _S5 : vec3<f32> = vec3<f32>(bitcast<f32>(raw_0[u32(8)]), bitcast<f32>(raw_0[u32(9)]), bitcast<f32>(raw_0[u32(10)])) + vec3<f32>(bitcast<f32>(raw_0[_S4 / u32(4)]));
     raw_0[u32(12)] = bitcast<u32>(_S5.x);

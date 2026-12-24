@@ -448,7 +448,8 @@ impl Emitter<'_> {
         if x.is_infinite() {
             let one = literal::float(self.lang, s, if x > 0.0 { 1.0 } else { -1.0 });
             let zero = literal::float(self.lang, s, 0.0);
-            return Expr::new(text!("{} / {}", one.text, zero.text), Prec::Multiplicative);
+            // It is one number for whoever reads the code, so nothing around it can tear it apart.
+            return Expr::atom(text!("({} / {})", one.text, zero.text));
         }
         // The bits are kept, because `0.0 / 0.0` gives a NaN with another sign on some machines.
         let t = match (self.lang, s) {

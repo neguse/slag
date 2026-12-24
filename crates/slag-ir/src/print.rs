@@ -151,6 +151,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 for (_, f) in flags.iter().filter(|(on, _)| *on) {
                     let _ = write!(s, ", {f}");
                 }
+                if t.samples != 0 {
+                    let _ = write!(s, ", samples {}", t.samples);
+                }
                 if t.access != Access::Read {
                     let _ = write!(s, ", {}", t.access.name());
                 }
@@ -586,6 +589,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
         self.put(match f.inline {
             Inline::Free => "",
             Inline::Never => " noinline",
+            Inline::Small => " small",
             Inline::Always => " inline",
         });
         self.put(" {\n");

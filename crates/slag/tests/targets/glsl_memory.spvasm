@@ -10,23 +10,23 @@
                OpSource Slang 1
                OpName %main "main"
                OpName %source "source"
-               OpName %SLANG_ParameterGroup_Flags "SLANG_ParameterGroup_Flags"
-               OpMemberName %SLANG_ParameterGroup_Flags 0 "ready"
+               OpName %SLANG_ParameterGroup_Flags_std430 "SLANG_ParameterGroup_Flags_std430"
+               OpMemberName %SLANG_ParameterGroup_Flags_std430 0 "ready"
                OpName %flags "flags"
                OpName %read "read"
                OpName %shown "shown"
-               OpName %SLANG_ParameterGroup_Shared "SLANG_ParameterGroup_Shared"
-               OpMemberName %SLANG_ParameterGroup_Shared 0 "count"
-               OpMemberName %SLANG_ParameterGroup_Shared 1 "total"
-               OpMemberName %SLANG_ParameterGroup_Shared 2 "last"
-               OpMemberName %SLANG_ParameterGroup_Shared 3 "items"
+               OpName %SLANG_ParameterGroup_Shared_std430 "SLANG_ParameterGroup_Shared_std430"
+               OpMemberName %SLANG_ParameterGroup_Shared_std430 0 "count"
+               OpMemberName %SLANG_ParameterGroup_Shared_std430 1 "total"
+               OpMemberName %SLANG_ParameterGroup_Shared_std430 2 "last"
+               OpMemberName %SLANG_ParameterGroup_Shared_std430 3 "items"
                OpName %parts "parts"
                OpDecorate %source Binding 1
                OpDecorate %source DescriptorSet 0
                OpDecorate %source Restrict
                OpDecorate %source NonWritable
-               OpMemberDecorate %SLANG_ParameterGroup_Flags 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_Flags Block
+               OpMemberDecorate %SLANG_ParameterGroup_Flags_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Flags_std430 Block
                OpDecorate %flags Binding 2
                OpDecorate %flags DescriptorSet 0
                OpDecorate %flags Coherent
@@ -36,17 +36,17 @@
                OpDecorate %shown Coherent
                OpDecorate %shown Volatile
                OpDecorate %_runtimearr_uint ArrayStride 4
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 0 Coherent
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 1 Offset 4
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 1 Restrict
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 2 Offset 8
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 2 Coherent
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 2 Volatile
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 2 NonReadable
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 3 Offset 12
-               OpMemberDecorate %SLANG_ParameterGroup_Shared 3 NonWritable
-               OpDecorate %SLANG_ParameterGroup_Shared Block
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 0 Coherent
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 1 Offset 4
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 1 Restrict
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 2 Offset 8
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 2 Coherent
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 2 Volatile
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 2 NonReadable
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 3 Offset 12
+               OpMemberDecorate %SLANG_ParameterGroup_Shared_std430 3 NonWritable
+               OpDecorate %SLANG_ParameterGroup_Shared_std430 Block
                OpDecorate %parts Binding 3
                OpDecorate %parts DescriptorSet 0
                OpDecorate %parts Coherent
@@ -61,15 +61,15 @@
       %int_0 = OpConstant %int 0
          %13 = OpConstantComposite %v2int %int_0 %int_0
      %v4uint = OpTypeVector %uint 4
-%SLANG_ParameterGroup_Flags = OpTypeStruct %uint
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Flags = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Flags
-      %flags = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Flags StorageBuffer
+%SLANG_ParameterGroup_Flags_std430 = OpTypeStruct %uint
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Flags_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Flags_std430
+      %flags = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Flags_std430 StorageBuffer
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
       %shown = OpVariable %_ptr_UniformConstant_6 UniformConstant
 %_runtimearr_uint = OpTypeRuntimeArray %uint
-%SLANG_ParameterGroup_Shared = OpTypeStruct %uint %uint %uint %_runtimearr_uint
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Shared = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Shared
-      %parts = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Shared StorageBuffer
+%SLANG_ParameterGroup_Shared_std430 = OpTypeStruct %uint %uint %uint %_runtimearr_uint
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Shared_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Shared_std430
+      %parts = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Shared_std430 StorageBuffer
       %int_1 = OpConstant %int 1
       %int_3 = OpConstant %int 3
       %int_2 = OpConstant %int 2

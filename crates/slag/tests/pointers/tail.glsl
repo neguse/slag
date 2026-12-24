@@ -5,7 +5,7 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
 #extension GL_EXT_shader_8bit_storage : require
 
-layout(std430, binding = 1) buffer StructuredBuffer_uint_0
+layout(std430, binding = 1) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } result_0;
@@ -28,7 +28,8 @@ struct GlobalParams_0
     BufferPointer_Packed_0 bytes_0;
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     BufferPointer_Mesh_0 mesh_0;
     BufferPointer_Packed_0 bytes_0;

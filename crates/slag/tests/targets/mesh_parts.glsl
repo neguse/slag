@@ -11,15 +11,20 @@ layout(max_vertices = 3) out;
 layout(max_primitives = 1) out;
 layout(triangles) out;
 
-layout(location = 0) out vec2 corners_rows_0_0[3];
+layout(location = 0)
+out vec2 corners_rows_0_0[3];
 
-layout(location = 1) out vec2 corners_rows_1_0[3];
+layout(location = 1)
+out vec2 corners_rows_1_0[3];
 
-layout(location = 2) out vec2 corners_rows_2_0[3];
+layout(location = 2)
+out vec2 corners_rows_2_0[3];
 
-layout(location = 3) out vec3 corners_columns_0_0[3];
+layout(location = 3)
+out vec3 corners_columns_0_0[3];
 
-layout(location = 4) out vec3 corners_columns_1_0[3];
+layout(location = 4)
+out vec3 corners_columns_1_0[3];
 
 layout(local_size_x = 3, local_size_y = 1, local_size_z = 1) in;
 void main()

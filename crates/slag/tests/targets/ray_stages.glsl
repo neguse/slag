@@ -10,16 +10,20 @@ struct Payload_0
 layout(location = 0) rayPayloadEXT
 Payload_0 payload_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(rgba32f, binding = 1) uniform writeonly image2D image_0;
+layout(rgba32f)
+layout(binding = 1)
+uniform writeonly image2D image_0;
 
 struct EntryPointParams_0
 {
     vec3 eye_0;
 };
 
-layout(std430, shaderRecordEXT) buffer block_EntryPointParams_0
+layout(shaderRecordEXT)
+layout(std430) buffer block_EntryPointParams_0
 {
     vec3 eye_0;
 } entryPointParams_0;
@@ -88,16 +92,12 @@ struct Hit_0
 hitAttributeEXT
 Hit_0 hit_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
 mat3x3 _cut_0(mat3x4 value_0)
 {
     return mat3x3(vec3(value_0[0].x, value_0[0].y, value_0[0].z), vec3(value_0[1].x, value_0[1].y, value_0[1].z), vec3(value_0[2].x, value_0[2].y, value_0[2].z));
-}
-
-mat3x3 x24init_0(mat3x4 value_1)
-{
-    return _cut_0(value_1);
 }
 
 vec4 follow_0(vec3 from_0, vec3 to_0, uint depth_1)
@@ -111,7 +111,7 @@ vec4 follow_0(vec3 from_0, vec3 to_0, uint depth_1)
 void main()
 {
     vec3 at_1 = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT * gl_RayTmaxEXT;
-    vec3 normal_1 = hit_0.normal_0 * x24init_0(transpose(gl_ObjectToWorldEXT));
+    vec3 normal_1 = hit_0.normal_0 * _cut_0(transpose(gl_ObjectToWorldEXT));
     uint _S2 = uint(gl_InstanceCustomIndexEXT);
     data_0 = Light_0(at_1, vec3(0.0));
     executeCallableEXT(_S2, 0);
@@ -153,7 +153,7 @@ void main()
     {
         ignoreIntersectionEXT;
     }
-    if(gl_HitKindEXT == 255U || (gl_IncomingRayFlagsEXT & 1U) != 0U)
+    if((gl_HitKindEXT == 255U) || ((gl_IncomingRayFlagsEXT & 1U) != 0U))
     {
         terminateRayEXT;
     }
@@ -177,7 +177,7 @@ struct Sphere_0
     float radius_0;
 };
 
-layout(std430, binding = 2) readonly buffer StructuredBuffer_Sphere_0
+layout(std430, binding = 2) readonly buffer StructuredBuffer_Sphere_t_0
 {
     Sphere_0 _data[];
 } spheres_0;
@@ -188,7 +188,8 @@ struct Sphere_1
     float radius_1;
 };
 
-layout(std140, shaderRecordEXT) buffer block_Sphere_0
+layout(shaderRecordEXT)
+layout(std140) buffer block_Sphere_0
 {
     vec3 center_1;
     float radius_1;
@@ -233,7 +234,8 @@ struct Sphere_0
     float radius_0;
 };
 
-layout(std140, shaderRecordEXT) buffer block_Sphere_0
+layout(shaderRecordEXT)
+layout(std140) buffer block_Sphere_0
 {
     vec3 center_0;
     float radius_0;

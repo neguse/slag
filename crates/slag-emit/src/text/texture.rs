@@ -167,7 +167,10 @@ impl Emitter<'_> {
                     Some(n) => text!("{} ", n.name()),
                     None => Text::new(),
                 };
-                text!("{access}{shape}{ms}{array}<{norm}{elem}>")
+                match t.samples {
+                    0 => text!("{access}{shape}{ms}{array}<{norm}{elem}>"),
+                    n => text!("{access}{shape}{ms}{array}<{norm}{elem}, {n}>"),
+                }
             }
             _ if t.shape == TexShape::Subpass => {
                 text!("{}{}", self.prefix_glsl(s), shape_glsl(t))

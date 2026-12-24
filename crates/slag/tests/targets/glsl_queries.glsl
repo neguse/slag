@@ -1,7 +1,8 @@
 #version 460
 #extension GL_EXT_ray_query : require
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
 layout(std430, binding = 1) buffer block_SLANG_ParameterGroup_B_0
 {

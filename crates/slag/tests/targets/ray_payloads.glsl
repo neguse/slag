@@ -44,9 +44,10 @@ struct Said_0
 layout(location = 4) rayPayloadEXT
 Said_0 payload_4;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;
@@ -138,7 +139,7 @@ struct DummyRayPayload_0
 rayPayloadInEXT
 DummyRayPayload_0 nothing_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;
@@ -151,7 +152,7 @@ void main()
 #version 460
 #extension GL_EXT_ray_tracing : require
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;
@@ -185,7 +186,7 @@ void main()
 hitAttributeEXT
 vec2 at_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;

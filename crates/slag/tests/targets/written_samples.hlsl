@@ -2,7 +2,7 @@ RWTexture2DMS<float4> image_0 : register(u0);
 
 RWTexture2DMSArray<uint> numbers_0 : register(u1);
 
-RWTexture2DMS<float2> pairs_0 : register(u2);
+RWTexture2DMS<float2, 4> pairs_0 : register(u2);
 
 [shader("compute")]
 [numthreads(1, 1, 1)]

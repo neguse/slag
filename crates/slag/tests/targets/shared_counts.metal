@@ -23,7 +23,7 @@ struct Histogram_1
     int i_1 = int(i_0);
     atomic_fetch_add_explicit((atomic_int threadgroup*)&hits_0, int(1), memory_order_relaxed);
     atomic_fetch_add_explicit((atomic_int threadgroup*)&hits_0, int(1), memory_order_relaxed);
-    atomic_fetch_or_explicit((atomic_int threadgroup*)&bits_0[i_1 / int(32) % int(4)], int(1) << i_1 % int(32), memory_order_relaxed);
+    atomic_fetch_or_explicit((atomic_int threadgroup*)&bits_0[i_1 / int(32) % int(4)], int(1) << (i_1 % int(32)), memory_order_relaxed);
     int lane_0 = i_1 % int(8);
     atomic_fetch_add_explicit((atomic_int threadgroup*)&sums_0.total_0, int(1), memory_order_relaxed);
     atomic_fetch_add_explicit((atomic_int threadgroup*)&sums_0.lanes_0[lane_0], int(1), memory_order_relaxed);

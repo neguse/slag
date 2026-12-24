@@ -6,7 +6,7 @@ using namespace metal;
 struct pixelInput_0
 {
     float2 uv_0 [[user(TEXCOORD)]];
-    uint i_0 [[user(IDX)]] [[flat]];
+    [[flat]] uint i_0 [[user(IDX)]];
 };
 
 struct ms_item_0

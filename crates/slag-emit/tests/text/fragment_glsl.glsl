@@ -1,18 +1,25 @@
 #version 450
 
-layout(binding = 0, set = 1) uniform texture2D albedo_0;
+layout(binding = 0, set = 1)
+uniform texture2D albedo_0;
 
-layout(binding = 1, set = 2) uniform sampler linear_0;
+layout(binding = 1, set = 2)
+uniform sampler linear_0;
 
-layout(location = 0) in vec2 uv_0;
+layout(location = 0)
+in vec2 uv_0;
 
-layout(location = 1) noperspective centroid in float light_0;
+noperspective centroid layout(location = 1)
+in float light_0;
 
-layout(location = 2) flat in uint id_0;
+flat layout(location = 2)
+in uint id_0;
 
-layout(location = 0) out vec4 color_0;
+layout(location = 0)
+out vec4 color_0;
 
-layout(location = 1) out vec2 glow_0;
+layout(location = 1)
+out vec2 glow_0;
 
 void main()
 {

@@ -15,8 +15,9 @@ pub struct TextOptions {
     pub friendly_names: bool,
     /// The comment lines at the start. Without them the text is that of `--no-header`.
     pub header: bool,
-    /// An empty line and the name of the section where one starts, as with `--comment`. The other comments of that option are left out.
-    pub sections: bool,
+    /// An empty line and the name of the section where one starts, and the decorations of a result behind it, as with `--comment`.
+    /// The comments are not in one column, and the numbers of ids are left out.
+    pub comments: bool,
 }
 
 impl Default for TextOptions {
@@ -24,7 +25,7 @@ impl Default for TextOptions {
         TextOptions {
             friendly_names: true,
             header: true,
-            sections: false,
+            comments: false,
         }
     }
 }
@@ -41,6 +42,22 @@ pub fn disassemble(words: &[u32], options: TextOptions) -> Result<Text, Text> {
             names.see(&i);
         }
     }
+    let mut decorations: Map<u32, Text> = Map::new();
+    if options.comments {
+        let mut r = Reader::new(words)?;
+        while let Some(i) = r.next()? {
+            if !matches!(i.op, op::Decorate | op::DecorateId) {
+                continue;
+            }
+            let said = decorations.get_or_insert_with(i.words[1], Text::new);
+            let mut before = if said.is_empty() { " ; " } else { ", " };
+            for o in &i.operands[1..] {
+                said.push_str(before);
+                operand(&i, o, &names, said);
+                before = " ";
+            }
+        }
+    }
     let mut r = Reader::new(words)?;
     let mut out = Text::new();
     if options.header {
@@ -48,7 +65,7 @@ pub fn disassemble(words: &[u32], options: TextOptions) -> Result<Text, Text> {
     }
     let mut section = "";
     while let Some(i) = r.next()? {
-        if options.sections {
+        if options.comments {
             begin_section(&i, &names, &mut section, &mut out);
         }
         let start = out.len();
@@ -68,6 +85,10 @@ pub fn disassemble(words: &[u32], options: TextOptions) -> Result<Text, Text> {
         for o in i.operands.iter().filter(|o| o.kind != kind::IdResult) {
             out.push(' ');
             operand(&i, o, &names, &mut out);
+        }
+        // Whoever reads what is done with an id wants to know this too, and the decorations are far away.
+        if let Some(said) = decorations.get(&i.result) {
+            out.push_str(said);
         }
         out.push('\n');
     }

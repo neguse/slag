@@ -18,9 +18,9 @@
                OpName %other "other"
                OpName %n "n"
                OpName %most "most"
-               OpName %SLANG_ParameterGroup_Results "SLANG_ParameterGroup_Results"
-               OpMemberName %SLANG_ParameterGroup_Results 0 "total"
-               OpMemberName %SLANG_ParameterGroup_Results 1 "cells"
+               OpName %SLANG_ParameterGroup_Results_std430 "SLANG_ParameterGroup_Results_std430"
+               OpMemberName %SLANG_ParameterGroup_Results_std430 0 "total"
+               OpMemberName %SLANG_ParameterGroup_Results_std430 1 "cells"
                OpName %results "results"
                OpName %by "by"
                OpDecorate %_runtimearr_uint ArrayStride 4
@@ -31,9 +31,9 @@
                OpDecorate %gl_LocalInvocationIndex_0 BuiltIn LocalInvocationIndex
                OpDecorate %other Binding 2
                OpDecorate %other DescriptorSet 0
-               OpMemberDecorate %SLANG_ParameterGroup_Results 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Results 1 Offset 4
-               OpDecorate %SLANG_ParameterGroup_Results Block
+               OpMemberDecorate %SLANG_ParameterGroup_Results_std430 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Results_std430 1 Offset 4
+               OpDecorate %SLANG_ParameterGroup_Results_std430 Block
                OpDecorate %results Binding 0
                OpDecorate %results DescriptorSet 0
        %uint = OpTypeInt 32 0
@@ -58,9 +58,9 @@
        %bool = OpTypeBool
 %_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
        %most = OpVariable %_ptr_Workgroup_uint Workgroup
-%SLANG_ParameterGroup_Results = OpTypeStruct %uint %_runtimearr_uint
-%_ptr_StorageBuffer_SLANG_ParameterGroup_Results = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Results
-    %results = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Results StorageBuffer
+%SLANG_ParameterGroup_Results_std430 = OpTypeStruct %uint %_runtimearr_uint
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Results_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Results_std430
+    %results = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Results_std430 StorageBuffer
       %int_1 = OpConstant %int 1
      %uint_2 = OpConstant %uint 2
    %uint_264 = OpConstant %uint 264

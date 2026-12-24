@@ -765,9 +765,19 @@ impl<'a> Emitter<'a> {
             }
             self.constant(c)
         });
-        Slot::Variable {
-            id: self.new_variable(class, ty, init, self.names.get(g.name)),
-            class,
+        let id = self.new_variable(class, ty, init, self.names.get(g.name));
+        self.note_address(id, g.ty);
+        Slot::Variable { id, class }
+    }
+    /// Says that an address in a variable may be the same as another one.
+    ///
+    /// The rules of SPIR-V ask for this or for the opposite at every variable that holds addresses.
+    pub fn note_address(&mut self, variable: u32, mut t: TypeId) {
+        while let Type::Array { elem, .. } = self.m.ty(t) {
+            t = elem;
+        }
+        if matches!(self.m.ty(t), Type::Ptr { space, .. } if space == Space::Device) {
+            self.w.decorate(variable, decoration::AliasedPointer, &[]);
         }
     }
     pub fn new_variable(&mut self, class: u32, ty: u32, init: Option<u32>, name: &str) -> u32 {

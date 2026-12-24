@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 147
+; Bound: 142
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -22,68 +22,67 @@
                OpName %towards "towards"
                OpName %this_0 "this"
                OpName %amount "amount"
-               OpName %get "get"
-               OpName %location "location"
-               OpName %Shadow_depths "Shadow.depths"
                OpName %main "main"
                OpName %id "id"
-               OpName %Clock_0 "Clock"
-               OpMemberName %Clock_0 0 "time"
-               OpMemberName %Clock_0 1 "speed"
-               OpName %SLANG_ParameterGroup_Frame_0 "SLANG_ParameterGroup_Frame"
-               OpMemberName %SLANG_ParameterGroup_Frame_0 0 "view"
-               OpMemberName %SLANG_ParameterGroup_Frame_0 1 "clock"
+               OpName %Clock_std140 "Clock_std140"
+               OpMemberName %Clock_std140 0 "time"
+               OpMemberName %Clock_std140 1 "speed"
+               OpName %SLANG_ParameterGroup_Frame_std140 "SLANG_ParameterGroup_Frame_std140"
+               OpMemberName %SLANG_ParameterGroup_Frame_std140 0 "view"
+               OpMemberName %SLANG_ParameterGroup_Frame_std140 1 "clock"
                OpName %Frame "Frame"
-               OpName %SLANG_ParameterGroup_Table "SLANG_ParameterGroup_Table"
-               OpMemberName %SLANG_ParameterGroup_Table 0 "rows"
-               OpMemberName %SLANG_ParameterGroup_Table 1 "count"
+               OpName %SLANG_ParameterGroup_Table_std140 "SLANG_ParameterGroup_Table_std140"
+               OpMemberName %SLANG_ParameterGroup_Table_std140 0 "rows"
+               OpMemberName %SLANG_ParameterGroup_Table_std140 1 "count"
                OpName %Table "Table"
                OpName %v "v"
-               OpName %SLANG_ParameterGroup_Light_0 "SLANG_ParameterGroup_Light"
-               OpMemberName %SLANG_ParameterGroup_Light_0 0 "direction"
-               OpMemberName %SLANG_ParameterGroup_Light_0 1 "power"
+               OpName %SLANG_ParameterGroup_Light_std140 "SLANG_ParameterGroup_Light_std140"
+               OpMemberName %SLANG_ParameterGroup_Light_std140 0 "direction"
+               OpMemberName %SLANG_ParameterGroup_Light_std140 1 "power"
                OpName %light "light"
-               OpName %Entry "Entry"
-               OpMemberName %Entry 0 "color"
-               OpMemberName %Entry 1 "weight"
+               OpName %Entry_std140 "Entry_std140"
+               OpMemberName %Entry_std140 0 "color"
+               OpMemberName %Entry_std140 1 "weight"
                OpName %entry "entry"
-               OpName %SLANG_ParameterGroup_Shadow "SLANG_ParameterGroup_Shadow"
-               OpMemberName %SLANG_ParameterGroup_Shadow 0 "bias"
+               OpName %SLANG_ParameterGroup_Shadow_std140 "SLANG_ParameterGroup_Shadow_std140"
+               OpMemberName %SLANG_ParameterGroup_Shadow_std140 0 "bias"
                OpName %Shadow "Shadow"
+               OpName %location "location"
+               OpName %Shadow_depths "Shadow.depths"
                OpName %v_0 "v"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %result "result"
-               OpDecorate %Shadow_depths Binding 6
-               OpDecorate %Shadow_depths DescriptorSet 0
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_arr_v4float_int_4 ArrayStride 16
-               OpMemberDecorate %Clock_0 0 Offset 0
-               OpMemberDecorate %Clock_0 1 Offset 4
-               OpMemberDecorate %SLANG_ParameterGroup_Frame_0 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Frame_0 1 Offset 64
-               OpDecorate %SLANG_ParameterGroup_Frame_0 Block
+               OpMemberDecorate %Clock_std140 0 Offset 0
+               OpMemberDecorate %Clock_std140 1 Offset 4
+               OpMemberDecorate %SLANG_ParameterGroup_Frame_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Frame_std140 1 Offset 64
+               OpDecorate %SLANG_ParameterGroup_Frame_std140 Block
                OpDecorate %Frame Binding 0
                OpDecorate %Frame DescriptorSet 0
-               OpMemberDecorate %SLANG_ParameterGroup_Table 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Table 1 Offset 64
-               OpDecorate %SLANG_ParameterGroup_Table Block
+               OpMemberDecorate %SLANG_ParameterGroup_Table_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Table_std140 1 Offset 64
+               OpDecorate %SLANG_ParameterGroup_Table_std140 Block
                OpDecorate %Table Binding 1
                OpDecorate %Table DescriptorSet 0
-               OpMemberDecorate %SLANG_ParameterGroup_Light_0 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Light_0 1 Offset 12
-               OpDecorate %SLANG_ParameterGroup_Light_0 Block
+               OpMemberDecorate %SLANG_ParameterGroup_Light_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Light_std140 1 Offset 12
+               OpDecorate %SLANG_ParameterGroup_Light_std140 Block
                OpDecorate %light Binding 3
                OpDecorate %light DescriptorSet 0
-               OpMemberDecorate %Entry 0 Offset 0
-               OpMemberDecorate %Entry 1 Offset 12
-               OpDecorate %Entry Block
+               OpMemberDecorate %Entry_std140 0 Offset 0
+               OpMemberDecorate %Entry_std140 1 Offset 12
+               OpDecorate %Entry_std140 Block
                OpDecorate %entry Binding 2
                OpDecorate %entry DescriptorSet 0
-               OpMemberDecorate %SLANG_ParameterGroup_Shadow 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_Shadow Block
+               OpMemberDecorate %SLANG_ParameterGroup_Shadow_std140 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Shadow_std140 Block
                OpDecorate %Shadow Binding 5
                OpDecorate %Shadow DescriptorSet 0
+               OpDecorate %Shadow_depths Binding 6
+               OpDecorate %Shadow_depths DescriptorSet 0
                OpDecorate %_runtimearr_v4float ArrayStride 16
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
@@ -94,153 +93,146 @@
 %mat4v4float = OpTypeMatrix %v4float 4
       %Clock = OpTypeStruct %float %float
 %SLANG_ParameterGroup_Frame = OpTypeStruct %mat4v4float %Clock
-         %10 = OpTypeFunction %float %SLANG_ParameterGroup_Frame
+          %9 = OpTypeFunction %float %SLANG_ParameterGroup_Frame
     %v3float = OpTypeVector %float 3
 %SLANG_ParameterGroup_Light = OpTypeStruct %v3float %float
-         %20 = OpTypeFunction %v3float %SLANG_ParameterGroup_Light %float
-       %uint = OpTypeInt 32 0
-     %v2uint = OpTypeVector %uint 2
-         %31 = OpTypeFunction %float %v2uint
-         %34 = OpTypeImage %float 2D 2 0 0 1 Unknown
-%_ptr_UniformConstant_34 = OpTypePointer UniformConstant %34
-%Shadow_depths = OpVariable %_ptr_UniformConstant_34 UniformConstant
-        %int = OpTypeInt 32 1
-      %int_0 = OpConstant %int 0
+         %19 = OpTypeFunction %v3float %SLANG_ParameterGroup_Light %float
        %void = OpTypeVoid
-         %43 = OpTypeFunction %void
+         %29 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
       %int_4 = OpConstant %int 4
 %_arr_v4float_int_4 = OpTypeArray %v4float %int_4
-    %Clock_0 = OpTypeStruct %float %float
-%SLANG_ParameterGroup_Frame_0 = OpTypeStruct %_arr_v4float_int_4 %Clock_0
-%_ptr_Uniform_SLANG_ParameterGroup_Frame_0 = OpTypePointer Uniform %SLANG_ParameterGroup_Frame_0
-      %Frame = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Frame_0 Uniform
+%Clock_std140 = OpTypeStruct %float %float
+%SLANG_ParameterGroup_Frame_std140 = OpTypeStruct %_arr_v4float_int_4 %Clock_std140
+%_ptr_Uniform_SLANG_ParameterGroup_Frame_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Frame_std140
+      %Frame = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Frame_std140 Uniform
 %_ptr_Uniform__arr_v4float_int_4 = OpTypePointer Uniform %_arr_v4float_int_4
      %uint_0 = OpConstant %uint 0
 %_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
      %uint_1 = OpConstant %uint 1
      %uint_2 = OpConstant %uint 2
      %uint_3 = OpConstant %uint 3
-%SLANG_ParameterGroup_Table = OpTypeStruct %_arr_v4float_int_4 %int
-%_ptr_Uniform_SLANG_ParameterGroup_Table = OpTypePointer Uniform %SLANG_ParameterGroup_Table
-      %Table = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Table Uniform
+%SLANG_ParameterGroup_Table_std140 = OpTypeStruct %_arr_v4float_int_4 %int
+%_ptr_Uniform_SLANG_ParameterGroup_Table_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Table_std140
+      %Table = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Table_std140 Uniform
      %uint_4 = OpConstant %uint 4
       %int_1 = OpConstant %int 1
-%_ptr_Uniform_Clock_0 = OpTypePointer Uniform %Clock_0
+%_ptr_Uniform_Clock_std140 = OpTypePointer Uniform %Clock_std140
 %_ptr_Uniform_float = OpTypePointer Uniform %float
-%SLANG_ParameterGroup_Light_0 = OpTypeStruct %v3float %float
-%_ptr_Uniform_SLANG_ParameterGroup_Light_0 = OpTypePointer Uniform %SLANG_ParameterGroup_Light_0
-      %light = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Light_0 Uniform
+%SLANG_ParameterGroup_Light_std140 = OpTypeStruct %v3float %float
+%_ptr_Uniform_SLANG_ParameterGroup_Light_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Light_std140
+      %light = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Light_std140 Uniform
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
     %float_2 = OpConstant %float 2
-      %Entry = OpTypeStruct %v3float %float
-%_ptr_Uniform_Entry = OpTypePointer Uniform %Entry
-      %entry = OpVariable %_ptr_Uniform_Entry Uniform
-%SLANG_ParameterGroup_Shadow = OpTypeStruct %float
-%_ptr_Uniform_SLANG_ParameterGroup_Shadow = OpTypePointer Uniform %SLANG_ParameterGroup_Shadow
-     %Shadow = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Shadow Uniform
+%Entry_std140 = OpTypeStruct %v3float %float
+%_ptr_Uniform_Entry_std140 = OpTypePointer Uniform %Entry_std140
+      %entry = OpVariable %_ptr_Uniform_Entry_std140 Uniform
+%SLANG_ParameterGroup_Shadow_std140 = OpTypeStruct %float
+%_ptr_Uniform_SLANG_ParameterGroup_Shadow_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Shadow_std140
+     %Shadow = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Shadow_std140 Uniform
+     %v2uint = OpTypeVector %uint 2
+        %122 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_122 = OpTypePointer UniformConstant %122
+%Shadow_depths = OpVariable %_ptr_UniformConstant_122 UniformConstant
 %_ptr_Uniform_int = OpTypePointer Uniform %int
 %_runtimearr_v4float = OpTypeRuntimeArray %v4float
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
      %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
-        %now = OpFunction %float None %10
+        %now = OpFunction %float None %9
        %this = OpFunctionParameter %SLANG_ParameterGroup_Frame
-         %12 = OpLabel
-         %13 = OpCompositeExtract %Clock %this 1
-         %14 = OpCompositeExtract %float %13 0
-         %15 = OpCompositeExtract %Clock %this 1
-         %16 = OpCompositeExtract %float %15 1
-         %17 = OpFMul %float %14 %16
-               OpReturnValue %17
+         %11 = OpLabel
+         %12 = OpCompositeExtract %Clock %this 1
+         %13 = OpCompositeExtract %float %12 0
+         %14 = OpCompositeExtract %Clock %this 1
+         %15 = OpCompositeExtract %float %14 1
+         %16 = OpFMul %float %13 %15
+               OpReturnValue %16
                OpFunctionEnd
-    %towards = OpFunction %v3float None %20
+    %towards = OpFunction %v3float None %19
      %this_0 = OpFunctionParameter %SLANG_ParameterGroup_Light
      %amount = OpFunctionParameter %float
-         %23 = OpLabel
-         %24 = OpCompositeExtract %v3float %this_0 0
-         %25 = OpCompositeExtract %float %this_0 1
-         %26 = OpFMul %float %25 %amount
-         %27 = OpCompositeConstruct %v3float %26 %26 %26
-         %28 = OpFMul %v3float %24 %27
-               OpReturnValue %28
+         %22 = OpLabel
+         %23 = OpCompositeExtract %v3float %this_0 0
+         %24 = OpCompositeExtract %float %this_0 1
+         %25 = OpFMul %float %24 %amount
+         %26 = OpCompositeConstruct %v3float %25 %25 %25
+         %27 = OpFMul %v3float %23 %26
+               OpReturnValue %27
                OpFunctionEnd
-        %get = OpFunction %float None %31
-   %location = OpFunctionParameter %v2uint
-         %33 = OpLabel
-         %37 = OpLoad %34 %Shadow_depths
-         %40 = OpImageFetch %v4float %37 %location Lod %int_0
-         %41 = OpCompositeExtract %float %40 0
-               OpReturnValue %41
-               OpFunctionEnd
-       %main = OpFunction %void None %43
-         %44 = OpLabel
+       %main = OpFunction %void None %29
+         %30 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-         %56 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Frame %int_0
-         %59 = OpAccessChain %_ptr_Uniform_v4float %56 %uint_0
-         %60 = OpLoad %v4float %59
-         %62 = OpAccessChain %_ptr_Uniform_v4float %56 %uint_1
-         %63 = OpLoad %v4float %62
-         %65 = OpAccessChain %_ptr_Uniform_v4float %56 %uint_2
-         %66 = OpLoad %v4float %65
-         %68 = OpAccessChain %_ptr_Uniform_v4float %56 %uint_3
-         %69 = OpLoad %v4float %68
-         %70 = OpCompositeConstruct %mat4v4float %60 %63 %66 %69
-         %74 = OpCompositeExtract %uint %id 0
-         %76 = OpUMod %uint %74 %uint_4
-         %77 = OpAccessChain %_ptr_Uniform_v4float %Table %int_0 %76
-         %78 = OpLoad %v4float %77
-         %79 = OpVectorTimesMatrix %v4float %78 %70
-         %80 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Frame %int_0
-         %81 = OpAccessChain %_ptr_Uniform_v4float %80 %uint_0
-         %82 = OpLoad %v4float %81
-         %83 = OpAccessChain %_ptr_Uniform_v4float %80 %uint_1
-         %84 = OpLoad %v4float %83
-         %85 = OpAccessChain %_ptr_Uniform_v4float %80 %uint_2
-         %86 = OpLoad %v4float %85
-         %87 = OpAccessChain %_ptr_Uniform_v4float %80 %uint_3
-         %88 = OpLoad %v4float %87
-         %89 = OpCompositeConstruct %mat4v4float %82 %84 %86 %88
-         %92 = OpAccessChain %_ptr_Uniform_Clock_0 %Frame %int_1
-         %94 = OpAccessChain %_ptr_Uniform_float %92 %int_0
-         %95 = OpLoad %float %94
-         %96 = OpAccessChain %_ptr_Uniform_float %92 %int_1
-         %97 = OpLoad %float %96
-         %98 = OpCompositeConstruct %Clock %95 %97
-         %99 = OpCompositeConstruct %SLANG_ParameterGroup_Frame %89 %98
-        %100 = OpFunctionCall %float %now %99
-        %101 = OpCompositeConstruct %v4float %100 %100 %100 %100
-          %v = OpFMul %v4float %79 %101
-        %103 = OpVectorShuffle %v3float %v %v 0 1 2
-        %108 = OpAccessChain %_ptr_Uniform_v3float %light %int_0
-        %109 = OpLoad %v3float %108
-        %110 = OpAccessChain %_ptr_Uniform_float %light %int_1
-        %111 = OpLoad %float %110
-        %112 = OpCompositeConstruct %SLANG_ParameterGroup_Light %109 %111
-        %114 = OpFunctionCall %v3float %towards %112 %float_2
-        %118 = OpAccessChain %_ptr_Uniform_v3float %entry %int_0
-        %119 = OpLoad %v3float %118
-        %120 = OpAccessChain %_ptr_Uniform_float %entry %int_1
-        %121 = OpLoad %float %120
-        %122 = OpCompositeConstruct %v3float %121 %121 %121
-        %123 = OpFMul %v3float %119 %122
-        %124 = OpFAdd %v3float %114 %123
-        %125 = OpFAdd %v3float %103 %124
-        %129 = OpAccessChain %_ptr_Uniform_float %Shadow %int_0
-        %130 = OpLoad %float %129
-        %131 = OpVectorShuffle %v2uint %id %id 0 1
-        %132 = OpFunctionCall %float %get %131
-        %133 = OpFAdd %float %130 %132
-        %135 = OpAccessChain %_ptr_Uniform_int %Table %int_1
-        %136 = OpLoad %int %135
-        %137 = OpConvertSToF %float %136
-        %138 = OpFAdd %float %133 %137
-        %v_0 = OpCompositeConstruct %v4float %125 %138
-        %140 = OpCompositeExtract %uint %id 0
-        %146 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %140
-               OpStore %146 %v_0
+         %45 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Frame %int_0
+         %48 = OpAccessChain %_ptr_Uniform_v4float %45 %uint_0
+         %49 = OpLoad %v4float %48
+         %51 = OpAccessChain %_ptr_Uniform_v4float %45 %uint_1
+         %52 = OpLoad %v4float %51
+         %54 = OpAccessChain %_ptr_Uniform_v4float %45 %uint_2
+         %55 = OpLoad %v4float %54
+         %57 = OpAccessChain %_ptr_Uniform_v4float %45 %uint_3
+         %58 = OpLoad %v4float %57
+         %59 = OpCompositeConstruct %mat4v4float %49 %52 %55 %58
+         %63 = OpCompositeExtract %uint %id 0
+         %65 = OpUMod %uint %63 %uint_4
+         %66 = OpAccessChain %_ptr_Uniform_v4float %Table %int_0 %65
+         %67 = OpLoad %v4float %66
+         %68 = OpVectorTimesMatrix %v4float %67 %59
+         %69 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Frame %int_0
+         %70 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_0
+         %71 = OpLoad %v4float %70
+         %72 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_1
+         %73 = OpLoad %v4float %72
+         %74 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_2
+         %75 = OpLoad %v4float %74
+         %76 = OpAccessChain %_ptr_Uniform_v4float %69 %uint_3
+         %77 = OpLoad %v4float %76
+         %78 = OpCompositeConstruct %mat4v4float %71 %73 %75 %77
+         %81 = OpAccessChain %_ptr_Uniform_Clock_std140 %Frame %int_1
+         %83 = OpAccessChain %_ptr_Uniform_float %81 %int_0
+         %84 = OpLoad %float %83
+         %85 = OpAccessChain %_ptr_Uniform_float %81 %int_1
+         %86 = OpLoad %float %85
+         %87 = OpCompositeConstruct %Clock %84 %86
+         %88 = OpCompositeConstruct %SLANG_ParameterGroup_Frame %78 %87
+         %89 = OpFunctionCall %float %now %88
+         %90 = OpCompositeConstruct %v4float %89 %89 %89 %89
+          %v = OpFMul %v4float %68 %90
+         %92 = OpVectorShuffle %v3float %v %v 0 1 2
+         %97 = OpAccessChain %_ptr_Uniform_v3float %light %int_0
+         %98 = OpLoad %v3float %97
+         %99 = OpAccessChain %_ptr_Uniform_float %light %int_1
+        %100 = OpLoad %float %99
+        %101 = OpCompositeConstruct %SLANG_ParameterGroup_Light %98 %100
+        %103 = OpFunctionCall %v3float %towards %101 %float_2
+        %107 = OpAccessChain %_ptr_Uniform_v3float %entry %int_0
+        %108 = OpLoad %v3float %107
+        %109 = OpAccessChain %_ptr_Uniform_float %entry %int_1
+        %110 = OpLoad %float %109
+        %111 = OpCompositeConstruct %v3float %110 %110 %110
+        %112 = OpFMul %v3float %108 %111
+        %113 = OpFAdd %v3float %103 %112
+        %114 = OpFAdd %v3float %92 %113
+        %118 = OpAccessChain %_ptr_Uniform_float %Shadow %int_0
+        %119 = OpLoad %float %118
+   %location = OpVectorShuffle %v2uint %id %id 0 1
+        %125 = OpLoad %122 %Shadow_depths
+        %126 = OpImageFetch %v4float %125 %location Lod %int_0
+        %127 = OpCompositeExtract %float %126 0
+        %128 = OpFAdd %float %119 %127
+        %130 = OpAccessChain %_ptr_Uniform_int %Table %int_1
+        %131 = OpLoad %int %130
+        %132 = OpConvertSToF %float %131
+        %133 = OpFAdd %float %128 %132
+        %v_0 = OpCompositeConstruct %v4float %114 %133
+        %135 = OpCompositeExtract %uint %id 0
+        %141 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %135
+               OpStore %141 %v_0
                OpReturn
                OpFunctionEnd

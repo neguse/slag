@@ -1,11 +1,13 @@
 #version 450
 #extension GL_EXT_spirv_intrinsics : require
 
-layout(location = 0) in vec2 uv_0;
+layout(location = 0)
+in vec2 uv_0;
 
-layout(location = 0) out vec4 entryPointParam_pixel_0;
+layout(location = 0)
+out vec4 entryPointParam_pixel_0;
 
-layout(std430, binding = 0) buffer StructuredBuffer_uint_0
+layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } counts_0;

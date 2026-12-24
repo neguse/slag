@@ -1,13 +1,13 @@
 diagnostic(off, derivative_uniformity);
 
-struct Camera_0
+struct Camera_std140_0
 {
     matrix_0 : array<vec4<f32>, i32(4)>,
     eye_0 : vec3<f32>,
     time_0 : f32,
 };
 
-@binding(0) @group(0) var<uniform> camera_0 : Camera_0;
+@binding(0) @group(0) var<uniform> camera_0 : Camera_std140_0;
 
 @binding(0) @group(1) var albedo_0 : texture_2d<f32>;
 
@@ -24,15 +24,15 @@ struct Varyings_0
 {
     @builtin(position) clip_0 : vec4<f32>,
     @location(0) uv_1 : vec2<f32>,
-    @location(1) @interpolate(linear, centroid) light_0 : f32,
-    @location(2) @interpolate(flat) id_0 : u32,
+    @interpolate(linear, centroid) @location(1) light_0 : f32,
+    @interpolate(flat) @location(2) id_0 : u32,
 };
 
 struct pixelInput_0
 {
     @location(0) uv_2 : vec2<f32>,
-    @location(1) @interpolate(linear, centroid) light_1 : f32,
-    @location(2) @interpolate(flat) id_1 : u32,
+    @interpolate(linear, centroid) @location(1) light_1 : f32,
+    @interpolate(flat) @location(2) id_1 : u32,
 };
 
 struct Targets_0

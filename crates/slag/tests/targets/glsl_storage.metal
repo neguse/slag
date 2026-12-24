@@ -3,19 +3,19 @@
 #include <metal_texture>
 using namespace metal;
 
-struct Item_0
+struct Item_natural_0
 {
     packed_float4 color_0;
     int next_0;
 };
 
-struct SLANG_ParameterGroup_Totals_0
+struct SLANG_ParameterGroup_Totals_natural_0
 {
     packed_float4 sum_0;
     array<int, int(4)> counts_0;
 };
 
-[[kernel]] void main_0(uint3 x_gl_GlobalInvocationID_0 [[thread_position_in_grid]], float device* Numbers_0 [[buffer(0)]], Item_0 device* items_0 [[buffer(1)]], float device* Others_0 [[buffer(2)]], SLANG_ParameterGroup_Totals_0 device* totals_0 [[buffer(3)]])
+[[kernel]] void main_0(uint3 x_gl_GlobalInvocationID_0 [[thread_position_in_grid]], float device* Numbers_0 [[buffer(0)]], Item_natural_0 device* items_0 [[buffer(1)]], float device* Others_0 [[buffer(2)]], SLANG_ParameterGroup_Totals_natural_0 device* totals_0 [[buffer(3)]])
 {
     uint i_0 = x_gl_GlobalInvocationID_0.x;
     Numbers_0[i_0] = float4(items_0[i_0].color_0).x * float(items_0[i_0 + 1U].next_0);

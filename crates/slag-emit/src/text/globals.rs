@@ -490,7 +490,7 @@ impl Emitter<'_> {
                 text!("[[vk::constant_id({n})]] const {d}{init};")
             }
             (GlobalKind::Specialization(n), _) => {
-                text!("layout(constant_id = {n}) const {d}{init};")
+                text!("layout(constant_id = {n})\nconst {d}{init};")
             }
             (_, Lang::Wgsl) => text!("var<private> {d}{init};"),
             (_, Lang::Hlsl) => text!("static {d}{init};"),
@@ -768,9 +768,9 @@ impl Emitter<'_> {
     ) {
         let (place, dims) = self.place_glsl(g, len, 0);
         let block = self.namer.fresh("ByteAddressBuffer");
-        let q = self.memory_glsl(g, access);
+        let (shared, q) = self.memory_glsl(g, access);
         self.decls.push_str(&text!(
-            "layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
+            "{shared}layout(std430, {place}) {q}buffer {block}\n{{\n    {elem} _data[];\n}} {name}{dims};\n\n"
         ));
     }
     /// The counter of an append or consume buffer is a buffer at the binding after it.
@@ -846,7 +846,8 @@ impl Emitter<'_> {
                 }
                 let block = self.block_name("block", elem);
                 let body = self.block_body(elem, how);
-                text!("layout({rules}, {place}) {kind} {block}\n{{\n{body}}} {name}{dims};")
+                // The place says more about the block than its rules, so it stands on a line of its own.
+                text!("layout({place})\nlayout({rules}) {kind} {block}\n{{\n{body}}} {name}{dims};")
             }
             Type::StructuredBuffer {
                 elem,
@@ -856,8 +857,10 @@ impl Emitter<'_> {
             } => {
                 let block = self.block_name("block", elem);
                 let body = self.block_body(elem, how);
-                let q = self.memory_glsl(g, access);
-                text!("layout({rules}, {place}) {q}buffer {block}\n{{\n{body}}} {name}{dims};")
+                let (shared, q) = self.memory_glsl(g, access);
+                text!(
+                    "{shared}layout({rules}, {place}) {q}buffer {block}\n{{\n{body}}} {name}{dims};"
+                )
             }
             Type::StructuredBuffer { elem, access, .. } => {
                 let block = self.block_name("StructuredBuffer", elem);
@@ -867,8 +870,10 @@ impl Emitter<'_> {
                     Some(at) => text!("{}[]{}", &d[..at], &d[at..]),
                     None => text!("{d}[]"),
                 };
-                let q = self.memory_glsl(g, access);
-                text!("layout({rules}, {place}) {q}buffer {block}\n{{\n    {d};\n}} {name}{dims};")
+                let (shared, q) = self.memory_glsl(g, access);
+                text!(
+                    "{shared}layout({rules}, {place}) {q}buffer {block}\n{{\n    {d};\n}} {name}{dims};"
+                )
             }
             Type::Texture(tex) if tex.is_storage() => {
                 let ty = self.resource_type(t, Some(g));
@@ -888,39 +893,42 @@ impl Emitter<'_> {
                     (true, false) => Access::Read,
                     _ => Access::ReadWrite,
                 };
-                let q = self.memory_glsl(g, access);
+                let (shared, q) = self.memory_glsl(g, access);
                 let format = match format {
-                    Some(f) => text!("{f}, "),
+                    Some(f) => text!("layout({f})\n"),
                     None => Text::new(),
                 };
-                text!("layout({format}{place}) uniform {q}{ty} {name}{dims};")
+                text!("{format}layout({place})\nuniform {shared}{q}{ty} {name}{dims};")
             }
             t => {
                 let ty = self.resource_type(t, Some(g));
                 let attachment = match self.attachment(g) {
-                    Some(n) => text!("input_attachment_index = {n}, "),
+                    Some(n) => text!("layout(input_attachment_index = {n})\n"),
                     None => Text::new(),
                 };
-                text!("layout({attachment}{place}) uniform {ty} {name}{dims};")
+                text!("{attachment}layout({place})\nuniform {ty} {name}{dims};")
             }
         };
         self.decls.push_str(&text!("{line}\n\n"));
     }
     /// The words about the memory of a resource whose accesses are known, with a space behind each.
-    fn memory_glsl(&self, g: GlobalId, access: Access) -> Text {
+    /// First that others see what is written, and then the rest.
+    fn memory_glsl(&self, g: GlobalId, access: Access) -> (&'static str, Text) {
         let g = &self.m.globals[g];
         let mut words = g.memory_words;
         // The two functions around the accesses keep the order of an ordered buffer.
         words.is_read_only |= access == Access::Read;
         words.is_write_only |= access == Access::Write;
-        memory_words_glsl(g.coherent, words)
+        let shared = if g.coherent { "coherent " } else { "" };
+        (shared, memory_words_glsl(false, words))
     }
     pub fn block_name(&mut self, kind: &str, elem: TypeId) -> Text {
         let hint = match self.m.ty(elem) {
             Type::Struct(s) => self.names.get(self.m.structs[s].name).into(),
             _ => self.type_name(elem),
         };
-        self.namer.fresh(&text!("{kind}_{hint}"))
+        let end = if kind == "StructuredBuffer" { "_t" } else { "" };
+        self.namer.fresh(&text!("{kind}_{hint}{end}"))
     }
     /// The members of a uniform block. A struct gives its fields, so that they are reached without a detour.
     pub fn block_body(&mut self, elem: TypeId, how: Stored) -> Text {

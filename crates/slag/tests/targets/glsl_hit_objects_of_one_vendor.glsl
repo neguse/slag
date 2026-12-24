@@ -11,7 +11,8 @@ vec2 at_0;
 layout(location = 3) hitObjectAttributeNV
 vec3 made_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
 layout(std430, binding = 1) buffer block_SLANG_ParameterGroup_B_0
 {

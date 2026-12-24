@@ -4,9 +4,10 @@
 #extension GL_EXT_ray_tracing_position_fetch : require
 #extension GL_NV_cluster_acceleration_structure : require
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;

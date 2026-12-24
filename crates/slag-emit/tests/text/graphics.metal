@@ -10,7 +10,7 @@ struct vertexInput_0
     float2 uv_0 [[attribute(2)]];
 };
 
-struct Camera_0
+struct Camera_natural_0
 {
     array<float4, int(4)> matrix_0;
     packed_float3 eye_0;
@@ -28,8 +28,8 @@ struct Varyings_0
 struct pixelInput_0
 {
     float2 uv_2 [[user(TEXCOORD)]];
-    float light_1 [[user(TEXCOORD_1)]] [[centroid_no_perspective]];
-    uint id_1 [[user(ID)]] [[flat]];
+    [[centroid_no_perspective]] float light_1 [[user(TEXCOORD_1)]];
+    [[flat]] uint id_1 [[user(ID)]];
 };
 
 struct Targets_0
@@ -39,7 +39,7 @@ struct Targets_0
     float depth_0 [[depth(any)]];
 };
 
-[[vertex]] Varyings_0 vs_main(vertexInput_0 _S1 [[stage_in]], uint vid_0 [[vertex_id]], uint iid_0 [[instance_id]], Camera_0 constant* camera_0 [[buffer(1)]])
+[[vertex]] Varyings_0 vs_main(vertexInput_0 _S1 [[stage_in]], uint vid_0 [[vertex_id]], uint iid_0 [[instance_id]], Camera_natural_0 constant* camera_0 [[buffer(1)]])
 {
     Varyings_0 _S2 = Varyings_0{ float4(_S1.position_0, 1.0f) * matrix<float,int(4),int(4)>(camera_0->matrix_0[int(0)], camera_0->matrix_0[int(1)], camera_0->matrix_0[int(2)], camera_0->matrix_0[int(3)]), _S1.uv_0, saturate(dot(_S1.normal_0, normalize(float3(camera_0->eye_0) - _S1.position_0))), vid_0 + uint(int(iid_0)) };
     return _S2;

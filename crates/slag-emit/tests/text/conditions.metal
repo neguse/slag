@@ -5,7 +5,7 @@ using namespace metal;
 
 bool near_0(float x_0, uint i_0, uint device* hits_0)
 {
-    return x_0 < 0.0f || hits_0[i_0] == 7U && x_0 * 2.0f < 1.0f;
+    return (x_0 < 0.0f) || ((hits_0[i_0] == 7U) && ((x_0 * 2.0f) < 1.0f));
 }
 
 bool touch_0(uint i_1, uint device* hits_0)
@@ -26,7 +26,7 @@ bool touch_0(uint i_1, uint device* hits_0)
     {
         _S3 = false;
     }
-    if(!(_S3 || groupIndex_0 == 2U))
+    if(!(_S3 || (groupIndex_0 == 2U)))
     {
         hits_0[0U] = 9U;
     }

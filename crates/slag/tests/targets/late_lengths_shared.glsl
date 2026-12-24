@@ -1,7 +1,8 @@
 #version 450
 #extension GL_KHR_memory_scope_semantics : require
 
-layout(constant_id = 0) const int COUNT_0 = 4;
+layout(constant_id = 0)
+const int COUNT_0 = 4;
 
 shared float values_0[COUNT_0];
 
@@ -9,13 +10,14 @@ const int _S1 = 2 * COUNT_0 + (COUNT_0 - 3 * (COUNT_0 / 3));
 
 shared int sums_0[_S1];
 
-layout(constant_id = 1) const bool HAS_MANY_0 = true;
+layout(constant_id = 1)
+const bool HAS_MANY_0 = true;
 
 const int _S2 = HAS_MANY_0 ? COUNT_0 : 2;
 
 shared uvec2 pairs_0[_S2][3];
 
-layout(std430, binding = 0) buffer StructuredBuffer_float_0
+layout(std430, binding = 0) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } written_0;

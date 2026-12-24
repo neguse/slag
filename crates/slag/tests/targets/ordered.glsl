@@ -1,13 +1,17 @@
 #version 450
 #extension GL_ARB_fragment_shader_interlock : require
 
-layout(location = 0) in vec4 color_0;
+layout(location = 0)
+in vec4 color_0;
 
-layout(location = 0) out vec4 entryPointParam_blend_0;
+layout(location = 0)
+out vec4 entryPointParam_blend_0;
 
-layout(rgba32f, binding = 0) uniform image2D layers_0;
+layout(rgba32f)
+layout(binding = 0)
+uniform image2D layers_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_uint_0
+layout(std430, binding = 1) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } counts_0;
@@ -17,7 +21,9 @@ layout(std430, binding = 2) buffer ByteAddressBuffer_0
     uint _data[];
 } bytes_0;
 
-layout(rgba32f, binding = 3) uniform imageBuffer totals_0;
+layout(rgba32f)
+layout(binding = 3)
+uniform imageBuffer totals_0;
 
 layout(pixel_interlock_ordered) in;
 void main()

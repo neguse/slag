@@ -48,17 +48,14 @@ fn compute_main(@builtin(global_invocation_id) id_0 : vec3<u32>)
     case i32(0) :
         {
             sum_2 = sum_1;
-            break;
         }
     case i32(1) :
         {
             sum_2 = sum_1 + 1.0f;
-            break;
         }
     default :
         {
             sum_2 = -sum_1;
-            break;
         }
     }
     result_0[id_0.x] = sum_2 + f32((seed_0 & u32(7)));

@@ -4,9 +4,11 @@
 #extension GL_EXT_shader_quad_control : require
 #extension GL_EXT_maximal_reconvergence : require
 
-layout(location = 0) in float x_0;
+layout(location = 0)
+in float x_0;
 
-layout(location = 0) out vec4 color_0;
+layout(location = 0)
+out vec4 color_0;
 
 layout(post_depth_coverage) in;
 layout(quad_derivatives) in;

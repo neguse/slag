@@ -7,7 +7,7 @@ using namespace metal;
 struct pixelInput_0
 {
     float2 at_0 [[user(AT)]];
-    int2 k_0 [[user(K)]] [[flat]];
+    [[flat]] int2 k_0 [[user(K)]];
 };
 
 struct pixelOutput_0

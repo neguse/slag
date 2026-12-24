@@ -21,9 +21,10 @@ Path_0 payload_0;
 layout(location = 1) hitObjectAttributeNV
 vec2 attributes_1;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;
@@ -68,9 +69,10 @@ struct Path_0
 layout(location = 0) rayPayloadEXT
 Path_0 payload_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;

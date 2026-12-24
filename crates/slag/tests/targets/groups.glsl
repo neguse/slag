@@ -2,7 +2,7 @@
 
 uvec3 group_size_0;
 
-layout(std430, binding = 0) buffer StructuredBuffer_uint_0
+layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } result_0;
@@ -29,7 +29,7 @@ shared uint hits_0;
 
 uvec3 group_size_0;
 
-layout(std430, binding = 0) buffer StructuredBuffer_uint_0
+layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } result_0;

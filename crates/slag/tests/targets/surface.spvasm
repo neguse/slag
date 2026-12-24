@@ -19,24 +19,24 @@
                OpName %uv "uv"
                OpName %uv_0 "uv"
                OpName %id "id"
-               OpName %Light "Light"
-               OpMemberName %Light 0 "direction"
-               OpMemberName %Light 1 "strength"
-               OpMemberName %Light 2 "color"
-               OpName %SLANG_ParameterGroup_Frame "SLANG_ParameterGroup_Frame"
-               OpMemberName %SLANG_ParameterGroup_Frame 0 "view_projection"
-               OpMemberName %SLANG_ParameterGroup_Frame 1 "lights"
-               OpMemberName %SLANG_ParameterGroup_Frame 2 "light_count"
+               OpName %Light_std140 "Light_std140"
+               OpMemberName %Light_std140 0 "direction"
+               OpMemberName %Light_std140 1 "strength"
+               OpMemberName %Light_std140 2 "color"
+               OpName %SLANG_ParameterGroup_Frame_std140 "SLANG_ParameterGroup_Frame_std140"
+               OpMemberName %SLANG_ParameterGroup_Frame_std140 0 "view_projection"
+               OpMemberName %SLANG_ParameterGroup_Frame_std140 1 "lights"
+               OpMemberName %SLANG_ParameterGroup_Frame_std140 2 "light_count"
                OpName %Frame "Frame"
                OpName %o "o"
                OpName %o_0 "o"
                OpName %entryPointParam_vertex_main_normal "entryPointParam_vertex_main.normal"
                OpName %entryPointParam_vertex_main_uv "entryPointParam_vertex_main.uv"
                OpName %entryPointParam_vertex_main_material "entryPointParam_vertex_main.material"
-               OpName %Light_0 "Light"
-               OpMemberName %Light_0 0 "direction"
-               OpMemberName %Light_0 1 "strength"
-               OpMemberName %Light_0 2 "color"
+               OpName %Light "Light"
+               OpMemberName %Light 0 "direction"
+               OpMemberName %Light 1 "strength"
+               OpMemberName %Light 2 "color"
                OpName %shade "shade"
                OpName %light "light"
                OpName %normal_1 "normal"
@@ -59,14 +59,14 @@
                OpDecorate %gl_InstanceIndex BuiltIn InstanceIndex
                OpDecorate %gl_BaseInstance BuiltIn BaseInstance
                OpDecorate %_arr_v4float_int_4 ArrayStride 16
-               OpMemberDecorate %Light 0 Offset 0
-               OpMemberDecorate %Light 1 Offset 12
-               OpMemberDecorate %Light 2 Offset 16
-               OpDecorate %_arr_Light_int_2 ArrayStride 32
-               OpMemberDecorate %SLANG_ParameterGroup_Frame 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Frame 1 Offset 64
-               OpMemberDecorate %SLANG_ParameterGroup_Frame 2 Offset 128
-               OpDecorate %SLANG_ParameterGroup_Frame Block
+               OpMemberDecorate %Light_std140 0 Offset 0
+               OpMemberDecorate %Light_std140 1 Offset 12
+               OpMemberDecorate %Light_std140 2 Offset 16
+               OpDecorate %_arr_Light_std140_int_2 ArrayStride 32
+               OpMemberDecorate %SLANG_ParameterGroup_Frame_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Frame_std140 1 Offset 64
+               OpMemberDecorate %SLANG_ParameterGroup_Frame_std140 2 Offset 128
+               OpDecorate %SLANG_ParameterGroup_Frame_std140 Block
                OpDecorate %Frame Binding 0
                OpDecorate %Frame DescriptorSet 0
                OpDecorate %gl_Position BuiltIn Position
@@ -103,12 +103,12 @@
     %v4float = OpTypeVector %float 4
       %int_4 = OpConstant %int 4
 %_arr_v4float_int_4 = OpTypeArray %v4float %int_4
-      %Light = OpTypeStruct %v3float %float %v3float
+%Light_std140 = OpTypeStruct %v3float %float %v3float
       %int_2 = OpConstant %int 2
-%_arr_Light_int_2 = OpTypeArray %Light %int_2
-%SLANG_ParameterGroup_Frame = OpTypeStruct %_arr_v4float_int_4 %_arr_Light_int_2 %int
-%_ptr_Uniform_SLANG_ParameterGroup_Frame = OpTypePointer Uniform %SLANG_ParameterGroup_Frame
-      %Frame = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Frame Uniform
+%_arr_Light_std140_int_2 = OpTypeArray %Light_std140 %int_2
+%SLANG_ParameterGroup_Frame_std140 = OpTypeStruct %_arr_v4float_int_4 %_arr_Light_std140_int_2 %int
+%_ptr_Uniform_SLANG_ParameterGroup_Frame_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Frame_std140
+      %Frame = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Frame_std140 Uniform
 %_ptr_Uniform__arr_v4float_int_4 = OpTypePointer Uniform %_arr_v4float_int_4
      %uint_0 = OpConstant %uint 0
 %_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
@@ -126,8 +126,8 @@
 %entryPointParam_vertex_main_uv = OpVariable %_ptr_Output_v2float Output
 %_ptr_Output_uint = OpTypePointer Output %uint
 %entryPointParam_vertex_main_material = OpVariable %_ptr_Output_uint Output
-    %Light_0 = OpTypeStruct %v3float %float %v3float
-         %67 = OpTypeFunction %v3float %Light_0 %v3float
+      %Light = OpTypeStruct %v3float %float %v3float
+         %67 = OpTypeFunction %v3float %Light %v3float
     %float_0 = OpConstant %float 0
    %i_normal = OpVariable %_ptr_Input_v3float Input
        %i_uv = OpVariable %_ptr_Input_v2float Input
@@ -147,7 +147,7 @@
         %115 = OpConstantComposite %v3float %float_0_0500000007 %float_0_0500000007 %float_0_0500000007
 %_ptr_Uniform_int = OpTypePointer Uniform %int
       %int_1 = OpConstant %int 1
-%_ptr_Uniform_Light = OpTypePointer Uniform %Light
+%_ptr_Uniform_Light_std140 = OpTypePointer Uniform %Light_std140
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
 %_ptr_Uniform_float = OpTypePointer Uniform %float
 %entryPointParam_fragment_main = OpVariable %_ptr_Output_v4float Output
@@ -179,7 +179,7 @@
                OpReturn
                OpFunctionEnd
       %shade = OpFunction %v3float None %67
-      %light = OpFunctionParameter %Light_0
+      %light = OpFunctionParameter %Light
    %normal_1 = OpFunctionParameter %v3float
          %70 = OpLabel
          %71 = OpCompositeExtract %v3float %light 0
@@ -231,14 +231,14 @@
                OpSelectionMerge %126 None
                OpBranchConditional %125 %126 %117
         %126 = OpLabel
-        %129 = OpAccessChain %_ptr_Uniform_Light %Frame %int_1 %120
+        %129 = OpAccessChain %_ptr_Uniform_Light_std140 %Frame %int_1 %120
         %131 = OpAccessChain %_ptr_Uniform_v3float %129 %int_0
         %132 = OpLoad %v3float %131
         %134 = OpAccessChain %_ptr_Uniform_float %129 %int_1
         %135 = OpLoad %float %134
         %136 = OpAccessChain %_ptr_Uniform_v3float %129 %int_2
         %137 = OpLoad %v3float %136
-        %138 = OpCompositeConstruct %Light_0 %132 %135 %137
+        %138 = OpCompositeConstruct %Light %132 %135 %137
         %139 = OpFunctionCall %v3float %shade %138 %normal_2
         %sum = OpFAdd %v3float %119 %139
                OpBranch %118

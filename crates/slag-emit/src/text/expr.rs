@@ -111,11 +111,18 @@ impl Expr {
     }
     /// Joins two operands. Operators of one level are read from left to right.
     pub fn infix(lang: Lang, op: &str, prec: Prec, a: &Expr, b: &Expr) -> Expr {
-        let (left, right) = if lang == Lang::Wgsl {
+        let (mut left, mut right) = if lang == Lang::Wgsl {
             wgsl_operands(prec, a.prec)
         } else {
             (prec, tighter(prec))
         };
+        // The compilers behind the languages take `a | b & c` or `a << b + c` for mistakes and warn about them.
+        if (Prec::Or..=Prec::Shift).contains(&prec) {
+            if a.prec != prec {
+                left = left.max(Prec::Prefix);
+            }
+            right = right.max(Prec::Prefix);
+        }
         Expr::new(text!("{} {op} {}", a.at(left), b.at(right)), prec)
     }
     /// Whether the text is only a name or a literal, so that repeating it costs nothing.
@@ -194,7 +201,7 @@ mod tests {
         );
         assert_eq!(&*join(m, "-", Prec::Additive, &sum, &c), "a + b - c");
         assert_eq!(&*join(m, "-", Prec::Additive, &c, &sum), "c - (a + b)");
-        assert_eq!(&*join(m, "<", Prec::Relational, &sum, &c), "a + b < c");
+        assert_eq!(&*join(m, "<", Prec::Relational, &sum, &c), "(a + b) < c");
     }
 
     #[test]
@@ -207,8 +214,11 @@ mod tests {
         assert_eq!(&*join(w, "&&", Prec::And, &and, &c), "a && b && c");
         assert_eq!(&*join(w, "&&", Prec::And, &c, &and), "c && (a && b)");
         assert_eq!(&*join(w, "<<", Prec::Shift, &sum, &c), "(a + b) << c");
-        assert_eq!(&*join(w, "<", Prec::Relational, &sum, &c), "a + b < c");
-        assert_eq!(&*join(Lang::Metal, "||", Prec::Or, &and, &c), "a && b || c");
+        assert_eq!(&*join(w, "<", Prec::Relational, &sum, &c), "(a + b) < c");
+        assert_eq!(
+            &*join(Lang::Metal, "||", Prec::Or, &and, &c),
+            "(a && b) || c"
+        );
         let shift = Expr::infix(w, ">>", Prec::Shift, &a, &b);
         assert_eq!(&*join(w, "<", Prec::Relational, &c, &shift), "c < (a >> b)");
     }

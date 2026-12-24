@@ -22,7 +22,7 @@ struct Settings_0
     uint count_0;
 };
 
-struct Particle_0
+struct Particle_natural_0
 {
     packed_float3 position_4;
     float age_0;
@@ -30,27 +30,27 @@ struct Particle_0
     uint flags_0;
 };
 
-float3 at_0(float3 position_0)
+float3 Gravity_at_0(float3 position_0)
 {
     return float3(0.0f, -9.8000001907348633f, 0.0f);
 }
 
 float3 pull_0(float3 position_1)
 {
-    return at_0(position_1);
+    return Gravity_at_0(position_1);
 }
 
-float3 at_1(Spring_0 this_0, float3 position_2)
+float3 Spring_at_0(Spring_0 this_0, float3 position_2)
 {
     return (this_0.center_0 - position_2) * float3(this_0.stiffness_0);
 }
 
 float3 pull_1(Spring_0 force_0, float3 position_3)
 {
-    return at_1(force_0, position_3);
+    return Spring_at_0(force_0, position_3);
 }
 
-[[kernel]] void step_main(uint3 id_0 [[thread_position_in_grid]], uint index_0 [[thread_index_in_threadgroup]], Settings_0 constant* settings_0 [[buffer(0)]], const Particle_0 device* before_0 [[buffer(1)]], Particle_0 device* after_0 [[buffer(2)]], uint device* total_0 [[buffer(3)]], uint device* log_0 [[buffer(4)]])
+[[kernel]] void step_main(uint3 id_0 [[thread_position_in_grid]], uint index_0 [[thread_index_in_threadgroup]], Settings_0 constant* settings_0 [[buffer(0)]], const Particle_natural_0 device* before_0 [[buffer(1)]], Particle_natural_0 device* after_0 [[buffer(2)]], uint device* total_0 [[buffer(3)]], uint device* log_0 [[buffer(4)]])
 {
     threadgroup uint alive_0;
     if(index_0 == 0U)

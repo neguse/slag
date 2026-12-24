@@ -27,9 +27,12 @@ struct Ball_0
 layout(location = 1) hitObjectAttributeEXT
 Ball_0 attributes_1;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(rgba32f, binding = 1) uniform writeonly image2D image_0;
+layout(rgba32f)
+layout(binding = 1)
+uniform writeonly image2D image_0;
 
 struct RayDesc_0
 {
@@ -66,7 +69,7 @@ void main()
     hitObjectExecuteShaderEXT(hit_0, 0);
     Path_0 _S2 = payload_0;
     vec4 path_0;
-    if(hitObjectIsHitEXT(hit_0) && uint(hitObjectGetHitKindEXT(hit_0)) == 254U)
+    if(hitObjectIsHitEXT(hit_0) && (uint(hitObjectGetHitKindEXT(hit_0)) == 254U))
     {
         vec2 _S3 = _S2.color_0.xy;
         hitObjectGetAttributesEXT(hit_0, 0);
@@ -107,7 +110,9 @@ struct Shadow_0
 layout(location = 1) rayPayloadEXT
 Shadow_0 payload_0;
 
-layout(rgba32f, binding = 1) uniform writeonly image2D image_0;
+layout(rgba32f)
+layout(binding = 1)
+uniform writeonly image2D image_0;
 
 struct RayDesc_0
 {
@@ -166,7 +171,8 @@ Path_0 path_0;
 layout(location = 0) rayPayloadEXT
 Path_0 payload_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
 struct RayDesc_0
 {

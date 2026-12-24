@@ -301,7 +301,7 @@ fn written(code: &slag::Code, form: Form) -> (Vec<u8>, Content) {
     match (code, form) {
         (slag::Code::Spirv(words), Form::Assembly) => {
             let options = TextOptions {
-                sections: true,
+                comments: true,
                 ..TextOptions::default()
             };
             let text = disassemble(words, options).unwrap_or_else(|why| why);

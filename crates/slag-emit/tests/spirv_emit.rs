@@ -134,7 +134,7 @@ fn every_version_is_respected() {
     let raw = TextOptions {
         friendly_names: false,
         header: false,
-        sections: false,
+        comments: false,
     };
     for (name, source) in sources() {
         for (version, _) in VERSIONS {

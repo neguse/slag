@@ -1,20 +1,24 @@
 #version 450
 
-layout(r32ui, binding = 0) uniform volatile writeonly uimage2D shown_0;
+layout(r32ui)
+layout(binding = 0)
+uniform coherent volatile writeonly uimage2D shown_0;
 
-layout(r32ui, binding = 1) uniform restrict readonly uimage2D source_0;
+layout(r32ui)
+layout(binding = 1)
+uniform restrict readonly uimage2D source_0;
 
 struct SLANG_ParameterGroup_Flags_0
 {
     uint ready_0;
 };
 
-layout(std430, binding = 2) volatile buffer block_SLANG_ParameterGroup_Flags_0
+coherent layout(std430, binding = 2) volatile buffer block_SLANG_ParameterGroup_Flags_0
 {
     uint ready_0;
 } flags_0;
 
-layout(std430, binding = 3) coherent buffer block_SLANG_ParameterGroup_Shared_0
+coherent layout(std430, binding = 3) buffer block_SLANG_ParameterGroup_Shared_0
 {
     coherent uint count_0;
     restrict uint total_0;

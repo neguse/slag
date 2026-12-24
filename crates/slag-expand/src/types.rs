@@ -301,6 +301,7 @@ impl Expansion {
                 shape: TexShape::Subpass,
                 array: false,
                 multisample: self.number(w, a.get(1).copied())? != 0,
+                samples: 0,
                 depth: false,
                 combined: false,
                 access: Access::Read,
@@ -434,6 +435,14 @@ impl Expansion {
             Term::Norm { signed: true, .. } => Some(Norm::Snorm),
             _ => None,
         };
+        let mut samples = self.number(w, arg(4))? as u8;
+        if samples != 0 {
+            // Only HLSL has a place for it, and elsewhere such types would only look different.
+            self.uses_target = true;
+            if self.program.target.platform.lang != Lang::Hlsl {
+                samples = 0;
+            }
+        }
         let elem = match access.is_feedback() {
             true => self.module.types.scalar(Scalar::F32),
             false => elem,
@@ -442,6 +451,7 @@ impl Expansion {
             shape,
             array: self.number(w, arg(2))? != 0,
             multisample: self.number(w, arg(3))? != 0,
+            samples,
             depth: self.number(w, arg(6))? == 1,
             combined: self.number(w, arg(7))? != 0,
             access,
@@ -508,7 +518,7 @@ impl Expansion {
         let name = match block {
             _ if is_result => Text::from("ResultType"),
             Some(s) => text!("SLANG_ParameterGroup_{}", w.block_name(s)),
-            None => w.show(t),
+            None => w.code_name_of_type(t)?,
         };
         let name = w.names.add(&name);
         // The host sees a type without its generic arguments, as upstream names it, and what a buffer without a variable holds as a struct without a name.
@@ -516,7 +526,7 @@ impl Expansion {
             matches!(w.terms.get(t), Term::Ref { args, .. } if args != ListId::EMPTY);
         let shown = match block {
             Some(s) if w.is_open_block(s) => Some(Text::new()),
-            None if has_arguments => Some(plain.clone()),
+            None if has_arguments || w.names.get(name) != &*plain => Some(plain.clone()),
             _ => None,
         };
         let keeps = matches!(w.terms.get(t), Term::Ref { sym, .. }
@@ -798,7 +808,9 @@ impl Expansion {
     pub(crate) fn note(&mut self, n: Note) -> NoteId {
         self.module.notes.push(n)
     }
-    pub(crate) fn plain_name(&self, w: &World, s: Sym) -> Name {
-        w.syms[s].name
+    /// The name of a declaration in the code.
+    pub(crate) fn code_name(&self, w: &mut World, s: Sym) -> Res<Name> {
+        let name = w.code_name(s)?;
+        Ok(w.names.add(&name))
     }
 }

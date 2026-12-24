@@ -11,17 +11,17 @@ struct Job_0
     float weight_0;
 };
 
-layout(std430, binding = 0) buffer StructuredBuffer_Job_0
+layout(std430, binding = 0) buffer StructuredBuffer_Job_t_0
 {
     Job_0 _data[];
 } jobs_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_uint_0
+layout(std430, binding = 1) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } state_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_float_0
+layout(std430, binding = 2) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } results_0;
@@ -67,7 +67,8 @@ void main()
 #version 450
 #extension GL_KHR_memory_scope_semantics : require
 
-layout(location = 0) out vec4 entryPointParam_paint_0;
+layout(location = 0)
+out vec4 entryPointParam_paint_0;
 
 struct Job_0
 {
@@ -75,12 +76,12 @@ struct Job_0
     float weight_0;
 };
 
-layout(std430, binding = 0) buffer StructuredBuffer_Job_0
+layout(std430, binding = 0) buffer StructuredBuffer_Job_t_0
 {
     Job_0 _data[];
 } jobs_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_uint_0
+layout(std430, binding = 1) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } state_0;

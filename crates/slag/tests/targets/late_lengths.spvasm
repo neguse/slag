@@ -28,28 +28,28 @@
                OpName %owned "owned"
                OpName %start "start"
                OpName %t_0 "t"
+               OpName %Item_std140 "Item_std140"
+               OpMemberName %Item_std140 0 "at"
+               OpMemberName %Item_std140 1 "size"
+               OpName %Items_std140 "Items_std140"
+               OpMemberName %Items_std140 0 "number"
+               OpMemberName %Items_std140 1 "all"
+               OpName %items "items"
                OpName %Item "Item"
                OpMemberName %Item 0 "at"
                OpMemberName %Item 1 "size"
-               OpName %Items "Items"
-               OpMemberName %Items 0 "number"
-               OpMemberName %Items 1 "all"
-               OpName %items "items"
-               OpName %Item_0 "Item"
-               OpMemberName %Item_0 0 "at"
-               OpMemberName %Item_0 1 "size"
                OpName %copied "copied"
-               OpName %Weights "Weights"
-               OpMemberName %Weights 0 "wide"
-               OpMemberName %Weights 1 "all"
+               OpName %Weights_std140 "Weights_std140"
+               OpMemberName %Weights_std140 0 "wide"
+               OpMemberName %Weights_std140 1 "all"
                OpName %weights "weights"
                OpName %rows "rows"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %written "written"
-               OpName %SLANG_ParameterGroup_Loose "SLANG_ParameterGroup_Loose"
-               OpMemberName %SLANG_ParameterGroup_Loose 0 "first"
-               OpMemberName %SLANG_ParameterGroup_Loose 1 "list"
+               OpName %SLANG_ParameterGroup_Loose_std140 "SLANG_ParameterGroup_Loose_std140"
+               OpMemberName %SLANG_ParameterGroup_Loose_std140 0 "first"
+               OpMemberName %SLANG_ParameterGroup_Loose_std140 1 "list"
                OpName %Loose "Loose"
                OpName %FEW "FEW"
                OpName %images_all "images.all"
@@ -57,18 +57,18 @@
                OpName %many "many"
                OpDecorate %COUNT SpecId 0
                OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
-               OpMemberDecorate %Item 0 Offset 0
-               OpMemberDecorate %Item 1 Offset 12
-               OpDecorate %_arr_Item_COUNT ArrayStride 16
-               OpMemberDecorate %Items 0 Offset 0
-               OpMemberDecorate %Items 1 Offset 16
-               OpDecorate %Items Block
+               OpMemberDecorate %Item_std140 0 Offset 0
+               OpMemberDecorate %Item_std140 1 Offset 12
+               OpDecorate %_arr_Item_std140_COUNT ArrayStride 16
+               OpMemberDecorate %Items_std140 0 Offset 0
+               OpMemberDecorate %Items_std140 1 Offset 16
+               OpDecorate %Items_std140 Block
                OpDecorate %items Binding 0
                OpDecorate %items DescriptorSet 0
                OpDecorate %_arr_v2float_113 ArrayStride 16
-               OpMemberDecorate %Weights 0 Offset 0
-               OpMemberDecorate %Weights 1 Offset 16
-               OpDecorate %Weights Block
+               OpMemberDecorate %Weights_std140 0 Offset 0
+               OpMemberDecorate %Weights_std140 1 Offset 16
+               OpDecorate %Weights_std140 Block
                OpDecorate %weights Binding 0
                OpDecorate %weights DescriptorSet 1
                OpDecorate %_runtimearr_float ArrayStride 4
@@ -77,9 +77,9 @@
                OpDecorate %written Binding 5
                OpDecorate %written DescriptorSet 0
                OpDecorate %_arr_float_30_0 ArrayStride 16
-               OpMemberDecorate %SLANG_ParameterGroup_Loose 0 Offset 0
-               OpMemberDecorate %SLANG_ParameterGroup_Loose 1 Offset 16
-               OpDecorate %SLANG_ParameterGroup_Loose Block
+               OpMemberDecorate %SLANG_ParameterGroup_Loose_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Loose_std140 1 Offset 16
+               OpDecorate %SLANG_ParameterGroup_Loose_std140 Block
                OpDecorate %Loose Binding 1
                OpDecorate %Loose DescriptorSet 0
                OpDecorate %FEW SpecId 3
@@ -129,25 +129,25 @@
 %_ptr_Private_Track = OpTypePointer Private %Track
       %start = OpVariable %_ptr_Private_Track Private %74
     %v3float = OpTypeVector %float 3
+%Item_std140 = OpTypeStruct %v3float %float
+%_arr_Item_std140_COUNT = OpTypeArray %Item_std140 %COUNT
+%Items_std140 = OpTypeStruct %int %_arr_Item_std140_COUNT
+%_ptr_Uniform_Items_std140 = OpTypePointer Uniform %Items_std140
+      %items = OpVariable %_ptr_Uniform_Items_std140 Uniform
        %Item = OpTypeStruct %v3float %float
 %_arr_Item_COUNT = OpTypeArray %Item %COUNT
-      %Items = OpTypeStruct %int %_arr_Item_COUNT
-%_ptr_Uniform_Items = OpTypePointer Uniform %Items
-      %items = OpVariable %_ptr_Uniform_Items Uniform
-     %Item_0 = OpTypeStruct %v3float %float
-%_arr_Item_0_COUNT = OpTypeArray %Item_0 %COUNT
-%_ptr_Function__arr_Item_0_COUNT = OpTypePointer Function %_arr_Item_0_COUNT
-%_ptr_Uniform_Item = OpTypePointer Uniform %Item
+%_ptr_Function__arr_Item_COUNT = OpTypePointer Function %_arr_Item_COUNT
+%_ptr_Uniform_Item_std140 = OpTypePointer Uniform %Item_std140
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
 %_ptr_Uniform_float = OpTypePointer Uniform %float
-%_ptr_Function_Item_0 = OpTypePointer Function %Item_0
+%_ptr_Function_Item = OpTypePointer Function %Item
      %uint_1 = OpConstant %uint 1
     %v2float = OpTypeVector %float 2
         %113 = OpSpecConstantOp %int IAdd %int_1 %COUNT
 %_arr_v2float_113 = OpTypeArray %v2float %113
-    %Weights = OpTypeStruct %uint %_arr_v2float_113
-%_ptr_Uniform_Weights = OpTypePointer Uniform %Weights
-    %weights = OpVariable %_ptr_Uniform_Weights Uniform
+%Weights_std140 = OpTypeStruct %uint %_arr_v2float_113
+%_ptr_Uniform_Weights_std140 = OpTypePointer Uniform %Weights_std140
+    %weights = OpVariable %_ptr_Uniform_Weights_std140 Uniform
 %_arr_v2float_113_0 = OpTypeArray %v2float %113
 %_ptr_Function__arr_v2float_113_0 = OpTypePointer Function %_arr_v2float_113_0
 %_ptr_Uniform_v2float = OpTypePointer Uniform %v2float
@@ -160,9 +160,9 @@
 %_ptr_Private_float = OpTypePointer Private %float
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
 %_arr_float_30_0 = OpTypeArray %float %30
-%SLANG_ParameterGroup_Loose = OpTypeStruct %int %_arr_float_30_0
-%_ptr_Uniform_SLANG_ParameterGroup_Loose = OpTypePointer Uniform %SLANG_ParameterGroup_Loose
-      %Loose = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Loose Uniform
+%SLANG_ParameterGroup_Loose_std140 = OpTypeStruct %int %_arr_float_30_0
+%_ptr_Uniform_SLANG_ParameterGroup_Loose_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Loose_std140
+      %Loose = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Loose_std140 Uniform
         %185 = OpTypeImage %float 2D 2 0 0 1 Unknown
         %FEW = OpSpecConstant %uint 3
         %187 = OpSpecConstantOp %int IAdd %FEW %int_0
@@ -222,8 +222,8 @@
          %44 = OpLabel
          %45 = OpVariable %_ptr_Function__arr_float_30 Function
         %a_0 = OpVariable %_ptr_Function__arr_float_COUNT Function
-         %89 = OpVariable %_ptr_Function__arr_Item_0_COUNT Function
-     %copied = OpVariable %_ptr_Function__arr_Item_0_COUNT Function
+         %89 = OpVariable %_ptr_Function__arr_Item_COUNT Function
+     %copied = OpVariable %_ptr_Function__arr_Item_COUNT Function
         %121 = OpVariable %_ptr_Function__arr_v2float_113_0 Function
        %rows = OpVariable %_ptr_Function__arr_v2float_113_0 Function
          %nr = OpLoad %uint %gl_LocalInvocationIndex
@@ -256,20 +256,20 @@
                OpSelectionMerge %96 None
                OpBranchConditional %95 %96 %91
          %96 = OpLabel
-         %98 = OpAccessChain %_ptr_Uniform_Item %items %int_1 %93
+         %98 = OpAccessChain %_ptr_Uniform_Item_std140 %items %int_1 %93
         %100 = OpAccessChain %_ptr_Uniform_v3float %98 %int_0
         %101 = OpLoad %v3float %100
         %103 = OpAccessChain %_ptr_Uniform_float %98 %int_1
         %104 = OpLoad %float %103
-        %105 = OpCompositeConstruct %Item_0 %101 %104
-        %107 = OpAccessChain %_ptr_Function_Item_0 %89 %93
+        %105 = OpCompositeConstruct %Item %101 %104
+        %107 = OpAccessChain %_ptr_Function_Item %89 %93
                OpStore %107 %105
                OpBranch %92
          %92 = OpLabel
         %109 = OpIAdd %uint %93 %uint_1
                OpBranch %90
          %91 = OpLabel
-        %110 = OpLoad %_arr_Item_0_COUNT %89
+        %110 = OpLoad %_arr_Item_COUNT %89
                OpStore %copied %110
         %118 = OpBitcast %uint %113
                OpBranch %122

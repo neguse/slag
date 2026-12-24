@@ -255,16 +255,16 @@ fn stages_find_the_values_of_each_other_by_their_locations() {
     let fragment = |lang| code("a.frag", RECEIVING, Stage::Fragment, lang);
     let (a, b) = (vertex(Lang::Glsl), fragment(Lang::Glsl));
     for line in [
-        "layout(location = 3) out vec2 ",
-        "layout(location = 1) flat out uint ",
+        "layout(location = 3)\nout vec2 ",
+        "flat layout(location = 1)\nout uint ",
     ] {
         assert!(a.contains(line), "{a}");
     }
     for line in [
-        "layout(location = 3) in vec2 ",
-        "layout(location = 1) flat in uint ",
-        "layout(location = 2) in vec4 ",
-        "layout(location = 1) out vec4 ",
+        "layout(location = 3)\nin vec2 ",
+        "flat layout(location = 1)\nin uint ",
+        "layout(location = 2)\nin vec4 ",
+        "layout(location = 1)\nout vec4 ",
     ] {
         assert!(b.contains(line), "{b}");
     }

@@ -858,8 +858,9 @@ impl Expansion {
             _ => 0,
         };
         let void = self.void();
+        let name = self.code_name(w, sym)?;
         let id = self.module.funcs.push(Func {
-            name: self.plain_name(w, sym),
+            name,
             params: List::new(),
             result: void,
             result_io: None,
@@ -1162,6 +1163,8 @@ impl Expansion {
             Inline::Always
         } else if ast.attr(d, w.attrs.noinline).is_some() {
             Inline::Never
+        } else if w.has(s, flag::LIBRARY) {
+            Inline::Small
         } else {
             Inline::Free
         }

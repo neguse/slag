@@ -1,9 +1,10 @@
 #version 460
 #extension GL_EXT_ray_query : require
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;
@@ -36,7 +37,7 @@ void main()
         }
         if(uint(rayQueryGetIntersectionTypeEXT(query_0, false)) == 0U)
         {
-            if(rayQueryGetIntersectionTEXT(query_0, false) > 1.0 && rayQueryGetIntersectionBarycentricsEXT(query_0, false).x < 0.5)
+            if((rayQueryGetIntersectionTEXT(query_0, false) > 1.0) && (rayQueryGetIntersectionBarycentricsEXT(query_0, false).x < 0.5))
             {
                 rayQueryConfirmIntersectionEXT(query_0);
             }
@@ -87,9 +88,10 @@ void main()
 
 rayQueryEXT shared_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } results_0;
@@ -162,21 +164,25 @@ void main()
 #extension GL_EXT_ray_flags_primitive_culling : require
 layout(primitive_culling);
 
-layout(location = 0) in vec3 place_0;
+layout(location = 0)
+in vec3 place_0;
 
-layout(location = 0) out vec4 entryPointParam_shade_0;
+layout(location = 0)
+out vec4 entryPointParam_shade_0;
 
 struct Scene_0
 {
     float reach_0;
 };
 
-layout(std140, binding = 0, set = 1) uniform block_Scene_0
+layout(binding = 0, set = 1)
+layout(std140) uniform block_Scene_0
 {
     float reach_0;
 } far_0;
 
-layout(binding = 1, set = 1) uniform accelerationStructureEXT far_geometry_0;
+layout(binding = 1, set = 1)
+uniform accelerationStructureEXT far_geometry_0;
 
 struct RayDesc_0
 {
@@ -206,7 +212,7 @@ bool is_hidden_0(vec3 place_2)
         }
         search_1 = search_1 + 1U;
     }
-    return uint(rayQueryGetIntersectionTypeEXT(search_0, true)) != 0U && search_1 < 10U;
+    return (uint(rayQueryGetIntersectionTypeEXT(search_0, true)) != 0U) && (search_1 < 10U);
 }
 
 void main()

@@ -6,12 +6,12 @@
 #extension GL_KHR_shader_subgroup_rotate : require
 #extension GL_EXT_shader_subgroup_extended_types_float16 : require
 
-layout(std430, binding = 0) buffer StructuredBuffer_uint_0
+layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } values_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_float16_t_0
+layout(std430, binding = 1) buffer StructuredBuffer_float16_t_t_0
 {
     float16_t _data[];
 } halves_0;

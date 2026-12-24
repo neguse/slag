@@ -1,4 +1,4 @@
-struct U_0
+struct U_std140_0
 {
     @align(16) limit_0 : u32,
     scale_0 : f32,
@@ -6,7 +6,7 @@ struct U_0
     bias_0 : vec2<f32>,
 };
 
-@binding(0) @group(0) var<uniform> u_0 : U_0;
+@binding(0) @group(0) var<uniform> u_0 : U_std140_0;
 
 @binding(1) @group(0) var<storage, read_write> out_0 : array<vec4<f32>>;
 

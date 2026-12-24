@@ -17,7 +17,7 @@ struct pixelOutput_0
 struct pixelInput_1
 {
     @location(0) uv_1 : vec2<f32>,
-    @location(1) @interpolate(flat) key_0 : i32,
+    @interpolate(flat) @location(1) key_0 : i32,
 };
 
 struct pixelOutput_1

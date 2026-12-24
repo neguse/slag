@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 178
+; Bound: 118
 ; Schema: 0
                OpCapability Shader
                OpCapability SampledImageArrayDynamicIndexing
@@ -10,42 +10,25 @@
                OpEntryPoint GLCompute %mix_both "mix_both" %gl_GlobalInvocationID
                OpExecutionMode %mix_both LocalSize 4 1 1
                OpSource Slang 1
-               OpName %GetDimensions "GetDimensions"
-               OpName %width "width"
-               OpName %height "height"
-               OpName %base "base"
-               OpName %size "size"
-               OpName %Load "Load"
-               OpName %location "location"
                OpName %read "read"
                OpName %at "at"
-               OpName %width_0 "width"
-               OpName %height_0 "height"
-               OpName %GetDimensions_0 "GetDimensions"
-               OpName %this "this"
-               OpName %width_1 "width"
-               OpName %height_1 "height"
-               OpName %layers "layers"
-               OpName %size_0 "size"
-               OpName %Load_0 "Load"
-               OpName %this_0 "this"
-               OpName %location_0 "location"
+               OpName %base "base"
+               OpName %size "size"
+               OpName %width "width"
+               OpName %height "height"
                OpName %read_0 "read"
                OpName %t "t"
                OpName %at_0 "at"
-               OpName %width_2 "width"
-               OpName %height_2 "height"
-               OpName %GetDimensions_1 "GetDimensions"
-               OpName %width_3 "width"
-               OpName %height_3 "height"
-               OpName %plain "plain"
-               OpName %size_1 "size"
-               OpName %Load_1 "Load"
-               OpName %location_1 "location"
+               OpName %layers "layers"
+               OpName %size_0 "size"
+               OpName %width_0 "width"
+               OpName %height_0 "height"
                OpName %read_1 "read"
                OpName %at_1 "at"
-               OpName %width_4 "width"
-               OpName %height_4 "height"
+               OpName %plain "plain"
+               OpName %size_1 "size"
+               OpName %width_1 "width"
+               OpName %height_1 "height"
                OpName %smooth "smooth"
                OpName %mix_both "mix_both"
                OpName %id "id"
@@ -72,207 +55,129 @@
                OpDecorate %colors DescriptorSet 0
                OpDecorate %shadow Binding 2
                OpDecorate %shadow DescriptorSet 0
-       %void = OpTypeVoid
-       %uint = OpTypeInt 32 0
-%_ptr_Function_uint = OpTypePointer Function %uint
-         %14 = OpTypeFunction %void %_ptr_Function_uint %_ptr_Function_uint
       %float = OpTypeFloat 32
-         %19 = OpTypeImage %float 2D 2 0 0 1 Unknown
-         %20 = OpTypeSampledImage %19
-%_ptr_UniformConstant_20 = OpTypePointer UniformConstant %20
-       %base = OpVariable %_ptr_UniformConstant_20 UniformConstant
+    %v4float = OpTypeVector %float 4
+    %v2float = OpTypeVector %float 2
+          %8 = OpTypeFunction %v4float %v2float
+         %11 = OpTypeImage %float 2D 2 0 0 1 Unknown
+         %12 = OpTypeSampledImage %11
+%_ptr_UniformConstant_12 = OpTypePointer UniformConstant %12
+       %base = OpVariable %_ptr_UniformConstant_12 UniformConstant
+       %uint = OpTypeInt 32 0
      %uint_0 = OpConstant %uint 0
      %v2uint = OpTypeVector %uint 2
-    %v4float = OpTypeVector %float 4
-        %int = OpTypeInt 32 1
-      %v3int = OpTypeVector %int 3
-         %33 = OpTypeFunction %v4float %v3int
-      %v2int = OpTypeVector %int 2
-    %v2float = OpTypeVector %float 2
-         %43 = OpTypeFunction %v4float %v2float
     %float_0 = OpConstant %float 0
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
       %int_0 = OpConstant %int 0
-         %63 = OpTypeFunction %void %uint %_ptr_Function_uint %_ptr_Function_uint
+         %36 = OpTypeFunction %v4float %uint %v2float
       %int_3 = OpConstant %int 3
-%_arr_20_int_3 = OpTypeArray %20 %int_3
-%_ptr_UniformConstant__arr_20_int_3 = OpTypePointer UniformConstant %_arr_20_int_3
-     %layers = OpVariable %_ptr_UniformConstant__arr_20_int_3 UniformConstant
-         %78 = OpTypeFunction %v4float %uint %v3int
-         %88 = OpTypeFunction %v4float %uint %v2float
-%_ptr_UniformConstant_19 = OpTypePointer UniformConstant %19
-      %plain = OpVariable %_ptr_UniformConstant_19 UniformConstant
-        %129 = OpTypeSampler
-%_ptr_UniformConstant_129 = OpTypePointer UniformConstant %129
-     %smooth = OpVariable %_ptr_UniformConstant_129 UniformConstant
-        %145 = OpTypeFunction %void
+%_arr_12_int_3 = OpTypeArray %12 %int_3
+%_ptr_UniformConstant__arr_12_int_3 = OpTypePointer UniformConstant %_arr_12_int_3
+     %layers = OpVariable %_ptr_UniformConstant__arr_12_int_3 UniformConstant
+%_ptr_UniformConstant_11 = OpTypePointer UniformConstant %11
+      %plain = OpVariable %_ptr_UniformConstant_11 UniformConstant
+         %71 = OpTypeSampler
+%_ptr_UniformConstant_71 = OpTypePointer UniformConstant %71
+     %smooth = OpVariable %_ptr_UniformConstant_71 UniformConstant
+       %void = OpTypeVoid
+         %85 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
  %float_0_25 = OpConstant %float 0.25
-        %154 = OpConstantComposite %v2float %float_0_25 %float_0_25
+         %94 = OpConstantComposite %v2float %float_0_25 %float_0_25
      %uint_1 = OpConstant %uint 1
 %_runtimearr_v4float = OpTypeRuntimeArray %v4float
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
      %colors = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
-        %167 = OpTypeImage %float 2D 1 0 0 1 Unknown
-        %168 = OpTypeSampledImage %167
-%_ptr_UniformConstant_168 = OpTypePointer UniformConstant %168
-     %shadow = OpVariable %_ptr_UniformConstant_168 UniformConstant
+        %107 = OpTypeImage %float 2D 1 0 0 1 Unknown
+        %108 = OpTypeSampledImage %107
+%_ptr_UniformConstant_108 = OpTypePointer UniformConstant %108
+     %shadow = OpVariable %_ptr_UniformConstant_108 UniformConstant
   %float_0_5 = OpConstant %float 0.5
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
-%GetDimensions = OpFunction %void None %14
-      %width = OpFunctionParameter %_ptr_Function_uint
-     %height = OpFunctionParameter %_ptr_Function_uint
-         %17 = OpLabel
-         %23 = OpLoad %20 %base
-         %24 = OpImage %19 %23
-       %size = OpImageQuerySizeLod %v2uint %24 %uint_0
-         %28 = OpCompositeExtract %uint %size 0
-               OpStore %width %28
-         %29 = OpCompositeExtract %uint %size 1
-               OpStore %height %29
-               OpReturn
-               OpFunctionEnd
-       %Load = OpFunction %v4float None %33
-   %location = OpFunctionParameter %v3int
-         %35 = OpLabel
-         %37 = OpVectorShuffle %v2int %location %location 0 1
-         %38 = OpCompositeExtract %int %location 2
-         %39 = OpLoad %20 %base
-         %40 = OpImage %19 %39
-         %41 = OpImageFetch %v4float %40 %37 Lod %38
-               OpReturnValue %41
-               OpFunctionEnd
-       %read = OpFunction %v4float None %43
+       %read = OpFunction %v4float None %8
          %at = OpFunctionParameter %v2float
-         %45 = OpLabel
-    %width_0 = OpVariable %_ptr_Function_uint Function
-   %height_0 = OpVariable %_ptr_Function_uint Function
-         %48 = OpFunctionCall %void %GetDimensions %width_0 %height_0
-         %49 = OpLoad %20 %base
-         %51 = OpImageSampleExplicitLod %v4float %49 %at Lod %float_0
-         %52 = OpLoad %uint %width_0
-         %53 = OpConvertUToF %float %52
-         %54 = OpLoad %uint %height_0
-         %55 = OpConvertUToF %float %54
-         %56 = OpCompositeConstruct %v2float %53 %55
-         %57 = OpFMul %v2float %at %56
-         %58 = OpConvertFToS %v2int %57
-         %60 = OpCompositeConstruct %v3int %58 %int_0
-         %61 = OpFunctionCall %v4float %Load %60
-         %62 = OpFAdd %v4float %51 %61
-               OpReturnValue %62
+         %10 = OpLabel
+         %15 = OpLoad %12 %base
+         %16 = OpImage %11 %15
+       %size = OpImageQuerySizeLod %v2uint %16 %uint_0
+      %width = OpCompositeExtract %uint %size 0
+     %height = OpCompositeExtract %uint %size 1
+         %24 = OpImageSampleExplicitLod %v4float %15 %at Lod %float_0
+         %25 = OpConvertUToF %float %width
+         %26 = OpConvertUToF %float %height
+         %27 = OpCompositeConstruct %v2float %25 %26
+         %28 = OpFMul %v2float %at %27
+         %31 = OpConvertFToS %v2int %28
+         %32 = OpImage %11 %15
+         %34 = OpImageFetch %v4float %32 %31 Lod %int_0
+         %35 = OpFAdd %v4float %24 %34
+               OpReturnValue %35
                OpFunctionEnd
-%GetDimensions_0 = OpFunction %void None %63
-       %this = OpFunctionParameter %uint
-    %width_1 = OpFunctionParameter %_ptr_Function_uint
-   %height_1 = OpFunctionParameter %_ptr_Function_uint
-         %67 = OpLabel
-         %72 = OpAccessChain %_ptr_UniformConstant_20 %layers %this
-         %73 = OpLoad %20 %72
-         %74 = OpImage %19 %73
-     %size_0 = OpImageQuerySizeLod %v2uint %74 %uint_0
-         %76 = OpCompositeExtract %uint %size_0 0
-               OpStore %width_1 %76
-         %77 = OpCompositeExtract %uint %size_0 1
-               OpStore %height_1 %77
-               OpReturn
-               OpFunctionEnd
-     %Load_0 = OpFunction %v4float None %78
-     %this_0 = OpFunctionParameter %uint
- %location_0 = OpFunctionParameter %v3int
-         %81 = OpLabel
-         %82 = OpVectorShuffle %v2int %location_0 %location_0 0 1
-         %83 = OpCompositeExtract %int %location_0 2
-         %84 = OpAccessChain %_ptr_UniformConstant_20 %layers %this_0
-         %85 = OpLoad %20 %84
-         %86 = OpImage %19 %85
-         %87 = OpImageFetch %v4float %86 %82 Lod %83
-               OpReturnValue %87
-               OpFunctionEnd
-     %read_0 = OpFunction %v4float None %88
+     %read_0 = OpFunction %v4float None %36
           %t = OpFunctionParameter %uint
        %at_0 = OpFunctionParameter %v2float
-         %91 = OpLabel
-    %width_2 = OpVariable %_ptr_Function_uint Function
-   %height_2 = OpVariable %_ptr_Function_uint Function
-         %94 = OpFunctionCall %void %GetDimensions_0 %t %width_2 %height_2
-         %95 = OpAccessChain %_ptr_UniformConstant_20 %layers %t
-         %96 = OpLoad %20 %95
-         %97 = OpImageSampleExplicitLod %v4float %96 %at_0 Lod %float_0
-         %98 = OpLoad %uint %width_2
-         %99 = OpConvertUToF %float %98
-        %100 = OpLoad %uint %height_2
-        %101 = OpConvertUToF %float %100
-        %102 = OpCompositeConstruct %v2float %99 %101
-        %103 = OpFMul %v2float %at_0 %102
-        %104 = OpConvertFToS %v2int %103
-        %105 = OpCompositeConstruct %v3int %104 %int_0
-        %106 = OpFunctionCall %v4float %Load_0 %t %105
-        %107 = OpFAdd %v4float %97 %106
-               OpReturnValue %107
+         %39 = OpLabel
+         %44 = OpAccessChain %_ptr_UniformConstant_12 %layers %t
+         %45 = OpLoad %12 %44
+         %46 = OpImage %11 %45
+     %size_0 = OpImageQuerySizeLod %v2uint %46 %uint_0
+    %width_0 = OpCompositeExtract %uint %size_0 0
+   %height_0 = OpCompositeExtract %uint %size_0 1
+         %50 = OpAccessChain %_ptr_UniformConstant_12 %layers %t
+         %51 = OpLoad %12 %50
+         %52 = OpImageSampleExplicitLod %v4float %51 %at_0 Lod %float_0
+         %53 = OpConvertUToF %float %width_0
+         %54 = OpConvertUToF %float %height_0
+         %55 = OpCompositeConstruct %v2float %53 %54
+         %56 = OpFMul %v2float %at_0 %55
+         %57 = OpConvertFToS %v2int %56
+         %58 = OpAccessChain %_ptr_UniformConstant_12 %layers %t
+         %59 = OpLoad %12 %58
+         %60 = OpImage %11 %59
+         %61 = OpImageFetch %v4float %60 %57 Lod %int_0
+         %62 = OpFAdd %v4float %52 %61
+               OpReturnValue %62
                OpFunctionEnd
-%GetDimensions_1 = OpFunction %void None %14
-    %width_3 = OpFunctionParameter %_ptr_Function_uint
-   %height_3 = OpFunctionParameter %_ptr_Function_uint
-        %110 = OpLabel
-        %113 = OpLoad %19 %plain
-     %size_1 = OpImageQuerySizeLod %v2uint %113 %uint_0
-        %115 = OpCompositeExtract %uint %size_1 0
-               OpStore %width_3 %115
-        %116 = OpCompositeExtract %uint %size_1 1
-               OpStore %height_3 %116
-               OpReturn
-               OpFunctionEnd
-     %Load_1 = OpFunction %v4float None %33
- %location_1 = OpFunctionParameter %v3int
-        %118 = OpLabel
-        %119 = OpVectorShuffle %v2int %location_1 %location_1 0 1
-        %120 = OpCompositeExtract %int %location_1 2
-        %121 = OpLoad %19 %plain
-        %122 = OpImageFetch %v4float %121 %119 Lod %120
-               OpReturnValue %122
-               OpFunctionEnd
-     %read_1 = OpFunction %v4float None %43
+     %read_1 = OpFunction %v4float None %8
        %at_1 = OpFunctionParameter %v2float
-        %124 = OpLabel
-    %width_4 = OpVariable %_ptr_Function_uint Function
-   %height_4 = OpVariable %_ptr_Function_uint Function
-        %127 = OpFunctionCall %void %GetDimensions_1 %width_4 %height_4
-        %128 = OpLoad %19 %plain
-        %132 = OpLoad %129 %smooth
-        %133 = OpSampledImage %20 %128 %132
-        %134 = OpImageSampleExplicitLod %v4float %133 %at_1 Lod %float_0
-        %135 = OpLoad %uint %width_4
-        %136 = OpConvertUToF %float %135
-        %137 = OpLoad %uint %height_4
-        %138 = OpConvertUToF %float %137
-        %139 = OpCompositeConstruct %v2float %136 %138
-        %140 = OpFMul %v2float %at_1 %139
-        %141 = OpConvertFToS %v2int %140
-        %142 = OpCompositeConstruct %v3int %141 %int_0
-        %143 = OpFunctionCall %v4float %Load_1 %142
-        %144 = OpFAdd %v4float %134 %143
-               OpReturnValue %144
+         %64 = OpLabel
+         %67 = OpLoad %11 %plain
+     %size_1 = OpImageQuerySizeLod %v2uint %67 %uint_0
+    %width_1 = OpCompositeExtract %uint %size_1 0
+   %height_1 = OpCompositeExtract %uint %size_1 1
+         %74 = OpLoad %71 %smooth
+         %75 = OpSampledImage %12 %67 %74
+         %76 = OpImageSampleExplicitLod %v4float %75 %at_1 Lod %float_0
+         %77 = OpConvertUToF %float %width_1
+         %78 = OpConvertUToF %float %height_1
+         %79 = OpCompositeConstruct %v2float %77 %78
+         %80 = OpFMul %v2float %at_1 %79
+         %81 = OpConvertFToS %v2int %80
+         %82 = OpImageFetch %v4float %67 %81 Lod %int_0
+         %83 = OpFAdd %v4float %76 %82
+               OpReturnValue %83
                OpFunctionEnd
-   %mix_both = OpFunction %void None %145
-        %146 = OpLabel
+   %mix_both = OpFunction %void None %85
+         %86 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-        %151 = OpVectorShuffle %v2uint %id %id 0 1
-        %152 = OpConvertUToF %v2float %151
-       %at_2 = OpFMul %v2float %152 %154
-        %156 = OpFunctionCall %v4float %read %at_2
-        %158 = OpFunctionCall %v4float %read_0 %uint_1 %at_2
-          %c = OpFAdd %v4float %156 %158
-        %160 = OpFunctionCall %v4float %read_1 %at_2
-        %c_0 = OpFAdd %v4float %c %160
-        %162 = OpCompositeExtract %uint %id 0
-        %171 = OpLoad %168 %shadow
-        %173 = OpImageSampleDrefExplicitLod %float %171 %at_2 %float_0_5 Lod %float_0
-        %174 = OpCompositeConstruct %v4float %173 %173 %173 %173
-        %175 = OpFMul %v4float %c_0 %174
-        %177 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %162
-               OpStore %177 %175
+         %91 = OpVectorShuffle %v2uint %id %id 0 1
+         %92 = OpConvertUToF %v2float %91
+       %at_2 = OpFMul %v2float %92 %94
+         %96 = OpFunctionCall %v4float %read %at_2
+         %98 = OpFunctionCall %v4float %read_0 %uint_1 %at_2
+          %c = OpFAdd %v4float %96 %98
+        %100 = OpFunctionCall %v4float %read_1 %at_2
+        %c_0 = OpFAdd %v4float %c %100
+        %102 = OpCompositeExtract %uint %id 0
+        %111 = OpLoad %108 %shadow
+        %113 = OpImageSampleDrefExplicitLod %float %111 %at_2 %float_0_5 Lod %float_0
+        %114 = OpCompositeConstruct %v4float %113 %113 %113 %113
+        %115 = OpFMul %v4float %c_0 %114
+        %117 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %102
+               OpStore %117 %115
                OpReturn
                OpFunctionEnd

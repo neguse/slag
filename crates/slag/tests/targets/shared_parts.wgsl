@@ -8,13 +8,13 @@ struct Row_0
 
 var<workgroup> row_0 : Row_0;
 
-struct Row_1
+struct Row_std430_0
 {
     weight_1 : f32,
     cells_1 : array<f32, i32(64)>,
 };
 
-@binding(0) @group(0) var<storage, read_write> rows_0 : array<Row_1>;
+@binding(0) @group(0) var<storage, read_write> rows_0 : array<Row_std430_0>;
 
 @binding(1) @group(0) var<storage, read_write> points_0 : array<vec3<f32>>;
 

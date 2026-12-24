@@ -61,7 +61,7 @@ void start()
     }
     dx::MaybeReorderThread(hit_0, CoherenceHint_0, 8U);
     dx::HitObject::Invoke(hit_0, path_0);
-    if(hit_0.IsHit() && hit_0.GetHitKind() == 254U)
+    if(hit_0.IsHit() && (hit_0.GetHitKind() == 254U))
     {
         float2 _S4 = path_0.color_0.xy;
         BuiltInTriangleIntersectionAttributes_0 attributes_0;

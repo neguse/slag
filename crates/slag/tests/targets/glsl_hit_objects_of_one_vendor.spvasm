@@ -16,8 +16,8 @@
                OpName %scene "scene"
                OpName %near "near"
                OpName %at "at"
-               OpName %SLANG_ParameterGroup_B "SLANG_ParameterGroup_B"
-               OpMemberName %SLANG_ParameterGroup_B 0 "o"
+               OpName %SLANG_ParameterGroup_B_std430 "SLANG_ParameterGroup_B_std430"
+               OpMemberName %SLANG_ParameterGroup_B_std430 0 "o"
                OpName %B "B"
                OpName %made "made"
                OpDecorate %scene Binding 0
@@ -25,8 +25,8 @@
                OpDecorate %near Location 0
                OpDecorate %at Location 0
                OpDecorate %_runtimearr_v4float ArrayStride 16
-               OpMemberDecorate %SLANG_ParameterGroup_B 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_B Block
+               OpMemberDecorate %SLANG_ParameterGroup_B_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_B_std430 Block
                OpDecorate %B Binding 1
                OpDecorate %B DescriptorSet 0
                OpDecorate %made Location 3
@@ -57,9 +57,9 @@
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
 %_runtimearr_v4float = OpTypeRuntimeArray %v4float
-%SLANG_ParameterGroup_B = OpTypeStruct %_runtimearr_v4float
-%_ptr_StorageBuffer_SLANG_ParameterGroup_B = OpTypePointer StorageBuffer %SLANG_ParameterGroup_B
-          %B = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_B StorageBuffer
+%SLANG_ParameterGroup_B_std430 = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_B_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_B_std430
+          %B = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_B_std430 StorageBuffer
        %bool = OpTypeBool
       %int_1 = OpConstant %int 1
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float

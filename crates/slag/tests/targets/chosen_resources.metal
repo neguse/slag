@@ -9,7 +9,7 @@ struct Item_0
     int count_0;
 };
 
-struct Item_1
+struct Item_natural_0
 {
     array<packed_float4, int(2)> weights_1;
     int count_1;
@@ -21,22 +21,7 @@ struct GlobalParams_0
     uint layer_0;
 };
 
-float4 Load_0(int3 location_0, texture2d<float, access::sample> stone_0)
-{
-    return stone_0.read(uint2(location_0.xy), uint(location_0.z));
-}
-
-float4 Load_1(int3 location_1, texture2d<float, access::sample> grass_0)
-{
-    return grass_0.read(uint2(location_1.xy), uint(location_1.z));
-}
-
-float4 Load_2(uint this_0, int3 location_2, array<texture2d<float, access::sample>, int(4)> layers_0)
-{
-    return layers_0[this_0].read(uint2(location_2.xy), uint(location_2.z));
-}
-
-[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> grass_0 [[texture(0)]], texture2d<float, access::sample> stone_0 [[texture(1)]], array<texture2d<float, access::sample>, int(4)> layers_0 [[texture(2)]], sampler near_0 [[sampler(0)]], sampler far_0 [[sampler(1)]], texture2d<float, access::sample> sky_texture_0 [[texture(6)]], sampler sky_sampler_0 [[sampler(2)]], texture2d<float, access::sample> ground_texture_0 [[texture(7)]], sampler ground_sampler_0 [[sampler(3)]], Item_0 constant* day_0 [[buffer(1)]], Item_0 constant* night_0 [[buffer(2)]], Item_1 device* first_0 [[buffer(3)]], Item_1 device* second_0 [[buffer(4)]], float4 device* colors_0 [[buffer(5)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
+[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> grass_0 [[texture(0)]], texture2d<float, access::sample> stone_0 [[texture(1)]], array<texture2d<float, access::sample>, int(4)> layers_0 [[texture(2)]], sampler near_0 [[sampler(0)]], sampler far_0 [[sampler(1)]], texture2d<float, access::sample> sky_texture_0 [[texture(6)]], sampler sky_sampler_0 [[sampler(2)]], texture2d<float, access::sample> ground_texture_0 [[texture(7)]], sampler ground_sampler_0 [[sampler(3)]], Item_0 constant* day_0 [[buffer(1)]], Item_0 constant* night_0 [[buffer(2)]], Item_natural_0 device* first_0 [[buffer(3)]], Item_natural_0 device* second_0 [[buffer(4)]], float4 device* colors_0 [[buffer(5)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
 {
     bool _S2 = globalParams_0->kind_0 > int(2);
     float m_0 = _S2 ? 0.5f : 1.0f;
@@ -73,15 +58,15 @@ float4 Load_2(uint this_0, int3 location_2, array<texture2d<float, access::sampl
             break;
         }
     }
-    int3 _S7 = int3(int2(id_0.xy), int(0));
+    int2 _S7 = int2(id_0.xy);
     float4 _S8;
     if(_S5)
     {
-        _S8 = Load_1(_S7, grass_0);
+        _S8 = grass_0.read(uint2(_S7), uint(int(0)));
     }
     else
     {
-        _S8 = Load_2(_S6, _S7, layers_0);
+        _S8 = layers_0[_S6].read(uint2(_S7), uint(int(0)));
     }
     bool _S9 = true;
     float4 sum_1 = sum_0 + _S8;
@@ -92,15 +77,15 @@ float4 Load_2(uint this_0, int3 location_2, array<texture2d<float, access::sampl
         {
             break;
         }
-        int3 _S10 = int3(i_0, int(0), int(0));
+        int2 _S10 = int2(i_0, int(0));
         float4 _S11;
         if(_S9)
         {
-            _S11 = Load_1(_S10, grass_0);
+            _S11 = grass_0.read(uint2(_S10), uint(int(0)));
         }
         else
         {
-            _S11 = Load_0(_S10, stone_0);
+            _S11 = stone_0.read(uint2(_S10), uint(int(0)));
         }
         _S9 = !_S9;
         sum_1 = sum_1 + _S11;

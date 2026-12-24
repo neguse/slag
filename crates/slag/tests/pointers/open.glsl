@@ -9,12 +9,12 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer BufferPointe
 
 shared BufferPointer_intx5Bx5D_0 shared_pointer_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_BufferPointer_intx5Bx5D_0_0
+layout(std430, binding = 1) buffer StructuredBuffer_BufferPointer_intx5Bx5D_0_t_0
 {
     BufferPointer_intx5Bx5D_0 _data[];
 } list_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_int_0
+layout(std430, binding = 2) buffer StructuredBuffer_int_t_0
 {
     int _data[];
 } result_0;
@@ -36,7 +36,8 @@ struct GlobalParams_0
     BufferPointer_BufferPointer_intx5Bx5D_0_0 deep_0;
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     BufferPointer_intx5Bx5D_0 numbers_0;
     BufferPointer_vec4x5Bx5Dx5B2x5Dx5B3x5D_0 pairs_0;

@@ -1,6 +1,6 @@
 #version 450
 
-layout(std430, binding = 0) buffer StructuredBuffer_uint_0
+layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } out_0;

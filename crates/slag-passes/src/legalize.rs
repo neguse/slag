@@ -116,7 +116,10 @@ pub fn legalize(
     }
     calls::inline(&mut m, &order, diags, |m, f| {
         // A program in DXIL is one function.
-        platform.lang == Lang::Dxil || m.funcs[f].inline == Inline::Always || needs_copy(m, f)
+        platform.lang == Lang::Dxil
+            || m.funcs[f].inline == Inline::Always
+            || m.funcs[f].inline == Inline::Small && calls::is_short(&m.funcs[f].body)
+            || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;
     statics::make_local(&mut m, &order);

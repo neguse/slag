@@ -90,16 +90,11 @@ float3 towards_0(SLANG_ParameterGroup_Light_1 this_1, float amount_0)
     return this_1.direction_1 * (this_1.power_1 * amount_0);
 }
 
-float get_0(uint2 location_0)
-{
-    return Shadow_depths_0.Load(int3(location_0, int(0)));
-}
-
 [shader("compute")]
 [numthreads(4, 1, 1)]
 void main(uint3 id_0 : SV_DispatchThreadID)
 {
     SLANG_ParameterGroup_Frame_1 _S1 = { float4x4(Frame_0.view_0[0U], Frame_0.view_0[1U], Frame_0.view_0[2U], Frame_0.view_0[3U]), { Frame_0.clock_0.time_0, Frame_0.clock_0.speed_0 } };
     SLANG_ParameterGroup_Light_1 _S2 = { light_0.direction_0, light_0.power_0 };
-    result_0[id_0.x] = float4((mul(float4x4(Frame_0.view_0[0U], Frame_0.view_0[1U], Frame_0.view_0[2U], Frame_0.view_0[3U]), Table_0.rows_0[id_0.x % 4U]) * now_0(_S1)).xyz + (towards_0(_S2, 2.0f) + entry_0.color_0 * entry_0.weight_0), Shadow_0.bias_0 + get_0(id_0.xy) + float(Table_0.count_0));
+    result_0[id_0.x] = float4((mul(float4x4(Frame_0.view_0[0U], Frame_0.view_0[1U], Frame_0.view_0[2U], Frame_0.view_0[3U]), Table_0.rows_0[id_0.x % 4U]) * now_0(_S1)).xyz + (towards_0(_S2, 2.0f) + entry_0.color_0 * entry_0.weight_0), Shadow_0.bias_0 + Shadow_depths_0.Load(int3(id_0.xy, int(0))) + float(Table_0.count_0));
 }

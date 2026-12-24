@@ -48,16 +48,6 @@ float4 shade_0(float m_0, float2 uv_0)
     return sum_1;
 }
 
-float4 Load_0(int3 location_0)
-{
-    return grass_0.Load(location_0.xyz);
-}
-
-float4 Load_1(int3 location_1)
-{
-    return (float4)0.0f;
-}
-
 [shader("compute")]
 [numthreads(4, 4, 1)]
 void main(uint3 id_0 : SV_DispatchThreadID)
@@ -66,7 +56,7 @@ void main(uint3 id_0 : SV_DispatchThreadID)
     float4 sum_3;
     if(globalParams_0.kind_0 == 1L)
     {
-        sum_3 = sum_2 + Load_1(int3(int2(id_0.xy), int(0)));
+        sum_3 = sum_2 + 0.0f;
     }
     else
     {
@@ -100,7 +90,7 @@ void main(uint3 id_0 : SV_DispatchThreadID)
     {
         sum_7 = sum_6;
     }
-    float4 sum_8 = sum_7 + Load_0(int3(int2(id_0.xy), 1L));
+    float4 sum_8 = sum_7 + grass_0.Load(int3(int2(id_0.xy), 1L));
     items_0[id_0.x].count_1 = 1U;
     colors_0[id_0.x] = sum_8;
 }

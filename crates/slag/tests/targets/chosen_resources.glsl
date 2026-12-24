@@ -2,19 +2,26 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_nonuniform_qualifier : require
 
-layout(binding = 1) uniform texture2D grass_0;
+layout(binding = 1)
+uniform texture2D grass_0;
 
-layout(binding = 2) uniform texture2D stone_0;
+layout(binding = 2)
+uniform texture2D stone_0;
 
-layout(binding = 3) uniform texture2D layers_0[4];
+layout(binding = 3)
+uniform texture2D layers_0[4];
 
-layout(binding = 4) uniform sampler near_0;
+layout(binding = 4)
+uniform sampler near_0;
 
-layout(binding = 5) uniform sampler far_0;
+layout(binding = 5)
+uniform sampler far_0;
 
-layout(binding = 6) uniform sampler2D sky_0;
+layout(binding = 6)
+uniform sampler2D sky_0;
 
-layout(binding = 7) uniform sampler2D ground_0;
+layout(binding = 7)
+uniform sampler2D ground_0;
 
 struct Item_0
 {
@@ -22,13 +29,15 @@ struct Item_0
     int count_0;
 };
 
-layout(std140, binding = 8) uniform block_Item_0
+layout(binding = 8)
+layout(std140) uniform block_Item_0
 {
     vec4 weights_0[2];
     int count_0;
 } day_0;
 
-layout(std140, binding = 9) uniform block_Item_1
+layout(binding = 9)
+layout(std140) uniform block_Item_1
 {
     vec4 weights_0[2];
     int count_0;
@@ -40,17 +49,17 @@ struct Item_1
     int count_1;
 };
 
-layout(std430, binding = 10) buffer StructuredBuffer_Item_0
+layout(std430, binding = 10) buffer StructuredBuffer_Item_t_0
 {
     Item_1 _data[];
 } first_0;
 
-layout(std430, binding = 11) buffer StructuredBuffer_Item_1
+layout(std430, binding = 11) buffer StructuredBuffer_Item_t_1
 {
     Item_1 _data[];
 } second_0;
 
-layout(std430, binding = 12) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 12) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } colors_0;
@@ -61,26 +70,12 @@ struct GlobalParams_0
     uint layer_0;
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     int kind_0;
     uint layer_0;
 } globalParams_0;
-
-vec4 Load_0(ivec3 location_0)
-{
-    return texelFetch(stone_0, location_0.xy, location_0.z);
-}
-
-vec4 Load_1(ivec3 location_1)
-{
-    return texelFetch(grass_0, location_1.xy, location_1.z);
-}
-
-vec4 Load_2(uint this_0, ivec3 location_2)
-{
-    return texelFetch(layers_0[nonuniformEXT(this_0)], location_2.xy, location_2.z);
-}
 
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 1) in;
 void main()
@@ -120,15 +115,15 @@ void main()
             break;
         }
     }
-    ivec3 _S6 = ivec3(ivec2(gl_GlobalInvocationID.xy), 0);
+    ivec2 _S6 = ivec2(gl_GlobalInvocationID.xy);
     vec4 _S7;
     if(_S4)
     {
-        _S7 = Load_1(_S6);
+        _S7 = texelFetch(grass_0, _S6, 0);
     }
     else
     {
-        _S7 = Load_2(_S5, _S6);
+        _S7 = texelFetch(layers_0[nonuniformEXT(_S5)], _S6, 0);
     }
     bool _S8 = true;
     vec4 sum_1 = sum_0 + _S7;
@@ -139,15 +134,15 @@ void main()
         {
             break;
         }
-        ivec3 _S9 = ivec3(i_0, 0, 0);
+        ivec2 _S9 = ivec2(i_0, 0);
         vec4 _S10;
         if(_S8)
         {
-            _S10 = Load_1(_S9);
+            _S10 = texelFetch(grass_0, _S9, 0);
         }
         else
         {
-            _S10 = Load_0(_S9);
+            _S10 = texelFetch(stone_0, _S9, 0);
         }
         _S8 = !_S8;
         sum_1 = sum_1 + _S10;

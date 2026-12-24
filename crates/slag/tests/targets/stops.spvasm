@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 64
+; Bound: 60
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -13,7 +13,6 @@
                OpEntryPoint GLCompute %run "run" %gl_GlobalInvocationID
                OpExecutionMode %run LocalSize 1 1 1
                OpSource Slang 1
-               OpName %getRealtimeClockLow "getRealtimeClockLow"
                OpName %run "run"
                OpName %id "id"
                OpName %start "start"
@@ -33,15 +32,14 @@
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %result Binding 0
                OpDecorate %result DescriptorSet 0
-       %uint = OpTypeInt 32 0
-          %4 = OpTypeFunction %uint
-     %uint_1 = OpConstant %uint 1
-     %v2uint = OpTypeVector %uint 2
        %void = OpTypeVoid
-         %11 = OpTypeFunction %void
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_1 = OpConstant %uint 1
+     %v2uint = OpTypeVector %uint 2
      %uint_3 = OpConstant %uint 3
       %ulong = OpTypeInt 64 0
      %uint_4 = OpConstant %uint 4
@@ -57,7 +55,7 @@
         %int = OpTypeInt 32 1
       %int_5 = OpConstant %int 5
 %_arr_uint_int_5 = OpTypeArray %uint %int_5
-         %43 = OpConstantComposite %_arr_uint_int_5 %uint_544173940 %uint_980574566 %uint_544548128 %uint_622879781 %uint_102
+         %38 = OpConstantComposite %_arr_uint_int_5 %uint_544173940 %uint_980574566 %uint_544548128 %uint_622879781 %uint_102
      %uint_0 = OpConstant %uint 0
 %AbortMessage = OpTypeStruct %_arr_uint_int_5 %uint %uint %v2float
       %int_0 = OpConstant %int 0
@@ -66,41 +64,36 @@
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
      %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
-%getRealtimeClockLow = OpFunction %uint None %4
-          %5 = OpLabel
-          %8 = OpReadClockKHR %v2uint %uint_1
-          %9 = OpCompositeExtract %uint %8 0
-               OpReturnValue %9
-               OpFunctionEnd
-        %run = OpFunction %void None %11
-         %12 = OpLabel
+        %run = OpFunction %void None %3
+          %4 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
       %start = OpReadClockKHR %v2uint %uint_1
         %own = OpReadClockKHR %ulong %uint_3
-         %21 = OpCompositeExtract %uint %id 0
-         %24 = OpUGreaterThan %bool %21 %uint_4
-               OpSelectionMerge %25 None
-               OpBranchConditional %24 %26 %25
-         %26 = OpLabel
-         %27 = OpCompositeExtract %uint %id 0
-         %28 = OpCompositeExtract %uint %id 1
-         %30 = OpUGreaterThan %bool %28 %uint_2
-         %31 = OpVectorShuffle %v2uint %id %id 1 2
-         %34 = OpConvertUToF %v2float %31
-         %45 = OpSelect %uint %30 %uint_1 %uint_0
-         %47 = OpCompositeConstruct %AbortMessage %43 %27 %45 %34
-               OpAbortKHR %AbortMessage %47
-         %25 = OpLabel
-         %48 = OpCompositeExtract %uint %id 0
-         %54 = OpReadClockKHR %v2uint %uint_3
-         %55 = OpCompositeExtract %uint %54 0
-         %56 = OpUConvert %uint %own
+         %16 = OpCompositeExtract %uint %id 0
+         %19 = OpUGreaterThan %bool %16 %uint_4
+               OpSelectionMerge %20 None
+               OpBranchConditional %19 %21 %20
+         %21 = OpLabel
+         %22 = OpCompositeExtract %uint %id 0
+         %23 = OpCompositeExtract %uint %id 1
+         %25 = OpUGreaterThan %bool %23 %uint_2
+         %26 = OpVectorShuffle %v2uint %id %id 1 2
+         %29 = OpConvertUToF %v2float %26
+         %40 = OpSelect %uint %25 %uint_1 %uint_0
+         %42 = OpCompositeConstruct %AbortMessage %38 %22 %40 %29
+               OpAbortKHR %AbortMessage %42
+         %20 = OpLabel
+         %43 = OpCompositeExtract %uint %id 0
+         %49 = OpReadClockKHR %v2uint %uint_3
+         %50 = OpCompositeExtract %uint %49 0
+         %51 = OpUConvert %uint %own
+         %52 = OpISub %uint %50 %51
+         %53 = OpReadClockKHR %v2uint %uint_1
+         %54 = OpCompositeExtract %uint %53 0
+         %55 = OpIAdd %uint %52 %54
+         %56 = OpCompositeExtract %uint %start 0
          %57 = OpISub %uint %55 %56
-         %58 = OpFunctionCall %uint %getRealtimeClockLow
-         %59 = OpIAdd %uint %57 %58
-         %60 = OpCompositeExtract %uint %start 0
-         %61 = OpISub %uint %59 %60
-         %63 = OpAccessChain %_ptr_StorageBuffer_uint %result %int_0 %48
-               OpStore %63 %61
+         %59 = OpAccessChain %_ptr_StorageBuffer_uint %result %int_0 %43
+               OpStore %59 %57
                OpReturn
                OpFunctionEnd

@@ -18,9 +18,10 @@ struct Color_0
 layout(location = 0) rayPayloadEXT
 Color_0 payload_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(std430, binding = 1) buffer StructuredBuffer_vec4_0
+layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
 {
     vec4 _data[];
 } image_0;

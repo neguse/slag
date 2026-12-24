@@ -22,9 +22,9 @@
                OpName %others "others"
                OpName %sweep "sweep"
                OpName %id "id"
-               OpName %Counts "Counts"
-               OpMemberName %Counts 0 "done"
-               OpMemberName %Counts 1 "waiting"
+               OpName %Counts_std430 "Counts_std430"
+               OpMemberName %Counts_std430 0 "done"
+               OpMemberName %Counts_std430 1 "waiting"
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %counts "counts"
@@ -46,9 +46,9 @@
                OpDecorate %others DescriptorSet 0
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_arr_uint_int_4 ArrayStride 4
-               OpMemberDecorate %Counts 0 Offset 0
-               OpMemberDecorate %Counts 1 Offset 4
-               OpDecorate %_runtimearr_Counts ArrayStride 20
+               OpMemberDecorate %Counts_std430 0 Offset 0
+               OpMemberDecorate %Counts_std430 1 Offset 4
+               OpDecorate %_runtimearr_Counts_std430 ArrayStride 20
                OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
                OpDecorate %RWStructuredBuffer_0 Block
                OpDecorate %counts Binding 0
@@ -88,9 +88,9 @@
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
       %int_4 = OpConstant %int 4
 %_arr_uint_int_4 = OpTypeArray %uint %int_4
-     %Counts = OpTypeStruct %uint %_arr_uint_int_4
-%_runtimearr_Counts = OpTypeRuntimeArray %Counts
-%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_Counts
+%Counts_std430 = OpTypeStruct %uint %_arr_uint_int_4
+%_runtimearr_Counts_std430 = OpTypeRuntimeArray %Counts_std430
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_Counts_std430
 %_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
      %counts = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint

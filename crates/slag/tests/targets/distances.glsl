@@ -1,6 +1,7 @@
 #version 450
 
-layout(location = 0) in vec4 at_0;
+layout(location = 0)
+in vec4 at_0;
 
 out float gl_ClipDistance[4];
 
@@ -113,7 +114,8 @@ in float gl_ClipDistance[4];
 
 in float gl_CullDistance[2];
 
-layout(location = 0) out vec4 entryPointParam_fade_0;
+layout(location = 0)
+out vec4 entryPointParam_fade_0;
 
 void main()
 {

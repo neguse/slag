@@ -55,16 +55,19 @@ struct Task_0
 
 taskPayloadSharedEXT Task_0 from_0;
 
-layout(location = 0) out vec3 corners_color_0[12];
+layout(location = 0)
+out vec3 corners_color_0[12];
 
-layout(location = 1) perprimitiveEXT flat out vec2 sides_shade_0[4];
+perprimitiveEXT flat layout(location = 1)
+out vec2 sides_shade_0[4];
 
 struct GlobalParams_0
 {
     vec4 view_0[4];
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     vec4 view_0[4];
 } globalParams_0;
@@ -107,7 +110,8 @@ layout(max_vertices = 2) out;
 layout(max_primitives = 1) out;
 layout(lines) out;
 
-layout(location = 0) out vec3 ends_color_0[2];
+layout(location = 0)
+out vec3 ends_color_0[2];
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()

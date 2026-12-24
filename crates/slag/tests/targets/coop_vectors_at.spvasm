@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 125
+; Bound: 91
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -10,113 +10,86 @@
                OpCapability VulkanMemoryModelDeviceScope
                OpCapability PhysicalStorageBufferAddresses
                OpCapability CooperativeVectorNV
-               OpCapability ReplicatedCompositesEXT
-               OpExtension "SPV_EXT_replicated_composites"
                OpExtension "SPV_NV_cooperative_vector"
                OpMemoryModel PhysicalStorageBuffer64 Vulkan
-               OpEntryPoint GLCompute %run "run" %halves %gl_GlobalInvocationID %places %rows %words
+               OpEntryPoint GLCompute %run "run" %gl_GlobalInvocationID %places %rows %words %halves
                OpExecutionMode %run LocalSize 8 1 1
                OpSource Slang 1
-               OpName %_ "*"
-               OpName %lhs "lhs"
-               OpName %rhs "rhs"
-               OpName %loadCoherent "loadCoherent"
+               OpName %run "run"
+               OpName %id "id"
+               OpName %Places_std140 "Places_std140"
+               OpMemberName %Places_std140 0 "weights"
+               OpMemberName %Places_std140 1 "small"
+               OpName %places "places"
                OpName %buffer "buffer"
                OpName %byteOffset16ByteAligned "byteOffset16ByteAligned"
-               OpName %memoryScope "memoryScope"
-               OpName %storeCoherent "storeCoherent"
+               OpName %x "x"
                OpName %this "this"
                OpName %buffer_0 "buffer"
-               OpName %byteOffset16ByteAligned_0 "byteOffset16ByteAligned"
-               OpName %memoryScope_0 "memoryScope"
-               OpName %__0 "+"
+               OpName %buffer_1 "buffer"
+               OpName %this_0 "this"
+               OpName %buffer_2 "buffer"
+               OpName %buffer_3 "buffer"
+               OpName %seen "seen"
+               OpName %buffer_4 "buffer"
+               OpName %rows "rows"
+               OpName %words "words"
                OpName %v0 "v0"
                OpName %v1 "v1"
-               OpName %store "store"
-               OpName %this_0 "this"
-               OpName %byteOffset16ByteAligned_1 "byteOffset16ByteAligned"
+               OpName %back "back"
+               OpName %this_1 "this"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %halves "halves"
-               OpName %run "run"
-               OpName %id "id"
-               OpName %Places "Places"
-               OpMemberName %Places 0 "weights"
-               OpMemberName %Places 1 "small"
-               OpName %places "places"
-               OpName %buffer_1 "buffer"
-               OpName %byteOffset16ByteAligned_2 "byteOffset16ByteAligned"
-               OpName %x "x"
-               OpName %this_1 "this"
-               OpName %buffer_2 "buffer"
-               OpName %buffer_3 "buffer"
-               OpName %this_2 "this"
-               OpName %buffer_4 "buffer"
-               OpName %seen "seen"
-               OpName %rows "rows"
-               OpName %words "words"
-               OpName %back "back"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
-               OpDecorate %buffer Aliased
+               OpDecorate %_ptr_PhysicalStorageBuffer_half ArrayStride 2
+               OpMemberDecorate %Places_std140 0 Offset 0
+               OpMemberDecorate %Places_std140 1 Offset 8
+               OpDecorate %Places_std140 Block
+               OpDecorate %places Binding 0
+               OpDecorate %places DescriptorSet 0
                OpDecorate %_runtimearr_float ArrayStride 4
-               OpDecorate %buffer_0 Aliased
                OpDecorate %_runtimearr_half ArrayStride 2
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %halves Binding 1
                OpDecorate %halves DescriptorSet 0
-               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
-               OpDecorate %_ptr_PhysicalStorageBuffer_half ArrayStride 2
-               OpMemberDecorate %Places 0 Offset 0
-               OpMemberDecorate %Places 1 Offset 8
-               OpDecorate %Places Block
-               OpDecorate %places Binding 0
-               OpDecorate %places DescriptorSet 0
-      %float = OpTypeFloat 32
-       %uint = OpTypeInt 32 0
-     %uint_8 = OpConstant %uint 8
-         %10 = OpTypeVectorIdEXT %float %uint_8
-         %11 = OpTypeFunction %10 %10 %float
-%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
-        %int = OpTypeInt 32 1
-         %19 = OpTypeFunction %10 %_ptr_PhysicalStorageBuffer_float %int %int
-%_runtimearr_float = OpTypeRuntimeArray %float
-%_ptr_PhysicalStorageBuffer__runtimearr_float = OpTypePointer PhysicalStorageBuffer %_runtimearr_float
-     %uint_1 = OpConstant %uint 1
        %void = OpTypeVoid
-         %30 = OpTypeFunction %void %10 %_ptr_PhysicalStorageBuffer_float %int %int
-     %uint_2 = OpConstant %uint 2
-         %38 = OpTypeFunction %10 %10 %10
-       %half = OpTypeFloat 16
-         %44 = OpTypeVectorIdEXT %half %uint_8
-         %45 = OpTypeFunction %void %44 %int
-      %int_0 = OpConstant %int 0
-%_runtimearr_half = OpTypeRuntimeArray %half
-%RWStructuredBuffer = OpTypeStruct %_runtimearr_half
-%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
-     %halves = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
-%_ptr_StorageBuffer__runtimearr_half = OpTypePointer StorageBuffer %_runtimearr_half
-         %56 = OpTypeFunction %void
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+       %half = OpTypeFloat 16
 %_ptr_PhysicalStorageBuffer_half = OpTypePointer PhysicalStorageBuffer %half
-     %Places = OpTypeStruct %_ptr_PhysicalStorageBuffer_float %_ptr_PhysicalStorageBuffer_half
-%_ptr_Uniform_Places = OpTypePointer Uniform %Places
-     %places = OpVariable %_ptr_Uniform_Places Uniform
+%Places_std140 = OpTypeStruct %_ptr_PhysicalStorageBuffer_float %_ptr_PhysicalStorageBuffer_half
+%_ptr_Uniform_Places_std140 = OpTypePointer Uniform %Places_std140
+     %places = OpVariable %_ptr_Uniform_Places_std140 Uniform
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_float = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_float
      %int_32 = OpConstant %int 32
+%_runtimearr_float = OpTypeRuntimeArray %float
+%_ptr_PhysicalStorageBuffer__runtimearr_float = OpTypePointer PhysicalStorageBuffer %_runtimearr_float
+     %uint_8 = OpConstant %uint 8
+         %30 = OpTypeVectorIdEXT %float %uint_8
     %float_2 = OpConstant %float 2
+         %33 = OpConstantComposite %30 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2
      %int_64 = OpConstant %int 64
      %uint_6 = OpConstant %uint 6
-         %85 = OpTypeVectorIdEXT %float %uint_6
-         %87 = OpTypeVectorIdEXT %half %uint_6
+         %43 = OpTypeVectorIdEXT %float %uint_6
+         %45 = OpTypeVectorIdEXT %half %uint_6
       %int_1 = OpConstant %int 1
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_half = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_half
+%_runtimearr_half = OpTypeRuntimeArray %half
 %_ptr_PhysicalStorageBuffer__runtimearr_half = OpTypePointer PhysicalStorageBuffer %_runtimearr_half
     %int_128 = OpConstant %int 128
+     %uint_1 = OpConstant %uint 1
     %int_256 = OpConstant %int 256
-      %int_2 = OpConstant %int 2
+     %uint_2 = OpConstant %uint 2
      %uint_0 = OpConstant %uint 0
        %bool = OpTypeBool
     %v4float = OpTypeVector %float 4
@@ -129,92 +102,58 @@
 %_ptr_Workgroup__arr_uint_int_16 = OpTypePointer Workgroup %_arr_uint_int_16
       %words = OpVariable %_ptr_Workgroup__arr_uint_int_16 Workgroup
  %uint_24840 = OpConstant %uint 24840
-          %_ = OpFunction %10 None %11
-        %lhs = OpFunctionParameter %10
-        %rhs = OpFunctionParameter %float
-         %14 = OpLabel
-         %15 = OpCompositeConstructReplicateEXT %10 %rhs
-         %16 = OpFMul %10 %lhs %15
-               OpReturnValue %16
-               OpFunctionEnd
-%loadCoherent = OpFunction %10 None %19
-     %buffer = OpFunctionParameter %_ptr_PhysicalStorageBuffer_float
-%byteOffset16ByteAligned = OpFunctionParameter %int
-%memoryScope = OpFunctionParameter %int
-         %23 = OpLabel
-         %26 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer
-         %28 = OpCooperativeVectorLoadNV %10 %26 %byteOffset16ByteAligned Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_1
-               OpReturnValue %28
-               OpFunctionEnd
-%storeCoherent = OpFunction %void None %30
-       %this = OpFunctionParameter %10
-   %buffer_0 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_float
-%byteOffset16ByteAligned_0 = OpFunctionParameter %int
-%memoryScope_0 = OpFunctionParameter %int
-         %35 = OpLabel
-         %36 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_0
-               OpCooperativeVectorStoreNV %36 %byteOffset16ByteAligned_0 %this Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_2
-               OpReturn
-               OpFunctionEnd
-        %__0 = OpFunction %10 None %38
-         %v0 = OpFunctionParameter %10
-         %v1 = OpFunctionParameter %10
-         %41 = OpLabel
-         %42 = OpFAdd %10 %v0 %v1
-               OpReturnValue %42
-               OpFunctionEnd
-      %store = OpFunction %void None %45
-     %this_0 = OpFunctionParameter %44
-%byteOffset16ByteAligned_1 = OpFunctionParameter %int
-         %48 = OpLabel
-         %55 = OpAccessChain %_ptr_StorageBuffer__runtimearr_half %halves %int_0
-               OpCooperativeVectorStoreNV %55 %byteOffset16ByteAligned_1 %this_0 NonPrivatePointer
-               OpReturn
-               OpFunctionEnd
-        %run = OpFunction %void None %56
-         %57 = OpLabel
+         %84 = OpTypeVectorIdEXT %half %uint_8
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_half
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %halves = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer__runtimearr_half = OpTypePointer StorageBuffer %_runtimearr_half
+        %run = OpFunction %void None %3
+          %4 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-         %67 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_1 = OpLoad %_ptr_PhysicalStorageBuffer_float %67 NonPrivatePointer
-         %69 = OpCompositeExtract %uint %id 0
-         %70 = OpBitcast %int %69
-%byteOffset16ByteAligned_2 = OpIMul %int %70 %int_32
-         %73 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_1
-          %x = OpCooperativeVectorLoadNV %10 %73 %byteOffset16ByteAligned_2 Aligned|NonPrivatePointer 16
-     %this_1 = OpFunctionCall %10 %_ %x %float_2
-         %77 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_2 = OpLoad %_ptr_PhysicalStorageBuffer_float %77 NonPrivatePointer
-         %79 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_2
-               OpCooperativeVectorStoreNV %79 %int_64 %this_1 Aligned|NonPrivatePointer 16
-         %81 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_3 = OpLoad %_ptr_PhysicalStorageBuffer_float %81 NonPrivatePointer
-         %83 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_3
-         %86 = OpCooperativeVectorLoadNV %85 %83 %int_0 Aligned|NonPrivatePointer 16
-     %this_2 = OpFConvert %87 %86
-         %91 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_half %places %int_1
-   %buffer_4 = OpLoad %_ptr_PhysicalStorageBuffer_half %91 NonPrivatePointer
-         %94 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_4
-               OpCooperativeVectorStoreNV %94 %int_0 %this_2 Aligned|NonPrivatePointer 16
-         %95 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-         %96 = OpLoad %_ptr_PhysicalStorageBuffer_float %95 NonPrivatePointer
-       %seen = OpFunctionCall %10 %loadCoherent %96 %int_128 %int_1
-         %99 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-        %100 = OpLoad %_ptr_PhysicalStorageBuffer_float %99 NonPrivatePointer
-        %103 = OpFunctionCall %void %storeCoherent %seen %100 %int_256 %int_2
-        %104 = OpCompositeExtract %uint %id 0
-        %107 = OpIEqual %bool %104 %uint_0
-               OpSelectionMerge %108 None
-               OpBranchConditional %107 %109 %108
-        %109 = OpLabel
+         %20 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+     %buffer = OpLoad %_ptr_PhysicalStorageBuffer_float %20 NonPrivatePointer
+         %22 = OpCompositeExtract %uint %id 0
+         %23 = OpBitcast %int %22
+%byteOffset16ByteAligned = OpIMul %int %23 %int_32
+         %28 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer
+          %x = OpCooperativeVectorLoadNV %30 %28 %byteOffset16ByteAligned Aligned|NonPrivatePointer 16
+       %this = OpFMul %30 %x %33
+         %35 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+   %buffer_0 = OpLoad %_ptr_PhysicalStorageBuffer_float %35 NonPrivatePointer
+         %37 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_0
+               OpCooperativeVectorStoreNV %37 %int_64 %this Aligned|NonPrivatePointer 16
+         %39 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+   %buffer_1 = OpLoad %_ptr_PhysicalStorageBuffer_float %39 NonPrivatePointer
+         %41 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_1
+         %44 = OpCooperativeVectorLoadNV %43 %41 %int_0 Aligned|NonPrivatePointer 16
+     %this_0 = OpFConvert %45 %44
+         %49 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_half %places %int_1
+   %buffer_2 = OpLoad %_ptr_PhysicalStorageBuffer_half %49 NonPrivatePointer
+         %53 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_2
+               OpCooperativeVectorStoreNV %53 %int_0 %this_0 Aligned|NonPrivatePointer 16
+         %54 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+   %buffer_3 = OpLoad %_ptr_PhysicalStorageBuffer_float %54 NonPrivatePointer
+         %56 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_3
+       %seen = OpCooperativeVectorLoadNV %30 %56 %int_128 Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_1
+         %60 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+   %buffer_4 = OpLoad %_ptr_PhysicalStorageBuffer_float %60 NonPrivatePointer
+         %62 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_4
+               OpCooperativeVectorStoreNV %62 %int_256 %seen Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_2
+         %65 = OpCompositeExtract %uint %id 0
+         %68 = OpIEqual %bool %65 %uint_0
+               OpSelectionMerge %69 None
+               OpBranchConditional %68 %70 %69
+         %70 = OpLabel
                OpCooperativeVectorStoreNV %rows %int_32 %x NonPrivatePointer
                OpCooperativeVectorStoreNV %words %int_0 %x NonPrivatePointer
-               OpBranch %108
-        %108 = OpLabel
+               OpBranch %69
+         %69 = OpLabel
                OpControlBarrier %uint_2 %uint_2 %uint_24840
-        %120 = OpCooperativeVectorLoadNV %10 %rows %int_32 NonPrivatePointer
-        %121 = OpCooperativeVectorLoadNV %10 %words %int_0 NonPrivatePointer
-       %back = OpFunctionCall %10 %__0 %120 %121
-        %123 = OpFConvert %44 %back
-        %124 = OpFunctionCall %void %store %123 %int_16
+         %v0 = OpCooperativeVectorLoadNV %30 %rows %int_32 NonPrivatePointer
+         %v1 = OpCooperativeVectorLoadNV %30 %words %int_0 NonPrivatePointer
+       %back = OpFAdd %30 %v0 %v1
+     %this_1 = OpFConvert %84 %back
+         %90 = OpAccessChain %_ptr_StorageBuffer__runtimearr_half %halves %int_0
+               OpCooperativeVectorStoreNV %90 %int_16 %this_1 NonPrivatePointer
                OpReturn
                OpFunctionEnd

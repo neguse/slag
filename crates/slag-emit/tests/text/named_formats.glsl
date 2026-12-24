@@ -1,14 +1,24 @@
 #version 450
 
-layout(rgba16f, binding = 0) uniform writeonly image2D named_0;
+layout(rgba16f)
+layout(binding = 0)
+uniform writeonly image2D named_0;
 
-layout(rgba8, binding = 1) uniform writeonly image2D many_0[2];
+layout(rgba8)
+layout(binding = 1)
+uniform writeonly image2D many_0[2];
 
-layout(rgba32f, binding = 3) uniform writeonly image2D plain_0;
+layout(rgba32f)
+layout(binding = 3)
+uniform writeonly image2D plain_0;
 
-layout(rgba8, binding = 4) uniform writeonly image2D positive_0;
+layout(rgba8)
+layout(binding = 4)
+uniform writeonly image2D positive_0;
 
-layout(rgba8_snorm, binding = 5) uniform writeonly image2D signed_0;
+layout(rgba8_snorm)
+layout(binding = 5)
+uniform writeonly image2D signed_0;
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()

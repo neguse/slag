@@ -2,13 +2,17 @@
 
 layout(vertices = 3) out;
 
-layout(location = 0) in vec2 from_uv_0[];
+layout(location = 0)
+in vec2 from_uv_0[];
 
-layout(location = 0) out vec4 entryPointParam_points_place_0[3];
+layout(location = 0)
+out vec4 entryPointParam_points_place_0[3];
 
-layout(location = 1) out vec2 entryPointParam_points_uv_0[3];
+layout(location = 1)
+out vec2 entryPointParam_points_uv_0[3];
 
-patch layout(location = 2) out vec3 entryPointParam_divide_lift_0;
+patch layout(location = 2)
+out vec3 entryPointParam_divide_lift_0;
 
 struct SLANG_ParameterGroup_Settings_0
 {
@@ -16,7 +20,8 @@ struct SLANG_ParameterGroup_Settings_0
     float detail_0;
 };
 
-layout(std140, binding = 0) uniform block_SLANG_ParameterGroup_Settings_0
+layout(binding = 0)
+layout(std140) uniform block_SLANG_ParameterGroup_Settings_0
 {
     vec4 view_0[4];
     float detail_0;
@@ -59,13 +64,17 @@ void main()
 
 layout(triangles, fractional_odd_spacing, cw) in;
 
-patch layout(location = 2) in vec3 f_lift_0;
+patch layout(location = 2)
+in vec3 f_lift_0;
 
-layout(location = 0) in vec4 given_place_0[];
+layout(location = 0)
+in vec4 given_place_0[];
 
-layout(location = 1) in vec2 given_uv_0[];
+layout(location = 1)
+in vec2 given_uv_0[];
 
-layout(location = 0) out vec2 entryPointParam_surface_uv_0;
+layout(location = 0)
+out vec2 entryPointParam_surface_uv_0;
 
 struct SLANG_ParameterGroup_Settings_0
 {
@@ -73,7 +82,8 @@ struct SLANG_ParameterGroup_Settings_0
     float detail_0;
 };
 
-layout(std140, binding = 0) uniform block_SLANG_ParameterGroup_Settings_0
+layout(binding = 0)
+layout(std140) uniform block_SLANG_ParameterGroup_Settings_0
 {
     vec4 view_0[4];
     float detail_0;
@@ -90,13 +100,17 @@ void main()
 
 layout(vertices = 2) out;
 
-layout(location = 0) in vec4 from_place_0[];
+layout(location = 0)
+in vec4 from_place_0[];
 
-layout(location = 1) in vec2 from_uv_0[];
+layout(location = 1)
+in vec2 from_uv_0[];
 
-layout(location = 0) out vec4 entryPointParam_line_points_place_0[2];
+layout(location = 0)
+out vec4 entryPointParam_line_points_place_0[2];
 
-layout(location = 1) out vec2 entryPointParam_line_points_uv_0[2];
+layout(location = 1)
+out vec2 entryPointParam_line_points_uv_0[2];
 
 void main()
 {

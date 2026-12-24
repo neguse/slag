@@ -142,7 +142,7 @@ entry compute \"cs\" f threads 1 1 1
         .collect();
     let half = |c: &str, by: &str| format!("asfloat16(uint16_t(a_0.{c}{by}))");
     let word =
-        |a: &str, b: &str| format!("uint(asuint16(h_0.{a})) | uint(asuint16(h_0.{b})) << 16U");
+        |a: &str, b: &str| format!("uint(asuint16(h_0.{a})) | (uint(asuint16(h_0.{b})) << 16U)");
     assert_eq!(
         lines,
         [

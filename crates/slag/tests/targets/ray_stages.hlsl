@@ -67,11 +67,6 @@ float3x3 _cut_0(float3x4 value_0)
     return float3x3(float3(value_0[int(0)].x, value_0[int(0)].y, value_0[int(0)].z), float3(value_0[1L].x, value_0[1L].y, value_0[1L].z), float3(value_0[2L].x, value_0[2L].y, value_0[2L].z));
 }
 
-float3x3 x24init_0(float3x4 value_1)
-{
-    return _cut_0(value_1);
-}
-
 [shader("raygeneration")]
 void start()
 {
@@ -90,7 +85,7 @@ void sky(inout Payload_0 p_1)
 void shade(inout Payload_0 p_2, Hit_0 hit_0)
 {
     float3 at_1 = WorldRayOrigin() + WorldRayDirection() * RayTCurrent();
-    float3 normal_1 = mul(x24init_0(transpose(ObjectToWorld4x3())), hit_0.normal_0);
+    float3 normal_1 = mul(_cut_0(transpose(ObjectToWorld4x3())), hit_0.normal_0);
     Light_0 light_0 = { at_1, (float3)0.0f };
     CallShader(InstanceID(), light_0);
     p_2.color_0.xyz = light_0.color_1 * dot(normal_1, normalize(light_0.at_2 - at_1));
@@ -110,7 +105,7 @@ void filter(inout Payload_0 p_3, BuiltInTriangleIntersectionAttributes_0 at_3)
     {
         IgnoreHit();
     }
-    if(HitKind() == 255U || (RayFlags() & 1U) != 0U)
+    if((HitKind() == 255U) || ((RayFlags() & 1U) != 0U))
     {
         AcceptHitAndEndSearch();
     }

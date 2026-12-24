@@ -44,14 +44,15 @@ struct Push_0
     int count_1;
 };
 
-layout(std430, push_constant) uniform block_Push_0
+layout(push_constant)
+layout(std430) uniform block_Push_0
 {
     BufferPointer_int_0 data_0;
     BufferPointer_Node_0 nodes_1;
     int count_1;
 } push_0;
 
-layout(std430, binding = 0) buffer StructuredBuffer_int_0
+layout(std430, binding = 0) buffer StructuredBuffer_int_t_0
 {
     int _data[];
 } numbers_0;
@@ -60,25 +61,15 @@ Node_0 _S1 = Node_0(BufferPointer_int_0(uint64_t(0)), vec2(1.0));
 
 Node_0 _S2 = Node_0(BufferPointer_int_0(uint64_t(0)), vec2(2.0));
 
-BufferPointer_int_0 x24init_0(uint64_t val_0)
-{
-    return BufferPointer_int_0(val_0);
-}
-
 Node_0[3] chain_1()
 {
-    return Node_0[3](_S1, _S2, Node_0(x24init_0(16UL), vec2(3.0)));
-}
-
-bool x3Dx3D_0(BufferPointer_int_0 p1_0, BufferPointer_int_0 p2_0)
-{
-    return uint64_t(p1_0) == uint64_t(p2_0);
+    return Node_0[3](_S1, _S2, Node_0(BufferPointer_int_0(16UL), vec2(3.0)));
 }
 
 int read_0(BufferPointer_int_0 p_0)
 {
     int _S3;
-    if(x3Dx3D_0(p_0, BufferPointer_int_0(uint64_t(0))))
+    if(uint64_t(p_0) == 0UL)
     {
         _S3 = -1;
     }

@@ -27,7 +27,7 @@ void tally(uint i_0 : SV_GroupIndex)
     int i_1 = int(i_0);
     InterlockedAdd(hits_0, 1L);
     InterlockedAdd(hits_0, 1L);
-    InterlockedOr(bits_0[i_1 / 32L % 4L], 1L << i_1 % 32L);
+    InterlockedOr(bits_0[i_1 / 32L % 4L], 1L << (i_1 % 32L));
     int lane_0 = i_1 % 8L;
     InterlockedAdd(sums_0.total_0, 1L);
     InterlockedAdd(sums_0.lanes_0[lane_0], 1L);

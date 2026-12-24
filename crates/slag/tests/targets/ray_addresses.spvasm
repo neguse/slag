@@ -16,13 +16,13 @@
                OpName %query "query"
                OpName %main "main"
                OpName %id "id"
-               OpName %GlobalParams "GlobalParams"
-               OpMemberName %GlobalParams 0 "world"
+               OpName %GlobalParams_std140 "GlobalParams_std140"
+               OpMemberName %GlobalParams_std140 0 "world"
                OpName %globalParams "globalParams"
                OpName %bindless "bindless"
-               OpName %Node "Node"
-               OpMemberName %Node 0 "scene"
-               OpMemberName %Node 1 "mask"
+               OpName %Node_std430 "Node_std430"
+               OpMemberName %Node_std430 0 "scene"
+               OpMemberName %Node_std430 1 "mask"
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %nodes "nodes"
@@ -31,13 +31,13 @@
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %distances "distances"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
-               OpMemberDecorate %GlobalParams 0 Offset 0
-               OpDecorate %GlobalParams Block
+               OpMemberDecorate %GlobalParams_std140 0 Offset 0
+               OpDecorate %GlobalParams_std140 Block
                OpDecorate %globalParams Binding 0
                OpDecorate %globalParams DescriptorSet 0
-               OpMemberDecorate %Node 0 Offset 0
-               OpMemberDecorate %Node 1 Offset 8
-               OpDecorate %_runtimearr_Node ArrayStride 16
+               OpMemberDecorate %Node_std430 0 Offset 0
+               OpMemberDecorate %Node_std430 1 Offset 8
+               OpDecorate %_runtimearr_Node_std430 ArrayStride 16
                OpMemberDecorate %StructuredBuffer 0 Offset 0
                OpDecorate %StructuredBuffer Block
                OpDecorate %nodes Binding 1
@@ -70,13 +70,13 @@
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
-%GlobalParams = OpTypeStruct %v2uint
-%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
-%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%GlobalParams_std140 = OpTypeStruct %v2uint
+%_ptr_Uniform_GlobalParams_std140 = OpTypePointer Uniform %GlobalParams_std140
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams_std140 Uniform
 %_ptr_Uniform_v2uint = OpTypePointer Uniform %v2uint
-       %Node = OpTypeStruct %v2uint %uint
-%_runtimearr_Node = OpTypeRuntimeArray %Node
-%StructuredBuffer = OpTypeStruct %_runtimearr_Node
+%Node_std430 = OpTypeStruct %v2uint %uint
+%_runtimearr_Node_std430 = OpTypeRuntimeArray %Node_std430
+%StructuredBuffer = OpTypeStruct %_runtimearr_Node_std430
 %_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
       %nodes = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
       %int_1 = OpConstant %int 1

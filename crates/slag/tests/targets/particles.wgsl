@@ -1,21 +1,21 @@
 var<workgroup> alive_0 : atomic<u32>;
 
-struct Spring_0
+struct Spring_std140_0
 {
     center_0 : vec3<f32>,
     stiffness_0 : f32,
 };
 
-struct Settings_0
+struct Settings_std140_0
 {
-    spring_0 : Spring_0,
+    spring_0 : Spring_std140_0,
     step_0 : f32,
     count_0 : u32,
 };
 
-@binding(0) @group(0) var<uniform> settings_0 : Settings_0;
+@binding(0) @group(0) var<uniform> settings_0 : Settings_std140_0;
 
-struct Particle_0
+struct Particle_std430_0
 {
     position_0 : vec3<f32>,
     age_0 : f32,
@@ -23,38 +23,38 @@ struct Particle_0
     flags_0 : u32,
 };
 
-@binding(1) @group(0) var<storage, read> before_0 : array<Particle_0>;
+@binding(1) @group(0) var<storage, read> before_0 : array<Particle_std430_0>;
 
-@binding(2) @group(0) var<storage, read_write> after_0 : array<Particle_0>;
+@binding(2) @group(0) var<storage, read_write> after_0 : array<Particle_std430_0>;
 
 @binding(3) @group(0) var<storage, read_write> total_0 : array<atomic<u32>>;
 
 @binding(4) @group(0) var<storage, read_write> log_0 : array<u32>;
 
-struct Spring_1
+struct Spring_0
 {
     center_1 : vec3<f32>,
     stiffness_1 : f32,
 };
 
-fn at_0(position_1 : vec3<f32>) -> vec3<f32>
+fn Gravity_at_0(position_1 : vec3<f32>) -> vec3<f32>
 {
     return vec3<f32>(0.0f, -9.8000001907348633f, 0.0f);
 }
 
 fn pull_0(position_2 : vec3<f32>) -> vec3<f32>
 {
-    return at_0(position_2);
+    return Gravity_at_0(position_2);
 }
 
-fn at_1(this_0 : Spring_1, position_3 : vec3<f32>) -> vec3<f32>
+fn Spring_at_0(this_0 : Spring_0, position_3 : vec3<f32>) -> vec3<f32>
 {
     return (this_0.center_1 - position_3) * vec3<f32>(this_0.stiffness_1);
 }
 
-fn pull_1(force_0 : Spring_1, position_4 : vec3<f32>) -> vec3<f32>
+fn pull_1(force_0 : Spring_0, position_4 : vec3<f32>) -> vec3<f32>
 {
-    return at_1(force_0, position_4);
+    return Spring_at_0(force_0, position_4);
 }
 
 @compute
@@ -71,7 +71,7 @@ fn step_main(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(local_inv
         var _S2 : u32 = id_0.x;
         var p_0 : vec3<f32> = before_0[_S2].position_0;
         var p_1 : u32 = before_0[_S2].flags_0;
-        var p_2 : vec3<f32> = before_0[_S2].velocity_0 + (pull_0(p_0) + pull_1(Spring_1(settings_0.spring_0.center_0, settings_0.spring_0.stiffness_0), p_0)) * vec3<f32>(settings_0.step_0);
+        var p_2 : vec3<f32> = before_0[_S2].velocity_0 + (pull_0(p_0) + pull_1(Spring_0(settings_0.spring_0.center_0, settings_0.spring_0.stiffness_0), p_0)) * vec3<f32>(settings_0.step_0);
         var p_3 : vec3<f32> = p_0 + p_2 * vec3<f32>(settings_0.step_0);
         var p_4 : f32 = before_0[_S2].age_0 + settings_0.step_0;
         var p_5 : f32;
@@ -84,21 +84,18 @@ fn step_main(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(local_inv
                 p_5 = p_4;
                 p_6 = p_2 * vec3<f32>(0.5f);
                 p_7 = p_1;
-                break;
             }
         case u32(1), u32(2) :
             {
                 p_5 = p_4;
                 p_6 = p_2;
                 p_7 = p_1 | u32(4);
-                break;
             }
         default :
             {
                 p_5 = 0.0f;
                 p_6 = p_2;
                 p_7 = p_1;
-                break;
             }
         }
         var _S3 : u32 = id_0.x;

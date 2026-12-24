@@ -40,24 +40,24 @@ struct Spring_1
     float stiffness_1;
 };
 
-float3 at_0(float3 position_1)
+float3 Gravity_at_0(float3 position_1)
 {
     return float3(0.0f, -9.8000001907348633f, 0.0f);
 }
 
 float3 pull_0(float3 position_2)
 {
-    return at_0(position_2);
+    return Gravity_at_0(position_2);
 }
 
-float3 at_1(Spring_1 this_0, float3 position_3)
+float3 Spring_at_0(Spring_1 this_0, float3 position_3)
 {
     return (this_0.center_1 - position_3) * this_0.stiffness_1;
 }
 
 float3 pull_1(Spring_1 force_0, float3 position_4)
 {
-    return at_1(force_0, position_4);
+    return Spring_at_0(force_0, position_4);
 }
 
 [shader("compute")]

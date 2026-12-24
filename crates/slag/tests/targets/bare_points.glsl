@@ -2,9 +2,11 @@
 
 layout(vertices = 4) out;
 
-layout(location = 0) in vec4 from_0[];
+layout(location = 0)
+in vec4 from_0[];
 
-layout(location = 0) out vec3 entryPointParam_points_0[4];
+layout(location = 0)
+out vec3 entryPointParam_points_0[4];
 
 void main()
 {
@@ -39,9 +41,11 @@ void main()
 
 layout(quads, equal_spacing) in;
 
-patch layout(location = 1) in vec2 shift_0[2];
+patch layout(location = 1)
+in vec2 shift_0[2];
 
-layout(location = 0) in vec3 made_0[];
+layout(location = 0)
+in vec3 made_0[];
 
 void main()
 {
@@ -54,7 +58,8 @@ layout(triangles) in;
 layout(max_vertices = 1) out;
 layout(points) out;
 
-layout(location = 0) in vec4 from_0[3];
+layout(location = 0)
+in vec4 from_0[3];
 
 void main()
 {
@@ -74,7 +79,8 @@ layout(max_vertices = 3) out;
 layout(max_primitives = 1) out;
 layout(triangles) out;
 
-layout(location = 0) perprimitiveEXT flat out uint number_0[1];
+perprimitiveEXT flat layout(location = 0)
+out uint number_0[1];
 
 layout(local_size_x = 3, local_size_y = 1, local_size_z = 1) in;
 void main()

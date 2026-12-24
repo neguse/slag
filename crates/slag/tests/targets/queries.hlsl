@@ -46,7 +46,7 @@ bool is_hidden_0(float3 place_1)
         }
         search_1 = search_1 + 1U;
     }
-    return search_0.CommittedStatus() != 0U && search_1 < 10U;
+    return (search_0.CommittedStatus() != 0U) && (search_1 < 10U);
 }
 
 [shader("compute")]
@@ -66,7 +66,7 @@ void nearest(uint3 id_0 : SV_DispatchThreadID)
         }
         if(query_0.CandidateType() == 0U)
         {
-            if(query_0.CandidateTriangleRayT() > 1.0f && query_0.CandidateTriangleBarycentrics().x < 0.5f)
+            if((query_0.CandidateTriangleRayT() > 1.0f) && (query_0.CandidateTriangleBarycentrics().x < 0.5f))
             {
                 query_0.CommitNonOpaqueTriangleHit();
             }

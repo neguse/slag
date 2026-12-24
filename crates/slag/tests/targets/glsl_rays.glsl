@@ -19,14 +19,12 @@ vec4 data_0;
 layout(location = 1) rayPayloadEXT
 vec4 payload_0;
 
-layout(binding = 0) uniform accelerationStructureEXT scene_0;
+layout(binding = 0)
+uniform accelerationStructureEXT scene_0;
 
-layout(rgba8, binding = 1) uniform writeonly image2D image_0;
-
-uvec3 get_0()
-{
-    return gl_LaunchIDEXT;
-}
+layout(rgba8)
+layout(binding = 1)
+uniform writeonly image2D image_0;
 
 void trace_0(vec3 from_0, uint flags_0)
 {
@@ -40,15 +38,10 @@ bool shadow_0(vec3 at_0)
     return shadowed_0;
 }
 
-uvec3 get_1()
-{
-    return gl_LaunchSizeEXT;
-}
-
 void main()
 {
     path_0.far_0 = 5.0;
-    trace_0(vec3(get_0()), 1U);
+    trace_0(vec3(gl_LaunchIDEXT), 1U);
     bool _S1 = shadow_0(path_0.color_0);
     if(_S1)
     {
@@ -58,5 +51,5 @@ void main()
     traceRayEXT(scene_0, 0U, 255U, 0U, 0U, 0U, vec3(0.0), 0.0, vec3(1.0), 1.0, 1);
     data_0 = vec4(path_0.color_0, path_0.far_0) + payload_0;
     executeCallableEXT(3U, 1);
-    imageStore(image_0, ivec2(get_0().xy), data_0 / vec4(vec3(get_1()), 1.0));
+    imageStore(image_0, ivec2(gl_LaunchIDEXT.xy), data_0 / vec4(vec3(gl_LaunchSizeEXT), 1.0));
 }

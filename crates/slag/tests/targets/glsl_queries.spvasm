@@ -15,16 +15,16 @@
                OpName %q "q"
                OpName %origin "origin"
                OpName %scene "scene"
-               OpName %SLANG_ParameterGroup_B "SLANG_ParameterGroup_B"
-               OpMemberName %SLANG_ParameterGroup_B 0 "o"
+               OpName %SLANG_ParameterGroup_B_std430 "SLANG_ParameterGroup_B_std430"
+               OpMemberName %SLANG_ParameterGroup_B_std430 0 "o"
                OpName %B "B"
                OpName %left "left"
                OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
                OpDecorate %scene Binding 0
                OpDecorate %scene DescriptorSet 0
                OpDecorate %_runtimearr_v4float ArrayStride 16
-               OpMemberDecorate %SLANG_ParameterGroup_B 0 Offset 0
-               OpDecorate %SLANG_ParameterGroup_B Block
+               OpMemberDecorate %SLANG_ParameterGroup_B_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_B_std430 Block
                OpDecorate %B Binding 1
                OpDecorate %B DescriptorSet 0
        %void = OpTypeVoid
@@ -55,9 +55,9 @@
       %int_0 = OpConstant %int 0
     %v4float = OpTypeVector %float 4
 %_runtimearr_v4float = OpTypeRuntimeArray %v4float
-%SLANG_ParameterGroup_B = OpTypeStruct %_runtimearr_v4float
-%_ptr_StorageBuffer_SLANG_ParameterGroup_B = OpTypePointer StorageBuffer %SLANG_ParameterGroup_B
-          %B = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_B StorageBuffer
+%SLANG_ParameterGroup_B_std430 = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_B_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_B_std430
+          %B = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_B_std430 StorageBuffer
     %v2float = OpTypeVector %float 2
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
 %mat4v3float = OpTypeMatrix %v3float 4

@@ -55,21 +55,6 @@ cbuffer globalParams_0 : register(b0)
     GlobalParams_0 globalParams_0;
 }
 
-float4 Load_0(int3 location_0)
-{
-    return stone_0.Load(location_0.xyz);
-}
-
-float4 Load_1(int3 location_1)
-{
-    return grass_0.Load(location_1.xyz);
-}
-
-float4 Load_2(uint this_0, int3 location_2)
-{
-    return layers_0[NonUniformResourceIndex(this_0)].Load(location_2.xyz);
-}
-
 [shader("compute")]
 [numthreads(4, 4, 1)]
 void main(uint3 id_0 : SV_DispatchThreadID)
@@ -109,15 +94,15 @@ void main(uint3 id_0 : SV_DispatchThreadID)
             break;
         }
     }
-    int3 _S6 = int3(int2(id_0.xy), int(0));
+    int2 _S6 = int2(id_0.xy);
     float4 _S7;
     if(_S4)
     {
-        _S7 = Load_1(_S6);
+        _S7 = grass_0.Load(int3(_S6, int(0)));
     }
     else
     {
-        _S7 = Load_2(_S5, _S6);
+        _S7 = layers_0[NonUniformResourceIndex(_S5)].Load(int3(_S6, int(0)));
     }
     bool _S8 = true;
     float4 sum_1 = sum_0 + _S7;
@@ -128,15 +113,15 @@ void main(uint3 id_0 : SV_DispatchThreadID)
         {
             break;
         }
-        int3 _S9 = int3(i_0, int(0), int(0));
+        int2 _S9 = int2(i_0, int(0));
         float4 _S10;
         if(_S8)
         {
-            _S10 = Load_1(_S9);
+            _S10 = grass_0.Load(int3(_S9, int(0)));
         }
         else
         {
-            _S10 = Load_0(_S9);
+            _S10 = stone_0.Load(int3(_S9, int(0)));
         }
         _S8 = !_S8;
         sum_1 = sum_1 + _S10;

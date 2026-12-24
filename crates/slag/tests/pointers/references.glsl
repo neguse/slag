@@ -58,7 +58,8 @@ struct Roots_0
     BufferPointer_vec3x5Bx5Dx5B2x5D_0 pairs_0;
 };
 
-layout(std140, binding = 1) uniform block_Roots_0
+layout(binding = 1)
+layout(std140) uniform block_Roots_0
 {
     BufferPointer_Node_0 first_0;
     BufferPointer_vec3_0 points_0;
@@ -67,7 +68,7 @@ layout(std140, binding = 1) uniform block_Roots_0
     BufferPointer_vec3x5Bx5Dx5B2x5D_0 pairs_0;
 } roots_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_BufferPointer_int_0_0
+layout(std430, binding = 2) buffer StructuredBuffer_BufferPointer_int_0_t_0
 {
     BufferPointer_int_0 _data[];
 } list_0;
@@ -77,7 +78,7 @@ layout(std430, binding = 3) buffer ByteAddressBuffer_0
     uint _data[];
 } raw_0;
 
-layout(std430, binding = 4) buffer StructuredBuffer_float_0
+layout(std430, binding = 4) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } result_0;
@@ -87,7 +88,8 @@ struct GlobalParams_0
     BufferPointer_Node_0 extra_0;
 };
 
-layout(std140, binding = 0) uniform block_GlobalParams_0
+layout(binding = 0)
+layout(std140) uniform block_GlobalParams_0
 {
     BufferPointer_Node_0 extra_0;
 } globalParams_0;
@@ -97,18 +99,13 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer BufferPointe
     float _data;
 };
 
-bool x21x3D_0(BufferPointer_Node_0 p1_0, BufferPointer_Node_0 p2_0)
-{
-    return uint64_t(p1_0) != uint64_t(p2_0);
-}
-
 float sum_0(BufferPointer_Node_0 from_0)
 {
     float s_0 = 0.0;
     BufferPointer_Node_0 n_0 = from_0;
     for(;;)
     {
-        if(!x21x3D_0(n_0, BufferPointer_Node_0(uint64_t(0))))
+        if(!(uint64_t(n_0) != 0UL))
         {
             break;
         }
@@ -126,16 +123,6 @@ float sum_0(BufferPointer_Node_0 from_0)
         n_0 = n_0._data.next_0;
     }
     return s_0;
-}
-
-BufferPointer_float_0 x24init_0(BufferPointer_int_0 ptr_0)
-{
-    return BufferPointer_float_0(ptr_0);
-}
-
-uint64_t x24init_1(BufferPointer_int_0 ptr_1)
-{
-    return uint64_t(ptr_1);
 }
 
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
@@ -172,6 +159,6 @@ void main()
     result_0._data[0] = sum_0(roots_0.first_0) + float(globalParams_0.extra_0._data.many_0[gl_GlobalInvocationID.y]);
     result_0._data[1] = roots_0.mesh_0.points_1[gl_GlobalInvocationID.y].z + float(BufferPointer_Mesh_0(uint64_t(roots_0.mesh_0) + uint64_t(int64_t(1)) * uint64_t(4)).count_0);
     result_0._data[2] = roots_0.pairs_0._data[gl_GlobalInvocationID.z][1].x;
-    result_0._data[3] = x24init_0(numbers_0)._data;
-    result_0._data[4] = float(x24init_1(numbers_0) < x24init_1(shared_pointer_0) ? 1 : 0);
+    result_0._data[3] = BufferPointer_float_0(numbers_0)._data;
+    result_0._data[4] = float(uint64_t(numbers_0) < uint64_t(shared_pointer_0) ? 1 : 0);
 }

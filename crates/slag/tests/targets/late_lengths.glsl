@@ -2,7 +2,8 @@
 #extension GL_EXT_null_initializer : require
 #extension GL_KHR_memory_scope_semantics : require
 
-layout(constant_id = 0) const int COUNT_0 = 4;
+layout(constant_id = 0)
+const int COUNT_0 = 4;
 
 const int _S1 = (3 * COUNT_0) - 7 * ((3 * COUNT_0) / 7);
 
@@ -32,7 +33,8 @@ struct Items_0
     Item_0 all_0[COUNT_0];
 };
 
-layout(std140, binding = 0) uniform block_Items_0
+layout(binding = 0)
+layout(std140) uniform block_Items_0
 {
     int number_1;
     Item_0 all_0[COUNT_0];
@@ -49,7 +51,8 @@ struct Weights_0
     vec2 all_1[_S3];
 };
 
-layout(std140, binding = 0, set = 1) uniform block_Weights_0
+layout(binding = 0, set = 1)
+layout(std140) uniform block_Weights_0
 {
     uint wide_0;
     uint pad_0;
@@ -67,7 +70,8 @@ struct SLANG_ParameterGroup_Loose_0
     float list_0[_S2];
 };
 
-layout(std140, binding = 1) uniform block_SLANG_ParameterGroup_Loose_0
+layout(binding = 1)
+layout(std140) uniform block_SLANG_ParameterGroup_Loose_0
 {
     int first_0;
     uint pad_3;
@@ -76,20 +80,23 @@ layout(std140, binding = 1) uniform block_SLANG_ParameterGroup_Loose_0
     float list_0[_S2];
 } Loose_0;
 
-layout(constant_id = 3) const uint FEW_0 = 3U;
+layout(constant_id = 3)
+const uint FEW_0 = 3U;
 
 const int _S4 = int(FEW_0);
 
-layout(binding = 2) uniform texture2D images_all_0[_S4];
+layout(binding = 2)
+uniform texture2D images_all_0[_S4];
 
-layout(binding = 3) uniform sampler images_smooth_0;
+layout(binding = 3)
+uniform sampler images_smooth_0;
 
-layout(std430, binding = 4) buffer StructuredBuffer_float_0
+layout(std430, binding = 4) buffer StructuredBuffer_float_t_0
 {
     float _data[];
 } many_0[_S3];
 
-layout(std430, binding = 5) buffer StructuredBuffer_float_1
+layout(std430, binding = 5) buffer StructuredBuffer_float_t_1
 {
     float _data[];
 } written_0;

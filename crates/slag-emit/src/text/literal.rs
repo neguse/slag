@@ -85,10 +85,10 @@ fn int(lang: Lang, s: Scalar, bits: u64) -> Expr {
         // The smallest number has no literal: the digits are read before the sign and do not fit.
         (_, Scalar::I64) if n == i64::MIN => {
             let m = i64::MAX;
-            Expr::new(text!("-{m}{suffix} - 1{suffix}"), Prec::Additive)
+            Expr::atom(text!("(-{m}{suffix} - 1{suffix})"))
         }
         (Lang::Hlsl | Lang::Glsl, Scalar::I32) if n == i32::MIN as i64 => {
-            Expr::new("-2147483647 - 1", Prec::Additive)
+            Expr::atom("(-2147483647 - 1)")
         }
         (Lang::Hlsl, Scalar::I32) if n > 0 => Expr::atom(text!("{n}L")),
         (Lang::Glsl, Scalar::I32) => signed(text!("{n}")),
@@ -162,11 +162,11 @@ mod tests {
         );
         assert_eq!(
             &*t(Lang::Glsl, Scalar::I32, i32::MIN as i64),
-            "-2147483647 - 1"
+            "(-2147483647 - 1)"
         );
         assert_eq!(
             &*t(Lang::Metal, Scalar::I64, i64::MIN),
-            "-9223372036854775807LL - 1LL"
+            "(-9223372036854775807LL - 1LL)"
         );
         assert_eq!(&*t(Lang::Metal, Scalar::U16, 9), "ushort(9)");
     }

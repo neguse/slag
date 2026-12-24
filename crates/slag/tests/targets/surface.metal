@@ -43,7 +43,7 @@ struct pixelInput_0
 {
     float3 normal_3 [[user(NORMAL)]];
     float2 uv_2 [[user(TEXCOORD)]];
-    uint material_1 [[user(MATERIAL)]] [[flat]];
+    [[flat]] uint material_1 [[user(MATERIAL)]];
 };
 
 struct pixelOutput_0

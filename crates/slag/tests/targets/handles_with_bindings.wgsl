@@ -4,13 +4,13 @@
 
 @binding(3) @group(1) var _slang_resource_heap_1 : binding_array<sampler>;
 
-struct GlobalParams_0
+struct GlobalParams_std140_0
 {
     base_0 : vec2<u32>,
     sampler_0 : vec2<u32>,
 };
 
-@binding(0) @group(0) var<uniform> globalParams_0 : GlobalParams_0;
+@binding(0) @group(0) var<uniform> globalParams_0 : GlobalParams_std140_0;
 
 @compute
 @workgroup_size(4, 1, 1)

@@ -791,6 +791,7 @@ impl<P: Expanded> Parser<'_, P> {
                     shape,
                     array: false,
                     multisample: false,
+                    samples: 0,
                     depth: false,
                     combined: false,
                     access: Access::Read,
@@ -811,6 +812,7 @@ impl<P: Expanded> Parser<'_, P> {
                     match &*w {
                         "array" => t.array = true,
                         "ms" => t.multisample = true,
+                        "samples" => t.samples = self.num()? as u8,
                         "depth" => t.depth = true,
                         "combined" => t.combined = true,
                         "format" => {
@@ -1036,6 +1038,8 @@ impl<P: Expanded> Parser<'_, P> {
             Inline::Always
         } else if self.eat_word("noinline") {
             Inline::Never
+        } else if self.eat_word("small") {
+            Inline::Small
         } else {
             Inline::Free
         };

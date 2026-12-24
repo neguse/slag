@@ -32,9 +32,9 @@
                OpName %single "single"
                OpName %list "list"
                OpName %pair "pair"
-               OpName %Pair "Pair"
-               OpMemberName %Pair 0 "first"
-               OpMemberName %Pair 1 "second"
+               OpName %Pair_std430 "Pair_std430"
+               OpMemberName %Pair_std430 0 "first"
+               OpMemberName %Pair_std430 1 "second"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %pairs "pairs"
@@ -44,12 +44,12 @@
                OpName %counts "counts"
                OpName %shared "shared"
                OpName %old "old"
-               OpName %Pushed "Pushed"
-               OpMemberName %Pushed 0 "records"
-               OpMemberName %Pushed 1 "address"
-               OpName %Record "Record"
-               OpMemberName %Record 0 "count"
-               OpMemberName %Record 1 "color"
+               OpName %Pushed_std430 "Pushed_std430"
+               OpMemberName %Pushed_std430 0 "records"
+               OpMemberName %Pushed_std430 1 "address"
+               OpName %Record_natural "Record_natural"
+               OpMemberName %Record_natural 0 "count"
+               OpMemberName %Record_natural 1 "color"
                OpName %pushed "pushed"
                OpName %records "records"
                OpName %z "z"
@@ -116,9 +116,9 @@
                OpName %i "i"
                OpName %entryPointParam_texels "entryPointParam_texels"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
-               OpMemberDecorate %Pair 0 Offset 0
-               OpMemberDecorate %Pair 1 Offset 16
-               OpDecorate %_runtimearr_Pair ArrayStride 32
+               OpMemberDecorate %Pair_std430 0 Offset 0
+               OpMemberDecorate %Pair_std430 1 Offset 16
+               OpDecorate %_runtimearr_Pair_std430 ArrayStride 32
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %pairs Binding 0
@@ -128,12 +128,12 @@
                OpDecorate %RWStructuredBuffer_0 Block
                OpDecorate %counts Binding 1
                OpDecorate %counts DescriptorSet 0
-               OpMemberDecorate %Pushed 0 Offset 0
-               OpMemberDecorate %Pushed 1 Offset 8
-               OpDecorate %Pushed Block
-               OpMemberDecorate %Record 0 Offset 0
-               OpMemberDecorate %Record 1 Offset 4
-               OpDecorate %_ptr_PhysicalStorageBuffer_Record ArrayStride 20
+               OpMemberDecorate %Pushed_std430 0 Offset 0
+               OpMemberDecorate %Pushed_std430 1 Offset 8
+               OpDecorate %Pushed_std430 Block
+               OpMemberDecorate %Record_natural 0 Offset 0
+               OpMemberDecorate %Record_natural 1 Offset 4
+               OpDecorate %_ptr_PhysicalStorageBuffer_Record_natural ArrayStride 20
                OpDecorate %_ptr_PhysicalStorageBuffer_uint ArrayStride 4
                OpDecorate %number SpecId 3
                OpDecorate %SubgroupLocalInvocationId BuiltIn SubgroupLocalInvocationId
@@ -174,9 +174,9 @@
       %int_0 = OpConstant %int 0
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
-       %Pair = OpTypeStruct %int %v3float
-%_runtimearr_Pair = OpTypeRuntimeArray %Pair
-%RWStructuredBuffer = OpTypeStruct %_runtimearr_Pair
+%Pair_std430 = OpTypeStruct %int %v3float
+%_runtimearr_Pair_std430 = OpTypeRuntimeArray %Pair_std430
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Pair_std430
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
       %pairs = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_ptr_Private_float = OpTypePointer Private %float
@@ -198,15 +198,15 @@
         %two = OpConstant %uint 2
      %uint_0 = OpConstant %uint 0
 %_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
-               OpTypeForwardPointer %_ptr_PhysicalStorageBuffer_Record PhysicalStorageBuffer
+               OpTypeForwardPointer %_ptr_PhysicalStorageBuffer_Record_natural PhysicalStorageBuffer
       %ulong = OpTypeInt 64 0
-     %Pushed = OpTypeStruct %_ptr_PhysicalStorageBuffer_Record %ulong
+%Pushed_std430 = OpTypeStruct %_ptr_PhysicalStorageBuffer_Record_natural %ulong
     %v4float = OpTypeVector %float 4
-     %Record = OpTypeStruct %uint %v4float
-%_ptr_PhysicalStorageBuffer_Record = OpTypePointer PhysicalStorageBuffer %Record
-%_ptr_PushConstant_Pushed = OpTypePointer PushConstant %Pushed
-     %pushed = OpVariable %_ptr_PushConstant_Pushed PushConstant
-%_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_Record
+%Record_natural = OpTypeStruct %uint %v4float
+%_ptr_PhysicalStorageBuffer_Record_natural = OpTypePointer PhysicalStorageBuffer %Record_natural
+%_ptr_PushConstant_Pushed_std430 = OpTypePointer PushConstant %Pushed_std430
+     %pushed = OpVariable %_ptr_PushConstant_Pushed_std430 PushConstant
+%_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record_natural = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_Record_natural
 %_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
         %100 = OpTypeFunction %uint %uint
       %short = OpTypeInt 16 1
@@ -288,11 +288,11 @@
         %old = OpIAdd %uint %52 %61
          %64 = OpAccessChain %_ptr_StorageBuffer_v3float %pairs %int_0 %int_0 %int_1
          %65 = OpLoad %v3float %64
-         %74 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record %pushed %int_0
-    %records = OpLoad %_ptr_PhysicalStorageBuffer_Record %74
+         %74 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record_natural %pushed %int_0
+    %records = OpLoad %_ptr_PhysicalStorageBuffer_Record_natural %74
          %77 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %records %int_0
          %78 = OpLoad %uint %77 Aligned 4
-         %79 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Record %records %int_2
+         %79 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Record_natural %records %int_2
          %80 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %79 %int_0
           %z = OpLoad %uint %80 Aligned 4
          %82 = OpCopyObject %uint %z

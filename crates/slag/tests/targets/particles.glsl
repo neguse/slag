@@ -16,7 +16,8 @@ struct Settings_0
     uint count_0;
 };
 
-layout(std140, binding = 0) uniform block_Settings_0
+layout(binding = 0)
+layout(std140) uniform block_Settings_0
 {
     Spring_0 spring_0;
     float step_0;
@@ -31,17 +32,17 @@ struct Particle_0
     uint flags_0;
 };
 
-layout(std430, binding = 1) readonly buffer StructuredBuffer_Particle_0
+layout(std430, binding = 1) readonly buffer StructuredBuffer_Particle_t_0
 {
     Particle_0 _data[];
 } before_0;
 
-layout(std430, binding = 2) buffer StructuredBuffer_Particle_1
+layout(std430, binding = 2) buffer StructuredBuffer_Particle_t_1
 {
     Particle_0 _data[];
 } after_0;
 
-layout(std430, binding = 3) buffer StructuredBuffer_uint_0
+layout(std430, binding = 3) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
 } total_0;
@@ -57,24 +58,24 @@ struct Spring_1
     float stiffness_1;
 };
 
-vec3 at_0(vec3 position_1)
+vec3 Gravity_at_0(vec3 position_1)
 {
     return vec3(0.0, -9.8000001907348633, 0.0);
 }
 
 vec3 pull_0(vec3 position_2)
 {
-    return at_0(position_2);
+    return Gravity_at_0(position_2);
 }
 
-vec3 at_1(Spring_1 this_0, vec3 position_3)
+vec3 Spring_at_0(Spring_1 this_0, vec3 position_3)
 {
     return (this_0.center_1 - position_3) * this_0.stiffness_1;
 }
 
 vec3 pull_1(Spring_1 force_0, vec3 position_4)
 {
-    return at_1(force_0, position_4);
+    return Spring_at_0(force_0, position_4);
 }
 
 layout(local_size_x = 16, local_size_y = 1, local_size_z = 1) in;

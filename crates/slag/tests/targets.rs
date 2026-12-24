@@ -856,7 +856,10 @@ int twice() { return params.count * 2; }
     let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &entries, &langs));
     assert_eq!(a.status, Status::Ok, "{}", pages(&a));
     let glsl = code_of(&a, 0);
-    assert!(glsl.contains("layout(std430, push_constant)"), "{glsl}");
+    assert!(
+        glsl.contains("layout(push_constant)\nlayout(std430) uniform block_P_0"),
+        "{glsl}"
+    );
     let metal = code_of(&a, 1);
     assert_eq!(metal.matches("[[buffer(").count(), 2, "{metal}");
     let r = a.outputs[0].reflection.as_ref().unwrap();
@@ -923,9 +926,9 @@ void clear(RWTexture2D<float4> t) { t[uint2(0)] = 0; }
     assert_eq!(a.status, Status::Ok, "{}", pages(&a));
     let glsl = code_of(&a, 0);
     let formats: Vec<&str> = glsl
-        .lines()
-        .filter(|l| l.contains("image2D "))
-        .map(|l| &l["layout(".len()..l.find(',').unwrap()])
+        .split("\n\n")
+        .filter(|part| part.contains("image2D "))
+        .map(|part| &part["layout(".len()..part.find(')').unwrap()])
         .collect();
     let expected = ["rgba8", "rgba32f", "rgba16f", "rgb10_a2", "rg8", "r16f"];
     assert_eq!(formats, expected, "{glsl}");
@@ -1003,7 +1006,9 @@ SamplerState s; SamplerComparisonState c;";
         assert_eq!(answer != "E41400", samples_whole, "{lang:?}");
         let answer = said("cube.Load(int4(1, 2, 3, 0)) + cube[uint3(at)]", lang);
         match lang {
-            Lang::Metal => assert!(answer.contains(".read(location_1.xy, location_1.z, ")),
+            Lang::Metal => {
+                assert!(answer.contains(".read(uint3(_S1.at_0).xy, uint3(_S1.at_0).z, "))
+            }
             _ => assert_eq!(answer, "E41400 E41400", "{lang:?}"),
         }
     }
@@ -1303,7 +1308,7 @@ struct Shown { Material material : MATERIAL; float4 debug : material1; float4 pl
         (pixel, Lang::Metal, "debug_1 [[color(1)]]"),
         (pixel, Lang::Metal, "material_glow_1 [[color(2)]]"),
         (pixel, Lang::Wgsl, "@location(2) material_glow_1"),
-        (pixel, Lang::Glsl, "layout(location = 2) out vec4"),
+        (pixel, Lang::Glsl, "layout(location = 2)\nout vec4"),
     ];
     for (main, lang, says) in expected {
         let request = request_for("m.slang", &[main], &[lang]);
@@ -1337,8 +1342,8 @@ fn the_source_can_choose_the_places_of_outputs() {
         (Lang::Spirv, "_color Location 2"),
         (Lang::Spirv, "_factor Location 2"),
         (Lang::Spirv, "_factor Index 1"),
-        (Lang::Glsl, "layout(location = 2) out vec4"),
-        (Lang::Glsl, "layout(location = 2, index = 1) out vec4"),
+        (Lang::Glsl, "layout(location = 2)\nout vec4"),
+        (Lang::Glsl, "layout(location = 2, index = 1)\nout vec4"),
         (Lang::Hlsl, "factor_0 : SV_Target1;"),
         (Lang::Metal, "factor_0 [[color(1)]];"),
         (Lang::Wgsl, "@location(1) factor_0"),
@@ -1359,7 +1364,7 @@ fn the_source_can_choose_the_places_of_outputs() {
         (Lang::Spirv, "OpDecorate %gl_Position Invariant"),
         (Lang::Spirv, "_light Invariant"),
         (Lang::Glsl, "invariant gl_Position;"),
-        (Lang::Glsl, "invariant out vec3"),
+        (Lang::Glsl, "invariant layout(location = 0)\nout vec3"),
         (Lang::Metal, "[[position, invariant]]"),
         (Lang::Wgsl, "@builtin(position) @invariant"),
     ];
@@ -1382,9 +1387,9 @@ RWStructuredBuffer<Item> items;
 [shader(\"compute\")] [numthreads(1, 1, 1)] void main() { items[0].a = items[1].b; }";
     let main = ("main", Stage::Compute);
     let expected = [
-        (Lang::Spirv, "OpMemberDecorate %Item 0 Offset 16"),
-        (Lang::Spirv, "OpMemberDecorate %Item 1 Offset 0"),
-        (Lang::Spirv, "OpMemberDecorate %Item 2 Offset 4"),
+        (Lang::Spirv, "OpMemberDecorate %Item_std430 0 Offset 16"),
+        (Lang::Spirv, "OpMemberDecorate %Item_std430 1 Offset 0"),
+        (Lang::Spirv, "OpMemberDecorate %Item_std430 2 Offset 4"),
         (
             Lang::Glsl,
             "float b_0;\n    float c_0;\n    uint pad_0;\n    uint pad_1;\n    float a_0;",
@@ -1406,10 +1411,10 @@ fn a_vertex_shader_can_pass_the_number_of_its_instance_on() {
     let main = [("vs", Stage::Vertex), ("ps", Stage::Fragment)];
     let expected = [
         (Lang::Spirv, "OpDecorate %v_id Location 0"),
-        (Lang::Glsl, "layout(location = 0) flat in uint v_id_0;"),
+        (Lang::Glsl, "flat layout(location = 0)\nin uint v_id_0;"),
         (Lang::Hlsl, "nointerpolation uint id_2 : SV_InstanceID;"),
-        (Lang::Metal, "[[user(SV_INSTANCEID)]] [[flat]];"),
-        (Lang::Wgsl, "@location(0) @interpolate(flat)"),
+        (Lang::Metal, "[[flat]] uint id_1 [[user(SV_INSTANCEID)]];"),
+        (Lang::Wgsl, "@interpolate(flat) @location(0)"),
     ];
     for (lang, says) in expected {
         let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &[lang]));

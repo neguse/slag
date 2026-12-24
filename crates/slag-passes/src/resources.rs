@@ -374,7 +374,11 @@ impl Splitter<'_> {
                     format: leaf.format,
                     coherent: leaf.coherent,
                     memory_words: leaf.memory_words,
-                    name: self.names.add(&name),
+                    // It stands beside the variables of the module, which can have the same name.
+                    name: self.names.add(&match global.entry {
+                        Some(_) => text!("entryPointParams.{name}"),
+                        None => name,
+                    }),
                     ty,
                     space: Space::Handle,
                     bindings: place.bindings,

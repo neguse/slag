@@ -474,6 +474,8 @@ pub struct Texture {
     pub shape: TexShape,
     pub array: bool,
     pub multisample: bool,
+    /// How many samples the source gives a multisampled texture. Zero when it does not say, or when the target has no word for it.
+    pub samples: u8,
     /// Compared against a reference value when sampled.
     pub depth: bool,
     /// Carries its own sampler.
@@ -949,6 +951,16 @@ pub struct StructDef {
 }
 
 impl StructDef {
+    /// What tells the name of a struct that describes memory from that of the same struct as a value, or in memory of another kind.
+    pub fn suffix(&self) -> &'static str {
+        match self.memory.map(|m| m.rules) {
+            Some(Rules::Std140) => "_std140",
+            Some(Rules::Std430 | Rules::Wgsl) => "_std430",
+            Some(Rules::Scalar | Rules::Metal) => "_natural",
+            Some(Rules::C) => "_c",
+            Some(Rules::Target | Rules::D3dConstant | Rules::D3dStructured) | None => "",
+        }
+    }
     /// Whether this is a payload that says which shaders use its fields.
     pub fn names_users(&self) -> bool {
         self.fields.iter().any(|f| f.access.is_some())
