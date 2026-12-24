@@ -358,8 +358,9 @@ impl World {
         self.add_uses(&mut need, &uses, Place::Decl(s))?;
         Ok(need)
     }
-    fn need_of_use(&mut self, what: &What, place: Place) -> Res<Need> {
-        Ok(match what {
+    fn need_of_use(&mut self, u: &Use, place: Place) -> Res<Need> {
+        Ok(match &u.what {
+            _ if self.is_overlooked(u) => Need::default(),
             What::Decl(s) => {
                 let id = self.need_of(*s)?;
                 self.need(id).clone()
@@ -376,7 +377,7 @@ impl World {
     /// Adds up what several things need.
     fn add_uses(&mut self, sum: &mut Need, uses: &[Use], place: Place) -> Res<()> {
         for u in uses {
-            let need = self.need_of_use(&u.what, place)?;
+            let need = self.need_of_use(u, place)?;
             let both = sum.and(&need);
             if both.is_impossible() && !sum.is_impossible() && !need.is_impossible() {
                 self.report_conflict(u, &need, sum, place)?;
@@ -494,6 +495,12 @@ impl World {
         if self.ignores_needs {
             return Ok(());
         }
+        self.compare_needs(m)?;
+        self.soften_overlooked(m, |w| w.compare_needs(m))?;
+        self.fulfilled.clear();
+        Ok(())
+    }
+    fn compare_needs(&mut self, m: ModuleId) -> Res<()> {
         let all: List<Sym> = self
             .syms
             .iter()
@@ -526,7 +533,7 @@ impl World {
                 _ => {}
             }
         }
-        for (own, asked) in core::mem::take(&mut self.fulfilled) {
+        for (own, asked) in self.fulfilled.clone() {
             self.check_fulfilled(own, asked)?;
         }
         Ok(())
@@ -767,6 +774,16 @@ impl World {
         if self.ignores_needs || offer.rule == Rule::Any {
             return Ok(());
         }
+        let m = self.module_of(sym);
+        self.report_mistake(m, |w| w.lack_of_entry(e, sym, args, offer))
+    }
+    fn lack_of_entry(
+        &mut self,
+        e: crate::EntryPoint,
+        sym: Sym,
+        args: slag_ir::ListId,
+        offer: &Offer,
+    ) -> Res<Option<Diag>> {
         let place = self.syms[sym].span;
         let mut uses = List::from([Use {
             what: What::Decl(sym),
@@ -779,7 +796,7 @@ impl World {
         uses.extend(self.uses_of_signature(sym, args)?);
         let mut need = Need::default();
         for u in &uses {
-            let one = self.need_of_use(&u.what, Place::Decl(sym))?;
+            let one = self.need_of_use(u, Place::Decl(sym))?;
             need = need.and(&one);
         }
         let fits = match e.shader {
@@ -787,20 +804,19 @@ impl World {
             None => offer.check(e.stage, &need),
         };
         let Err(missing) = fits else {
-            return Ok(());
+            return Ok(None);
         };
         // What a shader struct takes is an ordinary value, so there only what its function uses can be missing.
         if missing.is_empty()
             && e.shader.is_none()
             && let Some(d) = self.no_ray_parameters(e.stage, sym, offer)?
         {
-            self.diags.push(d);
-            return Ok(());
+            return Ok(Some(d));
         }
         let name = text!("{}", self.sym_name(sym));
         let mut d = shortage(&name, e.stage, place, offer, &missing);
         for u in &uses {
-            let one = self.need_of_use(&u.what, Place::Decl(sym))?;
+            let one = self.need_of_use(u, Place::Decl(sym))?;
             if one.is_empty() || !offer.is_lacking(e.stage, &one, &missing) {
                 continue;
             }
@@ -816,8 +832,7 @@ impl World {
                 _ => d,
             };
         }
-        self.diags.push(d);
-        Ok(())
+        Ok(Some(d))
     }
     /// Reports what a shader exchanges with others that run for a ray, for a target that has nothing like it.
     fn no_ray_parameters(&mut self, stage: Stage, s: Sym, offer: &Offer) -> Res<Option<Diag>> {
@@ -1235,7 +1250,7 @@ impl World {
             if matches!(&u.what, What::Decl(s) if seen.contains(s)) {
                 continue;
             }
-            let need = self.need_of_use(&u.what, Place::Decl(s))?;
+            let need = self.need_of_use(&u, Place::Decl(s))?;
             if !need.is_empty() && has_it(&need) {
                 return Ok(Some(u));
             }

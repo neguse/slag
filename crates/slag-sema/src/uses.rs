@@ -33,12 +33,13 @@ pub(crate) struct Cases {
     pub bodies: List<(Loc, List<Use>)>,
 }
 
-/// What a checked body uses, each thing once with the first place.
+/// What a checked body uses, each thing once with the first place. A generic function of the program has two places if there are two.
 pub(crate) fn uses_of(w: &World, checked: &Checked) -> List<Use> {
     let mut c = Collector {
         w,
         t: &checked.tree,
         seen: Set::new(),
+        again: Set::new(),
         made: Set::new(),
         out: List::new(),
     };
@@ -63,6 +64,7 @@ pub(crate) fn uses_of_type(w: &World, t: TermId, span: Span) -> List<Use> {
         w,
         t: &Tree::default(),
         seen: Set::new(),
+        again: Set::new(),
         made: Set::new(),
         out: List::new(),
     };
@@ -80,6 +82,8 @@ struct Collector<'a> {
     w: &'a World,
     t: &'a Tree,
     seen: Set<TermId>,
+    /// The generic functions of the program that have been used twice. See `overlooked.rs` for why this matters.
+    again: Set<TermId>,
     /// The structs with arguments of their own whose values are made.
     made: Set<Sym>,
     out: List<Use>,
@@ -144,7 +148,7 @@ impl Collector<'_> {
     /// A function or variable, with its arguments.
     fn member(&mut self, t: TermId, span: Span) {
         let term = self.w.terms.get(t);
-        let (Term::Ref { sym, .. } | Term::Proj { req: sym, .. }) = term else {
+        let (Term::Ref { sym, args } | Term::Proj { req: sym, args, .. }) = term else {
             return self.term(t, span);
         };
         if self.seen.insert(t) {
@@ -152,6 +156,11 @@ impl Collector<'_> {
             for part in self.w.terms.parts(term).collect::<List<_>>() {
                 self.term(part, span);
             }
+        } else if !self.w.has(sym, flag::LIBRARY)
+            && !self.w.terms.list(args).is_empty()
+            && self.again.insert(t)
+        {
+            self.add(What::Decl(sym), span);
         }
     }
     /// A value that is made without a constructor. Its type counts even with arguments of its own, as a constructor of it would.
@@ -263,9 +272,11 @@ impl Collector<'_> {
                 for case in t.cases.slice(cases) {
                     // Another case may use the same for the first time in another way.
                     let seen = core::mem::take(&mut self.seen);
+                    let again = core::mem::take(&mut self.again);
                     let out = core::mem::take(&mut self.out);
                     self.step(case.body);
                     self.seen = seen;
+                    self.again = again;
                     let own = core::mem::replace(&mut self.out, out);
                     bodies.push((t.step_locs[case.body], own));
                 }

@@ -1,0 +1,102 @@
+warning[E36104]: 'first' needs 'spvGroupNonUniformVote', which its '[require]' does not name
+ --> capabilities_in_order.slang:5:13
+  |
+5 | public bool first(bool b) { return anywhere<int>(b); }
+  |             ^^^^^
+  |
+note: 'anywhere' is used here
+ --> capabilities_in_order.slang:5:36
+  |
+5 | public bool first(bool b) { return anywhere<int>(b); }
+  |                                    --------
+  |
+note: 'WaveActiveAllTrue' is used here
+  --> capabilities_in_order.slang:25:44
+   |
+25 | internal bool anywhere<T>(bool b) { return WaveActiveAllTrue(b); }
+   |                                            -----------------
+   |
+note: 'WaveActiveAllTrue' of the core library has '[require(cuda_glsl_hlsl_metal_spirv_wgsl, subgroup_vote)]'
+note: 'slangc' accepts this, because it overlooks what a generic function needs that is declared further down
+help: add 'spvGroupNonUniformVote' to the '[require]' of 'first'
+
+error[E36104]: 'second' needs 'spvGroupNonUniformVote', which its '[require]' does not name
+ --> capabilities_in_order.slang:7:13
+  |
+7 | public bool second(bool b) { return anywhere<int>(b); }
+  |             ^^^^^^
+  |
+note: 'anywhere' is used here
+ --> capabilities_in_order.slang:7:37
+  |
+7 | public bool second(bool b) { return anywhere<int>(b); }
+  |                                     --------
+  |
+note: 'WaveActiveAllTrue' is used here
+  --> capabilities_in_order.slang:25:44
+   |
+25 | internal bool anywhere<T>(bool b) { return WaveActiveAllTrue(b); }
+   |                                            -----------------
+   |
+note: 'WaveActiveAllTrue' of the core library has '[require(cuda_glsl_hlsl_metal_spirv_wgsl, subgroup_vote)]'
+help: add 'spvGroupNonUniformVote' to the '[require]' of 'second'
+
+error[E36104]: 'twice' needs 'spvGroupNonUniformVote', which its '[require]' does not name
+ --> capabilities_in_order.slang:9:13
+  |
+9 | public bool twice(bool b) { return Box<int>.anywhere(b) || Box<int>.anywhere(!b); }
+  |             ^^^^^
+  |
+note: 'anywhere' is used here
+ --> capabilities_in_order.slang:9:45
+  |
+9 | public bool twice(bool b) { return Box<int>.anywhere(b) || Box<int>.anywhere(!b); }
+  |                                             --------
+  |
+note: 'WaveActiveAllTrue' is used here
+  --> capabilities_in_order.slang:28:52
+   |
+28 |     internal static bool anywhere(bool b) { return WaveActiveAllTrue(b); }
+   |                                                    -----------------
+   |
+note: 'WaveActiveAllTrue' of the core library has '[require(cuda_glsl_hlsl_metal_spirv_wgsl, subgroup_vote)]'
+help: add 'spvGroupNonUniformVote' to the '[require]' of 'twice'
+
+warning[E36101]: the code of this case is only for 'spirv', which the case excludes
+  --> capabilities_in_order.slang:16:9
+   |
+15 |     case hlsl:
+   |          ---- this is for 'hlsl'
+16 |         return onlySpirv<int>();
+   |         ^^^^^^
+   |
+note: 'choose' is declared here
+  --> capabilities_in_order.slang:11:12
+   |
+11 | public int choose()
+   |            ------
+   |
+note: 'slangc' accepts this, because it overlooks what a generic function needs that is declared further down
+help: move the code into a case for a target that has what it needs
+
+error[E36104]: 'plain' needs 'spvGroupNonUniformVote', which its '[require]' does not name
+  --> capabilities_in_order.slang:23:13
+   |
+23 | public bool plain(bool b) { return after(b); }
+   |             ^^^^^
+   |
+note: 'after' is used here
+  --> capabilities_in_order.slang:23:36
+   |
+23 | public bool plain(bool b) { return after(b); }
+   |                                    -----
+   |
+note: 'WaveActiveAllTrue' is used here
+  --> capabilities_in_order.slang:32:38
+   |
+32 | internal bool after(bool b) { return WaveActiveAllTrue(b); }
+   |                                      -----------------
+   |
+note: 'WaveActiveAllTrue' of the core library has '[require(cuda_glsl_hlsl_metal_spirv_wgsl, subgroup_vote)]'
+help: add 'spvGroupNonUniformVote' to the '[require]' of 'plain'
+

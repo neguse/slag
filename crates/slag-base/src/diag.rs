@@ -196,6 +196,11 @@ impl Diags {
         self.errors += (d.severity == Severity::Error) as usize;
         self.items.push(d);
     }
+    /// Changes each diagnostic, also how severe it is.
+    pub fn change(&mut self, mut f: impl FnMut(&mut Diag)) {
+        self.items.iter_mut().for_each(&mut f);
+        self.truncate(self.items.len());
+    }
     /// Gives places of a single character the whole word or operator that starts there.
     ///
     /// The stages after checking know for each instruction where the source asks for it, but not how long that is.

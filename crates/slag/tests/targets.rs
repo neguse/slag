@@ -2022,6 +2022,27 @@ fn a_target_without_a_case_is_refused() {
     }
 }
 
+/// Upstream does not see at the first use what a generic function needs that is declared after it.
+#[test]
+fn needs_that_upstream_overlooks_do_not_stop_a_program() {
+    let after = |more: &str| {
+        format!(
+            "RWStructuredBuffer<float> o;
+            [numthreads(1, 1, 1)] void go() {{ o[0] = Box<int>.one(2){more}; }}
+            struct Box<T> {{ [require(hlsl)] static float one(float b) {{ return b; }} }}"
+        )
+    };
+    let r = request_for("m.slang", &[("go", Stage::Compute)], &[Lang::Metal]);
+    let compile = |more: &str| session(&[("m.slang", after(more))]).compile(&r);
+    let once = compile("");
+    assert_eq!(once.status, Status::Ok, "{}", pages(&once));
+    assert_eq!(codes(&once), ["E36107"], "{}", pages(&once));
+    assert!(code_of(&once, 0).contains("[[kernel]] void go("));
+    let twice = compile(" + Box<int>.one(3)");
+    assert_eq!(twice.status, Status::Failed, "{}", pages(&twice));
+    assert_eq!(codes(&twice), ["E36107"], "{}", pages(&twice));
+}
+
 #[test]
 fn samples_that_a_target_cannot_write_are_refused() {
     let source = "RWTexture2DMS<uint> image;
