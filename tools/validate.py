@@ -151,7 +151,7 @@ def main():
         named = (text.split("\n") + [""])[1].partition("// capabilities: ")[2].split()
         experimental = ["-experimental-feature"] if re.search(r"import (slang|experimental)\.", text) else []
         model = re.match(rf"// targets:.* {target}-(\d+)\.(\d+)\b", text)
-        kind = "metallib" if target == "metal" else "sm"
+        kind = {"metal": "metallib", "spirv": "spirv"}.get(target, "sm")
         profile = ["-profile", "{}_{}_{}".format(kind, *model.groups())] if model else []
         return experimental + profile + [word for name in named for word in ("-capability", name)]
 
