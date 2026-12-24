@@ -359,6 +359,7 @@ impl Expansion {
                 self.module.types.get(id)
             }
             _ => match w.kind(sym) {
+                _ if let Some(n) = w.as_number(sym) => Type::Scalar(n),
                 Kind::Enum => {
                     let tag = w.tag_type(sym)?;
                     Type::Scalar(self.scalar_of(w, tag, tag)?)

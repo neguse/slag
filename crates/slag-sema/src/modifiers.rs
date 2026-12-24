@@ -3,7 +3,7 @@
 use crate::words::is_for_variables;
 use crate::world::*;
 use slag_base::{Diag, Name, Span, Text, text};
-use slag_ir::{Cap, Format, Need, Op, Sym};
+use slag_ir::{Cap, Format, Need, Op, Scalar, Sym};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, UnaryOp, Word};
 
 /// Words with which upstream's core library says that the compiler knows what a declaration means.
@@ -19,10 +19,15 @@ const MAGIC: [&str; 6] = [
 /// The word with which a function without a body names an instruction of upstream.
 const INSTRUCTION: &str = "__intrinsic_op";
 
+/// The word with which a type names one of upstream's.
+const INTRINSIC_TYPE: &str = "__intrinsic_type";
+
 /// The instructions of upstream that compute numbers from numbers, with the ones that do the same here and the number of their operands.
 ///
 /// Programs name some of them to declare functions that other languages have.
-const INSTRUCTIONS: [(&str, Op, usize); 22] = [
+const INSTRUCTIONS: [(&str, Op, usize); 23] = [
+    // The number 0 stands for no instruction, so the value stays what it is and only gets another type.
+    ("0", Op::BitCast, 1),
     ("add", Op::Add, 2),
     ("sub", Op::Sub, 2),
     ("mul", Op::Mul, 2),
@@ -49,6 +54,25 @@ const INSTRUCTIONS: [(&str, Op, usize); 22] = [
 
 /// The class of upstream whose objects are arrays with a length of their own. As with functions, only calls of its members need to know what they do.
 const ARRAY_OBJECT: &str = "RuntimeArrayObject";
+
+/// What upstream calls the types of numbers. A struct that names one is such a number, with the methods that it declares.
+const NUMBERS: [(&str, Scalar); 12] = [
+    ("Bool", Scalar::Bool),
+    ("Int8", Scalar::I8),
+    ("Int16", Scalar::I16),
+    ("Int", Scalar::I32),
+    ("Int64", Scalar::I64),
+    ("UInt8", Scalar::U8),
+    ("UInt16", Scalar::U16),
+    ("UInt", Scalar::U32),
+    ("UInt64", Scalar::U64),
+    ("Half", Scalar::F16),
+    ("Float", Scalar::F32),
+    ("Double", Scalar::F64),
+];
+
+/// The start of the name under which the program knows what such a struct is.
+const NUMBER: &str = "number ";
 
 /// The value of a number that is written out, perhaps with a sign.
 pub(crate) fn written_number(ast: &Ast, e: ExprId) -> Option<i64> {
@@ -93,10 +117,38 @@ impl World {
         let [name] = ast.args(m.args) else {
             return None;
         };
-        let Expr::Name(name) = ast.exprs[*name] else {
-            return None;
+        match ast.exprs[*name] {
+            Expr::Name(name) => Some(self.names.get(name)),
+            Expr::Int(0, ..) => Some("0"),
+            _ => None,
+        }
+    }
+    /// The number that a struct of the program names, unless it has fields, which a number does not.
+    fn names_number(&self, ast: &Ast, d: DeclId) -> Option<Scalar> {
+        let mut mods = ast.mods(d).iter();
+        let name = mods.find_map(|m| self.named_by(ast, m, INTRINSIC_TYPE))?;
+        let number = NUMBERS.iter().find(|n| n.0 == name)?.1;
+        let is_field = |&m: &DeclId| {
+            let mut words = ast.mods(m).iter();
+            matches!(ast.decls[m].kind, DeclKind::Var | DeclKind::Let)
+                && !words.any(|m| m.kind == ModKind::Word(Word::Static))
         };
-        Some(self.names.get(name))
+        (!ast.members(ast.decls[d].members).iter().any(is_field)).then_some(number)
+    }
+    /// Notes that a struct of the program is a number.
+    pub(crate) fn note_number(&mut self, ast: &Ast, d: DeclId, s: Sym) {
+        if self.kind(s) == Kind::Struct
+            && let Some(n) = self.names_number(ast, d)
+        {
+            let word = text!("{NUMBER}{}", n.name());
+            let word = self.names.add(&word);
+            self.magic.insert(s, word);
+        }
+    }
+    /// What a struct of the program is when it is a number with methods of its own.
+    pub fn as_number(&self, s: Sym) -> Option<Scalar> {
+        let name = self.name(*self.magic.get(&s)?).strip_prefix(NUMBER)?;
+        Scalar::ALL.into_iter().find(|n| n.name() == name)
     }
     /// Whether something outside of the program says what a function does: an instruction of the target, or another library.
     pub fn is_defined_outside(&self, s: Sym) -> bool {
@@ -257,13 +309,16 @@ impl World {
                     DeclKind::Func | DeclKind::Ctor | DeclKind::Get | DeclKind::Set | DeclKind::Ref,
                 ) if self.names.get(m.name) == INSTRUCTION => continue,
                 (ModKind::Library, DeclKind::Class)
-                    if self.named_by(ast, m, "__intrinsic_type") == Some(ARRAY_OBJECT) =>
+                    if self.named_by(ast, m, INTRINSIC_TYPE) == Some(ARRAY_OBJECT) =>
                 {
+                    continue;
+                }
+                (ModKind::Library, DeclKind::Struct) if self.names_number(ast, d).is_some() => {
                     continue;
                 }
                 (ModKind::Library, _) if MAGIC.contains(&self.names.get(m.name)) => {
                     let name = self.names.get(m.name);
-                    match name == "__intrinsic_type" || name == INSTRUCTION {
+                    match name == INTRINSIC_TYPE || name == INSTRUCTION {
                         true => {
                             Diag::unsupported(m.span, text!("'{name}' outside of the core library"))
                         }

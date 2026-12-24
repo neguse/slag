@@ -269,25 +269,30 @@ fn instruction(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     };
     let sig = w.sig(s)?;
     let sig = w.sig_table[sig].clone();
-    // The instruction gives only the value, but callers of a function that throws expect more.
-    let is_plain = sig.this.is_none()
-        && sig.throws == TermId::VOID
-        && sig.params.iter().all(|p| p.pass == Pass::In);
-    if !is_plain || sig.params.len() != operands {
-        return Ok(None);
-    }
-    let types: List<TermId> = sig.params.iter().map(|p| p.ty).collect();
-    let mut b = Builder::new(&types);
-    let args: List<Val> = (0..operands).map(|k| b.param(k)).collect();
-    let value = b.val(op, 0, &args, sig.result);
-    b.emit(Op::Return, 0, &[value], &[]);
-    let params = sig.params.iter().map(|p| GenericParam {
+    // The value of a method is the first operand.
+    let this = sig.this.map(|pass| GenericParam {
+        name: w.names.add("this"),
+        pass,
+        ty: sig.this_type,
+    });
+    let given = sig.params.iter().map(|p| GenericParam {
         name: p.name,
         pass: p.pass,
         ty: p.ty,
     });
+    let params: List<GenericParam> = this.into_iter().chain(given).collect();
+    // The instruction gives only the value, but callers of a function that throws expect more.
+    let is_plain = sig.throws == TermId::VOID && params.iter().all(|p| p.pass == Pass::In);
+    if !is_plain || params.len() != operands {
+        return Ok(None);
+    }
+    let types: List<TermId> = params.iter().map(|p| p.ty).collect();
+    let mut b = Builder::new(&types);
+    let args: List<Val> = (0..operands).map(|k| b.param(k)).collect();
+    let value = b.val(op, 0, &args, sig.result);
+    b.emit(Op::Return, 0, &[value], &[]);
     Ok(Some(GenericFunc {
-        params: params.collect(),
+        params,
         result: sig.result,
         body: b.finish(),
         span: w.syms[s].span,

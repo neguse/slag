@@ -1,0 +1,14 @@
+error[S0001]: slag does not support '__intrinsic_type' outside of the core library yet
+ --> numbers_with_methods.slang:2:1
+  |
+2 | __intrinsic_type(UInt)
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  |
+
+error[S0001]: slag does not support '__intrinsic_type' outside of the core library yet
+ --> numbers_with_methods.slang:8:1
+  |
+8 | __intrinsic_type(Quaternion)
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+

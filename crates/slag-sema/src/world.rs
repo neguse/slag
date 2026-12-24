@@ -1351,6 +1351,7 @@ impl World {
         let comes_with_image = self.modules[self.units[unit].module].image.is_some();
         if flags & flag::LIBRARY == 0 {
             self.node_marks(ast, d, s);
+            self.note_number(ast, d, s);
         }
         if flags & flag::LIBRARY != 0 || comes_with_image {
             self.library_marks(ast, d, s);

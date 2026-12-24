@@ -168,6 +168,9 @@ impl World {
         let Term::Ref { sym, args } = self.terms.get(t) else {
             return Ok(None);
         };
+        if let Some(n) = self.as_number(sym) {
+            return self.size_of(TermId::scalar(n), is_stored, depth, known);
+        }
         let mut parts = List::new();
         if sym == self.known.tuple {
             let Term::Pack(items) = self.terms.get(self.terms.list(args)[0]) else {

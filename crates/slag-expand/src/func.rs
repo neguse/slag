@@ -1162,15 +1162,17 @@ impl Expansion {
             };
             let sig = w.sig(sym)?;
             let sig = w.sig_table[sig].clone();
-            if sig.params.len() != count {
+            let this = sig.this.map(|_| sig.this_type);
+            let given = this.into_iter().chain(sig.params.iter().map(|p| p.ty));
+            let given: List<TermId> = given.collect();
+            if given.len() != count {
                 // Then it has no body.
                 break;
             }
             let mut r = Replace::new(self, w, args);
-            let operands: List<TypeId> = sig
-                .params
+            let operands: List<TypeId> = given
                 .iter()
-                .map(|p| Edit::<Generic, Mono>::ty(&mut r, p.ty))
+                .map(|&t| Edit::<Generic, Mono>::ty(&mut r, t))
                 .collect();
             let result = Edit::<Generic, Mono>::ty(&mut r, sig.result);
             return match r.stop {
@@ -1189,6 +1191,15 @@ impl Expansion {
         };
         if ty.width().is_none() && !matches!(ty, Type::CoopVec { .. }) {
             return false;
+        }
+        if op == Op::BitCast {
+            // Upstream gives the same value another type. Nothing says what that means for another number of bits.
+            let to = self.module.types.get(result).scalar();
+            let fits = to.is_some_and(|to| {
+                (to == s || s != Scalar::Bool && to != Scalar::Bool && to.bits() == s.bits())
+                    && self.module.types.with_scalar(first, to) == result
+            });
+            return fits;
         }
         let compared = self.module.types.with_scalar(first, Scalar::Bool);
         let is_number = s != Scalar::Bool;
