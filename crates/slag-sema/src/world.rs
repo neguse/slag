@@ -542,6 +542,11 @@ pub struct World {
     /// Where the declarations inside of bodies are, by the function and by [`World::reading`].
     pub(crate) inside: Map<(Sym, u32), Inside>,
     pub(crate) syms_inside: Map<(UnitId, DeclId), Sym>,
+    /// The block of each declaration inside of a body, and the block around that one, if anything is declared there.
+    ///
+    /// The first declaration of a block stands for the block.
+    /// All declarations are children of the function, so only this says which of two with the same name is meant.
+    pub(crate) blocks_inside: Map<Sym, (Sym, Sym)>,
     /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
     pub(crate) lambdas: Map<(UnitId, DeclId, u32), Sym>,
     /// The number for the name of the next lambda in a declaration.
@@ -797,6 +802,7 @@ impl World {
             reading: 0,
             inside: Map::new(),
             syms_inside: Map::new(),
+            blocks_inside: Map::new(),
             lambdas: Map::new(),
             lambda_numbers: Map::new(),
             lambda_bodies: Map::new(),

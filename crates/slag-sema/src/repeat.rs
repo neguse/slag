@@ -148,12 +148,14 @@ impl World {
     }
 
     /// Whether nothing else in the scope may have the name of a declaration.
+    ///
+    /// Blocks inside of a function are no scopes here, so what is declared in them is compared where the block is checked.
     fn needs_own_name(&self, s: Sym) -> bool {
         let d = &self.syms[s];
         let is_named = d.kind.is_type()
             || matches!(d.kind, Kind::Func | Kind::Case | Kind::Global | Kind::Field)
             || d.kind == Kind::Block && !self.is_open_block(s);
-        is_named && !d.name.is_none() && d.flags & (flag::LIBRARY | flag::MADE) == 0
+        is_named && !d.name.is_none() && d.flags & (flag::LIBRARY | flag::MADE | flag::LOCAL) == 0
     }
     /// What it means that a declaration has the name of an earlier one.
     fn repeats_as(&self, s: Sym) -> Repeat {

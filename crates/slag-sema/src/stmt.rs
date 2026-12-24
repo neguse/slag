@@ -1308,7 +1308,23 @@ impl Fx<'_> {
         let s = self.w.declare(unit, &ast, d, self.scope)?;
         self.w.syms[s].flags |= flag::LOCAL;
         self.w.syms_inside.insert((unit, d), s);
+        let block = self.block_inside(s);
+        self.w.blocks_inside.insert(s, block);
         Some(s)
+    }
+    /// The open block, to which a new declaration belongs, and the one around it.
+    fn block_inside(&self, s: Sym) -> (Sym, Sym) {
+        let start = self.block_start.min(self.names.len());
+        let last = |names: &[(Name, Entry)]| {
+            names.iter().rev().find_map(|&(_, e)| match e {
+                Entry::Sym(s) => self.w.blocks_inside.get(&s).copied(),
+                _ => None,
+            })
+        };
+        match last(&self.names[start..]) {
+            Some(block) => block,
+            None => (s, last(&self.names[..start]).map_or(Sym::NONE, |b| b.0)),
+        }
     }
     /// The unit for the declarations in the body that is being checked.
     pub(crate) fn unit_inside(&mut self) -> UnitId {

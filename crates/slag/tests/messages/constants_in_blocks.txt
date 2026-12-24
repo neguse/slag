@@ -1,0 +1,27 @@
+error[E30200]: 'T' is already declared in this scope
+ --> constants_in_blocks.slang:9:22
+  |
+9 |     static const int T = 4;
+  |                      ^
+  |
+note: 'T' was declared here
+ --> constants_in_blocks.slang:8:22
+  |
+8 |     static const int T = 3;
+  |                      -
+  |
+
+error[E30015]: the name 'Later' is not declared
+  --> constants_in_blocks.slang:11:20
+   |
+11 |     { numbers[0] = Later; static const int Later = 5; }
+   |                    ^^^^^
+   |
+
+error[E30015]: the name 'Gone' is not declared
+  --> constants_in_blocks.slang:13:18
+   |
+13 |     numbers[0] = Gone;
+   |                  ^^^^
+   |
+

@@ -334,6 +334,7 @@ impl<'w> Fx<'w> {
         let mut out: List<Cand> = List::new();
         let mut distance = 0;
         let mut s = self.scope;
+        let mut inner = Sym::NONE;
         while !s.is_none() {
             if let Some(i) = self.generic_param(s, name)? {
                 if out.is_empty() {
@@ -358,6 +359,7 @@ impl<'w> Fx<'w> {
                     self.w.terms.identity(n)
                 };
                 self.named(s, name, outer, &mut out)?;
+                self.keep_open(inner, before, &mut out);
             }
             for c in out[before..].iter_mut() {
                 c.distance = distance;
@@ -365,6 +367,7 @@ impl<'w> Fx<'w> {
             if self.is_settled(&out) {
                 break;
             }
+            inner = s;
             s = self.w.syms[s].parent;
             distance += 1;
         }
@@ -378,6 +381,30 @@ impl<'w> Fx<'w> {
         }
         self.keep_nearest(&mut out);
         Ok(Err(out))
+    }
+    /// Leaves out what a body declares in blocks that do not contain `inner`, a declaration of the same body.
+    ///
+    /// Without such a declaration the body itself asks, which has looked through its open blocks already.
+    fn keep_open(&self, inner: Sym, first: usize, out: &mut List<Cand>) {
+        let block_of = |s: Sym| self.w.blocks_inside.get(&s).copied();
+        let mut open: List<Sym> = List::new();
+        let mut at = block_of(inner);
+        while let Some((block, around)) = at {
+            open.push(block);
+            let found = out[first..]
+                .iter()
+                .find(|c| block_of(c.sym).is_some_and(|b| b.0 == block));
+            // What a block declares hides the names further out, except that all functions with one name are meant.
+            if found.is_some_and(|c| self.w.kind(c.sym) != Kind::Func) {
+                break;
+            }
+            at = block_of(around);
+        }
+        let mut place = 0;
+        out.retain(|c| {
+            place += 1;
+            place <= first || block_of(c.sym).is_none_or(|b| open.contains(&b.0))
+        });
     }
     /// What a namespace, module or function declares under a name, with what `using` and `import` add.
     pub(crate) fn named(
