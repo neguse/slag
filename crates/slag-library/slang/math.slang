@@ -183,8 +183,18 @@ TERNARY(SMOOTH, lerp, "lerp", FLOAT, x, y, s)
 
 EXTREMUM(max, "max", __max)
 EXTREMUM(min, "min", __min)
-NEEDS [OverloadRank(-13)] T max<T : IComparable>(T x, T y) { return x.lessThan(y) ? y : x; }
-NEEDS [OverloadRank(-13)] T min<T : IComparable>(T x, T y) { return x.lessThan(y) ? x : y; }
+// A comparison cannot tell which of two numbers is none, and it looks only at the first component of a vector.
+#define EXTREMUM_OF_ANY(NAME, OP, WHOLE, IF_LESS, IF_NOT) \
+    [__op(OP)] T WHOLE<T>(T x, T y); \
+    NEEDS [OverloadRank(-13)] T NAME<T : IComparable>(T x, T y) \
+    { \
+        if (__isFloatingPoint<T>() || __isInt<T>()) \
+            return WHOLE(x, y); \
+        return x.lessThan(y) ? IF_LESS : IF_NOT; \
+    }
+
+EXTREMUM_OF_ANY(max, "max", __greatest, y, x)
+EXTREMUM_OF_ANY(min, "min", __least, x, y)
 
 [__op("sign")] T __sign<T>(T x);
 int sign SCALARS(__BuiltinSignedArithmeticType)(T x) { return __cast<int>(__sign(x)); }
