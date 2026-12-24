@@ -244,14 +244,20 @@ docs/generated/tests/design/cross-cutting/diagnostics/error-chain-with-companion
 docs/generated/tests/design/cross-cutting/diagnostics/error-code-cyclic-include.slang 1d98ed5134b8
   20-22 CHECK: error[E15302]
   20-22 CHECK-NEXT: --> {{.*}}error-code-cyclic-include.slang:17:
+docs/generated/tests/design/cross-cutting/diagnostics/error-code-end-of-file-in-conditional.slang 0c1249d854cb
+  22-23 CHECK: error-code-end-of-file-in-conditional.slang:18:2
 docs/generated/tests/design/cross-cutting/diagnostics/error-code-include-failed.slang 01be332f0fff
   20-21 CHECK: error[E15300]
   20-21 CHECK-NEXT: --> {{.*}}error-code-include-failed.slang:17:
 docs/generated/tests/design/cross-cutting/diagnostics/error-code-type-mismatch.slang 0eac1b1c7a76
   24-26 CHECK: error[E30019]
   24-26 CHECK-NEXT: --> {{.*}}error-code-type-mismatch.slang:21:
+docs/generated/tests/design/cross-cutting/diagnostics/error-code-unexpected-eof.slang b1e4f7223c59
+  21 CHECK: {{expected '\}'|\{. is never closed}}
 docs/generated/tests/design/cross-cutting/diagnostics/machine-readable-diagnostic-record.slang 6ada6f5401c6
   31 CHECK: E41024 warning {{.*}}machine-readable-diagnostic-record.slang 27 15 27 16 {{[^ ]}}
+docs/generated/tests/design/cross-cutting/diagnostics/macro-expansion-stack-in-diagnostic.slang 3438e5602ce1
+  28-29 CHECK: {{undefined identifier|the name}} 'nonexistentVar'
 docs/generated/tests/design/cross-cutting/diagnostics/many-undefined-identifiers-stress.slang 9dc6a4967b7c
   32 CHECK: error[E30015]
   32 CHECK-NEXT: --> {{.*}}many-undefined-identifiers-stress.slang:22:
@@ -551,6 +557,10 @@ tests/bugs/13306/declaration-semantics.hlsl 9ac478efff3e
   39-40 REMOVED-NEXT: --> {{.*}}declaration-semantics.hlsl:87:
   46-47 DEPRECATED: warning[E31200]
   46-47 DEPRECATED-NEXT: --> {{.*}}declaration-semantics.hlsl:87:
+  51 WRITEONLY: error[E30119]
+  51 WRITEONLY-NEXT: --> {{.*}}declaration-semantics.hlsl:69:
+  54 WRITEONLY_NUMERIC: error[E30119]
+  54 WRITEONLY_NUMERIC-NEXT: --> {{.*}}declaration-semantics.hlsl:74:
   57 READONLY_NUMERIC: error[E30011]
   57 READONLY_NUMERIC-NEXT: --> {{.*}}declaration-semantics.hlsl:79:
   60 READONLY_BUFFER: error[E30011]
@@ -707,6 +717,12 @@ tests/bugs/missing-import-attribution.slang ef962225446e
 tests/bugs/segfault_on_empty_capability_switch_case.slang a5901aca2701
   13 CHECK_ERR: error[E36107]
   13 CHECK_ERR-NEXT: --> {{.*}}segfault_on_empty_capability_switch_case.slang:17:
+tests/byte-code/global-param-diagnostic-uniform.slang fde2b058f793
+  27-29 CHECK-SAME: {{'(globalParams|gScale)'}}
+tests/byte-code/global-param-diagnostic.slang 13ef1166bde9
+  31-33 CHECK-SAME: {{'(globalParams|inputs)'}}
+tests/byte-code/target-defined-array-size-diagnostic.slang efd5cc575104
+  19 CHECK-SAME: {{compile-time constant|known when the program is compiled}}
 tests/compute/byte-address-buffer-align-error.slang 485ebc9041e1
   22-23 CHECK: error[E41301]
   22-23 CHECK-NEXT: --> {{.*}}byte-address-buffer-align-error.slang:24:
@@ -787,6 +803,14 @@ tests/diagnostics/command-line/unknown-stage.slang 6c2a69a31874
   4 CHECK: error[E00015]
 tests/diagnostics/command-line/x-arg-tool-unknown.slang 22abeaa46df5
   5 CHECK: {{(downstream +tool +name +not +known, +allowed +names +are)|(error\[E100000\]: +there +is +no +tool +'thingy' +for +'-Xthingy'; +the +tools +are)}}
+tests/diagnostics/conflicting-slang-language-versions-across-files.slang b98be5c0d775
+  6 CHECK: error[E00126]
+  9 CHECK-NEXT: {{ *}}|  ^^^^^^^^
+  10 CHECK: note:
+tests/diagnostics/conflicting-source-language-directives-across-files-reversed.slang 33f4f7d95be7
+  9 CHECK-NEXT: {{ *}}|  ^^^^^^^
+tests/diagnostics/conflicting-source-language-directives-across-files.slang 0925be34d168
+  10 CHECK-NEXT: {{ *}}|  ^^^^^^^^
 tests/diagnostics/const-to-nodiff-function-diagnostic-improvement.slang 69e490c6c908
   21 CHECK: error[E41022]
   21 CHECK-NEXT: --> {{.*}}const-to-nodiff-function-diagnostic-improvement.slang:22:
@@ -808,11 +832,16 @@ tests/diagnostics/diagnostic-format.slang 11dfff032329
   44 LEGACY: error E100001: {{.*}}'-target'
   45 INVALID: error[E00062]
   46 MISSING: error{{.*}}100001{{.*}}'-diagnostic-format'
+tests/diagnostics/end-of-input.slang 9f1f118f7db9
+  2 CHECK-DAG: {{error[ [E]+10011}}
+  2 CHECK-DAG: tests/diagnostics/end-of-input.slang{{[(:]}}3
 tests/diagnostics/entry-point-main-warning.slang cf1fd33f47cd
   13 CHECK: warning[E40100]
 tests/diagnostics/extension-interface-requirement.slang 10d5d0c1d6b6
   48 CHECK: error[E45001]
   48 CHECK-NEXT: --> {{.*}}extension-interface-requirement.slang:49:
+tests/diagnostics/extension-visibility.slang bbb0895d05b8
+  23 CHECK: 'MyThing' does not conform to {{.*}}'IThing'
 tests/diagnostics/generic-default-solver-blocked.slang fff53538a602
   3-6 CHECK: error[E39999]
   3-6 CHECK-NEXT: --> {{.*}}generic-default-solver-blocked.slang:27:
@@ -1028,6 +1057,10 @@ tests/language-feature/dynamic-dispatch/diagnose-circular-three-way-cycle.slang 
 tests/language-feature/dynamic-dispatch/diagnose-interface-varying-compound.slang 4e8b4512c9b3
   33-34 CHK1: error[E39028]
   33-34 CHK1-NEXT: --> {{.*}}diagnose-interface-varying-compound.slang:27:
+  54-55 CHK2: error[E39028]
+  54-55 CHK2-NEXT: --> {{.*}}diagnose-interface-varying-compound.slang:53:
+  76-77 CHK3: error[E39028]
+  76-77 CHK3-NEXT: --> {{.*}}diagnose-interface-varying-compound.slang:75:
 tests/language-feature/dynamic-dispatch/diagnose-interface-varying-input.slang 7fd57c6bb641
   20-21 CHK1: error[E39028]
   20-21 CHK1-NEXT: --> {{.*}}diagnose-interface-varying-input.slang:19:
@@ -1298,6 +1331,8 @@ tests/metal/atomic-float-device.slang 27b06f9df17d
   54 CHECK: atomic_compare_exchange_weak_explicit({{\(?}}(atomic_float device*)
   56 CHECK: atomic_compare_exchange_weak_explicit({{\(?}}(atomic_float device*)
   58 CHECK: atomic_fetch_add_explicit({{\(?}}(atomic_float device*)
+tests/metal/atomic-texture-buffer.slang 319c46d761ca
+  7 METAL_FLOAT: {{floating point atomic operation|no atomic instruction '[a-z]+' on a texture of float}}
 tests/metal/entry-point-uniform-vertex-struct-output.slang d4196d6c96c1
   28 METAL: {{(kernelContext.*= entryPointParams|entryPointParams_[0-9]+->cfg_[0-9]+->dim_)}}
   41 METALOUT: {{(kernelContext.*= entryPointParams|entryPointParams_[0-9]+->cfg_[0-9]+->dim_)}}
@@ -1384,6 +1419,8 @@ tests/numerics/differentiable-matrix-extrema.slang 705b171628fb
 tests/obfuscate/obfuscate-phi-coalesce.slang 6c1f3921307b
   9 CHECK: %[[T0:[0-9A-Za-z_]+]] = OpPhi %v4float
   10 CHECK: %[[T1:[0-9A-Za-z_]+]] = OpPhi %v4float
+tests/ray-tracing-2/frontend/entry-point/struct-entry-generic.slang 98845f74c28f
+  39 ERROR: error[E30081]: {{implicit conversion not recommended|.*this conversion from 'float' to 'int'}}
 tests/spirv/abort-args-from-another-block.slang ffd2d0f636be
   32 CHECK_GLSL: {{(abortEXT\("error +%d", +([A-Za-z_0-9]+)\))|(abortEXT\("error +%d", +_S([0-9]+)\.error_([0-9]+)\))}}
 tests/spirv/array-stride-decoration-2.slang dde449dd7811

@@ -179,16 +179,7 @@ impl Lab {
         if is_spirv && !directive.has_arg("-preserve-embedded-source") {
             text = judge::drop_embedded_source(&text);
         }
-        let mut judgement = judge::file_check(source, prefix, &text);
-        let new = self.rewrites.source(&test.path, &test.hash, source, prefix);
-        if let Some(new) = new {
-            let other = new.and_then(|new| judge::file_check(&new, prefix, &text));
-            judgement = match self.subject.side {
-                // A rule that upstream does not fulfil says something else than its test.
-                Side::Upstream => judgement.and(other),
-                Side::Slag => judgement.or(other),
-            };
-        }
+        let mut judgement = self.file_check(test, source, prefix, &text);
         if directive.command != "SIMPLE_LINE" {
             judgement = judgement.and(judge::exit_code(directive, &run.output, 0));
         }
@@ -197,6 +188,27 @@ impl Lab {
             actual: text,
             ..self.decide("text", &run, judgement)
         })
+    }
+
+    /// Compares an output with the rules of a test and with the ones that replace them.
+    fn file_check(
+        &self,
+        test: &Test,
+        source: &str,
+        prefix: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        let judgement = judge::file_check(source, prefix, text);
+        let new = self.rewrites.source(&test.path, &test.hash, source, prefix);
+        let Some(new) = new else {
+            return judgement;
+        };
+        let other = new.and_then(|new| judge::file_check(&new, prefix, text));
+        match self.subject.side {
+            // A rule that upstream does not fulfil says something else than its test.
+            Side::Upstream => judgement.and(other),
+            Side::Slag => judgement.or(other),
+        }
     }
 
     /// Turns binary SPIR-V on the standard output into text, or returns the tool that is missing.
@@ -279,11 +291,9 @@ impl Lab {
         }
         let prefix = directive.option("filecheck").unwrap_or_default();
         let text = judge::harness_text(&run.output);
-        let judgement = judge::file_check(source, prefix, &text).and(judge::exit_code(
-            directive,
-            &run.output,
-            0,
-        ));
+        let judgement = self
+            .file_check(test, source, prefix, &text)
+            .and(judge::exit_code(directive, &run.output, 0));
         let method = methods(Kind::Console, self.subject.side)[0];
         Ok(Outcome {
             expected: rules(source, prefix),
