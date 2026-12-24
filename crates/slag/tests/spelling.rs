@@ -26,7 +26,11 @@ fn code(source: &str, stage: Stage, lang: Lang) -> String {
             let text = slag::emit::spirv::disassemble(words, options);
             text.unwrap().as_str().into()
         }
-        Code::Dxil(_) => panic!("this helper does not read DXIL"),
+        Code::Dxil(container) => {
+            let code = slag::emit::dxil::container::bitcode(container).unwrap();
+            let module = slag::emit::dxil::read(code).unwrap();
+            slag::emit::dxil::print(&module).as_str().into()
+        }
     }
 }
 
@@ -308,4 +312,61 @@ fn a_library_without_entry_points_is_refused() {
     assert_ne!(answer.status, Status::Ok);
     let text = pages(&answer);
     assert!(text.contains("S0001") && text.contains("'twice'"), "{text}");
+}
+
+/// The instructions of DXIL promise that no number is infinite, so an infinite one may only be a constant.
+#[test]
+fn infinite_numbers_are_constants_in_dxil() {
+    let source = "RWByteAddressBuffer o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{ o.Store(0, 1.0 / 0.0); o.Store(8, double(-1.0 / 0.0)); o.Store(16, 0.0 / 0.0); }";
+    let dxil = code(source, Stage::Compute, Lang::Dxil);
+    has(
+        &dxil,
+        &[
+            "float 0x7FF0000000000000,",
+            "double 0xFFF0000000000000",
+            "float 0x7FF8000000000000,",
+        ],
+    );
+    assert!(!dxil.contains("fdiv"), "{dxil}");
+}
+
+/// The offset of a raw buffer is a multiple of four, and a pointer to a longer number would promise more to the compiler.
+#[test]
+fn long_numbers_in_raw_buffers_are_read_as_words_in_msl() {
+    let source = "RWByteAddressBuffer b;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint3 t : SV_DispatchThreadID)
+{
+    b.Store(t.x * 4, b.Load<uint64_t>(4) + 1);
+    b.Store(64, b.Load<vector<int64_t, 3>>(t.y * 4));
+}";
+    let msl = code(source, Stage::Compute, Lang::Metal);
+    has(
+        &msl,
+        &[
+            "as_type<ulong>(uint2(*(packed_uint2 device*)((uchar device*)b_0 + 4U)))",
+            "*(packed_uint2 device*)((uchar device*)b_0 + t_0.x * 4U) = as_type<uint2>(",
+            "long3(as_type<long2>(uint4(*(packed_uint4 device*)((uchar device*)b_0 + t_0.y * 4U)))",
+            "as_type<long>(uint2(*(packed_uint2 device*)((uchar device*)b_0 + (t_0.y * 4U + 16U))))",
+            "*(packed_uint4 device*)((uchar device*)b_0 + 64U) = as_type<uint4>(",
+            "*(packed_uint2 device*)((uchar device*)b_0 + 80U) = as_type<uint2>(",
+        ],
+    );
+    assert!(!msl.contains("long device*"), "{msl}");
+}
+
+/// Only an extension of one vendor tells in GLSL whether a triangle covers the whole pixel.
+#[test]
+fn glsl_tells_whether_a_pixel_is_covered_completely() {
+    let source = "[shader(\"pixel\")] float4 main(uint inner : SV_InnerCoverage) : SV_Target
+{ return inner != 0 ? 1.0 : 0.5; }";
+    let glsl = code(source, Stage::Fragment, Lang::Glsl);
+    has(
+        &glsl,
+        &[
+            "#extension GL_NV_conservative_raster_underestimation : require",
+            "uint(gl_FragFullyCoveredNV)",
+        ],
+    );
 }

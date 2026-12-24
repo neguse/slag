@@ -238,6 +238,16 @@ impl Emitter<'_> {
         }
     }
 
+    /// The offset that is some bytes behind another one.
+    fn further(&mut self, offset: &Expr, bytes: u32) -> Expr {
+        let number = |n: u32| super::literal::scalar(self.lang, Scalar::U32, n as u64);
+        match (literal_offset(offset), bytes) {
+            (Some(n), _) => number(n.wrapping_add(bytes)),
+            (None, 0) => offset.clone(),
+            (None, n) => Expr::infix(self.lang, "+", Prec::Additive, offset, &number(n)),
+        }
+    }
+
     fn byte_load(
         &mut self,
         global: Option<GlobalId>,
@@ -254,6 +264,21 @@ impl Emitter<'_> {
         };
         let name = self.shape_name(t);
         match lang {
+            // The bytes of a raw buffer are aligned like words, and a pointer to a longer number would promise more.
+            Lang::Metal if s.bits() == 64 => {
+                let parts = halves(n).map(|(k, count)| {
+                    let words = text!("uint{}", 2 * count);
+                    let at = self.further(offset, 8 * k);
+                    let place = self.raw_metal(global, &text!("packed_{words}"), buffer, &at, from);
+                    let ty = super::types::vector_name(lang, s, count);
+                    text!("as_type<{ty}>({words}({}))", place.text)
+                });
+                let parts: List<Text> = parts.collect();
+                match &parts[..] {
+                    [one] => Expr::atom(one.clone()),
+                    all => Expr::call(&name, all),
+                }
+            }
             Lang::Metal => {
                 if n == 1 {
                     return self.raw_metal(global, &name, buffer, offset, from);
@@ -324,11 +349,7 @@ impl Emitter<'_> {
     fn half_wgsl(&mut self, buffer: &Expr, offset: &Expr, more: u32, from: Type) -> Text {
         let lang = self.lang;
         let number = |n: u32| super::literal::scalar(lang, Scalar::U32, n as u64);
-        let at = match (literal_offset(offset), more) {
-            (Some(n), _) => number(n.wrapping_add(more)),
-            (None, 0) => offset.clone(),
-            (None, n) => Expr::infix(lang, "+", Prec::Additive, offset, &number(n)),
-        };
+        let at = self.further(offset, more);
         let w = self.read_word(buffer, &at, 0, from);
         let which = match literal_offset(&at) {
             Some(n) => text!(".{}", LETTERS[(n / 2 % 2) as usize]),
@@ -385,6 +406,27 @@ impl Emitter<'_> {
         };
         let name = self.shape_name(t);
         match lang {
+            Lang::Metal if s.bits() == 64 => {
+                let mut lines: List<Text> = List::new();
+                for (k, count) in halves(n) {
+                    let words = text!("uint{}", 2 * count);
+                    let at = self.further(offset, 8 * k);
+                    let place =
+                        self.raw_metal(global, &text!("packed_{words}"), buffer, &at, types[0]);
+                    let part = match (n, k) {
+                        (1 | 2, _) => value.clone(),
+                        (3, 2) => value.member(lang, "z"),
+                        (_, 0) => value.member(lang, "xy"),
+                        _ => value.member(lang, "zw"),
+                    };
+                    lines.push(text!("{} = as_type<{words}>({})", place.text, part.text));
+                }
+                let last = lines.pop().unwrap_or_default();
+                for l in &lines {
+                    self.put(text!("{l};"));
+                }
+                Expr::new(last, Prec::Braces)
+            }
             Lang::Metal => {
                 let ty = if n == 1 { name } else { text!("packed_{name}") };
                 let place = self.raw_metal(global, &ty, buffer, offset, types[0]);
@@ -488,6 +530,12 @@ impl Emitter<'_> {
         self.dimensions_hlsl(i);
         true
     }
+}
+
+/// The pairs that a vector of 64-bit components has in MSL, where bits change their type for at most four words at once.
+/// Each has the first component and their number.
+fn halves(n: u32) -> impl Iterator<Item = (u32, u32)> {
+    (0..n).step_by(2).map(move |k| (k, (n - k).min(2)))
 }
 
 /// The number, if an offset is one. Offsets are often constants, and then the index is one too.

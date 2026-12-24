@@ -529,3 +529,39 @@ fn a_file_that_cannot_be_written_is_an_error() {
     assert_eq!(done.code, 2);
     assert_eq!(done.err, "error[E00004]: cannot write 'none/a.hlsl'\n");
 }
+
+/// A stage is a capability, so a profile can bring it along with its version.
+#[test]
+fn a_profile_can_name_the_stage_behind_a_plus() {
+    let source = "float4 main() : SV_Target { return 1; }";
+    let dir = folder("stage_of_profile", &[("a.slang", source)]);
+    let with = |profile: &str| {
+        slagc(
+            &dir,
+            &[
+                "a.slang", "-target", "glsl", "-entry", "main", "-profile", profile,
+            ],
+        )
+    };
+    let done = with("sm_6_0+fragment");
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.contains("out vec4"), "{}", done.out);
+    assert!(with("sm_6_0").err.contains("E38007"));
+}
+
+/// Without a version among the capabilities, the output has the one that it names by itself.
+#[test]
+fn an_extension_alone_keeps_the_version_of_glsl() {
+    let source = "RWStructuredBuffer<int> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = 1; }";
+    let dir = folder("extension_alone", &[("a.slang", source)]);
+    let with = |capability: &str| {
+        slagc(
+            &dir,
+            &["a.slang", "-target", "glsl", "-capability", capability],
+        )
+    };
+    let done = with("GL_EXT_debug_printf");
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(with("GLSL_130").err.contains("E41013"));
+}

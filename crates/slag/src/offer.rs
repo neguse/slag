@@ -198,6 +198,8 @@ impl CodeTarget {
         let mut out = match base.and(&profile) {
             both if !both.is_impossible() && !profile.is_empty() => both,
             _ if lang == Lang::Spirv => Need::named("spirv_1_5"),
+            // A capability alone, such as an extension, says nothing against the version that the output names by itself.
+            _ if lang == Lang::Glsl && self.names_no_version() => Need::named("GLSL_450"),
             _ => base,
         };
         for c in &self.capabilities {
@@ -210,6 +212,12 @@ impl CodeTarget {
             }
         }
         out
+    }
+    /// Whether there are capabilities, but none that needs a version of the language.
+    fn names_no_version(&self) -> bool {
+        let lang = self.layout.platform.lang;
+        let names = |c: &Cap| version_in(&c.need(), lang).is_some();
+        !self.capabilities.is_empty() && !self.capabilities.iter().any(names)
     }
 }
 

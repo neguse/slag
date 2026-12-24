@@ -157,7 +157,9 @@ impl TargetArgs {
         self.options.library |= name.starts_with("lib_");
         self.version = version_of(name).or(self.version);
         self.add_capabilities(more)?;
-        Ok(profile.stage)
+        // Every stage is a capability too, as in `sm_6_6+fragment`.
+        let stage = more.split('+').find_map(Stage::from_name);
+        Ok(profile.stage.or(stage))
     }
 
     fn add_capabilities(&mut self, names: &str) -> Result<(), Bad> {

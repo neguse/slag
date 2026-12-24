@@ -47,6 +47,8 @@ impl Fx<'_> {
         radix: Radix,
         span: Span,
     ) -> NodeId {
+        // GLSL gives a number that fits 32 bits the sign that its highest bit says, so the value alone does not tell what was written.
+        let written = n;
         let (ty, n) = match self.w.units[self.unit].options.glsl {
             true => crate::glsl::int(n, suffix, radix),
             false => (int_type(n, suffix, radix), n),
@@ -55,13 +57,13 @@ impl Fx<'_> {
             suffix,
             IntSuffix::None | IntSuffix::L | IntSuffix::LL | IntSuffix::Z
         );
-        if signed && radix == Radix::Decimal && n >= LONG_END {
+        if signed && radix == Radix::Decimal && written >= LONG_END {
             let (ty, letter) = match suffix {
                 IntSuffix::Z => ("uintptr_t", "uz"),
                 _ => ("uint64_t", "u"),
             };
             let message = text!("this number is too large for a signed type, so it is a `{ty}`");
-            let help = text!("write `{n}{letter}` if an unsigned number is meant");
+            let help = text!("write `{written}{letter}` if an unsigned number is meant");
             self.report(Diag::warning(40004, span, message).help(help));
         }
         self.literal_node(n, ty, span)

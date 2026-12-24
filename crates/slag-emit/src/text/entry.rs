@@ -1347,6 +1347,11 @@ impl Emitter<'_> {
             System::IsFrontFace => ("gl_FrontFacing", Scalar::Bool, ""),
             System::SampleIndex => ("gl_SampleID", Scalar::I32, ""),
             System::Coverage => ("gl_SampleMaskIn[0]", Scalar::I32, ""),
+            System::InnerCoverage => (
+                "gl_FragFullyCoveredNV",
+                Scalar::Bool,
+                "GL_NV_conservative_raster_underestimation",
+            ),
             System::PrimitiveId if self.stage == Some(Stage::Geometry) => {
                 ("gl_PrimitiveIDIn", Scalar::I32, "")
             }

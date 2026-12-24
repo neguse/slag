@@ -1,10 +1,12 @@
 //! Removes what nobody uses from a function that is finished.
 
 use super::ir::{
-    Attribute, Binary, BlockId, Const, FnId, Function, InstId, Module, Op, Value, VarId, attribute,
+    Attribute, Binary, BlockId, Cast, Const, FnId, Function, InstId, Module, Op, Ty, TyId, Value,
+    VarId, attribute,
 };
 use super::source::{is_left, is_note, settle_notes};
 use slag_base::{List, Map, Set, Table};
+use slag_ir::Scalar;
 
 /// Replaces what always gives one value, and drops instructions whose results are not used.
 ///
@@ -13,6 +15,7 @@ pub fn tidy(f: &mut Function, m: &mut Module) {
     join_phis(f);
     fill_undefined(f, m);
     settle_divisions(f, m);
+    settle_infinities(f, m);
     forward_stores(f);
     drop_unused(f, m);
     join_blocks(f);
@@ -71,6 +74,58 @@ fn settle_divisions(f: &mut Function, m: &mut Module) {
         }
     }
     replace(f, &same);
+}
+
+/// Computes divisions of constant floats and what a conversion makes of their results.
+///
+/// Only those are left that are infinite or not a number, as in `1.0 / 0.0`.
+/// The flags of the instructions say that such numbers do not occur, so a driver could put anything in their place.
+fn settle_infinities(f: &mut Function, m: &mut Module) {
+    let mut same: Map<Value, Value> = Map::new();
+    for (_, block) in f.blocks.iter() {
+        for &i in block {
+            let op = f.insts[i].op;
+            let Some(to) = scalar_of(m, f.insts[i].ty) else {
+                continue;
+            };
+            let mut args = f.args(i).iter().map(|&a| as_float(m, last(&same, a)));
+            let x = match (op, args.next().flatten(), args.next().flatten()) {
+                (Op::Binary(Binary::Div), Some(a), Some(b)) => a / b,
+                (Op::Cast(Cast::FpExt | Cast::FpTrunc), Some(a), None) => a,
+                _ => continue,
+            };
+            let bits = match x.is_nan() {
+                false => to.float_bits(x),
+                // The bits of what is not a number depend on the machine that divides, so they are written down.
+                true => match to {
+                    Scalar::F16 => 0x7e00,
+                    Scalar::F32 => 0x7fc0_0000,
+                    _ => 0x7ff8_0000_0000_0000,
+                },
+            };
+            let new = m.add_const(Const::Float(f.insts[i].ty, bits));
+            same.insert(Value::Inst(i), new);
+        }
+    }
+    replace(f, &same);
+}
+
+fn scalar_of(m: &Module, t: TyId) -> Option<Scalar> {
+    Some(match m.ty(t) {
+        Ty::Half => Scalar::F16,
+        Ty::Float => Scalar::F32,
+        Ty::Double => Scalar::F64,
+        _ => return None,
+    })
+}
+
+fn as_float(m: &Module, v: Value) -> Option<f64> {
+    let Value::Const(c) = v else { return None };
+    match *m.constant(c) {
+        Const::Float(t, bits) => Some(scalar_of(m, t)?.float_value(bits)),
+        Const::Null(t) => scalar_of(m, t).map(|_| 0.0),
+        _ => None,
+    }
 }
 
 /// Replaces what is read from a variable that gets its only value before everything else happens.
