@@ -193,6 +193,7 @@ fn a_dialect_does_not_leak_into_the_next_request() {
 fn values_that_differ_between_threads_are_found_on_request() {
     let source = "RWStructuredBuffer<int> o;
 void take(dynamic_uniform int v) { o[0] = v; }
+struct Shared { dynamic_uniform int index; }
 int twice(int x) { return x * 2; }
 [shader(\"compute\")] [numthreads(4, 1, 1)] void main(int id : SV_DispatchThreadID, uniform int host)
 {
@@ -203,6 +204,10 @@ int twice(int x) { return x * 2; }
     int n = 0;
     for (int i = 0; i < 4; i++) { if (i == id) break; n += 1; }
     take(n);
+    Shared s;
+    s.index = host;
+    s.index = id;
+    take(s.index);
 }
 ";
     let ask = |r: &mut Request| {
@@ -215,7 +220,8 @@ int twice(int x) { return x * 2; }
         .iter()
         .map(|m| (m.code.as_str(), m.place.line))
         .collect();
-    assert_eq!(places, [("E41201", 8), ("E41201", 12)], "{}", pages(&found));
+    let wanted = [("E41201", 9), ("E41201", 13), ("E41203", 16)];
+    assert_eq!(places, wanted, "{}", pages(&found));
     assert!(codes(&answer("a.slang", source, hlsl)).is_empty());
 }
 

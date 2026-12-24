@@ -580,10 +580,12 @@ impl<'a, 'b, 'f> Look<'a, 'b, 'f> {
                     return Ok(());
                 };
                 a.is_part |= i.op == Op::StoreSwizzle || args.len() > 2;
-                let differs = self.value(args[1]);
+                let mut differs = self.value(args[1]);
                 if a.is_promised && differs != Differs::No {
                     let what = "this member promises to be the same for all threads, but the value can differ between them";
                     self.tell(41203, i.loc, text!("{what}"));
+                    // Whoever relies on the promise later is not wrong as well.
+                    differs = Differs::No;
                 }
                 let from = match (a.is_part, args[1].as_value(), args[1].as_const()) {
                     (false, Some(v), _) => Origin::Value(v),

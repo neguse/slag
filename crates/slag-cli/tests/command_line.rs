@@ -522,6 +522,6 @@ fn a_file_that_cannot_be_written_is_an_error() {
     let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
     let dir = folder("unwritten", &[("a.slang", source)]);
     let done = slagc(&dir, &["a.slang", "-target", "hlsl", "-o", "none/a.hlsl"]);
-    assert_eq!(done.code, 1);
+    assert_eq!(done.code, 2);
     assert_eq!(done.err, "error[E00004]: cannot write 'none/a.hlsl'\n");
 }

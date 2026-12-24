@@ -189,7 +189,7 @@ const PEDANTIC: &[u32] = &[38052];
 
 /// The warnings that follow values through functions.
 const ABOUT_VALUES: &[u32] = &[
-    41010, 41015, 41016, 41017, 41018, 41020, 41021, 41030, 41033, 41034, 41035, 41036, 41045,
+    41010, 41015, 41016, 41017, 41018, 41020, 41021, 41030, 41034, 41035, 41045,
 ];
 
 impl WarningRules {

@@ -93,6 +93,7 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
         ("-separate-debug-info-output a.dbg.spv", "E00110"),
         ("-target spirv -separate-debug-info", "E00109"),
         ("-target spirv -separate-debug-info -o -", "E00109"),
+        ("-target spirv -debug-info-include-source", "E57007"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
         assert!(done.err.contains(number), "{line}: {}", done.err);
@@ -227,6 +228,20 @@ RWStructuredBuffer<float> o;
 }
 
 #[test]
+fn options_that_do_something_else_than_they_seem_to_are_warned_about() {
+    let dir = folder("surprises", &[("a.slang", SHADER)]);
+    for (line, number) in [
+        ("-msvc-style-bitfield-packing", "E00134"),
+        ("-g -obfuscate", "S0901"),
+    ] {
+        let done = run(&dir, &format!("a.slang -target hlsl {line}"));
+        assert_eq!(done.code, 0, "{}", done.err);
+        let start = format!("warning[{number}]: ");
+        assert!(done.err.starts_with(&start), "{line}: {}", done.err);
+    }
+}
+
+#[test]
 fn debug_information_can_go_into_a_file_of_its_own() {
     let dir = folder("debug", &[("a.slang", SHADER)]);
     let spirv = "a.slang -target spirv -g -separate-debug-info";
@@ -288,7 +303,8 @@ fn the_files_of_a_compilation_can_be_listed() {
     let files = [
         (
             "a.slang",
-            "#include \"in/b c.slangh\"\n#include \"d.slangh\"\nimport m;\n",
+            "#include \"in/b c.slangh\"\n#include \"d.slangh\"\nimport m;
+            [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {}\n",
         ),
         ("m.slang", "module m;\n"),
         ("d.slangh", ""),
