@@ -50,10 +50,12 @@ docs/generated/tests/conformance/types-struct/struct-constructor-no-const-member
 docs/generated/tests/conformance/types-struct/struct-mutating-rejected-without-attribute.slang 75e9bf1fb5f7
   32-34 CHECK-DAG: error[E30011]{{:.*[[:space:]]+}}--> {{.*}}struct-mutating-rejected-without-attribute.slang:23:
 docs/generated/tests/conformance/types-vector-and-matrix/matrix-elem-access.slang 52d5bb74678f
-  70 HLSL-DAG: {{(m_0\[r_([0-9]+)\]\[(int\(2\)|2L?)\])|(\[r_([0-9]+)\]\.z)}}
+  70 HLSL-DAG: {{(int +t2_0 += +m_0\[r_[0-9]+\]\.w;|12L?\)\)\[r_[0-9]+\];)}}
+  70 HLSL-DAG: outputBuffer_0[int(0)] = {{(m_0\[r_[0-9]+\]\[(int\(2\)|2L?)\]|_S[0-9]+\.z)}};
   71 HLSL-DAG: {{(m_0\[(int\(0\)|0L?)\]\.yx)|(outputBuffer_([0-9]+)\[(int\(6\)|6L?)\] += +(int\(2\)|2L?);)}}
-  74 GLSL-DAG: {{(_S1\[r_0\]\[(int\(2\)|2L?)\])|(table_([0-9]+)\[r_([0-9]+)\]\.z;)}}
-  75 GLSL-DAG: {{(_S1\[r_0\]\.w)|(table_([0-9]+)\[r_([0-9]+)\]\.w;)}}
+  74 GLSL-DAG: {{(ivec4 +_S1\[3\]|ivec4 +_S[0-9]+ += +table_[0-9]+\[r_[0-9]+\];)}}
+  74 GLSL-DAG: {{(_S1\[r_0\]\[(int\(2\)|2L?)\]|_S[0-9]+\.z);}}
+  75 GLSL-DAG: int t2_0 = {{(_S1\[r_0\]|_S[0-9]+)\.w}};
 docs/generated/tests/conformance/types-vector-and-matrix/vector-binary-scalar-broadcast.slang 9b6f120db49e
   36 HLSL: return v_0 - {{(int\(1\)|1L)}};
 docs/generated/tests/coverage/check-decl/texture-image-format-inference.slang 7684aa1c791a
@@ -377,7 +379,7 @@ docs/generated/tests/design/pipeline/05-ir-passes/specialize-arrays-struct-with-
   44 HLSL: {{(float +lookup_([0-9]+)\(int)|(float +lookup_([0-9]+)\(Table_([0-9]+) +t_([0-9]+), +int)}}
   47 GLSL: {{(float +lookup_([0-9]+)\(int)|(float +lookup_([0-9]+)\(Table_([0-9]+) +t_([0-9]+), +int)}}
 docs/generated/tests/design/pipeline/06-emit/float-nan-emit-per-target.slang d0b64be7b311
-  37 HLSL: {{(\(0\.0f +/ +0\.0f\))|(\(z_([0-9]+) +- +z_([0-9]+)\) +/ +\(z_([0-9]+) +- +z_([0-9]+)\))}}
+  37 HLSL: {{(\(0\.0f +/ +0\.0f\)|_S[0-9]+ += +z_[0-9]+ +- +z_[0-9]+;[[:space:]]+(#line.*[[:space:]]+)?outBuf_0\[int\(0\)\] += +_S[0-9]+ +/ +_S[0-9]+;)}}
   43 SPIRV: {{(OpConstant +%float +(-?)0x1\.8p\+(int\(128\)|128L?))|(OpFDiv +%float +%([0-9]+) +%([0-9]+))}}
 docs/generated/tests/design/pipeline/06-emit/float-positive-infinity-emit-per-target.slang aa82a9bdaf4a
   37 HLSL: {{(\(1\.0f +/ +0\.0f\))|(1\.0f +/ +\(z_([0-9]+) +- +z_([0-9]+)\))}}
@@ -417,6 +419,7 @@ docs/generated/tests/design/target-pipelines/hlsl/bitcast-lowered-to-asuint-asfl
 docs/generated/tests/design/target-pipelines/hlsl/byte-address-buffer-load-float.slang b0a33bab26c5
   29 CHECK: {{(Load<float(.*)>\()|(asfloat\(inBuf_([0-9]+)\.Load\(tid_([0-9]+)\.x +\* +4U\)\))}}
 docs/generated/tests/design/target-pipelines/hlsl/byte-address-buffer-load-template.slang a38f8c192844
+  32-33 CHECK: .Store({{.*(Load<int.*>\(|asint\(inBuf_[0-9]+\.Load\()}}
   33 CHECK-SAME: {{(Load<int(.*)>\()|(asint\(inBuf_([0-9]+)\.Load\(tid_([0-9]+)\.x +\* +4U\)\))}}
 docs/generated/tests/design/target-pipelines/hlsl/float-nan-divide.slang 00d5f76d0da1
   26 CHECK: {{(\(0\.0f +/ +0\.0f\))|(0\.0f +/ +0\.0f;)}}
@@ -489,6 +492,8 @@ docs/generated/tests/design/target-pipelines/spirv/sv-vertex-id-rebased-to-base-
   30 CHECK: OpISub %{{u?}}int
 docs/generated/tests/design/target-pipelines/spirv/uint16-storage-buffer-16bit-capability.slang d878fe8bbc12
   28 CHECK-DAG: {{(OpCapability +UniformAndStorageBuffer16BitAccess)|(OpCapability +StorageBuffer16BitAccess)}}
+docs/generated/tests/design/target-pipelines/wgsl/append-structured-buffer-lowers-to-counter-and-elements.slang 6c42c7a31eeb
+  33 CHECK-DAG: appBuf_counter_{{[0-9]+}} : array<atomic<{{[iu]}}32>>
 docs/generated/tests/design/target-pipelines/wgsl/bool-switch-becomes-integer-switch.slang b04605cd5fc3
   37 CHECK: {{(switch\(select\(i32\((int\(0\)|0L?)\), +i32\((int\(1\)|1L?)\))|(switch\(i32\(\(tid_0\.x +> +u32\((int\(0\)|0L?)\)\)\)\))}}
 docs/generated/tests/design/target-pipelines/wgsl/bool-to-int-cast-uses-select.slang fe54cf7ce720
@@ -572,8 +577,11 @@ tests/bugs/gh-10739.slang 473c13775769
   19-22 CHECK_HLSL_LEGACY-DAG: out vertices Vertex
   19-22 CHECK_HLSL_LEGACY-DAG: out indices uint3
   19-22 CHECK_HLSL_LEGACY-DAG: out primitives Primitive
+tests/bugs/gh-13739-byte-address-load-store-order.slang d8c50fc18bf2
+  67 HLSL: uint [[C:[A-Za-z0-9_]+]] = rw_0.Load({{(base_0 +\+ +16U +\+ +12U|_S[0-9]+)}});
 tests/bugs/gh-13739-byte-address-load-unused-words.slang 2c5fbf92d685
-  74 HLSL: {{(\(pool_0\)\.Load<float +>\(base_0 +\+ +68U +\+ +44U\))|(asfloat\(pool_([0-9]+)\.Load\(base_([0-9]+) +\+ +68U +\+ +44U\)\))}}
+  74 HLSL: {{(\(pool_0\)\.Load<float +>\(base_0 +\+ +68U +\+ +44U\)|asfloat\(pool_[0-9]+\.Load\(base_[0-9]+ +\+ +112U\)\))}}
+  76 HLSL: pool_0.Load(base_0 + {{(156U +\+ +28U|184U)}})
 tests/bugs/gh-13949.slang b3854945e0e6
   20 INIT: %[[F:[A-Za-z0-9_]+]] = OpConvertUToF %float %[[V]]
 tests/bugs/gh-14184-wgsl-neg-uint.slang 5a8dc8b5b6c9
@@ -1280,6 +1288,9 @@ tests/language-feature/unsized-buffers/invalid-conversions.slang 5c25911fb2d1
   31-32 CHECK-NEXT: --> {{.*}}invalid-conversions.slang:18:
   33 CHECK: error[E30019]
   33 CHECK-NEXT: --> {{.*}}invalid-conversions.slang:19:
+tests/metal/append-structured-buffer.slang 9c16b9e4f3f8
+  14 METAL: {{(atomic<int> +device\*|uint +device\* +outputBuffer_counter_[0-9]+ +\[\[buffer\(2\)\]\])}}
+  16 METAL: {{(AppendStructuredBuffer_Append_0\(outputBuffer_elements.*, +outputBuffer_counter|outputBuffer_elements_[0-9]+\[_S[0-9]+\] += +_S[0-9]+;)}}
 tests/metal/atomic-float-device.slang 27b06f9df17d
   45 CHECK: atomic_exchange_explicit({{\(?}}(atomic_float device*)
   48 CHECK: atomic_compare_exchange_weak_explicit({{\(?}}(atomic_float device*)
@@ -1509,6 +1520,8 @@ tests/spirv/post-depth-coverage-unsupported-target.slang d102639bbdea
   14-17 HLSL-NEXT: --> {{.*}}post-depth-coverage-unsupported-target.slang:21:
 tests/spirv/primitive-id.slang 70d8b5f9a27d
   11 CHECK: %gl_PrimitiveID = OpVariable %_ptr_Output__arr_{{u?}}int_{{u?}}int_1 Output
+tests/spirv/ptr-to-signed-int-cast.slang cffbbd482cde
+  18 SPIRV: {{(%u = OpConvertPtrToU %ulong|OpIEqual %bool %[0-9]+ %u$)}}
 tests/spirv/push-constant-ptr-no-storage-push-constant8.slang cd93131cca27
   20-24 CHECK-NOT: OpCapability StoragePushConstant8
   20-24 CHECK: OpCapability {{(PhysicalStorageBufferAddresses|Int8)}}
@@ -1591,6 +1604,8 @@ tests/spirv/vk-offset.slang b3b2601f42a9
   24-27 CHECK_SPV-DAG: OpMemberDecorate [[STRUCT]] 0 Offset 32
   24-27 CHECK_SPV-DAG: OpMemberDecorate [[STRUCT]] 1 Offset 48
   24-27 CHECK_SPV-DAG: OpMemberDecorate [[STRUCT]] 2 Offset 16
+tests/wgsl/append-structured-buffer.slang c85bc6f99c0e
+  10 WGSL: array<atomic<{{[iu]}}32>>
 tests/wgsl/bit-cast-half-vector.slang a241edab0fb5
   15 CHECK-DAG: {{(bitcast<f32>\(vec2<f16>\()|(bitcast<u32>\(vec2<f16>\()}}
 tests/wgsl/bool-to-int-cast.slang cfcb036131d4

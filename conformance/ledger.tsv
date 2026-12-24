@@ -1311,9 +1311,9 @@ docs/generated/tests/coverage/emit/make-matrix-from-scalar-fanout.slang	4	67dcbd
 docs/generated/tests/coverage/emit/make-matrix-from-scalar-fanout.slang	5	67dcbd0dd55d	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	0	6f780ca22354	text	text=不合格:upstream-listed	text=既知の差:matrix-storage
 docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	1	6f780ca22354	text	text=合格	text=既知の差:matrix-helpers
-docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	2	6f780ca22354	text	text=合格	text=既知の差:matrix-helpers
-docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	3	6f780ca22354	text	text=合格	text=既知の差:matrix-helpers
-docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	4	6f780ca22354	text	text=合格	text=既知の差:matrix-storage
+docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	2	6f780ca22354	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	3	6f780ca22354	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/coverage/emit/matrix-reshape-row-truncation.slang	4	6f780ca22354	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/matrix-vector-mul-operand-order.slang	0	e9cc3b4e9a53	text	text=合格	text=既知の差:matrix-storage
 docs/generated/tests/coverage/emit/matrix-vector-mul-operand-order.slang	1	e9cc3b4e9a53	text	text=合格	text=既知の差:matrix-storage
 docs/generated/tests/coverage/emit/matrix-vector-mul-operand-order.slang	2	e9cc3b4e9a53	text	text=合格	text=未判定:no-slagc
@@ -5000,10 +5000,10 @@ docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-loop.slang	3	7826
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-loop.slang	4	7826ddf0947d	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-loop.slang	5	7826ddf0947d	text	text=合格	text=対象外:out-cuda
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-loop.slang	6	7826ddf0947d	text	text=合格	text=対象外:out-cpp
-docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	0	ad684aeb3d15	text	text=不合格:upstream-listed	text=既知の差:conditions
+docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	0	ad684aeb3d15	text	text=不合格:upstream-listed	text=未判定:no-slagc
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	1	ad684aeb3d15	text	text=合格	text=既知の差:conditions
-docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	2	ad684aeb3d15	text	text=合格	text=既知の差:conditions
-docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	3	ad684aeb3d15	text	text=合格	text=既知の差:conditions
+docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	2	ad684aeb3d15	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	3	ad684aeb3d15	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-nested-control-flow.slang	4	ad684aeb3d15	text	text=合格	text=対象外:out-cpp
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-struct.slang	0	2b82514917f1	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-struct.slang	1	2b82514917f1	text	text=合格	text=未判定:no-slagc
