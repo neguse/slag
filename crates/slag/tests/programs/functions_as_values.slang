@@ -69,6 +69,29 @@ int call<F : IFunc<int, int>>(F f, int x) { return f(x); }
 int callValue(IFunc<int, int> f, int x) { return f(x); }
 int callTwice<F : IMutatingFunc<int>>(inout F f) { f(); return f(); }
 
+// Each element of a pack is an argument of its own for a function that was given.
+R after<T, R, each Ts>(functype(uint, T, expand each Ts) -> R f, T x, expand each Ts rest) { return f(1, x, expand each rest); }
+R behind<R, each Ts>(functype(uint, float, float, expand each Ts) -> R f, expand each Ts rest) { return f(2, 10, 20, expand each rest); }
+float one(uint k, float x) { return x + k; }
+float two(uint k, float x, float y) { return x + k * y; }
+float four(uint k, float x, float y, int z, float w) { return x + k * y + z * w; }
+void tell(uint k, float x, int y) { printf("%d %g %d\n", k, x, y); }
+void tell_one(uint k) { printf("%d\n", k); }
+uint doubled(uint k) { return 2 * k; }
+// The result can be nothing.
+R late<R>(functype(uint) -> R f, bool early) { if (early) return f(4); return f(5); }
+R keep<R>(functype(uint) -> R f) { let v = f(6); return v; }
+void packs_and_nothing()
+{
+    printf("%g %g\n", after<float, float, float>(two, 1.0, 5.0), after<float, float>(one, 1.0));
+    printf("%g %g\n", behind<float>(two), behind<float, int, float>(four, 3, 4.0));
+    after<float, void, int>(tell, 1.5, 7);
+    late<void>(tell_one, true);
+    late<void>(tell_one, false);
+    keep<void>(tell_one);
+    printf("%d %d\n", late<uint>(doubled, false), keep<uint>(doubled));
+}
+
 void main()
 {
     printf("%d %d %d %d\n", apply(next), apply(square, 4), apply(Numbers.negate, 5), apply(same<int>, 6));
@@ -91,4 +114,5 @@ void main()
     Counter counter = { 1 };
     printf("%d %d %d\n", call(add, 1), callValue(add, 2), callTwice(counter));
     printf("%d %d %d %d %d\n", first(next), second(next), third(join), fourth(next), fifth(join));
+    packs_and_nothing();
 }

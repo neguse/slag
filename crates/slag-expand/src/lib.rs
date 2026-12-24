@@ -140,6 +140,8 @@ pub struct Expansion {
     bodies: Bodies,
     diff: diff::Diff,
     instances: Map<Instance, FuncId>,
+    /// For functions with packs, one that takes each of their elements as a parameter of its own.
+    without_packs: Map<FuncId, FuncId>,
     /// Functions that have a number and no body yet, with the first place that needs them.
     waiting: List<(FuncId, Instance, Span)>,
     /// How many generic functions called each other with new arguments to get to a function.
@@ -202,6 +204,7 @@ impl Expansion {
             bodies,
             diff: diff::Diff::for_target(has),
             instances: Map::new(),
+            without_packs: Map::new(),
             waiting: List::new(),
             depths: Map::new(),
             starts: List::new(),

@@ -5,7 +5,7 @@
 use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::*;
-use slag_sema::Kind;
+use slag_sema::{Kind, Res, Sig};
 
 /// How many copies the `expand` of one function may make. Those that lie in each other multiply.
 pub(crate) const MAX_COPIES: u32 = 1 << 16;
@@ -48,7 +48,7 @@ impl Replace<'_> {
         self.caught(r).unwrap_or(TermId::ERROR)
     }
     /// The types of the elements of a pack or tuple. `None` for everything else.
-    fn elements_of(&mut self, t: TermId) -> Option<List<TermId>> {
+    pub(crate) fn elements_of(&mut self, t: TermId) -> Option<List<TermId>> {
         let terms = &self.w.terms;
         let pack = match terms.get(t) {
             Term::Ref { sym, args } if self.is_tuple(sym) => *terms.list(args).first()?,
@@ -64,7 +64,7 @@ impl Replace<'_> {
         magic.is_some_and(|&m| self.w.name(m) == "tuple")
     }
     /// The value of one element of a pack or tuple with these types. What was just built is used directly.
-    fn item(&mut self, c: &mut Copying<'_>, v: Val, types: &[TermId], i: usize) -> Val {
+    pub(crate) fn item(&mut self, c: &mut Copying<'_>, v: Val, types: &[TermId], i: usize) -> Val {
         if let Some(d) = c.out.def(v)
             && c.out.body().insts[d].op == Op::Make
         {
@@ -102,6 +102,92 @@ impl Replace<'_> {
             return Val::constant(v);
         }
         c.out.val(Op::Make, 0, &all, ty)
+    }
+
+    /// The operands of a call with each element of a pack by itself, for a function that was given as a value.
+    ///
+    /// Its type says how many parameters it has after all packs are known, but not which of them the caller has in a pack.
+    pub(crate) fn one_by_one(
+        &mut self,
+        c: &mut Copying<'_>,
+        id: InstId,
+        args: List<Val>,
+    ) -> List<Val> {
+        let mut all = List::new();
+        for (&old, new) in c.src.args(id).iter().zip(args) {
+            let t = self.term_of(c, old);
+            match self.elements_of(t).filter(|_| self.w.terms.is_pack_type(t)) {
+                Some(types) => {
+                    for k in 0..types.len() {
+                        all.push(self.item(c, new, &types, k));
+                    }
+                }
+                None => all.push(new),
+            }
+        }
+        all
+    }
+    /// A function that gets each element of its packs by itself, for who calls it as [`Self::one_by_one`] says.
+    ///
+    /// If the function has packs, this is one that makes them and calls it.
+    pub(crate) fn without_packs(&mut self, sig: &Sig, f: FuncId) -> Res<FuncId> {
+        if !sig.params.iter().any(|p| self.w.terms.is_pack_type(p.ty)) {
+            return Ok(f);
+        }
+        if let Some(&f) = self.x.without_packs.get(&f) {
+            return Ok(f);
+        }
+        if sig.throws != TermId::VOID || sig.params.iter().any(|p| p.pass != Pass::In) {
+            let what =
+                "a function as a value that has a pack and also throws or changes a parameter";
+            self.x.unsupported(self.w, what);
+            return Ok(f);
+        }
+        let mut types = List::new();
+        let mut packs = List::new();
+        for p in &sig.params {
+            let own = self.elements_of(p.ty);
+            let own = own.filter(|_| self.w.terms.is_pack_type(p.ty));
+            packs.push(match &own {
+                Some(own) => Some((self.x.ty(self.w, p.ty)?, own.len())),
+                None => None,
+            });
+            for t in own.unwrap_or_else(|| List::from([p.ty])) {
+                types.push(self.x.ty(self.w, t)?);
+            }
+        }
+        let result = self.x.ty(self.w, sig.result)?;
+        let mut out = Builder::new(&types);
+        let mut first = 0;
+        let mut args = List::new();
+        for pack in packs {
+            let n = pack.map_or(1, |(_, n)| n);
+            let parts: List<Val> = (first..first + n).map(|k| out.param(k)).collect();
+            first += n;
+            args.push(match pack {
+                None => parts[0],
+                Some((ty, 0)) => Val::constant(self.x.zero(ty)),
+                Some((ty, _)) => out.val(Op::Make, 0, &parts, ty),
+            });
+        }
+        if result == self.x.void() {
+            out.emit(Op::Call, f.0, &args, &[]);
+            out.emit(Op::Return, 0, &[], &[]);
+        } else {
+            let v = out.val(Op::Call, f.0, &args, result);
+            out.emit(Op::Return, 0, &[v], &[]);
+        }
+        let new = self.x.module.funcs.push(Func {
+            name: self.x.module.funcs[f].name,
+            params: types.iter().map(|_| Param::default()).collect(),
+            result,
+            result_io: None,
+            body: out.finish(),
+            inline: Inline::Free,
+            span: self.x.module.funcs[f].span,
+        });
+        self.x.without_packs.insert(f, new);
+        Ok(new)
     }
 
     /// Whether values of a type have fields with names, unlike those of tuples, vectors and arrays.

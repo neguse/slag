@@ -186,6 +186,13 @@ impl Replace<'_> {
             ),
             _ => (sym, func),
         };
+        // The caller knows only the type of a function that it was given.
+        let is_given = matches!(self.w.terms.get(TermId(inst.data)), Term::Param(_));
+        let args = if is_given {
+            self.one_by_one(c, id, args)
+        } else {
+            args
+        };
         if self.magic(sym) == "static_assert" {
             self.check_assertion(c, &args);
             return;
@@ -229,10 +236,20 @@ impl Replace<'_> {
             ..Instance::new(func, spaces)
         };
         let r = self.x.instance(self.w, instance);
-        let Some(f) = self.caught(r) else {
+        let Some(mut f) = self.caught(r) else {
             self.give_nothing(c, id);
             return;
         };
+        if is_given && let Term::Ref { sym, args } = self.w.terms.get(func) {
+            let r = self.w.sig(sym);
+            let r = r.and_then(|sig| self.w.fill_sig(sig, args));
+            let r = r.and_then(|sig| self.without_packs(&sig, f));
+            let Some(new) = self.caught(r) else {
+                self.give_nothing(c, id);
+                return;
+            };
+            f = new;
+        }
         let mut results = results;
         // Which memory a returned address points into is only known from the body.
         if let Some(r) = inst.results.first()
@@ -242,6 +259,13 @@ impl Replace<'_> {
             if let Some(t) = self.caught(r) {
                 results[0] = t;
             }
+        }
+        // A generic result can turn out to be nothing.
+        if results.first() == Some(&self.x.void()) {
+            c.out.emit(Op::Call, f.0, &args, &[]);
+            let nothing = Val::constant(self.x.nothing(self.w));
+            self.instead(c, id, nothing);
+            return;
         }
         let new = c.out.emit(Op::Call, f.0, &args, &results);
         for (o, n) in inst.results.iter().zip(c.out.results(new).iter()) {
@@ -302,6 +326,11 @@ impl Replace<'_> {
                 Type::Ptr { space, .. } => space != Space::Local,
                 _ => true,
             }
+    }
+    /// Whether a value of a generic type is of the type `void` here.
+    fn gives_nothing(&mut self, c: &Copying<'_>, v: Val) -> bool {
+        let t = self.term_of(c, v);
+        t == TermId::VOID
     }
     fn gives_box(&mut self, c: &Copying<'_>, v: ValueId) -> bool {
         let t = self.term_of(c, Val::value(v));
@@ -554,6 +583,9 @@ impl Replace<'_> {
             Op::Store if i.args.len() > 2 => self.access(c, id),
             Op::CoopLoad if i.args.len() > 2 => self.access(c, id),
             Op::CoopStore if i.args.len() > 3 => self.access(c, id),
+            Op::Return if !i.args.is_empty() && self.gives_nothing(c, src.args(id)[0]) => {
+                c.out.emit(Op::Return, 0, &[], &[]);
+            }
             Op::Call => {
                 let args = c.vals(src.args(id), self);
                 self.call(c, id, args);
