@@ -9,9 +9,9 @@
 //! What follows an `if` that something leaves early moves into the side that goes on.
 //! Where both sides go on, or in a loop, a variable holds the number of the jump that is under way, and what is skipped tests it.
 
-use super::Env;
 use super::make::Make;
 use super::walk::Old;
+use super::{Env, WRITTEN_OUT};
 use slag_base::{List, Map, Range, Set, Table};
 use slag_ir::*;
 use slag_lower::GenericFunc;
@@ -520,7 +520,12 @@ impl Straight<'_, '_> {
             times = self.m.w.terms.int(n + 1);
         }
         let new = self.m.b.begin(Op::Loop, times.0, &[], 2, &[]);
-        self.m.b.set_flags(new, i.flags);
+        // Where a variable says whether the loop goes on, nobody can count its rounds any more, and writing them out would fail.
+        let words = match leaves {
+            true => i.flags & !WRITTEN_OUT,
+            false => i.flags,
+        };
+        self.m.b.set_flags(new, words);
         self.m.b.open(new, 0, &[]);
         let since = self.pending.len();
         let go = match test {

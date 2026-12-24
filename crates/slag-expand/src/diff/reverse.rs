@@ -14,7 +14,7 @@ use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::straight::{Places, straighten};
 use super::walk::Old;
-use super::{Env, Shape, Split};
+use super::{Env, Shape, Split, WRITTEN_OUT};
 use slag_base::{Diag, List, Map, Shared, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
@@ -777,9 +777,7 @@ impl Reverse<'_, '_> {
         let left = self.m.var(int);
         self.m.store(left, n);
         let new = self.m.b.begin(Op::Loop, times.0, &[], 2, &[]);
-        // The number of steps comes from memory here, and DXC refuses to unroll a loop whose number it cannot find.
-        let unrolled = flags::UNROLL | flags::FORCE_UNROLL | flags::COUNTED;
-        self.m.b.set_flags(new, i.flags & !unrolled);
+        self.m.b.set_flags(new, i.flags & !WRITTEN_OUT);
         self.m.b.open(new, 0, &[]);
         let n = self.m.load(left)?;
         let zero = self.m.int(0);

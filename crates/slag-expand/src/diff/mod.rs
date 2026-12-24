@@ -39,6 +39,10 @@ const LARGEST: usize = 1 << 18;
 /// How many values the first half of a reverse derivative may keep for the second.
 /// Functions that call others more than once keep all of theirs each time, so this also grows very fast.
 const MOST_KEPT: u64 = 1 << 16;
+/// The words that ask for the rounds of a loop one after the other.
+///
+/// A derivative may take the number of rounds from memory. DXC refuses such a loop with these words, and so do the passes.
+const WRITTEN_OUT: u16 = flags::UNROLL | flags::FORCE_UNROLL | flags::COUNTED;
 
 /// What has been made for derivatives.
 #[derive(Default)]

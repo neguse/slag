@@ -434,6 +434,27 @@ fn glsl_tells_whether_a_pixel_is_covered_completely() {
     );
 }
 
+/// The derivative asks a variable whether the loop goes on, and nobody can count its rounds then.
+#[test]
+fn a_loop_that_ends_early_stays_a_loop_in_a_derivative() {
+    let source = "[Differentiable] float f(float x)
+{
+    float y = 0;
+    [ForceUnroll] for (int i = 0; i < 2; i++) { y += x; BREAK y += x; }
+    return y;
+}
+RWStructuredBuffer<float> to;
+[numthreads(1, 1, 1)] void main() { var p = diffPair(to[0]); bwd_diff(f)(p, 1.0); to[1] = p.d; }";
+    let loops = |stop: &str| {
+        let source = source.replace("BREAK", stop);
+        let hlsl = code_for(&source, Stage::Compute, Platform::new(Lang::Hlsl));
+        hlsl.matches("for(;;)").count()
+    };
+    assert_eq!(loops("if (x == 1) break;"), 2);
+    // Only the way back is a loop here.
+    assert_eq!(loops(""), 1);
+}
+
 /// A derivative stops the program for the same reason as the function itself, with the same numbers.
 #[test]
 fn a_derivative_aborts_with_the_message_of_its_function() {
