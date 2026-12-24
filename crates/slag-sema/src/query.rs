@@ -345,7 +345,7 @@ impl World {
         }
         // The number of proofs has to be known before the first constraint is read, because a constraint may name the declaration itself.
         // A value stands here for the expression that has to be read later.
-        let mut todo: List<(usize, ExprId, Option<ExprId>)> = List::new();
+        let mut todo: List<crate::order::Constraint> = List::new();
         let mut sizes = List::new();
         let proof = |g: &mut Generics, kind, subject, span| {
             g.params.push(GenericParam {
@@ -403,18 +403,7 @@ impl World {
                 }
             }
         }
-        // `T.Element == U` can only be read once it is known what `T` conforms to, which may be written after it.
-        todo.sort_by_key(|&(_, _, left)| {
-            let (mut depth, mut at) = (0, left);
-            while let Some(e) = at {
-                at = match ast.exprs[e] {
-                    Expr::Member { base, .. } => Some(base),
-                    _ => None,
-                };
-                depth += at.is_some() as u32;
-            }
-            depth
-        });
+        crate::order::put_in_order(ast, &mut todo);
         let id = self.generics_table.push(g);
         self.generics.insert(s, Some(id));
         self.filling.push(s);
@@ -433,7 +422,7 @@ impl World {
         s: Sym,
         id: GenericsId,
         start: u32,
-        proofs: &[(usize, ExprId, Option<ExprId>)],
+        proofs: &[crate::order::Constraint],
     ) -> Res<()> {
         let ast = self.ast_of(s);
         let decl = ast.decls[self.syms[s].decl];

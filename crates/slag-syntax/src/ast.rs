@@ -351,7 +351,7 @@ pub enum Expr {
 
 impl Expr {
     /// The expressions directly inside of this one. The parameters and the body of a lambda and the variable of a condition are not among them.
-    pub(crate) fn parts(self) -> ([Option<ExprId>; 3], Range<ArgId>) {
+    pub fn parts(self) -> ([Option<ExprId>; 3], Range<ArgId>) {
         let (parts, args) = match self {
             Expr::Error
             | Expr::Name(_)
