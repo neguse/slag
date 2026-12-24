@@ -369,9 +369,9 @@ fn a_shader_reads_the_color_that_it_changes_in_msl() {
     has(
         &msl,
         &[
-            "    float4 a_0 [[color(0)]];",
-            "    half4 b_0 [[color(2)]];",
-            "float4 a_1 [[color(0)]], half4 b_1 [[color(2)]])",
+            "    float4 a_1 [[color(0)]];",
+            "    half4 b_1 [[color(2)]];",
+            "float4 a_0 [[color(0)]], half4 b_0 [[color(2)]])",
         ],
     );
 }
@@ -432,4 +432,20 @@ fn glsl_tells_whether_a_pixel_is_covered_completely() {
             "uint(gl_FragFullyCoveredNV)",
         ],
     );
+}
+
+/// A derivative stops the program for the same reason as the function itself, with the same numbers.
+#[test]
+fn a_derivative_aborts_with_the_message_of_its_function() {
+    let source = "[Differentiable] float f(float x)
+{ if (x > 4) abort(\"too large: %f\", x); return x * x; }
+RWStructuredBuffer<float> to;
+[numthreads(1, 1, 1)] void main()
+{ to[0] = fwd_diff(f)(diffPair(to[1], 1.0)).d; var p = diffPair(to[2]); bwd_diff(f)(p, 1.0); to[3] = p.d; }";
+    let platform = Platform {
+        version: (1, 6),
+        ..Platform::new(Lang::Spirv)
+    };
+    let spirv = code_for(source, Stage::Compute, platform);
+    assert_eq!(spirv.matches("OpAbortKHR %AbortMessage").count(), 2);
 }

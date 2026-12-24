@@ -164,7 +164,7 @@ impl Close<'_> {
                 let parts: List<Val> = part.map(|k| self.item(c, v, &types, k)).collect();
                 self.give_tuple(c, id, &parts);
             }
-            Op::Make | Op::Printf => {
+            Op::Make | Op::Printf | Op::Abort => {
                 let packs: List<bool> = src.args(id).iter().map(|&a| is_pack(self, a)).collect();
                 let result = self.result_type(c, id);
                 let is_list = self.w.is_tuple(result) || self.w.as_coop_vec(result).is_some();
@@ -183,7 +183,7 @@ impl Close<'_> {
                     .iter()
                     .map(|r| Edit::ty(self, src.values[r]))
                     .collect();
-                let new = c.out.emit(Op::Printf, i.data, &args, &types);
+                let new = c.out.emit(i.op, i.data, &args, &types);
                 for (o, n) in i.results.iter().zip(c.out.results(new).iter()) {
                     c.map(o, Val::value(n));
                 }

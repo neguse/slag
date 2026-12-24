@@ -344,6 +344,10 @@ impl Flow<'_> {
         if i.flags & (flags::FLAT | flags::NO_DIFF) != flags::FLAT {
             return Ok(false);
         }
+        // Memory that other threads change at the same time has no derivative that somebody could expect.
+        if matches!(i.op, Op::Atomic | Op::TexAtomic) {
+            return Ok(false);
+        }
         // The constructors of a cooperative vector from one number or from numbers of another type have no derivative.
         let changes = match (i.op, self.body.args(id)) {
             (Op::Splat | Op::Cast, &[a]) => {
