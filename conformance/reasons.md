@@ -20,6 +20,7 @@
 | out-ir | 上流の中間表現や構文木の表示を調べている。 |
 | out-llvm | LLVMの中間表現の出力を調べている。 |
 | out-metallib | Appleのツールが作るMetalのバイナリを調べている。 |
+| out-module | 上流の `.slang-module` や、先にコンパイルしたライブラリを読み書きする機能を調べている。 |
 | out-nvapi | NVAPIを使う出力を調べている。 |
 | out-pass-through | Slangとして読まずに、外部のコンパイラへそのまま渡す機能を調べている。 |
 | out-performance | 実行時間を測っている。 |
@@ -40,6 +41,7 @@
 | tool-spvdb | SPIR-Vのデバッガーが必要である。 |
 | tool-dxc | DXCが必要である。 |
 | tool-fxc | FXCが必要である。 |
+| tool-glslang | `glslang` コマンドが必要である。 |
 | tool-metal | Appleの `metal` コマンドが必要である。 |
 | tool-nvrtc | NVRTCが必要である。 |
 | tool-spirv-dis | `spirv-dis` が必要である。 |

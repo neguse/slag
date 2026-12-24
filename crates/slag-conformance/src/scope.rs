@@ -65,7 +65,7 @@ const TARGETS: [(&str, &[&str]); 5] = [
 ];
 
 /// Options that ask for something outside the scope, with the reason. A trailing `*` accepts any ending.
-const OPTIONS: [(&str, &[&str]); 4] = [
+const OPTIONS: [(&str, &[&str]); 5] = [
     (
         "out-ir",
         &[
@@ -79,6 +79,17 @@ const OPTIONS: [(&str, &[&str]); 4] = [
     (
         "out-coverage",
         &["-trace-*coverage", "-coverage*", "-trace-coverage*"],
+    ),
+    (
+        "out-module",
+        &[
+            "-r",
+            "-get-module-info",
+            "-get-supported-module-versions",
+            "-load-core-module",
+            "*.slang-module",
+            "*.slang-lib",
+        ],
     ),
     ("out-pass-through", &["-pass-through"]),
     ("out-nvapi", &["-nvapi-slot"]),
@@ -152,7 +163,7 @@ pub fn out_of_slag(test: &Test, source: &str) -> Option<&'static str> {
     }
     for (reason, patterns) in OPTIONS {
         // Diagnostics stay comparable when the line also prints the internal form.
-        if reason == "out-ir" && test.kind != Kind::Text {
+        if reason == "out-ir" && !matches!(test.kind, Kind::Text | Kind::Console) {
             continue;
         }
         if directive
@@ -218,6 +229,18 @@ mod tests {
             reason("//TEST:SIMPLE(diag=C):-dump-ir -target hlsl", ""),
             None
         );
+        assert_eq!(
+            reason("//TEST:INTERPRET(filecheck=C):-disasm", ""),
+            Some("out-ir")
+        );
+        for line in [
+            "//TEST:SIMPLE(filecheck=C):-r b.slang-module -target hlsl",
+            "//TEST:SIMPLE(diag=C):-target hlsl b.slang-module",
+            "//TEST:SIMPLE:-o b.slang-lib",
+            "//TEST:COMPARE_COMPUTE(targets=all):-xslang -r -xslang b.slang-module",
+        ] {
+            assert_eq!(reason(line, ""), Some("out-module"), "{line}");
+        }
         assert_eq!(
             reason("//TEST:SIMPLE(filecheck=C):-trace-function-coverage", ""),
             Some("out-coverage")

@@ -78,6 +78,16 @@ pub fn missing_tool(command: &str, output: &Output) -> Option<String> {
         })
 }
 
+/// Returns the program that slag was told to ask about its output and that is not on this machine.
+///
+/// The code has been written by then, but the line is about what that program says.
+pub fn missing_judge(output: &Output) -> Option<String> {
+    let text = output.stderr_text();
+    let (_, rest) = text.split_once("error[E00100]: ")?;
+    let (_, rest) = rest.lines().next()?.split_once(", because there is no '")?;
+    Some(rest.split_once('\'')?.0.to_string())
+}
+
 /// Returns true if upstream stopped because of its own defect.
 pub fn is_internal_error(output: &Output) -> bool {
     /// The exit code that upstream's tools reserve for this.
@@ -295,6 +305,9 @@ mod tests {
             Some("dxc")
         );
         assert_eq!(tool("", output(0, "dxc", "")), None);
+        let text = "error[E00100]: cannot check the code for wgsl, because there is no 'tint'; put it on the PATH\n";
+        assert_eq!(missing_judge(&output(2, "", text)).as_deref(), Some("tint"));
+        assert_eq!(missing_judge(&output(2, "", "error[E00100]: x")), None);
         assert!(is_internal_error(&output(
             1,
             "",

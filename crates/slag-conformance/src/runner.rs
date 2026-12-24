@@ -125,8 +125,10 @@ impl Lab {
     /// Turns a judgement into a state.
     pub fn decide(&self, method: &'static str, run: &Run, judgement: Judgement) -> Outcome {
         let output = &run.output;
-        let missing = judge::missing_tool(&run.command, output)
-            .filter(|_| self.subject.side == Side::Upstream);
+        let missing = match self.subject.side {
+            Side::Upstream => judge::missing_tool(&run.command, output),
+            Side::Slag => judge::missing_judge(output),
+        };
         let verdict = match (&judgement, missing) {
             (_, Some(tool)) => Verdict::Skipped(format!("tool-{tool}")),
             (Ok(()), None) => Verdict::Decided(State::Pass, None),
