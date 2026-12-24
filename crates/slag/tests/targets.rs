@@ -1411,6 +1411,40 @@ struct Shown { Material material : MATERIAL; float4 debug : material1; float4 pl
     }
 }
 
+/// A host binds the buffers of vertices by the numbers of the reflection.
+#[test]
+fn inputs_of_a_vertex_are_counted_whatever_number_their_semantic_has() {
+    let source = "struct In { float3 a : POSITION0; float3 b : NORMAL0; float3 c : POSITION1; float d : TEXCOORD2; };
+[shader(\"vertex\")] float4 main(In i) : SV_Position { return float4(i.a + i.b + i.c, i.d); }";
+    let expected = [
+        (
+            Lang::Wgsl,
+            [
+                "@location(0) a_0",
+                "@location(1) b_0",
+                "@location(2) c_0",
+                "@location(3) d_0",
+            ],
+        ),
+        (
+            Lang::Metal,
+            [
+                "a_0 [[attribute(0)]]",
+                "b_0 [[attribute(1)]]",
+                "c_0 [[attribute(2)]]",
+                "d_0 [[attribute(3)]]",
+            ],
+        ),
+    ];
+    for (lang, places) in expected {
+        let request = request_for("m.slang", &[("main", Stage::Vertex)], &[lang]);
+        let code = code_of(&session(&[("m.slang", source)]).compile(&request), 0);
+        for place in places {
+            assert!(code.contains(place), "{place} is not in\n{code}");
+        }
+    }
+}
+
 /// Vulkan has these numbers, and the other targets go by the semantics.
 #[test]
 fn the_source_can_choose_the_places_of_outputs() {
