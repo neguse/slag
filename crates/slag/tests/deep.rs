@@ -469,6 +469,46 @@ fn structs_that_contain_others_twice_are_looked_at_once() {
 
 /// Each name stands for a type that contains the one before it twice, and nobody knows what `T` and `U` are.
 #[test]
+fn records_that_contain_others_twice_are_looked_at_once() {
+    let said = |first: &str| {
+        let records = repeat(50, |i| format!("struct S{} {{ S{i} a; S{i} b; }}\n", i + 1));
+        let source = format!(
+            "import experimental.workgraph;\nstruct S0 {{ {first} }}\n{records}
+[shader(\"node\")] [NodeLaunch(\"broadcasting\")] [NodeMaxDispatchGrid(2, 1, 1)] [numthreads(1, 1, 1)]
+void main(DispatchNodeInputRecord<S50> i, [MaxRecords(1)] NodeOutput<S50> o) {{}}"
+        );
+        let mut request = common::request("test.slang");
+        request.experimental = true;
+        let platform = Platform {
+            version: (6, 8),
+            ..Platform::new(Lang::Hlsl)
+        };
+        request
+            .targets
+            .push(Target::Code(CodeTarget::new(platform)));
+        let answer = common::session(&[("test.slang", source)]).compile(&request);
+        pages(&answer)
+    };
+    on_a_small_stack(move || {
+        for (first, what) in [
+            (
+                "uint v;",
+                "no record says how many groups the node 'main' starts",
+            ),
+            (
+                "uint3 v : SV_DispatchGrid;",
+                "say several times how many groups they start",
+            ),
+            ("", "have nothing in them"),
+            ("RWBuffer<uint> v;", "are no struct of numbers"),
+        ] {
+            let pages = said(first);
+            assert!(pages.contains(what), "{first}: {pages}");
+        }
+    });
+}
+
+#[test]
 fn unknown_types_that_contain_others_twice_are_looked_at_once() {
     on_a_small_stack(|| {
         for first in [

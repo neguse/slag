@@ -2,7 +2,7 @@
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
-use slag_base::{Code, Diag, List, Loc, Severity, Span, Text, text};
+use slag_base::{Code, Diag, List, Loc, Map, Severity, Span, Text, text};
 use slag_ir::nodes::{memory, waits};
 use slag_ir::*;
 use slag_sema::{Res, Sig, World};
@@ -15,6 +15,22 @@ const MOST_GROUPS: (u32, u32) = (0xffff, 0xff_ffff);
 
 /// The semantic of the field by which a record says how many groups it starts.
 const GRID: &str = "SV_DispatchGrid";
+
+/// What a type brings into the records that contain it.
+#[derive(Clone, Copy, Default)]
+struct Content {
+    has_numbers: bool,
+    /// How many fields say how many groups a record starts. D3D does not look for them in arrays.
+    grids: u32,
+}
+
+/// Why no node can send or receive records of a type, and a way out.
+struct Misfit(&'static str, &'static str);
+
+const NO_STRUCT: Misfit = Misfit(
+    "are no struct of numbers",
+    "write a struct whose fields are all numbers, vectors, matrices, arrays or structs of these",
+);
 
 fn refuse(w: &mut World, at: Span, what: Text, help: &str) {
     w.diags
@@ -60,7 +76,8 @@ impl Expansion {
             self.check_port(w, p, kind, of, port.unwrap_or_default(), node.launch);
             if kind.is_input() {
                 inputs += 1;
-                takes_grid |= self.has_grid(w, of);
+                // What is wrong with the records has been reported.
+                takes_grid |= self.record(w, of).map_or(true, |r| r.grids > 0);
                 if inputs == 2 {
                     let what = text!("the node '{name}' can only receive one kind of records");
                     let help = "remove the parameter, or send its records to a node of their own";
@@ -132,7 +149,7 @@ impl Expansion {
             refuse(w, at, what, "remove 'out' or 'inout'");
         }
         if !kind.is_empty()
-            && let Some((what, help)) = self.wrong_record(w, of)
+            && let Err(Misfit(what, help)) = self.record(w, of)
         {
             refuse(w, at, text!("the records of '{shown}' {what}"), help);
         }
@@ -157,47 +174,66 @@ impl Expansion {
             );
         }
     }
-    /// Why no node can send or receive records of this type, with a way out.
-    fn wrong_record(&self, w: &World, record: TypeId) -> Option<(&'static str, &'static str)> {
-        let types = &self.module.types;
-        let no_struct = (
-            "are no struct of numbers",
-            "write a struct whose fields are all numbers, vectors, matrices, arrays or structs of these",
-        );
-        if !matches!(types.get(record), Type::Struct(_)) {
-            return Some(no_struct);
+    /// What the records of a node hold.
+    fn record(&self, w: &World, ty: TypeId) -> Result<Content, Misfit> {
+        if !matches!(self.module.types.get(ty), Type::Struct(_)) {
+            return Err(NO_STRUCT);
         }
-        let (mut has_numbers, mut grids) = (false, 0);
-        let mut todo = List::from([record]);
-        while let Some(ty) = todo.pop() {
-            match types.get(ty) {
-                Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => has_numbers = true,
-                Type::Array { len: 0, .. } => {}
-                Type::Array { elem, .. } => todo.push(elem),
-                Type::Struct(s) => {
-                    for f in self.module.structs[s].fields.iter() {
-                        todo.push(f.ty);
-                        if is_grid(w, f) {
-                            grids += 1;
-                            if !self.counts_groups(f.ty) {
-                                return Some((
-                                    "say how many groups they start with something that is no such number",
-                                    "write 'uint3', 'uint2', 'uint' or one of their kinds with 16 bits as the type of 'SV_DispatchGrid'",
-                                ));
-                            }
-                        }
-                    }
-                }
-                _ => return Some(no_struct),
-            }
-        }
-        if grids > 1 {
+        let content = self.content(w, ty, &mut Map::new())?;
+        if content.grids > 1 {
             let help = "remove 'SV_DispatchGrid' from all fields but one";
-            return Some(("say several times how many groups they start", help));
+            return Err(Misfit("say several times how many groups they start", help));
         }
-        let help =
-            "write 'EmptyNodeInput', 'EmptyNodeOutput' or 'EmptyNodeOutputArray' as the type";
-        (!has_numbers).then_some(("have nothing in them", help))
+        if !content.has_numbers {
+            let help =
+                "write 'EmptyNodeInput', 'EmptyNodeOutput' or 'EmptyNodeOutputArray' as the type";
+            return Err(Misfit("have nothing in them", help));
+        }
+        Ok(content)
+    }
+    /// `known` has what the structs hold that were met before. One struct can contain another many times on each level.
+    fn content(
+        &self,
+        w: &World,
+        ty: TypeId,
+        known: &mut Map<StructId, Content>,
+    ) -> Result<Content, Misfit> {
+        let s = match self.module.types.get(ty) {
+            Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => {
+                return Ok(Content {
+                    has_numbers: true,
+                    grids: 0,
+                });
+            }
+            Type::Array { len: 0, .. } => return Ok(Content::default()),
+            Type::Array { elem, .. } => {
+                let of_one = self.content(w, elem, known)?;
+                return Ok(Content { grids: 0, ..of_one });
+            }
+            Type::Struct(s) => s,
+            _ => return Err(NO_STRUCT),
+        };
+        if let Some(&content) = known.get(&s) {
+            return Ok(content);
+        }
+        let mut all = Content::default();
+        for f in self.module.structs[s].fields.iter() {
+            let part = self.content(w, f.ty, known)?;
+            let own = is_grid(w, f);
+            if own && !self.counts_groups(f.ty) {
+                return Err(Misfit(
+                    "say how many groups they start with something that is no such number",
+                    "write 'uint3', 'uint2', 'uint' or one of their kinds with 16 bits as the type of 'SV_DispatchGrid'",
+                ));
+            }
+            all.has_numbers |= part.has_numbers;
+            all.grids = all
+                .grids
+                .saturating_add(part.grids)
+                .saturating_add(own as u32);
+        }
+        known.insert(s, all);
+        Ok(all)
     }
     /// Whether a value of this type can be the size of a grid.
     fn counts_groups(&self, ty: TypeId) -> bool {
@@ -212,22 +248,6 @@ impl Expansion {
             _ => (None, 0),
         };
         matches!(scalar, Some(Scalar::U32 | Scalar::U16)) && (1..=3).contains(&len)
-    }
-    /// Whether a record says how many groups it starts.
-    fn has_grid(&self, w: &World, record: TypeId) -> bool {
-        let mut todo = List::from([record]);
-        while let Some(ty) = todo.pop() {
-            let Type::Struct(s) = self.module.types.get(ty) else {
-                continue;
-            };
-            for f in self.module.structs[s].fields.iter() {
-                if is_grid(w, f) {
-                    return true;
-                }
-                todo.push(f.ty);
-            }
-        }
-        false
     }
 }
 
