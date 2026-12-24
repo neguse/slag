@@ -84,6 +84,9 @@ const OPTIONS: [(&str, &[&str]); 4] = [
     ("out-nvapi", &["-nvapi-slot"]),
 ];
 
+/// A namespace that upstream's modules have only in builds for its developers. The released binary does not know it either.
+const DEVELOPER_NAMESPACE: &str = "neural_unittest";
+
 fn matches(pattern: &str, arg: &str) -> bool {
     match pattern.split_once('*') {
         Some((start, end)) => {
@@ -160,6 +163,9 @@ pub fn out_of_slag(test: &Test, source: &str) -> Option<&'static str> {
             return Some(reason);
         }
     }
+    if source.contains(DEVELOPER_NAMESPACE) {
+        return Some("out-developer");
+    }
     let selects_202c =
         |line: &str| line.trim_start().starts_with("#language") && line.contains("202c");
     let by_option = directive
@@ -203,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn excludes_internal_output_and_open_versions() {
+    fn excludes_what_no_released_version_promises() {
         assert_eq!(
             reason("//TEST:SIMPLE(filecheck=C):-dump-ir -target hlsl", ""),
             Some("out-ir")
@@ -223,6 +229,10 @@ mod tests {
         assert_eq!(
             reason("//TEST:SIMPLE:", "#language slang 202c\n"),
             Some("out-202c")
+        );
+        assert_eq!(
+            reason("//TEST:SIMPLE:", "int a = neural_unittest.count();\n"),
+            Some("out-developer")
         );
     }
 
