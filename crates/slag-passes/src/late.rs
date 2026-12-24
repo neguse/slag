@@ -152,7 +152,7 @@ pub fn check(
 fn check_places(m: &Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
     let holds = |t: TypeId| contains(&m.types, &m.structs, t, is_late);
     let is_pointer = |t: Type| match t {
-        Type::Ptr { to, space } => space == Space::Device && holds(to),
+        Type::Ptr { to, space } => space.is_device() && holds(to),
         _ => false,
     };
     let leads_there = |t: TypeId| contains(&m.types, &m.structs, t, is_pointer);

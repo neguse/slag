@@ -41,7 +41,7 @@ pub fn binding_of(field: u32) -> usize {
 }
 
 /// Replaces the types of textures with samplers by structs, and gives both parts to the instructions that need them.
-pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
+pub fn separate(m: &mut Module<Mono>, lang: Lang, names: &mut Names) {
     let pairs = m.types.iter().filter_map(|(id, t)| match t {
         Type::Texture(t) if t.combined => Some((id, t)),
         _ => None,
@@ -82,6 +82,7 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
             &f.body,
             &mut Separate {
                 t: &mut t,
+                lang,
                 parts: &parts,
                 names,
             },
@@ -91,6 +92,7 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
 
 struct Separate<'a, 'b> {
     t: &'a mut crate::Tables<'b>,
+    lang: Lang,
     parts: &'a Map<TypeId, Parts>,
     names: &'a mut Names,
 }
@@ -179,12 +181,16 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
             c.map(result, new);
             return true;
         }
-        let second = match i.op {
+        // Metal has one type for all samplers, and D3D asks for the level with either.
+        // So these follow what the texture is meant for, because the host binds one sampler for all uses.
+        let either = |depth| if depth { COMPARISON } else { SAMPLER };
+        let second: Option<fn(bool) -> u32> = match i.op {
             Op::TexSample | Op::TexGather => match Sample::from_bits(i.data).compare {
-                true => Some(COMPARISON),
-                false => Some(SAMPLER),
+                true => Some(|_| COMPARISON),
+                false if self.lang == Lang::Metal => Some(either),
+                false => Some(|_| SAMPLER),
             },
-            Op::TexLod => Some(SAMPLER),
+            Op::TexLod => Some(either),
             Op::TexLoad
             | Op::TexStore
             | Op::TexSize
@@ -196,9 +202,10 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
         let mut args = c.vals(c.src.args(id), self);
         let pair = args.remove(0);
         let ty = Facts::<Mono>::ty_of(self.t, &c.out, pair);
-        let Some((types, _)) = self.parts.get(&ty) else {
+        let Some((types, depth)) = self.parts.get(&ty) else {
             return false;
         };
+        let second = second.map(|k| k(*depth));
         let mut all = list![c.out.val(Op::Field, TEXTURE, &[pair], types[0])];
         if let Some(k) = second {
             all.push(c.out.val(Op::Field, k, &[pair], types[k as usize]));

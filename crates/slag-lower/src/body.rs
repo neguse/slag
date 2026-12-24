@@ -763,7 +763,9 @@ impl Lower<'_> {
             }
             NodeKind::Call { func, args } => self.call(func, args, ty, None)?,
             NodeKind::Try { call, throws, to } => self.try_call(call, Tried { throws, to })?,
-            NodeKind::DefaultArg { func, index } => self.default_arg(func, index, ty)?,
+            NodeKind::DefaultArg { func, index } => {
+                self.default_arg(func, index, ty, None, self.t.nodes[n].span)?
+            }
             NodeKind::AddressOf { of, strict } => {
                 let mut place = self.place(of, Wants::Address)?;
                 self.name_component(&mut place, node.at);
@@ -920,9 +922,26 @@ impl Lower<'_> {
         self.store(p, new)?;
         Ok((old, new))
     }
-    fn default_arg(&mut self, func: TermId, index: u32, ty: TermId) -> Res<Val> {
+    /// `this` is what the call passes for the value that the function belongs to.
+    fn default_arg(
+        &mut self,
+        func: TermId,
+        index: u32,
+        ty: TermId,
+        this: Option<Val>,
+        span: Span,
+    ) -> Res<Val> {
         let callee = callee_of(self.w, func);
         let s = self.w.default_function(callee, index)?;
+        let sig = self.w.sig(s)?;
+        let reads_this = self.w.sig_table[sig].this.is_some();
+        if reads_this && this.is_none() {
+            let what = "a default that uses 'this' at this place";
+            let help = "write the argument in the call";
+            self.w.diags.push(Diag::unsupported(span, what).help(help));
+            return Ok(self.zero(ty));
+        }
+        let this: List<Val> = this.filter(|_| reads_this).into_iter().collect();
         let args = match self.w.terms.get(func) {
             Term::Ref { args, .. } => args,
             // The default of a requirement is written in the interface, which sees the type and the proof.
@@ -930,7 +949,7 @@ impl Lower<'_> {
             _ => ListId::EMPTY,
         };
         let f = self.w.terms.add(Term::Ref { sym: s, args });
-        Ok(self.b.val(Op::Call, f.0, &[], ty))
+        Ok(self.b.val(Op::Call, f.0, &this, ty))
     }
 
     // Calls.
@@ -967,6 +986,13 @@ impl Lower<'_> {
                 continue;
             }
             match pass {
+                Pass::In if let NodeKind::DefaultArg { func, index } = self.t.nodes[n].kind => {
+                    let (node, around) = (self.t.nodes[n], self.b.loc);
+                    let this = vals.first().copied();
+                    self.b.loc = node.at;
+                    vals.push(self.default_arg(func, index, node.ty, this, node.span)?);
+                    self.b.loc = around;
+                }
                 Pass::In => {
                     let value = self.value(n)?;
                     vals.push(value);
@@ -1325,6 +1351,12 @@ impl Lower<'_> {
             }
             NodeKind::Swizzle { base, mask } => {
                 let mut p = self.place(base, wants.around())?;
+                // The components of an element that is a vector are not those of the vector around it.
+                if mask.len() == 1 && self.w.as_vector(ty).is_some() {
+                    let i = self.w.terms.int(mask.get(0) as i64);
+                    p.parts.push((Part::Elem(Val::constant(i), node.at), ty));
+                    return Ok(p);
+                }
                 let mut mask = mask;
                 // `v.zyx.x` is `v.z`.
                 if let Some(&(Part::Swizzle(before), _)) = p.parts.last() {

@@ -130,7 +130,10 @@ impl Expansion {
             // An address has 64 bits on every target.
             Term::AddressNumber { is_signed: true } => Type::Scalar(Scalar::I64),
             Term::AddressNumber { is_signed: false } => Type::Scalar(Scalar::U64),
-            Term::String => Type::String,
+            Term::String => {
+                self.has_text_addresses = self.is_for_cpu();
+                Type::String
+            }
             // Which function a value stands for is known without the value.
             Term::NoneType | Term::NullType | Term::Func { .. } => Type::Struct(self.absent(w)),
             Term::Norm { ty, .. } => {
@@ -178,17 +181,24 @@ impl Expansion {
                 let len = self.number(w, a.get(1).copied())?;
                 let elem = self.ty(w, arg(0))?;
                 if len == 1 && !matches!(self.module.types.get(elem), Type::Scalar(_)) {
-                    // Other compilers take one of anything for the thing itself.
-                    let name = w.show(arg(0));
-                    self.unsupported(w, text!("a vector with one element of type '{name}'"));
-                    return Ok(Type::Scalar(Scalar::I32));
+                    // One of anything is the thing itself.
+                    self.has_singles = true;
+                    return Ok(self.module.types.get(elem));
                 }
                 let scalar = self.scalar_of(w, t, arg(0))?;
                 match len {
+                    0 => {
+                        self.has_no_vectors = true;
+                        Type::Array {
+                            elem,
+                            len: 0,
+                            stride: 0,
+                        }
+                    }
                     1 => Type::Scalar(scalar),
                     n @ 2..=4 => Type::Vector(scalar, n as u8),
                     n => {
-                        self.check_width(w, t, n)?;
+                        self.refuse_width(w, t, n)?;
                         Type::Scalar(scalar)
                     }
                 }
@@ -245,11 +255,11 @@ impl Expansion {
                 }
             }
             "ptr" => Type::Ptr {
-                to: self.pointee(w, arg(0), arg(3))?,
+                to: self.ty(w, arg(0))?,
                 // The number is that of `AddressSpace.GroupShared`.
                 space: match self.number(w, a.get(2).copied())? {
                     3 => Space::Shared,
-                    _ => Space::Device,
+                    _ => self.device_memory(w, arg(3)),
                 },
             },
             "cbuffer" | "tbuffer" => Type::ConstantBuffer {

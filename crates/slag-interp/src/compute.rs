@@ -4,7 +4,7 @@ use crate::machine::{Code, Strand, World, var_pointer};
 use crate::regions::on_stack;
 use crate::scalar;
 use crate::{Event, Fault};
-use slag_base::{Diag, List, Loc, Name, Span, text};
+use slag_base::{Diag, List, Loc, Span, text};
 use slag_ir::*;
 
 /// Runs a block for each active thread.
@@ -186,11 +186,18 @@ impl Strand {
                 };
                 self.set(out, t, part);
             }),
-            Op::StringHash => each!(self, t, {
-                let text = Name(self.get(a, t) as u32);
-                let hash = string_hash(c.program.names.get(text));
-                self.set(out, t, Scalar::I32.wrap(hash.into()));
-            }),
+            Op::StringHash => {
+                // In memory a text ends at the first zero, but the host hashes all of what the program wrote.
+                let written = args[0].as_const();
+                let written = written.map(|k| c.program.module.consts.get(k));
+                each!(self, t, {
+                    let hash = match written {
+                        Some(&Const::String(text)) => string_hash(c.program.names.get(text)),
+                        _ => string_hash(&w.regions.text(w.host, self.get(a, t))),
+                    };
+                    self.set(out, t, Scalar::I32.wrap(hash.into()));
+                })
+            }
             Op::Field => {
                 let at = self.field_slot(c, first, i.data);
                 self.copy(a + at, out, slots);
@@ -357,7 +364,7 @@ impl Strand {
                     each!(self, t, {
                         let v = self.get(a + k, t);
                         let v = match pack {
-                            true => scalar::cast(Scalar::F32, Scalar::F16, v),
+                            true => slag_base::float::f16_of_f32_bits(v as u32) as u64,
                             false => scalar::cast(Scalar::F16, Scalar::F32, v & 0xffff),
                         };
                         self.set(out + k, t, v);
@@ -457,6 +464,8 @@ impl Strand {
             }
             Op::Wave => self.wave(w, c, id)?,
             Op::RayQuery | Op::RayQueryGet => self.query(w, c, id)?,
+            // The number that a device has given out is the handle of the host.
+            Op::ResourceAt if result != Type::AccelerationStructure => self.copy(a, out, 1),
             // Only the address that the host gives to a scene leads to one.
             Op::ResourceAt => each!(self, t, {
                 let (low, high) = (self.get(a, t), self.get(a + 1, t));

@@ -12,6 +12,7 @@ pub mod attributes;
 pub mod blocks;
 pub mod called;
 pub mod calls;
+pub mod carriers;
 pub mod cases;
 pub mod coherence;
 pub mod compact;

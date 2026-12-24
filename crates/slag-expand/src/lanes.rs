@@ -25,23 +25,13 @@ impl Expansion {
         );
         Ok(())
     }
-    /// Whether a vector has a number of components that targets have. Any other is reported.
-    ///
-    /// One without components takes no space, and Slang leaves it out of the code, so it is not called wrong.
-    pub(crate) fn check_width(&mut self, w: &mut World, t: TermId, n: i64) -> Res<bool> {
-        if is_known(n) {
-            return Ok(true);
-        }
+    /// Reports a vector with a number of components that no target has.
+    pub(crate) fn refuse_width(&mut self, w: &mut World, t: TermId, n: i64) -> Res<()> {
         let shown = w.show(t);
-        if n == 0 {
-            self.unsupported(w, text!("'{shown}' and other types without components"));
-            return Ok(false);
-        }
         let what = text!("a vector has 1 to {MOST} components, but '{shown}' has {n}");
-        self.refuse_count(w, t, what)?;
-        Ok(false)
+        self.refuse_count(w, t, what)
     }
-    /// The same for the rows and columns of a matrix.
+    /// Whether a matrix has as many rows and columns as targets have. Any other is reported.
     pub(crate) fn check_sides(&mut self, w: &mut World, t: TermId, sides: [i64; 2]) -> Res<bool> {
         let is_fine = sides.into_iter().all(is_known);
         if sides.contains(&0) {
@@ -67,7 +57,8 @@ impl Expansion {
     pub(crate) fn has_wrong_size(w: &World, t: TermId) -> bool {
         let is_wrong = |n| w.terms.as_int(n).is_some_and(|n| !is_known(n));
         match (w.as_vector(t), w.as_matrix(t)) {
-            (Some((_, n)), _) => is_wrong(n),
+            // One without components takes no space, and the code does not mention it.
+            (Some((_, n)), _) => is_wrong(n) && w.terms.as_int(n) != Some(0),
             (_, Some(m)) => is_wrong(m[1]) || is_wrong(m[2]),
             _ => false,
         }

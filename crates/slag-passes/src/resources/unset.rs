@@ -91,7 +91,7 @@ impl Rewrite<'_, '_, '_> {
     }
     /// Whether a type is that of an address in a buffer or variable. Those in the memory of the device are numbers.
     pub(super) fn is_place(&self, ty: TypeId) -> bool {
-        matches!(self.t.types.get(ty), Type::Ptr { space, .. } if space != Space::Device)
+        matches!(self.t.types.get(ty), Type::Ptr { space, .. } if !space.is_device())
     }
     /// Leaves out an instruction that uses a resource which has never been set.
     pub(super) fn leave_out(&mut self, c: C, id: InstId) {

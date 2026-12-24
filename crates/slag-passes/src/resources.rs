@@ -1878,7 +1878,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         // The way from the resources to data ends here.
         let new = match (self.t.types.get(ty), part) {
             // A pointer to the memory of the device is data like a number, and not a way into the parameters.
-            (Type::Ptr { to, space }, Part::Place(g, s)) if space != Space::Device => {
+            (Type::Ptr { to, space }, Part::Place(g, s)) if !space.is_device() => {
                 self.address(c, g, &s, to)
             }
             (_, part) => self.data(c, part, ty),

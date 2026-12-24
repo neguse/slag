@@ -537,6 +537,14 @@ impl Fx<'_> {
                 )));
             }
         }
+        // A type parameter that stands for an enum fills a vector with its value, as an enum does.
+        if self.is_abstract(from)
+            && let Some((Shape::Vector(_), elem)) = self.w.shape(to)
+            && self.stands_for_enum(from)?
+            && let Some((v, cost)) = self.try_convert(n, elem, site)?
+        {
+            return Ok(Some((self.node(NodeKind::Splat(v), to, span), cost + 2)));
+        }
         if self.differs_in_layout(from, to) {
             return retype(self, 5);
         }
@@ -569,6 +577,14 @@ impl Fx<'_> {
             return Ok(Some(r));
         }
         self.convert_pointer(n, to, site)
+    }
+    fn stands_for_enum(&mut self, t: TermId) -> Res<bool> {
+        let interface = self.w.library_type("enum", |k| k.enum_type);
+        if interface.is_none() {
+            return Ok(false);
+        }
+        let interface = self.w.terms.reference(interface, &[]);
+        Ok(self.w.find_proof(self.cx, t, interface)?.is_some())
     }
     /// How many times one has to go from a struct to the one it inherits from, to come to another type.
     pub(crate) fn base_steps(&mut self, from: TermId, to: TermId) -> Res<Option<u32>> {

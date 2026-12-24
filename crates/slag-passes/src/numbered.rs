@@ -33,10 +33,7 @@ pub fn read_from_memory(m: &mut Module<Mono>, diags: &mut Diags) {
                 },
                 t => t,
             }),
-            Type::Ptr {
-                to,
-                space: Space::Storage | Space::Device,
-            } => (to, |t, to| match t {
+            Type::Ptr { to, space } if is_memory(space) => (to, |t, to| match t {
                 Type::Ptr { space, .. } => Type::Ptr { to, space },
                 t => t,
             }),
@@ -73,6 +70,11 @@ pub fn read_from_memory(m: &mut Module<Mono>, diags: &mut Diags) {
         };
         f.body = Copier::run(&f.body, &mut edit);
     }
+}
+
+/// Whether the host writes numbers there.
+fn is_memory(space: Space) -> bool {
+    space.is_device() || space == Space::Storage
 }
 
 /// The types that stand in memory for those with resources.
@@ -194,13 +196,7 @@ impl Edit<Mono, Mono> for Read<'_, '_> {
                 let from = Facts::<Mono>::ty_of(self.t, &c.out, args[0]);
                 // Resources that are bound one by one are not in memory.
                 if i.op == Op::Load
-                    && !matches!(
-                        self.t.types.get(from),
-                        Type::Ptr {
-                            space: Space::Storage | Space::Device,
-                            ..
-                        }
-                    )
+                    && !matches!(self.t.types.get(from), Type::Ptr { space, .. } if is_memory(space))
                 {
                     return false;
                 }
@@ -225,11 +221,11 @@ impl Edit<Mono, Mono> for Read<'_, '_> {
                     Some(p) => self.t.types.get(c.src.values[p]),
                     None => return false,
                 };
-                let is_memory = match to {
-                    Type::Ptr { space, .. } => matches!(space, Space::Storage | Space::Device),
+                let is_there = match to {
+                    Type::Ptr { space, .. } => is_memory(space),
                     _ => i.op == Op::ByteStore,
                 };
-                if is_memory && has_resource(self.t.types, self.t.structs, ty) {
+                if is_there && has_resource(self.t.types, self.t.structs, ty) {
                     let what = "writing a resource into a buffer on Metal";
                     self.refuse(i.loc, what, "let the host write it");
                     return true;

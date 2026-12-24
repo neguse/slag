@@ -172,7 +172,10 @@ impl<'a> Source<'a> {
         if let Some(&found) = b.heaps.get(&to) {
             return found;
         }
-        let layout = self.layouts.pointee(to, Origin::Same).unwrap();
+        let layout = self
+            .layouts
+            .pointee(to, Space::Device, Origin::Same)
+            .unwrap();
         let step = self.size(layout);
         let mut leaves = Vec::new();
         for k in 0..HEAP {

@@ -86,6 +86,9 @@ pub fn legalize(
         precise::mark(&mut m, platform, diags);
         objects::settle(&mut m, names, diags)?;
         rays::legalize_stages(&mut m, platform, names, diags)?;
+        if platform.lang == Lang::Spirv {
+            crate::carriers::give_carriers(&mut m, names);
+        }
         pieces::inline_users(&mut m, names, diags)?;
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }
@@ -99,7 +102,7 @@ pub fn legalize(
     crate::untyped::settle(&mut m, platform.lang, diags);
     let has_no_pairs = !matches!(platform.lang, Lang::Spirv | Lang::Glsl);
     if has_no_pairs {
-        pairs::separate(&mut m, names);
+        pairs::separate(&mut m, platform.lang, names);
     }
     calls::copy_arguments(&mut m);
     // No function gets the address of a position now, so each access says what it is.

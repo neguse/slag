@@ -346,7 +346,6 @@ fn options_that_do_something_else_than_they_seem_to_are_warned_about() {
     for (line, number) in [
         ("-msvc-style-bitfield-packing", "E00134"),
         ("-g -obfuscate", "S0901"),
-        ("-stage compute -stage compute -profile cs_6_0", "E00030"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
         assert_eq!(done.code, 0, "{}", done.err);

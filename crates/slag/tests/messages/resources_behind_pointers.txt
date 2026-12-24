@@ -13,6 +13,15 @@ error[S0001]: slag does not support pointers to memory with resources in it yet
    |                           ^^^^^ this leads to such memory
    |
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
+note: only for spirv
+
+warning[E40100]: entry point 'texture' is not a valid name in metal, and has been renamed to 'texture_0'
+  --> resources_behind_pointers.slang:17:6
+   |
+17 | void texture() { result[0] = uint(scene->picture.Load(int3(0))); }
+   |      ^^^^^^^
+   |
+note: only for metal
 
 error[S0001]: slag does not support pointers to memory with resources in it yet
   --> resources_behind_pointers.slang:17:35
@@ -21,6 +30,7 @@ error[S0001]: slag does not support pointers to memory with resources in it yet
    |                                   ^^^^^ this leads to such memory
    |
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
+note: only for spirv
 
 error[S0001]: slag does not support pointers to memory with resources in it yet
   --> resources_behind_pointers.slang:20:28
@@ -29,6 +39,7 @@ error[S0001]: slag does not support pointers to memory with resources in it yet
    |                            ^ this leads to such memory
    |
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
+note: only for spirv
 
 error[S0001]: slag does not support pointers to memory with resources in it yet
   --> resources_behind_pointers.slang:23:38
@@ -37,4 +48,5 @@ error[S0001]: slag does not support pointers to memory with resources in it yet
    |                                      ^^^^^ this leads to such memory
    |
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
+note: only for spirv
 

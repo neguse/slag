@@ -278,20 +278,51 @@ impl World {
             ..Checked::default()
         }))
     }
+    /// Whether the default value of a parameter depends on the value that the function belongs to.
+    pub(crate) fn default_reads_this(&mut self, s: Sym, index: u32) -> Res<bool> {
+        let sig = self.sig(s)?;
+        if self.sig_table[sig].this.is_none() || self.has(s, flag::LIBRARY) {
+            return Ok(false);
+        }
+        // What is wrong with it is reported when its function is checked.
+        let before = core::mem::take(&mut self.diags);
+        let checked = self.check_default(s, index);
+        self.diags = before;
+        let is_this = |(_, n): (NodeId, &Node)| matches!(n.kind, NodeKind::This);
+        Ok(checked?.is_some_and(|c| c.tree.nodes.iter().any(is_this)))
+    }
     /// Checks the default value of a parameter.
     pub fn check_default(&mut self, s: Sym, index: u32) -> Res<Option<Checked>> {
         let sig = self.sig(s)?;
         let p = self.sig_table[sig].params[index as usize];
         let init = p.decl.and_then(|d| self.ast_of(s).decls[d].init);
+        let this = self.sig_table[sig].this;
         match init {
-            Some(e) => self.check_value(s, e, p.ty).map(Some),
+            Some(e) => self.check_value_with(s, e, p.ty, this).map(Some),
             None => Ok(None),
         }
     }
     fn check_value(&mut self, s: Sym, e: ExprId, ty: TermId) -> Res<Checked> {
+        self.check_value_with(s, e, ty, None)
+    }
+    /// `this` is how the value to which the expression belongs is received, if there is one.
+    fn check_value_with(
+        &mut self,
+        s: Sym,
+        e: ExprId,
+        ty: TermId,
+        this: Option<Pass>,
+    ) -> Res<Checked> {
         let mut fx = Fx::for_decl(self, s)?;
         // What is wrong with the type has been said, and is the reason for all the rest.
         fx.needs_values = !ty.is_error();
+        if let (Some(pass), Some(owner)) = (this, fx.w.owner(s)) {
+            let place = match pass.writes() {
+                true => Place::Var,
+                false => Place::Fixed,
+            };
+            fx.this = Some((owner, place));
+        }
         let n = fx.value_for(e, ty)?;
         let n = fx.convert(n, ty, Site::Implicit)?;
         fx.report_uncovered();

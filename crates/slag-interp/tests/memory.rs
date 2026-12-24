@@ -485,7 +485,12 @@ param @s: sampler in handle";
   %9 = tex_sample.level %7, %8, zero<float2>, float(0.0) : float
   byte_store %0, uint(4), %9
   %10 = tex_sample.level %6, zero<float2>, float(0.0) : float
-  byte_store %0, uint(8), %10";
+  byte_store %0, uint(8), %10
+  %11 = elem %1, uint(0) : uint
+  %12 = cast %11 : uint64_t
+  %13 = resource_at %12 : bytes<ro>
+  %14 = byte_load %13, uint(0) : uint
+  byte_store %0, uint(12), %14";
     let mut gray = Image::new(
         TexShape::D2,
         Format::from_name("r32f").unwrap(),
@@ -501,9 +506,10 @@ param @s: sampler in handle";
         ("tex", Bind::Image(gray)),
         ("s", Bind::Sampler(Sampler::default())),
     ];
-    let out = single(globals, body, 3, &binds);
+    let out = single(globals, body, 4, &binds);
     let mut expected = bytes(&[8]);
     expected.extend(floats(&[2.5, 2.5]));
+    expected.extend(bytes(&[7]));
     assert_eq!(out.bytes("out"), expected);
 }
 

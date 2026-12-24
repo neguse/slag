@@ -2,10 +2,10 @@
 
 use crate::compute::{each, unsupported};
 use crate::host::Handle;
-use crate::layout::{Kind, Leaf};
+use crate::layout::{Kind, Leaf, elements_of};
 use crate::machine::{Code, Strand, World};
 use crate::memory::{self, NULL, Pointer, Tag, leaf_offset, slot_index};
-use crate::program::Program;
+use crate::program::{Behind, Program};
 use crate::regions;
 use crate::{Event, Fault, limit};
 use slag_base::{List, Loc, Span};
@@ -13,7 +13,7 @@ use slag_ir::*;
 
 impl<P: Expanded> Program<'_, P> {
     /// The pointer to a part of a value.
-    pub(crate) fn part(&self, p: Pointer, t: Type, index: u64) -> Pointer {
+    pub(crate) fn part(&self, p: Pointer, behind: Behind, t: Type, index: u64) -> Pointer {
         if p.tag == Tag::Null {
             return p;
         }
@@ -22,7 +22,7 @@ impl<P: Expanded> Program<'_, P> {
             Some(by) if p.offset.checked_add(by).is_some() => p.moved(by),
             _ => NULL,
         };
-        let layout = self.numbered(self.layout_at(p));
+        let layout = self.numbered(self.layout_at(p, behind));
         match t {
             Type::Struct(s) => {
                 let place = layout.fields[s][index as usize];
@@ -278,7 +278,8 @@ impl Strand {
         };
         let pointed = pointee.map_or(Type::Void, |t| c.program.module.types.get(t));
         let leaves = pointee.map_or(&[][..], |t| c.program.leaves(t));
-        let at = |p: Pointer| c.program.leaves_at(p, pointee, leaves);
+        let behind = c.program.behind(first);
+        let at = |p: Pointer| c.program.leaves_at(p, behind, pointee, leaves);
         let (start, stride) = c.program.elements_of(first);
         // A pointer into a buffer has to know by which rules things lie there.
         let inside = c.program.inside(first);
@@ -323,7 +324,9 @@ impl Strand {
                 });
             }
             Op::FieldPtr => each!(self, t, {
-                let p = c.program.part(self.pointer(a, t), pointed, i.data as u64);
+                let p = c
+                    .program
+                    .part(self.pointer(a, t), behind, pointed, i.data as u64);
                 self.set_pointer(out, t, p);
             }),
             Op::ElemPtr => each!(self, t, {
@@ -338,17 +341,18 @@ impl Strand {
                     }
                     p = Pointer::device(address);
                 }
-                let p = c.program.part(p, pointed, self.get(b, t));
+                let p = c.program.part(p, behind, pointed, self.get(b, t));
                 self.set_pointer(out, t, p);
             }),
             Op::Elem => {
-                let leaves = match first {
-                    Type::RuntimeArray { elem, .. } => c.program.leaves(elem),
-                    _ => return Err(unsupported(i, "this array")),
+                let Some(elem) = elements_of(first) else {
+                    return Err(unsupported(i, "this array"));
                 };
+                let (elem, leaves) = (Some(elem), c.program.leaves(elem));
                 each!(self, t, {
                     let p = Pointer::device(self.get(a, t));
-                    let p = c.program.part(p, first, self.get(b, t));
+                    let p = c.program.part(p, behind, first, self.get(b, t));
+                    let leaves = c.program.leaves_at(p, behind, elem, leaves);
                     self.load_into(w, p, leaves, t, i.loc, out);
                 });
             }
@@ -364,7 +368,14 @@ impl Strand {
                     self.set_pointer(out, t, p);
                 });
             }
+            // A text is nothing but its address, but a pointer also says which memory it points into.
+            Op::PtrToInt if first == Type::String => self.copy(a, out, 1),
             Op::PtrToInt => self.copy(a + 1, out, 1),
+            Op::IntToPtr
+                if result.is_some_and(|t| c.program.module.types.get(t) == Type::String) =>
+            {
+                self.copy(a, out, 1)
+            }
             Op::IntToPtr => each!(self, t, {
                 let p = Pointer::device(self.get(a, t));
                 self.set_pointer(out, t, p);
@@ -384,7 +395,7 @@ impl Strand {
             Op::PtrOffset => {
                 each!(self, t, {
                     let p = self.pointer(a, t);
-                    let layout = c.program.numbered(c.program.layout_at(p));
+                    let layout = c.program.numbered(c.program.layout_at(p, behind));
                     let size = pointee.map_or(1, |t| layout.types[t].step);
                     let p = p.moved(self.get(b, t).wrapping_mul(size));
                     self.set_pointer(out, t, p);
@@ -530,6 +541,7 @@ impl Strand {
             return Err(unsupported(i, "this conversion"));
         };
         let leaves = c.program.leaves(elem);
+        let own = c.program.behind(to);
         let all = c.program.slots_of(c.body, from);
         let size = c.program.own.types[elem].distance(0);
         let len = all / leaves.len().max(1);
@@ -542,7 +554,7 @@ impl Strand {
                 _ => {
                     let p = w.allocate(size.saturating_mul(len as u64), i.loc)?;
                     for n in 0..len {
-                        let at = c.program.part(p, to, n as u64);
+                        let at = c.program.part(p, own, to, n as u64);
                         self.store(w, at, leaves, t, i.loc, |s, k| {
                             Some(s.get(a + n * leaves.len() + k, t))
                         });

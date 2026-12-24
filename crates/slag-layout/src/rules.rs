@@ -6,7 +6,7 @@
 
 use crate::size::Size;
 use crate::{Class, Options};
-use slag_ir::{BindClass, Lang, Rules, Scalar};
+use slag_ir::{BindClass, Lang, Rules, Scalar, Space};
 
 /// How the bytes of values are arranged.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -398,7 +398,16 @@ impl Family {
     ///
     /// Metal and C++ have plain structs there, with one-byte `bool`.
     /// Elsewhere the numbers follow each other without gaps, unless the host wants its own structs in all memory.
-    pub fn pointee(self, options: &Options) -> RuleSet {
+    /// The type of a pointer can name other rules, and those hold everywhere.
+    pub fn pointee(self, space: Space, options: &Options) -> RuleSet {
+        let named = space.rules();
+        if named != Rules::Target {
+            return match self {
+                Family::Metal => RuleSet::new(named, Resources::MetalBytes, Family::Metal),
+                Family::Cpu => RuleSet::cpu(named),
+                _ => RuleSet::khronos(named),
+            };
+        }
         match self {
             Family::Metal => RuleSet::new(Rules::C, Resources::MetalBytes, Family::Metal),
             // Only Vulkan has other rules there, which are those of no other memory.

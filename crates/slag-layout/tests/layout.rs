@@ -186,7 +186,7 @@ param @p: ptr<device, $S> in uniform{MAIN}"
     ] {
         let mut m = make(options, &source);
         let ty = m.module.types.add(Type::Struct(StructId(0)));
-        let id = m.layouts.pointee(ty, Origin::Same).unwrap();
+        let id = m.layouts.pointee(ty, Space::Device, Origin::Same).unwrap();
         let t = &m.layouts.types[id];
         let Shape::Struct(fields) = &t.shape else {
             panic!("not a struct")

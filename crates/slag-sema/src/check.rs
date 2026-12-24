@@ -460,7 +460,7 @@ impl<'w> Fx<'w> {
         for &c in self.w.declared(s, name) {
             add(c);
         }
-        for ns in self.w.opened_by(s)? {
+        for ns in self.w.opened_through(s)? {
             for &c in self.w.declared(ns, name) {
                 add(c);
             }

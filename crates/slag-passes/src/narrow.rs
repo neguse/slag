@@ -160,7 +160,8 @@ fn narrow(body: &mut Body<Mono>, t: &mut Tables, sizes: &Table<TypeId, u64>) -> 
     for load in loads {
         let space = space_of(b.args(load)[0]);
         let never_changes = matches!(space, Some(Space::Uniform | Space::Push));
-        let is_buffer = never_changes || matches!(space, Some(Space::Storage | Space::Device));
+        let is_buffer =
+            never_changes || space.is_some_and(|s| s.is_device() || s == Space::Storage);
         let mut read = 0;
         // Whether the address of a part is known where the whole value is loaded.
         let mut open = List::from([(b.insts[load].results.at(0), true)]);

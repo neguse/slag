@@ -1,0 +1,120 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 61
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint RayGenerationKHR %start "start" %scene %payload %payload_0 %data %result
+               OpEntryPoint MissKHR %sky "sky" %result %payload_1
+               OpSource Slang 1
+               OpName %RayDesc "RayDesc"
+               OpMemberName %RayDesc 0 "Origin"
+               OpMemberName %RayDesc 1 "TMin"
+               OpMemberName %RayDesc 2 "Direction"
+               OpMemberName %RayDesc 3 "TMax"
+               OpName %follow "follow"
+               OpName %ray "ray"
+               OpName %scene "scene"
+               OpName %DummyRayPayload "DummyRayPayload"
+               OpMemberName %DummyRayPayload 0 "_slang_dummy"
+               OpName %payload "payload"
+               OpName %start "start"
+               OpName %Hit "Hit"
+               OpMemberName %Hit 0 "distance"
+               OpName %payload_0 "payload"
+               OpName %hit "hit"
+               OpName %DummyCallablePayload "DummyCallablePayload"
+               OpMemberName %DummyCallablePayload 0 "_slang_dummy"
+               OpName %data "data"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %sky "sky"
+               OpName %payload_1 "payload"
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpDecorate %payload Location 0
+               OpDecorate %payload_0 Location 1
+               OpDecorate %data Location 0
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 1
+               OpDecorate %result DescriptorSet 0
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+    %RayDesc = OpTypeStruct %v3float %float %v3float %float
+          %8 = OpTypeFunction %void %RayDesc
+         %15 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_15 = OpTypePointer UniformConstant %15
+      %scene = OpVariable %_ptr_UniformConstant_15 UniformConstant
+       %uint = OpTypeInt 32 0
+     %uint_0 = OpConstant %uint 0
+   %uint_255 = OpConstant %uint 255
+%DummyRayPayload = OpTypeStruct %uint
+%_ptr_RayPayloadKHR_DummyRayPayload = OpTypePointer RayPayloadKHR %DummyRayPayload
+    %payload = OpVariable %_ptr_RayPayloadKHR_DummyRayPayload RayPayloadKHR
+         %25 = OpTypeFunction %void
+    %float_0 = OpConstant %float 0
+         %28 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+    %float_1 = OpConstant %float 1
+         %30 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+  %float_100 = OpConstant %float 100
+         %32 = OpConstantComposite %RayDesc %28 %float_0 %30 %float_100
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+        %Hit = OpTypeStruct %float
+%_ptr_RayPayloadKHR_Hit = OpTypePointer RayPayloadKHR %Hit
+  %payload_0 = OpVariable %_ptr_RayPayloadKHR_Hit RayPayloadKHR
+         %40 = OpConstantComposite %Hit %float_1
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+%DummyCallablePayload = OpTypeStruct %uint
+%_ptr_CallableDataKHR_DummyCallablePayload = OpTypePointer CallableDataKHR %DummyCallablePayload
+       %data = OpVariable %_ptr_CallableDataKHR_DummyCallablePayload CallableDataKHR
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+      %int_1 = OpConstant %int 1
+%_ptr_IncomingRayPayloadKHR_DummyRayPayload = OpTypePointer IncomingRayPayloadKHR %DummyRayPayload
+  %payload_1 = OpVariable %_ptr_IncomingRayPayloadKHR_DummyRayPayload IncomingRayPayloadKHR
+     %follow = OpFunction %void DontInline %8
+        %ray = OpFunctionParameter %RayDesc
+         %10 = OpLabel
+         %11 = OpCompositeExtract %v3float %ray 0
+         %12 = OpCompositeExtract %float %ray 1
+         %13 = OpCompositeExtract %v3float %ray 2
+         %14 = OpCompositeExtract %float %ray 3
+         %18 = OpLoad %15 %scene
+               OpTraceRayKHR %18 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %11 %12 %13 %14 %payload
+               OpReturn
+               OpFunctionEnd
+      %start = OpFunction %void None %25
+         %26 = OpLabel
+         %33 = OpFunctionCall %void %follow %32
+         %34 = OpLoad %15 %scene
+               OpTraceRayKHR %34 %uint_0 %uint_255 %uint_1 %uint_0 %uint_1 %28 %float_0 %30 %float_100 %payload
+               OpTraceRayKHR %34 %uint_0 %uint_255 %uint_2 %uint_0 %uint_2 %28 %float_0 %30 %float_100 %payload
+               OpStore %payload_0 %40
+               OpTraceRayKHR %34 %uint_0 %uint_255 %uint_3 %uint_0 %uint_3 %28 %float_0 %30 %float_100 %payload_0
+         %42 = OpLoad %Hit %payload_0
+        %hit = OpCompositeExtract %float %42 0
+               OpExecuteCallableKHR %uint_4 %data
+         %55 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_0
+               OpStore %55 %hit
+               OpReturn
+               OpFunctionEnd
+        %sky = OpFunction %void None %25
+         %56 = OpLabel
+         %58 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
+               OpStore %58 %float_1
+               OpReturn
+               OpFunctionEnd

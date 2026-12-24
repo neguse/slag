@@ -1,0 +1,8 @@
+warning[E30506]: 'imports_with_endings.slang' names a file, but a module is meant
+ --> more_parts.slang:1:14
+  |
+1 | implementing "imports_with_endings.slang";
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write 'implementing imports_with_endings;'
+

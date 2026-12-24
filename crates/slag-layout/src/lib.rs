@@ -147,7 +147,7 @@ pub enum Shape {
     /// The counter of an append or consume buffer has the number after the one of the buffer, except on D3D, which has none.
     Buffer { elem: LayoutId },
     /// [`Layouts::pointee`] gives the layout behind it.
-    Pointer(TypeId),
+    Pointer(TypeId, Space),
     /// The vertices that a geometry shader writes. The type is that of one vertex.
     Stream { vertex: LayoutId },
 }
@@ -416,8 +416,8 @@ impl Layouts {
         builder.layout(ty, Origin::Same, set).id
     }
     /// The layout of what a pointer points to, which is the same wherever the pointer is.
-    pub fn pointee(&self, to: TypeId, origin: Origin) -> Option<LayoutId> {
-        let set = Family::of(self.options.platform.lang).pointee(&self.options);
+    pub fn pointee(&self, to: TypeId, space: Space, origin: Origin) -> Option<LayoutId> {
+        let set = Family::of(self.options.platform.lang).pointee(space, &self.options);
         self.cache.get(&(to, origin, set)).map(|m| m.id)
     }
     /// The bytes of something inside a Metal argument buffer, for hosts that write such buffers without an encoder.

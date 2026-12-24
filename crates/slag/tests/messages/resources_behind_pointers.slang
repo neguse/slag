@@ -1,5 +1,5 @@
 // targets: spirv metal
-// Memory has bytes only, so a pointer cannot lead to a texture, and data beside of one has no known place either.
+// Vulkan has only bytes behind a pointer. On Metal the numbers of the resources lie there, so all of this is allowed.
 struct Scene { Texture2D<float> picture; uint count; }
 struct Node { Node* next; Scene scene; }
 struct Holder { Node* first; uint count; }

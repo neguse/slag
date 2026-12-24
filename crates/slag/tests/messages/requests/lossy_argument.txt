@@ -1,0 +1,3 @@
+warning[E30081]: in the name 'sky<1.5>' of the entry point: this conversion from 'float' to 'int' may lose something
+help: write the generic arguments as they are meant
+

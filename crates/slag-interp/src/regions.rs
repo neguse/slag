@@ -8,13 +8,14 @@ use crate::host::Host;
 use crate::layout::Leaf;
 use crate::memory::{self, Pointer, Tag, leaf_offset};
 use crate::program::undefined;
-use slag_base::List;
+use slag_base::{List, Text};
 use slag_ir::GlobalId;
 
 /// The variables of the threads of a strand. The number of the strand is added.
 const STACKS: u32 = 0x4000_0000;
 const SHARED: u32 = 0x5000_0000;
 const TABLES: u32 = 0x5800_0000;
+const TEXTS: u32 = 0x5c00_0000;
 /// The objects of classes, one after the other.
 const HEAP: u32 = 0x6000_0000;
 /// The memory of a parameter. The number of the global is added.
@@ -46,6 +47,13 @@ impl Bytes {
         self.data.extend(other.data.iter().copied());
         self.defined.extend(other.defined.iter().copied());
     }
+    /// Appends a text and its end, and says where it starts.
+    pub fn push_text(&mut self, text: &str) -> u64 {
+        let at = self.data.len();
+        self.data.extend(text.bytes().chain([0]));
+        self.defined.resize(self.data.len(), true);
+        at as u64
+    }
     /// Writes the components of a value.
     pub fn put(&mut self, at: u64, leaves: &[Leaf], values: impl Iterator<Item = (u64, bool)>) {
         for (leaf, (value, defined)) in leaves.iter().zip(values) {
@@ -69,6 +77,8 @@ pub struct Regions {
     pub stacks: List<Bytes>,
     pub shared: Bytes,
     pub tables: Bytes,
+    /// The texts of the program, each with a zero byte behind it.
+    pub texts: Bytes,
     /// It only grows, because nothing says when an object is no longer needed.
     pub heap: Bytes,
 }
@@ -83,7 +93,10 @@ pub fn in_shared(at: u64) -> Pointer {
 pub fn in_tables(at: u64) -> Pointer {
     Pointer::device((TABLES as u64) << 32 | at)
 }
-
+/// The address of a text, which is also its value.
+pub fn in_texts(at: u64) -> u64 {
+    (TEXTS as u64) << 32 | at
+}
 pub fn in_heap(at: u64) -> Pointer {
     Pointer::device((HEAP as u64) << 32 | at)
 }
@@ -133,6 +146,7 @@ impl Regions {
             _ if p.tag != Tag::Device => None,
             SHARED => Some(&self.shared),
             TABLES => Some(&self.tables),
+            TEXTS => Some(&self.texts),
             HEAP => Some(&self.heap),
             n => self.stacks.get(n.checked_sub(STACKS)? as usize),
         }
@@ -161,6 +175,19 @@ impl Regions {
             Some(r) => Some((&mut r.data, split(p).1)),
             None => host.bytes_at_mut(p),
         }
+    }
+    /// The text that starts at an address. It is empty when there is nothing that can be read.
+    pub fn text(&self, host: &Host, address: u64) -> Text {
+        let mut out = Text::new();
+        if let Some((bytes, at)) = self.bytes_at(host, Pointer::device(address)) {
+            let from = usize::try_from(at).unwrap_or(usize::MAX);
+            let rest = bytes.get(from..).unwrap_or_default();
+            let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+            for part in rest[..end].utf8_chunks() {
+                out.push_str(part.valid());
+            }
+        }
+        out
     }
     /// Whether some component of a value was written. The host has given all of its own memory.
     pub fn is_defined(&self, p: Pointer, leaves: &[Leaf]) -> bool {

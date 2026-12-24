@@ -14,17 +14,11 @@ use slag_ir::*;
 
 /// Whether the source language has pointers of this type. The address of any other place is only a step in the IR.
 fn is_source(t: Type) -> bool {
-    matches!(t, Type::Ptr { space, .. } if matches!(space, Space::Device | Space::Shared))
+    matches!(t, Type::Ptr { space, .. } if space.is_device() || space == Space::Shared)
 }
 
 fn is_device(t: Type) -> bool {
-    matches!(
-        t,
-        Type::Ptr {
-            space: Space::Device,
-            ..
-        }
-    )
+    matches!(t, Type::Ptr { space, .. } if space.is_device())
 }
 
 /// Whether some function makes such a pointer, chooses one or keeps one. In all other programs the pass has nothing to do.

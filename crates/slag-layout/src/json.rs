@@ -766,11 +766,11 @@ impl Writer<'_> {
                 self.write_str("\"resultType\": ")?;
                 self.layout(*elem, stage)
             }
-            Shape::Pointer(to) => {
+            Shape::Pointer(to, space) => {
                 self.kind("pointer")?;
                 self.comma()?;
                 self.write_str("\"valueType\": ")?;
-                match r.layouts.pointee(*to, origin) {
+                match r.layouts.pointee(*to, *space, origin) {
                     Some(target) if self.is_new_struct(*to) && self.depth < 2 * MAX_DEPTH => {
                         self.layout(target, stage)
                     }

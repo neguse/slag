@@ -911,6 +911,8 @@ impl World {
         })
     }
     /// The function without parameters that gives the default of a parameter or the initial value of a variable.
+    ///
+    /// A default that uses `this` belongs to the same value as the function whose parameter it is for.
     pub fn value_function(&mut self, made: Made) -> Res<Sym> {
         let (owner, index, result) = match made {
             Made::Default(f, i) => {
@@ -925,10 +927,20 @@ impl World {
         }
         let g = self.generics(owner)?;
         let d = self.syms[owner];
+        let (mut this, mut this_type) = (None, TermId::ERROR);
+        if let Made::Default(f, i) = made
+            && self.default_reads_this(f, i)?
+        {
+            let sig = self.sig(f)?;
+            (this, this_type) = (self.sig_table[sig].this, self.sig_table[sig].this_type);
+        }
+        let alone = if this.is_none() { flag::STATIC } else { 0 };
         // It is no child of its owner, so that no name can mean it.
         let s = self.syms.push(SymData {
             kind: Kind::Func,
-            flags: d.flags & flag::LIBRARY | flag::MADE | flag::STATIC,
+            flags: d.flags & (flag::LIBRARY | flag::MUTATING | flag::BY_REF | flag::CONST_REF)
+                | flag::MADE
+                | alone,
             ..d
         });
         self.made.insert(s, made);
@@ -937,8 +949,8 @@ impl World {
             params: List::new(),
             result,
             throws: TermId::VOID,
-            this: None,
-            this_type: TermId::ERROR,
+            this,
+            this_type,
             variadic: false,
             gives_place: false,
             place_is_fixed: false,
@@ -1163,17 +1175,32 @@ impl World {
         Ok(())
     }
     /// Adds one interface, if the type is not known to conform to it.
+    ///
+    /// Of several claims the one with the shortest way through other interfaces counts, and of those the first one.
     fn add_promise(&mut self, at: usize, p: Promise, up: u32) {
+        // What an interface says about its associated types is no way through another interface.
+        let (terms, syms) = (&self.terms, &self.syms);
+        let steps = |mut w: TermId| {
+            let mut n = 0;
+            while let Term::Proj { witness, req, .. } = terms.get(w)
+                && syms[syms[req].parent].kind == Kind::Interface
+            {
+                (w, n) = (witness, n + 1);
+            }
+            n
+        };
         let facets = &mut self.open_facets[at].facets;
-        let mut known = facets.iter().filter(|f| f.proof.is_some());
-        if !known.any(|f| f.term == p.interface) {
-            facets.push(Facet {
+        let mut known = facets.iter_mut().filter(|f| f.term == p.interface);
+        match known.find_map(|f| f.proof.as_mut().map(|w| (w, f.up))) {
+            Some((w, old)) if old == up && steps(p.proof) < steps(*w) => *w = p.proof,
+            Some(_) => {}
+            None => facets.push(Facet {
                 scope: p.scope,
                 args: p.args,
                 term: p.interface,
                 proof: Some(p.proof),
                 up,
-            });
+            }),
         }
     }
     /// Adds an extension if it applies to the type.

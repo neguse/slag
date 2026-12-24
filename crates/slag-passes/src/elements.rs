@@ -82,7 +82,7 @@ pub fn check_pointers(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) {
 
 fn leads_to_resource(m: &Module<Mono>, t: Type) -> bool {
     match t {
-        Type::Ptr { to, space } => space == Space::Device && has_resource(&m.types, &m.structs, to),
+        Type::Ptr { to, space } => space.is_device() && has_resource(&m.types, &m.structs, to),
         _ => false,
     }
 }

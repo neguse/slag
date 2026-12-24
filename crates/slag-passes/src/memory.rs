@@ -79,7 +79,7 @@ struct Context<'a> {
     /// The type in memory of a type with a layout. It is `None` for what takes up no bytes.
     stored: Map<(TypeId, LayoutId), Option<TypeId>>,
     /// The layouts of what device pointers point to.
-    pointees: Map<TypeId, LayoutId>,
+    pointees: Map<(TypeId, Space), LayoutId>,
     /// The layouts of what is loaded from raw buffers and stored there.
     raw: Map<TypeId, LayoutId>,
     /// Types of values that change because a device pointer is in them.
@@ -103,12 +103,10 @@ impl Context<'_> {
         let mut wanted = List::new();
         let mut buffers = List::new();
         for (_, t) in m.types.iter() {
-            if let Type::Ptr {
-                to,
-                space: Space::Device,
-            } = t
+            if let Type::Ptr { to, space } = t
+                && space.is_device()
             {
-                pointees.push(to);
+                pointees.push((to, space));
             }
         }
         let platform = self.layouts.options.platform;
@@ -117,12 +115,16 @@ impl Context<'_> {
             Lang::Metal => Rules::C,
             _ => Rules::Scalar,
         };
-        for t in pointees {
-            let id = match self.layouts.pointee(t, Origin::Same) {
-                Some(id) => id,
-                None => self.layouts.of(m, t, of_pointers, self.diags),
+        for (t, space) in pointees {
+            let rules = match space.rules() {
+                Rules::Target => of_pointers,
+                named => named,
             };
-            self.pointees.insert(t, id);
+            let id = match self.layouts.pointee(t, space, Origin::Same) {
+                Some(id) => id,
+                None => self.layouts.of(m, t, rules, self.diags),
+            };
+            self.pointees.insert((t, space), id);
         }
         // The other rules are only for Khronos, but the one option for raw buffers holds everywhere.
         let of_raw = match platform.storage_rules {
@@ -414,10 +416,7 @@ impl Context<'_> {
                 })
             }
             Type::Struct(s) => return self.stored_struct(m, ty, s, at, End::Closed),
-            Type::Ptr {
-                to,
-                space: Space::Device,
-            } => Some(self.pointer(m, to, span)),
+            Type::Ptr { to, space } if space.is_device() => Some(self.pointer(m, to, space, span)),
             _ => Some(ty),
         };
         self.stored.insert((ty, at), new);
@@ -569,9 +568,9 @@ impl Context<'_> {
     ///
     /// The address of something without data can still be converted to one of data that follows it.
     /// A type without data has no form in memory, so such a pointer counts numbers.
-    fn pointer(&mut self, m: &mut Module<Mono>, to: TypeId, span: Span) -> TypeId {
+    fn pointer(&mut self, m: &mut Module<Mono>, to: TypeId, space: Space, span: Span) -> TypeId {
         let mut to = to;
-        let mut at = self.pointees[&to];
+        let mut at = self.pointees[&(to, space)];
         while let (true, Type::RuntimeArray { elem, .. }) = (self.hides_open(), m.types.get(to)) {
             let Some((inner, _)) = self.element(at) else {
                 break;
@@ -592,16 +591,8 @@ impl Context<'_> {
     fn signatures(&mut self, m: &mut Module<Mono>) {
         // Types that are added on the way describe memory or are results of this.
         let old: List<TypeId> = m.types.iter().map(|(id, _)| id).collect();
-        let pointers = m.types.iter().any(|(_, t)| {
-            matches!(
-                t,
-                Type::Ptr {
-                    space: Space::Device,
-                    ..
-                }
-            )
-        });
-        if !pointers {
+        let is_pointer = |t| matches!(t, Type::Ptr { space, .. } if space.is_device());
+        if !m.types.iter().any(|(_, t)| is_pointer(t)) {
             return;
         }
         let in_memory: Set<TypeId> = self.stored.values().filter_map(|t| *t).collect();
@@ -623,10 +614,7 @@ impl Context<'_> {
             return t;
         }
         let new = match m.types.get(ty) {
-            Type::Ptr {
-                to,
-                space: Space::Device,
-            } => self.pointer(m, to, Span::NONE),
+            Type::Ptr { to, space } if space.is_device() => self.pointer(m, to, space, Span::NONE),
             Type::Ptr {
                 to,
                 space: space @ (Space::Local | Space::Private | Space::Shared),
@@ -1646,14 +1634,7 @@ impl Rewrite<'_, '_, '_> {
         }
         // A device pointer is a value that can come from anywhere. A constant one leads nowhere, and is still used like others.
         let ty = type_of(self.t, c.src, v);
-        let Type::Ptr {
-            to,
-            space: Space::Device,
-        } = self.t.types.get(ty)
-        else {
-            return None;
-        };
-        let layout = self.c.pointees[&to];
+        let (to, layout) = self.pointee(ty)?;
         Some(Place {
             ptr: c.val(v, self),
             space: Space::Device,
@@ -1669,14 +1650,44 @@ impl Rewrite<'_, '_, '_> {
     /// That is something without data, or an array without a length that the target cannot describe there.
     fn is_empty(&mut self, c: C, v: Val) -> bool {
         let ty = type_of(self.t, c.src, v);
-        let Type::Ptr {
-            to,
-            space: Space::Device,
-        } = self.t.types.get(ty)
-        else {
-            return false;
+        let pointee = self.pointee(ty);
+        pointee.is_some_and(|(to, layout)| self.stored(to, layout).is_none())
+    }
+    /// What a device pointer of the source points to, with its layout.
+    fn pointee(&self, pointer: TypeId) -> Option<(TypeId, LayoutId)> {
+        match self.t.types.get(pointer) {
+            Type::Ptr { to, space } if space.is_device() => {
+                Some((to, self.c.pointees[&(to, space)]))
+            }
+            _ => None,
+        }
+    }
+    /// The distance of numbers or vectors behind such a pointer, if its rules put gaps between them. The type in memory does not know those.
+    fn far(&self, pointer: TypeId) -> Option<u32> {
+        let (to, layout) = self.pointee(pointer)?;
+        let own = match self.t.types.get(self.stored(to, layout)?) {
+            Type::Scalar(s) => s.bits().max(8) / 8,
+            Type::Vector(s, n) => s.bits().max(8) / 8 * n as u32,
+            _ => return None,
         };
-        self.stored(to, self.c.pointees[&to]).is_none()
+        let names_rules =
+            |t| matches!(t, Type::Ptr { space, .. } if space.rules() != Rules::Target);
+        let is_named = names_rules(self.t.types.get(pointer));
+        self.c.stride(layout).filter(|&s| is_named && s != own)
+    }
+    /// Moves a pointer by some elements. `ty` is its type in the source.
+    fn step_over(&mut self, c: C, at: Val, by: Val, ty: TypeId) -> Val {
+        let to = self.ty(ty);
+        let Some(stride) = self.far(ty) else {
+            return self.emit(c, Op::PtrOffset, 0, &[at, by], to);
+        };
+        let long = self.t.types.scalar(Scalar::U64);
+        let start = self.emit(c, Op::PtrToInt, 0, &[at], long);
+        let by = self.emit(c, Op::Cast, 0, &[by], long);
+        let stride = Val::constant(self.t.consts.add(Const::Scalar(Scalar::U64, stride as u64)));
+        let far = self.emit(c, Op::Mul, 0, &[by, stride], long);
+        let at = self.emit(c, Op::Add, 0, &[start, far], long);
+        self.emit(c, Op::IntToPtr, 0, &[at], to)
     }
     /// Rewrites an instruction on such a pointer. Everything in it is at its address, because nothing before it has a size.
     fn nothing(&mut self, c: C, i: &Inst, args: &[Val]) -> bool {
@@ -1696,8 +1707,7 @@ impl Rewrite<'_, '_, '_> {
                     // What follows such an array can be reached through it.
                     Op::ElemPtr if !self.is_empty(c, Val::value(v)) => {
                         let k = c.val(args[1], self);
-                        let ty = self.ty(c.src.values[v]);
-                        self.emit(c, Op::PtrOffset, 0, &[at, k], ty)
+                        self.step_over(c, at, k, c.src.values[v])
                     }
                     _ => at,
                 }
@@ -1825,6 +1835,16 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             return true;
         }
         match i.op {
+            Op::PtrOffset => {
+                let v = result.expect("an address is a result");
+                let ty = c.src.values[v];
+                if self.far(ty).is_none() {
+                    return false;
+                }
+                let (at, by) = (c.val(args[0], self), c.val(args[1], self));
+                let new = self.step_over(c, at, by, ty);
+                c.map(v, new);
+            }
             Op::Load | Op::ElemPtr if self.handle(args[0]).is_some_and(|g| self.is_handle(g)) => {
                 let g = self.handle(args[0]).expect("the guard has found it");
                 let v = result.expect("a load has a result");

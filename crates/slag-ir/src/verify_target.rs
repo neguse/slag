@@ -452,9 +452,8 @@ impl Checker<'_> {
             if matches!(i.op, Op::TexSample | Op::TexGather)
                 && let Some(Type::Sampler { compare }) = args.get(1).map(|&t| self.m.ty(t))
             {
-                // Only SPIR-V has one type for all samplers.
-                let ok = compare == Sample::from_bits(i.data).compare
-                    || self.platform.lang == Lang::Spirv;
+                let has_one_type = matches!(self.platform.lang, Lang::Spirv | Lang::Metal);
+                let ok = has_one_type || compare == Sample::from_bits(i.data).compare;
                 self.check(ok, || text!("^{} has a sampler of the other kind", id.0));
             }
             for v in i.results.iter() {

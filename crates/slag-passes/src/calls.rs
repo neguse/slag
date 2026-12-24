@@ -221,7 +221,26 @@ fn copy_arguments_in<P: Expanded>(
 
 /// Whether a parameter of this type leads to memory that a function cannot reach through a value.
 fn is_way(types: &Types, ty: TypeId) -> bool {
-    matches!(types.get(ty), Type::Ptr { space, .. } if space != Space::Device)
+    matches!(types.get(ty), Type::Ptr { space, .. } if !space.is_device())
+}
+
+/// Whether values of the type have any content.
+pub fn has_data<P: Expanded>(m: &Module<P>, ty: TypeId) -> bool {
+    match m.types.get(ty) {
+        Type::Struct(s) => m.structs[s].fields.iter().any(|f| has_data(m, f.ty)),
+        Type::Array { elem, len, .. } => len != 0 && has_data(m, elem),
+        Type::LateArray { elem, .. } => has_data(m, elem),
+        _ => true,
+    }
+}
+
+/// Whether a function has to know what a pointer that it gets leads to.
+///
+/// Nothing can be read or written through the address of an empty value, so such a one is no reason against `[noinline]`.
+fn follows<P: Expanded>(m: &Module<P>, f: FuncId, ty: TypeId) -> bool {
+    is_way(&m.types, ty)
+        && (m.funcs[f].inline != Inline::Never
+            || !matches!(m.types.get(ty), Type::Ptr { to, .. } if !has_data(m, to)))
 }
 
 /// Whether a function gives the caller a place, such as a `ref` accessor that gives a part of `this`.
@@ -258,7 +277,7 @@ fn partial_arguments<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Table<Func
             let g = FuncId(b.insts[i].data);
             let params = &m.funcs[g].body;
             for (k, (p, &a)) in params.params().iter().zip(b.args(i)).enumerate() {
-                if is_way(&m.types, params.values[p]) && is_part(b, &defs, &all[f], a) {
+                if follows(m, g, params.values[p]) && is_part(b, &defs, &all[f], a) {
                     all[g][k] = true;
                 }
             }
@@ -304,7 +323,7 @@ pub fn inline<P: Expanded>(
             let params = &m.funcs[g].body;
             let mut pointers = params.params().iter().zip(b.args(i));
             let pointers = pointers.any(|(p, &a)| {
-                is_way(&m.types, params.values[p]) && is_part(b, &defs, &partial[f], a)
+                follows(m, g, params.values[p]) && is_part(b, &defs, &partial[f], a)
             });
             here[i] = wanted[g] || pointers;
             any |= here[i];

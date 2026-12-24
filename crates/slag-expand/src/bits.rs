@@ -51,11 +51,6 @@ impl Leaves {
     }
 }
 
-/// The size of what has no bits, inside of a box.
-fn inside(t: Type) -> Option<(u64, u64)> {
-    is_handle(t).then_some((0, 1))
-}
-
 /// How the numbers of a matrix follow each other, and what happens to resources.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Order {
@@ -116,10 +111,8 @@ impl Replace<'_> {
             // Nothing will come of this program, and the reason can be that a value is too large to be copied.
             return Val::constant(self.x.module.consts.add(Const::Undef(to)));
         }
-        let is_pointer = |t| {
-            let space = Space::Device;
-            matches!(self.x.module.types.get(t), Type::Ptr { space: s, .. } if s == space)
-        };
+        let is_pointer =
+            |t| matches!(self.x.module.types.get(t), Type::Ptr { space, .. } if space.is_device());
         if is_pointer(from) && is_pointer(to) {
             return c.out.val(Op::PtrCast, 0, &[v], to);
         }
@@ -266,7 +259,7 @@ impl Replace<'_> {
         let r = self.x.finish_structs(self.w);
         self.caught(r)?;
         match order {
-            Order::Box => self.x.extent_with(t, &inside, known),
+            Order::Box => self.x.extent_with(t, &|t| self.x.inside(t), known),
             _ => self.x.extent_with(t, &|_| None, known),
         }
     }
@@ -341,11 +334,11 @@ impl Replace<'_> {
         order: Order,
         out: &mut Leaves,
     ) -> Option<()> {
-        if order == Order::Box && is_handle(self.x.module.types.get(t)) {
+        if order == Order::Box && self.x.is_opaque(self.x.module.types.get(t)) {
             out.handles.push((t, v));
             return (out.handles.len() <= MAX_LEAVES).then_some(());
         }
-        if let Type::Ptr { .. } = self.x.module.types.get(t) {
+        if self.x.is_address(self.x.module.types.get(t)) {
             let number = self.x.module.types.scalar(Scalar::U64);
             let v = c.out.val(Op::PtrToInt, 0, &[v], number);
             return self.spread(c, v, number, at, order, out);
@@ -401,7 +394,7 @@ impl Replace<'_> {
         order: Order,
         leaves: &mut Leaves,
     ) -> Option<Val> {
-        if order == Order::Box && is_handle(self.x.module.types.get(t)) {
+        if order == Order::Box && self.x.is_opaque(self.x.module.types.get(t)) {
             leaves.count()?;
             let before = leaves.placed.iter().filter(|p| **p == t).count();
             leaves.placed.push(t);
@@ -410,7 +403,7 @@ impl Replace<'_> {
             let none = || Val::constant(self.x.module.consts.add(Const::Undef(t)));
             return Some(same.nth(before).map_or_else(none, |(_, v)| *v));
         }
-        if let Type::Ptr { .. } = self.x.module.types.get(t) {
+        if self.x.is_address(self.x.module.types.get(t)) {
             leaves.count()?;
             let v = self.gather_number(c, Scalar::U64, at, &leaves.numbers);
             return Some(c.out.val(Op::IntToPtr, 0, &[v], t));
@@ -519,10 +512,23 @@ impl Expansion {
     }
     /// The same for a value inside of a box, where resources take up no bits.
     pub(crate) fn extent_inside(&self, t: TypeId) -> Option<(u64, u64)> {
-        self.extent_with(t, &inside, &mut Sizes::new())
+        self.extent_with(t, &|t| self.inside(t), &mut Sizes::new())
+    }
+    /// The size of what has no bits, inside of a box.
+    fn inside(&self, t: Type) -> Option<(u64, u64)> {
+        self.is_opaque(t).then_some((0, 1))
+    }
+    fn is_opaque(&self, t: Type) -> bool {
+        is_handle(t) && !self.is_address(t)
+    }
+    /// Whether the bits of a value are an address.
+    fn is_address(&self, t: Type) -> bool {
+        matches!(t, Type::Ptr { .. }) || t == Type::String && self.has_text_addresses
     }
     pub(crate) fn holds_handle(&self, t: TypeId) -> bool {
-        contains(&self.module.types, &self.module.structs, t, is_handle)
+        contains(&self.module.types, &self.module.structs, t, |t| {
+            self.is_opaque(t)
+        })
     }
     /// The types of the resources inside of a value, in their order. Stops after [`MAX_LEAVES`].
     pub(crate) fn handles_in(&self, t: TypeId, out: &mut List<TypeId>) {
@@ -576,7 +582,7 @@ impl Expansion {
                 (size_of(scalar), size_of(scalar)),
                 rows as u64 * cols as u64,
             ),
-            Type::Ptr { .. } => Some((8, 8)),
+            t if self.is_address(t) => Some((8, 8)),
             Type::Array { elem, len, .. } => {
                 let e = self.extent_with(elem, other, known)?;
                 repeated(e, len as u64)

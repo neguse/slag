@@ -9,6 +9,7 @@
 use crate::Expansion;
 use crate::bits::{MAX_LEAVES, Order};
 use crate::func::{Copying, Replace};
+use crate::places::Steps;
 use slag_base::{Diag, List, Map, Name, Set, Span, text};
 use slag_ir::*;
 use slag_sema::{GenericsId, Kind, Res, World, flag};
@@ -80,26 +81,40 @@ struct Bits {
 
 /// An operand of an instruction that depends on types which are only known at run time.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Input {
+pub(crate) enum Input {
     Const(TermId),
+    /// The next of the values that the function gets.
     Value(TermId, TypeId),
+    /// The result of an earlier instruction of the choice.
+    Step(u32),
 }
 
-/// An instruction that means something else for each type.
+/// One of the instructions of a choice.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Step {
+    pub op: Op,
+    pub data: u32,
+    pub inputs: List<Input>,
+    pub result: Option<TermId>,
+}
+
+/// An instruction that means something else for each type, after the steps to the part of a value that it works on.
 /// The types that it depends on have the numbers from 0 on, so that equal instructions of different functions are one.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Choice {
-    op: Op,
-    data: u32,
-    inputs: List<Input>,
-    result: Option<TermId>,
+    steps: List<Step>,
+    last: Step,
     pub interfaces: List<TermId>,
 }
 
 impl Choice {
+    /// The function that is called, with the types that the choice is about still open.
+    pub fn callee(&self) -> Option<TermId> {
+        (self.last.op == Op::Call).then_some(TermId(self.last.data))
+    }
     /// The arguments for the parameters that the called method has itself.
     pub fn own_args(&self, w: &World) -> List<TermId> {
-        match (self.op, w.terms.get(TermId(self.data))) {
+        match (self.last.op, w.terms.get(TermId(self.last.data))) {
             (Op::Call, Term::Proj { args, .. }) => List::from(w.terms.list(args)),
             _ => List::new(),
         }
@@ -391,7 +406,7 @@ impl Expansion {
 
 /// Gives the opened types of a term numbers from 0 on.
 #[derive(Default)]
-struct Numbers {
+pub(crate) struct Numbers {
     ids: List<u32>,
     interfaces: List<TermId>,
 }
@@ -426,7 +441,7 @@ fn chosen(w: &mut World, t: TermId, with: &[(TermId, TermId)]) -> Res<TermId> {
 impl Replace<'_> {
     /// Handles an instruction that has to do with values of interface types. `false` leaves it to the others.
     pub(crate) fn dynamic(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
-        if self.without_box(c, id) {
+        if self.on_place(c, id) || self.without_box(c, id) {
             return true;
         }
         let i = c.src.insts[id];
@@ -628,17 +643,16 @@ impl Replace<'_> {
         }
     }
     /// Replaces an instruction by a call of a function that chooses what it means.
-    fn choose(&mut self, c: &mut Copying<'_>, id: InstId) {
+    pub(crate) fn choose(&mut self, c: &mut Copying<'_>, id: InstId) {
         let i = c.src.insts[id];
         let args = List::from(c.src.args(id));
         let result = i.results.first().map(|r| self.fill(c.src.values[r]));
         let is_address = |t: TermId| matches!(self.w.terms.get(t), Term::Mode { .. });
-        if i.results.len() > 1 || result.is_some_and(is_address) {
-            self.x.unsupported(
-                self.w,
-                "the address of a part of a value whose type is only known at run time",
-            );
-            self.give_nothing(c, id);
+        if result.is_some_and(is_address) {
+            match i.op {
+                Op::FieldPtr | Op::ElemPtr | Op::Call => self.wait(c, id),
+                _ => self.no_place(c, Some(id)),
+            }
             return;
         }
         match self.choose_between(c, i.op, i.data, &args, result) {
@@ -655,18 +669,8 @@ impl Replace<'_> {
         result: Option<TermId>,
     ) -> Option<Val> {
         let mut numbers = Numbers::default();
-        let (mut inputs, mut vals) = (List::new(), List::new());
-        for &a in args {
-            inputs.push(match a.operand::<TermId>() {
-                Operand::Const(t) => Input::Const(self.numbered(&mut numbers, t)?),
-                Operand::Value(v) => {
-                    let new = c.val(a, self);
-                    vals.push(new);
-                    let ty = self.val_type(c, new);
-                    Input::Value(self.numbered(&mut numbers, c.src.values[v])?, ty)
-                }
-            });
-        }
+        let mut steps = Steps::default();
+        let inputs = self.inputs(c, args, &mut steps, &mut numbers)?;
         let data = match op {
             Op::Call | Op::MakeDyn | Op::IsDyn => self.numbered(&mut numbers, TermId(data))?.0,
             _ => data,
@@ -684,7 +688,8 @@ impl Replace<'_> {
             None => None,
         };
         let mut all = List::new();
-        if op == Op::Call && numbers.ids.iter().any(|id| self.unset.contains_key(id)) {
+        let calls = op == Op::Call || steps.list.iter().any(|s| s.op == Op::Call);
+        if calls && numbers.ids.iter().any(|id| self.unset.contains_key(id)) {
             self.w.diags.push(
                 Diag::error(
                     50101,
@@ -705,13 +710,16 @@ impl Replace<'_> {
             };
             all.push(self.number_in(c, b));
         }
-        all.extend(vals);
+        all.extend(steps.vals);
         let params: List<TypeId> = all.iter().map(|&v| self.val_type(c, v)).collect();
         let work = Work::Choose(Choice {
-            op,
-            data,
-            inputs,
-            result,
+            steps: steps.list,
+            last: Step {
+                op,
+                data,
+                inputs,
+                result,
+            },
             interfaces: numbers.interfaces,
         });
         let name = match name {
@@ -733,7 +741,7 @@ impl Replace<'_> {
             false => c.out.result(new, 0),
         })
     }
-    fn numbered(&mut self, numbers: &mut Numbers, t: TermId) -> Option<TermId> {
+    pub(crate) fn numbered(&mut self, numbers: &mut Numbers, t: TermId) -> Option<TermId> {
         let t = self.fill(t);
         let r = numbers.replace(self.w, t);
         self.caught(r)
@@ -1366,7 +1374,7 @@ impl Expansion {
                 // Writes the error, if there are too many.
                 let few = r.x.choices(r.w, &choice.interfaces);
                 let few = r.caught(few).is_some_and(|all| all.len() <= MAX_CHOICES);
-                let to = choice.result.is_some().then_some(to);
+                let to = choice.last.result.is_some().then_some(to);
                 match few {
                     true => {
                         let (out, v) = r.cases(c.out, choice, &mut List::new(), to);
@@ -1445,7 +1453,7 @@ impl Replace<'_> {
         let v = to.map(|_| out.result(i, 0));
         (out, v)
     }
-    /// Appends the instruction as it is for the chosen types.
+    /// Appends the instructions as they are for the chosen types.
     fn one_case(
         &mut self,
         out: Builder<Mono>,
@@ -1457,29 +1465,33 @@ impl Replace<'_> {
             let t = chosen(r.w, t, with);
             r.caught(t).unwrap_or(TermId::ERROR)
         };
-        let (mut types, mut args) = (List::new(), List::new());
-        for i in &choice.inputs {
-            args.push(match *i {
-                Input::Const(t) => Err(known(self, t)),
-                Input::Value(t, _) => {
-                    types.push(known(self, t));
-                    Ok(types.len() - 1)
-                }
-            });
+        let steps = || choice.steps.iter().chain([&choice.last]);
+        let mut types = List::new();
+        for i in steps().flat_map(|s| &s.inputs) {
+            if let &Input::Value(t, _) = i {
+                types.push(known(self, t));
+            }
         }
-        let data = match choice.op {
-            Op::Call | Op::MakeDyn | Op::IsDyn => known(self, TermId(choice.data)).0,
-            _ => choice.data,
-        };
-        let result = choice.result.map(|t| known(self, t));
-        let results: List<TermId> = result.into_iter().collect();
         let mut b = Builder::<Generic>::new(&types);
         b.loc = out.loc;
-        let args: List<Val> = args
-            .into_iter()
-            .map(|a| a.map_or_else(Val::constant, |n| b.param(n)))
-            .collect();
-        let id = b.emit(choice.op, data, &args, &results);
+        let (mut ids, mut params) = (List::new(), 0..);
+        for s in steps() {
+            let mut args = List::new();
+            for i in &s.inputs {
+                args.push(match *i {
+                    Input::Const(t) => Val::constant(known(self, t)),
+                    Input::Value(..) => b.param(params.next().unwrap_or(0)),
+                    Input::Step(n) => b.result(ids[n as usize], 0),
+                });
+            }
+            let data = match s.op {
+                Op::Call | Op::MakeDyn | Op::IsDyn => known(self, TermId(s.data)).0,
+                _ => s.data,
+            };
+            let results: List<TermId> = s.result.iter().map(|&t| known(self, t)).collect();
+            ids.push(b.emit(s.op, data, &args, &results));
+        }
+        let result = choice.last.result.map(|t| known(self, t));
         let src = b.finish();
 
         let mut c = Copier::new(&src, out);
@@ -1507,15 +1519,18 @@ impl Replace<'_> {
             };
             c.map(src.params().at(n), v);
         }
-        if !self.inst(&mut c, id) {
-            c.copy(id, self);
+        for &id in &ids {
+            if !self.inst(&mut c, id) {
+                c.copy(id, self);
+            }
         }
         for (given, to, own, inner, wanted) in back {
             let new = c.out.val(Op::Load, 0, &[own], wanted);
             let new = self.pack(&mut c, new, inner, to);
             c.out.emit(Op::Store, 0, &[given, new], &[]);
         }
-        let v = match (src.result(id), result, to) {
+        let last = ids.last().and_then(|&id| src.result(id));
+        let v = match (last, result, to) {
             (Some(r), Some(t), Some(to)) => {
                 let v = c.val(Val::value(r), self);
                 Some(self.pack(&mut c, v, t, to))

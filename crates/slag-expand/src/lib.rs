@@ -29,6 +29,7 @@ mod lanes;
 mod late;
 mod nodes;
 mod packs;
+mod places;
 mod pointers;
 mod setup;
 mod sites;
@@ -138,6 +139,12 @@ pub struct Expansion {
     has_unknown_function: bool,
     /// A type with dimensions that cannot be calculated has been reported.
     has_bad_shape: bool,
+    /// Whether some vector with one element has something else than a number in it.
+    has_singles: bool,
+    /// Whether a text is the address of its bytes, which is only so on a CPU.
+    has_text_addresses: bool,
+    /// Whether there is a vector without components, which has become an array without elements.
+    has_no_vectors: bool,
     types: Map<TermId, TypeId>,
     structs: Map<TermId, StructId>,
     open_structs: List<types::OpenStruct>,
@@ -215,6 +222,9 @@ impl Expansion {
             owner: None,
             has_unknown_function: false,
             has_bad_shape: false,
+            has_singles: false,
+            has_text_addresses: false,
+            has_no_vectors: false,
             types: Map::new(),
             structs: Map::new(),
             open_structs: List::new(),

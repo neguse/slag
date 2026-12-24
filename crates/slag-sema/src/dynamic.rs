@@ -218,27 +218,6 @@ impl Fx<'_> {
         Ok(false)
     }
 
-    /// The first type argument of a call that is only known when the program runs, and of which the function asks nothing.
-    ///
-    /// Without a constraint there is no interface through which the function could use such a value.
-    pub(crate) fn unbound_argument(&mut self, func: Sym, args: ListId) -> Res<Option<TermId>> {
-        if self.w.has(func, flag::LIBRARY) {
-            return Ok(None);
-        }
-        let g = self.w.generics(func)?;
-        let g = &self.w.generics_table[g];
-        let is_asked = |i: usize| {
-            let me = Term::Param(i as u32);
-            let mut proofs = g.params.iter().filter(|p| p.kind.is_proof());
-            proofs.any(|p| self.w.terms.get(p.subject) == me)
-        };
-        let own = self.w.terms.list(args).iter().enumerate();
-        let found = own.skip(g.outer as usize).find(|&(i, &t)| {
-            let kind = g.params.get(i).map(|p| p.kind);
-            kind == Some(ParamKind::Type) && self.w.terms.has_opened(t) && !is_asked(i)
-        });
-        Ok(found.map(|(_, &t)| t))
-    }
     /// Whether a type is an interface whose values would conform to another one, although the interface itself does not.
     pub(crate) fn is_box_of(&mut self, t: TermId, wanted: TermId) -> Res<bool> {
         let Term::Dyn(interface) = self.w.terms.get(t) else {
@@ -252,16 +231,8 @@ impl Fx<'_> {
         Ok(self.w.find_proof(self.cx, inside, wanted)?.is_some())
     }
     pub(crate) fn not_static(&mut self, func: Sym, t: TermId, span: Span) {
-        let (name, t) = (text!("{}", self.w.sym_name(func)), self.show(t));
-        self.report(
-            Diag::error(
-                33180,
-                span,
-                text!("'{name}' needs a type that is known while compiling, but '{t}' depends on a value of an interface"),
-            )
-            .help("give the type parameter an interface as its constraint, and let the argument say what it is")
-            .token(self.token_of(span)),
-        );
+        let d = self.w.not_static(func, t, span);
+        self.report(d.token(self.token_of(span)));
     }
     /// `value is wanted`
     pub(crate) fn value_is(&mut self, v: NodeId, wanted: TermId, span: Span) -> Res<NodeId> {
@@ -402,5 +373,40 @@ impl Fx<'_> {
         }
         let same = self.w.terms.calc(Calc::Same, TermId::BOOL, &[a, b]);
         Ok(self.constant_node(same, TermId::BOOL, span))
+    }
+}
+
+impl World {
+    /// The first type argument of a call that is only known when the program runs, and of which the function asks nothing.
+    ///
+    /// Without a constraint there is no interface through which the function could use such a value.
+    /// Only code that is used has to follow this rule, so it is the later stages that ask.
+    pub fn unbound_argument(&mut self, func: Sym, args: ListId) -> Res<Option<TermId>> {
+        let is_open = |&t: &TermId| self.terms.has_opened(t);
+        if !self.terms.list(args).iter().any(is_open) || self.has(func, flag::LIBRARY) {
+            return Ok(None);
+        }
+        let g = self.generics(func)?;
+        let g = &self.generics_table[g];
+        let is_asked = |i: usize| {
+            let me = Term::Param(i as u32);
+            let mut proofs = g.params.iter().filter(|p| p.kind.is_proof());
+            proofs.any(|p| self.terms.get(p.subject) == me)
+        };
+        let own = self.terms.list(args).iter().enumerate();
+        let found = own.skip(g.outer as usize).find(|&(i, &t)| {
+            let kind = g.params.get(i).map(|p| p.kind);
+            kind == Some(ParamKind::Type) && self.terms.has_opened(t) && !is_asked(i)
+        });
+        Ok(found.map(|(_, &t)| t))
+    }
+    pub fn not_static(&mut self, func: Sym, t: TermId, span: Span) -> Diag {
+        let (name, t) = (text!("{}", self.sym_name(func)), self.show(t));
+        Diag::error(
+            33180,
+            span,
+            text!("'{name}' needs a type that is known while compiling, but '{t}' depends on a value of an interface"),
+        )
+        .help("give the type parameter an interface as its constraint, and let the argument say what it is")
     }
 }

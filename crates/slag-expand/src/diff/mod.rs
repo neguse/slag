@@ -323,7 +323,7 @@ impl<'a> Env<'a> {
             _ => None,
         };
         if let Some(by) = custom {
-            return self.closed(by);
+            return given::whole(self, how, func, by);
         }
         Ok(match how {
             Derived::Forward => forward::transform(self, func)?.map(Shared::new),

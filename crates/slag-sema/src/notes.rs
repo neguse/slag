@@ -578,7 +578,7 @@ impl Fx<'_> {
     }
     fn add_declared(&mut self, s: Sym, out: &mut List<Item>) -> Res<()> {
         let mut scopes = List::from([s]);
-        scopes.extend(self.w.opened_by(s)?);
+        scopes.extend(self.w.opened_through(s)?);
         scopes.extend(self.w.continued(s));
         for s in scopes {
             let module = self.w.module_of(s);

@@ -15,7 +15,7 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     let layouts = slag_layout::assign(&mut m, &platform, names, &mut diags);
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
     if !lang.is_khronos() {
-        pairs::separate(&mut m, names);
+        pairs::separate(&mut m, lang, names);
     }
     calls::copy_arguments(&mut m);
     let has_made = asm::makes_resources(&m, &order);

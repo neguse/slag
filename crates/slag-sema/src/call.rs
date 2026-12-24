@@ -1040,9 +1040,6 @@ impl Fx<'_> {
         if self.is_bad_shape(result, span) {
             return Ok(self.error_node(span));
         }
-        if let Some(t) = self.unbound_argument(c.sym, a.args)? {
-            self.not_static(c.sym, t, span);
-        }
         let mut all = List::new();
         if this.is_some()
             && let Some(n) = c.this

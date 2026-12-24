@@ -1166,6 +1166,23 @@ impl World {
         }
         Ok(self.opened.get(&s).cloned().flatten().unwrap_or_default())
     }
+    /// The same with the namespaces that those open in turn. What a module opens is for itself alone.
+    pub fn opened_through(&mut self, s: Sym) -> Res<List<Sym>> {
+        let mut out = self.opened_by(s)?;
+        let mut at = 0;
+        while let Some(&ns) = out.get(at) {
+            at += 1;
+            if self.kind(ns) != Kind::Namespace {
+                continue;
+            }
+            for inner in self.opened_by(ns)? {
+                if inner != s && !out.contains(&inner) {
+                    out.push(inner);
+                }
+            }
+        }
+        Ok(out)
+    }
     fn open(&mut self, s: Sym, usings: &[(UnitId, slag_syntax::DeclId)]) -> Res<()> {
         for &(unit, d) in usings {
             let mut fx = Fx::for_scope(self, unit, s);

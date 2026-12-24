@@ -5,7 +5,7 @@
 
 use crate::CodeTarget;
 use slag_interp::Memory;
-use slag_ir::{Lang, Need, Platform, Rules};
+use slag_ir::{Lang, Need, Platform, Rules, Space};
 use slag_layout::rules::Family;
 
 impl CodeTarget {
@@ -36,7 +36,7 @@ impl CodeTarget {
         Memory {
             constants: family.constant(Rules::Target, &self.layout).rules(),
             elements: family.structured(Rules::Target, &self.layout).rules(),
-            pointees: family.pointee(&self.layout).rules(),
+            pointees: family.pointee(Space::Device, &self.layout).rules(),
             ..usual
         }
     }

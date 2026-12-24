@@ -1,0 +1,123 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 72
+; Schema: 0
+               OpCapability Shader
+               OpCapability ImageQuery
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %shade "shade" %at %entryPointParam_shade
+               OpExecutionMode %shade OriginUpperLeft
+               OpSource Slang 1
+               OpName %_Texture_GetDimensions "_Texture.GetDimensions"
+               OpName %mipLevel "mipLevel"
+               OpName %width "width"
+               OpName %height "height"
+               OpName %numberOfLevels "numberOfLevels"
+               OpName %shadows "shadows"
+               OpName %size "size"
+               OpName %shade "shade"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %depths "depths"
+               OpName %comparing "comparing"
+               OpName %compared "compared"
+               OpName %both "both"
+               OpName %together "together"
+               OpName %plain "plain"
+               OpName %level "level"
+               OpName %width_0 "width"
+               OpName %height_0 "height"
+               OpName %levels "levels"
+               OpName %entryPointParam_shade "entryPointParam_shade"
+               OpDecorate %shadows Binding 1
+               OpDecorate %shadows DescriptorSet 0
+               OpDecorate %at Location 0
+               OpDecorate %depths Binding 0
+               OpDecorate %depths DescriptorSet 0
+               OpDecorate %comparing Binding 4
+               OpDecorate %comparing DescriptorSet 0
+               OpDecorate %both Binding 2
+               OpDecorate %both DescriptorSet 0
+               OpDecorate %plain Binding 3
+               OpDecorate %plain DescriptorSet 0
+               OpDecorate %entryPointParam_shade Location 0
+       %void = OpTypeVoid
+       %uint = OpTypeInt 32 0
+%_ptr_Function_uint = OpTypePointer Function %uint
+          %6 = OpTypeFunction %void %uint %_ptr_Function_uint %_ptr_Function_uint %_ptr_Function_uint
+      %float = OpTypeFloat 32
+         %13 = OpTypeImage %float 2D 1 0 0 1 Unknown
+%_ptr_UniformConstant_13 = OpTypePointer UniformConstant %13
+    %shadows = OpVariable %_ptr_UniformConstant_13 UniformConstant
+     %v2uint = OpTypeVector %uint 2
+         %22 = OpTypeFunction %void
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+         %at = OpVariable %_ptr_Input_v3float Input
+    %v2float = OpTypeVector %float 2
+         %31 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_31 = OpTypePointer UniformConstant %31
+     %depths = OpVariable %_ptr_UniformConstant_31 UniformConstant
+         %35 = OpTypeSampler
+%_ptr_UniformConstant_35 = OpTypePointer UniformConstant %35
+  %comparing = OpVariable %_ptr_UniformConstant_35 UniformConstant
+         %39 = OpTypeSampledImage %31
+         %45 = OpTypeSampledImage %13
+%_ptr_UniformConstant_45 = OpTypePointer UniformConstant %45
+       %both = OpVariable %_ptr_UniformConstant_45 UniformConstant
+      %plain = OpVariable %_ptr_UniformConstant_35 UniformConstant
+     %uint_0 = OpConstant %uint 0
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
+%_Texture_GetDimensions = OpFunction %void None %6
+   %mipLevel = OpFunctionParameter %uint
+      %width = OpFunctionParameter %_ptr_Function_uint
+     %height = OpFunctionParameter %_ptr_Function_uint
+%numberOfLevels = OpFunctionParameter %_ptr_Function_uint
+         %11 = OpLabel
+         %16 = OpLoad %13 %shadows
+       %size = OpImageQuerySizeLod %v2uint %16 %mipLevel
+         %19 = OpCompositeExtract %uint %size 0
+               OpStore %width %19
+         %20 = OpCompositeExtract %uint %size 1
+               OpStore %height %20
+         %21 = OpImageQueryLevels %uint %16
+               OpStore %numberOfLevels %21
+               OpReturn
+               OpFunctionEnd
+      %shade = OpFunction %void None %22
+         %23 = OpLabel
+    %width_0 = OpVariable %_ptr_Function_uint Function
+   %height_0 = OpVariable %_ptr_Function_uint Function
+     %levels = OpVariable %_ptr_Function_uint Function
+       %at_0 = OpLoad %v3float %at
+         %29 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %30 = OpCompositeExtract %float %at_0 2
+         %34 = OpLoad %31 %depths
+         %38 = OpLoad %35 %comparing
+         %40 = OpSampledImage %39 %34 %38
+         %41 = OpImageSampleDrefImplicitLod %float %40 %29 %30
+         %42 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %43 = OpCompositeExtract %float %at_0 2
+         %44 = OpLoad %13 %shadows
+         %46 = OpSampledImage %45 %44 %38
+         %47 = OpImageSampleDrefImplicitLod %float %46 %42 %43
+   %compared = OpFAdd %float %41 %47
+         %49 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %50 = OpCompositeExtract %float %at_0 2
+         %53 = OpLoad %45 %both
+   %together = OpImageSampleDrefImplicitLod %float %53 %49 %50
+         %55 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %57 = OpLoad %35 %plain
+         %58 = OpSampledImage %45 %44 %57
+         %59 = OpImageQueryLod %v2float %58 %55
+      %level = OpCompositeExtract %float %59 0
+         %65 = OpFunctionCall %void %_Texture_GetDimensions %uint_0 %width_0 %height_0 %levels
+         %66 = OpLoad %uint %levels
+         %67 = OpConvertUToF %float %66
+         %69 = OpCompositeConstruct %v4float %compared %together %level %67
+               OpStore %entryPointParam_shade %69
+               OpReturn
+               OpFunctionEnd

@@ -43,7 +43,7 @@ macro_rules! programs {
     };
 }
 
-programs! { accessors_by_use address_numbers answers_about_types arrays atomics bitfields bits blocks_and_lists borrowed_indices calls choices claims_of_one_interface classes classes_generic classes_made constant_parameters constants_in_blocks constraints constraints_in_any_order constraints_in_order control converted_requirements coop_vectors coop_vectors_gradients coop_vectors_in_memory counts_in_assertions default_values dialect dynamic_objects enums equal_types errors errors_dynamic extensions from_zero functions functions_as_values generic_extrema generics glsl_language glsl_operators gradients_atomics gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_kept_once gradients_library gradients_linking gradients_only_back gradients_packs gradients_pointers gradients_pointers_named gradients_reverse gradients_shapes gradients_twice gradients_types gradients_unrolled gradients_zero_forward in_place_gradients instructions_for_elements interface_arguments interface_combinations interface_values interfaces kinds_of_resources lambdas late_lengths library_collections library_functional library_glsl library_neural library_numerics library_numerics_gradients linking lists members_of_members named_instructions names numbers numbers_with_methods operators optional_constraints optional_from_list optionals optionals_that_are_never_there order_of_operands overloads_of_members pack_ends packs places pointers recursion ref_accessors replaced_defaults requirements_generic results sizes small_floats spirv_blocks spirv_instructions static_members static_order statics_that_start_with_variables structs thrown_address tuple_values tuples types unsigned_words vectors vectors_generic }
+programs! { accessors_by_use address_numbers answers_about_types arrays atomics bitfields bits blocks_and_lists borrowed_indices calls choices claims_of_one_interface classes classes_generic classes_made conformances_that_meet constant_parameters constants_in_blocks constraints constraints_in_any_order constraints_in_order control converted_requirements coop_vectors coop_vectors_gradients coop_vectors_in_memory counts_in_assertions dead_assertions default_values defaults_with_this dialect dynamic_objects enums equal_types errors errors_dynamic extensions from_zero functions functions_as_values generic_extrema generics glsl_language glsl_operators gradients_atomics gradients_custom gradients_dynamic gradients_forward gradients_generic gradients_host gradients_kept_once gradients_library gradients_linking gradients_of_methods gradients_only_back gradients_packs gradients_pointers gradients_pointers_named gradients_reverse gradients_shapes gradients_twice gradients_types gradients_unrolled gradients_zero_forward in_place_gradients instructions_for_elements interface_arguments interface_combinations interface_values interfaces kinds_of_resources lambdas late_lengths library_collections library_functional library_glsl library_neural library_numerics library_numerics_gradients linking lists members_of_members named_instructions names numbers numbers_with_methods opened_names operators optional_constraints optional_from_list optionals optionals_that_are_never_there order_of_operands overloads_of_members pack_ends packs parts_of_unknown_types places pointers pointers_with_layouts recursion ref_accessors replaced_defaults requirements_generic results sizes small_floats spirv_blocks spirv_instructions static_members static_order statics_that_start_with_variables structs texts thrown_address tuple_values tuples types unsigned_words vectors vectors_generic vectors_of_vectors }
 
 /// The specification lets programs use every word of the language for something else. Upstream converts to the type here.
 #[test]
@@ -54,6 +54,18 @@ fn functions_can_have_the_name_of_a_type() {
         void main() { half h = 3; printf(\"%f %f %f\\n\", half(3.0), half(3), float(h)); }",
     );
     assert_eq!(printed, "1.500000 0.750000 3.000000\n");
+}
+
+/// Upstream refuses this, but looking for a name in a circle ends as soon as every namespace has been seen.
+#[test]
+fn namespaces_can_open_each_other() {
+    let printed = common::run_source(
+        "namespace left { using right; int four() { return 4; } }
+        namespace right { using left; int five() { return four() + 1; } }
+        using right;
+        void main() { printf(\"%d %d\\n\", four(), five()); }",
+    );
+    assert_eq!(printed, "4 5\n");
 }
 
 /// A text cannot run here. That matters only when something needs its result, as with every other target.

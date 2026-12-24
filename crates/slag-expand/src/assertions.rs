@@ -119,11 +119,12 @@ impl Replace<'_> {
             _ => None,
         });
         match constant(args[0]) {
-            Some(Const::Scalar(_, 0)) => {
+            // Simplifying the program can still show that it never gets into the branch.
+            Some(Const::Scalar(_, 0)) if !c.out.is_in_branch() => {
                 let copy = self.x.copy_here(self.w);
                 self.w.diags.push(fails(self.x.at, &claim, copy.as_ref()));
             }
-            Some(Const::Scalar(..)) => {}
+            Some(Const::Scalar(_, 1..)) => {}
             _ => {
                 let from = c.out.def(args[0]).map(|d| c.out.body().insts[d].loc);
                 let from = from.filter(|_| self.outside.is_none());

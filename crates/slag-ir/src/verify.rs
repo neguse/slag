@@ -551,10 +551,14 @@ impl<P: Expanded> Verifier<'_, P> {
                     && bits(a) == bits(r)
             }
             Op::PtrToInt => {
-                one(1) && self.is_pointer(args[0]) && results[0] == self.m.types.scalar(Scalar::U64)
+                one(1)
+                    && self.has_address(args[0])
+                    && results[0] == self.m.types.scalar(Scalar::U64)
             }
             Op::IntToPtr => {
-                one(1) && self.is_pointer(results[0]) && args[0] == self.m.types.scalar(Scalar::U64)
+                one(1)
+                    && self.has_address(results[0])
+                    && args[0] == self.m.types.scalar(Scalar::U64)
             }
             // Only a CPU has an address for memory of every kind.
             Op::PtrCast => {
@@ -1364,7 +1368,7 @@ impl<P: Expanded> Verifier<'_, P> {
                 !written || access.writes()
             }
             Type::Ptr { space, .. } => {
-                matches!(space, Space::Device | Space::Shared | Space::Storage)
+                space.is_device() || matches!(space, Space::Shared | Space::Storage)
             }
             _ => false,
         }
@@ -1372,15 +1376,13 @@ impl<P: Expanded> Verifier<'_, P> {
     fn is_index(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Scalar(s) if s.is_int())
     }
+    /// Whether a value is an address, which a number can hold. A text is that of its bytes, but only for a CPU.
+    fn has_address(&self, t: TypeId) -> bool {
+        self.is_pointer(t) || matches!(self.m.ty(t), Type::String)
+    }
     /// Whether it is an address that a program can keep.
     fn is_pointer(&self, t: TypeId) -> bool {
-        matches!(
-            self.m.ty(t),
-            Type::Ptr {
-                space: Space::Device | Space::Shared,
-                ..
-            }
-        )
+        matches!(self.m.ty(t), Type::Ptr { space, .. } if space.is_device() || space == Space::Shared)
     }
     fn field(&self, t: TypeId, field: u32) -> Option<TypeId> {
         match self.m.ty(t) {

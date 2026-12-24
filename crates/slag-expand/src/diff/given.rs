@@ -5,7 +5,73 @@ use super::{Env, Split};
 use slag_base::{List, Shared};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
-use slag_sema::{Custom, Res};
+use slag_sema::{Custom, Derived, Res};
+
+/// How a derivative that the program gives receives what a call of the derivative of `func` passes.
+///
+/// A method with `[constref]` takes the address of `this`, but nobody who calls a derivative has more than the value.
+pub(crate) fn passes(env: &mut Env<'_>, how: Derived, func: TermId, by: TermId) -> Res<List<Pass>> {
+    let wanted = env.w.derived_at(how, func)?;
+    let params = wanted.params.iter();
+    let params = params.filter(|p| !env.w.is_function(p.ty));
+    let mut out: List<Pass> = params.map(|p| p.pass).collect();
+    if let Term::Ref { sym, .. } = env.w.terms.get(by)
+        && let Some(first) = env.w.passed_params(sym)?.first()
+        && let Some(pass) = out.first_mut()
+        && (*pass, first.pass) == (Pass::In, Pass::ConstRef)
+    {
+        *pass = Pass::ConstRef;
+    }
+    Ok(out)
+}
+/// The derivative of `func` that the program gives, for callers that pass the value of `this`.
+pub(crate) fn whole(
+    env: &mut Env<'_>,
+    how: Derived,
+    func: TermId,
+    by: TermId,
+) -> Res<Option<Shared<GenericFunc>>> {
+    let Some(user) = env.closed(by)? else {
+        return Ok(None);
+    };
+    if passes(env, how, func, by)?.first() != Some(&Pass::ConstRef) {
+        return Ok(Some(user));
+    }
+    let mut params = user.params.clone();
+    let this = params[0].ty;
+    params[0].pass = Pass::In;
+    let mut types = List::new();
+    for p in &params {
+        types.push(match p.pass {
+            Pass::In => p.ty,
+            _ => env.w.terms.add(Term::Mode {
+                pass: Pass::Ref,
+                ty: p.ty,
+            }),
+        });
+    }
+    let mut m = Make::new(env.again(), &types);
+    m.b.loc = user.span.start;
+    let place = m.var(this);
+    let value = m.b.param(0);
+    m.store(place, value);
+    let rest = (1..params.len()).map(|i| m.b.param(i));
+    let args: List<Val> = core::iter::once(place).chain(rest).collect();
+    if user.result == TermId::VOID {
+        m.b.emit(Op::Call, by.0, &args, &[]);
+        m.b.emit(Op::Return, 0, &[], &[]);
+    } else {
+        let v = m.b.val(Op::Call, by.0, &args, user.result);
+        m.b.emit(Op::Return, 0, &[v], &[]);
+    }
+    let body = m.b.finish();
+    Ok(Some(Shared::new(GenericFunc {
+        params,
+        result: user.result,
+        body,
+        span: user.span,
+    })))
+}
 
 /// The two halves of a reverse derivative that `__func_extension __apply(f)` gives.
 ///

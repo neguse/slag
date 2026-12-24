@@ -601,9 +601,9 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                     self.simple(ty, origin, state, lines as u32, Shape::Matrix { stride: 0 });
                 Some(layout)
             }
-            Type::Ptr { to, .. } => {
-                let layout = self.simple(ty, origin, state, 1, Shape::Pointer(to));
-                let set = self.b.types.family().pointee(self.b.types.options);
+            Type::Ptr { to, space } => {
+                let layout = self.simple(ty, origin, state, 1, Shape::Pointer(to, space));
+                let set = self.b.types.family().pointee(space, self.b.types.options);
                 self.b.types.span = state.span;
                 self.b.types.layout(to, origin, set);
                 Some(layout)

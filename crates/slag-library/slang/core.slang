@@ -558,7 +558,7 @@ struct String
     [require(cpp_llvm)] int64_t getLength();
     property int length { [require(cpp_llvm)] get { return (int)getLength(); } }
     /// The place of the first byte. A zero byte follows the last one.
-    [require(cpp_llvm)] Ptr<void> getBuffer();
+    [require(cpp_llvm)] Ptr<void> getBuffer() { return Ptr<void>(__addressOf(this)); }
 }
 typealias string = String;
 // Only a host has to know who frees the bytes, so there is one type for all texts.

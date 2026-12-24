@@ -450,6 +450,10 @@ impl Emitter<'_> {
                         method(&args[0], f, &[args[1].text.clone(), c.text.clone()])
                     }
                     Lang::Hlsl => {
+                        if let Type::Sampler { compare: true } = types[1] {
+                            let what = "the level of a texture for a sampler that compares";
+                            self.need_version((6, 8), what);
+                        }
                         let f = if clamped {
                             "CalculateLevelOfDetail"
                         } else {

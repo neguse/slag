@@ -450,11 +450,11 @@ impl<P: Expanded> Builder<'_, P> {
                 self.array_type(ty, elem, None, origin, set)
             }
             Type::Struct(s) => self.structure(ty, s, set),
-            Type::Ptr { to, .. } => {
+            Type::Ptr { to, space } => {
                 let info = self.pointer(set);
                 let made = self.leaf(ty, origin, set, info, None);
-                self.out.types[made.id].shape = Shape::Pointer(to);
-                self.later((to, origin, self.family().pointee(self.options)));
+                self.out.types[made.id].shape = Shape::Pointer(to, space);
+                self.later((to, origin, self.family().pointee(space, self.options)));
                 made
             }
             Type::Texture(t) => {
@@ -504,9 +504,8 @@ impl<P: Expanded> Builder<'_, P> {
                 let objects = self.objects_in(elem.id);
                 self.out.types[made.id].uses.extend(objects);
                 if kind == Resource::CountedBuffer && set.family.has_counter_buffer() {
-                    let (counter, _) = inner
-                        .resources
-                        .uses(Resource::RwStructuredBuffer, self.options);
+                    let counter = Resource::RwStructuredBuffer;
+                    let (counter, _) = set.resources.uses(counter, self.options);
                     add_use(
                         &mut self.out.types[made.id].uses,
                         counter.class,

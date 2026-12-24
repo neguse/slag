@@ -762,7 +762,14 @@ impl World {
     }
     /// A function as its derivatives see it, with its own parameters.
     fn own_view(&mut self, f: Sym, cx: GenericsId) -> Res<View> {
-        let params = self.params_with_this(f)?;
+        let mut params = self.params_with_this(f)?;
+        // A `ref` gets the address of `this` also when it only reads it, and a derivative only copies what is read.
+        if self.syms[f].kind == Kind::RefGet
+            && !self.changes_this(f)
+            && let Some(this) = params.first_mut()
+        {
+            this.pass = Pass::ConstRef;
+        }
         let sig = self.sig(f)?;
         let sig = &self.sig_table[sig];
         Ok(View {

@@ -9,16 +9,13 @@ use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::*;
 use slag_lower::{BORROWED, STRICT};
-use slag_sema::{Res, World};
+use slag_sema::World;
 
 /// Whether an address leads to memory that others can read and write at the same time.
 pub(crate) fn is_seen_by_others(address: Type) -> bool {
     matches!(
         address,
-        Type::Ptr {
-            space: Space::Shared | Space::Storage | Space::Device,
-            ..
-        }
+        Type::Ptr { space, .. } if space.is_device() || matches!(space, Space::Shared | Space::Storage)
     )
 }
 
@@ -42,21 +39,14 @@ impl Expansion {
 }
 
 impl Expansion {
-    /// What a pointer points to. A pointer has no place for its layout, so only that of the target is right.
-    pub(crate) fn pointee(&mut self, w: &mut World, to: TermId, layout: TermId) -> Res<TypeId> {
+    /// The memory that a pointer with this layout points to.
+    pub(crate) fn device_memory(&mut self, w: &mut World, layout: TermId) -> Space {
         let rules = self.rules(w, layout);
-        if rules != Rules::Target && !self.is_for_cpu() {
-            let is_for = |x: &Self, name| x.program.target.has.only_target() == Cap::find(name);
-            let own = match is_for(self, "metal") {
-                true => Rules::C,
-                false => Rules::Scalar,
-            };
-            if rules != own {
-                let what = text!("a pointer to data with the layout '{}'", rules.name());
-                self.unsupported(w, what);
-            }
-        }
-        self.ty(w, to)
+        Space::device(rules).unwrap_or_else(|| {
+            let what = text!("a pointer to data with the layout '{}'", rules.name());
+            self.unsupported(w, what);
+            Space::Device
+        })
     }
     /// Reports a class on a target that has no memory for objects.
     pub(crate) fn check_objects(&mut self, w: &mut World, class: Sym) {
@@ -110,11 +100,11 @@ impl Replace<'_> {
             self.give_nothing(c, id);
             return;
         };
-        if from == to && old == Space::Device {
+        if from == to && old.is_device() {
             self.instead(c, id, args[0]);
             return;
         }
-        if old == Space::Device && new == Space::Device || self.x.is_for_cpu() {
+        if old.is_device() && new.is_device() || self.x.is_for_cpu() {
             self.emit(c, id, &args, to);
             return;
         }

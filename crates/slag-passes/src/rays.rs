@@ -154,12 +154,7 @@ fn check_attributes(m: &Module<Mono>, diags: &mut Diags, entry: FuncId) {
 
 /// Whether values of the type have no content, which these languages do not allow here.
 fn is_empty(m: &Module<Mono>, t: TypeId) -> bool {
-    match m.types.get(t) {
-        Type::Struct(s) => m.structs[s].fields.iter().all(|f| is_empty(m, f.ty)),
-        Type::Array { elem, len, .. } => len == 0 || is_empty(m, elem),
-        Type::LateArray { elem, .. } => is_empty(m, elem),
-        _ => false,
-    }
+    !crate::calls::has_data(m, t)
 }
 
 /// Whether an operand is a variable of the source that other shaders can work on.

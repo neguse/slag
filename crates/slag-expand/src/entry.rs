@@ -524,7 +524,7 @@ impl Expansion {
             let value = self.default_value(w, s.global, f)?;
             self.module.globals[s.global].init = Some(value);
             self.starts.remove(at);
-        } else if let Some(c) = self.constant_result(w, f)?
+        } else if let Some(c) = self.first_value(w, f)?
             // Memory that other shaders see does not start with a value.
             && self.module.globals[s.global].space == Space::Private
         {

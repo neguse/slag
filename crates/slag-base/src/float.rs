@@ -103,6 +103,16 @@ pub fn to_f16_bits(x: f64) -> u16 {
     F16.bits_of(x) as u16
 }
 
+/// The same for the bits of a `f32`. NaN keeps the highest bits of what it carries, and stays NaN when only lower ones are set.
+pub fn f16_of_f32_bits(bits: u32) -> u16 {
+    let x = f32::from_bits(bits);
+    if !x.is_nan() {
+        return to_f16_bits(x as f64);
+    }
+    let carried = (bits & 0x007f_ffff) >> 13;
+    (bits >> 16 & 0x8000 | F16.infinity() | carried.max(1)) as u16
+}
+
 pub fn from_f16_bits(h: u16) -> f32 {
     F16.value_of(h as u32) as f32
 }
@@ -121,6 +131,16 @@ mod tests {
                 assert_eq!(to_f16_bits(f as f64), h);
             }
         }
+    }
+
+    #[test]
+    fn nan_keeps_what_fits_of_its_payload() {
+        let half = |bits: u32| f16_of_f32_bits(bits);
+        assert_eq!(half(0x7f80_0001), 0x7c01);
+        assert_eq!(half(0xffa0_0000), 0xfd00);
+        assert_eq!(half(0x7fff_ffff), 0x7fff);
+        assert_eq!(half(0x7f80_0000), 0x7c00);
+        assert_eq!(half(0x3fc0_0000), 0x3e00);
     }
 
     #[test]

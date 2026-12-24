@@ -315,7 +315,7 @@ impl World {
     }
     /// Whether a type has its members for an interface from this claim.
     ///
-    /// Several declarations can claim one interface, directly or through others. All uses take the members of the first claim, which is checked where it stands.
+    /// Several declarations can claim one interface, directly or through others. All uses take the members of one claim, which is checked where it stands.
     fn counts(&mut self, cx: GenericsId, base: Sym, ty: TermId, interface: TermId) -> Res<bool> {
         let Some(mut proof) = self.find_proof(cx, ty, interface)? else {
             // What lies behind the limit has been reported, and nobody has looked at it.

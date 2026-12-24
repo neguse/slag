@@ -363,7 +363,10 @@ impl Strand {
             Type::ByteBuffer { .. } => (buffer(0), size, size),
             Type::Ptr { to, .. } => {
                 let p = self.pointer(slot, t);
-                let types = &c.program.numbered(c.program.layout_at(p)).types;
+                let types = &c
+                    .program
+                    .numbered(c.program.layout_at(p, c.program.behind(of)))
+                    .types;
                 let (step, size) = match c.program.module.types.get(to) {
                     Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
                         (types[elem].distance(stride), own(elem))

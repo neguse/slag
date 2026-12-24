@@ -3,6 +3,7 @@
 use crate::bits::Order;
 use crate::known::Known;
 use crate::packs::Element;
+use crate::places::Places;
 use crate::pointers::has_to_stay;
 use crate::targets::Use;
 use crate::{Expansion, Instance};
@@ -37,6 +38,8 @@ pub(crate) struct Replace<'a> {
     pub unset: Map<u32, ()>,
     /// What the constants of the instruction are that depend on the type of an opened value.
     pub chosen: Map<TermId, Val>,
+    /// The parts of values of such types to which steps lead that wait for the instruction that uses them.
+    pub places: Places,
     /// The elements for which the `expand` around are copied, the innermost last.
     pub elements: List<Element>,
     /// How many copies the `expand` of this function have made.
@@ -61,6 +64,7 @@ impl<'a> Replace<'a> {
             opened: Map::new(),
             unset: Map::new(),
             chosen: Map::new(),
+            places: Places::new(),
             elements: List::new(),
             copies: 0,
             lent: Map::new(),
@@ -161,6 +165,22 @@ impl Replace<'_> {
     }
     fn is_scalar(&self, t: TypeId) -> bool {
         matches!(self.x.module.types.get(t), Type::Scalar(_))
+    }
+    /// Whether an operand is a vector that has become its only element, or the address of one. `ty` is the type of the vector now.
+    fn is_single(&mut self, src: &Body<Generic>, v: Val, ty: TypeId) -> bool {
+        if self.is_scalar(ty) {
+            return true;
+        }
+        let Some(v) = v.as_value().filter(|_| self.x.has_singles) else {
+            return false;
+        };
+        let t = self.fill(src.values[v]);
+        let t = match self.w.terms.get(t) {
+            Term::Mode { ty, .. } => ty,
+            _ => self.w.pointee(t).unwrap_or(t),
+        };
+        let one = self.w.terms.int(1);
+        self.w.as_vector(t).is_some_and(|(_, n)| n == one)
     }
 
     fn call(&mut self, c: &mut Copying<'_>, id: InstId, args: List<Val>) {
@@ -518,6 +538,9 @@ impl Edit<Generic, Mono> for Replace<'_> {
             return true;
         }
         if !i.op.has_regions() {
+            if self.x.has_no_vectors && self.computes_nothing(c, id) {
+                return true;
+            }
             return self.packs(c, id)
                 || self.dynamic(c, id)
                 || self.calculated(c, id)
@@ -535,6 +558,20 @@ impl Edit<Generic, Mono> for Replace<'_> {
 }
 
 impl Replace<'_> {
+    /// Leaves out an instruction whose result is a vector without components. `false` when it is something else.
+    fn computes_nothing(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        if i.op.effect() != Effect::Pure || i.results.len() != 1 {
+            return false;
+        }
+        let ty = self.result_type(c, id);
+        if !matches!(self.x.module.types.get(ty), Type::Array { len: 0, .. }) {
+            return false;
+        }
+        let nothing = self.undefined(ty);
+        self.instead(c, id, nothing);
+        true
+    }
     /// Replaces an instruction on numbers that are known by its value. `false` when it is something else.
     ///
     /// Later passes would find out the same, but assertions and choices between types are decided here.
@@ -583,11 +620,12 @@ impl Replace<'_> {
                     self.give_nothing(c, id);
                     return true;
                 };
-                if i.op == Op::ElemPtr {
+                // A vector of one component has become its component.
+                let is_single = i.op == Op::ElemPtr && self.is_single(src, src.args(id)[0], to);
+                if i.op == Op::ElemPtr && (!is_single || self.is_scalar(to)) {
                     self.check_index(c, id, to, args[1]);
                 }
-                // A vector of one component has become its component.
-                if i.op == Op::ElemPtr && self.is_scalar(to) {
+                if is_single {
                     self.instead(c, id, args[0]);
                     return true;
                 }
@@ -775,7 +813,8 @@ impl Replace<'_> {
                 {
                     args = self.pointer_if(c, args[0], args[1], content);
                 }
-                if self.is_scalar(ty) {
+                // A vector of one element is made from the element, which it is itself.
+                if self.is_scalar(ty) || args.len() == 1 && self.val_type(c, args[0]) == ty {
                     self.instead(c, id, args[0]);
                     return true;
                 }
@@ -796,10 +835,11 @@ impl Replace<'_> {
                 {
                     from = to;
                 }
-                if matches!(i.op, Op::Elem | Op::WithElem) {
+                let is_single = self.is_single(src, src.args(id)[0], from);
+                if matches!(i.op, Op::Elem | Op::WithElem) && (!is_single || self.is_scalar(from)) {
                     self.check_index(c, id, from, args[1]);
                 }
-                if !self.is_scalar(from) {
+                if !is_single {
                     return false;
                 }
                 match i.op {
@@ -809,7 +849,7 @@ impl Replace<'_> {
                     Op::StoreSwizzle => _ = c.out.emit(Op::Store, 0, &args, &[]),
                     _ => {
                         let ty = self.result_type(c, id);
-                        if self.is_scalar(ty) {
+                        if ty == from {
                             self.instead(c, id, args[0]);
                         } else {
                             let v = c.out.val(Op::Splat, 0, &args, ty);
@@ -1256,17 +1296,5 @@ impl Expansion {
         let f = w.value_function(Made::Init(s))?;
         let func = w.terms.add(Term::Ref { sym: f, args });
         self.instance(w, Instance::new(func, List::new()))
-    }
-    /// The value that a function without parameters returns, if it is a constant.
-    pub(crate) fn constant_result(&mut self, w: &mut World, f: FuncId) -> Res<Option<ConstId>> {
-        self.complete(w, f)?;
-        let body = &self.module.funcs[f].body;
-        let [only] = body.insts_of(body.root) else {
-            return Ok(None);
-        };
-        Ok(match body.insts[*only].op {
-            Op::Return => body.args(*only).first().and_then(|v| v.as_const()),
-            _ => None,
-        })
     }
 }

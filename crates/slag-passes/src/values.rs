@@ -933,10 +933,7 @@ impl Edit<Mono, Mono> for Same {
 
 /// Reports the types that a target does not have. The module contains only what is used.
 pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut Diags) {
-    let device = |t: TypeId| {
-        let space = Space::Device;
-        matches!(m.types.get(t), Type::Ptr { space: s, .. } if s == space)
-    };
+    let device = |t: TypeId| matches!(m.types.get(t), Type::Ptr { space, .. } if space.is_device());
     if matches!(platform.lang, Lang::Hlsl | Lang::Dxil | Lang::Wgsl)
         && m.types.iter().any(|(id, _)| device(id))
     {

@@ -1,0 +1,16 @@
+error[E33180]: 'identity' needs a type that is known while compiling, but 'some IShape' depends on a value of an interface
+  --> types_from_values.slang:21:25
+   |
+21 |     result[0] = identity(shape).area();
+   |                         ^
+   |
+help: give the type parameter an interface as its constraint, and let the argument say what it is
+
+error[E33180]: 'identity' needs a type that is known while compiling, but 'some IShape' depends on a value of an interface
+  --> types_from_values.slang:22:28
+   |
+22 |     IShape again = identity(shape);
+   |                            ^
+   |
+help: give the type parameter an interface as its constraint, and let the argument say what it is
+

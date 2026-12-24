@@ -22,7 +22,7 @@ use check::{Sample, Verdict};
 use embed::Content;
 use extras::{Ask, Color, Shape};
 use slag::base::diag::render_rows;
-use slag::base::{Code, Diag, Names, Severity, Shared, Sources, Span, Text};
+use slag::base::{Code, Diag, Severity, Sources, Span, Text};
 use slag::emit::dxil;
 use slag::emit::spirv::{TextOptions, disassemble};
 use slag::{Answer, Missing, Output, Runnable, Session, Status, Target, interp, ir};
@@ -480,7 +480,7 @@ fn run_main(args: &Args, answer: &Answer, look: Look, system: &mut dyn System) -
         .first()
         .map_or("main", |e| e.name.as_str());
     let mut host = interp::Host::new();
-    give_arguments(args, name, &mut p, &mut host);
+    give_arguments(args, name, &p, &mut host);
     if let Some(special) = p.specialize(&host) {
         p = special;
     }
@@ -505,7 +505,7 @@ fn run_main(args: &Args, answer: &Answer, look: Look, system: &mut dyn System) -
 }
 
 /// Sets the parameters of a `main` that has them as in C: their number, and a pointer to the texts. The first is the name of the file.
-fn give_arguments(args: &Args, name: &str, p: &mut Runnable, host: &mut interp::Host) {
+fn give_arguments(args: &Args, name: &str, p: &Runnable, host: &mut interp::Host) {
     let Some(file) = args.request.modules.first().and_then(|m| m.files.first()) else {
         return;
     };
@@ -515,9 +515,8 @@ fn give_arguments(args: &Args, name: &str, p: &mut Runnable, host: &mut interp::
         .iter()
         .find(|(_, e)| p.names.get(e.name) == name);
     let Some((_, entry)) = entry else { return };
-    let mut names = Names::clone(&p.names);
-    let text = names.add(file);
-    p.names = Shared::new(names);
+    let mut text = Vec::from(file.as_bytes());
+    text.push(0);
     for param in entry.params.iter() {
         let ir::EntryParam::Uniform(g) = *param else {
             continue;
@@ -525,7 +524,8 @@ fn give_arguments(args: &Args, name: &str, p: &mut Runnable, host: &mut interp::
         match p.module.types.get(p.module.globals[g].ty) {
             ir::Type::Scalar(ir::Scalar::I32) => host.set(g, 0, &1i32.to_le_bytes()),
             ir::Type::Ptr { .. } => {
-                let texts = host.add_buffer(&(text.0 as u64).to_le_bytes());
+                let text = host.add_buffer(&text);
+                let texts = host.add_buffer(&host.address(text).to_le_bytes());
                 let at = host.address(texts);
                 host.set(g, 0, &at.to_le_bytes());
             }

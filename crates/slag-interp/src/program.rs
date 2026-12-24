@@ -6,7 +6,7 @@ use crate::memory::{Pointer, Tag};
 use crate::moves;
 use crate::regions::{self, Bytes};
 use crate::{Fault, MAX_SLOTS, Options, internal};
-use slag_base::{Diag, Id, List, Map, Names, Span, Table, text};
+use slag_base::{Diag, Id, List, Map, Name, Names, Span, Table, text};
 use slag_ir::*;
 
 #[derive(Clone, Debug, Default)]
@@ -22,6 +22,15 @@ pub struct FuncInfo {
     pub exposed_bytes: u64,
     /// The reads and stores of copies that the program did not ask for.
     pub moves: Table<InstId, bool>,
+}
+
+/// The numbers of the layouts behind an address, for memory of the host and for that of the program itself.
+///
+/// They differ only when the type of the address names no layout.
+#[derive(Clone, Copy)]
+pub(crate) struct Behind {
+    layout: u8,
+    own: u8,
 }
 
 /// A module with everything that running it needs. It can run any number of times.
@@ -53,6 +62,9 @@ pub struct Program<'a, P: Expanded> {
     pub(crate) own_bytes: Bytes,
     pub(crate) shared_bytes: Bytes,
     pub(crate) table_bytes: Bytes,
+    pub(crate) texts: Bytes,
+    /// Where each text starts.
+    text_places: Map<Name, u64>,
     /// The constants that are addresses in the bytes of a thread: the slot of the pointer, and the place.
     pub(crate) own_addresses: List<(usize, u64)>,
 }
@@ -132,6 +144,8 @@ impl<'a, P: Expanded> Program<'a, P> {
             own_bytes: Bytes::default(),
             shared_bytes: Bytes::default(),
             table_bytes: Bytes::default(),
+            texts: Bytes::default(),
+            text_places: Map::new(),
             own_addresses: List::new(),
         };
         p.place_types(together)?;
@@ -150,8 +164,12 @@ impl<'a, P: Expanded> Program<'a, P> {
         let of = self.memory;
         let mut wanted = List::from([of.constants, of.elements, of.pointees]);
         for (_, t) in m.types.iter() {
-            if let Type::StructuredBuffer { rules, .. } | Type::ConstantBuffer { rules, .. } = t {
-                wanted.push(rules);
+            match t {
+                Type::StructuredBuffer { rules, .. } | Type::ConstantBuffer { rules, .. } => {
+                    wanted.push(rules)
+                }
+                Type::Ptr { space, .. } => wanted.push(space.rules()),
+                _ => {}
             }
         }
         let is_raw = |op| {
@@ -196,12 +214,30 @@ impl<'a, P: Expanded> Program<'a, P> {
             named => named,
         })
     }
-    /// The number of the layout where a pointer points to.
+    /// The layout behind an address that has this type.
     #[inline]
-    pub(crate) fn layout_at(&self, p: Pointer) -> u8 {
+    pub(crate) fn behind(&self, pointer: Type) -> Behind {
+        match pointer {
+            Type::Ptr { space, .. } if space.rules() != Rules::Target => {
+                let layout = self.number_of(space.rules());
+                Behind {
+                    layout,
+                    own: layout,
+                }
+            }
+            _ => Behind {
+                layout: self.behind,
+                own: 0,
+            },
+        }
+    }
+    /// The number of the layout where a pointer points to. `behind` is that of its type.
+    #[inline]
+    pub(crate) fn layout_at(&self, p: Pointer, behind: Behind) -> u8 {
         match p.tag {
             Tag::Buffer | Tag::Param => p.layout,
-            Tag::Device if !regions::belongs_to_program(p) => self.behind,
+            Tag::Device if regions::belongs_to_program(p) => behind.own,
+            Tag::Device => behind.layout,
             _ => 0,
         }
     }
@@ -210,10 +246,11 @@ impl<'a, P: Expanded> Program<'a, P> {
     pub(crate) fn leaves_at<'b>(
         &'b self,
         p: Pointer,
+        behind: Behind,
         ty: Option<TypeId>,
         own: &'b [Leaf],
     ) -> &'b [Leaf] {
-        match (self.layout_at(p), ty) {
+        match (self.layout_at(p, behind), ty) {
             (0, _) | (_, None) => own,
             (n, Some(ty)) => self.numbered(n).leaves(ty),
         }
@@ -414,7 +451,16 @@ impl<'a, P: Expanded> Program<'a, P> {
                     }
                     out.extend(self.global_address(g));
                 }
-                Const::String(name) => out.push(name.0 as u64),
+                Const::String(name) => {
+                    let (texts, text) = (&mut self.texts, self.names.get(*name));
+                    let at = *self
+                        .text_places
+                        .get_or_insert_with(*name, || texts.push_text(text));
+                    if texts.len() as u64 > MAX_SLOTS {
+                        return Err(self.too_large("a text", Span::NONE).into());
+                    }
+                    out.push(regions::in_texts(at));
+                }
                 Const::Calc { .. } => {
                     let what = "a calculation with constants that `specialize` has to replace";
                     return Err(internal(Span::NONE, what).into());

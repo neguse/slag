@@ -207,14 +207,49 @@ pub enum Space {
     HitObjectAttribute,
     /// The records that nodes of a work graph send to each other.
     Record,
+    /// The memory of [`Space::Device`] for a pointer whose type names the rules by which things lie there. Target IR has the offsets instead.
+    DeviceScalar,
+    DeviceStd140,
+    DeviceStd430,
+    DeviceC,
 }
+
+// An instruction would mean another space than it says if the list had another order.
+const _: () = {
+    let mut k = 0;
+    while k < Space::ALL.len() {
+        assert!(Space::ALL[k] as usize == k);
+        k += 1;
+    }
+};
 
 impl Space {
     /// Whether an entry point gets its payload or data there. It belongs to the interface even if the shader ignores it.
     pub fn is_received(self) -> bool {
         matches!(self, Space::RayPayloadIn | Space::CallableDataIn)
     }
-    pub const ALL: [Space; 18] = [
+    /// Whether this is memory behind a 64-bit address, by whatever rules things lie there.
+    pub fn is_device(self) -> bool {
+        self == Space::Device || self.rules() != Rules::Target
+    }
+    /// The rules that a pointer names for what it points to.
+    pub fn rules(self) -> Rules {
+        match self {
+            Space::DeviceScalar => Rules::Scalar,
+            Space::DeviceStd140 => Rules::Std140,
+            Space::DeviceStd430 => Rules::Std430,
+            Space::DeviceC => Rules::C,
+            _ => Rules::Target,
+        }
+    }
+    /// The memory behind an address where things lie by these rules, if a pointer can name them.
+    pub fn device(rules: Rules) -> Option<Space> {
+        let all = Space::ALL.into_iter();
+        let mut all = all.filter(|s| s.is_device());
+        all.find(|s| s.rules() == rules)
+    }
+    /// In the order of the declaration, because [`Space::from_bits`] finds a space by its number.
+    pub const ALL: [Space; 22] = [
         Space::Local,
         Space::Private,
         Space::Shared,
@@ -233,6 +268,10 @@ impl Space {
         Space::HitAttribute,
         Space::HitObjectAttribute,
         Space::Record,
+        Space::DeviceScalar,
+        Space::DeviceStd140,
+        Space::DeviceStd430,
+        Space::DeviceC,
     ];
     pub fn from_name(s: &str) -> Option<Space> {
         Space::ALL.into_iter().find(|v| v.name() == s)
@@ -253,6 +292,10 @@ impl Space {
             Space::Output => "output",
             Space::Handle => "handle",
             Space::Device => "device",
+            Space::DeviceScalar => "device_scalar",
+            Space::DeviceStd140 => "device_std140",
+            Space::DeviceStd430 => "device_std430",
+            Space::DeviceC => "device_c",
             Space::Payload => "payload",
             Space::RayPayload => "ray_payload",
             Space::RayPayloadIn => "ray_payload_in",

@@ -151,17 +151,17 @@ impl World {
         let g = self.generics(s)?;
         Ok(self.generics_table[g].own as usize)
     }
-    /// The function that the host names, with the first of these arguments if its name does not contain any.
-    fn function_with(&mut self, m: ModuleId, code: &str, args: &[Text]) -> Res<Option<TermId>> {
+    /// The name of a function of the host with the first of these arguments, if it does not contain any.
+    fn with_arguments(&mut self, m: ModuleId, code: &str, args: &[Text]) -> Res<Text> {
         let plain = self.function_named(m, code)?;
-        let Some((s, _)) = plain.and_then(|t| self.head(t)) else {
-            return Ok(plain);
+        let n = match plain.and_then(|t| self.head(t)) {
+            Some((s, _)) => self.written_params(s)?.min(args.len()),
+            None => 0,
         };
-        let n = self.written_params(s)?.min(args.len());
         if n == 0 || code.contains('<') {
-            return Ok(plain);
+            return Ok(Text::from(code));
         }
-        self.function_named(m, &text!("{code}<{}>", Text::joined(&args[..n], ", ")))
+        Ok(text!("{code}<{}>", Text::joined(&args[..n], ", ")))
     }
     /// The function to start, when the request names an interface where a type that conforms is needed.
     fn starts_open(&mut self, m: ModuleId, code: &str, args: &[Text]) -> Res<Option<Sym>> {
@@ -417,7 +417,8 @@ impl World {
             );
             return Ok(None);
         }
-        let Some(func) = self.function_with(m, code, arguments)? else {
+        let written = self.with_arguments(m, code, arguments)?;
+        let Some(func) = self.function_named(m, &written)? else {
             let d = self.no_entry(m, code);
             self.diags.push(d);
             return Ok(None);
@@ -461,7 +462,7 @@ impl World {
             stage,
             shader,
         };
-        self.warn_about_name(m, code)?;
+        self.warn_about_name(m, &written)?;
         self.check_entry(e)?;
         let args = self.head(func).map_or(ListId::EMPTY, |(_, args)| args);
         let mut open = OpenPlaces::default();
@@ -511,6 +512,30 @@ impl World {
         }
         Ok(out)
     }
+    /// Whether an entry point has all the arguments that it needs for code. The message is left out when nobody asks for code.
+    pub fn is_ready(&mut self, e: EntryPoint, wants_code: bool) -> Res<bool> {
+        let Term::Ref { sym, .. } = self.terms.get(e.func) else {
+            return Ok(true);
+        };
+        if !self.terms.has_params(e.func) {
+            return Ok(true);
+        }
+        // An attribute of a node that uses the parameter gets its own message, and no argument makes it right.
+        if !wants_code || e.stage == Stage::Node && self.has_wrong_node_words(sym)? {
+            return Ok(false);
+        }
+        let (name, span) = (self.syms[sym].name, self.syms[sym].span);
+        let name = text!("{}", self.name(name));
+        self.diags.push(
+            Diag::error(
+                38014,
+                span,
+                text!("the generic function '{name}' cannot start without arguments"),
+            )
+            .help(text!("name them with the entry point, as in '{name}<int>'")),
+        );
+        Ok(false)
+    }
     /// Reports what an entry point may not have for any stage.
     fn check_entry(&mut self, e: EntryPoint) -> Res<()> {
         let Term::Ref { sym, args } = self.terms.get(e.func) else {
@@ -519,18 +544,6 @@ impl World {
         let (name, span) = (self.syms[sym].name, self.syms[sym].span);
         let name = text!("{}", self.name(name));
         if self.terms.has_params(e.func) {
-            // An attribute of a node that uses the parameter gets its own message, and no argument makes it right.
-            if e.stage == Stage::Node && self.has_wrong_node_words(sym)? {
-                return Ok(());
-            }
-            self.diags.push(
-                Diag::error(
-                    38014,
-                    span,
-                    text!("the generic function '{name}' cannot start without arguments"),
-                )
-                .help(text!("name them with the entry point, as in '{name}<int>'")),
-            );
             return Ok(());
         }
         let sig = self.sig(sym)?;

@@ -7,7 +7,7 @@ use crate::machine::{Code, Strand, World};
 use crate::printf::{self, Arg};
 use crate::scalar;
 use crate::{Event, Fault};
-use slag_base::{List, Name, Text};
+use slag_base::List;
 use slag_ir::*;
 
 /// The most threads that a wave can have, because a mask of them has 128 bits.
@@ -244,7 +244,6 @@ impl Strand {
         id: InstId,
     ) -> Result<(), Fault> {
         let args = c.body.args(id);
-        let names = c.program.names;
         let place = |v: Val| {
             (
                 self.slot(c, v),
@@ -260,9 +259,7 @@ impl Strand {
             let mut values = List::new();
             for &(slot, slots, ty) in places.iter().skip(1) {
                 values.push(match ty {
-                    Type::String => {
-                        Arg::Text(Text::from(names.get(Name(self.get(slot, t) as u32))))
-                    }
+                    Type::String => Arg::Text(w.regions.text(w.host, self.get(slot, t))),
                     // Of a pointer only the address means something.
                     Type::Ptr { .. } => {
                         Arg::Numbers(Scalar::U64, List::from([self.get(slot + 1, t)]))
@@ -273,9 +270,9 @@ impl Strand {
                     }
                 });
             }
-            let format = names.get(Name(self.get(places[0].0, t) as u32));
+            let format = w.regions.text(w.host, self.get(places[0].0, t));
             let before = self.printed[t].len();
-            printf::format(&mut self.printed[t], format, &values);
+            printf::format(&mut self.printed[t], &format, &values);
             w.printed += (self.printed[t].len() - before) as u64;
             if w.printed > w.options.max_text {
                 let what = "the shader prints more text than the host allows";

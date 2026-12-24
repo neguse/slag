@@ -24,9 +24,16 @@ impl Expansion {
                 continue;
             };
             let interfaces = choice.interfaces.clone();
-            let args = choice.own_args(w);
+            let (args, callee) = (choice.own_args(w), choice.callee());
             let choices = self.choices(w, &interfaces)?;
             if choices.len() < 2 {
+                continue;
+            }
+            if let Some(Term::Ref { sym, args }) = callee.map(|f| w.terms.get(f))
+                && let Some(t) = w.unbound_argument(sym, args)?
+            {
+                let d = w.not_static(sym, t, at);
+                w.diags.push(d);
                 continue;
             }
             let fixed = interfaces

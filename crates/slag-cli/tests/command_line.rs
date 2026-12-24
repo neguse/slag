@@ -137,6 +137,20 @@ fn main_runs_in_the_interpreter() {
     }
 }
 
+#[test]
+fn main_is_given_the_name_of_the_file() {
+    let source = "int main(int count, NativeString* texts) \
+        { printf(\"%d %s\\n\", count, texts[0]); return 0; }";
+    let dir = folder("main_with_texts", &[("a.slang", source)]);
+    let done = slagc(&dir, &["a.slang", "-run-main"]);
+    assert_eq!(
+        (done.code, done.out.as_str()),
+        (0, "1 a.slang\n"),
+        "{}",
+        done.err
+    );
+}
+
 const JOB_SOURCE: &str = r#"
 struct Item { float2 at; int n; }
 struct Inner { int by; Texture2D<float> image; }

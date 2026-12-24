@@ -254,6 +254,7 @@ impl<'a, P: Expanded> World<'a, P> {
         tables.fill(&program.tables);
         let regions = Regions {
             tables: program.table_bytes.clone(),
+            texts: program.texts.clone(),
             ..Regions::default()
         };
         World {

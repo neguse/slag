@@ -211,8 +211,8 @@ impl Maker<'_> {
                 out.element = self.layout(*elem);
                 out.stride = self.r.layouts.types[*elem].size().finite().unwrap_or(0);
             }
-            Shape::Pointer(to) => {
-                let to = self.r.layouts.pointee(*to, t.origin);
+            Shape::Pointer(to, space) => {
+                let to = self.r.layouts.pointee(*to, *space, t.origin);
                 out.element = to.map_or(ptr::null(), |id| self.layout(id));
             }
             Shape::Stream { vertex } => {

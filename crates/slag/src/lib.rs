@@ -833,6 +833,15 @@ impl Front {
                 }
             }
         }
+        let only_layout = |t: &Target| matches!(t, Target::Code(t) if t.only_layout);
+        let wants_code = request.targets.is_empty() || !request.targets.iter().all(only_layout);
+        let mut ready = List::new();
+        for e in out {
+            if self.world.run(|w| w.is_ready(e, wants_code))? {
+                ready.push(e);
+            }
+        }
+        let out = ready;
         // Behind a wrong stage come mistakes that this explains, so it does not wait until they are gone.
         for t in request.targets.iter() {
             if let Target::Code(c) = t {

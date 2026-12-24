@@ -14,7 +14,7 @@ use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::straight::{Places, straighten};
 use super::walk::Old;
-use super::{Env, Shape, Split, WRITTEN_OUT};
+use super::{Env, Shape, Split, WRITTEN_OUT, given};
 use slag_base::{Diag, List, Map, Shared, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
@@ -904,10 +904,7 @@ impl Reverse<'_, '_> {
     fn call_given(&mut self, id: InstId, info: &CallInfo, by: TermId) -> Res<()> {
         let args = List::from(self.body.args(id));
         let loops = self.places.loops[self.places.insts[id]].clone();
-        let sig = self.m.w.derived_at(Derived::Backward, info.func)?;
-        let params = sig.params.iter();
-        let params = params.filter(|p| !self.m.w.is_function(p.ty));
-        let passes: List<Pass> = params.map(|p| p.pass).collect();
+        let passes = given::passes(&mut self.m.env(), Derived::Backward, info.func, by)?;
         let mut passes = passes.iter().copied();
         let mut given = List::new();
         let mut back = List::new();
@@ -928,6 +925,16 @@ impl Reverse<'_, '_> {
                 if let Some(s) = shadow {
                     self.clear(s)?;
                 }
+                continue;
+            }
+            if p.pass == Pass::Ref && p.dual.is_none() {
+                // The derivative may change what the reference leads to, so it cannot get a copy.
+                if a.as_value().is_some() {
+                    let what = "a derivative given for a function that takes a reference to something else than a global variable";
+                    self.m.env().unsupported(what);
+                }
+                passes.next();
+                given.push(a);
                 continue;
             }
             let mut v = if p.pass == Pass::In {

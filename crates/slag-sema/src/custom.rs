@@ -718,6 +718,9 @@ impl Fx<'_> {
             return Ok(TermId::ERROR);
         }
         let skip = this.is_some() as usize;
+        if this.is_none() && self.w.this_pass(f) == self.w.this_pass(by) {
+            self.pass_this_alike(&mut params, &have.params);
+        }
         self.check_params(&params, &have.params[skip.min(have.params.len())..], at)?;
         self.check_result(kind, by, wanted.result, have.result)?;
         self.check_level(kind, f, by, at);
@@ -826,10 +829,13 @@ impl Fx<'_> {
             self.report_requirement(31152, at);
             return Ok(TermId::ERROR);
         };
-        let wanted = self.w.plain_sig_at(sym, args)?;
+        let mut wanted = self.w.plain_sig_at(sym, args)?;
         let skip = this.is_some() as usize;
-        self.check_params(&wanted.params[skip.min(wanted.params.len())..], &params, at)?;
         let original = self.w.origin(sym).map_or(sym, |(_, f)| f);
+        if this.is_none() && self.w.this_pass(original) == self.w.this_pass(o.by) {
+            self.pass_this_alike(&mut wanted.params, &params);
+        }
+        self.check_params(&wanted.params[skip.min(wanted.params.len())..], &params, at)?;
         if !is_extension {
             let own = self.w.plain_sig(o.by)?;
             self.check_result(o.kind, o.by, wanted.result, own.result)?;
@@ -1032,6 +1038,15 @@ impl Fx<'_> {
             d.help("both functions need parameters and generic parameters that belong together"),
         );
         Ok(())
+    }
+    /// A method that is the derivative of a method receives `this` as that one does. Only for others `this` is a parameter with a mode to compare.
+    fn pass_this_alike(&self, wanted: &mut [Param], have: &[Param]) {
+        if let (Some(w), Some(h)) = (wanted.first_mut(), have.first())
+            && w.name == self.w.attrs.this
+            && h.name == self.w.attrs.this
+        {
+            w.pass = h.pass;
+        }
     }
     /// A derivative has to receive every parameter as a derivative does that is made from the function.
     fn check_params(&mut self, wanted: &[Param], have: &[Param], at: Span) -> Res<()> {

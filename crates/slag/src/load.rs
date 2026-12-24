@@ -748,6 +748,20 @@ impl Loader<'_> {
                         imports.push((id, decl.name, decl.name_span, exported));
                     }
                     DeclKind::Include => includes.push((decl.name, decl.name_span)),
+                    DeclKind::Implementing => {
+                        let (written, own) = (self.w.name(decl.name), self.w.name(name));
+                        if let Some(stem) = written.strip_suffix(".slang")
+                            && stem.eq_ignore_ascii_case(own)
+                        {
+                            let d = Diag::warning(
+                                30506,
+                                decl.name_span,
+                                text!("'{written}' names a file, but a module is meant"),
+                            )
+                            .help(text!("write 'implementing {stem};'"));
+                            self.w.diags.push(d);
+                        }
+                    }
                     _ => {}
                 }
             }

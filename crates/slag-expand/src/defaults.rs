@@ -57,6 +57,28 @@ impl Expansion {
         let ty = self.module.globals[g].ty;
         Ok(self.module.consts.add(Const::Undef(ty)))
     }
+    /// The initial value of a `static` variable, if it is known before the program runs. `f` computes it.
+    pub(crate) fn first_value(&mut self, w: &mut World, f: FuncId) -> Res<Option<ConstId>> {
+        let found = self.follow(w, f, &[], 0, &mut 0)?;
+        // What the host sets when it makes the pipeline comes too late for the value of a variable.
+        Ok(found.filter(|&c| !self.is_calculated_later(c)))
+    }
+    /// Whether a constant contains a calculation with specialization constants.
+    fn is_calculated_later(&self, c: ConstId) -> bool {
+        let mut open = List::from([c]);
+        let mut seen = Set::new();
+        while let Some(c) = open.pop() {
+            if !seen.insert(c) {
+                continue;
+            }
+            match self.module.consts.get(c) {
+                Const::Calc { .. } => return true,
+                Const::Composite(_, parts) => open.extend(parts.iter().copied()),
+                _ => {}
+            }
+        }
+        false
+    }
     /// The constant that a value of an unfinished function is, whatever calculates it. No branch is followed.
     pub(crate) fn constant_of(
         &mut self,

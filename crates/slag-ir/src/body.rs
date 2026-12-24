@@ -438,6 +438,15 @@ impl<P: Phase> Builder<P> {
     pub fn last(&self) -> Option<InstId> {
         self.open.last()?.insts.last().copied()
     }
+    /// Whether some `if` or `switch` decides whether the current place runs.
+    pub fn is_in_branch(&self) -> bool {
+        let Some((_, around)) = self.open.split_last() else {
+            return false;
+        };
+        // The construct that contains a region is the last instruction of the region around it so far.
+        let mut constructs = around.iter().filter_map(|o| o.insts.last());
+        constructs.any(|&i| matches!(self.body.insts[i].op, Op::If | Op::Switch))
+    }
     /// How many `break`s leave an instruction so far. Those that can never run do not count.
     pub fn exits(&self, inst: InstId) -> u32 {
         self.exits.get(&inst).copied().unwrap_or(0)

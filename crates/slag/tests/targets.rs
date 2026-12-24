@@ -469,6 +469,16 @@ fn descriptors() {
 }
 
 #[test]
+fn pointers_with_layouts() {
+    check("pointers_with_layouts", &[("main", Stage::Compute)]);
+}
+
+#[test]
+fn textures_with_depths() {
+    check("depth_levels", &[("shade", Stage::Fragment)]);
+}
+
+#[test]
 fn textures_with_their_own_samplers() {
     check("combined", &[("mix_both", Stage::Compute)]);
 }
@@ -565,6 +575,10 @@ fn shaders_that_rays_run() {
         ],
     );
     check("ray_programs", &[("start", Stage::RayGeneration)]);
+    check(
+        "empty_payloads",
+        &[("start", Stage::RayGeneration), ("sky", Stage::Miss)],
+    );
     check(
         "ray_payloads",
         &[
