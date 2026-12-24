@@ -256,11 +256,19 @@ impl Replace<'_> {
         // Otherwise a function that calls itself with other arguments until a condition holds would never end.
         c.out.end_unless_left(new);
         // Where nothing but numbers of the caller was left, the block gives constants, which assertions behind it need.
+        // The blocks in it can be there for a condition such as `a || (b && c)`, whose parts are choices themselves.
         let body = c.out.body();
-        let known = match body.insts_of(body.insts[new].regions.at(0)) {
-            &[only] if self.calculates => List::from(body.args(only)),
+        let known = match body.insts_of(body.insts[new].regions.at(0)).split_last() {
+            Some((&last, before))
+                if self.calculates && before.iter().all(|i| self.idle.contains(i)) =>
+            {
+                List::from(body.args(last))
+            }
             _ => List::new(),
         };
+        if !known.is_empty() && known.iter().all(|v| v.as_value().is_none()) {
+            self.idle.insert(new);
+        }
         for (n, (o, r)) in results.iter().zip(c.out.results(new).iter()).enumerate() {
             let known = known.get(n).filter(|v| v.as_value().is_none());
             c.map(o, known.copied().unwrap_or(Val::value(r)));

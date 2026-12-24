@@ -5,7 +5,7 @@ use crate::known::Known;
 use crate::packs::Element;
 use crate::pointers::is_seen_by_others;
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Map, Name, Span, Stop, Text, text};
+use slag_base::{Diag, List, Map, Name, Set, Span, Stop, Text, text};
 use slag_ir::spirv::Block;
 use slag_ir::*;
 use slag_sema::{Kind, Made, Res, World, flag};
@@ -42,6 +42,8 @@ pub(crate) struct Replace<'a> {
     pub lent: Map<ValueId, bool>,
     /// The caller gives numbers for some parameters, so what follows from them is known here, too.
     pub calculates: bool,
+    /// The blocks of the new function that only give constants.
+    pub idle: Set<InstId>,
 }
 
 impl<'a> Replace<'a> {
@@ -61,6 +63,7 @@ impl<'a> Replace<'a> {
             copies: 0,
             lent: Map::new(),
             calculates: false,
+            idle: Set::new(),
         }
     }
 }

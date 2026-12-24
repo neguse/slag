@@ -19,6 +19,17 @@ int outer(constexpr int kind, constexpr bool twice, int x)
 }
 [ForceInline] int inlined(constexpr uint kind, int x) { static_assert(kind == 7, "only seven"); return x + int(kind); }
 
+// The side that is not taken is not checked, also behind conditions that are made of others.
+int chosen(constexpr int a, constexpr bool known, int x)
+{
+    if (false || (known && a == 2))
+        return x;
+    else
+        static_assert(a == 1, "one or two");
+    if ((!known || a > 5) && (a < 3 || a == 4)) static_assert(a == 4, "four");
+    return -x;
+}
+
 T sized<T : __BuiltinArithmeticType>(constexpr int bits, T x)
 {
     static_assert(bits == sizeof(T) * 8, "the number of bits is another one");
@@ -45,6 +56,7 @@ void main()
     printf("%d %d %d\n", weigh(0, 3), weigh(1, 3), weigh(KIND, 3));
     printf("%d %d %d\n", outer(0, false, 4), outer(1, true, 4), outer(2, false, 4));
     printf("%d\n", inlined(7, 1));
+    printf("%d %d\n", chosen(2, true, 3), chosen(1, true, 3));
     printf("%d %g\n", sized(32, 21), sized(32, 1.5));
     printf("%d %d %d %d\n", scaled(5), scaled(5, 1 + 1), scaled(5, int(Unit.Meter)), next<1>(5));
     for (int i = 0; i < 2; i++)
