@@ -1,0 +1,55 @@
+error[S0001]: slag does not support a function as the value of a generic type yet
+  --> derivable_functions.slang:16:11
+   |
+16 |     first(square);
+   |           ^^^^^^
+   |
+
+error[S0001]: slag does not support a function as the value of a generic type yet
+  --> derivable_functions.slang:17:11
+   |
+17 |     third(square);
+   |           ^^^^^^
+   |
+
+error[E30440]: 'first' cannot be called with (Plain)
+  --> derivable_functions.slang:18:5
+   |
+18 |     first(Plain());
+   |     ^^^^^ only functions have derivatives, and 'Plain' is a type of values
+   |
+note: the constraint is here
+  --> derivable_functions.slang:10:17
+   |
+10 | T first<T>(T x) where __hasDiffTypeInfo(T) { return x; }
+   |                 --------------------------
+   |
+note: candidate: func first<T>(T) -> T
+  --> derivable_functions.slang:10:3
+   |
+10 | T first<T>(T x) where __hasDiffTypeInfo(T) { return x; }
+   |   -----
+   |
+
+error[E30316]: 'second' cannot be called with ()
+  --> derivable_functions.slang:19:5
+   |
+19 |     second<int>();
+   |     ^^^^^^^^^^^ only functions have derivatives, and 'int' is a type of values
+   |
+note: candidate: func second<T>() -> void
+  --> derivable_functions.slang:11:6
+   |
+11 | void second<T>() where __hasDiffTypeInfo(T) { }
+   |      ------
+   |
+
+error[E30130]: '__apply(...)' is no value, because the arguments decide which function it is
+  --> derivable_functions.slang:20:13
+   |
+20 |     let f = __apply(square);
+   |             ^^^^^^^
+   |
+help: call it at once, as in '__apply(f)(x)'
+
+numbers of notes: E40011

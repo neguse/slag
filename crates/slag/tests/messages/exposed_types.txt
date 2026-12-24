@@ -159,61 +159,70 @@ error[E30601]: 'f' is public, but 'Inner' around it is only internal to its modu
    |
 help: remove 'public', or write 'public' before 'Inner', too
 
-error[E30603]: 'private' is only for members of a type
-  --> exposed_types.slang:24:1
+error[E30601]: 'g' is public, but the extension of 'Quiet' around it is only internal to its module
+  --> exposed_types.slang:24:30
    |
-24 | private float alone;
+24 | extension Quiet { public int g() { return x; } }
+   |                              ^
+   |           ----- this is internal to its module
+   |
+help: remove 'public', or write 'public' before 'extension', too
+
+error[E30603]: 'private' is only for members of a type
+  --> exposed_types.slang:26:1
+   |
+26 | private float alone;
    | ^^^^^^^
    |
 help: write 'internal' to hide it from other modules
 
 error[E30603]: 'private' is only for members of a type
-  --> exposed_types.slang:25:1
+  --> exposed_types.slang:27:1
    |
-25 | private struct Hidden { }
+27 | private struct Hidden { }
    | ^^^^^^^
    |
 help: write 'internal' to hide it from other modules
 
 error[E30603]: 'private' is only for members of a type
-  --> exposed_types.slang:26:19
+  --> exposed_types.slang:28:19
    |
-26 | interface IPart { private void part(); }
+28 | interface IPart { private void part(); }
    |                   ^^^^^^^
    |
 help: remove it, because everybody who uses the interface sees what it asks for
 
 error[E36005]: a namespace is only a part of the names in it, so it cannot be 'internal'
-  --> exposed_types.slang:27:1
+  --> exposed_types.slang:29:1
    |
-27 | internal namespace N { public int y; }
+29 | internal namespace N { public int y; }
    | ^^^^^^^^
    |
 help: write 'internal' before the declarations in it
 
 error[E30600]: 'value' cannot be used here, because it is private
-  --> exposed_types.slang:33:29
+  --> exposed_types.slang:35:29
    |
-33 | int open(Safe s) { return s.value + s[0]; }
+35 | int open(Safe s) { return s.value + s[0]; }
    |                             ^^^^^
    |
 note: 'value' is declared here
-  --> exposed_types.slang:30:17
+  --> exposed_types.slang:32:17
    |
-30 |     private int value;
+32 |     private int value;
    |                 -----
    |
 
 error[E30600]: the subscript of 'Safe' cannot be used here, because it is private
-  --> exposed_types.slang:33:38
+  --> exposed_types.slang:35:38
    |
-33 | int open(Safe s) { return s.value + s[0]; }
+35 | int open(Safe s) { return s.value + s[0]; }
    |                                      ^
    |
 note: the subscript of 'Safe' is declared here
-  --> exposed_types.slang:31:13
+  --> exposed_types.slang:33:13
    |
-31 |     private __subscript(int i) -> int { get { return value; } }
+33 |     private __subscript(int i) -> int { get { return value; } }
    |             -----------
    |
 

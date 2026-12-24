@@ -449,7 +449,8 @@ impl Expansion {
             kind,
             space,
             // A specialization constant without a default value is zero on every target.
-            init: is_special.then(|| self.module.consts.add(Const::Zero(id))),
+            init: (is_special || w.is_first_run(sym))
+                .then(|| self.module.consts.add(Const::Zero(id))),
             bindings: List::new(),
             io,
             entry: None,
@@ -464,7 +465,7 @@ impl Expansion {
         self.globals.insert(key, g);
         // What a block has in that place is the name of its variable.
         let has_start = data.kind != Kind::Block && (is_special || kind == GlobalKind::Static);
-        if has_start && ast.decls[data.decl].init.is_some() {
+        if has_start && w.starts_early(sym) {
             self.starts.push(crate::Start {
                 global: g,
                 sym,

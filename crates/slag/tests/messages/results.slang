@@ -47,3 +47,8 @@ Unique make(bool early)
 }
 Holder hold() { __return_val.inside.id = 3; }
 int number() { return __return_val; }
+
+// An attribute of the language with another name.
+attribute_syntax [MustUse] : NoDiscardAttribute;
+[MustUse] int renamed() { return 1; }
+void drop() { renamed(); }

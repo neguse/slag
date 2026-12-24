@@ -21,6 +21,8 @@ public interface IShape { Secret area(); }
 // No word can make something more visible than what is around it.
 struct Inner { public int x; public void f() { } }
 
+extension Quiet { public int g() { return x; } }
+
 private float alone;
 private struct Hidden { }
 interface IPart { private void part(); }

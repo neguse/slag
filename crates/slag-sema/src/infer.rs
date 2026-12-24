@@ -46,6 +46,8 @@ pub enum Unsolved {
     NoConversion(u32, TermId, TermId),
     /// The same, and there is one, but it has to be written.
     OnlyExplicit(u32, TermId, TermId),
+    /// `where` asks for a function, and this is another type.
+    NotDerivable(u32, TermId),
     /// `where` asks for a pack with elements, and this one has none.
     Empty,
     /// Nothing says whether it has some.
@@ -61,7 +63,8 @@ impl Unsolved {
     pub(crate) fn constraint(self, g: &Generics) -> Option<(GenericParam, u32)> {
         let (Unsolved::NotEqual(i, ..)
         | Unsolved::NoConversion(i, ..)
-        | Unsolved::OnlyExplicit(i, ..)) = self
+        | Unsolved::OnlyExplicit(i, ..)
+        | Unsolved::NotDerivable(i, _)) = self
         else {
             return None;
         };
@@ -69,6 +72,7 @@ impl Unsolved {
         let number = match p.kind {
             ParamKind::Convert { implicit: true } => 38042,
             ParamKind::Convert { implicit: false } => 38043,
+            ParamKind::Derivable => 30316,
             _ => 38029,
         };
         Some((p, number))
@@ -743,6 +747,26 @@ impl Infer {
                             false => Unsolved::NoConversion(i as u32, to, from),
                         }));
                     }
+                }
+                self.found[i] = Some(Found {
+                    term: TermId::REFL,
+                    fixed: true,
+                    weak: false,
+                });
+                Ok(Ok(()))
+            }
+            ParamKind::Derivable => {
+                if !self.ready(w, p.subject) {
+                    return Ok(match last {
+                        false => Ok(()),
+                        true => Err(self.first_missing(w, p.subject)),
+                    });
+                }
+                let t = self.filled(w, p.subject)?;
+                let known = &w.generics_table[cx].params;
+                let is_promised = known.iter().any(|k| k.kind == p.kind && k.subject == t);
+                if !is_promised && !matches!(w.terms.get(t), Term::Func { .. }) {
+                    return Ok(Err(Unsolved::NotDerivable(i as u32, t)));
                 }
                 self.found[i] = Some(Found {
                     term: TermId::REFL,

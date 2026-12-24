@@ -6,3 +6,19 @@ warning[E41024]: this comma drops the value on its left side
   |
 help: write two statements if both sides matter
 
+error[E30106]: a value is needed here, but 'T' is a type
+ --> dropped_values.slang:8:20
+  |
+8 |     return countof(T, int);
+  |                    ^
+  |
+help: 'T(...)' makes a value of this type
+
+warning[E41024]: this comma drops the value on its left side
+ --> dropped_values.slang:8:20
+  |
+8 |     return countof(T, int);
+  |                    ^^^^^^
+  |
+help: write two statements if both sides matter
+

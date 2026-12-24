@@ -140,3 +140,11 @@ error[E38104]: '__return_val' only exists in functions whose result cannot be co
    |
 help: return the value, or mark the struct of the result with '[__NonCopyableType]'
 
+error[E30059]: the result of 'renamed' is dropped, but the function says that it has to be used
+  --> results.slang:54:15
+   |
+54 | void drop() { renamed(); }
+   |               ^^^^^^^^^
+   |
+help: use the value, or write '(void)' before the call to say that nobody needs it
+

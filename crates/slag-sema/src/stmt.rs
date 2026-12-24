@@ -212,6 +212,7 @@ impl World {
     }
     fn check_statements(&mut self, s: Sym, ast: Ast, root: StmtId) -> Res<Checked> {
         let mut fx = Fx::for_decl(self, s)?;
+        fx.needs_values = true;
         let params = fx.enter_function(s)?;
         let unreached = match fx.w.has(s, flag::LIBRARY) {
             true => List::new(),
@@ -289,6 +290,8 @@ impl World {
     }
     fn check_value(&mut self, s: Sym, e: ExprId, ty: TermId) -> Res<Checked> {
         let mut fx = Fx::for_decl(self, s)?;
+        // What is wrong with the type has been said, and is the reason for all the rest.
+        fx.needs_values = !ty.is_error();
         let n = fx.value_for(e, ty)?;
         let n = fx.convert(n, ty, Site::Implicit)?;
         fx.report_uncovered();
@@ -1446,12 +1449,20 @@ impl Fx<'_> {
                 let t = self.type_expr(e)?;
                 self.names.push((decl.name, Entry::Type(t, decl.name_span)));
                 self.names.extend(twice);
+            } else if let Some(s) = self.sym_inside(d) {
+                // It was declared at the start of the block, before the variables between them.
+                self.keep_around(s);
             }
             return Ok(None);
         }
         let s = self.declare_inside(d)?;
         if let (true, Some(s)) = (is_var, s) {
-            self.w.type_of(s)?;
+            let ty = self.w.type_of(s)?;
+            if !ty.is_error()
+                && let Some(start) = self.start_inside(s)?
+            {
+                return Ok(Some(start));
+            }
             // The value of a constant takes the place of its name, so nothing else looks at how it is written.
             if !self.quiet {
                 self.w.check_value_of(s, ListId::EMPTY)?;
@@ -1465,6 +1476,7 @@ impl Fx<'_> {
         let Some(s) = self.sym_inside(d) else {
             return Ok(None);
         };
+        self.keep_around(s);
         self.names.push((decl.name, Entry::Sym(s)));
         self.names.extend(twice);
         if decl.kind == DeclKind::Enum && self.w.is_unscoped(s) {

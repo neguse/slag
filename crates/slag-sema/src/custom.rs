@@ -1162,3 +1162,29 @@ fn pass_name(p: Pass) -> &'static str {
 fn kind_keeps_this(kind: Custom) -> bool {
     matches!(kind, Custom::Apply | Custom::Primal)
 }
+
+impl Fx<'_> {
+    pub(crate) fn is_apply(&self, e: ExprId) -> bool {
+        matches!(
+            self.ast.exprs[e],
+            Expr::Special {
+                what: Special::ApplyForBwd,
+                ..
+            }
+        )
+    }
+    /// `__apply(f)` without arguments behind it, which chooses no function.
+    pub(crate) fn apply_without_call(&mut self, f: ExprId, span: Span) -> Res<NodeId> {
+        let at = self.w.sources.first_word(span);
+        if self.w.units[self.unit].options.experimental {
+            let what =
+                "'__apply(...)' is no value, because the arguments decide which function it is";
+            let d = Diag::error(30130, at, what);
+            self.report(d.help("call it at once, as in '__apply(f)(x)'"));
+            return Ok(self.error_node(span));
+        }
+        let what = "'__apply' is experimental, so this is only the function inside";
+        self.report(Diag::warning(30132, at, what).help("compile with '-experimental-feature'"));
+        self.expr(f)
+    }
+}

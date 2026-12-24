@@ -1,7 +1,7 @@
 //! Declarations.
 
 use super::container::UNSCOPED;
-use super::modifier::Owner;
+use super::modifier::{Owner, attribute_of_class};
 use super::words::{Key, Start, Term};
 use super::{NameClass, Nesting, Parser, Until};
 use crate::ast::*;
@@ -595,9 +595,9 @@ impl Parser<'_, '_> {
         }
         self.advance();
         let id = self.begin_named(head, DeclKind::Attribute, "the name of the attribute");
-        let name = self.ast.decls[id].name;
-        if !name.is_none() {
-            let key = attribute_key(self.cx.names.get(name));
+        let own = self.ast.decls[id].name;
+        if !own.is_none() {
+            let key = attribute_key(self.cx.names.get(own));
             self.ast.decls[id].name = self.cx.names.add(&key);
         }
         if self.kind == Kind::LParen {
@@ -628,6 +628,11 @@ impl Parser<'_, '_> {
         }
         self.close(open);
         if self.eat(Kind::Colon) {
+            let class = self.name();
+            if let Some(known) = attribute_of_class(self.cx.names.get(class)) {
+                let known = self.cx.names.add(known);
+                self.respelled.push((own, known));
+            }
             self.ast.decls[id].ty = Some(self.plain_name("the name of a class"));
         }
         self.expect(Kind::Semi);

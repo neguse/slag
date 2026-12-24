@@ -54,7 +54,7 @@ impl World {
         }
         let own = self.access_of(s);
         if around != Module && around != Namespace && own > self.access_of(d.parent) {
-            self.report_more_visible(s, own);
+            self.report_more_visible(s, own)?;
             return Ok(());
         }
         if own == Access::Private {
@@ -111,24 +111,36 @@ impl World {
             _ => text!("'{}'", self.sym_name(s)),
         }
     }
-    fn report_more_visible(&mut self, s: Sym, own: Access) {
+    fn report_more_visible(&mut self, s: Sym, own: Access) -> Res<()> {
         let d = self.syms[s];
-        let (parent, other) = (self.syms[d.parent], self.path_of(d.parent));
+        let parent = self.syms[d.parent];
+        // An extension has no name. Its access is written before the word itself.
+        let (other, word) = if parent.kind == Kind::Extension {
+            let (of, cx) = (self.type_of(d.parent)?, self.generics(d.parent)?);
+            let of = text!(
+                "the extension of '{}'",
+                self.show_in(of, Some(&self.generics_table[cx]))
+            );
+            (of, Text::from("extension"))
+        } else {
+            let path = self.path_of(d.parent);
+            (text!("'{path}'"), path)
+        };
         let access = self.access_of(d.parent);
         // The word of the type is the mistake then, and it is reported there.
         let outside = [Kind::Module, Kind::Namespace, Kind::Interface];
         if access == Access::Private && outside.contains(&self.kind(parent.parent)) {
-            return;
+            return Ok(());
         }
         let name = self.called(s);
         let what = text!(
-            "{name} is {}, but '{other}' around it is only {}",
+            "{name} is {}, but {other} around it is only {}",
             own.text(),
             access.text()
         );
         let help = match self.is_access_written(s) {
             true => text!(
-                "remove '{0}', or write '{0}' before '{other}', too",
+                "remove '{0}', or write '{0}' before '{word}', too",
                 own.word()
             ),
             // The type does not hand its access on to its members before version 2026.
@@ -139,6 +151,7 @@ impl World {
                 .label(parent.span, text!("this is {}", access.text()))
                 .help(help),
         );
+        Ok(())
     }
     /// The first declaration in a type that fewer places can see than those with an access.
     fn less_visible(&mut self, t: TermId, than: Access) -> Option<Sym> {

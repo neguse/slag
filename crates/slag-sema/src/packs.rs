@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Span, text};
 use slag_ir::{Calc, Pass, Scalar, Term, TermId};
-use slag_syntax::{Expr, ExprId, ModKind, Modifier, Word};
+use slag_syntax::{BinaryOp, Expr, ExprId, ModKind, Modifier, Word};
 
 impl World {
     /// Whether a term can be the argument for a pack parameter, as far as its form says.
@@ -462,7 +462,22 @@ impl Fx<'_> {
     /// `countof(x)`: the number of elements of a pack, a tuple or an array.
     pub(crate) fn count_of(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
         let int = TermId::scalar(Scalar::I32);
-        let n = self.expr(e)?;
+        let n = match self.ast.exprs[e] {
+            // The right side can be a type here, which no operator takes.
+            Expr::Binary {
+                op: BinaryOp::Comma,
+                left,
+                right,
+            } => {
+                let left = self.value(left)?;
+                self.warn_about_comma(self.ast.expr_spans[e]);
+                if self.is_error(left) {
+                    return Ok(left);
+                }
+                self.expr(right)?
+            }
+            _ => self.expr(e)?,
+        };
         let t = if self.names_type(n) {
             self.as_type(n)?
         } else {

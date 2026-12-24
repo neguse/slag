@@ -98,6 +98,8 @@ pub struct Fx<'w> {
     pub(crate) sees_all: bool,
     /// A declaration that its own name does not mean here, but something further out.
     itself: Option<Sym>,
+    /// This code runs, so that a type alone is not enough for the names in it.
+    pub(crate) needs_values: bool,
     /// A comma is usual here, as in the step of a `for`. Anywhere else it may be a mistake.
     pub(crate) wants_commas: bool,
 }
@@ -143,6 +145,7 @@ impl<'w> Fx<'w> {
             guards_shared: false,
             sees_all: false,
             itself: is_beside.then_some(s),
+            needs_values: false,
             wants_commas: false,
         })
     }
@@ -193,6 +196,7 @@ impl<'w> Fx<'w> {
             guards_shared: false,
             sees_all: false,
             itself: None,
+            needs_values: false,
             wants_commas: false,
         }
     }
@@ -376,6 +380,15 @@ impl<'w> Fx<'w> {
                 };
                 self.named(s, name, outer, &mut out)?;
                 self.keep_open(inner, before, &mut out);
+                if before == 0 {
+                    let inside = out.iter().map(|c| c.sym);
+                    let inside = inside.filter(|s| self.w.blocks_inside.contains_key(s));
+                    let nearest = inside.map(|s| self.w.syms[s].span);
+                    let nearest = nearest.max_by_key(|at| at.start);
+                    if let Some(n) = self.seen_around(inner, name, nearest, span) {
+                        return Ok(Ok(n));
+                    }
+                }
             }
             for c in out[before..].iter_mut() {
                 c.distance = distance;
@@ -1484,6 +1497,12 @@ impl<'w> Fx<'w> {
                 let (a, b) = self.show_two(a, b);
                 text!("'{a}' and '{b}' have to be equal")
             }
+            NotDerivable(_, t) => {
+                text!(
+                    "only functions have derivatives, and '{}' is a type of values",
+                    self.show(t)
+                )
+            }
             NoConversion(_, to, from) => {
                 let (from, to) = self.show_two(from, to);
                 text!("'{from}' cannot be converted to '{to}'")
@@ -2559,6 +2578,7 @@ impl<'w> Fx<'w> {
             }
             (Special::FwdDiff, [e]) => self.derivative(Derived::Forward, *e, span),
             (Special::BwdDiff, [e]) => self.derivative(Derived::Backward, *e, span),
+            (Special::ApplyForBwd, [e]) => self.apply_without_call(*e, span),
             (Special::FloatAsInt, [e]) => self.float_as_int(*e, span),
             _ => Ok(self.unsupported(span, "this built-in function")),
         }

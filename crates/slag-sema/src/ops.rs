@@ -350,7 +350,7 @@ impl Fx<'_> {
             _ => false,
         })
     }
-    fn comma(&mut self, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
+    pub(crate) fn warn_about_comma(&mut self, span: Span) {
         // Since 2026 a comma in parentheses makes a tuple, so only older programs can mean something else.
         if !self.wants_commas && self.w.version_of(self.scope) < 2026 {
             self.report(
@@ -358,6 +358,9 @@ impl Fx<'_> {
                     .help("write two statements if both sides matter"),
             );
         }
+    }
+    fn comma(&mut self, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
+        self.warn_about_comma(span);
         if let Some(name) = self.w.names.lookup(BinaryOp::Comma.text()) {
             let mut own = self.visible_functions(name)?;
             // What the library says about the operator is what happens without a function.

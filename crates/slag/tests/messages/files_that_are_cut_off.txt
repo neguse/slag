@@ -1,0 +1,8 @@
+error[E10011]: the file ends where this `\` asks for another line
+ --> files_that_are_cut_off.slang:6:27
+  |
+6 | #define DOUBLE(x) (x + x) \
+  |                           ^
+  |
+help: remove the `\`, or restore the lines that are missing
+

@@ -147,6 +147,17 @@ impl Lexer<'_> {
                     found |= flags::LINE_START | flags::SPACE;
                 }
                 b'\\' => match self.splice(self.at) {
+                    // The end of the file is behind it, and so is the line that it asks for.
+                    Some(_) if self.peek() == END => {
+                        let d = Diag::error(
+                            10011,
+                            self.span(self.at, self.at + 1),
+                            "the file ends where this `\\` asks for another line",
+                        )
+                        .help("remove the `\\`, or restore the lines that are missing");
+                        self.problem(d);
+                        self.at = self.text.len();
+                    }
                     Some(next) => self.at = next,
                     None => return found,
                 },

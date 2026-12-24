@@ -133,9 +133,7 @@ fn set_stage(
         Some(e) => (e.name.to_string(), &mut e.stage),
         None => ("main".into(), first),
     };
-    let Some(old) = stage.replace(s) else {
-        return None;
-    };
+    let old = stage.replace(s)?;
     let (a, b) = (old.name(), s.name());
     Some(match old == s {
         true => (

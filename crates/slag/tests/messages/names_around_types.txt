@@ -1,0 +1,90 @@
+error[E30015]: 'length' belongs to the function around 'Wrong', and nothing inside of 'Wrong' can use it
+  --> names_around_types.slang:26:21
+   |
+26 |         int start = length;
+   |                     ^^^^^^
+   |
+note: 'length' is declared here
+  --> names_around_types.slang:14:9
+   |
+14 |     int length = count + 1;
+   |         ------
+   |
+help: give 'Wrong' a field for the value, or its method a parameter
+
+error[E30015]: 'count' belongs to the function around 'Wrong', and nothing inside of 'Wrong' can use it
+  --> names_around_types.slang:27:30
+   |
+27 |         int again() { return count; }
+   |                              ^^^^^
+   |
+note: 'count' is declared here
+  --> names_around_types.slang:11:16
+   |
+11 | int inside(int count)
+   |                -----
+   |
+help: give 'Wrong' a field for the value, or its method a parameter
+
+error[E30626]: this type depends on which type a value of 'IShape' has inside, which only variables of a function can
+  --> names_around_types.slang:28:21
+   |
+28 |         source.Item item;
+   |                     ^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IShape' has inside, which only variables of a function can
+  --> names_around_types.slang:29:36
+   |
+29 |         void take(Box<source.Item> box) { }
+   |                                    ^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IShape' has inside, which only variables of a function can
+  --> names_around_types.slang:33:16
+   |
+33 |     static let made = source.make(1);
+   |                ^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IShape' has inside, which only variables of a function can
+  --> names_around_types.slang:34:24
+   |
+34 |     static source.Item written;
+   |                        ^^^^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IShape' has inside, which only variables of a function can
+  --> names_around_types.slang:36:17
+   |
+36 |     static Item other;
+   |                 ^^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[E30626]: this type depends on which type a value of 'IShape' has inside, which only variables of a function can
+  --> names_around_types.slang:37:29
+   |
+37 |     let read = (source.Item item) => 1;
+   |                             ^^^^
+   |
+help: write a type that is always the same, such as the interface that the type conforms to
+
+error[S0001]: slag does not support a 'static' variable that starts with the value of the local variable 'length' yet
+  --> names_around_types.slang:45:39
+   |
+45 |     static let later = (int x) => x + length;
+   |                                       ^^^^^^
+   |
+note: 'length' is declared here
+  --> names_around_types.slang:14:9
+   |
+14 |     int length = count + 1;
+   |         ------
+   |
+help: declare the 'static' variable without a value, and set it when the function runs for the first time
+

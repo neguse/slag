@@ -86,6 +86,8 @@ fn raw_strings_end_only_at_their_delimiter() {
 fn open_literals_are_reported_where_the_quote_is_missing() {
     assert_eq!(problems("f(\"abc);\nx"), "E10005 1:9 `` -> `\"`\n");
     assert_eq!(problems("'a"), "E10004 1:3 `` -> `'`\n");
+    assert_eq!(problems("a; \\\n\\\n"), "E10011 1:4 `\\`\n");
+    assert_eq!(problems("a; \\\n\n"), "");
     assert_eq!(problems("a /* b"), "S0101 1:3 `/*`\n");
 }
 

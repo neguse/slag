@@ -112,6 +112,9 @@ impl World {
 
 impl Fx<'_> {
     pub(crate) fn call(&mut self, func: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
+        if self.is_apply(func) {
+            return Ok(self.unsupported(self.ast.expr_spans[func], "a call of '__apply(...)'"));
+        }
         let is_operator = self.names_operator(func);
         let f = match is_operator {
             true => None,

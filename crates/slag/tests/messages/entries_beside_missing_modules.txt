@@ -1,0 +1,16 @@
+error[E00001]: there is no file for the module 'nowhere'
+ --> entries_beside_missing_modules.slang:2:8
+  |
+2 | import nowhere;
+  |        ^^^^^^^
+  |
+help: add its folder to the ones that are searched
+
+error[E38050]: the result with a value of the type 'Atomic<int>' cannot be in the 'vertex' stage, because it is a place in memory that several threads change
+ --> entries_beside_missing_modules.slang:7:8
+  |
+7 | Vertex a() { return {}; }
+  |        ^
+  |
+help: pass the number that it holds
+

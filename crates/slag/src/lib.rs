@@ -577,6 +577,17 @@ fn forget_ways(messages: &mut Diags) {
     }
 }
 
+/// The messages that are true whatever a missing module has inside: a type that comes from there is not known, and nothing is said about it.
+fn about_known_types(messages: &Diags) -> Diags {
+    let mut out = Diags::new();
+    for d in messages.iter() {
+        if d.code == slag_base::Code::upstream(slag_sema::UNFIT_TYPE) {
+            out.push(d.clone());
+        }
+    }
+    out
+}
+
 impl Front {
     /// The messages that have come up since the last time.
     fn new_messages(&mut self) -> Diags {
@@ -744,11 +755,16 @@ impl Front {
     /// Checks the entry points of a program that has other mistakes. What is wrong with them does not come from these, so both are shown at once.
     fn check_entries_anyway(&mut self, job: &mut Job) -> Result<(), Stop> {
         // Without the names of an imported module, or behind a mistake in the syntax, nothing is known about them.
+        let lacks_import = self.loaded.lacks_import && self.main.len() == self.modules.len();
         let broken = self.loaded.order.get(self.checked);
         let is_known = broken.is_some_and(|m| self.main.contains(m)) && !self.loaded.failed;
-        if is_known && job.entries.is_none() {
+        if (is_known || lacks_import) && job.entries.is_none() {
             let entries = self.entries(&job.request, &mut List::new());
-            job.messages.append(&mut self.new_messages());
+            let mut found = self.new_messages();
+            if lacks_import {
+                found = about_known_types(&found);
+            }
+            job.messages.append(&mut found);
             job.entries = Some(entries?);
         }
         Ok(())

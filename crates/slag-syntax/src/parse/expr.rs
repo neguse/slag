@@ -641,6 +641,8 @@ impl Parser<'_, '_> {
             for i in 0..most {
                 let arg = match what {
                     Special::PackBranch => p.ty(),
+                    // A `,` in it is the operator, as upstream has it, and is warned about.
+                    Special::CountOf => p.expression(),
                     _ => p.argument(),
                 };
                 p.args.push(arg);
@@ -648,6 +650,9 @@ impl Parser<'_, '_> {
                     break;
                 }
                 p.expect(Kind::Comma);
+            }
+            if p.kind == Kind::Comma {
+                p.unexpected(20001, "`)`");
             }
         });
         self.close(open);

@@ -30,6 +30,26 @@ pub const SPELLINGS: &[(&str, &str)] = &[
     ("format", "vk::image_format"),
 ];
 
+/// Attributes whose classes in upstream's compiler are called like them, with `Attribute` behind the name.
+///
+/// `attribute_syntax [Mine] : NoDiscardAttribute` gives such a class another spelling. No other class has a meaning here.
+const CLASSES: &str = "AutoPyBindCUDA BackwardDerivative BackwardDerivativeOf BackwardDifferentiable CudaDeviceExport CudaHost \
+CudaKernel DerivativeGroupLinear DerivativeGroupQuad DerivativeMember DllExport DllImport ForceInline ForceUnroll \
+ForwardDerivative ForwardDerivativeOf ForwardDifferentiable MaxIters MaximallyReconverges MaybeDifferentiable NoDiffThis \
+NoDiscard OverloadRank PreferCheckpoint PrimalSubstitute PrimalSubstituteOf PyExport QuadDerivatives RemovedSince \
+RequireFullQuads TorchEntryPoint TreatAsDifferentiable UnscopedEnum ValueTypeOnly WaveSize allow anyValueSize branch call \
+constref deprecated domain earlydepthstencil fastopt flatten forcecase instance loop maxtessfactor maxvertexcount mutating \
+noinline nonmutating numthreads open outputcontrolpoints outputtopology partitioning patchconstantfunc postdepthcoverage \
+raypayload sealed unroll";
+
+/// The attribute that a class of upstream's compiler belongs to.
+pub(super) fn attribute_of_class(class: &str) -> Option<&'static str> {
+    let name = class.strip_suffix("Attribute")?;
+    CLASSES
+        .split_ascii_whitespace()
+        .find(|c| c.eq_ignore_ascii_case(name))
+}
+
 /// The name under which the rest of the compiler knows an attribute.
 pub fn attribute_name(written: &str) -> Text {
     if let Some((_, known)) = SPELLINGS.iter().find(|(s, _)| *s == written) {
@@ -187,6 +207,9 @@ impl Parser<'_, '_> {
     }
 
     fn attribute_name(&mut self, written: Name) -> Name {
+        if let Some((_, known)) = self.respelled.iter().find(|(own, _)| *own == written) {
+            return *known;
+        }
         let known = attribute_name(self.cx.names.get(written));
         self.cx.names.add(&known)
     }

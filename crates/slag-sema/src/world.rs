@@ -255,6 +255,8 @@ pub enum ParamKind {
     NonEmpty,
     /// A proof that the pack `subject` has `ty` elements, which is a number.
     Count,
+    /// A proof that `subject` is a function whose derivatives have types.
+    Derivable,
 }
 
 impl ParamKind {
@@ -266,6 +268,7 @@ impl ParamKind {
                 | ParamKind::Convert { .. }
                 | ParamKind::NonEmpty
                 | ParamKind::Count
+                | ParamKind::Derivable
         )
     }
     /// Whether all proofs of this kind are [`TermId::REFL`], because it only matters that there is one.
@@ -276,6 +279,7 @@ impl ParamKind {
                 | ParamKind::Convert { .. }
                 | ParamKind::NonEmpty
                 | ParamKind::Count
+                | ParamKind::Derivable
         )
     }
     pub fn is_pack(self) -> bool {
@@ -578,6 +582,10 @@ pub struct World {
     /// The first declaration of a block stands for the block.
     /// All declarations are children of the function, so only this says which of two with the same name is meant.
     pub(crate) blocks_inside: Map<Sym, (Sym, Sym)>,
+    /// The variables of the function that each of those declarations can name.
+    pub(crate) around: Map<Sym, List<crate::around::Seen>>,
+    /// For each `static` variable that gets its first value inside of a function, the one that says whether it has it.
+    pub(crate) first_runs: Map<Sym, Sym>,
     /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
     pub(crate) lambdas: Map<(UnitId, DeclId, u32), Sym>,
     /// The number for the name of the next lambda in a declaration.
@@ -851,6 +859,8 @@ impl World {
             inside: Map::new(),
             syms_inside: Map::new(),
             blocks_inside: Map::new(),
+            around: Map::new(),
+            first_runs: Map::new(),
             lambdas: Map::new(),
             lambda_numbers: Map::new(),
             lambda_bodies: Map::new(),

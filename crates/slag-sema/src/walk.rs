@@ -91,7 +91,7 @@ impl World {
     fn check_declaration(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
         let ast = self.units[unit].ast.clone();
-        if self.is_shared_by_bits(s) {
+        if self.is_shared_by_bits(s) || self.is_first_run(s) {
             return Ok(());
         }
         match self.kind(s) {

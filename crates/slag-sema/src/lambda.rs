@@ -118,12 +118,12 @@ impl Fx<'_> {
 
         let ty = self.w.self_ref(owner)?;
         let result = self.lambda_result(around.result.unwrap_or(TermId::VOID), span)?;
-        // What nobody knows about a lambda with a mistake would only lead to more messages.
-        if self.w.terms.has_error(result) || params.iter().any(|p| self.w.terms.has_error(p.ty)) {
-            return Ok(self.error_node(span));
-        }
         let locals = Range::new(0, params.len() as u32);
-        self.conform_to_func(owner, &params, result);
+        let is_known = |t| !self.w.terms.has_error(t);
+        let is_known = is_known(result) && params.iter().all(|p| is_known(p.ty));
+        if is_known {
+            self.conform_to_func(owner, &params, result);
+        }
         let sig = self.w.sig_table.push(Sig {
             params,
             result,
@@ -136,7 +136,12 @@ impl Fx<'_> {
             no_diff_result: false,
             no_diff_this: false,
         });
+        // Without it the types would be looked up again, at a place where the names of the function are not known.
         self.w.sigs.insert(call, Fact::Done(sig));
+        // What nobody knows about a lambda with a mistake would only lead to more messages.
+        if !is_known {
+            return Ok(self.error_node(span));
+        }
         let checked = Checked {
             tree,
             params: locals,

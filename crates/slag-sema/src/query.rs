@@ -457,10 +457,8 @@ impl World {
                     continue;
                 }
                 WhereKind::HasDiffInfo => {
-                    self.diags.push(slag_base::Diag::unsupported(
-                        w.span,
-                        "this kind of generic constraint",
-                    ));
+                    let at = proof(&mut g, ParamKind::Derivable, TermId::ERROR, w.span);
+                    todo.push((at, w.left, Some(w.left)));
                     continue;
                 }
             };

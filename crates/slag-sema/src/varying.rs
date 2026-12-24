@@ -12,6 +12,9 @@ use slag_syntax::Word;
 /// How many parts of a value are looked at. Another check reports values with so many parts.
 const MOST: usize = 1000;
 
+/// The number of the message about a type that cannot go from one stage to the next.
+pub const UNFIT_TYPE: u32 = 38050;
+
 /// Why a value of a type cannot go to another stage.
 struct Barred {
     ty: TermId,
@@ -46,7 +49,7 @@ impl World {
         };
         self.diags.push(
             Diag::error(
-                38050,
+                UNFIT_TYPE,
                 at,
                 text!(
                     "{what} {holds} cannot be in the '{}' stage{}",

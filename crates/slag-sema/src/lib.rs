@@ -9,6 +9,7 @@
 mod access;
 mod accessors;
 mod aliases;
+mod around;
 pub mod attributes;
 mod bases;
 mod beside;
@@ -117,4 +118,5 @@ pub use targets::Meaning;
 pub use threads::{ThreadCount, wrong_thread_count};
 pub use tree::*;
 pub use unreached::Unreached;
+pub use varying::UNFIT_TYPE;
 pub use world::*;

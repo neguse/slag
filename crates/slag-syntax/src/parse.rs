@@ -258,6 +258,8 @@ struct Parser<'a, 'b> {
     angles: u32,
     /// The declaration to which new declarations belong.
     container: DeclId,
+    /// The attributes that the program has given another name, by that name.
+    respelled: List<(Name, Name)>,
 
     locals: List<Local>,
     /// The index of the innermost entry of a name in `locals`, plus one.
@@ -318,6 +320,7 @@ impl<'a, 'b> Parser<'a, 'b> {
             heights: Table::new(),
             angles: 0,
             container: DeclId(0),
+            respelled: List::new(),
             locals: List::new(),
             latest: Map::new(),
             hidden_words: 0,

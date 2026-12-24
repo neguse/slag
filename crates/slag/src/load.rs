@@ -324,6 +324,8 @@ pub(crate) struct Modules {
     pub order: List<ModuleId>,
     /// A file is missing or broken. Nothing after it makes sense.
     pub failed: bool,
+    /// All that is missing is what a module of the request imports. Its own declarations are known.
+    pub lacks_import: bool,
     /// Where each import stands, by the importing and the imported module.
     pub import_spans: Map<(ModuleId, ModuleId), Span>,
     /// What `#pragma warning` says in each file that was read on its own.
@@ -766,6 +768,7 @@ impl Loader<'_> {
                 }
             }
         }
+        let is_main = self.open.is_empty();
         self.open.push((key, by));
         let mut inside: List<(ModuleId, Span, bool)> = List::new();
         if is_broken {
@@ -779,7 +782,12 @@ impl Loader<'_> {
             }
             match self.import(&text, from, span) {
                 Ok(Some(m)) => inside.push((m, span, exported)),
-                Ok(None) => is_broken |= !self.reading.tolerant,
+                Ok(None) if self.reading.tolerant => {}
+                Ok(None) => {
+                    self.m.failed = true;
+                    self.m.lacks_import = is_main;
+                    is_broken |= !is_main;
+                }
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 Err(s) => {
                     stop = Some(s);
@@ -954,8 +962,8 @@ pub(crate) fn written(w: &World, m: ModuleId) -> List<Sym> {
 /// Adds the code of one declaration, without that of the declarations in it.
 pub(crate) fn code_of(w: &mut World, s: Sym, out: &mut List<Sym>) -> Result<(), Stop> {
     let (kind, decl) = (w.kind(s), w.decl(s));
-    let (has_init, has_body) = (decl.init.is_some(), decl.body.is_some());
-    if has_init && matches!(kind, Kind::Global | Kind::Field) {
+    let has_body = decl.body.is_some();
+    if matches!(kind, Kind::Global | Kind::Field) && w.starts_early(s) {
         out.push(w.value_function(Made::Init(s))?);
     }
     // The braces of a subscript and of a property enclose accessors, which are functions of their own.

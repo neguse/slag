@@ -1,0 +1,8 @@
+warning[E30132]: '__apply' is experimental, so this is only the function inside
+ --> experimental_apply.slang:6:13
+  |
+6 |     let f = __apply(square);
+  |             ^^^^^^^
+  |
+help: compile with '-experimental-feature'
+
