@@ -11,7 +11,9 @@ use slag_ir::*;
 use slag_layout::Layouts;
 
 /// How deep types may contain each other. Passes and emitters follow them by recursion.
-const NESTED: u32 = 100;
+///
+/// The program can have 128 levels, and the buffers around them and what the passes add are some more.
+const NESTED: u32 = 136;
 /// The members that a type may have, counted with those of its members. Arrays count as one element.
 /// Passes look at each of them, and structs that contain the same struct twice double the number at each level.
 const MEMBERS: u32 = 1 << 16;

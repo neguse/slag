@@ -519,10 +519,10 @@ pub struct World {
     pub(crate) is_left_open: bool,
     /// Declarations that need themselves. This has been reported, so nothing that follows from it is.
     pub(crate) circles: Set<Sym>,
-    /// Whether a struct with too many bases has been reported.
+    /// Whether something has so many bases that not all of them were looked at.
     pub(crate) has_too_many_bases: bool,
-    /// Structs and interfaces from which all ways over their bases have been followed.
-    pub(crate) followed: Set<Sym>,
+    /// Structs and interfaces from which all ways over their bases have been followed, with how many others of their kind stand above them on the longest one.
+    pub(crate) followed: Map<Sym, u32>,
 
     /// Library types that are terms of their own.
     pub(crate) builtin: Map<Sym, TermId>,
@@ -819,7 +819,7 @@ impl World {
             is_left_open: false,
             circles: Set::new(),
             has_too_many_bases: false,
-            followed: Set::new(),
+            followed: Map::new(),
             builtin: Map::new(),
             generics: Map::new(),
             inner: Map::new(),

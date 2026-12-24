@@ -7,7 +7,9 @@ use slag_base::{Code, Diag, Diags, List, Map, Severity, Span, text};
 use slag_ir::*;
 
 /// How deep types may contain each other. Deeper ones are reported, so that a request cannot exhaust the stack.
-pub const MAX_DEPTH: u32 = 128;
+///
+/// The values of a program have 128 levels at most, and the buffers around them are some more.
+pub const MAX_DEPTH: u32 = 136;
 /// The reflection lists each value of an interface, and structs that contain others twice can have any number of them.
 const MAX_OBJECTS: u64 = 1 << 16;
 

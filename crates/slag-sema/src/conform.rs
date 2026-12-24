@@ -12,8 +12,11 @@ use slag_ir::{ListId, Pass, Sym, Term, TermId};
 /// How many extensions may justify each other before a type counts as wrong.
 const MAX_NESTED: usize = 64;
 
-/// How many structs may inherit from each other, as many as types may lie in each other.
+/// How many structs may inherit from each other, as many as types may lie in each other. Who follows them stops there, and the check of the declarations reports it.
 pub(crate) const MAX_BASES: u32 = 128;
+
+/// How many interfaces may inherit from each other. Their proofs lie in each other too, and other terms have to fit around the longest one.
+pub(crate) const MAX_INHERITED: u32 = 96;
 
 impl World {
     /// Whether a function was made to compute a default argument.
@@ -1131,8 +1134,8 @@ impl World {
                         self.cycle_in_bases(&way[start..]);
                         continue;
                     }
-                    if up == MAX_BASES {
-                        self.report_too_many_bases(self.syms[b].span);
+                    if up + 1 == MAX_BASES {
+                        self.has_too_many_bases = true;
                         continue;
                     }
                     self.add_type(cx, at, s, a, base, up + 1)?;

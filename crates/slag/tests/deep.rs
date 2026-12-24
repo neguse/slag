@@ -391,24 +391,46 @@ fn too_deep_nesting_is_an_error() {
     });
 }
 
-/// Nobody knows which fields the bases have that were not looked at, so a missing one is no second mistake.
+/// Nobody knows which members the bases have that were not looked at, so a missing one is no second mistake.
 #[test]
-fn too_many_bases_are_one_error() {
-    let is_chain = |c: &&(&str, Make)| c.0 == "structs that inherit from each other";
-    let (_, source) = NESTED.iter().find(is_chain).unwrap();
-    for n in [128, 129, 200, 1000] {
-        let answer = compile(&source(n));
-        assert_eq!(codes(&answer), ["E39997"], "{n} structs");
-    }
+fn too_many_levels_are_one_error() {
+    on_a_small_stack(|| {
+        for (chain, most) in [
+            ("structs that inherit from each other", 127),
+            ("structs", 127),
+            ("interfaces", 95),
+        ] {
+            let (_, source) = NESTED.iter().find(|c| c.0 == chain).unwrap();
+            let answer = compile(&source(most));
+            assert_eq!(answer.status, Status::Ok, "{chain}: {}", pages(&answer));
+            for n in [most + 1, most + 2, 129, 200, 1000] {
+                let answer = compile(&source(n));
+                assert_eq!(codes(&answer), ["E39997"], "{chain}: {}", pages(&answer));
+            }
+        }
+    });
 }
 
+/// What counts is how the types lie in each other, and not which of them is looked at first.
 #[test]
-fn length_has_no_limit() {
-    on_a_small_stack(|| {
-        for (name, source) in LONG {
-            let answer = compile(&source(3000));
-            assert_eq!(answer.status, Status::Ok, "{name}: {}", pages(&answer));
+fn levels_are_counted_in_any_order() {
+    let chain = repeat(127, |i| format!("struct S{} : S{i} {{ }}\n", i + 1));
+    let chain = format!("#pragma warning(disable: 30816)\nstruct S0 {{ int k; }}\n{chain}");
+    let wrong = move |before: &str, after: &str| {
+        let answer = compile(&program(&format!("{before}\n{chain}\n{after}"), ""));
+        match answer.status {
+            Status::Ok => Vec::new(),
+            _ => codes(&answer).iter().map(|c| c.to_string()).collect(),
         }
+    };
+    on_a_small_stack(move || {
+        assert!(wrong("uniform int before;", "").is_empty());
+        assert!(wrong("", "uniform S127 all;").is_empty());
+        assert!(wrong("", "struct Around { S126 s; }").is_empty());
+        let around = "struct Around { S127 s; }";
+        assert_eq!(wrong("", around), ["E39997"]);
+        assert_eq!(wrong(around, ""), ["E39997"]);
+        assert_eq!(wrong("struct Around { S127 s[2]; }", ""), ["E39997"]);
     });
 }
 

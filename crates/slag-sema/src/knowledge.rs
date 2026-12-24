@@ -14,6 +14,7 @@
 //! Therefore nothing is read while something is taken in or searched here. What needs an unread constraint stops, and starts again when that has been read.
 //! Otherwise the text would be judged by what happens to be known halfway.
 
+use crate::conform::MAX_INHERITED;
 use crate::world::*;
 use slag_base::{List, Map, Set, Stop};
 use slag_ir::{ListId, Sym, Term, TermId};
@@ -210,8 +211,8 @@ impl World {
         proof: TermId,
     ) -> Res<List<Promise>> {
         let mut out: List<Promise> = List::new();
-        let mut todo = List::from([(interface, proof)]);
-        while let Some((interface, proof)) = todo.pop() {
+        let mut todo = List::from([(interface, proof, 0)]);
+        while let Some((interface, proof, up)) = todo.pop() {
             let Term::Ref { sym, .. } = self.terms.get(interface) else {
                 continue;
             };
@@ -232,6 +233,10 @@ impl World {
             let next = todo.len();
             for b in List::from(self.children_of(sym)) {
                 if self.kind(b) == Kind::Base {
+                    if up + 1 == MAX_INHERITED {
+                        self.has_too_many_bases = true;
+                        break;
+                    }
                     let is_read = matches!(self.types.get(&b), Some(Fact::Done(_) | Fact::Busy));
                     if !is_read && self.in_use > 0 {
                         return self.wait_for(Ask::Type(b));
@@ -243,7 +248,7 @@ impl World {
                         req: b,
                         args: ListId::EMPTY,
                     });
-                    todo.insert(next, (base, proof));
+                    todo.insert(next, (base, proof, up + 1));
                 }
             }
         }

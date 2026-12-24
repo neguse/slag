@@ -1,12 +1,21 @@
 //! Messages for declarations that can only be understood when they are understood already.
 
-use crate::conform::MAX_BASES;
+use crate::conform::{MAX_BASES, MAX_INHERITED};
 use crate::world::*;
-use slag_base::{Diag, List, Map, Span, Text, list, text};
+use slag_base::{Diag, List, Map, Text, text};
 use slag_ir::{ListId, Sym, Term, TermId};
 
 /// How many steps of a circle are shown. More would hide the message behind them.
 const MOST_STEPS: usize = 4;
+
+/// A struct or an interface on a way over its bases.
+struct Step {
+    of: Sym,
+    /// The bases, each with the declaration that it names.
+    bases: List<(Sym, Sym)>,
+    /// How many of them have been followed.
+    done: usize,
+}
 
 impl World {
     /// Reports a question that leads back to itself. The answer that is missing becomes an error or stays open.
@@ -60,50 +69,89 @@ impl World {
         d.help.extend(help);
         self.report_once(self.with_circle(d, &circle, "needs"));
     }
-    /// Looks for ways from structs and interfaces over their bases back to themselves.
+    /// Looks for ways from structs and interfaces over their bases that lead back to themselves or are too long.
     ///
     /// What one call has looked at stays known, because long chains of bases would take the square of their length otherwise.
-    pub(crate) fn check_circle_of_bases(&mut self, s: Sym) -> Res<()> {
-        if !self.followed.insert(s) {
+    pub(crate) fn check_ways_over_bases(&mut self, s: Sym) -> Res<()> {
+        if self.followed.contains_key(&s) {
             return Ok(());
         }
         // Where each declaration is on the way. Those that are left stay in here, but something else is at their place then.
         let mut places: Map<Sym, usize> = Map::new();
-        places.insert(s, 0);
-        let mut way = list![(s, self.bases_of(s)?)];
-        while let Some((_, open)) = way.last_mut() {
-            let next = open.pop();
-            let place = next.and_then(|b| places.get(&b).copied());
-            let start = place.filter(|&i| way.get(i).map(|w| w.0) == next);
-            match next {
-                None => {
-                    way.pop();
-                }
-                Some(_) if let Some(start) = start => {
-                    let mut circle: List<Sym> = way[start..].iter().map(|w| w.0).collect();
-                    // The one that is written first starts the message, wherever the search came from.
-                    let first = (0..circle.len()).min_by_key(|&i| self.syms[circle[i]].span.start);
-                    circle.rotate_left(first.unwrap_or(0));
-                    self.cycle_in_bases(&circle);
-                }
-                Some(b) if self.followed.insert(b) => {
-                    places.insert(b, way.len());
-                    let next = self.bases_of(b)?;
-                    way.push((b, next));
-                }
-                Some(_) => {}
+        let mut way: List<Step> = List::new();
+        let mut next = Some(s);
+        loop {
+            if let Some(s) = next.take() {
+                places.insert(s, way.len());
+                self.followed.insert(s, 0);
+                let bases = self.bases_of(s)?;
+                way.push(Step {
+                    of: s,
+                    bases,
+                    done: 0,
+                });
+            }
+            let Some(last) = way.last_mut() else {
+                return Ok(());
+            };
+            let Some(&(_, b)) = last.bases.get(last.done) else {
+                self.count_above(last);
+                way.pop();
+                continue;
+            };
+            last.done += 1;
+            let place = places.get(&b).copied();
+            if let Some(start) = place.filter(|&i| way.get(i).is_some_and(|w| w.of == b)) {
+                let mut circle: List<Sym> = way[start..].iter().map(|w| w.of).collect();
+                // The one that is written first starts the message, wherever the search came from.
+                let first = (0..circle.len()).min_by_key(|&i| self.syms[circle[i]].span.start);
+                circle.rotate_left(first.unwrap_or(0));
+                self.cycle_in_bases(&circle);
+            } else if !self.followed.contains_key(&b) {
+                next = Some(b);
             }
         }
-        Ok(())
     }
-    /// The declarations of what a type inherits from, the first one at the end.
-    fn bases_of(&mut self, s: Sym) -> Res<List<Sym>> {
+    /// Notes how many others stand above a declaration whose bases have been followed, and reports the first one that has too many.
+    fn count_above(&mut self, step: &Step) {
+        // Whoever goes around in a circle never arrives, and that has been reported.
+        if self.is_in_circle(step.of) {
+            return;
+        }
+        let is_interface = |s: Sym| self.kind(s) == Kind::Interface;
+        let (kind, most) = match is_interface(step.of) {
+            true => ("interfaces", MAX_INHERITED),
+            false => ("structs", MAX_BASES),
+        };
+        let same = step
+            .bases
+            .iter()
+            .filter(|b| is_interface(b.1) == is_interface(step.of));
+        let counts = same.filter_map(|&(base, of)| Some((*self.followed.get(&of)? + 1, base)));
+        let Some((above, base)) = counts.max_by_key(|&(above, _)| above) else {
+            return;
+        };
+        self.followed.insert(step.of, above);
+        // What inherits from this one has too many as well, but there is only one place to change.
+        if above == most {
+            let what = text!("too many {kind} inherit from each other");
+            let help = text!("they may do so {most} levels deep");
+            self.report_once(Diag::error(39997, self.syms[base].span, what).help(help));
+        }
+    }
+    /// Whether a struct inherits from so many others that this has been reported.
+    pub(crate) fn has_too_many_above(&mut self, s: Sym) -> Res<bool> {
+        self.check_ways_over_bases(s)?;
+        Ok(self.followed.get(&s).is_some_and(|&n| n >= MAX_BASES))
+    }
+    /// The bases of a type, each with the declaration that it names.
+    fn bases_of(&mut self, s: Sym) -> Res<List<(Sym, Sym)>> {
         let mut out = List::new();
         let mut bases = List::from(self.children_of(s));
         bases.retain(|&b| self.kind(b) == Kind::Base);
         for (i, &b) in bases.iter().enumerate() {
             let t = self.type_of(b)?;
-            out.extend(self.head(t).map(|(base, _)| base));
+            out.extend(self.head(t).map(|(of, _)| (b, of)));
             if i == 0 && bases.len() > 1 && self.kind(s) != Kind::Interface {
                 // A base can ask for something that follows from those in front of it, which only this question allows.
                 // The first one has none in front of it.
@@ -111,7 +159,6 @@ impl World {
                 self.facets(cx, this)?;
             }
         }
-        out.reverse();
         Ok(out)
     }
     /// Whether a struct inherits from itself, so that everything that follows from it is known to be wrong.
@@ -127,18 +174,9 @@ impl World {
         let d = Diag::error(39999, span, text!("{name} inherits from itself"));
         self.report_once(self.with_circle(d, circle, "inherits from"));
     }
-    /// Reports that a struct inherits from more structs than anybody follows. One message about that is enough, however long the chain is.
-    pub(crate) fn report_too_many_bases(&mut self, base: Span) {
-        if !self.has_too_many_bases {
-            self.has_too_many_bases = true;
-            let what = "too many structs inherit from each other";
-            let help = text!("they may do so {MAX_BASES} levels deep");
-            self.report_once(Diag::error(39997, base, what).help(help));
-        }
-    }
-    /// Whether a struct has bases that were not looked at, so that nobody knows what is missing in it.
+    /// Whether a type has bases that were not looked at, so that nobody knows what is missing in it.
     pub(crate) fn has_unknown_bases(&mut self, cx: GenericsId, ty: TermId) -> Res<bool> {
-        Ok(self.has_too_many_bases && self.facets(cx, ty)?.len() > MAX_BASES as usize)
+        Ok(self.has_too_many_bases && self.facets(cx, ty)?.len() >= MAX_INHERITED as usize)
     }
     /// Notes that these declarations need each other. One message about them is enough.
     fn is_new_circle(&mut self, circle: &[Sym]) -> bool {

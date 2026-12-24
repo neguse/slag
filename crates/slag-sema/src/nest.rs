@@ -107,7 +107,11 @@ impl World {
         let mut heights: Map<TermId, usize> = Map::new();
         while let Some(top) = path.last_mut() {
             let Some(&(field, part)) = top.parts.get(top.next) else {
-                let height = top.height + 1;
+                // Only what has parts is a level, whoever asks first.
+                let height = match top.parts.is_empty() {
+                    true => 0,
+                    false => top.height + 1,
+                };
                 heights.insert(top.ty, height);
                 path.pop();
                 if let Some(outer) = path.last_mut() {
@@ -205,6 +209,14 @@ impl World {
         for l in path {
             self.nesting.insert(l.ty, None);
         }
+        let is_down = matches!(found, Endless::Down(_));
+        for l in path.iter().filter(|_| is_down) {
+            if let Some((s, _)) = self.head_read(l.ty)
+                && self.has_too_many_above(s)?
+            {
+                return Ok(());
+            }
+        }
         let last = match found {
             Endless::Known => return Ok(()),
             Endless::Down(field) => field,
@@ -225,10 +237,11 @@ impl World {
         };
         // A struct of the library may lie in between, where nobody could change anything.
         let fields = path.iter().map(|l| l.by).chain([last]).rev();
-        let field = fields
-            .filter(|f| !f.is_none())
-            .find(|&f| !self.has(f, flag::LIBRARY))
-            .unwrap_or(last);
+        let written = fields.filter(|&f| !f.is_none() && !self.has(f, flag::LIBRARY));
+        // It is easier to move a field than to give up a base.
+        let is_base = |f: Sym| is_down && self.kind(f) == Kind::Base;
+        let field = written.min_by_key(|&f| is_base(f)).unwrap_or(last);
+        let is_base = is_base(field);
         let owner = self.syms[field].parent;
         if self.circles.contains(&owner) {
             return Ok(());
@@ -240,8 +253,15 @@ impl World {
                 return Ok(());
             }
         }
-        if self.kind(field) == Kind::Base && matches!(found, Endless::Down(_)) {
-            self.report_too_many_bases(self.syms[field].span);
+        if is_base {
+            let what = text!(
+                "what '{}' inherits is nested too deeply",
+                self.name(self.syms[owner].name)
+            );
+            let d = Diag::error(39997, self.syms[field].span, what);
+            self.settled.push(d.help(text!(
+                "types may lie in each other {MAX_NESTED} levels deep"
+            )));
             return Ok(());
         }
         let place = &self.syms[field];

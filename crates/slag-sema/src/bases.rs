@@ -34,7 +34,7 @@ impl World {
             .collect();
         // What an enum names is the type of its numbers, and another message is about that.
         if !bases.is_empty() && self.kind(s) != Kind::Enum {
-            self.check_circle_of_bases(s)?;
+            self.check_ways_over_bases(s)?;
         }
         let mut seen = Seen::default();
         for b in bases {
