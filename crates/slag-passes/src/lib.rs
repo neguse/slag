@@ -47,7 +47,7 @@ pub mod unroll;
 pub mod values;
 
 pub use facts::{Facts, Shape, Tables, split};
-pub use legalize::{Calls, legalize};
+pub use legalize::{Calls, drop_unused, legalize};
 
 use slag_ir::*;
 

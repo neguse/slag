@@ -42,5 +42,7 @@ float with_needs_0(float x_1)
     float _S6 = (fract((_S1.at_0.x)));
     float4 _S7 = _S5 + float4(_S6 * special_0(_S1.at_0.y));
     float _S8 = with_needs_0(_S1.at_0.x);
-    return pixelOutput_0{ _S7 + float4(_S8) };
+    float4 _S9 = _S7 + float4(_S8);
+    float _S10 = (((_S1.at_0.y) + 2));
+    return pixelOutput_0{ _S9 + float4(_S10) };
 }

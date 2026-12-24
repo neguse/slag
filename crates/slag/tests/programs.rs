@@ -56,6 +56,30 @@ fn functions_can_have_the_name_of_a_type() {
     assert_eq!(printed, "1.500000 0.750000 3.000000\n");
 }
 
+/// A text cannot run here. That matters only when something needs its result, as with every other target.
+#[test]
+fn unused_text_of_a_target_does_not_stop_a_program() {
+    let source = |needed: &str| {
+        format!(
+            "__target_intrinsic(cpp, \"@\") [__readNone] int broken() {{ return 5; }}
+            void main()
+            {{
+                int kept[4];
+                for (int i = 0; i < 4; i++) kept[i] = i + broken();
+                int sum = 0;
+                for (int i = 0; i < 4; i++) sum += kept[i];
+                printf(\"%d\\n\", {needed});
+            }}"
+        )
+    };
+    assert_eq!(common::run_source(&source("7")), "7\n");
+    // The body must not stand in for the text, because the two may differ.
+    let sources = [("test.slang", source("sum"))];
+    let answer = common::session(&sources).compile(&common::request_to_run("test.slang"));
+    let codes: Vec<String> = answer.messages.iter().map(|m| m.code.to_string()).collect();
+    assert_eq!(codes, ["S0001"]);
+}
+
 /// Upstream has these only for SPIR-V.
 #[test]
 fn cooperative_vectors_can_lie_in_shared_memory_of_other_types() {

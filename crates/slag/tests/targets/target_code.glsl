@@ -43,5 +43,7 @@ void main()
     float _S3 = (((whole_0) * 4.0));
     vec4 _S4 = c_0 * _S3 + vec4(f_0, vec2(n_0)) + one_of_0(at_0.x) * special_0(at_0.y);
     float _S5 = with_needs_0(at_0.x);
-    entryPointParam_pixel_0 = _S4 + _S5;
+    vec4 _S6 = _S4 + _S5;
+    float _S7 = (((at_0.y) + 2));
+    entryPointParam_pixel_0 = _S6 + _S7;
 }

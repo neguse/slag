@@ -814,8 +814,10 @@ impl Front {
                 slag_passes::atomics::check(&module, module.funcs.ids(), &mut found);
                 let mut names = job.names.clone();
                 if interp::has_blocks(&module) && !found.has_errors() {
+                    // The code of a target may be impossible here, but not when nobody needs its result.
+                    let needed = slag_passes::drop_unused(&mut module, &names);
                     let mut own = Names::clone(&names);
-                    interp::translate(&mut module, &mut own, &mut found);
+                    interp::translate(&mut module, &needed, &mut own, &mut found);
                     names = Shared::new(own);
                 }
                 let mut out = Output::empty(match found.has_errors() {

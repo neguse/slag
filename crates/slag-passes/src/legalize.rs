@@ -211,6 +211,18 @@ fn check_result(m: &Module<Target>, platform: &Platform, names: &Names, diags: &
     ));
 }
 
+/// Drops the instructions that nobody needs, and gives the functions that are still called.
+///
+/// A program that runs on the CPU may have functions that reach themselves. Such a program stays as it is.
+pub fn drop_unused(m: &mut Module<Mono>, names: &Names) -> List<FuncId> {
+    let mut circles = Diags::new();
+    let Some(order) = calls::callees_first(m, names, &mut circles) else {
+        return m.funcs.ids().collect();
+    };
+    clean_all(m, &order, Calls::Needed);
+    calls::callees_first(m, names, &mut circles).unwrap_or(order)
+}
+
 fn clean_all(m: &mut Module<Mono>, order: &[FuncId], calls: Calls) {
     let (mut t, funcs) = split(m);
     for &f in order {

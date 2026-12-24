@@ -103,6 +103,12 @@ float with_needs(float x)
     return x - 1;
 }
 
+// The text needs only the type of the first argument, so the call leaves no value behind for it. The number of the second one stays.
+float second(int2 only_its_type, float x)
+{
+    __intrinsic_asm "($1 + $N0)";
+}
+
 // Nobody asks for the result, and the text promises to do nothing else.
 [__readNone]
 float unused(float x)
@@ -119,5 +125,6 @@ float4 pixel(float2 at : AT, nointerpolation int2 k : K) : SV_Target
     int2 n = both(k.x, 3);
     float2 f = both(at.y, larger(at.x, 0.5));
     float4 c = read(image, smooth_sampler, at) + read_pair(pair, at);
-    return c * scaled<4>(whole) + float4(f, n) + one_of(at.x) * special(at.y) + with_needs(at.x);
+    return c * scaled<4>(whole) + float4(f, n) + one_of(at.x) * special(at.y) + with_needs(at.x)
+        + second(n * n, at.y);
 }

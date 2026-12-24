@@ -489,7 +489,7 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.check_choice(c, id);
         if i.op == Op::Asm {
             let code = Block::read(self.w.names.get(Name(i.data))).unwrap_or_default();
-            self.copy_code(c, id, i.data, |n| code.takes_type(n));
+            self.copy_code(c, id, i.data, |n| code.takes_type(n), |_| false);
             return true;
         }
         if i.op.is_native() {

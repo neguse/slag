@@ -35,5 +35,7 @@ float4 pixel(float2 at_0 : AT, nointerpolation int2 k_0 : K) : SV_Target
     float _S5 = (rcp((at_0.x)));
     float4 _S6 = _S4 + _S5 * special_0(at_0.y);
     float _S7 = with_needs_0(at_0.x);
-    return _S6 + _S7;
+    float4 _S8 = _S6 + _S7;
+    float _S9 = (((at_0.y) + 2));
+    return _S8 + _S9;
 }

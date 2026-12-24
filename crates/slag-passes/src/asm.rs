@@ -42,7 +42,9 @@ impl Foreign {
     pub fn ignores(&self, arg: u32) -> bool {
         match self {
             Foreign::Block(_) => false,
-            Foreign::Text(data) => Native::read(data).is_some_and(|c| c.uses(arg) == 0),
+            Foreign::Text(data) => {
+                Native::read(data).is_some_and(|c| c.uses(arg) == 0 && !c.names_type(arg))
+            }
         }
     }
     /// Whether nothing is lost without the code when a resource among its operands was never set.

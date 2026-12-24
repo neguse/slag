@@ -6,7 +6,7 @@
 mod ops;
 mod textures;
 
-use slag_base::{Diag, Diags, List, Map, Name, Names, Span, Text, text};
+use slag_base::{Diag, Diags, List, Map, Name, Names, Span, Table, Text, text};
 use slag_ir::spirv::grammar::kind;
 use slag_ir::spirv::{self, Block, Line, Opcode, Part, Target};
 use slag_ir::*;
@@ -24,13 +24,24 @@ fn contains_block(b: &Body<Mono>) -> bool {
     b.insts.iter().any(|(_, i)| is_code(i))
 }
 
-/// Replaces all code of single targets. For what the CPU cannot run there is a message.
-pub fn translate(m: &mut Module<Mono>, names: &mut Names, diags: &mut Diags) {
+/// Replaces all code of single targets. For what the CPU cannot run in a needed function there is a message.
+pub fn translate(m: &mut Module<Mono>, needed: &[FuncId], names: &mut Names, diags: &mut Diags) {
+    let mut is_needed = Table::new();
+    is_needed.resize(m.funcs.len(), false);
+    for &f in needed {
+        is_needed[f] = true;
+    }
     for f in m.funcs.ids() {
         if !contains_block(&m.funcs[f].body) {
             continue;
         }
         let old = m.funcs[f].body.clone();
+        // Nobody runs the others, but the interpreter knows no code of a target anywhere.
+        let mut unheard = Diags::new();
+        let diags = match is_needed[f] {
+            true => &mut *diags,
+            false => &mut unheard,
+        };
         let mut blocks = Blocks { m, names, diags };
         let new = Copier::run(&old, &mut blocks);
         m.funcs[f].body = new;

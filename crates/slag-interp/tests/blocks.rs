@@ -1,6 +1,6 @@
 //! What the instructions of a `spirv_asm` block become.
 
-use slag_base::{Diags, Names};
+use slag_base::{Diags, List, Names};
 use slag_interp::{has_blocks, translate};
 use slag_ir::*;
 
@@ -15,7 +15,8 @@ fn translated(params: &str, body: &str) -> (String, String) {
     assert!(problems.is_empty(), "{problems:#?}");
     assert!(has_blocks(&m));
     let mut diags = Diags::new();
-    translate(&mut m, &mut names, &mut diags);
+    let all: List<FuncId> = m.funcs.ids().collect();
+    translate(&mut m, &all, &mut names, &mut diags);
     assert!(!has_blocks(&m));
     let problems = verify(&m, &names);
     let text = print(&m, &names).to_string();

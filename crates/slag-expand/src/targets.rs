@@ -135,21 +135,30 @@ impl Expansion {
 
 impl Replace<'_> {
     /// Copies code of a target. A type among its operands becomes the undefined value of that type, so that whoever changes types later changes it too.
+    /// The same happens to a number that the code does not need.
     pub(crate) fn copy_code(
         &mut self,
         c: &mut Copying<'_>,
         id: InstId,
         data: u32,
         is_type: impl Fn(u32) -> bool,
+        is_idle: impl Fn(u32) -> bool,
     ) {
         let i = c.src.insts[id];
         let mut args = List::new();
         for (n, &a) in c.src.args(id).iter().enumerate() {
-            args.push(match a.as_const().filter(|_| is_type(n as u32)) {
-                Some(t) => {
-                    let t = Edit::<Generic, Mono>::ty(self, t);
-                    Val::constant(self.x.module.consts.add(Const::Undef(t)))
-                }
+            let named = a.as_const().filter(|_| is_type(n as u32));
+            let of = match named {
+                None if is_idle(n as u32) => Some(self.term_of(c, a)),
+                named => named,
+            };
+            let of = of.map(|t| Edit::<Generic, Mono>::ty(self, t));
+            let is_number = |t: TypeId| {
+                let t = self.x.module.types.get(t);
+                matches!(t, Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. })
+            };
+            args.push(match of.filter(|&t| named.is_some() || is_number(t)) {
+                Some(t) => Val::constant(self.x.module.consts.add(Const::Undef(t))),
                 None => c.val(a, self),
             });
         }
@@ -177,7 +186,8 @@ impl Replace<'_> {
             .collect();
         code.params = &params;
         let data = self.w.names.add(&code.write()).0;
-        self.copy_code(c, id, data, |n| code.is_type(n));
+        // Nobody needs a value that the text never names. Its type may still matter, and the text has numbers for the others.
+        self.copy_code(c, id, data, |n| code.is_type(n), |n| code.uses(n) == 0);
     }
     /// Whether a place holds an `Atomic<T>`. After this nobody can tell it from a `T`, but some targets declare it otherwise.
     fn is_atomic(&mut self, c: &Copying<'_>, v: Val) -> bool {

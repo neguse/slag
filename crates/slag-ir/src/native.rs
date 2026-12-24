@@ -111,14 +111,35 @@ impl<'a> Native<'a> {
             Form::Text(pieces) => pieces,
             _ => return (n < self.count()) as u32,
         };
+        // Behind this piece a number may mean the operand after it. Only the types tell, so both count.
+        let mut skips = false;
         let count = pieces.map(|p| match p {
-            Piece::Arg(k) | Piece::Padded(k) | Piece::Literal(k) => k == n,
+            Piece::Arg(k) | Piece::Padded(k) | Piece::Literal(k) => {
+                k == n || skips && k > 0 && k + 1 == n
+            }
             Piece::Args(first) => (first..self.count()).contains(&n),
             Piece::Extra(k) => self.count() + k == n,
             Piece::Sampled => n < 2,
+            Piece::SkipSampler => {
+                skips = true;
+                false
+            }
             _ => false,
         });
         count.map(u32::from).sum()
+    }
+    /// Whether the text writes something that follows from the type of operand `n`.
+    pub fn names_type(&self, n: u32) -> bool {
+        let Form::Text(mut pieces) = self.form() else {
+            return false;
+        };
+        pieces.any(|p| match p {
+            Piece::Type(k) | Piece::Scalar(k) | Piece::Count(k) | Piece::First(k) => k == n,
+            Piece::Last(k) => k == n,
+            // These are about the texture that comes first.
+            Piece::Cast | Piece::Width | Piece::SkipSampler => n == 0,
+            _ => false,
+        })
     }
 }
 

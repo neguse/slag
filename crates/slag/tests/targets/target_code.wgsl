@@ -50,5 +50,7 @@ fn pixel(_S1 : pixelInput_0) -> pixelOutput_0
     var _S4 : f32 = (((whole_0) * 4.0f));
     var _S5 : vec4<f32> = c_0 * vec4<f32>(_S4) + vec4<f32>(f_0, vec2<f32>(n_0)) + vec4<f32>(one_of_0(_S1.at_0.x) * special_0(_S1.at_0.y));
     var _S6 : f32 = with_needs_0(_S1.at_0.x);
-    return pixelOutput_0(_S5 + vec4<f32>(_S6));
+    var _S7 : vec4<f32> = _S5 + vec4<f32>(_S6);
+    var _S8 : f32 = (((_S1.at_0.y) + 2));
+    return pixelOutput_0(_S7 + vec4<f32>(_S8));
 }
