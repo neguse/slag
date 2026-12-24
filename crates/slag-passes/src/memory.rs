@@ -120,8 +120,9 @@ impl Context<'_> {
             };
             self.pointees.insert(t, id);
         }
+        // The other rules are only for Khronos, but the one option for raw buffers holds everywhere.
         let of_raw = match platform.storage_rules {
-            Some(r) if platform.lang.is_khronos() => r,
+            Some(r) if platform.lang.is_khronos() || r == Rules::Std430 => r,
             _ => Rules::Scalar,
         };
         let (mut t, funcs) = split(m);

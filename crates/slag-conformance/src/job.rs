@@ -52,6 +52,18 @@ use crate::directive::Directive;
 use crate::test_input::{Input, Inputs, Texture, Value};
 use crate::texture::Image;
 
+/// What runs the shaders of a test.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pipeline {
+    Compute,
+    /// One triangle, whose fragments write to the buffers.
+    Draw,
+    /// Groups of a mesh shader, whose fragments write to the buffers.
+    Mesh,
+    /// Ray tracing, an amplification shader, or a test that compares pictures.
+    Other,
+}
+
 /// The options of a compute test that matter without a GPU.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -65,8 +77,7 @@ pub struct Options {
     pub compiler: Vec<String>,
     /// The language of the source, when the name of the file does not tell it.
     pub language: Option<String>,
-    /// The test draws or traces rays instead of a plain dispatch.
-    pub is_graphics: bool,
+    pub pipeline: Pipeline,
     /// Features that the device must have.
     pub features: Vec<String>,
 }
@@ -95,7 +106,12 @@ pub fn options(directive: &Directive, path: &str) -> Result<Options, String> {
         dispatch: [1; 3],
         compiler: Vec::new(),
         language: None,
-        is_graphics: directive.command != "COMPARE_COMPUTE" && !directive.has_arg("-compute"),
+        pipeline: match directive.command.as_str() {
+            _ if directive.has_arg("-compute") => Pipeline::Compute,
+            "COMPARE_COMPUTE" => Pipeline::Compute,
+            "COMPARE_RENDER_COMPUTE" => Pipeline::Draw,
+            _ => Pipeline::Other,
+        },
         features: Vec::new(),
     };
     let mut language = (!path.ends_with(".slang")).then(|| "slang".to_string());
@@ -108,7 +124,9 @@ pub fn options(directive: &Directive, path: &str) -> Result<Options, String> {
             "-no-default-entry-point" => options.has_own_entries = true,
             "-source-language" => language = Some(value()?),
             "-allow-glsl" => options.compiler.push(arg.clone()),
-            "-graphics" | "-gcompute" | "-rt" | "-mesh" | "-task" => options.is_graphics = true,
+            "-gcompute" => options.pipeline = Pipeline::Draw,
+            "-mesh" => options.pipeline = Pipeline::Mesh,
+            "-graphics" | "-rt" | "-task" => options.pipeline = Pipeline::Other,
             "-xslang" | "-Xslang" | "-compile-arg" => options.compiler.push(value()?),
             "-Xslang..." => {
                 let inner = args.by_ref().take_while(|inner| *inner != "-X.").cloned();
@@ -342,7 +360,7 @@ mod tests {
     fn reads_the_options_of_a_compute_test() {
         let line = "//TEST:COMPARE_COMPUTE:-vk -output-using-type -profile cs_6_0 -xslang -DX -Xdxc -Vd -Xslang... -g -O1 -X. -compute-dispatch 4,2,1 -source-language glsl";
         let options = read(line);
-        assert!(options.is_typed && !options.is_graphics);
+        assert!(options.is_typed && options.pipeline == Pipeline::Compute);
         let expected = ["-DX", "-g", "-O1", "-matrix-layout-row-major"];
         assert_eq!(options.compiler, expected);
         assert_eq!(options.language.as_deref(), Some("glsl"));
@@ -353,8 +371,17 @@ mod tests {
         );
         let options = read("//TEST:COMPARE_COMPUTE:-render-features pointer,half");
         assert_eq!(options.missing_on_cpu(), Some("half"));
-        assert!(read("//TEST:COMPARE_RENDER_COMPUTE:-vk").is_graphics);
-        assert!(!read("//TEST:COMPARE_COMPUTE_EX:-compute").is_graphics);
+        let pipeline = |line: &str| read(line).pipeline;
+        assert_eq!(
+            pipeline("//TEST:COMPARE_RENDER_COMPUTE:-vk"),
+            Pipeline::Draw
+        );
+        assert_eq!(
+            pipeline("//TEST:COMPARE_COMPUTE_EX:-compute"),
+            Pipeline::Compute
+        );
+        assert_eq!(pipeline("//TEST:COMPARE_COMPUTE_EX:-mesh"), Pipeline::Mesh);
+        assert_eq!(pipeline("//TEST:COMPARE_COMPUTE_EX:-rt"), Pipeline::Other);
     }
 
     #[test]

@@ -7,36 +7,52 @@ use std::fs;
 use std::path::Path;
 
 use crate::bind::{self, Binder, Class, Machine, Memory, Target};
-use crate::compute::{Obstacle, Results, conformance_args, kernel_args, undecided};
-use crate::job::{self, Options};
+use crate::compute::{Known, Obstacle, Results, conformance_args, entry_args, undecided};
+use crate::job::{self, Options, Pipeline};
 use crate::json::Json;
 use crate::judge;
 use crate::ledger::{State, Verdict};
 use crate::process::{self, Exit};
 use crate::runner::{Lab, Outcome, read_json};
 use crate::subject::Run;
-use crate::test_input::{self, Inputs, Texture};
+use crate::test_input::{self, Data, Field, Input, Inputs, Texture, Value};
 use crate::texture::Image;
 use crate::work::{Test, digest};
 
 const METHOD: &str = "gpu";
 /// The exit code of the runner on a machine without a GPU for Metal.
 const NO_DEVICE: i32 = 2;
+/// The size of the picture that upstream's harness draws.
+const WINDOW: [usize; 2] = [1024, 768];
+/// The last number that Metal has for a buffer, which no parameter of a test gets.
+const VERTEX_BUFFER: usize = 30;
+/// The number of floats in each attribute of a vertex.
+const ATTRIBUTES: [usize; 7] = [3, 3, 2, 4, 4, 4, 4];
+/// The triangle of upstream's harness: a position, a color, a place in a texture, and numbers.
+#[rustfmt::skip]
+const VERTICES: [f32; 72] = [
+    0.0, 0.0, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+    0.0, 1.0, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+    1.0, 0.0, 0.5, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
+];
 /// Metal rounds the sizes of structures up, so a buffer gets more than the values of the test need.
 const SPARE: usize = 256;
 
 impl Lab {
     pub fn run_on_gpu(&self, runner: &Path, test: &Test, source: &str) -> Result<Outcome, String> {
         let options = job::options(&test.directive, &test.path)?;
-        if options.is_graphics {
-            return Ok(undecided(METHOD, "graphics-pipeline", String::new()));
-        }
+        let stages: &[_] = match options.pipeline {
+            Pipeline::Compute => &[(options.entry.as_str(), "compute")],
+            Pipeline::Draw => &[("vertexMain", "vertex"), ("fragmentMain", "fragment")],
+            Pipeline::Mesh => &[("meshMain", "mesh"), ("fragmentMain", "fragment")],
+            Pipeline::Other => return Ok(undecided(METHOD, "graphics-pipeline", String::new())),
+        };
         let inputs = match test_input::parse(source) {
             Ok(inputs) => inputs,
             Err(error) => return Ok(undecided(METHOD, "bad-input", error)),
         };
         let mut outcome = self
-            .run_metal(runner, test, source, &options, &inputs)
+            .run_metal(runner, test, source, &options, stages, inputs)
             .or_else(|obstacle| match obstacle {
                 Obstacle::Input(error) => Ok(undecided(METHOD, "gpu-input", error)),
                 Obstacle::Defect(error) => Err(error),
@@ -55,51 +71,70 @@ impl Lab {
         test: &Test,
         source: &str,
         options: &Options,
-        inputs: &Inputs,
+        stages: &[(&str, &str)],
+        mut inputs: Inputs,
     ) -> Result<Outcome, Obstacle> {
         if !inputs.global_types.is_empty() {
             let error = "the command line takes no arguments for global parameters";
             return Err(Obstacle::Input(error.into()));
         }
-        let mut args = kernel_args(test, options, "metal", &inputs.entry_types);
-        args.extend(["-target", "metal"].map(str::to_string));
         let mut commands = Vec::new();
-        let known = self.known_types(Machine::Metal, test, &args, inputs, &mut commands)?;
-        args.extend(conformance_args(&known.conformances));
-        let stamp = digest(args.join("\n").as_bytes()) as u32;
-        let file = |ending: &str| {
+        let mut functions = Vec::new();
+        let mut reflection = Json::Null;
+        let mut known = Known::default();
+        let mut group = [1; 3];
+        let mut stamp = 0;
+        let mut last = None;
+        let file = |stamp: u32, ending: &str| {
             let name = format!("{}-{}", test.path, test.directive.index);
             self.scratch_file(&format!("{name}-{stamp:08x}{ending}"))
         };
-        let (program, layout, plan) = (file(".metal"), file(".metal.json"), file(".plan"));
-        args.extend(["-o", &program, "-reflection-json", &layout].map(str::to_string));
-        let run = self.subject.slangc(args)?;
-        commands.push(run.command.clone());
-        if run.output.exit != Exit::Code(0) {
-            let error = judge::harness_text(&run.output);
-            return Ok(Outcome {
-                commands,
-                ..self.decide(METHOD, &run, Err(error))
-            });
+        for &(entry, stage) in stages {
+            let mut args = entry_args(test, options, "metal", &inputs.entry_types, (entry, stage));
+            args.extend(["-target", "metal"].map(str::to_string));
+            known = self.known_types(Machine::Metal, test, &args, &inputs, &mut commands)?;
+            args.extend(conformance_args(&known.conformances));
+            stamp = digest(args.join("\n").as_bytes()) as u32;
+            let (program, layout) = (file(stamp, ".metal"), file(stamp, ".metal.json"));
+            args.extend(["-o", &program, "-reflection-json", &layout].map(str::to_string));
+            let run = self.subject.slangc(args)?;
+            commands.push(run.command.clone());
+            if run.output.exit != Exit::Code(0) {
+                let error = judge::harness_text(&run.output);
+                return Ok(Outcome {
+                    commands,
+                    ..self.decide(METHOD, &run, Err(error))
+                });
+            }
+            reflection = read_json(&layout)?;
+            if stage != "fragment" {
+                group = threads(&reflection);
+            }
+            let text = fs::read_to_string(&program)?;
+            let name = function_name(&text, stage, entry)
+                .ok_or(format!("{program} has no function for `{entry}`"))?;
+            functions.push((program, name.to_string()));
+            last = Some(run);
         }
-        let reflection = read_json(&layout)?;
+        if options.pipeline != Pipeline::Compute {
+            inputs.fields.extend(transform(&reflection));
+        }
+        // The global parameters have the same places in every stage, and here only the last stage has more of them.
         let binder = Binder::new(
             Machine::Metal,
             &reflection,
             &known.types,
             known.conformances,
         );
-        let (memory, _) = binder.bind(inputs).map_err(Obstacle::Input)?;
-        let text = fs::read_to_string(&program)?;
-        let kernel = kernel_name(&text, &options.entry)
-            .ok_or(format!("{program} has no kernel `{}`", options.entry))?;
+        let (memory, _) = binder.bind(&inputs).map_err(Obstacle::Input)?;
         let head = Head {
-            program: &program,
-            kernel,
+            pipeline: options.pipeline,
+            functions: &functions,
             groups: options.dispatch,
-            threads: threads(&reflection),
+            threads: group,
         };
         let text = print(&head, &memory).map_err(Obstacle::Input)?;
+        let plan = file(stamp, ".plan");
         fs::write(&plan, text)?;
         let output = process::run(
             runner,
@@ -123,12 +158,13 @@ impl Lab {
                 ..self.decide(METHOD, &Run { command, output }, Err(error))
             });
         }
+        let compiled = last.ok_or("a pipeline without a stage".to_string())?.output;
         let results = Results {
             method: METHOD,
             buffers: read_buffers(&output.stdout_text(), &memory)?,
             console: process::Output {
                 stdout: Vec::new(),
-                ..run.output
+                ..compiled
             },
             commands,
         };
@@ -136,9 +172,37 @@ impl Lab {
     }
 }
 
-/// Finds the name that the kernel has in the MSL. A name that means something in Metal, such as `main`, gets an ending.
-fn kernel_name<'a>(text: &'a str, entry: &str) -> Option<&'a str> {
-    let names = text.split("[[kernel]]").skip(1).filter_map(|rest| {
+/// The matrix that upstream's harness gives to every test that draws, when the shader has a place for it.
+fn transform(reflection: &Json) -> Option<Field> {
+    let has = |json: &Json, name: &str| json.get("name").and_then(Json::text) == Some(name);
+    let uniforms = reflection.get("parameters")?.list().iter();
+    let uniforms = uniforms.clone().find(|one| has(one, "Uniforms"))?;
+    let fields = uniforms.get("type")?.get("elementType")?.get("fields")?;
+    fields
+        .list()
+        .iter()
+        .find(|one| has(one, "modelViewProjection"))?;
+    let one = |index: usize| if index.is_multiple_of(5) { 1f32 } else { 0.0 };
+    let words = (0..16).map(|index| one(index).to_bits()).collect();
+    let addresses = Vec::new();
+    Some(Field {
+        name: Some("Uniforms.modelViewProjection".into()),
+        input: Input {
+            value: Value::Data(Data { words, addresses }),
+            is_output: false,
+        },
+    })
+}
+
+/// Finds the name that an entry point has in the MSL. A name that means something in Metal, such as `main`, gets an ending.
+fn function_name<'a>(text: &'a str, stage: &str, entry: &str) -> Option<&'a str> {
+    let mark = match stage {
+        "compute" => "[[kernel]]",
+        "vertex" => "[[vertex]]",
+        "mesh" => "[[mesh]]",
+        _ => "[[fragment]]",
+    };
+    let names = text.split(mark).skip(1).filter_map(|rest| {
         let head = rest.split_once('(')?.0;
         head.split_whitespace().next_back()
     });
@@ -164,10 +228,50 @@ fn threads(reflection: &Json) -> [usize; 3] {
 }
 
 struct Head<'a> {
-    program: &'a str,
-    kernel: &'a str,
+    pipeline: Pipeline,
+    /// The file and the name of each function, in the order of the stages.
+    functions: &'a [(String, String)],
     groups: [u32; 3],
     threads: [usize; 3],
+}
+
+impl Head<'_> {
+    fn print(&self, text: &mut String) {
+        for (index, (program, _)) in self.functions.iter().enumerate() {
+            let _ = writeln!(text, "program p{index} {program}");
+        }
+        let functions = self.functions.iter().enumerate();
+        let functions = functions.map(|(index, (_, name))| format!(" p{index} {name}"));
+        let functions: String = functions.collect();
+        let [x, y, z] = self.groups;
+        let [tx, ty, tz] = self.threads;
+        let _ = match self.pipeline {
+            Pipeline::Draw => writeln!(text, "draw j{functions} 3 1 triangle"),
+            Pipeline::Mesh => writeln!(text, "mesh j{functions} {x} {y} {z} {tx} {ty} {tz}"),
+            _ => writeln!(text, "compute j{functions} {x} {y} {z} {tx} {ty} {tz}"),
+        };
+        if self.pipeline == Pipeline::Compute {
+            return;
+        }
+        let [w, h] = WINDOW;
+        let _ = writeln!(text, "texture color 2d rgba8unorm {w} {h} 1 - 1 1 target");
+        let _ = writeln!(text, "texture depth 2d depth32float {w} {h} 1 - 1 1 target");
+        text.push_str("target j 0 color\ntarget j depth depth\n");
+        if self.pipeline == Pipeline::Draw {
+            let bytes: Vec<u8> = VERTICES.iter().flat_map(|x| x.to_le_bytes()).collect();
+            let _ = writeln!(text, "buffer vertices {} {}", bytes.len(), hex(&bytes));
+            let _ = writeln!(text, "set j v {VERTEX_BUFFER} vertices");
+            let mut offset = 0;
+            for (index, size) in ATTRIBUTES.iter().enumerate() {
+                let stride = bytes.len() / 3;
+                let _ = writeln!(
+                    text,
+                    "attribute j {index} float{size} {VERTEX_BUFFER} {offset} {stride}"
+                );
+                offset += size * 4;
+            }
+        }
+    }
 }
 
 /// Writes the plan of one dispatch that shows the outputs in the end.
@@ -183,18 +287,18 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
         let name = plan.name(&link.target)?;
         let _ = writeln!(plan.text, "address b{} {} {name}", link.block, link.offset);
     }
-    let [x, y, z] = head.groups;
-    let [tx, ty, tz] = head.threads;
-    let (program, kernel) = (head.program, head.kernel);
-    let _ = writeln!(
-        plan.text,
-        "program p {program}\ncompute j p {kernel} {x} {y} {z} {tx} {ty} {tz}"
-    );
+    head.print(&mut plan.text);
+    let stages: &[char] = match head.pipeline {
+        Pipeline::Compute => &['c'],
+        _ => &['v', 'f'],
+    };
     for slot in &memory.slots {
         // The runner knows the class of a resource, so the number alone says where it goes.
         debug_assert_eq!(slot.class == Class::Sampler, is_sampler(&slot.target));
         let name = plan.name(&slot.target)?;
-        let _ = writeln!(plan.text, "set j c {} {name}", slot.index);
+        for stage in stages {
+            let _ = writeln!(plan.text, "set j {stage} {} {name}", slot.index);
+        }
     }
     plan.text += "run j\n";
     for dump in &memory.dumps {
@@ -347,8 +451,8 @@ mod tests {
         let binder = Binder::new(Machine::Metal, &reflection, &types, Vec::new());
         let (memory, _) = binder.bind(&test_input::parse(lines).unwrap()).unwrap();
         let head = Head {
-            program: "a.metal",
-            kernel: kernel_name("[[kernel]] void main_0(uint", "main").unwrap(),
+            pipeline: Pipeline::Compute,
+            functions: &[("a.metal".into(), "main_0".into())],
             groups: [1; 3],
             threads: threads(&reflection),
         };
@@ -370,7 +474,7 @@ mod tests {
         let lines = "//TEST_INPUT:ubuffer(data=[1], stride=4):out,name=a\n//TEST_INPUT:set k = 7\n//TEST_INPUT:set b = ubuffer(data=[2], stride=4)";
         let text = plan(&reflection, lines);
         assert!(text.contains("buffer b1 264 0000000007000000\n"), "{text}");
-        assert!(text.contains("compute j p main_0 1 1 1 4 1 1\n"), "{text}");
+        assert!(text.contains("compute j p0 main_0 1 1 1 4 1 1\n"), "{text}");
         for line in ["1 b2", "3 b3", "0 b0", "2 b1"] {
             assert!(text.contains(&format!("set j c {line}\n")), "{text}");
         }
@@ -391,11 +495,31 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_kernel() {
-        let text = "[[kernel]] void a(\n[[kernel]] void main_0(";
-        assert_eq!(kernel_name(text, "main"), Some("main_0"));
-        assert_eq!(kernel_name(text, "a"), Some("a"));
-        assert_eq!(kernel_name("", "a"), None);
+    fn finds_the_functions() {
+        let text = "[[kernel]] void a(\n[[kernel]] void main_0(\n[[vertex]] V vertexMain(";
+        assert_eq!(function_name(text, "compute", "main"), Some("main_0"));
+        assert_eq!(function_name(text, "compute", "a"), Some("a"));
+        assert_eq!(function_name(text, "vertex", "b"), Some("vertexMain"));
+        assert_eq!(function_name("", "compute", "a"), None);
+    }
+
+    #[test]
+    fn a_test_that_draws_gets_the_triangle_and_the_matrix() {
+        let reflection = r#"{"parameters": [{"name": "Uniforms", "binding": {"kind": "constantBuffer", "index": 0}, "type": {"kind": "constantBuffer",
+            "elementType": {"kind": "struct", "fields": [{"name": "modelViewProjection", "type": {}}]}}}]}"#;
+        let matrix = transform(&Json::parse(reflection).unwrap()).unwrap();
+        assert_eq!(matrix.name.unwrap(), "Uniforms.modelViewProjection");
+        assert_eq!(transform(&Json::parse("{}").unwrap()), None);
+        let functions = ["v", "f"].map(|name| (format!("{name}.metal"), name.to_string()));
+        let head = Head {
+            pipeline: Pipeline::Draw,
+            functions: &functions,
+            groups: [1; 3],
+            threads: [1; 3],
+        };
+        let text = print(&head, &Memory::default()).unwrap();
+        assert!(text.contains("draw j p0 v p1 f 3 1 triangle\n"), "{text}");
+        assert!(text.contains("attribute j 2 float2 30 24 96\n"), "{text}");
     }
 
     #[test]

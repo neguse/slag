@@ -10,7 +10,7 @@ use std::io;
 
 use crate::bind::{self, Binder, Machine};
 use crate::host::{self, Kernel};
-use crate::job::{self, Options};
+use crate::job::{self, Options, Pipeline};
 use crate::json::Json;
 use crate::judge;
 use crate::ledger::{State, Verdict};
@@ -90,7 +90,7 @@ impl Lab {
         options: &Options,
         method: &'static str,
     ) -> Result<Outcome, String> {
-        if options.is_graphics {
+        if options.pipeline != Pipeline::Compute {
             return Ok(undecided(method, "graphics-pipeline", String::new()));
         }
         let inputs = match test_input::parse(source) {
@@ -370,6 +370,18 @@ impl Lab {
 
 /// Builds the part of the command line that both subjects share.
 pub fn kernel_args(test: &Test, options: &Options, target: &str, types: &[String]) -> Vec<String> {
+    let entry = (options.entry.as_str(), "compute");
+    entry_args(test, options, target, types, entry)
+}
+
+/// Builds the part of the command line that both subjects share, for an entry point with its stage.
+pub fn entry_args(
+    test: &Test,
+    options: &Options,
+    target: &str,
+    types: &[String],
+    (entry, stage): (&str, &str),
+) -> Vec<String> {
     let mut args = Vec::new();
     if !options
         .compiler
@@ -385,11 +397,11 @@ pub fn kernel_args(test: &Test, options: &Options, target: &str, types: &[String
     args.push(test.path.clone());
     args.push(format!("-DTARGETS_{}", target.to_uppercase()));
     if !options.has_own_entries {
-        let mut entry = options.entry.clone();
+        let mut entry = entry.to_string();
         if !types.is_empty() {
             entry += &format!("<{}>", types.join(", "));
         }
-        args.extend(["-entry", &entry, "-stage", "compute"].map(str::to_string));
+        args.extend(["-entry", &entry, "-stage", stage].map(str::to_string));
     }
     args.extend(options.compiler.iter().cloned());
     args

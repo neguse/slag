@@ -206,13 +206,14 @@ fn main(%0/i: uint) -> void {
   return
 }
 "#;
-    let given = |storage_rules| {
+    let of = |lang, storage_rules| {
         let platform = Platform {
             storage_rules,
-            ..Platform::new(Lang::Spirv)
+            ..Platform::new(lang)
         };
         stored(platform, text)
     };
+    let given = |storage_rules| of(Lang::Spirv, storage_rules);
     let usual = given(None);
     assert!(usual.contains("structured<float3, rw, std430>"), "{usual}");
     assert!(usual.contains("uint(4), %3"), "{usual}");
@@ -223,6 +224,12 @@ fn main(%0/i: uint) -> void {
         scalar.contains("structured<float3, rw, scalar>"),
         "{scalar}"
     );
+    for lang in [Lang::Hlsl, Lang::Metal, Lang::Wgsl] {
+        let std430 = of(lang, Some(Rules::Std430));
+        assert!(std430.contains("uint(16)"), "{lang:?}: {std430}");
+        let usual = of(lang, None);
+        assert!(!usual.contains("uint(16)"), "{lang:?}: {usual}");
+    }
 }
 
 /// One struct with numbers, resources and pointers is what the host fills there.

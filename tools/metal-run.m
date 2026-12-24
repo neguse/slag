@@ -15,6 +15,7 @@
 //     program <name> <file> [safe]
 //     compute <job> <program> <function> <groups x> <y> <z> <threads x> <y> <z>
 //     draw <job> <program> <vertex function> <program> <fragment function or -> <vertices> <instances> <primitive>
+//     mesh <job> <program> <mesh function> <program> <fragment function or -> <groups x> <y> <z> <threads x> <y> <z>
 //     attribute <job> <index> <vertex format> <buffer index> <offset> <stride>
 //     target <job> <index or depth> <texture>
 //     set <job> <c, v or f> <index> <name>
@@ -29,6 +30,7 @@
 // - `<format>` is the name of an `MTLPixelFormat` in small letters. `<use>` joins read, write, atomic and target with `+`.
 // - `view` makes a texture buffer out of a buffer.
 // - The words of a sampler are linear or point, repeat, clamp, mirror or zero, and the name of a comparison such as less.
+// - The stage `v` of a `mesh` job is the mesh function.
 // - `scene` takes the corners of triangles as 32-bit floats. The triangles are opaque, and one instance shows them where they are.
 // - `address` writes the GPU address of a buffer, or the resource ID of anything else, into 8 bytes of a buffer.
 // - `safe` keeps the compiler from rounding differently than the program says.
@@ -229,7 +231,7 @@ static const char STAGE_NAMES[] = "cvf";
     @public NSMutableDictionary<NSNumber *, Resource *> *bound[STAGES][3];
 }
 @property NSString *name;
-@property id<MTLFunction> kernel, vertex, fragment;
+@property id<MTLFunction> kernel, vertex, mesh, fragment;
 @property MTLSize groups, threads;
 @property NSUInteger vertices, instances, times;
 @property MTLPrimitiveType primitive;
@@ -275,10 +277,9 @@ static int table(MTLBindingType type) {
         [self ask:r.bindings stage:COMPUTE];
         return;
     }
-    MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
-    d.vertexFunction = self.vertex;
+    // Both kinds of pipeline have the parts that are set here, but no common type that says so.
+    MTLRenderPipelineDescriptor *d = self.mesh ? (id)[MTLMeshRenderPipelineDescriptor new] : [MTLRenderPipelineDescriptor new];
     d.fragmentFunction = self.fragment;
-    d.vertexDescriptor = self.attributes;
     for (NSNumber *i in self.targets) {
         d.colorAttachments[i.intValue].pixelFormat = self.targets[i].texture.pixelFormat;
         d.rasterSampleCount = self.targets[i].texture.sampleCount;
@@ -286,9 +287,16 @@ static int table(MTLBindingType type) {
     if (self.depth) d.depthAttachmentPixelFormat = self.depth.texture.pixelFormat;
     d.rasterizationEnabled = self.fragment != nil;
     MTLRenderPipelineReflection *r = nil;
-    self.render = [device newRenderPipelineStateWithDescriptor:d options:wanted reflection:&r error:&error];
+    if (self.mesh) {
+        ((MTLMeshRenderPipelineDescriptor *)(id)d).meshFunction = self.mesh;
+        self.render = [device newRenderPipelineStateWithMeshDescriptor:(id)d options:wanted reflection:&r error:&error];
+    } else {
+        d.vertexFunction = self.vertex;
+        d.vertexDescriptor = self.attributes;
+        self.render = [device newRenderPipelineStateWithDescriptor:d options:wanted reflection:&r error:&error];
+    }
     if (!self.render) fail(1, @"%@: %@", self.name, error.localizedDescription);
-    [self ask:r.vertexBindings stage:VERTEX];
+    [self ask:self.mesh ? r.meshBindings : r.vertexBindings stage:VERTEX];
     [self ask:r.fragmentBindings stage:FRAGMENT];
 }
 
@@ -367,25 +375,34 @@ static int table(MTLBindingType type) {
             always.depthCompareFunction = MTLCompareFunctionAlways; always.depthWriteEnabled = YES;
             [e setDepthStencilState:[device newDepthStencilStateWithDescriptor:always]];
         }
+        BOOL isMesh = self.mesh != nil;
         [bound[VERTEX][0] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) {
-            if (r.scene) [e setVertexAccelerationStructure:r.scene atBufferIndex:n.intValue];
+            if (isMesh) [e setMeshBuffer:r.buffer offset:0 atIndex:n.intValue];
+            else if (r.scene) [e setVertexAccelerationStructure:r.scene atBufferIndex:n.intValue];
             else [e setVertexBuffer:r.buffer offset:0 atIndex:n.intValue];
         }];
-        [bound[VERTEX][1] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) { [e setVertexTexture:r.texture atIndex:n.intValue]; }];
-        [bound[VERTEX][2] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) { [e setVertexSamplerState:r.sampler atIndex:n.intValue]; }];
+        [bound[VERTEX][1] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) {
+            if (isMesh) [e setMeshTexture:r.texture atIndex:n.intValue];
+            else [e setVertexTexture:r.texture atIndex:n.intValue];
+        }];
+        [bound[VERTEX][2] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) {
+            if (isMesh) [e setMeshSamplerState:r.sampler atIndex:n.intValue];
+            else [e setVertexSamplerState:r.sampler atIndex:n.intValue];
+        }];
         [bound[FRAGMENT][0] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) {
             if (r.scene) [e setFragmentAccelerationStructure:r.scene atBufferIndex:n.intValue];
             else [e setFragmentBuffer:r.buffer offset:0 atIndex:n.intValue];
         }];
         [bound[FRAGMENT][1] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) { [e setFragmentTexture:r.texture atIndex:n.intValue]; }];
         [bound[FRAGMENT][2] enumerateKeysAndObjectsUsingBlock:^(NSNumber *n, Resource *r, BOOL *stop) { [e setFragmentSamplerState:r.sampler atIndex:n.intValue]; }];
-        MTLRenderStages both = MTLRenderStageVertex | MTLRenderStageFragment;
+        MTLRenderStages both = (isMesh ? MTLRenderStageMesh : MTLRenderStageVertex) | MTLRenderStageFragment;
         for (Resource *r in reachable) {
             if (r.buffer) [e useResource:r.buffer usage:MTLResourceUsageRead | MTLResourceUsageWrite stages:both];
             if (r.texture) [e useResource:r.texture usage:MTLResourceUsageRead | (r.texture.usage & MTLTextureUsageShaderWrite ? MTLResourceUsageWrite : 0) stages:both];
         }
         for (Resource *r in self.scenes) { [e useResource:r.scene usage:MTLResourceUsageRead stages:both]; [e useResource:r.model usage:MTLResourceUsageRead stages:both]; }
-        [e drawPrimitives:self.primitive vertexStart:0 vertexCount:self.vertices instanceCount:self.instances];
+        if (isMesh) [e drawMeshThreadgroups:self.groups threadsPerObjectThreadgroup:MTLSizeMake(1, 1, 1) threadsPerMeshThreadgroup:self.threads];
+        else [e drawPrimitives:self.primitive vertexStart:0 vertexCount:self.vertices instanceCount:self.instances];
         [e endEncoding];
     }
     finish(commands, self.name);
@@ -563,7 +580,7 @@ int main(int argc, char **argv) {
             Words *w = [line componentsSeparatedByString:@" "];
             NSString *kind = w[0];
             NSDictionary<NSString *, NSNumber *> *least = @{@"buffer": @3, @"texture": @11, @"texels": @5, @"view": @4, @"sampler": @2, @"scene": @3, @"address": @4,
-                @"program": @3, @"compute": @10, @"draw": @9, @"attribute": @7, @"target": @4, @"set": @5, @"run": @2, @"time": @4,
+                @"program": @3, @"compute": @10, @"draw": @9, @"mesh": @12, @"attribute": @7, @"target": @4, @"set": @5, @"run": @2, @"time": @4,
                 @"reset": @1, @"show": @2, @"bindings": @2};
             if (!least[kind]) fail(1, @"no command '%@'", kind);
             if (w.count < least[kind].unsignedIntegerValue) fail(1, @"'%@' is too short", line);
@@ -630,6 +647,14 @@ int main(int argc, char **argv) {
                 int primitive = position(w[8], PRIMITIVES, 5);
                 if (primitive < 0) fail(1, @"no primitive '%@'", w[8]);
                 j.primitive = (MTLPrimitiveType)primitive;
+                jobs[w[1]] = j;
+            } else if ([kind isEqual:@"mesh"]) {
+                Job *j = [Job new];
+                j.name = w[1];
+                j.mesh = function(program(w[2]), w[3], w[1]);
+                if (![w[5] isEqual:@"-"]) j.fragment = function(program(w[4]), w[5], w[1]);
+                j.groups = MTLSizeMake(number(w[6]), number(w[7]), number(w[8]));
+                j.threads = MTLSizeMake(number(w[9]), number(w[10]), number(w[11]));
                 jobs[w[1]] = j;
             } else if ([kind isEqual:@"attribute"]) {
                 static const MTLVertexFormat KNOWN[] = {MTLVertexFormatFloat, MTLVertexFormatFloat2, MTLVertexFormatFloat3, MTLVertexFormatFloat4,
