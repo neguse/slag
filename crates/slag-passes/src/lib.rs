@@ -28,6 +28,7 @@ pub mod neighbours;
 mod numbers;
 pub mod objects;
 pub mod ops;
+pub mod orders;
 pub mod pairs;
 pub mod pieces;
 pub mod placement;

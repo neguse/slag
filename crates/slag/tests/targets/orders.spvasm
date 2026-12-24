@@ -1,0 +1,175 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 97
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %work "work" %gl_GlobalInvocationID %gl_LocalInvocationIndex
+               OpEntryPoint Fragment %paint "paint" %entryPointParam_paint
+               OpExecutionMode %work LocalSize 8 1 1
+               OpExecutionMode %paint OriginUpperLeft
+               OpSource Slang 1
+               OpName %work "work"
+               OpName %id "id"
+               OpName %at "at"
+               OpName %Job "Job"
+               OpMemberName %Job 0 "kind"
+               OpMemberName %Job 1 "weight"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %jobs "jobs"
+               OpName %shared_weight "shared_weight"
+               OpName %taken "taken"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %state "state"
+               OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_1 0 "__member0"
+               OpName %results "results"
+               OpName %paint "paint"
+               OpName %entryPointParam_paint "entryPointParam_paint"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpMemberDecorate %Job 0 Offset 0
+               OpMemberDecorate %Job 1 Offset 4
+               OpDecorate %_runtimearr_Job ArrayStride 8
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %jobs Binding 0
+               OpDecorate %jobs DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %state Binding 1
+               OpDecorate %state DescriptorSet 0
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
+               OpDecorate %RWStructuredBuffer_1 Block
+               OpDecorate %results Binding 2
+               OpDecorate %results DescriptorSet 0
+               OpDecorate %entryPointParam_paint Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+        %Job = OpTypeStruct %uint %float
+%_runtimearr_Job = OpTypeRuntimeArray %Job
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Job
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+       %jobs = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+%_ptr_Workgroup_float = OpTypePointer Workgroup %float
+%shared_weight = OpVariable %_ptr_Workgroup_float Workgroup
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+      %taken = OpVariable %_ptr_Workgroup_uint Workgroup
+     %uint_1 = OpConstant %uint 1
+   %uint_260 = OpConstant %uint 260
+     %uint_8 = OpConstant %uint 8
+     %uint_7 = OpConstant %uint 7
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+      %state = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+    %uint_68 = OpConstant %uint 68
+   %uint_258 = OpConstant %uint 258
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer_1 = OpTypePointer StorageBuffer %RWStructuredBuffer_1
+    %results = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
+     %uint_2 = OpConstant %uint 2
+    %uint_72 = OpConstant %uint 72
+      %int_2 = OpConstant %int 2
+     %uint_4 = OpConstant %uint 4
+     %uint_3 = OpConstant %uint 3
+    %uint_66 = OpConstant %uint 66
+      %int_3 = OpConstant %int 3
+  %uint_2120 = OpConstant %uint 2120
+      %int_8 = OpConstant %int 8
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_paint = OpVariable %_ptr_Output_v4float Output
+       %work = OpFunction %void None %4
+          %5 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %at = OpLoad %uint %gl_LocalInvocationIndex
+         %16 = OpIEqual %bool %at %uint_0
+               OpSelectionMerge %17 None
+               OpBranchConditional %16 %18 %19
+         %18 = OpLabel
+         %20 = OpCompositeExtract %uint %id 0
+         %31 = OpAccessChain %_ptr_StorageBuffer_float %jobs %int_0 %20 %int_1
+         %32 = OpLoad %float %31
+               OpStore %shared_weight %32
+               OpAtomicStore %taken %uint_1 %uint_260 %uint_1
+         %39 = OpCompositeExtract %uint %id 0
+         %41 = OpIAdd %uint %39 %uint_8
+         %44 = OpAccessChain %_ptr_StorageBuffer_uint %jobs %int_0 %41 %int_0
+               OpStore %44 %uint_7
+         %49 = OpAccessChain %_ptr_StorageBuffer_uint %state %int_0 %int_1
+               OpAtomicStore %49 %uint_1 %uint_68 %uint_1
+               OpBranch %17
+         %19 = OpLabel
+         %52 = OpAtomicLoad %uint %taken %uint_1 %uint_258
+         %53 = OpINotEqual %bool %52 %uint_0
+               OpSelectionMerge %54 None
+               OpBranchConditional %53 %55 %54
+         %55 = OpLabel
+         %56 = OpCompositeExtract %uint %id 0
+         %61 = OpLoad %float %shared_weight
+         %62 = OpAccessChain %_ptr_StorageBuffer_float %results %int_0 %56
+               OpStore %62 %61
+               OpBranch %54
+         %54 = OpLabel
+               OpBranch %17
+         %17 = OpLabel
+         %63 = OpAccessChain %_ptr_StorageBuffer_uint %state %int_0 %int_0
+         %66 = OpAtomicExchange %uint %63 %uint_1 %uint_72 %uint_2
+         %67 = OpIEqual %bool %66 %uint_1
+               OpSelectionMerge %68 None
+               OpBranchConditional %67 %69 %68
+         %69 = OpLabel
+         %71 = OpAccessChain %_ptr_StorageBuffer_uint %state %int_0 %int_2
+         %75 = OpAtomicCompareExchange %uint %71 %uint_1 %uint_72 %uint_66 %uint_4 %uint_3
+         %76 = OpAccessChain %_ptr_StorageBuffer_uint %jobs %int_0 %int_0 %int_0
+               OpStore %76 %75
+               OpBranch %68
+         %68 = OpLabel
+         %78 = OpAccessChain %_ptr_StorageBuffer_uint %state %int_0 %int_3
+         %79 = OpAtomicIAdd %uint %78 %uint_1 %uint_0 %uint_1
+         %80 = OpIEqual %bool %at %uint_1
+               OpSelectionMerge %81 None
+               OpBranchConditional %80 %82 %81
+         %82 = OpLabel
+               OpMemoryBarrier %uint_1 %uint_2120
+               OpBranch %81
+         %81 = OpLabel
+               OpReturn
+               OpFunctionEnd
+      %paint = OpFunction %void None %4
+         %84 = OpLabel
+         %85 = OpAccessChain %_ptr_StorageBuffer_uint %state %int_0 %int_1
+         %86 = OpAtomicLoad %uint %85 %uint_1 %uint_66
+         %87 = OpIEqual %bool %86 %uint_0
+               OpSelectionMerge %88 None
+               OpBranchConditional %87 %89 %88
+         %89 = OpLabel
+               OpKill
+         %88 = OpLabel
+         %91 = OpAccessChain %_ptr_StorageBuffer_float %jobs %int_0 %int_8 %int_1
+         %92 = OpLoad %float %91
+         %94 = OpCompositeConstruct %v4float %92 %92 %92 %92
+               OpStore %entryPointParam_paint %94
+               OpReturn
+               OpFunctionEnd

@@ -84,13 +84,8 @@ fn partly_name(lang: Lang, w: Wave, whole: &str, partly: Partly) -> Option<Text>
     }
 }
 
-/// MSL has nothing between the weakest and the strongest order.
-fn metal_order(data: u32, k: usize) -> &'static str {
-    match Atomic::order(data, k) {
-        Order::Relaxed => "memory_order_relaxed",
-        _ => "memory_order_seq_cst",
-    }
-}
+/// The atomic functions of MSL take no other order.
+const RELAXED: &str = "memory_order_relaxed";
 
 /// The end of the names of atomic functions in MSL, WGSL, HLSL and GLSL.
 fn atomic_name(op: Atomic) -> [&'static str; 4] {
@@ -172,8 +167,8 @@ impl Emitter<'_> {
                             place,
                             text!("&{old}"),
                             args[1].text.clone(),
-                            metal_order(inst.data, 0).into(),
-                            metal_order(inst.data, 1).into(),
+                            RELAXED.into(),
+                            RELAXED.into(),
                         ],
                     );
                     (e.text, old.clone())
@@ -354,7 +349,7 @@ impl Emitter<'_> {
             Lang::Metal => {
                 let mut list = List::from([self.atomic_place(&args[0], types[0])]);
                 list.extend(args.get(1).map(|v| v.text.clone()));
-                list.push(metal_order(data, 0).into());
+                list.push(RELAXED.into());
                 let name = match op {
                     // Metal has only these two for 64 bits, and they give nothing.
                     Atomic::Min if s == Scalar::U64 && !is_used => "min",
@@ -434,9 +429,14 @@ impl Emitter<'_> {
                         flags.push_str(&text!("mem_flags::{name}"));
                     }
                 }
-                // Only a barrier that waits exists for all versions. Waiting does no harm where the source does not ask for it,
-                // as long as all threads arrive, which the source has to ensure for the ordering to mean anything.
                 let who = if b.wave { "simdgroup" } else { "threadgroup" };
+                if !b.sync && self.platform.allows((3, 2)) {
+                    let who = if b.device && !b.wave { "device" } else { who };
+                    return Expr::atom(text!(
+                        "atomic_thread_fence({flags}, memory_order_seq_cst, thread_scope_{who})"
+                    ));
+                }
+                // Before that only a barrier that waits exists, which is wrong where some threads do not arrive.
                 Expr::atom(text!("{who}_barrier({flags})"))
             }
             Lang::Wgsl if b.wave => {

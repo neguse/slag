@@ -17,6 +17,8 @@ layout(std430, binding = 2) buffer ByteAddressBuffer_0
     uint _data[];
 } bytes_0;
 
+layout(rgba32f, binding = 3) uniform imageBuffer totals_0;
+
 layout(pixel_interlock_ordered) in;
 void main()
 {
@@ -32,6 +34,8 @@ void main()
         uint _S2 = p_0.x;
         counts_0._data[_S2] = counts_0._data[_S2] + 1U;
         bytes_0._data[4U * p_0.y / 4U] = counts_0._data[p_0.x];
+        uint _S3 = p_0.x;
+        imageStore(totals_0, int(_S3), imageLoad(totals_0, int(_S3)) + color_0);
         vec4 all_0 = imageLoad(layers_0, ivec2(p_0)) * (1.0 - color_0.w) + color_0;
         imageStore(layers_0, ivec2(p_0), all_0);
         _S1 = all_0;

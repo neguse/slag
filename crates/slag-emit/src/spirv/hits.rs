@@ -205,8 +205,7 @@ impl Body<'_, '_> {
         if instruction == 0 {
             return self.lacks_hit(&text!("the value {} of a hit object", value.name()), vendor);
         }
-        let is_free = vendor == Vendor::Nv && value == RayValue::Time;
-        if let Some(c) = capability_of(value, false).filter(|_| !is_free) {
+        if let Some(c) = capability_of(value, false) {
             self.e.capability(c);
         }
         let hit = self.place(args[0]);

@@ -704,6 +704,35 @@ names! {
     }
 }
 
+impl Order {
+    pub fn of(acquires: bool, releases: bool) -> Order {
+        match (acquires, releases) {
+            (false, false) => Order::Relaxed,
+            (true, false) => Order::Acquire,
+            (false, true) => Order::Release,
+            (true, true) => Order::AcquireRelease,
+        }
+    }
+    /// What follows in the program stays behind the instruction.
+    pub fn acquires(self) -> bool {
+        !matches!(self, Order::Relaxed | Order::Release)
+    }
+    /// What stands before the instruction in the program is done before it.
+    pub fn releases(self) -> bool {
+        !matches!(self, Order::Relaxed | Order::Acquire)
+    }
+    /// The weakest order that is as strong as both.
+    pub fn with(self, other: Order) -> Order {
+        if self == Order::Sequential || other == Order::Sequential {
+            return Order::Sequential;
+        }
+        Order::of(
+            self.acquires() || other.acquires(),
+            self.releases() || other.releases(),
+        )
+    }
+}
+
 impl Atomic {
     /// How many operands the instruction has, with the address.
     /// Until the target is known, constant [`Order`]s can follow: one, or two for `CompareExchange`, the second for a comparison that fails.

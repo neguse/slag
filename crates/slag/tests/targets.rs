@@ -65,7 +65,7 @@ fn code_of(a: &Answer, target: usize) -> String {
 /// `SLAG_BLESS=1` writes them anew.
 /// `tools/validate.py` lets the validators of the platforms judge the code for the same shaders, so run it after that.
 ///
-/// A first line `// targets: spirv glsl hlsl-6.10` names the languages that have what the shader uses, some with a shader model. Without it all have.
+/// A first line `// targets: spirv metal-3.2 hlsl-6.10` names the languages that have what the shader uses, some with a version. Without it all have.
 /// A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 fn check(name: &str, entries: &[(&str, Stage)]) {
     check_for(&LANGS, &format!("targets/{name}"), entries);
@@ -183,6 +183,10 @@ fn waves() {
 #[test]
 fn atomics() {
     check("atomics", &[("orders", Stage::Compute)]);
+    check(
+        "orders",
+        &[("work", Stage::Compute), ("paint", Stage::Fragment)],
+    );
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 Without files it takes the shaders of `crates/slag/tests/targets`.
 The entry points are those with `[shader("...")]`.
-A first line `// targets: spirv glsl hlsl-6.10` names the targets that have what a shader uses, some with a shader model.
+A first line `// targets: spirv metal-3.2 hlsl-6.10` names the targets that have what a shader uses, some with a version.
 A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 A validator that this machine does not have is left out, which the summary says.
 Upstream's compiler, given with `--slangc`, can take the place of the one for GLSL.
@@ -136,7 +136,8 @@ def main():
         named = (text.split("\n") + [""])[1].partition("// capabilities: ")[2].split()
         experimental = ["-experimental-feature"] if "import slang." in text else []
         model = re.match(rf"// targets:.* {target}-(\d+)\.(\d+)\b", text)
-        profile = ["-profile", "sm_{}_{}".format(*model.groups())] if model else []
+        kind = "metallib" if target == "metal" else "sm"
+        profile = ["-profile", "{}_{}_{}".format(kind, *model.groups())] if model else []
         return experimental + profile + [word for name in named for word in ("-capability", name)]
 
     def check(job):

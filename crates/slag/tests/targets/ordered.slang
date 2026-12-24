@@ -4,6 +4,7 @@
 RasterizerOrderedTexture2D<float4> layers;
 RasterizerOrderedStructuredBuffer<uint> counts;
 RasterizerOrderedByteAddressBuffer bytes;
+RasterizerOrderedBuffer<float4> totals;
 
 [shader("fragment")]
 float4 blend(float4 color : COLOR, float4 at : SV_Position) : SV_Target
@@ -13,6 +14,7 @@ float4 blend(float4 color : COLOR, float4 at : SV_Position) : SV_Target
         return layers[p];
     counts[p.x] += 1;
     bytes.Store(4 * p.y, counts[p.x]);
+    totals[p.x] += color;
     float4 all = layers[p] * (1 - color.a) + color;
     layers[p] = all;
     return all;

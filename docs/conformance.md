@@ -329,6 +329,10 @@ python3 tools/device.py serve cases.bundle
 | `RasterizerOrderedBuffer<T>` を使う | HLSLには `RWBuffer` と書くので、ピクセルの順番が守られない。リフレクションは書き込み専用と答える | 上流自身。`RasterizerOrderedTexture2D` では順番を守る | 順番を守るバッファにする |
 | `InputPatch<float4, 4>` や `TriangleStream<float4>` のように、構造体でない点や頂点を受け渡し、HLSLに出力する | そのまま書く | DXCが異常終了するか、検証器が拒否するコードを作る | メンバーが1つの構造体に入れて書く |
 | 三角形のメッシュで `OutputIndices<uint2, N>` と書く。または、線のメッシュで `OutputIndices<uint3, N>` と書く | そのまま出力する | D3DとVulkanの検証器が拒否する | 拒否する |
+| アトミック演算に `MemoryOrder.Acquire` などの順序を付け、Metalに出力する | 順序をそのまま書く。Metalのアトミック演算は順序を受け付けない | Metal | 順序のない演算の前後に、待たないバリアを置く |
+| 同じ演算を、GLSL、HLSL、WGSLに出力する | 順序を黙って捨てる | 上流のSPIR-V | GLSLとHLSLでは前後にバリアを置く。WGSLでは順序を捨てることを警告する |
+| 読むだけのアトミック演算に `MemoryOrder.AcquireRelease` を付け、SPIR-Vに出力する | そのまま書く | Vulkanの仕様 | 順序のない演算の前後に、バリアを置く |
+| `DeviceMemoryBarrier()` のように待たないバリアを、Metalに出力する | グループの全スレッドが来るまで待つバリアを書く。一部のスレッドだけが呼ぶと、動作は決まらない | HLSLの仕様 | 待たないバリアを書く。Metal 3.2より前にはないので、上流と同じものを書く |
 | 宣言の前に、そこでは意味のない語を書く。`inline float a, b;` のように変数を並べた宣言、`inline struct S { … } v;` のように変数が続く型、`row_major struct S { … }` がこれに当たる | 黙って無視する。`inline float a;`、変数の続かない型、`row_major interface I { … }` では拒否する | 上流自身 | 拒否する |
 | `groupshared let v = 1;` | 受理し、値を黙って捨てる。`groupshared int v = 1;` は拒否する | 上流自身 | 拒否する |
 | `public module` の関数の中で、公開していない型の変数を宣言する | 変数にもモジュールの既定を当てはめ、公開した変数が公開していない型を使うと言って拒否する | 関数の中の変数は、外のコードから使えない | 受理する |

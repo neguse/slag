@@ -3,6 +3,21 @@
 use slag_base::{Diag, Diags, Span};
 use slag_ir::*;
 
+/// The kind of memory that an address leads to.
+pub fn space_of(m: &Module<Mono>, b: &Body<Mono>, place: Val) -> Option<Space> {
+    match (place.as_value(), place.as_const()) {
+        (Some(v), _) => match m.types.get(b.values[v]) {
+            Type::Ptr { space, .. } => Some(space),
+            _ => None,
+        },
+        (_, Some(c)) => match *m.consts.get(c) {
+            Const::Global(g) => Some(m.globals[g].space),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Reports atomic operations on the variables of a single thread.
 ///
 /// A function has a form for each memory that its callers pass, so the type of an address says where it leads.
@@ -14,18 +29,7 @@ pub fn check(m: &Module<Mono>, funcs: impl Iterator<Item = FuncId>, diags: &mut 
             let Some(&place) = args.first().filter(|_| b.insts[i].op == Op::Atomic) else {
                 continue;
             };
-            let space = match (place.as_value(), place.as_const()) {
-                (Some(v), _) => match m.types.get(b.values[v]) {
-                    Type::Ptr { space, .. } => Some(space),
-                    _ => None,
-                },
-                (_, Some(c)) => match *m.consts.get(c) {
-                    Const::Global(g) => Some(m.globals[g].space),
-                    _ => None,
-                },
-                _ => None,
-            };
-            if matches!(space, Some(Space::Local | Space::Private)) {
+            if matches!(space_of(m, b, place), Some(Space::Local | Space::Private)) {
                 diags.push(
                     Diag::error(
                         41403,

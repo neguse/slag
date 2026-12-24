@@ -2,9 +2,9 @@
 
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
-    exchange, interlock, late, literals, memory, neighbours, objects, ops, pairs, pieces, pointers,
-    precise, rays, resources, sampling, split, statics, strings, structure, subpass, tidy, unroll,
-    values,
+    exchange, interlock, late, literals, memory, neighbours, objects, ops, orders, pairs, pieces,
+    pointers, precise, rays, resources, sampling, split, statics, strings, structure, subpass,
+    tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -106,7 +106,7 @@ pub fn legalize(
     // By now the branches for other stages are gone, and what they ask for with them.
     neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;
-    literals::settle_orders(&mut m, &order, platform, diags)?;
+    orders::settle(&mut m, &order, platform, diags)?;
     atomics::check(&m, order.iter().copied(), diags);
     sampling::check(&mut m, &order, platform, diags);
 
