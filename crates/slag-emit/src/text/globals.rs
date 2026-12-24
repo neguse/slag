@@ -429,7 +429,11 @@ impl Emitter<'_> {
         let is_late = self.lang == Lang::Glsl && self.is_late(global.ty);
         let init = match global.init {
             Some(c) if is_late => self.late_init(c),
-            init => init.map(|c| self.constant(c)),
+            init => init.map(|c| {
+                let e = self.constant(c);
+                let text = self.as_value(&e, global.ty);
+                Expr { text, ..e }
+            }),
         };
         let traits = self.traits.get(&g).copied().unwrap_or_default();
         let how = Stored {

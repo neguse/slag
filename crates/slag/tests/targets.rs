@@ -157,6 +157,12 @@ fn single_samples_of_images_are_written() {
 }
 
 #[test]
+fn views_that_are_drawn_at_once() {
+    let entries = [("place", Stage::Vertex), ("shade", Stage::Fragment)];
+    check("views", &entries);
+}
+
+#[test]
 fn loops_that_are_written_out() {
     let entries = [("blur", Stage::Fragment), ("find", Stage::Fragment)];
     check("unrolled_loops", &entries);
@@ -542,8 +548,10 @@ fn pointers() {
     let entry = [("compute_main", Stage::Compute)];
     let [spirv, metal, _, glsl, ..] = LANGS;
     check_for(&[spirv, metal], "pointers/aligned", &entry);
+    check_for(&[spirv, metal], "pointers/chains", &entry);
     check_for(&[spirv], "pointers/coherent", &entry);
     check_for(&[spirv, metal], "pointers/handles", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/nowhere", &entry);
     check_for(&[spirv, metal, glsl], "pointers/open", &entry);
     check_for(&[spirv, metal], "pointers/places", &entry);
     check_for(&[spirv, glsl], "pointers/references", &entry);

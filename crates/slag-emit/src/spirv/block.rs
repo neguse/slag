@@ -1055,7 +1055,9 @@ impl Body<'_, '_> {
         let is_flat = t.scalar().is_some_and(|s| s.is_int() || s == Scalar::F64)
             && self.e.funcs[self.f].stages >> Stage::Fragment as u32 & 1 != 0;
         let class = storage_class::Input;
-        let has_other = |&(n, c, t): &(u32, u32, u32)| n == number && c == class && t != id;
+        let has_other = |&(n, c, t, flat): &(u32, u32, u32, bool)| {
+            n == number && c == class && flat == is_flat && t != id
+        };
         if self.e.built_ins.keys().any(has_other) {
             let name = spirv::enum_row(kind::BuiltIn, number).map_or("", |r| r.name);
             self.e.unsupported(text!(

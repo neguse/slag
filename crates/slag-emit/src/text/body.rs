@@ -369,9 +369,10 @@ impl<'a> Emitter<'a> {
     }
     pub fn address(&mut self, e: &Expr) -> Text {
         if self.lang != Lang::Glsl && !e.stored.is_bare {
-            return match e.pointer() {
-                Some(p) => p.into(),
-                None => text!("&{}", e.primary()),
+            return match (e.pointer(), e.stored.cast) {
+                (Some(p), _) => p.into(),
+                (None, Some(t)) => text!("({})&{}", self.type_name(t), e.primary()),
+                (None, None) => text!("&{}", e.primary()),
             };
         }
         references::pointer_to(e).unwrap_or_else(|| {
@@ -384,14 +385,22 @@ impl<'a> Emitter<'a> {
     pub fn val(&mut self, v: Val) -> Expr {
         match v.operand::<ConstId>() {
             Operand::Const(c) => {
-                let aggregate = match self.m.consts.get(c) {
-                    Const::Composite(t, _) => self.m.ty(*t),
-                    Const::Zero(t) | Const::Undef(t) if self.lists_zeros(*t) => self.m.ty(*t),
-                    _ => Type::Void,
+                // Compilers of GLSL crash on a constant struct with an address in every function but `main`.
+                let is_fragile = |t| {
+                    let is_struct = matches!(self.m.ty(t), Type::Struct(_));
+                    self.lang == Lang::Glsl && is_struct && self.extents[t].has_address
                 };
                 // Lists of values are long, and HLSL has them only in declarations.
-                let named = matches!(aggregate, Type::Array { .. })
-                    || self.lang == Lang::Hlsl && matches!(aggregate, Type::Struct(_));
+                let is_list = |t| match self.m.ty(t) {
+                    Type::Array { .. } => true,
+                    Type::Struct(_) => self.lang == Lang::Hlsl,
+                    _ => false,
+                };
+                let named = match *self.m.consts.get(c) {
+                    Const::Composite(t, _) => is_list(t) || is_fragile(t),
+                    Const::Zero(t) | Const::Undef(t) => self.lists_zeros(t) || is_fragile(t),
+                    _ => false,
+                };
                 if named {
                     Expr::atom(self.named_constant(c))
                 } else {

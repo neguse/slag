@@ -283,6 +283,23 @@ impl Emitter<'_> {
 
     // Parts of values and places.
 
+    /// A part of a place, whose address has the type `ty`.
+    ///
+    /// Metal has the pointers in a struct as pointers, but behind another pointer they are only numbers.
+    /// So the address of such a field is no pointer that slag could store or pass as it is.
+    fn part_of(&self, e: Expr, ty: TypeId) -> Expr {
+        let is_other = |to| !e.stored.address && self.leads_to_pointers(to);
+        let cast = match self.m.ty(ty) {
+            Type::Ptr {
+                to,
+                space: Space::Device,
+            } if is_other(to) => Some(ty),
+            _ => None,
+        };
+        let how = Stored { cast, ..e.stored };
+        e.stored(how)
+    }
+
     pub fn field(&mut self, base: &Expr, ty: Type, field: u32) -> Expr {
         let Type::Struct(s) = ty else {
             return base.clone();
@@ -609,7 +626,8 @@ impl Emitter<'_> {
                 let Type::Ptr { to, .. } = types[0] else {
                     return args[0].clone();
                 };
-                self.field(&args[0], self.m.ty(to), inst.data)
+                let e = self.field(&args[0], self.m.ty(to), inst.data);
+                self.part_of(e, result.expect("an address has a type"))
             }
             Op::Field => {
                 let e = self.field(&args[0], types[0], inst.data);
@@ -621,7 +639,8 @@ impl Emitter<'_> {
                 let Type::Ptr { to, .. } = types[0] else {
                     return args[0].clone();
                 };
-                self.element_of(&args[0], self.m.ty(to), &args[1], body.args(i)[1])
+                let e = self.element_of(&args[0], self.m.ty(to), &args[1], body.args(i)[1]);
+                self.part_of(e, result.expect("an address has a type"))
             }
             Op::Elem => {
                 let mut base = args[0].clone();
@@ -1732,10 +1751,13 @@ impl Emitter<'_> {
         let word = match self.lang {
             Lang::Metal => "constant",
             Lang::Hlsl => "static const",
+            // The compilers refuse the word before a type with an address.
+            Lang::Glsl if self.extents[t].has_address => "",
             _ => "const",
         };
+        let gap = if word.is_empty() { "" } else { " " };
         self.decls
-            .push_str(&text!("{word} {d} = {};\n\n", init.text));
+            .push_str(&text!("{word}{gap}{d} = {};\n\n", init.text));
     }
 
     /// A function that the output needs once. `write` gets the name and gives the declaration.

@@ -161,9 +161,9 @@ fn with_constant(op: Op, s: Scalar, n: u64, x: Val, c: Val) -> Option<Val> {
 
 /// Whether a constant can stand wherever its value is used. A table would be built again at every use.
 fn is_short<P: Phase, F: Facts<P>>(f: &mut F, ty: P::Ty) -> bool {
-    matches!(
+    !matches!(
         f.shape(ty),
-        Shape::Scalar | Shape::Vector(..) | Shape::Matrix(..)
+        Shape::Array(..) | Shape::Struct(_) | Shape::Coop(..)
     )
 }
 

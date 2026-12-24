@@ -97,7 +97,8 @@ pub struct Emitter<'a> {
     pub constants: Map<ConstId, u32>,
     pub funcs: Table<FuncId, FuncInfo>,
     pub slots: Map<GlobalId, Slot>,
-    pub built_ins: Map<(u32, u32, u32), u32>,
+    /// The variables of built-ins by number, storage class, type, and whether they are `Flat`.
+    pub built_ins: Map<(u32, u32, u32, bool), u32>,
     /// The input variables whose loads have to say that the value can change.
     pub volatile: Set<u32>,
     views: Map<(GlobalId, View), u32>,

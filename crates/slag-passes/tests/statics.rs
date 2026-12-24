@@ -144,3 +144,62 @@ entry fragment "main" main
     assert!(text.contains("static @own: float in private"), "{text}");
     assert!(!text.contains("@seen"), "{text}");
 }
+
+/// SPIR-V has no constants with an address, so every entry point that reaches such a variable or constant stores the value first.
+#[test]
+fn addresses_are_stored_before_anything_else() {
+    let (mut m, names) = read(
+        r#"
+static @last: ptr<device, int> in private = zero<ptr<device, int>>
+static @count: int in private = int(3)
+const @table: ptr<device, int>[2] in private = zero<ptr<device, int>[2]>
+fn main(%0/i: uint) -> void {
+  %1 = call read(%0) : ptr<device, int>
+  store @last, %1
+  return
+}
+fn other(%0/i: uint) -> void {
+  %1 = load @count : int
+  store @count, %1
+  return
+}
+fn read(%0/i: uint) -> ptr<device, int> {
+  %1 = elem_ptr @table, %0 : ptr<private, ptr<device, int>>
+  %2 = load %1 : ptr<device, int>
+  return %2
+}
+entry fragment "main" main
+entry fragment "other" other
+"#,
+    );
+    let mut diags = Diags::new();
+    let order = calls::callees_first(&m, &names, &mut diags).unwrap();
+    statics::store_addresses(&mut m, &order, &Platform::new(Lang::Spirv));
+    expect(
+        &print(&m, &names),
+        r#"
+        static @last: ptr<device, int> in private
+        static @count: int in private = int(3)
+        static @table: ptr<device, int>[2] in private
+        fn main(%0/i: uint) -> void {
+          store @table, zero<ptr<device, int>[2]>
+          store @last, zero<ptr<device, int>>
+          %1 = call read(%0) : ptr<device, int>
+          store @last, %1
+          return
+        }
+        fn other(%0/i: uint) -> void {
+          %1 = load @count : int
+          store @count, %1
+          return
+        }
+        fn read(%0/i: uint) -> ptr<device, int> {
+          %1 = elem_ptr @table, %0 : ptr<private, ptr<device, int>>
+          %2 = load %1 : ptr<device, int>
+          return %2
+        }
+        entry fragment "main" main
+        entry fragment "other" other
+        "#,
+    );
+}

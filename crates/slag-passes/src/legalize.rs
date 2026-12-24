@@ -134,6 +134,7 @@ pub fn legalize(
         tidy::tidy(&mut f.body, &mut t, true);
     }
     constants::hide_constants(&mut m, platform);
+    statics::store_addresses(&mut m, &order, platform);
     for (_, f) in m.funcs.iter() {
         if f.body.depth() > DEPTH {
             diags.push(calls::too_deep(f.span));

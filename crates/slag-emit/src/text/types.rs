@@ -105,6 +105,8 @@ pub struct Extent {
     pub parts: u32,
     /// Whether specialization constants give the length of an array in it.
     pub is_late: bool,
+    /// Whether it has an address in the memory of the device.
+    pub has_address: bool,
 }
 
 impl Emitter<'_> {
@@ -120,13 +122,24 @@ impl Emitter<'_> {
             let mut changed = false;
             for (id, t) in m.types.iter() {
                 let mut is_late = matches!(t, Type::LateArray { .. });
+                let mut has_address = matches!(
+                    t,
+                    Type::Ptr {
+                        space: Space::Device,
+                        ..
+                    }
+                );
                 let (levels, parts) = match t {
                     Type::Array { elem, len, .. } => {
                         let e = self.extents[elem];
                         is_late = e.is_late;
+                        has_address = e.has_address;
                         (e.levels, e.parts.saturating_mul(len))
                     }
-                    Type::LateArray { elem, .. } => (self.extents[elem].levels, u32::MAX),
+                    Type::LateArray { elem, .. } => {
+                        has_address = self.extents[elem].has_address;
+                        (self.extents[elem].levels, u32::MAX)
+                    }
                     Type::RuntimeArray { elem, .. }
                     | Type::StructuredBuffer { elem, .. }
                     | Type::ConstantBuffer { elem, .. }
@@ -134,6 +147,7 @@ impl Emitter<'_> {
                     Type::Struct(s) => m.structs[s].fields.iter().fold((0, 1), |(l, p), f| {
                         let e = self.extents[f.ty];
                         is_late |= e.is_late;
+                        has_address |= e.has_address;
                         (e.levels.max(l), e.parts.saturating_add(p))
                     }),
                     _ => (0, 1),
@@ -143,6 +157,7 @@ impl Emitter<'_> {
                     levels,
                     parts,
                     is_late,
+                    has_address,
                 };
                 changed |= self.extents[id] != new;
                 self.extents[id] = new;

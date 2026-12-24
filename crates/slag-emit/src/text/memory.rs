@@ -44,6 +44,8 @@ pub struct Stored {
     pub native: Option<Scalar>,
     /// What has to follow the next index: GLSL has the built-in values of vertices as members of an array of blocks.
     pub each: Option<&'static str>,
+    /// The type to which the address of this Metal place has to be converted.
+    pub cast: Option<TypeId>,
 }
 
 impl Stored {

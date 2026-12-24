@@ -180,9 +180,13 @@ impl Emitter<'_> {
             Some(s @ (Scalar::I32 | Scalar::U32)) => s,
             _ => Scalar::U32,
         };
+        // Vulkan wants the word at every integer that a fragment shader gets, and forbids it at the inputs of a vertex shader.
+        let flat = !output && Self::is_in(stages, Stage::Fragment);
         let want = match b.form {
             Form::Floats(n) => vector(Scalar::F32, n),
-            Form::Ints(n) if !output && lengths.is_empty() => self.sign_in_use(b.number, int, n),
+            Form::Ints(n) if !output && lengths.is_empty() => {
+                self.sign_in_use(b.number, int, n, flat)
+            }
             Form::Ints(n) => vector(int, n),
             Form::Bool => Type::Scalar(Scalar::Bool),
             Form::Array(..) if !lengths.is_empty() => {
@@ -193,8 +197,7 @@ impl Emitter<'_> {
                 let e = if e.is_int() { int } else { e };
                 let elem = self.scalar(e);
                 let ty = self.array(elem, len, 0);
-                let flat = e.is_int() && !output && Self::is_in(stages, Stage::Fragment);
-                let id = self.built_in_variable(b.number, class, ty, flat);
+                let id = self.built_in_variable(b.number, class, ty, flat && e.is_int());
                 self.rate(id, interp);
                 return match t {
                     Type::Array { elem, len: n, .. }
@@ -225,8 +228,8 @@ impl Emitter<'_> {
         };
         let ty = self.ty(want);
         let ty = lengths.iter().rev().fold(ty, |ty, &n| self.array(ty, n, 0));
-        let flat = matches!(b.form, Form::Ints(_)) && Self::is_in(stages, Stage::Fragment);
-        let id = self.built_in_variable(b.number, class, ty, flat && !output);
+        let is_int = matches!(b.form, Form::Ints(_));
+        let id = self.built_in_variable(b.number, class, ty, flat && is_int);
         self.rate(id, interp);
         match s {
             // Vulkan counts from the base of the draw call, Direct3D from zero.
@@ -254,7 +257,7 @@ impl Emitter<'_> {
     /// The type of an integer built-in: the wanted one, unless its variable has the other sign already.
     ///
     /// An entry point may not list two input variables for one built-in.
-    fn sign_in_use(&mut self, number: u32, s: Scalar, n: u32) -> Type {
+    fn sign_in_use(&mut self, number: u32, s: Scalar, n: u32, flat: bool) -> Type {
         let other = if s == Scalar::I32 {
             Scalar::U32
         } else {
@@ -265,7 +268,7 @@ impl Emitter<'_> {
         let key = self
             .types
             .get(&t)
-            .map(|&t| (number, storage_class::Input, t));
+            .map(|&t| (number, storage_class::Input, t, flat));
         if key.is_some_and(|k| self.built_ins.contains_key(&k)) {
             t
         } else {
@@ -273,7 +276,8 @@ impl Emitter<'_> {
         }
     }
     pub fn built_in_variable(&mut self, number: u32, class: u32, ty: u32, flat: bool) -> u32 {
-        if let Some(&id) = self.built_ins.get(&(number, class, ty)) {
+        let key = (number, class, ty, flat);
+        if let Some(&id) = self.built_ins.get(&key) {
             return id;
         }
         let ptr = Some(self.pointer(class, ty));
@@ -283,7 +287,7 @@ impl Emitter<'_> {
         if flat {
             self.w.decorate(id, decoration::Flat, &[]);
         }
-        self.built_ins.insert((number, class, ty), id);
+        self.built_ins.insert(key, id);
         id
     }
     fn built_in(&mut self, s: System, stages: u32, output: bool, interp: Interp) -> BuiltIn {

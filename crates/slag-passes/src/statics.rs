@@ -88,6 +88,72 @@ pub fn make_local(m: &mut Module<Mono>, order: &[FuncId]) {
     }
 }
 
+/// Finds other places for initial values that contain addresses of the device.
+///
+/// SPIR-V has no constants with an address, not even with the one that refers to nothing.
+/// Constants of the program become variables, and every entry point stores their values first of all.
+pub fn store_addresses(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform) {
+    if platform.lang != Lang::Spirv {
+        return;
+    }
+    let is_meant = |t: &Tables, g: GlobalId| {
+        let g = &t.globals[g];
+        let is_address = |t: Type| {
+            matches!(
+                t,
+                Type::Ptr {
+                    space: Space::Device,
+                    ..
+                }
+            )
+        };
+        matches!(g.kind, GlobalKind::Static | GlobalKind::Const)
+            && g.init.is_some()
+            && contains(t.types, t.structs, g.ty, is_address)
+    };
+    let (t, _) = split(m);
+    let found: List<GlobalId> = t.globals.ids().filter(|g| is_meant(&t, *g)).collect();
+    let entries: Set<FuncId> = m.roots().into_iter().collect();
+    for g in found {
+        let global = &mut m.globals[g];
+        global.kind = GlobalKind::Static;
+        let Some(init) = global.init.take() else {
+            continue;
+        };
+        let users = users_of(m, order, |_, other| other == g);
+        let store = [m.consts.add(Const::Global(g)), init].map(Val::constant);
+        for &f in entries.iter().filter(|f| users[**f]) {
+            let mut edit = Start(List::from(store));
+            m.funcs[f].body = Copier::run(&m.funcs[f].body, &mut edit);
+        }
+    }
+}
+
+/// Copies a function that first of all stores a value.
+struct Start(List<Val>);
+
+impl Edit<Mono, Mono> for Start {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn made(&mut self, c: &mut Copier<'_, Mono, Mono>, _: Range<ValueId>) {
+        // The first call is for the parameters of the function, so this is its start.
+        let store = core::mem::take(&mut self.0);
+        if !store.is_empty() {
+            c.out.emit(Op::Store, 0, &store, &[]);
+        }
+    }
+    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
+        false
+    }
+}
+
 /// Copies a function that uses other variables in the place of some global ones.
 pub struct Locals<'a, 'b> {
     t: &'a mut Tables<'b>,

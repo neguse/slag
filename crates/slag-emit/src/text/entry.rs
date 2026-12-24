@@ -742,7 +742,10 @@ impl Emitter<'_> {
                                         _ => text!("threadgroup {t} {};", e.text),
                                     }
                                 }
-                                Some(c) => text!("{d} = {};", self.constant(c).text),
+                                Some(c) => {
+                                    let e = self.constant(c);
+                                    text!("{d} = {};", self.as_value(&e, global.ty))
+                                }
                                 None => text!("{d};"),
                             };
                             self.put(line);
