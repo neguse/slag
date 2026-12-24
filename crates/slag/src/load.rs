@@ -794,17 +794,7 @@ impl Loader<'_> {
                 self.no_file(name, span);
                 return Ok(None);
             };
-            if self.w.is_experimental(m) && !self.reading.experimental {
-                let what = text!("the module '{name}' is experimental and may change");
-                let token = self.w.sources.first_word(span);
-                self.w.diags.push(
-                    Diag::error(104, span, what)
-                        .token(token)
-                        .help("allow such modules with '-experimental-feature'"),
-                );
-                return Ok(None);
-            }
-            return Ok(Some(m));
+            return Ok(self.is_allowed(m, name, span).then_some(m));
         };
         self.follows(from, file);
         let key = self.m.found.identities.get(&file).copied().unwrap_or(0);
@@ -830,7 +820,21 @@ impl Loader<'_> {
         if m.is_none() {
             self.w.diags.push(not_checked(name, span));
         }
-        Ok(m)
+        Ok(m.filter(|&m| self.is_allowed(m, name, span)))
+    }
+    /// Whether the program may import a module. One that says that it may still change needs an option, which is reported.
+    fn is_allowed(&mut self, m: ModuleId, name: &str, span: Span) -> bool {
+        if self.reading.experimental || !self.w.is_experimental(m) {
+            return true;
+        }
+        let what = text!("the module '{name}' is experimental and may change");
+        let token = self.w.sources.first_word(span);
+        self.w.diags.push(
+            Diag::error(104, span, what)
+                .token(token)
+                .help("allow such modules with '-experimental-feature'"),
+        );
+        false
     }
     fn follows(&mut self, file: SourceId, next: SourceId) {
         self.m

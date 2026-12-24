@@ -264,6 +264,20 @@ fn messages_come_in_the_order_of_inclusion() {
 }
 
 #[test]
+fn a_module_that_may_change_has_to_be_asked_for() {
+    let main = "import inner;\nint f() { return g(); }";
+    let inner = "[ExperimentalModule]\nmodule inner;\npublic int g() { return 1; }";
+    let mut s = session(&[("main.slang", main), ("inner.slang", inner)]);
+    let mut r = request("main.slang");
+    let refused = s.compile(&r);
+    assert_eq!(codes(&refused), ["E00104"], "{}", pages(&refused));
+    assert_eq!(refused.messages[0].place.line, 1);
+    r.experimental = true;
+    let a = s.compile(&r);
+    assert!(a.messages.is_empty(), "{}", pages(&a));
+}
+
+#[test]
 fn a_broken_import_is_reported_at_the_import() {
     let a = session(&[
         ("m.slang", "import part;\nvoid f() { unknown; }"),
