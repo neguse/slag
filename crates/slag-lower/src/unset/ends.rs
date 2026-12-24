@@ -45,10 +45,11 @@ impl Missing {
     fn named(&self, one: &str, more: &str) -> Text {
         let names: List<Text> = self.first.iter().map(|(n, _)| text!("'{n}'")).collect();
         let hidden = self.count - names.len();
+        let list = |some: &[Text]| Text::joined(some, ", ");
         match &names[..] {
             [name] => text!("{one} {name}"),
-            all if hidden > 0 => text!("{more} {} and {hidden} more", all.join(", ")),
-            [all @ .., last] => text!("{more} {} and {last}", all.join(", ")),
+            all if hidden > 0 => text!("{more} {} and {hidden} more", list(all)),
+            [all @ .., last] => text!("{more} {} and {last}", list(all)),
             [] => Text::new(),
         }
     }

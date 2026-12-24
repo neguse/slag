@@ -6,6 +6,7 @@
 //! [`Stop::NeedSource`]: slag_base::Stop::NeedSource
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod asm;
 pub mod ast;

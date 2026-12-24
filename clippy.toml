@@ -1,0 +1,29 @@
+# What the crates from `slag` down refuse, because their results or their limits would not hold with it.
+disallowed-types = [
+    { path = "alloc::boxed::Box", reason = "nobody counts its size, use `Shared`" },
+    { path = "alloc::string::String", reason = "nobody counts its size, use `Text`" },
+    { path = "alloc::vec::Vec", reason = "nobody counts its size, use `List` or `Table`" },
+    { path = "core::sync::atomic::AtomicBool", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicI32", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicI64", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicIsize", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicPtr", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicU32", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicU64", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicU8", reason = "a global that changes would be shared by all sessions" },
+    { path = "core::sync::atomic::AtomicUsize", reason = "a global that changes would be shared by all sessions" },
+]
+disallowed-methods = [
+    { path = "alloc::borrow::ToOwned::to_owned", reason = "it makes a `String` or a `Vec`, use `Text::from` or `List::from`" },
+    { path = "alloc::string::ToString::to_string", reason = "it makes a `String`, use `text!`" },
+    { path = "core::ptr::addr_eq", reason = "addresses differ from run to run" },
+    { path = "core::ptr::eq", reason = "addresses differ from run to run" },
+    { path = "core::ptr::hash", reason = "addresses differ from run to run" },
+    { path = "slice::as_ptr", reason = "addresses differ from run to run" },
+    { path = "slice::concat", reason = "it makes a `String` or a `Vec`, use `Text::joined` or `List::extend`" },
+    { path = "slice::join", reason = "it makes a `String` or a `Vec`, use `Text::joined`" },
+    { path = "slice::repeat", reason = "it makes a `Vec`, use `List::resize`" },
+    { path = "slice::to_vec", reason = "it makes a `Vec`, use `List::from`" },
+    { path = "str::as_ptr", reason = "addresses differ from run to run" },
+    { path = "str::repeat", reason = "it makes a `String`, collect `core::iter::repeat_n` into a `Text`" },
+]

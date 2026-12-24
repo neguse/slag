@@ -570,8 +570,7 @@ impl fmt::Debug for Need {
             if !atoms.iter().any(bound) {
                 atoms.insert(0, Cap(TARGETS[c.target as usize]));
             }
-            let parts: List<&str> = atoms.iter().map(|a| a.public_name()).collect();
-            f.write_str(&parts.join(" + "))?;
+            f.write_str(&Text::joined(atoms.iter().map(|a| a.public_name()), " + "))?;
         }
         f.write_str(if self.impossible { "impossible}" } else { "}" })
     }

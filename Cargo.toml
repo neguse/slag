@@ -12,6 +12,11 @@ publish = false
 [workspace.lints.rust]
 unused_must_use = "deny"
 
+# The crates from `slag` down turn these on again, because `clippy.toml` speaks about what they keep.
+[workspace.lints.clippy]
+disallowed_methods = "allow"
+disallowed_types = "allow"
+
 # The checker and the interpreter are too slow to test without optimization.
 [profile.dev]
 opt-level = 1

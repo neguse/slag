@@ -724,7 +724,7 @@ pub fn options_for(missing: &[Cap]) -> Text {
         } else {
             "capabilities"
         };
-        out.push_str(&text!("the {word} '{}'", names.join("+")));
+        out.push_str(&text!("the {word} '{}'", Text::joined(&names, "+")));
     }
     out
 }
@@ -934,10 +934,9 @@ impl World {
                         Expr::Name(n) => Some(self.name(n)),
                         _ => None,
                     });
-                    let names: List<&str> = names.collect();
                     first = first.or_else(|| Some(self.sources.first_word(m.span)));
                     out.push_str(if out.is_empty() { "'" } else { " " });
-                    out.push_str(&text!("[require({})]", names.join(", ")));
+                    out.push_str(&text!("[require({})]", Text::joined(names, ", ")));
                 }
             }
             at = d.parent;

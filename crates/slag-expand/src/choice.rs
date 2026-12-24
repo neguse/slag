@@ -73,11 +73,10 @@ impl Expansion {
             let text = text!(
                 "every case for '{target}' in this '__target_switch' needs more than the target has"
             );
-            let options: List<Text> = more.iter().map(|m| slag_sema::options_for(m)).collect();
-            Diag::error(41011, self.at, text).help(text!(
-                "compile with {}; or add a 'default:'",
-                options.join("; or with ")
-            ))
+            let options = more.iter().map(|m| slag_sema::options_for(m));
+            let options = Text::joined(options, "; or with ");
+            Diag::error(41011, self.at, text)
+                .help(text!("compile with {options}; or add a 'default:'"))
         };
         w.diags.push(d);
     }

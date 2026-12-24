@@ -129,7 +129,7 @@ impl World {
         if n == 0 || code.contains('<') {
             return Ok(plain);
         }
-        self.function_named(m, &text!("{code}<{}>", args[..n].join(", ")))
+        self.function_named(m, &text!("{code}<{}>", Text::joined(&args[..n], ", ")))
     }
     /// The function to start, when the request names an interface where a type that conforms is needed.
     fn starts_open(&mut self, m: ModuleId, code: &str, args: &[Text]) -> Res<Option<Sym>> {

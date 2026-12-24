@@ -6,6 +6,7 @@
 //! [`reflect::Reflection`] is the same result as records for a host, and [`json`] writes them in the form of upstream.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod bind;
 mod entry;

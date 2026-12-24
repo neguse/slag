@@ -3,6 +3,7 @@
 //! [`lower_function`] turns one function into instructions, which happens once however often the function is used and for whatever arguments.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod body;
 mod flow;

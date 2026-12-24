@@ -8,6 +8,7 @@
 //! The source is read when the compiler is built. Sessions use the image that comes out of it.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 // The build script needs the same list.
 include!("files.rs");

@@ -207,7 +207,7 @@ impl Emitter<'_> {
             of.push(self.component(fixed[mul::BIAS_KIND], is_header));
             given.extend([texts[mul::BIAS].clone(), texts[mul::BIAS + 1].clone()]);
         }
-        Expr::call(&text!("{name}<{}>", of.join(", ")), &given)
+        Expr::call(&text!("{name}<{}>", Text::joined(&of, ", ")), &given)
     }
 
     /// The input of a product with what its elements stand for, in the types of the header.

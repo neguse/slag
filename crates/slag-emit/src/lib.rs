@@ -1,6 +1,7 @@
 //! Writes the IR of a target as SPIR-V or as text of a shading language.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod dxil;
 pub mod spirv;

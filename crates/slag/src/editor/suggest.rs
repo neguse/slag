@@ -335,7 +335,7 @@ impl Session {
             return Ok(None);
         };
         // No program uses this word, and it is as long as the one that it replaces.
-        let word = "_".repeat((end - start).max(1));
+        let word: Text = core::iter::repeat_n('_', (end - start).max(1)).collect();
         let place = start as u32;
         let mut found = None;
         // A statement that is not finished can take the next one with it.

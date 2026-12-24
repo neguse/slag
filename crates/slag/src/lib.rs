@@ -4,6 +4,7 @@
 //! [`Session::compile`] answers a [`Request`]. It never calls the host: when a source is missing it says which one, and the host calls again.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 #[cfg(feature = "editor")]
 pub mod editor;

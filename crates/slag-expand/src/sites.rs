@@ -44,11 +44,11 @@ impl Expansion {
             } else if self.program.report_sites {
                 let mut names = Text::new();
                 for with in &choices {
-                    let types: List<Text> = with.iter().map(|&(t, _)| w.show(t)).collect();
                     if !names.is_empty() {
                         names.push_str(", ");
                     }
-                    names.push_str(&types.join(" with "));
+                    let types = with.iter().map(|&(t, _)| w.show(t));
+                    names.push_str(&Text::joined(types, " with "));
                 }
                 let n = choices.len();
                 let mut d = Diag::warning(

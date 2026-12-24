@@ -11,6 +11,7 @@
 //! All numbers are little-endian, and reading damaged bytes gives nonsense but no panic.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod write;
 

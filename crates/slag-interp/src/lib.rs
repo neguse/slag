@@ -13,6 +13,7 @@
 //! Where the language leaves a result open, this interpreter chooses one, and it counts in the [`Report`] how often that happened.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod access;
 mod blocks;

@@ -4,6 +4,7 @@
 //! Nothing here depends on the output language.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod again;
 mod ask;

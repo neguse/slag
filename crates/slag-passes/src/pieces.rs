@@ -87,6 +87,15 @@ fn check_reads(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
     (diags.errors() == before).then_some(())
 }
 
+/// How far an address has gone into a vertex or primitive.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    Whole,
+    Part,
+    /// It leads into something that the target has in one piece, so that only an error can come of it.
+    Inside,
+}
+
 /// The part of a vertex or primitive that an address of the source leads to.
 #[derive(Clone, Copy)]
 struct Place<'a> {
@@ -97,8 +106,7 @@ struct Place<'a> {
     index: Val,
     /// Only this row of a matrix that is passed by columns.
     row: Option<Val>,
-    /// Whether the address leads into something that the target has in one piece, so that only an error can come of it.
-    inside: bool,
+    depth: Depth,
 }
 
 /// Whether the target cannot write a part of a value of a vertex.
@@ -267,9 +275,6 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
         }
         c.out.val(Op::FieldPtr, slot as u32, &[whole], ty)
     }
-    fn is_whole(p: Place<'_>) -> bool {
-        !p.inside && core::ptr::eq(p.tree, &p.pile.tree)
-    }
     /// Notes where an address leads. The address of something that the target has in one piece exists there too.
     fn lead(&mut self, c: &mut C<'_>, old: ValueId, p: Place<'a>) {
         if let Tree::Leaf(l) = p.tree
@@ -332,8 +337,8 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
         }
     }
     fn write(&mut self, c: &mut C<'_>, p: Place<'a>, v: Val) {
-        let whole = Self::is_whole(p);
-        if p.inside || self.inner.platform.lang == Lang::Metal && !whole {
+        let whole = p.depth == Depth::Whole;
+        if p.depth == Depth::Inside || self.inner.platform.lang == Lang::Metal && !whole {
             self.refuse_inside(c);
             return;
         }
@@ -386,14 +391,22 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
         let i = c.src.insts[id];
         let old = i.results.at(0);
         // Whoever writes there gets an answer, unless this has given one.
-        let inside = Place { inside: true, ..p };
+        let inside = Place {
+            depth: Depth::Inside,
+            ..p
+        };
+        let part = Place {
+            depth: Depth::Part,
+            ..p
+        };
         let lang = self.inner.platform.lang;
         let ty = match p.tree {
             Tree::Leaf(l) => Some(l.ty),
             Tree::Columns(ty, ..) => Some(*ty),
             Tree::Parts(..) => None,
         };
-        if p.inside || ty.is_some_and(|ty| is_in_one_piece(self.inner.t, lang, ty)) {
+        let is_closed = ty.is_some_and(|ty| is_in_one_piece(self.inner.t, lang, ty));
+        if p.depth == Depth::Inside || is_closed {
             self.places.insert(old, inside);
             return;
         }
@@ -401,7 +414,7 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             Tree::Parts(_, parts) => parts,
             Tree::Columns(..) if p.row.is_none() => {
                 let row = Some(c.val(c.src.args(id)[1], self));
-                self.places.insert(old, Place { row, ..p });
+                self.places.insert(old, Place { row, ..part });
                 return;
             }
             Tree::Columns(_, _, parts) => parts,
@@ -445,7 +458,15 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             c.map(old, new);
             return;
         }
-        self.lead(c, old, Place { tree, first, ..p });
+        self.lead(
+            c,
+            old,
+            Place {
+                tree,
+                first,
+                ..part
+            },
+        );
     }
     /// Starts mesh shaders, which ends the program.
     fn dispatch(&mut self, c: &mut C<'_>, args: List<Val>) {
@@ -546,7 +567,7 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                     first: 0,
                     index: c.val(args[1], self),
                     row: None,
-                    inside: false,
+                    depth: Depth::Whole,
                 };
                 match i.results.first() {
                     Some(old) => self.lead(c, old, place),
@@ -577,7 +598,10 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                         let v = c.val(args[1], self);
                         self.write(c, place, v);
                     }
-                    Op::StoreSwizzle if place.inside || self.inner.platform.lang == Lang::Metal => {
+                    Op::StoreSwizzle
+                        if place.depth == Depth::Inside
+                            || self.inner.platform.lang == Lang::Metal =>
+                    {
                         self.refuse_inside(c);
                     }
                     Op::StoreSwizzle if let Some(row) = place.row => {

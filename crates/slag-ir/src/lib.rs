@@ -3,6 +3,7 @@
 //! See `docs/architecture.md` for why control flow is nested and why there are three phases.
 #![no_std]
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod body;
 pub mod caps;

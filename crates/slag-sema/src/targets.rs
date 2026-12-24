@@ -287,7 +287,7 @@ impl World {
                 names.push(name);
             }
         }
-        Ok(Text::from(names.join(", ")))
+        Ok(Text::joined(&names, ", "))
     }
     /// Whether two declarations of one function say something for the same target.
     pub(crate) fn meet_on_a_target(&self, old: Sym, new: Sym) -> bool {

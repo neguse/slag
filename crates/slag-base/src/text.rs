@@ -12,6 +12,15 @@ impl Text {
     pub const fn new() -> Self {
         Text(String::new())
     }
+    /// All parts in one text, with `between` in every gap.
+    pub fn joined<T: AsRef<str>>(parts: impl IntoIterator<Item = T>, between: &str) -> Text {
+        let mut out = Text::new();
+        for (k, part) in parts.into_iter().enumerate() {
+            out.push_str(if k > 0 { between } else { "" });
+            out.push_str(part.as_ref());
+        }
+        out
+    }
     pub fn push(&mut self, c: char) {
         self.0.push(c);
     }
@@ -48,6 +57,12 @@ impl Text {
 impl Deref for Text {
     type Target = str;
     fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for Text {
+    fn as_ref(&self) -> &str {
         &self.0
     }
 }

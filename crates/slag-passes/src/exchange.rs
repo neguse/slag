@@ -6,7 +6,7 @@
 use crate::facts::{Facts, split};
 use crate::statics::{Locals, users_of};
 use crate::{calls, clean, literals};
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, text};
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Text, text};
 use slag_ir::*;
 
 const MISPLACED: Code = Code::own(507);
@@ -184,15 +184,12 @@ fn check(m: &Module<Mono>, e: &EntryPoint, names: &Names, diags: &mut Diags) {
                 content(own.space),
                 e.stage.name()
             );
-            let of: List<&str> = stages.iter().map(|s| s.name()).collect();
+            let of = Text::joined(stages.iter().map(|s| s.name()), ", ");
             diags.push(
                 error(what)
                     .here(text!("'{name}' is used here"))
                     .label(own.span, "it is declared here")
-                    .help(text!(
-                        "use it only in shaders of these stages: {}",
-                        of.join(", ")
-                    )),
+                    .help(text!("use it only in shaders of these stages: {of}")),
             );
             continue;
         }

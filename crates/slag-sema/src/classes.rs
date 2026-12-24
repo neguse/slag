@@ -466,7 +466,8 @@ impl Fx<'_> {
                 "too few values for '{t}': the field '{name}' refers to an object and cannot be empty"
             ),
         );
-        let sig = text!("candidate: {t}({}), one for each field", types.join(", "));
+        let types = Text::joined(&types, ", ");
+        let sig = text!("candidate: {t}({types}), one for each field");
         let d = d.note_code(40011, at, sig);
         let is_list = self.w.sources.text(span).starts_with('{');
         let d = d.token(match is_list {
