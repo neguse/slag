@@ -87,7 +87,7 @@ pub struct Body<'e, 'a> {
     /// Values that may differ between threads although they select a resource.
     pub nonuniform: Set<u32>,
     /// Resources loaded in the current block.
-    pub loaded: List<(GlobalId, u32)>,
+    pub loaded: List<(Handle, u32)>,
     pub scope: Scope,
 }
 

@@ -173,12 +173,18 @@ fn pointers_lead_to_what_the_code_of_the_target_reads() {
 struct S {{ a: bool, b: float3, c: bool, d: half }}
 param @p: ptr<device, $S> in uniform{MAIN}"
     );
-    for (lang, want) in [
-        (Lang::Spirv, "0 4 16 20 size 22"),
-        (Lang::Metal, "0 4 16 18 size 20"),
-        (Lang::Interp, "0 4 16 18 size 20"),
+    let mut c_rules = target(Lang::Spirv);
+    c_rules.platform.storage_rules = Some(Rules::C);
+    let mut dx_rules = target(Lang::Spirv);
+    dx_rules.platform.storage_rules = Some(Rules::D3dStructured);
+    for (options, want) in [
+        (target(Lang::Spirv), "0 4 16 20 size 22"),
+        (dx_rules, "0 4 16 20 size 22"),
+        (c_rules, "0 4 16 18 size 20"),
+        (target(Lang::Metal), "0 4 16 18 size 20"),
+        (target(Lang::Interp), "0 4 16 18 size 20"),
     ] {
-        let mut m = make(target(lang), &source);
+        let mut m = make(options, &source);
         let ty = m.module.types.add(Type::Struct(StructId(0)));
         let id = m.layouts.pointee(ty, Origin::Same).unwrap();
         let t = &m.layouts.types[id];

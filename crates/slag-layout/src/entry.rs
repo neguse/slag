@@ -603,7 +603,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             }
             Type::Ptr { to, .. } => {
                 let layout = self.simple(ty, origin, state, 1, Shape::Pointer(to));
-                let set = self.b.types.family().pointee();
+                let set = self.b.types.family().pointee(self.b.types.options);
                 self.b.types.span = state.span;
                 self.b.types.layout(to, origin, set);
                 Some(layout)

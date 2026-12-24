@@ -64,19 +64,17 @@ impl Body<'_, '_> {
         id
     }
     fn bound_whole(&mut self, h: &Handle) -> u32 {
-        // The same variable gives the same value anywhere in a block.
-        if h.path.is_empty()
-            && let Some(l) = self.loaded.iter().find(|l| l.0 == h.global)
-        {
+        // The same place gives the same value anywhere in a block.
+        let is_same =
+            |l: &Handle| l.global == h.global && l.path == h.path && l.nonuniform == h.nonuniform;
+        if let Some(l) = self.loaded.iter().find(|l| is_same(&l.0)) {
             return l.1;
         }
         let Some((p, ty)) = self.binding(h) else {
             return 0;
         };
         let id = self.op_as(op::Load, ty, &[p]);
-        if h.path.is_empty() {
-            self.loaded.push((h.global, id));
-        }
+        self.loaded.push((h.clone(), id));
         if h.nonuniform {
             self.mark_nonuniform(id);
         }

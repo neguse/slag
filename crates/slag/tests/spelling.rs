@@ -449,3 +449,32 @@ RWStructuredBuffer<float> to;
     let spirv = code_for(source, Stage::Compute, platform);
     assert_eq!(spirv.matches("OpAbortKHR %AbortMessage").count(), 2);
 }
+
+/// The pointer is indexed, and not the number that it points to.
+#[test]
+fn a_pointer_in_a_constant_buffer_is_indexed() {
+    let source = "ConstantBuffer<int*> numbers;
+[numthreads(1, 1, 1)] void main(int3 i : SV_DispatchThreadID) { numbers[i.x] = numbers[123ll]; }";
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    has(
+        &spirv,
+        &["OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int"],
+    );
+    assert!(spirv.contains(" %long_123\n"), "{spirv}");
+}
+
+/// Loading a descriptor again for each use only makes the module longer.
+#[test]
+fn a_descriptor_is_loaded_once_in_a_block() {
+    let source =
+        "Texture2D pages[8]; SamplerState smooth; uniform uint page; RWStructuredBuffer<float4> to;
+[numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID)
+{
+    to[0] = pages[page].SampleLevel(smooth, 0.0, 0) + pages[page].SampleLevel(smooth, 0.5, 0);
+    if (i.x > 4) to[1] = pages[page].SampleLevel(smooth, 1.0, 0);
+}";
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    let loads = |line: &&str| line.contains("OpAccessChain") && line.contains("%pages");
+    assert_eq!(spirv.lines().filter(loads).count(), 2, "{spirv}");
+    assert_eq!(spirv.matches("OpImageSampleExplicitLod").count(), 3);
+}

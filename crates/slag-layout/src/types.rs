@@ -451,7 +451,7 @@ impl<P: Expanded> Builder<'_, P> {
                 let info = self.pointer(set);
                 let made = self.leaf(ty, origin, set, info, None);
                 self.out.types[made.id].shape = Shape::Pointer(to);
-                self.later((to, origin, self.family().pointee()));
+                self.later((to, origin, self.family().pointee(self.options)));
                 made
             }
             Type::Texture(t) => {

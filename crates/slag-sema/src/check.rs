@@ -1923,11 +1923,20 @@ impl<'w> Fx<'w> {
 
     /// Follows buffers, references, pointers and names of resources to the value that has the members.
     pub(crate) fn auto_deref(&mut self, n: NodeId) -> Res<NodeId> {
+        self.deref_until(n, |_, _| false)
+    }
+    fn deref_until(
+        &mut self,
+        n: NodeId,
+        is_wanted: impl Fn(&World, TermId) -> bool,
+    ) -> Res<NodeId> {
         let mut n = n;
         loop {
             let ty = self.ty(n);
             let span = self.span(n);
-            if let Some(inner) = self.opened(n, span) {
+            if is_wanted(&self.w, ty) {
+                return Ok(n);
+            } else if let Some(inner) = self.opened(n, span) {
                 n = inner;
             } else if let Some(inner) = self.w.pointee(ty) {
                 // Upstream does not ask here whether the pointer is only for reading.
@@ -2374,12 +2383,12 @@ impl<'w> Fx<'w> {
     }
     /// The value whose elements are meant when an expression stands before `[`.
     pub(crate) fn indexed(&mut self, n: NodeId) -> Res<NodeId> {
-        // A pointer is indexed like an array.
-        if self.w.pointee(self.ty(n)).is_some() {
-            return Ok(n);
-        }
-        let n = self.auto_deref(n)?;
-        Ok(self.open(n))
+        // A pointer is indexed like an array, also one that is the content of a buffer.
+        let n = self.deref_until(n, |w, ty| w.pointee(ty).is_some())?;
+        Ok(match self.w.pointee(self.ty(n)) {
+            Some(_) => n,
+            None => self.open(n),
+        })
     }
     /// The element of an array, vector or matrix, or behind a pointer. `None` for everything else, where only a subscript could say what is meant.
     pub(crate) fn element(

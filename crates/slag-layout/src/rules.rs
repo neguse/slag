@@ -383,11 +383,15 @@ impl Family {
     }
     /// What a pointer points to. Its rules do not depend on where the pointer is stored.
     ///
-    /// The reflection of upstream always counts with scalar rules. Its Metal and C++ have plain structs there, with one-byte `bool`.
-    pub fn pointee(self) -> RuleSet {
+    /// Metal and C++ have plain structs there, with one-byte `bool`.
+    /// Elsewhere the numbers follow each other without gaps, unless the host wants its own structs in all memory.
+    pub fn pointee(self, options: &Options) -> RuleSet {
         match self {
             Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
             Family::Cpu => RuleSet::new(Rules::C, Resources::Cpu, Family::Cpu),
+            Family::Khronos if options.platform.storage_rules == Some(Rules::C) => {
+                RuleSet::khronos(Rules::C)
+            }
             _ => RuleSet::khronos(Rules::Scalar),
         }
     }
