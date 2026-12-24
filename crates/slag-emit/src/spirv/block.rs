@@ -5,6 +5,7 @@
 use super::emit::{Emitter, FuncInfo, Slot};
 use super::fit::{self, Kit, Shape, declared, shape_of, spell};
 use super::func::{Body, Place, Value};
+use super::handed::Handed;
 use super::names::{capability, memory_access, op, storage_class};
 use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode, OWN_MEMORY, OWN_MEMORY_HELP};
 use super::shapes::{Shapes, kinds};
@@ -53,7 +54,7 @@ struct Around<'b> {
     /// The results that stand outside of functions, so that a constant may name them.
     fixed: Set<u32>,
     /// The class of the variable that the current instruction hands to other shaders.
-    payload: Option<u32>,
+    payload: Option<Handed>,
     /// The types of pointers into the memory of the device, and the results that have one.
     devices: Set<u32>,
     /// What is known of the types that the block names, and of its results.
@@ -81,19 +82,6 @@ fn add_alignment(words: &mut List<u32>, bytes: u32) {
     if words[2] & memory_access::Aligned == 0 {
         words[2] |= memory_access::Aligned;
         words.insert(3, bytes);
-    }
-}
-
-/// The class of the memory in which an instruction gives data to the shaders that it runs.
-fn payload_of(o: Opcode) -> Option<u32> {
-    let name = o.name();
-    let runs_hits = ["TraceRay", "ExecuteShader", "TraceReorderExecute"];
-    if name.contains("ExecuteCallable") {
-        Some(storage_class::CallableDataKHR)
-    } else if runs_hits.iter().any(|n| name.contains(n)) {
-        Some(storage_class::RayPayloadKHR)
-    } else {
-        None
     }
 }
 
@@ -322,12 +310,13 @@ impl Body<'_, '_> {
         }
         let mut words = List::new();
         let mut class = None;
-        a.payload = payload_of(l.op);
+        let handed = Handed::of(l.op);
         let operands = kinds(l);
         self.e.check_rules(l, &operands);
         let mut shapes = Shapes::new(l);
         let outline = spirv::outline(spirv::op_row(number as u32)?.pattern);
         for (at, (k, p)) in operands.into_iter().enumerate() {
+            a.payload = handed.filter(|_| at > 0);
             // An operand can be missing only when the code that gives it cannot be reached.
             let word = self.asm_operand(a, &mut words, k, p)?;
             if matches!(home, Home::Declaration | Home::Own) && !self.is_fixed(a, p, word) {
@@ -347,6 +336,9 @@ impl Body<'_, '_> {
                 );
                 self.misfit(what, "write its name or its number");
             }
+            if let Some(what) = a.payload {
+                self.check_handed(a.args, l.op.name(), a.call.is_some(), what, p);
+            }
             let shape = self.shape(a, p, word);
             shapes.add(k, word, shape);
             if at == outline.has_type as usize {
@@ -365,6 +357,16 @@ impl Body<'_, '_> {
             && name.starts_with("Atomic")
         {
             self.misfit(text!("Op{name} {OWN_MEMORY}"), OWN_MEMORY_HELP);
+        }
+        if let Some((class, _)) = class
+            && name == "Bitcast"
+            && class != storage_class::PhysicalStorageBuffer
+        {
+            let what = "OpBitcast finds no bits in an address, because only pointers have numbers";
+            self.misfit(
+                what.into(),
+                "take the address from a pointer, such as '&p->x' or '$p'",
+            );
         }
         if let "ImageRead" | "ImageSparseRead" | "ImageWrite" = name {
             self.asm_format(a, l);
@@ -502,6 +504,8 @@ impl Body<'_, '_> {
             }
             Part::Address(n) => match of(self, n) {
                 p @ Shape::Pointer(_) => return p,
+                // An empty struct has no memory, but the instruction has got the address of a variable for it.
+                Shape::Void => return Shape::Pointer(None),
                 _ => return Shape::Unknown,
             },
             Part::Texel(n) => return shape_of(m, self.four_of(a.args[n as usize])),
@@ -554,7 +558,7 @@ impl Body<'_, '_> {
             Part::Id(ref name) => *a.ids.get(name)?,
             Part::Value(n) => self.asm_value(a.args[n as usize]),
             Part::Address(n) => match a.payload {
-                Some(class) => self.asm_payload(a.args[n as usize], class),
+                Some(what) => self.asm_payload(a.args[n as usize], what, a.call.is_some()),
                 None => self.asm_address(a.args[n as usize]),
             },
             Part::Type(n) => self.asm_type(self.type_of(a.args[n as usize])),
@@ -726,37 +730,7 @@ impl Body<'_, '_> {
             None => 0,
         }
     }
-    /// The address of a hit, or of what other shaders get.
-    fn asm_payload(&mut self, v: Val, class: u32) -> u32 {
-        match self.type_of(v) {
-            // Nothing is left of an empty struct, but the instruction still wants a variable.
-            Type::Void => {
-                let key = List::from([class]);
-                let id = match self.e.own.get(&key) {
-                    Some(&id) => id,
-                    None => {
-                        let uint = self.e.scalar(Scalar::U32);
-                        let ty = self.e.w.declare(op::TypeStruct, None, &[uint]);
-                        let id = self.e.new_variable(class, ty, None, "empty");
-                        self.e.own.insert(key, id);
-                        id
-                    }
-                };
-                self.touch(id, class);
-                return id;
-            }
-            Type::Ptr { to, .. }
-                if self.place(v).class == storage_class::Function
-                    && !matches!(self.e.m.ty(to), Type::HitObject | Type::RayQuery { .. }) =>
-            {
-                let what = "a local variable as the payload of an instruction in 'spirv_asm'";
-                self.e.unsupported(what);
-            }
-            _ => {}
-        }
-        self.asm_address(v)
-    }
-    fn asm_address(&mut self, v: Val) -> u32 {
+    pub fn asm_address(&mut self, v: Val) -> u32 {
         let t = self.type_of(v);
         if t == Type::Void {
             self.e
@@ -776,7 +750,7 @@ impl Body<'_, '_> {
     /// The class of the memory that an operand points to, if it is one that slag knows.
     fn class_of_address(&mut self, a: &Around, p: &Part) -> Option<u32> {
         let n = match *p {
-            Part::Address(n) | Part::Value(n) => n,
+            Part::Address(n) | Part::Value(n) | Part::Location(_, n) => n,
             Part::BuiltIn(..) => return Some(storage_class::Input),
             _ => return None,
         };
@@ -790,9 +764,9 @@ impl Body<'_, '_> {
             _ => None,
         }
     }
-    fn misfit(&mut self, what: Text, help: &str) {
+    pub fn misfit(&mut self, what: Text, help: &str) {
         let d = Diag::new(Severity::Error, MISFIT, self.e.block_span(), what);
-        self.e.report(d.help(help));
+        self.e.report_here(d.help(help));
     }
     /// Whether an operand is known before a function runs.
     fn is_fixed(&self, a: &Around, p: &Part, word: u32) -> bool {

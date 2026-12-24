@@ -5,7 +5,9 @@
 
 use super::Emitter;
 use super::expr::Expr;
-use crate::spirv::{AGAINST_VULKAN, ELSEWHERE, MISFIT, OWN_MEMORY, OWN_MEMORY_HELP, wrong_call};
+use crate::spirv::{
+    AGAINST_VULKAN, ELSEWHERE, Handed, MISFIT, OWN_MEMORY, OWN_MEMORY_HELP, wrong_call,
+};
 use slag_base::{Code, Diag, List, Name, Severity, Span, Text, text};
 use slag_ir::spirv::grammar::kind;
 use slag_ir::spirv::{self, Block, Line, Opcode, Part};
@@ -136,6 +138,23 @@ impl Emitter<'_> {
         if let Some(w) = wrong_call(m, line, set, ty, number) {
             self.misfit(MISFIT, w.what, &w.help);
             return false;
+        }
+        if let Some(what) = Handed::of(line.op) {
+            let is_fit = |p: &Part| {
+                let Part::Address(n) = *p else { return true };
+                let global = args[n as usize].as_const().map(|c| m.consts.get(c));
+                match global {
+                    Some(Const::Global(g)) => {
+                        what.location().spaces().contains(&m.globals[*g].space)
+                    }
+                    _ => false,
+                }
+            };
+            if !line.parts.iter().skip(1).all(is_fit) {
+                let (what, help) = what.misfit(name, true);
+                self.misfit(MISFIT, what, &help);
+                return false;
+            }
         }
         true
     }

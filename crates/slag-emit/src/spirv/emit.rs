@@ -222,6 +222,13 @@ impl<'a> Emitter<'a> {
             self.diags.push(d);
         }
     }
+    /// Reports a mistake that a program can make at several places, each of which has to change.
+    pub fn report_here(&mut self, d: Diag) {
+        self.failed = true;
+        if self.reported.insert(text!("{}: {}", self.loc.0, d.message)) {
+            self.diags.push(d);
+        }
+    }
     /// Says something about code that is written all the same.
     pub fn warn(&mut self, d: Diag) {
         if self.reported.insert(d.message.clone()) {

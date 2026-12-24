@@ -34,4 +34,5 @@ RWStructuredBuffer<uint> c; Texture2D<float4> tex; SamplerState s; Texture2D<uin
   spirv_asm { %v:$$float = OpFAdd $f $f; OpStore &c[0] %v };
   spirv_asm { %a:$$float = OpCompositeExtract $v !x };
   spirv_asm { %a:$$uint = OpAtomicIAdd &x Device None $x };
+  spirv_asm { %a:$$uint64_t = OpBitcast &x };
 }

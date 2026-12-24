@@ -1,0 +1,16 @@
+error[S0202]: OpExecuteCallableKHR hands over a whole variable with the word 'callableDataEXT', and this is something else
+ --> spirv_instructions_rays.slang:7:6
+  |
+7 | void ask(uint shader, inout float light);
+  |      ^^^
+  |
+help: write 'layout(location = 0) callableDataEXT' before a variable outside of functions, and pass that variable to a parameter with the word '__ref'
+
+error[S0202]: OpExecuteCallableKHR hands over a whole variable with the word 'callableDataEXT', and this is something else
+  --> spirv_instructions_rays.slang:10:6
+   |
+10 | void ask_there(uint shader, __ref float light);
+   |      ^^^^^^^^^
+   |
+help: write 'layout(location = 0) callableDataEXT' before a variable outside of functions, and pass that variable to a parameter with the word '__ref'
+

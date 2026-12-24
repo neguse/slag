@@ -1,0 +1,167 @@
+error[S0202]: OpTraceRayKHR cannot take a texture as its first value
+  --> spirv_blocks_rays.slang:11:3
+   |
+11 |   spirv_asm { OpTraceRayKHR $tex $n $n $n $n $n $o $t $o $t &color };
+   |   ^^^^^^^^^
+   |
+help: it needs a 'RaytracingAccelerationStructure'
+
+error[S0202]: OpTraceRayKHR cannot take 'float' as its second value
+  --> spirv_blocks_rays.slang:12:3
+   |
+12 |   spirv_asm { OpTraceRayKHR $scene $t $n $n $n $n $o $t $o $t &color };
+   |   ^^^^^^^^^
+   |
+help: it needs one integer of 32 bits
+
+error[S0202]: OpTraceRayKHR cannot take 'uint64_t' as its 6th value
+  --> spirv_blocks_rays.slang:13:3
+   |
+13 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $big $o $t $o $t &color };
+   |   ^^^^^^^^^
+   |
+help: it needs one integer of 32 bits
+
+error[S0202]: OpTraceRayKHR cannot take 'float2' as its 7th value
+  --> spirv_blocks_rays.slang:14:3
+   |
+14 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $v $t $o $t &color };
+   |   ^^^^^^^^^
+   |
+help: it needs a 'float3'
+
+error[S0202]: OpTraceRayKHR cannot take 'uint' as its 10th value
+  --> spirv_blocks_rays.slang:15:3
+   |
+15 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $n &color };
+   |   ^^^^^^^^^
+   |
+help: it needs one 'float'
+
+error[S0202]: OpTraceRayKHR hands over a whole variable with the word 'rayPayloadEXT', and this is something else
+  --> spirv_blocks_rays.slang:16:3
+   |
+16 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $t &color.x };
+   |   ^^^^^^^^^
+   |
+help: write 'layout(location = 0) rayPayloadEXT' before a variable outside of functions, and pass that variable
+
+error[S0202]: OpTraceRayKHR hands over a whole variable with the word 'rayPayloadEXT', and this is something else
+  --> spirv_blocks_rays.slang:17:3
+   |
+17 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $t &c[0] };
+   |   ^^^^^^^^^
+   |
+help: write 'layout(location = 0) rayPayloadEXT' before a variable outside of functions, and pass that variable
+
+error[S0202]: OpTraceRayKHR hands over a whole variable with the word 'rayPayloadEXT', and this is something else
+  --> spirv_blocks_rays.slang:18:3
+   |
+18 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $t __rayCallableFromLocation(1) };
+   |   ^^^^^^^^^
+   |
+help: write 'layout(location = 0) rayPayloadEXT' before a variable outside of functions, and pass that variable
+
+error[S0202]: OpTraceRayKHR cannot take 'float3' as its 11th value
+  --> spirv_blocks_rays.slang:19:3
+   |
+19 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $t $o };
+   |   ^^^^^^^^^
+   |
+help: it needs an address, such as '&x'
+
+error[S0001]: slag does not support a local variable as the payload of an instruction in 'spirv_asm' yet
+  --> spirv_blocks_rays.slang:20:3
+   |
+20 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $t &own };
+   |   ^^^^^^^^^
+   |
+
+error[S0202]: OpExecuteCallableKHR cannot take 'int' as its first value
+  --> spirv_blocks_rays.slang:21:3
+   |
+21 |   spirv_asm { OpExecuteCallableKHR $k &light };
+   |   ^^^^^^^^^
+   |
+help: it needs one 'uint'
+
+error[S0202]: OpExecuteCallableKHR hands over a whole variable with the word 'callableDataEXT', and this is something else
+  --> spirv_blocks_rays.slang:22:3
+   |
+22 |   spirv_asm { OpExecuteCallableKHR $n &color };
+   |   ^^^^^^^^^
+   |
+help: write 'layout(location = 0) callableDataEXT' before a variable outside of functions, and pass that variable
+
+error[S0202]: OpHitObjectReorderExecuteShaderEXT cannot take the address of 'float4' as its first value
+  --> spirv_blocks_rays.slang:23:3
+   |
+23 |   spirv_asm { OpHitObjectReorderExecuteShaderEXT &own &bare };
+   |   ^^^^^^^^^
+   |
+help: it needs the address of a 'HitObject'
+
+error[S0202]: OpHitObjectReorderExecuteShaderEXT cannot take 'float' as its third value
+  --> spirv_blocks_rays.slang:24:3
+   |
+24 |   spirv_asm { OpHitObjectReorderExecuteShaderEXT &hit &bare $t $n };
+   |   ^^^^^^^^^
+   |
+help: it needs one integer of 32 bits
+
+error[S0202]: OpHitObjectReorderExecuteShaderEXT gets a hint without the number of its bits
+  --> spirv_blocks_rays.slang:25:3
+   |
+25 |   spirv_asm { OpHitObjectReorderExecuteShaderEXT &hit &bare $n };
+   |   ^^^^^^^^^
+   |
+help: write behind the hint how many of its bits count, or leave both out
+
+error[S0202]: OpHitObjectReorderExecuteShaderEXT cannot take an address as its 4th value
+  --> spirv_blocks_rays.slang:26:3
+   |
+26 |   spirv_asm { OpHitObjectReorderExecuteShaderEXT &hit &bare $n &bare };
+   |   ^^^^^^^^^
+   |
+help: it needs one integer of 32 bits
+
+error[S0202]: OpReadClockKHR cannot give 'uint'
+  --> spirv_blocks_rays.slang:27:3
+   |
+27 |   spirv_asm { %a:$$uint = OpReadClockKHR Subgroup };
+   |   ^^^^^^^^^
+   |
+help: its result is one 'uint64_t', or a 'uint2'
+
+error[S0202]: OpGroupNonUniformPartitionEXT cannot give 'uint'
+  --> spirv_blocks_rays.slang:28:3
+   |
+28 |   spirv_asm { %a:$$uint = OpGroupNonUniformPartitionNV $n };
+   |   ^^^^^^^^^
+   |
+help: its result is 4 unsigned integers
+
+error[S0202]: OpGroupNonUniformPartitionEXT cannot take an acceleration structure as its first value
+  --> spirv_blocks_rays.slang:29:3
+   |
+29 |   spirv_asm { %a:$$uint4 = OpGroupNonUniformPartitionNV $scene };
+   |   ^^^^^^^^^
+   |
+help: it needs one number or a vector of them
+
+error[S0202]: OpUndef cannot give 'void'
+  --> spirv_blocks_rays.slang:30:3
+   |
+30 |   spirv_asm { %a:$$void = OpUndef };
+   |   ^^^^^^^^^
+   |
+help: its result is a value, and 'void' has none
+
+error[S0202]: OpCopyObject cannot take an acceleration structure as its first value
+  --> spirv_blocks_rays.slang:31:3
+   |
+31 |   spirv_asm { %a:$$uint = OpCopyObject $scene };
+   |   ^^^^^^^^^
+   |
+help: it needs 'uint', as the result is
+

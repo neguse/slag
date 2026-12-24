@@ -230,3 +230,11 @@ error[S0202]: OpAtomicIAdd works on memory that several threads share, and this 
    |
 help: use a 'groupshared' variable or an element of a buffer of the kind 'RW'
 
+error[S0202]: OpBitcast finds no bits in an address, because only pointers have numbers
+  --> spirv_blocks_types.slang:37:3
+   |
+37 |   spirv_asm { %a:$$uint64_t = OpBitcast &x };
+   |   ^^^^^^^^^
+   |
+help: take the address from a pointer, such as '&p->x' or '$p'
+

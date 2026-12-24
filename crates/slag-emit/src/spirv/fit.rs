@@ -51,6 +51,8 @@ pub enum Shape {
         has_sampler: bool,
     },
     Sampler,
+    /// What rays run through.
+    Scene,
     /// An address, and the number that is stored there.
     Pointer(Option<(Base, u32)>),
     /// What `OpString` gives.
@@ -86,7 +88,12 @@ pub struct Wrong {
 enum Class {
     Int,
     Unsigned,
+    /// Integers of 32 bits, which some instructions want without a sign.
+    Word,
+    UnsignedWord,
     Float,
+    /// The type `float`.
+    Single,
     /// Floats of 16 or 32 bits. The transcendental functions have no others.
     Small,
     Bool,
@@ -131,12 +138,15 @@ enum Want {
     /// What the first value is the place of.
     Stored,
     Matrix,
+    Scene,
+    /// The address of a hit, which no number is.
+    Hit,
 }
 
 use Class::*;
 use Size::{Many, Of, One, Same};
 use Want::{
-    Address, Alike, AlikeFirst, Bits, Condition, First, Number, Part, Place, Resized,
+    Address, Alike, AlikeFirst, Bits, Condition, First, Hit, Number, Part, Place, Resized,
     Result as Res, Stored, Whole,
 };
 
@@ -147,6 +157,9 @@ const BOOL: Want = Number(Bool, Size::Any);
 const INDEX: Want = Number(Int, One);
 const LANE: Want = Number(Unsigned, One);
 const NO: Want = Number(Bool, One);
+const WORD: Want = Number(Word, One);
+const SINGLE: Want = Number(Single, One);
+const POINT: Want = Number(Single, Of(3));
 
 /// Names, the result, and the values in order.
 type Rule = (&'static str, Want, &'static [Want]);
@@ -301,6 +314,39 @@ const RULES: &[Rule] = &[
         BOOL,
         &[Res, LANE],
     ),
+    (
+        "GroupNonUniformPartitionEXT",
+        Number(Unsigned, Of(4)),
+        &[Number(Any, Size::Any)],
+    ),
+    // What the last value leads to depends on its memory, which `handed.rs` looks at.
+    (
+        "TraceRayKHR",
+        Want::Any,
+        &[
+            Want::Scene,
+            WORD,
+            WORD,
+            WORD,
+            WORD,
+            WORD,
+            POINT,
+            SINGLE,
+            POINT,
+            SINGLE,
+            Address,
+        ],
+    ),
+    (
+        "ExecuteCallableKHR",
+        Want::Any,
+        &[Number(UnsignedWord, One), Address],
+    ),
+    (
+        "HitObjectReorderExecuteShaderEXT",
+        Want::Any,
+        &[Hit, Address, WORD, WORD],
+    ),
 ];
 
 /// The functions of `GLSL.std.450`.
@@ -399,6 +445,7 @@ pub fn shape_of(m: &Module<Target>, t: Type) -> Shape {
             has_sampler: t.combined,
         },
         Type::Sampler { .. } => Shape::Sampler,
+        Type::AccelerationStructure => Shape::Scene,
         _ => Shape::Unknown,
     }
 }
@@ -453,6 +500,7 @@ pub fn declared(name: &str, words: &[u32], of: impl Fn(u32) -> Shape) -> Shape {
             has_sampler: true,
         },
         ("TypeSampler", ..) => Shape::Sampler,
+        ("TypeAccelerationStructureKHR", ..) => Shape::Scene,
         ("TypePointer", &[_, to], _) => Shape::Pointer(match of(to) {
             Shape::Number(b, n) => Some((b, n)),
             _ => None,
@@ -522,6 +570,9 @@ fn is_of(c: Class, b: Base) -> bool {
         (Any, Base::Int { .. } | Base::Float { .. } | Base::Bool) => true,
         (Int, Base::Int { .. }) | (Float, Base::Float { .. }) | (Bool, Base::Bool) => true,
         (Unsigned, Base::Int { is_signed, .. }) => !is_signed,
+        (Word, Base::Int { bits, .. }) => bits == 32,
+        (UnsignedWord, Base::Int { bits, is_signed }) => bits == 32 && !is_signed,
+        (Single, Base::Float { bits }) => bits == 32,
         (Small, Base::Float { bits }) => bits < 64,
         _ => false,
     }
@@ -599,6 +650,8 @@ impl Want {
                 _ => true,
             },
             Want::Matrix => matches!(got, Shape::Matrix { .. }),
+            Want::Scene => got == Shape::Scene,
+            Hit => got == Shape::Pointer(None),
         }
     }
     /// What the operand has to be, for a person.
@@ -610,6 +663,7 @@ impl Want {
             _ => text!("one {one} or a vector of them"),
         };
         match self {
+            Number(Single, Of(n)) => text!("a 'float{n}'"),
             Res => text!("{}, as the result is", spell(result)),
             First => text!("{}, as the first one is", spell(first)),
             Alike => text!("integers of the size of {}", spell(result)),
@@ -633,6 +687,8 @@ impl Want {
                 _ => Text::from("what the memory has"),
             },
             Want::Matrix => Text::from("a matrix"),
+            Want::Scene => Text::from("a 'RaytracingAccelerationStructure'"),
+            Hit => Text::from("the address of a 'HitObject'"),
             Want::Any => Text::from("something else"),
         }
     }
@@ -642,6 +698,9 @@ fn spell_class(c: Class) -> &'static str {
     match c {
         Int => "integer",
         Unsigned => "unsigned integer",
+        Word => "integer of 32 bits",
+        UnsignedWord => "'uint'",
+        Single => "'float'",
         Float => "float",
         Small => "float of at most 32 bits",
         Bool => "'bool'",
@@ -678,7 +737,9 @@ pub fn spell(s: Shape) -> Text {
         } => Text::from("a texture"),
         Shape::Image { .. } => Text::from("a texture together with a sampler"),
         Shape::Sampler => Text::from("a sampler"),
-        Shape::Pointer(_) => Text::from("an address"),
+        Shape::Scene => Text::from("an acceleration structure"),
+        Shape::Pointer(Some((b, n))) => text!("the address of {}", spell(Shape::Number(b, n))),
+        Shape::Pointer(None) => Text::from("an address"),
         Shape::Text => Text::from("a text"),
         Shape::Set(_) => Text::from("a set of instructions"),
         Shape::Type => Text::from("a type"),
@@ -745,7 +806,8 @@ impl Given<'_> {
                     let mut all = values.iter().enumerate();
                     all.find_map(|(at, &w)| self.expect(at, w))
                 })
-                .or_else(|| self.chain());
+                .or_else(|| self.chain())
+                .or_else(|| self.hint());
         }
         if self.is_extended {
             return None;
@@ -772,6 +834,24 @@ impl Given<'_> {
                 Err(w) => Some(w),
             },
             "VectorShuffle" => self.shuffle(),
+            "Undef" if self.result == Shape::Void => {
+                self.wrong_result("a value, and 'void' has none".into())
+            }
+            "ReadClockKHR" => {
+                let unsigned = |bits: u32| Base::Int {
+                    bits,
+                    is_signed: false,
+                };
+                let is_time = match self.result {
+                    Shape::Number(b, 1) => b == unsigned(64),
+                    Shape::Number(b, 2) => b == unsigned(32),
+                    r => r == Shape::Unknown,
+                };
+                match is_time {
+                    true => None,
+                    false => self.wrong_result("one 'uint64_t', or a 'uint2'".into()),
+                }
+            }
             "VectorTimesMatrix" | "MatrixTimesVector" | "MatrixTimesMatrix" | "OuterProduct"
             | "Transpose" => self.linear(),
             n if n.starts_with("Image") || n == "SampledImage" => self.image(),
@@ -806,6 +886,17 @@ impl Given<'_> {
             )),
             _ => None,
         }
+    }
+    /// A hint says which threads belong together, and only some of its bits count.
+    fn hint(&self) -> Option<Wrong> {
+        let is_alone = self.name == "HitObjectReorderExecuteShaderEXT" && self.values.len() == 3;
+        is_alone.then(|| Wrong {
+            what: text!(
+                "{} gets a hint without the number of its bits",
+                self.spelling()
+            ),
+            help: Text::from("write behind the hint how many of its bits count, or leave both out"),
+        })
     }
     /// The part of a value that the numbers lead to.
     fn follow(&self, m: &Module<Target>, whole: Shape) -> Result<Shape, Wrong> {
