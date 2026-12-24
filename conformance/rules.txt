@@ -1,6 +1,11 @@
 docs/generated/tests/conformance/basics-execution-divergence-reconvergence/loop-divergence-reconvergence-emission.slang d2626a4cbe26
   57 CHECK_WGSL: {{(loop|for\(;;\))}}
 docs/generated/tests/conformance/basics-memory-model-address-spaces/address-space-by-type-spirv.slang ddfb840a9c02
+  56-60 GLSL-DAG: layout(std140) uniform block_
+  56-60 GLSL-DAG: } cbParam_
+  56-60 GLSL-DAG: buffer StructuredBuffer_float
+  56-60 GLSL-DAG: } rwbuf_
+  56-60 GLSL-DAG: shared float{{.*}} lds_
   64-66 HLSL-DAG: cbuffer cbParam_{{.*}} : register(b
   64-66 HLSL-DAG: RWStructuredBuffer<float{{.*}}> rwbuf_{{.*}} : register(u
   64-66 HLSL-DAG: {{^(static )?}}groupshared float{{.*}} lds_
@@ -47,6 +52,8 @@ docs/generated/tests/conformance/types-struct/struct-mutating-rejected-without-a
 docs/generated/tests/conformance/types-vector-and-matrix/matrix-elem-access.slang 52d5bb74678f
   70 HLSL-DAG: {{(m_0\[r_([0-9]+)\]\[(int\(2\)|2L?)\])|(\[r_([0-9]+)\]\.z)}}
   71 HLSL-DAG: {{(m_0\[(int\(0\)|0L?)\]\.yx)|(outputBuffer_([0-9]+)\[(int\(6\)|6L?)\] += +(int\(2\)|2L?);)}}
+  74 GLSL-DAG: {{(_S1\[r_0\]\[(int\(2\)|2L?)\])|(table_([0-9]+)\[r_([0-9]+)\]\.z;)}}
+  75 GLSL-DAG: {{(_S1\[r_0\]\.w)|(table_([0-9]+)\[r_([0-9]+)\]\.w;)}}
 docs/generated/tests/conformance/types-vector-and-matrix/vector-binary-scalar-broadcast.slang 9b6f120db49e
   36 HLSL: return v_0 - {{(int\(1\)|1L)}};
 docs/generated/tests/coverage/check-decl/texture-image-format-inference.slang 7684aa1c791a
@@ -61,31 +68,51 @@ docs/generated/tests/coverage/check-decl/texture-image-format-inference.slang 76
   52 CHECK: uniform {{(writeonly )?[0-9]*image2D}} e0_{{[0-9]+}};
   54 CHECK: uniform {{(writeonly )?[0-9]*image2D}} e1_{{[0-9]+}};
   56 CHECK: uniform {{(writeonly )?[0-9]*image2D}} e2_{{[0-9]+}};
+docs/generated/tests/coverage/cli-options/default-downstream-compiler-diagnostics.slang cbb0b2eb081b
+  45 BADLANG: error[E00019]
+  47 BADCOMPILER: error[E00016]
 docs/generated/tests/coverage/cli-options/diagnostic-color-ansi-escapes.slang 7b2418e7db9a
   46 NEVER: warning[E41016]
   46 NEVER-NEXT: --> {{.*}}diagnostic-color-ansi-escapes.slang:41:
+  49 BADVALUE: error[E00062]
 docs/generated/tests/coverage/cli-options/enable-effect-annotations-parse.slang 5cf0a78a049e
   43-44 DEFAULT: error[E20001]
   43-44 DEFAULT-NEXT: --> {{.*}}enable-effect-annotations-parse.slang:33:
+docs/generated/tests/coverage/cli-options/file-system-option-values.slang edbd66075840
+  49 BADVALUE: error[E00062]
+docs/generated/tests/coverage/cli-options/fvk-invert-y-negates-position.slang 576c095aef97
+  43 GINV: {{(\.y += +- +globalParams_([0-9]+)\.yval_([0-9]+))|(gl_Position += +vec4\(0\.0, +-globalParams_([0-9]+)\.yval_([0-9]+), +0\.0, +1\.0\))}}
 docs/generated/tests/coverage/cli-options/fvk-shift-binding-offset.slang 8d9d08419fe8
   50-51 DEFAULT: warning[E39029]
   50-51 DEFAULT-NEXT: --> {{.*}}fvk-shift-binding-offset.slang:39:
   55 SHIFT: warning[E39029]
   55 SHIFT-NEXT: --> {{.*}}fvk-shift-binding-offset.slang:40:
 docs/generated/tests/coverage/cli-options/no-codegen-skips-emit.slang f78f258fdf1f
+  35 DEFAULT: warning[E41016]: 
+  36 DEFAULT: [numthreads(1, 1, 1)]
   39 NOCODEGEN: warning[E41016]
   39 NOCODEGEN-NEXT: --> {{.*}}no-codegen-skips-emit.slang:32:
+docs/generated/tests/coverage/cli-options/source-embed-name-and-language.slang facf291ded28
+  49 BADLANG: error[E00051]
 docs/generated/tests/coverage/cli-options/specialize-generic-entrypoint.slang c0a17f39392f
   48 DEFAULT: error[E38014]
   48 DEFAULT-NEXT: --> {{.*}}specialize-generic-entrypoint.slang:42:
 docs/generated/tests/coverage/cli-options/warning-id-enable-and-level-groups.slang d8f1e316f410
   50 DEFAULT: warning[E41016]
   50 DEFAULT-NEXT: --> {{.*}}warning-id-enable-and-level-groups.slang:47:
+  55 REENABLED: warning[E41016]
+  55 REENABLED-NEXT: --> {{.*}}warning-id-enable-and-level-groups.slang:47:
+  57 WALL: warning[E41016]
+  57 WALL-NEXT: --> {{.*}}warning-id-enable-and-level-groups.slang:47:
+  59 WPEDANTIC: warning[E41016]
+  59 WPEDANTIC-NEXT: --> {{.*}}warning-id-enable-and-level-groups.slang:47:
 docs/generated/tests/coverage/emit/bitfield-extract-insert.slang 89ed1e726e39
   39 HLSL-DAG: {{(>>\(4U\)\)&)|(>> +\(32U +- +4U\))}}
   40 HLSL-DAG: {{(~\(\(\(uint\((int\(1\)|1L?)\)<<2U\)-uint\((int\(1\)|1L?)\)\))|(bitfield_insert_([0-9]+)\()}}
   48 METAL-DAG: {{(>>\(4U\)\)&)|(extract_bits\(v_([0-9]+), +4U, +4U\))}}
   49 METAL-DAG: {{(~\(\(\(uint32_t\((int\(1\)|1L?)\)<<2U\)-uint32_t\((int\(1\)|1L?)\)\))|(insert_bits\(v_([0-9]+), +3U, +0U, +2U\))}}
+  51 WGSL-DAG: {{(v_0>>\(u32\((int\(4\)|4L?)\)\))|(extractBits\(v_([0-9]+), +u32\((int\(4\)|4L?)\), +u32\((int\(4\)|4L?)\)\))}}
+  52 WGSL-DAG: {{(~\(\(\(u32\((int\(1\)|1L?)\)<<u32\((int\(2\)|2L?)\)\)-u32\((int\(1\)|1L?)\)\))|(insertBits\(v_([0-9]+), +u32\((int\(3\)|3L?)\), +u32\((int\(0\)|0L?)\), +u32\((int\(2\)|2L?)\)\))}}
 docs/generated/tests/coverage/emit/glsl-bool-vector-logical-legalization.slang 2e407fc98f00
   61 HLSL: {{(uint\(\(a_([0-9]+) +&& +b_([0-9]+)\)\.x\))|(uint\(and\(a_([0-9]+), +b_([0-9]+)\)\.x\))}}
   62 HLSL-SAME: {{(uint\(\(a_([0-9]+) +\|\| +b_([0-9]+)\)\.y\))|(uint\(or\(a_([0-9]+), +b_([0-9]+)\)\.y\))}}
@@ -100,6 +127,7 @@ docs/generated/tests/coverage/emit/glsl-image-format-inference-by-element-type.s
   93 GLSL-DAG: uniform {{(writeonly )?i[0-9]*image2D}} s4
   95 GLSL-DAG: uniform {{(writeonly )?u[0-9]*image2D}} b4
 docs/generated/tests/coverage/emit/glsl-interpolation-modifiers.slang 677afb8fe5b3
+  64 GLSL-DAG: {{^ *(smooth )?layout\(location = 4\)}}
   81 HLSL-DAG: {{^ *(linear )?}}float lin_{{[0-9]+}} : TEXCOORD3;
 docs/generated/tests/coverage/emit/make-matrix-from-scalar-fanout.slang 67dcbd0dd55d
   54 HLSL: outputBuffer_{{[0-9]+}}[int(0)] = {{(float3x3\(float\(tid_0.x\) \+ 1.0f, .*\)\[|float\(tid_0.x\) \+ 1.0f;)}}
@@ -172,6 +200,9 @@ docs/generated/tests/coverage/type-layout/metal-argument-buffer-combined-sampler
 docs/generated/tests/coverage/type-layout/nested-struct-tail-packing-std140-vs-dx.slang c825da2a4522
   42 DX-DAG: {{(OpMemberDecorate +%S_default +(int\(0\)|0L?) +Offset +(int\(0\)|0L?))|(OpMemberDecorate +%S +(int\(0\)|0L?) +Offset +(int\(0\)|0L?))}}
   43 DX-DAG: {{(OpMemberDecorate +%S_default +(int\(1\)|1L?) +Offset +(int\(28\)|28L?))|(OpMemberDecorate +%S +(int\(1\)|1L?) +Offset +(int\(28\)|28L?))}}
+docs/generated/tests/design/ast-reference/declarations/uniformparametershadowvardecl-assign-global-uniform.slang 0e61d8a3a92e
+  31 CHECK-DAG: {{(static +uint +x_([0-9]+) += +x_([0-9]+)_init\(\);)|(x_([0-9]+) += +x_([0-9]+)\(\);)}}
+  32 CHECK-DAG: {{(return +globalParams_0\.x_0;)|(return +globalParams_0\.x_([0-9]+);)}}
 docs/generated/tests/design/ast-reference/expressions/builtin-op-float-mod-uses-floating-remainder.slang e1dffb2ad465
   45 HLSL-DAG: {{(% +2\.0f)|(fmod\(a_([0-9]+), +2\.0f\))}}
   46 HLSL-DAG: {{(% +b_([0-9]+))|(fmod\(a_([0-9]+), +b_([0-9]+)\))}}
@@ -189,12 +220,17 @@ docs/generated/tests/design/ast-reference/types/texturetype-samplerstate-hlsl-em
 docs/generated/tests/design/cross-cutting/core-module/glsl-module-aliases-per-target.slang 89e1a12cc442
   41 HLSL-DAG: {{(float4x4\(|\(float4x4\))}}
 docs/generated/tests/design/cross-cutting/core-module/hlsl-intrinsic-mul-per-target.slang 49dd74fdc991
+  39 GLSL: {{(\* +\(mat4x4\()|( +\* +mat4x4\()}}
   41 METAL: {{(\* +\(matrix<float,(int\(4\)|4L?),(int\(4\)|4L?)>)|( +\* +matrix<float,(int\(4\)|4L?),(int\(4\)|4L?)>\()}}
+  42 WGSL: {{(\* +\(mat4x4<f32>\()|( +\* +mat4x4<f32>\()}}
 docs/generated/tests/design/cross-cutting/core-module/hlsl-texture2d-sampler-per-target.slang f23eecb33c94
+  46 GLSL-DAG: uniform {{(writeonly )?}}image2D rwTex_{{[0-9]+}}
   53 METAL-DAG: {{(texture2d<float, +access::read_write> +rwTex_([0-9]+))|(texture2d<float, +access::write> +rwTex_([0-9]+))}}
 docs/generated/tests/design/cross-cutting/diagnostics/deeply-nested-error-still-rendered.slang 8516c433c5da
   38 CHECK: error[E30015]
   38 CHECK-NEXT: --> {{.*}}deeply-nested-error-still-rendered.slang:29:
+docs/generated/tests/design/cross-cutting/diagnostics/diagnostic-format-vs.slang 5462adb0a965
+  28 CHECK-DAG: diagnostic-format-vs.slang({{[0-9]+}},{{[0-9]+}}): note{{( E40011)?}}: 
 docs/generated/tests/design/cross-cutting/diagnostics/diagnostic-header-code-zero-padded-with-e-prefix.slang b3c5d0e4a16d
   32 CHECK: error[E00014]
 docs/generated/tests/design/cross-cutting/diagnostics/diagnostic-on-first-line.slang ae7ebf40b2fb
@@ -231,6 +267,11 @@ docs/generated/tests/design/cross-cutting/diagnostics/many-undefined-identifiers
   38 CHECK-NEXT: --> {{.*}}many-undefined-identifiers-stress.slang:28:
   39 CHECK: error[E30015]
   39 CHECK-NEXT: --> {{.*}}many-undefined-identifiers-stress.slang:29:
+docs/generated/tests/design/cross-cutting/diagnostics/severity-override-beats-warning-group-gating.slang 743f9b1528de
+  30-31 CHECK: warning[E38052]
+  30-31 CHECK-NEXT: --> {{.*}}severity-override-beats-warning-group-gating.slang:23:
+docs/generated/tests/design/cross-cutting/diagnostics/severity-override-cannot-lower-error.slang 9d43ca7bcb4e
+  28-29 CHECK: error[E31111]
 docs/generated/tests/design/cross-cutting/diagnostics/shared-code-umbrella-39999.slang 9807baa86b72
   35 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}shared-code-umbrella-39999.slang:32:
   36 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}shared-code-umbrella-39999.slang:32:
@@ -241,9 +282,14 @@ docs/generated/tests/design/cross-cutting/diagnostics/token-paste-location-rende
   30-32 CHECK: error[E30015]
 docs/generated/tests/design/cross-cutting/diagnostics/variadic-note-per-overload-candidate.slang 0cb7fee0568b
   31 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}variadic-note-per-overload-candidate.slang:28:
-docs/generated/tests/design/cross-cutting/diagnostics/warnings-disable-unknown-id-ignored.slang c2690bf3a598
-  30-31 CHECK: warning[E41024]
-  30-31 CHECK-NEXT: --> {{.*}}warnings-disable-unknown-id-ignored.slang:25:
+docs/generated/tests/design/cross-cutting/diagnostics/warning-group-default-fires-under-wall.slang 2d372f489ea6
+  28-29 CHECK: warning[E41024]
+  28-29 CHECK-NEXT: --> {{.*}}warning-group-default-fires-under-wall.slang:24:
+docs/generated/tests/design/cross-cutting/diagnostics/warning-group-pedantic-enabled-by-wpedantic.slang 6918b4f880ee
+  27-28 CHECK: warning[E38052]
+  27-28 CHECK-NEXT: --> {{.*}}warning-group-pedantic-enabled-by-wpedantic.slang:20:
+docs/generated/tests/design/cross-cutting/diagnostics/warnings-disable-unknown-name-diagnosed.slang 8c8803fbfc11
+  32 CHECK: 'no-such-diagnostic-name'
 docs/generated/tests/design/cross-cutting/ir-instructions/decoration-glsl-frag-depth-greater-emit.slang 857057c7f823
   67 METAL: {{(float +depth_([0-9]+) +(\[\[)depth\(greater\)(\]\]);)|(float +output_([0-9]+) +\[\[depth\(greater\)\]\];)}}
 docs/generated/tests/design/cross-cutting/ir-instructions/decoration-glsl-frag-depth-less-emit.slang 2e0554ed93b8
@@ -253,14 +299,18 @@ docs/generated/tests/design/cross-cutting/ir-instructions/type-metal-packed-vec-
   51-52 GLSL: vec3 _data[];
 docs/generated/tests/design/cross-cutting/ir-instructions/type-metal-packed-vec-local-emit.slang 6f0e11726aee
   37 METAL: {{(float3 +_S([0-9]+) += +float3\(\*\(b_)|(float3 +v_([0-9]+) += +float3\(b_([0-9]+)\[tid_([0-9]+)\.x\]\))}}
+docs/generated/tests/design/cross-cutting/serialization/line-directive-mode-accepted-values.slang d19337750d01
+  46 BAD: error[E00062]
 docs/generated/tests/design/cross-cutting/targets/cuda-immutable-load-uses-ldg.slang 3020dee8d088
   38 HLSL: inBuf_{{[0-9]+}}{{(\.Load\(|\[)}}tid_{{[0-9]+}}.x
 docs/generated/tests/design/ir-reference/control-flow/switch-bool-condition-legalized-to-int.slang a6ed024bdeb6
+  73 WGSL: {{(switch\(select\(i32\((int\(0\)|0L?)\), +i32\((int\(1\)|1L?)\),)|(switch\(i32\(bool\(globalParams_0\.g_0\)\)\))}}
   79 HLSL: {{(case +true:)|(case +(int\(1\)|1L?):)}}
   80 HLSL: {{(case +false:)|(case +(int\(0\)|0L?):)}}
   82 METAL: {{(case +true:)|(case +(int\(1\)|1L?):)}}
   83 METAL: {{(case +false:)|(case +(int\(0\)|0L?):)}}
 docs/generated/tests/design/ir-reference/control-flow/switch-enum-bool-legalized-like-bool.slang 4a92a3f3a0d1
+  56 WGSL: {{(switch\(select\(i32\((int\(0\)|0L?)\), +i32\((int\(1\)|1L?)\),)|(switch\(i32\(bool\(globalParams_0\.g_0\)\)\))}}
   60 HLSL: {{(case +true:)|(case +(int\(1\)|1L?):)}}
   61 HLSL: {{(case +false:)|(case +(int\(0\)|0L?):)}}
   63 METAL: {{(case +true:)|(case +(int\(1\)|1L?):)}}
@@ -275,17 +325,29 @@ docs/generated/tests/design/ir-reference/types/metalpackedvec-element-extract.sl
 docs/generated/tests/design/ir-reference/values/div-emit-spirv-signedness.slang 8569c8ef4299
   59 HLSL-DAG: {{(int [A-Za-z_0-9]+|ibuf_.*) =}} {{.*}}sa_{{[0-9]+}} / {{.*}}sb_{{[0-9]+}};
   60 HLSL-DAG: {{(uint [A-Za-z_0-9]+|ubuf_.*) =}} {{.*}}ua_{{[0-9]+}} / {{.*}}ub_{{[0-9]+}};
+  66 GLSL-DAG: {{(int +([A-Za-z_0-9]+) += +(.*)sa_([0-9]+) +/ +(.*)sb_([0-9]+);)|(ibuf_0\._data\[(int\(0\)|0L?)\] += +globalParams_0\.sa_0 +/ +globalParams_0\.sb_0;)}}
+  67 GLSL-DAG: {{(uint +([A-Za-z_0-9]+) += +(.*)ua_([0-9]+) +/ +(.*)ub_([0-9]+);)|(ubuf_0\._data\[(int\(0\)|0L?)\] += +globalParams_0\.ua_0 +/ +globalParams_0\.ub_0;)}}
   73 METAL-DAG: {{(int +([A-Za-z_0-9]+) += +(.*)sa_([0-9]+) +/ +(.*)sb_([0-9]+);)|(= +globalParams_[0-9]+->sa_[0-9]+ +/ +globalParams_[0-9]+->sb_[0-9]+;)}}
   74 METAL-DAG: {{(uint +([A-Za-z_0-9]+) += +(.*)ua_([0-9]+) +/ +(.*)ub_([0-9]+);)|(= +globalParams_[0-9]+->ua_[0-9]+ +/ +globalParams_[0-9]+->ub_[0-9]+;)}}
+  80 WGSL-DAG: {{(var +([A-Za-z_0-9]+) +: +i32 += +(.*)sa_([0-9]+) +/ +(.*)sb_([0-9]+);)|(ibuf_0\[i32\((int\(0\)|0L?)\)\] += +globalParams_0\.sa_0 +/ +globalParams_0\.sb_0;)}}
+  81 WGSL-DAG: {{(var +([A-Za-z_0-9]+) +: +u32 += +(.*)ua_([0-9]+) +/ +(.*)ub_([0-9]+);)|(ubuf_0\[i32\((int\(0\)|0L?)\)\] += +globalParams_0\.ua_0 +/ +globalParams_0\.ub_0;)}}
 docs/generated/tests/design/ir-reference/values/irem-frem-emit-spirv-signedness.slang 1fe8d04b95ee
   56 HLSL-DAG: {{(int [A-Za-z_0-9]+|ibuf_.*) =}} {{.*}}sa_{{[0-9]+}} % {{.*}}sb_{{[0-9]+}};
   57 HLSL-DAG: {{(uint [A-Za-z_0-9]+|ubuf_.*) =}} {{.*}}ua_{{[0-9]+}} % {{.*}}ub_{{[0-9]+}};
   64 METAL-DAG: {{(int +([A-Za-z_0-9]+) += +(.*)sa_([0-9]+) +% +(.*)sb_([0-9]+);)|(= +globalParams_[0-9]+->sa_[0-9]+ +% +globalParams_[0-9]+->sb_[0-9]+;)}}
   65 METAL-DAG: {{(uint +([A-Za-z_0-9]+) += +(.*)ua_([0-9]+) +% +(.*)ub_([0-9]+);)|(= +globalParams_[0-9]+->ua_[0-9]+ +% +globalParams_[0-9]+->ub_[0-9]+;)}}
+  68 WGSL-DAG: {{(var +([A-Za-z_0-9]+) +: +i32 += +(.*)sa_([0-9]+) +% +(.*)sb_([0-9]+);)|(ibuf_0\[i32\((int\(0\)|0L?)\)\] += +globalParams_0\.sa_0 +% +globalParams_0\.sb_0;)}}
+  69 WGSL-DAG: {{(var +([A-Za-z_0-9]+) +: +u32 += +(.*)ua_([0-9]+) +% +(.*)ub_([0-9]+);)|(ubuf_0\[i32\((int\(0\)|0L?)\)\] += +globalParams_0\.ua_0 +% +globalParams_0\.ub_0;)}}
+  70 WGSL-DAG: {{(\(\((.*)fa_([0-9]+)\)\) +% +\(\((.*)fb_([0-9]+)\)\))|(globalParams_0\.fa_0 +% +globalParams_0\.fb_0;)}}
 docs/generated/tests/design/ir-reference/values/shr-emit-spirv-signedness.slang 62f9ddfc2b95
+  55 GLSL-DAG: {{(\((.*)sa_([0-9]+)\) +>> +\((.*)amt_([0-9]+)\);)|(globalParams_0\.sa_0 +>> +\(globalParams_0\.amt_0 +& +(int\(31\)|31L?)\);)}}
+  56 GLSL-DAG: {{(\((.*)ua_([0-9]+)\) +>> +\((.*)amt_([0-9]+)\);)|(globalParams_0\.ua_0 +>> +\(uint\(globalParams_0\.amt_0\) +& +31U\);)}}
   60 METAL-DAG: {{(\((.*)sa_([0-9]+)\) +>> +uint\((.*)amt_([0-9]+)\);)|(= +globalParams_[0-9]+->sa_[0-9]+ +>> +globalParams_[0-9]+->amt_[0-9]+;)}}
 docs/generated/tests/design/ir-reference/values/swizzle-emit-multi-target.slang 618156cca186
   38 METAL: {{(v_([0-9]+)\.xyz)|(= +float4\(globalParams_[0-9]+->v_[0-9]+\)\.xyz;)}}
+docs/generated/tests/design/name-resolution/overload-resolution/edge-constraint-failed-generic-candidates-listed-diagnostic.slang a44f9756fdeb
+  28 CHECK-DAG: {{^note.*'int' does not conform to .*'I0'}}
+  29 CHECK-DAG: {{^note.*'int' does not conform to .*'I1'}}
 docs/generated/tests/design/pipeline/01-lex-preprocess/lang-directive-conflicting-language-diagnostic.slang de6f1ef96182
   24-25 CHECK: error[E00121]
   24-25 CHECK-NEXT: --> {{.*}}lang-directive-conflicting-language-diagnostic.slang:20:
@@ -307,11 +369,13 @@ docs/generated/tests/design/pipeline/05-ir-passes/consolidate-ray-tracing-parame
 docs/generated/tests/design/pipeline/05-ir-passes/cuda-immutable-load-only-on-cuda-not-hlsl.slang 9af1ed44e9f0
   29 HLSL: input_{{[0-9]+}}{{(\.Load\(|\[)}}tid_{{[0-9]+}}.x
 docs/generated/tests/design/pipeline/05-ir-passes/legalize-bool-switch-to-int-switch.slang 7ead44896515
+  54 WGSL-DAG: {{(switch\(select\(i32\((int\(0\)|0L?)\), +i32\((int\(1\)|1L?)\),)|(switch\(i32\(\(tid_([0-9]+)\.x +> +u32\((int\(0\)|0L?)\)\)\)\))}}
   58 HLSL: {{(case +true:)|(case +(int\(1\)|1L?):)}}
 docs/generated/tests/design/pipeline/05-ir-passes/lower-bit-cast-emits-target-specific-reinterpret.slang 4da071e820e9
   30 HLSL: {{(asuint)|(asint\(globalParams_([0-9]+)\.f_([0-9]+)\))}}
 docs/generated/tests/design/pipeline/05-ir-passes/specialize-arrays-struct-with-array-field-param.slang 7c5f54a63f23
   44 HLSL: {{(float +lookup_([0-9]+)\(int)|(float +lookup_([0-9]+)\(Table_([0-9]+) +t_([0-9]+), +int)}}
+  47 GLSL: {{(float +lookup_([0-9]+)\(int)|(float +lookup_([0-9]+)\(Table_([0-9]+) +t_([0-9]+), +int)}}
 docs/generated/tests/design/pipeline/06-emit/float-nan-emit-per-target.slang d0b64be7b311
   37 HLSL: {{(\(0\.0f +/ +0\.0f\))|(\(z_([0-9]+) +- +z_([0-9]+)\) +/ +\(z_([0-9]+) +- +z_([0-9]+)\))}}
   43 SPIRV: {{(OpConstant +%float +(-?)0x1\.8p\+(int\(128\)|128L?))|(OpFDiv +%float +%([0-9]+) +%([0-9]+))}}
@@ -320,14 +384,19 @@ docs/generated/tests/design/pipeline/06-emit/float-positive-infinity-emit-per-ta
   39 SPIRV: {{(OpConstant +%float +0x1p\+(int\(128\)|128L?))|(OpFDiv +%float +%float_1 +%([0-9]+))}}
 docs/generated/tests/design/pipeline/06-emit/int32-min-literal-emit-per-target.slang 9f970b77fe1b
   36 HLSL: (-2147483647{{L?}} - 1{{L?}})
+  37 GLSL: {{(= +-2147483648;)|(= +\(-2147483647 +- +(int\(1\)|1L?)\);)}}
 docs/generated/tests/design/pipeline/06-emit/precedence-forces-parens-on-shift-mix.slang f26efce2c829
+  40 GLSL: {{(a_([0-9]+) +<< +\(b_([0-9]+) +\+ +c_([0-9]+)\))|(a_([0-9]+) +<< +\(\(b_([0-9]+) +\+ +c_([0-9]+)\) +& +(int\(31\)|31L?)\))}}
   41 METAL: {{(a_([0-9]+) +<< +uint\(b_([0-9]+) +\+ +c_([0-9]+)\))|(a_([0-9]+) +<< +\(b_([0-9]+) +\+ +c_([0-9]+)\))}}
+  42 WGSL: {{(a_([0-9]+) +<< +([(]+)u32\(b_([0-9]+) +\+ +c_([0-9]+)\))|(a_([0-9]+) +<< +u32\(b_([0-9]+) +\+ +c_([0-9]+)\))}}
 docs/generated/tests/design/pipeline/06-emit/precise-qualifier-dropped-on-metal-and-wgsl.slang 1041b8d10fc9
   42 METAL-DAG: {{((^) +float +p_([0-9]+) +=)|(outBuf_[0-9]+\[int\(0\)\] += +float\(tid_[0-9]+\.x\) +\* +float\(tid_[0-9]+\.y\) +\+ +1\.0f;)}}
 docs/generated/tests/design/pipeline/06-emit/spirv-direct-entry-point-and-decorations.slang cfa5ddc444cc
   30 SPIRV-DAG: ; Generator: Khronos
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-global-var.slang 5e4c82630cfd
+  47 GLSL: int gAccum_{{[0-9]+}}{{( = 5)?}};
   52 METAL: {{(int +gAccum_([0-9]+);)|(int +gAccum_([0-9]+) += +(int\(5\)|5L?);)}}
+  54 WGSL: var<private> gAccum_{{[0-9]+}} : i32{{( = i32\(5\))?}};
 docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-loop.slang 7826ddf0947d
   52 WGSL: {{(loop|for\(;;\))}}
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/boundary-rwstructuredbuffer-index-zero-emission.slang d9703362afa2
@@ -357,6 +426,8 @@ docs/generated/tests/design/target-pipelines/hlsl/gather-component-and-compare-f
   36 CHECK-DAG: {{(GatherCmpRed\(sampCmp_([0-9]+),)|(GatherCmp\(sampCmp_([0-9]+),)}}
 docs/generated/tests/design/target-pipelines/hlsl/int-literal-min-emits-decimal.slang 2e2f084d8471
   26 CHECK: (-2147483647{{L?}} - 1{{L?}})
+docs/generated/tests/design/target-pipelines/hlsl/invert-y-of-position-output-vertex.slang 089de0181d2b
+  33-34 CHECK: {{(\.y = - ?output_0\.v_0\.y;|gl_Position = vec4\(1\.0, -2\.0, 3\.0, 4\.0\);)}}
 docs/generated/tests/design/target-pipelines/hlsl/logical-or-short-circuit-side-effect.slang 33bc5e3ab962
   34-36 CHECK: if(
   34-36 CHECK: else
@@ -405,6 +476,8 @@ docs/generated/tests/design/target-pipelines/metal/sv-group-index-synthesized.sl
   32 CHECK: {{(thread_position_in_threadgroup)|(thread_index_in_threadgroup)}}
 docs/generated/tests/design/target-pipelines/metal/texture-buffer-access-read.slang 9047840613f2
   30-31 CHECK: kernel{{.*}}texture_buffer<float, access::read> tbuf_{{[0-9]+}} {{\[\[}}texture(0)]]
+docs/generated/tests/design/target-pipelines/metal/vk-cross-api-flags-have-no-effect.slang a72c49e6f9ec
+  38 CHECK: {{\]\] (main_Result|vertexOutput)_0 main_0\(}}
 docs/generated/tests/design/target-pipelines/spirv/global-var-init-moved-to-entry-point.slang ffd8797076e3
   37-39 CHECK: {{%g = OpVariable %_ptr_Private_int Private %int_7|OpStore %g %int_7}}
   37-39 CHECK: OpFunctionEnd
@@ -477,6 +550,19 @@ tests/bugs/13306/declaration-semantics.hlsl 9ac478efff3e
   57 READONLY_NUMERIC-NEXT: --> {{.*}}declaration-semantics.hlsl:79:
   60 READONLY_BUFFER: error[E30011]
   60 READONLY_BUFFER-NEXT: --> {{.*}}declaration-semantics.hlsl:84:
+tests/bugs/13306/implicit.hlsl d9cde2fd2522
+  18-19 CHECK: warning[E39019]
+  18-19 CHECK-NEXT: --> {{.*}}implicit.hlsl:5:
+tests/bugs/13306/qualified-resource-shadow.hlsl 4d9dd1b67bb6
+  11-12 PRESERVE: {{globallycoherent[[:space:]]+RWTexture2D}}
+  14 REBIND: error[E30011]
+  14 REBIND-NEXT: --> {{.*}}qualified-resource-shadow.hlsl:22:
+tests/bugs/13306/recursive.hlsl f27d5eb9435e
+  9 CHECK: error[E39997]
+  9 CHECK-NEXT: --> {{.*}}recursive.hlsl:6:
+tests/bugs/13306/specialization-constant-shadow.hlsl 4020da76990b
+  26 WRITE: error[E30011]
+  26 WRITE-NEXT: --> {{.*}}specialization-constant-shadow.hlsl:25:
 tests/bugs/gh-10739.slang 473c13775769
   9-12 CHECK_HLSL-DAG: in payload Payload
   9-12 CHECK_HLSL-DAG: out vertices Vertex
@@ -562,6 +648,10 @@ tests/bugs/gh-14259-hlsl-typed-literals-sm51.slang 4d349e0fbafd
   55 HLSL-DAG: {{(\(1\.0f +/ +0\.0f\) +\* +oneF_0)|(output_[0-9]+\.Store\(32U, +asuint\(1\.0f +/ +0\.0f +\* +oneF_[0-9]+\)\);)}}
   57 HLSL-DAG: {{(\(0\.0L +/ +0\.0L\) +\* +oneD_0)|(storeDouble_[0-9]+\(84U, +double\(0\.0f +/ +0\.0f\) +\* +oneD_[0-9]+\);)}}
   59 HLSL-DAG: {{(\(-1\.0h +/ +0\.0h\) +\* +oneH_0)|(output_[0-9]+\.Store\(104U, +asuint\(float\(half\(-1\.0f +/ +0\.0f\) +\* +oneH_[0-9]+\)\)\);)}}
+tests/bugs/gh-14822-embedded-nul-literal.slang 691bfccbda1c
+  6 CHECK-SAME: tests/bugs/gh-14822-embedded-nul-literal.slang 9 14 
+tests/bugs/gh-14822-embedded-nul.slang 12b8399289c0
+  8 CHECK-SAME: tests/bugs/gh-14822-embedded-nul.slang 11 12 
 tests/bugs/gh-3087-multi-entry-point.slang 806257ae9cc3
   7 CHECK-DAG: {{(OpDecorate +%([1-9][0-9]*) +Flat)|(OpDecorate +%entryPointParam_vmain_instanceID +Flat)}}
 tests/bugs/gh-3087.slang a34bd73fa1be
@@ -574,6 +664,13 @@ tests/bugs/gh-3808.slang c64d83150c31
   3 CHECK-NEXT: --> {{.*}}gh-3808.slang:5:
 tests/bugs/gh-4200.slang e41d7163ec99
   16 CHECK_HLSL: {{(\[(.*)(int\(1\)|1L?)(.*)\])|(Src_0\.Load\(\(uint2\)1U, +(int\(0\)|0L?)\))}}
+tests/bugs/gh-4868.slang ae1fd50339e7
+  5-12 CHECK: warning[E41034]
+  5-12 CHECK-NEXT: --> {{.*}}gh-4868.slang:9:
+  13-16 CHECK: warning[E41034]
+  13-16 CHECK-NEXT: --> {{.*}}gh-4868.slang:14:
+  17 CHECK: warning[E41034]
+  17 CHECK-NEXT: --> {{.*}}gh-4868.slang:18:
 tests/bugs/gh-6380-atomic-in-struct.slang 8f8499bae471
   3 CHECK: {{OpAtomicIIncrement|OpAtomicIAdd .* %int_1$}}
 tests/bugs/gh-7164-valid.slang da892df0c891
@@ -602,6 +699,9 @@ tests/bugs/missing-import-attribution.slang ef962225446e
 tests/bugs/segfault_on_empty_capability_switch_case.slang a5901aca2701
   13 CHECK_ERR: error[E36107]
   13 CHECK_ERR-NEXT: --> {{.*}}segfault_on_empty_capability_switch_case.slang:17:
+tests/compute/byte-address-buffer-align-error.slang 485ebc9041e1
+  22-23 CHECK: error[E41301]
+  22-23 CHECK-NEXT: --> {{.*}}byte-address-buffer-align-error.slang:24:
 tests/compute/derivative-group-linear-validation.slang 877f87738651
   27-28 CHECK: error[E31211]
   27-28 CHECK-NEXT: --> {{.*}}derivative-group-linear-validation.slang:19:
@@ -616,7 +716,10 @@ tests/compute/logic-no-short-circuit-evaluation.slang 56d0668ec0e5
   51 SM5: {{(\(all\((.*)\?(.*):)|(\(all\(select\((.*),)}}
   52 HLSL2018: {{(\(all\((.*)\?(.*):)|(\(all\(select\((.*),)}}
 tests/compute/nonuniformres-array-of-textures.slang 7ab45a3852e8
+  12 CHECK0: texelFetch({{\(?}}textures_{{[0-9]+}}[nonuniformEXT(
   14 CHECK1: {{(\[NonUniformResourceIndex\((.*)\)\]\.Load\(_(.*)\))|(\[NonUniformResourceIndex\(pixelIndex_([0-9]+)\.x\)\]\.Load\(int3\(\(int2\)(int\(0\)|0L?), +(int\(0\)|0L?)\)\))}}
+  30 CHECK3: %[[IDX1:[a-zA-Z0-9_]+]] = {{(OpCompositeExtract|OpCopyObject) %uint .*; NonUniform}}
+  34 CHECK3: %[[IDX2:[a-zA-Z0-9_]+]] = {{(OpConvertFToU|OpCopyObject) %uint .*; NonUniform}}
 tests/compute/nonuniformres-nested-rwstructuredbuf.slang 6a41965ad39e
   14 CHECK1: {{(buffer_(.*)\[NonUniformResourceIndex\(_(.*)\)\])|(buffer_([0-9]+)\[NonUniformResourceIndex\(NonUniformResourceIndex\(NonUniformResourceIndex\(dispatchThreadID_([0-9]+)\.x\)\)\)\])}}
 tests/compute/spirv-array-texel-pointer-atomic.slang fb3f04c71068
@@ -651,11 +754,15 @@ tests/cooperative-vector/store-groupshared-hlsl-unrolled.slang 2e360a5dfd80
 tests/cooperative-vector/variadic-init-bad-length.slang b194853e8a88
   10-11 CHECK: error[E41400]
 tests/cross-compile/printf-args-from-another-block.slang dd359cc72be9
+  40 HLSL: {{(printf\("error +%d", +([A-Za-z_0-9]+)\);)|(printf\("error +%d", +_S([0-9]+)\.error_0\);)}}
   43 GLSL: {{(debugPrintfEXT\("error +%d", +([A-Za-z_0-9]+)\);)|(debugPrintfEXT\("error +%d", +_S([0-9]+)\.error_([0-9]+)\);)}}
+  48 METAL: {{(os_log_default\.log\("error +%d", +([A-Za-z_0-9]+)\);)|(os_log_default\.log\("error +%d", +_S([0-9]+)\.error_0\);)}}
 tests/cross-compile/sign.slang 296b6254710e
   8 SPIRV: {{(FSign)|(OpConstantComposite +%v4float +%float_1 +%float_1 +%float_n1 +%float_n1)}}
 tests/cross-compile/sv-coverage.slang 093380a7bae4
   13 CHECK: %gl_SampleMask{{.*}} = OpVariable %_ptr_Input__arr_{{u?}}int_{{u?}}int_1 Input
+tests/cross-compile/vk-invert-y.slang 0703260ec6e6
+  18-19 CHECK: {{(\.y = - output_0\.v_0\.y;|gl_Position = vec4\(1\.0, -2\.0, 3\.0, 4\.0\);)}}
 tests/cross-compile/vk-sampler-getdimension.slang 160fcefd79e9
   24 CHECK: OpImageQuerySizeLod %{{.*}} %[[IMG]] %{{uint_1|mipLevel}}
 tests/cuda/static-const-array-nested.slang e91ff365fb81
@@ -666,6 +773,8 @@ tests/diagnostics/capability-generic-entrypoint-upgrade-warning.slang 416b0f668c
 tests/diagnostics/capability-generic-interface-call.slang 0184238d8736
   13 CONTROL: error[E36107]
   13 CONTROL-NEXT: --> {{.*}}capability-generic-interface-call.slang:39:
+tests/diagnostics/command-line/separate-debug-info-output-without-separate-debug-info.slang b3e5539a4e4d
+  5 CHECK: error[E00110]
 tests/diagnostics/command-line/unknown-stage.slang 6c2a69a31874
   4 CHECK: error[E00015]
 tests/diagnostics/command-line/x-arg-tool-unknown.slang 22abeaa46df5
@@ -679,9 +788,18 @@ tests/diagnostics/const-to-nodiff-function-diagnostic-improvement1.slang 392be9d
 tests/diagnostics/cross-module-interface-default-initializer-2026.slang 7611376467dc
   20-21 CHECK: error[E30524]
   20-21 CHECK-NEXT: --> {{.*}}cross-module-interface-default-initializer-2026-helper.slang:15:
+tests/diagnostics/diagnostic-format-notes.slang bca05229c21d
+  4 CHECK: diagnostic-format-notes.slang(21,6): error E30201: 
+  5 CHECK: diagnostic-format-notes.slang(20,6): note: 
 tests/diagnostics/diagnostic-format.slang 11dfff032329
+  37 VS: diagnostic-format.slang(10,13): error E30015: 
+  39 VS-NEXT: {{^ +\|  +\^\^\^\^\^\^\^\^\^\^\^}}
   40-41 DEFAULT: error[E30015]
   40-41 DEFAULT-NEXT: --> {{.*}}diagnostic-format.slang:10:
+  43 OPTION: error E00017: {{.*}}'-unknown-format-test-option'
+  44 LEGACY: error E100001: {{.*}}'-target'
+  45 INVALID: error[E00062]
+  46 MISSING: error{{.*}}100001{{.*}}'-diagnostic-format'
 tests/diagnostics/entry-point-main-warning.slang cf1fd33f47cd
   13 CHECK: warning[E40100]
 tests/diagnostics/extension-interface-requirement.slang 10d5d0c1d6b6
@@ -714,6 +832,10 @@ tests/diagnostics/rich-diag-no-source.slang 57014fd0d2ce
 tests/diagnostics/rvalue-cast-to-super.slang 159e1e8b278c
   43-44 CHECK: error[E30047]
   43-44 CHECK-NEXT: --> {{.*}}rvalue-cast-to-super.slang:45:
+tests/diagnostics/suggest-constraint/sorted-notes.slang 1718a972747b
+  22 CHECK: error[E30027]
+  23 CHECK: {{^note.*'where T : IAlpha'}}
+  24 CHECK: {{^note.*'where T : IZeta'}}
 tests/diagnostics/uninitialized-resource-field.slang 764f756f0fe5
   14 CHECK: {{(error(.*)E39999(.*)not +enough +arguments +to +call)|(error\[E39999\]: +too +few +arguments)}}
   21 CHECK: {{(note(.*)E40011(.*)candidate: +SomeStruct\.init\(int, +Texture1D<float>\))|(note: +candidate: +SomeStruct\(int, +Texture1D<float>\))}}
@@ -731,12 +853,17 @@ tests/diagnostics/vk-location-on-cbuffer.slang ab52c6787133
   15-21 CHECK-NEXT: --> {{.*}}vk-location-on-cbuffer.slang:17:
   22 CHECK: error[E39021]
   22 CHECK-NEXT: --> {{.*}}vk-location-on-cbuffer.slang:23:
+tests/feature/source-embed/source-embed-1.slang ac78d755673b
+  7 CHECK: 0x07230203, 0x000{{[0-9a-f]+}}, 
 tests/glsl-intrinsic/atomic/invalidDest.slang 7a1c1143f1a5
   9-23 CHECK: error[E41403]
   9-23 CHECK-NEXT: --> {{.*}}invalidDest.slang:10:
 tests/glsl-intrinsic/raytracing/ser-nv-wrapper-requires-nv.slang 260029a0a9b4
   5-6 CHECK: error[E41013]
   5-6 CHECK-NEXT: --> {{.*}}ser-nv-wrapper-requires-nv.slang:10:
+tests/glsl/byte-address-buffer-preserve-params-unused.slang 04b089a431b4
+  10 CHECK-DAG: {{(layout\(std430, +binding += +(int\(0\)|0L?)\) +readonly +buffer +StructuredBuffer_uint_t_([0-9]+) +\{)|(layout\(std430, +binding += +(int\(0\)|0L?)\) +readonly +buffer +ByteAddressBuffer_([0-9]+))}}
+  12 CHECK-DAG: {{(coherent +layout\(std430, +binding += +(int\(1\)|1L?)\) +buffer +StructuredBuffer_uint_t_([0-9]+) +\{)|(coherent +layout\(std430, +binding += +(int\(1\)|1L?)\) +buffer +ByteAddressBuffer_([0-9]+))}}
 tests/glsl/float16_types.slang d6e07c68b2f0
   75 CHECK_HLSL: {{(vector<half,4>\(|\(half4\))}}
   76 CHECK_HLSL: {{(matrix<half,4L,4L>|half4x4)}}
@@ -771,6 +898,9 @@ tests/hlsl-intrinsic/subgroup-quad.slang a1257ba0ee1f
   27-34 HLSL-DAG: QuadReadAcrossY(
   27-34 HLSL-DAG: QuadReadAcrossDiagonal(
   27-34 HLSL-DAG: QuadReadAcrossDiagonal(
+tests/hlsl-intrinsic/texture-lod-shadow.slang b46967d4b4a5
+  8-10 CHECK: OpImageSampleDrefExplicitLod %float {{.*}} Lod|ConstOffset %float_0 
+  8-10 CHECK: OpImageSampleDrefExplicitLod %float {{.*}} Lod|ConstOffset %float_1_5 
 tests/hlsl/append-consume-buffer-lowering-gated.slang bb0fcee14926
   36 SPV-DAG: {{OpAtomicIIncrement|OpAtomicIAdd .* %u?int_1$}}
   37 SPV-DAG: {{OpAtomicIDecrement|OpAtomicISub .* %u?int_1$}}
@@ -800,7 +930,12 @@ tests/language-feature/constants/static-const-global-spec-const-init.slang 1cc49
   44 HLSL-DAG: {{(divided_0\[(int\(2\)|2L?)\] += +\{ +(int\(64\)|64L?) +/ +globalParams_0\.N_0, +(int\(32\)|32L?) +/ +globalParams_0\.N_0 +\};)|(\{ +64L +/ +globalParams_[0-9]+\.N_0, +32L +/ +globalParams_[0-9]+\.N_0 +\};)}}
   45 HLSL-DAG: {{(otherSpelling_0\[(int\(2\)|2L?)\] += +\{ +globalParams_0\.M_0, +(int\(64\)|64L?) +/ +globalParams_0\.M_0 +\};)|(\{ +globalParams_[0-9]+\.M_0, +64L +/ +globalParams_[0-9]+\.M_0 +\};)}}
 tests/language-feature/constants/static-const-struct-array-13107.slang 140e5db9fe81
+  69 GLSL: const Record_0{{.*}}records_0[2] = Record_0[{{2?}}](Record_0(1U, 2U), Record_0(3U, 4U));
   77 METAL: {{(constant +array<Record_0, +(int\(2\)|2L?)> +records_0 += +\{ +\{ +\{ +1U, +2U +\}, +\{ +3U, +4U +\} +\} +\};)|(constant +array<Record_[0-9]+, +int\(2\)> +records_[0-9]+ += +array<Record_[0-9]+, +int\(2\)>\{ +Record_[0-9]+\{ +1U, +2U +\}, +Record_[0-9]+\{ +3U, +4U +\} +\};)}}
+tests/language-feature/descriptor-handle/bindless-buffer-dynamic-index-glsl.slang 8031c74cbb57
+  27 GLSLSPV: OpAccessChain{{.*}}%{{_+}}slang_resource_heap
+tests/language-feature/descriptor-handle/bindless-byteaddress-dynamic-index-glsl.slang c844db52cc16
+  30 GLSLSPV: OpAccessChain{{.*}}%{{_+}}slang_resource_heap
 tests/language-feature/descriptor-handle/desc-handle-0.slang 052438153233
   27 SPVDHERR: error[E00037]
 tests/language-feature/descriptor-handle/desc-handle-nv-bindless-const-cast.slang f9e9801b5372
@@ -882,6 +1017,21 @@ tests/language-feature/dynamic-dispatch/diagnose-circular-three-way-cycle.slang 
   33-36 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-three-way-cycle.slang:37:
   43-46 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-three-way-cycle.slang:47:
   53-56 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-three-way-cycle.slang:57:
+tests/language-feature/dynamic-dispatch/diagnose-interface-varying-compound.slang 4e8b4512c9b3
+  33-34 CHK1: error[E39028]
+  33-34 CHK1-NEXT: --> {{.*}}diagnose-interface-varying-compound.slang:27:
+tests/language-feature/dynamic-dispatch/diagnose-interface-varying-input.slang 7fd57c6bb641
+  20-21 CHK1: error[E39028]
+  20-21 CHK1-NEXT: --> {{.*}}diagnose-interface-varying-input.slang:19:
+  34-35 CHK2: error[E39028]
+  34-35 CHK2-NEXT: --> {{.*}}diagnose-interface-varying-input.slang:33:
+  46-47 CHK3: error[E39028]
+  46-47 CHK3-NEXT: --> {{.*}}diagnose-interface-varying-input.slang:45:
+tests/language-feature/dynamic-dispatch/diagnose-interface-varying-output.slang b64b8640a88b
+  27-28 CHK1: error[E39028]
+  27-28 CHK1-NEXT: --> {{.*}}diagnose-interface-varying-output.slang:26:
+  46-47 CHK2: error[E39028]
+  46-47 CHK2-NEXT: --> {{.*}}diagnose-interface-varying-output.slang:45:
 tests/language-feature/dynamic-dispatch/dynamic-dispatch-params.slang 8195d208aa55
   58 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:106:
   59-61 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:57:
@@ -937,6 +1087,8 @@ tests/language-feature/dynamic-dispatch/generic-method-dispatch.slang 8514132291
   77 REPORT-DAG: note[E5010{{[23]}}]: {{(generated .* dynamic dispatch code.*|this call chooses between)}} 2 possible types:
 tests/language-feature/dynamic-dispatch/generic-method-with-interface-arg.slang 09898e79788e
   31 REPORT-DAG: note[E50102]: {{(generated .* dispatch code.*|this call chooses between)}} 2 possible types:
+tests/language-feature/dynamic-dispatch/generic-method.slang 18e4d0df45f8
+  39 REPORT: note[E50103]
 tests/language-feature/dynamic-dispatch/generic-struct-with-interface-field.slang 2aed8b67068e
   42 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}generic-struct-with-interface-field.slang:41:
   50 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}generic-struct-with-interface-field.slang:49:
@@ -1037,6 +1189,8 @@ tests/language-feature/dynamic-dispatch/structuredbuffer-interface-dispatch-repo
 tests/language-feature/dynamic-dispatch/with-data.slang 179ff264860d
   40 REPORT: note[E50102]
   40 REPORT-NEXT: --> {{.*}}with-data.slang:39:
+tests/language-feature/enums/enum-to-scalar-hlsl-byteaddress.hlsl ee9f6cdfd830
+  27 HLSL: Load(12{{[LU]}})
 tests/language-feature/error-handling/try-nested-conversion-operand.slang 43fb95fc3428
   17-24 CHECK: error[E30094]
   17-24 CHECK-NEXT: --> {{.*}}try-nested-conversion-operand.slang:19:
@@ -1069,6 +1223,7 @@ tests/language-feature/if-let/if-let-diagnose-1.slang b1009b9dd4ec
   32-39 CHECK: error[E30015]
   32-39 CHECK-NEXT: --> {{.*}}if-let-diagnose-1.slang:33:
 tests/language-feature/interfaces/enum-bool-switch.slang df5db4fb2d5b
+  49 WGSL: {{(switch\(select\(i32\((int\(0\)|0L?)\), +i32\((int\(1\)|1L?)\),)|(switch\(i32\(m_([0-9]+)\)\))}}
   56 HLSL: {{(case +false:)|(case +(int\(0\)|0L?):)}}
   58 HLSL: {{(case +true:)|(case +(int\(1\)|1L?):)}}
   68 METAL: {{(case +false:)|(case +(int\(0\)|0L?):)}}
@@ -1087,6 +1242,21 @@ tests/language-feature/operator-overload/builtin-operator-fastpath-codegen.slang
   28 VTS: {{(OpVectorTimesScalar)|(%vs += +OpFMul +%v3float +%v +%([0-9]+))}}
 tests/language-feature/pointer-cast-glsl.slang d3063361a852
   15 GLSL: {{(BufferPointer__([a-zA-Z0-9_]+)\(([a-zA-Z0-9_]+)\))|(BufferPointer_int_([0-9]+)\(globalParams_([0-9]+)\.address_([0-9]+)\))}}
+tests/language-feature/rayquery/rayquery-lss-intrinsics.slang b11236c0d9a9
+  89 GLSLSPV-DAG: OpRayQueryIsSphereHitNV {{.*}} %{{u?int}}_0
+  90 GLSLSPV-DAG: OpRayQueryIsSphereHitNV {{.*}} %{{u?int}}_1
+  91 GLSLSPV-DAG: OpRayQueryGetIntersectionSpherePositionNV {{.*}} %{{u?int}}_0
+  92 GLSLSPV-DAG: OpRayQueryGetIntersectionSpherePositionNV {{.*}} %{{u?int}}_1
+  93 GLSLSPV-DAG: OpRayQueryGetIntersectionLSSPositionsNV {{.*}} %{{u?int}}_0
+  94 GLSLSPV-DAG: OpRayQueryGetIntersectionLSSPositionsNV {{.*}} %{{u?int}}_1
+  95 GLSLSPV-DAG: OpRayQueryGetIntersectionLSSHitValueNV {{.*}} %{{u?int}}_0
+  96 GLSLSPV-DAG: OpRayQueryGetIntersectionLSSHitValueNV {{.*}} %{{u?int}}_1
+  97 GLSLSPV-DAG: OpRayQueryGetIntersectionSphereRadiusNV {{.*}} %{{u?int}}_0
+  98 GLSLSPV-DAG: OpRayQueryGetIntersectionSphereRadiusNV {{.*}} %{{u?int}}_1
+  99 GLSLSPV-DAG: OpRayQueryGetIntersectionLSSRadiiNV {{.*}} %{{u?int}}_0
+  100 GLSLSPV-DAG: OpRayQueryGetIntersectionLSSRadiiNV {{.*}} %{{u?int}}_1
+  101 GLSLSPV-DAG: OpRayQueryIsLSSHitNV {{.*}} %{{u?int}}_0
+  102 GLSLSPV-DAG: OpRayQueryIsLSSHitNV {{.*}} %{{u?int}}_1
 tests/language-feature/spirv-asm/layout-sensitive-type-diagnostic.slang 17326e2f9c4d
   14-18 CHECK_WARN: warning[E29116]
   14-18 CHECK_WARN-NEXT: --> {{.*}}layout-sensitive-type-diagnostic.slang:17:
@@ -1200,6 +1370,9 @@ tests/neural/network-parameter-layout-converter-unsupported-target.slang a293dd2
 tests/numerics/differentiable-matrix-extrema.slang 705b171628fb
   31 HLSL-DAG: {{(return +min\(left_([0-9]+), +right_([0-9]+)\);)|(return +min_[0-9]+\(left_[0-9]+, +right_[0-9]+\);)}}
   32 HLSL-DAG: {{(return +max\(left_([0-9]+), +right_([0-9]+)\);)|(return +max_[0-9]+\(left_[0-9]+, +right_[0-9]+\);)}}
+tests/obfuscate/obfuscate-phi-coalesce.slang 6c1f3921307b
+  9 CHECK: %[[T0:[0-9A-Za-z_]+]] = OpPhi %v4float
+  10 CHECK: %[[T1:[0-9A-Za-z_]+]] = OpPhi %v4float
 tests/spirv/abort-args-from-another-block.slang ffd2d0f636be
   32 CHECK_GLSL: {{(abortEXT\("error +%d", +([A-Za-z_0-9]+)\))|(abortEXT\("error +%d", +_S([0-9]+)\.error_([0-9]+)\))}}
 tests/spirv/array-stride-decoration-2.slang dde449dd7811
@@ -1218,6 +1391,10 @@ tests/spirv/bda-pointer-no-spurious-storage-capability.slang 39c7138057a8
   24-28 CHECK: OpCapability {{(PhysicalStorageBufferAddresses|Int16)}}
   24-28 CHECK-NOT: OpCapability {{(StoragePushConstant16|UniformAndStorageBuffer16BitAccess|StorageBuffer16BitAccess)}}
   24-28 CHECK: OpEntryPoint
+tests/spirv/byte-address-buffer-preserve-params-unused.slang aeef39eb6431
+  52 CHECK-DAG: OpDecorate %{{(globalParams_)?}}bufferAndValue_buffer Binding 8
+  53 CHECK-DAG: OpDecorate %{{(globalParams_)?}}bufferAndValue_buffer NonWritable
+  63 CHECK-DAG: %{{(globalParams_)?}}bufferAndValue_buffer = OpVariable
 tests/spirv/c-layout-buffer-2.slang b4befccf4941
   47-54 SPIRV-DAG: OpMemberDecorate %A_c 0 Offset 0
   47-54 SPIRV-DAG: OpMemberDecorate %A_c 1 Offset 8
@@ -1347,6 +1524,7 @@ tests/spirv/resource-selection-call-locations.slang 7999401bdc50
 tests/spirv/resource-selection-derivatives.slang d831b3784a44
   19 WARNING: warning[E56020]
   19 WARNING-NEXT: --> {{.*}}{{(resource\-selection\-derivatives\.slang:86:|resource\-selection\-derivatives\.slang:92:)}}
+  73 SAME-GLSL: texture(sampler2D([[IMAGE]],[[SAMPLERS]][nonuniformEXT(([[UV]].x) > 0.5 ? 0{{U?}} : 1{{U?}})]),
 tests/spirv/resource-selection-joint-derivatives.slang e8e1d19d16f8
   12 WARNING: warning[E56020]
   12 WARNING-NEXT: --> {{.*}}{{(resource\-selection\-joint\-derivatives\.slang:51:|resource\-selection\-joint\-derivatives\.slang:74:)}}
@@ -1356,10 +1534,12 @@ tests/spirv/sv-vertex-id.slang e534da29a14e
   6 CHECK-DAG: %[[REG1:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %[[BASE_VERTEX]]
   7 CHECK-DAG: %[[REG2:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %gl_VertexIndex
   8 CHECK-DAG: OpISub %{{u?}}int %[[REG2]] %[[REG1]]
+  10 GLSL: {{(gl_VertexIndex +- +gl_BaseVertex)|(int\(uint\(gl_VertexIndex\) +- +uint\(gl_BaseVertexARB\)\))}}
 tests/spirv/sv_instance.slang 49051c9e2226
   5 CHECK-DAG: %[[REG1:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %gl_BaseInstance
   6 CHECK-DAG: %[[REG2:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %gl_InstanceIndex
   7 CHECK-DAG: OpISub %{{u?}}int %[[REG2]] %[[REG1]]
+  9 GLSL: {{(gl_InstanceIndex +- +gl_BaseInstance)|(int\(uint\(gl_InstanceIndex\) +- +uint\(gl_BaseInstanceARB\)\))}}
 tests/spirv/tessellation-patch-constant-array-user-output-location.slang 65bf2093b858
   8 HULL: {{(OpDecorate +%entryPointParam_constants_tangent_matrix +Location +(int\(4\)|4L?))|(OpDecorate +%entryPointParam_constants_tangent_matrix_0 +Location +(int\(4\)|4L?))}}
   9 HULL: {{(OpDecorate +%entryPointParam_constants_tangent_matrix +Patch)|(OpDecorate +%entryPointParam_constants_tangent_matrix_0 +Patch)}}
@@ -1402,6 +1582,10 @@ tests/spirv/texture-sample-internal-opname.slang 85e840452bd9
 tests/spirv/unbounded-acceleration-structure-array.slang 361edb874fc6
   6-7 CHECK-DAG: OpCapability RuntimeDescriptorArray
   6-7 CHECK-DAG: OpCapability RayTracingKHR
+tests/spirv/unsized-buffer-after-abort.slang e2e69e75b56c
+  34-35 CHECK: %computeMain = OpFunction
+  34-35 CHECK: OpAbortKHR
+  34-35 CHECK-NEXT: OpFunctionEnd
 tests/spirv/vk-offset.slang b3b2601f42a9
   24-27 CHECK_SPV-DAG: OpDecorate [[STRUCT:%[a-zA-Z0-9_]+]] Block
   24-27 CHECK_SPV-DAG: OpMemberDecorate [[STRUCT]] 0 Offset 32
@@ -1430,6 +1614,8 @@ tests/wgsl/static-const-matrix.slang b786b2cecbbf
 tests/wgsl/texture-gather-four-offsets.slang 84433e3f25a9
   27 METAL-COUNT-4: colorTex_{{[0-9]+}}{{\)?}}.gather({{\(?}}samp_{{[0-9]+}}{{\)?}},
   28 METAL-COUNT-4: depthTex_{{[0-9]+}}{{\)?}}.gather_compare({{\(?}}cmpSamp_{{[0-9]+}}{{\)?}},
+  30 GLSL: {{(textureGatherOffsets\(sampler2D\(colorTex_([0-9]+),samp_([0-9]+)\), +\(uv_([0-9]+)\), +ivec2\[\]\((.*)\), +\((int\(1\)|1L?)\)\)\);)|(textureGatherOffsets\(sampler2D\(colorTex_([0-9]+), +samp_([0-9]+)\), +vec2\(0\.25, +0\.75\), +ivec2\[(int\(4\)|4L?)\]\((.*)\), +(int\(1\)|1L?)\);)}}
+  31 GLSL: {{(textureGatherOffsets\(sampler2DShadow\(depthTex_([0-9]+),cmpSamp_([0-9]+)\), +\(uv_([0-9]+)\), +\(0\.5\), +ivec2\[\]\((.*)\)\)\);)|(textureGatherOffsets\(sampler2DShadow\(depthTex_([0-9]+), +cmpSamp_([0-9]+)\), +vec2\(0\.25, +0\.75\), +0\.5, +ivec2\[(int\(4\)|4L?)\]\((.*)\)\);)}}
 tests/wgsl/uniform-scalar-array-element-as-call-arg.slang d8613e3d0c7c
   19-20 WGSL: array<vec4<f32>, i32(4)>
   22 WGSL: scaleBy{{.*}}(globalParams{{.*}}.uFloats{{.*}}{{(\.data[_0-9]*)?\[[iu]32\(}}1)].x)

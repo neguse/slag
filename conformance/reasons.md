@@ -18,7 +18,7 @@
 | static-resources | slagは、静的な変数に入れたリソースや値を関数の引数として渡さず、使う場所で元のリソースを直接使う。 |
 | resource-parameters | slagは、リソースを受け取る関数をリソースごとに作り分けるか展開する。リソースの配列の配列は1つの配列にまとめる。 |
 | version-limit | slagは、指定されたバージョン、プロファイル、ケイパビリティを上限として扱い、足りなければ止まる。上流は警告を出して引き上げる。出力に書くバージョンと拡張も、使う機能に足りるものだけにする。 |
-| byte-buffers | Metalでのバイトアドレスバッファーの読み書きの書き方が違う。slagは、バイト単位の位置から型のあるポインターを作る。 |
+| byte-buffers | バイトアドレスバッファーの読み書きの書き方が違う。slagは、Metalではバイト単位の位置から型のあるポインターを作り、SPIR-Vでは32ビットの語の配列として読み書きする。 |
 | pointer-fields | Metalのポインターのメンバーを、slagはポインターの型で宣言する。上流は整数で宣言して、使うたびに変換する。 |
 | pointer-steps | ポインターと整数の間の変換を、slagは必要な場所でだけ書く。 |
 | pointer-conversions | slagは、同じ型のポインターへの変換を書かず、整数を通さずにポインターの型だけを変える。 |
@@ -58,7 +58,9 @@
 | matrix-spellings | 行列の並びを明示した型と、同じ並びになる既定の型から、slagは同じ構造体を2つ作ることがある。 |
 | bit-fields | slagは、ビットフィールドの読み書きを使う場所に展開し、残らない入れ物の宣言を出さない。 |
 | narrow-numbers | 幅の狭い整数の計算と添字を、slagは元の幅のまま使う。上流は32ビットに広げてから使う。 |
+| kept-values | 逆向きの微分のために残しておく値の選び方が違う。slagは、計算し直せる値も残すことがある。 |
 | spec-constant-op | 特殊化定数の計算を、slagは普通の命令で書く。値はドライバーがパイプラインを作るときに決まる。 |
+| vector-times-scalar | slagは、ベクトルとスカラーの積を、同じ数を並べたベクトルとの `OpFMul` で書き、`OpVectorTimesScalar` を使わない。値は同じになる。 |
 | integer-dot | 整数の内積を、slagは積と和で書く。内積の命令は、対象のバージョンにあるとは限らない。 |
 | glsl-functions | GLSLの関数の一部を、slagは同じ値になる別の命令で書く。 |
 | projected-sampling | 射影するサンプリングと一部の問い合わせの関数が、slagでは同じ値になる別の書き方になる。 |
@@ -76,6 +78,7 @@
 | restrict | slagは、重ならないと分かっていないポインターに `Restrict` を付けない。 |
 | coherent-members | slagは、`globallycoherent` をメンバーではなくバッファーの全体に付ける。 |
 | push-constants | 入口のパラメーターに付けた `[vk::push_constant]` を、どちらも警告して無視する。残ったバッファーを、slagはほかの `uniform` と同じ決まりで置く。 |
+| exports | slagは、入口からも、残る関数からも呼ばれない `export` の関数を、入口のあるシェーダーに書かない。 |
 | heap-pointers | ディスクリプターヒープからリソースを取り出す命令と、型のないポインターの作り方が違う。 |
 | locations | WGSLの入出力の `@location` を、slagはリフレクションと同じ順で割り当てる。 |
 | nested-semantics | 入れ子の構造体に付いたセマンティクスで、slagはHLSLと同じように外側のものから順に番号を振る。 |
@@ -83,6 +86,7 @@
 | stage-inputs | 対象の言語にない入力か、その段階で使えないリソースの使い方なので、slagは止まる。上流は、下流のコンパイラが拒む出力を書く。 |
 | stage-rules | 入口に、その段階で必要な属性がないか、段階の指定が食い違うので、slagは止まる。 |
 | attribute-name | `EvaluateAttributeCentroid` は、HLSLの正しい名前である。上流の `EvaluateAttributeAtCentroid` は、HLSLにない。 |
+| shader-attribute | slagは、`[shader("…")]` をどのシェーダーモデルでも書く。DXCは、ライブラリでなくても受け取る。 |
 | ray-names | レイトレーシングの組み込み変数で、slagは標準の拡張の名前を使う。ベンダーの古い名前や、転置した別名は使わない。 |
 | group-index | Metalのグループ内の番号を、slagは組み込みの値から直接受け取る。上流は、位置から計算する。 |
 | vulkan-memory | Vulkanのメモリモデルの指定が違う。上流の出力は、読むだけの操作に書く順序を付けるなど、Vulkanが禁じる組み合わせになる。 |
@@ -101,15 +105,18 @@
 | pass-through | ソースを読まずに、そのまま出力するオプションを確かめている。 |
 | generator | 出力に書いてある、作ったプログラムの名前が違う。 |
 | library-lines | slagは、標準モジュールの中の行番号を出力に書かない。標準モジュールのソースは、利用者の手元にない。 |
+| wgsl-lines | WGSLには `#line` がないので、slagは行番号を書かない。 |
 | asm-names | 標準モジュールの中のSPIR-Vの命令に付けた名前を、slagは出力に残さない。 |
 | debug-values | slagは、デバッグ情報で変数を、実行中に取る値の列として表す。メモリに置かないので `DebugDeclare` は出ず、定数のままの変数、使われない変数、リソースの変数は現れない。 |
 | debug-inlined | slagは、展開した関数の呼び出し元を、デバッグ情報に書かない。行番号は元の関数の行を指す。 |
 | debug-scopes | slagは、ブロックごとの変数の範囲を、デバッグ情報に書かない。変数の範囲は、関数の全体になる。 |
 | debug-types | slagは、デバッグ情報の型をメモリの中の形で書く。ポインターは64ビットのアドレス、行列は配列になり、中身のない型は現れない。 |
 | debug-files | slagは、読み込んだファイルの本文だけをデバッグ情報に入れ、`#line` が名前を挙げただけのファイルは開かない。マクロが作った名前の場所は、マクロを使った場所になる。 |
+| debug-units | slagは、一緒にコンパイルするモジュールを、デバッグ情報で1つのコンパイル単位にまとめる。関数ごとのファイルは `DebugFunction` が正しく指す。 |
 | debug-command-line | slagは、コマンドラインをデバッグ情報に書かない。書くと、フォルダーの名前で出力が変わる。 |
 | option-warnings | `-disable-non-essential-validations` を付けても、slagは警告を減らさない。警告は番号で止められる。 |
 | dispatch-notes | 実行時に型を選ぶ場所の知らせが違う。slagは、その場所で選ぶ型をすべて挙げる。 |
+| message-frame | slagは、診断の枠をどこでもASCIIの文字で書く。色を付けても、罫線の文字は使わない。 |
 | follow-up-errors | 最初の間違いから続いて起きる間違いを、slagは重ねて知らせない。 |
 | suggestions | 綴りの近い名前を勧める条件が違う。slagは、長さによらず勧める。 |
 
