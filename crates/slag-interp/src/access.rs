@@ -209,13 +209,44 @@ impl Strand {
                 }
                 for (k, leaf) in leaves.iter().enumerate() {
                     if value(self, k).is_some() {
-                        w.regions.define(p, *leaf, k);
+                        w.regions.define(p, *leaf, k, true);
                     }
                 }
             }
         }
         if !inside {
             w.event(w.outside(p, Event::WriteOutside), loc);
+        }
+    }
+
+    /// Notes that what a copy wrote has no content of the program.
+    /// Memory of the host has no such note, so there it is an event.
+    fn leave_undefined<P: Expanded>(
+        &mut self,
+        w: &mut World<P>,
+        p: Pointer,
+        leaves: &[Leaf],
+        t: usize,
+        loc: Loc,
+        written: impl Fn(usize) -> bool,
+    ) {
+        let parts = (0..leaves.len()).filter(|&k| written(k));
+        let (memory, width, lane) = match p.tag {
+            Tag::Local => (&mut self.locals, self.width, t),
+            Tag::Shared => (&mut w.shared, 1, 0),
+            _ if regions::is_on_stack(p) => {
+                parts.for_each(|k| w.regions.define(p, leaves[k], k, false));
+                return;
+            }
+            _ => {
+                w.event(Event::Undefined, loc);
+                return;
+            }
+        };
+        for k in parts {
+            if let Some(d) = memory.defined.get_mut(slot_index(p, k, width, lane)) {
+                *d = false;
+            }
         }
     }
 
@@ -250,7 +281,16 @@ impl Strand {
             _ => (0, 1),
         };
         let made = result.map_or(&[][..], |t| c.program.leaves(t));
+        let moves = c.info.moves[id];
         match i.op {
+            Op::Load if moves => each!(self, t, {
+                let p = self.pointer(a, t);
+                let problem = self.read_into(w, p, leaves, t, out);
+                self.moved[t] |= problem != Some(Event::Undefined);
+                if let Some(e) = problem.filter(|&e| e != Event::Undefined) {
+                    w.event(e, i.loc);
+                }
+            }),
             Op::Load => each!(self, t, {
                 let p = self.pointer(a, t);
                 self.load_into(w, p, leaves, t, i.loc, out);
@@ -258,6 +298,9 @@ impl Strand {
             Op::Store => each!(self, t, {
                 let p = self.pointer(a, t);
                 self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
+                if moves && !core::mem::take(&mut self.moved[t]) {
+                    self.leave_undefined(w, p, leaves, t, i.loc, |_| true);
+                }
             }),
             Op::StoreSwizzle => {
                 let mask: List<usize> = Swizzle(i.data).iter().map(|c| c as usize).collect();
@@ -267,6 +310,9 @@ impl Strand {
                         let from = mask.iter().position(|&c| c == k)?;
                         Some(s.get(b + from, t))
                     });
+                    if moves && !core::mem::take(&mut self.moved[t]) {
+                        self.leave_undefined(w, p, leaves, t, i.loc, |k| mask.contains(&k));
+                    }
                 });
             }
             Op::FieldPtr => each!(self, t, {
@@ -428,16 +474,29 @@ impl Strand {
         loc: Loc,
         out: usize,
     ) {
+        if let Some(e) = self.read_into(w, p, leaves, t, out) {
+            w.event(e, loc);
+        }
+    }
+
+    /// The same, but it only says what is wrong.
+    fn read_into<P: Expanded>(
+        &mut self,
+        w: &World<P>,
+        p: Pointer,
+        leaves: &[Leaf],
+        t: usize,
+        out: usize,
+    ) -> Option<Event> {
         // The list keeps its memory between loads, because this is the most frequent instruction of all.
         let mut held = core::mem::take(&mut self.held);
         held.clear();
-        if let Some(e) = self.load(w, p, leaves, t, |_, v| held.push(v)) {
-            w.event(e, loc);
-        }
+        let problem = self.load(w, p, leaves, t, |_, v| held.push(v));
         for (k, &v) in held.iter().enumerate() {
             self.set(out + k, t, v);
         }
         self.held = held;
+        problem
     }
 
     /// Adds to the hidden counter of a buffer and gives the values before and after.

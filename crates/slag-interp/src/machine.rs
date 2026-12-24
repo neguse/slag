@@ -160,6 +160,9 @@ pub struct Strand {
     pub state: State,
     /// Room for the numbers of one load.
     pub held: List<u64>,
+    /// Whether a copy that has begun has read something that was written.
+    /// Between two copies it is false.
+    pub moved: List<bool>,
     /// The slot where the result of the entry point goes.
     pub result: usize,
 }
@@ -224,9 +227,11 @@ impl Strand {
             active: Active::default(),
             state: State::Done,
             held: List::new(),
+            moved: List::new(),
             result: 0,
         };
         s.jumps.resize(width, Jump::RETURN);
+        s.moved.resize(width, false);
         Ok(s)
     }
 

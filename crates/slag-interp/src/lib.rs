@@ -25,6 +25,7 @@ mod machine;
 pub mod math;
 mod matrix;
 mod memory;
+mod moves;
 mod printf;
 mod program;
 mod rays;

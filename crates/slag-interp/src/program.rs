@@ -2,6 +2,7 @@
 
 use crate::exposed::Exposed;
 use crate::memory::{Pointer, Tag};
+use crate::moves;
 use crate::rays;
 use crate::regions::{self, Bytes};
 use crate::tensor;
@@ -176,6 +177,8 @@ pub struct FuncInfo {
     /// Where the variables lie whose addresses go elsewhere, in the bytes of the call for one thread.
     pub exposed: Map<InstId, u64>,
     pub exposed_bytes: u64,
+    /// The reads and stores of copies that the program did not ask for.
+    pub moves: Table<InstId, bool>,
 }
 
 /// A module with everything that running it needs. It can run any number of times.
@@ -781,7 +784,10 @@ impl<'a, P: Expanded> Program<'a, P> {
 
     fn place_values(&mut self, func: FuncId, f: &Func<P>) -> Result<FuncInfo, Fault> {
         let body = &f.body;
-        let mut info = FuncInfo::default();
+        let mut info = FuncInfo {
+            moves: moves::find(body),
+            ..FuncInfo::default()
+        };
         for (_, ty) in body.values.iter() {
             info.regs.push(info.reg_slots as u32);
             info.reg_slots = info.reg_slots.saturating_add(self.own.types[*ty].slots);

@@ -205,6 +205,61 @@ fn undefined_variables_have_a_pattern_and_are_reported() {
 }
 
 #[test]
+fn copies_of_the_compiler_do_not_look_at_what_they_copy() {
+    // Only a variable without a name is one of the compiler.
+    let copies = |name: &str, look: &str| {
+        let body = format!(
+            "  %1 = var \"v\" : ptr<local, uint3>
+  %2 = var{name} : ptr<local, uint>
+  %3 = load %1 : uint3
+  %4 = swizzle.y %3 : uint
+  store %2, %4
+  %5 = load %2 : uint
+  store_swizzle.y %1, %5
+{look}"
+        );
+        events(&single("", &body, 2, &[]))
+    };
+    assert_eq!(copies("", ""), []);
+    let twice = [(Event::Undefined, 1)];
+    assert_eq!(copies(" \"mine\"", ""), twice);
+    // What was undefined is so in the new place as well.
+    let look = "  %6 = load %2 : uint
+  byte_store %0, uint(0), %6";
+    assert_eq!(copies("", look), twice);
+    let look = "  %6 = load %1 : uint3
+  %7 = swizzle.x %6 : uint
+  byte_store %0, uint(0), %7";
+    assert_eq!(copies("", look), twice);
+    // Nobody can see later that a buffer got nothing.
+    let direct = "  %1 = var : ptr<local, uint>
+  %2 = load %1 : uint
+  %3 = byte_ptr %0, uint(4) : ptr<storage, uint>
+  store %3, %2";
+    assert_eq!(events(&single("", direct, 2, &[])), twice);
+}
+
+#[test]
+fn an_index_that_was_never_written_is_an_event_in_a_copy_too() {
+    // The pattern of such a variable leads to the place 1.
+    let body = "  %1 = var \"all\" : ptr<local, uint[4]>
+  %2 = elem_ptr %1, uint(1) : ptr<local, uint>
+  store %2, uint(7)
+  %3 = var \"which\" : ptr<local, uint>
+  %4 = var : ptr<local, uint>
+  %5 = load %3 : uint
+  %6 = bitand %5, uint(3) : uint
+  %7 = elem_ptr %1, %6 : ptr<local, uint>
+  %8 = load %7 : uint
+  store %4, %8
+  %9 = load %4 : uint
+  byte_store %0, uint(0), %9";
+    let out = single("", body, 1, &[]);
+    assert_eq!(out.words("out"), [7]);
+    assert_eq!(events(&out), [(Event::Undefined, 1)]);
+}
+
+#[test]
 fn a_variable_in_a_loop_starts_undefined_again() {
     let body = "  loop^1 (%1: uint = uint(0)) {
     %2 = var : ptr<local, uint>

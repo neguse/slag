@@ -165,10 +165,10 @@ impl Regions {
                 .unwrap_or(false)
         })
     }
-    /// Notes that component `k` of a value was written.
-    pub fn define(&mut self, p: Pointer, leaf: Leaf, k: usize) {
+    /// Notes whether component `k` of a value has a content that the program wrote.
+    pub fn define(&mut self, p: Pointer, leaf: Leaf, k: usize, defined: bool) {
         if let Some(r) = self.region_mut(p) {
-            r.mark(split(p).1 + leaf_offset(p, leaf, k), leaf, true);
+            r.mark(split(p).1 + leaf_offset(p, leaf, k), leaf, defined);
         }
     }
     /// Makes a variable undefined.
