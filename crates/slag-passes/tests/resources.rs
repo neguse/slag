@@ -46,6 +46,15 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     Ok(m)
 }
 
+const LANGS: [Lang; 6] = [
+    Lang::Spirv,
+    Lang::Glsl,
+    Lang::Hlsl,
+    Lang::Metal,
+    Lang::Wgsl,
+    Lang::Dxil,
+];
+
 fn errors(diags: &Diags) -> String {
     diags
         .iter()
@@ -309,20 +318,98 @@ fn main(%0/c: bool, %1/a: uint2, %2/b: uint2) -> void {
     check(Lang::Spirv, text, expected);
 }
 
+const UNSET: &str = "E56003: a resource is used here that has never been set\n";
+
+/// Whatever would touch such a resource goes away, also through the address of an element and in a function that gets the resource.
 #[test]
-fn a_resource_that_was_never_set_is_refused() {
-    let text = r#"
-fn main() -> uint {
-  %0 = var : ptr<local, bytes<ro>>
-  %1 = load %0 : bytes<ro>
-  %2 = byte_load %1, uint(0) : uint
+fn nothing_touches_a_resource_that_was_never_set() {
+    let text = "
+param @a: bytes<ro> in handle
+fn both(%0/x: bytes<ro>, %1/y: bytes<ro>) -> uint {
+  %2 = byte_load %0, uint(0) : uint
+  %3 = byte_load %1, uint(4) : uint
+  %4 = add %2, %3 : uint
+  return %4
+}
+fn main(%0/k: int) -> uint {
+  %1 = var : ptr<local, bytes<ro>>
+  %2 = load @a : bytes<ro>
+  %3 = load %1 : bytes<ro>
+  %4 = call both(%2, %3) : uint
+  %5 = var : ptr<local, structured<uint, rw, target>>
+  %6 = load %5 : structured<uint, rw, target>
+  %7 = buf_ptr %6, %0 : ptr<storage, uint>
+  store %7, %4
+  %8 = atomic.add.device %7, uint(1) : uint
+  %9 = load %7 : uint
+  %10 = max %4, %9 : uint
+  return %10
+}
+";
+    let expected = "
+param @a: bytes<ro> in handle bind(descriptor 0 0)
+fn both() -> uint {
+  %0 = load @a : bytes<ro>
+  %1 = byte_load %0, uint(0) : uint
+  %2 = add %1, undef<uint> : uint
   return %2
 }
-"#;
-    assert_eq!(
-        refused(Lang::Spirv, text),
-        "E56003: a resource is used here that has never been set\n"
-    );
+fn main(%0/k: int) -> uint {
+  %1 = call both() : uint
+  %2 = max %1, undef<uint> : uint
+  return %2
+}
+";
+    check(Lang::Spirv, text, expected);
+}
+
+#[test]
+fn what_cannot_go_away_wants_a_resource_that_is_set() {
+    let append = "
+fn main() -> void {
+  buf_append undef<structured<uint, append, target>>, uint(1)
+  return
+}
+";
+    let array = "
+param @a: tex<2d, float4> in handle
+fn main(%0/k: int, %1/at: int2) -> float4 {
+  %2 = load @a : tex<2d, float4>
+  %3 = make %2, undef<tex<2d, float4>> : tex<2d, float4>[2]
+  %4 = elem %3, %0 : tex<2d, float4>
+  %5 = tex_load %4, %1, int(0) : float4
+  return %5
+}
+";
+    for lang in LANGS {
+        let is_refused = |text: &str| {
+            let (m, mut names) = read(text);
+            let result = separated(lang, &m, &mut names);
+            result.map_err(|e| assert_eq!(e, UNSET)).is_err()
+        };
+        // Elsewhere a counter is a buffer of its own.
+        assert_eq!(is_refused(append), !lang.is_d3d(), "{lang:?}");
+        // Only SPIR-V has such arrays, and there every element has to be something.
+        assert_eq!(is_refused(array), lang == Lang::Spirv, "{lang:?}");
+    }
+}
+
+/// `none` is a value of zeros, and a variable without a value is undefined.
+#[test]
+fn an_optional_that_is_always_none_has_no_resource() {
+    let text = "
+fn main(%0/at: int2) -> float4 {
+  %1 = tex_load zero<tex<2d, float4>>, %0, int(0) : float4
+  return %1
+}
+";
+    let none = "E56004: a resource is used here, but there is none\n";
+    for lang in LANGS {
+        let (m, mut names) = read(text);
+        let refusal = separated(lang, &m, &mut names).err();
+        let accepts = lang.is_d3d() || lang == Lang::Metal;
+        assert_eq!(refusal.as_deref(), (!accepts).then_some(none), "{lang:?}");
+    }
 }
 
 #[test]
@@ -814,8 +901,7 @@ entry fragment "main" main
 "#
         )
     };
-    let unset = "E56003: a resource is used here that has never been set\n";
-    assert_eq!(refused(Lang::Spirv, &text("")), unset);
+    assert_eq!(refused(Lang::Spirv, &text("")), UNSET);
     check(
         Lang::Spirv,
         &text("[valid] "),

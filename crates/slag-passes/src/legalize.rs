@@ -67,6 +67,7 @@ pub fn legalize(
     clean_all(&mut m, &order);
     asm::refuse(&m, &order, platform, names, diags);
     asm::statics::refuse(&mut m, &order, names, diags);
+    resources::check_calls(&m, &order, diags);
     if diags.errors() != before {
         return None;
     }

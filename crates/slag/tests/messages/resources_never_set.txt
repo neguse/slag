@@ -1,0 +1,47 @@
+error[E56003]: a resource is used here that has never been set
+  --> resources_never_set.slang:13:34
+   |
+13 |     Texture2D<float4> pages[2] = { grass, image };
+   |                                  ^
+   |
+help: give the variable a value on every way that leads here
+note: only for spirv
+
+warning[E41016]: 'image' is used here, but nothing has set it before
+  --> resources_never_set.slang:13:43
+   |
+12 |     Texture2D<float4> image;
+   |                       ----- it is declared without a value
+13 |     Texture2D<float4> pages[2] = { grass, image };
+   |                                           ^^^^^
+   |
+help: set 'image' first, or give it a value where it is declared
+
+warning[E41016]: 'list' is used here, but nothing has set it before
+  --> resources_never_set.slang:22:5
+   |
+21 |     AppendStructuredBuffer<float4> list;
+   |                                    ---- it is declared without a value
+22 |     list.Append(float4(1));
+   |     ^^^^
+   |
+help: set 'list' first, or give it a value where it is declared
+
+error[E56003]: a resource is used here that has never been set
+  --> resources_never_set.slang:22:16
+   |
+22 |     list.Append(float4(1));
+   |                ^
+   |
+help: give the variable a value on every way that leads here
+note: only for spirv
+
+error[E56004]: a resource is used here, but there is none
+  --> resources_never_set.slang:36:41
+   |
+36 |     colors[0] = holder.find().value.Load(int3(0));
+   |                                         ^ this comes from an 'Optional' that is always 'none'
+   |
+help: ask 'hasValue' before the resource is used
+note: only for spirv
+

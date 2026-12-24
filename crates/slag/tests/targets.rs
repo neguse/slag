@@ -431,6 +431,11 @@ fn resources_that_the_program_chooses() {
 }
 
 #[test]
+fn resources_never_set() {
+    check("resources_never_set", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn inputs_at_other_places() {
     let stage = Stage::Fragment;
     check("inputs", &[("vertices", stage), ("places", stage)]);

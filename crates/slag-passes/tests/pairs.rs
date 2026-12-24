@@ -138,6 +138,29 @@ entry fragment "compared" compared
     );
 }
 
+/// The texture has both kinds of samplers as fields, but the program gave it only one.
+#[test]
+fn a_texture_knows_which_sampler_it_was_given() {
+    let text = "
+param @t: tex<2d, float> in handle
+param @s: sampler in handle
+fn main(%0/uv: float2 io(UV 0)) -> float sys(SV_Target 0) {
+  %1 = load @t : tex<2d, float>
+  %2 = load @s : sampler
+  %3 = tex_combine %1, %2 : tex<2d, float, combined>
+  %4 = tex_sample.compare.zero %3, %0, float(0.5) : float
+  return %4
+}
+entry fragment \"main\" main
+";
+    assert!(params(Lang::Spirv, text).is_ok());
+    for lang in [Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl, Lang::Dxil] {
+        let what = "S0001: slag does not support comparing with an ordinary sampler in";
+        let why = format!("{what} {} yet\n", lang.name());
+        assert_eq!(params(lang, text).unwrap_err(), why);
+    }
+}
+
 /// The text counts its arguments, so what is one more argument than the program has written gets a number of its own.
 #[test]
 fn code_of_the_target_gets_a_texture_and_a_sampler() {

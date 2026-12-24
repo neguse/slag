@@ -1,0 +1,18 @@
+error[E56003]: a resource is used here that has never been set
+  --> structs_never_set.slang:25:22
+   |
+25 |     colors[1] = shade(other);
+   |                      ^
+   |
+help: give the variable a value on every way that leads here
+
+warning[E41016]: 'other' is used here, but nothing has set it before
+  --> structs_never_set.slang:25:23
+   |
+24 |     Material other;
+   |              ----- it is declared without a value
+25 |     colors[1] = shade(other);
+   |                       ^^^^^
+   |
+help: set 'other' first, or give it a value where it is declared
+

@@ -16,6 +16,9 @@
 mod asm;
 mod choice;
 mod meeting;
+mod unset;
+
+pub use self::unset::check_calls;
 
 use self::choice::{choices_in, number_types, renumbered, values_of};
 use self::meeting::{ChoiceId, Meetings, Point};
@@ -932,9 +935,10 @@ impl Analysis<'_, '_, '_> {
         }
         self.jumps[&(i.op, i.data)] > 1
     }
-    /// The address of data in a buffer. It is known where it is written, unless the buffer is one of several.
+    /// The address of data in a buffer. It is known where it is written, unless the buffer is one of several or none at all.
     fn address(&mut self, i: &Inst, args: &[Val]) -> Origin {
         match self.of(args[0]) {
+            Origin::Nothing => Origin::Nothing,
             o @ Origin::Choice(..) => o.then(self.step(i, args)),
             _ => Origin::Data,
         }
@@ -1459,8 +1463,10 @@ impl Rewrite<'_, '_, '_> {
         for (&v, o) in vs.iter().zip(&origins) {
             let part = self.part(c, v);
             // Such an address could be carried on only as a choice between addresses.
-            if *o == Origin::Data && matches!(part, Part::Choice(..)) {
-                self.report(c.out.loc);
+            match part {
+                Part::Choice(..) if *o == Origin::Data => self.report(c.out.loc),
+                Part::Nothing if *o == Origin::Data => self.report_unset(c.out.loc, 1),
+                _ => {}
             }
             given.push((part, self.origin(v)));
         }
@@ -1535,6 +1541,9 @@ impl Rewrite<'_, '_, '_> {
                 origin = self.origin(a);
                 if Self::has_several(&origin) {
                     self.report(i.loc);
+                }
+                if part == Part::Nothing {
+                    self.report_none(i.loc, a);
                 }
                 from.push(asm::passed(origin.clone()));
             }
@@ -1690,6 +1699,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             }
             // The address in a storage block is data like that of an element of a list.
             Op::ConstPtr if result.is_some() => whole.then(Step::Contents),
+            Op::BufPtr | Op::BytePtr if whole == Part::Nothing => whole,
             Op::BufPtr | Op::BytePtr if matches!(whole, Part::Choice(..)) => {
                 let k = c.val(args[1], self);
                 let k = self.unsigned(c, k);
@@ -1702,7 +1712,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let k = part_number(self.t, ty.expect("a part has a type"));
                 let from = whole_type(self.t, src, *first);
                 let is_there = parts_of(self.t, from);
-                if is_there.get(k as usize).copied() != ty {
+                if whole != Part::Nothing && is_there.get(k as usize).copied() != ty {
                     let what = "the ordinary sampler of a texture that compares";
                     self.s
                         .diags
@@ -1734,6 +1744,12 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let mut parts = List::new();
                 for k in 0..n {
                     parts.push(self.part(c, args[k.min(args.len() - 1)]));
+                }
+                // Upstream keeps such an array in SPIR-V, where nothing can stand for the missing element.
+                let is_array = matches!(self.t.types.get(ty), Type::Array { .. });
+                if is_array && self.s.platform.lang == Lang::Spirv && parts.contains(&Part::Nothing)
+                {
+                    self.report_unset(i.loc, 1);
                 }
                 Part::Parts(parts)
             }
@@ -1813,7 +1829,7 @@ impl Rewrite<'_, '_, '_> {
     fn of_static(&mut self, v: Val) -> bool {
         v.is_const() && origin_of_const(self.t, v) == Origin::Several
     }
-    /// Copies an instruction that uses resources.
+    /// Copies an instruction that uses resources, or leaves it out if one of them has never been set.
     fn resource_op(&mut self, c: C, id: InstId) {
         let src = c.src;
         let i = src.insts[id];
@@ -1844,6 +1860,17 @@ impl Rewrite<'_, '_, '_> {
                 all => parts.extend(all.into_iter().map(|p| (a, p))),
             }
         }
+        let is_unset = |(_, p): &(Val, Part)| *p == Part::Nothing;
+        if let Some(&(a, _)) = parts.iter().find(|p| is_unset(p))
+            && !self.failed
+            && !self.of_static(a)
+        {
+            match self.has_counter_beside(src, a) {
+                true => self.report_unset(i.loc, 1),
+                false => self.report_none(i.loc, a),
+            }
+            return self.leave_out(c, id);
+        }
         for (a, part) in parts {
             let v = match part {
                 Part::Data(v) | Part::Made(v) => Some(v),
@@ -1851,15 +1878,17 @@ impl Rewrite<'_, '_, '_> {
                     let ty = whole_type(self.t, src, a);
                     Some(c.out.val(Op::AccelAt, 0, &[v], ty))
                 }
-                Part::Place(g, s) if !self.is_address(src, a) => self.handle(c, g, &s),
+                Part::Place(g, s) if !self.is_address(src, a) => {
+                    let v = self.handle(c, g, &s);
+                    if let Some(v) = v {
+                        self.check_sampler(c, &i, v);
+                    }
+                    v
+                }
                 Part::Place(g, s) if self.is_stored(src, a) => {
                     let ty = whole_type(self.t, src, a);
                     let to = Facts::<Mono>::pointee(self.t, ty);
                     Some(self.address(c, g, &s, to))
-                }
-                Part::Nothing if !self.failed && !self.of_static(a) => {
-                    self.report_unset(i.loc, 1);
-                    None
                 }
                 _ => {
                     self.report(i.loc);
@@ -1880,16 +1909,25 @@ impl Rewrite<'_, '_, '_> {
             c.map(o, Val::value(n));
         }
     }
-    fn report_unset(&mut self, loc: Loc, width: usize) {
-        if self.failed {
+    /// Reports a sampler that the program made a part of a texture, when an instruction then uses it for what the other kind is made for.
+    fn check_sampler(&mut self, c: C, i: &Inst, v: Val) {
+        let lang = self.s.platform.lang;
+        // SPIR-V has only one type for both kinds.
+        if !matches!(i.op, Op::TexSample | Op::TexGather) || lang == Lang::Spirv || self.failed {
             return;
         }
+        let ty = Facts::<Mono>::ty_of(self.t, &c.out, v);
+        let what = match (self.t.types.get(ty), Sample::from_bits(i.data).compare) {
+            (Type::Sampler { compare: false }, true) => "comparing with an ordinary sampler",
+            (Type::Sampler { compare: true }, false) => {
+                "reading without a comparison with a sampler that compares"
+            }
+            _ => return,
+        };
         self.failed = true;
-        let what = "a resource is used here that has never been set";
-        self.s.diags.push(
-            Diag::error(56003, Span::at(loc, width), what)
-                .help("give the variable a value on every way that leads here"),
-        );
+        let what = text!("{what} in {}", lang.name());
+        let at = Span::at(i.loc, 1);
+        self.s.diags.push(Diag::unsupported(at, what));
     }
     /// What an instruction needs from an operand. Of a texture with its own sampler that can be only the texture.
     fn operand(&mut self, c: C, i: &Inst, a: Val) -> List<Part> {

@@ -184,13 +184,7 @@ pub(super) struct Fork {
     /// How many possibilities the selector has.
     ways: usize,
     /// The possibilities that mean the same resources here. The first of them says the most.
-    arms: List<Arm>,
-}
-
-struct Arm {
-    ways: List<usize>,
-    /// Nothing has ever been set there.
-    is_unset: bool,
+    arms: List<List<usize>>,
 }
 
 /// Whether the first says everything that the second does.
@@ -217,23 +211,20 @@ fn forks(parts: &[Part]) -> List<Fork> {
     for (choice, selector, all) in found {
         let ways = all[0].len();
         let row = |k: usize| -> List<&Part> { all.iter().map(|of| &of[k]).collect() };
-        let mut arms: List<Arm> = List::new();
+        let mut arms: List<List<usize>> = List::new();
         for k in 0..ways {
             let new = row(k);
             let mut old = arms.iter_mut();
-            if let Some(a) = old.find(|a| covers(&row(a.ways[0]), &new)) {
-                a.ways.push(k);
+            if let Some(a) = old.find(|a| covers(&row(a[0]), &new)) {
+                a.push(k);
                 continue;
             }
-            let is_unset = new.contains(&&Part::Nothing);
             let mut old = arms.iter_mut();
-            if let Some(a) = old.find(|a| covers(&new, &row(a.ways[0]))) {
-                a.ways.insert(0, k);
-                a.is_unset = is_unset;
+            if let Some(a) = old.find(|a| covers(&new, &row(a[0]))) {
+                a.insert(0, k);
                 continue;
             }
-            let ways = List::from([k]);
-            arms.push(Arm { ways, is_unset });
+            arms.push(List::from([k]));
         }
         out.push(Fork {
             choice,
@@ -503,16 +494,16 @@ impl Rewrite<'_, '_, '_> {
         let part = v.as_value().and_then(|v| self.parts[v].as_ref());
         part.is_some_and(has_choice)
     }
-    /// Runs code for each group of possibilities behind a branch of its own, and gives the results.
+    /// Runs code for one of each group of possibilities behind a branch of its own, and gives the results.
     fn branch(
         &mut self,
         c: C,
         fork: &Fork,
         results: &[TypeId],
-        each: &mut dyn FnMut(&mut Self, C, &Arm) -> List<Val>,
+        each: &mut dyn FnMut(&mut Self, C, usize) -> List<Val>,
     ) -> List<Val> {
         if let [arm] = &fork.arms[..] {
-            return each(self, c, arm);
+            return each(self, c, arm[0]);
         }
         let new = if fork.ways == 2 {
             c.out.begin(Op::If, 0, &[fork.selector], 2, results)
@@ -520,7 +511,7 @@ impl Rewrite<'_, '_, '_> {
             let mut cases: List<List<Val>> = List::new();
             for arm in &fork.arms {
                 let mut values = List::new();
-                for &k in &arm.ways {
+                for &k in arm {
                     values.push(self.uint(k as u32));
                 }
                 cases.push(values);
@@ -536,7 +527,7 @@ impl Rewrite<'_, '_, '_> {
         };
         for (k, arm) in fork.arms.iter().enumerate() {
             c.out.open(new, k, &[]);
-            let vals = each(self, c, arm);
+            let vals = each(self, c, arm[0]);
             c.out.jump(Op::Break, new, &vals);
             c.out.close();
         }
@@ -565,34 +556,23 @@ impl Rewrite<'_, '_, '_> {
             return false;
         }
         let results: List<TypeId> = i.results.iter().map(|v| self.ty(src.values[v])).collect();
-        let is_address = |ty: &TypeId| matches!(self.t.types.get(*ty), Type::Ptr { space, .. } if space != Space::Device);
-        if n > COPIES || results.iter().any(is_address) {
+        if n > COPIES || results.iter().any(|ty| self.is_place(*ty)) {
             match n > COPIES {
                 true => self.report_copies(i.loc),
                 false => self.report(i.loc),
             }
-            for (v, ty) in i.results.iter().zip(results) {
-                let none = Facts::<Mono>::undef(self.t, ty);
-                self.set(c, v, Part::Data(none));
-            }
+            self.leave_out(c, id);
             return true;
         }
-        let all = self.branch(c, fork, &results, &mut |s, c, arm| {
-            for (v, &ty) in i.results.iter().zip(&results) {
-                let none = Facts::<Mono>::undef(s.t, ty);
-                s.set(c, v, Part::Data(none));
+        let all = self.branch(c, fork, &results, &mut |s, c, way| {
+            s.chosen.push((fork.choice, way));
+            for v in i.results.iter() {
+                s.parts[v] = None;
             }
-            // On such a way the program has no resource to use, so it does not matter what comes out.
-            if !arm.is_unset || i.op == Op::Call {
-                s.chosen.push((fork.choice, arm.ways[0]));
-                for v in i.results.iter() {
-                    s.parts[v] = None;
-                }
-                if !s.inst(c, id) {
-                    c.copy(id, s);
-                }
-                s.chosen.pop();
+            if !s.inst(c, id) {
+                c.copy(id, s);
             }
+            s.chosen.pop();
             i.results
                 .iter()
                 .map(|v| match &s.parts[v] {
@@ -612,8 +592,8 @@ impl Rewrite<'_, '_, '_> {
         let (Part::Choice(_, _, of), Some(fork)) = (p, forks.first()) else {
             unreachable!("only a choice depends on a selector");
         };
-        let all = self.branch(c, fork, &[ty], &mut |s, c, arm| {
-            List::from([s.data(c, of[arm.ways[0]].clone(), ty)])
+        let all = self.branch(c, fork, &[ty], &mut |s, c, way| {
+            List::from([s.data(c, of[way].clone(), ty)])
         });
         all[0]
     }
