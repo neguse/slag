@@ -37,7 +37,7 @@ pub(crate) fn transform(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFu
     let Some(src) = env.source(func)? else {
         return Ok(None);
     };
-    let is_trivial = env.is_trivial(func);
+    let is_trivial = env.is_trivial(func)?;
     let shape = env.shape(func)?;
     follow(env, &src, shape, Kinds::All, is_trivial).map(Some)
 }

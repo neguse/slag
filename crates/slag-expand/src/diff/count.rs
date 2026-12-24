@@ -6,9 +6,14 @@
 use slag_ir::*;
 use slag_sema::World;
 
+/// More rounds than anybody writes out.
+const ROUNDS: i64 = 1 << 16;
+/// More parts than the header of a loop has, and few enough for the stack.
+const DEPTH: u32 = 32;
+
 /// The number of repetitions of a loop that starts with a test, or `None` when it is not known.
 ///
-/// This understands a variable that starts with a constant, moves by a constant and is compared with a constant.
+/// This goes through the values of one variable, which starts with a known value and is changed only at the end of a round.
 /// `test` is the place of the test in the first region of the loop.
 pub(crate) fn count(
     w: &World,
@@ -16,89 +21,83 @@ pub(crate) fn count(
     id: InstId,
     test: Option<usize>,
 ) -> Option<i64> {
-    let c = Count {
+    let first = body.insts_of(body.insts[id].regions.at(0));
+    let cond = body.args(first[test?])[0];
+    let mut c = Count {
         w,
         body,
         defs: body.definitions(),
+        var: None,
     };
-    let first = body.insts_of(body.insts[id].regions.at(0));
-    let cond = body.args(first[test?])[0];
-    let compare = c.def(cond)?;
-    let op = body.insts[compare].op;
-    let args = body.args(compare);
-    // The variable may stand on either side.
-    let (var, end, op) = match (c.variable(args[0]), c.variable(args[1])) {
-        (Some(v), None) => (v, c.number(args[1])?, op),
-        (None, Some(v)) => {
-            let turned = match op {
-                Op::Lt => Op::Gt,
-                Op::Le => Op::Ge,
-                Op::Gt => Op::Lt,
-                Op::Ge => Op::Le,
-                op => op,
-            };
-            (v, c.number(args[0])?, turned)
+    let var = c.variable(cond, DEPTH)?;
+    let (start, step) = c.writes(var, id)?;
+    let (_, mut now) = c.value(start, 0, DEPTH)?;
+    c.var = Some(var);
+    for n in 0..=ROUNDS {
+        if c.value(cond, now, DEPTH)?.1 == 0 {
+            return Some(n);
         }
-        _ => return None,
-    };
-    let (start, step) = c.moves(var, id)?;
-    let distance = i128::from(end) - i128::from(start);
-    let step = i128::from(step);
-    let n = match op {
-        Op::Lt if step > 0 => up(distance, step),
-        Op::Le if step > 0 => up(distance + 1, step),
-        Op::Gt if step < 0 => up(-distance, -step),
-        Op::Ge if step < 0 => up(-distance + 1, -step),
-        Op::Ne if step != 0 && distance % step == 0 && distance / step >= 0 => distance / step,
-        _ => return None,
-    };
-    i64::try_from(n).ok()
-}
-/// Division that rounds up, for a distance that may be negative.
-fn up(distance: i128, step: i128) -> i128 {
-    if distance <= 0 {
-        0
-    } else {
-        (distance + step - 1) / step
+        (_, now) = c.value(step, now, DEPTH)?;
     }
+    None
 }
 
 struct Count<'a> {
     w: &'a World,
     body: &'a Body<Generic>,
     defs: slag_base::Table<ValueId, Option<InstId>>,
+    /// The variable of the loop, once its first value is known.
+    var: Option<ValueId>,
 }
 
 impl Count<'_> {
     fn def(&self, v: Val) -> Option<InstId> {
         self.defs[v.as_value()?]
     }
-    fn number(&self, v: Val) -> Option<i64> {
+    /// What a value is while the variable of the loop holds the bits `now`.
+    fn value(&self, v: Val, now: u64, depth: u32) -> Option<(Scalar, u64)> {
+        let depth = depth.checked_sub(1)?;
         if let Some(t) = v.as_const::<TermId>() {
-            return self.w.terms.as_int(t);
+            return match self.w.terms.get(t) {
+                Term::Value { ty, bits } => Some((ty.as_scalar()?, bits)),
+                _ => None,
+            };
         }
-        // A constant of another integer type.
         let d = self.def(v)?;
-        (self.body.insts[d].op == Op::Cast).then(|| self.number(self.body.args(d)[0]))?
-    }
-    /// The variable whose value this is.
-    fn variable(&self, v: Val) -> Option<ValueId> {
-        let mut d = self.def(v)?;
-        if self.body.insts[d].op == Op::Cast {
-            d = self.def(self.body.args(d)[0])?;
+        let ty = self.body.values[v.as_value()?].as_scalar()?;
+        let args = self.body.args(d);
+        let op = self.body.insts[d].op;
+        if op == Op::Load {
+            return (args[0].as_value() == self.var).then_some((ty, now));
         }
-        if self.body.insts[d].op != Op::Load {
-            return None;
+        let mut from = None;
+        let mut bits = [0; 3];
+        for (bits, &a) in bits.get_mut(..args.len())?.iter_mut().zip(args) {
+            let (ty, n) = self.value(a, now, depth)?;
+            // The second operand of a shift may have a type of its own.
+            from = from.or(Some(ty));
+            *bits = n;
         }
-        let a = self.body.args(d)[0];
-        let by = self.def(a)?;
-        (self.body.insts[by].op == Op::Var).then_some(a.as_value()?)
+        Some((ty, fold::scalar(op, from?, ty, bits.get(..args.len())?)?))
     }
-    /// The first value of a variable and what each repetition adds, when nothing else writes to it.
-    fn moves(&self, var: ValueId, id: InstId) -> Option<(i64, i64)> {
+    /// The first variable that a value depends on.
+    fn variable(&self, v: Val, depth: u32) -> Option<ValueId> {
+        let depth = depth.checked_sub(1)?;
+        let d = self.def(v)?;
+        let args = self.body.args(d);
+        if self.body.insts[d].op == Op::Load {
+            let by = self.def(args[0])?;
+            return (self.body.insts[by].op == Op::Var).then_some(args[0].as_value()?);
+        }
+        args.iter().find_map(|&a| self.variable(a, depth))
+    }
+    /// What a variable gets before the loop and at the end of each round, when nothing else writes to it.
+    fn writes(&self, var: ValueId, id: InstId) -> Option<(Val, Val)> {
         let (mut start, mut step) = (None, None);
-        let last = self.body.regions[self.body.insts[id].regions.at(1)].insts;
-        for (at, &i) in self.body.order.iter() {
+        let steps = self.body.insts_of(self.body.insts[id].regions.at(1));
+        let mut is_before = true;
+        for i in self.body.walk() {
+            is_before &= i != id;
             let args = self.body.args(i);
             if !args.contains(&Val::value(var)) {
                 continue;
@@ -106,31 +105,18 @@ impl Count<'_> {
             match self.body.insts[i].op {
                 Op::Load => {}
                 Op::Store if args[0] == Val::value(var) && args[1] != Val::value(var) => {
-                    let is_step = at.0 >= last.start && at.0 < last.end;
-                    let known = if is_step { &mut step } else { &mut start };
-                    if known.is_some() {
+                    let known = match steps.contains(&i) {
+                        true => &mut step,
+                        false if is_before => &mut start,
+                        false => return None,
+                    };
+                    if known.replace(args[1]).is_some() {
                         return None;
                     }
-                    *known = Some(if is_step {
-                        self.change(args[1], var)?
-                    } else {
-                        self.number(args[1])?
-                    });
                 }
                 _ => return None,
             }
         }
         Some((start?, step?))
-    }
-    /// What an expression adds to a variable.
-    fn change(&self, v: Val, var: ValueId) -> Option<i64> {
-        let d = self.def(v)?;
-        let args = self.body.args(d);
-        match self.body.insts[d].op {
-            Op::Add if self.variable(args[0]) == Some(var) => self.number(args[1]),
-            Op::Add if self.variable(args[1]) == Some(var) => self.number(args[0]),
-            Op::Sub if self.variable(args[0]) == Some(var) => self.number(args[1])?.checked_neg(),
-            _ => None,
-        }
     }
 }

@@ -494,10 +494,10 @@ impl<'a> Env<'a> {
         }
         Ok(false)
     }
-    pub fn is_trivial(&mut self, func: TermId) -> bool {
+    pub fn is_trivial(&mut self, func: TermId) -> Res<bool> {
         match self.w.terms.get(func) {
             Term::Ref { sym, .. } => self.w.is_trivial(sym),
-            _ => false,
+            _ => Ok(false),
         }
     }
     /// What a call of a function does to derivatives.

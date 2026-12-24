@@ -94,7 +94,7 @@ impl World {
                 Kind::Assoc => (33073, "an associated type"),
                 Kind::Func if self.has(m, flag::HAS_GENERICS) => (33074, "a generic method"),
                 Kind::Func if self.has(m, flag::MUTATING) => (33075, "a [mutating] method"),
-                Kind::Func if self.is_marked(m) || self.is_trivial(m) => {
+                Kind::Func if self.is_marked(m) || self.is_trivial(m)? => {
                     (33076, "a [Differentiable] method")
                 }
                 _ => continue,

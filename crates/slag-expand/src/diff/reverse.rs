@@ -113,7 +113,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let Some(src) = env.source(func)? else {
         return Ok(None);
     };
-    let is_trivial = env.is_trivial(func);
+    let is_trivial = env.is_trivial(func)?;
     let mut shape = env.shape(func)?;
     let mut src = src;
     let mut has_pointers = false;

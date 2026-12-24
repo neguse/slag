@@ -264,7 +264,7 @@ impl World {
             Some(_) => return Ok(Level::Both),
             None => {}
         }
-        if let Some(level) = self.trivial_level(f) {
+        if let Some(level) = self.trivial_level(f)? {
             return Ok(level);
         }
         let mut level = self.marked_level(f);
@@ -295,7 +295,7 @@ impl World {
             Some(_) => return Ok(true),
             None => {}
         }
-        if self.is_detach(f) || self.is_trivial(f) {
+        if self.is_detach(f) || self.is_trivial(f)? {
             return Ok(false);
         }
         if self.is_marked(f) {
@@ -346,23 +346,29 @@ impl World {
             .is_some_and(|&m| self.name(m) == "detach")
     }
     /// Which derivatives of a function are zero because it says so.
-    pub(crate) fn trivial_level(&self, f: Sym) -> Option<Level> {
+    ///
+    /// A function that also says how to go back is one that only goes back, because going forward leaves its derivative out in any case.
+    pub(crate) fn trivial_level(&mut self, f: Sym) -> Res<Option<Level>> {
         if self.is_made(f) {
-            return None;
+            return Ok(None);
         }
         let ast = self.ast_of(f);
-        let says = |name| ast.attr(self.syms[f].decl, name).is_some();
-        if says(self.attrs.treat_as_differentiable) {
-            Some(Level::Both)
-        } else if says(self.attrs.has_trivial_forward) {
-            Some(Level::Forward)
-        } else {
-            None
+        let says = |w: &Self, name| ast.attr(w.syms[f].decl, name).is_some();
+        if says(self, self.attrs.treat_as_differentiable) {
+            return Ok(Some(Level::Both));
         }
+        let goes_back = !says(self, self.attrs.has_trivial_forward)
+            || self.has_custom(Custom::Backward, f)?
+            || self.has_custom(Custom::Apply, f)?;
+        Ok(if goes_back {
+            None
+        } else {
+            Some(Level::Forward)
+        })
     }
     /// Whether a function says that all its derivatives are zero.
-    pub fn is_trivial(&self, f: Sym) -> bool {
-        self.trivial_level(f).is_some()
+    pub fn is_trivial(&mut self, f: Sym) -> Res<bool> {
+        Ok(self.trivial_level(f)?.is_some())
     }
 
     // Types.

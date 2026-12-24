@@ -152,6 +152,15 @@ impl World {
             _ => m.span,
         }
     }
+    /// Whether an attribute of a function says anything about its derivatives.
+    /// The body can leave them out for a part then.
+    pub(crate) fn speaks_of_derivatives(&self, f: Sym) -> bool {
+        self.is_marked(f)
+            || !self.is_made(f)
+                && self
+                    .derivative_mark(&self.ast_of(f), self.syms[f].decl)
+                    .is_some()
+    }
     /// The attribute that asks for a derivative of a function or gives one.
     pub(crate) fn derivative_mark<'a>(&self, ast: &'a Ast, d: DeclId) -> Option<&'a Modifier> {
         let n = &self.attrs;
@@ -321,10 +330,18 @@ impl World {
             Some(_) => return Ok(true),
             None => {}
         }
-        if let Some(level) = self.trivial_level(f) {
+        if let Some(level) = self.trivial_level(f)? {
             return Ok(level == Level::Both || !is_backward);
         }
         let ast = self.ast_of(f);
+        // Its forward derivative is zero, and it also says how to go back.
+        let is_zero = |w: &Self| {
+            ast.attr(w.syms[f].decl, w.attrs.has_trivial_forward)
+                .is_some()
+        };
+        if !is_backward && is_zero(self) {
+            return Ok(true);
+        }
         let is_marked = self.derivative_mark(&ast, self.syms[f].decl).is_some();
         if !is_marked && (self.can_throw(f)? || !self.reference_params(f)?.is_empty()) {
             return Ok(false);

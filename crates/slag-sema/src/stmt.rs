@@ -521,7 +521,7 @@ impl Fx<'_> {
         }
         self.result = if ctor { TermId::VOID } else { sig.result };
         self.throws = sig.throws;
-        self.differentiable = self.w.is_marked(s);
+        self.differentiable = self.w.speaks_of_derivatives(s);
         self.guards_shared = self.w.is_followed(s)?;
         Ok(slag_base::Range::new(start, self.t.locals.len() as u32))
     }
