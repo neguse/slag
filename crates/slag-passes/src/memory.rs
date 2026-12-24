@@ -138,7 +138,10 @@ impl Context<'_> {
                 match i.op {
                     Op::ByteLoad => wanted.extend(i.results.iter().map(|v| b.values[v])),
                     Op::ByteStore => wanted.push(type_of(&mut t, b, b.args(id)[2])),
-                    Op::ResourceAt => buffers.push((b.values[i.results.at(0)], i.loc)),
+                    // Code of the target can make a buffer from an address too.
+                    op if op == Op::ResourceAt || op.is_foreign() => {
+                        buffers.extend(i.results.iter().map(|v| (b.values[v], i.loc)));
+                    }
                     _ => {}
                 }
             }
@@ -1868,10 +1871,11 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let new = c.out.val(i.op, i.data, &args, ty);
                 c.map(v, new);
             }
-            Op::ResourceAt => {
-                let v = result.expect("a resource is a result");
-                if let Some(&content) = self.c.numbered.get(&src.values[v]) {
-                    self.numbered.insert(v, content);
+            op if op == Op::ResourceAt || op.is_foreign() => {
+                for v in i.results.iter() {
+                    if let Some(&content) = self.c.numbered.get(&src.values[v]) {
+                        self.numbered.insert(v, content);
+                    }
                 }
                 return false;
             }

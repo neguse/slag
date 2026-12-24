@@ -705,6 +705,7 @@ fn resources_behind_numbers_and_without_a_type() {
     check("resources_in_memory", &entry);
     check("untyped_resources", &entry);
     check("blocks_of_resources", &entry);
+    check("buffers_from_addresses", &[("move", Stage::Compute)]);
 }
 
 #[test]

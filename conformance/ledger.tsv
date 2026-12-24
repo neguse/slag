@@ -8646,7 +8646,7 @@ tests/cuda/aligned-load-store.slang	2	00e295177761	text	text=未判定:tool-nvrt
 tests/cuda/compile-to-cuda.slang	1	d2a22c07de9e	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/cuda/constant-buffer-by-value-no-copy.slang	0	da986d7b0195	text	text=合格	text=対象外:out-cuda
 tests/cuda/constant-buffer-by-value-no-copy.slang	1	da986d7b0195	text	text=合格	text=対象外:out-cpp
-tests/cuda/constant-buffer-by-value-no-copy.slang	2	da986d7b0195	text	text=合格	text=未判定:no-slagc
+tests/cuda/constant-buffer-by-value-no-copy.slang	2	da986d7b0195	text	text=合格	text=既知の差:called-functions
 tests/cuda/constant-buffer-ldg.slang	0	678192f4b5be	text	text=合格	text=対象外:out-cuda
 tests/cuda/copy-elision-this-1.slang	0	2bbaa7311c2d	text	text=合格	text=対象外:out-cuda
 tests/cuda/copy-elision-this-1.slang	1	2bbaa7311c2d	text	text=合格	text=対象外:out-cuda
