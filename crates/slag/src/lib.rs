@@ -767,6 +767,23 @@ impl Front {
             job.messages.append(&mut found);
             job.entries = Some(entries?);
         }
+        // Whatever else is wrong, code that is understood needs what it needs.
+        while job.entries.is_some()
+            && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
+        {
+            self.check_entry_needs(job, &t)?;
+            let found = self.new_messages();
+            job.add_for_next(found);
+            job.outputs.push(Output::empty(Status::Failed));
+            self.world.meter.cut()?;
+        }
+        Ok(())
+    }
+    fn check_entry_needs(&mut self, job: &Job, target: &Target) -> Result<(), Stop> {
+        let offer = target.offer(&job.request);
+        for &e in job.entries.iter().flat_map(|l| l.iter()) {
+            self.world.run(|w| w.check_entry_needs(e, &offer))?;
+        }
         Ok(())
     }
     /// Says at each import that leads to a broken module why the file with the import has not been checked.

@@ -1937,8 +1937,7 @@ fn a_target_that_fails_does_not_hide_the_others() {
 
 #[test]
 fn what_holds_for_all_targets_is_said_once() {
-    let source =
-        "[numthreads(1, 1, 1)] void main() { int a[3]; a[0] = 1; printf(\"%d\", a[0] / 0); }";
+    let source = "RWStructuredBuffer<int> b;\n[numthreads(1, 1, 1)] void main() { int a[3]; a[0] = 1; b[0] = a[0] / 0; }";
     let main = [("main", Stage::Compute)];
     let langs = [Lang::Metal, Lang::Wgsl];
     let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &main, &langs));

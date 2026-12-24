@@ -1,3 +1,4 @@
+// targets: hlsl
 import experimental.workgraph;
 struct R { uint a; };
 

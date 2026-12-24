@@ -1,0 +1,34 @@
+error[E30015]: the name 'missing' is not declared
+ --> needs_behind_mistakes.slang:5:23
+  |
+5 | int broken() { return missing; }
+  |                       ^^^^^^^
+  |
+
+error[E36107]: 'hit' cannot run in the 'closesthit' stage for the target 'spirv'
+ --> needs_behind_mistakes.slang:8:6
+  |
+8 | void hit(inout Payload p, BuiltInTriangleIntersectionAttributes a) { discard; }
+  |      ^^^
+  |
+note: 'discard' is only for the stage 'fragment'
+ --> needs_behind_mistakes.slang:8:70
+  |
+8 | void hit(inout Payload p, BuiltInTriangleIntersectionAttributes a) { discard; }
+  |                                                                      -------
+  |
+
+error[E36117]: 'declared' is declared for the stage 'closesthit' on 'spirv', but uses something that is not available there
+  --> needs_behind_mistakes.slang:13:6
+   |
+13 | void declared(inout Payload p, BuiltInTriangleIntersectionAttributes a) { discard; }
+   |      ^^^^^^^^
+   |
+note: 'discard' is only for the stage 'fragment'
+  --> needs_behind_mistakes.slang:13:75
+   |
+13 | void declared(inout Payload p, BuiltInTriangleIntersectionAttributes a) { discard; }
+   |                                                                           -------
+   |
+help: name in the '[require]' of 'declared' only stages that have it, or use a '__stage_switch' with a case for 'closesthit'
+
