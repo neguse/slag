@@ -7,7 +7,7 @@ param @one: tex<2d, float> in handle
 param @both: tex<2d, float4, combined>[2] in handle
 param @many: sampler[] in handle
 param @list: structured<float4, append, target> in handle
-param @image: tex<2d, float4, rw, format rgba8> in handle
+param @image: tex<2d, float4, rw> in handle format(rgba8)
 param @raw: bytes<rw> in handle
 param @scale: float in uniform entry 0
 param @extra: $Light in handle entry 0

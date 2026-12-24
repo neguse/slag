@@ -258,7 +258,6 @@ impl TargetArgs {
             "-no-mangle" => self.options.keeps_names = true,
             "-no-hlsl-binding" => self.options.layout.only_named = true,
             "-no-hlsl-pack-constant-buffer-elements" => self.options.spreads_buffers = true,
-            "-default-image-format-unknown" => self.options.has_open_formats = true,
             // No arithmetic is ever changed here. Without `precise` only the next compiler may do it.
             "-fp-mode" | "-floating-point-mode" => {
                 self.options.is_exact = one_of(option, &value()?, &ARITHMETIC)?;

@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use slag::Reflected;
 use slag::base::{Id, Name};
-use slag::ir::{Attr, AttrArg, BindClass, Choice, Format, Major, Scalar, Stage, TexShape, Type};
+use slag::ir::{Attr, AttrArg, BindClass, Choice, Major, Scalar, Stage, TexShape, Type};
 use slag::layout::reflect::{Entry, Reflection};
 use slag::layout::{
     Class, EntryLayout, LayoutId, Offset, Scope, Shape, Size, TypeLayout, VarLayout,
@@ -324,7 +324,7 @@ impl Maker<'_> {
             semantic: self.optional(v.semantic.map(|s| s.name)),
             semantic_index: v.semantic.map_or(0, |s| s.index),
             format: match d {
-                Some(d) if d.format != Format::UNKNOWN => self.arena.text(d.format.name()),
+                Some(d) if d.format.is_known() => self.arena.text(d.format.name()),
                 _ => self.arena.text(""),
             },
             attributes: d.map_or(ptr::null(), |d| self.attributes(&d.attrs)),

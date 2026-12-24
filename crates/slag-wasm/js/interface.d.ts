@@ -420,8 +420,6 @@ export interface TargetDesc {
 	spreadsBuffers?: boolean;
 	/** HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places, which the reflection does not know. */
 	onlyNamedRegisters?: boolean;
-	/** GLSL gets no format for images for which the source has none, instead of the usual one for their elements. */
-	hasOpenFormats?: boolean;
 	/** The code also declares the parameters that nothing uses. DXIL has no place for them. */
 	keepsParameters?: boolean;
 	/**
@@ -511,6 +509,11 @@ export interface Request {
 	skipsAnnotations?: boolean;
 	/** Every interface and type can be used with `dyn`, whatever the version of the language says. */
 	allowsAnyDyn?: boolean;
+	/**
+	 * Images for which the source names no format have none, so SPIR-V and GLSL need a device that can use such images.
+	 * Otherwise they get the only one that fits their texels, and GLSL also gets the usual one for texels of 32-bit floating-point numbers.
+	 */
+	leavesFormatsOpen?: boolean;
 }
 
 /**

@@ -1,15 +1,14 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 259
+; Bound: 260
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
                OpCapability Int64
                OpCapability Int16
+               OpCapability StorageImageExtendedFormats
                OpCapability DerivativeControl
-               OpCapability StorageImageReadWithoutFormat
-               OpCapability StorageImageWriteWithoutFormat
                OpCapability GroupNonUniform
                OpCapability GroupNonUniformArithmetic
                OpCapability PhysicalStorageBufferAddresses
@@ -109,6 +108,7 @@
                OpName %n_1 "n"
                OpName %part "part"
                OpName %a_0 "a"
+               OpName %same "same"
                OpName %r_1 "r"
                OpName %read "read"
                OpName %x_5 "x"
@@ -252,7 +252,7 @@
         %208 = OpTypeImage %float 2D 2 0 0 2 Rgba8
 %_ptr_UniformConstant_208 = OpTypePointer UniformConstant %208
       %image = OpVariable %_ptr_UniformConstant_208 UniformConstant
-        %212 = OpTypeImage %float 2D 2 0 0 2 Unknown
+        %212 = OpTypeImage %float 2D 2 0 0 2 Rg16f
 %_ptr_UniformConstant_212 = OpTypePointer UniformConstant %212
       %small = OpVariable %_ptr_UniformConstant_212 UniformConstant
 %half_0x0p_0 = OpConstant %half 0x0p+0
@@ -416,46 +416,47 @@
        %part = OpImage %191 %205
         %228 = OpImageFetch %v4float %part %p Lod %int_0
         %a_0 = OpFAdd %v4float %a %228
-        %r_1 = OpImageRead %v4float %215 %p
-        %231 = OpVectorShuffle %v2float %r_1 %r_1 0 1
-       %read = OpFConvert %v2half %231
+       %same = OpCopyObject %212 %215
+        %r_1 = OpImageRead %v4float %same %p
+        %232 = OpVectorShuffle %v2float %r_1 %r_1 0 1
+       %read = OpFConvert %v2half %232
         %x_5 = OpCompositeExtract %float %uv 0
-        %234 = OpDPdxFine %float %x_5
-               OpBranch %235
-        %235 = OpLabel
-        %238 = OpPhi %v4float %a_0 %181 %a_1 %237
-        %239 = OpPhi %int %int_0 %181 %i %237
-               OpLoopMerge %236 %237 None
-               OpBranch %240
-        %240 = OpLabel
-        %241 = OpSLessThan %bool %239 %n_0
-               OpSelectionMerge %242 None
-               OpBranchConditional %241 %242 %236
-        %242 = OpLabel
-        %243 = OpCompositeExtract %float %at 0
-        %244 = OpConvertSToF %float %239
-        %245 = OpFOrdGreaterThan %bool %243 %244
-               OpSelectionMerge %246 None
-               OpBranchConditional %245 %247 %246
-        %247 = OpLabel
-               OpTerminateInvocation
-        %246 = OpLabel
-        %248 = OpCompositeConstruct %v4float %234 %234 %234 %234
-        %a_1 = OpFAdd %v4float %238 %248
-               OpBranch %237
-        %237 = OpLabel
-          %i = OpIAdd %int %239 %int_1
-               OpBranch %235
+        %235 = OpDPdxFine %float %x_5
+               OpBranch %236
         %236 = OpLabel
-        %251 = OpUGreaterThan %bool %n_1 %uint_3
-               OpSelectionMerge %252 None
-               OpBranchConditional %251 %253 %252
-        %253 = OpLabel
+        %239 = OpPhi %v4float %a_0 %181 %a_1 %238
+        %240 = OpPhi %int %int_0 %181 %i %238
+               OpLoopMerge %237 %238 None
+               OpBranch %241
+        %241 = OpLabel
+        %242 = OpSLessThan %bool %240 %n_0
+               OpSelectionMerge %243 None
+               OpBranchConditional %242 %243 %237
+        %243 = OpLabel
+        %244 = OpCompositeExtract %float %at 0
+        %245 = OpConvertSToF %float %240
+        %246 = OpFOrdGreaterThan %bool %244 %245
+               OpSelectionMerge %247 None
+               OpBranchConditional %246 %248 %247
+        %248 = OpLabel
+               OpTerminateInvocation
+        %247 = OpLabel
+        %249 = OpCompositeConstruct %v4float %235 %235 %235 %235
+        %a_1 = OpFAdd %v4float %239 %249
+               OpBranch %238
+        %238 = OpLabel
+          %i = OpIAdd %int %240 %int_1
+               OpBranch %236
+        %237 = OpLabel
+        %252 = OpUGreaterThan %bool %n_1 %uint_3
+               OpSelectionMerge %253 None
+               OpBranchConditional %252 %254 %253
+        %254 = OpLabel
                OpKill
-        %252 = OpLabel
-        %254 = OpVectorShuffle %v4half %read %read 0 1 0 1
-        %255 = OpFConvert %v4float %254
-        %256 = OpFAdd %v4float %238 %255
-               OpStore %entryPointParam_texels %256
+        %253 = OpLabel
+        %255 = OpVectorShuffle %v4half %read %read 0 1 0 1
+        %256 = OpFConvert %v4float %255
+        %257 = OpFAdd %v4float %239 %256
+               OpStore %entryPointParam_texels %257
                OpReturn
                OpFunctionEnd

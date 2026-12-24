@@ -685,8 +685,8 @@ impl Expansion {
             });
         }
         for f in w.fields_of(sym)? {
-            let ty = w.type_of(f)?;
-            let ty = w.fill(ty, args)?;
+            let written = w.type_of(f)?;
+            let ty = w.fill(written, args)?;
             let name = w.syms[f].name;
             self.at = w.syms[f].span;
             let loc = self.at.start;
@@ -703,7 +703,7 @@ impl Expansion {
             let ty = self.ty(w, ty)?;
             out.push(Field {
                 io: crate::entry::io_of(w, f),
-                format: crate::entry::format_of_member(w, f),
+                format: self.format_of(w, &w.ast_of(f), w.syms[f].decl, written, ty),
                 coherent,
                 memory_words,
                 access: w.payload_access(f),

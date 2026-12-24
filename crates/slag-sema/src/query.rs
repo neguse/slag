@@ -908,7 +908,7 @@ impl World {
         }
     }
     /// What an array of arrays holds in the end. The type itself when it is no array.
-    pub(crate) fn innermost(&self, mut t: TermId) -> TermId {
+    pub fn innermost(&self, mut t: TermId) -> TermId {
         while let Some((elem, _)) = self.as_array(t) {
             t = elem;
         }

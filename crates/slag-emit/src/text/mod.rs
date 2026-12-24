@@ -86,8 +86,6 @@ pub struct Options<'a> {
     pub keeps_names: bool,
     /// HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer.
     pub spreads_buffers: bool,
-    /// GLSL gets no format for images for which the source has none, instead of the usual one for their elements.
-    pub has_open_formats: bool,
     /// The host has promised `GL_NV_shader_invocation_reorder`, which GLSL then uses for hit objects instead of the extension for all devices.
     pub has_nv_hits: bool,
 }

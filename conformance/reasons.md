@@ -66,7 +66,7 @@
 | projected-sampling | 射影するサンプリングと一部の問い合わせの関数が、slagでは同じ値になる別の書き方になる。 |
 | texel-offsets | WGSLで、ずらした位置のテクセルを読むときの、座標の変数の分け方が違う。 |
 | texel-writes | 画素の一部の成分だけを書くとき、slagは成分ごとの選択ではなく、値の全体を作って書く。 |
-| image-format | SPIR-Vの画像の形式を、slagは指定がなければ `Unknown` にする。上流は型から推測し、実際の形式と違うことがある。 |
+| image-format | SPIR-Vで、サンプラーで読む画像の形式を、slagは `Unknown` にする。上流はテクセルの型から推測し、実際の形式と違うことがある。 |
 | counter-blocks | GLSLのアトミックカウンターのブロックの、メンバーの名前と添字の書き方が違う。 |
 | atomic-steps | 1を足すアトミック操作を、slagは `OpAtomicIAdd` で書く。 |
 | compare-exchange | WGSLの比較と交換で、slagは結果の構造体を直接使う。 |

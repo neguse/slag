@@ -56,6 +56,8 @@ pub struct Program {
     pub target: Offer,
     /// Say for each call whether it has to choose between several types.
     pub report_sites: bool,
+    /// Images for which the source names no format have none, also where only one fits.
+    pub leave_formats_open: bool,
     /// The texts in the code of the program, also those that no entry point reaches.
     ///
     /// A host keeps one table for all entry points, in which it finds the text of a hash.

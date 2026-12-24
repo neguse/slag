@@ -55,6 +55,19 @@ impl Body<'_, '_> {
             _ => whole,
         }
     }
+    /// The type of the image that a value stands for.
+    ///
+    /// The type of a storage image says its format, and only the declaration of the image knows that.
+    pub fn image_type_of(&mut self, v: Val, t: &Texture) -> u32 {
+        let value = v.as_value().map(|v| &self.values[v]);
+        let global = match value {
+            Some(Value::Handle(h)) if t.is_storage() => h.global,
+            _ => return self.e.image_type(t, None),
+        };
+        let stages = self.e.funcs[self.f].stages;
+        self.e.slot(global, stages);
+        self.e.bound_type(global)
+    }
     fn image_in(&mut self, combined: u32, t: &Texture, nonuniform: bool) -> u32 {
         let ty = self.e.image_type(t, None);
         let id = self.op_as(op::Image, ty, &[combined]);
@@ -553,10 +566,10 @@ impl Body<'_, '_> {
     }
 }
 
-/// Whether SPIR-V has a word for the format that the source gives an image.
+/// Whether an image has a format for which SPIR-V has a word.
 pub fn has_word(m: &Module<Target>, t: &Texture) -> bool {
-    let components = m.ty(t.elem).width().unwrap_or(1);
-    !matches!(t.stored_format(components).name(), "unknown" | "bgra8")
+    let format = t.stored_format(m.ty(t.elem).width().unwrap_or(1));
+    format.is_known() && format.name() != "bgra8"
 }
 
 /// The format that an image needs for atomic instructions on texels of the scalar.

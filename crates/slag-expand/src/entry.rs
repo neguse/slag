@@ -22,9 +22,6 @@ pub(crate) struct Open {
     result: Option<NoteId>,
 }
 
-pub(crate) fn format_of_member(w: &World, s: Sym) -> Format {
-    format_of(w, &w.ast_of(s), w.syms[s].decl)
-}
 /// What the words before a member say about its memory, and whether all threads see what is written there.
 pub(crate) fn memory_of_member(w: &World, s: Sym) -> (bool, MemoryWords) {
     memory_of(&w.ast_of(s), w.syms[s].decl)
@@ -55,7 +52,7 @@ fn memory_of(ast: &Ast, d: DeclId) -> (bool, MemoryWords) {
 }
 
 /// The format that a declaration of an image names. The checker has reported a name that is no format.
-fn format_of(w: &World, ast: &Ast, d: DeclId) -> Format {
+fn named_format(w: &World, ast: &Ast, d: DeclId) -> Option<Format> {
     let mut names = ast.mods(d).iter().filter_map(|m| match m.kind {
         ModKind::Attribute if w.name(m.name) == "vk::image_format" => {
             match ast.exprs[*ast.args(m.args).first()?] {
@@ -66,9 +63,7 @@ fn format_of(w: &World, ast: &Ast, d: DeclId) -> Format {
         ModKind::Layout => Some(m.name),
         _ => None,
     });
-    names
-        .find_map(|n| Format::from_name(w.name(n)))
-        .unwrap_or(Format::UNKNOWN)
+    names.find_map(|n| Format::from_name(w.name(n)))
 }
 
 /// The word behind the colon of a parameter, as written.
@@ -439,7 +434,10 @@ impl Expansion {
             _ => None,
         };
         let global = Global {
-            format: format_of(w, &ast, data.decl),
+            format: match kind {
+                GlobalKind::Param => self.format_of(w, &ast, data.decl, inner, id),
+                _ => Format::UNKNOWN,
+            },
             coherent,
             memory_words,
             exchange,
@@ -539,6 +537,48 @@ impl Expansion {
         Ok(true)
     }
 
+    /// The format of the images that a declaration gives. `written` is its type in the source, and `ty` is what it is here.
+    ///
+    /// Integers and 16-bit numbers have one even where the source names none, because only one fits.
+    /// With it a shader also runs on devices that cannot use images without a format.
+    /// For a type parameter it stays open, as in upstream, so that both ask the same of the host.
+    pub(crate) fn format_of(
+        &self,
+        w: &World,
+        ast: &Ast,
+        d: DeclId,
+        written: TermId,
+        ty: TypeId,
+    ) -> Format {
+        let Some(t) = self.module.types.texture(ty) else {
+            return Format::UNKNOWN;
+        };
+        if t.format.is_known() {
+            return t.format;
+        }
+        if let Some(named) = named_format(w, ast, d) {
+            return named;
+        }
+        if self.program.leave_formats_open {
+            return Format::OPEN;
+        }
+        let texel = match w.terms.get(w.innermost(written)) {
+            // The handle of an image is the image itself on some targets, but the declaration is none of an image.
+            Term::Ref { sym, args }
+                if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "texture") =>
+            {
+                w.terms.list(args).first().copied()
+            }
+            _ => None,
+        };
+        let is_written = t.norm.is_none() && texel.is_some_and(|t| !w.terms.is_open(t));
+        match self.module.types.get(t.elem) {
+            Type::Scalar(s) if is_written => Format::only_for(s, 1),
+            Type::Vector(s, n) if is_written => Format::only_for(s, n as u32),
+            _ => Format::UNKNOWN,
+        }
+    }
+
     // Entry points.
 
     /// Whether a parameter of this type is always bound by the host.
@@ -570,8 +610,9 @@ impl Expansion {
         let Term::Ref { sym, args } = w.terms.get(e.func) else {
             return Ok(Open::default());
         };
-        let sig = w.sig(sym)?;
-        let sig = w.fill_sig(sig, args)?;
+        let written = w.sig(sym)?;
+        let sig = w.fill_sig(written, args)?;
+        let written: List<TermId> = w.sig_table[written].params.iter().map(|p| p.ty).collect();
         let ast = w.ast_of(sym);
         let decl = w.syms[sym].decl;
         let threads = self.threads(w, sym, args)?;
@@ -606,7 +647,8 @@ impl Expansion {
             Stage::Node => self.node_setup(w, sym, &sig, &types, &mut ports)?,
             _ => None,
         };
-        for ((p, &ty), &port) in sig.params.iter().zip(&types).zip(&ports) {
+        for (((p, &ty), &port), &written) in sig.params.iter().zip(&types).zip(&ports).zip(&written)
+        {
             let (io, asked, note) = match p.decl {
                 Some(d) => (
                     io_of_decl(w, &ast, d),
@@ -674,7 +716,9 @@ impl Expansion {
             let (coherent, memory_words) = memory.unwrap_or_default();
             let semantic = p.decl.and_then(|d| semantic_of(w, &ast, d));
             let g = self.module.globals.push(Global {
-                format: p.decl.map_or(Format::UNKNOWN, |d| format_of(w, &ast, d)),
+                format: p
+                    .decl
+                    .map_or(Format::UNKNOWN, |d| self.format_of(w, &ast, d, written, ty)),
                 coherent,
                 memory_words,
                 exchange: None,

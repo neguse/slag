@@ -409,8 +409,6 @@ records! {
         spreads_buffers: slag_bool,
         /// HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places, which the reflection does not know.
         only_named_registers: slag_bool,
-        /// GLSL gets no format for images for which the source has none, instead of the usual one for their elements.
-        has_open_formats: slag_bool,
         /// The code also declares the parameters that nothing uses. DXIL has no place for them.
         keeps_parameters: slag_bool,
         /// Vertices for Vulkan and OpenGL get the position with the other sign in `y`, so that a viewport of Direct3D fits.
@@ -503,6 +501,9 @@ records! {
         skips_annotations: slag_bool,
         /// Every interface and type can be used with `dyn`, whatever the version of the language says.
         allows_any_dyn: slag_bool,
+        /// Images for which the source names no format have none, so SPIR-V and GLSL need a device that can use such images.
+        /// Otherwise they get the only one that fits their texels, and GLSL also gets the usual one for texels of 32-bit floating-point numbers.
+        leaves_formats_open: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

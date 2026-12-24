@@ -1296,7 +1296,7 @@ docs/generated/tests/coverage/emit/glsl-bool-vector-logical-legalization.slang	2
 docs/generated/tests/coverage/emit/glsl-bool-vector-logical-legalization.slang	3	2e407fc98f00	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/glsl-bool-vector-logical-legalization.slang	4	2e407fc98f00	text	text=合格	text=既知の差:bools
 docs/generated/tests/coverage/emit/glsl-image-format-inference-by-element-type.slang	0	9113bb7fc247	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/coverage/emit/glsl-image-format-inference-by-element-type.slang	1	9113bb7fc247	text	text=合格	text=既知の差:image-format
+docs/generated/tests/coverage/emit/glsl-image-format-inference-by-element-type.slang	1	9113bb7fc247	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/glsl-interpolation-modifiers.slang	0	677afb8fe5b3	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/glsl-interpolation-modifiers.slang	1	677afb8fe5b3	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/glsl-interpolation-modifiers.slang	2	677afb8fe5b3	text	text=合格	text=未判定:no-slagc
@@ -5783,7 +5783,7 @@ docs/generated/tests/design/target-pipelines/spirv/rw-byte-address-buffer-store.
 docs/generated/tests/design/target-pipelines/spirv/rw-structured-buffer-storage-buffer.slang	0	9fc098b8f52f	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/spirv/rw-texture-image-subscript.slang	0	5c12f627b948	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/spirv/rwtexture1d-imagewrite.slang	0	424247b66f20	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/target-pipelines/spirv/rwtexture2d-uint4-format.slang	0	46e51c067539	text	text=合格	text=既知の差:image-format
+docs/generated/tests/design/target-pipelines/spirv/rwtexture2d-uint4-format.slang	0	46e51c067539	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/spirv/rwtexture2darray-imagewrite.slang	0	10330e1be97e	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/spirv/rwtexture3d-imagewrite.slang	0	1c59335f6405	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/target-pipelines/spirv/rwtexture3d-storageimage-capability.slang	0	062d8dd938a6	text	text=合格	text=未判定:no-slagc

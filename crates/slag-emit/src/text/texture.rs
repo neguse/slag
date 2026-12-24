@@ -214,7 +214,7 @@ impl Emitter<'_> {
             _ => "i",
         }
     }
-    /// The word for the format of a storage image. Without one in the source, it has the components that the shader sees.
+    /// The word for the format of a storage image. Without a format, it has the components that the shader sees.
     pub fn format_glsl(&mut self, t: &Texture) -> Option<&'static str> {
         let elem = self.m.ty(t.elem);
         let n = elem.width().unwrap_or(1);
@@ -226,7 +226,7 @@ impl Emitter<'_> {
             self.diags.push(d);
             return None;
         }
-        if format != Format::UNKNOWN {
+        if format.is_known() {
             return Some(name);
         }
         // No format has three components.
@@ -246,7 +246,7 @@ impl Emitter<'_> {
     }
     fn format_wgsl(&mut self, t: &Texture, elem: Type) -> Text {
         let format = t.stored_format(elem.width().unwrap_or(1));
-        if format == Format::UNKNOWN {
+        if !format.is_known() {
             let n = [1, 2, 4][(elem.width().unwrap_or(1) as usize - 1).min(2)];
             let channels = &"rgba"[..n];
             let ty = match elem.scalar() {

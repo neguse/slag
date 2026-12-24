@@ -578,7 +578,7 @@ impl Writer<'_> {
             }
         }
         if let Some(d) = r.declaration(v.var)
-            && d.format != Format::UNKNOWN
+            && d.format.is_known()
         {
             self.comma()?;
             write!(self, "\"format\": \"{}\"", d.format.name())?;

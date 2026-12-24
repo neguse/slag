@@ -3,7 +3,7 @@
 use slag_base::{Diag, Span, text};
 use slag_ir::{Format, GlobalId, Lang, Module, Target, Texture};
 
-/// The type of the texture that a global binds, with the format that its declaration names.
+/// The type of the texture that a global binds, with the format of its declaration.
 pub fn named_format(m: &Module<Target>, g: GlobalId, t: Texture) -> Texture {
     match m.globals[g].format {
         Format::UNKNOWN => t,

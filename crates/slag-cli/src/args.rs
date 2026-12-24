@@ -274,6 +274,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-target" => out.targets.push(common.with_name(&value()?)?),
             "-ignore-capabilities" => out.request.ignore_capabilities = true,
             "-disable-short-circuit" => out.request.evaluate_both = true,
+            "-default-image-format-unknown" => out.request.leave_formats_open = true,
             "-restrictive-capability-check" => out.request.restrict_capabilities = true,
             "-denorm-mode-fp16" => {
                 out.request.denormals.f16 = one_of(a, &value()?, &DENORMALS)?;

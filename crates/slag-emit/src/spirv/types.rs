@@ -420,8 +420,8 @@ impl Emitter<'_> {
         let components = self.m.ty(t.elem).width().unwrap_or(1);
         let format = match (storage, t.stored_format(components)) {
             (false, _) => image_format::Unknown,
-            (true, Format::UNKNOWN) => format.unwrap_or(image_format::Unknown),
-            (true, f) => self.format(f),
+            (true, f) if f.is_known() => self.format(f),
+            (true, _) => format.unwrap_or(image_format::Unknown),
         };
         // 2 says that nothing is known about comparisons, because a plain texture may be compared as well.
         let depth = if t.depth { 1 } else { 2 };

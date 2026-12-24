@@ -33,7 +33,7 @@ pub struct Declaration {
     /// The value that the source gives, when it is a single number.
     pub default: Option<AttrArg>,
     pub shared: bool,
-    /// How the texels of a writable or integer texture are stored.
+    /// How the texels of images are stored, if the declaration says it or only one format fits.
     pub format: Format,
     /// Which value of the hardware this is.
     pub system: Option<System>,
@@ -92,10 +92,7 @@ impl Reflection {
                     .and_then(|n| n.default)
                     .map(|c| default_value(&module.consts, c)),
                 shared: note.is_some_and(|n| n.shared),
-                format: match format {
-                    Format::UNKNOWN => format_of(&module.types, ty),
-                    f => f,
-                },
+                format,
                 system: io.and_then(|io| io.system),
             }
         };
@@ -351,47 +348,5 @@ fn default_value(consts: &Consts, id: ConstId) -> AttrArg {
         },
         Const::String(text) => AttrArg::String(text),
         _ => AttrArg::Other,
-    }
-}
-
-/// The storage format of a texture, or of the textures in an array.
-///
-/// Integer and 16-bit texels have one even where the source names none, because only one format fits them.
-fn format_of(types: &Types, mut ty: TypeId) -> Format {
-    loop {
-        match types.get(ty) {
-            Type::Array { elem, .. }
-            | Type::LateArray { elem, .. }
-            | Type::RuntimeArray { elem, .. } => ty = elem,
-            Type::Texture(t) if t.format != Format::UNKNOWN => return t.format,
-            Type::Texture(t) => {
-                let (scalar, n) = match types.get(t.elem) {
-                    Type::Scalar(s) => (s, 1),
-                    Type::Vector(s, n) => (s, n),
-                    _ => return Format::UNKNOWN,
-                };
-                let channels = match n {
-                    1 => "r",
-                    2 => "rg",
-                    4 => "rgba",
-                    _ => return Format::UNKNOWN,
-                };
-                let bits = match scalar {
-                    Scalar::I8 => "8i",
-                    Scalar::I16 => "16i",
-                    Scalar::I32 => "32i",
-                    Scalar::I64 => "64i",
-                    Scalar::U8 => "8ui",
-                    Scalar::U16 => "16ui",
-                    Scalar::U32 => "32ui",
-                    Scalar::U64 => "64ui",
-                    Scalar::F16 => "16f",
-                    _ => return Format::UNKNOWN,
-                };
-                return Format::from_name(&slag_base::text!("{channels}{bits}"))
-                    .unwrap_or(Format::UNKNOWN);
-            }
-            _ => return Format::UNKNOWN,
-        }
     }
 }

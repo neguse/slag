@@ -881,7 +881,7 @@ impl<'a> Emitter<'a> {
         let (class, ty) = match t {
             Type::Texture(t) => {
                 let t = named_format(self.m, id, t);
-                if !has_word(self.m, &t) && t.format != Format::UNKNOWN {
+                if !has_word(self.m, &t) && t.format.is_known() {
                     let d = unusual_format(Lang::Spirv, t.format, g.span);
                     self.diags.push(d);
                 }
@@ -1033,7 +1033,7 @@ impl<'a> Emitter<'a> {
     }
     /// The format that an image gets because of its atomic instructions, when the source does not name one.
     fn atomic_format_of(&self, id: GlobalId, t: &Texture) -> Option<u32> {
-        if !self.atomic_images.contains(&id) || t.format != Format::UNKNOWN {
+        if !self.atomic_images.contains(&id) || t.format.is_known() {
             return None;
         }
         self.m.ty(t.elem).scalar().and_then(atomic_format)

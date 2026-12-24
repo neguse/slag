@@ -99,7 +99,7 @@ DXILには、使われないパラメータを書く場所がないからであ�
 | `-fvk-use-dx-position-w` | SPIR-VとGLSLのフラグメントシェーダーで、位置の `w` をDirect3Dと同じ値にする | `inverts_w` |
 | `-fvk-use-entrypoint-name` | SPIR-Vのエントリポイントを `main` に変えず、ソースの名前にする | `entry_name` |
 | `-fspv-reflect` | SPIR-Vに、パラメータの元の型とセマンティクスを書く | `tells_types` |
-| `-default-image-format-unknown` | ソースに形式のない画像には、GLSLでも形式を書かない | `has_open_formats` |
+| `-default-image-format-unknown` | ソースに形式のない画像の形式を、テクセルの型から決めない | `leaves_formats_open` |
 | `-fp-mode`、`-floating-point-mode` | `precise` は、次のコンパイラに計算の書き換えを禁じる | `exact_arithmetic` |
 | `-denorm-mode-fp16`、`-denorm-mode-fp32`、`-denorm-mode-fp64` | 非正規化数の扱いを決める | `denormals_16`、`denormals_32`、`denormals_64` |
 | `-no-mangle` | パラメータと定数バッファのメンバーを、言語が許す限りソースの名前で出力する | `keeps_names` |

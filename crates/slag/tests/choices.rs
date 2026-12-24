@@ -113,28 +113,55 @@ fn lines_can_name_files_by_text_or_number() {
     has(&glsl, "GL_GOOGLE_cpp_style_line_directive : require\n");
 }
 
-#[test]
-fn images_can_have_no_format() {
-    let source =
-        "RWTexture2D<float> i; [format(\"r16f\")] RWTexture2D<float> k; RWTexture2D<uint> n;
+const IMAGES: &str = "struct Any<T : ITexelElement> { RWTexture2D<T> texels; };
+[format(\"r16f\")] RWTexture2D<float> named; [format(\"unknown\")] RWTexture2D<int> open;
+RWTexture2D<uint2> pairs; RWTexture2D<half4> halves; RWTexture2D<uint3> threes; RWTexture2D<float4> reals;
+RWTexture2D<unorm float2> parts; ParameterBlock<Any<int4>> any; RWTexture2D<uint> counted;
 [shader(\"compute\")] [numthreads(1, 1, 1)] void main()
 {
-    k[uint2(0)] = i[uint2(1)];
-    uint old;
-    InterlockedAdd(n[uint2(0)], 1, old);
+    named[uint2(0)] = 1; open[uint2(0)] = 1; pairs[uint2(0)] = 1; halves[uint2(0)] = 1; threes[uint2(0)] = 1;
+    reals[uint2(0)] = 1; parts[uint2(0)] = 1; any.texels[uint2(0)] = 1;
+    InterlockedAdd(counted[uint2(0)], 1);
 }
 ";
-    has(
-        &code(source, Lang::Glsl, |_| {}),
-        "layout(r32f)\nlayout(binding = 0)",
-    );
-    let open = code(source, Lang::Glsl, |t| t.has_open_formats = true);
-    has(&open, "\n\nlayout(binding = 0)");
-    has(&open, "GL_EXT_shader_image_load_formatted");
-    has(&open, "layout(r16f)\nlayout(binding = 1)");
-    // Atomic instructions need one.
-    has(&open, "layout(r32ui)\nlayout(binding = 2)");
-    has(&code(source, Lang::Spirv, |_| {}), "2D 2 0 0 2 Unknown");
+
+/// The formats of the images in the order of their declarations. SPIR-V declares images of the same type once.
+fn formats(lang: Lang, leave_open: bool) -> String {
+    let code = code_with(IMAGES, lang, |r| r.leave_formats_open = leave_open, |_| {});
+    let mut out = Vec::new();
+    let mut last = "";
+    for line in code.lines() {
+        if let Some((_, image)) = line.split_once("OpTypeImage ") {
+            out.extend(image.split_whitespace().last());
+        } else if line.contains("uniform ") && line.contains("image2D ") {
+            let name = last.strip_prefix("layout(").and_then(|l| l.split_once(')'));
+            out.push(name.map_or("-", |(name, _)| name));
+        }
+        // The line with the place of an image stands between the two.
+        if !line.starts_with("layout(") || !line.contains("binding") {
+            last = line;
+        }
+    }
+    out.join(" ")
+}
+
+/// A shader that names no format needs a feature that some devices lack, so it names the only one that fits.
+#[test]
+fn images_have_the_format_that_fits() {
+    let spirv = "R16f Unknown Rg32ui Rgba16f Unknown Unknown Rg8 R32ui";
+    assert_eq!(formats(Lang::Spirv, false), spirv);
+    let glsl = "r16f - rg32ui rgba16f rgba32ui rgba32f rg8 rgba32i r32ui";
+    assert_eq!(formats(Lang::Glsl, false), glsl);
+}
+
+/// Atomic instructions need a format whatever the host asks for.
+#[test]
+fn images_can_have_no_format() {
+    let spirv = "R16f Unknown Unknown Unknown Rg8 R32ui";
+    assert_eq!(formats(Lang::Spirv, true), spirv);
+    assert_eq!(formats(Lang::Glsl, true), "r16f - - - - - - - r32ui");
+    let glsl = code_with(IMAGES, Lang::Glsl, |r| r.leave_formats_open = true, |_| {});
+    has(&glsl, "GL_EXT_shader_image_load_formatted");
 }
 
 const SPARE: &str = "struct C { float4 a; }; ConstantBuffer<C> spare; Texture2D<float4> image;

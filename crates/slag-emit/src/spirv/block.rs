@@ -567,12 +567,13 @@ impl Body<'_, '_> {
                 self.e.ty(t)
             }
             Part::ImageType(n) | Part::SampledImageType(n) => {
-                let Type::Texture(t) = self.type_of(a.args[n as usize]) else {
+                let v = a.args[n as usize];
+                let Type::Texture(t) = self.type_of(v) else {
                     self.e
                         .unsupported("'__imageType' of something that is no texture");
                     return Some(0);
                 };
-                let image = self.e.image_type(&t, None);
+                let image = self.image_type_of(v, &t);
                 match p {
                     Part::ImageType(_) => image,
                     _ => self.e.w.declare(op::TypeSampledImage, None, &[image]),

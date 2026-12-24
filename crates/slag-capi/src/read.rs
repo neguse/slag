@@ -163,6 +163,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             r.evaluates_both_operands,
             "request->evaluates_both_operands",
         )?,
+        leave_formats_open: flag(r.leaves_formats_open, "request->leaves_formats_open")?,
         packing: match r.bit_packing {
             SLAG_PACKING_DENSE => Packing::Dense,
             SLAG_PACKING_MSVC => Packing::Msvc,
@@ -401,7 +402,6 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
     out.keeps_names = set(t.keeps_names, "keeps_names")?;
     out.spreads_buffers = set(t.spreads_buffers, "spreads_buffers")?;
     out.layout.only_named = set(t.only_named_registers, "only_named_registers")?;
-    out.has_open_formats = set(t.has_open_formats, "has_open_formats")?;
     out.keeps_params = set(t.keeps_parameters, "keeps_parameters")?;
     out.turns_y = set(t.turns_y, "turns_y")?;
     out.inverts_w = set(t.inverts_w, "inverts_w")?;

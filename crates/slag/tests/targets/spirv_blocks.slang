@@ -137,7 +137,12 @@ float4 texels(float4 at : SV_Position) : SV_Target
     spirv_asm { OpImageWrite $image $p $a; OpImageWrite $small $p __convertTexel(two); };
     uint n = spirv_asm { %r:__sampledType(uint) = OpImageFetch $numbers $p Lod $(0); __truncate $$uint result __sampledType(uint) %r };
     a += spirv_asm { %part:__imageType(both) = OpImage $both; result:$$float4 = OpImageFetch %part $p Lod $(0) };
-    half2 read = spirv_asm { %r:__sampledType(half2) = OpImageRead $small $p; __truncate $$half2 result __sampledType(half2) %r };
+    half2 read = spirv_asm
+    {
+        %same:__imageType(small) = OpCopyObject $small;
+        %r:__sampledType(half2) = OpImageRead %same $p;
+        __truncate $$half2 result __sampledType(half2) %r
+    };
     float change = spirv_asm { OpCapability DerivativeControl; %x:$$float = OpCompositeExtract $uv 0; result:$$float = OpDPdxFine %x };
     for (int i = 0; i < 4; i++)
     {

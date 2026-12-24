@@ -880,8 +880,7 @@ impl Emitter<'_> {
                 let named = named_format(self.m, g, tex);
                 let traits = self.traits.get(&g).copied().unwrap_or_default();
                 // Atomic instructions need to know the format.
-                let is_open = self.options.has_open_formats && !traits.atomic;
-                let format = match named.format == Format::UNKNOWN && is_open {
+                let format = match named.format == Format::OPEN && !traits.atomic {
                     true => {
                         self.extension("GL_EXT_shader_image_load_formatted");
                         None

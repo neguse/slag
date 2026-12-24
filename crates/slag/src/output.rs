@@ -54,8 +54,6 @@ pub struct CodeTarget {
     pub keeps_names: bool,
     /// HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer.
     pub spreads_buffers: bool,
-    /// GLSL gets no format for images for which the source has none, instead of the usual one for their elements. SPIR-V never gets one.
-    pub has_open_formats: bool,
     /// The output declares the parameters of the program that nothing uses. DXIL has no place for them.
     pub keeps_params: bool,
     /// Vertices for Vulkan and OpenGL get the position with the other sign in `y`, so that a viewport of Direct3D fits.
@@ -96,7 +94,6 @@ impl CodeTarget {
             files: text::Files::Usual,
             keeps_names: false,
             spreads_buffers: false,
-            has_open_formats: false,
             keeps_params: false,
             turns_y: false,
             inverts_w: false,
@@ -313,7 +310,6 @@ pub(crate) fn write(
                     files: target.files,
                     keeps_names: target.keeps_names,
                     spreads_buffers: target.spreads_buffers,
-                    has_open_formats: target.has_open_formats,
                     has_nv_hits: has("_GL_NV_shader_invocation_reorder"),
                 };
                 Code::Text(text::emit(

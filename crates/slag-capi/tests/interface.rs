@@ -734,6 +734,32 @@ fn a_host_allows_experimental_modules() {
     assert_eq!(allowed.status(), SLAG_OK, "{}", allowed.first_text());
 }
 
+/// Without a format in the code, the host may bind an image of any format that has integers.
+#[test]
+fn a_host_can_leave_the_formats_of_images_open() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "RWTexture2D<uint> image;
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void main() { image[uint2(0)] = 1; }",
+    );
+    let asked = Asked::new("main.slang", &[SLAG_GLSL]);
+    let mut request = asked.request();
+    for (is_open, layout, format) in [
+        (SLAG_FALSE, "layout(r32ui)\n", "r32ui"),
+        (SLAG_TRUE, "GL_EXT_shader_image_load_formatted", ""),
+    ] {
+        request.leaves_formats_open = is_open;
+        let result = session.compile(&request);
+        assert_eq!(result.status(), SLAG_OK, "{}", result.first_text());
+        let code = String::from_utf8_lossy(result.code(0, 0)).into_owned();
+        assert!(code.contains(layout), "{code}");
+        let r = unsafe { &*slag_result_reflection(result.0, 0) };
+        let params = list(r.scope.parameters, r.scope.parameter_count);
+        assert_eq!(read(unsafe { (*params[0]).format }), format);
+    }
+}
+
 /// Changes one field of a target.
 type Choice = fn(&mut slag_target_desc);
 
@@ -751,7 +777,7 @@ fn a_host_chooses_what_the_code_is_like() {
         assert_eq!(r.status(), SLAG_OK, "{}", r.first_text());
         String::from_utf8_lossy(r.code(0, 0)).into_owned()
     };
-    let changes: [(slag_format, Choice, &str); 8] = [
+    let changes: [(slag_format, Choice, &str); 7] = [
         (SLAG_HLSL, |t| t.keeps_names = SLAG_TRUE, "cbuffer Data "),
         (
             SLAG_HLSL,
@@ -760,11 +786,6 @@ fn a_host_chooses_what_the_code_is_like() {
         ),
         (SLAG_HLSL, |t| t.keeps_parameters = SLAG_TRUE, "nobody_0"),
         (SLAG_HLSL, |t| t.exact_arithmetic = SLAG_TRUE, "precise "),
-        (
-            SLAG_GLSL,
-            |t| t.has_open_formats = SLAG_TRUE,
-            "\n\nlayout(binding = 0)",
-        ),
         (
             SLAG_GLSL,
             |t| {

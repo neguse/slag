@@ -159,6 +159,9 @@ pub struct Request {
     pub restrict_capabilities: bool,
     /// Lets `&&` and `||` compute the second operand also when the first one decides the result.
     pub evaluate_both: bool,
+    /// Gives no format to images for which the source names none. SPIR-V and GLSL then need a device that can use such images.
+    /// Otherwise they get the only one that fits their texels, and GLSL also gets the usual one for texels of 32-bit floating-point numbers.
+    pub leave_formats_open: bool,
     /// Lets the program import modules of the library and write forms of the language that may still change.
     pub experimental: bool,
     pub dialect: Dialect,
@@ -251,6 +254,7 @@ impl Default for Request {
             ignore_capabilities: false,
             restrict_capabilities: false,
             evaluate_both: false,
+            leave_formats_open: false,
             experimental: false,
             dialect: Dialect::NONE,
             denormals: Denormals::default(),
@@ -901,6 +905,7 @@ impl Front {
             major: job.request.major,
             target: target.clone(),
             report_sites: job.request.report_sites,
+            leave_formats_open: job.request.leave_formats_open,
             texts: self.texts.clone(),
         };
         let x = job

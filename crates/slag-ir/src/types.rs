@@ -10,7 +10,7 @@ use crate::note::NoteId;
 use crate::op::{Op, Scope};
 use crate::setup::Outlet;
 use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
-use slag_base::{Id, List, Loc, Name, Set, Shared, Span, Table, id};
+use slag_base::{Id, List, Loc, Name, Set, Shared, Span, Table, id, text};
 
 id!(
     /// A type of one module. Equal types have equal ids.
@@ -460,7 +460,38 @@ const FORMATS: [&str; 43] = [
 ];
 
 impl Format {
+    /// Nothing says which format it is.
     pub const UNKNOWN: Format = Format(0);
+    /// The source or the host says that no code may name a format. In the source it is called "unknown".
+    pub const OPEN: Format = Format(u8::MAX);
+    /// Whether it is a format, and not one of the reasons for having none.
+    pub fn is_known(self) -> bool {
+        self != Format::UNKNOWN && self != Format::OPEN
+    }
+    /// The only format whose texels are just these numbers, if there is one.
+    ///
+    /// Many formats give a shader 32-bit floating-point numbers, so nothing is certain about those.
+    pub fn only_for(scalar: Scalar, components: u32) -> Format {
+        let channels = match components {
+            1 => "r",
+            2 => "rg",
+            4 => "rgba",
+            _ => return Format::UNKNOWN,
+        };
+        let numbers = match scalar {
+            Scalar::I8 => "8i",
+            Scalar::I16 => "16i",
+            Scalar::I32 => "32i",
+            Scalar::I64 => "64i",
+            Scalar::U8 => "8ui",
+            Scalar::U16 => "16ui",
+            Scalar::U32 => "32ui",
+            Scalar::U64 => "64ui",
+            Scalar::F16 => "16f",
+            _ => return Format::UNKNOWN,
+        };
+        Format::from_name(&text!("{channels}{numbers}")).unwrap_or(Format::UNKNOWN)
+    }
     pub fn name(self) -> &'static str {
         FORMATS.get(self.0 as usize).copied().unwrap_or("unknown")
     }
@@ -470,7 +501,10 @@ impl Format {
             "r11f_g11f_b10f" => name == f || name == "r11g11b10f",
             _ => name == f || f.chars().filter(|c| *c != '_').eq(name.chars()),
         };
-        FORMATS.iter().position(|f| is(f)).map(|i| Format(i as u8))
+        Some(match FORMATS.iter().position(|f| is(f))? {
+            0 => Format::OPEN,
+            i => Format(i as u8),
+        })
     }
 }
 
@@ -510,9 +544,9 @@ impl Norm {
 }
 
 impl Texture {
-    /// The format of a storage image whose texels have so many components. It is unknown when the source says nothing about it.
+    /// The format of a storage image whose texels have so many components, if its type or its declaration says one.
     ///
-    /// Without a format of its own, a normalized type stands for components of 8 bits.
+    /// Without another one, a normalized type stands for components of 8 bits.
     pub fn stored_format(&self, components: u32) -> Format {
         let k = (components.clamp(1, 3) - 1) as usize;
         let name = match self.norm {
@@ -520,7 +554,7 @@ impl Texture {
             Some(Norm::Snorm) => ["r8_snorm", "rg8_snorm", "rgba8_snorm"][k],
             None => return self.format,
         };
-        if self.format != Format::UNKNOWN {
+        if self.format.is_known() {
             return self.format;
         }
         Format::from_name(name).unwrap_or(Format::UNKNOWN)
@@ -1028,6 +1062,18 @@ impl Types {
     }
     pub fn find(&self, t: &Type) -> Option<TypeId> {
         self.0.index_of(t).map(TypeId::new)
+    }
+    /// The texture that a type is, or that the elements of an array are.
+    pub fn texture(&self, mut t: TypeId) -> Option<Texture> {
+        loop {
+            match self.get(t) {
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. } => t = elem,
+                Type::Texture(t) => return Some(t),
+                _ => return None,
+            }
+        }
     }
     pub fn len(&self) -> usize {
         self.0.len()

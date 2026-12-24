@@ -527,8 +527,6 @@ struct slag_target_desc {
 	slag_bool spreads_buffers;
 	/* HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places, which the reflection does not know. */
 	slag_bool only_named_registers;
-	/* GLSL gets no format for images for which the source has none, instead of the usual one for their elements. */
-	slag_bool has_open_formats;
 	/* The code also declares the parameters that nothing uses. DXIL has no place for them. */
 	slag_bool keeps_parameters;
 	/* Vertices for Vulkan and OpenGL get the position with the other sign in 'y', so that a viewport of Direct3D fits.
@@ -622,6 +620,9 @@ struct slag_request {
 	slag_bool skips_annotations;
 	/* Every interface and type can be used with 'dyn', whatever the version of the language says. */
 	slag_bool allows_any_dyn;
+	/* Images for which the source names no format have none, so SPIR-V and GLSL need a device that can use such images.
+	   Otherwise they get the only one that fits their texels, and GLSL also gets the usual one for texels of 32-bit floating-point numbers. */
+	slag_bool leaves_formats_open;
 };
 
 /* A source that the host has to look for.
