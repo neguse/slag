@@ -381,7 +381,11 @@ impl<'a> Emitter<'a> {
             let packed = end.div_ceil(a).saturating_mul(a);
             let offset = f.offset.unwrap_or(packed);
             let name = self.names.get(f.name);
-            members.push(self.member(name, ty, place, offset, size));
+            let at = match f.loc {
+                Loc::NONE => place,
+                loc => self.place_words(loc),
+            };
+            members.push(self.member(name, ty, at, offset, size));
             end = end.max(offset.saturating_add(size));
             align = align.max(a);
         }

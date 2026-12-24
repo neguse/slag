@@ -9,7 +9,7 @@ use crate::note::NoteId;
 use crate::op::{Op, Scope};
 use crate::setup::Outlet;
 use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
-use slag_base::{Id, List, Name, Set, Shared, Span, Table, id};
+use slag_base::{Id, List, Loc, Name, Set, Shared, Span, Table, id};
 
 id!(
     /// A type of one module. Equal types have equal ids.
@@ -865,6 +865,8 @@ pub struct Field {
     /// What the target calls it, when the program says so. The name is written as it is.
     pub native: Option<Name>,
     pub note: Option<NoteId>,
+    /// Where the program declares it. `NONE` for a field that the compiler made.
+    pub loc: Loc,
 }
 
 /// What a declaration tells a compiler that orders the accesses to memory.
@@ -931,6 +933,7 @@ impl Field {
             access: None,
             native: None,
             note: None,
+            loc: Loc::NONE,
         }
     }
 }

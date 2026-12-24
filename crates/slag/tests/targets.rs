@@ -1464,6 +1464,55 @@ fn handles_name_subpass_inputs() {
     assert_eq!(refused.unwrap().targets[..], [1]);
 }
 
+/// Without this, every call copies all of the array out of the buffer.
+#[test]
+fn a_method_reads_one_element_of_an_array_in_a_buffer() {
+    let source = "struct Scene { float weights[64]; float weight(int i) { return weights[i]; } }
+ConstantBuffer<Scene> scene;
+RWStructuredBuffer<float> o;
+[numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { o[i.x] = scene.weight(i.y); }";
+    let langs = LANGS.map(|(lang, _)| lang);
+    let request = request_for("m.slang", &[("main", Stage::Compute)], &langs);
+    let answer = session(&[("m.slang", source)]).compile(&request);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    for (i, lang) in langs.iter().enumerate() {
+        let code = code_of(&answer, i);
+        let copies = ["for(", "loop", "OpLoopMerge", " phi "];
+        assert!(!copies.iter().any(|c| code.contains(c)), "{lang:?}: {code}");
+    }
+}
+
+/// A device can have only one of the two extensions, and the host that names one of them knows its devices.
+#[test]
+fn partitions_use_the_extension_that_the_host_promises() {
+    let source = "RWStructuredBuffer<uint4> o;
+[numthreads(4, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { o[i.x] = WaveMatch(i.x / 2); }";
+    let extension = |names: &[&str]| {
+        let mut r = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Spirv]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.capabilities
+            .extend(names.iter().map(|n| Cap::find(n).unwrap()));
+        let a = session(&[("m.slang", source)]).compile(&r);
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let code = code_of(&a, 0);
+        let line = code.lines().find(|l| l.contains("partitioned"));
+        line.unwrap().trim().to_string()
+    };
+    let more = ["spvGroupNonUniformBallot", "spvGroupNonUniformArithmetic"];
+    for (partitions, vendor) in [
+        ("spvGroupNonUniformPartitionedEXT", "EXT"),
+        ("spvGroupNonUniformPartitionedNV", "NV"),
+    ] {
+        assert_eq!(
+            extension(&[more[0], more[1], partitions]),
+            format!("OpExtension \"SPV_{vendor}_shader_subgroup_partitioned\"")
+        );
+    }
+    assert!(extension(&[]).contains("SPV_EXT_"));
+}
+
 /// The host decides how far apart the descriptors in a heap are, or lets the device tell their sizes.
 #[test]
 fn descriptors_in_heaps_have_the_strides_that_the_host_asks_for() {
@@ -2199,6 +2248,28 @@ void look(float x) { if (x > 2) return; float y = x * 2; }
         code_of(&session(&[("m.slang", source)]).compile(&request), 0)
     });
     assert_eq!(texts.map(|t| t.contains("OpFunctionCall")), [false, true]);
+}
+
+/// A debugger that shows a value leads to the line of the member, not to the start of its struct.
+#[test]
+fn a_debugger_finds_the_line_of_a_member() {
+    let source = "struct Shape {
+    float4 fill;
+
+    float edge;
+};
+ConstantBuffer<Shape> shape;
+float4 main() : SV_Target { return shape.fill * shape.edge; }";
+    let mut target = CodeTarget::new(Platform::new(Lang::Spirv));
+    target.lines = Lines::Full;
+    let mut request = request_for("m.slang", &[("main", Stage::Fragment)], &[]);
+    request.targets.push(Target::Code(target));
+    let code = code_of(&session(&[("m.slang", source)]).compile(&request), 0);
+    let members = code.lines().filter(|l| l.contains("DebugTypeMember"));
+    let lines: Vec<_> = members
+        .map(|l| l.split(' ').rev().nth(4).unwrap())
+        .collect();
+    assert_eq!(lines, ["%uint_2", "%uint_4"], "{code}");
 }
 
 /// The host sets these like any other parameter, although the function only borrows them.

@@ -49,7 +49,7 @@
                OpName %this_3 "this"
                OpName %weightAddress_0 "weightAddress"
                OpName %biasAddress "biasAddress"
-               OpName %this_4 "this"
+               OpName %output_0 "output"
                OpName %newValue "newValue"
                OpName %computeMain "computeMain"
                OpName %id "id"
@@ -58,7 +58,7 @@
                OpName %globalParams "globalParams"
                OpName %address_1 "address"
                OpName %input "input"
-               OpName %output_0 "output"
+               OpName %output_1 "output"
                OpName %value_1 "value"
                OpName %value_2 "value"
                OpDecorate %_runtimearr_float ArrayStride 4
@@ -218,11 +218,11 @@
 %weightAddress_0 = OpFunctionParameter %BindlessAddress
 %biasAddress = OpFunctionParameter %BindlessAddress
         %110 = OpLabel
-     %this_4 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform %this_3 %weightAddress_0
-        %112 = OpCompositeExtract %_arr_float_int_1 %this_4 0
-        %113 = OpCompositeExtract %float %112 0
+        %111 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform %this_3 %weightAddress_0
+        %112 = OpCompositeExtract %_arr_float_int_1 %111 0
+   %output_0 = OpCompositeExtract %float %112 0
         %114 = OpFunctionCall %float %BindlessAddress_operator___get %biasAddress %uint_0
-   %newValue = OpFAdd %float %113 %114
+   %newValue = OpFAdd %float %output_0 %114
         %116 = OpCompositeConstruct %_arr_float_int_1 %newValue
         %117 = OpCompositeConstruct %InlineVector_0 %116
                OpReturnValue %117
@@ -237,8 +237,8 @@
         %133 = OpConvertUToF %float %id
       %input = OpFunctionCall %InlineVector %InlineVector__init %133
         %135 = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %address_1 %int_2
-   %output_0 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform_0 %input %address_1 %135
-        %137 = OpCompositeExtract %_arr_float_int_1 %output_0 0
+   %output_1 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform_0 %input %address_1 %135
+        %137 = OpCompositeExtract %_arr_float_int_1 %output_1 0
     %value_1 = OpCompositeExtract %float %137 0
     %value_2 = OpCompositeExtract %v2uint %address_1 0
         %140 = OpCompositeExtract %uint %value_2 0

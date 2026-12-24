@@ -66,7 +66,7 @@ pub trait System {
 const DONE: u8 = 0;
 /// The command line is wrong, or a program that was run ended early.
 const FAILED: u8 = 1;
-/// The program has mistakes.
+/// The program has mistakes, or nobody can have its code.
 const REJECTED: u8 = 2;
 /// Something in the program or on the command line is not implemented yet.
 const UNSUPPORTED: u8 = 77;

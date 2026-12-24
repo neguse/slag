@@ -678,6 +678,7 @@ impl Expansion {
             let ty = w.fill(ty, args)?;
             let name = w.syms[f].name;
             self.at = w.syms[f].span;
+            let loc = self.at.start;
             let note = self.note_of(w, f, ty)?;
             let (coherent, memory_words) = crate::entry::memory_of_member(w, f);
             let native = match w.speaks_of_targets(f) {
@@ -697,6 +698,7 @@ impl Expansion {
                 access: w.payload_access(f),
                 native,
                 note,
+                loc,
                 ..Field::new(name, ty)
             });
         }

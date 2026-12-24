@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 208
+; Bound: 209
 ; Schema: 0
                OpCapability Shader
                OpCapability RayTracingKHR
@@ -75,7 +75,6 @@
                OpMemberName %RayPayload_t 1 "count"
                OpName %payload_8 "payload"
                OpName %at_1 "at"
-               OpName %at_2 "at"
                OpName %change "change"
                OpName %x "x"
                OpName %empty "empty"
@@ -187,6 +186,7 @@
 %_arr_float_int_2 = OpTypeArray %float %int_2
 %_ptr_HitAttributeKHR__arr_float_int_2 = OpTypePointer HitAttributeKHR %_arr_float_int_2
        %at_1 = OpVariable %_ptr_HitAttributeKHR__arr_float_int_2 HitAttributeKHR
+%_ptr_HitAttributeKHR_float = OpTypePointer HitAttributeKHR %float
 %_ptr_IncomingRayPayloadKHR_uint = OpTypePointer IncomingRayPayloadKHR %uint
 %_ptr_IncomingCallableDataKHR_float = OpTypePointer IncomingCallableDataKHR %float
           %x = OpVariable %_ptr_IncomingCallableDataKHR_float IncomingCallableDataKHR
@@ -340,27 +340,27 @@
        %both = OpFunction %void None %85
         %181 = OpLabel
         %186 = OpAccessChain %_ptr_IncomingRayPayloadKHR_Said %payload_8 %int_0
-       %at_2 = OpLoad %_arr_float_int_2 %at_1
-        %192 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %payload_8 %int_1
-               OpStore %192 %uint_3
-        %193 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %186 %int_1
-        %194 = OpLoad %float %193
-        %195 = OpCompositeExtract %float %at_2 1
-        %196 = OpFMul %float %194 %195
-        %197 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %186 %int_0
-               OpStore %197 %196
+        %191 = OpAccessChain %_ptr_HitAttributeKHR_float %at_1 %int_1
+        %192 = OpLoad %float %191
+        %194 = OpAccessChain %_ptr_IncomingRayPayloadKHR_uint %payload_8 %int_1
+               OpStore %194 %uint_3
+        %195 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %186 %int_1
+        %196 = OpLoad %float %195
+        %197 = OpFMul %float %196 %192
+        %198 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %186 %int_0
+               OpStore %198 %197
                OpReturn
                OpFunctionEnd
      %change = OpFunction %void None %85
-        %198 = OpLabel
-        %201 = OpLoad %float %x
-        %202 = OpFMul %float %201 %float_2
-               OpStore %x %202
+        %199 = OpLabel
+        %202 = OpLoad %float %x
+        %203 = OpFMul %float %202 %float_2
+               OpStore %x %203
                OpReturn
                OpFunctionEnd
       %empty = OpFunction %void None %85
-        %203 = OpLabel
-        %204 = OpReportIntersectionKHR %bool %float_1 %uint_0
-        %205 = OpReportIntersectionKHR %bool %float_2 %uint_0
+        %204 = OpLabel
+        %205 = OpReportIntersectionKHR %bool %float_1 %uint_0
+        %206 = OpReportIntersectionKHR %bool %float_2 %uint_0
                OpReturn
                OpFunctionEnd

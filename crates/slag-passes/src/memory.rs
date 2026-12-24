@@ -469,6 +469,7 @@ impl Context<'_> {
                     offset: Some(offset),
                     coherent: f.coherent,
                     memory_words: f.memory_words,
+                    loc: f.loc,
                     ..Field::new(f.name, ty)
                 });
             }

@@ -58,7 +58,7 @@ InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_1, uint weight
 
 InlineVector_1 InlineVector_linearTransform_1(InlineVector_0 this_2, uint weightAddress_1, uint biasAddress_0, float device* numbers_0)
 {
-    return InlineVector_1{ array<float, int(1)>{ InlineVector_linearTransform_0(this_2, weightAddress_1, numbers_0).data_1[int(0)] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U, numbers_0) } };
+    return InlineVector_1{ array<float, int(1)>{ InlineVector_linearTransform_0(this_2, weightAddress_1, numbers_0).data_1[0U] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U, numbers_0) } };
 }
 
 [[kernel]] void computeMain(uint3 id_0 [[thread_position_in_grid]], float device* numbers_0 [[buffer(0)]])

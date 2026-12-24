@@ -266,11 +266,11 @@
         %156 = OpLoad %float %155
         %157 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_0
         %158 = OpLoad %float %157
-        %160 = OpLoad %_arr_float_int_2 %gl_CullDistance_2
-        %161 = OpCompositeConstruct %v4float %158 %154 %156 %152
-        %162 = OpCompositeExtract %float %160 1
-        %163 = OpCompositeConstruct %v4float %162 %162 %162 %162
-        %164 = OpFMul %v4float %161 %163
+        %160 = OpAccessChain %_ptr_Input_float %gl_CullDistance_2 %int_1
+        %161 = OpLoad %float %160
+        %162 = OpCompositeConstruct %v4float %158 %154 %156 %152
+        %163 = OpCompositeConstruct %v4float %161 %161 %161 %161
+        %164 = OpFMul %v4float %162 %163
                OpStore %entryPointParam_fade %164
                OpReturn
                OpFunctionEnd

@@ -281,6 +281,7 @@ pub(crate) fn write(
                     has_vulkan_memory: has("spvVulkanMemoryModelDeviceScopeKHR"),
                     heap_strides: target.heap_strides,
                     has_nv_hits: has("spvShaderInvocationReorderNV"),
+                    has_nv_partitions: has("spvGroupNonUniformPartitionedNV"),
                     denormals: request.denormals,
                     has_sources: target.has_sources,
                     is_separate: target.separates_debug,

@@ -2,7 +2,7 @@
 
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
-    exchange, interlock, late, literals, matrices, memory, neighbours, objects, ops, orders, pairs,
+    exchange, interlock, late, literals, matrices, memory, narrow, neighbours, objects, ops, orders, pairs,
     pieces, pointers, precise, rays, resources, sampling, screen, split, statics, strings,
     structure, subpass, tidy, unroll, values,
 };
@@ -114,16 +114,23 @@ pub fn legalize(
     if diags.errors() != before {
         return None;
     }
+    // A debugger shows whole values and steps into every function.
+    let is_free = calls == Calls::Needed;
+    let reading = narrow::readers(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         // A program in DXIL is one function.
         platform.lang == Lang::Dxil
             || m.funcs[f].inline == Inline::Always
             || m.funcs[f].inline == Inline::Small && calls::is_short(&m.funcs[f].body)
+            || is_free && reading[f]
             || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;
     statics::make_local(&mut m, &order);
     clean_all(&mut m, &order);
+    if is_free && narrow::narrow_all(&mut m, &order) {
+        clean_all(&mut m, &order);
+    }
     // Everything after this may ask for constants, and in the rounds that are written out there are more of them.
     if unroll::unroll(&mut m, &order, diags)? {
         clean_all(&mut m, &order);

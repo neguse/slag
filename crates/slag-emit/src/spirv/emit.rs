@@ -34,6 +34,8 @@ pub struct Options<'a> {
     pub has_vulkan_memory: bool,
     /// The host has promised `SPV_NV_shader_invocation_reorder`, which is then used for hit objects instead of the extension for all devices.
     pub has_nv_hits: bool,
+    /// The host has promised `SPV_NV_shader_subgroup_partitioned`, which is then named instead of the extension for all devices.
+    pub has_nv_partitions: bool,
     pub denormals: Denormals,
     /// The module has the texts of its files even if it only tells lines. With descriptions it always has them.
     pub has_sources: bool,
@@ -285,6 +287,17 @@ impl<'a> Emitter<'a> {
         if let Err(l) = self.w.capability(c) {
             let name = spirv::enum_row(kind::Capability, c).map_or("", |r| r.name);
             self.lacking(&text!("the capability {name}"), l);
+        }
+    }
+
+    /// Asks for sets of threads. The two extensions share the numbers of the capability and of the instructions.
+    pub fn partitions(&mut self) {
+        let c = capability::GroupNonUniformPartitionedEXT;
+        match self.options.has_nv_partitions {
+            true => self
+                .w
+                .capability_by(c, "SPV_NV_shader_subgroup_partitioned"),
+            false => self.capability(c),
         }
     }
 

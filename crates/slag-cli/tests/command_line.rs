@@ -84,6 +84,16 @@ fn a_program_with_mistakes_ends_with_2_and_a_wrong_command_line_with_1() {
     assert_eq!(slagc(&dir, &["a.slang", "-target", "ptx"]).code, 77);
 }
 
+/// A build that looks only at the exit code must not go on with an old file.
+#[test]
+fn code_that_cannot_be_written_ends_with_2() {
+    let source = "[numthreads(1, 1, 1)] void main() {}";
+    let dir = folder("unwritten", &[("a.slang", source)]);
+    let done = slagc(&dir, &["a.slang", "-target", "metal", "-o", "none/a.metal"]);
+    assert_eq!(done.code, 2);
+    assert!(done.err.contains("error[E00004]"), "{}", done.err);
+}
+
 #[test]
 fn a_capability_does_not_raise_the_version_that_the_profile_names() {
     let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";

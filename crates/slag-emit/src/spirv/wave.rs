@@ -130,7 +130,7 @@ impl Body<'_, '_> {
                 return self.op(op, t, &[scope, how, v[0]]);
             };
             let how = if second.width() == Some(4) {
-                self.e.capability(GroupNonUniformPartitionedEXT);
+                self.e.partitions();
                 match part {
                     Part::All => group_operation::PartitionedReduceEXT,
                     Part::Before => group_operation::PartitionedExclusiveScanEXT,
@@ -208,7 +208,7 @@ impl Body<'_, '_> {
                 self.op(op::GroupNonUniformRotateKHR, t, &words)
             }
             Wave::Match => {
-                self.e.capability(GroupNonUniformPartitionedEXT);
+                self.e.partitions();
                 let r = self.op(op::GroupNonUniformPartitionEXT, mask, &[v[0]]);
                 self.convert(r, mask, t)
             }

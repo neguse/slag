@@ -30,6 +30,7 @@ mod legalize;
 pub mod literals;
 pub mod matrices;
 pub mod memory;
+pub mod narrow;
 pub mod neighbours;
 mod numbers;
 pub mod obfuscate;

@@ -219,9 +219,9 @@ float at_0[2];
 
 void main()
 {
-    float at_1[2] = at_0;
+    float _S1 = at_0[1];
     payload_0.count_0 = 3U;
-    payload_0.said_0.seen_0 = payload_0.said_0.left_0 * at_1[1];
+    payload_0.said_0.seen_0 = payload_0.said_0.left_0 * _S1;
 }
 
 #version 460
