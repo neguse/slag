@@ -151,16 +151,16 @@ extension OF(__BuiltinArithmeticType) MATRIX : IArithmetic
         default: return __wholeneg(this);
         }
     }
-    This mod(This other) { EACH(this[i] % other[i]) }
-    bool equals(This other)
+    COUNTED This mod(This other) { EACH(this[i] % other[i]) }
+    COUNTED bool equals(This other)
     {
         for (int i = 0; i < getCount(); ++i)
             if (this[i] != other[i])
                 return false;
         return true;
     }
-    bool lessThan(This other) { BEFORE(false, this[i], other[i]) }
-    bool lessThanOrEquals(This other) { BEFORE(true, this[i], other[i]) }
+    COUNTED bool lessThan(This other) { BEFORE(false, this[i], other[i]) }
+    COUNTED bool lessThanOrEquals(This other) { BEFORE(true, this[i], other[i]) }
 }
 
 // No target calculates with these numbers, whose range is that of a `float`.

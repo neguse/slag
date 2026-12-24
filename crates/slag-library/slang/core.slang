@@ -307,7 +307,7 @@ extension<E : __EnumType> E
 [__magic("array")]
 struct Array<T, let N : int> : IRWArray<T>
 {
-    int getCount() { return N; }
+    [ForceInline] int getCount() { return N; }
     __subscript(int index) -> T
     {
         [Differentiable] get { return this[index]; }
@@ -319,7 +319,7 @@ struct Array<T, let N : int> : IRWArray<T>
 struct vector<T = float, let N : int = 4> : IRWArray<T>
 {
     typealias Element = T;
-    int getCount() { return N; }
+    [ForceInline] int getCount() { return N; }
     __subscript(int index) -> T
     {
         [Differentiable] get { return this[index]; }
@@ -338,7 +338,7 @@ enum MatrixLayoutMode : int
 [__magic("matrix")]
 struct matrix<T = float, let R : int = 4, let C : int = 4, let L : MatrixLayoutMode = MatrixLayoutMode.Unknown> : IRWArray<vector<T, C>>
 {
-    int getCount() { return R; }
+    [ForceInline] int getCount() { return R; }
     __subscript(int index) -> vector<T, C>
     {
         [Differentiable] get { return this[index]; }

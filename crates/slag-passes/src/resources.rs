@@ -1645,23 +1645,6 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             self.foreign(c, id, &code);
             return true;
         }
-        if i.op == Op::CoopMatMap {
-            self.s.diags.push(
-                Diag::error(
-                    51701,
-                    Span::at(i.loc, 1),
-                    "the function that `MapElement` calls for each number cannot take a resource along",
-                )
-                .here("something among the values of this function is or holds a resource")
-                .help("read what the function needs from the resource before the call, and use that value in the function"),
-            );
-            self.failed = true;
-            if let Some(v) = i.results.first() {
-                let ty = self.ty(src.values[v]);
-                c.map(v, Facts::<Mono>::undef(self.t, ty));
-            }
-            return true;
-        }
         let Some(first) = args.first() else {
             // A variable with resources in it.
             if !self.variable_for_text(src, id) {

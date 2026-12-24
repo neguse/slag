@@ -4,7 +4,7 @@
 //! Which matrices and instructions a language takes is known only here, where all types are.
 
 use crate::values::place_of;
-use slag_base::{Diag, Diags, Span, text};
+use slag_base::{Diag, Diags, Set, Span, text};
 use slag_ir::*;
 
 /// The only number of rows and columns that MSL has.
@@ -20,11 +20,13 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
     if !platform.has_coop_mat() {
         return;
     }
+    let mut wrong: Set<TypeId> = Set::new();
     for (t, ty) in m.types.iter() {
-        if let Some(place) = place_of(m, &|x| x == t) {
-            wrong_type(ty, platform, place)
-                .into_iter()
-                .for_each(|d| diags.push(d));
+        if let Some(place) = place_of(m, &|x| x == t)
+            && let Some(d) = wrong_type(ty, platform, place)
+        {
+            diags.push(d);
+            wrong.insert(t);
         }
     }
     let lang = platform.lang;
@@ -33,8 +35,10 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
         for i in b.walk() {
             let (inst, args) = (&b.insts[i], b.args(i));
             let given = args.iter().filter_map(|a| a.as_value());
-            let mut types = inst.results.iter().chain(given).map(|v| b.values[v]);
-            if !types.any(is_matrix) {
+            let types = inst.results.iter().chain(given).map(|v| b.values[v]);
+            let mut matrices = types.filter(|&t| is_matrix(t)).peekable();
+            // What the shader does with a matrix that does not exist is no mistake of its own.
+            if matrices.peek().is_none() || matrices.any(|t| wrong.contains(&t)) {
                 continue;
             }
             let place = Span::at(inst.loc, 1);
@@ -49,6 +53,14 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
                 diags.push(d.help(
                     "leave the saturation out, or add with a wider type and limit the numbers afterwards",
                 ));
+                continue;
+            }
+            if matches!(inst.op, Op::ByteLoad | Op::ByteStore) {
+                let what = "memory with a cooperative matrix or a tensor in it";
+                diags.push(
+                    Diag::unsupported(place, what)
+                        .help("use 'Load' and 'Store' of the matrix, which move its numbers"),
+                );
                 continue;
             }
             let first = args.first().and_then(|a| a.as_value());
@@ -103,12 +115,37 @@ fn wrong_type(t: Type, platform: &Platform, place: Span) -> Option<Diag> {
             )
             .help("use 'MemoryScope.Subgroup'"),
         ),
-        Lang::Hlsl | Lang::Dxil if !matches!(scope, Scope::Subgroup | Scope::Workgroup) => {
+        // Vulkan has the scopes of SPIR-V, but only two of them for matrices.
+        Lang::Spirv if !matches!(scope, Scope::Subgroup | Scope::Workgroup) => {
             Some(Diag::unsupported(
                 place,
-                "a cooperative matrix for HLSL that belongs neither to a subgroup nor to a workgroup",
+                "a cooperative matrix for Vulkan that belongs neither to a subgroup nor to a workgroup",
             ))
         }
+        Lang::Hlsl | Lang::Dxil if scalar == Scalar::BFloat16 => Some(
+            Diag::error(
+                55208,
+                place,
+                text!("HLSL has no cooperative matrix of '{}'", scalar.name()),
+            )
+            .help("use 'half' or 'float'"),
+        ),
+        Lang::Hlsl | Lang::Dxil => match scope {
+            Scope::Subgroup | Scope::Workgroup => None,
+            // HLSL has such matrices, but nothing that sets or reads their numbers.
+            Scope::Invocation => Some(Diag::unsupported(
+                place,
+                "a cooperative matrix for HLSL that belongs to one thread",
+            )),
+            _ => Some(
+                Diag::error(
+                    55209,
+                    place,
+                    "HLSL has no cooperative matrix that belongs to more than a workgroup",
+                )
+                .help("use 'MemoryScope.Subgroup' or 'MemoryScope.Workgroup'"),
+            ),
+        },
         _ => None,
     }
 }

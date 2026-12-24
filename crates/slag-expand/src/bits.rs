@@ -500,7 +500,7 @@ impl Expansion {
     pub(crate) fn extent_inside(&self, t: TypeId) -> Option<(u64, u64)> {
         self.extent_with(t, &inside, &mut Sizes::new())
     }
-    fn holds_handle(&self, t: TypeId) -> bool {
+    pub(crate) fn holds_handle(&self, t: TypeId) -> bool {
         contains(&self.module.types, &self.module.structs, t, is_handle)
     }
     /// The types of the resources inside of a value, in their order. Stops after [`MAX_LEAVES`].

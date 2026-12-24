@@ -1,0 +1,16 @@
+error[E41014]: a value of type 'Together' cannot be put into a value of an interface, because it contains something that has no bits
+ --> coop_in_interfaces.slang:7:8
+  |
+7 | struct Together : Weights { CoopVec<float, 4> v; float first() { return v[0]; } }
+  |        ^^^^^^^^
+  |
+help: a cooperative vector or matrix can only be inside of it when this is the only type that values of the interface have
+
+error[E41014]: a value of type 'Spread' cannot be put into a value of an interface, because it contains something that has no bits
+ --> coop_in_interfaces.slang:8:8
+  |
+8 | struct Spread : Weights
+  |        ^^^^^^
+  |
+help: a cooperative vector or matrix can only be inside of it when this is the only type that values of the interface have
+

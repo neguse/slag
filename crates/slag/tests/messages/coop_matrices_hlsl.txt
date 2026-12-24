@@ -6,10 +6,34 @@ error[S0001]: slag does not support a product of cooperative matrices that keeps
    |
 help: leave the saturation out, or add with a wider type and limit the numbers afterwards
 
-error[S0001]: slag does not support a cooperative matrix for HLSL that belongs neither to a subgroup nor to a workgroup yet
+error[S0001]: slag does not support a cooperative matrix for HLSL that belongs to one thread yet
   --> coop_matrices_hlsl.slang:15:97
    |
 15 |     let alone = CoopMat<float, MemoryScope.Invocation, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1);
    |                                                                                                 ^
    |
+
+error[E55209]: HLSL has no cooperative matrix that belongs to more than a workgroup
+  --> coop_matrices_hlsl.slang:24:91
+   |
+24 |     tile[0] = CoopMat<float, MemoryScope.Device, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1)[1];
+   |                                                                                           ^
+   |
+help: use 'MemoryScope.Subgroup' or 'MemoryScope.Workgroup'
+
+error[E55209]: HLSL has no cooperative matrix that belongs to more than a workgroup
+  --> coop_matrices_hlsl.slang:25:96
+   |
+25 |     tile[1] = CoopMat<float, MemoryScope.QueueFamily, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1)[1];
+   |                                                                                                ^
+   |
+help: use 'MemoryScope.Subgroup' or 'MemoryScope.Workgroup'
+
+error[E55208]: HLSL has no cooperative matrix of 'BFloat16'
+  --> coop_matrices_hlsl.slang:26:102
+   |
+26 |     tile[2] = float(CoopMat<BFloat16, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(BFloat16(1.0))[1]);
+   |                                                                                                      ^
+   |
+help: use 'half' or 'float'
 

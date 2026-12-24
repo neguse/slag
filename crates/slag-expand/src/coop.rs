@@ -1,13 +1,53 @@
 //! Cooperative matrices, tensors, and instructions that call a function for each number of a matrix.
 
+use crate::disputed::is_own;
 use crate::func::{Copying, Replace};
 use crate::types::MAX_COOP;
 use crate::{Expansion, Instance};
-use slag_base::{List, text};
+use slag_base::{Diag, List, Set, Span, text};
 use slag_ir::*;
 use slag_sema::{ParamKind, Res, World};
 
+/// A function that an instruction calls for each number of a matrix.
+pub(crate) struct Mapped {
+    func: FuncId,
+    /// The types of the values that the instruction has, among them those that it gives the function each time.
+    given: List<TypeId>,
+    at: Span,
+}
+
 impl Expansion {
+    /// Reports the functions that take a resource along, which SPIR-V has no way to give them.
+    pub(crate) fn report_mapped(&mut self, w: &mut World) {
+        for m in core::mem::take(&mut self.mapped) {
+            if !m.given.iter().any(|&t| self.holds_handle(t)) {
+                continue;
+            }
+            w.report_once(
+                Diag::error(
+                    51701,
+                    self.first_own(w, m.func).unwrap_or(m.at),
+                    "the function that `MapElement` calls for each number cannot take a resource along",
+                )
+                .here("something among the values of this function is or holds a resource")
+                .note(m.at, "it is given to `MapElement` here")
+                .help("read what the function needs from the resource before the call, and use that value in the function"),
+            );
+        }
+    }
+    /// Where the program has the function that one of the library calls.
+    fn first_own(&self, w: &World, mut f: FuncId) -> Option<Span> {
+        let mut seen = Set::new();
+        while seen.insert(f) {
+            let Func { span, body, .. } = &self.module.funcs[f];
+            if is_own(w, span.start) {
+                return Some(*span);
+            }
+            let calls = body.order.as_slice().iter().map(|&i| &body.insts[i]);
+            f = FuncId(calls.into_iter().find(|i| i.op == Op::Call)?.data);
+        }
+        None
+    }
     /// The type for the generic arguments of `CoopMat`.
     pub(crate) fn matrix_type(
         &mut self,
@@ -109,6 +149,11 @@ impl Replace<'_> {
             return;
         };
         let args = self.one_by_one(c, id, args);
+        if op == Op::CoopMatMap {
+            let given = args.iter().map(|&a| self.val_type(c, a)).collect();
+            let at = self.x.at;
+            self.x.mapped.push(Mapped { func: f, given, at });
+        }
         let new = c.out.emit(op, f.0, &args, &results);
         let given = c.src.insts[id].results;
         for (o, n) in given.iter().zip(c.out.results(new).iter()) {

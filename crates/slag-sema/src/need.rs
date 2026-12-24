@@ -899,9 +899,16 @@ impl World {
     fn note_decl(&mut self, d: Diag, s: Sym) -> Diag {
         let name = self.title(s);
         let (says, first) = self.requires_as_written(s);
-        // The library has no place that a user could change.
-        if self.has(s, flag::LIBRARY) {
-            return d.note(Span::NONE, text!("'{name}' of the core library has {says}"));
+        // What comes with slag has no place that a user could change.
+        if self.comes_with_compiler(s) {
+            let from = match self.has(s, flag::LIBRARY) {
+                true => Text::from("the core library"),
+                false => {
+                    let module = self.modules[self.module_of(s)].name;
+                    text!("the module '{}'", self.name(module))
+                }
+            };
+            return d.note(Span::NONE, text!("'{name}' of {from} has {says}"));
         }
         let d = d.note(self.syms[s].span, text!("'{name}' is declared here"));
         let d = match self.kind(s) {

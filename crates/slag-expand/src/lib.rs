@@ -168,6 +168,8 @@ pub struct Expansion {
     sites: sites::Sites,
     /// The types between which `bit_cast` was used. A use is a mistake when their sizes differ.
     uneven: Map<(TypeId, TypeId), Option<bits::Uneven>>,
+    /// The functions that instructions call for the numbers of a matrix, with what they get besides.
+    mapped: List<coop::Mapped>,
     /// The shifts and divisions of the program about which targets disagree.
     ///
     /// While functions are copied it has what they take from constants, each with the function.
@@ -223,6 +225,7 @@ impl Expansion {
             dynamic: dynamic::Dynamic::default(),
             sites: sites::Sites::default(),
             uneven: Map::new(),
+            mapped: List::new(),
             open_entry: None,
             disputed: List::new(),
             assertions: List::new(),
@@ -247,6 +250,7 @@ impl Expansion {
         w.settle(|w| self.describe_boxes(w))?;
         w.settle(|w| self.report_sites(w))?;
         self.report_uneven(w);
+        self.report_mapped(w);
         self.complete_entries();
         self.compute_starts();
         self.check_defaults(w);

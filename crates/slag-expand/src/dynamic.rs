@@ -1218,13 +1218,19 @@ impl Expansion {
             return Ok(size);
         }
         let name = w.show(t);
+        let is_shared = self.holds_cooperative(ty);
+        let what = match is_shared {
+            true => "a cooperative vector or matrix",
+            false => "a resource or sampler",
+        };
         let d = Diag::error(
             41014,
             at.unwrap_or(self.at),
             text!("a value of type '{name}' cannot be put into a value of an interface, because it contains something that has no bits"),
         )
-        .help("a resource or sampler can only be inside of it when this is the only type that values of the interface have");
+        .help(text!("{what} can only be inside of it when this is the only type that values of the interface have"));
         if let Some((size, _)) = self.extent_inside(ty)
+            && !is_shared
             && !w.is_unique(t)?
             && !w.holds_com(t)?
         {
@@ -1237,7 +1243,14 @@ impl Expansion {
     }
     /// Whether a value is nothing more than its bits, so that a copy of them is a copy of the value.
     fn has_bits(&self, w: &mut World, t: TermId, ty: TypeId) -> Res<bool> {
-        Ok(self.extent(ty).is_some() && !w.is_unique(t)? && !w.holds_com(t)?)
+        let has_size = self.extent(ty).is_some() && !self.holds_cooperative(ty);
+        Ok(has_size && !w.is_unique(t)? && !w.holds_com(t)?)
+    }
+    /// Whether something in a type belongs to several threads, which only the device can take apart.
+    fn holds_cooperative(&self, ty: TypeId) -> bool {
+        contains(&self.module.types, &self.module.structs, ty, |t| {
+            matches!(t, Type::CoopVec { .. } | Type::CoopMat { .. })
+        })
     }
     fn report_size(&mut self, w: &mut World, t: TermId, own: u64, given: u64) {
         let at = w.head(t).map(|(s, _)| w.syms[s].span);

@@ -1,0 +1,8 @@
+error[S0001]: slag does not support memory with a cooperative matrix or a tensor in it yet
+  --> coop_matrices_in_bytes.slang:11:16
+   |
+11 |     bytes.Store(0, sum);
+   |                ^
+   |
+help: use 'Load' and 'Store' of the matrix, which move its numbers
+

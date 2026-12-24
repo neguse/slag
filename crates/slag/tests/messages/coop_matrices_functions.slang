@@ -20,3 +20,12 @@ void functions(uint3 id : SV_GroupThreadID)
     let mapped = Sum<4, 4>(1).MapElement(f);
     mapped.Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 4);
 }
+
+[shader("compute")]
+[numthreads(32, 1, 1)]
+void lambdas(uint3 id : SV_GroupThreadID)
+{
+    let from = numbers;
+    let mapped = Sum<4, 4>(1).MapElement((uint row, uint column, float x) => x + from[column]);
+    mapped.Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 4);
+}

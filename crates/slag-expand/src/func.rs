@@ -964,7 +964,7 @@ impl Expansion {
             return Ok(None);
         }
         // A message about the library has to say where the program uses it.
-        let caller = w.has(sym, flag::LIBRARY).then_some(self.at);
+        let caller = w.comes_with_compiler(sym).then_some(self.at);
         let mut r = Replace::new(self, w, args);
         r.outside = caller;
         r.calculates = !i.consts.is_empty();

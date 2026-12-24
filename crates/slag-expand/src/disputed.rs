@@ -4,8 +4,8 @@ use crate::Expansion;
 use slag_base::{Diag, List, Loc, Set, Text, text};
 use slag_ir::*;
 use slag_lower::known::{Numbers, disputed};
+use slag_sema::World;
 use slag_sema::disputed::Disputed;
-use slag_sema::{World, flag};
 
 struct Finished<'a> {
     types: &'a Types,
@@ -55,13 +55,13 @@ impl Expansion {
         let Term::Ref { sym, args } = w.terms.get(owner) else {
             return None;
         };
-        let is_users = args != ListId::EMPTY && !w.has(sym, flag::LIBRARY);
+        let is_users = args != ListId::EMPTY && !w.comes_with_compiler(sym);
         is_users.then(|| text!("this is so in `{}`", w.show(owner)))
     }
     /// Remembers a constant that the program uses and that targets do not agree on.
     pub(crate) fn note_disputed(&mut self, w: &World, t: TermId) {
         let is_library = |t| match w.terms.get(t) {
-            Term::Ref { sym, .. } => w.has(sym, flag::LIBRARY),
+            Term::Ref { sym, .. } => w.comes_with_compiler(sym),
             _ => false,
         };
         // What the library calculates is not for the user to change.
@@ -108,9 +108,13 @@ impl Expansion {
 
 /// Whether the user wrote the operator. An instruction that the compiler adds has the place of something else.
 fn is_written(w: &World, at: Loc) -> bool {
+    let text = w.sources.text(w.sources.token(at));
+    is_own(w, at) && (text == "operator" || text.starts_with(['<', '>', '/', '%']))
+}
+
+/// Whether a place is in the program, and not in the library.
+pub(crate) fn is_own(w: &World, at: Loc) -> bool {
     let sources = &w.sources;
-    let is_own = |id| !sources.get(id).is_library;
-    let text = sources.text(sources.token(at));
-    sources.find(sources.spelling(at)).is_some_and(is_own)
-        && (text == "operator" || text.starts_with(['<', '>', '/', '%']))
+    let file = sources.find(sources.spelling(at));
+    file.is_some_and(|id| !sources.get(id).is_library)
 }

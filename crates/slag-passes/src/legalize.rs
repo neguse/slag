@@ -114,7 +114,11 @@ pub fn legalize(
     orders::settle(&mut m, &order, platform, diags)?;
     atomics::check(&m, order.iter().copied(), diags);
     sampling::check(&mut m, &order, platform, diags);
+    let sound = diags.errors();
     matrices::check(&m, &order, platform, diags);
+    if diags.errors() != sound {
+        return None;
+    }
 
     let set = layouts.bindless_set;
     descriptors::declare_heaps(&mut m, &order, platform, set, names, diags)?;

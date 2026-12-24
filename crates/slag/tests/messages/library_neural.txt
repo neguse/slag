@@ -1,0 +1,23 @@
+error[E36107]: 'memory' cannot run in the 'compute' stage for the target 'wgsl'
+  --> library_neural.slang:14:6
+   |
+14 | void memory(uint id : SV_GroupIndex)
+   |      ^^^^^^
+   |
+note: 'linearTransform' is used here
+  --> library_neural.slang:16:25
+   |
+16 |     let y = Waves(1.0f).linearTransform<Address, LinearLayout, Waves>(Address(weights));
+   |                         ---------------
+   |
+note: 'linearTransform' of the module 'slang/neural' has '[require(cuda_metal_spirv)]'
+note: only for wgsl
+
+error[E41400]: this static assertion does not hold: 'ShMemSize' of 'WaveTangledVector' has too few bytes for this type of numbers and these waves
+  --> library_neural.slang:16:70
+   |
+16 |     let y = Waves(1.0f).linearTransform<Address, LinearLayout, Waves>(Address(weights));
+   |                                                                      ^
+   |
+note: only for spirv
+

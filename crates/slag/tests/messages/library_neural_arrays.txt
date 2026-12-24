@@ -1,0 +1,7 @@
+error[E41400]: this static assertion does not hold: an array needs a number for each place of the vector
+  --> library_neural_arrays.slang:13:40
+   |
+13 |     numbers[1] = InlineVector<float, 4>(few)[0];
+   |                                        ^
+   |
+

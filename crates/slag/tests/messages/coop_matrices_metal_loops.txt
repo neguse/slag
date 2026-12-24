@@ -1,0 +1,14 @@
+error[E36107]: 'comparisons' cannot run in the 'compute' stage for the target 'metal'
+ --> coop_matrices_metal_loops.slang:9:6
+  |
+9 | void comparisons()
+  |      ^^^^^^^^^^^
+  |
+note: 'equals' is used here
+  --> coop_matrices_metal_loops.slang:12:22
+   |
+12 |     numbers[0] = sum.equals(sum) ? 1 : 0;
+   |                      ------
+   |
+note: 'equals' of the core library has '[require(cuda_hlsl_spirv, cooperative_matrix)]'
+
