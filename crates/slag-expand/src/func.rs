@@ -3,7 +3,7 @@
 use crate::bits::Order;
 use crate::known::Known;
 use crate::packs::Element;
-use crate::pointers::is_seen_by_others;
+use crate::pointers::has_to_stay;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Name, Set, Span, Stop, Text, text};
 use slag_ir::spirv::Block;
@@ -947,9 +947,8 @@ impl Expansion {
                 name: p.name,
                 mode: match p.pass {
                     Pass::In => Mode::In,
-                    Pass::Out if !is_seen_by_others(r.x.module.types.get(ty)) => Mode::Out,
-                    Pass::InOut if !is_seen_by_others(r.x.module.types.get(ty)) => Mode::InOut,
-                    // Nothing may copy a place in such memory.
+                    Pass::Out if !has_to_stay(r.x.module.types.get(ty)) => Mode::Out,
+                    Pass::InOut if !has_to_stay(r.x.module.types.get(ty)) => Mode::InOut,
                     _ => Mode::Ref,
                 },
                 ..Param::default()

@@ -1431,7 +1431,7 @@ impl Lower<'_> {
         // The other accessor may have asked for the address.
         if this == Some(Pass::In)
             && let Some(a) = args.first_mut()
-            && let Some(t) = self.behind_address(*a, self.w.sig_table[sig].this_type)
+            && let Some(t) = self.behind_address(*a, self.w.sig_table[sig].this_type)?
         {
             *a = self.b.val(Op::Load, 0, &[*a], t);
         }
@@ -1448,12 +1448,22 @@ impl Lower<'_> {
         })
     }
     /// The type of what an address belongs to. `None` for a value of type `of`, which can be a pointer itself.
-    fn behind_address(&self, v: Val, of: TermId) -> Option<TermId> {
-        let ty = self.b.ty(v.as_value()?);
-        match self.w.terms.get(ty) {
+    fn behind_address(&mut self, v: Val, of: TermId) -> Res<Option<TermId>> {
+        let Some(v) = v.as_value() else {
+            // A global variable is a constant that stands for its address.
+            return match v.as_const().map(|t| self.w.terms.get(t)) {
+                Some(Term::Ref { sym, args }) if self.w.syms[sym].kind == Kind::Global => {
+                    let ty = self.w.type_of(sym)?;
+                    Ok(Some(self.w.fill(ty, args)?))
+                }
+                _ => Ok(None),
+            };
+        };
+        let ty = self.b.ty(v);
+        Ok(match self.w.terms.get(ty) {
             Term::Mode { ty, .. } => Some(ty),
             _ => (self.w.pointee(ty)).filter(|_| !self.w.same_type(ty, of)),
-        }
+        })
     }
     /// Follows the steps of a place by address as far as addresses go. Gives the address, its type and the number of steps.
     fn walk(&mut self, a: Val, p: &Place) -> (Val, TermId, usize) {

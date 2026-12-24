@@ -22,6 +22,17 @@ pub(crate) fn is_seen_by_others(address: Type) -> bool {
     )
 }
 
+/// Whether a function has to work on the place itself that an address leads to, not on a copy.
+///
+/// A copy is a local variable, and the body of a function that got a `static` variable has the addresses of that other memory.
+pub(crate) fn has_to_stay(address: Type) -> bool {
+    let space = match address {
+        Type::Ptr { space, .. } => space,
+        _ => return false,
+    };
+    space == Space::Private || is_seen_by_others(address)
+}
+
 impl Expansion {
     /// Whether the program runs on a CPU, where the memory of a function has an address like any other.
     pub(crate) fn is_for_cpu(&mut self) -> bool {
