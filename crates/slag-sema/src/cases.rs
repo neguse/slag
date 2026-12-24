@@ -30,11 +30,14 @@ impl World {
     pub(crate) fn implicit_case(&mut self, s: Sym, tag: TermId) -> Res<Option<u64>> {
         let data = self.syms[s];
         let is_flags = self.is_flags(data.parent);
-        let mut all = self.children_of(data.parent).iter().copied();
-        let before =
-            all.find(|&c| self.kind(c) == Kind::Case && self.syms[c].index + 1 == data.index);
-        let Some(before) = before else {
+        let Some(earlier) = data.index.checked_sub(1) else {
             return Ok(Some(is_flags as u64));
+        };
+        // A case never stands before its own number, so the search does not grow with the enum.
+        let mut all = self.children_of(data.parent).iter().skip(earlier as usize);
+        let is_before = |&&c: &&Sym| self.kind(c) == Kind::Case && self.syms[c].index == earlier;
+        let Some(&before) = all.find(is_before) else {
+            return Ok(None);
         };
         let known = self.value_of(before)?.and_then(|v| self.terms.as_int(v));
         let (Some(value), Some(tag)) = (known, tag.as_scalar()) else {

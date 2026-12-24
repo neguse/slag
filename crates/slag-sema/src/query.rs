@@ -974,6 +974,8 @@ impl World {
             .children_of(e)
             .iter()
             .copied()
+            // Bases are declared before members, of which there can be many.
+            .take_while(|&b| self.kind(b) != Kind::Case)
             .find(|&b| self.kind(b) == Kind::Base && self.syms[b].index == 0);
         if let Some(b) = first {
             let t = self.type_of(b)?;

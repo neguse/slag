@@ -1182,11 +1182,12 @@ impl World {
             }
         }
         let index = match kind {
-            Kind::Field | Kind::Case => self
-                .children_of(parent)
-                .iter()
-                .filter(|&&c| self.kind(c) == kind)
-                .count() as u32,
+            Kind::Field | Kind::Case => {
+                // The one before is near the end, so this does not grow with the type.
+                let mut others = self.children_of(parent).iter().rev();
+                let before = others.find(|&&c| self.kind(c) == kind);
+                before.map_or(0, |&c| self.syms[c].index + 1)
+            }
             _ => 0,
         };
         let s = self.add_sym(SymData {
