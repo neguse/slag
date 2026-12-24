@@ -28,8 +28,7 @@ docs/generated/tests/conformance/basics-memory-model-special-topics/memory-alias
   47 MTL: {{(int +device(.*) +bufA_([0-9]+);)|(int +device\* +bufA_([0-9]+) +\[\[buffer\()}}
   48 MTL: {{(int +device(.*) +bufB_([0-9]+);)|(int +device\* +bufB_([0-9]+) +\[\[buffer\()}}
 docs/generated/tests/conformance/declarations/var-let-assign-rejected.slang 6e88e4f15d30
-  24-26 CHECK-DAG: error[E30011]
-  24-26 CHECK-DAG: --> {{.*}}var-let-assign-rejected.slang:21:
+  24-26 CHECK-DAG: error[E30011]{{:.*[[:space:]]+}}--> {{.*}}var-let-assign-rejected.slang:21:
 docs/generated/tests/conformance/expressions-operator-precedence/mul-over-add-hlsl-emit.slang 878c44aa0119
   50 METAL: {{((= +\*\(outputBuffer[A-Za-z0-9_]*\+.*\) +\+ +\*\(outputBuffer[A-Za-z0-9_]*\+.*\) +\* +\*\(outputBuffer[A-Za-z0-9_]*\+.*\);))|(outputBuffer_([0-9]+)\[(int\(0\)|0L?)\] +\+ +outputBuffer_([0-9]+)\[(int\(1\)|1L?)\] +\* +outputBuffer_([0-9]+)\[(int\(2\)|2L?)\];)}}
 docs/generated/tests/conformance/statements/for-init-scope-functional.slang f9b0c0ead30d
@@ -42,11 +41,9 @@ docs/generated/tests/conformance/statements/for-init-scope-functional.slang f9b0
   56-63 WGSL: {{.*(< i32\(5\)|>= i32\(5\))}}
   56-63 WGSL: break;
 docs/generated/tests/conformance/types-struct/struct-constructor-no-const-member.slang 73a6ff403b2f
-  32-34 CHECK-DAG: error[E30011]
-  32-34 CHECK-DAG: --> {{.*}}struct-constructor-no-const-member.slang:24:
+  32-34 CHECK-DAG: error[E30011]{{:.*[[:space:]]+}}--> {{.*}}struct-constructor-no-const-member.slang:24:
 docs/generated/tests/conformance/types-struct/struct-mutating-rejected-without-attribute.slang 75e9bf1fb5f7
-  32-34 CHECK-DAG: error[E30011]
-  32-34 CHECK-DAG: --> {{.*}}struct-mutating-rejected-without-attribute.slang:23:
+  32-34 CHECK-DAG: error[E30011]{{:.*[[:space:]]+}}--> {{.*}}struct-mutating-rejected-without-attribute.slang:23:
 docs/generated/tests/conformance/types-vector-and-matrix/matrix-elem-access.slang 52d5bb74678f
   70 HLSL-DAG: {{(m_0\[r_([0-9]+)\]\[(int\(2\)|2L?)\])|(\[r_([0-9]+)\]\.z)}}
   71 HLSL-DAG: {{(m_0\[(int\(0\)|0L?)\]\.yx)|(outputBuffer_([0-9]+)\[(int\(6\)|6L?)\] += +(int\(2\)|2L?);)}}
@@ -238,18 +235,15 @@ docs/generated/tests/design/cross-cutting/diagnostics/many-undefined-identifiers
   39 CHECK: error[E30015]
   39 CHECK-NEXT: --> {{.*}}many-undefined-identifiers-stress.slang:29:
 docs/generated/tests/design/cross-cutting/diagnostics/shared-code-umbrella-39999.slang 9807baa86b72
-  35 CHECK-DAG: error[E39999]
-  35 CHECK-DAG: --> {{.*}}shared-code-umbrella-39999.slang:32:
-  36 CHECK-DAG: error[E39999]
-  36 CHECK-DAG: --> {{.*}}shared-code-umbrella-39999.slang:32:
+  35 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}shared-code-umbrella-39999.slang:32:
+  36 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}shared-code-umbrella-39999.slang:32:
 docs/generated/tests/design/cross-cutting/diagnostics/source-location-file-line-format.slang 4cc5d85e9ad3
   25-26 CHECK: error[E30015]
   25-26 CHECK-NEXT: --> {{.*}}source-location-file-line-format.slang:22:
 docs/generated/tests/design/cross-cutting/diagnostics/token-paste-location-rendered.slang ebc85c484f32
   30-32 CHECK: error[E30015]
 docs/generated/tests/design/cross-cutting/diagnostics/variadic-note-per-overload-candidate.slang 0cb7fee0568b
-  31 CHECK-DAG: error[E39999]
-  31 CHECK-DAG: --> {{.*}}variadic-note-per-overload-candidate.slang:28:
+  31 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}variadic-note-per-overload-candidate.slang:28:
 docs/generated/tests/design/cross-cutting/diagnostics/warnings-disable-unknown-id-ignored.slang c2690bf3a598
   30-31 CHECK: warning[E41024]
   30-31 CHECK-NEXT: --> {{.*}}warnings-disable-unknown-id-ignored.slang:25:
@@ -341,19 +335,15 @@ docs/generated/tests/design/pipeline/overview/ast-to-ir-lowers-loop.slang 7826dd
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/boundary-rwstructuredbuffer-index-zero-emission.slang d9703362afa2
   37 METAL: {{(outBuf_([0-9]+)\+(int\(0\)|0L?))|(outBuf_([0-9]+)\[(int\(0\)|0L?)\])}}
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/decl-let-immutable-rejected.slang 913e83605ac7
-  22-24 CHECK-DAG: error[E30011]
-  22-24 CHECK-DAG: --> {{.*}}decl-let-immutable-rejected.slang:21:
+  22-24 CHECK-DAG: error[E30011]{{:.*[[:space:]]+}}--> {{.*}}decl-let-immutable-rejected.slang:21:
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/modifier-borrow-constref-spellings.slang 2e6b09b94e48
   23 CHECK_METAL: {{(inc_0\(&a_0, +&a_0, +&kernelContext_1\))|(inc_([0-9]+)\(&a_([0-9]+), +&a_([0-9]+), +outBuf_([0-9]+)\))}}
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/negative-int-as-identifier-in-expr.slang 04b34241ecce
-  23-25 CHECK-DAG: error[E30060]
-  23-25 CHECK-DAG: --> {{.*}}negative-int-as-identifier-in-expr.slang:22:
+  23-25 CHECK-DAG: error[E30060]{{:.*[[:space:]]+}}--> {{.*}}negative-int-as-identifier-in-expr.slang:22:
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/negative-let-through-inout-argument.slang 5a9a31300140
-  25-27 CHECK-DAG: error[E30047]
-  25-27 CHECK-DAG: --> {{.*}}negative-let-through-inout-argument.slang:24:
+  25-27 CHECK-DAG: error[E30047]{{:.*[[:space:]]+}}--> {{.*}}negative-let-through-inout-argument.slang:24:
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/negative-resource-descriptor-heap-metal.slang 41ddc9111cbc
-  33-35 CHECK-DAG: error[E36107]
-  33-35 CHECK-DAG: --> {{.*}}negative-resource-descriptor-heap-metal.slang:26:
+  33-35 CHECK-DAG: error[E36107]{{:.*[[:space:]]+}}--> {{.*}}negative-resource-descriptor-heap-metal.slang:26:
 docs/generated/tests/design/target-pipelines/hlsl/bitcast-lowered-to-asuint-asfloat.slang b308f7363930
   33 CHECK-DAG: {{(= +asuint\(inBuf_([0-9]+)\.Load\()|(= +asuint\(inBuf_([0-9]+)\[tid_([0-9]+)\.x\]\);)}}
   34 CHECK-DAG: {{(= +asuint\(asfloat\(tid_([0-9]+)\.y\)\);)|(= +tid_([0-9]+)\.y;)}}
@@ -428,8 +418,6 @@ docs/generated/tests/design/target-pipelines/spirv/sv-vertex-id-rebased-to-base-
   30 CHECK: OpISub %{{u?}}int
 docs/generated/tests/design/target-pipelines/spirv/uint16-storage-buffer-16bit-capability.slang d878fe8bbc12
   28 CHECK-DAG: {{(OpCapability +UniformAndStorageBuffer16BitAccess)|(OpCapability +StorageBuffer16BitAccess)}}
-docs/generated/tests/design/target-pipelines/spirv/widen-narrow-access-chain-index.slang 0500e0b6c569
-  29 CHECK: OpUConvert %{{uint|ushort}} %{{[A-Za-z0-9_]+}}
 docs/generated/tests/design/target-pipelines/wgsl/bool-switch-becomes-integer-switch.slang b04605cd5fc3
   37 CHECK: {{(switch\(select\(i32\((int\(0\)|0L?)\), +i32\((int\(1\)|1L?)\))|(switch\(i32\(\(tid_0\.x +> +u32\((int\(0\)|0L?)\)\)\)\))}}
 docs/generated/tests/design/target-pipelines/wgsl/bool-to-int-cast-uses-select.slang fe54cf7ce720
@@ -839,37 +827,24 @@ tests/language-feature/descriptor-handle/desc-heap-direct-index.slang 0ad4032fbe
 tests/language-feature/descriptor-handle/desc-heap-nonuniform-spirv.slang 2683f05f998d
   65 SPVNONCONST-DAG: %[[IDX:[a-zA-Z0-9_]+]] = {{(OpCompositeExtract|OpCopyObject)}} %uint %{{.*}}NonUniform
 tests/language-feature/dynamic-dispatch/assoc-type-dynamic-dispatch.slang 509da07fc206
-  70 REPORT-DAG: note[E50102]
-  70 REPORT-DAG: --> {{.*}}assoc-type-dynamic-dispatch.slang:105:
-  80 REPORT-DAG: note[E50102]
-  80 REPORT-DAG: --> {{.*}}assoc-type-dynamic-dispatch.slang:106:
+  70 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-dynamic-dispatch.slang:105:
+  80 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-dynamic-dispatch.slang:106:
 tests/language-feature/dynamic-dispatch/assoc-type-interface-type.slang 67afd9e77d16
-  64-65 REPORT-DAG: note[E50102]
-  64-65 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:63:
-  67-68 REPORT-DAG: note[E50102]
-  67-68 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:66:
-  74-75 REPORT-DAG: note[E50102]
-  74-75 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:73:
-  77-78 REPORT-DAG: note[E50102]
-  77-78 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:76:
-  84-85 REPORT-DAG: note[E50102]
-  84-85 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:83:
-  87-88 REPORT-DAG: note[E50102]
-  87-88 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:86:
-  94-95 REPORT-DAG: note[E50102]
-  94-95 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:93:
-  97-98 REPORT-DAG: note[E50102]
-  97-98 REPORT-DAG: --> {{.*}}assoc-type-interface-type.slang:96:
+  64-65 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:63:
+  67-68 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:66:
+  74-75 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:73:
+  77-78 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:76:
+  84-85 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:83:
+  87-88 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:86:
+  94-95 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:93:
+  97-98 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}assoc-type-interface-type.slang:96:
 tests/language-feature/dynamic-dispatch/assoc-types.slang 90339984ef23
   54 REPORT: note[E50102]
   54 REPORT-NEXT: --> {{.*}}assoc-types.slang:52:
 tests/language-feature/dynamic-dispatch/constantbuffer-interface-dispatch-report.slang b96993b44a94
-  45-46 REPORT-DAG: note[E50102]
-  45-46 REPORT-DAG: --> {{.*}}constantbuffer-interface-dispatch-report.slang:47:
-  49-50 REPORT-DAG: note[E50102]
-  49-50 REPORT-DAG: --> {{.*}}constantbuffer-interface-dispatch-report.slang:51:
-  53-54 REPORT-DAG: note[E50102]
-  53-54 REPORT-DAG: --> {{.*}}constantbuffer-interface-dispatch-report.slang:55:
+  45-46 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}constantbuffer-interface-dispatch-report.slang:47:
+  49-50 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}constantbuffer-interface-dispatch-report.slang:51:
+  53-54 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}constantbuffer-interface-dispatch-report.slang:55:
 tests/language-feature/dynamic-dispatch/dependent-assoc-types-1.slang b90efcdad075
   102 REPORT: note[E50102]
   102 REPORT-NEXT: --> {{.*}}dependent-assoc-types-1.slang:90:
@@ -877,10 +852,8 @@ tests/language-feature/dynamic-dispatch/dependent-assoc-types-2.slang 682bfff424
   139 REPORT: note[E50102]
   139 REPORT-NEXT: --> {{.*}}dependent-assoc-types-2.slang:126:
 tests/language-feature/dynamic-dispatch/derived-interface.slang 8d104b9d734d
-  76 REPORT-DAG: note[E50102]
-  76 REPORT-DAG: --> {{.*}}derived-interface.slang:75:
-  78 REPORT-DAG: note[E50102]
-  78 REPORT-DAG: --> {{.*}}derived-interface.slang:77:
+  76 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}derived-interface.slang:75:
+  78 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}derived-interface.slang:77:
 tests/language-feature/dynamic-dispatch/diagnose-circular-array.slang e565a02204c3
   20-23 CHECK: error[E41003]
   20-23 CHECK-NEXT: --> {{.*}}diagnose-circular-array.slang:24:
@@ -888,19 +861,13 @@ tests/language-feature/dynamic-dispatch/diagnose-circular-conformance.slang e9b5
   24-27 CHECK: error[E41003]
   24-27 CHECK-NEXT: --> {{.*}}diagnose-circular-conformance.slang:29:
 tests/language-feature/dynamic-dispatch/diagnose-circular-disconnected-sccs.slang 77b4758b2c42
-  39-42 CHECK-DAG: error[E41003]
-  39-42 CHECK-DAG: --> {{.*}}diagnose-circular-disconnected-sccs.slang:43:
-  49-52 CHECK-DAG: error[E41003]
-  49-52 CHECK-DAG: --> {{.*}}diagnose-circular-disconnected-sccs.slang:53:
-  59-62 CHECK-DAG: error[E41003]
-  59-62 CHECK-DAG: --> {{.*}}diagnose-circular-disconnected-sccs.slang:63:
-  69-72 CHECK-DAG: error[E41003]
-  69-72 CHECK-DAG: --> {{.*}}diagnose-circular-disconnected-sccs.slang:73:
+  39-42 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-disconnected-sccs.slang:43:
+  49-52 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-disconnected-sccs.slang:53:
+  59-62 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-disconnected-sccs.slang:63:
+  69-72 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-disconnected-sccs.slang:73:
 tests/language-feature/dynamic-dispatch/diagnose-circular-indirect.slang bd22d3e3d8ca
-  29 CHECK-DAG: error[E41003]
-  29 CHECK-DAG: --> {{.*}}diagnose-circular-indirect.slang:43:
-  30-42 CHECK-DAG: error[E41003]
-  30-42 CHECK-DAG: --> {{.*}}diagnose-circular-indirect.slang:33:
+  29 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-indirect.slang:43:
+  30-42 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-indirect.slang:33:
 tests/language-feature/dynamic-dispatch/diagnose-circular-mixed-impls.slang d46528437cc4
   28-31 CHECK: error[E41003]
   28-31 CHECK-NEXT: --> {{.*}}diagnose-circular-mixed-impls.slang:32:
@@ -914,32 +881,22 @@ tests/language-feature/dynamic-dispatch/diagnose-circular-optional.slang 14dfde9
   30-32 CHECK: error[E41003]
   30-32 CHECK-NEXT: --> {{.*}}diagnose-circular-optional.slang:33:
 tests/language-feature/dynamic-dispatch/diagnose-circular-three-way-cycle.slang acb700a4ac2e
-  33-36 CHECK-DAG: error[E41003]
-  33-36 CHECK-DAG: --> {{.*}}diagnose-circular-three-way-cycle.slang:37:
-  43-46 CHECK-DAG: error[E41003]
-  43-46 CHECK-DAG: --> {{.*}}diagnose-circular-three-way-cycle.slang:47:
-  53-56 CHECK-DAG: error[E41003]
-  53-56 CHECK-DAG: --> {{.*}}diagnose-circular-three-way-cycle.slang:57:
+  33-36 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-three-way-cycle.slang:37:
+  43-46 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-three-way-cycle.slang:47:
+  53-56 CHECK-DAG: error[E41003]{{:.*[[:space:]]+}}--> {{.*}}diagnose-circular-three-way-cycle.slang:57:
 tests/language-feature/dynamic-dispatch/dynamic-dispatch-params.slang 8195d208aa55
-  58 REPORT-DAG: note[E50102]
-  58 REPORT-DAG: --> {{.*}}dynamic-dispatch-params.slang:106:
-  59-61 REPORT-DAG: note[E50102]
-  59-61 REPORT-DAG: --> {{.*}}dynamic-dispatch-params.slang:57:
-  73 REPORT-DAG: note[E50102]
-  73 REPORT-DAG: --> {{.*}}dynamic-dispatch-params.slang:57:
-  74-76 REPORT-DAG: note[E50102]
-  74-76 REPORT-DAG: --> {{.*}}dynamic-dispatch-params.slang:72:
-  107-108 REPORT-DAG: note[E50102]
-  107-108 REPORT-DAG: --> {{.*}}dynamic-dispatch-params.slang:72:
+  58 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:106:
+  59-61 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:57:
+  73 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:57:
+  74-76 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:72:
+  107-108 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}dynamic-dispatch-params.slang:72:
 tests/language-feature/dynamic-dispatch/dynamic-func-dynamic-output-1.slang 18ca3d88b8fa
   54 REPORT: note[E50102]: {{.*}} 2 possible types: 
 tests/language-feature/dynamic-dispatch/dynamic-func-dynamic-output-2.slang 8735cfa058e5
   56 REPORT: note[E50102]: {{.*}} 2 possible types: 
 tests/language-feature/dynamic-dispatch/entry-point-interface-param.slang 35c57bb33f2d
-  57-58 REPORT-DAG: note[E50102]
-  57-58 REPORT-DAG: --> {{.*}}entry-point-interface-param.slang:59:
-  60-61 REPORT-DAG: note[E50102]
-  60-61 REPORT-DAG: --> {{.*}}entry-point-interface-param.slang:62:
+  57-58 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}entry-point-interface-param.slang:59:
+  60-61 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}entry-point-interface-param.slang:62:
 tests/language-feature/dynamic-dispatch/func-call-input-1.slang c6c5a4bd4c95
   39 REPORT: note[E50102]
   39 REPORT-NEXT: --> {{.*}}func-call-input-1.slang:38:
@@ -983,27 +940,22 @@ tests/language-feature/dynamic-dispatch/generic-method-dispatch.slang 8514132291
 tests/language-feature/dynamic-dispatch/generic-method-with-interface-arg.slang 09898e79788e
   31 REPORT-DAG: note[E50102]: {{(generated .* dispatch code.*|this call chooses between)}} 2 possible types:
 tests/language-feature/dynamic-dispatch/generic-struct-with-interface-field.slang 2aed8b67068e
-  42 REPORT-DAG: note[E50102]
-  42 REPORT-DAG: --> {{.*}}generic-struct-with-interface-field.slang:41:
-  50 REPORT-DAG: note[E50102]
-  50 REPORT-DAG: --> {{.*}}generic-struct-with-interface-field.slang:49:
+  42 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}generic-struct-with-interface-field.slang:41:
+  50 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}generic-struct-with-interface-field.slang:49:
 tests/language-feature/dynamic-dispatch/global-interface-param-compute.slang 1b84ba78d125
   74-79 REPORT: note[E50102]
   74-79 REPORT-NEXT: --> {{.*}}global-interface-param-compute.slang:75:
 tests/language-feature/dynamic-dispatch/global-interface-param-multi.slang 4e9060dd3cf3
-  64-65 REPORT-DAG: note[E50102]
-  64-65 REPORT-DAG: --> {{.*}}global-interface-param-multi.slang:66:
+  64-65 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}global-interface-param-multi.slang:66:
 tests/language-feature/dynamic-dispatch/global-interface-param.slang 218f67b8d197
-  65-66 REPORT-DAG: note[E50102]
-  65-66 REPORT-DAG: --> {{.*}}global-interface-param.slang:68:
+  65-66 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}global-interface-param.slang:68:
 tests/language-feature/dynamic-dispatch/impl-ptr-scalar-field.slang 067695c11159
   29 CHECK: {{OpBitcast|OpConvertUToPtr}} %_ptr_PhysicalStorageBuffer_float
 tests/language-feature/dynamic-dispatch/inout.slang 2586a1844db0
   61 REPORT: note[E50102]
   61 REPORT-NEXT: --> {{.*}}inout.slang:60:
 tests/language-feature/dynamic-dispatch/interface-ptr-in-impl.slang 2e0376ded6d5
-  80-81 DISPATCH-DAG: note[E50102]
-  80-81 DISPATCH-DAG: --> {{.*}}interface-ptr-in-impl.slang:79:
+  80-81 DISPATCH-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}interface-ptr-in-impl.slang:79:
 tests/language-feature/dynamic-dispatch/late-reached-interface-array-return.slang e22c2b1fea69
   131 HLSL-DAG: {{[^A-Za-z]}}Light_intersect_0({{(unpackAnyValue8_[0-9]+\(|_S[0-9]+, )}}
   132 HLSL-DAG: SurfaceLight_intersect_0({{(unpackAnyValue8_[0-9]+\(|_S[0-9]+, )}}
@@ -1035,53 +987,30 @@ tests/language-feature/dynamic-dispatch/missing-anyvaluesize-multiple-impls.slan
   106 REPORT: note[E50102]
   106 REPORT-NEXT: --> {{.*}}missing-anyvaluesize-multiple-impls.slang:105:
 tests/language-feature/dynamic-dispatch/nested-existential-dynamic-dispatch.slang 783212e04ea5
-  86 REPORT-DAG: note[E50102]
-  86 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:269:
-  87 REPORT-DAG: note[E50102]
-  87 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:85:
-  97 REPORT-DAG: note[E50102]
-  97 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:276:
-  98 REPORT-DAG: note[E50102]
-  98 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:96:
-  117 REPORT-DAG: note[E50102]
-  117 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:283:
-  118 REPORT-DAG: note[E50102]
-  118 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:115:
-  134 REPORT-DAG: note[E50102]
-  134 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:290:
-  135 REPORT-DAG: note[E50102]
-  135 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:130:
-  136 REPORT-DAG: note[E50102]
-  136 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:297:
-  137-153 REPORT-DAG: note[E50102]
-  137-153 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:127:
-  154-166 REPORT-DAG: note[E50102]
-  154-166 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:152:
-  167-185 REPORT-DAG: note[E50102]
-  167-185 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:165:
-  186-188 REPORT-DAG: note[E50102]
-  186-188 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:184:
-  198 REPORT-DAG: note[E50102]
-  198 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:152:
-  199-201 REPORT-DAG: note[E50102]
-  199-201 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:197:
-  218 REPORT-DAG: note[E50102]
-  218 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:165:
-  219-221 REPORT-DAG: note[E50102]
-  219-221 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:217:
-  231 REPORT-DAG: note[E50102]
-  231 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:184:
-  232-234 REPORT-DAG: note[E50102]
-  232-234 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:230:
-  270-278 REPORT-DAG: note[E50102]
-  270-278 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:197:
-  284-292 REPORT-DAG: note[E50102]
-  284-292 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:217:
-  298-299 REPORT-DAG: note[E50102]
-  298-299 REPORT-DAG: --> {{.*}}nested-existential-dynamic-dispatch.slang:230:
+  86 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:269:
+  87 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:85:
+  97 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:276:
+  98 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:96:
+  117 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:283:
+  118 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:115:
+  134 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:290:
+  135 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:130:
+  136 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:297:
+  137-153 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:127:
+  154-166 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:152:
+  167-185 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:165:
+  186-188 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:184:
+  198 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:152:
+  199-201 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:197:
+  218 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:165:
+  219-221 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:217:
+  231 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:184:
+  232-234 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:230:
+  270-278 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:197:
+  284-292 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:217:
+  298-299 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}nested-existential-dynamic-dispatch.slang:230:
 tests/language-feature/dynamic-dispatch/parameterblock-interface.slang db5b2ee1ae2b
-  59-60 REPORT-DAG: note[E50102]
-  59-60 REPORT-DAG: --> {{.*}}parameterblock-interface.slang:61:
+  59-60 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}parameterblock-interface.slang:61:
 tests/language-feature/dynamic-dispatch/ptr-interface-dispatch-report.slang dfc8cd72bcd8
   46 REPORT: note[E50102]
   46 REPORT-NEXT: --> {{.*}}ptr-interface-dispatch-report.slang:47:
@@ -1089,22 +1018,14 @@ tests/language-feature/dynamic-dispatch/simple.slang ac2407d5aa7e
   37 REPORT: note[E50102]
   37 REPORT-NEXT: --> {{.*}}simple.slang:36:
 tests/language-feature/dynamic-dispatch/special-members-dispatch.slang 6627949e689e
-  94-95 REPORT-DAG: note[E50102]
-  94-95 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:93:
-  100-101 REPORT-DAG: note[E50102]
-  100-101 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:99:
-  106-107 REPORT-DAG: note[E50102]
-  106-107 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:105:
-  112-113 REPORT-DAG: note[E50102]
-  112-113 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:111:
-  121-122 REPORT-DAG: note[E50102]
-  121-122 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:120:
-  127-128 REPORT-DAG: note[E50102]
-  127-128 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:126:
-  133-134 REPORT-DAG: note[E50102]
-  133-134 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:132:
-  139-140 REPORT-DAG: note[E50102]
-  139-140 REPORT-DAG: --> {{.*}}special-members-dispatch.slang:138:
+  94-95 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:93:
+  100-101 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:99:
+  106-107 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:105:
+  112-113 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:111:
+  121-122 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:120:
+  127-128 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:126:
+  133-134 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:132:
+  139-140 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}special-members-dispatch.slang:138:
 tests/language-feature/dynamic-dispatch/special-members-generic-subscript.slang 2f4748e08c2d
   56 REPORT-DAG: note{{.*}}: {{(generated .* dispatch code.*|this call chooses between)}} 2 possible types:
   64 REPORT-DAG: note{{.*}}: {{(generated .* dispatch code.*|this call chooses between)}} 2 possible types:
@@ -1113,10 +1034,8 @@ tests/language-feature/dynamic-dispatch/static-method-dispatch.slang 37cdec3ab7a
   39-51 REPORT: note[E50102]
   39-51 REPORT-NEXT: --> {{.*}}static-method-dispatch.slang:38:
 tests/language-feature/dynamic-dispatch/structuredbuffer-interface-dispatch-report.slang ddd0ab394699
-  33 REPORT-DAG: note[E50102]
-  33 REPORT-DAG: --> {{.*}}structuredbuffer-interface-dispatch-report.slang:34:
-  37 REPORT-DAG: note[E50102]
-  37 REPORT-DAG: --> {{.*}}structuredbuffer-interface-dispatch-report.slang:38:
+  33 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}structuredbuffer-interface-dispatch-report.slang:34:
+  37 REPORT-DAG: note[E50102]{{:.*[[:space:]]+}}--> {{.*}}structuredbuffer-interface-dispatch-report.slang:38:
 tests/language-feature/dynamic-dispatch/with-data.slang 179ff264860d
   40 REPORT: note[E50102]
   40 REPORT-NEXT: --> {{.*}}with-data.slang:39:
@@ -1136,10 +1055,8 @@ tests/language-feature/execution-model/varying-array-input.slang f9c36a0f9188
 tests/language-feature/execution-model/vertex-return-struct-emission.slang a475df02a062
   35 CHECK_SPV-DAG: {{(OpEntryPoint +Vertex +%vertMain +"main" +%entryPointParam_vertMain_color +%entryPointParam_vertMain_uv +%gl_Position +%pos +%inColor +%inUv)|(OpEntryPoint +Vertex +%vertMain +"main" +%pos +%inColor +%inUv +%entryPointParam_vertMain_color +%entryPointParam_vertMain_uv +%gl_Position)}}
 tests/language-feature/extensions/extension-with-where-clause-1.slang 4766fdaad393
-  37 CHECK_FAIL-DAG: error[E30027]
-  37 CHECK_FAIL-DAG: --> {{.*}}extension-with-where-clause-1.slang:46:
-  38 CHECK_FAIL-DAG: error[E30440]
-  38 CHECK_FAIL-DAG: --> {{.*}}extension-with-where-clause-1.slang:47:
+  37 CHECK_FAIL-DAG: error[E30027]{{:.*[[:space:]]+}}--> {{.*}}extension-with-where-clause-1.slang:46:
+  38 CHECK_FAIL-DAG: error[E30440]{{:.*[[:space:]]+}}--> {{.*}}extension-with-where-clause-1.slang:47:
 tests/language-feature/generics/generic-overload.slang fc3c8a932f10
   29-31 CHECK_EXPLICIT: error[E30019]
   29-31 CHECK_EXPLICIT-NEXT: --> {{.*}}generic-overload.slang:32:
@@ -1163,10 +1080,8 @@ tests/language-feature/lambda/lambda-in-generic-func.slang febe6936e250
   58 CHECK: OpName %[[LAMBDA_FUNC:[A-Za-z0-9_]+]] "{{(computeMain\.)?}}_slang_Lambda_computeMain_1.()"
   64 CHECK: {{(OpAccessChain +%(.*) +%this_0 +%int_0)|(OpCompositeExtract +%Params +%this_0 +(int\(0\)|0L?))}}
 tests/language-feature/modules/error-in-nested-import/error-in-nested-import.slang 4e755b7e3c3a
-  4 CHECK-DAG: error[E20001]
-  4 CHECK-DAG: --> {{.*}}c.slang:4:
-  5 CHECK-DAG: error[E39999]
-  5 CHECK-DAG: --> {{.*}}b.slang:4:
+  4 CHECK-DAG: error[E20001]{{:.*[[:space:]]+}}--> {{.*}}c.slang:4:
+  5 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}b.slang:4:
 tests/language-feature/operator-overload/builtin-fastpath-mismatched-shape.slang d68358453b1d
   14 CHECK: error[E39999]
   14 CHECK-NEXT: --> {{.*}}builtin-fastpath-mismatched-shape.slang:15:
@@ -1465,30 +1380,30 @@ tests/spirv/tessellation-patch-constant-decoration.slang a9a07411a452
   11-18 DOMAIN-DAG: OpDecorate %gl_TessLevelInner BuiltIn TessLevelInner
   11-18 DOMAIN-DAG: OpDecorate %gl_TessLevelInner Patch
 tests/spirv/tessellation-patch-constant-matrix-user-output-location.slang 0887e56afbe0
-  14 HULL: {{(OpDecorate +%entryPointParam_constants_basis +Location +(int\(2\)|2L?))|(OpDecorate +%entryPointParam_constants_basis_0 +Location +(int\(2\)|2L?))}}
-  15 HULL: {{(OpDecorate +%entryPointParam_constants_basis +Patch)|(OpDecorate +%entryPointParam_constants_basis_0 +Patch)}}
-  16 HULL: {{(OpDecorate +%entryPointParam_constants_shear +Location +(int\(5\)|5L?))|(OpDecorate +%entryPointParam_constants_shear_0 +Location +(int\(5\)|5L?))}}
-  17 HULL: {{(OpDecorate +%entryPointParam_constants_shear +Patch)|(OpDecorate +%entryPointParam_constants_shear_0 +Patch)}}
-  18 HULL: {{(OpDecorate +%entryPointParam_constants_tangent +Location +(int\(9\)|9L?))|(OpDecorate +%entryPointParam_constants_tangent_((0 +Location +9|1 +Location +10|2 +Location +11|3 +Location +12)))}}
-  19 HULL: {{(OpDecorate +%entryPointParam_constants_tangent +Patch)|(OpDecorate +%entryPointParam_constants_tangent_([0-3]) +Patch)}}
-  27 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_basis +Location +(int\(2\)|2L?))|(OpDecorate +%entryPointParam_constants_basis_0 +Location +(int\(2\)|2L?))}}
-  28 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_basis +Patch)|(OpDecorate +%entryPointParam_constants_basis_0 +Patch)}}
-  29 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_shear +Location +(int\(5\)|5L?))|(OpDecorate +%entryPointParam_constants_shear_0 +Location +(int\(5\)|5L?))}}
-  30 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_shear +Patch)|(OpDecorate +%entryPointParam_constants_shear_0 +Patch)}}
-  31 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_tangent +Location +(int\(7\)|7L?))|(OpDecorate +%entryPointParam_constants_tangent_((0 +Location +7|1 +Location +8|2 +Location +9|3 +Location +10)))}}
-  32 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_tangent +Patch)|(OpDecorate +%entryPointParam_constants_tangent_([0-3]) +Patch)}}
-  41 DOMAIN: {{(OpDecorate +%patchConstants_basis +Location +(int\(2\)|2L?))|(OpDecorate +%patchConstants_basis_0 +Location +(int\(2\)|2L?))}}
-  42 DOMAIN: {{(OpDecorate +%patchConstants_basis +Patch)|(OpDecorate +%patchConstants_basis_0 +Patch)}}
-  43 DOMAIN: {{(OpDecorate +%patchConstants_shear +Location +(int\(5\)|5L?))|(OpDecorate +%patchConstants_shear_0 +Location +(int\(5\)|5L?))}}
-  44 DOMAIN: {{(OpDecorate +%patchConstants_shear +Patch)|(OpDecorate +%patchConstants_shear_0 +Patch)}}
-  45 DOMAIN: {{(OpDecorate +%patchConstants_tangent +Location +(int\(9\)|9L?))|(OpDecorate +%patchConstants_tangent_((0 +Location +9|1 +Location +10|2 +Location +11|3 +Location +12)))}}
-  46 DOMAIN: {{(OpDecorate +%patchConstants_tangent +Patch)|(OpDecorate +%patchConstants_tangent_([0-3]) +Patch)}}
-  53 DOMAIN_ROW: {{(OpDecorate +%patchConstants_basis +Location +(int\(2\)|2L?))|(OpDecorate +%patchConstants_basis_0 +Location +(int\(2\)|2L?))}}
-  54 DOMAIN_ROW: {{(OpDecorate +%patchConstants_basis +Patch)|(OpDecorate +%patchConstants_basis_0 +Patch)}}
-  55 DOMAIN_ROW: {{(OpDecorate +%patchConstants_shear +Location +(int\(5\)|5L?))|(OpDecorate +%patchConstants_shear_0 +Location +(int\(5\)|5L?))}}
-  56 DOMAIN_ROW: {{(OpDecorate +%patchConstants_shear +Patch)|(OpDecorate +%patchConstants_shear_0 +Patch)}}
-  57 DOMAIN_ROW: {{(OpDecorate +%patchConstants_tangent +Location +(int\(7\)|7L?))|(OpDecorate +%patchConstants_tangent_((0 +Location +7|1 +Location +8|2 +Location +9|3 +Location +10)))}}
-  58 DOMAIN_ROW: {{(OpDecorate +%patchConstants_tangent +Patch)|(OpDecorate +%patchConstants_tangent_([0-3]) +Patch)}}
+  14 HULL: {{(OpDecorate +%entryPointParam_constants_basis +Location +2)|(OpDecorate +%entryPointParam_constants_basis_0 +Location +2[[:space:]]+OpDecorate +%entryPointParam_constants_basis_0 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_basis_1 +Location +3[[:space:]]+OpDecorate +%entryPointParam_constants_basis_1 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_basis_2 +Location +4)}}{{$}}
+  15 HULL: OpDecorate %entryPointParam_constants_basis{{(_2)?}} Patch
+  16 HULL: {{(OpDecorate +%entryPointParam_constants_shear +Location +5)|(OpDecorate +%entryPointParam_constants_shear_0 +Location +5[[:space:]]+OpDecorate +%entryPointParam_constants_shear_0 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_shear_1 +Location +6[[:space:]]+OpDecorate +%entryPointParam_constants_shear_1 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_shear_2 +Location +7[[:space:]]+OpDecorate +%entryPointParam_constants_shear_2 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_shear_3 +Location +8)}}{{$}}
+  17 HULL: OpDecorate %entryPointParam_constants_shear{{(_3)?}} Patch
+  18 HULL: {{(OpDecorate +%entryPointParam_constants_tangent +Location +9)|(OpDecorate +%entryPointParam_constants_tangent_0 +Location +9[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_0 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_1 +Location +10[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_1 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_2 +Location +11[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_2 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_3 +Location +12)}}{{$}}
+  19 HULL: OpDecorate %entryPointParam_constants_tangent{{(_3)?}} Patch
+  27 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_basis +Location +2)|(OpDecorate +%entryPointParam_constants_basis_0 +Location +2[[:space:]]+OpDecorate +%entryPointParam_constants_basis_0 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_basis_1 +Location +3[[:space:]]+OpDecorate +%entryPointParam_constants_basis_1 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_basis_2 +Location +4)}}{{$}}
+  28 HULL_ROW: OpDecorate %entryPointParam_constants_basis{{(_2)?}} Patch
+  29 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_shear +Location +5)|(OpDecorate +%entryPointParam_constants_shear_0 +Location +5[[:space:]]+OpDecorate +%entryPointParam_constants_shear_0 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_shear_1 +Location +6)}}{{$}}
+  30 HULL_ROW: OpDecorate %entryPointParam_constants_shear{{(_1)?}} Patch
+  31 HULL_ROW: {{(OpDecorate +%entryPointParam_constants_tangent +Location +7)|(OpDecorate +%entryPointParam_constants_tangent_0 +Location +7[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_0 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_1 +Location +8[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_1 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_2 +Location +9[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_2 +Patch[[:space:]]+OpDecorate +%entryPointParam_constants_tangent_3 +Location +10)}}{{$}}
+  32 HULL_ROW: OpDecorate %entryPointParam_constants_tangent{{(_3)?}} Patch
+  41 DOMAIN: {{(OpDecorate +%patchConstants_basis +Location +2)|(OpDecorate +%patchConstants_basis_0 +Location +2[[:space:]]+OpDecorate +%patchConstants_basis_0 +Patch[[:space:]]+OpDecorate +%patchConstants_basis_1 +Location +3[[:space:]]+OpDecorate +%patchConstants_basis_1 +Patch[[:space:]]+OpDecorate +%patchConstants_basis_2 +Location +4)}}{{$}}
+  42 DOMAIN: OpDecorate %patchConstants_basis{{(_2)?}} Patch
+  43 DOMAIN: {{(OpDecorate +%patchConstants_shear +Location +5)|(OpDecorate +%patchConstants_shear_0 +Location +5[[:space:]]+OpDecorate +%patchConstants_shear_0 +Patch[[:space:]]+OpDecorate +%patchConstants_shear_1 +Location +6[[:space:]]+OpDecorate +%patchConstants_shear_1 +Patch[[:space:]]+OpDecorate +%patchConstants_shear_2 +Location +7[[:space:]]+OpDecorate +%patchConstants_shear_2 +Patch[[:space:]]+OpDecorate +%patchConstants_shear_3 +Location +8)}}{{$}}
+  44 DOMAIN: OpDecorate %patchConstants_shear{{(_3)?}} Patch
+  45 DOMAIN: {{(OpDecorate +%patchConstants_tangent +Location +9)|(OpDecorate +%patchConstants_tangent_0 +Location +9[[:space:]]+OpDecorate +%patchConstants_tangent_0 +Patch[[:space:]]+OpDecorate +%patchConstants_tangent_1 +Location +10[[:space:]]+OpDecorate +%patchConstants_tangent_1 +Patch[[:space:]]+OpDecorate +%patchConstants_tangent_2 +Location +11[[:space:]]+OpDecorate +%patchConstants_tangent_2 +Patch[[:space:]]+OpDecorate +%patchConstants_tangent_3 +Location +12)}}{{$}}
+  46 DOMAIN: OpDecorate %patchConstants_tangent{{(_3)?}} Patch
+  53 DOMAIN_ROW: {{(OpDecorate +%patchConstants_basis +Location +2)|(OpDecorate +%patchConstants_basis_0 +Location +2[[:space:]]+OpDecorate +%patchConstants_basis_0 +Patch[[:space:]]+OpDecorate +%patchConstants_basis_1 +Location +3[[:space:]]+OpDecorate +%patchConstants_basis_1 +Patch[[:space:]]+OpDecorate +%patchConstants_basis_2 +Location +4)}}{{$}}
+  54 DOMAIN_ROW: OpDecorate %patchConstants_basis{{(_2)?}} Patch
+  55 DOMAIN_ROW: {{(OpDecorate +%patchConstants_shear +Location +5)|(OpDecorate +%patchConstants_shear_0 +Location +5[[:space:]]+OpDecorate +%patchConstants_shear_0 +Patch[[:space:]]+OpDecorate +%patchConstants_shear_1 +Location +6)}}{{$}}
+  56 DOMAIN_ROW: OpDecorate %patchConstants_shear{{(_1)?}} Patch
+  57 DOMAIN_ROW: {{(OpDecorate +%patchConstants_tangent +Location +7)|(OpDecorate +%patchConstants_tangent_3 +Location +10)}}{{$}}
+  58 DOMAIN_ROW: OpDecorate %patchConstants_tangent{{(_3)?}} Patch
 tests/spirv/texture-sample-internal-opname.slang 85e840452bd9
   34-39 CHECK: {{%([0-9]+|__sampled) = OpImageSampleExplicitLod}}
 tests/spirv/unbounded-acceleration-structure-array.slang 361edb874fc6

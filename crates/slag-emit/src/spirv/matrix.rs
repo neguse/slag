@@ -270,7 +270,7 @@ impl Body<'_, '_> {
     /// A pointer to an element of a place, and the class of the memory. A raw buffer holds the numbers of the matrix `of`.
     fn element(&mut self, v: Val, index: Val, of: Type) -> Option<(u32, u32)> {
         let zero = self.e.int(0);
-        let index = self.id(index);
+        let index = self.index(index);
         let (elem, place) = match self.type_of(v) {
             Type::Ptr {
                 to,

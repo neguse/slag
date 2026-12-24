@@ -500,3 +500,35 @@ RWStructuredBuffer<Lamp> lamps;
     let spirv = code(source, Stage::Compute, Lang::Spirv);
     has(&spirv, &["OpMemberName %Lamp_std430 0 \"base\""]);
 }
+
+/// Addresses read an index as a signed number, so 40000 in 16 bits would lead to the memory before the first element.
+#[test]
+fn a_short_index_is_widened_before_it_is_part_of_an_address() {
+    let source = "RWStructuredBuffer<int> to; Texture2D<float> pages[]; ConstantBuffer<int*> far;
+groupshared int near[60000];
+[numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID)
+{
+    let u = uint16_t(i.x);
+    let s = int8_t(i.y);
+    near[s] = 1;
+    to[u] = near[u] + far[u] + int(pages[NonUniformResourceIndex(u)][uint2(0)]);
+}";
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    let mut narrow = Vec::new();
+    for line in spirv.lines() {
+        let mut words = line.split_whitespace();
+        let id = words.next().unwrap_or_default();
+        let kind = words.next().zip(words.next()).zip(words.next());
+        if let Some((_, "%ushort" | "%char")) = kind {
+            narrow.push(id);
+        }
+    }
+    let is_chain = |line: &&str| line.contains("AccessChain");
+    let chains: Vec<&str> = spirv.lines().filter(is_chain).collect();
+    assert_eq!((narrow.len() >= 2, chains.len()), (true, 6), "{spirv}");
+    for line in chains {
+        let mut words = line.split_whitespace();
+        assert!(!words.any(|word| narrow.contains(&word)), "{line}\n{spirv}");
+    }
+    has(&spirv, &[" = OpSConvert %int %s", " = OpUConvert %uint %u"]);
+}

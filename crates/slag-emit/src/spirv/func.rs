@@ -426,6 +426,29 @@ impl<'a> Body<'_, 'a> {
             }
         }
     }
+    /// The index of an element in an address.
+    ///
+    /// Addresses read it as a signed number, so an unsigned one with fewer bits would point in front of the first element when its highest bit is set.
+    pub fn index(&mut self, v: Val) -> u32 {
+        let id = self.id(v);
+        let from = self.type_of(v);
+        let Type::Scalar(s) = from else { return id };
+        if !s.is_int() || s.bits() >= 32 {
+            return id;
+        }
+        let to = match s.is_signed() {
+            true => Scalar::I32,
+            false => Scalar::U32,
+        };
+        if let Some(n) = self.const_int(v) {
+            return self.e.int(n as i32);
+        }
+        let wide = self.convert(id, from, Type::Scalar(to));
+        if self.nonuniform.contains(&id) {
+            self.mark_nonuniform(wide);
+        }
+        wide
+    }
     /// A pointer to the place.
     pub fn pointer(&mut self, p: &Place) -> u32 {
         if p.path.is_empty() {
@@ -1156,7 +1179,7 @@ impl<'a> Body<'_, 'a> {
         self.stmt(op::Store, &words);
     }
     fn elem_ptr(&mut self, i: &Inst, args: &[Val]) {
-        let index = self.id(args[1]);
+        let index = self.index(args[1]);
         let nonuniform = self.nonuniform.contains(&index);
         // An element of an array of resources is no memory that can be read, but another place where one is bound.
         let to = match self.type_of(args[0]) {

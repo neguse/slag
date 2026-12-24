@@ -91,7 +91,7 @@ impl Body<'_, '_> {
                 self.set_place(i, p);
             }
             (Op::BufPtr, Type::StructuredBuffer { elem, .. }) => {
-                let index = self.id(args[1]);
+                let index = self.index(args[1]);
                 let p = self.inside(&h, None, elem, &[zero, index]);
                 self.set_place(i, p);
             }

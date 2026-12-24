@@ -170,7 +170,10 @@ impl Body<'_, '_> {
             // A pointer to `void` has the type of a pointer to `uint` here.
             Op::PtrCast if self.e.ty(t) == self.e.ty(first) => ids[0],
             Op::PtrCast => self.op(op::Bitcast, t, &ids),
-            Op::PtrOffset => self.op(op::PtrAccessChain, t, &ids),
+            Op::PtrOffset => {
+                let index = self.index(args[1]);
+                self.op(op::PtrAccessChain, t, &[ids[0], index])
+            }
             Op::Select => self.select(t, first, &ids),
             Op::Any | Op::All => match first {
                 Type::Vector(..) => {
