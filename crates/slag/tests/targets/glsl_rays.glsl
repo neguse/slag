@@ -28,6 +28,11 @@ uvec3 get_0()
     return gl_LaunchIDEXT;
 }
 
+void trace_0(vec3 from_0, uint flags_0)
+{
+    traceRayEXT(scene_0, flags_0, 255U, 0U, 0U, 0U, from_0, 0.0010000000474974513, vec3(0.0, 0.0, 1.0), 1000.0, 0);
+}
+
 bool shadow_0(vec3 at_0)
 {
     shadowed_0 = true;
@@ -43,7 +48,7 @@ uvec3 get_1()
 void main()
 {
     path_0.far_0 = 5.0;
-    traceRayEXT(scene_0, 1U, 255U, 0U, 0U, 0U, vec3(get_0()), 0.0010000000474974513, vec3(0.0, 0.0, 1.0), 1000.0, 0);
+    trace_0(vec3(get_0()), 1U);
     bool _S1 = shadow_0(path_0.color_0);
     if(_S1)
     {

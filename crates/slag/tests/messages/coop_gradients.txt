@@ -1,16 +1,16 @@
 error[E41022]: the derivative gets lost here, because this function has none
-  --> coop_gradients.slang:11:34
+  --> coop_gradients.slang:11:33
    |
 11 | V one_number(float x) { return V(x); }
-   |                                  ^
+   |                                 ^
    |
 help: write 'no_diff' in front of the call if no derivative is wanted
 
 error[E41022]: the derivative gets lost here, because this function has none
-  --> coop_gradients.slang:14:67
+  --> coop_gradients.slang:14:66
    |
 14 | CoopVec<double, 2> other_numbers(V x) { return CoopVec<double, 2>(x); }
-   |                                                                   ^
+   |                                                                  ^
    |
 help: write 'no_diff' in front of the call if no derivative is wanted
 

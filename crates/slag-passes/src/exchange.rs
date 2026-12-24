@@ -92,7 +92,7 @@ fn find(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
             match variable(m, space, b.args(i)[0]) {
                 Ok(g) => _ = found.insert(i, g),
                 Err(None) => diags.push(
-                    Diag::error(39999, at, "the number of the variable that other shaders get is not a constant")
+                    Diag::error(40013, at, "the number of the variable that other shaders get has to be known when the program is compiled")
                         .help("write the number itself, or call the function once for each variable"),
                 ),
                 Err(Some(n)) => diags.push(

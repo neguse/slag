@@ -294,6 +294,7 @@ python3 tools/device.py serve cases.bundle
 | GLSLの `buffer` ブロックの最後にある長さのない配列に `.length()` を使う | ホストが置いた長さと関係のない、とても大きな定数になる。要素を順に読むループは終わらない | GLSLの仕様 | 実際の長さを返す |
 | 引数に `InterlockedAdd` を使う関数へ、関数の中の変数を `inout` で渡す | SPIR-Vだけ拒否する。ほかの出力先では、その言語のコンパイラが受け付けないコードを書く | 上流自身 | どの出力先でも拒否する |
 | GLSLの `in` と `out` の変数を、HLSLかMetalに出力する | それぞれの段で使う変数だけを数えて番号を付けるので、片方の段が使わない変数があると、別の変数の値を受け取る | GLSLの仕様 | ソースのlocationを番号にする。頂点の入力と描画先の番号は、リフレクションが答えるものにする |
+| GLSLの `rayPayloadEXT` の変数を、光線を飛ばした後に読む | どこからも値が入らないと警告する | GLSLの仕様では、光線が値を入れる | 警告しない |
 | GLSLの `callableDataInEXT` で受け取った値を使う | 送る側の変数として扱うので、呼び出し元の値が届かない | GLSLの仕様 | 受け取る変数にする |
 | GLSLの `rayPayloadInEXT`、`callableDataInEXT`、`hitAttributeEXT` の変数を、HLSLに出力する | `static` 変数にするので、値が届かず、書いた値も戻らない | GLSLの仕様 | エントリポイントの引数にする |
 | GLSLで `rayQueryGetIntersectionCandidateAABBOpaqueEXT` を呼ぶ | 不透明なら `false` を返す | GLSLの仕様では、不透明なら `true` を返す | 上流に合わせる |

@@ -259,7 +259,8 @@ impl Replace<'_> {
                 Some(k) if matches!(self.x.module.consts.get(k), Const::Scalar(..)) => {
                     given.push((n as u32, k));
                 }
-                None if is_scalar && self.is_never_known(c, args[n]) => {
+                // A function of the library may hand on what it got. Whoever needs the number asks again after that function is put into the place of its call.
+                None if is_scalar && self.outside.is_none() && self.is_never_known(c, args[n]) => {
                     let name = self.w.name(name);
                     self.w.diags.push(
                         Diag::error(

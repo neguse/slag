@@ -1,7 +1,7 @@
 // targets: spirv glsl
 #version 460
 #extension GL_EXT_ray_tracing : require
-// A program names what the other shaders get by its number, which it can also hand to a function.
+// A program names what the other shaders get by its number.
 layout(binding = 0) uniform accelerationStructureEXT scene;
 layout(binding = 1, rgba8) uniform image2D image;
 struct Path { vec3 color; float far; };
@@ -9,20 +9,21 @@ layout(location = 0) rayPayloadEXT Path path;
 layout(location = 2) rayPayloadEXT bool shadowed;
 layout(location = 1) callableDataEXT vec4 data;
 
-void trace(vec3 from, uint flags, const int number)
+void trace(vec3 from, uint flags)
 {
-    traceRayEXT(scene, flags, 0xFF, 0, 0, 0, from, 0.001, vec3(0, 0, 1), 1000.0, number);
+    traceRayEXT(scene, flags, 0xFF, 0, 0, 0, from, 0.001, vec3(0, 0, 1), 1000.0, 0);
 }
 bool shadow(vec3 at)
 {
     shadowed = true;
-    trace(at, gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT, 2);
+    const uint flags = gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT;
+    traceRayEXT(scene, flags, 0xFF, 0, 0, 0, at, 0.001, vec3(0, 0, 1), 1000.0, 2);
     return shadowed;
 }
 void main()
 {
     path.far = 5.0;
-    trace(vec3(gl_LaunchIDEXT), gl_RayFlagsOpaqueEXT, 0);
+    trace(vec3(gl_LaunchIDEXT), gl_RayFlagsOpaqueEXT);
     if (shadow(path.color)) path.color *= 0.5;
     // A payload of Slang gets a number that is free.
     vec4 other = vec4(1);

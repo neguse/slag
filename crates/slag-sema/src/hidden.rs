@@ -36,6 +36,10 @@ impl World {
         if !is_variable || self.is_library(s) || self.decl(s).init.is_some() {
             return false;
         }
+        // A ray brings the value of these, and the call that starts it names the variable only by its number.
+        if self.ray_space(s).is_some() {
+            return false;
+        }
         // Another module gives these their value, or the C++ code around the program does.
         let is_seen = self.has(s, flag::EXPORT) || self.access_of(s) == Access::Public;
         let is_cpp = self.ast_of(s).has(self.syms[s].decl, Word::ExternCpp);
