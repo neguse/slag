@@ -1359,6 +1359,7 @@ impl Fx<'_> {
         let mut ty = match written {
             Some(e) => {
                 let t = self.value_type(e)?;
+                self.w.check_matrix_words(self.cx, &ast, d, t);
                 let t = self.w.with_modifiers(t, &ast, d);
                 self.w.no_pack(self.cx, t, ast.expr_spans[e])
             }
@@ -1396,6 +1397,7 @@ impl Fx<'_> {
         } else {
             init = self.implicit_value(ty, decl.name_span)?;
         }
+        self.w.check_mesh_words(&ast, d, ty);
         self.w.is_endless(ty)?;
         let is_usable = match written {
             Some(e) => {

@@ -2,7 +2,7 @@
 //!
 //! The hardware compares the four threads of a quad. Fragment shaders have quads, and compute shaders have to say which threads form one.
 
-use slag_base::{Diag, Diags, Table};
+use slag_base::{Diag, Diags, Loc, Span, Table};
 use slag_ir::*;
 
 /// What a function does itself or through what it calls.
@@ -10,6 +10,8 @@ use slag_ir::*;
 struct Looks {
     /// It computes derivatives.
     at_slopes: bool,
+    /// The place of the first of them.
+    slope: Loc,
     /// It asks whether a condition holds in the quad, usually to sample a texture behind it.
     at_votes: bool,
 }
@@ -27,6 +29,7 @@ fn looks(i: &Inst) -> Looks {
         i.op == Op::Wave && matches!(Wave::from_bits(i.data), Wave::QuadAny | Wave::QuadAll);
     Looks {
         at_slopes,
+        slope: i.loc,
         at_votes,
     }
 }
@@ -43,7 +46,9 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 Op::Call => all[FuncId(i.data)],
                 _ => looks(i),
             };
-            sum.at_slopes |= one.at_slopes;
+            if one.at_slopes && !sum.at_slopes {
+                (sum.at_slopes, sum.slope) = (true, one.slope);
+            }
             sum.at_votes |= one.at_votes;
         }
         all[f] = sum;
@@ -56,7 +61,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
             e.setup.quad_slopes = true;
             e.setup.reconverges = true;
         }
-        let place = m.funcs[e.func].span;
+        let mut place = m.funcs[e.func].span;
         if platform.lang == Lang::Wgsl && looks.at_slopes && e.stage != Stage::Fragment {
             let what = "this samples a texture with a level that comes from derivatives, which WGSL has only in fragment shaders";
             let help = "use 'SampleLevel' or 'SampleGrad'";
@@ -95,26 +100,14 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         // Metal has no rule for the size of a group that samples textures.
         if looks.at_slopes && e.setup.fours.is_none() && platform.lang != Lang::Metal {
             e.setup.fours = Some(natural);
+            // Nobody wrote that the group is divided, so this shows what needs it.
+            if !looks.slope.is_none() {
+                place = Span::at(looks.slope, 1);
+            }
         }
-        let is_odd = |n: Option<u32>| n.is_some_and(|n| n % 2 != 0);
-        let count = [x, y, z]
-            .into_iter()
-            .try_fold(1u32, |all, n| n.map(|n| all.wrapping_mul(n)));
-        let d = match e.setup.fours {
-            Some(Fours::Quads) if is_odd(x) || is_odd(y) => Diag::error(
-                31210,
-                place,
-                "a group of these threads cannot be divided into quads, which derivatives need",
-            )
-            .help("make the first two numbers of 'numthreads' multiples of 2"),
-            Some(Fours::Rows) if count.is_some_and(|n| n % 4 != 0) => Diag::error(
-                31211,
-                place,
-                "a group of these threads cannot be divided into fours, which derivatives need",
-            )
-            .help("make the number of threads in a group a multiple of 4"),
-            _ => continue,
-        };
-        diags.push(d);
+        let threads = [x, y, z];
+        if let Some(d) = e.setup.fours.and_then(|f| f.misfit(threads, place)) {
+            diags.push(d);
+        }
     }
 }

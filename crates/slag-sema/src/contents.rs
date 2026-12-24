@@ -123,6 +123,17 @@ impl World {
     /// `private` hides a member from what is outside of its type, so there has to be a type.
     fn check_private(&mut self, s: Sym) {
         let d = self.syms[s];
+        if d.kind == Kind::Namespace && !self.has(s, flag::PRIVATE) {
+            let ast = self.ast_of(s);
+            let word = ModKind::Word(Word::Internal);
+            if let Some(m) = ast.mods(d.decl).iter().find(|m| m.kind == word) {
+                let what =
+                    "a namespace is only a part of the names in it, so it cannot be 'internal'";
+                let d = Diag::error(36005, m.span, what).fix(m.span, "");
+                self.diags
+                    .push(d.help("write 'internal' before the declarations in it"));
+            }
+        }
         let outside = [Kind::Module, Kind::Namespace, Kind::Interface];
         if !self.has(s, flag::PRIVATE) || !outside.contains(&self.kind(d.parent)) {
             return;
@@ -143,7 +154,7 @@ impl World {
     fn check_asked(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
         let name = text!("{}", self.sym_name(s));
-        if self.has(s, flag::OVERRIDE) {
+        if self.is_override(s) {
             self.diags.push(
                 Diag::error(
                     30312,

@@ -1,16 +1,18 @@
 //! Checks the words before a declaration.
 
+use crate::words::is_for_variables;
 use crate::world::*;
 use slag_base::{Diag, Name, Span, Text, text};
 use slag_ir::{Cap, Format, Need, Op, Sym};
-use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Word};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier, UnaryOp, Word};
 
 /// Words with which upstream's core library says that the compiler knows what a declaration means.
-const MAGIC: [&str; 5] = [
+const MAGIC: [&str; 6] = [
     "__builtin_requirement",
     "__builtin_type",
     "__intrinsic_op",
     "__intrinsic_type",
+    "__magic_enum",
     "__magic_type",
 ];
 
@@ -44,6 +46,21 @@ const INSTRUCTIONS: [(&str, Op, usize); 21] = [
     ("cmpGE", Op::Ge, 2),
 ];
 
+/// The value of a number that is written out, perhaps with a sign.
+pub(crate) fn written_number(ast: &Ast, e: ExprId) -> Option<i64> {
+    let (e, sign) = match ast.exprs[e] {
+        Expr::Unary {
+            op: UnaryOp::Neg,
+            arg,
+        } => (arg, -1),
+        _ => (e, 1),
+    };
+    match ast.exprs[e] {
+        Expr::Int(n, ..) => Some(i64::try_from(n).ok()? * sign),
+        _ => None,
+    }
+}
+
 impl World {
     /// The instruction that a function of the program stands for, with the number of its operands.
     pub fn named_instruction(&self, s: Sym) -> Option<(Op, usize)> {
@@ -74,28 +91,6 @@ impl World {
         ast.mods(d).iter().any(|m| m.kind == ModKind::Library)
             || names.iter().any(|&n| ast.attr(d, n).is_some())
     }
-    /// Reports modifiers that say where a value is or how it is passed. A field is where its struct is.
-    pub(crate) fn check_field_modifiers(&mut self, field: Sym) {
-        const PLACES: [Word; 4] = [Word::GroupShared, Word::Ref, Word::ConstRef, Word::Borrow];
-        if self.has(field, flag::STATIC | flag::LIBRARY) {
-            return;
-        }
-        let ast = self.ast_of(field);
-        for m in ast.mods(self.syms[field].decl) {
-            let Some(w) = PLACES.into_iter().find(|&w| m.kind == ModKind::Word(w)) else {
-                continue;
-            };
-            self.diags.push(
-                Diag::error(
-                    31201,
-                    m.span,
-                    text!("the modifier '{}' is not allowed at a field", w.text()),
-                )
-                .help("a pointer such as 'T*' can refer to a value that is somewhere else")
-                .fix(m.span, ""),
-            );
-        }
-    }
     /// Reports words before a variable outside of functions that leave open who gives it its value.
     pub(crate) fn check_constant(&mut self, s: Sym) {
         let data = self.syms[s];
@@ -109,16 +104,16 @@ impl World {
             found.next().map(|m| m.span)
         };
         let has = |w: Word| at(w).is_some();
-        let (is_static, is_const) = (has(Word::Static), has(Word::Const));
+        let constant = at(Word::Const).or(at(Word::ConstExpr));
+        let (is_static, is_const) = (has(Word::Static), constant.is_some());
         let has_value = ast.decls[data.decl].init.is_some();
         let name = text!("{}", self.sym_name(s));
         if (has(Word::Extern) || has(Word::Export)) && is_static != is_const {
-            let (word, other) = match is_static {
-                true => (Word::Static, "const"),
-                false => (Word::Const, "static"),
+            let (word, word_at, other) = match is_static {
+                true => ("static", at(Word::Static), "const"),
+                false => ("const", constant, "static"),
             };
-            let word_at = at(word).unwrap_or(data.span);
-            let word = word.text();
+            let word_at = word_at.unwrap_or(data.span);
             let d = Diag::error(
                 31223,
                 data.span,
@@ -148,11 +143,10 @@ impl World {
                 ),
             )
             .help("write 'static const' for a constant, or remove the value");
-            self.diags
-                .push(match (at(Word::Const), has(Word::Uniform)) {
-                    (Some(at), false) => d.fix(at, "static const"),
-                    _ => d,
-                });
+            self.diags.push(match (constant, has(Word::Uniform)) {
+                (Some(at), false) => d.fix(at, "static const"),
+                _ => d,
+            });
         }
         if is_static
             && is_const
@@ -186,6 +180,7 @@ impl World {
         if self.units[unit].options.glsl {
             self.check_built_in_name(ast, d);
         }
+        self.check_words(ast, self.kind(scope), d);
         for m in ast.mods(d) {
             let found = match (m.kind, &ast.decls[d].kind) {
                 (ModKind::Attribute, _) => {
@@ -194,6 +189,8 @@ impl World {
                         self.check_require(ast, m);
                     } else if m.name == self.attrs.shader {
                         self.check_stage(ast, m);
+                    } else if m.name == self.attrs.removed {
+                        self.check_removed(ast, m);
                     } else if m.name == self.attrs.format {
                         self.check_format(ast, m);
                     }
@@ -204,21 +201,32 @@ impl World {
                     continue;
                 }
                 (ModKind::Word(Word::ConstExpr), DeclKind::Param) => continue,
-                (ModKind::Word(Word::ConstExpr), DeclKind::Var | DeclKind::Let) => {
-                    Diag::warning(31227, m.span, "'constexpr' only means 'const' here")
-                        .help("write 'const'")
-                        .fix(m.span, "const")
-                }
-                (ModKind::Word(Word::ConstExpr), _) => {
-                    Diag::warning(31228, m.span, "'constexpr' has no effect here")
-                        .help("remove it")
-                        .fix(m.span, "")
-                }
+                (
+                    ModKind::Word(Word::ConstExpr),
+                    DeclKind::Var | DeclKind::Let | DeclKind::CBuffer | DeclKind::TBuffer,
+                ) => Diag::warning(31227, m.span, "'constexpr' only means 'const' here")
+                    .help("write 'const'")
+                    .fix(m.span, "const"),
+                (
+                    ModKind::Word(Word::ConstExpr),
+                    DeclKind::Func
+                    | DeclKind::Ctor
+                    | DeclKind::Subscript
+                    | DeclKind::Get
+                    | DeclKind::Set,
+                ) => Diag::warning(31228, m.span, "'constexpr' has no effect here")
+                    .help("remove it")
+                    .fix(m.span, ""),
                 (
                     ModKind::Word(Word::Dyn),
-                    DeclKind::Interface | DeclKind::Var | DeclKind::Let | DeclKind::Param,
+                    DeclKind::Interface
+                    | DeclKind::Var
+                    | DeclKind::Let
+                    | DeclKind::Param
+                    | DeclKind::CBuffer
+                    | DeclKind::TBuffer,
                 ) => continue,
-                (ModKind::Word(Word::Dyn), _) => {
+                (ModKind::Word(Word::Dyn), _) if !is_for_variables(ast, d, m) => {
                     Diag::error(31201, m.span, "the modifier 'dyn' is not allowed here")
                         .help("write it before an interface or before the type of a variable")
                         .fix(m.span, "")
@@ -229,7 +237,18 @@ impl World {
                 }
                 (ModKind::Library, _) if MAGIC.contains(&self.names.get(m.name)) => {
                     let name = self.names.get(m.name);
-                    Diag::unsupported(m.span, text!("'{name}' outside of the core library"))
+                    match name == "__intrinsic_type" || name == INSTRUCTION {
+                        true => {
+                            Diag::unsupported(m.span, text!("'{name}' outside of the core library"))
+                        }
+                        false => {
+                            let what = text!("only the core library can use '{name}'");
+                            let help =
+                                "remove it, and use the type of the core library by its name";
+                            let at = self.sources.first_word(m.span);
+                            Diag::error(31229, at, what).help(help)
+                        }
+                    }
                 }
                 _ => continue,
             };
@@ -306,6 +325,25 @@ impl World {
         if Cap::find(public).is_some() {
             d = d.help(text!("write '{public}'"));
         }
+        self.diags.push(d);
+    }
+    /// Checks the version in `[RemovedSince(2026, "...")]`.
+    fn check_removed(&mut self, ast: &Ast, m: &Modifier) {
+        let Some(&e) = ast.args(m.args).first() else {
+            return;
+        };
+        let d = match written_number(ast, e) {
+            Some(-1..=9999) => return,
+            Some(n) => {
+                let what = text!("there is no version {n} of the language");
+                let help = "write the version since which the name is gone, or -1 for all versions";
+                Diag::error(31209, self.mark_span(m), what)
+                    .label(ast.expr_spans[e], "this has to be a number from -1 to 9999")
+                    .help(help)
+            }
+            None => Diag::unsupported(ast.expr_spans[e], "a version that is no written number")
+                .help("write the number itself"),
+        };
         self.diags.push(d);
     }
     /// Reads the name in `[format("...")]`.

@@ -1,0 +1,144 @@
+error[E31201]: 'nointerpolation' says how a value gets from one stage to the next, so it is not allowed at a function
+ --> words_out_of_place.slang:3:1
+  |
+3 | nointerpolation float weight(float x) { return x; }
+  | ^^^^^^^^^^^^^^^
+  |
+help: remove it
+
+error[E31201]: 'inline' is about functions, so it is not allowed at a global variable
+ --> words_out_of_place.slang:4:1
+  |
+4 | inline float gravity = 9.8;
+  | ^^^^^^
+  |
+help: remove it
+
+error[E31201]: 'static' is about variables and functions, so it is not allowed at a struct
+ --> words_out_of_place.slang:5:1
+  |
+5 | static struct Grid { int width; };
+  | ^^^^^^
+  |
+help: remove it
+
+error[E31201]: 'groupshared' is about global variables, which the threads of a group can share, so it is not allowed at a name for a type
+ --> words_out_of_place.slang:6:1
+  |
+6 | groupshared typedef float Mass;
+  | ^^^^^^^^^^^
+  |
+help: remove it
+
+error[E30076]: 'Frame' cannot be 'static', because the host binds the buffer
+ --> words_out_of_place.slang:8:16
+  |
+8 | static cbuffer Frame { float time; }
+  |                ^^^^^
+  |
+help: remove 'static', or declare the members as 'static' variables outside of it
+
+error[E31201]: 'inline' is about functions, so it is not allowed at a member of an interface
+  --> words_out_of_place.slang:11:18
+   |
+11 |     static const inline int sides;
+   |                  ^^^^^^
+   |
+help: remove it
+
+error[E31201]: 'out' says how a function takes a parameter, so it is not allowed at a method
+  --> words_out_of_place.slang:12:5
+   |
+12 |     out float area();
+   |     ^^^
+   |
+help: remove it
+
+error[E31201]: 'in' says how a function takes a parameter, so it is not allowed at a field
+  --> words_out_of_place.slang:17:5
+   |
+17 |     in float mass;
+   |     ^^
+   |
+help: remove it
+
+error[E31201]: 'override' is about methods of types, so it is not allowed at a field
+  --> words_out_of_place.slang:18:5
+   |
+18 |     override float volume;
+   |     ^^^^^^^^
+   |
+help: remove it
+
+error[E31201]: 'out' says how a function takes a parameter, so it is not allowed at a variable of a function
+  --> words_out_of_place.slang:24:5
+   |
+24 |     out float z = x * y;
+   |     ^^^
+   |
+help: remove it
+
+error[E31201]: 'uniform' says that the host sets a value, so it is not allowed at a variable of a function
+  --> words_out_of_place.slang:25:5
+   |
+25 |     uniform float w = z;
+   |     ^^^^^^^
+   |
+help: declare it outside of the function
+
+error[E31201]: 'inline' is about functions, so it is not allowed at a variable of a function
+  --> words_out_of_place.slang:26:5
+   |
+26 |     inline float a = 1, b = 2;
+   |     ^^^^^^
+   |
+help: remove it
+
+error[E31201]: 'static' belongs to a declaration, so it cannot be a part of a type
+  --> words_out_of_place.slang:32:6
+   |
+32 | Pair<static int, out float> pair;
+   |      ^^^^^^
+   |
+help: remove it, and write it before the declaration that needs it
+
+error[E31201]: 'out' belongs to a declaration, so it cannot be a part of a type
+  --> words_out_of_place.slang:32:18
+   |
+32 | Pair<static int, out float> pair;
+   |                  ^^^
+   |
+help: remove it, because only a parameter can have it
+
+error[E31201]: 'uniform' belongs to a declaration, so it cannot be a part of a type
+  --> words_out_of_place.slang:33:9
+   |
+33 | typedef uniform float Speed;
+   |         ^^^^^^^
+   |
+help: remove it, and write it before the declaration that needs it
+
+error[E31201]: 'in' is not allowed in a function type
+  --> words_out_of_place.slang:34:10
+   |
+34 | functype(in float, inline float) -> float apply;
+   |          ^^
+   |
+help: remove it, because the function gets every argument like this
+
+error[E31201]: 'inline' belongs to a declaration, so it cannot be a part of a type
+  --> words_out_of_place.slang:34:20
+   |
+34 | functype(in float, inline float) -> float apply;
+   |                    ^^^^^^
+   |
+help: remove it, and write it before the declaration that needs it
+
+error[E31201]: 'static' belongs to a declaration, so it cannot be a part of a type
+  --> words_out_of_place.slang:36:30
+   |
+36 | float cut(float x) { return (static float)x; }
+   |                              ^^^^^^
+   |
+help: remove it, and write it before the declaration that needs it
+

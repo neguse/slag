@@ -1,0 +1,32 @@
+error[E38048]: the mesh shader 'mesh' has no place for its vertices, or for their numbers
+ --> mesh_parameters.slang:9:6
+  |
+9 | void mesh(
+  |      ^^^^
+  |
+help: add parameters such as 'out vertices V v[64]' and 'out indices uint3 t[126]'
+
+error[E54002]: 'indices' stands before 'one', which is no array
+  --> mesh_parameters.slang:10:23
+   |
+10 |     out indices uint3 one,
+   |                       ^^^
+   |
+help: write the most that a group can make, as in 'out vertices V v[64]'
+
+error[E54003]: the array 'corners' of a mesh shader needs a length
+  --> mesh_parameters.slang:11:25
+   |
+11 |     out vertices Corner corners[],
+   |                         ^^^^^^^
+   |
+help: write the most that a group can make, as in 'out vertices V v[64]'
+
+warning[E54001]: 'faces' is an output of the mesh shader, but it has no 'out'
+  --> mesh_parameters.slang:12:24
+   |
+12 |     in primitives Face faces[1]) {
+   |                        ^^^^^
+   |
+help: write 'out primitives'
+

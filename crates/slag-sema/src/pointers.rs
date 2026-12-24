@@ -87,6 +87,8 @@ impl World {
                 self.check_attribute(unit, ast, s, p, m)?;
             }
             self.check_pointer_modifiers(ast, p);
+            self.check_words(ast, self.kind(s), p);
+            self.check_reference_words(unit, ast, p);
             self.check_memory_words(unit, ast, p, false);
             self.check_shared_parameter(ast, p);
         }

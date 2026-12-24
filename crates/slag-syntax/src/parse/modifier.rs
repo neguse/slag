@@ -110,12 +110,12 @@ impl Parser<'_, '_> {
         let (start, name, args) = (self.place.at, self.name(), self.args.len());
         match word {
             Word::Public | Word::Private | Word::Internal => self.becomes_module_of_2025(),
-            Word::Volatile if !self.options.glsl && self.options.version >= 2025 => {
-                self.old_volatile();
-            }
             _ => {}
         }
         self.advance();
+        if word == Word::Volatile && !self.options.glsl && self.options.version >= 2025 {
+            self.old_volatile(self.span_from(start));
+        }
         if word == Word::ImplicitConversion && self.kind == Kind::LParen {
             self.modifier_args();
         }
@@ -129,25 +129,20 @@ impl Parser<'_, '_> {
         }
     }
 
-    fn old_volatile(&mut self) {
-        let help = "use `Atomic<T>` for memory that several threads change";
-        if self.options.version >= 2026 {
-            self.complain(|p| {
-                Diag::error(
-                    31230,
-                    p.span(),
-                    "`volatile` is no longer part of the language",
-                )
-                .help(help)
-            });
-        } else {
-            let d = Diag::warning(
+    /// Reports the word `at`, after which the cursor stands. What it is about is clear, so the parser goes on.
+    fn old_volatile(&mut self, at: Span) {
+        let d = match self.options.version >= 2026 {
+            true => Diag::error(31230, at, "`volatile` is no longer part of the language"),
+            false => Diag::warning(
                 31231,
-                self.span(),
+                at,
                 "`volatile` is deprecated and does not exist from version 2026 on",
-            );
-            self.push(d.help(help));
-        }
+            ),
+        };
+        self.push(
+            d.label(self.span(), "`volatile` is about this type")
+                .help("use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource"),
+        );
     }
 
     fn library_modifier(&mut self) {

@@ -724,6 +724,7 @@ impl World {
         match w {
             Word::RowMajor => self.with_layout(ty, 1),
             Word::ColumnMajor => self.with_layout(ty, 2),
+            Word::Unorm | Word::Snorm if ty == TermId::VOID => ty,
             Word::Unorm | Word::Snorm => self.terms.add(Term::Norm {
                 signed: w == Word::Snorm,
                 ty,

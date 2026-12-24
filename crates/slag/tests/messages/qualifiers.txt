@@ -3,6 +3,7 @@ error[E31201]: 'volatile' is not allowed at a member
   |
 7 |     volatile uint count;
   |     ^^^^^^^^
+  |              ---- this is a part of a type
   |
 help: write it at a resource outside of the type
 
@@ -11,6 +12,7 @@ error[E31201]: 'restrict' is not allowed at a member
   |
 8 |     static restrict uint other;
   |            ^^^^^^^^
+  |                     ---- this is a part of a type
   |
 help: write it at a resource outside of the type
 
@@ -19,6 +21,7 @@ error[E31201]: 'globallycoherent' is about memory that other threads see at the 
   |
 9 |     globallycoherent uint get() { return seen; }
   |     ^^^^^^^^^^^^^^^^
+  |                      ---- this is no memory that threads share
   |
 help: remove the modifier
 
@@ -27,6 +30,7 @@ error[E31201]: 'globallycoherent' is about memory that other threads see at the 
    |
 14 | globallycoherent typedef uint Number;
    | ^^^^^^^^^^^^^^^^
+   |                  ------- this is no memory that threads share
    |
 help: remove the modifier
 
@@ -35,6 +39,7 @@ error[E31201]: 'globallycoherent' is not allowed at a parameter of a function
    |
 16 | uint use(globallycoherent RWTexture2D<uint> a, readonly RWTexture2D<uint> b, restrict uint c)
    |          ^^^^^^^^^^^^^^^^
+   |                           ----------- this is only passed to the function
    |
 help: write it at the declaration of the resource that is passed
 
@@ -43,6 +48,7 @@ error[E31206]: 'restrict' is allowed only at parameters that are images
    |
 16 | uint use(globallycoherent RWTexture2D<uint> a, readonly RWTexture2D<uint> b, restrict uint c)
    |                                                                              ^^^^^^^^
+   |                                                                                            - this parameter is no image
    |
 help: remove the modifier
 
@@ -51,6 +57,7 @@ error[E31201]: 'globallycoherent' is about memory that other threads see at the 
    |
 18 |     globallycoherent uint x = c;
    |     ^^^^^^^^^^^^^^^^
+   |                      ---- this is no memory that threads share
    |
 help: remove the modifier
 
@@ -59,6 +66,7 @@ error[E31201]: 'volatile' is about memory that other threads see at the same tim
    |
 19 |     static volatile uint y;
    |            ^^^^^^^^
+   |                     ---- this is no memory that threads share
    |
 help: remove the modifier
 

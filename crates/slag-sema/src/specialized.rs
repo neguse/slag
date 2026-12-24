@@ -104,7 +104,7 @@ impl World {
             && self.is_enum(ty).is_none()
             && !self.terms.has_error(ty)
         {
-            let at = self.sources.first_word(m.span);
+            let at = self.mark_span(m);
             let t = self.show(ty);
             let d = Diag::error(
                 31218,

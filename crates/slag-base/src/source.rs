@@ -382,6 +382,15 @@ impl Sources {
         };
         Span::at(at, len.max(1))
     }
+    /// The first token after a span, or nothing when a comment comes first.
+    pub fn token_after(&self, span: Span) -> Option<Span> {
+        let id = self.find(span.end)?;
+        let rest = self.items[id].base + self.items[id].len - span.end.0;
+        let text = self.text(Span::at(span.end, rest as usize));
+        let gap = text.len() - text.trim_start().len();
+        let is_token = !text[gap..].is_empty() && !text[gap..].starts_with(['/', '\\']);
+        is_token.then(|| self.token(span.end.offset(gap)))
+    }
     pub fn bytes(&self) -> usize {
         self.items.bytes()
             + self

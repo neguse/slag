@@ -1,0 +1,18 @@
+error[E31230]: `volatile` is no longer part of the language
+ --> volatile_removed.slang:4:1
+  |
+4 | volatile RWTexture2D<float> image;
+  | ^^^^^^^^
+  |          ----------- `volatile` is about this type
+  |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+error[E31230]: `volatile` is no longer part of the language
+ --> volatile_removed.slang:5:9
+  |
+5 | typedef volatile float Shared;
+  |         ^^^^^^^^
+  |                  ----- `volatile` is about this type
+  |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+

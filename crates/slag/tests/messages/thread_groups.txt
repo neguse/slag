@@ -1,0 +1,35 @@
+error[E31210]: a group of these threads cannot be divided into quads, which derivatives need
+ --> thread_groups.slang:5:6
+  |
+3 | [DerivativeGroupQuad]
+  |  ------------------- this divides the group
+  ...
+5 | void odd() { }
+  |      ^^^
+  |
+help: make the first two numbers of 'numthreads' multiples of 2
+
+error[E31211]: a group of these threads cannot be divided into fours, which derivatives need
+ --> thread_groups.slang:9:6
+  |
+7 | [DerivativeGroupLinear]
+  |  --------------------- this divides the group
+  ...
+9 | void three() { }
+  |      ^^^^^
+  |
+help: make the number of threads in a group a multiple of 4
+
+error[E31212]: a thread group cannot be divided for derivatives in two ways
+  --> thread_groups.slang:14:6
+   |
+11 | [DerivativeGroupQuad]
+   |  ------------------- this compares the threads of quads
+12 | [DerivativeGroupLinear]
+   |  --------------------- this compares four threads in a row
+   ...
+14 | void both() { }
+   |      ^^^^
+   |
+help: remove one of the two
+

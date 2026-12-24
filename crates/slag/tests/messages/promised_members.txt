@@ -1,0 +1,26 @@
+error[E30600]: 'Own' cannot be used here, because it is internal to its module
+ --> promised_members.slang:6:11
+  |
+6 |     Shape.Own y = 2;
+  |           ^^^
+  |
+note: 'Own' is declared here
+  --> library.slang:15:15
+   |
+15 |     typealias Own = int;
+   |               ---
+   |
+
+error[E30600]: 'area' cannot be used here, because it is internal to its module
+ --> promised_members.slang:7:23
+  |
+7 |     return s.size + s.area() + int(x) + y;
+  |                       ^^^^
+  |
+note: 'area' is declared here
+  --> library.slang:16:9
+   |
+16 |     int area() { return 4; }
+   |         ----
+   |
+

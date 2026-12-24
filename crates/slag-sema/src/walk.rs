@@ -76,11 +76,12 @@ impl World {
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(s, &ast, d)?;
         self.check_memory_words(unit, &ast, d, false);
-        self.generics(s)?;
+        let cx = self.generics(s)?;
         self.check_lanes(s)?;
         self.check_param_names(s);
         self.check_name(s)?;
         self.check_place_in_type(s)?;
+        self.check_exposed(s)?;
         if matches!(
             self.kind(s),
             Kind::Struct | Kind::Class | Kind::Enum | Kind::Extension | Kind::Interface
@@ -99,19 +100,25 @@ impl World {
             Kind::RefGet => self.check_place_accessor(s)?,
             Kind::Interface => self.check_interface(s)?,
             Kind::Field => {
-                self.check_field_modifiers(s);
+                self.check_constant(s);
                 self.check_payload_field(s);
                 self.check_memory_of_field(s);
                 let t = self.type_of(s)?;
                 self.check_coherent(s, t);
                 self.check_elements(s, t)?;
                 self.check_storage(s, t);
+                self.check_outlet(s, &ast, d, t)?;
+                self.check_matrix_words(cx, &ast, d, t);
+                self.check_register(cx, s, t);
             }
             Kind::Global => {
                 self.check_constant(s);
                 self.check_memory_of_global(s);
                 let t = self.type_of(s)?;
                 self.check_specialized(s, t);
+                self.check_outlet(s, &ast, d, t)?;
+                self.check_matrix_words(cx, &ast, d, t);
+                self.check_register(cx, s, t);
                 self.check_coherent(s, t);
                 self.check_elements(s, t)?;
                 self.is_endless(t)?;
@@ -120,8 +127,17 @@ impl World {
             Kind::Func | Kind::Ctor | Kind::Subscript | Kind::Property | Kind::Get | Kind::Set => {
                 let sig = self.sig(s)?;
                 self.check_memory_of_params(s, sig);
+                self.check_outlets(s, sig)?;
+                self.check_matrix_words(cx, &ast, d, self.sig_table[sig].result);
                 self.check_threads(s, &ast, d)?;
+                self.check_group(s, &ast, d)?;
+                self.check_kernel(s, &ast, d)?;
                 self.check_customs(s)?;
+            }
+            Kind::Block => {
+                let t = self.type_of(s)?;
+                self.check_outlet(s, &ast, d, t)?;
+                self.check_register(cx, s, t);
             }
             Kind::Extension | Kind::Alias | Kind::Base => {
                 self.type_of(s)?;

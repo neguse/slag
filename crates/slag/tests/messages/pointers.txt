@@ -318,6 +318,7 @@ error[E31201]: 'globallycoherent' is about memory that other threads see at the 
    |
 81 |     globallycoherent int x = 0;
    |     ^^^^^^^^^^^^^^^^
+   |                      --- this is no memory that threads share
    |
 help: remove the modifier
 

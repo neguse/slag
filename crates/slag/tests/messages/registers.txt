@@ -1,0 +1,72 @@
+error[E31222]: 'u0' is no register for 'Texture2D<float4>'
+ --> registers.slang:5:28
+  |
+5 | Texture2D image : register(u0);
+  |                            ^^
+  |
+help: write 't0', because this type needs one of the 't' registers
+
+error[E31222]: 't1' is no register for 'RWTexture2D<float4>'
+ --> registers.slang:6:39
+  |
+6 | RWTexture2D<float4> canvas : register(t1);
+  |                                       ^^
+  |
+help: write 'u1', because this type needs one of the 'u' registers
+
+error[E31222]: 't2' is no register for 'SamplerState'
+ --> registers.slang:7:32
+  |
+7 | SamplerState filter : register(t2);
+  |                                ^^
+  |
+help: write 's2', because this type needs one of the 's' registers
+
+error[E31222]: 'u3' is no register for 'ConstantBuffer<float4, DefaultDataLayout>'
+ --> registers.slang:8:40
+  |
+8 | ConstantBuffer<float4> tint : register(u3);
+  |                                        ^^
+  |
+help: write 'b3', because this type needs one of the 'b' registers
+
+error[E31222]: 's4' is no register for 'Texture2D<float4>'
+ --> registers.slang:9:32
+  |
+9 | Texture2D images[4] : register(s4);
+  |                                ^^
+  |
+help: write 't4', because this type needs one of the 't' registers
+
+error[E31222]: 'u5' is no register for 'Sampler2D<float4>'
+  --> registers.slang:10:27
+   |
+10 | Sampler2D both : register(u5);
+   |                           ^^
+   |
+help: write 't5', because this type needs one of the 't' registers
+
+error[E31222]: 'space1' is no register for 'Texture2D<float4>'
+  --> registers.slang:12:29
+   |
+12 | Texture2D second : register(space1);
+   |                             ^^^^^^
+   |
+help: write 't0, space1', because this type needs one of the 't' registers
+
+error[E31222]: 'x7' is no register for 'Texture2D<float4>'
+  --> registers.slang:13:26
+   |
+13 | Texture2D far : register(x7);
+   |                          ^^
+   |
+help: write 't7', because this type needs one of the 't' registers
+
+error[E31222]: 't8' is no register for a constant buffer
+  --> registers.slang:15:26
+   |
+15 | cbuffer Frame : register(t8) { float time; }
+   |                          ^^
+   |
+help: write 'b8', because this type needs one of the 'b' registers
+

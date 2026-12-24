@@ -27,6 +27,7 @@ error[E31202]: '[mutating]' and '[nonmutating]' say two different things about '
    |
 11 |     [mutating] [nonmutating] void both() { value = 1; }
    |                 ^^^^^^^^^^^
+   |      -------- this is the other one
    |
 help: remove one of them
 
@@ -35,6 +36,7 @@ error[E31202]: '[mutating]' is written twice
    |
 12 |     [mutating] [mutating] void twice() { value = 1; }
    |                 ^^^^^^^^
+   |      -------- this is the other one
    |
 help: remove one of them
 

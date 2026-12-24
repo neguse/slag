@@ -8,10 +8,11 @@ use crate::init::Given;
 use crate::init::Rest;
 use crate::meaning::Wanted;
 use crate::tree::*;
+use crate::words::is_about_this;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, Text, text};
 use slag_ir::{Pass, Sym, Term, TermId};
-use slag_syntax::{ArgId, DeclKind, ExprId, ModKind, Word};
+use slag_syntax::{ArgId, DeclKind, ExprId, ModKind, Modifier, Word};
 
 impl World {
     /// Whether values of a type are references to objects.
@@ -147,30 +148,48 @@ impl World {
             names.by_ref,
         ];
         let ast = self.ast_of(s);
-        let mut found = ast
-            .mods(d.decl)
-            .iter()
-            .filter(|m| m.kind == ModKind::Attribute && passes.contains(&m.name));
-        let Some(m) = found.next().copied() else {
+        let mut found: List<Modifier> = ast.mods(d.decl).iter().copied().collect();
+        let is_const = |m: &Modifier| is_about_this(&ast, d.decl, m);
+        // `const` stands last, after the parameters.
+        found.retain(|m| m.kind == ModKind::Attribute && passes.contains(&m.name) || is_const(m));
+        let Some(&m) = found.first() else {
             return Ok(());
         };
-        let name = text!("{}", self.name(m.name));
-        for more in found {
-            let other = text!("{}", self.name(more.name));
-            let what = match other == name {
-                true => text!("'[{name}]' is written twice"),
-                false => text!("'[{name}]' and '[{other}]' say two different things about 'this'"),
-            };
-            let d = Diag::error(31202, more.span, what).help("remove one of them");
-            self.diags.push(d);
+        let has_this = self.this_pass(s).is_some();
+        let constant = found.last().copied().filter(is_const);
+        if let Some(m) = constant
+            && has_this
+            && !self.units[d.unit].options.hlsl
+            && !self.class_around(s)?
+        {
+            let what = "only HLSL has 'const' after the parameters";
+            let help =
+                "remove it, because a method changes 'this' only with '[mutating]' before it";
+            self.diags
+                .push(Diag::error(30443, m.span, what).help(help).fix(m.span, ""));
+            return Ok(());
         }
-        if self.this_pass(s).is_none() {
+        let shown = |w: &World, m: &Modifier| match m.kind {
+            ModKind::Attribute => text!("'[{}]'", w.name(m.name)),
+            _ => text!("'{}'", w.name(m.name)),
+        };
+        let name = shown(self, &m);
+        for more in &found[1..] {
+            let other = shown(self, more);
+            let what = match other == name {
+                true => text!("{name} is written twice"),
+                false => text!("{name} and {other} say two different things about 'this'"),
+            };
+            let d = Diag::error(31202, more.span, what).label(m.span, "this is the other one");
+            self.diags.push(d.help("remove one of them"));
+        }
+        if !has_this {
             let why = match d.kind {
                 Kind::Ctor => "a constructor makes the value, so nobody passes one to it",
                 _ if self.owner(s).is_some() => "the function is 'static'",
                 _ => "the function does not belong to a type",
             };
-            let what = text!("'[{name}]' says how 'this' is passed, but there is no 'this' here");
+            let what = text!("{name} says how 'this' is passed, but there is no 'this' here");
             let d = Diag::error(30428, m.span, what);
             self.diags.push(d.help(text!("remove it, because {why}")));
         } else if self.class_around(s)? {
@@ -178,7 +197,7 @@ impl World {
                 Diag::error(
                     30429,
                     m.span,
-                    text!("'[{name}]' has no meaning in a class, whose functions get a reference to the object"),
+                    text!("{name} has no meaning in a class, whose functions get a reference to the object"),
                 )
                 .help("remove it, because every function of a class can change the object"),
             );

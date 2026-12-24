@@ -1248,6 +1248,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     at,
                     text!("'{name}' is loose data, which has no place of its own"),
                 )
+                .label(span, "this is outside of any buffer")
                 .help("put it into a 'ConstantBuffer', which can be bound"),
             );
         }
@@ -1278,6 +1279,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     at,
                     text!("the binding of '{name}' has no effect, because loose data shares one constant buffer"),
                 )
+                .label(span, "this is outside of any buffer")
                 .help("declare it inside a 'cbuffer' or 'ConstantBuffer' to bind it"),
             );
         }

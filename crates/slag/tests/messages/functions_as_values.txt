@@ -1,4 +1,4 @@
-error[E31201]: the modifier 'inout' is not allowed in a function type
+error[E31201]: 'inout' is not allowed in a function type
   --> functions_as_values.slang:14:23
    |
 14 | void changes(functype(inout int) -> void f) {}

@@ -1,0 +1,61 @@
+warning[E39019]: 'scale' is a parameter that the host has to set, not a variable
+ --> loose_data.slang:3:7
+  |
+3 | float scale;
+  |       ^^^^^
+  |
+help: add 'static' to make it a variable, or 'uniform' to keep it a parameter
+
+warning[E39019]: 'count' is a parameter that the host has to set, not a variable
+ --> loose_data.slang:4:11
+  |
+4 | const int count;
+  |           ^^^^^
+  |
+help: add 'static' to make it a variable, or 'uniform' to keep it a parameter
+
+warning[E39019]: 'lights' is a parameter that the host has to set, not a variable
+ --> loose_data.slang:6:7
+  |
+6 | Light lights[2];
+  |       ^^^^^^
+  |
+help: add 'static' to make it a variable, or 'uniform' to keep it a parameter
+
+warning[E31104]: 'bound' is loose data, which has no place of its own
+ --> loose_data.slang:7:3
+  |
+7 | [[vk::binding(1)]] float bound;
+  |   ^^^^^^^^^^^^^^
+  |                          ----- this is outside of any buffer
+  |
+help: put it into a 'ConstantBuffer', which can be bound
+
+warning[E39071]: the binding of 'bound' has no effect, because loose data shares one constant buffer
+ --> loose_data.slang:7:3
+  |
+7 | [[vk::binding(1)]] float bound;
+  |   ^^^^^^^^^^^^^^
+  |                          ----- this is outside of any buffer
+  |
+help: declare it inside a 'cbuffer' or 'ConstantBuffer' to bind it
+
+warning[E39019]: 'bound' is a parameter that the host has to set, not a variable
+ --> loose_data.slang:7:26
+  |
+7 | [[vk::binding(1)]] float bound;
+  |                          ^^^^^
+  |
+help: add 'static' to make it a variable, or 'uniform' to keep it a parameter
+
+warning[E41017]: 'variable' is used here, but nothing in this module ever sets it
+  --> loose_data.slang:17:69
+   |
+10 | static float variable;
+   |              -------- it is declared without a value
+   ...
+17 |     output[0] = scale + count + lights[0].color.x + bound + meant + variable;
+   |                                                                     ^^^^^^^^
+   |
+help: set 'variable' before it is used, or give it a value where it is declared
+

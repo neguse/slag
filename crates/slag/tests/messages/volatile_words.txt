@@ -1,0 +1,90 @@
+warning[E31231]: `volatile` is deprecated and does not exist from version 2026 on
+ --> volatile_words.slang:4:1
+  |
+4 | volatile RWTexture2D<float> image;
+  | ^^^^^^^^
+  |          ----------- `volatile` is about this type
+  |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+warning[E31231]: `volatile` is deprecated and does not exist from version 2026 on
+ --> volatile_words.slang:5:1
+  |
+5 | volatile float first;
+  | ^^^^^^^^
+  |          ----- `volatile` is about this type
+  |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+warning[E31231]: `volatile` is deprecated and does not exist from version 2026 on
+ --> volatile_words.slang:6:9
+  |
+6 | typedef volatile float Shared;
+  |         ^^^^^^^^
+  |                  ----- `volatile` is about this type
+  |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+error[E20019]: 'volatile' cannot be a part of a type
+ --> volatile_words.slang:6:9
+  |
+6 | typedef volatile float Shared;
+  |         ^^^^^^^^
+  |                  ----- 'volatile' is about this type
+  |
+help: use 'Atomic<T>' for a number that several threads change
+
+warning[E31231]: `volatile` is deprecated and does not exist from version 2026 on
+ --> volatile_words.slang:9:5
+  |
+9 |     volatile float inside;
+  |     ^^^^^^^^
+  |              ----- `volatile` is about this type
+  |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+error[E31201]: 'volatile' is not allowed at a member
+ --> volatile_words.slang:9:5
+  |
+9 |     volatile float inside;
+  |     ^^^^^^^^
+  |              ----- this is a part of a type
+  |
+help: write it at a resource outside of the type
+
+warning[E31231]: `volatile` is deprecated and does not exist from version 2026 on
+  --> volatile_words.slang:12:12
+   |
+12 | void write(volatile RWTexture2D<float> t) {
+   |            ^^^^^^^^
+   |                     ----------- `volatile` is about this type
+   |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+error[E31201]: 'volatile' is not allowed at a parameter of a function
+  --> volatile_words.slang:12:12
+   |
+12 | void write(volatile RWTexture2D<float> t) {
+   |            ^^^^^^^^
+   |                     ----------- this is only passed to the function
+   |
+help: write it at the declaration of the resource that is passed
+
+warning[E31231]: `volatile` is deprecated and does not exist from version 2026 on
+  --> volatile_words.slang:13:5
+   |
+13 |     volatile float value = 1;
+   |     ^^^^^^^^
+   |              ----- `volatile` is about this type
+   |
+help: use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource
+
+error[E31201]: 'volatile' is about memory that other threads see at the same time, which a variable of a function is not
+  --> volatile_words.slang:13:5
+   |
+13 |     volatile float value = 1;
+   |     ^^^^^^^^
+   |              ----- this is no memory that threads share
+   |
+help: remove the modifier
+

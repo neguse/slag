@@ -1,0 +1,48 @@
+warning[E54001]: 'vertices' is for the outputs of a mesh shader, which are parameters
+ --> mesh_words.slang:5:16
+  |
+5 | vertices float outside;
+  |                ^^^^^^^
+  |
+help: remove it
+
+error[E54002]: 'vertices' stands before 'outside', which is no array
+ --> mesh_words.slang:5:16
+  |
+5 | vertices float outside;
+  |                ^^^^^^^
+  |
+help: remove the word
+
+warning[E54001]: 'c' is an output of the mesh shader, but it has no 'out'
+ --> mesh_words.slang:7:27
+  |
+7 | void help(vertices Corner c) {
+  |                           ^
+  |
+help: write 'out vertices'
+
+error[E54002]: 'vertices' stands before 'c', which is no array
+ --> mesh_words.slang:7:27
+  |
+7 | void help(vertices Corner c) {
+  |                           ^
+  |
+help: write the most that a group can make, as in 'out vertices V v[64]'
+
+warning[E54001]: 'indices' is for the outputs of a mesh shader, which are parameters
+ --> mesh_words.slang:8:19
+  |
+8 |     indices uint3 inside;
+  |                   ^^^^^^
+  |
+help: remove it
+
+error[E54002]: 'indices' stands before 'inside', which is no array
+ --> mesh_words.slang:8:19
+  |
+8 |     indices uint3 inside;
+  |                   ^^^^^^
+  |
+help: remove the word
+

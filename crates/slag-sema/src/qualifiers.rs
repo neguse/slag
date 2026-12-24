@@ -2,8 +2,9 @@
 
 use crate::check::Fx;
 use crate::tree::{NodeId, NodeKind};
+use crate::words::is_for_variables;
 use crate::world::*;
-use slag_base::{Diag, List, Set, text};
+use slag_base::{Diag, List, Set, Text, text};
 use slag_ir::{Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Modifier, Word};
 
@@ -79,9 +80,23 @@ impl World {
             } else {
                 continue;
             };
-            let d = Diag::error(31201, m.span, what);
-            self.diags.push(d.help(help).fix(m.span, ""));
+            // The word is about the variables after the type.
+            if !is_variable && kind != DeclKind::Param && is_for_variables(ast, d, m) {
+                continue;
+            }
+            let follows = match kind {
+                DeclKind::Param => "this is only passed to the function",
+                _ => "this is no memory that threads share",
+            };
+            self.refuse_memory_word(m, what, help, follows);
         }
+    }
+    fn refuse_memory_word(&mut self, m: &Modifier, what: Text, help: &str, follows: &str) {
+        let mut d = Diag::error(31201, m.span, what).help(help);
+        if let Some(next) = self.sources.token_after(m.span) {
+            d = d.label(next, follows);
+        }
+        self.diags.push(d.fix(m.span, ""));
     }
     /// The same for a member of a type or of a block, which can only be coherent.
     pub(crate) fn check_memory_of_field(&mut self, s: Sym) {
@@ -95,11 +110,8 @@ impl World {
         for m in ast.mods(self.syms[s].decl) {
             if let Some(w) = word_of(m).filter(|&w| is_glsl || !is_coherent(w)) {
                 let what = text!("'{}' is not allowed at a member", w.text());
-                self.diags.push(
-                    Diag::error(31201, m.span, what)
-                        .help("write it at a resource outside of the type")
-                        .fix(m.span, ""),
-                );
+                let help = "write it at a resource outside of the type";
+                self.refuse_memory_word(m, what, help, "this is a part of a type");
             }
         }
     }
@@ -109,7 +121,7 @@ impl World {
         let ast = self.ast_of(s);
         for k in 0..self.sig_table[sig].params.len() {
             let p = &self.sig_table[sig].params[k];
-            let (Some(d), ty) = (p.decl, p.ty) else {
+            let (Some(d), ty, at) = (p.decl, p.ty, p.span) else {
                 continue;
             };
             let is_image = self
@@ -127,6 +139,7 @@ impl World {
                     );
                     self.diags.push(
                         Diag::error(31206, m.span, what)
+                            .label(at, "this parameter is no image")
                             .help("remove the modifier")
                             .fix(m.span, ""),
                     );

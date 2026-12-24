@@ -61,7 +61,7 @@ impl World {
         }
         if self.kind(s) != Kind::Interface {
             for m in List::from(self.children_of(s)) {
-                if self.has(m, flag::OVERRIDE) && !seen.used.contains(&m) {
+                if self.is_override(m) && !seen.used.contains(&m) {
                     let name = text!("{}", self.sym_name(m));
                     let d = Diag::error(
                         30854,

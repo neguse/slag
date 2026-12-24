@@ -1,0 +1,24 @@
+error[E31213]: the host starts 'sum' and gets nothing back, so it cannot return 'float'
+ --> kernels.slang:4:7
+  |
+4 | float sum(float* values) { return values[0]; }
+  |       ^^^
+  |
+help: return 'void', and write the result to a buffer or a 'TensorView'
+
+error[E31214]: the host gives 'factor' to this differentiable kernel, and there is no place for its derivative
+ --> kernels.slang:8:18
+  |
+8 | void scale(float factor, no_diff float offset, float2 size, int count) { }
+  |                  ^^^^^^
+  |
+help: write 'no_diff' before 'factor', or pass the data in a 'DiffTensorView'
+
+error[E31214]: the host gives 'size' to this differentiable kernel, and there is no place for its derivative
+ --> kernels.slang:8:55
+  |
+8 | void scale(float factor, no_diff float offset, float2 size, int count) { }
+  |                                                       ^^^^
+  |
+help: write 'no_diff' before 'size', or pass the data in a 'DiffTensorView'
+

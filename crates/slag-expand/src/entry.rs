@@ -336,7 +336,7 @@ impl Expansion {
         let (coherent, memory_words) = memory_of(&ast, data.decl);
         self.check_coherent(w, coherent, ty)?;
         let id = self.ty(w, ty)?;
-        let note = self.note_of(w, sym, inner)?;
+        let mut note = self.note_of(w, sym, inner)?;
         let mut exchange = None;
         let (kind, space) = if w.has(sym, flag::SHARED) {
             (GlobalKind::Shared, Space::Shared)
@@ -353,6 +353,12 @@ impl Expansion {
             });
             (GlobalKind::Static, Space::Private)
         } else if is_parameter(w, sym) {
+            if data.kind == Kind::Global
+                && !ast.has(data.decl, Word::Uniform)
+                && self.may_have_data(id)
+            {
+                note = Some(self.mark_implicit(note, data.span));
+            }
             (GlobalKind::Param, self.param_space(id))
         } else if let Some(space) = w.ray_space(sym) {
             (GlobalKind::Static, space)
@@ -395,6 +401,25 @@ impl Expansion {
         }
         self.at = at;
         Ok(g)
+    }
+    /// Whether a parameter of this type can contain more than what the host binds. Layout knows for sure.
+    fn may_have_data(&self, ty: TypeId) -> bool {
+        let mut t = self.module.types.get(ty);
+        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = t {
+            t = self.module.types.get(elem);
+        }
+        !t.is_resource()
+    }
+    /// Notes that nothing in the source says that the host sets this, so that layout can ask whether it is meant.
+    fn mark_implicit(&mut self, note: Option<NoteId>, span: Span) -> NoteId {
+        let note = note.unwrap_or_else(|| {
+            self.note(Note {
+                span,
+                ..Note::default()
+            })
+        });
+        self.module.notes[note].implicit = true;
+        note
     }
     fn param_space(&self, ty: TypeId) -> Space {
         // The place of a resource is where the host binds it. Plain numbers go into a buffer that layout makes.

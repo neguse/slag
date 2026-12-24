@@ -1,0 +1,219 @@
+error[E30604]: 'first' is public, but the type 'Secret' that it uses is internal to its module
+ --> exposed_types.slang:7:15
+  |
+7 | public Secret first;
+  |               ^^^^^
+  |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' instead of 'public' before 'first'
+
+error[E30604]: 'take' is public, but the type 'Secret' that it uses is internal to its module
+ --> exposed_types.slang:8:13
+  |
+8 | public void take(Secret s) { }
+  |             ^^^^
+  |                         - this has the type 'Secret'
+  |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' instead of 'public' before 'take'
+
+error[E30604]: 'give' is public, but the type 'Quiet' that it uses is internal to its module
+ --> exposed_types.slang:9:14
+  |
+9 | public Quiet give() { return Quiet(1); }
+  |              ^^^^
+  |
+note: 'Quiet' is declared here
+ --> exposed_types.slang:5:8
+  |
+5 | struct Quiet { int x; }
+  |        -----
+  |
+help: write 'public' before 'Quiet', or 'internal' instead of 'public' before 'give'
+
+error[E30604]: 'inside' is public, but the type 'Secret' that it uses is internal to its module
+  --> exposed_types.slang:11:19
+   |
+11 |     public Secret inside;
+   |                   ^^^^^^
+   |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' instead of 'public' before 'inside'
+
+error[E30604]: 'many' is public, but the type 'Secret' that it uses is internal to its module
+  --> exposed_types.slang:12:22
+   |
+12 |     public Secret[4] many;
+   |                      ^^^^
+   |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' instead of 'public' before 'many'
+
+error[E30604]: 'shown' is public, but the type 'Secret' that it uses is internal to its module
+  --> exposed_types.slang:13:28
+   |
+13 |     public property Secret shown { get { return inside; } }
+   |                            ^^^^^
+   |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' instead of 'public' before 'shown'
+
+error[E30604]: this constructor is public, but the type 'Quiet' that it uses is internal to its module
+  --> exposed_types.slang:14:12
+   |
+14 |     public __init(Quiet q) { }
+   |            ^^^^^^
+   |                         - this has the type 'Quiet'
+   |
+note: 'Quiet' is declared here
+ --> exposed_types.slang:5:8
+  |
+5 | struct Quiet { int x; }
+  |        -----
+  |
+help: write 'public' before 'Quiet', or 'internal' instead of 'public' before this constructor
+
+error[E30604]: this subscript is public, but the type 'Quiet' that it uses is internal to its module
+  --> exposed_types.slang:15:12
+   |
+15 |     public __subscript(Quiet i) -> int { get { return 1; } }
+   |            ^^^^^^^^^^^
+   |                              - this has the type 'Quiet'
+   |
+note: 'Quiet' is declared here
+ --> exposed_types.slang:5:8
+  |
+5 | struct Quiet { int x; }
+  |        -----
+  |
+help: write 'public' before 'Quiet', or 'internal' instead of 'public' before this subscript
+
+error[E30604]: 'Alias' is public, but the type 'Secret' that it uses is internal to its module
+  --> exposed_types.slang:18:18
+   |
+18 | public typealias Alias = Secret;
+   |                  ^^^^^
+   |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' instead of 'public' before 'Alias'
+
+error[E30604]: 'area' is public, but the type 'Secret' that it uses is internal to its module
+  --> exposed_types.slang:19:34
+   |
+19 | public interface IShape { Secret area(); }
+   |                                  ^^^^
+   |
+note: 'Secret' is declared here
+ --> exposed_types.slang:4:17
+  |
+4 | internal struct Secret { int x; }
+  |                 ------
+  |
+help: write 'public' before 'Secret', or 'internal' before 'area'
+
+error[E30601]: 'x' is public, but 'Inner' around it is only internal to its module
+  --> exposed_types.slang:22:27
+   |
+22 | struct Inner { public int x; public void f() { } }
+   |                           ^
+   |        ----- this is internal to its module
+   |
+help: remove 'public', or write 'public' before 'Inner', too
+
+error[E30601]: 'f' is public, but 'Inner' around it is only internal to its module
+  --> exposed_types.slang:22:42
+   |
+22 | struct Inner { public int x; public void f() { } }
+   |                                          ^
+   |        ----- this is internal to its module
+   |
+help: remove 'public', or write 'public' before 'Inner', too
+
+error[E30603]: 'private' is only for members of a type
+  --> exposed_types.slang:24:1
+   |
+24 | private float alone;
+   | ^^^^^^^
+   |
+help: write 'internal' to hide it from other modules
+
+error[E30603]: 'private' is only for members of a type
+  --> exposed_types.slang:25:1
+   |
+25 | private struct Hidden { }
+   | ^^^^^^^
+   |
+help: write 'internal' to hide it from other modules
+
+error[E30603]: 'private' is only for members of a type
+  --> exposed_types.slang:26:19
+   |
+26 | interface IPart { private void part(); }
+   |                   ^^^^^^^
+   |
+help: remove it, because everybody who uses the interface sees what it asks for
+
+error[E36005]: a namespace is only a part of the names in it, so it cannot be 'internal'
+  --> exposed_types.slang:27:1
+   |
+27 | internal namespace N { public int y; }
+   | ^^^^^^^^
+   |
+help: write 'internal' before the declarations in it
+
+error[E30600]: 'value' cannot be used here, because it is private
+  --> exposed_types.slang:33:29
+   |
+33 | int open(Safe s) { return s.value + s[0]; }
+   |                             ^^^^^
+   |
+note: 'value' is declared here
+  --> exposed_types.slang:30:17
+   |
+30 |     private int value;
+   |                 -----
+   |
+
+error[E30600]: the subscript of 'Safe' cannot be used here, because it is private
+  --> exposed_types.slang:33:38
+   |
+33 | int open(Safe s) { return s.value + s[0]; }
+   |                                      ^
+   |
+note: the subscript of 'Safe' is declared here
+  --> exposed_types.slang:31:13
+   |
+31 |     private __subscript(int i) -> int { get { return value; } }
+   |             -----------
+   |
+

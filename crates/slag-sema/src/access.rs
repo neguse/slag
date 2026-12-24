@@ -31,10 +31,8 @@ impl World {
         }
         let version = self.version_of(s);
         let parent = self.kind(d.parent);
-        let in_type = matches!(
-            parent,
-            Kind::Struct | Kind::Class | Kind::Enum | Kind::Extension
-        );
+        // An extension does not hand its access on.
+        let in_type = matches!(parent, Kind::Struct | Kind::Class | Kind::Enum);
         if parent == Kind::Interface || in_type && version >= 2026 {
             return self.access_of(d.parent);
         }
@@ -74,6 +72,28 @@ impl World {
         for s in scopes {
             if self.extended(s)? == owner && !owner.is_none() {
                 return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether an interface that code in a scope may use asks the type for a member with this name.
+    ///
+    /// Everybody can get to such a member through the interface, so its own access hides nothing.
+    /// Functions need no such question, because the one of the interface is a candidate itself.
+    pub(crate) fn is_promised(&mut self, s: Sym, scope: Sym, unit: UnitId) -> Res<bool> {
+        let (owner, name) = (self.syms[s].parent, self.syms[s].name);
+        if !self.kind(owner).has_members() || self.kind(owner) == Kind::Interface {
+            return Ok(false);
+        }
+        let (cx, ty) = (self.generics(owner)?, self.this_type(owner)?);
+        for f in self.facets(cx, ty)?.iter() {
+            if self.kind(f.scope) != Kind::Interface {
+                continue;
+            }
+            for r in List::from(self.named_in(f.scope, name)) {
+                if self.is_visible(r, scope, unit)? {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)

@@ -2,6 +2,7 @@
 
 use crate::module::FuncId;
 use crate::op::names;
+use slag_base::{Diag, Span};
 
 names! {
     /// What some vertices make together.
@@ -91,6 +92,33 @@ impl Fours {
         [Fours::Rows, Fours::Quads]
             .into_iter()
             .find(|f| f.name() == s)
+    }
+    /// Says at `place` that a group of this size cannot be divided. A size of `None` is one that only the host knows.
+    pub fn misfit(self, threads: [Option<u32>; 3], place: Span) -> Option<Diag> {
+        let is_odd = |n: Option<u32>| n.is_some_and(|n| n % 2 != 0);
+        let count = threads
+            .into_iter()
+            .try_fold(1u32, |all, n| n.map(|n| all.wrapping_mul(n)));
+        let [x, y, _] = threads;
+        match self {
+            Fours::Quads if is_odd(x) || is_odd(y) => Some(
+                Diag::error(
+                    31210,
+                    place,
+                    "a group of these threads cannot be divided into quads, which derivatives need",
+                )
+                .help("make the first two numbers of 'numthreads' multiples of 2"),
+            ),
+            Fours::Rows if count.is_some_and(|n| n % 4 != 0) => Some(
+                Diag::error(
+                    31211,
+                    place,
+                    "a group of these threads cannot be divided into fours, which derivatives need",
+                )
+                .help("make the number of threads in a group a multiple of 4"),
+            ),
+            _ => None,
+        }
     }
 }
 

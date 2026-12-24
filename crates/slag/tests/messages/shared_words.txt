@@ -1,0 +1,24 @@
+error[E30623]: 'counter' is 'groupshared', so it cannot have an initial value
+ --> shared_words.slang:3:17
+  |
+3 | groupshared int counter = 0;
+  |                 ^^^^^^^
+  |
+help: remove the value, and let one thread write it before 'GroupMemoryBarrierWithGroupSync()'
+
+error[E30623]: 'table' is 'groupshared', so it cannot have an initial value
+ --> shared_words.slang:4:19
+  |
+4 | groupshared float table[4] = { 1, 2, 3, 4 };
+  |                   ^^^^^
+  |
+help: remove the value, and let one thread write it before 'GroupMemoryBarrierWithGroupSync()'
+
+error[E31201]: 'groupshared' is about global variables, which the threads of a group can share, so it is not allowed at a variable of a function
+ --> shared_words.slang:7:5
+  |
+7 |     groupshared int local = 1;
+  |     ^^^^^^^^^^^
+  |
+help: declare it outside of the function
+

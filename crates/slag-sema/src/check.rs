@@ -2,16 +2,16 @@
 //!
 //! The same code reads types, because a type is an expression whose result is a type.
 
-use crate::access::Access;
 use crate::diff::Derived;
 use crate::fold::Answers;
 use crate::meaning::Wanted;
+use crate::modifiers::written_number;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{
-    Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModKind, Radix, Special, Via,
+    Ast, BinaryOp, Expr, ExprId, FloatSuffix, IntSuffix, ModId, ModKind, Radix, Special, Via,
 };
 
 /// What a name declared inside a body means.
@@ -727,8 +727,11 @@ impl<'w> Fx<'w> {
                 out.push(c);
             }
         }
-        if let (true, Some(c)) = (out.is_empty(), cands.first()) {
-            self.not_visible(c.sym, self.token_of(span));
+        if let (true, Some(&c)) = (out.is_empty(), cands.first()) {
+            match self.w.is_promised(c.sym, self.scope, self.unit)? {
+                true => out.push(c),
+                false => self.not_visible(c.sym, self.token_of(span)),
+            }
         }
         Ok(out)
     }
@@ -738,12 +741,13 @@ impl<'w> Fx<'w> {
                 "a constructor of '{}'",
                 self.w.path_of(self.w.syms[s].parent)
             ),
+            Kind::Subscript => text!(
+                "the subscript of '{}'",
+                self.w.path_of(self.w.syms[s].parent)
+            ),
             _ => text!("'{}'", self.w.sym_name(s)),
         };
-        let word = match self.w.access_of(s) {
-            Access::Private => "private",
-            _ => "internal to its module",
-        };
+        let word = self.w.access_of(s).text();
         let at = self.w.syms[s].span;
         self.report(
             Diag::error(
@@ -753,6 +757,15 @@ impl<'w> Fx<'w> {
             )
             .note(at, text!("{name} is declared here")),
         );
+    }
+    /// The type in a call of its constructor. An implicit conversion names none.
+    fn called_at(&self, call: Span) -> Span {
+        let spans = &self.ast.expr_spans;
+        let callee = spans.ids().rev().find_map(|e| match self.ast.exprs[e] {
+            Expr::Call { func, .. } if spans[e] == call => Some(func),
+            _ => None,
+        });
+        callee.map_or(call, |e| spans[e])
     }
     /// Warns about a declaration that its author does not want to be used any more.
     pub(crate) fn check_use(&mut self, s: Sym, span: Span) {
@@ -773,18 +786,31 @@ impl<'w> Fx<'w> {
         let removed = ast.attr(d.decl, self.w.attrs.removed).and_then(|m| {
             let args = ast.args(m.args);
             match args.first().map(|&e| ast.exprs[e]) {
-                Some(Expr::Int(n, ..)) if self.ast.version as u64 >= n => {
-                    Some((n, text(args.get(1))))
+                Some(_) => {
+                    let n = written_number(ast, args[0])?;
+                    let is_past = i64::from(self.ast.version) >= n;
+                    is_past.then(|| (n, text(args.get(1))))
                 }
                 _ => None,
             }
         });
-        let found = match (removed, ast.attr(d.decl, self.w.attrs.deprecated)) {
-            (Some((n, why)), _) => Diag::error(
-                31207,
-                span,
-                text!("{name} does not exist any more since language version {n}: {why}"),
-            ),
+        let deprecated = ast.attr(d.decl, self.w.attrs.deprecated);
+        if removed.is_none() && deprecated.is_none() {
+            return;
+        }
+        let span = match d.kind {
+            Kind::Ctor => self.called_at(span),
+            _ => span,
+        };
+        let found = match (removed, deprecated) {
+            (Some((n, why)), _) => {
+                let since = match n < 0 {
+                    true => Text::new(),
+                    false => text!(" since language version {n}"),
+                };
+                let what = text!("{name} does not exist any more{since}: {why}");
+                Diag::error(31207, span, what)
+            }
             (None, Some(m)) => Diag::warning(
                 31200,
                 span,
@@ -1647,10 +1673,14 @@ impl<'w> Fx<'w> {
             Expr::FuncType { params, result } => {
                 let mut ps = List::new();
                 for p in List::from(self.ast.args(params)) {
-                    if let Expr::ModType { mods, .. } = self.ast.exprs[p] {
-                        self.check_passing(mods);
-                    }
-                    ps.push(self.value_type(p)?);
+                    ps.push(match self.ast.exprs[p] {
+                        Expr::ModType { mods, base } => {
+                            self.check_passing(mods);
+                            let t = self.type_with_words(mods, base)?;
+                            self.w.as_value_type(t)
+                        }
+                        _ => self.value_type(p)?,
+                    });
                 }
                 let result = self.value_type(result)?;
                 let params = self.w.terms.add_list(&ps);
@@ -1662,21 +1692,8 @@ impl<'w> Fx<'w> {
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
             Expr::ModType { mods, base } => {
-                self.refuse_const(mods);
-                let mut t = self.type_expr(base)?;
-                let words: List<slag_syntax::Word> = self
-                    .ast
-                    .mods
-                    .slice(mods)
-                    .iter()
-                    .filter_map(|m| match m.kind {
-                        ModKind::Word(w) => Some(w),
-                        _ => None,
-                    })
-                    .collect();
-                for w in words {
-                    t = self.w.with_word(t, w);
-                }
+                self.refuse_passing(mods);
+                let t = self.type_with_words(mods, base)?;
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
             // Both say how the interface may be used, not what a value of it is.
@@ -1686,6 +1703,18 @@ impl<'w> Fx<'w> {
             }
             Expr::InferredType => Ok(self.error_node(span)),
         }
+    }
+    fn type_with_words(&mut self, mods: Range<ModId>, base: ExprId) -> Res<TermId> {
+        self.refuse_const(mods);
+        self.refuse_words(mods);
+        let mut t = self.type_expr(base)?;
+        for m in List::from(self.ast.mods.slice(mods)) {
+            self.w.check_matrix_word(self.cx, &m, t);
+            if let ModKind::Word(w) = m.kind {
+                t = self.w.with_word(t, w);
+            }
+        }
+        Ok(t)
     }
     /// Checks an expression of which only the value stays, as a part of a type. The code does not need what it names.
     pub(crate) fn for_type(&mut self, check: impl FnOnce(&mut Self) -> Res<NodeId>) -> Res<NodeId> {

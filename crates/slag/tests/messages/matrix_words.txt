@@ -1,0 +1,56 @@
+error[E39026]: 'column_major' says how a matrix lies in memory, but 'float' is no matrix
+ --> matrix_words.slang:5:1
+  |
+5 | column_major float single;
+  | ^^^^^^^^^^^^
+  |
+help: remove it
+
+error[E39026]: 'row_major' says how a matrix lies in memory, but 'float3' is no matrix
+ --> matrix_words.slang:6:1
+  |
+6 | row_major float3 row;
+  | ^^^^^^^^^
+  |
+help: remove it
+
+error[E39026]: 'row_major' says how a matrix lies in memory, but 'T' is no matrix
+ --> matrix_words.slang:8:20
+  |
+8 | struct Holder<T> { row_major T inside; }
+  |                    ^^^^^^^^^
+  |
+help: remove it, or write it before the matrices that the type contains
+
+error[E39026]: 'row_major' says how a matrix lies in memory, but 'float3' is no matrix
+  --> matrix_words.slang:10:1
+   |
+10 | row_major float3 give(column_major float x) {
+   | ^^^^^^^^^
+   |
+help: remove it
+
+error[E39026]: 'row_major' says how a matrix lies in memory, but 'float' is no matrix
+  --> matrix_words.slang:11:5
+   |
+11 |     row_major float y = x;
+   |     ^^^^^^^^^
+   |
+help: remove it
+
+error[E39026]: 'row_major' says how a matrix lies in memory, but 'float' is no matrix
+  --> matrix_words.slang:16:18
+   |
+16 | StructuredBuffer<row_major float> buffer;
+   |                  ^^^^^^^^^
+   |
+help: remove it
+
+error[E31201]: 'row_major' is about variables, so it is not allowed at a struct
+  --> matrix_words.slang:17:1
+   |
+17 | row_major struct Rows { float4x4 a; }
+   | ^^^^^^^^^
+   |
+help: remove it
+

@@ -167,17 +167,12 @@ impl Fx<'_> {
             if w != Word::In && pass_of(&[m]) == Pass::In {
                 continue;
             }
-            self.report(
-                Diag::error(
-                    31201,
-                    m.span,
-                    text!(
-                        "the modifier '{}' is not allowed in a function type",
-                        w.text()
-                    ),
-                )
-                .help("let the function return the new value"),
-            );
+            let help = match w {
+                Word::In => "remove it, because the function gets every argument like this",
+                _ => "let the function return the new value",
+            };
+            let what = text!("'{}' is not allowed in a function type", w.text());
+            self.report(Diag::error(31201, m.span, what).help(help));
         }
     }
     /// The function that is given to a parameter. The expansion reports a value that could be any function.

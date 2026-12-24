@@ -651,6 +651,7 @@ attr_names! {
     full_quads "RequireFullQuads",
     quad_slopes "QuadDerivatives",
     reconverges "MaximallyReconverges",
+    cuda_kernel "CudaKernel",
     slope_quads "DerivativeGroupQuad",
     slope_rows "DerivativeGroupLinear",
     push_constant "vk::push_constant",

@@ -1,0 +1,150 @@
+error[E31202]: 'static' is written twice
+ --> words_against_each_other.slang:3:8
+  |
+3 | static static const float a = 1;
+  |        ^^^^^^
+  | ------ this is the other one
+  |
+help: remove one of them
+
+error[E31202]: 'public' and 'private' say two different things
+ --> words_against_each_other.slang:5:8
+  |
+5 | public private float c;
+  |        ^^^^^^^
+  | ------ this is the other one
+  |
+help: keep only one of them
+
+error[E30603]: 'private' is only for members of a type
+ --> words_against_each_other.slang:5:8
+  |
+5 | public private float c;
+  |        ^^^^^^^
+  |
+help: write 'internal' to hide it from other modules
+
+error[E31202]: 'nointerpolation' and 'linear' say two different things
+ --> words_against_each_other.slang:6:24
+  |
+6 | in out nointerpolation linear float d;
+  |                        ^^^^^^
+  |        --------------- this is the other one
+  |
+help: keep only one of them
+
+error[E31202]: '[mutating]' is written twice
+  --> words_against_each_other.slang:12:17
+   |
+12 |     [mutating] [mutating] void add() { value += 1; }
+   |                 ^^^^^^^^
+   |      -------- this is the other one
+   |
+help: remove one of them
+
+error[E31202]: '[mutating]' and '[nonmutating]' say two different things about 'this'
+  --> words_against_each_other.slang:13:17
+   |
+13 |     [mutating] [nonmutating] void take() { }
+   |                 ^^^^^^^^^^^
+   |      -------- this is the other one
+   |
+help: remove one of them
+
+error[E30443]: only HLSL has 'const' after the parameters
+  --> words_against_each_other.slang:14:30
+   |
+14 |     [nonmutating] int read() const { return value; }
+   |                              ^^^^^
+   |
+help: remove it, because a method changes 'this' only with '[mutating]' before it
+
+error[E30428]: 'const' says how 'this' is passed, but there is no 'this' here
+  --> words_against_each_other.slang:15:23
+   |
+15 |     static int zero() const { return 0; }
+   |                       ^^^^^
+   |
+help: remove it, because the function is 'static'
+
+error[E30428]: 'const' says how 'this' is passed, but there is no 'this' here
+  --> words_against_each_other.slang:18:12
+   |
+18 | int free() const { return 0; }
+   |            ^^^^^
+   |
+help: remove it, because the function does not belong to a type
+
+error[E31232]: a function writes to this parameter, so it cannot be 'const'
+  --> words_against_each_other.slang:20:11
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |           ^^^^^
+   |                 --- this says that the function writes to it
+   |
+help: remove 'const', or pass the parameter with 'in'
+
+error[E31202]: 'inout' and 'out' say two different things
+  --> words_against_each_other.slang:20:34
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |                                  ^^^
+   |                            ----- this is the other one
+   |
+help: keep only one of them
+
+error[E31232]: a function writes to this parameter, so it cannot be 'const'
+  --> words_against_each_other.slang:20:45
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |                                             ^^^^^
+   |                                                   ----- this says that the function writes to it
+   |
+help: remove 'const', or pass the parameter with 'in'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> words_against_each_other.slang:20:66
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |                                                                  ^
+   |
+note: 'x' is declared here and cannot be changed
+  --> words_against_each_other.slang:20:25
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |                         -
+   |
+
+error[E30011]: the left side of '=' cannot be changed
+  --> words_against_each_other.slang:20:80
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |                                                                                ^
+   |
+note: 'z' is declared here and cannot be changed
+  --> words_against_each_other.slang:20:61
+   |
+20 | void move(const out int x, inout out int y, const inout int z) { x = 0; y = 0; z = 0; }
+   |                                                             -
+   |
+
+error[E31202]: '[numthreads]' is written twice
+  --> words_against_each_other.slang:23:2
+   |
+22 | [numthreads(1, 1, 1)]
+   |  ---------- this is the other one
+23 | [numthreads(2, 1, 1)]
+   |  ^^^^^^^^^^
+   |
+help: remove one of them
+
+error[E31202]: 'enum class' and '[UnscopedEnum]' say two different things
+  --> words_against_each_other.slang:26:2
+   |
+26 | [UnscopedEnum]
+   |  ^^^^^^^^^^^^
+27 | enum class Color { Red }
+   |      ----- this is the other one
+   |
+help: keep only one of them
+

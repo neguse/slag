@@ -142,7 +142,13 @@ impl World {
     pub(crate) fn mark_span(&self, m: &Modifier) -> Span {
         match m.kind {
             // Some attributes have several names, so the length of the name says nothing.
-            ModKind::Attribute => self.sources.token(m.span.start),
+            ModKind::Attribute => {
+                let path = self.sources.text(m.span);
+                let end = path.find(['(', ' ']).unwrap_or(path.len());
+                // `vk::` in front says only where the name comes from.
+                let from = path[..end].rfind(':').map_or(0, |n| n + 1);
+                self.sources.token(m.span.start.offset(from))
+            }
             _ => m.span,
         }
     }

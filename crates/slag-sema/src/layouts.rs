@@ -143,7 +143,7 @@ impl World {
     /// The first of these words for which `take` holds, with the symbol of its declaration.
     ///
     /// They are about what comes in. Upstream takes no notice of the same words before `out;`.
-    fn stage_words(
+    pub(crate) fn stage_words(
         &self,
         s: Sym,
         take: impl Fn(&Ast, &Modifier) -> bool,

@@ -3,6 +3,7 @@ error[E31201]: 'readonly' is not allowed at a member
   |
 8 |     struct Inner { readonly int value; } inner;
   |                    ^^^^^^^^
+  |                             --- this is a part of a type
   |
 help: write it at a resource outside of the type
 
@@ -25,6 +26,7 @@ error[E31206]: 'writeonly' is allowed only at parameters that are images
    |
 12 | void number(writeonly int value) {}
    |             ^^^^^^^^^
+   |                           ----- this parameter is no image
    |
 help: remove the modifier
 
@@ -33,6 +35,7 @@ error[E31201]: 'coherent' is about memory that other threads see at the same tim
    |
 16 |     coherent int local = 0;
    |     ^^^^^^^^
+   |              --- this is no memory that threads share
    |
 help: remove the modifier
 

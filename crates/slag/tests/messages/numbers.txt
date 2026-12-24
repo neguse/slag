@@ -58,7 +58,7 @@ warning[E31200]: this constructor is deprecated: a component is missing
   --> numbers.slang:12:16
    |
 12 |     float4 v = float4(float2(1, 2), 3);
-   |                ^^^^^^^^^^^^^^^^^^^^^^^
+   |                ^^^^^^
    |
 
 error[E30019]: a value of type 'bool3' is needed here, but this is 'float4'

@@ -335,6 +335,7 @@ impl Fx<'_> {
         let best = self.best(&mut tried)?;
         match best {
             Some(i) if tried[i].stage == Stage::Fits => {
+                self.check_use(tried[i].cand.sym, span);
                 self.finish(&tried[i].clone(), args, span).map(Some)
             }
             _ => Ok(None),
@@ -423,7 +424,12 @@ impl Fx<'_> {
         name: Span,
     ) -> Res<NodeId> {
         let is_derived = cands.first().is_some_and(|c| self.w.is_made(c.sym));
-        let mut cands = self.visible(cands, if is_derived { span } else { name })?;
+        // A subscript has no name at the place of the call.
+        let is_index = cands
+            .first()
+            .is_some_and(|c| self.w.kind(c.sym) == Kind::Subscript);
+        let place = if is_derived || is_index { span } else { name };
+        let mut cands = self.visible(cands, place)?;
         if cands.is_empty() {
             return Ok(self.error_node(span));
         }
@@ -452,6 +458,8 @@ impl Fx<'_> {
                 if is_derived && !self.check_derived(a.cand.sym, name)? {
                     return Ok(self.error_node(span));
                 }
+                let is_named = !matches!(self.w.kind(a.cand.sym), Kind::Ctor | Kind::Subscript);
+                self.check_use(a.cand.sym, if is_named { name } else { span });
                 self.finish(&a, args, span)
             }
             Some(i)
@@ -946,7 +954,6 @@ impl Fx<'_> {
         if let Some(t) = self.unbound_argument(c.sym, a.args)? {
             self.not_static(c.sym, t, span);
         }
-        self.check_use(c.sym, span);
         let mut all = List::new();
         if this.is_some()
             && let Some(n) = c.this

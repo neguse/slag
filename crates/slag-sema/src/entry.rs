@@ -338,7 +338,7 @@ impl World {
         None
     }
     /// The stage of a function that has no `[shader]` attribute, but one that only certain entry points have.
-    fn implied_stage(&self, s: Sym) -> Option<Stage> {
+    pub(crate) fn implied_stage(&self, s: Sym) -> Option<Stage> {
         let ast = self.ast_of(s);
         let has = |n: Name| ast.attr(self.syms[s].decl, n).is_some();
         if has(self.attrs.numthreads) {
