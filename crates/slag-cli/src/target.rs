@@ -326,7 +326,7 @@ impl TargetArgs {
         if let Some(path) = &self.debug_output {
             return path.clone();
         }
-        let start = code.rfind('/').map_or(0, |i| i + 1);
+        let start = code.rfind(['/', '\\']).map_or(0, |i| i + 1);
         let end = code[start..].rfind('.').map_or(code.len(), |i| start + i);
         format!("{}.dbg.spv", &code[..end])
     }

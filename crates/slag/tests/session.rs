@@ -87,6 +87,15 @@ fn folders_are_searched_in_their_order() {
 }
 
 #[test]
+fn a_backslash_leads_into_a_folder_on_every_system() {
+    let main = "#include \".\\inc\\x.h\"\n#include \"inc/x.h\"\nint f() { return X; }";
+    let mut s = session(&[("a\\main.slang", main)]);
+    s.provide("a/inc/x.h", "", "#pragma once\nstatic const int X = 1;\n");
+    let a = s.compile(&request("a/main.slang"));
+    assert_eq!((a.status, codes(&a)), (Status::Ok, vec![]));
+}
+
+#[test]
 fn a_file_that_does_not_exist_is_a_mistake() {
     let mut s = session(&[("m.slang", "import nothing;\nvoid main() {}")]);
     let mut request = request_to_run("m.slang");

@@ -546,7 +546,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     if out.targets.is_empty() {
         // The names of the files say what they are.
         for path in common.outputs.clone() {
-            let file = path.rsplit('/').next().unwrap_or("");
+            let file = path.rsplit(['/', '\\']).next().unwrap_or("");
             let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
             let mut t = common.with_name(ending).map_err(|bad| match bad {
                 Bad::Wrong(..) => {

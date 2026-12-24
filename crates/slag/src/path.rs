@@ -1,17 +1,21 @@
-//! Paths as the host writes them, with `/` between their parts.
+//! Paths as the host and the sources write them, with `/` or `\` between their parts.
 //!
+//! Shaders that were written on Windows have `\` in their `#include` lines, and have to be found on every system.
 //! Nothing here asks a file system. Two paths are the same when they are equal after `.` and `..` have been folded.
 
 use slag_base::{List, Text};
 
+/// What stands between the parts of a path.
+const BETWEEN: [char; 2] = ['/', '\\'];
+
 pub(crate) fn is_absolute(path: &str) -> bool {
-    path.starts_with('/') || path.as_bytes().get(1) == Some(&b':')
+    path.starts_with(BETWEEN) || path.as_bytes().get(1) == Some(&b':')
 }
 
-/// Folds `.`, `..` and empty parts.
+/// Folds `.`, `..` and empty parts, and leaves only `/` between the others.
 pub(crate) fn normal(path: &str) -> Text {
     let mut parts: List<&str> = List::new();
-    for p in path.split('/') {
+    for p in path.split(BETWEEN) {
         match p {
             "" | "." => {}
             ".." if parts.last().is_some_and(|&l| l != "..") => _ = parts.pop(),
@@ -19,8 +23,12 @@ pub(crate) fn normal(path: &str) -> Text {
         }
     }
     let mut out = Text::new();
-    if path.starts_with('/') {
+    if path.starts_with(BETWEEN) {
         out.push_str("/");
+        // On Windows the name of another machine follows two of them.
+        if path[1..].starts_with(BETWEEN) {
+            out.push_str("/");
+        }
     }
     for (i, p) in parts.iter().enumerate() {
         if i > 0 {
@@ -37,14 +45,16 @@ pub(crate) fn join(dir: &str, to: &str) -> Text {
         return normal(to);
     }
     let mut out = Text::from(dir);
-    out.push_str("/");
+    if !dir.ends_with(BETWEEN) {
+        out.push_str("/");
+    }
     out.push_str(to);
     normal(&out)
 }
 
 /// The folder of a file.
 pub(crate) fn folder(path: &str) -> &str {
-    match path.rfind('/') {
+    match path.rfind(BETWEEN) {
         Some(0) => "/",
         Some(at) => &path[..at],
         None => "",
@@ -59,7 +69,7 @@ pub(crate) fn is_markdown(path: &str) -> bool {
 /// The name of a file without its folder and its last extension.
 pub(crate) fn stem(path: &str) -> &str {
     let path = path.strip_suffix(".md").unwrap_or(path);
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = path.rsplit(BETWEEN).next().unwrap_or(path);
     match name.rfind('.') {
         Some(at) if at > 0 => &name[..at],
         _ => name,
@@ -67,7 +77,7 @@ pub(crate) fn stem(path: &str) -> &str {
 }
 
 pub(crate) fn extension(path: &str) -> &str {
-    let name = path.rsplit('/').next().unwrap_or(path);
+    let name = path.rsplit(BETWEEN).next().unwrap_or(path);
     name.rfind('.').map_or("", |at| &name[at + 1..])
 }
 
@@ -80,6 +90,11 @@ mod tests {
         assert_eq!(normal("a/./b//../c").as_str(), "a/c");
         assert_eq!(normal("../a/../../b").as_str(), "../../b");
         assert_eq!(normal("/a/../b").as_str(), "/b");
+        assert_eq!(normal(".\\a\\..\\b/c.h").as_str(), "b/c.h");
+        assert_eq!(normal("C:\\a\\b.h").as_str(), "C:/a/b.h");
+        for path in ["\\\\machine\\a.h", "//machine/a.h"] {
+            assert_eq!(normal(path).as_str(), "//machine/a.h");
+        }
     }
 
     #[test]
@@ -89,6 +104,8 @@ mod tests {
             "lib/a.slang"
         );
         assert_eq!(join(folder("main.slang"), "a.slang").as_str(), "a.slang");
+        assert_eq!(join(folder("/main.slang"), "a.h").as_str(), "/a.h");
+        assert_eq!(join(folder("src\\main.slang"), "a.h").as_str(), "src/a.h");
         assert_eq!(join("shaders", "/abs/a.slang").as_str(), "/abs/a.slang");
     }
 
