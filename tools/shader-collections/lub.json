@@ -1,0 +1,19 @@
+{
+  "repository": "github.com/neguse/lub",
+  "revision": "390013e19962d267f20f5265074917da2be54cb6",
+  "below": "",
+  "files": "\\.(vs|fs|cs)\\.slang$",
+  "stages": {
+    "vs": "vertex",
+    "fs": "fragment",
+    "cs": "compute"
+  },
+  "options": [],
+  "prelude": [
+    "#define LUB_TEXTURE2D(n) Texture2D n; SamplerState n##_smp",
+    "#define LUB_SAMPLE(t, uv) t.Sample(t##_smp, uv)",
+    "#define LUB_SAMPLE_LOD(t, uv) t.SampleLevel(t##_smp, uv, 0.0)",
+    "#define LUB_VERTEX_ID SV_VertexID",
+    "#define LUB_INSTANCE_ID SV_InstanceID"
+  ]
+}

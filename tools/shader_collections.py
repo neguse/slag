@@ -31,9 +31,9 @@ JUDGING = pathlib.Path(validate.__file__).read_text()
 BETWEEN = r"\s*(?:\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*(?:(?:public|func)\s+)*(?:[\w:]+(?:<[^>]*>)?\s+)?(\w+)\s*(?:<[^>]*>\s*)?\("
 MARKED = re.compile(r'\[\s*shader\s*\(\s*"(\w+)"\s*\)\s*\]' + BETWEEN)
 COMPUTE = re.compile(r"\[\s*numthreads\s*\([^)]*\)\s*\]" + BETWEEN, re.IGNORECASE)
-MAIN = re.compile(r"^[ \t]*(?:\[[^\]]*\]\s*)*[\w<>:]+\s+(main|[vgp]sMain\w*)\s*\(", re.MULTILINE)
+MAIN = re.compile(r"^[ \t]*(?:\[[^\]]*\]\s*)*[\w<>:]+\s+(main|[vgp]sMain\w*|[vf]s_main)\s*\(", re.MULTILINE)
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
-STAGES = {"vs": "vertex", "gs": "geometry", "ps": "fragment"}
+STAGES = {"vs": "vertex", "gs": "geometry", "ps": "fragment", "fs": "fragment"}
 
 
 def entry_points(text, stage):
@@ -47,8 +47,11 @@ def entry_points(text, stage):
     return found.items()
 
 
-def programs(collection, root):
-    """Every program of a collection: the path of the file, the entry point, its stage and the options."""
+def programs(collection, root, folder):
+    """Every program of a collection: the path of the file, the entry point, its stage and the options.
+
+    A collection whose host puts text in front of each file gets a file in `folder` that does the same.
+    """
     top = root / collection["repository"] / collection.get("below", "")
     options = [w.replace("{root}", str(root)) for w in collection["options"]]
     found = []
@@ -61,9 +64,20 @@ def programs(collection, root):
             if part in path.relative_to(top).as_posix():
                 defines.update(more)
         stage = collection.get("stages", {}).get(named.groups()[0] if named.groups() else None)
-        for entry, stage in entry_points(path.read_text(errors="replace"), stage):
+        text = path.read_text(errors="replace")
+        if prelude := collection.get("prelude"):
+            path = folder / path.relative_to(top).as_posix().replace("/", "-")
+            path.write_text("\n".join([*prelude, "#line 1", text]))
+        for entry, stage in entry_points(text, stage):
             found.append((path, entry, stage, options + [f"-D{k}={v}" for k, v in defines.items()]))
     return found
+
+
+def check_revisions(collection, root):
+    for repository, revision in {collection["repository"]: collection["revision"], **collection.get("needs", {})}.items():
+        found = validate.run(["git", "-C", str(root / repository), "rev-parse", "HEAD"])[1].strip()
+        if found != revision:
+            sys.exit(f"{root / repository} has to be at {revision}, but is at {found}")
 
 
 def first_error(text):
@@ -179,13 +193,10 @@ def main():
     top = args.out
     for name in args.collections or names:
         collection = json.loads((FOLDER / f"{name}.json").read_text())
-        for repository, revision in {collection["repository"]: collection["revision"], **collection.get("needs", {})}.items():
-            found = validate.run(["git", "-C", str(args.root / repository), "rev-parse", "HEAD"])[1].strip()
-            if found != revision:
-                sys.exit(f"{args.root / repository} has to be at {revision}, but is at {found}")
+        check_revisions(collection, args.root)
         args.out = top / name
         args.out.mkdir(parents=True, exist_ok=True)
-        jobs = [(args, version, p, t) for t in targets for p in programs(collection, args.root)]
+        jobs = [(args, version, p, t) for t in targets for p in programs(collection, args.root, args.out)]
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             results = list(pool.map(compare, jobs))
         (args.out / "results.tsv").write_text("".join("\t".join(r) + "\n" for r in results))

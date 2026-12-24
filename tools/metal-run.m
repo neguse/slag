@@ -5,7 +5,7 @@
 //
 // A plan is a text file. Each line is one command, and single spaces separate its words.
 //
-//     buffer <name> <bytes> [<data>]
+//     buffer <name> <bytes> [<data> [repeat]]
 //     texture <name> <shape> <format> <width> <height> <depth> <layers> <levels> <samples> <use>
 //     texels <name> <layer> <level> <data>
 //     view <name> <buffer> <format>
@@ -25,7 +25,7 @@
 //     show <name> [<file>]
 //     bindings <job>
 //
-// - `<data>` is hexadecimal bytes without spaces, or `@` and the path of a file. What it leaves open is zero.
+// - `<data>` is hexadecimal bytes without spaces, or `@` and the path of a file. What it leaves open is zero, or the same data again with `repeat`. Data that is too long loses its end.
 // - `<shape>` is 1d, 2d, 3d or cube. A cube counts its faces as layers, `-` means that the texture is not an array, and a texture with several samples has the texels of all samples side by side.
 // - `<format>` is the name of an `MTLPixelFormat` in small letters. `<use>` joins read, write, atomic and target with `+`.
 // - `view` makes a texture buffer out of a buffer.
@@ -600,7 +600,12 @@ int main(int argc, char **argv) {
             if ([kind isEqual:@"buffer"]) {
                 made = [Resource new];
                 made.contents = w.count > 3 ? [data(w[3]) mutableCopy] : [NSMutableData new];
-                made.contents.length = number(w[2]);
+                NSUInteger given = made.contents.length, wanted = number(w[2]);
+                made.contents.length = wanted;
+                if (w.count > 4 && [w[4] isEqual:@"repeat"] && given) {
+                    char *bytes = made.contents.mutableBytes;
+                    for (NSUInteger at = given; at < wanted; at += given) memcpy(bytes + at, bytes, MIN(given, wanted - at));
+                }
                 // A view needs whole rows of texels.
                 made.buffer = [device newBufferWithLength:MAX((made.contents.length + 255) / 256, 1) * 256 options:MTLResourceStorageModeShared];
                 [made reset];
