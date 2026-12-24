@@ -45,8 +45,8 @@ impl World {
             let Some(i) = self.interface_of(t) else {
                 continue;
             };
+            self.check_conforming(s, b, i)?;
             if self.kind(s) != Kind::Interface {
-                self.check_conforming(s, b, i)?;
                 self.check_copies(s, b, i)?;
             }
             // Every enum has the first of these by itself, and the compiler adds what the second one needs.

@@ -491,6 +491,7 @@ impl Fx<'_> {
                 if is_derived && !self.check_derived(a.cand.sym, name)? {
                     return Ok(self.error_node(span));
                 }
+                self.warn_about_given(a.cand)?;
                 self.check_count(&tried, i, span)?;
                 let is_named = !matches!(self.w.kind(a.cand.sym), Kind::Ctor | Kind::Subscript);
                 self.check_use(a.cand.sym, if is_named { name } else { span });
@@ -530,6 +531,26 @@ impl Fx<'_> {
                 Ok(self.error_node(span))
             }
         }
+    }
+    /// Says what is suspicious about the generic arguments that the program wrote for a function.
+    ///
+    /// Each candidate has looked at them without a word, because they are meant for only one.
+    pub(crate) fn warn_about_given(&mut self, c: Cand) -> Res<()> {
+        let g = self.w.generics(c.sym)?;
+        let table = &self.w.generics_table[g];
+        let own = &table.params[table.outer as usize..];
+        let has_values = own
+            .iter()
+            .any(|p| matches!(p.kind, ParamKind::Value | ParamKind::ValuePack));
+        if has_values && !c.given.is_empty() {
+            let given = List::from(self.t.args(c.given));
+            let mut infer = Infer::new(self.w, g);
+            for (i, &t) in List::from(self.w.terms.list(c.outer)).iter().enumerate() {
+                infer.give(i, t);
+            }
+            self.give_args(&mut infer, g, &given)?;
+        }
+        Ok(())
     }
     /// The function that takes these arguments, or what keeps the only candidate from it. Nothing is reported.
     pub(crate) fn find_callee(

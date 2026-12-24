@@ -306,6 +306,8 @@ pub struct Generics {
     pub outer: u32,
     /// How many entries of its own a caller can write: types and values, but no proofs.
     pub own: u32,
+    /// The module of the declaration, when there are extensions that it does not see.
+    pub(crate) viewer: Option<ModuleId>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -586,6 +588,12 @@ pub struct World {
     pub(crate) around: Map<Sym, List<crate::around::Seen>>,
     /// For each `static` variable that gets its first value inside of a function, the one that says whether it has it.
     pub(crate) first_runs: Map<Sym, Sym>,
+    /// The generic parameters around the declarations of each module.
+    pub(crate) roots: Map<ModuleId, GenericsId>,
+    /// The modules of the program whose extensions a module does not see.
+    pub(crate) hidden: Map<ModuleId, Set<ModuleId>>,
+    /// The variables about which a warning says that nothing in their module sets them.
+    pub never_set: Set<Sym>,
     /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
     pub(crate) lambdas: Map<(UnitId, DeclId, u32), Sym>,
     /// The number for the name of the next lambda in a declaration.
@@ -861,6 +869,9 @@ impl World {
             blocks_inside: Map::new(),
             around: Map::new(),
             first_runs: Map::new(),
+            never_set: Set::new(),
+            roots: Map::new(),
+            hidden: Map::new(),
             lambdas: Map::new(),
             lambda_numbers: Map::new(),
             lambda_bodies: Map::new(),

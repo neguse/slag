@@ -997,7 +997,7 @@ impl World {
         // Only a type with parameters depends on the constraints around it.
         let place = |w: &World, ty: TermId| match w.terms.has_params(ty) {
             true => cx,
-            false => GenericsId(0),
+            false => w.root_of(cx),
         };
         let ty = self.canon(place(self, ty), ty)?;
         let cx = place(self, ty);
@@ -1185,7 +1185,7 @@ impl World {
         ty: TermId,
         up: u32,
     ) -> Res<bool> {
-        if self.found(at).iter().any(|f| f.scope == e) {
+        if self.found(at).iter().any(|f| f.scope == e) || !self.sees_extension(cx, e) {
             return Ok(false);
         }
         let Some(args) = self.match_extension(cx, e, ty)? else {

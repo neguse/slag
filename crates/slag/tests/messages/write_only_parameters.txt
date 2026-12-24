@@ -1,0 +1,56 @@
+error[E30119]: 'results' is 'writeonly', so it cannot be read
+  --> write_only_parameters.slang:11:37
+   |
+11 |     RWStructuredBuffer<uint> copy = results;
+   |                                     ^^^^^^^
+   |
+note: it is declared here
+ --> write_only_parameters.slang:2:36
+  |
+2 | writeonly RWStructuredBuffer<uint> results;
+  |                                    -------
+  |
+help: remove 'writeonly'
+
+error[E30119]: 'nobody' is 'writeonly', so it cannot be read
+  --> write_only_parameters.slang:12:17
+   |
+12 |     output[0] = nobody;
+   |                 ^^^^^^
+   |
+note: it is declared here
+ --> write_only_parameters.slang:3:24
+  |
+3 | writeonly uniform uint nobody;
+  |                        ------
+  |
+help: remove 'writeonly'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> write_only_parameters.slang:13:5
+   |
+13 |     fixed_one = 1;
+   |     ^^^^^^^^^
+   |
+note: 'fixed_one' is declared as 'readonly' here
+ --> write_only_parameters.slang:4:23
+  |
+4 | readonly uniform uint fixed_one;
+  |                       ---------
+  |
+help: remove 'readonly'
+
+error[E30011]: the left side of '=' cannot be changed
+  --> write_only_parameters.slang:14:5
+   |
+14 |     value = 2;
+   |     ^^^^^
+   |
+note: 'Settings' is declared as 'readonly' here
+ --> write_only_parameters.slang:5:18
+  |
+5 | readonly cbuffer Settings { uint value; }
+  |                  --------
+  |
+help: remove 'readonly'
+

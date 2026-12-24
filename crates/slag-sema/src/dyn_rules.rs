@@ -149,12 +149,16 @@ impl World {
                     )
                     .help("name the interface where the type is declared"),
                 );
-            } else if self.has(s, flag::HAS_GENERICS) {
-                self.error(
-                    33082,
-                    at,
-                    text!("the generic type '{name}' cannot conform to the 'dyn' interface '{i}'"),
-                );
+            } else if self.has(s, flag::HAS_GENERICS) && !self.is_dyn(s) {
+                let what = match self.kind(s) {
+                    Kind::Interface => text!(
+                        "the generic interface '{name}' cannot inherit from the 'dyn' interface '{i}'"
+                    ),
+                    _ => text!(
+                        "the generic type '{name}' cannot conform to the 'dyn' interface '{i}'"
+                    ),
+                };
+                self.error(33082, at, what);
             }
         }
         if self.kind(s) != Kind::Struct {

@@ -349,8 +349,9 @@ impl Fx<'_> {
         let Parts::Fields(base, fields) = self.parts(ty)? else {
             return Ok(false);
         };
+        // What an extension adds to the base does not take away how the base itself is made.
         if let Some(b) = base
-            && !self.add_fields::<BESIDE>(b, access, out)?
+            && !self.add_fields::<true>(b, access, out)?
         {
             return Ok(false);
         }

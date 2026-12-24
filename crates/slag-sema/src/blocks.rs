@@ -211,6 +211,13 @@ impl Fx<'_> {
                 | NodeKind::Swizzle { base, .. }
                 | NodeKind::Retype(base)
                 | NodeKind::Super(base) => base,
+                // Of a parameter outside of a function, the declaration speaks for the parameter itself.
+                NodeKind::Global(t) => {
+                    let slag_ir::Term::Ref { sym, .. } = self.w.terms.get(t) else {
+                        return None;
+                    };
+                    return (self.w.kind(sym) == Kind::Global && says(sym)).then_some(sym);
+                }
                 _ => return None,
             };
         }

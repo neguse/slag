@@ -29,3 +29,10 @@ error[E33081]: 'Owner' conforms to the 'dyn' interface 'IGet', but its field 'si
    |
 help: remove the field, or declare the interface without 'dyn'
 
+error[E33082]: the generic interface 'IMore' cannot inherit from the 'dyn' interface 'IGet'
+  --> dyn_conformances.slang:11:22
+   |
+11 | interface IMore<T> : IGet { T more(); }
+   |                      ^^^^
+   |
+

@@ -5,3 +5,35 @@ error[E30625]: a generic value parameter needs a type
   |               ^
   |
 
+error[E30621]: nothing says which type the parameter 'x' has
+ --> parameters_without_types.slang:2:13
+  |
+2 | func second(x) -> int { return x; }
+  |             ^
+  |
+help: write the type behind a colon, as in 'name: int'
+
+error[E30621]: nothing says which type the parameter 'b' has
+ --> parameters_without_types.slang:3:26
+  |
+3 | func third(a: int, inout b) {}
+  |                          ^
+  |
+help: write the type behind a colon, as in 'name: int'
+
+error[E30621]: nothing says which type the parameter 'int' has
+ --> parameters_without_types.slang:4:13
+  |
+4 | func fourth(int) {}
+  |             ^^^
+  |
+help: write the type behind a colon, as in 'name: int'
+
+error[E30621]: nothing says which type the parameter 'e' has
+  --> parameters_without_types.slang:10:32
+   |
+10 |     do { try fails(); } catch (e) {}
+   |                                ^
+   |
+help: write the type behind a colon, as in 'name: int'
+

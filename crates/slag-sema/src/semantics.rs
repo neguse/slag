@@ -168,7 +168,16 @@ impl World {
                 | Stage::Mesh
                 | Stage::Fragment
         );
-        if is_drawing && let Term::Dyn(i) = self.terms.get(v.ty) {
+        // An array of them has several, and an optional one is there or not.
+        let mut inner = v.ty;
+        while let Some(t) = self
+            .as_array(inner)
+            .map(|(t, _)| t)
+            .or_else(|| self.optional_content(inner))
+        {
+            inner = self.without_condition(t);
+        }
+        if is_drawing && let Term::Dyn(i) = self.terms.get(inner) {
             let (name, i) = (text!("{}", self.sym_name(v.of)), self.show(i));
             let what = text!(
                 "'{name}' cannot be passed between stages, because the interface '{i}' does not say which numbers it has"

@@ -1,0 +1,21 @@
+error[E38029]: 'Thing' does not conform to 'IAnswer', which the generic parameter asks for
+ --> extensions_not_imported.slang:5:33
+  |
+5 | int fails(Thing thing) { return ask(thing) + thing.value(); }
+  |                                 ^^^
+  |
+note: candidate: func ask<T>(T) -> int
+ --> things.slang:4:12
+  |
+4 | public int ask<T : IAnswer>(T t) { return t.value(); }
+  |            ---
+  |
+
+error[E30027]: 'value' is not a member of 'Thing'
+ --> extensions_not_imported.slang:5:52
+  |
+5 | int fails(Thing thing) { return ask(thing) + thing.value(); }
+  |                                                    ^^^^^
+  |
+
+numbers of notes: E40011

@@ -18,3 +18,4 @@ static Texture2D chosen = texture;
 static SamplerState samplers[2];
 static RWByteAddressBuffer bytes;
 static const Material fixed = { float4(1), texture };
+static __DynamicResource any_kind;

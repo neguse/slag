@@ -8,3 +8,5 @@ struct Endless : IGet { int numbers[]; int get() { return 1; } }
 [__NonCopyableType]
 struct Single { int x; }
 struct Owner : IGet { Single single; int get() { return 1; } }
+interface IMore<T> : IGet { T more(); }
+dyn interface IBoth : IGet { }

@@ -20,3 +20,11 @@ struct Lamp { int light; int with(This other) { return other.light; } }
 This nowhere;
 int outside(This other) { return 1; }
 int main() { return first(true); }
+// The members of a buffer in a function are names of the function.
+void buffers_in_functions()
+{
+    cbuffer Inside { float size; float other; }
+    int size = 1;
+    int other_name = 2;
+    cbuffer Again { int other_name; }
+}

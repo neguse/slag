@@ -77,3 +77,12 @@ error[E30076]: 'hidden' cannot be a 'static' variable, because 'Material' has a 
 note: without 'static' it is a parameter that the host sets
 help: pass it to the functions that need it, or make a 'static' variable of each part
 
+error[E30076]: 'any_kind' cannot be a 'static' variable, because '__DynamicResource' is not a resource that a shader can choose while it runs
+  --> static_resources.slang:21:26
+   |
+21 | static __DynamicResource any_kind;
+   |                          ^^^^^^^^
+   |
+note: without 'static' it is a parameter that the host sets
+help: remove 'static' and let the host bind it, or pass it to the functions that need it
+

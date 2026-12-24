@@ -5,7 +5,7 @@ use crate::query::pass_of;
 use crate::world::*;
 use slag_base::{Diag, Text, text};
 use slag_ir::{Pass, Sym};
-use slag_syntax::{Ast, DeclId, Word};
+use slag_syntax::{Ast, DeclId, Expr, Word};
 
 impl World {
     /// Checks the parameters that an accessor has written behind its name.
@@ -46,7 +46,7 @@ impl World {
     fn check_set_value(&mut self, s: Sym, ast: &Ast, value: DeclId) -> Res<()> {
         let d = ast.decls[value];
         let name = text!("{}", self.name(d.name));
-        if let Some(e) = d.ty {
+        if let Some(e) = d.ty.filter(|&e| ast.exprs[e] != Expr::InferredType) {
             let outer = self.sig(self.syms[s].parent)?;
             let wanted = self.sig_table[outer].result;
             let has = Fx::for_decl(self, s)?.value_type(e)?;

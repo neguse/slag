@@ -237,7 +237,7 @@ impl World {
         }
         let data = self.syms[s];
         if s.is_none() || matches!(data.kind, Kind::Module | Kind::Namespace) {
-            return Ok(GenericsId(0));
+            return Ok(self.root_generics(s));
         }
         let outer = self.inner_generics(data.parent)?;
         let ast = self.ast_of(s);

@@ -1477,6 +1477,7 @@ impl Fx<'_> {
             return Ok(None);
         };
         self.keep_around(s);
+        self.check_open_block(d, Some(s));
         self.names.push((decl.name, Entry::Sym(s)));
         self.names.extend(twice);
         if decl.kind == DeclKind::Enum && self.w.is_unscoped(s) {
@@ -1533,6 +1534,48 @@ impl Fx<'_> {
         self.w.inside.insert(key, Inside { unit, first });
         unit
     }
+    /// Warns about a member of a `cbuffer` in this body when the block around it has declared the name before, or the other way round.
+    ///
+    /// Such a member is visible in the whole block, so the same name means two things there.
+    fn check_open_block(&mut self, d: DeclId, s: Option<Sym>) {
+        let start = self.block_start.min(self.names.len());
+        let before = List::from(&self.names[start..]);
+        let (name, span) = (self.ast.decls[d].name, self.ast.decls[d].name_span);
+        let is_open = |s: Sym| self.w.kind(s) == Kind::Block && self.w.is_open_block(s);
+        let members = |s: Sym| {
+            let all = self.w.children_of(s).iter().map(|&m| &self.w.syms[m]);
+            all.map(|m| (m.name, m.span))
+        };
+        let mut found: List<(Name, Span, Span)> = List::new();
+        if let Some(s) = s.filter(|&s| is_open(s)) {
+            for (name, at) in members(s) {
+                let old = before.iter().rev().find(|(n, _)| *n == name);
+                let old = old.and_then(|(_, e)| self.place_of(*e));
+                found.extend(old.map(|old| (name, at, old)));
+            }
+        }
+        for (_, e) in before.iter() {
+            if let Entry::Sym(b) = *e
+                && is_open(b)
+            {
+                let same = members(b).filter(|m| m.0 == name);
+                found.extend(same.map(|(name, old)| (name, span, old)));
+            }
+        }
+        for (name, at, old) in found {
+            let shown = text!("{}", self.w.name(name));
+            self.report(conflict(&shown, at, old, Repeat::Warning));
+        }
+    }
+    /// Where something is declared that has one meaning.
+    fn place_of(&self, e: Entry) -> Option<Span> {
+        match e {
+            Entry::Local(l) => Some(self.t.locals[l].span),
+            Entry::Type(_, at) | Entry::Twice(Some([_, at])) => Some(at),
+            Entry::Sym(s) if self.w.kind(s) != Kind::Func => Some(self.w.syms[s].span),
+            Entry::Twice(None) | Entry::Sym(_) => None,
+        }
+    }
     /// Reports a second declaration of a name in the same block. What it returns stands for the name afterwards.
     fn conflict(&mut self, d: DeclId) -> Option<(Name, Entry)> {
         let decl = self.ast.decls[d];
@@ -1542,13 +1585,11 @@ impl Fx<'_> {
             .rev()
             .find(|(n, _)| *n == name)
             .map(|&(_, e)| e);
-        let at = match old? {
-            Entry::Local(l) => self.t.locals[l].span,
-            Entry::Type(_, at) | Entry::Twice(Some([_, at])) => at,
-            Entry::Sym(s) if self.w.kind(s) != Kind::Func => self.w.syms[s].span,
-            Entry::Twice(None) => return Some((name, Entry::Twice(None))),
-            Entry::Sym(_) => return None,
-        };
+        let old = old?;
+        if let Entry::Twice(None) = old {
+            return Some((name, old));
+        }
+        let at = self.place_of(old)?;
         let (how, places) = match decl.kind {
             DeclKind::Var | DeclKind::Let if infers_type(&self.ast, d) => {
                 (Repeat::Warning, Some([at, span]))
@@ -1628,6 +1669,7 @@ impl Fx<'_> {
             self.w.check_local(&v, is_static, decl.init.is_some())?;
         }
         let twice = self.conflict(d);
+        self.check_open_block(d, None);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
         let place = if constant || decl.kind == DeclKind::Let {
             Place::Fixed

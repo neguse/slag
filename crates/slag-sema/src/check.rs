@@ -1360,12 +1360,21 @@ impl<'w> Fx<'w> {
                     let what = text!("'{name}' cannot be used with these generic arguments");
                     Diag::error(number, span, what)
                         .here(why)
-                        .token(self.w.sources.first_word(span))
+                        .token(self.name_before_args(span))
                 };
                 self.report(d);
                 Ok(TermId::ERROR)
             }
         }
+    }
+    /// The name in front of the generic arguments of an expression, without the scopes around it.
+    fn name_before_args(&self, span: Span) -> Span {
+        let spans = &self.ast.expr_spans;
+        let named = spans.ids().rev().find_map(|e| match self.ast.exprs[e] {
+            Expr::Generic { base, .. } if spans[e] == span => Some(self.ast.expr_tokens[base]),
+            _ => None,
+        });
+        named.unwrap_or_else(|| self.w.sources.first_word(span))
     }
     /// All arguments of a declaration for which some were written, or why they do not fit.
     /// `None` when one of them is wrong by itself, which has been reported.
@@ -1850,7 +1859,16 @@ impl<'w> Fx<'w> {
                 let t = self.value_type(e)?;
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
-            Expr::InferredType => Ok(self.error_node(span)),
+            // Variables with an initial value and the parameters of accessors have been looked at before.
+            Expr::InferredType => {
+                let name = Text::from(self.w.sources.text(span));
+                let what = text!("nothing says which type the parameter '{name}' has");
+                self.report(
+                    Diag::error(30621, span, what)
+                        .help("write the type behind a colon, as in 'name: int'"),
+                );
+                Ok(self.error_node(span))
+            }
         }
     }
     fn type_with_words(&mut self, mods: Range<ModId>, base: ExprId) -> Res<TermId> {
@@ -2206,12 +2224,14 @@ impl<'w> Fx<'w> {
         let Some(place) = self.scope_of_param(ty)? else {
             return Ok(d);
         };
-        let interfaces: List<Sym> = self
-            .w
-            .syms
-            .iter()
-            .filter(|(_, s)| s.kind == Kind::Interface && s.flags & flag::LIBRARY == 0)
+        // Those that are always there are for the library itself, but a program that imports a module of it wants what is inside.
+        self.w.read_imported();
+        let always = self.w.libraries(self.w.units[self.unit].module);
+        let interfaces = self.w.syms.iter();
+        let interfaces = interfaces.filter(|(_, s)| s.kind == Kind::Interface);
+        let interfaces: List<Sym> = interfaces
             .map(|(s, _)| s)
+            .filter(|&s| !always.contains(&self.w.module_of(s)))
             .collect();
         let mut found: List<(Text, Sym)> = List::new();
         for i in interfaces {
@@ -2489,10 +2509,11 @@ impl<'w> Fx<'w> {
         }
         Ok(len)
     }
-    /// Reports an index that is wrong for all generic arguments. The expansion finds the others. `whole` is the expression with the brackets.
+    /// Reports an index that is wrong for all generic arguments. The expansion finds the others, and vectors that cannot exist. `whole` is the expression with the brackets.
     fn check_bounds(&mut self, ty: TermId, index: NodeId, whole: Span) -> Res<()> {
         let len = match (self.w.as_array(ty), self.w.as_vector(ty)) {
-            (Some((_, n)), _) | (_, Some((_, n))) => self.w.terms.as_int(n),
+            (Some((_, n)), _) => self.w.terms.as_int(n),
+            (_, Some((_, n))) => self.w.terms.as_int(n).filter(|&n| n > 0),
             _ => self.w.as_matrix(ty).and_then(|m| self.w.terms.as_int(m[1])),
         };
         let Some(len) = len else { return Ok(()) };

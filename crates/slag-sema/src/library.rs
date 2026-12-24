@@ -156,6 +156,19 @@ impl World {
             }
         }
     }
+    /// Reads what the modules declare that a program can but does not have to import, for a message that lists all of its interfaces.
+    pub(crate) fn read_imported(&mut self) {
+        for m in self.modules.ids() {
+            let Some((image, number)) = self.modules[m].image else {
+                continue;
+            };
+            if number != EVERYWHERE {
+                for e in image.entries(number, Table::Declared) {
+                    self.read(m, Table::Declared, e.name);
+                }
+            }
+        }
+    }
     pub(crate) fn read_everywhere(&mut self, table: Table, name: Name) {
         for m in self.modules.ids() {
             self.read(m, table, name);

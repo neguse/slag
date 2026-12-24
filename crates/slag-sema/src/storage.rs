@@ -72,7 +72,7 @@ impl World {
             },
             "block" => Kept::Block,
             "storage" | "structured" | "bytes" | "sampler" | "texture" | "subpass" | "accel"
-            | "counter" => Kept::Resource,
+            | "counter" | "dynamic" => Kept::Resource,
             "ray_query" | "hit_object" | "node" => Kept::Search,
             _ => Kept::Data,
         }

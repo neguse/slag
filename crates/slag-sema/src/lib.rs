@@ -100,6 +100,7 @@ mod unmade;
 mod unreached;
 mod uses;
 mod varying;
+mod viewer;
 mod walk;
 mod words;
 pub mod world;

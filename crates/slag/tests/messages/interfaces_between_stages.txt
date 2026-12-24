@@ -1,0 +1,24 @@
+error[E39028]: 'array_in' cannot be passed between stages, because the interface 'IColor' does not say which numbers it has
+ --> interfaces_between_stages.slang:6:24
+  |
+6 | float4 array_in(IColor colors[2] : COLORS) : SV_Target { return colors[0].color(); }
+  |                        ^^^^^^
+  |
+help: use a type that conforms to it, or pass its fields and make the value again
+
+error[E39028]: 'optional_in' cannot be passed between stages, because the interface 'IColor' does not say which numbers it has
+ --> interfaces_between_stages.slang:9:37
+  |
+9 | float4 optional_in(Optional<IColor> color : COLOR) : SV_Target { return float4(0); }
+  |                                     ^^^^^
+  |
+help: use a type that conforms to it, or pass its fields and make the value again
+
+error[E39028]: 'optional_out' cannot be passed between stages, because the interface 'IColor' does not say which numbers it has
+  --> interfaces_between_stages.slang:12:18
+   |
+12 | Optional<IColor> optional_out() : COLOR { return none; }
+   |                  ^^^^^^^^^^^^
+   |
+help: use a type that conforms to it, or pass its fields and make the value again
+

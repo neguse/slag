@@ -35,6 +35,10 @@ impl World {
                 );
                 Ok(())
             }
+            Kind::Extension if d.kind == Kind::Ctor => {
+                self.check_added_constructor(s);
+                Ok(())
+            }
             Kind::Property | Kind::Subscript
                 if self.kind(self.syms[d.parent].parent) == Kind::Interface =>
             {
@@ -43,6 +47,22 @@ impl World {
             }
             _ => Ok(()),
         }
+    }
+    /// A constructor without parameters runs for every variable that is declared without a value.
+    /// One that comes from an extension would change what such variables of the type start with, but only where the extension is known.
+    fn check_added_constructor(&mut self, s: Sym) {
+        let decl = self.decl(s);
+        if decl.body.is_none() || !decl.params.is_empty() || self.has(s, flag::HAS_GENERICS) {
+            return;
+        }
+        let d = Diag::error(
+            30851,
+            self.sources.first_word(self.syms[s].span),
+            "an extension cannot add a constructor without parameters",
+        );
+        self.diags.push(d.help(
+            "move it into the type itself, or make it a 'static' function that returns the value",
+        ));
     }
     /// The accessors that an interface asks for have all a default implementation or none. Those of a property never have one.
     fn check_accessor(&mut self, s: Sym) {

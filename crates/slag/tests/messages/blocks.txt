@@ -92,3 +92,29 @@ error[E30015]: 'This' only exists inside of a type
    |             ^^^^
    |
 
+warning[E30204]: 'size' is already declared in this scope
+  --> blocks.slang:27:9
+   |
+27 |     int size = 1;
+   |         ^^^^
+   |
+note: 'size' was declared here
+  --> blocks.slang:26:28
+   |
+26 |     cbuffer Inside { float size; float other; }
+   |                            ----
+   |
+
+warning[E30204]: 'other_name' is already declared in this scope
+  --> blocks.slang:29:25
+   |
+29 |     cbuffer Again { int other_name; }
+   |                         ^^^^^^^^^^
+   |
+note: 'other_name' was declared here
+  --> blocks.slang:28:9
+   |
+28 |     int other_name = 2;
+   |         ----------
+   |
+

@@ -1,0 +1,8 @@
+error[E30851]: an extension cannot add a constructor without parameters
+ --> constructors_in_extensions.slang:6:5
+  |
+6 |     __init() { x = 1; y = 1; }
+  |     ^^^^^^
+  |
+help: move it into the type itself, or make it a 'static' function that returns the value
+

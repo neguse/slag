@@ -5,7 +5,7 @@ use crate::shader_types::Named;
 use crate::stmt::Around;
 use crate::tree::NodeKind;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Set, Shared, Span, Text, text};
+use slag_base::{Diag, List, Name, Set, Severity, Shared, Span, Text, text};
 use slag_ir::{Cap, ListId, Stage, Sym, Term, TermId};
 use slag_syntax::{Expr, Options, Tokens};
 
@@ -113,6 +113,38 @@ impl World {
             }
         };
         Ok(chosen.map(|(sym, args)| self.terms.add(Term::Ref { sym, args })))
+    }
+    /// Hands on what is suspicious about the generic arguments in the name of an entry point.
+    ///
+    /// The name is looked at several times and in several ways before it is clear what it means, so nothing is said there.
+    fn warn_about_name(&mut self, m: ModuleId, code: &str) -> Res<()> {
+        if !code.contains('<') {
+            return Ok(());
+        }
+        let Some((ast, e)) = self.read_text(m, code)? else {
+            return Ok(());
+        };
+        let root = self.modules[m].root;
+        let unit = self.syms[root].unit;
+        let before = self.diags.len();
+        let mut fx = Fx::for_scope(self, unit, root);
+        fx.ast = ast;
+        fx.quiet = false;
+        let n = fx.expr(e)?;
+        if let NodeKind::Overload(set) = fx.t.nodes[n].kind {
+            for c in List::from(fx.t.cands(set)) {
+                fx.warn_about_given(c)?;
+            }
+        }
+        let found = self.diags.split_off(before);
+        for d in found.iter().filter(|d| d.severity == Severity::Warning) {
+            // The request is no file, so the message has to quote it.
+            let what = text!("in the name '{code}' of the entry point: {}", d.message);
+            let d = Diag::new(d.severity, d.code, Span::NONE, what);
+            self.diags
+                .push(d.help("write the generic arguments as they are meant"));
+        }
+        Ok(())
     }
     /// How many generic arguments a caller of a function can write.
     fn written_params(&mut self, s: Sym) -> Res<usize> {
@@ -364,6 +396,7 @@ impl World {
     ) -> Res<Option<(EntryPoint, List<Inside>)>> {
         match self.shader_named(m, code, stage)? {
             Named::Shader(func, stage) => {
+                self.warn_about_name(m, code)?;
                 let shader = Some(self.names.add(code));
                 let e = EntryPoint {
                     func,
@@ -428,6 +461,7 @@ impl World {
             stage,
             shader,
         };
+        self.warn_about_name(m, code)?;
         self.check_entry(e)?;
         let args = self.head(func).map_or(ListId::EMPTY, |(_, args)| args);
         let mut open = OpenPlaces::default();
