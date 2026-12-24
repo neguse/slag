@@ -15,28 +15,28 @@ declare %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32
 declare void @dx.op.linAlgMatrixStoreToMemory.mC9M8N8U2S1.(i32, %dx.types.LinAlgMatrixC9M8N8U2S1, float addrspace(3)*, i32, i32, i32) #1
 
 define void @run() {
-  %1 = alloca %dx.types.LinAlgMatrixC9M8N8U2S1, align 4
-  %2 = alloca i32, align 4
-  %3 = alloca [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], align 4
+  %1 = alloca [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], align 4
+  %2 = alloca %dx.types.LinAlgMatrixC9M8N8U2S1, align 4
+  %3 = alloca i32, align 4
   %4 = alloca [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], align 4
   %5 = call i32 @dx.op.groupId.i32(i32 94, i32 0)  ; GroupId(component)
   %6 = call i32 @dx.op.groupId.i32(i32 94, i32 1)  ; GroupId(component)
-  %7 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
-  store %dx.types.LinAlgMatrixC9M8N8U2S1 %7, %dx.types.LinAlgMatrixC9M8N8U2S1* %1, align 4
-  store i32 0, i32* %2, align 4
-  %8 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 1.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
-  %9 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 2.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
-  %10 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %3, i32 0, i32 0
+  %7 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 1.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
+  %8 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 2.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
+  %9 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %1, i32 0, i32 0
+  store %dx.types.LinAlgMatrixC9M8N8U2S1 %7, %dx.types.LinAlgMatrixC9M8N8U2S1* %9, align 4
+  %10 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %1, i32 0, i32 1
   store %dx.types.LinAlgMatrixC9M8N8U2S1 %8, %dx.types.LinAlgMatrixC9M8N8U2S1* %10, align 4
-  %11 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %3, i32 0, i32 1
-  store %dx.types.LinAlgMatrixC9M8N8U2S1 %9, %dx.types.LinAlgMatrixC9M8N8U2S1* %11, align 4
+  %11 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
+  store %dx.types.LinAlgMatrixC9M8N8U2S1 %11, %dx.types.LinAlgMatrixC9M8N8U2S1* %2, align 4
+  store i32 0, i32* %3, align 4
   %12 = icmp ugt i32 %5, 3
   %13 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
   br i1 %12, label %18, label %14
 
 ; <label>:14                                      ; preds = %0
   %15 = and i32 %5, 1
-  %16 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %3, i32 0, i32 %15
+  %16 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %1, i32 0, i32 %15
   %17 = load %dx.types.LinAlgMatrixC9M8N8U2S1, %dx.types.LinAlgMatrixC9M8N8U2S1* %16, align 4
   br label %18
 
@@ -46,13 +46,13 @@ define void @run() {
   br i1 %20, label %21, label %22
 
 ; <label>:21                                      ; preds = %18
-  store %dx.types.LinAlgMatrixC9M8N8U2S1 %19, %dx.types.LinAlgMatrixC9M8N8U2S1* %1, align 4
+  store %dx.types.LinAlgMatrixC9M8N8U2S1 %19, %dx.types.LinAlgMatrixC9M8N8U2S1* %2, align 4
   br label %22
 
 ; <label>:22                                      ; preds = %21, %18
-  %23 = load i32, i32* %2, align 4
+  %23 = load i32, i32* %3, align 4
   %24 = add i32 %23, 1
-  store i32 %24, i32* %2, align 4
+  store i32 %24, i32* %3, align 4
   %25 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
   %26 = call %dx.types.LinAlgMatrixC9M8N8U2S1 @dx.op.linAlgFillMatrix.mC9M8N8U2S1.f32(i32 323, i1 true, float 0.000000e+00)  ; LinAlgFillMatrix(isInputSigned,value)
   %27 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %4, i32 0, i32 0
@@ -60,7 +60,7 @@ define void @run() {
   %28 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %4, i32 0, i32 1
   store %dx.types.LinAlgMatrixC9M8N8U2S1 %26, %dx.types.LinAlgMatrixC9M8N8U2S1* %28, align 4
   %29 = and i32 %6, 1
-  %30 = load %dx.types.LinAlgMatrixC9M8N8U2S1, %dx.types.LinAlgMatrixC9M8N8U2S1* %1, align 4
+  %30 = load %dx.types.LinAlgMatrixC9M8N8U2S1, %dx.types.LinAlgMatrixC9M8N8U2S1* %2, align 4
   %31 = getelementptr [2 x %dx.types.LinAlgMatrixC9M8N8U2S1], [2 x %dx.types.LinAlgMatrixC9M8N8U2S1]* %4, i32 0, i32 %29
   store %dx.types.LinAlgMatrixC9M8N8U2S1 %30, %dx.types.LinAlgMatrixC9M8N8U2S1* %31, align 4
   %32 = load %dx.types.LinAlgMatrixC9M8N8U2S1, %dx.types.LinAlgMatrixC9M8N8U2S1* %27, align 4

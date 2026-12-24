@@ -775,107 +775,6 @@ impl Expansion {
             span: at,
         })
     }
-
-    /// Lets each entry point compute the initial values that are not constant, before anything else runs.
-    pub(crate) fn compute_starts(&mut self) {
-        self.pass_exchanged();
-        for e in self.module.entries.ids() {
-            let e = &mut self.module.entries[e];
-            if e.stage == Stage::Geometry {
-                e.setup.takes = e.setup.takes.or(Some(Primitive::Triangle));
-            }
-        }
-        if self.starts.is_empty() {
-            return;
-        }
-        // The function for what a patch has only once runs on its own on some targets.
-        for f in self.module.roots() {
-            let used = self.reached_globals(f);
-            let mut calls: List<(GlobalId, FuncId)> = List::new();
-            let mut done: List<GlobalId> = List::new();
-            for s in self.starts.clone() {
-                if used.contains(&s.global) {
-                    self.order_start(s.global, &mut done, &mut calls);
-                }
-            }
-            if calls.is_empty() {
-                continue;
-            }
-            let body = self.with_starts(f, &calls);
-            self.module.funcs[f].body = body;
-        }
-    }
-    /// Adds the initial value of a variable after those that it needs.
-    fn order_start(
-        &self,
-        g: GlobalId,
-        done: &mut List<GlobalId>,
-        calls: &mut List<(GlobalId, FuncId)>,
-    ) {
-        if done.contains(&g) {
-            return;
-        }
-        done.push(g);
-        let Some(f) = self
-            .starts
-            .iter()
-            .find(|s| s.global == g)
-            .and_then(|s| s.func)
-        else {
-            return;
-        };
-        for &needed in self.reached_globals(f).iter() {
-            self.order_start(needed, done, calls);
-        }
-        calls.push((g, f));
-    }
-    /// The variables that a function or something that it calls uses.
-    pub(crate) fn reached_globals(&self, f: FuncId) -> slag_base::Set<GlobalId> {
-        let mut out = slag_base::Set::new();
-        let mut funcs = slag_base::Set::new();
-        funcs.insert(f);
-        let mut i = 0;
-        while i < funcs.len() {
-            let body = &self.module.funcs[*funcs.at(i)].body;
-            for &id in body.order.as_slice() {
-                if body.insts[id].op.names_function() {
-                    funcs.insert(FuncId(body.insts[id].data));
-                }
-                for c in body.args(id).iter().filter_map(|v| v.as_const()) {
-                    self.globals_in(c, &mut out);
-                }
-            }
-            i += 1;
-        }
-        out
-    }
-    pub(crate) fn globals_in(&self, c: ConstId, out: &mut slag_base::Set<GlobalId>) {
-        match self.module.consts.get(c) {
-            Const::Global(g) => _ = out.insert(*g),
-            Const::Composite(_, items) | Const::Calc { args: items, .. } => {
-                items.iter().for_each(|&i| self.globals_in(i, out));
-            }
-            _ => {}
-        }
-    }
-    fn with_starts(&mut self, f: FuncId, calls: &[(GlobalId, FuncId)]) -> Body<Mono> {
-        let old = self.module.funcs[f].body.clone();
-        let types: List<TypeId> = old.params().iter().map(|v| old.values[v]).collect();
-        let mut b = Builder::new(&types);
-        for &(g, init) in calls {
-            let ty = self.module.globals[g].ty;
-            let v = b.val(Op::Call, init.0, &[], ty);
-            let at = self.module.global_addr(g);
-            b.emit(Op::Store, 0, &[at, v], &[]);
-        }
-        let mut c = Copier::new(&old, b);
-        for (i, v) in old.params().iter().enumerate() {
-            let new = c.out.param(i);
-            c.map(v, new);
-        }
-        c.region_insts(old.root, &mut Same);
-        c.out.finish()
-    }
 }
 
 /// A variable that stands for a parameter of each entry point that uses it.
@@ -888,6 +787,16 @@ pub(crate) struct Exchanged {
 }
 
 impl Expansion {
+    /// Adds to the entry points what only the whole program tells about them.
+    pub(crate) fn complete_entries(&mut self) {
+        self.pass_exchanged();
+        for e in self.module.entries.ids() {
+            let e = &mut self.module.entries[e];
+            if e.stage == Stage::Geometry {
+                e.setup.takes = e.setup.takes.or(Some(Primitive::Triangle));
+            }
+        }
+    }
     /// Gives each entry point a parameter for every variable that stands for one because of the word `in` or `out`.
     /// Functions go on using the variable, which gets its value at the start and gives it at the end.
     fn pass_exchanged(&mut self) {
@@ -979,23 +888,6 @@ impl Edit<Mono, Mono> for Finish {
                 c.out.emit(Op::Store, 0, &[to, v], &[]);
             }
         }
-        false
-    }
-}
-
-/// Copies without a change.
-struct Same;
-impl Edit<Mono, Mono> for Same {
-    fn ty(&mut self, t: TypeId) -> TypeId {
-        t
-    }
-    fn constant(&mut self, c: ConstId) -> Val {
-        Val::constant(c)
-    }
-    fn callee(&mut self, f: FuncId) -> FuncId {
-        f
-    }
-    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
         false
     }
 }

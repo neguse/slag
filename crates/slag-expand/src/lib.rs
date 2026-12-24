@@ -28,6 +28,7 @@ mod setup;
 mod sites;
 mod size;
 mod snippet;
+mod starts;
 mod targets;
 mod types;
 
@@ -245,6 +246,7 @@ impl Expansion {
         w.settle(|w| self.describe_boxes(w))?;
         w.settle(|w| self.report_sites(w))?;
         self.report_uneven(w);
+        self.complete_entries();
         self.compute_starts();
         self.check_defaults(w);
         self.check_demands(w);

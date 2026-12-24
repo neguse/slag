@@ -256,7 +256,7 @@ impl Expansion {
                 && let Some(c) = self.module.globals[g].init
             {
                 let mut inside = Set::new();
-                self.globals_in(c, &mut inside);
+                self.globals_in(c, &mut |g| _ = inside.insert(g));
                 open.extend(inside.iter().copied());
             }
         }
@@ -287,7 +287,7 @@ impl Expansion {
         for (g, global) in self.module.globals.iter() {
             if let (GlobalKind::Specialization(_), Some(c)) = (global.kind, global.init) {
                 let mut found = Set::new();
-                self.globals_in(c, &mut found);
+                self.globals_in(c, &mut |g| _ = found.insert(g));
                 needs.push((g, found));
                 chains.insert(g, 0);
             }
