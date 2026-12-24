@@ -13,6 +13,18 @@ pub struct Position {
     pub end: (u32, u32),
 }
 
+impl Position {
+    /// Whether a diagnostic at `found` is where upstream has this position.
+    ///
+    /// Upstream prints a position without an extent when it could not find out where the token ends, which says nothing about the end.
+    fn covers(&self, found: &Position) -> bool {
+        let has_extent = self.end != self.start;
+        self.file == found.file
+            && self.start == found.start
+            && (!has_extent || self.end == found.end)
+    }
+}
+
 /// One row of `-enable-machine-readable-diagnostics`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
@@ -437,7 +449,7 @@ fn fits(wanted: &Expectation, found: &Diagnostic, any_severity: bool) -> bool {
         && wanted
             .position
             .as_ref()
-            .is_none_or(|position| found.positions.contains(position))
+            .is_none_or(|position| found.positions.iter().any(|p| position.covers(p)))
 }
 
 /// Gives each expectation its own diagnostic, and returns the expectations and the diagnostics that stay alone.
@@ -581,6 +593,17 @@ y;
             check_numbers(&expected, &parse_rows(&extra), "t.slang", false),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_position_without_an_extent_only_says_where_something_starts() {
+        let judge = |place: &str| {
+            let rows = parse_rows(&row("E1", "error", 3, 5, 9, ""));
+            check_numbers(&[expect("error", "E1", place)], &rows, "t.slang", true)
+        };
+        assert_eq!(judge("3:5-3:5"), Ok(()));
+        assert!(judge("3:5-3:6").is_err());
+        assert!(judge("3:4-3:4").is_err());
     }
 
     #[test]
