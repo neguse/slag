@@ -244,9 +244,13 @@ impl Maker<'_> {
             Type::ConstantBuffer { .. } => SLAG_TYPE_CONSTANT_BUFFER,
             Type::ParameterBlock { .. } => SLAG_TYPE_PARAMETER_BLOCK,
             Type::AccelerationStructure => SLAG_TYPE_ACCELERATION_STRUCTURE,
-            Type::RayQuery { .. } | Type::HitObject | Type::Outlet { .. } | Type::String => {
-                SLAG_TYPE_OTHER
-            }
+            Type::RayQuery { .. }
+            | Type::HitObject
+            | Type::Outlet { .. }
+            | Type::String
+            | Type::CoopMat { .. }
+            | Type::TensorLayout { .. }
+            | Type::TensorView { .. } => SLAG_TYPE_OTHER,
         };
         let mut numbers = |t: Type| {
             if let Some(s) = t.scalar() {

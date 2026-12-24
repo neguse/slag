@@ -3,7 +3,7 @@
 use slag_base::{Diags, Meter, Name, Names, SourceId, Sources, Text};
 use slag_ir::{Cap, Need};
 use slag_syntax::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// A type or a number. The generic parameters of a declaration are numbered from the outermost one.
@@ -209,9 +209,22 @@ pub fn read_inside(around: &[(String, String)], files: &[(String, String)]) -> L
         trees.push(parse_module(&unit.tokens, options, &mut cx).unwrap());
     }
     let mut global = BTreeMap::new();
+    let mut placed = BTreeSet::new();
     for tree in &trees {
         for &d in tree.members(tree.decls[tree.root.unwrap()].members) {
             let decl = &tree.decls[d];
+            if decl.kind == DeclKind::Namespace {
+                for &m in tree.members(decl.members) {
+                    let kind = tree.decls[m].kind;
+                    if matches!(
+                        kind,
+                        DeclKind::Struct | DeclKind::Interface | DeclKind::Enum
+                    ) {
+                        let (space, name) = (names.get(decl.name), names.get(tree.decls[m].name));
+                        placed.insert(format!("{space}::{name}"));
+                    }
+                }
+            }
             let is_type = match decl.kind {
                 DeclKind::Struct | DeclKind::Class | DeclKind::Interface | DeclKind::Enum => {
                     decl.body.is_some()
@@ -231,6 +244,8 @@ pub fn read_inside(around: &[(String, String)], files: &[(String, String)]) -> L
             names: &names,
             sources: &sources,
             global: &global,
+            placed: &placed,
+            space: "",
         };
         let first = out.items.len();
         let root = tree.root.unwrap();
@@ -265,6 +280,10 @@ struct Reader<'a> {
     names: &'a Names,
     sources: &'a Sources,
     global: &'a BTreeMap<String, (&'a Ast, DeclId)>,
+    /// The full names of the types in namespaces.
+    placed: &'a BTreeSet<String>,
+    /// The namespace around what is read, whose types can be written without its name.
+    space: &'a str,
 }
 
 impl Reader<'_> {
@@ -277,6 +296,8 @@ impl Reader<'_> {
             names: self.names,
             sources: self.sources,
             global: self.global,
+            placed: self.placed,
+            space: self.space,
         }
     }
 
@@ -460,6 +481,7 @@ impl Reader<'_> {
                 let this = item.result.clone().unwrap();
                 self.conformances(d, &this, &inside, out);
                 inside.names.push(("This".into(), this.clone()));
+                inside.path = String::new();
                 inside.owner = Some(this);
                 self.own_names(d, &mut inside, out);
                 self.members(d, &inside, out);
@@ -485,7 +507,11 @@ impl Reader<'_> {
             }
             DeclKind::Namespace => {
                 inside.path = format!("{}{name}::", around.path);
-                self.members(d, &inside, out);
+                let own = Reader {
+                    space: &name,
+                    ..self.at(self.tree)
+                };
+                own.members(d, &inside, out);
             }
             DeclKind::Syntax => {
                 item.kind = Kind::Word;
@@ -750,12 +776,25 @@ impl Reader<'_> {
         format!("{path}:{line}")
     }
 
+    /// The name of a type that is written after that of its namespace.
+    fn full_name(&self, e: ExprId) -> Option<String> {
+        let Expr::Member { base, name, .. } = self.tree.exprs[e] else {
+            return None;
+        };
+        let Expr::Name(space) = self.tree.exprs[base] else {
+            return None;
+        };
+        let full = format!("{}::{}", self.names.get(space), self.names.get(name));
+        self.placed.contains(&full).then_some(full)
+    }
     /// A name with arguments, after aliases and with the defaults of what it leaves out.
     fn named(&self, name: &str, mut args: Vec<Term>) -> Term {
         // Pointers have 64 bits on every target, so these are no types of their own.
+        let placed = format!("{}::{name}", self.space);
         let name = match name {
             "intptr_t" => "int64_t",
             "uintptr_t" => "uint64_t",
+            _ if self.placed.contains(&placed) => &placed,
             _ => name,
         };
         let Some(&(tree, d)) = self.global.get(name) else {
@@ -814,6 +853,9 @@ impl Reader<'_> {
                 let args = all(args);
                 match self.tree.exprs[base] {
                     Expr::Name(n) | Expr::GlobalName(n) => self.named(self.names.get(n), args),
+                    Expr::Member { .. } if self.full_name(base).is_some() => {
+                        Term::Is(self.full_name(base).unwrap(), args)
+                    }
                     _ => {
                         let mut parts = vec![self.term(base, names)];
                         parts.extend(args);
@@ -831,6 +873,7 @@ impl Reader<'_> {
                 parts.extend(all(args));
                 Term::Is("()".into(), parts)
             }
+            Expr::Member { .. } if self.full_name(e).is_some() => atom(&self.full_name(e).unwrap()),
             Expr::Member { base, name, .. } => one(&format!(".{}", self.names.get(name)), base),
             Expr::Binary { op, left, right } => {
                 let sides = vec![self.term(left, names), self.term(right, names)];

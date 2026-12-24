@@ -20,7 +20,7 @@ impl Body<'_, '_> {
         }
     }
     /// The memory of a buffer, or a part of it at the given indices.
-    fn inside(&mut self, h: &Handle, view: Option<View>, to: TypeId, path: &[u32]) -> Place {
+    pub fn inside(&mut self, h: &Handle, view: Option<View>, to: TypeId, path: &[u32]) -> Place {
         if let Some((base, class)) = self.buffer_in_heap(h, view) {
             return Place {
                 base,

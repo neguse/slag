@@ -37,12 +37,19 @@ impl Access {
 
 impl Emitter<'_> {
     /// Chooses the model of Vulkan when some access names the threads that see it, or when the host wants it.
-    /// Cooperative vectors exist only together with it.
+    /// Cooperative vectors and matrices exist only together with it.
     pub fn choose_memory_model(&mut self) {
         let m = self.m;
         let names_threads = |i: &Inst| {
-            matches!(i.op, Op::Load | Op::Store | Op::CoopLoad | Op::CoopStore)
-                && MemoryUse::from_bits(i.data).scope.is_some()
+            matches!(
+                i.op,
+                Op::Load
+                    | Op::Store
+                    | Op::CoopLoad
+                    | Op::CoopStore
+                    | Op::CoopMatLoad
+                    | Op::CoopMatStore
+            ) && MemoryUse::from_bits(i.data).scope.is_some()
         };
         let used = m
             .funcs
@@ -53,7 +60,7 @@ impl Emitter<'_> {
                 let mut insts = b.order.as_slice().iter().map(|&i| &b.insts[i]);
                 insts.any(|i| {
                     let mut results = i.results.iter();
-                    names_threads(i) || results.any(|v| self.has_coop_vec(b.values[v]))
+                    names_threads(i) || results.any(|v| self.is_cooperative(b.values[v]))
                 })
             });
         if used || self.options.has_vulkan_memory || self.blocks_want_vulkan_memory() {
@@ -63,12 +70,13 @@ impl Emitter<'_> {
             self.capability(capability::VulkanMemoryModelDeviceScope);
         }
     }
-    /// Whether a type needs cooperative vectors. A value of a larger type comes to use only through its parts.
-    fn has_coop_vec(&self, ty: TypeId) -> bool {
-        match self.m.ty(ty) {
-            Type::Ptr { to, .. } => matches!(self.m.ty(to), Type::CoopVec { .. }),
-            t => matches!(t, Type::CoopVec { .. }),
-        }
+    /// Whether a type is a cooperative vector or matrix. A value of a larger type comes to use only through its parts.
+    fn is_cooperative(&self, ty: TypeId) -> bool {
+        let t = match self.m.ty(ty) {
+            Type::Ptr { to, .. } => self.m.ty(to),
+            t => t,
+        };
+        matches!(t, Type::CoopVec { .. } | Type::CoopMat { .. })
     }
     /// What a barrier has to say so that it concerns the accesses of other threads.
     pub fn barrier_order(&self) -> u32 {

@@ -1,0 +1,570 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 315
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int8
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability PhysicalStorageBufferAddresses
+               OpCapability CooperativeMatrixReductionsEXT
+               OpCapability CooperativeMatrixConversionsNV
+               OpCapability CooperativeMatrixPerElementOperationsEXT
+               OpCapability CooperativeMatrixTensorAddressingNV
+               OpCapability CooperativeMatrixBlockLoadsNV
+               OpCapability TensorAddressingNV
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+               OpExtension "SPV_NV_cooperative_matrix2"
+               OpExtension "SPV_NV_tensor_addressing"
+         %66 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel PhysicalStorageBuffer64 Vulkan
+               OpEntryPoint GLCompute %run "run" %plain %numbers %padded %globalParams
+               OpExecutionMode %run LocalSize 32 1 1
+               OpSource Slang 1
+               OpName %LoadCoherent "LoadCoherent"
+               OpName %buffer "buffer"
+               OpName %element "element"
+               OpName %stride "stride"
+               OpName %memoryScope "memoryScope"
+               OpName %Store "Store"
+               OpName %this "this"
+               OpName %element_0 "element"
+               OpName %stride_0 "stride"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %plain "plain"
+               OpName %larger "larger"
+               OpName %x "x"
+               OpName %y "y"
+               OpName %__reduce "__reduce"
+               OpName %matrix "matrix"
+               OpName %ReduceRowAndColumn "ReduceRowAndColumn"
+               OpName %this_0 "this"
+               OpName %moved "moved"
+               OpName %row "row"
+               OpName %column "column"
+               OpName %x_0 "x"
+               OpName %__mapFunction "__mapFunction"
+               OpName %first "first"
+               OpName %MapElement "MapElement"
+               OpName %this_1 "this"
+               OpName %Scaled "Scaled"
+               OpMemberName %Scaled 0 "by"
+               OpName %__ "()"
+               OpName %this_2 "this"
+               OpName %row_0 "row"
+               OpName %column_0 "column"
+               OpName %x_1 "x"
+               OpName %y_0 "y"
+               OpName %Tuple_uint__uint__float__float_ "Tuple<uint, uint, float, float>"
+               OpMemberName %Tuple_uint__uint__float__float_ 0 "value0"
+               OpMemberName %Tuple_uint__uint__float__float_ 1 "value1"
+               OpMemberName %Tuple_uint__uint__float__float_ 2 "value2"
+               OpMemberName %Tuple_uint__uint__float__float_ 3 "value3"
+               OpName %___0 "()"
+               OpName %this_3 "this"
+               OpName %p "p"
+               OpName %Tuple_float_ "Tuple<float>"
+               OpMemberName %Tuple_float_ 0 "value0"
+               OpName %__applyTo "__applyTo"
+               OpName %row_1 "row"
+               OpName %column_1 "column"
+               OpName %x_2 "x"
+               OpName %others "others"
+               OpName %f "f"
+               OpName %__applyTo_0 "__applyTo"
+               OpName %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ "Tuple<CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>>"
+               OpMemberName %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ 0 "value0"
+               OpName %__mapObject "__mapObject"
+               OpName %f_0 "f"
+               OpName %first_0 "first"
+               OpName %others_0 "others"
+               OpName %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ "Tuple<CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>, CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>>"
+               OpMemberName %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ 0 "value0"
+               OpMemberName %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ 1 "value1"
+               OpName %MapElement_0 "MapElement"
+               OpName %this_4 "this"
+               OpName %mapOp "mapOp"
+               OpName %_init "$init"
+               OpName %Load "Load"
+               OpName %element_1 "element"
+               OpName %tensorLayout "tensorLayout"
+               OpName %tensorView "tensorView"
+               OpName %numbers "numbers"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %numbers_0 "numbers"
+               OpName %byteOf "byteOf"
+               OpName %block "block"
+               OpName %at "at"
+               OpName %inside "inside"
+               OpName %Load_0 "Load"
+               OpName %element_2 "element"
+               OpName %tensorLayout_0 "tensorLayout"
+               OpName %mul "mul"
+               OpName %this_5 "this"
+               OpName %other "other"
+               OpName %_ "*"
+               OpName %v0 "v0"
+               OpName %v1 "v1"
+               OpName %add "add"
+               OpName %this_6 "this"
+               OpName %other_0 "other"
+               OpName %__0 "+"
+               OpName %v0_0 "v0"
+               OpName %v1_0 "v1"
+               OpName %Store_0 "Store"
+               OpName %this_7 "this"
+               OpName %element_3 "element"
+               OpName %tensorLayout_1 "tensorLayout"
+               OpName %StoreCoherent "StoreCoherent"
+               OpName %this_8 "this"
+               OpName %buffer_0 "buffer"
+               OpName %element_4 "element"
+               OpName %stride_1 "stride"
+               OpName %memoryScope_0 "memoryScope"
+               OpName %coopMatMulAdd "coopMatMulAdd"
+               OpName %matA "matA"
+               OpName %matB "matB"
+               OpName %matC "matC"
+               OpName %Store_1 "Store"
+               OpName %this_9 "this"
+               OpName %element_5 "element"
+               OpName %stride_2 "stride"
+               OpName %Load_1 "Load"
+               OpName %element_6 "element"
+               OpName %stride_3 "stride"
+               OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_1 0 "__member0"
+               OpName %padded "padded"
+               OpName %Store_2 "Store"
+               OpName %this_10 "this"
+               OpName %element_7 "element"
+               OpName %stride_4 "stride"
+               OpName %run "run"
+               OpName %GlobalParams "GlobalParams"
+               OpMemberName %GlobalParams 0 "outside"
+               OpMemberName %GlobalParams 1 "by"
+               OpName %globalParams "globalParams"
+               OpName %m "m"
+               OpName %turned "turned"
+               OpName %most "most"
+               OpName %mapped "mapped"
+               OpName %all "all"
+               OpName %tensor "tensor"
+               OpName %view "view"
+               OpName %part "part"
+               OpName %blocks "blocks"
+               OpName %decoded "decoded"
+               OpName %left "left"
+               OpName %right "right"
+               OpName %sum "sum"
+               OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
+               OpDecorate %buffer Aliased
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %plain Binding 2
+               OpDecorate %plain DescriptorSet 0
+               OpDecorate %_ptr_StorageBuffer_float ArrayStride 4
+               OpDecorate %numbers Binding 1
+               OpDecorate %numbers DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %numbers_0 Binding 1
+               OpDecorate %numbers_0 DescriptorSet 0
+               OpDecorate %numbers_0 Aliased
+               OpDecorate %numbers Aliased
+               OpDecorate %_ptr_PhysicalStorageBuffer_uint ArrayStride 4
+               OpDecorate %block Aliased
+               OpDecorate %buffer_0 Aliased
+               OpDecorate %_runtimearr_float_0 ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
+               OpDecorate %RWStructuredBuffer_1 Block
+               OpDecorate %padded Binding 3
+               OpDecorate %padded DescriptorSet 0
+               OpDecorate %_ptr_StorageBuffer_float_1 ArrayStride 16
+               OpMemberDecorate %GlobalParams 0 Offset 0
+               OpMemberDecorate %GlobalParams 1 Offset 8
+               OpDecorate %GlobalParams Block
+               OpDecorate %globalParams Binding 0
+               OpDecorate %globalParams DescriptorSet 0
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+     %uint_4 = OpConstant %uint 4
+     %uint_8 = OpConstant %uint 8
+     %uint_2 = OpConstant %uint 2
+         %36 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_4 %uint_8 %uint_2
+%_ptr_PhysicalStorageBuffer_float = OpTypePointer PhysicalStorageBuffer %float
+        %int = OpTypeInt 32 1
+         %39 = OpTypeFunction %36 %_ptr_PhysicalStorageBuffer_float %uint %uint %int
+      %int_0 = OpConstant %int 0
+       %void = OpTypeVoid
+     %uint_1 = OpConstant %uint 1
+         %50 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_8 %uint_4 %uint_1
+         %51 = OpTypeFunction %void %50 %uint %uint
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %plain = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+         %62 = OpTypeFunction %float %float %float
+         %68 = OpTypeFunction %36 %36
+         %75 = OpTypeFunction %float %uint %uint %float
+     %Scaled = OpTypeStruct %float
+         %92 = OpTypeFunction %float %Scaled %uint %uint %float %float
+%Tuple_uint__uint__float__float_ = OpTypeStruct %uint %uint %float %float
+        %103 = OpTypeFunction %float %Scaled %Tuple_uint__uint__float__float_
+%Tuple_float_ = OpTypeStruct %float
+        %113 = OpTypeFunction %float %uint %uint %float %Tuple_float_ %Scaled
+        %123 = OpTypeFunction %float %uint %uint %float %float %Scaled
+%Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ = OpTypeStruct %36
+        %133 = OpTypeFunction %36 %Scaled %36 %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__
+%Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ = OpTypeStruct %36 %36
+        %141 = OpTypeFunction %36 %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ %Scaled
+        %149 = OpTypeFunction %36
+        %151 = OpUndef %36
+        %152 = OpTypeTensorLayoutNV %uint_2 %uint_1
+       %bool = OpTypeBool
+       %true = OpConstantTrue %bool
+     %uint_0 = OpConstant %uint 0
+        %156 = OpTypeTensorViewNV %uint_2 %true %uint_1 %uint_0
+        %157 = OpTypeFunction %36 %uint %152 %156
+    %numbers = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+  %numbers_0 = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_float_0 = OpTypePointer StorageBuffer %float
+%_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
+      %int_2 = OpConstant %int 2
+%_arr_uint_int_2 = OpTypeArray %uint %int_2
+        %174 = OpTypeFunction %float %_ptr_PhysicalStorageBuffer_uint %_arr_uint_int_2 %_arr_uint_int_2
+      %int_1 = OpConstant %int 1
+    %uint_31 = OpConstant %uint 31
+   %uint_255 = OpConstant %uint 255
+        %191 = OpTypeTensorLayoutNV %uint_2 %uint_3
+        %192 = OpTypeFunction %36 %uint %191
+        %199 = OpTypeFunction %36 %36 %36
+        %216 = OpTypeFunction %void %36 %uint %152
+        %222 = OpTypeFunction %void %36 %_ptr_PhysicalStorageBuffer_float %uint %uint %int
+        %230 = OpTypeCooperativeMatrixKHR %int %uint_3 %uint_4 %uint_8 %uint_2
+       %char = OpTypeInt 8 1
+    %uint_16 = OpConstant %uint 16
+        %233 = OpTypeCooperativeMatrixKHR %char %uint_3 %uint_4 %uint_16 %uint_0
+        %234 = OpTypeCooperativeMatrixKHR %char %uint_3 %uint_16 %uint_8 %uint_1
+        %235 = OpTypeFunction %230 %233 %234 %230
+        %241 = OpTypeFunction %void %36 %uint %uint
+        %247 = OpTypeFunction %36 %uint %uint
+%_runtimearr_float_0 = OpTypeRuntimeArray %float
+%RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_float_0
+%_ptr_StorageBuffer_RWStructuredBuffer_1 = OpTypePointer StorageBuffer %RWStructuredBuffer_1
+     %padded = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
+%_ptr_StorageBuffer_float_1 = OpTypePointer StorageBuffer %float
+        %263 = OpTypeFunction %void
+%GlobalParams = OpTypeStruct %_ptr_PhysicalStorageBuffer_float %float
+%_ptr_Uniform_GlobalParams = OpTypePointer Uniform %GlobalParams
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams Uniform
+%_ptr_Uniform__ptr_PhysicalStorageBuffer_float = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_float
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+    %uint_32 = OpConstant %uint 32
+%int_1065353216 = OpConstant %int 1065353216
+   %uint_512 = OpConstant %uint 512
+  %uint_1024 = OpConstant %uint 1024
+     %char_3 = OpConstant %char 3
+    %char_n2 = OpConstant %char -2
+    %uint_64 = OpConstant %uint 64
+%LoadCoherent = OpFunction %36 None %39
+     %buffer = OpFunctionParameter %_ptr_PhysicalStorageBuffer_float
+    %element = OpFunctionParameter %uint
+     %stride = OpFunctionParameter %uint
+%memoryScope = OpFunctionParameter %int
+         %44 = OpLabel
+         %46 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %buffer %element
+         %47 = OpCooperativeMatrixLoadKHR %36 %46 %int_0 %stride Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_2
+               OpReturnValue %47
+               OpFunctionEnd
+      %Store = OpFunction %void None %51
+       %this = OpFunctionParameter %50
+  %element_0 = OpFunctionParameter %uint
+   %stride_0 = OpFunctionParameter %uint
+         %55 = OpLabel
+         %61 = OpAccessChain %_ptr_StorageBuffer_float %plain %int_0 %element_0
+               OpCooperativeMatrixStoreKHR %61 %this %int_0 %stride_0 Aligned|NonPrivatePointer 16
+               OpReturn
+               OpFunctionEnd
+     %larger = OpFunction %float None %62
+          %x = OpFunctionParameter %float
+          %y = OpFunctionParameter %float
+         %65 = OpLabel
+         %67 = OpExtInst %float %66 NMax %x %y
+               OpReturnValue %67
+               OpFunctionEnd
+   %__reduce = OpFunction %36 None %68
+     %matrix = OpFunctionParameter %36
+         %70 = OpLabel
+         %71 = OpCooperativeMatrixReduceEXT %36 %matrix Row|Column %larger
+               OpReturnValue %71
+               OpFunctionEnd
+%ReduceRowAndColumn = OpFunction %36 None %68
+     %this_0 = OpFunctionParameter %36
+         %73 = OpLabel
+         %74 = OpFunctionCall %36 %__reduce %this_0
+               OpReturnValue %74
+               OpFunctionEnd
+      %moved = OpFunction %float None %75
+        %row = OpFunctionParameter %uint
+     %column = OpFunctionParameter %uint
+        %x_0 = OpFunctionParameter %float
+         %79 = OpLabel
+         %80 = OpIMul %uint %row %uint_8
+         %81 = OpConvertUToF %float %80
+         %82 = OpFAdd %float %x_0 %81
+         %83 = OpConvertUToF %float %column
+         %84 = OpFAdd %float %82 %83
+               OpReturnValue %84
+               OpFunctionEnd
+%__mapFunction = OpFunction %36 None %68
+      %first = OpFunctionParameter %36
+         %86 = OpLabel
+         %87 = OpCooperativeMatrixPerElementOpEXT %36 %first %moved
+               OpReturnValue %87
+               OpFunctionEnd
+ %MapElement = OpFunction %36 None %68
+     %this_1 = OpFunctionParameter %36
+         %89 = OpLabel
+         %90 = OpFunctionCall %36 %__mapFunction %this_1
+               OpReturnValue %90
+               OpFunctionEnd
+         %__ = OpFunction %float None %92
+     %this_2 = OpFunctionParameter %Scaled
+      %row_0 = OpFunctionParameter %uint
+   %column_0 = OpFunctionParameter %uint
+        %x_1 = OpFunctionParameter %float
+        %y_0 = OpFunctionParameter %float
+         %98 = OpLabel
+         %99 = OpCompositeExtract %float %this_2 0
+        %100 = OpFMul %float %x_1 %99
+        %101 = OpFAdd %float %100 %y_0
+               OpReturnValue %101
+               OpFunctionEnd
+       %___0 = OpFunction %float None %103
+     %this_3 = OpFunctionParameter %Scaled
+          %p = OpFunctionParameter %Tuple_uint__uint__float__float_
+        %106 = OpLabel
+        %107 = OpCompositeExtract %uint %p 0
+        %108 = OpCompositeExtract %uint %p 1
+        %109 = OpCompositeExtract %float %p 2
+        %110 = OpCompositeExtract %float %p 3
+        %111 = OpFunctionCall %float %__ %this_3 %107 %108 %109 %110
+               OpReturnValue %111
+               OpFunctionEnd
+  %__applyTo = OpFunction %float None %113
+      %row_1 = OpFunctionParameter %uint
+   %column_1 = OpFunctionParameter %uint
+        %x_2 = OpFunctionParameter %float
+     %others = OpFunctionParameter %Tuple_float_
+          %f = OpFunctionParameter %Scaled
+        %119 = OpLabel
+        %120 = OpCompositeExtract %float %others 0
+        %121 = OpCompositeConstruct %Tuple_uint__uint__float__float_ %row_1 %column_1 %x_2 %120
+        %122 = OpFunctionCall %float %___0 %f %121
+               OpReturnValue %122
+               OpFunctionEnd
+%__applyTo_0 = OpFunction %float None %123
+        %124 = OpFunctionParameter %uint
+        %125 = OpFunctionParameter %uint
+        %126 = OpFunctionParameter %float
+        %127 = OpFunctionParameter %float
+        %128 = OpFunctionParameter %Scaled
+        %129 = OpLabel
+        %130 = OpCompositeConstruct %Tuple_float_ %127
+        %131 = OpFunctionCall %float %__applyTo %124 %125 %126 %130 %128
+               OpReturnValue %131
+               OpFunctionEnd
+%__mapObject = OpFunction %36 None %133
+        %f_0 = OpFunctionParameter %Scaled
+    %first_0 = OpFunctionParameter %36
+   %others_0 = OpFunctionParameter %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__
+        %137 = OpLabel
+        %138 = OpCompositeExtract %36 %others_0 0
+        %139 = OpCooperativeMatrixPerElementOpEXT %36 %first_0 %__applyTo_0 %138 %f_0
+               OpReturnValue %139
+               OpFunctionEnd
+%MapElement_0 = OpFunction %36 None %141
+     %this_4 = OpFunctionParameter %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__
+      %mapOp = OpFunctionParameter %Scaled
+        %144 = OpLabel
+        %145 = OpCompositeExtract %36 %this_4 0
+        %146 = OpCompositeExtract %36 %this_4 1
+        %147 = OpCompositeConstruct %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ %146
+        %148 = OpFunctionCall %36 %__mapObject %mapOp %145 %147
+               OpReturnValue %148
+               OpFunctionEnd
+      %_init = OpFunction %36 None %149
+        %150 = OpLabel
+               OpReturnValue %151
+               OpFunctionEnd
+       %Load = OpFunction %36 None %157
+  %element_1 = OpFunctionParameter %uint
+%tensorLayout = OpFunctionParameter %152
+ %tensorView = OpFunctionParameter %156
+        %161 = OpLabel
+        %162 = OpFunctionCall %36 %_init
+        %169 = OpAccessChain %_ptr_StorageBuffer_float_0 %numbers %int_0 %element_1
+        %170 = OpCooperativeMatrixLoadTensorNV %36 %169 %162 %tensorLayout Aligned|NonPrivatePointer 16 TensorView %tensorView
+               OpReturnValue %170
+               OpFunctionEnd
+     %byteOf = OpFunction %float None %174
+      %block = OpFunctionParameter %_ptr_PhysicalStorageBuffer_uint
+         %at = OpFunctionParameter %_arr_uint_int_2
+     %inside = OpFunctionParameter %_arr_uint_int_2
+        %178 = OpLabel
+        %179 = OpLoad %uint %block Aligned|NonPrivatePointer 4
+        %181 = OpCompositeExtract %uint %inside 1
+        %182 = OpIMul %uint %uint_8 %181
+        %184 = OpBitwiseAnd %uint %182 %uint_31
+        %185 = OpShiftRightLogical %uint %179 %184
+        %187 = OpBitwiseAnd %uint %185 %uint_255
+        %188 = OpCompositeExtract %uint %at 0
+        %189 = OpIAdd %uint %187 %188
+        %190 = OpConvertUToF %float %189
+               OpReturnValue %190
+               OpFunctionEnd
+     %Load_0 = OpFunction %36 None %192
+  %element_2 = OpFunctionParameter %uint
+%tensorLayout_0 = OpFunctionParameter %191
+        %195 = OpLabel
+        %196 = OpFunctionCall %36 %_init
+        %197 = OpAccessChain %_ptr_StorageBuffer_float_0 %numbers %int_0 %element_2
+        %198 = OpCooperativeMatrixLoadTensorNV %36 %197 %196 %tensorLayout_0 Aligned|NonPrivatePointer 16 DecodeFunc %byteOf
+               OpReturnValue %198
+               OpFunctionEnd
+        %mul = OpFunction %36 None %199
+     %this_5 = OpFunctionParameter %36
+      %other = OpFunctionParameter %36
+        %202 = OpLabel
+        %203 = OpFMul %36 %this_5 %other
+               OpReturnValue %203
+               OpFunctionEnd
+          %_ = OpFunction %36 None %199
+         %v0 = OpFunctionParameter %36
+         %v1 = OpFunctionParameter %36
+        %206 = OpLabel
+        %207 = OpFunctionCall %36 %mul %v0 %v1
+               OpReturnValue %207
+               OpFunctionEnd
+        %add = OpFunction %36 None %199
+     %this_6 = OpFunctionParameter %36
+    %other_0 = OpFunctionParameter %36
+        %210 = OpLabel
+        %211 = OpFAdd %36 %this_6 %other_0
+               OpReturnValue %211
+               OpFunctionEnd
+        %__0 = OpFunction %36 None %199
+       %v0_0 = OpFunctionParameter %36
+       %v1_0 = OpFunctionParameter %36
+        %214 = OpLabel
+        %215 = OpFunctionCall %36 %add %v0_0 %v1_0
+               OpReturnValue %215
+               OpFunctionEnd
+    %Store_0 = OpFunction %void None %216
+     %this_7 = OpFunctionParameter %36
+  %element_3 = OpFunctionParameter %uint
+%tensorLayout_1 = OpFunctionParameter %152
+        %220 = OpLabel
+        %221 = OpAccessChain %_ptr_StorageBuffer_float_0 %numbers %int_0 %element_3
+               OpCooperativeMatrixStoreTensorNV %221 %this_7 %tensorLayout_1 Aligned|NonPrivatePointer 16 None
+               OpReturn
+               OpFunctionEnd
+%StoreCoherent = OpFunction %void None %222
+     %this_8 = OpFunctionParameter %36
+   %buffer_0 = OpFunctionParameter %_ptr_PhysicalStorageBuffer_float
+  %element_4 = OpFunctionParameter %uint
+   %stride_1 = OpFunctionParameter %uint
+%memoryScope_0 = OpFunctionParameter %int
+        %228 = OpLabel
+        %229 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %buffer_0 %element_4
+               OpCooperativeMatrixStoreKHR %229 %this_8 %int_1 %stride_1 Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_1
+               OpReturn
+               OpFunctionEnd
+%coopMatMulAdd = OpFunction %230 None %235
+       %matA = OpFunctionParameter %233
+       %matB = OpFunctionParameter %234
+       %matC = OpFunctionParameter %230
+        %239 = OpLabel
+        %240 = OpCooperativeMatrixMulAddKHR %230 %matA %matB %matC MatrixASignedComponentsKHR|MatrixBSignedComponentsKHR|MatrixCSignedComponentsKHR|MatrixResultSignedComponentsKHR|SaturatingAccumulationKHR
+               OpReturnValue %240
+               OpFunctionEnd
+    %Store_1 = OpFunction %void None %241
+     %this_9 = OpFunctionParameter %36
+  %element_5 = OpFunctionParameter %uint
+   %stride_2 = OpFunctionParameter %uint
+        %245 = OpLabel
+        %246 = OpAccessChain %_ptr_StorageBuffer_float %plain %int_0 %element_5
+               OpCooperativeMatrixStoreKHR %246 %this_9 %int_0 %stride_2 Aligned|NonPrivatePointer 16
+               OpReturn
+               OpFunctionEnd
+     %Load_1 = OpFunction %36 None %247
+  %element_6 = OpFunctionParameter %uint
+   %stride_3 = OpFunctionParameter %uint
+        %250 = OpLabel
+        %256 = OpAccessChain %_ptr_StorageBuffer_float_1 %padded %int_0 %element_6
+        %257 = OpCooperativeMatrixLoadKHR %36 %256 %int_0 %stride_3 Aligned|NonPrivatePointer 16
+               OpReturnValue %257
+               OpFunctionEnd
+    %Store_2 = OpFunction %void None %241
+    %this_10 = OpFunctionParameter %36
+  %element_7 = OpFunctionParameter %uint
+   %stride_4 = OpFunctionParameter %uint
+        %261 = OpLabel
+        %262 = OpAccessChain %_ptr_StorageBuffer_float_1 %padded %int_0 %element_7
+               OpCooperativeMatrixStoreKHR %262 %this_10 %int_0 %stride_4 Aligned|NonPrivatePointer 16
+               OpReturn
+               OpFunctionEnd
+        %run = OpFunction %void None %263
+        %264 = OpLabel
+        %269 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %globalParams %int_0
+        %270 = OpLoad %_ptr_PhysicalStorageBuffer_float %269 NonPrivatePointer
+          %m = OpFunctionCall %36 %LoadCoherent %270 %uint_0 %uint_8 %int_2
+     %turned = OpCooperativeMatrixTransposeNV %50 %m
+        %273 = OpFunctionCall %void %Store %turned %uint_0 %uint_4
+       %most = OpFunctionCall %36 %ReduceRowAndColumn %m
+        %275 = OpFunctionCall %36 %MapElement %m
+        %276 = OpCompositeConstruct %Tuple_CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator___CoopMat_float__MemoryScope_Subgroup__4__8__CoopMatMatrixUse_MatrixAccumulator__ %275 %most
+        %278 = OpAccessChain %_ptr_Uniform_float %globalParams %int_1
+        %279 = OpLoad %float %278 NonPrivatePointer
+        %280 = OpCompositeConstruct %Scaled %279
+     %mapped = OpFunctionCall %36 %MapElement_0 %276 %280
+        %all = OpCreateTensorLayoutNV %152
+        %284 = OpTensorLayoutSetDimensionNV %152 %all %uint_16 %uint_32
+        %285 = OpTensorLayoutSliceNV %152 %284 %uint_4 %uint_4 %uint_0 %uint_8
+     %tensor = OpTensorLayoutSetClampValueNV %152 %285 %int_1065353216
+       %view = OpCreateTensorViewNV %156
+        %289 = OpTensorViewSetDimensionNV %156 %view %uint_8 %uint_4
+        %290 = OpTensorViewSetClipNV %156 %289 %uint_0 %uint_2 %uint_0 %uint_8
+       %part = OpFunctionCall %36 %Load %uint_0 %tensor %290
+     %blocks = OpCreateTensorLayoutNV %191
+        %293 = OpTensorLayoutSetBlockSizeNV %191 %blocks %uint_1 %uint_4
+        %294 = OpTensorLayoutSetDimensionNV %191 %293 %uint_4 %uint_32
+    %decoded = OpFunctionCall %36 %Load_0 %uint_512 %294
+        %297 = OpFunctionCall %36 %_ %decoded %mapped
+        %298 = OpFunctionCall %36 %__0 %part %297
+        %300 = OpFunctionCall %void %Store_0 %298 %uint_1024 %tensor
+        %301 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %globalParams %int_0
+        %302 = OpLoad %_ptr_PhysicalStorageBuffer_float %301 NonPrivatePointer
+        %303 = OpFunctionCall %void %StoreCoherent %mapped %302 %uint_32 %uint_4 %int_1
+       %left = OpCompositeConstruct %233 %char_3
+      %right = OpCompositeConstruct %234 %char_n2
+        %308 = OpCompositeConstruct %230 %int_1
+        %sum = OpFunctionCall %230 %coopMatMulAdd %left %right %308
+        %310 = OpConvertSToF %36 %sum
+        %312 = OpFunctionCall %void %Store_1 %310 %uint_64 %uint_8
+        %313 = OpFunctionCall %36 %Load_1 %uint_2 %uint_8
+        %314 = OpFunctionCall %void %Store_2 %313 %uint_64 %uint_4
+               OpReturn
+               OpFunctionEnd

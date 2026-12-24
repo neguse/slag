@@ -48,7 +48,7 @@ pub fn callees_first<P: Expanded>(
             };
             *at += 1;
             let i = &m.funcs[f].body.insts[i];
-            if i.op != Op::Call {
+            if !i.op.names_function() {
                 continue;
             }
             let g = FuncId(i.data);
@@ -88,7 +88,7 @@ pub fn reaching<P: Phase>(
     for &f in order {
         let b = &funcs[f].body;
         let mut all = b.order.as_slice().iter().map(|&i| &b.insts[i]);
-        let calls = all.any(|i| i.op == Op::Call && found[FuncId(i.data)]);
+        let calls = all.any(|i| i.op.names_function() && found[FuncId(i.data)]);
         found[f] = calls || holds(&funcs[f]);
     }
     found
@@ -317,6 +317,25 @@ pub fn inline<P: Expanded>(
         }
     }
     Some(())
+}
+
+/// Refuses instructions that call a function for each number of a matrix, when only a copy of it in its caller could run.
+pub fn refuse_callbacks<P: Expanded>(
+    m: &Module<P>,
+    order: &[FuncId],
+    diags: &mut Diags,
+    needs_copy: impl Fn(&Module<P>, FuncId) -> bool,
+) {
+    for &f in order {
+        let b = &m.funcs[f].body;
+        for i in b.walk() {
+            let i = &b.insts[i];
+            if i.op != Op::Call && i.op.names_function() && needs_copy(m, FuncId(i.data)) {
+                let what = "a function for the numbers of a cooperative matrix that uses something which only the function around it has";
+                diags.push(Diag::unsupported(Span::at(i.loc, 1), what));
+            }
+        }
+    }
 }
 
 /// The report for a function whose statements contain each other too often.

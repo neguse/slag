@@ -27,7 +27,9 @@ pub mod verify_target;
 
 pub use body::*;
 pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
-pub use coop::{Component, MatrixOrder, MatrixPlace};
+pub use coop::{
+    Component, MatrixOrder, MatrixPlace, MatrixUse, TENSOR_DIMS, TensorClamp, TensorPart,
+};
 pub use module::*;
 pub use native::{Header, Native};
 pub use note::*;

@@ -13,6 +13,7 @@
 //! | `ops`, `spelling` | Instructions without effects, and the table of their names |
 //! | `texture`, `threads`, `buffers` | Instructions on resources and between threads |
 //! | `coop` | Products of cooperative vectors with matrices in memory |
+//! | `matrix` | Cooperative matrices |
 //! | `rays` | Queries and what a ray hits |
 //! | `late` | Arrays whose length the host sets |
 //! | `globals`, `entry` | Declarations of resources, entry points and their inputs and outputs |
@@ -28,6 +29,7 @@ mod hits;
 mod instruction;
 mod late;
 mod literal;
+mod matrix;
 mod memory;
 mod names;
 mod native;

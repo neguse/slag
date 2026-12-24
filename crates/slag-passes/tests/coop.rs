@@ -145,3 +145,44 @@ fn main(%0/x: coopvec<float, 4>) -> coopvec<float, 4> {
     assert!(text.contains("coop_store!1 %1"), "{text}");
     assert!(text.contains("coop_load!1 %1"), "{text}");
 }
+
+/// What a language that has cooperative matrices reports about a module.
+fn reports(platform: &Platform, text: &str) -> Vec<String> {
+    let (m, names) = read(text);
+    let mut diags = Diags::new();
+    let order = calls::callees_first(&m, &names, &mut diags).unwrap();
+    matrices::check(&m, &order, platform, &mut diags);
+    let code = |d: &slag_base::Diag| d.code.to_string();
+    diags.iter().map(code).collect()
+}
+
+#[test]
+fn matrices_that_a_target_cannot_have_are_reported() {
+    let module = |ty: &str, x: &str| {
+        format!("fn main(%0/i: uint) -> {ty} {{\n  %1 = splat {x} : {ty}\n  return %1\n}}\n")
+    };
+    let metal = Platform::new(Lang::Metal);
+    let of = |platform: &Platform, ty: &str, x: &str| reports(platform, &module(ty, x)).join(" ");
+    let one = "float(1.0)";
+    assert_eq!(of(&metal, "coopmat<float, 8, 8, sum, subgroup>", one), "");
+    let refused = [
+        ("coopmat<float, 8, 4, sum, subgroup>", one),
+        ("coopmat<int, 8, 8, sum, subgroup>", "int(1)"),
+        ("coopmat<float, 8, 8, sum, workgroup>", one),
+    ];
+    for (ty, x) in refused {
+        assert_eq!(of(&metal, ty, x), "E99999", "{ty}");
+        assert_eq!(of(&Platform::new(Lang::Spirv), ty, x), "", "{ty}");
+    }
+}
+
+#[test]
+fn instructions_for_whole_matrices_that_a_target_lacks_are_reported() {
+    let sum = "coopmat<float, 8, 8, sum, subgroup>";
+    let text = format!(
+        "fn main(%0/a: {sum}, %1/c: bool) -> {sum} {{\n  %2 = add %0, %0 : {sum}\n  %3 = select %1, %0, %2 : {sum}\n  return %3\n}}\n"
+    );
+    assert_eq!(reports(&Platform::new(Lang::Spirv), &text), [""; 0]);
+    // The choice between two becomes a branch.
+    assert_eq!(reports(&Platform::new(Lang::Metal), &text), ["S0001"]);
+}

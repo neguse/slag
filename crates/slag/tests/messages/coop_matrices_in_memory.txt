@@ -1,0 +1,7 @@
+error[S0001]: slag does not support memory with a cooperative matrix or a tensor in it yet
+ --> coop_matrices_in_memory.slang:6:31
+  |
+6 | RWStructuredBuffer<Sum<4, 4>> matrices;
+  |                               ^^^^^^^^
+  |
+

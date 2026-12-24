@@ -1,0 +1,7 @@
+error[S0001]: slag does not support a cooperative matrix in a part of a groupshared variable in HLSL yet
+  --> coop_matrices_hlsl_shared.slang:12:47
+   |
+12 |     Sum(1).Store<CoopMatMatrixLayout.RowMajor>(tiles[1], 0, 4);
+   |                                               ^
+   |
+

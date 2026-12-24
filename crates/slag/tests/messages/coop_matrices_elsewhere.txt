@@ -1,0 +1,8 @@
+error[S0001]: slag does not support cooperative matrices on hlsl yet
+  --> coop_matrices_elsewhere.slang:11:83
+   |
+11 |     CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1).Store<CoopMatMatrixLayout.RowMajor>(tile, 0, 4);
+   |                                                                                   ^
+   |
+help: choose shader model 6.10, which is the first one that has them
+

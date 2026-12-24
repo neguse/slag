@@ -4,7 +4,7 @@
 
 use super::emit::{Emitter, MAX_LEAVES};
 use super::ir::{self as ll, Ty, TyId, Value};
-use super::memory::{Object, Part, Place};
+use super::memory::{Cell, Object, Part, Place};
 use super::table::op;
 use slag_base::{List, Name, Table, list, text};
 use slag_ir::*;
@@ -106,7 +106,7 @@ impl Emitter<'_> {
             };
             parts.push(Part {
                 // Nobody reads a number from this memory.
-                scalar: Scalar::U32,
+                cell: Cell::Number(Scalar::U32),
                 len: count as u32,
                 ptr: self.allocate(ty, name),
                 ty,

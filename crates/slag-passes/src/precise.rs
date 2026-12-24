@@ -320,6 +320,13 @@ impl<'a> Trail<'a> {
         match inst.op {
             Op::Load => self.place(f, body.args(i)[0]),
             Op::Call => self.add(Item::Result(FuncId(inst.data))),
+            // The numbers of the result come from the function, which gets those of the matrix and the other operands.
+            op if op.names_function() => {
+                self.add(Item::Result(FuncId(inst.data)));
+                for &a in body.args(i) {
+                    self.value(f, a);
+                }
+            }
             op if op.has_regions() => self.jumps(f, i, Op::Break, k),
             _ => {
                 if is_marked(&body.values, &self.m.types, inst) {

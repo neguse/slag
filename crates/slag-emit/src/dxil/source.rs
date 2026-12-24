@@ -234,7 +234,7 @@ impl Emitter<'_> {
                 Some(&Known::Place(Place::Memory { object, .. })) if self.is_plain(ty) => {
                     let mut at = 0;
                     for p in self.objects[object as usize].parts.clone() {
-                        let t = self.t.scalar(stored(p.scalar));
+                        let t = self.cell_type(p.cell);
                         let size = width(self.out.ty(t)) * p.len;
                         if matches!(p.ptr, Value::Inst(_)) {
                             self.note("llvm.dbg.declare", &[p.ptr], variable, (at, size), bits);

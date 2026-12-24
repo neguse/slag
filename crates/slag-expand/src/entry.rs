@@ -838,7 +838,7 @@ impl Expansion {
         while i < funcs.len() {
             let body = &self.module.funcs[*funcs.at(i)].body;
             for &id in body.order.as_slice() {
-                if body.insts[id].op == Op::Call {
+                if body.insts[id].op.names_function() {
                     funcs.insert(FuncId(body.insts[id].data));
                 }
                 for c in body.args(id).iter().filter_map(|v| v.as_const()) {

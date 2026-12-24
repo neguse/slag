@@ -97,7 +97,7 @@ impl Expansion {
             let mut open = list![e.func];
             while let Some(f) = open.pop() {
                 for (_, i) in self.module.funcs[f].body.insts.iter() {
-                    if i.op == Op::Call && reached.insert(FuncId(i.data)) {
+                    if i.op.names_function() && reached.insert(FuncId(i.data)) {
                         open.push(FuncId(i.data));
                     }
                 }
@@ -166,7 +166,12 @@ impl Expansion {
         let mut callers: Table<FuncId, List<FuncId>> = Table::new();
         callers.resize(self.module.funcs.len(), List::new());
         for (f, func) in self.module.funcs.iter() {
-            for (_, i) in func.body.insts.iter().filter(|(_, i)| i.op == Op::Call) {
+            for (_, i) in func
+                .body
+                .insts
+                .iter()
+                .filter(|(_, i)| i.op.names_function())
+            {
                 callers[FuncId(i.data)].push(f);
             }
         }

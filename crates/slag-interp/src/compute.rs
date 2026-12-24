@@ -494,6 +494,16 @@ impl Strand {
             Op::CoopLoad | Op::CoopStore | Op::CoopMul | Op::CoopOuter | Op::CoopSum => {
                 self.cooperate(w, c, id)?;
             }
+            Op::CoopMatLength
+            | Op::CoopMatPlace
+            | Op::CoopMatElem
+            | Op::CoopMatLoad
+            | Op::CoopMatStore
+            | Op::CoopMatTranspose
+            | Op::CoopMatMulAdd => self.matrices(w, c, id)?,
+            Op::TensorNew | Op::TensorSet | Op::TensorLoad | Op::TensorStore | Op::TensorPlace => {
+                self.tensors(w, c, id)?;
+            }
             _ => self.access(w, c, id)?,
         }
         Ok(())

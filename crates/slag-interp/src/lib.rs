@@ -23,6 +23,7 @@ mod exposed;
 mod host;
 mod machine;
 pub mod math;
+mod matrix;
 mod memory;
 mod printf;
 mod program;
@@ -33,6 +34,7 @@ mod sampling;
 pub mod scalar;
 mod scene;
 mod special;
+mod tensor;
 mod texture;
 mod wave;
 

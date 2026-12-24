@@ -43,7 +43,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         for &i in b.order.as_slice() {
             let i = &b.insts[i];
             let one = match i.op {
-                Op::Call => all[FuncId(i.data)],
+                op if op.names_function() => all[FuncId(i.data)],
                 _ => looks(i),
             };
             if one.at_slopes && !sum.at_slopes {

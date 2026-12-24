@@ -501,6 +501,15 @@ fn cooperative_vectors() {
 }
 
 #[test]
+fn cooperative_matrices() {
+    let entry = [("run", Stage::Compute)];
+    check("coop_matrices", &entry);
+    check("coop_matrices_kept", &entry);
+    check("coop_matrices_wide", &entry);
+    check("coop_matrices_at", &entry);
+}
+
+#[test]
 fn groups_of_threads() {
     let stage = Stage::Compute;
     check("groups", &[("small", stage), ("large", stage)]);

@@ -14,7 +14,6 @@ use slag_ir::{Component, Inst, MatrixOrder, Scalar, TypeId, Val};
 
 /// What a matrix is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[allow(dead_code)]
 pub enum Use {
     Left = 0,
     Right = 1,
@@ -23,7 +22,6 @@ pub enum Use {
 
 /// The threads that have a matrix together.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[allow(dead_code)]
 pub enum Owner {
     Thread = 0,
     Wave = 1,
@@ -323,6 +321,7 @@ impl Emitter<'_> {
         let mut all = list![number];
         all.extend_from_slice(args);
         let params: List<TyId> = all.iter().map(|&v| self.type_of(v)).collect();
+        params.iter().for_each(|&t| self.note_16(t));
         // The letters of the table stand for the result and the operands. Those of these two are different in each function.
         let mut name = text!("dx.op.{}", row.class);
         let types = [ret].into_iter().chain(params[1..].iter().copied());
@@ -364,7 +363,7 @@ impl Emitter<'_> {
         let all = self.scalars(t);
         all.first().copied().unwrap_or(Scalar::F32)
     }
-    fn fixed(&mut self, v: Val) -> Option<u32> {
+    pub fn fixed(&mut self, v: Val) -> Option<u32> {
         let v = self.leaf(v);
         self.out.as_int(v).map(|n| n as u32)
     }
@@ -375,12 +374,12 @@ impl Emitter<'_> {
 }
 
 /// Whether numbers can be negative, as the operations want to know it.
-fn has_sign(s: Scalar) -> bool {
+pub fn has_sign(s: Scalar) -> bool {
     s.is_float() || s.is_signed()
 }
 
 /// The kind of numbers that a scalar is.
-fn kind_for(s: Scalar) -> Option<Component> {
+pub fn kind_for(s: Scalar) -> Option<Component> {
     let mut all = Component::ALL.iter().copied();
     all.find(|k| k.packed() == 1 && k.scalar() == s)
 }

@@ -107,6 +107,8 @@ pub struct Extent {
     pub is_late: bool,
     /// Whether it has an address in the memory of the device.
     pub has_address: bool,
+    /// Whether there is a cooperative matrix in it.
+    pub has_matrix: bool,
 }
 
 impl Emitter<'_> {
@@ -129,15 +131,18 @@ impl Emitter<'_> {
                         ..
                     }
                 );
+                let mut has_matrix = matches!(t, Type::CoopMat { .. });
                 let (levels, parts) = match t {
                     Type::Array { elem, len, .. } => {
                         let e = self.extents[elem];
                         is_late = e.is_late;
                         has_address = e.has_address;
+                        has_matrix = e.has_matrix;
                         (e.levels, e.parts.saturating_mul(len))
                     }
                     Type::LateArray { elem, .. } => {
                         has_address = self.extents[elem].has_address;
+                        has_matrix = self.extents[elem].has_matrix;
                         (self.extents[elem].levels, u32::MAX)
                     }
                     Type::RuntimeArray { elem, .. }
@@ -148,6 +153,7 @@ impl Emitter<'_> {
                         let e = self.extents[f.ty];
                         is_late |= e.is_late;
                         has_address |= e.has_address;
+                        has_matrix |= e.has_matrix;
                         (e.levels.max(l), e.parts.saturating_add(p))
                     }),
                     _ => (0, 1),
@@ -158,6 +164,7 @@ impl Emitter<'_> {
                     parts,
                     is_late,
                     has_address,
+                    has_matrix,
                 };
                 changed |= self.extents[id] != new;
                 self.extents[id] = new;
@@ -229,6 +236,7 @@ impl Emitter<'_> {
             Type::CoopVec { scalar, len } if self.lang == Lang::Hlsl => {
                 text!("vector<{}, {len}>", scalar_name(self.lang, scalar))
             }
+            Type::CoopMat { .. } => self.matrix_type_name(t),
             Type::Matrix {
                 scalar, rows, cols, ..
             } => {
@@ -261,7 +269,8 @@ impl Emitter<'_> {
             shape @ (Type::Scalar(_)
             | Type::Vector(..)
             | Type::Matrix { .. }
-            | Type::CoopVec { .. }) => self.shape_name(shape),
+            | Type::CoopVec { .. }
+            | Type::CoopMat { .. }) => self.shape_name(shape),
             Type::Array { elem, len, .. }
                 if self.lang == Lang::Metal && matches!(self.m.ty(elem), Type::RayQuery { .. }) =>
             {

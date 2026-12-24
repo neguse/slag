@@ -83,6 +83,7 @@ impl Body<'_, '_> {
                 self.e.capability(capability::ReplicatedCompositesEXT);
                 self.op(op::CompositeConstructReplicateEXT, t, &[v])
             }
+            Type::CoopMat { .. } => self.op(op::CompositeConstruct, t, &[v]),
             _ => v,
         }
     }
@@ -409,6 +410,7 @@ impl Body<'_, '_> {
                 .e
                 .internal(text!("a conversion of something without numbers"));
         };
+        let (v, from) = self.convert_use(v, from, to);
         if a == b {
             return v;
         }
@@ -476,8 +478,8 @@ impl Body<'_, '_> {
             Type::Vector(_, n) => n as u64,
             Type::Matrix { rows, .. } => rows as u64,
             Type::Array { len, .. } | Type::CoopVec { len, .. } => len as u64,
-            // Only the host can say that there is no such element.
-            Type::LateArray { .. } => u64::MAX,
+            // Only the host can say that there is no such element, and only the device how many a thread has.
+            Type::LateArray { .. } | Type::CoopMat { .. } => u64::MAX,
             _ => 0,
         }
     }

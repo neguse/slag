@@ -3,9 +3,10 @@
 //! There are no type parameters, no enums, no optionals and no tuples here: expansion turns them into scalars and structs.
 //! Vectors have 2 to 4 components, because a one-component vector becomes a scalar.
 
+use crate::coop::{MatrixUse, TENSOR_DIMS, TensorClamp};
 use crate::native::Header;
 use crate::note::NoteId;
-use crate::op::Op;
+use crate::op::{Op, Scope};
 use crate::setup::Outlet;
 use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
 use slag_base::{Id, List, Name, Set, Shared, Span, Table, id};
@@ -560,6 +561,28 @@ pub enum Type {
         scalar: Scalar,
         len: u32,
     },
+    /// A cooperative matrix, whose numbers are spread over the threads of `scope`. A value holds only those of one thread.
+    /// The device decides which ones these are, and how many. Only variables and values have this type.
+    CoopMat {
+        scalar: Scalar,
+        rows: u32,
+        cols: u32,
+        usage: MatrixUse,
+        scope: Scope,
+    },
+    /// How a tensor of `dims` dimensions lies in memory, and the part of it that is read or written.
+    /// It is a value like a number, but no memory that the host sees can hold it.
+    TensorLayout {
+        dims: u8,
+        clamp: TensorClamp,
+    },
+    /// In which order the numbers of a tensor become those of a matrix: dimension `order[i]` is step `i` from the outermost one.
+    /// With `sized` the view has dimensions of its own, otherwise those of the part that the layout names.
+    TensorView {
+        dims: u8,
+        sized: bool,
+        order: [u8; TENSOR_DIMS],
+    },
     /// `stride` is the distance between elements in bytes, in types that describe memory. It is 0 in types of values.
     Array {
         elem: TypeId,
@@ -658,9 +681,17 @@ impl Type {
             Type::Scalar(s)
             | Type::Vector(s, _)
             | Type::Matrix { scalar: s, .. }
-            | Type::CoopVec { scalar: s, .. } => Some(s),
+            | Type::CoopVec { scalar: s, .. }
+            | Type::CoopMat { scalar: s, .. } => Some(s),
             _ => None,
         }
+    }
+    /// Whether it exists only as a value of its own kind: no buffer, no variable of a group and no exchange between stages has it.
+    pub fn is_coop_matrix_or_tensor(self) -> bool {
+        matches!(
+            self,
+            Type::CoopMat { .. } | Type::TensorLayout { .. } | Type::TensorView { .. }
+        )
     }
     /// Components of a scalar (1) or a vector.
     pub fn width(self) -> Option<u32> {
@@ -945,7 +976,7 @@ pub struct Types(Set<Type>);
 impl Types {
     pub fn add(&mut self, t: Type) -> TypeId {
         // Layout describes such a vector as an array and cannot add the type of its elements.
-        if let Type::CoopVec { scalar, .. } = t {
+        if let Type::CoopVec { scalar, .. } | Type::CoopMat { scalar, .. } = t {
             self.0.intern(Type::Scalar(scalar));
         }
         TypeId(self.0.intern(t) as u32)
@@ -1013,6 +1044,19 @@ impl Types {
                 major,
             },
             Type::CoopVec { len, .. } => Type::CoopVec { scalar: s, len },
+            Type::CoopMat {
+                rows,
+                cols,
+                usage,
+                scope,
+                ..
+            } => Type::CoopMat {
+                scalar: s,
+                rows,
+                cols,
+                usage,
+                scope,
+            },
             _ => Type::Scalar(s),
         };
         self.add(t)

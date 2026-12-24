@@ -216,7 +216,11 @@ impl Replace<'_> {
             }
         }
         if let Some(&(op, data)) = self.w.ops.get(&sym) {
-            self.instruction(c, id, sym, (op, data), args, results);
+            if op.names_function() {
+                self.instruction_with_function(c, id, op, func, args, results);
+            } else {
+                self.instruction(c, id, sym, (op, data), args, results);
+            }
             return;
         }
         let spaces: List<Space> = args
@@ -586,6 +590,8 @@ impl Replace<'_> {
             Op::Return if !i.args.is_empty() && self.gives_nothing(c, src.args(id)[0]) => {
                 c.out.emit(Op::Return, 0, &[], &[]);
             }
+            Op::CoopMatLoad if i.args.len() > 4 => self.access(c, id),
+            Op::CoopMatStore if i.args.len() > 5 => self.access(c, id),
             Op::Call => {
                 let args = c.vals(src.args(id), self);
                 self.call(c, id, args);

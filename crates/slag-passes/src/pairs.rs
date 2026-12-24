@@ -243,7 +243,7 @@ fn used_from(m: &Module<Mono>, f: FuncId) -> Set<GlobalId> {
         }
         let b = &m.funcs[f].body;
         for &i in b.order.as_slice() {
-            if b.insts[i].op == Op::Call {
+            if b.insts[i].op.names_function() {
                 open.push(FuncId(b.insts[i].data));
             }
             for c in b.args(i).iter().filter_map(|v| v.as_const()) {

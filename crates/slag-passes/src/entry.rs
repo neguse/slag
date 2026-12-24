@@ -115,7 +115,7 @@ fn asked_systems(m: &Module<Mono>) -> Table<FuncId, List<System>> {
                     let s = System::ALL.get(i.data as usize);
                     open.extend(s.map(|s| (id, *s)));
                 }
-                Op::Call => callers[FuncId(i.data)].push(id),
+                op if op.names_function() => callers[FuncId(i.data)].push(id),
                 _ => {}
             }
         }

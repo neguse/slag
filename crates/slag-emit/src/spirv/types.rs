@@ -30,6 +30,19 @@ pub fn like(t: Type, scalar: Scalar) -> Type {
             major,
         },
         Type::CoopVec { len, .. } => Type::CoopVec { scalar, len },
+        Type::CoopMat {
+            rows,
+            cols,
+            usage,
+            scope,
+            ..
+        } => Type::CoopMat {
+            scalar,
+            rows,
+            cols,
+            usage,
+            scope,
+        },
         _ => Type::Scalar(scalar),
     }
 }
@@ -56,7 +69,7 @@ pub enum Marked {
     /// The same with the id of a length that the host decides.
     LateArray(u32, u32, u32),
     /// A pointer to elements that follow each other in memory.
-    Pointer(u32, u32),
+    Pointer(u32, u32, u32),
     /// All descriptors of a type in a heap.
     Descriptors(u32),
     /// The text and the values that a program leaves when it ends itself.
@@ -130,6 +143,9 @@ impl Emitter<'_> {
                 self.capability(capability::CooperativeVectorNV);
                 let (scalar, len) = (self.scalar(scalar), self.uint(len));
                 self.w.declare(op::TypeVectorIdEXT, None, &[scalar, len])
+            }
+            Type::CoopMat { .. } | Type::TensorLayout { .. } | Type::TensorView { .. } => {
+                self.matrix_or_tensor_type(t)
             }
             Type::Matrix {
                 scalar, rows, cols, ..
@@ -293,9 +309,9 @@ impl Emitter<'_> {
         self.waiting.push((id, to, stride));
         id
     }
-    /// A pointer that `OpPtrAccessChain` can move by whole elements.
-    fn stepping_pointer(&mut self, class: u32, to: u32, stride: u32) -> u32 {
-        self.marked(Marked::Pointer(class, to), |e| {
+    /// A pointer that says how far the next element is, so that an instruction can move it by whole elements.
+    pub fn stepping_pointer(&mut self, class: u32, to: u32, stride: u32) -> u32 {
+        self.marked(Marked::Pointer(class, to, stride), |e| {
             let id = e.w.declare_new(op::TypePointer, None, &[class, to]);
             e.w.decorate(id, decoration::ArrayStride, &[stride]);
             id
@@ -307,7 +323,7 @@ impl Emitter<'_> {
             let to = self.type_id(to);
             self.w.declare_as(id, op::TypePointer, None, &[class, to]);
             self.w.decorate(id, decoration::ArrayStride, &[stride]);
-            self.marked.insert(Marked::Pointer(class, to), id);
+            self.marked.insert(Marked::Pointer(class, to, stride), id);
         }
     }
     /// The size and the alignment of a type that describes memory.
@@ -543,6 +559,11 @@ impl Emitter<'_> {
                 let mut parts = List::new();
                 parts.resize(len as usize, one);
                 self.w.declare(op::ConstantComposite, ty, &parts)
+            }
+            // One number stands for all.
+            Type::CoopMat { .. } => {
+                let ty = Some(self.ty(t));
+                self.w.declare(op::ConstantComposite, ty, &[one])
             }
             _ => one,
         }

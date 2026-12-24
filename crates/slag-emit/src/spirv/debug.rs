@@ -1,6 +1,6 @@
 //! What the module tells about its source: files, lines, and what the source calls functions, variables and types.
 
-use super::emit::{Emitter, buffer_name};
+use super::emit::{Emitter, buffer_name, scope_number};
 use super::func::{Body, Value};
 use super::names::{debug, op};
 use slag_base::*;
@@ -270,10 +270,38 @@ impl<'a> Emitter<'a> {
                 let id = self.describe(debug::DebugTypeArray, &words);
                 (id, stride.max(size).saturating_mul(len), align)
             }
+            // Only the device knows how the numbers of such a value lie. The name tells the types apart.
             Type::CoopVec { scalar, len } => {
-                let words = [self.scalar_type(scalar), self.uint(len)];
-                let id = self.describe(debug::DebugTypeArray, &words);
-                (id, bytes(scalar) * len, bytes(scalar))
+                let name = text!("CoopVec<{},{len}>", scalar.name());
+                (self.opaque_type(&name), 0, 1)
+            }
+            Type::CoopMat {
+                scalar,
+                rows,
+                cols,
+                usage,
+                scope,
+            } => {
+                let name = text!(
+                    "CoopMat<{},{},{rows},{cols},{}>",
+                    scalar.name(),
+                    scope_number(scope),
+                    usage as u32
+                );
+                (self.opaque_type(&name), 0, 1)
+            }
+            Type::TensorLayout { dims, clamp } => {
+                let name = text!("TensorLayout<{dims},{}>", clamp as u32);
+                (self.opaque_type(&name), 0, 1)
+            }
+            Type::TensorView { dims, sized, order } => {
+                let mut name = text!("TensorView<{dims},{sized}");
+                for (k, &d) in order.iter().enumerate() {
+                    let d = if k < dims as usize { d } else { u8::MAX };
+                    name.push_str(&text!(",{d}"));
+                }
+                name.push_str(">");
+                (self.opaque_type(&name), 0, 1)
             }
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 let (of, _, align) = self.described(elem);

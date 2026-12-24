@@ -820,6 +820,16 @@ impl Flow<'_> {
                     );
                 }
             }
+            if self.enters_matrix(id)? {
+                self.report(
+                    41031,
+                    i.loc,
+                    text!(
+                        "the derivative gets lost, because a cooperative matrix has no room for it"
+                    ),
+                    text!("write 'detach(...)' around the value if no derivative is wanted"),
+                );
+            }
             let Some(c) = self.calls.get(&id).cloned() else {
                 continue;
             };
@@ -834,6 +844,47 @@ impl Flow<'_> {
             }
         }
         Ok(())
+    }
+    /// Whether an instruction or call puts a value that carries a derivative into a cooperative matrix.
+    ///
+    /// Nobody can write a matrix type with a derivative, so without a report the result would be silently wrong.
+    /// A function that says that it has a derivative is looked into itself.
+    fn enters_matrix(&mut self, id: InstId) -> Res<bool> {
+        let i = self.body.insts[id];
+        let args = self.body.args(id);
+        let own = self.calls.get(&id).filter(|c| !c.is_library);
+        if own.is_some_and(|c| c.level >= self.level) {
+            return Ok(false);
+        }
+        if i.op.has_regions()
+            || i.flags & flags::NO_DIFF != 0
+            || !args.iter().any(|&a| self.is_on(a))
+        {
+            return Ok(false);
+        }
+        if i.results
+            .iter()
+            .any(|r| self.is_matrix(self.body.values[r]))
+        {
+            return Ok(true);
+        }
+        let changed = args.first().filter(|_| i.op == Op::Call);
+        Ok(match changed {
+            Some(&a) => match self.ty(a).map(|t| self.w.terms.get(t))? {
+                Term::Mode { ty, .. } => self.is_matrix(ty),
+                _ => false,
+            },
+            None => false,
+        })
+    }
+    fn is_matrix(&self, ty: TermId) -> bool {
+        match self.w.terms.get(ty) {
+            Term::Ref { sym, .. } => {
+                let magic = self.w.magic.get(&sym);
+                magic.is_some_and(|&m| self.w.name(m) == "coopmat")
+            }
+            _ => false,
+        }
     }
     fn down(&mut self, r: RegionId, next: Option<RegionId>) -> Res<()> {
         let mut s = self.start(r);

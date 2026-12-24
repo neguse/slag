@@ -12,6 +12,7 @@ mod fit;
 mod func;
 mod heap;
 mod hits;
+mod matrix;
 mod memory;
 mod module;
 mod names;

@@ -1,7 +1,7 @@
 //! The instructions.
 //!
 //! The comment of an instruction is its definition. Emitters, the interpreter and the passes all follow it.
-//! "Elementwise" means that scalars, vectors, matrices and cooperative vectors of one shape are allowed, and that all operands have the shape of the result.
+//! "Elementwise" means that scalars, vectors, matrices, cooperative vectors and cooperative matrices of one shape are allowed, and that all operands have the shape of the result.
 //! Lowering repeats a scalar with `splat` where the source mixes a scalar with a vector.
 
 use crate::types::{TexShape, Texture};
@@ -93,12 +93,12 @@ ops! {
     /// Tuple or pack: the elements, where a pack among the operands stands for all of its elements.
     /// Vector: scalars and vectors whose components, in order, fill the result.
     Make "make" Pure;
-    /// `[scalar] -> vector, matrix or cooperative vector`, or `[element] -> array`. Every element of the result is the operand.
+    /// `[scalar] -> vector, matrix, cooperative vector or cooperative matrix`, or `[element] -> array`. Every element of the result is the operand.
     Splat "splat" Pure;
     /// `[struct] -> field`. `data` is the field. For a pack it is the entry of the type, which can be a pack itself.
     Field "field" Pure;
-    /// `[array, vector, matrix or cooperative vector, index] -> element, component or row`. The index may be any integer value.
-    /// An index out of range gives an undefined value.
+    /// `[array, vector, matrix, cooperative vector or cooperative matrix, index] -> element, component or row`. The index may be any integer value.
+    /// An index out of range gives an undefined value. Of a cooperative matrix, only the numbers that this thread holds have one.
     Elem "elem" Pure;
     /// `[struct, value] -> struct` with field `data` replaced.
     WithField "with_field" Pure;
@@ -113,7 +113,7 @@ ops! {
 
     /// Converts numbers, elementwise. Integers are cut, or extended by the sign of the source type.
     /// Floats become integers by dropping the fraction. A number becomes `bool` by comparing with zero, and `bool` becomes 0 or 1.
-    /// Between matrices that differ only in their order in memory it does nothing.
+    /// Between matrices that differ only in their order in memory it does nothing. Between cooperative matrices it can also change what they are for.
     /// In generic functions a vector can become a longer or shorter one. Expansion cuts it or fills it with zeros.
     Cast "cast" Pure;
     /// The same bits as another type of equal total size: scalars and vectors only.
@@ -390,6 +390,46 @@ ops! {
     CoopOuter "coop_outer_product" Writes;
     /// `[place, offset, vector]` adds each element to the number in memory.
     CoopSum "coop_reduce_sum" Writes;
+
+    // Cooperative matrices. All threads of the scope of a matrix run these instructions together, with the same places and numbers.
+    // An `element` and a `stride` count elements of the place, or numbers of the matrix where the place is a raw buffer.
+    // An `order` is a [`crate::MatrixOrder`], of which only the first two are possible, and has to be a constant.
+
+    /// `[place, element, stride, order] -> coopmat`. `data` is a [`MemoryUse`].
+    CoopMatLoad "coop_mat_load" Cross;
+    /// `[place, element, stride, order, coopmat]`. `data` is a [`MemoryUse`].
+    CoopMatStore "coop_mat_store" Writes;
+    /// `[left, right, sum] -> left * right + sum`. With 1 in `data`, integers stop at the ends of the range of the result.
+    CoopMatMulAdd "coop_mat_mul_add" Cross;
+    /// `[coopmat] -> uint`. How many numbers of such a matrix each thread holds. The value does not matter.
+    CoopMatLength "coop_mat_length" Pure;
+    /// `[coopmat] -> coopmat` with rows and columns exchanged, for the second factor of a product.
+    CoopMatTranspose "coop_mat_transpose" Cross;
+    /// `[coopmat, what is combined]`. `data` is a function of two numbers, and the constant says which of them it combines: [`crate::coop::reduce`].
+    /// The result has the same number everywhere where the same ones are combined.
+    CoopMatReduce "coop_mat_reduce" Cross;
+    /// `[coopmat, others] -> coopmat`. `data` is a function, which gets the row, the column and the number of the matrix there.
+    /// Of another matrix with the same rows and columns it gets the number there too, and of any other operand the whole value.
+    CoopMatMap "coop_mat_map" Writes;
+    /// `[coopmat, row, column] -> number`, whichever thread holds it. Only the interpreter has this.
+    CoopMatElem "coop_mat_elem" Cross;
+    /// `[coopmat, index] -> uint2`: the row and column of a number that this thread holds. Only the interpreter has this.
+    CoopMatPlace "coop_mat_place" Pure;
+    /// `[] -> tensor layout or view`, with blocks of one element, nothing clipped, and 0 for everything else.
+    TensorNew "tensor_new" Pure;
+    /// `[tensor layout or view, numbers] -> the same with other numbers`. `data` is a [`crate::TensorPart`].
+    TensorSet "tensor_set" Pure;
+    /// `[place, element, coopmat, layout] -> coopmat`, and a view after the layout if there is one.
+    /// The operand has the numbers that the view leaves out.
+    TensorLoad "tensor_load" Cross;
+    /// The same, where `data` is a function that makes each number.
+    /// It gets a pointer to the block, the number of the block in each dimension, and the place within the block.
+    TensorDecode "tensor_decode" Writes;
+    /// `[place, element, coopmat, layout]`, and a view after the layout if there is one.
+    TensorStore "tensor_store" Writes;
+    /// `[layout, row, column, columns] -> element, kind, block, place in the block, outside` for one number of a matrix. A view can follow the layout.
+    /// With the kind 0 the block starts at the element, with 1 `outside` is the number to use, and with 2 the view leaves the number out. Only the interpreter has this.
+    TensorPlace "tensor_place" Pure;
 
     // Threads.
 
@@ -1049,6 +1089,15 @@ impl Op {
     /// Whether only the target knows what it does.
     pub fn is_foreign(self) -> bool {
         self == Op::Asm || self.is_native()
+    }
+    /// Whether `data` is a function, which the program therefore needs.
+    ///
+    /// Of these, only [`Op::Call`] hands its operands to the function as they are.
+    pub fn names_function(self) -> bool {
+        matches!(
+            self,
+            Op::Call | Op::CoopMatReduce | Op::CoopMatMap | Op::TensorDecode
+        )
     }
     /// Whether an unused instruction can be dropped.
     pub fn is_removable(self) -> bool {

@@ -297,7 +297,7 @@ impl<'a> Emitter<'a> {
                     handles.insert(v, g);
                 }
                 match inst.op {
-                    Op::Call => info.calls.push(FuncId(inst.data)),
+                    op if op.names_function() => info.calls.push(FuncId(inst.data)),
                     Op::TexAtomic => {
                         if let Some(&g) = from.and_then(|v| handles.get(&v)) {
                             self.atomic_images.insert(g);
@@ -1087,13 +1087,18 @@ impl<'a> Emitter<'a> {
     }
     /// The width of the scope over which a wave operation or an atomic instruction acts.
     pub fn scope(&mut self, s: Scope) -> u32 {
-        self.uint(match s {
-            Scope::Device => scope::Device,
-            Scope::QueueFamily => scope::QueueFamily,
-            Scope::Workgroup => scope::Workgroup,
-            Scope::Subgroup => scope::Subgroup,
-            Scope::Invocation => scope::Invocation,
-        })
+        self.uint(scope_number(s))
+    }
+}
+
+/// The number of a scope, which the core library uses too.
+pub fn scope_number(s: Scope) -> u32 {
+    match s {
+        Scope::Device => scope::Device,
+        Scope::QueueFamily => scope::QueueFamily,
+        Scope::Workgroup => scope::Workgroup,
+        Scope::Subgroup => scope::Subgroup,
+        Scope::Invocation => scope::Invocation,
     }
 }
 

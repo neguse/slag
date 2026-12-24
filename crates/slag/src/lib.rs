@@ -262,6 +262,10 @@ impl Runnable {
     pub fn prepare(&self) -> Result<interp::Program<'_, Mono>, interp::Fault> {
         interp::Program::with_raw_rules(&self.module, &self.names, self.raw_rules)
     }
+    /// The same for runs in which a wave has at least so many threads, which cooperative matrices have to know.
+    pub fn prepare_for(&self, wave: u32) -> Result<interp::Program<'_, Mono>, interp::Fault> {
+        interp::Program::for_waves(&self.module, &self.names, self.raw_rules, wave)
+    }
     /// What a run that ended early has to say, with the lines of the source.
     pub fn explain(&self, fault: &interp::Fault) -> List<Message> {
         let mut diags = Diags::new();

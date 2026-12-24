@@ -473,7 +473,9 @@ impl Emitter<'_> {
         let ty = self.m.ty(t);
         match ty {
             Type::Scalar(s) => self.number(s, 0),
-            Type::Vector(s, _) | Type::CoopVec { scalar: s, .. } => {
+            Type::Vector(s, _)
+            | Type::CoopVec { scalar: s, .. }
+            | Type::CoopMat { scalar: s, .. } => {
                 let zero = self.number(s, 0);
                 self.fill(ty, &zero)
             }
@@ -500,6 +502,10 @@ impl Emitter<'_> {
                 )
             }
             Type::Array { .. } if self.lists_zeros(t) => self.written_zero(t),
+            // Nothing but a function makes a cooperative matrix.
+            Type::Array { .. } | Type::Struct(_) if self.extents[t].has_matrix => {
+                self.written_zero(t)
+            }
             _ if self.lang == Lang::Glsl && self.is_late(t) => self.late_zero(t),
             Type::Array { .. } | Type::LateArray { .. } | Type::Struct(_) => {
                 let name = self.type_name(t);
@@ -531,7 +537,8 @@ impl Emitter<'_> {
     fn written_zero(&mut self, t: TypeId) -> Expr {
         let m = self.m;
         if self.extents[t].parts > MAX_ELEMENTS {
-            self.unsupported("a large value of all zeros in glsl");
+            let what = text!("a large value of all zeros in {}", self.lang.name());
+            self.unsupported(what);
             return Expr::atom("0");
         }
         let parts: List<Expr> = match m.ty(t) {
@@ -550,6 +557,9 @@ impl Emitter<'_> {
 
     /// A vector or matrix whose elements are all `x`.
     fn fill(&mut self, ty: Type, x: &Expr) -> Expr {
+        if matches!(ty, Type::CoopMat { .. }) {
+            return self.filled_matrix(ty, x);
+        }
         let name = self.shape_name(ty);
         let mut e = match (self.lang, ty) {
             (Lang::Hlsl, _) => Expr::new(text!("({name}){}", x.at(Prec::Prefix)), Prec::Prefix),
@@ -624,7 +634,26 @@ impl Emitter<'_> {
             .collect();
         let t = result.map_or(Type::Void, |t| self.m.ty(t));
         self.ray_flags(i);
+        let is_whole = |t: &Type| matches!(t, Type::CoopMat { .. });
         match inst.op {
+            Op::Elem | Op::Cast if types.first().is_some_and(is_whole) => {
+                self.matrix(i, args, &types, t)
+            }
+            Op::CoopMatLoad
+            | Op::CoopMatStore
+            | Op::CoopMatMulAdd
+            | Op::CoopMatLength
+            | Op::CoopMatTranspose
+            | Op::CoopMatReduce
+            | Op::CoopMatMap
+            | Op::CoopMatElem
+            | Op::CoopMatPlace
+            | Op::TensorNew
+            | Op::TensorSet
+            | Op::TensorLoad
+            | Op::TensorDecode
+            | Op::TensorStore
+            | Op::TensorPlace => self.matrix(i, args, &types, t),
             Op::Load => self.load(&args[0], result.expect("a load has a result")),
             Op::FieldPtr => {
                 let Type::Ptr { to, .. } = types[0] else {
@@ -1744,6 +1773,11 @@ impl Emitter<'_> {
         let (Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t)) = m.consts.get(c) else {
             return self.constant(c).text;
         };
+        if self.extents[*t].has_matrix {
+            let call = self.matrix_constant(c, *t);
+            self.constants.insert(c, call.clone());
+            return call;
+        }
         let init = self.constant(c);
         let name = self.namer.temp();
         self.declare_constant(*t, &name, &init);

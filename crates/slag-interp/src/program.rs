@@ -4,7 +4,9 @@ use crate::exposed::Exposed;
 use crate::memory::{Pointer, Tag};
 use crate::rays;
 use crate::regions::{self, Bytes};
-use crate::{Fault, MAX_SLOTS, internal};
+use crate::tensor;
+use crate::wave::MAX_WAVE;
+use crate::{Fault, MAX_SLOTS, Options, internal};
 use slag_base::{Diag, Id, List, Map, Names, Span, Table, text};
 use slag_ir::*;
 
@@ -32,6 +34,43 @@ impl TypeInfo {
             s if s > 0 && !self.handles => s as u64,
             _ => round_up(self.size, self.align),
         }
+    }
+}
+
+/// The fewest threads that a wave and a group can have. They share a cooperative matrix, so a thread needs the more room the fewer they are.
+#[derive(Clone, Copy, Debug)]
+struct Together {
+    wave: u64,
+    group: u64,
+}
+
+impl Together {
+    fn find<P: Expanded>(m: &Module<P>, wave: u32) -> Together {
+        let mut least: Option<Together> = None;
+        for (_, e) in m.entries.iter().filter(|(_, e)| e.stage == Stage::Compute) {
+            let threads = e.threads.map(|t| u64::from(t.known().unwrap_or(1)));
+            let group = threads.iter().fold(1, |n: u64, &t| n.saturating_mul(t));
+            let wave = match e.setup.lanes {
+                0 => wave.clamp(1, MAX_WAVE),
+                n => n,
+            };
+            let own = Together {
+                wave: group.min(wave.into()),
+                group,
+            };
+            let least = least.get_or_insert(own);
+            least.wave = least.wave.min(own.wave);
+            least.group = least.group.min(own.group);
+        }
+        least.unwrap_or(Together { wave: 1, group: 1 })
+    }
+    fn of(self, scope: Scope) -> u64 {
+        match scope {
+            Scope::Subgroup => self.wave,
+            Scope::Workgroup => self.group,
+            _ => 1,
+        }
+        .max(1)
     }
 }
 
@@ -206,6 +245,7 @@ pub fn undefined(kind: Kind) -> u64 {
 fn type_info(
     t: Type,
     style: Style,
+    together: Together,
     structs: &Structs,
     types: &Table<TypeId, Option<TypeInfo>>,
     fields: &mut Table<StructId, List<Place>>,
@@ -228,6 +268,21 @@ fn type_info(
     };
     match t {
         Type::Void => info(0, 0, 1),
+        Type::CoopMat {
+            scalar,
+            rows,
+            cols,
+            scope,
+            ..
+        } => {
+            let slots = (rows as u64 * cols as u64).div_ceil(together.of(scope));
+            let component = style.size_of(scalar);
+            info(slots, slots.saturating_mul(component), component)
+        }
+        Type::TensorLayout { .. } | Type::TensorView { .. } => {
+            let slots = tensor::slots_of(t)?;
+            info(slots, slots * 8, 8)
+        }
         Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => {
             let component = style.size_of(t.scalar()?);
             let (lines, width) = match t {
@@ -301,7 +356,7 @@ fn type_info(
 }
 
 /// Places all types. They may refer to later ones, so this repeats until nothing is missing.
-fn layout<P: Expanded>(m: &Module<P>, style: Style) -> Result<Layout, Fault> {
+fn layout<P: Expanded>(m: &Module<P>, style: Style, together: Together) -> Result<Layout, Fault> {
     let mut fields: Table<StructId, List<Place>> = Table::new();
     fields.resize(m.structs.len(), List::new());
     let mut found: Table<TypeId, Option<TypeInfo>> = Table::new();
@@ -310,7 +365,7 @@ fn layout<P: Expanded>(m: &Module<P>, style: Style) -> Result<Layout, Fault> {
         let mut progress = false;
         for (id, t) in m.types.iter() {
             if found[id].is_none() {
-                found[id] = type_info(t, style, &m.structs, &found, &mut fields);
+                found[id] = type_info(t, style, together, &m.structs, &found, &mut fields);
                 progress |= found[id].is_some();
             }
         }
@@ -338,13 +393,23 @@ impl<'a, P: Expanded> Program<'a, P> {
         names: &'a Names,
         raw: Rules,
     ) -> Result<Self, Fault> {
+        Program::for_waves(module, names, raw, Options::default().wave)
+    }
+    /// Prepares a module for runs in which a wave has at least so many threads. Only cooperative matrices need to know this.
+    pub fn for_waves(
+        module: &'a Module<P>,
+        names: &'a Names,
+        raw: Rules,
+        wave: u32,
+    ) -> Result<Self, Fault> {
         if let Some(problem) = verify(module, names).first() {
             return Err(internal(Span::NONE, problem.clone()).into());
         }
+        let together = Together::find(module, wave);
         let mut p = Program {
             module,
             names,
-            own: layout(module, Style::C)?,
+            own: layout(module, Style::C, together)?,
             funcs: Table::new(),
             leaves: Map::new(),
             raw_leaves: Map::new(),
@@ -361,7 +426,7 @@ impl<'a, P: Expanded> Program<'a, P> {
             table_bytes: Bytes::default(),
             own_addresses: List::new(),
         };
-        p.place_raw(Style::of_raw(raw))?;
+        p.place_raw(Style::of_raw(raw), together)?;
         p.place_globals()?;
         p.place_constants()?;
         for (id, f) in module.funcs.iter() {
@@ -372,7 +437,7 @@ impl<'a, P: Expanded> Program<'a, P> {
     }
 
     /// Finds the components of everything that raw buffers hold.
-    fn place_raw(&mut self, style: Style) -> Result<(), Fault> {
+    fn place_raw(&mut self, style: Style, together: Together) -> Result<(), Fault> {
         let mut found: Option<Layout> = None;
         for (_, f) in self.module.funcs.iter() {
             for (id, i) in f.body.insts.iter() {
@@ -386,7 +451,7 @@ impl<'a, P: Expanded> Program<'a, P> {
                 };
                 let layout = match &found {
                     Some(l) => l,
-                    None => found.insert(layout(self.module, style)?),
+                    None => found.insert(layout(self.module, style, together)?),
                 };
                 if layout.types[ty].slots > MAX_SLOTS {
                     return Err(self.too_large("a value", f.span).into());
@@ -396,6 +461,25 @@ impl<'a, P: Expanded> Program<'a, P> {
             }
         }
         Ok(())
+    }
+
+    /// How many numbers of a cooperative matrix a thread has room for.
+    pub(crate) fn room_of(&self, t: Type) -> u64 {
+        let id = self.module.types.find(&t);
+        id.map_or(0, |t| self.own.types[t].slots)
+    }
+    /// Whether all threads of a group have some value together, so that none of them can run ahead.
+    pub(crate) fn joins_groups(&self) -> bool {
+        let mut all = self.module.types.iter();
+        all.any(|(_, t)| {
+            matches!(
+                t,
+                Type::CoopMat {
+                    scope: Scope::Workgroup,
+                    ..
+                }
+            )
+        })
     }
 
     fn too_large(&self, what: &str, span: Span) -> Diag {

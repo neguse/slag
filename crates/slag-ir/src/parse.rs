@@ -3,6 +3,7 @@
 //! Tests of passes, emitters and the interpreter start from this form, so they need neither the front end nor the core library.
 
 use crate::body::*;
+use crate::coop::{MatrixUse, TENSOR_DIMS, TensorClamp};
 use crate::module::*;
 use crate::native::Header;
 use crate::note::*;
@@ -696,6 +697,49 @@ impl<P: Expanded> Parser<'_, P> {
                 self.expect('>')?;
                 self.m.types.add(Type::CoopVec { scalar, len })
             }
+            "coopmat" => {
+                self.expect('<')?;
+                let elem = self.ty()?;
+                let Type::Scalar(scalar) = self.m.types.get(elem) else {
+                    return self.fail("a scalar type");
+                };
+                self.expect(',')?;
+                let rows = self.num()?;
+                self.expect(',')?;
+                let cols = self.num()?;
+                self.expect(',')?;
+                let usage = MatrixUse::from_name(&self.word()?).ok_or("unknown use of a matrix")?;
+                self.expect(',')?;
+                let scope = Scope::from_name(&self.word()?).ok_or("unknown scope")?;
+                self.expect('>')?;
+                self.m.types.add(Type::CoopMat {
+                    scalar,
+                    rows,
+                    cols,
+                    usage,
+                    scope,
+                })
+            }
+            "tensor_layout" => {
+                self.expect('<')?;
+                let dims = self.num()? as u8;
+                self.expect(',')?;
+                let clamp = TensorClamp::from_name(&self.word()?).ok_or("unknown clamp mode")?;
+                self.expect('>')?;
+                self.m.types.add(Type::TensorLayout { dims, clamp })
+            }
+            "tensor_view" => {
+                self.expect('<')?;
+                let dims = self.num()? as u8;
+                let mut order = [0; TENSOR_DIMS];
+                for d in order.iter_mut().take(dims as usize) {
+                    self.expect(',')?;
+                    *d = self.num()? as u8;
+                }
+                let sized = self.eat(',') && self.eat_word("sized");
+                self.expect('>')?;
+                self.m.types.add(Type::TensorView { dims, sized, order })
+            }
             "outlet" => {
                 self.expect('<')?;
                 let w = self.word()?;
@@ -1050,7 +1094,7 @@ impl<P: Expanded> Parser<'_, P> {
                         None => return Err(text!("unknown target ^{t}")),
                     }
                 }
-                Op::Call => {
+                op if op.names_function() => {
                     let f = self.word()?;
                     match self.funcs.get(&f) {
                         Some(f) => data = f.0,
@@ -1072,7 +1116,7 @@ impl<P: Expanded> Parser<'_, P> {
                 }
             }
             let flags = self.flags()?;
-            let args = if op == Op::Call {
+            let args = if op.names_function() {
                 self.expect('(')?;
                 let a = self.vals()?;
                 self.expect(')')?;
@@ -1418,7 +1462,12 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
             }
             data
         }
-        Op::Load | Op::Store | Op::CoopLoad | Op::CoopStore => {
+        Op::Load
+        | Op::Store
+        | Op::CoopLoad
+        | Op::CoopStore
+        | Op::CoopMatLoad
+        | Op::CoopMatStore => {
             let mut u = MemoryUse::default();
             for w in words {
                 match w.strip_prefix("align") {
@@ -1443,6 +1492,12 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
             .to_bits()
         }
         Op::Wave => Wave::from_name(first?)? as u32,
+        Op::CoopMatMulAdd => match words.first() {
+            Some(w) if &**w == "saturating" => 1,
+            Some(_) => return None,
+            None => 0,
+        },
+        Op::TensorSet => crate::TensorPart::from_name(first?)? as u32,
         Op::Pack | Op::Unpack => Packing::from_name(first?)? as u32,
         Op::SystemValue => System::from_name(first?)? as u32,
         Op::Attribute => crate::Attribute::from_name(first?)? as u32,

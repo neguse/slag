@@ -797,6 +797,9 @@ impl Writer<'_> {
             Type::Matrix { .. } => "matrix",
             Type::Array { .. } | Type::LateArray { .. } | Type::RuntimeArray { .. } => "Array",
             Type::CoopVec { .. } => "CoopVec",
+            Type::CoopMat { .. } => "CoopMat",
+            Type::TensorLayout { .. } => "TensorLayout",
+            Type::TensorView { .. } => "TensorView",
             Type::Ptr { .. } => "Ptr",
             Type::Texture(t) if t.shape == TexShape::Buffer => "Buffer",
             Type::Texture(_) => "_Texture",
@@ -909,6 +912,10 @@ impl Writer<'_> {
                 self.comma()?;
                 write!(self, "\"elementCount\": {len}")?;
                 self.elements(scalar)
+            }
+            // No layout has one.
+            Type::CoopMat { .. } | Type::TensorLayout { .. } | Type::TensorView { .. } => {
+                self.kind("None")
             }
             Type::Array { elem, .. }
             | Type::LateArray { elem, .. }

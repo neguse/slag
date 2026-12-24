@@ -81,7 +81,7 @@ fn blocks_of(m: &Module<Target>, f: FuncId) -> List<GlobalId> {
                 }
             }
             let inst = &body.insts[i];
-            if inst.op == Op::Call && seen.insert(FuncId(inst.data)) {
+            if inst.op.names_function() && seen.insert(FuncId(inst.data)) {
                 funcs.push(FuncId(inst.data));
             }
         }

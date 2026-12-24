@@ -1,0 +1,27 @@
+error[E30442]: 'coopMatMulAdd' cannot be called with (CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixA>, CoopMat<float, MemoryScope.Subgroup, 6, 4, CoopMatMatrixUse.MatrixB>, CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>)
+  --> coop_matrices.slang:13:19
+   |
+13 |     let product = coopMatMulAdd<float, false>(Left(1), Right(1), Sum<4, 4>(0));
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'K' would have to be both '8' and '6'
+   |
+note: candidate: func coopMatMulAdd<T, saturatingAccumulation, U, V, W, S, M, K, N>(CoopMat<U, S, M, K, CoopMatMatrixUse.MatrixA>, CoopMat<V, S, K, N, CoopMatMatrixUse.MatrixB>, CoopMat<W, S, M, N, CoopMatMatrixUse.MatrixAccumulator>) -> CoopMat<T, S, M, N, CoopMatMatrixUse.MatrixAccumulator>
+
+error[E39999]: no '+' takes arguments of type (CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>, CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>)
+  --> coop_matrices.slang:14:15
+   |
+14 |     let sum = Sum<4, 4>(1) + Sum<4, 8>(1);
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>' and 'CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>'
+note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>' and 'CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>'
+note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>' and 'CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>'
+note: candidate: func +<T, A, S, L, TInt>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
+note: 'CoopMat<float, MemoryScope.Subgroup, 4, 8, CoopMatMatrixUse.MatrixAccumulator>' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+
+error[E38029]: 'CoopMat' cannot be used with these generic arguments
+  --> coop_matrices.slang:15:16
+   |
+15 |     let kind = CoopMat<bool, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixA>(true);
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'bool' does not conform to 'ICoopElement'
+   |
+

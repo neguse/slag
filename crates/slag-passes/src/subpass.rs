@@ -131,7 +131,7 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
         let b = &m.funcs[*seen.at(next)].body;
         next += 1;
         for &i in b.order.as_slice() {
-            if b.insts[i].op == Op::Call {
+            if b.insts[i].op.names_function() {
                 seen.insert(FuncId(b.insts[i].data));
             }
             for c in b.args(i).iter().filter_map(|a| a.as_const()) {

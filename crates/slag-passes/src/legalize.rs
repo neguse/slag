@@ -2,9 +2,9 @@
 
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
-    exchange, interlock, late, literals, memory, neighbours, objects, ops, orders, pairs, pieces,
-    pointers, precise, rays, resources, sampling, split, statics, strings, structure, subpass,
-    tidy, unroll, values,
+    exchange, interlock, late, literals, matrices, memory, neighbours, objects, ops, orders, pairs,
+    pieces, pointers, precise, rays, resources, sampling, split, statics, strings, structure,
+    subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -76,17 +76,22 @@ pub fn legalize(
     let computing = attributes::users(&m, &order);
     let ordering = interlock::users(&m, &order);
     let has_made = asm::makes_resources(&m, &order);
-    calls::inline(&mut m, &order, diags, |m, f| {
-        // A program in DXIL is one function.
-        platform.lang == Lang::Dxil
-            || m.funcs[f].inline == Inline::Always
-            || resources::needs_inlining(m, f, has_made)
+    let needs_copy = |m: &Module<Mono>, f: FuncId| {
+        resources::needs_inlining(m, f, has_made)
             || strings::has_text(m, f)
             || users[f]
             || has_places && pointers::wants_inlining(m, f)
             || knowing[f]
             || computing[f]
             || ordering[f]
+    };
+    calls::refuse_callbacks(&m, &order, diags, needs_copy);
+    if diags.errors() != before {
+        return None;
+    }
+    calls::inline(&mut m, &order, diags, |m, f| {
+        // A program in DXIL is one function.
+        platform.lang == Lang::Dxil || m.funcs[f].inline == Inline::Always || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;
     statics::make_local(&mut m, &order);
@@ -109,6 +114,7 @@ pub fn legalize(
     orders::settle(&mut m, &order, platform, diags)?;
     atomics::check(&m, order.iter().copied(), diags);
     sampling::check(&mut m, &order, platform, diags);
+    matrices::check(&m, &order, platform, diags);
 
     let set = layouts.bindless_set;
     descriptors::declare_heaps(&mut m, &order, platform, set, names, diags)?;

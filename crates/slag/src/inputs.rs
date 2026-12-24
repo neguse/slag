@@ -228,9 +228,7 @@ impl<'a> Inputs<'a> {
                 };
                 (self.host.add_image(image), Some(t.elem))
             }
-            Some(Type::StructuredBuffer { elem, .. } | Type::Ptr { to: elem, .. }) => {
-                (self.host.add_buffer(bytes), Some(elem))
-            }
+            Some(Type::StructuredBuffer { elem, .. }) => (self.host.add_buffer(bytes), Some(elem)),
             _ => (self.host.add_buffer(bytes), None),
         };
         if let Some(Buffer { counter: c, .. }) = self.host.buffer_mut(handle) {

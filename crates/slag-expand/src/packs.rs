@@ -265,7 +265,12 @@ impl Replace<'_> {
                 self.instead(c, id, v);
             }
             // A pack stands for all of its elements.
-            Op::Make | Op::Printf | Op::Abort => {
+            Op::Make
+            | Op::Printf
+            | Op::Abort
+            | Op::TensorLoad
+            | Op::TensorStore
+            | Op::TensorPlace => {
                 let args = src.args(id);
                 let result = i.results.first().map(|r| self.term_of(c, Val::value(r)));
                 // A field of a declared struct has the pack as a whole. Lambdas take packs with them like this.

@@ -1,0 +1,39 @@
+error[E99999]: Metal has no cooperative matrix with 16 rows and 16 columns
+  --> coop_matrices_metal.slang:12:19
+   |
+12 |     Sum<float, 16>(1).Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 16);
+   |                   ^
+   |
+help: divide the matrix into blocks of 8 rows and 8 columns
+
+error[E99999]: Metal has no cooperative matrix of 'int'
+  --> coop_matrices_metal.slang:13:28
+   |
+13 |     let whole = Sum<int, 8>(1);
+   |                            ^
+   |
+help: use 'half' or 'float'
+
+error[E99999]: Metal has no cooperative matrix that belongs to more or less than a subgroup
+  --> coop_matrices_metal.slang:14:96
+   |
+14 |     let group = CoopMat<float, MemoryScope.Workgroup, 8, 8, CoopMatMatrixUse.MatrixAccumulator>(1);
+   |                                                                                                ^
+   |
+help: use 'MemoryScope.Subgroup'
+
+error[E99999]: Metal does not have a product of cooperative matrices that keeps the sum in the range of its type
+  --> coop_matrices_metal.slang:24:41
+   |
+24 |     let sum = coopMatMulAdd<float, true>(a, b, Sum<float, 8>(1));
+   |                                         ^
+   |
+help: leave the saturation out, or add with a wider type and limit the numbers afterwards
+
+error[S0001]: slag does not support 'add' of whole cooperative matrices on metal yet
+  --> coop_matrices_metal.slang:25:10
+   |
+25 |     (sum + sum).Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 8);
+   |          ^
+   |
+

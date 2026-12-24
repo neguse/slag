@@ -312,7 +312,7 @@ fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> List<Global
         next += 1;
         for &i in body.order.as_slice() {
             let inst = &body.insts[i];
-            if inst.op == Op::Call {
+            if inst.op.names_function() {
                 funcs.insert(FuncId(inst.data));
             }
             for c in body.args(i).iter().filter_map(|a| a.as_const()) {

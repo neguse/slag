@@ -1,0 +1,24 @@
+error[E41031]: the derivative gets lost, because a cooperative matrix has no room for it
+  --> coop_matrices_gradients.slang:18:18
+   |
+18 |     Sum sum = Sum(x);
+   |                  ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because a cooperative matrix has no room for it
+  --> coop_matrices_gradients.slang:19:12
+   |
+19 |     sum[1] = x;
+   |            ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because a cooperative matrix has no room for it
+  --> coop_matrices_gradients.slang:20:17
+   |
+20 |     sum = filled(x);
+   |                 ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+

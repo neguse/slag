@@ -439,6 +439,9 @@ impl<P: Expanded> Builder<'_, P> {
                 Some(elem) => self.array_type(ty, elem, Some(len), origin, set),
                 None => self.unsupported("a cooperative vector without the type of its elements"),
             },
+            Type::CoopMat { .. } | Type::TensorLayout { .. } | Type::TensorView { .. } => {
+                self.unsupported("memory with a cooperative matrix or a tensor in it")
+            }
             // The host chooses the length after the layout is made.
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
                 self.array_type(ty, elem, None, origin, set)

@@ -24,6 +24,7 @@ pub mod interlock;
 pub mod late;
 mod legalize;
 pub mod literals;
+pub mod matrices;
 pub mod memory;
 pub mod neighbours;
 mod numbers;

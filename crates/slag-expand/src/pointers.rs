@@ -170,6 +170,8 @@ impl Replace<'_> {
         let own = match i.op {
             Op::Load => 1,
             Op::CoopStore => 3,
+            Op::CoopMatLoad => 4,
+            Op::CoopMatStore => 5,
             _ => 2,
         };
         let number = |k: usize| match self.x.module.consts.get(args.get(own + k)?.as_const()?) {

@@ -76,7 +76,7 @@ void NAME(vector<T, N> inputVec, RWByteAddressBuffer buffer, uint offset)
 ";
 
 /// The kind of numbers that a type stands for.
-fn kind_of(s: Scalar) -> Option<Component> {
+pub fn kind_of(s: Scalar) -> Option<Component> {
     let mut all = Component::ALL.iter().copied();
     all.find(|k| k.packed() == 1 && k.scalar() == s)
 }
@@ -238,7 +238,7 @@ impl Emitter<'_> {
     }
 
     /// Declares a template once. Names with two underscores in front are never given to anything in the program.
-    fn template(&mut self, name: &'static str, text: &str) -> &'static str {
+    pub fn template(&mut self, name: &'static str, text: &str) -> &'static str {
         if !self.helpers.contains_key(name) {
             let (start, end) = text.split_once("NAME").unwrap_or((text, ""));
             self.decls.push_str(&text!("{start}{name}{end}\n"));
@@ -249,7 +249,7 @@ impl Emitter<'_> {
     fn scalar_text(&mut self, s: Scalar) -> &'static str {
         super::types::scalar_name(self.lang, s)
     }
-    fn fixed(&self, v: Val) -> Option<u64> {
+    pub fn fixed(&self, v: Val) -> Option<u64> {
         let Operand::Const(c) = v.operand::<ConstId>() else {
             return None;
         };
@@ -260,7 +260,7 @@ impl Emitter<'_> {
         }
     }
     /// The name of a kind of numbers.
-    fn component(&mut self, kind: Option<u64>, is_header: bool) -> Text {
+    pub fn component(&mut self, kind: Option<u64>, is_header: bool) -> Text {
         use Component::*;
         let Some(&kind) = kind.and_then(|n| Component::ALL.get(n as usize)) else {
             self.unsupported(

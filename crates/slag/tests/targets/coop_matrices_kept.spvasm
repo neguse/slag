@@ -1,0 +1,161 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 100
+; Schema: 0
+               OpCapability Shader
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %run "run" %fixed_0 %gl_WorkGroupID %last_0 %tile
+               OpExecutionMode %run LocalSize 32 1 1
+               OpSource Slang 1
+               OpName %_init "$init"
+               OpName %Step "Step"
+               OpMemberName %Step 0 "sum"
+               OpMemberName %Step 1 "count"
+               OpName %last "last"
+               OpName %_init_0 "$init"
+               OpName %i "i"
+               OpName %this "this"
+               OpName %fixed "fixed"
+               OpName %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ "Optional<CoopMat<float, MemoryScope.Subgroup, 8, 8, CoopMatMatrixUse.MatrixAccumulator>>"
+               OpMemberName %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ 0 "value"
+               OpMemberName %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ 1 "hasValue"
+               OpName %find "find"
+               OpName %k "k"
+               OpName %fixed_0 "fixed"
+               OpName %run "run"
+               OpName %group "group"
+               OpName %last_0 "last"
+               OpName %sum "sum"
+               OpName %steps "steps"
+               OpName %this_0 "this"
+               OpName %tile "tile"
+               OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
+      %float = OpTypeFloat 32
+       %uint = OpTypeInt 32 0
+     %uint_3 = OpConstant %uint 3
+     %uint_8 = OpConstant %uint 8
+     %uint_2 = OpConstant %uint 2
+         %12 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_8 %uint_8 %uint_2
+         %13 = OpTypeFunction %12
+         %15 = OpUndef %12
+        %int = OpTypeInt 32 1
+       %Step = OpTypeStruct %12 %int
+         %18 = OpTypeFunction %Step
+      %int_0 = OpConstant %int 0
+         %23 = OpTypeFunction %12 %int
+      %int_2 = OpConstant %int 2
+%_arr_12_int_2 = OpTypeArray %12 %int_2
+         %30 = OpTypeFunction %_arr_12_int_2
+      %int_1 = OpConstant %int 1
+       %bool = OpTypeBool
+%Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ = OpTypeStruct %12 %bool
+         %38 = OpTypeFunction %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ %uint
+         %44 = OpConstantNull %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__
+     %uint_1 = OpConstant %uint 1
+%_ptr_Private__arr_12_int_2 = OpTypePointer Private %_arr_12_int_2
+    %fixed_0 = OpVariable %_ptr_Private__arr_12_int_2 Private
+%_ptr_Private_12 = OpTypePointer Private %12
+       %true = OpConstantTrue %bool
+       %void = OpTypeVoid
+         %55 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_WorkGroupID = OpVariable %_ptr_Input_v3uint Input
+%_ptr_Private_Step = OpTypePointer Private %Step
+     %last_0 = OpVariable %_ptr_Private_Step Private
+%_ptr_Private_int = OpTypePointer Private %int
+%_arr_Step_int_2 = OpTypeArray %Step %int_2
+%_ptr_Function__arr_Step_int_2 = OpTypePointer Function %_arr_Step_int_2
+%_ptr_Function_Step = OpTypePointer Function %Step
+%_ptr_Function_12 = OpTypePointer Function %12
+     %uint_0 = OpConstant %uint 0
+     %int_64 = OpConstant %int 64
+%_arr_float_int_64 = OpTypeArray %float %int_64
+%_ptr_Workgroup__arr_float_int_64 = OpTypePointer Workgroup %_arr_float_int_64
+       %tile = OpVariable %_ptr_Workgroup__arr_float_int_64 Workgroup
+%_ptr_Workgroup_float = OpTypePointer Workgroup %float
+      %_init = OpFunction %12 None %13
+         %14 = OpLabel
+               OpReturnValue %15
+               OpFunctionEnd
+       %last = OpFunction %Step None %18
+         %19 = OpLabel
+         %20 = OpFunctionCall %12 %_init
+         %22 = OpCompositeConstruct %Step %20 %int_0
+               OpReturnValue %22
+               OpFunctionEnd
+    %_init_0 = OpFunction %12 None %23
+          %i = OpFunctionParameter %int
+         %25 = OpLabel
+         %26 = OpConvertSToF %float %i
+       %this = OpCompositeConstruct %12 %26
+               OpReturnValue %this
+               OpFunctionEnd
+      %fixed = OpFunction %_arr_12_int_2 None %30
+         %31 = OpLabel
+         %33 = OpFunctionCall %12 %_init_0 %int_1
+         %34 = OpFunctionCall %12 %_init_0 %int_2
+         %35 = OpCompositeConstruct %_arr_12_int_2 %33 %34
+               OpReturnValue %35
+               OpFunctionEnd
+       %find = OpFunction %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ None %38
+          %k = OpFunctionParameter %uint
+         %40 = OpLabel
+         %41 = OpUGreaterThan %bool %k %uint_3
+               OpSelectionMerge %42 None
+               OpBranchConditional %41 %43 %42
+         %43 = OpLabel
+               OpReturnValue %44
+         %42 = OpLabel
+         %46 = OpBitwiseAnd %uint %k %uint_1
+         %50 = OpAccessChain %_ptr_Private_12 %fixed_0 %46
+         %51 = OpLoad %12 %50
+         %53 = OpCompositeConstruct %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ %51 %true
+               OpReturnValue %53
+               OpFunctionEnd
+        %run = OpFunction %void None %55
+         %56 = OpLabel
+      %steps = OpVariable %_ptr_Function__arr_Step_int_2 Function
+      %group = OpLoad %v3uint %gl_WorkGroupID
+         %61 = OpFunctionCall %Step %last
+               OpStore %last_0 %61
+         %64 = OpFunctionCall %_arr_12_int_2 %fixed
+               OpStore %fixed_0 %64
+         %65 = OpCompositeExtract %uint %group 0
+         %66 = OpFunctionCall %Optional_CoopMat_float__MemoryScope_Subgroup__8__8__CoopMatMatrixUse_MatrixAccumulator__ %find %65
+        %sum = OpCompositeExtract %12 %66 0
+         %68 = OpCompositeExtract %bool %66 1
+               OpSelectionMerge %69 None
+               OpBranchConditional %68 %70 %69
+         %70 = OpLabel
+         %71 = OpAccessChain %_ptr_Private_12 %last_0 %int_0
+               OpStore %71 %sum
+               OpBranch %69
+         %69 = OpLabel
+         %73 = OpAccessChain %_ptr_Private_int %last_0 %int_1
+         %74 = OpLoad %int %73
+         %75 = OpIAdd %int %74 %int_1
+         %76 = OpAccessChain %_ptr_Private_int %last_0 %int_1
+               OpStore %76 %75
+         %77 = OpFunctionCall %12 %_init
+         %78 = OpCompositeConstruct %Step %77 %int_0
+         %79 = OpFunctionCall %12 %_init
+         %80 = OpCompositeConstruct %Step %79 %int_0
+         %82 = OpCompositeConstruct %_arr_Step_int_2 %78 %80
+               OpStore %steps %82
+         %85 = OpCompositeExtract %uint %group 1
+         %86 = OpBitwiseAnd %uint %85 %uint_1
+         %87 = OpLoad %Step %last_0
+         %89 = OpAccessChain %_ptr_Function_Step %steps %86
+               OpStore %89 %87
+         %91 = OpAccessChain %_ptr_Function_12 %steps %int_0 %int_0
+     %this_0 = OpLoad %12 %91
+         %99 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
+               OpCooperativeMatrixStoreKHR %99 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+               OpReturn
+               OpFunctionEnd

@@ -7,7 +7,7 @@ use super::depend::deciders;
 use super::emit::{Emitter, Known};
 use super::io::{Among, Spot};
 use super::ir::{self as ll, Binary, BlockId, Function, InstId as LlInst, MdId, Ty, TyId, Value};
-use super::memory::Place;
+use super::memory::{Cell, Place};
 use super::signature::{Element, Side};
 use super::table::op;
 use slag_base::{Id, List, Loc, Map, Set, Text, list, text};
@@ -407,7 +407,7 @@ impl Emitter<'_> {
         let mut out = List::new();
         for (part, s) in self.parts_of_payload(p, t) {
             let ptr = self.packed_address(&part, s);
-            out.push(self.load_from(ptr, s));
+            out.push(self.load_from(ptr, Cell::Number(s)));
         }
         out
     }
@@ -416,7 +416,7 @@ impl Emitter<'_> {
         for ((part, s), &v) in parts.iter().zip(values) {
             if !self.is_undef(v) {
                 let ptr = self.packed_address(part, *s);
-                self.store_to(ptr, *s, v);
+                self.store_to(ptr, Cell::Number(*s), v);
             }
         }
     }

@@ -22,6 +22,7 @@ pub mod ir;
 mod library;
 mod limits;
 mod linalg;
+mod matrix;
 mod memory;
 mod mesh;
 mod module;

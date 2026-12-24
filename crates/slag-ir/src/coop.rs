@@ -1,4 +1,4 @@
-//! Products of cooperative vectors with matrices in memory: how the memory holds the numbers.
+//! Products of cooperative vectors with matrices in memory, and cooperative matrices: how the memory holds the numbers.
 
 use crate::op::names;
 use crate::types::Scalar;
@@ -80,6 +80,93 @@ names! {
         Training "training",
         /// The same with another order.
         Ordered "ordered",
+    }
+}
+
+names! {
+    /// What a cooperative matrix is for. The numbers are those of `CoopMatMatrixUse` of the core library.
+    MatrixUse {
+        /// The first factor of a product.
+        Left "left",
+        /// The second one.
+        Right "right",
+        /// What a product is added to, and any other matrix.
+        Sum "sum",
+    }
+}
+
+/// The most dimensions that a tensor can have.
+pub const TENSOR_DIMS: usize = 5;
+
+names! {
+    /// What a load finds outside of a tensor. Stores there do nothing. The numbers are those of `CoopMatClampMode` of the core library.
+    TensorClamp {
+        Undefined "undefined",
+        /// The number that [`TensorPart::ClampValue`] sets.
+        Constant "constant",
+        Edge "edge",
+        Repeat "repeat",
+        Mirror "mirror",
+    }
+}
+
+names! {
+    /// What [`crate::Op::TensorSet`] sets, and with how many numbers.
+    TensorPart {
+        /// The size of each dimension. The part becomes the whole tensor and the strides those of a tensor without gaps.
+        Dimension "dimension",
+        /// The distance between neighbours in each dimension, in blocks.
+        Stride "stride",
+        /// For each dimension, how far the part moves on, and its size.
+        Slice "slice",
+        /// One number, as bits.
+        ClampValue "clamp_value",
+        /// The size of a block in each dimension. A block has one place in memory.
+        BlockSize "block_size",
+        /// The rows and columns of the matrix that are read or written: the first row, their number, and the same for columns.
+        Clip "clip",
+    }
+}
+
+impl TensorPart {
+    /// The numbers that follow the layout or view with this many dimensions.
+    pub fn count(self, dims: u8) -> usize {
+        match self {
+            TensorPart::Dimension | TensorPart::Stride | TensorPart::BlockSize => dims as usize,
+            TensorPart::Slice => 2 * dims as usize,
+            TensorPart::ClampValue => 1,
+            TensorPart::Clip => 4,
+        }
+    }
+    /// Whether it belongs to a view. The others, and the first two as well, belong to a layout.
+    pub fn is_of_view(self) -> bool {
+        matches!(
+            self,
+            TensorPart::Dimension | TensorPart::Stride | TensorPart::Clip
+        )
+    }
+}
+
+/// The numbers that [`crate::Op::CoopMatReduce`] combines into one. The bits are those of SPIR-V.
+pub mod reduce {
+    /// Those of a row.
+    pub const ROW: u32 = 1;
+    /// Those of a column. With [`ROW`], all of the matrix.
+    pub const COLUMN: u32 = 2;
+    /// Squares of four, whose first row and column have even numbers.
+    pub const SQUARE: u32 = 4;
+}
+
+/// What the place of a cooperative matrix in a buffer is a multiple of, in bytes. `first` is the place if it is known.
+///
+/// Drivers may load a matrix faster from a place with more of them, but nobody else checks that the number is true.
+pub fn alignment(first: Option<u64>, rows: u32, cols: u32, bytes: u32) -> u32 {
+    const LEAST: u32 = 4;
+    const MOST: u32 = 16;
+    let line = rows.min(cols).saturating_mul(bytes).clamp(LEAST, MOST);
+    match first {
+        Some(n) if n % u64::from(MOST) == 0 => 1 << line.ilog2(),
+        _ => LEAST,
     }
 }
 

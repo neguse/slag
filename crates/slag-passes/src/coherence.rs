@@ -88,6 +88,11 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
                     | Op::ByteStore
                     | Op::CoopLoad
                     | Op::CoopStore
+                    | Op::CoopMatLoad
+                    | Op::CoopMatStore
+                    | Op::TensorLoad
+                    | Op::TensorDecode
+                    | Op::TensorStore
                     | Op::BufLoadStatus
                     | Op::TexLoad
                     | Op::TexStore,

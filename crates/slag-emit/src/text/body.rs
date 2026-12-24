@@ -401,7 +401,10 @@ impl<'a> Emitter<'a> {
                 };
                 let named = match *self.m.consts.get(c) {
                     Const::Composite(t, _) => is_list(t) || is_fragile(t),
-                    Const::Zero(t) | Const::Undef(t) => self.lists_zeros(t) || is_fragile(t),
+                    Const::Zero(t) | Const::Undef(t) => {
+                        let has_matrix = is_list(t) && self.extents[t].has_matrix;
+                        self.lists_zeros(t) || is_fragile(t) || has_matrix
+                    }
                     _ => false,
                 };
                 if named {
@@ -606,6 +609,9 @@ impl<'a> Emitter<'a> {
             Op::WithField => {
                 let place = self.field(&copy, ty, inst.data);
                 self.store(&place, &args[1], last);
+            }
+            Op::WithElem if matches!(ty, Type::CoopMat { .. }) => {
+                self.set_in_matrix(&copy, &args[1], &args[2]);
             }
             Op::WithElem => {
                 let index = body.args(i)[1];

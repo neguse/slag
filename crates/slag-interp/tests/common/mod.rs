@@ -3,7 +3,7 @@
 
 use slag_base::{List, Meter, Names};
 use slag_interp::*;
-use slag_ir::{Expanded, Mono, Scalar, parse_ok};
+use slag_ir::{Expanded, Mono, Rules, Scalar, parse_ok};
 
 /// What a parameter is bound to.
 #[derive(Clone)]
@@ -135,7 +135,7 @@ pub fn run_as<P: Expanded>(
 ) -> Result<Out, Fault> {
     let mut names = Names::new();
     let module = parse_ok::<P>(ir, &mut names);
-    let program = Program::new(&module, &names)?;
+    let program = Program::for_waves(&module, &names, Rules::Scalar, options.wave)?;
     let entry = program.entry("main").expect("an entry point 'main'");
     let (mut host, handles) = set_up(&program, binds);
     let mut meter = Meter::unlimited();

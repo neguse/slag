@@ -3,6 +3,8 @@
 //! Every pass may rely on these rules, so a broken module is an error of slag and never of the user.
 //! Debug builds and tests check after every pass. Release builds check nothing here.
 
+mod matrix;
+
 use crate::body::*;
 use crate::coop::{mul, outer};
 use crate::module::*;
@@ -29,6 +31,10 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
             let t = v.m.const_type(c);
             v.check(t == g.ty, || text!("the initial value has another type"));
         }
+    }
+    v.place = text!("a type");
+    for (_, t) in m.types.iter() {
+        v.tensor_type(t);
     }
     v.place = text!("a calculation with constants");
     for (_, c) in m.consts.iter() {
@@ -99,8 +105,15 @@ struct Shape {
     scalar: Scalar,
     rows: u8,
     cols: u8,
-    /// The length of a cooperative vector, which has neither rows nor columns.
-    coop: Option<u32>,
+    /// The size of a cooperative vector or matrix, which has neither rows nor columns here.
+    coop: Option<Coop>,
+}
+
+/// What two cooperative values need to have in common for calculating with both.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Coop {
+    Vector(u32),
+    Matrix(u32, u32, Scope),
 }
 
 fn shape(t: Type) -> Option<Shape> {
@@ -110,7 +123,14 @@ fn shape(t: Type) -> Option<Shape> {
         Type::Matrix {
             scalar, rows, cols, ..
         } => (scalar, rows, cols, None),
-        Type::CoopVec { scalar, len } => (scalar, 0, 0, Some(len)),
+        Type::CoopVec { scalar, len } => (scalar, 0, 0, Some(Coop::Vector(len))),
+        Type::CoopMat {
+            scalar,
+            rows,
+            cols,
+            scope,
+            ..
+        } => (scalar, 0, 0, Some(Coop::Matrix(rows, cols, scope))),
         _ => return None,
     };
     Some(Shape {
@@ -123,7 +143,7 @@ fn shape(t: Type) -> Option<Shape> {
 
 impl Shape {
     /// The number of rows, of columns and of numbers that are computed at once.
-    fn size(self) -> (u8, u8, Option<u32>) {
+    fn size(self) -> (u8, u8, Option<Coop>) {
         (self.rows, self.cols, self.coop)
     }
     /// Whether it is a scalar or a vector.
@@ -471,7 +491,8 @@ impl<P: Expanded> Verifier<'_, P> {
                     Type::Array { elem, .. } => args == [elem],
                     Type::Vector(s, _)
                     | Type::Matrix { scalar: s, .. }
-                    | Type::CoopVec { scalar: s, .. } => args == [self.m.types.scalar(s)],
+                    | Type::CoopVec { scalar: s, .. }
+                    | Type::CoopMat { scalar: s, .. } => args == [self.m.types.scalar(s)],
                     _ => false,
                 }
             }
@@ -960,6 +981,21 @@ impl<P: Expanded> Verifier<'_, P> {
                     && self.is_coop_vec(args[3])
                     && self.is_index(args[outer::STRIDE])
             }
+            Op::CoopMatLoad
+            | Op::CoopMatStore
+            | Op::CoopMatMulAdd
+            | Op::CoopMatLength
+            | Op::CoopMatTranspose
+            | Op::CoopMatReduce
+            | Op::CoopMatMap
+            | Op::CoopMatElem
+            | Op::CoopMatPlace
+            | Op::TensorNew
+            | Op::TensorSet
+            | Op::TensorLoad
+            | Op::TensorDecode
+            | Op::TensorStore
+            | Op::TensorPlace => self.matrix(i, args, results)?,
             Op::BytePtr => {
                 one(2)
                     && matches!(ty(self, 0)?, Type::ByteBuffer { .. })

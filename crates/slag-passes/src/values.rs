@@ -730,7 +730,10 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
             {
                 let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
                 let wanted = match t.types.get(ty) {
-                    Type::Array { .. } | Type::LateArray { .. } | Type::CoopVec { .. } => true,
+                    Type::Array { .. }
+                    | Type::LateArray { .. }
+                    | Type::CoopVec { .. }
+                    | Type::CoopMat { .. } => true,
                     Type::Matrix { .. } => strict,
                     _ => false,
                 };
@@ -789,6 +792,7 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
                             | Type::LateArray { .. }
                             | Type::Matrix { .. }
                             | Type::CoopVec { .. }
+                            | Type::CoopMat { .. }
                     );
                     indexed[v] = strict && is_large;
                 }
@@ -940,6 +944,23 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             "a text that is known only when the shader runs",
         ));
     }
+    let missing = |t: TypeId| match m.types.get(t) {
+        Type::CoopMat { .. } => !platform.has_coop_mat(),
+        t => t.is_coop_matrix_or_tensor() && !platform.has_tensors(),
+    };
+    if let Some((t, _)) = m.types.iter().find(|(t, _)| missing(*t)) {
+        let what = match m.types.get(t) {
+            Type::CoopMat { .. } => "cooperative matrices",
+            _ => "layouts and views of tensors",
+        };
+        let place = place_of(m, &missing).unwrap_or(Span::NONE);
+        let what = text!("{what} on {}", platform.lang.name());
+        let d = Diag::unsupported(place, what);
+        diags.push(match platform.lang.is_d3d() {
+            true => d.help("choose shader model 6.10, which is the first one that has them"),
+            false => d,
+        });
+    }
     let mut seen: Set<Scalar> = Set::new();
     for (id, t) in m.types.iter() {
         let Some(s) = t.scalar() else {
@@ -1004,7 +1025,7 @@ fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
 }
 
 /// The first instruction that makes a value of such a type.
-fn place_of<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Option<Span> {
+pub fn place_of<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Option<Span> {
     for (_, f) in m.funcs.iter() {
         for &i in f.body.order.as_slice() {
             let i = &f.body.insts[i];

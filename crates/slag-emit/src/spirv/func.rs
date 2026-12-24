@@ -445,6 +445,10 @@ impl<'a> Body<'_, 'a> {
             return base;
         }
         let ty = self.e.pointer(class, to);
+        self.chain_as(ty, base, path, nonuniform)
+    }
+    /// The same with the type of the pointer.
+    pub fn chain_as(&mut self, ty: u32, base: u32, path: &[u32], nonuniform: bool) -> u32 {
         let mut words = List::from([base]);
         words.extend_from_slice(path);
         let id = self.op_as(op::AccessChain, ty, &words);
@@ -638,6 +642,21 @@ impl<'a> Body<'_, 'a> {
             Op::CoopLoad | Op::CoopStore | Op::CoopMul | Op::CoopOuter | Op::CoopSum => {
                 self.cooperative(i, args);
             }
+            Op::CoopMatLoad
+            | Op::CoopMatStore
+            | Op::CoopMatMulAdd
+            | Op::CoopMatLength
+            | Op::CoopMatTranspose
+            | Op::CoopMatReduce
+            | Op::CoopMatMap
+            | Op::CoopMatElem
+            | Op::CoopMatPlace
+            | Op::TensorNew
+            | Op::TensorSet
+            | Op::TensorLoad
+            | Op::TensorDecode
+            | Op::TensorStore
+            | Op::TensorPlace => self.matrix(i, args),
             Op::Wave => self.wave(i, args),
             Op::Attribute | Op::Clock => {
                 let Some(v) = i.results.first() else { return };

@@ -860,3 +860,71 @@ entry fragment "main" main
 "#,
     );
 }
+
+#[test]
+fn an_instruction_names_the_same_function_after_others_got_new_ones() {
+    check(
+        Lang::Spirv,
+        r#"
+fn unused(%0/x: float) -> float {
+  return %0
+}
+fn put(%0/to: bytes<rw>, %1/x: float) -> void {
+  byte_store %0, uint(0), %1
+  return
+}
+fn decoded(%0/block: ptr<device, uint>, %1/at: uint[2], %2/inside: uint[2]) -> float {
+  %3 = load %0 : uint
+  %4 = cast %3 : float
+  return %4
+}
+param @a: bytes<rw> in handle bind(descriptor 0 0)
+param @b: bytes<rw> in handle bind(descriptor 1 0)
+fn main(%0/i: uint) -> void {
+  %1 = load @a : bytes<rw>
+  %2 = load @b : bytes<rw>
+  call put(%1, float(1.0))
+  call put(%2, float(2.0))
+  %3 = splat float(1.0) : coopmat<float, 4, 4, sum, subgroup>
+  %4 = tensor_new : tensor_layout<2, repeat>
+  %5 = tensor_decode decoded(%1, uint(0), %3, %4) : coopmat<float, 4, 4, sum, subgroup>
+  %6 = elem %5, %0 : float
+  call put(%2, %6)
+  return
+}
+"#,
+        r#"
+        param @a: bytes<rw> in handle bind(descriptor 0 0)
+        param @b: bytes<rw> in handle bind(descriptor 0 1)
+        fn unused(%0/x: float) -> float {
+          return %0
+        }
+        fn decoded(%0/block: ptr<device, uint>, %1/at: uint[2], %2/inside: uint[2]) -> float {
+          %3 = load %0 : uint
+          %4 = cast %3 : float
+          return %4
+        }
+        fn put#2(%0/x: float) -> void {
+          %1 = load @a : bytes<rw>
+          byte_store %1, uint(0), %0
+          return
+        }
+        fn put#3(%0/x: float) -> void {
+          %1 = load @b : bytes<rw>
+          byte_store %1, uint(0), %0
+          return
+        }
+        fn main(%0/i: uint) -> void {
+          call put#2(float(1.0))
+          call put#3(float(2.0))
+          %1 = splat float(1.0) : coopmat<float, 4, 4, sum, subgroup>
+          %2 = tensor_new : tensor_layout<2, repeat>
+          %3 = load @a : bytes<rw>
+          %4 = tensor_decode decoded(%3, uint(0), %1, %2) : coopmat<float, 4, 4, sum, subgroup>
+          %5 = elem %4, %0 : float
+          call put#3(%5)
+          return
+        }
+        "#,
+    );
+}

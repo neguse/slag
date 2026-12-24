@@ -11,6 +11,7 @@ mod ask;
 mod assertions;
 mod bits;
 mod choice;
+mod coop;
 mod defaults;
 mod diff;
 mod disputed;

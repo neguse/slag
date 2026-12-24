@@ -228,7 +228,7 @@ fn used(m: &Module<Mono>, entry: FuncId) -> List<(GlobalId, Loc)> {
         }
         let b = &m.funcs[f].body;
         for i in b.walk() {
-            if b.insts[i].op == Op::Call {
+            if b.insts[i].op.names_function() {
                 open.push(FuncId(b.insts[i].data));
             }
             for v in b.args(i) {

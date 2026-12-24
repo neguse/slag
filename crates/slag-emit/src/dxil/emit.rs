@@ -2,6 +2,7 @@
 //!
 //! DXIL knows no vectors, matrices or structs as values, so every value here is the list of its scalars.
 //! Vectors list their components, matrices their rows, arrays and structs their members.
+//! A cooperative matrix is one value among them, because only the driver knows its numbers.
 
 use super::build::{Build, Common};
 use super::io::Spot;
@@ -516,7 +517,7 @@ impl<'a> Emitter<'a> {
             }
         }
     }
-    /// How many scalars a value has.
+    /// How many scalars a value has. A cooperative matrix counts as one.
     pub fn leaf_count(&self, t: TypeId) -> u64 {
         match self.m.ty(t) {
             Type::Array { elem, len, .. } => self.leaf_count(elem).saturating_mul(len as u64),
@@ -528,8 +529,39 @@ impl<'a> Emitter<'a> {
         }
     }
     pub fn leaf_types(&mut self, t: TypeId) -> List<TyId> {
-        let scalars = self.scalars(t);
-        scalars.iter().map(|&s| self.t.scalar(s)).collect()
+        let mut out = List::new();
+        if self.leaf_count(t) <= MAX_LEAVES {
+            self.add_leaf_types(t, &mut out);
+        } else {
+            self.unsupported("values with so many numbers in DXIL");
+        }
+        out
+    }
+    fn add_leaf_types(&mut self, t: TypeId, out: &mut List<TyId>) {
+        match self.m.ty(t) {
+            Type::Array { elem, len, .. } => {
+                let start = out.len();
+                self.add_leaf_types(elem, out);
+                let one: List<TyId> = out[start..].into();
+                out.truncate(start);
+                (0..len).for_each(|_| out.extend_from_slice(&one));
+            }
+            Type::Struct(s) => {
+                let m = self.m;
+                for f in &m.structs[s].fields {
+                    self.add_leaf_types(f.ty, out);
+                }
+            }
+            Type::CoopMat { .. } => {
+                let ty = self.shared_matrix_type(t);
+                out.push(ty);
+            }
+            ty => {
+                if let Some(s) = ty.scalar() {
+                    out.resize(out.len() + scalars_of(ty) as usize, self.t.scalar(s));
+                }
+            }
+        }
     }
     /// The type of an operand. Constants of globals have the type of the address, which has no meaning here.
     pub fn type_id(&self, v: Val) -> TypeId {
@@ -649,11 +681,12 @@ impl<'a> Emitter<'a> {
                 let is_undef = matches!(self.m.consts.get(c), Const::Undef(_));
                 let mut scalars = List::new();
                 self.add_scalars(*t, &mut scalars);
-                for s in scalars {
-                    let t = self.t.scalar(s);
-                    out.push(match is_undef {
-                        true => self.undef(t),
-                        false => self.scalar(s, 0),
+                let types = self.leaf_types(*t);
+                for (s, t) in scalars.into_iter().zip(types) {
+                    out.push(if is_undef || self.matrices.contains_key(&t) {
+                        self.unset(t)
+                    } else {
+                        self.scalar(s, 0)
                     });
                 }
             }
@@ -701,12 +734,13 @@ fn new_function(m: &mut ll::Module, name: &str) -> ll::Function {
     ll::Function::new(name.into(), ty, ptr)
 }
 
-/// The scalars of a scalar, vector or matrix. Other types have none.
+/// The scalars of a scalar, vector or matrix. A cooperative matrix is one value here, and other types have none.
 fn scalars_of(t: Type) -> u32 {
     match t {
         Type::Scalar(_) => 1,
         Type::Vector(_, n) => n as u32,
         Type::Matrix { rows, cols, .. } => rows as u32 * cols as u32,
+        Type::CoopMat { .. } => 1,
         _ => 0,
     }
 }

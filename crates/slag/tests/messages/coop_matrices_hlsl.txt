@@ -1,0 +1,15 @@
+error[S0001]: slag does not support a product of cooperative matrices that keeps the sum in the range of its type on hlsl yet
+  --> coop_matrices_hlsl.slang:14:31
+   |
+14 |     coopMatMulAdd<float, true>(a, b, Sum(1)).Store<CoopMatMatrixLayout.RowMajor>(tile, 0, 4);
+   |                               ^
+   |
+help: leave the saturation out, or add with a wider type and limit the numbers afterwards
+
+error[S0001]: slag does not support a cooperative matrix for HLSL that belongs neither to a subgroup nor to a workgroup yet
+  --> coop_matrices_hlsl.slang:15:97
+   |
+15 |     let alone = CoopMat<float, MemoryScope.Invocation, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1);
+   |                                                                                                 ^
+   |
+

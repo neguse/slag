@@ -102,6 +102,27 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 text!("{}{rows}x{cols}{m}", scalar.name())
             }
             Type::CoopVec { scalar, len } => text!("coopvec<{}, {len}>", scalar.name()),
+            Type::CoopMat {
+                scalar,
+                rows,
+                cols,
+                usage,
+                scope,
+            } => text!(
+                "coopmat<{}, {rows}, {cols}, {}, {}>",
+                scalar.name(),
+                usage.name(),
+                scope.name()
+            ),
+            Type::TensorLayout { dims, clamp } => text!("tensor_layout<{dims}, {}>", clamp.name()),
+            Type::TensorView { dims, sized, order } => {
+                let mut s = text!("tensor_view<{dims}");
+                for d in &order[..(dims as usize).min(order.len())] {
+                    let _ = write!(s, ", {d}");
+                }
+                s.push_str(if sized { ", sized>" } else { ">" });
+                s
+            }
             Type::Array { elem, len, stride } => match stride {
                 0 => text!("{}[{len}]", list(elem)),
                 _ => text!("{}[{len} by {stride}]", list(elem)),
@@ -691,7 +712,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
         let d = i.data;
         match i.op {
             Op::Break | Op::Continue | Op::Next => self.put(format_args!("^{d}")),
-            Op::Call => {
+            op if op.names_function() => {
                 let f = self.func_names[d as usize].clone();
                 self.put(format_args!(" {f}"));
             }
@@ -710,7 +731,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.put(format_args!("!{}", i.flags));
         }
         let args = b.args(id);
-        if i.op == Op::Call {
+        if i.op.names_function() {
             self.put("(");
             self.vals(args, "");
             self.put(")");
@@ -792,7 +813,12 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             w.add(d >> 16 != 0, first.name());
             w.add(d >> 20 != 0, second.name());
         }
-        Op::Load | Op::Store | Op::CoopLoad | Op::CoopStore => {
+        Op::Load
+        | Op::Store
+        | Op::CoopLoad
+        | Op::CoopStore
+        | Op::CoopMatLoad
+        | Op::CoopMatStore => {
             let u = MemoryUse::from_bits(d);
             w.add(
                 u.align.is_some(),
@@ -810,6 +836,8 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             w.add(b.wave, "wave");
         }
         Op::Wave => w.add(true, Wave::from_bits(d).name()),
+        Op::CoopMatMulAdd => w.add(d != 0, "saturating"),
+        Op::TensorSet => w.add(true, crate::TensorPart::from_bits(d).name()),
         Op::Pack | Op::Unpack => w.add(true, Packing::from_bits(d).name()),
         Op::Attribute => w.add(true, crate::Attribute::from_bits(d).name()),
         Op::Clock => w.add(true, Scope::from_bits(d).name()),

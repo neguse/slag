@@ -885,7 +885,9 @@ impl Lower<'_> {
         let nodes = List::from(self.t.args(args));
         let passes = passes(self.w, callee, nodes.len())?;
         let constants = demand::constants_of(self.w, callee)?;
-        let mut op = self.w.ops.get(&callee).copied();
+        // Expansion makes an instruction with a function out of the call, because only then it is known which one.
+        let op = self.w.ops.get(&callee).copied();
+        let mut op = op.filter(|(op, _)| !op.names_function());
         let mut vals = List::new();
         let mut back: List<Copied> = List::new();
         let mut outs: List<(Place, TermId)> = List::new();
@@ -1307,7 +1309,23 @@ impl Lower<'_> {
                 }
             }
             NodeKind::Call { func, args } if self.gives_address(callee_of(self.w, func)) => {
-                let args = self.args(args)?;
+                let callee = callee_of(self.w, func);
+                let nodes = List::from(self.t.args(args));
+                let mut args = List::new();
+                for (&n, pass) in nodes.iter().zip(passes(self.w, callee, nodes.len())?) {
+                    // The address of an element starts at that of the whole.
+                    let whole = match pass {
+                        Pass::Ref => {
+                            let p = self.place(n)?;
+                            self.address(&p)
+                        }
+                        _ => None,
+                    };
+                    args.push(match whole {
+                        Some(a) => a,
+                        None => self.value(n)?,
+                    });
+                }
                 let t = self.address_type(ty);
                 match self.w.ops.get(&callee_of(self.w, func)).copied() {
                     Some((op, data)) => at(Root::Address(self.b.val(op, data, &args, t))),

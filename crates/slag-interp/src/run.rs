@@ -423,6 +423,7 @@ pub fn dispatch<P: Expanded>(
     let wave = w.wave() as usize;
     let count = match options.order.by_wave {
         // Four threads that are compared with each other have to run together.
+        true if program.joins_groups() => w.size,
         true if squares && !wave.is_multiple_of(4) => wave * 4,
         true => wave,
         false => w.size,

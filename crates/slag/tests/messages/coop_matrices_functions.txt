@@ -1,0 +1,8 @@
+error[E51701]: the function that `MapElement` calls for each number cannot take a resource along
+  --> coop_matrices_functions.slang:20:41
+   |
+20 |     let mapped = Sum<4, 4>(1).MapElement(f);
+   |                                         ^ something among the values of this function is or holds a resource
+   |
+help: read what the function needs from the resource before the call, and use that value in the function
+

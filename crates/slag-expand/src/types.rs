@@ -20,7 +20,7 @@ pub(crate) struct OpenStruct {
 }
 
 /// The longest cooperative vector. Targets without them, and loads from buffers, write an instruction for each element.
-const MAX_COOP: u32 = 1 << 14;
+pub(crate) const MAX_COOP: u32 = 1 << 14;
 
 /// How many structs may point to each other. Those that contain each other are limited by the checker.
 const MAX_POINTED: u32 = 512;
@@ -203,6 +203,12 @@ impl Expansion {
                     len: self.coop_length(w, len),
                 }
             }
+            "coopmat" => {
+                let scalar = self.scalar_of(w, arg(0))?;
+                self.matrix_type(w, scalar, &a)?
+            }
+            "tensor_layout" => self.layout_type(w, &a)?,
+            "tensor_view" => self.view_type(w, &a)?,
             "array" => {
                 let elem = self.ty(w, arg(0))?;
                 if arg(1) == TermId::UNSIZED {

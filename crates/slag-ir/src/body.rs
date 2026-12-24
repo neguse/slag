@@ -641,7 +641,9 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
             op => {
                 let data = match op {
                     Op::Break | Op::Continue | Op::Next => self.target(InstId(i.data)).0,
-                    Op::Call => edit.callee(P::Callee::new(i.data as usize)).index() as u32,
+                    op if op.names_function() => {
+                        edit.callee(P::Callee::new(i.data as usize)).index() as u32
+                    }
                     _ => i.data,
                 };
                 self.out.emit(op, data, &args, &results)

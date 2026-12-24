@@ -46,6 +46,12 @@ impl Emitter<'_> {
                 // Direct3D has nowhere to print to, and leaving it out would hide that from the user.
                 self.unsupported("printf in DXIL");
             }
+            Op::Splat | Op::Cast | Op::Elem | Op::WithElem if self.is_matrix(i, args) => {
+                self.matrix(i, args);
+            }
+            Op::CoopMatLoad | Op::CoopMatStore | Op::CoopMatMulAdd | Op::CoopMatLength => {
+                self.matrix(i, args);
+            }
             Op::Make
             | Op::Splat
             | Op::Field
@@ -77,6 +83,17 @@ impl Emitter<'_> {
             | Op::TexAtomic => self.texture_op(i, args),
             Op::Attribute => self.attribute(i, args),
             Op::CoopMul | Op::CoopOuter | Op::CoopSum => self.linear_algebra(i, args),
+            Op::CoopMatTranspose
+            | Op::CoopMatReduce
+            | Op::CoopMatMap
+            | Op::CoopMatElem
+            | Op::CoopMatPlace
+            | Op::TensorNew
+            | Op::TensorSet
+            | Op::TensorLoad
+            | Op::TensorDecode
+            | Op::TensorStore
+            | Op::TensorPlace => self.unsupported(text!("`{}` in DXIL", i.op.name())),
             Op::EmitVertex | Op::EndStrip => self.stream_op(i, args),
             Op::Resident => {
                 // `status_of` has explained the status already.

@@ -154,6 +154,14 @@ impl Checker<'_> {
                     let ok = self.platform.has_coop_vec();
                     self.check(ok, || text!("the target has no cooperative vectors"));
                 }
+                Type::CoopMat { .. } => {
+                    let ok = self.platform.has_coop_mat();
+                    self.check(ok, || text!("the target has no cooperative matrices"));
+                }
+                Type::TensorLayout { .. } | Type::TensorView { .. } => {
+                    let ok = self.platform.has_tensors();
+                    self.check(ok, || text!("the target has no tensors"));
+                }
                 Type::StructuredBuffer { elem, rules, .. }
                 | Type::ConstantBuffer { elem, rules }
                 | Type::ParameterBlock { elem, rules } => {
@@ -188,6 +196,11 @@ impl Checker<'_> {
             Type::Matrix { .. } => self.check(false, || text!("memory contains a matrix")),
             Type::CoopVec { .. } => {
                 self.check(false, || text!("memory contains a cooperative vector"));
+            }
+            t if t.is_coop_matrix_or_tensor() => {
+                self.check(false, || {
+                    text!("memory contains a cooperative matrix or a tensor")
+                });
             }
             Type::Array { elem, stride, .. }
             | Type::LateArray { elem, stride, .. }
@@ -298,7 +311,7 @@ impl Checker<'_> {
                 let insts = f.body.order.as_slice().iter();
                 insts
                     .map(|i| &f.body.insts[*i])
-                    .filter(|i| i.op == Op::Call)
+                    .filter(|i| i.op.names_function())
                     .map(|i| FuncId(i.data))
                     .collect()
             })
@@ -490,6 +503,13 @@ impl Checker<'_> {
                     "{} works on the elements of a cooperative vector",
                     i.op.name()
                 )
+            });
+            let mut types = args.iter().chain(results.iter());
+            let coop = types.any(|&t| matches!(self.m.ty(t), Type::CoopMat { .. }));
+            let first = args.first().map(|&t| self.m.ty(t));
+            let whole = self.platform.takes_coop_mat(i.op, first);
+            self.check(whole || !coop, || {
+                text!("the target has no {} of cooperative matrices", i.op.name())
             });
             match i.op {
                 Op::ByteLoad | Op::ByteStore => {

@@ -47,7 +47,7 @@ pub fn is_idle<P: Phase, F: Facts<P>>(body: &Body<P>, facts: &F) -> bool {
             Op::Var => is_own[inst.results.at(0)] = true,
             Op::FieldPtr | Op::ElemPtr => is_own[inst.results.at(0)] = is_inside,
             Op::Store | Op::StoreSwizzle if is_inside => {}
-            Op::Call if facts.is_idle(P::Callee::new(inst.data as usize)) => {}
+            op if op.names_function() && facts.is_idle(P::Callee::new(inst.data as usize)) => {}
             Op::Loop => loops.push(i),
             Op::Break => _ = left.insert(InstId(inst.data)),
             op if op.effect() == Effect::Control || op.is_removable() => {}
@@ -362,7 +362,7 @@ impl Plan {
                     var_of(&variable, body.args(i)[0]).is_none_or(|v| read[v])
                 }
                 Op::Return => true,
-                Op::Call => !facts.is_idle(P::Callee::new(inst.data as usize)),
+                op if op.names_function() => !facts.is_idle(P::Callee::new(inst.data as usize)),
                 op if op.has_regions() || op.is_terminator() => false,
                 op => !op.is_removable(),
             }

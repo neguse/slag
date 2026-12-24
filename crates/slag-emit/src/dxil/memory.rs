@@ -31,10 +31,18 @@ pub fn indexed(m: &Module<Target>, b: &Body<Target>) -> Map<ValueId, usize> {
     out
 }
 
+/// What an element of memory holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cell {
+    Number(Scalar),
+    /// A cooperative matrix, whose numbers have no addresses.
+    Matrix(TyId),
+}
+
 /// One array of a variable.
 #[derive(Clone, Copy, Debug)]
 pub struct Part {
-    pub scalar: Scalar,
+    pub cell: Cell,
     pub len: u32,
     pub ptr: Value,
     /// The type of the array, or of the scalar if there is only one.
@@ -112,31 +120,43 @@ pub enum Place {
 impl Emitter<'_> {
     // Making memory.
 
-    /// The arrays that a type needs, each with the scalar and the length.
-    fn parts_of(&self, t: TypeId, count: u64, out: &mut List<(Scalar, u64)>) {
+    /// The arrays that a type needs, each with what an element holds and the length.
+    fn parts_of(&mut self, t: TypeId, count: u64, out: &mut List<(Cell, u64)>) {
         match self.m.ty(t) {
             Type::Array { elem, len, .. } => {
                 self.parts_of(elem, count.saturating_mul(len as u64), out);
             }
             Type::Struct(s) => {
-                for f in &self.m.structs[s].fields {
+                let m = self.m;
+                for f in &m.structs[s].fields {
                     self.parts_of(f.ty, count, out);
                 }
             }
-            Type::RayQuery { .. } => out.push((Scalar::U32, count)),
+            Type::RayQuery { .. } => out.push((Cell::Number(Scalar::U32), count)),
+            Type::CoopMat { .. } => {
+                let ty = self.leaf_types(t);
+                out.extend(ty.first().map(|&t| (Cell::Matrix(t), count)));
+            }
             ty => {
                 if let Some(s) = ty.scalar() {
-                    out.push((s, count.saturating_mul(self.leaf_count(t))));
+                    let count = count.saturating_mul(self.leaf_count(t));
+                    out.push((Cell::Number(s), count));
                 }
             }
         }
     }
-    fn part_count(&self, t: TypeId) -> u32 {
+    /// Whether cooperative matrices are in a type.
+    fn has_matrices(&mut self, t: TypeId) -> bool {
+        let mut parts = List::new();
+        self.parts_of(t, 1, &mut parts);
+        parts.iter().any(|p| matches!(p.0, Cell::Matrix(_)))
+    }
+    fn part_count(&mut self, t: TypeId) -> u32 {
         let mut parts = List::new();
         self.parts_of(t, 1, &mut parts);
         parts.len() as u32
     }
-    fn layout(&mut self, t: TypeId) -> List<(Scalar, u32)> {
+    fn layout(&mut self, t: TypeId) -> List<(Cell, u32)> {
         let mut parts = List::new();
         self.parts_of(t, 1, &mut parts);
         let all = parts.iter().fold(0, |n: u64, p| n.saturating_add(p.1));
@@ -146,11 +166,24 @@ impl Emitter<'_> {
         }
         parts.iter().map(|&(s, n)| (s, n as u32)).collect()
     }
-    fn memory_type(&mut self, s: Scalar, len: u32) -> TyId {
-        let t = self.t.scalar(stored(s));
+    pub fn cell_type(&self, c: Cell) -> TyId {
+        match c {
+            Cell::Number(s) => self.t.scalar(stored(s)),
+            Cell::Matrix(t) => t,
+        }
+    }
+    fn memory_type(&mut self, c: Cell, len: u32) -> TyId {
+        let t = self.cell_type(c);
         match len {
             1 => t,
             _ => self.out.add_type(Ty::Array(len as u64, t)),
+        }
+    }
+    /// What memory holds before anybody writes to it.
+    fn nothing(&mut self, cell: Cell) -> Value {
+        match cell {
+            Cell::Number(s) => self.scalar(stored(s), 0),
+            Cell::Matrix(t) => self.undef(t),
         }
     }
     /// The memory for one variable of the function.
@@ -173,10 +206,10 @@ impl Emitter<'_> {
             return self.make_hits(count, name);
         }
         let mut parts = List::new();
-        for (scalar, len) in self.layout(t) {
-            let ty = self.memory_type(scalar, len);
+        for (cell, len) in self.layout(t) {
+            let ty = self.memory_type(cell, len);
             parts.push(Part {
-                scalar,
+                cell,
                 len,
                 ptr: self.allocate(ty, name),
                 ty,
@@ -199,7 +232,7 @@ impl Emitter<'_> {
         object
     }
     /// Where each query of a type is, with the flags that belong to its type.
-    fn queries_in(&self, t: TypeId, part: u32, at: Index, out: &mut List<(u32, Index, u32)>) {
+    fn queries_in(&mut self, t: TypeId, part: u32, at: Index, out: &mut List<(u32, Index, u32)>) {
         match self.m.ty(t) {
             Type::Array { elem, len, .. } => {
                 // The type of most arrays has none, and it can be long.
@@ -211,7 +244,8 @@ impl Emitter<'_> {
             }
             Type::Struct(s) => {
                 let mut part = part;
-                for f in &self.m.structs[s].fields {
+                let m = self.m;
+                for f in &m.structs[s].fields {
                     self.queries_in(f.ty, part, at, out);
                     part += self.part_count(f.ty);
                 }
@@ -238,7 +272,8 @@ impl Emitter<'_> {
         let g = &self.m.globals[id];
         let object = match g.kind {
             GlobalKind::Shared => self.shared(g),
-            GlobalKind::Const => {
+            // Only an instruction can fill a matrix.
+            GlobalKind::Const if !self.has_matrices(g.ty) => {
                 let mut leaves = List::new();
                 if let Some(c) = g.init {
                     self.constant(c, MAX_NUMBERS, &mut leaves);
@@ -246,7 +281,7 @@ impl Emitter<'_> {
                 let name = self.name_of(g.name);
                 self.table(g.ty, &leaves, &name)
             }
-            GlobalKind::Static => {
+            GlobalKind::Const | GlobalKind::Static => {
                 let object = self.make_variable(g.ty, g.name);
                 if self.hits_in(g.ty).is_some() {
                     self.in_prologue(|e| e.empty_hits(object));
@@ -274,16 +309,16 @@ impl Emitter<'_> {
         let mut parts = List::new();
         let layout = self.layout(g.ty);
         let many = layout.len() > 1;
-        for (n, (scalar, len)) in layout.into_iter().enumerate() {
-            let ty = self.memory_type(scalar, len);
+        for (n, (cell, len)) in layout.into_iter().enumerate() {
+            let ty = self.memory_type(cell, len);
             let init = self.undef(ty);
             let mut name = self.name_of(g.name);
             if many {
                 name.push_str(&text!(".{n}"));
             }
-            let v = self.variable(name, ty, scalar, ll::SHARED, false, init, ll::EXTERNAL);
+            let v = self.variable(name, ty, cell, ll::SHARED, false, init, ll::EXTERNAL);
             parts.push(Part {
-                scalar,
+                cell,
                 len,
                 ptr: v,
                 ty,
@@ -300,14 +335,14 @@ impl Emitter<'_> {
         &mut self,
         name: Text,
         ty: TyId,
-        scalar: Scalar,
+        cell: Cell,
         space: u32,
         constant: bool,
         init: Value,
         linkage: u32,
     ) -> Value {
         let ptr = self.out.ptr(ty, space);
-        let align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
+        let align = natural_alignment(self.out.ty(self.cell_type(cell)));
         Value::Var(self.out.vars.push(ll::Var {
             name,
             ty,
@@ -324,23 +359,23 @@ impl Emitter<'_> {
     fn table(&mut self, t: TypeId, leaves: &[Value], name: &str) -> u32 {
         let layout = self.layout(t);
         let mut contents: List<List<Value>> = List::new();
-        for &(scalar, len) in &layout {
-            let zero = self.scalar(stored(scalar), 0);
+        for &(cell, len) in &layout {
+            let zero = self.nothing(cell);
             contents.push(List::from_iter((0..len).map(|_| zero)));
         }
         let mut places = List::new();
         self.visit(t, 0, Index::START, &mut places);
-        for (&(part, at, s), &v) in places.iter().zip(leaves) {
-            let v = self.widen(s, v);
+        for (&(part, at), &v) in places.iter().zip(leaves) {
+            let v = self.widen(layout[part as usize].0, v);
             if let Some(slot) = contents[part as usize].get_mut(at.add as usize) {
                 *slot = v;
             }
         }
         let mut parts = List::new();
         let many = layout.len() > 1;
-        for (n, ((scalar, len), content)) in layout.into_iter().zip(contents).enumerate() {
-            let ty = self.memory_type(scalar, len);
-            let zero = self.scalar(stored(scalar), 0);
+        for (n, ((cell, len), content)) in layout.into_iter().zip(contents).enumerate() {
+            let ty = self.memory_type(cell, len);
+            let zero = self.nothing(cell);
             let init = if len == 1 {
                 content[0]
             } else if content.iter().all(|&v| v == zero) {
@@ -352,9 +387,9 @@ impl Emitter<'_> {
             if many {
                 name.push_str(&text!(".{n}"));
             }
-            let v = self.variable(name, ty, scalar, 0, true, init, ll::INTERNAL);
+            let v = self.variable(name, ty, cell, 0, true, init, ll::INTERNAL);
             parts.push(Part {
-                scalar,
+                cell,
                 len,
                 ptr: v,
                 ty,
@@ -549,7 +584,7 @@ impl Emitter<'_> {
     // Memory of the shader.
 
     /// Where each scalar of a value is, in the order of the scalars.
-    fn visit(&self, t: TypeId, part: u32, at: Index, out: &mut List<(u32, Index, Scalar)>) {
+    fn visit(&mut self, t: TypeId, part: u32, at: Index, out: &mut List<(u32, Index)>) {
         match self.m.ty(t) {
             Type::Array { elem, len, .. } => {
                 for n in 0..len {
@@ -558,15 +593,16 @@ impl Emitter<'_> {
             }
             Type::Struct(s) => {
                 let mut part = part;
-                for f in &self.m.structs[s].fields {
+                let m = self.m;
+                for f in &m.structs[s].fields {
                     self.visit(f.ty, part, at, out);
                     part += self.part_count(f.ty);
                 }
             }
             ty => {
                 let n = self.leaf_count(t) as u32;
-                if let Some(s) = ty.scalar() {
-                    out.extend((0..n).map(|k| (part, at.step(n, k), s)));
+                if ty.scalar().is_some() {
+                    out.extend((0..n).map(|k| (part, at.step(n, k))));
                 }
             }
         }
@@ -575,15 +611,15 @@ impl Emitter<'_> {
     pub fn element_address(&mut self, object: u32, n: u32) -> Value {
         self.address(object, 0, Index::START.step(1, n)).0
     }
-    /// The address of one scalar.
-    pub fn address(&mut self, object: u32, part: u32, at: Index) -> (Value, Scalar) {
+    /// The address of one scalar or matrix.
+    pub fn address(&mut self, object: u32, part: u32, at: Index) -> (Value, Cell) {
         let o = &self.objects[object as usize];
         let space = o.space;
         let Some(&p) = o.parts.get(part as usize) else {
-            return (Value::Arg(0), Scalar::U32);
+            return (Value::Arg(0), Cell::Number(Scalar::U32));
         };
         if p.len == 1 {
-            return (p.ptr, p.scalar);
+            return (p.ptr, p.cell);
         }
         let index = self.number(at);
         let zero = self.int(0);
@@ -596,43 +632,43 @@ impl Emitter<'_> {
         if let Value::Inst(i) = v {
             self.build.f.insts[i].inner = Some(p.ty);
         }
-        (v, p.scalar)
+        (v, p.cell)
     }
     pub fn load_scalar(&mut self, object: u32, part: u32, at: Index) -> Value {
-        let (ptr, s) = self.address(object, part, at);
-        self.load_from(ptr, s)
+        let (ptr, cell) = self.address(object, part, at);
+        self.load_from(ptr, cell)
     }
-    pub fn load_from(&mut self, ptr: Value, s: Scalar) -> Value {
-        let ty = self.t.scalar(stored(s));
+    pub fn load_from(&mut self, ptr: Value, cell: Cell) -> Value {
+        let ty = self.cell_type(cell);
         let align = natural_alignment(self.out.ty(ty));
         let i = self.raw(ll::Op::Load, ty, &[ptr], 0);
         self.build.f.insts[i].align = align;
-        self.narrow(s, Value::Inst(i))
+        self.narrow(cell, Value::Inst(i))
     }
     pub fn store_scalar(&mut self, object: u32, part: u32, at: Index, v: Value) {
-        let (ptr, s) = self.address(object, part, at);
-        self.store_to(ptr, s, v);
+        let (ptr, cell) = self.address(object, part, at);
+        self.store_to(ptr, cell, v);
     }
-    pub fn store_to(&mut self, ptr: Value, s: Scalar, v: Value) {
-        let v = self.widen(s, v);
-        let ty = self.t.scalar(stored(s));
+    pub fn store_to(&mut self, ptr: Value, cell: Cell, v: Value) {
+        let v = self.widen(cell, v);
+        let ty = self.cell_type(cell);
         let align = natural_alignment(self.out.ty(ty));
         let i = self.raw(ll::Op::Store, self.t.void, &[ptr, v], 0);
         self.build.f.insts[i].align = align;
     }
     /// A `bool` as it is in memory.
-    pub fn widen(&mut self, s: Scalar, v: Value) -> Value {
-        match s {
-            Scalar::Bool => {
+    pub fn widen(&mut self, cell: Cell, v: Value) -> Value {
+        match cell {
+            Cell::Number(Scalar::Bool) => {
                 let int = self.t.int;
                 self.cast(Cast::ZExt, v, int)
             }
             _ => v,
         }
     }
-    fn narrow(&mut self, s: Scalar, v: Value) -> Value {
-        match s {
-            Scalar::Bool => {
+    fn narrow(&mut self, cell: Cell, v: Value) -> Value {
+        match cell {
+            Cell::Number(Scalar::Bool) => {
                 let zero = self.int(0);
                 self.cmp(Pred::Ne, v, zero)
             }
@@ -642,7 +678,7 @@ impl Emitter<'_> {
     fn store_memory(&mut self, object: u32, part: u32, at: Index, t: TypeId, leaves: &[Value]) {
         let mut places = List::new();
         self.visit(t, part, at, &mut places);
-        for (&(part, at, _), &v) in places.iter().zip(leaves) {
+        for (&(part, at), &v) in places.iter().zip(leaves) {
             // An undefined value changes nothing that a program could rely on.
             if !self.is_undef(v) {
                 self.store_scalar(object, part, at, v);
@@ -677,7 +713,7 @@ impl Emitter<'_> {
                 let mut places = List::new();
                 self.visit(t, part, at, &mut places);
                 let mut leaves = List::new();
-                for (part, at, _) in places {
+                for (part, at) in places {
                     leaves.push(self.load_scalar(object, part, at));
                 }
                 self.set_leaves(r, &leaves);
@@ -739,7 +775,7 @@ impl Emitter<'_> {
                     let c = self.int(c);
                     self.step_packed(&mut p, whole, c);
                     let ptr = self.packed_address(&p, s);
-                    self.store_to(ptr, s, v);
+                    self.store_to(ptr, Cell::Number(s), v);
                 }
                 Place::Buffer { buffer, index, at } => {
                     let mut at = at.clone();
@@ -760,6 +796,16 @@ impl Emitter<'_> {
             Place::Memory { object, part, at } => Some(self.address(object, part, at).0),
             _ => None,
         }
+    }
+    /// The address of the first element of an array.
+    pub fn first_address(&mut self, v: Val) -> Option<Value> {
+        let Some(Place::Memory { object, part, at }) = self.place(v) else {
+            return None;
+        };
+        let Type::Array { len, .. } = self.m.ty(self.target_of(v)) else {
+            return Some(self.address(object, part, at).0);
+        };
+        Some(self.address(object, part, at.step(len, 0)).0)
     }
 
     // Values that are indexed by a value.
@@ -785,11 +831,12 @@ impl Emitter<'_> {
                     .map(|&v| self.type_of(v))
                     .collect::<List<TyId>>()
                     .iter()
-                    .map(|&t| self.undef(t))
+                    .map(|&t| self.unset(t))
                     .collect(),
             };
         }
-        if len <= MAX_CHOICE {
+        let is_number = |v: &Value| !self.matrices.contains_key(&self.type_of(*v));
+        if len <= MAX_CHOICE && values.iter().all(is_number) {
             let mut out: List<Value> = values[(len - 1) * size..].into();
             for n in (0..len - 1).rev() {
                 let number = self.int(n as u32);
@@ -832,27 +879,27 @@ impl Emitter<'_> {
         }
         let mut parts = List::new();
         for k in 0..size {
-            let scalar = self.scalar_from(self.type_of(values[k]));
-            let ty = self.memory_type(scalar, len as u32);
+            let cell = self.cell_from(self.type_of(values[k]));
+            let ty = self.memory_type(cell, len as u32);
             let ptr = if all_constant {
                 let content: List<Value> = (0..len)
-                    .map(|n| self.widen(scalar, values[n * size + k]))
+                    .map(|n| self.widen(cell, values[n * size + k]))
                     .collect();
                 let init = self.out.add_const(LlConst::Aggregate(ty, content));
                 let name = text!("table.{}", self.out.vars.len());
-                self.variable(name, ty, scalar, 0, true, init, ll::INTERNAL)
+                self.variable(name, ty, cell, 0, true, init, ll::INTERNAL)
             } else {
                 let ptr = self.out.ptr(ty, 0);
                 let one = self.int(1);
                 let i = self.in_prologue(|e| e.raw(ll::Op::Alloca, ptr, &[one], 0));
-                let align = natural_alignment(self.out.ty(self.t.scalar(stored(scalar))));
+                let align = natural_alignment(self.out.ty(self.cell_type(cell)));
                 let inst = &mut self.build.f.insts[i];
                 inst.inner = Some(ty);
                 inst.align = align;
                 Value::Inst(i)
             };
             parts.push(Part {
-                scalar,
+                cell,
                 len: len as u32,
                 ptr,
                 ty,
@@ -877,9 +924,12 @@ impl Emitter<'_> {
         }
         object
     }
-    /// A scalar of the IR that has the type. The sign does not matter in memory.
-    fn scalar_from(&self, t: TyId) -> Scalar {
-        match self.out.ty(t) {
+    /// What memory for a value of the type holds. The sign of a scalar does not matter there.
+    fn cell_from(&self, t: TyId) -> Cell {
+        if self.matrices.contains_key(&t) {
+            return Cell::Matrix(t);
+        }
+        Cell::Number(match self.out.ty(t) {
             Ty::Int(1) => Scalar::Bool,
             Ty::Int(16) => Scalar::U16,
             Ty::Int(64) => Scalar::U64,
@@ -887,6 +937,6 @@ impl Emitter<'_> {
             Ty::Float => Scalar::F32,
             Ty::Double => Scalar::F64,
             _ => Scalar::U32,
-        }
+        })
     }
 }

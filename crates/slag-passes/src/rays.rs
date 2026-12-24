@@ -124,7 +124,7 @@ fn check_attributes(m: &Module<Mono>, diags: &mut Diags, entry: FuncId) {
         let b = &m.funcs[f].body;
         for i in b.walk() {
             let inst = &b.insts[i];
-            if inst.op == Op::Call {
+            if inst.op.names_function() {
                 open.push(FuncId(inst.data));
             }
             for v in b.args(i) {

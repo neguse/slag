@@ -52,22 +52,46 @@ missing: Ptr<*.operator[].ref<*
 missing: Ptr<void*.$init<T, access, addrSpace, L>(Ptr<*
 missing: prefix *<T, access, addrSpace, L>(Ptr<*
 
-# A later stage: cooperative matrices and tensors.
-missing: linalg::*
-missing: CoopMat*
-missing: * : ICoop*
+# Upstream says that Metal has these operators, but Metal gives no access to the single numbers that they need.
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.add(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.sub(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.mul(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.div(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.neg(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.mod(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.equals(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.lessThan(*
+needs: linalg::CoopMat<BFloat16, S, M, N, R>.lessThanOrEquals(*
+
+# These are steps of the bodies that upstream writes in Slang.
+missing: linalg::__requirePrelude_hlsl_cm_scale()
+missing: linalg::CoopMat<*.__fragmentWrite(*
+missing: linalg::CoopMat<*.__fragmentRead(*
+missing: linalg::CoopMat<*.__indexRead(*
+missing: linalg::CoopMat<*.__indexRef(*
+missing: linalg::CoopMat<*.__getPackedFragmentCount()*
+missing: linalg::CoopMat<*.__ChangeMajor()*
+missing: linalg::CoopMat<*.__store<*
+missing: linalg::CoopMat<*.__loadLayout<*
+missing: linalg::CoopMat<*.__loadView<*
+missing: linalg::CoopMat<*.__loadLayoutDecode<*
+missing: linalg::CoopMat<*.__loadViewDecode<*
+
+# The checker knows the packed types of cooperative vectors itself.
 missing: __componentPackingFactor*
 missing: __isPackedInputInterpretation*
 missing: __getCoopVecComponentScalarType*
-missing: TensorLayout*
-missing: TensorView*
+
+# Only CUDA has these, and it is no target.
 missing: TorchTensor*
+missing: TensorView<T>*
+missing: TensorView<int*
+missing: TensorView<uint*
+missing: TensorView<float>*
 missing: syncTorchCudaStream*
 missing: saturated_cooperation*
 missing: __WaveMatchBuitin*
 missing: __WaveReadLaneAtBuiltin*
-
-# Only CUDA has these, and it is no target.
 missing: cudaThreadIdx()
 missing: cudaBlockIdx()
 missing: cudaBlockDim()

@@ -13,7 +13,7 @@
 //! - Every global of kind `Param` has its bindings. It is a resource, an array of resources, or a constant buffer.
 //! - The type inside a buffer describes memory: its structs have offsets and its arrays have strides.
 //!   The type of the buffer names the rules by which these were chosen. They also say how far apart elements are that are bare vectors.
-//!   It contains no `bool`, no matrix and no cooperative vector. A `bool` is an unsigned integer of the size that layout gives it, which is one byte on Metal.
+//!   It contains no `bool`, no matrix, no cooperative vector and nothing that is only a value. A `bool` is an unsigned integer of the size that layout gives it, which is one byte on Metal.
 //!   A matrix is an array of its rows or columns, as its order says, and a cooperative vector is an array of its numbers.
 //!   Loads and stores convert between such types and the types of values, one scalar or vector at a time.
 //!   `buf_append` and `buf_consume` move a whole element, whose type is that of the memory.
@@ -40,7 +40,7 @@
 //! On SPIR-V and WGSL, `elem` and `with_elem` take a variable index only for vectors. Arrays and matrices are put into a `var` first.
 //!
 //! Types and instructions that a target lacks are replaced before the emitter runs, or reported.
-//! [`Platform::has_scalar`], [`Platform::has_matrix`] and [`Platform::has_coop_vec`] say which types exist.
+//! [`Platform::has_scalar`], [`Platform::has_matrix`], [`Platform::has_coop_vec`], [`Platform::has_coop_mat`] and [`Platform::has_tensors`] say which types exist.
 //!
 //! # How resources and hardware values are found
 //!
@@ -76,7 +76,7 @@
 
 use crate::coop::MatrixPlace;
 use crate::op::Op;
-use crate::types::{Rules, Scalar};
+use crate::types::{Rules, Scalar, Type};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Lang {
@@ -237,6 +237,63 @@ impl Platform {
             ),
             _ => self.has_coop_vec(),
         }
+    }
+    /// Whether values can be cooperative matrices. Nothing else can stand for them, so elsewhere they are reported.
+    pub fn has_coop_mat(&self) -> bool {
+        match self.lang {
+            Lang::Spirv | Lang::Metal | Lang::Interp => true,
+            Lang::Hlsl | Lang::Dxil => self.allows((6, 10)),
+            Lang::Glsl | Lang::Wgsl => false,
+        }
+    }
+    /// Whether an instruction exists for whole cooperative matrices. The core library has loops for some of the others, and the rest is reported.
+    pub fn computes_coop_mat(&self, op: Op) -> bool {
+        let moves = matches!(
+            op,
+            Op::Splat | Op::CoopMatLoad | Op::CoopMatStore | Op::CoopMatMulAdd
+        );
+        match self.lang {
+            Lang::Spirv => {
+                moves
+                    || matches!(
+                        op,
+                        Op::Neg
+                            | Op::Add
+                            | Op::Sub
+                            | Op::Mul
+                            | Op::Div
+                            | Op::Cast
+                            | Op::Elem
+                            | Op::WithElem
+                            | Op::CoopMatLength
+                            | Op::CoopMatTranspose
+                            | Op::CoopMatReduce
+                            | Op::CoopMatMap
+                            | Op::TensorLoad
+                            | Op::TensorDecode
+                            | Op::TensorStore
+                    )
+            }
+            Lang::Hlsl | Lang::Dxil => {
+                moves || matches!(op, Op::Cast | Op::Elem | Op::WithElem | Op::CoopMatLength)
+            }
+            Lang::Metal => moves,
+            Lang::Interp => true,
+            Lang::Glsl | Lang::Wgsl => false,
+        }
+    }
+    /// Whether an instruction may have cooperative matrices among its operands and results. `first` is the type of its first operand.
+    pub fn takes_coop_mat(&self, op: Op, first: Option<Type>) -> bool {
+        // An array or a struct of such matrices is like any other.
+        let is_part = match op {
+            Op::Elem | Op::WithElem => matches!(first, Some(Type::CoopMat { .. })),
+            op => op == Op::Splat,
+        };
+        op.takes_whole_matrix() && !is_part || self.computes_coop_mat(op)
+    }
+    /// Whether values can be tensor layouts and views.
+    pub fn has_tensors(&self) -> bool {
+        matches!(self.lang, Lang::Spirv | Lang::Interp)
     }
     /// Whether matrices of the scalar type exist. Others become arrays of their rows.
     pub fn has_matrix(&self, s: Scalar, rows: u8, cols: u8) -> bool {

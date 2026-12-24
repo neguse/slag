@@ -49,7 +49,7 @@ pub fn keep_order(m: &mut Module<Mono>, platform: &Platform) {
             let b = &m.funcs[f].body;
             for &i in b.order.as_slice() {
                 said |= b.insts[i].op == Op::Interlock;
-                if b.insts[i].op == Op::Call {
+                if b.insts[i].op.names_function() {
                     open.push(FuncId(b.insts[i].data));
                 }
                 ordered |= b.args(i).iter().any(|a| {

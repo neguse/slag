@@ -41,7 +41,9 @@ impl<P: Expanded> Program<'_, P> {
                 step => step as u64,
             }),
             Type::CoopVec { len, .. } if index >= len as u64 => NULL,
-            Type::CoopVec { scalar, .. } => far(match slots {
+            // The places behind the numbers of a thread are never read as numbers of the matrix.
+            Type::CoopMat { .. } if index >= self.room_of(t) => NULL,
+            Type::CoopVec { scalar, .. } | Type::CoopMat { scalar, .. } => far(match slots {
                 true => 1,
                 false => self.own.size_of(scalar),
             }),

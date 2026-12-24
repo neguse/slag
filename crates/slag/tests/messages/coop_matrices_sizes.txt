@@ -1,0 +1,21 @@
+error[S0001]: slag does not support a cooperative matrix with 0 rows or columns yet
+  --> coop_matrices_sizes.slang:12:25
+   |
+12 |     let none = Sum<0, 4>(1);
+   |                         ^
+   |
+
+error[S0001]: slag does not support a cooperative matrix of this scope yet
+  --> coop_matrices_sizes.slang:13:93
+   |
+13 |     let everywhere = CoopMat<float, MemoryScope.CrossDevice, 4, 4, CoopMatMatrixUse.MatrixA>(1);
+   |                                                                                             ^
+   |
+
+error[S0001]: slag does not support a tensor view that does not name each of its 2 dimensions once yet
+  --> coop_matrices_sizes.slang:14:32
+   |
+14 |     TensorView<2, false, 1, 1> twice;
+   |                                ^^^^^
+   |
+

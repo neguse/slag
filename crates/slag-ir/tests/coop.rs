@@ -1,4 +1,4 @@
-//! Cooperative vectors in the text form and in the verifiers.
+//! Cooperative vectors and matrices, and tensors, in the text form and in the verifiers.
 
 use slag_base::Names;
 use slag_ir::*;
@@ -27,6 +27,48 @@ fn main(%0/x: coopvec<float, 8>, %1/i: uint, %2/p: ptr<device, half>) -> float {
 }
 "#;
 
+const MATRICES: &str = r#"
+param @bytes: bytes<rw> in handle bind(descriptor 0 0)
+shared @shared: float[64] in shared
+fn larger(%0/x: float, %1/y: float) -> float {
+  %2 = max %0, %1 : float
+  return %2
+}
+fn scaled(%0/row: uint, %1/column: uint, %2/x: float, %3/y: float, %4/by: float) -> float {
+  %5 = mul %3, %4 : float
+  %6 = add %2, %5 : float
+  return %6
+}
+fn decoded(%0/block: ptr<device, uint>, %1/at: uint[2], %2/inside: uint[2]) -> float {
+  %3 = load %0 : uint
+  %4 = cast %3 : float
+  return %4
+}
+fn main(%0/i: uint) -> float {
+  %1 = load @bytes : bytes<rw>
+  %2 = coop_mat_load %1, uint(0), uint(16), int(0) : coopmat<float, 4, 6, left, subgroup>
+  %3 = coop_mat_load.align16.device @shared, uint(0), uint(8), int(1) : coopmat<half, 6, 4, right, subgroup>
+  %4 = splat float(1.0) : coopmat<float, 4, 4, sum, subgroup>
+  %5 = coop_mat_mul_add %2, %3, %4 : coopmat<float, 4, 4, sum, subgroup>
+  %6 = coop_mat_mul_add.saturating %2, %3, %5 : coopmat<int, 4, 4, sum, subgroup>
+  %7 = cast %6 : coopmat<float, 4, 4, sum, subgroup>
+  %8 = coop_mat_transpose %7 : coopmat<float, 4, 4, right, subgroup>
+  %9 = coop_mat_length %8 : uint
+  %10 = coop_mat_reduce larger(%5, uint(1)) : coopmat<float, 4, 1, sum, subgroup>
+  %11 = coop_mat_map scaled(%5, %7, float(2.0)) : coopmat<float, 4, 4, sum, subgroup>
+  %12 = tensor_new : tensor_layout<2, repeat>
+  %13 = tensor_set.dimension %12, uint(8), uint(8) : tensor_layout<2, repeat>
+  %14 = tensor_new : tensor_view<2, 1, 0, sized>
+  %15 = tensor_set.clip %14, uint(0), uint(2), uint(0), uint(2) : tensor_view<2, 1, 0, sized>
+  %16 = tensor_load %1, uint(0), %11, %13 : coopmat<float, 4, 4, sum, subgroup>
+  %17 = tensor_decode decoded(%1, uint(0), %16, %13, %15) : coopmat<float, 4, 4, sum, subgroup>
+  tensor_store %1, uint(0), %17, %13, %15
+  coop_mat_store.align16 %1, uint(64), uint(16), int(0), %17
+  %18 = elem %17, %0 : float
+  return %18
+}
+"#;
+
 fn read<P: Expanded>(text: &str) -> (Module<P>, Names) {
     let mut names = Names::new();
     (parse(text, &mut names).unwrap(), names)
@@ -34,10 +76,12 @@ fn read<P: Expanded>(text: &str) -> (Module<P>, Names) {
 
 #[test]
 fn printing_and_reading_agree() {
-    let (m, names) = read::<Mono>(PROGRAM);
-    assert_eq!(print(&m, &names).trim(), PROGRAM.trim());
-    let problems = verify(&m, &names);
-    assert!(problems.is_empty(), "{problems:#?}");
+    for program in [PROGRAM, MATRICES] {
+        let (m, names) = read::<Mono>(program);
+        assert_eq!(print(&m, &names).trim(), program.trim());
+        let problems = verify(&m, &names);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
 }
 
 #[test]
@@ -80,6 +124,72 @@ fn the_verifier_finds_wrong_operands() {
     }
 }
 
+#[test]
+fn the_verifier_finds_wrong_matrices() {
+    for (old, new, what) in [
+        (
+            "%8 = coop_mat_transpose %7",
+            "%8 = coop_mat_transpose %2",
+            "coop_mat_transpose",
+        ),
+        // The columns of the first factor are the rows of the second one, and all belong to the same threads.
+        (
+            "4, 6, left, subgroup",
+            "4, 5, left, subgroup",
+            "coop_mat_mul_add",
+        ),
+        (
+            "4, 6, left, subgroup",
+            "4, 6, left, workgroup",
+            "coop_mat_mul_add",
+        ),
+        ("reduce larger", "reduce scaled", "coop_mat_reduce"),
+        ("map scaled", "map larger", "coop_mat_map"),
+        (
+            "map scaled(%5, %7, float(2.0)",
+            "map scaled(%5, %7, int(2)",
+            "coop_mat_map",
+        ),
+        (
+            "coop_mat_store.align16 %1",
+            "coop_mat_store.align16 %0",
+            "coop_mat_store",
+        ),
+        (
+            "clip %14, uint(0), uint(2),",
+            "clip %14, uint(0),",
+            "tensor_set",
+        ),
+        (
+            "dimension %12, uint(8)",
+            "dimension %12, float(8)",
+            "tensor_set",
+        ),
+        (
+            "tensor_load %1, uint(0), %11, %13",
+            "tensor_load %1, uint(0), %11, %15",
+            "tensor_load",
+        ),
+        ("decode decoded", "decode larger", "tensor_decode"),
+        (
+            "tensor_store %1, uint(0), %17, %13, %15",
+            "tensor_store %1, uint(0), %17",
+            "tensor_store",
+        ),
+    ] {
+        assert!(MATRICES.contains(old), "{old}");
+        let (m, names) = read::<Mono>(&MATRICES.replace(old, new));
+        let found = verify(&m, &names);
+        let is_about = |p: &slag_base::Text| p.contains(&format!("wrong operands: {what} "));
+        assert!(found.iter().any(is_about), "{new}: {found:#?}");
+    }
+    for order in ["2, 1, 1", "2, 0, 2"] {
+        let text = MATRICES.replace("tensor_view<2, 1, 0", &format!("tensor_view<{order}"));
+        let (m, names) = read::<Mono>(&text);
+        assert!(!verify(&m, &names).is_empty(), "{order}");
+    }
+}
+
 /// Emitters have no words for the other instructions on such a vector as a whole.
 #[test]
 fn a_target_computes_with_whole_vectors_only_what_it_can() {
@@ -97,4 +207,11 @@ fn a_target_computes_with_whole_vectors_only_what_it_can() {
     assert_eq!(problems(Lang::Hlsl, "pow", ty), none);
     assert!(!problems(Lang::Spirv, "pow", ty).is_empty());
     assert!(!problems(Lang::Metal, "add", ty).is_empty());
+    let ty = "coopmat<float, 8, 8, sum, subgroup>";
+    assert_eq!(problems(Lang::Spirv, "mul", ty), none);
+    assert!(!problems(Lang::Metal, "add", ty).is_empty());
+    assert!(!problems(Lang::Spirv, "pow", ty).is_empty());
+    assert!(!problems(Lang::Metal, "div", ty).is_empty());
+    assert!(!problems(Lang::Hlsl, "add", ty).is_empty());
+    assert!(!problems(Lang::Glsl, "add", ty).is_empty());
 }
