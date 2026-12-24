@@ -68,6 +68,8 @@ SCALARS = {
     "int64": "q", "uint64": "Q", "float64": "d", "intptr": "q", "uintptr": "Q",
 }
 IGNORE = "-ignore-capabilities"
+# A function without a body, whose braces stand at the start of the line in upstream's MSL and WGSL.
+EMPTY = re.compile(r"(?m)^\{\n(?:\s*\n|#line[^\n]*\n)*\}")
 CLASSES = {"b": "constantBuffer", "t": "shaderResource", "s": "samplerState"}
 IS_EXTENT = re.compile(r"size|resolution|dim|extent|width|height|viewport|screen|stride|pitch", re.IGNORECASE)
 IS_INVERSE = re.compile(r"inv|rcp|texel|recip|pixelsize", re.IGNORECASE)
@@ -741,6 +743,8 @@ class Comparison:
                 return self.compile()
             if status != 0 or not code.exists():
                 return f"{side} refuses: {shader_collections.first_error(text)}"
+            if side == "upstream" and IGNORE in self.options and self.target != "spirv" and EMPTY.search(code.read_text()):
+                return "upstream leaves out what the target does not have"
             if self.target != "metal" and (found := self.translate(code)):
                 return f"naga refuses the code of {side}: {found}"
         layouts = [json.loads((self.folder / f"{side}.json").read_text()) for side in ("slag", "upstream")]
@@ -834,6 +838,8 @@ class Comparison:
             bound["b", WRITTEN] = "written"
         elif self.stage == "fragment":
             letters = "f"
+            if any("[[point_coord]]" in text for text in texts.values()):
+                raise Unsupported("a place in a point, and only triangles are drawn")
             links = [list(varyings(t)) for t in texts.values()]
             meaning, self.note = meanings(links)
             # Upstream does not always number them as its reflection says.
