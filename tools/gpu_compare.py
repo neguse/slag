@@ -7,6 +7,7 @@ Each shader gets made-up inputs that follow the reflection of upstream's compile
 The same inputs go to both programs. A kernel covers a square of threads, a fragment shader fills a square, and a vertex shader runs as a kernel for many vertices.
 With `--target spirv` or `--target wgsl`, naga's command line turns the code of both compilers into MSL first. It has to be on the path, or `--naga` names it.
 SPIR-V also needs `spirv-opt` on the path. It only splits combined textures and samplers, which naga does not know.
+The guard against loops without an end that naga adds is taken out again, because it hides how fast a loop is.
 
 Before anything else both programs run once while Metal checks every access. A program that leaves its buffers could stop the GPU for everybody, so it runs no further.
 Results count as the same when all bits agree, or when they agree once the Metal compiler has to round as the program says. Then only that compiler's freedom made the difference.
@@ -49,11 +50,14 @@ SIZES, WRITTEN = 29, 30
 # How far results may be apart, relative to the number or to 1.
 CLOSE = 1e-4
 SPELLING = "depends on spelling"
-# Files with shaders that stop the GPU on purpose, which nobody else on this machine should notice.
-HANGS = ("crash_aftermath",)
+# Files with shaders that keep the GPU from others. The first stops it on purpose, and the second counts up to a number that it reads.
+HANGS = ("crash_aftermath", "headless")
 # The test at the start of a loop as upstream writes it, and the start of a function that is no entry point.
 LOOP_TEST = re.compile(r"\bif\(([^\n]*)\)(\s*(?:#line[^\n]*\s*)*)\{\s*\}\s*(?:#line[^\n]*\s*)*else\b")
 FUNCTION = re.compile(r"(?m)^((?!struct |template)[A-Za-z_][\w:<>, ]*[ &*]+\w+\([^;{}\[]*\)\s*\{)")
+
+# The lines with which naga ends every loop after 2 to the power of 64 rounds.
+LOOP_GUARD = re.compile(r"(?m)^ *(?:uint2 loop_bound\w* = |if \(metal::all\(loop_bound\w* == |loop_bound\w* -= )[^\n]*\n")
 
 SCALARS = {
     "bool": "u", "int8": "b", "uint8": "B", "int16": "h", "uint16": "H", "float16": "e", "int32": "i", "uint32": "I", "float32": "f",
@@ -671,7 +675,7 @@ class Comparison:
     def compile(self):
         """Compiles the shader with both compilers. Gives the reason when there is nothing to compare."""
         if self.path.stem in HANGS:
-            return "the shader stops the GPU on purpose"
+            return "the shader would keep the GPU busy for too long"
         for side, compiler in ("upstream", self.args.slangc), ("slag", self.args.slagc):
             code = self.folder / f"{side}.{validate.TARGETS[self.target][0]}"
             command = [compiler, str(self.path), *self.options, "-target", self.target, "-entry", self.entry, "-stage", self.stage]
@@ -710,8 +714,12 @@ class Comparison:
             # naga takes no arrays there, and that is how slag writes a matrix in memory.
             source.write_bytes(without_push_constants(source.read_bytes()))
             status, text = validate.run(command)
-        text = "\n".join(line for line in text.splitlines() if " WARN " not in line)
-        return shader_collections.first_error(text) if status != 0 else ""
+        if status != 0:
+            return shader_collections.first_error("\n".join(line for line in text.splitlines() if " WARN " not in line))
+        # The guard keeps the Metal compiler from unrolling loops. No driver adds one, and it would be all that is measured.
+        made = code.with_suffix(".metal")
+        made.write_text(LOOP_GUARD.sub("", made.read_text()))
+        return ""
 
     def pointees(self, reflection):
         """The layouts of the types behind pointers that the reflection only names. A buffer of each one shows them."""

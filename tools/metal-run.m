@@ -41,7 +41,7 @@
 // - `bindings` prints what the functions of a job ask for.
 //
 // A job that asks for something that no line sets does not run.
-// The exit code is 1 for a mistake in the plan or in a program, 2 on a machine without a Metal device, and 3 when the GPU reports an error.
+// The exit code is 1 for a mistake in the plan or in a program, 2 on a machine without a Metal device, and 3 when the GPU reports an error or needs more than a few seconds.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
@@ -77,10 +77,19 @@ static const char *COMPARISONS[] = {"never", "less", "equal", "lessequal", "grea
 static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
 
+/// The milliseconds that one command buffer may take, with the time that it waits for other users of the GPU.
+#ifndef LONGEST
+#define LONGEST 3000
+#endif
+
 /// A command buffer that has ended, or the end of the program.
 static id<MTLCommandBuffer> finish(id<MTLCommandBuffer> commands, NSString *what) {
+    dispatch_semaphore_t ended = dispatch_semaphore_create(0);
+    [commands addCompletedHandler:^(id<MTLCommandBuffer> _) { dispatch_semaphore_signal(ended); }];
     [commands commit];
-    [commands waitUntilCompleted];
+    // A loop without an end would keep the GPU from everybody else on this machine. The end of the process stops it.
+    if (dispatch_semaphore_wait(ended, dispatch_time(DISPATCH_TIME_NOW, LONGEST * (int64_t)NSEC_PER_MSEC)))
+        fail(3, @"%@: error: the GPU is not ready after %d milliseconds", what, LONGEST);
     if (commands.status == MTLCommandBufferStatusError) fail(3, @"%@: %@", what, commands.error.localizedDescription);
     return commands;
 }
@@ -174,10 +183,11 @@ static id<MTLLibrary> compile(NSString *source, NSString *what, BOOL isSafe) {
     NSString *source = [NSString stringWithFormat:
         @"#include <metal_stdlib>\nusing namespace metal;\n"
         @"vertex float4 corner(uint i [[vertex_id]]) { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0.5, 1); }\n"
+        @"struct Depth { float v [[depth(any)]]; };\n"
         @"fragment %@ sample_of(float4 p [[position]], uint s [[sample_id]], device const %@ *data [[buffer(0)]], constant uint2 &size [[buffer(1)]]) {\n"
         @"  uint at = ((uint(p.y) * size.x + uint(p.x)) * size.y + s) * %d; return %@; }\n",
-        isDepth ? @"float [[depth(any)]]" : [type stringByAppendingString:@"4"], type, parts,
-        isDepth ? @"data[at]" : [NSString stringWithFormat:@"%@4(data[at], %@, %@)", type,
+        isDepth ? @"Depth" : [type stringByAppendingString:@"4"], type, parts,
+        isDepth ? @"Depth{data[at]}" : [NSString stringWithFormat:@"%@4(data[at], %@, %@)", type,
             parts > 1 ? @"data[at + 1]" : @"0", parts > 2 ? @"data[at + 2], data[at + 3]" : @"0, 0"]];
     id<MTLLibrary> library = compile(source, self.name, NO);
     MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
