@@ -77,7 +77,8 @@ void gather([MaxRecords(16)] GroupNodeInputRecords<Pair_0> input_1, [NodeID("nex
         sum_0 = sum_0 + Pair_sum_0(input_1.Get(i_0)) * input_1.Get(i_0).first_0;
         i_0 = i_0 + 8U;
     }
-    NodeOutput<Tile_0> node_0 = next_0[NonUniformResourceIndex(uint(sum_0) % 6U)];
+    uint _S3 = uint(sum_0);
+    NodeOutput<Tile_0> node_0 = next_0[NonUniformResourceIndex(_S3 % 6U)];
     if(node_0.IsValid())
     {
         uint2 at_2 = (uint2)index_2;
@@ -93,7 +94,7 @@ void gather([MaxRecords(16)] GroupNodeInputRecords<Pair_0> input_1, [NodeID("nex
     }
     ticks_0[1U].GroupIncrementOutputCount(2U);
     ticks_0[index_2 % 3U].ThreadIncrementOutputCount(1U);
-    InterlockedAdd(counts_0[int(0)], uint(sum_0));
+    InterlockedAdd(counts_0[int(0)], _S3);
     Barrier((UAV_MEMORY | NODE_OUTPUT_MEMORY), (DEVICE_SCOPE));
     Barrier((ALL_MEMORY), (0U));
 }

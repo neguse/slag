@@ -3,13 +3,13 @@
 #include <metal_texture>
 using namespace metal;
 
-struct Job_0
+struct Job_natural_0
 {
     packed_float3 at_0;
     uint kind_0;
 };
 
-[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], const Job_0 device* todo_0 [[buffer(0)]], Job_0 device* later_0 [[buffer(1)]], uint device* kinds_0 [[buffer(4)]], uint device* later_counter_0 [[buffer(2)]])
+[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], const Job_natural_0 device* todo_0 [[buffer(0)]], Job_natural_0 device* later_0 [[buffer(1)]], uint device* kinds_0 [[buffer(4)]], uint device* later_counter_0 [[buffer(2)]])
 {
     uint _S2 = id_0.x;
     float3 job_0 = float3(todo_0[_S2].at_0);

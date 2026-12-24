@@ -36,7 +36,7 @@ struct Tuple_1
     float value7_0;
 };
 
-static const Tuple_1 _S3 = { 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f, 128.0f };
+static const Tuple_1 _S6 = { 1.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f, 64.0f, 128.0f };
 
 vector<float, 8> activate_0(vector<float, 8> x_0)
 {
@@ -77,11 +77,13 @@ bool CoopVec_before_0(vector<int, 8> this_1, vector<int, 8> other_0, bool same_0
         {
             break;
         }
-        if(this_1[i_1] < other_0[i_1])
+        int _S1 = this_1[i_1];
+        int _S2 = other_0[i_1];
+        if(_S1 < _S2)
         {
             return true;
         }
-        if(this_1[i_1] > other_0[i_1])
+        if(_S1 > _S2)
         {
             return false;
         }
@@ -102,25 +104,26 @@ void run(uint3 id_0 : SV_DispatchThreadID)
     vector<float, 8> x_1 = weights_0.Load<vector<float, 8> >(32U);
     Layer_0 layer_1;
     layer_1.scale_0 = activate_0(x_1) / 2.0f - x_1;
-    Tuple_0 _S1 = { 1.0h, 2.0h, 3.0h, 4.0h, 5.0h, half(id_0.x) };
-    layer_1.small_0 = CoopVec_x24init_0(_S1);
-    change_0(layer_1, id_0.x & 7U);
+    Tuple_0 _S3 = { 1.0h, 2.0h, 3.0h, 4.0h, 5.0h, half(id_0.x) };
+    layer_1.small_0 = CoopVec_x24init_0(_S3);
+    uint _S4 = id_0.x & 7U;
+    change_0(layer_1, _S4);
     bytes_0.Store<vector<float, 8> >(64U, layer_1.scale_0);
     bytes_0.Store<vector<half, 6> >(128U, layer_1.small_0);
     seen_0.Store<vector<float, 8> >(0U, -x_1);
     CoopVec_store_0(exp(x_1), 16L);
     vector<int, 8> whole_0 = vector<int, 8>(x_1);
     bytes_0.Store<vector<int, 8> >(256U, whole_0 % 3L);
-    float _S2;
+    float _S5;
     if(CoopVec_before_0(whole_0, (vector<int, 8>)3L, false))
     {
-        _S2 = layer_1.scale_0[id_0.x & 7U];
+        _S5 = layer_1.scale_0[_S4];
     }
     else
     {
-        _S2 = float(layer_1.small_0[2L]);
+        _S5 = float(layer_1.small_0[2L]);
     }
-    list_0[int(0)] = _S2;
+    list_0[int(0)] = _S5;
     if(id_0.x == 0U)
     {
         vector<float, 8> this_2 = tanh(x_1);
@@ -135,6 +138,6 @@ void run(uint3 id_0 : SV_DispatchThreadID)
     }
     GroupMemoryBarrierWithGroupSync();
     list_0[1L] = shared_list_0[19U];
-    vector<float, 8> table_0 = CoopVec_x24init_1(_S3);
-    list_0[2L] = table_0[id_0.x & 7U];
+    vector<float, 8> table_0 = CoopVec_x24init_1(_S6);
+    list_0[2L] = table_0[_S4];
 }

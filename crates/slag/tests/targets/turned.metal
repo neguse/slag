@@ -53,12 +53,11 @@ struct pixelOutput_0
 [[vertex]] Shown_0 turn(vertexInput_0 _S1 [[stage_in]], uint id_0 [[vertex_id]])
 {
     matrix<float,int(3),int(2)> rows_0 = matrix<float,int(3),int(2)>(_S1.rows_0_0, _S1.rows_1_0, _S1.rows_2_0);
-    matrix<float,int(2),int(3)> v_0 = matrix<float,int(2),int(3)>(_S1.columns_0_0, _S1.columns_1_0);
-    matrix<float,int(3),int(2)> columns_0 = transpose(v_0);
-    matrix<float,int(2),int(3)> v_1 = transpose(rows_0);
-    matrix<float,int(3),int(2)> _S2 = transpose(v_0);
-    matrix<float,int(2),int(3)> _S3 = transpose(rows_0);
-    return Shown_0{ float4(rows_0[id_0 % 3U], columns_0[int(1)]), v_1[0U], v_1[1U], _S2[0U], _S2[1U], _S2[2U], _S1.columns_0_0, _S1.columns_1_0, _S3[0U], _S3[1U], int2(int(1), int(2)), int2(int(3), int(4)), int2(int(5), int(6)) };
+    matrix<float,int(3),int(2)> columns_0 = transpose(matrix<float,int(2),int(3)>(_S1.columns_0_0, _S1.columns_1_0));
+    matrix<float,int(2),int(3)> v_0 = transpose(rows_0);
+    float3 _S2 = v_0[0U];
+    float3 _S3 = v_0[1U];
+    return Shown_0{ float4(rows_0[id_0 % 3U], columns_0[int(1)]), _S2, _S3, columns_0[0U], columns_0[1U], columns_0[2U], _S1.columns_0_0, _S1.columns_1_0, _S2, _S3, int2(int(1), int(2)), int2(int(3), int(4)), int2(int(5), int(6)) };
 }
 
 [[fragment]] pixelOutput_0 show(pixelInput_0 _S4 [[stage_in]], float4 v_position_0 [[position]])

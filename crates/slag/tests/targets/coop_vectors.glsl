@@ -58,12 +58,20 @@ layout(std430, binding = 1) buffer ByteAddressBuffer_3
     float16_t _data[];
 } bytes_1;
 
-const int _S42[8] = int[8](3, 3, 3, 3, 3, 3, 3, 3);
+const int _S53[8] = int[8](3, 3, 3, 3, 3, 3, 3, 3);
 
 float[8] activate_0(float x_0[8])
 {
-    float _S1[8] = float[8](clamp(max(x_0[0U], x_0[0U] * 0.25), -1.0, 6.0), clamp(max(x_0[1U], x_0[1U] * 0.25), -1.0, 6.0), clamp(max(x_0[2U], x_0[2U] * 0.25), -1.0, 6.0), clamp(max(x_0[3U], x_0[3U] * 0.25), -1.0, 6.0), clamp(max(x_0[4U], x_0[4U] * 0.25), -1.0, 6.0), clamp(max(x_0[5U], x_0[5U] * 0.25), -1.0, 6.0), clamp(max(x_0[6U], x_0[6U] * 0.25), -1.0, 6.0), clamp(max(x_0[7U], x_0[7U] * 0.25), -1.0, 6.0));
-    return _S1;
+    float _S1 = x_0[0U];
+    float _S2 = x_0[1U];
+    float _S3 = x_0[2U];
+    float _S4 = x_0[3U];
+    float _S5 = x_0[4U];
+    float _S6 = x_0[5U];
+    float _S7 = x_0[6U];
+    float _S8 = x_0[7U];
+    float _S9[8] = float[8](clamp(max(_S1, _S1 * 0.25), -1.0, 6.0), clamp(max(_S2, _S2 * 0.25), -1.0, 6.0), clamp(max(_S3, _S3 * 0.25), -1.0, 6.0), clamp(max(_S4, _S4 * 0.25), -1.0, 6.0), clamp(max(_S5, _S5 * 0.25), -1.0, 6.0), clamp(max(_S6, _S6 * 0.25), -1.0, 6.0), clamp(max(_S7, _S7 * 0.25), -1.0, 6.0), clamp(max(_S8, _S8 * 0.25), -1.0, 6.0));
+    return _S9;
 }
 
 float16_t[6] CoopVec_x24init_0(Tuple_0 args_0)
@@ -74,8 +82,8 @@ float16_t[6] CoopVec_x24init_0(Tuple_0 args_0)
 void change_0(inout Layer_0 layer_0, uint at_0)
 {
     layer_0.scale_0[at_0] = layer_0.scale_0[at_0] + 1.0;
-    float16_t _S2[6] = layer_0.small_0;
-    layer_0.small_0 = float16_t[6](_S2[0U] + 0.5HF, _S2[1U] + 0.5HF, _S2[2U] + 0.5HF, _S2[3U] + 0.5HF, _S2[4U] + 0.5HF, _S2[5U] + 0.5HF);
+    float16_t _S10[6] = layer_0.small_0;
+    layer_0.small_0 = float16_t[6](_S10[0U] + 0.5HF, _S10[1U] + 0.5HF, _S10[2U] + 0.5HF, _S10[3U] + 0.5HF, _S10[4U] + 0.5HF, _S10[5U] + 0.5HF);
 }
 
 void CoopVec_store_0(float this_0[8], int byteOffset16ByteAligned_0)
@@ -101,11 +109,13 @@ bool CoopVec_before_0(int this_1[8], int other_0[8], bool same_0)
         {
             break;
         }
-        if(this_1[i_1] < other_0[i_1])
+        int _S11 = this_1[i_1];
+        int _S12 = other_0[i_1];
+        if(_S11 < _S12)
         {
             return true;
         }
-        if(this_1[i_1] > other_0[i_1])
+        if(_S11 > _S12)
         {
             return false;
         }
@@ -122,94 +132,95 @@ float[8] CoopVec_x24init_1(Tuple_1 args_1)
 layout(local_size_x = 8, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
-    float _S3 = uintBitsToFloat(weights_0._data[8U]);
-    float _S4 = uintBitsToFloat(weights_0._data[9U]);
-    float _S5 = uintBitsToFloat(weights_0._data[10U]);
-    float _S6 = uintBitsToFloat(weights_0._data[11U]);
-    float _S7 = uintBitsToFloat(weights_0._data[12U]);
-    float _S8 = uintBitsToFloat(weights_0._data[13U]);
-    float _S9 = uintBitsToFloat(weights_0._data[14U]);
-    float _S10 = uintBitsToFloat(weights_0._data[15U]);
+    float _S13 = uintBitsToFloat(weights_0._data[8U]);
+    float _S14 = uintBitsToFloat(weights_0._data[9U]);
+    float _S15 = uintBitsToFloat(weights_0._data[10U]);
+    float _S16 = uintBitsToFloat(weights_0._data[11U]);
+    float _S17 = uintBitsToFloat(weights_0._data[12U]);
+    float _S18 = uintBitsToFloat(weights_0._data[13U]);
+    float _S19 = uintBitsToFloat(weights_0._data[14U]);
+    float _S20 = uintBitsToFloat(weights_0._data[15U]);
     Layer_0 layer_1;
-    float _S11[8] = activate_0(float[8](_S3, _S4, _S5, _S6, _S7, _S8, _S9, _S10));
-    layer_1.scale_0 = float[8](_S11[0U] / 2.0 - _S3, _S11[1U] / 2.0 - _S4, _S11[2U] / 2.0 - _S5, _S11[3U] / 2.0 - _S6, _S11[4U] / 2.0 - _S7, _S11[5U] / 2.0 - _S8, _S11[6U] / 2.0 - _S9, _S11[7U] / 2.0 - _S10);
+    float _S21[8] = activate_0(float[8](_S13, _S14, _S15, _S16, _S17, _S18, _S19, _S20));
+    layer_1.scale_0 = float[8](_S21[0U] / 2.0 - _S13, _S21[1U] / 2.0 - _S14, _S21[2U] / 2.0 - _S15, _S21[3U] / 2.0 - _S16, _S21[4U] / 2.0 - _S17, _S21[5U] / 2.0 - _S18, _S21[6U] / 2.0 - _S19, _S21[7U] / 2.0 - _S20);
     layer_1.small_0 = CoopVec_x24init_0(Tuple_0(1.0HF, 2.0HF, 3.0HF, 4.0HF, 5.0HF, float16_t(gl_GlobalInvocationID.x)));
-    change_0(layer_1, gl_GlobalInvocationID.x & 7U);
-    float _S12[8] = layer_1.scale_0;
-    bytes_0._data[16U] = floatBitsToUint(_S12[0U]);
-    bytes_0._data[17U] = floatBitsToUint(_S12[1U]);
-    bytes_0._data[18U] = floatBitsToUint(_S12[2U]);
-    bytes_0._data[19U] = floatBitsToUint(_S12[3U]);
-    bytes_0._data[20U] = floatBitsToUint(_S12[4U]);
-    bytes_0._data[21U] = floatBitsToUint(_S12[5U]);
-    bytes_0._data[22U] = floatBitsToUint(_S12[6U]);
-    bytes_0._data[23U] = floatBitsToUint(_S12[7U]);
-    float16_t _S13[6] = layer_1.small_0;
-    float16_t _S14 = _S13[0U];
-    bytes_1._data[64U] = _S14;
-    float16_t _S15 = _S13[1U];
-    bytes_1._data[65U] = _S15;
-    float16_t _S16 = _S13[2U];
-    bytes_1._data[66U] = _S16;
-    float16_t _S17 = _S13[3U];
-    bytes_1._data[67U] = _S17;
-    float16_t _S18 = _S13[4U];
-    bytes_1._data[68U] = _S18;
-    float16_t _S19 = _S13[5U];
-    bytes_1._data[69U] = _S19;
-    float _S20 = -_S4;
-    float _S21 = -_S5;
-    float _S22 = -_S6;
-    float _S23 = -_S7;
-    float _S24 = -_S8;
-    float _S25 = -_S9;
-    float _S26 = -_S10;
-    seen_0._data[0U] = floatBitsToUint(-_S3);
-    seen_0._data[1U] = floatBitsToUint(_S20);
-    seen_0._data[2U] = floatBitsToUint(_S21);
-    seen_0._data[3U] = floatBitsToUint(_S22);
-    seen_0._data[4U] = floatBitsToUint(_S23);
-    seen_0._data[5U] = floatBitsToUint(_S24);
-    seen_0._data[6U] = floatBitsToUint(_S25);
-    seen_0._data[7U] = floatBitsToUint(_S26);
-    CoopVec_store_0(float[8](exp(_S3), exp(_S4), exp(_S5), exp(_S6), exp(_S7), exp(_S8), exp(_S9), exp(_S10)), 16);
-    int _S27 = int(_S3);
-    int _S28 = int(_S4);
-    int _S29 = int(_S5);
-    int _S30 = int(_S6);
-    int _S31 = int(_S7);
-    int _S32 = int(_S8);
-    int _S33 = int(_S9);
-    int _S34 = int(_S10);
-    int whole_0[8] = int[8](_S27, _S28, _S29, _S30, _S31, _S32, _S33, _S34);
-    int _S35 = _S28 - 3 * (_S28 / 3);
-    int _S36 = _S29 - 3 * (_S29 / 3);
-    int _S37 = _S30 - 3 * (_S30 / 3);
-    int _S38 = _S31 - 3 * (_S31 / 3);
-    int _S39 = _S32 - 3 * (_S32 / 3);
-    int _S40 = _S33 - 3 * (_S33 / 3);
-    int _S41 = _S34 - 3 * (_S34 / 3);
-    bytes_0._data[64U] = uint(_S27 - 3 * (_S27 / 3));
-    bytes_0._data[65U] = uint(_S35);
-    bytes_0._data[66U] = uint(_S36);
-    bytes_0._data[67U] = uint(_S37);
-    bytes_0._data[68U] = uint(_S38);
-    bytes_0._data[69U] = uint(_S39);
-    bytes_0._data[70U] = uint(_S40);
-    bytes_0._data[71U] = uint(_S41);
-    float _S43;
-    if(CoopVec_before_0(whole_0, _S42, false))
+    uint _S22 = gl_GlobalInvocationID.x & 7U;
+    change_0(layer_1, _S22);
+    float _S23[8] = layer_1.scale_0;
+    bytes_0._data[16U] = floatBitsToUint(_S23[0U]);
+    bytes_0._data[17U] = floatBitsToUint(_S23[1U]);
+    bytes_0._data[18U] = floatBitsToUint(_S23[2U]);
+    bytes_0._data[19U] = floatBitsToUint(_S23[3U]);
+    bytes_0._data[20U] = floatBitsToUint(_S23[4U]);
+    bytes_0._data[21U] = floatBitsToUint(_S23[5U]);
+    bytes_0._data[22U] = floatBitsToUint(_S23[6U]);
+    bytes_0._data[23U] = floatBitsToUint(_S23[7U]);
+    float16_t _S24[6] = layer_1.small_0;
+    float16_t _S25 = _S24[0U];
+    bytes_1._data[64U] = _S25;
+    float16_t _S26 = _S24[1U];
+    bytes_1._data[65U] = _S26;
+    float16_t _S27 = _S24[2U];
+    bytes_1._data[66U] = _S27;
+    float16_t _S28 = _S24[3U];
+    bytes_1._data[67U] = _S28;
+    float16_t _S29 = _S24[4U];
+    bytes_1._data[68U] = _S29;
+    float16_t _S30 = _S24[5U];
+    bytes_1._data[69U] = _S30;
+    float _S31 = -_S14;
+    float _S32 = -_S15;
+    float _S33 = -_S16;
+    float _S34 = -_S17;
+    float _S35 = -_S18;
+    float _S36 = -_S19;
+    float _S37 = -_S20;
+    seen_0._data[0U] = floatBitsToUint(-_S13);
+    seen_0._data[1U] = floatBitsToUint(_S31);
+    seen_0._data[2U] = floatBitsToUint(_S32);
+    seen_0._data[3U] = floatBitsToUint(_S33);
+    seen_0._data[4U] = floatBitsToUint(_S34);
+    seen_0._data[5U] = floatBitsToUint(_S35);
+    seen_0._data[6U] = floatBitsToUint(_S36);
+    seen_0._data[7U] = floatBitsToUint(_S37);
+    CoopVec_store_0(float[8](exp(_S13), exp(_S14), exp(_S15), exp(_S16), exp(_S17), exp(_S18), exp(_S19), exp(_S20)), 16);
+    int _S38 = int(_S13);
+    int _S39 = int(_S14);
+    int _S40 = int(_S15);
+    int _S41 = int(_S16);
+    int _S42 = int(_S17);
+    int _S43 = int(_S18);
+    int _S44 = int(_S19);
+    int _S45 = int(_S20);
+    int whole_0[8] = int[8](_S38, _S39, _S40, _S41, _S42, _S43, _S44, _S45);
+    int _S46 = _S39 - 3 * (_S39 / 3);
+    int _S47 = _S40 - 3 * (_S40 / 3);
+    int _S48 = _S41 - 3 * (_S41 / 3);
+    int _S49 = _S42 - 3 * (_S42 / 3);
+    int _S50 = _S43 - 3 * (_S43 / 3);
+    int _S51 = _S44 - 3 * (_S44 / 3);
+    int _S52 = _S45 - 3 * (_S45 / 3);
+    bytes_0._data[64U] = uint(_S38 - 3 * (_S38 / 3));
+    bytes_0._data[65U] = uint(_S46);
+    bytes_0._data[66U] = uint(_S47);
+    bytes_0._data[67U] = uint(_S48);
+    bytes_0._data[68U] = uint(_S49);
+    bytes_0._data[69U] = uint(_S50);
+    bytes_0._data[70U] = uint(_S51);
+    bytes_0._data[71U] = uint(_S52);
+    float _S54;
+    if(CoopVec_before_0(whole_0, _S53, false))
     {
-        _S43 = layer_1.scale_0[gl_GlobalInvocationID.x & 7U];
+        _S54 = layer_1.scale_0[_S22];
     }
     else
     {
-        _S43 = float(layer_1.small_0[2]);
+        _S54 = float(layer_1.small_0[2]);
     }
-    list_0._data[0] = _S43;
+    list_0._data[0] = _S54;
     if(gl_GlobalInvocationID.x == 0U)
     {
-        float this_2[8] = float[8](tanh(_S3), tanh(_S4), tanh(_S5), tanh(_S6), tanh(_S7), tanh(_S8), tanh(_S9), tanh(_S10));
+        float this_2[8] = float[8](tanh(_S13), tanh(_S14), tanh(_S15), tanh(_S16), tanh(_S17), tanh(_S18), tanh(_S19), tanh(_S20));
         int i_2 = 0;
         for(;;)
         {
@@ -235,5 +246,5 @@ void main()
     }
     list_0._data[1] = result_0[3];
     float table_0[8] = CoopVec_x24init_1(Tuple_1(1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0));
-    list_0._data[2] = table_0[gl_GlobalInvocationID.x & 7U];
+    list_0._data[2] = table_0[_S22];
 }

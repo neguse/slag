@@ -13,7 +13,7 @@ struct Point_natural_0
 struct Roots_0
 {
     Point_natural_0 device* points_0;
-    float4 device* colors_0;
+    packed_float4 device* colors_0;
 };
 
 float weight_0(Point_natural_0 device* from_0)
@@ -34,7 +34,7 @@ float weight_0(Point_natural_0 device* from_0)
     _S6->turn_0[0U] = _S3;
     _S6->turn_0[1U] = _S4;
     _S6->turn_0[2U] = _S5;
-    float4 color_0 = *roots_0->colors_0;
+    float4 color_0 = float4(*roots_0->colors_0);
     *(roots_0->colors_0 + int(1)) = color_0;
     *roots_0->colors_0 = color_0.wzyx;
 }

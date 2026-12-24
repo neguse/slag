@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 85
+; Bound: 81
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -137,14 +137,10 @@
          %74 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
                OpCooperativeVectorOuterProductAccumulateNV %74 %int_64 %sum %sum %int_3 %int_1 %uint_0
                OpCooperativeVectorOuterProductAccumulateNV %gradients %int_64 %input %input %int_3 %int_0 %uint_0
-         %79 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_float %data %int_2
-         %80 = OpLoad %_ptr_PhysicalStorageBuffer_float %79
-         %81 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %80
-         %82 = OpBitcast %_ptr_PhysicalStorageBuffer_float %81
-         %83 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %82
-               OpCooperativeVectorReduceSumAccumulateNV %83 %int_0 %sum
-         %84 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
-               OpCooperativeVectorReduceSumAccumulateNV %84 %int_256 %sum
+         %79 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %65
+               OpCooperativeVectorReduceSumAccumulateNV %79 %int_0 %sum
+         %80 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
+               OpCooperativeVectorReduceSumAccumulateNV %80 %int_256 %sum
                OpCooperativeVectorReduceSumAccumulateNV %gradients %int_256 %input
                OpReturn
                OpFunctionEnd

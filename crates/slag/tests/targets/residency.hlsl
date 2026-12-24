@@ -22,16 +22,17 @@ float4 shade(float2 uv_0 : UV, float4 p_0 : SV_Position) : SV_Target
     float _S5 = depths_0.SampleCmpLevelZero(c_0, uv_0, 0.5f, (int2)int(0), _S4);
     codes_0[2L] = _S4;
     float4 sum_2 = sum_1 + _S5;
-    uint _S6;
-    float4 _S7 = colors_0.Load(int3(int2(p_0.xy), int(0)), (int2)1L, _S6);
-    codes_0[3L] = _S6;
-    float4 sum_3 = sum_2 + _S7;
-    float2 _S8 = sum_3.xy;
-    uint _S9;
-    float2 _S10 = samples_0.Load(int2(p_0.xy), 1L, (int2)1L, _S9);
-    codes_0[4L] = _S9;
+    int2 _S6 = int2(p_0.xy);
+    uint _S7;
+    float4 _S8 = colors_0.Load(int3(_S6, int(0)), (int2)1L, _S7);
+    codes_0[3L] = _S7;
+    float4 sum_3 = sum_2 + _S8;
+    float2 _S9 = sum_3.xy;
+    uint _S10;
+    float2 _S11 = samples_0.Load(_S6, 1L, (int2)1L, _S10);
+    codes_0[4L] = _S10;
     float4 sum_4 = sum_3;
-    sum_4.xy = _S8 + _S10;
+    sum_4.xy = _S9 + _S11;
     bool all_0 = true;
     int i_0 = int(0);
     for(;;)

@@ -85,11 +85,13 @@ bool linalg_CoopMat_lessThan_0(dx::linalg::Matrix<dx::linalg::ComponentType::F32
         {
             break;
         }
-        if(this_3.Get(i_4) < other_2.Get(i_4))
+        float _S1 = this_3.Get(i_4);
+        float _S2 = other_2.Get(i_4);
+        if(_S1 < _S2)
         {
             return true;
         }
-        if(this_3.Get(i_4) > other_2.Get(i_4))
+        if(_S1 > _S2)
         {
             return false;
         }
@@ -117,15 +119,15 @@ void run(uint3 id_0 : SV_GroupThreadID)
     }
     dx::linalg::Matrix<dx::linalg::ComponentType::F32, 4, 16, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::ThreadGroup> m_2 = linalg_CoopMat_neg_0(linalg_CoopMat_add_0(x2A_0(m_0, 2.0f), linalg_CoopMat_div_0(m_0, dx::linalg::Matrix<dx::linalg::ComponentType::F32, 4, 16, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::ThreadGroup>::Splat(4.0f))));
     m_2.Cast<dx::linalg::ComponentType::F16, dx::linalg::MatrixUse::Accumulator>().Store(numbers_0, 512U, 32U, dx::linalg::MatrixLayout::RowMajor);
-    uint _S1 = id_0.x;
-    uint _S2;
+    uint _S3 = id_0.x;
+    uint _S4;
     if(linalg_CoopMat_lessThan_0(m_2, dx::linalg::Matrix<dx::linalg::ComponentType::F32, 4, 16, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::ThreadGroup>::Splat(1.0f)))
     {
-        _S2 = dx::linalg::Matrix<dx::linalg::ComponentType::F32, 4, 16, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::ThreadGroup>::Splat(0.0f).Length();
+        _S4 = dx::linalg::Matrix<dx::linalg::ComponentType::F32, 4, 16, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::ThreadGroup>::Splat(0.0f).Length();
     }
     else
     {
-        _S2 = 4U;
+        _S4 = 4U;
     }
-    found_0[_S1] = _S2;
+    found_0[_S3] = _S4;
 }

@@ -29,6 +29,6 @@ void device* pick_0(void device* a_0, void device* b_0, bool is_first_0)
 {
     void device* all_0 = ((void device*)Params_0->second_0);
     result_0[int(0)] = *((float device*)pick_0(Params_0->first_0, all_0, Params_0->choice_0 == 0U));
-    result_0[int(1)] = (*((array<float4, int(4)> device*)all_0))[int(1)].y;
+    result_0[int(1)] = float4((*((array<packed_float4, int(4)> device*)all_0))[int(1)]).y;
     result_0[int(2)] = *(((float device*)Params_0->last_0) + Params_0->choice_0);
 }

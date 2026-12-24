@@ -95,13 +95,14 @@ void computeMain(uint3 id_0 : SV_DispatchThreadID)
     uint id_1 = id_0.x;
     BindlessAddress_0 address_0 = BindlessAddress_x24init_0(globalParams_0.numbers_0);
     float value_1 = InlineVector_linearTransform_1(InlineVector_x24init_0(float(id_1)), address_0, BindlessAddress_getOffset_0(address_0, 2L)).data_1[int(0)];
-    RWStructuredBuffer<float> _S9 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
-    float found_0 = _S9[address_0.baseIndex_0 + id_1];
+    uint _S9 = address_0.baseIndex_0 + id_1;
+    RWStructuredBuffer<float> _S10 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
+    float found_0 = _S10[_S9];
     for(;;)
     {
-        RWStructuredBuffer<float> _S10 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
+        RWStructuredBuffer<float> _S11 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
         float found_1;
-        InterlockedCompareExchangeFloatBitwise(_S10[address_0.baseIndex_0 + id_1], found_0, found_0 + value_1, found_1);
+        InterlockedCompareExchangeFloatBitwise(_S11[_S9], found_0, found_0 + value_1, found_1);
         if(!(asuint(found_1) != asuint(found_0)))
         {
             break;

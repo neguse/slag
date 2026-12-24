@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 118
+; Bound: 116
 ; Schema: 0
                OpCapability Shader
                OpCapability SparseResidency
@@ -78,14 +78,14 @@
       %int_2 = OpConstant %int 2
          %68 = OpConstantComposite %v2int %int_1 %int_1
       %int_3 = OpConstant %int 3
-         %80 = OpTypeImage %float 2D 2 0 1 1 Unknown
-%_ptr_UniformConstant_80 = OpTypePointer UniformConstant %80
-    %samples = OpVariable %_ptr_UniformConstant_80 UniformConstant
+         %78 = OpTypeImage %float 2D 2 0 1 1 Unknown
+%_ptr_UniformConstant_78 = OpTypePointer UniformConstant %78
+    %samples = OpVariable %_ptr_UniformConstant_78 UniformConstant
       %int_4 = OpConstant %int 4
        %bool = OpTypeBool
        %true = OpConstantTrue %bool
       %false = OpConstantFalse %bool
-        %112 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+        %110 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
      %v4bool = OpTypeVector %bool 4
 %_ptr_Output_v4float = OpTypePointer Output %v4float
 %entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
@@ -133,46 +133,44 @@
                OpStore %75 %72
       %sum_2 = OpFAdd %v4float %sum_1 %73
          %77 = OpVectorShuffle %v2float %sum_2 %sum_2 0 1
-         %78 = OpVectorShuffle %v2float %p %p 0 1
-         %79 = OpConvertFToS %v2int %78
-         %83 = OpLoad %80 %samples
-         %84 = OpIAdd %v2int %79 %68
-         %85 = OpImageSparseFetch %_struct_35 %83 %84 Sample %int_1
-         %86 = OpCompositeExtract %int %85 0
-         %87 = OpBitcast %uint %86
-         %88 = OpCompositeExtract %v4float %85 1
-         %89 = OpVectorShuffle %v2float %88 %88 0 1
-         %91 = OpAccessChain %_ptr_Function_uint %codes %int_4
-               OpStore %91 %87
-         %92 = OpFAdd %v2float %77 %89
-      %sum_3 = OpVectorShuffle %v4float %sum_2 %92 4 5 2 3
+         %81 = OpLoad %78 %samples
+         %82 = OpIAdd %v2int %67 %68
+         %83 = OpImageSparseFetch %_struct_35 %81 %82 Sample %int_1
+         %84 = OpCompositeExtract %int %83 0
+         %85 = OpBitcast %uint %84
+         %86 = OpCompositeExtract %v4float %83 1
+         %87 = OpVectorShuffle %v2float %86 %86 0 1
+         %89 = OpAccessChain %_ptr_Function_uint %codes %int_4
+               OpStore %89 %85
+         %90 = OpFAdd %v2float %77 %87
+      %sum_3 = OpVectorShuffle %v4float %sum_2 %90 4 5 2 3
+               OpBranch %94
+         %94 = OpLabel
+         %97 = OpPhi %bool %true %4 %all %96
+         %98 = OpPhi %int %int_0 %4 %i %96
+               OpLoopMerge %95 %96 None
+               OpBranch %99
+         %99 = OpLabel
+        %100 = OpSLessThan %bool %98 %int_5
+               OpSelectionMerge %101 None
+               OpBranchConditional %100 %101 %95
+        %101 = OpLabel
+               OpSelectionMerge %102 None
+               OpBranchConditional %97 %104 %102
+        %104 = OpLabel
+        %105 = OpAccessChain %_ptr_Function_uint %codes %98
+        %106 = OpLoad %uint %105
+        %107 = OpImageSparseTexelsResident %bool %106
+               OpBranch %102
+        %102 = OpLabel
+        %all = OpPhi %bool %false %101 %107 %104
                OpBranch %96
          %96 = OpLabel
-         %99 = OpPhi %bool %true %4 %all %98
-        %100 = OpPhi %int %int_0 %4 %i %98
-               OpLoopMerge %97 %98 None
-               OpBranch %101
-        %101 = OpLabel
-        %102 = OpSLessThan %bool %100 %int_5
-               OpSelectionMerge %103 None
-               OpBranchConditional %102 %103 %97
-        %103 = OpLabel
-               OpSelectionMerge %104 None
-               OpBranchConditional %99 %106 %104
-        %106 = OpLabel
-        %107 = OpAccessChain %_ptr_Function_uint %codes %100
-        %108 = OpLoad %uint %107
-        %109 = OpImageSparseTexelsResident %bool %108
-               OpBranch %104
-        %104 = OpLabel
-        %all = OpPhi %bool %false %103 %109 %106
-               OpBranch %98
-         %98 = OpLabel
-          %i = OpIAdd %int %100 %int_1
-               OpBranch %96
-         %97 = OpLabel
-        %114 = OpCompositeConstruct %v4bool %99 %99 %99 %99
-        %115 = OpSelect %v4float %114 %sum_3 %112
-               OpStore %entryPointParam_shade %115
+          %i = OpIAdd %int %98 %int_1
+               OpBranch %94
+         %95 = OpLabel
+        %112 = OpCompositeConstruct %v4bool %97 %97 %97 %97
+        %113 = OpSelect %v4float %112 %sum_3 %110
+               OpStore %entryPointParam_shade %113
                OpReturn
                OpFunctionEnd

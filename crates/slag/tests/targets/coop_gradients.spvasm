@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 206
+; Bound: 198
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -128,14 +128,14 @@
      %uint_3 = OpConstant %uint 3
 %half_0x1pn1 = OpConstant %half 0x1p-1
 %half_0x1p_0 = OpConstant %half 0x1p+0
-        %168 = OpTypeFunction %void %_ptr_Function_DiffPair_CoopVec %10 %half
-        %181 = OpTypeFunction %void
+        %164 = OpTypeFunction %void %_ptr_Function_DiffPair_CoopVec %10 %half
+        %177 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
      %int_16 = OpConstant %int 16
     %int_256 = OpConstant %int 256
-      %int_8 = OpConstant %int 8
+    %int_264 = OpConstant %int 264
       %layer = OpFunction %10 None %13
           %l = OpFunctionParameter %Layer
       %input = OpFunctionParameter %10
@@ -203,7 +203,7 @@
 %resultGradient = OpFunctionParameter %half
          %99 = OpLabel
         %122 = OpVariable %_ptr_Function_DiffPair_CoopVec Function
-        %162 = OpVariable %_ptr_Function_DiffPair_CoopVec Function
+        %158 = OpVariable %_ptr_Function_DiffPair_CoopVec Function
         %100 = OpCompositeConstruct %10 %half_0x0p_0 %half_0x0p_0 %half_0x0p_0 %resultGradient
         %101 = OpCompositeConstruct %10 %half_0x0p_0 %half_0x0p_0 %resultGradient %half_0x0p_0
         %102 = OpFAdd %10 %100 %101
@@ -243,68 +243,60 @@
         %141 = OpSelect %half %132 %half_0x0p_0 %half_0x1pn1
         %142 = OpSelect %half %135 %half_0x0p_0 %half_0x1pn1
         %143 = OpSelect %half %138 %half_0x0p_0 %half_0x1pn1
-        %144 = OpCompositeExtract %half %127 0
-        %145 = OpFOrdGreaterThan %bool %144 %half_0x0p_0
-        %146 = OpCompositeExtract %half %127 1
-        %147 = OpFOrdGreaterThan %bool %146 %half_0x0p_0
-        %148 = OpCompositeExtract %half %127 2
-        %149 = OpFOrdGreaterThan %bool %148 %half_0x0p_0
-        %150 = OpCompositeExtract %half %127 3
-        %151 = OpFOrdGreaterThan %bool %150 %half_0x0p_0
-        %153 = OpSelect %half %145 %half_0x1p_0 %140
-        %154 = OpSelect %half %147 %half_0x1p_0 %141
-        %155 = OpSelect %half %149 %half_0x1p_0 %142
-        %156 = OpSelect %half %151 %half_0x1p_0 %143
-        %157 = OpCompositeConstruct %10 %153 %154 %155 %156
-        %158 = OpFMul %10 %157 %125
-        %159 = OpAccessChain %_ptr_Function_10 %context_0 %int_3
-        %160 = OpLoad %10 %159
-        %161 = OpCompositeConstruct %DiffPair_CoopVec %160 %114
-               OpStore %162 %161
-        %163 = OpFunctionCall %void %layer_back %44 %162 %158
-        %164 = OpAccessChain %_ptr_Function_10 %162 %int_1
-        %165 = OpLoad %10 %164
-        %166 = OpLoad %10 %input_2
-        %167 = OpFAdd %10 %166 %165
-               OpStore %input_2 %167
+        %144 = OpFOrdGreaterThan %bool %128 %half_0x0p_0
+        %145 = OpFOrdGreaterThan %bool %131 %half_0x0p_0
+        %146 = OpFOrdGreaterThan %bool %134 %half_0x0p_0
+        %147 = OpFOrdGreaterThan %bool %137 %half_0x0p_0
+        %149 = OpSelect %half %144 %half_0x1p_0 %140
+        %150 = OpSelect %half %145 %half_0x1p_0 %141
+        %151 = OpSelect %half %146 %half_0x1p_0 %142
+        %152 = OpSelect %half %147 %half_0x1p_0 %143
+        %153 = OpCompositeConstruct %10 %149 %150 %151 %152
+        %154 = OpFMul %10 %153 %125
+        %155 = OpAccessChain %_ptr_Function_10 %context_0 %int_3
+        %156 = OpLoad %10 %155
+        %157 = OpCompositeConstruct %DiffPair_CoopVec %156 %114
+               OpStore %158 %157
+        %159 = OpFunctionCall %void %layer_back %44 %158 %154
+        %160 = OpAccessChain %_ptr_Function_10 %158 %int_1
+        %161 = OpLoad %10 %160
+        %162 = OpLoad %10 %input_2
+        %163 = OpFAdd %10 %162 %161
+               OpStore %input_2 %163
                OpReturn
                OpFunctionEnd
- %s_bwd_loss = OpFunction %void None %168
+ %s_bwd_loss = OpFunction %void None %164
     %input_3 = OpFunctionParameter %_ptr_Function_DiffPair_CoopVec
    %wanted_0 = OpFunctionParameter %10
 %resultGradient_0 = OpFunctionParameter %half
-        %172 = OpLabel
-        %173 = OpVariable %_ptr_Function_s_bwdCallableCtx_0 Function
-        %174 = OpVariable %_ptr_Function_10 Function
-        %175 = OpLoad %DiffPair_CoopVec %input_3
-        %176 = OpCompositeExtract %10 %175 0
-               OpStore %174 %114
-        %177 = OpFunctionCall %half %s_apply_loss %176 %wanted_0 %173
-        %178 = OpFunctionCall %void %s_bwdProp_loss %173 %174 %resultGradient_0
-        %179 = OpLoad %10 %174
-        %180 = OpAccessChain %_ptr_Function_10 %input_3 %int_1
-               OpStore %180 %179
+        %168 = OpLabel
+        %169 = OpVariable %_ptr_Function_s_bwdCallableCtx_0 Function
+        %170 = OpVariable %_ptr_Function_10 Function
+        %171 = OpLoad %DiffPair_CoopVec %input_3
+        %172 = OpCompositeExtract %10 %171 0
+               OpStore %170 %114
+        %173 = OpFunctionCall %half %s_apply_loss %172 %wanted_0 %169
+        %174 = OpFunctionCall %void %s_bwdProp_loss %169 %170 %resultGradient_0
+        %175 = OpLoad %10 %170
+        %176 = OpAccessChain %_ptr_Function_10 %input_3 %int_1
+               OpStore %176 %175
                OpReturn
                OpFunctionEnd
-        %run = OpFunction %void None %181
-        %182 = OpLabel
+        %run = OpFunction %void None %177
+        %178 = OpLabel
        %pair = OpVariable %_ptr_Function_DiffPair_CoopVec Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-        %187 = OpCompositeExtract %uint %id 0
-        %188 = OpBitcast %int %187
-        %190 = OpIMul %int %188 %int_16
-        %192 = OpIAdd %int %int_256 %190
+        %183 = OpCompositeExtract %uint %id 0
+        %184 = OpBitcast %int %183
+        %186 = OpIMul %int %184 %int_16
+        %188 = OpIAdd %int %int_256 %186
+        %189 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
+    %input_4 = OpCooperativeVectorLoadNV %10 %189 %188 NonPrivatePointer
+        %192 = OpIAdd %int %186 %int_264
         %193 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
-    %input_4 = OpCooperativeVectorLoadNV %10 %193 %192 NonPrivatePointer
-        %195 = OpCompositeExtract %uint %id 0
-        %196 = OpBitcast %int %195
-        %197 = OpIMul %int %196 %int_16
-        %198 = OpIAdd %int %int_256 %197
-        %200 = OpIAdd %int %198 %int_8
-        %201 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
-   %wanted_1 = OpCooperativeVectorLoadNV %10 %201 %200 NonPrivatePointer
-        %203 = OpCompositeConstruct %DiffPair_CoopVec %input_4 %114
-               OpStore %pair %203
-        %205 = OpFunctionCall %void %s_bwd_loss %pair %wanted_1 %half_0x1p_0
+   %wanted_1 = OpCooperativeVectorLoadNV %10 %193 %192 NonPrivatePointer
+        %195 = OpCompositeConstruct %DiffPair_CoopVec %input_4 %114
+               OpStore %pair %195
+        %197 = OpFunctionCall %void %s_bwd_loss %pair %wanted_1 %half_0x1p_0
                OpReturn
                OpFunctionEnd

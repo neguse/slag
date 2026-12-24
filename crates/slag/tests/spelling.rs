@@ -120,7 +120,7 @@ fn mixed_operators_have_parentheses() {
 {
     uint a = o[0], b = o[1], c = o[2];
     o[3] = a & b | c;
-    o[5] = a + b < c ? 1 : 2;
+    o[5] = b + c < a ? 1 : 2;
     o[6] = a + b + c * 2;
     o[7] = a | b | c;
 }";
@@ -130,7 +130,7 @@ fn mixed_operators_have_parentheses() {
             &code(source, Stage::Compute, lang),
             &[
                 "(a_0 & b_0) | c_0",
-                "(a_0 + b_0) < c_0",
+                "(b_0 + c_0) < a_0",
                 &format!("a_0 + b_0 + c_0 * {two};"),
                 "a_0 | b_0 | c_0",
             ],

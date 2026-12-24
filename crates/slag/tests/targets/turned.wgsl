@@ -50,12 +50,11 @@ fn turn(_S1 : vertexInput_0, @builtin(vertex_index) id_0 : u32) -> Shown_0
 {
     var rows_0 : mat3x2<f32> = mat3x2<f32>(_S1.rows_0_0, _S1.rows_1_0, _S1.rows_2_0);
     var _S2 : mat3x2<f32> = rows_0;
-    var v_0 : mat2x3<f32> = mat2x3<f32>(_S1.columns_0_0, _S1.columns_1_0);
-    var columns_0 : mat3x2<f32> = transpose(v_0);
-    var v_1 : mat2x3<f32> = transpose(rows_0);
-    var _S3 : mat3x2<f32> = transpose(v_0);
-    var _S4 : mat2x3<f32> = transpose(rows_0);
-    var _S5 : Shown_0 = Shown_0(vec4<f32>(_S2[id_0 % u32(3)], columns_0[i32(1)]), v_1[u32(0)], v_1[u32(1)], _S3[u32(0)], _S3[u32(1)], _S3[u32(2)], _S1.columns_0_0, _S1.columns_1_0, _S4[u32(0)], _S4[u32(1)], vec2<i32>(i32(1), i32(2)), vec2<i32>(i32(3), i32(4)), vec2<i32>(i32(5), i32(6)));
+    var columns_0 : mat3x2<f32> = transpose(mat2x3<f32>(_S1.columns_0_0, _S1.columns_1_0));
+    var v_0 : mat2x3<f32> = transpose(rows_0);
+    var _S3 : vec3<f32> = v_0[u32(0)];
+    var _S4 : vec3<f32> = v_0[u32(1)];
+    var _S5 : Shown_0 = Shown_0(vec4<f32>(_S2[id_0 % u32(3)], columns_0[i32(1)]), _S3, _S4, columns_0[u32(0)], columns_0[u32(1)], columns_0[u32(2)], _S1.columns_0_0, _S1.columns_1_0, _S3, _S4, vec2<i32>(i32(1), i32(2)), vec2<i32>(i32(3), i32(4)), vec2<i32>(i32(5), i32(6)));
     return _S5;
 }
 

@@ -21,7 +21,7 @@ struct GlobalParams_0
     uint layer_0;
 };
 
-[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> grass_0 [[texture(0)]], texture2d<float, access::sample> stone_0 [[texture(1)]], array<texture2d<float, access::sample>, int(4)> layers_0 [[texture(2)]], sampler near_0 [[sampler(0)]], sampler far_0 [[sampler(1)]], texture2d<float, access::sample> sky_texture_0 [[texture(6)]], sampler sky_sampler_0 [[sampler(2)]], texture2d<float, access::sample> ground_texture_0 [[texture(7)]], sampler ground_sampler_0 [[sampler(3)]], Item_0 constant* day_0 [[buffer(1)]], Item_0 constant* night_0 [[buffer(2)]], Item_natural_0 device* first_0 [[buffer(3)]], Item_natural_0 device* second_0 [[buffer(4)]], float4 device* colors_0 [[buffer(5)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
+[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> grass_0 [[texture(0)]], texture2d<float, access::sample> stone_0 [[texture(1)]], array<texture2d<float, access::sample>, int(4)> layers_0 [[texture(2)]], sampler near_0 [[sampler(0)]], sampler far_0 [[sampler(1)]], texture2d<float, access::sample> sky_texture_0 [[texture(6)]], sampler sky_sampler_0 [[sampler(2)]], texture2d<float, access::sample> ground_texture_0 [[texture(7)]], sampler ground_sampler_0 [[sampler(3)]], Item_0 constant* day_0 [[buffer(1)]], Item_0 constant* night_0 [[buffer(2)]], Item_natural_0 device* first_0 [[buffer(3)]], Item_natural_0 device* second_0 [[buffer(4)]], packed_float4 device* colors_0 [[buffer(5)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
 {
     bool _S2 = globalParams_0->kind_0 > int(2);
     float m_0 = _S2 ? 0.5f : 1.0f;

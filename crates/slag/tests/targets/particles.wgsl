@@ -61,19 +61,20 @@ fn pull_1(force_0 : Spring_0, position_4 : vec3<f32>) -> vec3<f32>
 @workgroup_size(16, 1, 1)
 fn step_main(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(local_invocation_index) index_0 : u32)
 {
-    if(index_0 == u32(0))
+    var _S2 : bool = index_0 == u32(0);
+    if(_S2)
     {
         atomicStore(&alive_0, u32(0));
     }
     workgroupBarrier();
     if(id_0.x < settings_0.count_0)
     {
-        var _S2 : u32 = id_0.x;
-        var p_0 : vec3<f32> = before_0[_S2].position_0;
-        var p_1 : u32 = before_0[_S2].flags_0;
-        var p_2 : vec3<f32> = before_0[_S2].velocity_0 + (pull_0(p_0) + pull_1(Spring_0(settings_0.spring_0.center_0, settings_0.spring_0.stiffness_0), p_0)) * vec3<f32>(settings_0.step_0);
+        var _S3 : u32 = id_0.x;
+        var p_0 : vec3<f32> = before_0[_S3].position_0;
+        var p_1 : u32 = before_0[_S3].flags_0;
+        var p_2 : vec3<f32> = before_0[_S3].velocity_0 + (pull_0(p_0) + pull_1(Spring_0(settings_0.spring_0.center_0, settings_0.spring_0.stiffness_0), p_0)) * vec3<f32>(settings_0.step_0);
         var p_3 : vec3<f32> = p_0 + p_2 * vec3<f32>(settings_0.step_0);
-        var p_4 : f32 = before_0[_S2].age_0 + settings_0.step_0;
+        var p_4 : f32 = before_0[_S3].age_0 + settings_0.step_0;
         var p_5 : f32;
         var p_6 : vec3<f32>;
         var p_7 : u32;
@@ -98,21 +99,21 @@ fn step_main(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(local_inv
                 p_7 = p_1;
             }
         }
-        var _S3 : u32 = id_0.x;
-        after_0[_S3].position_0 = p_3;
-        after_0[_S3].age_0 = p_5;
-        after_0[_S3].velocity_0 = p_6;
-        after_0[_S3].flags_0 = p_7;
+        var _S4 : u32 = id_0.x;
+        after_0[_S4].position_0 = p_3;
+        after_0[_S4].age_0 = p_5;
+        after_0[_S4].velocity_0 = p_6;
+        after_0[_S4].flags_0 = p_7;
         atomicAdd(&alive_0, u32(1));
     }
     workgroupBarrier();
-    if(index_0 == u32(0))
+    if(_S2)
     {
         var count_1 : u32 = atomicLoad(&alive_0);
         var earlier_0 : u32 = atomicAdd(&total_0[i32(0)], count_1);
-        var _S4 : vec3<u32> = vec3<u32>(earlier_0, count_1, bitcast<u32>(settings_0.step_0));
-        log_0[u32(4)] = _S4.x;
-        log_0[u32(5)] = _S4.y;
-        log_0[u32(6)] = _S4.z;
+        var _S5 : vec3<u32> = vec3<u32>(earlier_0, count_1, bitcast<u32>(settings_0.step_0));
+        log_0[u32(4)] = _S5.x;
+        log_0[u32(5)] = _S5.y;
+        log_0[u32(6)] = _S5.z;
     }
 }

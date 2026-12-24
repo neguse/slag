@@ -1,12 +1,12 @@
-struct Job_0
+struct Job_std430_0
 {
     at_0 : vec3<f32>,
     kind_0 : u32,
 };
 
-@binding(0) @group(0) var<storage, read> todo_0 : array<Job_0>;
+@binding(0) @group(0) var<storage, read> todo_0 : array<Job_std430_0>;
 
-@binding(1) @group(0) var<storage, read_write> later_0 : array<Job_0>;
+@binding(1) @group(0) var<storage, read_write> later_0 : array<Job_std430_0>;
 
 @binding(3) @group(0) var<storage, read_write> kinds_0 : array<u32>;
 

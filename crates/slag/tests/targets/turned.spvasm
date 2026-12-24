@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 113
+; Bound: 109
 ; Schema: 0
                OpCapability Shader
                OpCapability DrawParameters
@@ -120,15 +120,15 @@
 %_ptr_Output_v2int = OpTypePointer Output %v2int
 %entryPointParam_turn_counts_0 = OpVariable %_ptr_Output_v2int Output
       %int_2 = OpConstant %int 2
-         %75 = OpConstantComposite %v2int %int_1 %int_2
+         %71 = OpConstantComposite %v2int %int_1 %int_2
 %entryPointParam_turn_counts_1 = OpVariable %_ptr_Output_v2int Output
       %int_3 = OpConstant %int 3
       %int_4 = OpConstant %int 4
-         %79 = OpConstantComposite %v2int %int_3 %int_4
+         %75 = OpConstantComposite %v2int %int_3 %int_4
 %entryPointParam_turn_counts_2 = OpVariable %_ptr_Output_v2int Output
       %int_5 = OpConstant %int 5
       %int_6 = OpConstant %int 6
-         %83 = OpConstantComposite %v2int %int_5 %int_6
+         %79 = OpConstantComposite %v2int %int_5 %int_6
    %v_rows_1 = OpVariable %_ptr_Input_v3float Input
 %v_columns_0 = OpVariable %_ptr_Input_v2float Input
 %v_columns_1 = OpVariable %_ptr_Input_v2float Input
@@ -161,49 +161,45 @@
         %v_1 = OpTranspose %mat2v3float %rows
          %47 = OpCompositeExtract %v3float %v_1 0
          %49 = OpCompositeExtract %v3float %v_1 1
-         %50 = OpTranspose %mat3v2float %v
-         %51 = OpCompositeExtract %v2float %50 0
-         %52 = OpCompositeExtract %v2float %50 1
-         %54 = OpCompositeExtract %v2float %50 2
-         %55 = OpTranspose %mat2v3float %rows
-         %56 = OpCompositeExtract %v3float %55 0
-         %57 = OpCompositeExtract %v3float %55 1
+         %50 = OpCompositeExtract %v2float %columns 0
+         %51 = OpCompositeExtract %v2float %columns 1
+         %53 = OpCompositeExtract %v2float %columns 2
                OpStore %gl_Position %v_0
                OpStore %entryPointParam_turn_rows_0 %47
                OpStore %entryPointParam_turn_rows_1 %49
-               OpStore %entryPointParam_turn_columns_0 %51
-               OpStore %entryPointParam_turn_columns_1 %52
-               OpStore %entryPointParam_turn_columns_2 %54
+               OpStore %entryPointParam_turn_columns_0 %50
+               OpStore %entryPointParam_turn_columns_1 %51
+               OpStore %entryPointParam_turn_columns_2 %53
                OpStore %entryPointParam_turn_several_0_0 %22
                OpStore %entryPointParam_turn_several_0_1 %24
-               OpStore %entryPointParam_turn_several_1_0 %56
-               OpStore %entryPointParam_turn_several_1_1 %57
-               OpStore %entryPointParam_turn_counts_0 %75
-               OpStore %entryPointParam_turn_counts_1 %79
-               OpStore %entryPointParam_turn_counts_2 %83
+               OpStore %entryPointParam_turn_several_1_0 %47
+               OpStore %entryPointParam_turn_several_1_1 %49
+               OpStore %entryPointParam_turn_counts_0 %71
+               OpStore %entryPointParam_turn_counts_1 %75
+               OpStore %entryPointParam_turn_counts_2 %79
                OpReturn
                OpFunctionEnd
        %show = OpFunction %void None %4
-         %84 = OpLabel
-         %86 = OpLoad %v3float %v_rows_1
-         %88 = OpLoad %v2float %v_columns_0
-         %90 = OpLoad %v2float %v_columns_1
-         %92 = OpLoad %v2float %v_columns_2
-         %93 = OpCompositeConstruct %mat3v2float %88 %90 %92
-         %94 = OpTranspose %mat2v3float %93
-         %96 = OpLoad %v3float %v_several_1_0
-         %98 = OpLoad %v3float %v_several_1_1
-         %99 = OpCompositeConstruct %mat2v3float %96 %98
-        %100 = OpTranspose %mat3v2float %99
-        %103 = OpLoad %v2int %v_counts_2
-        %104 = OpVectorTimesMatrix %v2float %86 %94
-        %105 = OpCompositeExtract %v2float %100 2
-        %sum = OpFAdd %v2float %104 %105
-        %107 = OpCompositeExtract %v3float %94 1
-        %108 = OpCompositeExtract %float %107 2
-        %109 = OpCompositeExtract %int %103 1
-        %110 = OpConvertSToF %float %109
-        %111 = OpCompositeConstruct %v4float %sum %108 %110
-               OpStore %entryPointParam_show %111
+         %80 = OpLabel
+         %82 = OpLoad %v3float %v_rows_1
+         %84 = OpLoad %v2float %v_columns_0
+         %86 = OpLoad %v2float %v_columns_1
+         %88 = OpLoad %v2float %v_columns_2
+         %89 = OpCompositeConstruct %mat3v2float %84 %86 %88
+         %90 = OpTranspose %mat2v3float %89
+         %92 = OpLoad %v3float %v_several_1_0
+         %94 = OpLoad %v3float %v_several_1_1
+         %95 = OpCompositeConstruct %mat2v3float %92 %94
+         %96 = OpTranspose %mat3v2float %95
+         %99 = OpLoad %v2int %v_counts_2
+        %100 = OpVectorTimesMatrix %v2float %82 %90
+        %101 = OpCompositeExtract %v2float %96 2
+        %sum = OpFAdd %v2float %100 %101
+        %103 = OpCompositeExtract %v3float %90 1
+        %104 = OpCompositeExtract %float %103 2
+        %105 = OpCompositeExtract %int %99 1
+        %106 = OpConvertSToF %float %105
+        %107 = OpCompositeConstruct %v4float %sum %104 %106
+               OpStore %entryPointParam_show %107
                OpReturn
                OpFunctionEnd

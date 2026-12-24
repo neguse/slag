@@ -36,7 +36,7 @@ float4 shade_0(float m_0, float2 uv_0, texture2d<float, access::sample> grass_0,
     return sum_1;
 }
 
-[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> grass_0 [[texture(0)]], sampler near_0 [[sampler(0)]], Item_0 constant* day_0 [[buffer(1)]], Item_natural_0 device* items_0 [[buffer(2)]], float4 device* colors_0 [[buffer(3)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
+[[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> grass_0 [[texture(0)]], sampler near_0 [[sampler(0)]], Item_0 constant* day_0 [[buffer(1)]], Item_natural_0 device* items_0 [[buffer(2)]], packed_float4 device* colors_0 [[buffer(3)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
 {
     float4 sum_2 = shade_0(0.5f, float2(id_0.xy) * float2(0.25f), grass_0, near_0, globalParams_0);
     float4 sum_3;

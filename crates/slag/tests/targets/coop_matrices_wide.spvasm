@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 119
+; Bound: 115
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -70,7 +70,7 @@
       %false = OpConstantFalse %bool
       %int_1 = OpConstant %int 1
        %void = OpTypeVoid
-         %48 = OpTypeFunction %void
+         %44 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_LocalInvocationID = OpVariable %_ptr_Input_v3uint Input
@@ -87,7 +87,7 @@
     %float_2 = OpConstant %float 2
     %float_4 = OpConstant %float 4
        %half = OpTypeFloat 16
-         %98 = OpTypeCooperativeMatrixKHR %half %uint_2 %uint_4 %uint_16 %uint_2
+         %94 = OpTypeCooperativeMatrixKHR %half %uint_2 %uint_4 %uint_16 %uint_2
    %uint_256 = OpConstant %uint 256
 %_runtimearr_half = OpTypeRuntimeArray %half
 %RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_half
@@ -127,16 +127,12 @@
          %35 = OpLabel
                OpReturnValue %true
          %34 = OpLabel
-         %37 = OpAccessChain %_ptr_Function_float %15 %22
-         %38 = OpLoad %float %37
-         %39 = OpAccessChain %_ptr_Function_float %16 %22
-         %40 = OpLoad %float %39
-         %41 = OpFOrdGreaterThan %bool %38 %40
-               OpSelectionMerge %42 None
-               OpBranchConditional %41 %43 %42
-         %43 = OpLabel
+         %37 = OpFOrdGreaterThan %bool %30 %32
+               OpSelectionMerge %38 None
+               OpBranchConditional %37 %39 %38
+         %39 = OpLabel
                OpReturnValue %false
-         %42 = OpLabel
+         %38 = OpLabel
                OpBranch %21
          %21 = OpLabel
           %i = OpIAdd %int %22 %int_1
@@ -144,66 +140,66 @@
          %20 = OpLabel
                OpReturnValue %false
                OpFunctionEnd
-        %run = OpFunction %void None %48
-         %49 = OpLabel
-         %50 = OpVariable %_ptr_Function_9 Function
+        %run = OpFunction %void None %44
+         %45 = OpLabel
+         %46 = OpVariable %_ptr_Function_9 Function
           %m = OpVariable %_ptr_Function_9 Function
          %id = OpLoad %v3uint %gl_LocalInvocationID
-         %65 = OpAccessChain %_ptr_StorageBuffer_float %numbers %int_0 %uint_0
-         %66 = OpCooperativeMatrixLoadKHR %9 %65 %int_0 %uint_16 Aligned|NonPrivatePointer 16
-               OpStore %m %66
+         %61 = OpAccessChain %_ptr_StorageBuffer_float %numbers %int_0 %uint_0
+         %62 = OpCooperativeMatrixLoadKHR %9 %61 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+               OpStore %m %62
+               OpBranch %64
+         %64 = OpLabel
+         %67 = OpPhi %int %int_0 %45 %i_0 %66
+               OpLoopMerge %65 %66 None
                OpBranch %68
          %68 = OpLabel
-         %71 = OpPhi %int %int_0 %49 %i_0 %70
-               OpLoopMerge %69 %70 None
-               OpBranch %72
-         %72 = OpLabel
-         %73 = OpLoad %9 %m
-         %74 = OpCooperativeMatrixLengthKHR %uint %9
-         %75 = OpBitcast %int %74
-         %76 = OpSLessThan %bool %71 %75
-               OpSelectionMerge %77 None
-               OpBranchConditional %76 %77 %69
-         %77 = OpLabel
-         %78 = OpLoad %9 %m
-               OpStore %50 %78
-         %79 = OpAccessChain %_ptr_Function_float %50 %71
-         %80 = OpLoad %float %79
-         %81 = OpCompositeExtract %uint %id 0
-         %82 = OpConvertUToF %float %81
-         %83 = OpFAdd %float %80 %82
-         %84 = OpAccessChain %_ptr_Function_float %m %71
-               OpStore %84 %83
-               OpBranch %70
-         %70 = OpLabel
-        %i_0 = OpIAdd %int %71 %int_1
-               OpBranch %68
-         %69 = OpLabel
+         %69 = OpLoad %9 %m
+         %70 = OpCooperativeMatrixLengthKHR %uint %9
+         %71 = OpBitcast %int %70
+         %72 = OpSLessThan %bool %67 %71
+               OpSelectionMerge %73 None
+               OpBranchConditional %72 %73 %65
+         %73 = OpLabel
+         %74 = OpLoad %9 %m
+               OpStore %46 %74
+         %75 = OpAccessChain %_ptr_Function_float %46 %67
+         %76 = OpLoad %float %75
+         %77 = OpCompositeExtract %uint %id 0
+         %78 = OpConvertUToF %float %77
+         %79 = OpFAdd %float %76 %78
+         %80 = OpAccessChain %_ptr_Function_float %m %67
+               OpStore %80 %79
+               OpBranch %66
+         %66 = OpLabel
+        %i_0 = OpIAdd %int %67 %int_1
+               OpBranch %64
+         %65 = OpLabel
+         %82 = OpLoad %9 %m
+         %84 = OpCompositeConstruct %9 %float_2
+         %85 = OpFMul %9 %82 %84
          %86 = OpLoad %9 %m
-         %88 = OpCompositeConstruct %9 %float_2
-         %89 = OpFMul %9 %86 %88
-         %90 = OpLoad %9 %m
-         %92 = OpCompositeConstruct %9 %float_4
-         %93 = OpFDiv %9 %90 %92
-         %94 = OpFAdd %9 %89 %93
-         %95 = OpFNegate %9 %94
-               OpStore %m %95
-         %96 = OpLoad %9 %m
-     %halves = OpFConvert %98 %96
-        %106 = OpAccessChain %_ptr_StorageBuffer_half %numbers_1 %int_0 %uint_256
-               OpCooperativeMatrixStoreKHR %106 %halves %int_0 %uint_16 Aligned|NonPrivatePointer 16
-        %107 = OpCompositeExtract %uint %id 0
-        %109 = OpLoad %9 %m
-        %111 = OpCompositeConstruct %9 %float_1
-        %112 = OpFunctionCall %bool %linalg_CoopMat_lessThan %109 %111
-               OpSelectionMerge %113 None
-               OpBranchConditional %112 %114 %113
-        %114 = OpLabel
-        %115 = OpCooperativeMatrixLengthKHR %uint %9
-               OpBranch %113
-        %113 = OpLabel
-        %116 = OpPhi %uint %uint_4 %69 %115 %114
-        %118 = OpAccessChain %_ptr_StorageBuffer_uint %found %int_0 %107
-               OpStore %118 %116 NonPrivatePointer
+         %88 = OpCompositeConstruct %9 %float_4
+         %89 = OpFDiv %9 %86 %88
+         %90 = OpFAdd %9 %85 %89
+         %91 = OpFNegate %9 %90
+               OpStore %m %91
+         %92 = OpLoad %9 %m
+     %halves = OpFConvert %94 %92
+        %102 = OpAccessChain %_ptr_StorageBuffer_half %numbers_1 %int_0 %uint_256
+               OpCooperativeMatrixStoreKHR %102 %halves %int_0 %uint_16 Aligned|NonPrivatePointer 16
+        %103 = OpCompositeExtract %uint %id 0
+        %105 = OpLoad %9 %m
+        %107 = OpCompositeConstruct %9 %float_1
+        %108 = OpFunctionCall %bool %linalg_CoopMat_lessThan %105 %107
+               OpSelectionMerge %109 None
+               OpBranchConditional %108 %110 %109
+        %110 = OpLabel
+        %111 = OpCooperativeMatrixLengthKHR %uint %9
+               OpBranch %109
+        %109 = OpLabel
+        %112 = OpPhi %uint %uint_4 %65 %111 %110
+        %114 = OpAccessChain %_ptr_StorageBuffer_uint %found %int_0 %103
+               OpStore %114 %112 NonPrivatePointer
                OpReturn
                OpFunctionEnd
