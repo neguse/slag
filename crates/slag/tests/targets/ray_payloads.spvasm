@@ -79,13 +79,13 @@
                OpName %x "x"
                OpName %empty "empty"
                OpName %nothing "nothing"
-               OpDecorate %payload_0 Location 0
+               OpDecorate %payload_0 Location 1
                OpDecorate %scene Binding 0
                OpDecorate %scene DescriptorSet 0
-               OpDecorate %payload_2 Location 1
-               OpDecorate %payload_3 Location 2
-               OpDecorate %payload_5 Location 3
-               OpDecorate %payload_7 Location 4
+               OpDecorate %payload_2 Location 2
+               OpDecorate %payload_3 Location 3
+               OpDecorate %payload_5 Location 4
+               OpDecorate %payload_7 Location 5
                OpDecorate %data Location 0
                OpDecorate %data_0 Location 1
                OpDecorate %_runtimearr_v4float ArrayStride 16
@@ -94,6 +94,7 @@
                OpDecorate %results Binding 1
                OpDecorate %results DescriptorSet 0
                OpDecorate %170 BuiltIn WorldRayOriginKHR
+               OpDecorate %payload_8 Location 0
        %void = OpTypeVoid
       %float = OpTypeFloat 32
     %v4float = OpTypeVector %float 4

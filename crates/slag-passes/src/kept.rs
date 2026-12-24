@@ -30,7 +30,11 @@ pub fn report<P: Expanded>(
         if all == 0 {
             continue;
         }
-        let name = names.get(f.name);
+        // The code has a name of its own for a derivative, which the user has never seen.
+        let name = match sources.text(f.span) {
+            "" => names.get(f.name),
+            name => name,
+        };
         let what = text!("checkpointing context of {all} bytes associated with: '{name}'");
         let mut d = Diag::new(Severity::Note, Code::NONE, f.span, what);
         for (n, i) in items.iter().enumerate() {

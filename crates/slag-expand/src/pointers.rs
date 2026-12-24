@@ -280,7 +280,7 @@ impl Replace<'_> {
         let Type::Struct(s) = self.x.module.types.get(t) else {
             return None;
         };
-        if !self.x.optionals.contains(&s) {
+        if !self.x.optionals.contains_key(&s) {
             return None;
         }
         let r = self.x.finish_structs(self.w);

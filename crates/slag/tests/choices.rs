@@ -126,14 +126,14 @@ fn images_can_have_no_format() {
 ";
     has(
         &code(source, Lang::Glsl, |_| {}),
-        "layout(r32f, binding = 0)",
+        "layout(r32f)\nlayout(binding = 0)",
     );
     let open = code(source, Lang::Glsl, |t| t.has_open_formats = true);
-    has(&open, "layout(binding = 0)");
+    has(&open, "\n\nlayout(binding = 0)");
     has(&open, "GL_EXT_shader_image_load_formatted");
-    has(&open, "layout(r16f, binding = 1)");
+    has(&open, "layout(r16f)\nlayout(binding = 1)");
     // Atomic instructions need one.
-    has(&open, "layout(r32ui, binding = 2)");
+    has(&open, "layout(r32ui)\nlayout(binding = 2)");
     has(&code(source, Lang::Spirv, |_| {}), "2D 2 0 0 2 Unknown");
 }
 
@@ -254,7 +254,7 @@ AppendStructuredBuffer<float> out_list; uniform float loose;
         "%image UserTypeGOOGLE \"texture2d\"",
         "%image UserSemantic \"COLORS\"",
         "%list UserSemantic \"LIST07\"",
-        "%own UserSemantic \"OWN0\"",
+        "%entryPointParams_own UserSemantic \"OWN0\"",
         "%list UserTypeGOOGLE \"structuredbuffer:<S>\"",
         "%one UserTypeGOOGLE \"cbuffer:<S>\"",
         "%several UserTypeGOOGLE \"array:<Texture2D,4>\"",

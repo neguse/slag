@@ -2072,11 +2072,11 @@ docs/generated/tests/design/cross-cutting/core-module/core-scalar-aliases-are-bu
 docs/generated/tests/design/cross-cutting/core-module/core-size-aliases-resolve.slang	0	af3f6ed5ae24	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/core-module/core-tuple-positional-swizzle.slang	0	46a3559502a6	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/core-module/core-uint32-max-plus-one-wraps.slang	0	3b1cea383d63	console	run=合格	interp=未判定:no-slagc
-docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	0	7358091d1258	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	1	7358091d1258	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	0	7358091d1258	text	text=合格	text=既知の差:folded
+docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	1	7358091d1258	text	text=合格	text=既知の差:folded
 docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	2	7358091d1258	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	3	7358091d1258	text	text=合格	text=既知の差:folded
-docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	4	7358091d1258	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	4	7358091d1258	text	text=合格	text=既知の差:folded
 docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	5	7358091d1258	text	text=合格	text=対象外:out-cuda
 docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang	6	7358091d1258	text	text=合格	text=対象外:out-cpp
 docs/generated/tests/design/cross-cutting/core-module/diff-module-attributes-and-conformances.slang	0	443923a9e7a5	console	run=合格	interp=未判定:no-slagc
@@ -15404,7 +15404,7 @@ tests/spirv/debug-function-definition-after-inline.slang	0	31003a53fdc5	text	tex
 tests/spirv/debug-function-definition-autodiff-shared.slang	0	ac68cb86258a	text	text=合格	text=未判定:no-slagc
 tests/spirv/debug-function-scope-separate-compilation.slang	0	40b6645b649e	compile	exit=合格	exit=未判定:no-slagc
 tests/spirv/debug-function-scope-separate-compilation.slang	1	40b6645b649e	text	text=合格	text=未判定:no-slagc
-tests/spirv/debug-global-variable-source-import.slang	0	47d898e746b8	text	text=合格	text=未判定:no-slagc
+tests/spirv/debug-global-variable-source-import.slang	0	47d898e746b8	text	text=合格	text=既知の差:debug-units
 tests/spirv/debug-global-variable-source-import.slang	1	47d898e746b8	text	text=合格	text=未判定:no-slagc
 tests/spirv/debug-global-variable-source.slang	0	340d166be642	text	text=合格	text=未判定:no-slagc
 tests/spirv/debug-info-artificial-existential.slang	0	cf8f5cf357f8	text	text=合格	text=既知の差:initializer-functions
@@ -16284,7 +16284,7 @@ tests/spirv/varying-out-index.slang	0	83169e153e66	text	text=合格	text=未判�
 tests/spirv/vector-member-atomic.slang	0	b91ac7875d2f	text	text=合格	text=未判定:no-slagc
 tests/spirv/vector-self-divide-fold-size.slang	0	14fab229a15d	text	text=合格	text=既知の差:float-fold
 tests/spirv/vector-times-scalar.slang	0	0fa08a19affc	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/spirv/vector-times-scalar.slang	1	0fa08a19affc	text	text=合格	text=未判定:no-slagc
+tests/spirv/vector-times-scalar.slang	1	0fa08a19affc	text	text=合格	text=既知の差:vector-times-scalar
 tests/spirv/view-id.slang	0	3a39d0390823	text	text=合格	text=未判定:no-slagc
 tests/spirv/vk-binding-entry-point-param-array.slang	0	cb9a38595de6	text	text=合格	text=未判定:no-slagc
 tests/spirv/vk-binding-entry-point-param-bindless-space.slang	0	ea70e206be89	reflection	json=合格	json=未判定:no-slagc

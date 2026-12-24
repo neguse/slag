@@ -133,8 +133,8 @@ pub struct Expansion {
     open_structs: List<types::OpenStruct>,
     /// That of the struct whose fields are being looked up, or 0.
     struct_depth: u32,
-    /// The structs that stand for optionals. One of a pointer has nothing but the pointer.
-    optionals: Set<StructId>,
+    /// The structs that stand for optionals, with the types of the source. One of a pointer has nothing but the pointer.
+    optionals: Map<StructId, TermId>,
     /// The classes that have been reported because the target has no memory for objects.
     refused: Set<Sym>,
     /// The first call of each copy of a generic function that code of the user asked for.
@@ -207,7 +207,7 @@ impl Expansion {
             structs: Map::new(),
             open_structs: List::new(),
             struct_depth: 0,
-            optionals: Set::new(),
+            optionals: Map::new(),
             refused: Set::new(),
             asked_by: Map::new(),
             is_for_host: false,

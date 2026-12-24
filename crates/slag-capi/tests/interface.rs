@@ -763,7 +763,7 @@ fn a_host_chooses_what_the_code_is_like() {
         (
             SLAG_GLSL,
             |t| t.has_open_formats = SLAG_TRUE,
-            "layout(binding = 0)",
+            "\n\nlayout(binding = 0)",
         ),
         (
             SLAG_GLSL,

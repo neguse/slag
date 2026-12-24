@@ -159,9 +159,9 @@ impl Replace<'_> {
         let Type::Struct(s) = self.x.module.types.get(from) else {
             return;
         };
-        if !self.x.optionals.contains(&s) {
+        let Some(&of) = self.x.optionals.get(&s) else {
             return;
-        }
+        };
         // Finding the resources of a program says more about one that is not there.
         let done = self.x.finish_structs(self.w);
         if self.caught(done).is_none() || self.x.holds_handle(from) {
@@ -174,7 +174,7 @@ impl Replace<'_> {
                 c.out.val(Op::Field, 1, &[v], flag)
             }
         };
-        let ty = Text::from(self.w.name(self.x.module.structs[s].name));
+        let ty = self.w.show(of);
         let name = self.w.names.add("has_value");
         let copy = self.x.copy_here(self.w);
         let at = self.x.at;

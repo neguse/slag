@@ -445,6 +445,13 @@ impl Places {
                 };
                 let g = self.global(m, o.name, o.ty, space);
                 m.globals[g].entry = Some(e);
+                if o.is_group {
+                    // Nobody can choose a place for a variable that is not in the source, so it has the first.
+                    m.globals[g].io = Some(Io {
+                        location: Some(0),
+                        ..Io::default()
+                    });
+                }
                 places.push(Val::constant(m.consts.add(Const::Global(g))));
                 continue;
             }

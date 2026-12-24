@@ -533,7 +533,7 @@ impl Options {
                 let edits = edits.map_or(&[][..], |(_, test)| &test.edits);
                 if let Some(line) = rewrite::weak_rule(edits, &new, prefix, &outcome.actual) {
                     faults.push(format!(
-                        "{name}: rule {line} holds for {side} without its text"
+                        "{name}: rule {line} says nothing about {side}, because it fits almost any output"
                     ));
                 }
                 if side == "slag" {

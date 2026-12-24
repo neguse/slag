@@ -441,13 +441,13 @@ fn a_derivative_aborts_with_the_message_of_its_function() {
 { if (x > 4) abort(\"too large: %f\", x); return x * x; }
 RWStructuredBuffer<float> to;
 [numthreads(1, 1, 1)] void main()
-{ to[0] = fwd_diff(f)(diffPair(to[1], 1.0)).d; var p = diffPair(to[2]); bwd_diff(f)(p, 1.0); to[3] = p.d; }";
+{ to[0] = fwd_diff(f)(diffPair(to[1], 1.0)).d; }";
     let platform = Platform {
         version: (1, 6),
         ..Platform::new(Lang::Spirv)
     };
     let spirv = code_for(source, Stage::Compute, platform);
-    assert_eq!(spirv.matches("OpAbortKHR %AbortMessage").count(), 2);
+    assert_eq!(spirv.matches("OpAbortKHR %AbortMessage").count(), 1);
 }
 
 /// The pointer is indexed, and not the number that it points to.

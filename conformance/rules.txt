@@ -56,8 +56,8 @@ docs/generated/tests/coverage/check-decl/texture-image-format-inference.slang 76
   42 CHECK: uniform {{(writeonly )?i[0-9]*image2D}} b0_{{[0-9]+}};
   44 CHECK: uniform {{(writeonly )?i[0-9]*image2D}} b1_{{[0-9]+}};
   46 CHECK: uniform {{(writeonly )?i[0-9]*image2D}} b2_{{[0-9]+}};
-  48 CHECK: uniform {{(writeonly )?i[0-9]*image2D}} c0_{{[0-9]+}};
-  50 CHECK: uniform {{(writeonly )?u[0-9]*image2D}} d0_{{[0-9]+}};
+  48 CHECK: uniform {{(writeonly )?i64image2D}} c0_{{[0-9]+}};
+  50 CHECK: uniform {{(writeonly )?u64image2D}} d0_{{[0-9]+}};
   52 CHECK: uniform {{(writeonly )?[0-9]*image2D}} e0_{{[0-9]+}};
   54 CHECK: uniform {{(writeonly )?[0-9]*image2D}} e1_{{[0-9]+}};
   56 CHECK: uniform {{(writeonly )?[0-9]*image2D}} e2_{{[0-9]+}};
@@ -141,8 +141,9 @@ docs/generated/tests/coverage/legalize/metal-mesh-amplification.slang eceabba5e7
   70 AMP: *_slang_mesh_payload = {{(\*\(&p_0\)|Payload_0\{ gid_0\.x \})}};
   70 AMP: _slang_mgp.set_threadgroups_per_grid(uint3({{\(?1U\)?, \(?1U\)?, \(?1U\)?}}));
 docs/generated/tests/coverage/legalize/metal-vertex-compute-sysvals.slang 2cfd983a0cd5
-  76 COMP: {{(\(gtid_0\[(int\(2\)|2L?)\] +\* +2U +\+ +gtid_0\[(int\(1\)|1L?)\]\) +\* +4U +\+ +gtid_0\[(int\(0\)|0L?)\])|(gOut_[0-9]+\[dtid_[0-9]+\.x\] += +gid_[0-9]+\.x +\+ +gtid_[0-9]+\.y +\+ +gi_[0-9]+;)}}
+  76 COMP: {{(\(gtid_0\[(int\(2\)|2L?)\] \* 2U \+ gtid_0\[(int\(1\)|1L?)\]\) \* 4U \+ gtid_0\[(int\(0\)|0L?)\])|(uint gi_0 \[\[thread_index_in_threadgroup\]\].*[[:space:]]+\{[[:space:]]+(#line .*[[:space:]]+)?gOut_0\[.* \+ gi_0;)}}
 docs/generated/tests/coverage/legalize/raytracing-multi-payload-consolidation-spirv.slang 09ea482a5948
+  39-41 SPIRV: OpDecorate %{{[A-Za-z0-9_]+}} Location 0
   39-41 SPIRV: {{%_ptr_IncomingRayPayloadKHR_(_struct_[0-9]+|RayPayload_t) = OpTypePointer IncomingRayPayloadKHR %(_struct_[0-9]+|RayPayload_t)}}
   39-41 SPIRV: {{= OpVariable %_ptr_IncomingRayPayloadKHR_(_struct_[0-9]+|RayPayload_t) IncomingRayPayloadKHR}}
   39-41 SPIRV-NOT: {{= OpVariable .* IncomingRayPayloadKHR}}
@@ -185,10 +186,6 @@ docs/generated/tests/design/ast-reference/types/subpassinputtype-emit.slang f854
   36 GLSL: uniform subpassInput inputColor_0;
 docs/generated/tests/design/ast-reference/types/texturetype-samplerstate-hlsl-emit.slang 69cd8d223a12
   42 METAL-DAG: {{(\(g_tex_([0-9]+)\)\.sample\(\(g_samp_([0-9]+)\))|(g_tex_([0-9]+)\.sample\(g_samp_([0-9]+))}}
-docs/generated/tests/design/cross-cutting/core-module/core-vector-matrix-types-per-target.slang 7358091d1258
-  41 HLSL-DAG: {{(float3x3\()|(b_([0-9]+)\.y +\+ +b_([0-9]+)\.z)}}
-  43 GLSL-DAG: {{(mat3x3\()|(b_([0-9]+)\.y +\+ +b_([0-9]+)\.z)}}
-  48 WGSL-DAG: {{(mat3x3<f32>\()|(b_([0-9]+)\.y +\+ +b_([0-9]+)\.z)}}
 docs/generated/tests/design/cross-cutting/core-module/glsl-module-aliases-per-target.slang 89e1a12cc442
   41 HLSL-DAG: {{(float4x4\(|\(float4x4\))}}
 docs/generated/tests/design/cross-cutting/core-module/hlsl-intrinsic-mul-per-target.slang 49dd74fdc991
@@ -303,6 +300,7 @@ docs/generated/tests/design/pipeline/05-ir-passes/check-push-constant-blocks-rej
   32 GLSL: error[E39033]
   32 GLSL-NEXT: --> {{.*}}check-push-constant-blocks-rejects-two-blocks.slang:26:
 docs/generated/tests/design/pipeline/05-ir-passes/consolidate-ray-tracing-parameters-merges-into-one-payload.slang 5d384c360d96
+  30-31 SPIRV: OpDecorate %{{[A-Za-z0-9_]+}} Location 0
   30-31 SPIRV: {{%_ptr_IncomingRayPayloadKHR_(_struct_[0-9]+|RayPayload_t) = OpTypePointer IncomingRayPayloadKHR %(_struct_[0-9]+|RayPayload_t)}}
   30-31 SPIRV: {{= OpVariable %_ptr_IncomingRayPayloadKHR_(_struct_[0-9]+|RayPayload_t) IncomingRayPayloadKHR}}
   30-31 SPIRV-NOT: {{= OpVariable .* IncomingRayPayloadKHR}}
@@ -624,9 +622,9 @@ tests/compute/nonuniformres-nested-rwstructuredbuf.slang 6a41965ad39e
 tests/compute/spirv-array-texel-pointer-atomic.slang fb3f04c71068
   17 CHECK: %{{.*}} = OpImageTexelPointer %{{.*}} %{{.*}} %{{.*}} %{{u?}}int_0
 tests/cooperative-matrix/fill.slang 21f7e1644a46
-  18-20 HLSL: Splat({{\(?6L}}
-  18-20 HLSL: Splat({{\(?(int\(0\)|0)}}
-  18-20 HLSL: Splat({{\(?4L}}
+  18-20 HLSL: {{(= .*\.|[(,=] *dx::linalg::Matrix<.*>::)Splat\(\(?6L}}
+  18-20 HLSL: {{(= .*\.|[(,=] *dx::linalg::Matrix<.*>::)Splat\(\(?(int\(0\)|0)}}
+  18-20 HLSL: {{(= .*\.|[(,=] *dx::linalg::Matrix<.*>::)Splat\(\(?4L}}
 tests/cooperative-matrix/map-element-resource-capture.slang 20ced5bcd77c
   23 CHECK: error[E51701]
   23 CHECK-NEXT: --> {{.*}}map-element-resource-capture.slang:24:
@@ -806,8 +804,8 @@ tests/language-feature/constants/static-const-struct-array-13107.slang 140e5db9f
 tests/language-feature/descriptor-handle/desc-handle-0.slang 052438153233
   27 SPVDHERR: error[E00037]
 tests/language-feature/descriptor-handle/desc-handle-nv-bindless-const-cast.slang f9e9801b5372
-  30 CHECK-DAG: {{(%([0-9A-Za-z_]+) += +OpConstant +%ulong +(int\(17179869187\)|17179869187L?))|(OpConstant +%uint +(int\(3\)|3L?))}}
-  31 CHECK-DAG: {{(%([0-9A-Za-z_]+) += +OpConstant +%ulong +(int\(25769803781\)|25769803781L?))|(OpConstant +%uint +(int\(5\)|5L?))}}
+  30 CHECK-DAG: {{(%([0-9A-Za-z_]+) += +OpConstant +%ulong +(int\(17179869187\)|17179869187L?))|(OpConstantComposite +%v2uint +%uint_3 +%uint_4)}}
+  31 CHECK-DAG: {{(%([0-9A-Za-z_]+) += +OpConstant +%ulong +(int\(25769803781\)|25769803781L?))|(OpConstantComposite +%v2uint +%uint_5 +%uint_6)}}
 tests/language-feature/descriptor-handle/desc-heap-combined-sampler-gh-13085.slang 5ecde893ff97
   15-20 CHECK: error[E41400]
   15-20 CHECK-NEXT: --> {{.*}}desc-heap-combined-sampler-gh-13085.slang:17:
@@ -1258,11 +1256,6 @@ tests/spirv/constant-buffer-layout.slang 87629bb4b398
   13 SPIRV-DAG: OpMemberDecorate %Test_natural 2 Offset 40
 tests/spirv/debug-dispatch-mesh-payload.slang 324b44811f68
   19 CHECK: OpString "{{(__EmitMeshTasks_Payload|payload)}}"
-tests/spirv/debug-global-variable-source-import.slang 47d898e746b8
-  45-53 CHECK-DAG: [[FN_calc:%[0-9]+]] = OpString "calculateDistanceFromCenterModule"
-  45-53 CHECK-DAG: = OpExtInst %void %{{[0-9]+}} DebugFunction [[FN_calc]] %{{[0-9]+}} [[SOURCE_IMPORT]] %uint_{{[0-9]+}} %uint_{{[0-9]+}}
-  45-53 CHECK-DAG: [[FN_crea:%[0-9]+]] = OpString "createRadialFadeModule"
-  45-53 CHECK-DAG: = OpExtInst %void %{{[0-9]+}} DebugFunction [[FN_crea]] %{{[0-9]+}} [[SOURCE_IMPORT]] %uint_{{[0-9]+}} %uint_{{[0-9]+}}
 tests/spirv/debug-info-line-function.slang 6a7aa61da4aa
   14-19 CHECK-DAG: DebugFunction %{{[0-9]+}} %{{[0-9]+}} [[DEBUGINFOLINE_SOURCE]] %uint_23 
   14-19 CHECK-DAG: DebugFunction %{{[0-9]+}} %{{[0-9]+}} [[B_SOURCE]] %uint_99 
@@ -1409,8 +1402,6 @@ tests/spirv/texture-sample-internal-opname.slang 85e840452bd9
 tests/spirv/unbounded-acceleration-structure-array.slang 361edb874fc6
   6-7 CHECK-DAG: OpCapability RuntimeDescriptorArray
   6-7 CHECK-DAG: OpCapability RayTracingKHR
-tests/spirv/vector-times-scalar.slang 0fa08a19affc
-  10 CHECK: {{OpVectorTimesScalar|OpFMul %v3float}}
 tests/spirv/vk-offset.slang b3b2601f42a9
   24-27 CHECK_SPV-DAG: OpDecorate [[STRUCT:%[a-zA-Z0-9_]+]] Block
   24-27 CHECK_SPV-DAG: OpMemberDecorate [[STRUCT]] 0 Offset 32

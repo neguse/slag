@@ -2,9 +2,9 @@
 
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
-    exchange, interlock, late, literals, matrices, memory, narrow, neighbours, objects, ops, orders, pairs,
-    pieces, pointers, precise, rays, resources, sampling, screen, split, statics, strings,
-    structure, subpass, tidy, unroll, values,
+    exchange, interlock, late, literals, matrices, memory, narrow, neighbours, objects, ops,
+    orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen, split, statics,
+    strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;

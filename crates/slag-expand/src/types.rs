@@ -549,7 +549,7 @@ impl Expansion {
         });
         self.structs.insert(key, id);
         if w.optional_content(t).is_some() {
-            self.optionals.insert(id);
+            self.optionals.insert(id, t);
         }
         let depth = self.struct_depth + 1;
         if depth == MAX_POINTED {

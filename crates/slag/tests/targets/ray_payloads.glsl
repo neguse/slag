@@ -12,10 +12,10 @@ struct DummyCallablePayload_0
 layout(location = 1) callableDataEXT
 DummyCallablePayload_0 data_1;
 
-layout(location = 0) rayPayloadEXT
+layout(location = 1) rayPayloadEXT
 vec4 payload_0;
 
-layout(location = 1) rayPayloadEXT
+layout(location = 2) rayPayloadEXT
 float payload_1[3];
 
 struct DummyRayPayload_0
@@ -23,7 +23,7 @@ struct DummyRayPayload_0
     uint _slang_dummy_1;
 };
 
-layout(location = 2) rayPayloadEXT
+layout(location = 3) rayPayloadEXT
 DummyRayPayload_0 payload_2;
 
 struct Part_0
@@ -32,7 +32,7 @@ struct Part_0
     mat2x3 turn_0;
 };
 
-layout(location = 3) rayPayloadEXT
+layout(location = 4) rayPayloadEXT
 Part_0 payload_3;
 
 struct Said_0
@@ -41,7 +41,7 @@ struct Said_0
     float left_0;
 };
 
-layout(location = 4) rayPayloadEXT
+layout(location = 5) rayPayloadEXT
 Said_0 payload_4;
 
 layout(binding = 0)
@@ -57,33 +57,33 @@ const float _S1[3] = float[3](1.0, 2.0, 3.0);
 void trace_0(inout vec4 payload_5, uint miss_0)
 {
     payload_0 = payload_5;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_0, vec3(0.0), 0.0, vec3(1.0), 1.0, 0);
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_0, vec3(0.0), 0.0, vec3(1.0), 1.0, 1);
     payload_5 = payload_0;
 }
 
 void trace_1(inout float payload_6[3], uint miss_1)
 {
     payload_1 = payload_6;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_1, vec3(0.0), 0.0, vec3(1.0), 1.0, 1);
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_1, vec3(0.0), 0.0, vec3(1.0), 1.0, 2);
     payload_6 = payload_1;
 }
 
 void trace_2(uint miss_2)
 {
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_2, vec3(0.0), 0.0, vec3(1.0), 1.0, 2);
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_2, vec3(0.0), 0.0, vec3(1.0), 1.0, 3);
 }
 
 void trace_3(inout Part_0 payload_7, uint miss_3)
 {
     payload_3 = payload_7;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_3, vec3(0.0), 0.0, vec3(1.0), 1.0, 3);
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_3, vec3(0.0), 0.0, vec3(1.0), 1.0, 4);
     payload_7 = payload_3;
 }
 
 void trace_4(inout Said_0 payload_8, uint miss_4)
 {
     payload_4 = payload_8;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_4, vec3(0.0), 0.0, vec3(1.0), 1.0, 4);
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_4, vec3(0.0), 0.0, vec3(1.0), 1.0, 5);
     payload_8 = payload_4;
 }
 
@@ -211,7 +211,7 @@ struct RayPayload_t_0
     uint count_0;
 };
 
-rayPayloadInEXT
+layout(location = 0) rayPayloadInEXT
 RayPayload_t_0 payload_0;
 
 hitAttributeEXT
