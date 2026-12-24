@@ -1718,7 +1718,13 @@ impl Lower<'_> {
                 (v, ty, n)
             }
             Root::Value(v) => (*v, p.ty, 0),
-            Root::Access { member, args } => (self.read_access(*member, args, p.ty)?, p.ty, 0),
+            Root::Access { member, args } => {
+                // The accessor gives all of the value, so a message about it leads to its name and not to the part.
+                let around = core::mem::replace(&mut self.b.loc, p.named);
+                let v = self.read_access(*member, args, p.ty)?;
+                self.b.loc = around;
+                (v, p.ty, 0)
+            }
         };
         let around = self.b.loc;
         for &(part, t) in &p.parts[done..] {
