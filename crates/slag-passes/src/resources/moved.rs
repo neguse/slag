@@ -1,6 +1,6 @@
 //! Resources that a constant buffer cannot hold, although the program declares them in one.
 
-use super::{Leaf, Splitter};
+use super::{Leaf, Splitter, Walk};
 use slag_base::{Diag, List, Loc, Span, Text, text};
 use slag_ir::*;
 
@@ -9,26 +9,20 @@ impl Splitter<'_> {
     ///
     /// The host has to bind more than the one buffer that the declaration shows.
     /// Direct3D has registers for each kind of resource, so there nobody expects them in the buffer.
-    pub(super) fn warn_moved(&mut self, m: &Module<Mono>, g: GlobalId, found: &[Leaf]) {
-        let global = &m.globals[g];
-        let mut ty = global.ty;
-        while let Type::Array { elem, .. } = m.types.get(ty) {
-            ty = elem;
-        }
-        let Type::ConstantBuffer { elem, .. } = m.types.get(ty) else {
-            return;
-        };
+    ///
+    /// `w` is at the buffer, which has data besides the resources in `found`.
+    pub(super) fn warn_moved(&mut self, m: &Module<Mono>, w: &Walk, elem: TypeId, found: &[Leaf]) {
         let Type::Struct(s) = m.types.get(elem) else {
             return;
         };
-        let holds_data = found.iter().any(|l| l.path.is_empty());
+        let (name, at) = w.declared;
         let is_binding_each = self.platform.lang.is_khronos() || self.platform.lang == Lang::Wgsl;
-        if !is_binding_each || !holds_data || global.span.is_none() {
+        if !is_binding_each || at.is_none() {
             return;
         }
         let mut moved: List<u32> = found
             .iter()
-            .filter_map(|l| l.path.first().copied())
+            .filter_map(|l| l.path.get(w.path.len()).copied())
             .collect();
         moved.dedup();
         let fields = &m.structs[s].fields;
@@ -39,10 +33,10 @@ impl Splitter<'_> {
         if !self.warned.insert((fields[first as usize].loc, 31106)) {
             return;
         }
-        let name = Text::from(self.names.get(global.name));
+        let name = Text::from(self.names.get(name));
         let what = "is not completely in the constant buffer, because resources need bindings of their own";
         let help = "use a 'ParameterBlock', or declare the resources outside of the buffer";
-        let d = Diag::warning(31106, global.span, text!("'{name}' {what}")).help(help);
+        let d = Diag::warning(31106, at, text!("'{name}' {what}")).help(help);
         self.diags.push(d);
         for k in moved {
             let f = &fields[k as usize];

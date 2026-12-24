@@ -29,7 +29,7 @@ use crate::called::marked;
 use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::reduce;
-use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Span, Table, Text, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Name, Names, Set, Span, Table, Text, text};
 use slag_ir::*;
 
 /// Where a resource is.
@@ -335,10 +335,10 @@ impl Splitter<'_> {
                 format: global.format,
                 coherent: global.coherent,
                 memory_words: global.memory_words,
+                declared: (global.name, global.span),
             };
             let name: Text = self.names.get(global.name).into();
             self.leaves(m, &mut walk, name, global.ty, &mut found, g);
-            self.warn_moved(m, g, &found);
             for leaf in found {
                 let place = match bindings.place(g, &leaf.path) {
                     // Layout knows only what the source declares.
@@ -507,7 +507,10 @@ impl Splitter<'_> {
                     let f = &m.structs[s].fields[k];
                     let (own, ty) = (self.names.get(f.name), f.ty);
                     let around = core::mem::replace(&mut w.format, f.format);
-                    let around_it = (w.coherent, w.memory_words);
+                    let around_it = (w.coherent, w.memory_words, w.declared);
+                    if f.loc != Loc::NONE {
+                        w.declared = (f.name, Span::at(f.loc, own.len()));
+                    }
                     w.coherent |= f.coherent;
                     w.memory_words = w.memory_words.and(f.memory_words);
                     w.path.push(k as u32);
@@ -519,7 +522,7 @@ impl Splitter<'_> {
                     self.leaves(m, w, name, ty, out, g);
                     w.path.pop();
                     w.format = around;
-                    (w.coherent, w.memory_words) = around_it;
+                    (w.coherent, w.memory_words, w.declared) = around_it;
                 }
                 w.named = named;
             }
@@ -551,13 +554,18 @@ impl Splitter<'_> {
                 };
                 // Without a field, the resource would have the path of the block around it.
                 debug_assert!(!crate::wrapped::is_resource(&m.types, elem));
-                if let Some(data) = self.without_resources(m, elem) {
+                let data = self.without_resources(m, elem);
+                if let Some(data) = data {
                     out.push(leaf(m.types.add(match t {
                         Type::ParameterBlock { .. } => Type::ParameterBlock { elem: data, rules },
                         _ => Type::ConstantBuffer { elem: data, rules },
                     })));
                 }
+                let first = out.len();
                 self.leaves(m, w, name, elem, out, g);
+                if data.is_some() && matches!(t, Type::ConstantBuffer { .. }) {
+                    self.warn_moved(m, w, elem, &out[first..]);
+                }
             }
         }
     }
@@ -681,6 +689,8 @@ struct Walk {
     /// Whether this or something around it is coherent.
     coherent: bool,
     memory_words: MemoryWords,
+    /// The name of the innermost member, or of the whole parameter, and where the program declares it.
+    declared: (Name, Span),
 }
 
 /// A resource inside a parameter of the module.

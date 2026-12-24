@@ -14,28 +14,45 @@ warning[E31107]: 'sampler' gets a binding outside of 'surface'
   |
 note: only for spirv
 
-warning[E31106]: 'surface' is not completely in the constant buffer, because resources need bindings of their own
- --> resources_in_buffers.slang:6:25
+warning[E31107]: 'mask' gets a binding outside of 'layer'
+ --> resources_in_buffers.slang:6:48
   |
-6 | ConstantBuffer<Surface> surface;
+6 | struct Layer { float weight; Texture2D<float4> mask; }
+  |                                                ^^^^
+  |
+note: only for spirv
+
+warning[E31106]: 'layer' is not completely in the constant buffer, because resources need bindings of their own
+ --> resources_in_buffers.slang:7:38
+  |
+7 | struct Stack { ConstantBuffer<Layer> layer; }
+  |                                      ^^^^^
+  |
+help: use a 'ParameterBlock', or declare the resources outside of the buffer
+note: only for spirv
+
+warning[E31106]: 'surface' is not completely in the constant buffer, because resources need bindings of their own
+ --> resources_in_buffers.slang:9:25
+  |
+9 | ConstantBuffer<Surface> surface;
   |                         ^^^^^^^
   |
 help: use a 'ParameterBlock', or declare the resources outside of the buffer
 note: only for spirv
 
 warning[E31106]: 'Settings' is not completely in the constant buffer, because resources need bindings of their own
-  --> resources_in_buffers.slang:10:9
+  --> resources_in_buffers.slang:14:9
    |
-10 | cbuffer Settings { float strength; Texture2D<float4> noise; }
+14 | cbuffer Settings { float strength; Texture2D<float4> noise; }
    |         ^^^^^^^^
    |
 help: use a 'ParameterBlock', or declare the resources outside of the buffer
 note: only for spirv
 
 warning[E31107]: 'noise' gets a binding outside of 'Settings'
-  --> resources_in_buffers.slang:10:54
+  --> resources_in_buffers.slang:14:54
    |
-10 | cbuffer Settings { float strength; Texture2D<float4> noise; }
+14 | cbuffer Settings { float strength; Texture2D<float4> noise; }
    |                                                      ^^^^^
    |
 note: only for spirv
