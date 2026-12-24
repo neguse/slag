@@ -354,6 +354,8 @@ pub struct Terms {
     lists: Lists,
     /// Results of [`Terms::subst`], which often repeats itself.
     cache: Map<(TermId, ListId), TermId>,
+    /// Results of [`Terms::identity`], which every name inside of a generic declaration asks for.
+    identities: Map<u32, ListId>,
     was_too_high: bool,
     /// Declarations that only the finished program gives a meaning, such as `extern` constants.
     late: Set<Sym>,
@@ -382,6 +384,7 @@ impl Terms {
             terms: Map::new(),
             lists: Lists::default(),
             cache: Map::new(),
+            identities: Map::new(),
             was_too_high: false,
             late: Set::new(),
             was_too_long: false,
@@ -574,8 +577,13 @@ impl Terms {
     }
     /// The parameters from 0 up to `n`, which are the arguments of a declaration inside itself.
     pub fn identity(&mut self, n: u32) -> ListId {
+        if let Some(&list) = self.identities.get(&n) {
+            return list;
+        }
         let ps: List<TermId> = (0..n).map(|i| self.param(i)).collect();
-        self.add_list(&ps)
+        let list = self.add_list(&ps);
+        self.identities.insert(n, list);
+        list
     }
     pub fn has_params(&self, t: TermId) -> bool {
         self.info(t).params > 0
