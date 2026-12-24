@@ -173,7 +173,7 @@ SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式があ�
 | `-v`、`-version` | slagの版を表示する | `slag_version` |
 | `-h`、`-help`、`--help` | オプションの一覧を表示する | なし |
 
-`-validate-with-downstream-compiler` は、`spirv-val`、`glslang`、`dxc`、`fxc`、`metal`、`tint` のうち、出力先に合うものを呼び出す。
+`-validate-with-downstream-compiler` は、`spirv-val`、`glslang`、`dxc`、`fxc`、`dxv`、`metal`、`tint` のうち、出力先に合うものを呼び出す。
 見つからないときは診断を出し、出力が正しいとは言わない。
 
 ### slagcだけにあるもの
