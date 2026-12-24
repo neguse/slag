@@ -333,7 +333,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             "-o" => {
                 let path = value()?;
-                if is_module(&path) {
+                if is_module(&path) || path.ends_with(".zip") || path.ends_with(".dir") {
                     let what = format!("-o {path}");
                     return Err(Bad::Refused(what, options::NO_MODULES.into()));
                 }
@@ -591,7 +591,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     Ok(out)
 }
 
-/// Whether a file has a module that `slangc` has already read.
+/// Whether the name of a file stands for a module that `slangc` has already read.
 fn is_module(path: &str) -> bool {
     path.ends_with(".slang-module") || path.ends_with(".slang-lib")
 }

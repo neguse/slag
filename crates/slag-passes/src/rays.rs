@@ -301,6 +301,7 @@ impl Places {
             exchange: None,
             is_kept: false,
             called: None,
+            semantic: None,
             name,
             ty,
             kind: GlobalKind::Static,

@@ -216,6 +216,8 @@ pub struct Global {
     pub is_kept: bool,
     /// What tools should call the type of a parameter, when the host wants the output to say it.
     pub called: Option<Name>,
+    /// The word that the source puts behind a parameter to name it for the host, with the number at its end as written.
+    pub semantic: Option<Name>,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
     pub note: Option<NoteId>,

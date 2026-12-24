@@ -88,6 +88,7 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
         ("-dump-ast", "S0001"),
         ("-r b.slang-module", "S0001"),
         ("-o a.slang-module", "S0001"),
+        ("-o a.zip", "S0001"),
         ("b.slang-module", "S0001"),
         ("-separate-debug-info-output a.dbg.spv", "E00110"),
         ("-target spirv -separate-debug-info", "E00109"),

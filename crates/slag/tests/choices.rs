@@ -241,11 +241,11 @@ fn denormal_numbers_have_the_mode_that_the_host_wants() {
 #[test]
 fn spirv_can_name_the_types_of_parameters() {
     let source = "struct S { float4 a; };
-Texture2D<float4> image : COLORS; StructuredBuffer<S> list; ConstantBuffer<S> one; Texture2D several[4];
+Texture2D<float4> image : COLORS; StructuredBuffer<S> list : LIST07; ConstantBuffer<S> one; Texture2D several[4];
 AppendStructuredBuffer<float> out_list; uniform float loose;
-[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uniform Texture2D own : OWN0)
 {
-    float4 c = image.Load(int3(0)) + list[0].a + one.a + several[1].Load(int3(0));
+    float4 c = own.Load(int3(0)) + image.Load(int3(0)) + list[0].a + one.a + several[1].Load(int3(0));
     out_list.Append(c.x + loose);
 }
 ";
@@ -253,6 +253,8 @@ AppendStructuredBuffer<float> out_list; uniform float loose;
     for told in [
         "%image UserTypeGOOGLE \"texture2d\"",
         "%image UserSemantic \"COLORS\"",
+        "%list UserSemantic \"LIST07\"",
+        "%own UserSemantic \"OWN0\"",
         "%list UserTypeGOOGLE \"structuredbuffer:<S>\"",
         "%one UserTypeGOOGLE \"cbuffer:<S>\"",
         "%several UserTypeGOOGLE \"array:<Texture2D,4>\"",

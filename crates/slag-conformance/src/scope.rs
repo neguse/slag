@@ -89,6 +89,7 @@ const OPTIONS: [(&str, &[&str]); 5] = [
             "-load-core-module",
             "*.slang-module",
             "*.slang-lib",
+            "*.zip",
         ],
     ),
     ("out-pass-through", &["-pass-through"]),

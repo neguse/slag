@@ -229,6 +229,9 @@ const NOTES: &[(&str, u32)] = &[
     ("use-let-for-generic-value-param", 30499),
 ];
 
+/// Names that upstream also takes, because its warnings had them once.
+const OLD_NAMES: &[(&str, &str)] = &[("overlapping-bindings", "parameter-bindings-overlap")];
+
 /// What an option turns on or off.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Sort {
@@ -245,6 +248,8 @@ pub fn numbers(option: &str, list: &str, sort: Sort) -> Result<Vec<u32>, Bad> {
         Sort::Note => (NOTES, "note"),
     };
     let find = |n: &str| {
+        let is_old = |(old, _): &&(&str, &str)| letters(old).eq(letters(n));
+        let n = OLD_NAMES.iter().find(is_old).map_or(n, |&(_, new)| new);
         let number: Option<u32> = n.parse().ok();
         let is_it = |&&(name, code): &&(&str, u32)| match number {
             Some(n) => n == code && n != 0,
@@ -298,6 +303,7 @@ mod tests {
             of("missing-return,missingReturn,MISSING_RETURN"),
             Ok(vec![41010; 3])
         );
+        assert_eq!(of("overlappingBindings"), Ok(vec![39001]));
         assert!(matches!(
             of("nobody-knows-this,38040"),
             Err(Bad::Wrong(31111, _))

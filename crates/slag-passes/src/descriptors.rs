@@ -127,6 +127,7 @@ impl Declare<'_, '_> {
             exchange: None,
             is_kept: false,
             called: None,
+            semantic: None,
             name: self.names.add("__slang_resource_heap"),
             ty,
             kind: GlobalKind::Heap,

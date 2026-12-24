@@ -569,6 +569,7 @@ impl<P: Expanded> Parser<'_, P> {
             exchange: None,
             is_kept: false,
             called: None,
+            semantic: None,
             name: self.plain(&w),
             ty,
             kind,
@@ -619,6 +620,10 @@ impl<P: Expanded> Parser<'_, P> {
         if self.eat_word("called") {
             let text = self.string()?;
             g.called = Some(self.names.add(&text));
+        }
+        if self.eat_word("semantic") {
+            let text = self.string()?;
+            g.semantic = Some(self.names.add(&text));
         }
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));

@@ -428,6 +428,7 @@ impl Splitter<'_> {
                 exchange: None,
                 is_kept: false,
                 called,
+                semantic: None,
                 name: self.names.add(var),
                 ty,
                 kind: GlobalKind::Param,

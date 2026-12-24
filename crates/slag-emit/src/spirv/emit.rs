@@ -912,8 +912,8 @@ impl<'a> Emitter<'a> {
         self.w.extension("SPV_GOOGLE_user_type");
         let name = self.names.get(name);
         self.w.decorate_string(id, decoration::UserTypeGOOGLE, name);
-        let semantic = g.io.map(|io| self.names.get(io.semantic));
-        if let Some(s) = semantic.filter(|s| !s.is_empty()) {
+        if let Some(s) = g.semantic {
+            let s = self.names.get(s);
             self.w.decorate_string(id, decoration::UserSemantic, s);
         }
     }

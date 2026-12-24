@@ -240,5 +240,8 @@ SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式があ�
 | `-track-liveness` | 変数が使われる範囲を、出力に書かない |
 | `-dump-repro <path>`、`-dump-repro-on-error`、`-extract-repro <path>`、`-load-repro <path>`、`-load-repro-directory <path>`、`-repro-file-system <path>`、`-repro-fallback-directory <path>` | コンパイルを記録しない。コマンドラインとソースを残せば、同じ出力が得られる |
 
-`-o` と入力のファイルに `.slang-module` か `.slang-lib` を書いたときも、同じように止まる。
+入力のファイルや `-o` に `.slang-module` か `.slang-lib` を書いたときも、同じように止まる。
+上流がモジュールをまとめて書く `.zip` と `.dir` も、`-o` に書けない。
 `-target` に、[対象にしない出力先](scope.md#対象にしないもの)を書いたときも同じである。
+`wgsl-spirv` と `wgsl-spirv-asm` は、WGSLをTintがSPIR-Vに変えたものなので、これも断る。
+SPIR-Vが要るときは、直接書く `spirv` を使う。

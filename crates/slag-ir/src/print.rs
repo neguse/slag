@@ -328,6 +328,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
             if let Some(n) = g.called {
                 self.put(format_args!(" called {:?}", self.names.get(n)));
             }
+            if let Some(n) = g.semantic {
+                self.put(format_args!(" semantic {:?}", self.names.get(n)));
+            }
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }

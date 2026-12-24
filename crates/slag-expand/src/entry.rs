@@ -71,6 +71,20 @@ fn format_of(w: &World, ast: &Ast, d: DeclId) -> Format {
         .unwrap_or(Format::UNKNOWN)
 }
 
+/// The word behind the colon of a parameter, as written.
+fn semantic_of(w: &mut World, ast: &Ast, d: DeclId) -> Option<Name> {
+    let mut mods = ast.mods(d).iter();
+    let m = mods.find(|m| m.kind == ModKind::Semantic)?;
+    let (name, written) = (w.name(m.name), w.sources.text(m.span));
+    // A macro that stands there is not the word itself.
+    let text = match (written.strip_prefix(name), m.data) {
+        (Some(_), _) => Text::from(written),
+        (None, 0) => name.into(),
+        (None, n) => text!("{name}{n}"),
+    };
+    Some(w.names.add(&text))
+}
+
 /// What the words after the colon and before the type say about a value that is exchanged between stages.
 fn io_of_decl(w: &World, ast: &Ast, d: DeclId) -> Option<Io> {
     let mut io = Io::default();
@@ -406,6 +420,10 @@ impl Expansion {
         if kind == GlobalKind::Static && space != Space::Private {
             io.get_or_insert_default().location = Some(location_of(w, sym, &ast, data.decl)?);
         }
+        let semantic = match kind {
+            GlobalKind::Param => semantic_of(w, &ast, data.decl),
+            _ => None,
+        };
         let global = Global {
             format: format_of(w, &ast, data.decl),
             coherent,
@@ -413,6 +431,7 @@ impl Expansion {
             exchange,
             is_kept: false,
             called: None,
+            semantic,
             name: data.name,
             ty: id,
             kind,
@@ -615,6 +634,7 @@ impl Expansion {
             }
             let memory = p.decl.map(|d| memory_of(&ast, d));
             let (coherent, memory_words) = memory.unwrap_or_default();
+            let semantic = p.decl.and_then(|d| semantic_of(w, &ast, d));
             let g = self.module.globals.push(Global {
                 format: p.decl.map_or(Format::UNKNOWN, |d| format_of(w, &ast, d)),
                 coherent,
@@ -622,6 +642,7 @@ impl Expansion {
                 exchange: None,
                 is_kept: false,
                 called: None,
+                semantic,
                 name: p.name,
                 ty,
                 kind: GlobalKind::Param,
@@ -812,6 +833,7 @@ impl Expansion {
             exchange: None,
             is_kept: false,
             called: None,
+            semantic: None,
             name: w.names.add("local_size"),
             ty,
             kind,
