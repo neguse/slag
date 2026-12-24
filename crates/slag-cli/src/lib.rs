@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod args;
+mod foreign;
 mod job;
 mod names;
 mod target;

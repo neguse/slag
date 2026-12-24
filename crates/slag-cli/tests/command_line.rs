@@ -445,3 +445,45 @@ fn attributes_are_known_by_all_their_names() {
         assert!(done.out.contains(part), "{part} in {}", done.out);
     }
 }
+
+/// Build scripts pass options on to the tools that `slangc` calls. slag calls none of them.
+#[test]
+fn options_for_other_tools_change_nothing() {
+    let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
+    let dir = folder("foreign", &[("a.slang", source)]);
+    let with = |more: &[&str]| slagc(&dir, &[&["a.slang", "-target", "hlsl"], more].concat());
+    let plain = with(&[]);
+    assert_eq!(plain.code, 0, "{}", plain.err);
+    for more in [
+        &["-Xdxc", "-Vd", "-Xmetal", "-target"][..],
+        &[
+            "-Xdxc...",
+            "-I",
+            "b.slang",
+            "-Xspirv-opt...",
+            "-O",
+            "-X.",
+            "-Zi",
+            "-X.",
+        ],
+        &["-Xlinker...", "-o", "a.hlsl"],
+    ] {
+        let done = with(more);
+        assert_eq!((done.code, &done.out), (0, &plain.out), "{}", done.err);
+    }
+    for (more, code) in [
+        (&["-Xslang", "-O0"][..], "E100000"),
+        (&["-Xdxc"], "E100001"),
+        (&["-Xdxc...", "-Xfxc...", "-O"], "E100002"),
+        (&["-X."], "E100003"),
+        (&["-X", "-O"], "E100004"),
+    ] {
+        let done = with(more);
+        assert_eq!(done.code, 1);
+        assert!(
+            done.err.starts_with(&format!("error[{code}]: ")),
+            "{}",
+            done.err
+        );
+    }
+}

@@ -1,5 +1,6 @@
 //! The options of the command line, which have the names that `slangc` gives them.
 
+use crate::foreign;
 use crate::names::numbers;
 use crate::target::{TargetArgs, form_of};
 use slag::base::{List, Text};
@@ -148,6 +149,7 @@ fn conformance(text: &str) -> Option<ConformanceRequest> {
 }
 
 pub fn parse(args: &[String]) -> Result<Args, Bad> {
+    let args = &foreign::left_out(args)?;
     let mut out = Args {
         request: Request {
             // As `slangc` has it, unlike its library.
