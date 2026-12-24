@@ -172,6 +172,13 @@ impl Fx<'_> {
             return self.set_fields(to, &given, &args, span).map(Some);
         }
         if args.is_empty() {
+            if let Parts::Items(types) = self.parts(to)? {
+                for t in types {
+                    if !self.has_empty_value(t)? {
+                        return Ok((!self.quiet).then(|| self.report_part_to_give(to, t, span)));
+                    }
+                }
+            }
             return self.default_value(to, span).map(Some);
         }
         if self.is_abstract(to) {
@@ -446,6 +453,13 @@ impl Fx<'_> {
         let help = text!("give '{t}' a constructor of its own, or set its fields one by one");
         self.report(Diag::error(30513, span, what).help(help));
         Ok(self.error_node(span))
+    }
+    fn report_part_to_give(&mut self, to: TermId, part: TermId, span: Span) -> NodeId {
+        let (to, part) = (self.show(to), self.show(part));
+        let what = text!("'{to}' needs its values, because nothing else makes one of '{part}'");
+        let help = "write them between the braces, one for each part";
+        self.report(Diag::error(39999, span, what).help(help));
+        self.error_node(span)
     }
     /// Whether there is a value of the type that nobody has to give, as there is none of a texture.
     fn has_empty_value(&mut self, ty: TermId) -> Res<bool> {

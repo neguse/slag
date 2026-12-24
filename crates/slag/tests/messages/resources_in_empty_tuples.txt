@@ -1,0 +1,16 @@
+error[E39999]: 'Tuple<int, Texture2D<float4>>' needs its values, because nothing else makes one of 'Texture2D<float4>'
+  --> resources_in_empty_tuples.slang:12:39
+   |
+12 |     Tuple<int, Texture2D<float4>> a = {};
+   |                                       ^^
+   |
+help: write them between the braces, one for each part
+
+error[E39999]: 'Tuple<int, Tuple<SamplerState, int>>' needs its values, because nothing else makes one of 'Tuple<SamplerState, int>'
+  --> resources_in_empty_tuples.slang:17:46
+   |
+17 |     Tuple<int, Tuple<SamplerState, int>> a = {};
+   |                                              ^^
+   |
+help: write them between the braces, one for each part
+
