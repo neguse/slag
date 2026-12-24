@@ -82,8 +82,6 @@ fn collect_paths(ast: &Ast, e: ExprId, out: &mut List<List<Name>>) {
             out.push(p);
             continue;
         }
-        let (parts, args) = ast.exprs[e].parts();
-        todo.extend(parts.into_iter().flatten());
-        todo.extend(ast.args(args).iter().copied());
+        todo.extend(ast.parts(e));
     }
 }

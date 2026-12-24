@@ -16,23 +16,18 @@ pub(crate) enum Says {
 
 /// The names that have to be known before an expression is. The size of a type is found last, so it may be that of a parameter that comes later.
 fn names_needed(ast: &Ast, e: ExprId) -> List<Name> {
-    let is_measure = |&&part: &&ExprId| {
-        let what = [Special::SizeOf, Special::AlignOf];
-        matches!(ast.exprs[part], Expr::Special { what: w, .. } if what.contains(&w))
-    };
-    let parts: List<ExprId> = ast.parts_of(e).collect();
-    let measures: List<ExprId> = parts.iter().filter(is_measure).copied().collect();
-    let named = parts.iter().filter_map(|&part| {
-        let Expr::Name(name) = ast.exprs[part] else {
-            return None;
-        };
-        let span = ast.expr_spans[part];
-        let is_inside = |&m: &ExprId| {
-            ast.expr_spans[m].start <= span.start && span.end <= ast.expr_spans[m].end
-        };
-        (!measures.iter().any(is_inside)).then_some(name)
-    });
-    named.collect()
+    let (mut todo, mut names) = (List::from([e]), List::new());
+    while let Some(e) = todo.pop() {
+        match ast.exprs[e] {
+            Expr::Name(name) => names.push(name),
+            Expr::Special {
+                what: Special::SizeOf | Special::AlignOf,
+                ..
+            } => {}
+            _ => todo.extend(ast.parts(e)),
+        }
+    }
+    names
 }
 
 impl World {

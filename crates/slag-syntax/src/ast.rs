@@ -13,7 +13,7 @@
 
 use crate::asm::{AsmId, AsmTables};
 use crate::token::TokenRange;
-use slag_base::{Id, List, Name, Range, Span, Table, id};
+use slag_base::{List, Name, Range, Span, Table, id};
 
 id!(
     ExprId, StmtId, DeclId, ArgId, MemberId, ItemId, CaseId, ModId, WhereId
@@ -56,13 +56,20 @@ impl Ast {
     pub fn args(&self, r: Range<ArgId>) -> &[ExprId] {
         self.args.slice(r)
     }
+    /// What [`Expr::parts`] says about an expression, one after the other.
+    pub fn parts(&self, e: ExprId) -> impl Iterator<Item = ExprId> + '_ {
+        let (parts, args) = self.exprs[e].parts();
+        let args = self.args(args).iter().copied();
+        parts.into_iter().flatten().chain(args)
+    }
     /// An expression and everything inside of it.
     pub fn parts_of(&self, e: ExprId) -> impl Iterator<Item = ExprId> + '_ {
-        // The parts of an expression are added right before it.
-        // Starting from the end of the file instead would take the square of its length.
-        let start = self.expr_spans[e].start;
-        let before = (0..=e.index()).rev().map(ExprId::new);
-        before.take_while(move |&part| self.expr_spans[part].start >= start)
+        let mut todo = List::from([e]);
+        core::iter::from_fn(move || {
+            let e = todo.pop()?;
+            todo.extend(self.parts(e));
+            Some(e)
+        })
     }
     pub fn items(&self, r: Range<ItemId>) -> &[StmtId] {
         self.items.slice(r)
