@@ -8,6 +8,7 @@
 | `pinned.tsv` | 基準リビジョンと、その件数 | 手で書く |
 | `ledger.tsv` | 台帳。テスト行と仕様の例を1件1行で持つ | `update` が書く。既知の差と理由は手で書く |
 | `diagnostics.tsv` | 診断の注釈を、重さ、番号、位置に直した期待値 | `expect` が書く |
+| `rules.txt` | 出力した文字列のテストの規則のうち、同じ事実を別の書き方で調べるもの | 手で書き、`rules` で確かめる |
 | `reasons.md` | 台帳に書く理由の一覧 | 手で書く |
 
 ## 用意するもの
@@ -35,5 +36,39 @@ sc check --slagc target/debug/slagc                   # 合格だった行が合
 sc check --ledger-only                                # 件数と理由だけを確かめる
 sc summary                                            # 種類と状態ごとに数える
 ```
+
+## 文字列の規則を書き直す
+
+考え方は[出力した文字列の判定](../docs/conformance.md#出力した文字列の判定)に書いてある。
+
+```sh
+sc compare --slagc target/debug/slagc tests/spirv     # 不合格の規則を、上流とslagの出力の近い行と並べる
+sc rules --slagc target/debug/slagc tests/spirv       # 書き直した規則を、両方の出力で確かめる
+```
+
+`compare` に `--texts フォルダの絶対パス` を付けると、両方の出力の全文も残す。
+書き直した規則で合格した行は、`compare` に出ない。
+
+`rules.txt` には、テストのパスとハッシュの行に続けて、置き換える行の番号と新しい規則を書く。
+
+```text
+tests/spirv/example.slang 0123456789ab
+  12 CHECK: OpFAdd %float
+  14-16 CHECK-DAG: OpDecorate %{{.*}} Binding 0
+```
+
+- ハッシュは、台帳にあるそのテストのものである。
+- 番号は、元のテストの中の行である。`14-16` は、3行の規則をまとめて置き換える。
+- 同じ番号の行をいくつも書くと、その場所にすべての規則を順に置く。
+- 規則の始めの名前は、置き換える規則と同じにする。
+
+`rules` は、次のどれかがあると失敗する。
+
+- 何も置き換えない規則、または、ハッシュの合わないテスト
+- 上流かslagの出力で成り立たない規則
+- 見つけた文字を出力から消しても、まだ成り立つ規則
+- 元の規則のままで、slagが合格するテスト
+
+既知の差にした行は、`update` で動かし直しても、合格するまで既知の差のままである。
 
 `slagc` が守る約束は、`crates/slag-conformance/src/subject.rs` と `job.rs` の先頭に書いてある。
