@@ -83,8 +83,11 @@ impl World {
     /// People search the code for these names and see them in the tools of their drivers, so they are those that upstream writes.
     /// The arguments of generic declarations are not in them.
     pub fn code_name(&mut self, s: Sym) -> Res<Text> {
-        if let Some(&Made::Derived(what, f)) = self.made.get(&s) {
-            return Ok(text!("{}{}", what.prefix(), self.code_name(f)?));
+        let mut s = s;
+        let mut derived = Text::new();
+        while let Some(&Made::Derived(what, f)) = self.made.get(&s) {
+            derived.push_str(what.prefix());
+            s = f;
         }
         let mut out = Text::from(self.sym_name(s));
         let mut around = self.syms[s].parent;
@@ -101,7 +104,7 @@ impl World {
             let is_part = kind.is_type()
                 || matches!(kind, Kind::Namespace | Kind::Property | Kind::Subscript);
             if around.is_none() || !is_part {
-                return Ok(out);
+                return Ok(text!("{derived}{out}"));
             }
             let name = match kind {
                 Kind::Subscript => "operator[]",
@@ -113,21 +116,32 @@ impl World {
     }
     /// The name of a type in the code that slag writes.
     pub fn code_name_of_type(&mut self, t: TermId) -> Res<Text> {
-        let Term::Ref { sym, args } = self.terms.get(t) else {
-            return Ok(self.show(t));
-        };
-        let magic = self.magic.get(&sym).map(|&m| self.name(m));
-        let around = match magic {
-            Some("optional") => "_slang_Optional_",
-            Some("pair") => "DiffPair_",
-            Some("context") => return Ok("s_bwdCallableCtx".into()),
-            // These have a short form with their arguments, such as `float3`.
-            Some("vector" | "matrix" | "array" | "ptr") => return Ok(self.show(t)),
-            _ => return self.code_name(sym),
-        };
-        // Which type a pair or an optional value is made of is all that there is to say about it.
-        let inner = self.terms.list(args)[0];
-        Ok(text!("{around}{}", self.code_name_of_type(inner)?))
+        let mut t = t;
+        let mut around = Text::new();
+        loop {
+            let inner = match self.terms.get(t) {
+                Term::Ref { sym, args } => {
+                    let magic = self.magic.get(&sym).map(|&m| self.name(m));
+                    match magic {
+                        Some("optional") => around.push_str("_slang_Optional_"),
+                        Some("pair") => around.push_str("DiffPair_"),
+                        Some("context") => return Ok(text!("{around}s_bwdCallableCtx")),
+                        // These have a short form with their arguments, such as `float3`.
+                        Some("vector" | "matrix" | "array" | "ptr") => {
+                            return Ok(text!("{around}{}", self.show(t)));
+                        }
+                        _ => return Ok(text!("{around}{}", self.code_name(sym)?)),
+                    }
+                    self.terms.list(args).first().copied()
+                }
+                _ => None,
+            };
+            // Which type a pair or an optional value is made of is all that there is to say about it.
+            match inner {
+                Some(inner) => t = inner,
+                None => return Ok(text!("{around}{}", self.show(t))),
+            }
+        }
     }
     /// A type with the names of what is around it, by which a host can name it.
     pub fn full_name(&self, t: TermId) -> Text {

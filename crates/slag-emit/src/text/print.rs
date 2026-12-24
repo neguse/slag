@@ -42,11 +42,10 @@ fn with_short_longs(format: &str) -> Text {
         if !is_second {
             out.push(c);
         }
-        inside = match (inside, c) {
-            (false, '%') => true,
-            (true, '-' | '+' | ' ' | '#' | '.' | 'l' | '0'..='9') => true,
-            _ => false,
-        };
+        inside = matches!(
+            (inside, c),
+            (false, '%') | (true, '-' | '+' | ' ' | '#' | '.' | 'l' | '0'..='9')
+        );
         last = c;
     }
     out

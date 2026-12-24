@@ -1934,7 +1934,7 @@ impl<'w> Fx<'w> {
         loop {
             let ty = self.ty(n);
             let span = self.span(n);
-            if is_wanted(&self.w, ty) {
+            if is_wanted(self.w, ty) {
                 return Ok(n);
             } else if let Some(inner) = self.opened(n, span) {
                 n = inner;

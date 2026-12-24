@@ -466,8 +466,7 @@ fn a_pointer_in_a_constant_buffer_is_indexed() {
 /// Loading a descriptor again for each use only makes the module longer.
 #[test]
 fn a_descriptor_is_loaded_once_in_a_block() {
-    let source =
-        "Texture2D pages[8]; SamplerState smooth; RWStructuredBuffer<float4> to;
+    let source = "Texture2D pages[8]; SamplerState smooth; RWStructuredBuffer<float4> to;
 [numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID)
 {
     uint page = i.y;
