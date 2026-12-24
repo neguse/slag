@@ -126,7 +126,7 @@ impl Expansion {
             };
             w.meter.work(f.body.insts.len());
             for (id, i) in f.body.insts.iter() {
-                if i.op == Op::Call
+                if i.op.names_function()
                     && let Term::Ref { sym, .. } = w.terms.get(TermId(i.data))
                     && seen.insert(sym)
                 {

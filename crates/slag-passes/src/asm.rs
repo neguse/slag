@@ -160,7 +160,7 @@ pub fn refuse(
     };
     for &f in order {
         for (_, i) in m.funcs[f].body.insts.iter() {
-            if i.op == Op::Call
+            if i.op.names_function()
                 && let Some(name) = refused(FuncId(i.data))
             {
                 let what =
