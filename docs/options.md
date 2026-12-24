@@ -1,0 +1,244 @@
+# コマンドラインのオプション
+
+`slagc` は、`slangc` のオプションの表にあるものをすべて知っている。
+ビルドの手順で `slangc` を `slagc` に置き換えるとき、コマンドラインを書き換えなくて済むようにするためである。
+
+それぞれのオプションは、次の3つのどれかになる。
+
+| 扱い | 決め方 |
+|---|---|
+| 従う | 出力や診断が変わるもの。ライブラリの設定にし、`slagc` はその値を入れるだけにする |
+| 効果がない | 上流の内部や、上流が呼び出す外部のツールだけに効くもの。受け取って何もしない |
+| 断る | 受け取ると、起きていないことを利用者が起きたと思うもの。診断を出して終了コード77で止まる |
+
+`slagc -h` は、同じ内容を英語で表示する。
+この文書と `slagc -h` の内容が食い違わないことは、テストで確かめる。
+
+## 従うオプション
+
+「C」の列は、[slag.h](../crates/slag-capi/include/slag.h)で同じことを頼む項目である。
+JavaScriptでは、同じ項目を `searchPaths` のように書く。
+Rustでは、`Request` と `CodeTarget` に対応する項目がある。
+「なし」のものは、ホストが自分でするか、必要としない。
+理由は[コマンドラインにだけあるもの](#コマンドラインにだけあるもの)に書いた。
+
+### 入力と言語
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-D<name>[=<value>]` | マクロを定義する | `defines` |
+| `-I<path>` | `#include` と `import` のファイルを探す場所を足す | `search_paths` |
+| `-lang <language>` | この後のファイルの言語を決める。`slang`、`hlsl`、`glsl` のどれかである | `slag_module_desc.language` |
+| `-std <version>` | 版を書いていないソースの、言語の版を決める | `language_version` |
+| `-module-name <name>` | Slangのファイルをまとめたモジュールの名前を決める | `slag_module_desc.name` |
+| `-allow-glsl` | すべてのファイルをGLSLとして読む。`-lang glsl` の古い書き方である | `slag_module_desc.language` |
+| `-experimental-feature` | まだ変わりうるモジュールと書き方を許す | `allows_experimental_modules` |
+| `-unscoped-enum` | `class` のない `enum` の値を、`enum` の名前なしで使えるようにする | `has_unscoped_enums` |
+| `-disable-short-circuit` | `&&` と `\|\|` の両辺を必ず計算する | `evaluates_both_operands` |
+| `-Gec` | HLSLのソースで、グローバルなパラメーターへの代入を許す | `allows_assigned_parameters` |
+| `-fhlsl-methods-mutating-by-default` | HLSLのメソッドが、自分の構造体を変えられるようにする | `has_mutating_methods` |
+| `-enable-effect-annotations` | 変数の後ろの `<string name = "x";>` を読み飛ばす | `skips_annotations` |
+| `-enable-experimental-dynamic-dispatch` | `dyn` を使えるインターフェースと型を、言語の版で制限しない | `allows_any_dyn` |
+| `--` | この後ろをすべてファイルとして読む。`-` は標準入力を表す | なし |
+
+`-Gec` で代入できるのは、数値からなるパラメーターと定数バッファのメンバーである。
+シェーダーは自分の写しを変え、写しは実行のたびにホストが渡した値から始まる。
+`const`、特殊化定数、リソースを含む構造体、`ParameterBlock`、`tbuffer` には代入できない。
+
+### エントリポイントと出力先
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-entry <name>` | この関数をコンパイルする。ないときは、`[shader]` の付いた関数をすべてコンパイルする | `entries` |
+| `-stage <stage>` | 直前の `-entry` のステージを決める | `slag_entry_desc.stage` |
+| `-specialize <type>` | 直前の `-entry` のジェネリック引数を決める | `slag_entry_desc.arguments` |
+| `-conformance <type>:<interface>[=<number>]` | ホストだけが値を作る型を、インターフェースの候補に足す | `conformances` |
+| `-target <target>` | 出力の種類を決める | `slag_target_desc.format` |
+| `-profile <profile>[+<capability>...]` | 出力先の版と機能を決める | `version_major`、`version_minor`、`capabilities` |
+| `-capability <capability>[+<capability>...]` | 出力先の機能を足す | `capabilities` |
+| `-restrictive-capability-check` | プロファイルが別の出力先のものでも、足りない機能を誤りにする | `restricts_capabilities` |
+| `-ignore-capabilities` | 足りない機能について何も言わない | `ignores_capabilities` |
+| `-whole-program` | すべてのエントリポイントを1つの出力にする。DXILではライブラリになる | `library` |
+| `-o <path>` | 出力するファイルを決める。`-` は標準出力を表す | なし |
+| `-no-codegen`、`-skip-codegen` | 検査と配置だけを行い、コードを出力しない | `only_reflection` |
+| `-E`、`-output-preprocessor` | プリプロセッサを通した字句だけを出力する | `SLAG_PREPROCESSED` |
+
+`-E` は、ファイルごとに1行を標準出力に書き、`-o` に従わない。
+これは上流と同じである。
+
+### 配置とバインディング
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-matrix-layout-column-major` | 行列を列ごとに置く。コマンドラインの既定である | `matrix_order` |
+| `-matrix-layout-row-major` | 行列を行ごとに置く。ライブラリの既定である | `matrix_order` |
+| `-bitfield-packing-rules <rules>` | ビットフィールドの詰め方を決める | `bit_packing` |
+| `-msvc-style-bitfield-packing` | `-bitfield-packing-rules legacy-msb-first-msvc` の古い書き方である | `bit_packing` |
+| `-preserve-params` | 使われないパラメーターも出力で宣言する | `keeps_parameters` |
+| `-fvk-b-shift`、`-fvk-t-shift`、`-fvk-s-shift`、`-fvk-u-shift` | レジスタから決まるバインディングの番号をずらす | `shifts` |
+| `-fvk-bind-globals <n> <set>` | グローバルな値をまとめたバッファの場所を決める | `globals_binding`、`globals_set` |
+| `-fvk-use-scalar-layout`、`-force-glsl-scalar-layout` | バッファを隙間なく配置する | `constant_rules`、`storage_rules` |
+| `-fvk-use-dx-layout` | バッファをDirect3Dの規則で配置する | `constant_rules`、`storage_rules` |
+| `-fvk-use-c-layout` | バッファをC言語の規則で配置する | `constant_rules`、`storage_rules` |
+| `-fvk-use-gl-layout` | 生のバッファをstd430で配置する | `storage_rules` |
+| `-bindless-space-index <set>` | バインドレスの記述子を置く集合を決める | `bindless_set` |
+| `-spirv-resource-heap-stride`、`-spirv-sampler-heap-stride` | 記述子ヒープの間隔をバイト数で決める | `resource_heap_stride`、`sampler_heap_stride` |
+| `-spirv-unified-descriptor-heap-stride` | 画像とバッファの記述子を、大きいほうの間隔で並べる | `has_unified_heap_stride` |
+| `-no-hlsl-binding` | ソースに `register` がないパラメーターには、HLSLでも書かない | `only_named_registers` |
+
+`-preserve-params` は、DXILでは何も変えない。
+DXILには、使われないパラメーターを書く場所がないからである。
+配置とリフレクションには、このオプションがなくても使われないパラメーターが残る。
+
+### 出力の形
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-line-directive-mode <mode>` | `#line` の書き方を決める | `lines`、`line_files` |
+| `-fvk-invert-y` | SPIR-VとGLSLで、位置の `y` の符号を反転する | `turns_y` |
+| `-fvk-use-dx-position-w` | SPIR-VとGLSLのフラグメントシェーダーで、位置の `w` をDirect3Dと同じ値にする | `inverts_w` |
+| `-fvk-use-entrypoint-name` | SPIR-Vのエントリポイントを `main` に変えず、ソースの名前にする | `entry_name` |
+| `-fspv-reflect` | SPIR-Vに、パラメーターの元の型とセマンティクスを書く | `tells_types` |
+| `-default-image-format-unknown` | ソースに形式のない画像には、GLSLでも形式を書かない | `has_open_formats` |
+| `-fp-mode`、`-floating-point-mode` | `precise` は、次のコンパイラに計算の書き換えを禁じる | `exact_arithmetic` |
+| `-denorm-mode-fp16`、`-denorm-mode-fp32`、`-denorm-mode-fp64` | 非正規化数の扱いを決める | `denormals_16`、`denormals_32`、`denormals_64` |
+| `-no-mangle` | パラメーターと定数バッファのメンバーを、言語が許す限りソースの名前で出力する | `keeps_names` |
+| `-no-hlsl-pack-constant-buffer-elements` | HLSLの定数バッファのメンバーを、構造体に包まずに書く | `spreads_buffers` |
+
+`#line` があるのは、HLSL、GLSL、MSLである。
+WGSLにはこの命令がないので、`-line-directive-mode` は何も変えない。
+`source-map` を指定すると `#line` を書かない。
+slagはソースマップを書かない。
+
+`-fvk-invert-y` は、フラグメントシェーダーより前のすべてのステージで符号を反転する。
+複数のステージをつなぐときは、最後のステージだけに指定する。
+これは上流と同じである。
+
+非正規化数の扱いを書く場所があるのは、SPIR-Vと、DXILの32ビットの値だけである。
+テキストの出力先には書く場所がないので、次のコンパイラに指定する必要がある。
+インタプリタは指定に従う。
+
+### デバッグ情報と名前
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-g<level>` | ソースについて出力に書く量を決める | `lines` |
+| `-debug-info-include-source` | `-g1` のSPIR-Vにも、ソースの本文を入れる | `has_sources` |
+| `-separate-debug-info` | SPIR-Vのデバッグ情報を別のファイルに書く | `separates_debug`、`slag_result_description` |
+| `-separate-debug-info-output <path>` | そのファイルの名前を決める | なし |
+| `-obfuscate` | ソースの名前とデバッグ情報を出力に残さない | `hides_names` |
+
+`-gdwarf` や `-gpdb` などの形式の指定は、何も変えない。
+SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式がある。
+
+`-obfuscate` の出力には、`-g` を付けてもデバッグ情報が入らない。
+上流は元の名前との対応を別のファイルに書くが、slagは書かない。
+元の名前は、リフレクションから分かる。
+
+### 診断と報告
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-warnings-as-errors <id>` | 警告を誤りとして扱う。`all` はすべての警告を表す | `all_warnings_are_errors`、`errors` |
+| `-warnings-disable <id>`、`-Wno-<id>` | 警告を表示しない | `hidden` |
+| `-notes-disable <id>` | 補足を表示しない | `hidden` |
+| `-W<id>` | 既定では表示しない警告を表示する | `shown` |
+| `-Wall`、`-Wextra` | 何も変えない。この2つの組の警告は、いつも表示する | なし |
+| `-Wpedantic` | 正しいことも多い書き方についての警告を表示する | `shows_pedantic_warnings` |
+| `-disable-non-essential-validations` | 値のない変数、値を返さずに終わる関数、大きすぎるシフトの警告を出さない | `only_essential_checks` |
+| `-validate-uniformity` | すべてのスレッドで同じであるべき値が、違いうるところを警告する | `checks_uniformity` |
+| `-report-checkpoint-intermediates` | 逆方向の微分が、行きから帰りまで残しておく値を報告する | `reports_kept_values` |
+| `-report-dynamic-dispatch-sites` | 実行時に型を選ぶ呼び出しを報告する | `reports_choices` |
+| `-diagnostic-format <format>` | 診断を、既定の形か、Visual Studioが読める形で書く | `slag_message` |
+| `-diagnostic-color <when>` | 診断に色を付けるかどうかを決める | なし |
+| `-enable-machine-readable-diagnostics` | 診断を、タブで区切った行で書く | `slag_message.rows` |
+| `-dump-warning-diagnostics` | すべての警告の番号と名前を表示する | なし |
+
+`-disable-non-essential-validations` で消えるのは警告だけである。
+出力が正しくならない誤りは、このオプションがあっても報告する。
+
+### ファイルと問い合わせ
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-reflection-json <path>` | リフレクションを上流と同じ形のJSONで書く | `slag_result_json` |
+| `-depfile <path>` | 読んだファイルを `make` の規則で書く | `slag_result_source` |
+| `-output-includes` | 読んだファイルを、読んだ順に字下げして表示する | `slag_result_source` |
+| `-source-embed-style <style>` | 出力をC言語の配列として書く | なし |
+| `-source-embed-name <name>` | その配列の名前を決める | なし |
+| `-source-embed-language <language>` | その配列の言語を決める | なし |
+| `-validate-with-downstream-compiler` | 出力を、次に読むコンパイラに確かめさせる | なし |
+| `-<compiler>-path <path>` | そのコンパイラの場所を決める | なし |
+| `-get-<compiler>-path` | そのコンパイラが見つかった場所を表示する | なし |
+| `-v`、`-version` | slagの版を表示する | `slag_version` |
+| `-h`、`-help`、`--help` | オプションの一覧を表示する | なし |
+
+`-validate-with-downstream-compiler` は、`spirv-val`、`glslang`、`dxc`、`fxc`、`metal`、`tint` のうち、出力先に合うものを呼び出す。
+見つからないときは診断を出し、出力が正しいとは言わない。
+
+### slagcだけにあるもの
+
+| オプション | 効果 | C |
+|---|---|---|
+| `-run-main` | エントリポイントをインタプリタで1回実行する | `slag_run` |
+| `-run <path>` | ファイルに書いた仕事をインタプリタで実行する | `slag_run` |
+
+### コマンドラインにだけあるもの
+
+次のことは、ライブラリの設定にしない。
+
+- ファイルの読み書き。ライブラリはファイルを開かず、ホストが内容を渡して結果を受け取る。
+- 外部のコンパイラの呼び出し。ライブラリは子プロセスを作らない。
+- 診断の見た目。ライブラリは診断を文字列ではなくデータとして返す。
+- C言語の配列としての出力。ホストはバイト列をそのまま受け取る。
+
+## 効果のないオプション
+
+次のオプションは、受け取るが何も変えない。
+
+| オプション | 理由 |
+|---|---|
+| `-O<level>` | 出力を小さく速くするのは、次に読むコンパイラとドライバーの仕事である。slagは、いつも同じ出力を作る |
+| `-minimum-slang-optimization` | コードの作り方が1つしかない |
+| `-loop-inversion` | ループの形は、次のコンパイラが決める |
+| `-emit-spirv-directly`、`-emit-spirv-via-glsl` | SPIR-Vは、いつも直接書く |
+| `-disable-dynamic-dispatch`、`-disable-specialization` | 実行時に型を選ぶ必要があるところだけで選ぶ |
+| `-spirv-core-grammar <path>` | 命令の表を自分で持っていて、知らない命令は診断にする |
+| `-incomplete-library` | 完全なプログラムだけを出力する。本体のない関数を呼ぶと、このオプションがあってもE45001を報告する |
+| `-X<compiler> <option>` | ほかのコンパイラを使わずに出力を作る |
+| `-default-downstream-compiler <language> <compiler>` | ほかのコンパイラを使わずに出力を作る。言語とコンパイラの名前は確かめる |
+| `-report-downstream-time` | ほかのコンパイラを使わない |
+| `-report-perf-benchmark`、`-report-detailed-perf-benchmark` | 上流の工程ごとの時間を表示するものである |
+| `-skip-spirv-validation` | `-validate-with-downstream-compiler` がなければ、出力を外部のツールで確かめない |
+| `-disable-source-map` | ソースマップを書かない |
+| `-validate-ir`、`-validate-ir-detailed`、`-verify-debug-serial-ir` | 上流の内部表現の検査である。slagは自分の中間表現をいつも検査する |
+| `-verbose-paths` | 診断は、上流と同じように、見つけたときの経路でファイルを示す |
+| `-enable-experimental-rich-diagnostics` | 診断には、いつもソースの行を付ける |
+| `-help-style <style>` | ヘルプの形は1つである |
+| `-file-system <type>` | ファイルを読む方法が違っても、同じファイルが見つかる |
+| `-enable-experimental-passes` | 実験中の工程はない |
+| `-emit-ir`、`-embed-downstream-ir`、`-ir-compression <type>`、`-archive-type <type>` | slagが書かない `.slang-module` の中身を決めるものである |
+| `-emit-cpu-via-cpp`、`-emit-cpu-via-llvm` | CPU向けのコードを書かない |
+| `-llvm-target-triple <triple>`、`-llvm-cpu <name>`、`-llvm-features <list>` | CPU向けのコードを書かない |
+| `-parameter-blocks-use-register-spaces` | 出力先にレジスタ空間があれば、パラメーターブロックはいつも自分の空間を持つ |
+| `-zero-initialize` | 上流も無視する。変数を0で始めるには `= {}` と書く |
+
+`-Xdxc` と `-Xspirv-opt` は、上流ではそれぞれDXILとSPIR-Vの出力を変える。
+この組み合わせのときだけ、オプションが届かないことを警告S0902で知らせる。
+
+## 断るオプション
+
+次のオプションがあると、`slagc` はS0001を報告して止まる。
+
+| オプション | 理由 |
+|---|---|
+| `-r <path>`、`-get-module-info <path>`、`-get-supported-module-versions` | `.slang-module` を読み書きしない。代わりにソースのファイルを並べる |
+| `-load-core-module <path>`、`-save-core-module <path>`、`-save-core-module-bin-source <path>`、`-save-glsl-module-bin-source <path>`、`-compile-core-module`、`-doc` | コアライブラリは処理系に付属していて、取り替えられない |
+| `-pass-through <compiler>` | 入力をそのまま別のコンパイラに渡すものである。そのコンパイラを直接呼び出す |
+| `-dump-ast`、`-dump-ir`、`-dump-ir-ids`、`-dump-ir-before <passes>`、`-dump-ir-after <passes>`、`-dump-intermediates`、`-dump-intermediate-prefix <prefix>`、`-dump-module <path>` | 上流の内部の形を表示するもので、slagには同じ形がない |
+| `-trace-coverage`、`-trace-function-coverage`、`-trace-branch-coverage`、`-trace-coverage-boolean`、`-trace-coverage-binding <index> <space>`、`-trace-coverage-bindless-index <index>`、`-trace-coverage-reserved-space <space>`、`-trace-coverage-counter-width <bits>`、`-coverage-manifest-output <path>` | カバレッジを計測しない |
+| `-track-liveness` | 変数が使われる範囲を、出力に書かない |
+| `-dump-repro <path>`、`-dump-repro-on-error`、`-extract-repro <path>`、`-load-repro <path>`、`-load-repro-directory <path>`、`-repro-file-system <path>`、`-repro-fallback-directory <path>` | コンパイルを記録しない。コマンドラインとソースを残せば、同じ出力が得られる |
+
+`-o` と入力のファイルに `.slang-module` か `.slang-lib` を書いたときも、同じように止まる。
+`-target` に、[対象にしない出力先](scope.md#対象にしないもの)を書いたときも同じである。

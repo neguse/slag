@@ -35,6 +35,7 @@ cargo build --release -p slag-lsp
 | [docs/scope.md](docs/scope.md) | Slangの規模と中身、slagの対象範囲とその理由、行数の見積もり、進める順序 |
 | [docs/architecture.md](docs/architecture.md) | 構造、ホストとの境界、データの形、診断、予算、実装言語と依存 |
 | [docs/conformance.md](docs/conformance.md) | 互換の定義、上流と食い違うときの扱い、検証する仕組み |
+| [docs/options.md](docs/options.md) | `slangc` のオプションごとの扱いと、C、JavaScriptで同じことを頼む項目 |
 
 ## 用語
 

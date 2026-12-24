@@ -471,6 +471,16 @@ fn options_for_other_tools_change_nothing() {
         let done = with(more);
         assert_eq!((done.code, &done.out), (0, &plain.out), "{}", done.err);
     }
+    // Where the other compiler would have made the output, its options are missed.
+    let dxil = |more: &[&str]| slagc(&dir, &[&["a.slang", "-target", "dxil"], more].concat());
+    let done = dxil(&["-Xdxc", "-Vd", "-Xdxc", "-Zi"]);
+    assert_eq!(
+        (done.code, done.err.matches("S0902").count()),
+        (0, 1),
+        "{}",
+        done.err
+    );
+    assert_eq!(dxil(&["-Xspirv-opt", "-O"]).err, "");
     for (more, code) in [
         (&["-Xslang", "-O0"][..], "E100000"),
         (&["-Xdxc"], "E100001"),

@@ -71,7 +71,7 @@ const fn refused(names: &'static [&'static str], values: &'static str, why: &'st
     }
 }
 
-const NO_MODULES: &str =
+pub const NO_MODULES: &str =
     "slag neither reads nor writes '.slang-module' files; name the source files instead";
 const NO_COVERAGE: &str = "slag does not count which lines run";
 const NO_REPRO: &str =
@@ -233,7 +233,7 @@ pub const GROUPS: &[Group] = &[
             followed(
                 &["-disable-non-essential-validations"],
                 "",
-                "Do not look for variables that are used without a value, and do not warn about what depends on the target.",
+                "Do not warn about variables without a value, functions that can end without one, and shifts by too much.",
             ),
             followed(
                 &["-report-checkpoint-intermediates"],
@@ -448,10 +448,10 @@ pub const GROUPS: &[Group] = &[
                 "",
                 "Read the '<...>' of HLSL effects behind variables, and leave it out.",
             ),
-            followed(
+            idle(
                 &["-incomplete-library"],
                 "",
-                "Functions without a body are no mistake.",
+                "slag only writes whole programs, and says which function has no body",
             ),
             idle(
                 &["-O..."],
@@ -495,7 +495,7 @@ pub const GROUPS: &[Group] = &[
             idle(
                 &["-X..."],
                 "<option>",
-                "slag calls no other compiler to make the output: '-X<compiler> <option>' or '-X<compiler>... <options> -X.'",
+                "slag calls no other compiler to make the output: '-X<compiler> <option>' or '-X<compiler>... <options> -X.'. A warning says so where that compiler would have made it",
             ),
             idle(
                 &["-default-downstream-compiler"],
@@ -564,7 +564,7 @@ pub const GROUPS: &[Group] = &[
             followed(
                 &["-Gec"],
                 "",
-                "HLSL files may assign to global parameters and use other forms from before Direct3D 10.",
+                "HLSL files may assign to global parameters. Each run of a shader changes a copy of its own.",
             ),
             followed(
                 &["-fhlsl-methods-mutating-by-default"],

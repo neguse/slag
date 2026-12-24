@@ -35,6 +35,8 @@ pub struct Args {
 
 /// The number of a warning that `slangc` does not have.
 pub const OURS: u32 = 0;
+/// The same for options of programs that slag does not call.
+pub const UNHEARD: u32 = u32::MAX;
 
 /// Why the command line cannot be followed.
 #[derive(Clone, Debug, PartialEq)]
@@ -193,7 +195,7 @@ fn conformance(text: &str) -> Option<ConformanceRequest> {
 }
 
 pub fn parse(args: &[String]) -> Result<Args, Bad> {
-    let args = &foreign::left_out(args)?;
+    let (args, tools) = &foreign::left_out(args)?;
     let mut out = Args {
         request: Request {
             // As `slangc` has it, unlike its library.
@@ -282,7 +284,15 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-denorm-mode-fp64" => {
                 out.request.denormals.f64 = one_of(a, &value()?, &DENORMALS)?;
             }
+            "-report-checkpoint-intermediates" => out.request.reports_kept = true,
+            "-validate-uniformity" => out.request.checks_uniformity = true,
+            "-disable-non-essential-validations" => out.request.warnings.essential_only = true,
             "-experimental-feature" => out.request.experimental = true,
+            "-Gec" => out.request.dialect.mutable_parameters = true,
+            "-unscoped-enum" => out.request.dialect.unscoped_enums = true,
+            "-fhlsl-methods-mutating-by-default" => out.request.dialect.mutating_methods = true,
+            "-enable-effect-annotations" => out.request.dialect.annotations = true,
+            "-enable-experimental-dynamic-dispatch" => out.request.dialect.free_dyn = true,
             "-no-codegen" | "-skip-codegen" => only_layout = true,
             "-E" | "-output-preprocessor" => only_tokens = true,
             "-entry" => entries.push(EntryRequest {
@@ -322,8 +332,13 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 }
             }
             "-o" => {
+                let path = value()?;
+                if is_module(&path) {
+                    let what = format!("-o {path}");
+                    return Err(Bad::Refused(what, options::NO_MODULES.into()));
+                }
                 let target = out.targets.last_mut().unwrap_or(&mut common);
-                target.outputs.push(value()?);
+                target.outputs.push(path);
             }
             "-conformance" => {
                 // Scripts for `slangc` also pass quotes on, which it takes away.
@@ -395,6 +410,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             _ => {
                 let mut file = a.as_str();
+                if is_module(file) {
+                    return Err(Bad::Refused(file.into(), options::NO_MODULES.into()));
+                }
                 if file == "-" {
                     if current.is_none() {
                         let what = "nothing says which language the standard input has; write '-lang slang' before it";
@@ -540,6 +558,13 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             t.check_debug(&mut out.warnings)?;
             // One file for several entry points holds all of them.
             let separate = !entries.is_empty() && !(entries.len() > 1 && t.outputs.len() == 1);
+            for tool in tools {
+                if let Some(what) = foreign::missed(tool, t.lang)
+                    && !out.warnings.iter().any(|w| w.1 == what)
+                {
+                    out.warnings.push((UNHEARD, what));
+                }
+            }
             let mut target = t.target(separate);
             target.only_layout = only_layout;
             if let Some(d) = target.conflict() {
@@ -558,6 +583,11 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     }
     out.request.entries = entries;
     Ok(out)
+}
+
+/// Whether a file has a module that `slangc` has already read.
+fn is_module(path: &str) -> bool {
+    path.ends_with(".slang-module") || path.ends_with(".slang-lib")
 }
 
 fn define(r: &mut Request, text: &str) {

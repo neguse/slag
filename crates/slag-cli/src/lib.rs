@@ -77,6 +77,8 @@ pub const BROKEN: u8 = 101;
 const NOT_ACCEPTED: Code = Code::own(900);
 /// One option takes back what another one asks for, and `slangc` has no number for it.
 const TAKEN_BACK: Code = Code::own(901);
+/// Options for a program that slag does not call.
+const NOT_HEARD: Code = Code::own(902);
 
 /// How messages look.
 #[derive(Clone, Copy)]
@@ -162,6 +164,7 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
     for (code, what) in &args.warnings {
         let code = match *code {
             args::OURS => TAKEN_BACK,
+            args::UNHEARD => NOT_HEARD,
             n => Code::upstream(n),
         };
         look.say(Severity::Warning, code, what, system);

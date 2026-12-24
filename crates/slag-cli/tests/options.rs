@@ -86,12 +86,124 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
             "E00136",
         ),
         ("-dump-ast", "S0001"),
+        ("-r b.slang-module", "S0001"),
+        ("-o a.slang-module", "S0001"),
+        ("b.slang-module", "S0001"),
+        ("-separate-debug-info-output a.dbg.spv", "E00110"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
         assert!(done.err.contains(number), "{line}: {}", done.err);
-        let code = if number == "S0001" { 77 } else { 1 };
+        let code = match number {
+            "S0001" => 77,
+            // This is only wrong once the files are written.
+            "E00110" => 2,
+            _ => 1,
+        };
         assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
     }
+}
+
+/// Something in the form that the help gives for the value of an option.
+fn example(value: &str) -> &str {
+    let word = value.split_whitespace().next().unwrap_or("");
+    match word.trim_matches(['<', '>', '[', ']']) {
+        "n" | "set" | "bytes" => "1",
+        "id" | "all|<id>[,<id>...]" | "id>[,<id>...]" => "all",
+        _ => "x",
+    }
+}
+
+#[test]
+fn every_option_is_known_to_the_parser() {
+    let dir = folder("known", &[]);
+    for o in GROUPS.iter().flat_map(|g| g.options) {
+        for name in o.names.iter().filter(|n| !n.contains('<')) {
+            let mut line = vec![name.trim_end_matches("...")];
+            line.extend(o.values.split_whitespace().map(example));
+            let done = slagc(&dir, &line);
+            let is_missing = done.err.contains("is not supported yet");
+            assert!(!is_missing, "{line:?}: {}", done.err);
+            let is_refused = done.err.contains("slag does not take");
+            assert_eq!(
+                is_refused,
+                matches!(o.usage, Use::Refused(_)),
+                "{line:?}: {}",
+                done.err
+            );
+        }
+    }
+}
+
+#[test]
+fn the_document_has_every_option() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/options.md");
+    let document = std::fs::read_to_string(path).unwrap();
+    // The three tables have the three ways in which an option can be used.
+    let [taken, idle, refused] = [
+        "## 従うオプション",
+        "## 効果のないオプション",
+        "## 断るオプション",
+    ]
+    .map(|title| {
+        let (_, rest) = document.split_once(title).expect(title);
+        rest.split("\n## ").next().unwrap()
+    });
+    for o in GROUPS.iter().flat_map(|g| g.options) {
+        let part = match o.usage {
+            Use::Followed => taken,
+            Use::Idle(_) => idle,
+            Use::Refused(_) => refused,
+        };
+        for name in o.names {
+            let name = name.trim_end_matches("...");
+            let is_there = [
+                format!("`{name}`"),
+                format!("`{name}<"),
+                format!("`{name} "),
+            ];
+            assert!(
+                is_there.iter().any(|n| part.contains(n)),
+                "{name} is not in its table"
+            );
+        }
+    }
+}
+
+#[test]
+fn options_about_the_language_reach_the_compiler() {
+    let source = "uniform float level;
+enum Color { Red, Green };
+struct S { int x; void set() { x = Green; } };
+Texture2D picture < string name = \"wood\"; >;
+RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { S s; s.set(); level += 1; o[0] = level + s.x; }
+";
+    let dir = folder("dialect", &[("a.hlsl", source)]);
+    let all = "-Gec -unscoped-enum -fhlsl-methods-mutating-by-default -enable-effect-annotations";
+    let done = run(&dir, &format!("a.hlsl -target hlsl {all}"));
+    assert_eq!(done.code, 0, "{}", done.err);
+    for option in all.split(' ') {
+        let rest = all.replace(option, "");
+        let done = run(&dir, &format!("a.hlsl -target hlsl {rest}"));
+        assert_eq!(done.code, 2, "without {option}");
+    }
+}
+
+#[test]
+fn debug_information_can_go_into_a_file_of_its_own() {
+    let dir = folder("debug", &[("a.slang", SHADER)]);
+    let spirv = "a.slang -target spirv -g -separate-debug-info";
+    let done = run(&dir, &format!("{spirv} -o a.spv"));
+    assert_eq!((done.code, done.err.as_str()), (0, ""));
+    let [code, described] = ["a.spv", "a.dbg.spv"].map(|f| std::fs::read(dir.join(f)).unwrap());
+    let says = |bytes: &[u8]| bytes.windows(10).any(|w| w == b"numthreads");
+    assert!(!says(&code) && says(&described));
+    let done = run(
+        &dir,
+        &format!("{spirv} -o a.spv -separate-debug-info-output b.spv"),
+    );
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert_eq!(std::fs::read(dir.join("b.spv")).unwrap(), described);
 }
 
 #[test]

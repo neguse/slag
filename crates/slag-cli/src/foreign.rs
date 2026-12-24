@@ -4,6 +4,7 @@
 //! Build scripts pass such options even for targets where the tool has nothing to do, so their form is checked and their content is left out.
 
 use crate::args::Bad;
+use slag::ir::Lang;
 
 /// The tools that `slangc` can call, and its names for whatever compiles or links.
 const TOOLS: [&str; 15] = [
@@ -38,11 +39,23 @@ fn wrong<T>(code: u32, what: String) -> Result<T, Bad> {
     Err(Bad::Wrong(code, what))
 }
 
-/// Gives the command line without `-X<tool> <option>` and without `-X<tool>... <options> -X.`.
+/// Says that options for a tool are lost, if that tool would have made the code for a target.
+pub fn missed(tool: &str, target: Option<Lang>) -> Option<String> {
+    let (name, language) = match (tool, target?) {
+        ("dxc" | "downstream", Lang::Dxil) => ("dxc", "DXIL"),
+        ("spirv-opt" | "downstream", Lang::Spirv) => ("spirv-opt", "SPIR-V"),
+        _ => return None,
+    };
+    Some(format!(
+        "the options behind '-X{tool}' change nothing, because slag writes {language} without '{name}'; run '{name}' yourself if they matter"
+    ))
+}
+
+/// Gives the command line without `-X<tool> <option>` and without `-X<tool>... <options> -X.`, and the tools that were named.
 ///
 /// These go first, because the option for a tool can look like an option for slag, or like a file.
-pub fn left_out(args: &[String]) -> Result<Vec<String>, Bad> {
-    let mut out = Vec::new();
+pub fn left_out(args: &[String]) -> Result<(Vec<String>, Vec<String>), Bad> {
+    let (mut out, mut tools) = (Vec::new(), Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let Some(rest) = a.strip_prefix("-X") else {
@@ -64,6 +77,7 @@ pub fn left_out(args: &[String]) -> Result<Vec<String>, Bad> {
             let what = format!("there is no tool '{tool}' for '{a}'; the tools are '{names}'");
             return wrong(100000, what);
         }
+        tools.push(tool.to_string());
         if group.is_none() {
             if it.next().is_none() {
                 return wrong(100001, format!("'{a}' needs a value"));
@@ -87,5 +101,5 @@ pub fn left_out(args: &[String]) -> Result<Vec<String>, Bad> {
             }
         }
     }
-    Ok(out)
+    Ok((out, tools))
 }
