@@ -24,6 +24,7 @@ impl Expansion {
                 continue;
             };
             let interfaces = choice.interfaces.clone();
+            let args = choice.own_args(w);
             let choices = self.choices(w, &interfaces)?;
             if choices.len() < 2 {
                 continue;
@@ -51,11 +52,14 @@ impl Expansion {
                     names.push_str(&Text::joined(types, " with "));
                 }
                 let n = choices.len();
-                let mut d = Diag::warning(
-                    50102,
-                    at,
-                    text!("this call chooses between {n} possible types: '{names}'"),
-                );
+                let what = text!("this call chooses between {n} possible types: '{names}'");
+                // The proofs that the arguments conform to something are arguments too, but have no text.
+                let args = args.iter().map(|&t| w.show(t)).filter(|t| !t.is_empty());
+                let args = Text::joined(args, ", ");
+                let mut d = match args.is_empty() {
+                    true => Diag::warning(50102, at, what),
+                    false => Diag::warning(50103, at, text!("{what}, with the arguments '{args}'")),
+                };
                 d.severity = Severity::Note;
                 w.diags.push(d);
             }

@@ -1731,6 +1731,27 @@ RWStructuredBuffer<float> b;
     assert!(pages(&chosen).contains("'Box, Disc'"), "{}", pages(&chosen));
 }
 
+/// A method with type parameters of its own is made once more for each argument, so the report has to name the arguments.
+#[test]
+fn the_report_of_choices_names_the_type_arguments() {
+    let source = "interface IScale { T by<T : __BuiltinFloatingPointType>(T x); }
+struct One : IScale { T by<T : __BuiltinFloatingPointType>(T x) { return x; } }
+struct Two : IScale { T by<T : __BuiltinFloatingPointType>(T x) { return x + x; } }
+IScale pick(uint i) { if (i == 0) return One(); return Two(); }
+RWStructuredBuffer<float> b;
+[numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID) { b[0] = pick(i.x).by(b[1]); }";
+    let mut r = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Hlsl]);
+    r.report_sites = true;
+    let a = session(&[("m.slang", source)]).compile(&r);
+    let codes: Vec<&str> = a.messages.iter().map(|m| m.code.as_str()).collect();
+    assert_eq!(codes, ["E50103"], "{}", pages(&a));
+    let page = pages(&a);
+    assert!(
+        page.contains("'One, Two'") && page.contains("'float'"),
+        "{page}"
+    );
+}
+
 /// Each of these programs asks for more types without an end.
 #[test]
 fn types_that_lead_to_new_ones_through_interfaces_are_reported() {

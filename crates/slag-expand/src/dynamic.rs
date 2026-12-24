@@ -96,6 +96,16 @@ pub(crate) struct Choice {
     pub interfaces: List<TermId>,
 }
 
+impl Choice {
+    /// The arguments for the parameters that the called method has itself.
+    pub fn own_args(&self, w: &World) -> List<TermId> {
+        match (self.op, w.terms.get(TermId(self.data))) {
+            (Op::Call, Term::Proj { args, .. }) => List::from(w.terms.list(args)),
+            _ => List::new(),
+        }
+    }
+}
+
 /// What a function does whose body has to wait until all types are known.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) enum Work {
