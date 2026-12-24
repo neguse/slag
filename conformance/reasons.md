@@ -31,7 +31,7 @@
 | aggregate-initializers | slagは、構造体や配列の全体を1つの式で作る。上流は要素を1つずつ代入する。 |
 | array-copies | slagは、配列をコピーしないで元の場所を直接読むか、全体を1度にコピーする。WGSLで配列を包む構造体も作らない。 |
 | loads | メモリを読み書きする細かさが違う。slagは使う部分だけを読むか、まとめて読み、アドレスの計算を1つの命令にまとめる。 |
-| shared-copies | slagは、`groupshared` の変数を `inout` や `out` の引数に渡すとき、言語の決まりどおり、写しを渡して呼び出しの後に書き戻す。上流は変数そのものを渡す。 |
+| shared-arguments | `groupshared` の変数やバッファーの要素を `inout` や `out` の引数に渡すと、slagは関数を呼び出しの場所に展開して、渡されたものを直接読み書きする。上流は、置き場所ごとに別の関数を作る。 |
 | parameters-by-value | Metalの関数の構造体の引数を、slagは値で渡す。上流は読み取り専用の参照で渡す。 |
 | array-results | HLSLで配列を返す関数を、slagは配列を返すまま書く。上流は `out` の引数に変える。 |
 | called-functions | 関数を展開するかどうかの判断が違う。片方では、呼び出しがなくなっている。 |
@@ -114,7 +114,6 @@
 | debug-files | slagは、読み込んだファイルの本文だけをデバッグ情報に入れ、`#line` が名前を挙げただけのファイルは開かない。マクロが作った名前の場所は、マクロを使った場所になる。 |
 | debug-units | slagは、一緒にコンパイルするモジュールを、デバッグ情報で1つのコンパイル単位にまとめる。関数ごとのファイルは `DebugFunction` が正しく指す。 |
 | debug-command-line | slagは、コマンドラインをデバッグ情報に書かない。書くと、フォルダーの名前で出力が変わる。 |
-| option-warnings | `-disable-non-essential-validations` を付けても、slagは警告を減らさない。警告は番号で止められる。 |
 | dispatch-notes | 実行時に型を選ぶ場所の知らせが違う。slagは、その場所で選ぶ型をすべて挙げる。 |
 | message-frame | slagは、診断の枠をどこでもASCIIの文字で書く。色を付けても、罫線の文字は使わない。 |
 | follow-up-errors | 最初の間違いから続いて起きる間違いを、slagは重ねて知らせない。 |

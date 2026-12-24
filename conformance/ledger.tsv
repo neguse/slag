@@ -14081,7 +14081,7 @@ tests/metal/no-struct-vertex-output.slang	2	92be885e6072	text	text=合格	text=�
 tests/metal/no-struct-vertex-output.slang	3	92be885e6072	text	text=未判定:tool-tint	text=未判定:no-slagc
 tests/metal/noinline.slang	0	37649ef234ee	text	text=合格	text=未判定:no-slagc
 tests/metal/noinline.slang	1	37649ef234ee	text	text=未判定:tool-metal	text=対象外:out-metallib
-tests/metal/out-param.slang	0	488ed88b3d1c	text	text=合格	text=既知の差:shared-copies
+tests/metal/out-param.slang	0	488ed88b3d1c	text	text=合格	text=既知の差:shared-arguments
 tests/metal/out-param.slang	1	488ed88b3d1c	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/metal/packed-vector-element-extract.slang	0	2357b3d62f86	text	text=合格	text=既知の差:interface-values
 tests/metal/parameter-block.slang	0	303ee875b39f	text	text=合格	text=未判定:no-slagc
@@ -15260,8 +15260,8 @@ tests/spirv/access-chain-narrow-index-widening.slang	4	5a7284fea946	text	text=�
 tests/spirv/access-chain-narrow-index-widening.slang	5	5a7284fea946	text	text=合格	text=未判定:no-slagc
 tests/spirv/access-chain-narrow-index-widening.slang	6	5a7284fea946	text	text=合格	text=未判定:no-slagc
 tests/spirv/access-chain-narrow-index-widening.slang	7	5a7284fea946	text	text=合格	text=未判定:no-slagc
-tests/spirv/address-space-specialize.slang	0	3581615bed9e	text	text=合格	text=既知の差:shared-copies
-tests/spirv/address-space-specialize.slang	1	3581615bed9e	text	text=合格	text=既知の差:shared-copies
+tests/spirv/address-space-specialize.slang	0	3581615bed9e	text	text=合格	text=既知の差:shared-arguments
+tests/spirv/address-space-specialize.slang	1	3581615bed9e	text	text=合格	text=既知の差:shared-arguments
 tests/spirv/aligned-load-store.slang	0	50560d015e50	text	text=合格	text=未判定:no-slagc
 tests/spirv/array-of-array.slang	0	32c6faeaabe8	text	text=合格	text=未判定:no-slagc
 tests/spirv/array-param-gep.slang	0	7f782001c0b1	text	text=合格	text=未判定:no-slagc

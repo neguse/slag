@@ -1925,6 +1925,7 @@ impl<'w> Fx<'w> {
     pub(crate) fn auto_deref(&mut self, n: NodeId) -> Res<NodeId> {
         self.deref_until(n, |_, _| false)
     }
+    /// Like `auto_deref`, but stops at the first value on the way that is what somebody looks for.
     fn deref_until(
         &mut self,
         n: NodeId,
