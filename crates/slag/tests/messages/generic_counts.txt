@@ -1,0 +1,53 @@
+error[E30441]: 'Pair' takes 2 generic arguments, but 1 is given
+ --> generic_counts.slang:6:17
+  |
+6 | typealias One = Pair<1>;
+  |                 ^^^^^^^
+  |
+note: 'Pair' is declared here
+ --> generic_counts.slang:2:8
+  |
+2 | struct Pair<int X, int Y> {}
+  |        ----
+  |
+
+error[E30441]: 'Pair' takes 2 generic arguments, but 3 are given
+ --> generic_counts.slang:7:19
+  |
+7 | typealias Three = Pair<1, 2, 3>;
+  |                   ^^^^^^^^^^^^^
+  |
+note: 'Pair' is declared here
+ --> generic_counts.slang:2:8
+  |
+2 | struct Pair<int X, int Y> {}
+  |        ----
+  |
+
+error[E30441]: 'Filled' takes 1 to 2 generic arguments, but 0 are given
+ --> generic_counts.slang:8:18
+  |
+8 | typealias None = Filled<>;
+  |                  ^^^^^^^^
+  |
+note: 'Filled' is declared here
+ --> generic_counts.slang:3:8
+  |
+3 | struct Filled<T, U = int> {}
+  |        ------
+  |
+
+error[E30075]: 'Rest' cannot be used with these generic arguments
+ --> generic_counts.slang:9:19
+  |
+9 | typealias Short = Rest<1>;
+  |                   ^^^^^^^ nothing says what 'Y' is
+  |
+
+error[E30408]: the generic type 'Pair' needs arguments: 'Pair<...>'
+  --> generic_counts.slang:10:18
+   |
+10 | typealias Bare = Pair;
+   |                  ^^^^
+   |
+

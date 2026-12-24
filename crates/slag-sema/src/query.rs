@@ -1398,13 +1398,21 @@ impl World {
     /// Reports a use of a declaration that generic arguments cannot be given to.
     pub(crate) fn wrong_arg_count(&mut self, s: Sym, span: Span, got: usize) -> Res<()> {
         let g = self.generics(s)?;
-        let own = self.generics_table[g].own;
+        let g = &self.generics_table[g];
+        let own = &g.params[g.outer as usize..][..g.own as usize];
+        let least = own.iter().filter(|p| p.default.is_none()).count();
+        let takes = match own.len() {
+            1 if least == 1 => text!("1 generic argument"),
+            most if most == least => text!("{most} generic arguments"),
+            most => text!("{least} to {most} generic arguments"),
+        };
+        let are = if got == 1 { "is" } else { "are" };
         let (name, at) = (text!("{}", self.sym_name(s)), self.syms[s].span);
         self.diags.push(
             slag_base::Diag::error(
                 30441,
                 span,
-                text!("'{name}' takes {own} generic arguments, but {got} are given"),
+                text!("'{name}' takes {takes}, but {got} {are} given"),
             )
             .note(at, text!("'{name}' is declared here")),
         );

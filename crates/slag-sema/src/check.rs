@@ -1252,8 +1252,12 @@ impl<'w> Fx<'w> {
             Some(Ok(args)) => self.type_ref(c, args),
             Some(Err(e)) => {
                 let missing = matches!(e, crate::infer::Unsolved::Missing { .. });
+                if missing && written.is_some() && !packs {
+                    self.w.wrong_arg_count(c.sym, span, given.len())?;
+                    return Ok(TermId::ERROR);
+                }
                 let name = text!("{}", self.w.sym_name(c.sym));
-                let d = if missing && given.is_empty() {
+                let d = if missing && written.is_none() {
                     Diag::error(
                         30408,
                         span,
@@ -1264,7 +1268,7 @@ impl<'w> Fx<'w> {
                 } else {
                     let why = self.explain(g, e);
                     Diag::error(
-                        38029,
+                        if missing { 30075 } else { 38029 },
                         span,
                         text!("'{name}' cannot be used with these generic arguments"),
                     )
