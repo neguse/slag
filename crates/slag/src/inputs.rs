@@ -139,7 +139,8 @@ impl<'a> Inputs<'a> {
         meter: &mut Meter,
     ) -> core::result::Result<interp::Report, interp::Fault> {
         let special = self.program.specialize(&self.host);
-        let program = special.as_ref().unwrap_or(self.program).prepare()?;
+        let program = special.as_ref().unwrap_or(self.program);
+        let program = program.prepare_for(options.wave)?;
         interp::dispatch(&program, self.entry, groups, &mut self.host, options, meter)
     }
 
