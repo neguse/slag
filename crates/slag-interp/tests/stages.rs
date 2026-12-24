@@ -214,6 +214,29 @@ fn fragments_run_in_squares() {
 }
 
 #[test]
+fn helpers_write_to_their_own_objects() {
+    let ir = "struct Box { v: float }
+fn main(%0/uv: float2 io(TEXCOORD 0)) -> float io(OUT 0) {
+  %1 = swizzle.x %0 : float
+  %2 = alloc : ptr<device, $Box>
+  %3 = field_ptr.0 %2 : ptr<device, float>
+  store %3, %1
+  %4 = load %3 : float
+  %5 = ddx %4 : float
+  return %5
+}
+entry fragment \"main\" main";
+    let batch = Batch {
+        threads: 4,
+        inputs: &[bits(&[0.25, 0.25, 0.75, 0.25, 0.25, 0.5, 0.75, 0.5])],
+        helpers: &[false, true, false, true],
+        ..Batch::default()
+    };
+    let d = try_draw::<Mono>(ir, batch, &[]).unwrap();
+    assert_eq!(d.shaded.outputs[0], bits(&[0.5; 4]));
+}
+
+#[test]
 fn the_host_gives_other_system_values() {
     let ir = "fn main() -> uint io(OUT 0) {
   %0 = system_value.SV_InstanceID : uint

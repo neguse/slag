@@ -171,7 +171,7 @@ impl Strand {
         loc: Loc,
         value: impl Fn(&Strand, usize) -> Option<u64>,
     ) {
-        if self.helper[t] && p.tag != Tag::Local && !regions::is_on_stack(p) {
+        if self.helper[t] && p.tag != Tag::Local && !regions::is_own(p) {
             return;
         }
         w.meter.work(leaves.len());

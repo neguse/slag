@@ -97,6 +97,11 @@ pub fn is_on_stack(p: Pointer) -> bool {
     p.tag == Tag::Device && (STACKS..SHARED).contains(&split(p).0)
 }
 
+/// Whether it points into something that a thread has made, which nothing outside of the run can see.
+pub fn is_own(p: Pointer) -> bool {
+    is_on_stack(p) || p.tag == Tag::Device && split(p).0 == HEAP
+}
+
 /// The parameter that an address points into.
 pub fn param_of(p: Pointer) -> Option<GlobalId> {
     let index = split(p).0.checked_sub(PARAMS)?;
