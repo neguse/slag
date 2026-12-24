@@ -157,14 +157,18 @@ fn random_shaders_compute_the_same_in_dxil() {
         let mut diags = Diags::new();
         let mut legal = before.clone();
         let layouts = slag_layout::assign(&mut legal, &platform, &names, &mut diags);
-        let new = legalize(
-            legal,
-            &layouts,
-            &platform,
-            Calls::Needed,
-            &mut names,
-            &mut diags,
-        );
+        // What has no layout is refused before the passes, and they may take any place for it.
+        let new = match diags.has_errors() {
+            true => None,
+            false => legalize(
+                legal,
+                &layouts,
+                &platform,
+                Calls::Needed,
+                &mut names,
+                &mut diags,
+            ),
+        };
         let Some(mut new) = new else {
             let why = errors(&diags);
             assert!(is_known(&why), "seed {seed}: {why}");

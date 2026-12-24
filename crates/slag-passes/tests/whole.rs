@@ -69,7 +69,11 @@ fn legal(
     let mut m = m.clone();
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, platform, names, &mut diags);
-    let new = legalize(m, &layouts, platform, Calls::Needed, names, &mut diags);
+    // What has no layout is refused before the passes, and they may take any place for it.
+    let new = match diags.has_errors() {
+        true => None,
+        false => legalize(m, &layouts, platform, Calls::Needed, names, &mut diags),
+    };
     let errors = diags.iter().filter(|d| d.severity == Severity::Error);
     let errors: String = errors
         .map(|d| format!("{}: {}\n", d.code, d.message))
@@ -78,6 +82,7 @@ fn legal(
         assert!(!errors.is_empty(), "a refusal has a reason");
         return Err(errors);
     };
+    assert_eq!(errors, "", "what is refused has no code");
     if let Ok(dir) = std::env::var("SLAG_ACTUAL") {
         std::fs::write(
             format!("{dir}/last-target.ir"),
