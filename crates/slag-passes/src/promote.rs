@@ -140,6 +140,9 @@ impl<T: Copy> Analysis<T> {
                     let ty = facts.pointee(body.values[result]);
                     let n = a.node(facts, ty);
                     a.place[result] = Some(Place::Node(n));
+                    if facts.has_place(ty) {
+                        a.take_apart(facts, n);
+                    }
                 }
                 Op::FieldPtr | Op::ElemPtr => {
                     let Some(from) = of(&a, args[0]) else {
@@ -165,6 +168,18 @@ impl<T: Copy> Analysis<T> {
             }
         }
         a
+    }
+
+    /// Makes all parts of a node that have a pointer to follow, so that it is a value of its own.
+    fn take_apart<P: Phase<Ty = T>, F: Facts<P>>(&mut self, facts: &mut F, n: NodeId) {
+        let mut open = List::from([n]);
+        while let Some(n) = open.pop() {
+            let node = &self.nodes[n];
+            let is_short = !matches!(node.shape, Shape::Array(_, len) if len > LONGEST);
+            if is_short && facts.has_place(node.ty) {
+                open.extend(self.kids(facts, n).iter());
+            }
+        }
     }
 
     fn node<P: Phase<Ty = T>, F: Facts<P>>(&mut self, facts: &mut F, ty: T) -> NodeId {

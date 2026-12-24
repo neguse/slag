@@ -43,6 +43,10 @@ pub trait Facts<P: Phase> {
     fn every(&self, v: Val) -> Option<(Scalar, u64)>;
     /// Whether the type contains something that the host binds.
     fn has_resource(&self, ty: P::Ty) -> bool;
+    /// Whether the type contains a pointer to `groupshared` memory. Such a pointer has to be followed to its place, and in a larger value nobody finds it.
+    fn has_place(&self, _: P::Ty) -> bool {
+        false
+    }
     /// The value of an instruction, if it is known and has the same bits on every target.
     fn fold(&mut self, op: Op, data: u32, args: &[Val], ty: P::Ty) -> Option<Val>;
     /// A field, element, component or row of a constant.
@@ -74,6 +78,10 @@ pub fn has_resource(types: &Types, structs: &Structs, t: TypeId) -> bool {
 impl<P: Phase<Ty = TypeId, Const = ConstId, Callee = FuncId>> Facts<P> for Tables<'_> {
     fn is_idle(&self, f: FuncId) -> bool {
         self.idle.contains(&f)
+    }
+    fn has_place(&self, ty: TypeId) -> bool {
+        let is_shared = |t| matches!(t, Type::Ptr { space, .. } if space == Space::Shared);
+        contains(self.types, self.structs, ty, is_shared)
     }
     fn shape(&mut self, ty: TypeId) -> Shape<TypeId> {
         match self.types.get(ty) {

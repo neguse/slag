@@ -27,8 +27,19 @@ fn is_device(t: Type) -> bool {
     )
 }
 
-/// Whether some function makes such a pointer. In all other programs the pass has nothing to do.
+/// Whether some function makes such a pointer, chooses one or keeps one. In all other programs the pass has nothing to do.
 pub fn are_needed(m: &Module<Mono>) -> bool {
+    let is_shared = |t: Type| matches!(t, Type::Ptr { space, .. } if space == Space::Shared);
+    let has_shared = m.types.iter().any(|(_, t)| is_shared(t));
+    let holds = |t: TypeId| contains(&m.types, &m.structs, t, is_shared);
+    let keeps = |(id, t): (TypeId, Type)| match t {
+        Type::Struct(_) | Type::Array { .. } => holds(id),
+        Type::Ptr { to, .. } => holds(to),
+        _ => false,
+    };
+    if has_shared && m.types.iter().any(keeps) {
+        return true;
+    }
     m.funcs.iter().any(|(_, f)| {
         let b = &f.body;
         let is_place = |v: &Val| match v.as_value() {
@@ -36,13 +47,21 @@ pub fn are_needed(m: &Module<Mono>) -> bool {
             // The address of a global. A null pointer costs only the time that the pass takes.
             None => true,
         };
+        let any_shared = |vs: Range<ValueId>| {
+            has_shared && vs.iter().any(|v| is_shared(m.types.get(b.values[v])))
+        };
         b.order.as_slice().iter().any(|&i| match b.insts[i].op {
             Op::PtrCast | Op::PtrOffset => b.args(i).first().is_some_and(is_place),
             Op::Asm | Op::Native | Op::NativeRead => b.insts[i].results.iter().any(|v| {
                 let ty = m.types.get(b.values[v]);
                 matches!(ty, Type::Ptr { .. }) && !is_device(ty)
             }),
-            _ => false,
+            // A step from a variable to a part of it is no value of the source.
+            Op::FieldPtr | Op::ElemPtr => false,
+            _ => {
+                let mut regions = b.insts[i].regions.iter();
+                any_shared(b.insts[i].results) || regions.any(|r| any_shared(b.regions[r].params))
+            }
         })
     })
 }

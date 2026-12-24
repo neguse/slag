@@ -1,0 +1,168 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 106
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %compute_main "compute_main" %gl_WorkGroupID
+               OpExecutionMode %compute_main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %compute_main "compute_main"
+               OpName %id "id"
+               OpName %n "n"
+               OpName %slots "slots"
+               OpName %i "i"
+               OpName %i_0 "i"
+               OpName %p "p"
+               OpName %p_0 "p"
+               OpName %p_1 "p"
+               OpName %i_1 "i"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %i_2 "i"
+               OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 0
+               OpDecorate %result DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_WorkGroupID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %int_8 = OpConstant %int 8
+       %bool = OpTypeBool
+     %int_10 = OpConstant %int 10
+%_arr_int_int_8 = OpTypeArray %int %int_8
+%_ptr_Workgroup__arr_int_int_8 = OpTypePointer Workgroup %_arr_int_int_8
+      %slots = OpVariable %_ptr_Workgroup__arr_int_int_8 Workgroup
+%_ptr_Workgroup_int = OpTypePointer Workgroup %int
+      %int_1 = OpConstant %int 1
+     %uint_3 = OpConstant %uint 3
+      %int_4 = OpConstant %int 4
+      %int_7 = OpConstant %int 7
+%_runtimearr_int = OpTypeRuntimeArray %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_int
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+    %int_100 = OpConstant %int 100
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+      %int_2 = OpConstant %int 2
+      %int_5 = OpConstant %int 5
+      %int_3 = OpConstant %int 3
+     %uint_0 = OpConstant %uint 0
+%compute_main = OpFunction %void None %3
+          %4 = OpLabel
+         %id = OpLoad %v3uint %gl_WorkGroupID
+         %10 = OpCompositeExtract %uint %id 0
+          %n = OpBitcast %int %10
+               OpBranch %14
+         %14 = OpLabel
+         %17 = OpPhi %int %int_0 %4 %i %16
+               OpLoopMerge %15 %16 None
+               OpBranch %18
+         %18 = OpLabel
+         %21 = OpSLessThan %bool %17 %int_8
+               OpSelectionMerge %22 None
+               OpBranchConditional %21 %22 %15
+         %22 = OpLabel
+         %24 = OpIMul %int %17 %int_10
+         %29 = OpAccessChain %_ptr_Workgroup_int %slots %17
+               OpStore %29 %24
+               OpBranch %16
+         %16 = OpLabel
+          %i = OpIAdd %int %17 %int_1
+               OpBranch %14
+         %15 = OpLabel
+        %i_0 = OpIAdd %int %n %int_1
+         %33 = OpIEqual %bool %n %int_0
+               OpSelectionMerge %34 None
+               OpBranchConditional %33 %34 %36
+         %36 = OpLabel
+         %37 = OpBitcast %uint %i_0
+               OpBranch %34
+         %34 = OpLabel
+         %38 = OpPhi %uint %uint_3 %15 %37 %36
+          %p = OpPhi %int %int_1 %15 %int_0 %36
+               OpBranch %41
+         %41 = OpLabel
+         %44 = OpPhi %int %int_0 %34 %p_1 %43
+         %45 = OpPhi %uint %38 %34 %57 %43
+         %46 = OpPhi %int %p %34 %p_0 %43
+         %47 = OpPhi %int %int_4 %34 %i_1 %43
+               OpLoopMerge %42 %43 None
+               OpBranch %48
+         %48 = OpLabel
+         %50 = OpSLessThan %bool %47 %int_7
+               OpSelectionMerge %51 None
+               OpBranchConditional %50 %51 %42
+         %51 = OpLabel
+        %p_0 = OpIAdd %int %46 %int_1
+         %53 = OpAccessChain %_ptr_Workgroup_int %slots %47
+         %54 = OpLoad %int %53
+         %55 = OpIAdd %int %54 %p_0
+        %p_1 = OpIAdd %int %44 %55
+         %57 = OpBitcast %uint %47
+               OpBranch %43
+         %43 = OpLabel
+        %i_1 = OpIAdd %int %47 %int_1
+               OpBranch %41
+         %42 = OpLabel
+         %64 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_0
+               OpStore %64 %44
+         %65 = OpAccessChain %_ptr_Workgroup_int %slots %45
+         %66 = OpLoad %int %65
+         %67 = OpIAdd %int %66 %46
+         %69 = OpIMul %int %46 %int_100
+         %70 = OpIAdd %int %67 %69
+         %71 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_1
+               OpStore %71 %70
+         %72 = OpSGreaterThan %bool %n %int_1
+         %75 = OpSelect %uint %72 %uint_1 %uint_2
+         %76 = OpAccessChain %_ptr_Workgroup_int %slots %75
+         %77 = OpLoad %int %76
+         %78 = OpIAdd %int %77 %int_1
+               OpStore %76 %78
+         %80 = OpAccessChain %_ptr_Workgroup_int %slots %int_2
+         %81 = OpLoad %int %80
+         %82 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_2
+               OpStore %82 %81
+        %i_2 = OpIAdd %int %n %int_5
+         %86 = OpSGreaterThan %bool %i_2 %int_3
+               OpSelectionMerge %87 None
+               OpBranchConditional %86 %89 %87
+         %89 = OpLabel
+         %90 = OpBitcast %uint %i_2
+               OpBranch %87
+         %87 = OpLabel
+         %91 = OpPhi %uint %uint_0 %42 %90 %89
+         %92 = OpAccessChain %_ptr_Workgroup_int %slots %91
+               OpStore %92 %int_7
+         %93 = OpAccessChain %_ptr_Workgroup_int %slots %int_5
+         %94 = OpLoad %int %93
+         %95 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_3
+               OpStore %95 %94
+         %96 = OpSGreaterThan %bool %n %int_3
+               OpSelectionMerge %97 None
+               OpBranchConditional %96 %98 %97
+         %98 = OpLabel
+         %99 = OpBitcast %uint %n
+               OpBranch %97
+         %97 = OpLabel
+        %100 = OpPhi %uint %uint_0 %87 %99 %98
+        %101 = OpLoad %int %76
+        %102 = OpAccessChain %_ptr_Workgroup_int %slots %100
+        %103 = OpLoad %int %102
+        %104 = OpIAdd %int %101 %103
+        %105 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_4
+               OpStore %105 %104
+               OpReturn
+               OpFunctionEnd
