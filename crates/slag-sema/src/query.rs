@@ -61,27 +61,60 @@ impl World {
             }
             _ => {}
         }
-        if self.depth > MAX_DEPTH {
-            self.waiting.get_or_insert(ask);
-            return Err(Stop::Deep);
+        if self.is_too_deep() {
+            return self.wait_for(ask);
         }
-        self.meter.work(4);
         table(self).insert(key, Fact::Busy);
-        self.depth += 1;
-        self.asked.push(ask);
-        let r = self.fact(|w| {
-            let r = make(w);
-            // Whoever asked about something of the library has a place that the user can change.
-            if !w.has(key, flag::LIBRARY) {
-                w.check_height(w.syms[key].span);
-            }
-            r
+        let r = self.answering(ask, |w| {
+            w.fact(|w| {
+                let r = make(w);
+                // Whoever asked about something of the library has a place that the user can change.
+                if !w.has(key, flag::LIBRARY) {
+                    w.check_height(w.syms[key].span);
+                }
+                r
+            })
         });
-        self.asked.pop();
-        self.depth -= 1;
         table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
         self.meter.cut()?;
         r
+    }
+    /// Runs the calculation behind a question.
+    pub(crate) fn answering<T>(
+        &mut self,
+        ask: Ask,
+        make: impl FnOnce(&mut World) -> Res<T>,
+    ) -> Res<T> {
+        self.meter.work(4);
+        self.depth += 1;
+        self.asked.push(ask);
+        let r = make(self);
+        self.asked.pop();
+        self.depth -= 1;
+        if matches!(r, Err(Stop::Deep)) {
+            self.stopped.push(ask);
+        }
+        r
+    }
+    /// Whether one more question could be too much for the stack.
+    pub(crate) fn is_too_deep(&self) -> bool {
+        self.depth > MAX_DEPTH
+    }
+    /// Stops everything that led to a question until that has been answered.
+    pub(crate) fn wait_for<T>(&mut self, ask: Ask) -> Res<T> {
+        self.waiting = Some((ask, !self.is_at_rest()));
+        Err(Stop::Deep)
+    }
+    /// Answers a question for those that wait for it.
+    pub(crate) fn answer_first(&mut self, ask: Ask) -> Res<()> {
+        match ask {
+            Ask::Type(s) => self.type_of(s).map(|_| ()),
+            Ask::Value(s) => self.written_value(s).map(|_| ()),
+            Ask::Elements(s) => self.elements_of(s).map(|_| ()),
+            Ask::Sig(s) => self.sig(s).map(|_| ()),
+            Ask::Meaning(s) => self.meaning(s).map(|_| ()),
+            Ask::Claim(s) => self.claim(s).map(|_| ()),
+        }
     }
     /// Runs a calculation whose answer the caller stores for a declaration. It has to hold for every program, so nothing in it looks at a single one.
     pub fn fact<T>(&mut self, make: impl FnOnce(&mut World) -> Res<T>) -> Res<T> {
@@ -121,30 +154,64 @@ impl World {
         core::mem::take(&mut self.settled)
     }
     /// Runs a calculation. What is nested too deeply in it is answered first, and then it starts again.
+    ///
+    /// The questions that wait stay marked as being answered, so that one that leads back to itself is noticed however long the way is.
     pub fn run<T>(&mut self, mut f: impl FnMut(&mut World) -> Res<T>) -> Res<T> {
+        let outside = (self.asked.len(), self.is_left_open);
+        // Each question here waits for the next one. With it stands how many questions led to it, and whether something around it was unfinished.
+        let mut waiting: List<(Ask, usize, bool)> = List::new();
         loop {
-            let r = self.settle(&mut f);
-            if !matches!(r, Err(Stop::Deep)) {
-                return r;
-            }
-            let mut stack = List::new();
-            stack.extend(self.waiting.take());
-            while let Some(&ask) = stack.last() {
-                let depth = core::mem::replace(&mut self.depth, 0);
-                let r = match ask {
-                    Ask::Type(s) => self.type_of(s).map(|_| ()),
-                    Ask::Value(s) => self.written_value(s).map(|_| ()),
-                    Ask::Elements(s) => self.elements_of(s).map(|_| ()),
-                    Ask::Sig(s) => self.sig(s).map(|_| ()),
-                    Ask::Meaning(s) => self.meaning(s).map(|_| ()),
-                };
-                self.depth = depth;
-                match r {
-                    Err(Stop::Deep) => stack.extend(self.waiting.take()),
-                    Err(e) => return Err(e),
-                    Ok(()) => _ = stack.pop(),
+            let next = waiting.last().copied();
+            let (count, is_left_open) = next.map_or(outside, |(_, count, inside)| (count, inside));
+            self.start_again(count);
+            self.is_left_open = is_left_open;
+            let r = match next {
+                Some((ask, ..)) => {
+                    let depth = core::mem::replace(&mut self.depth, 0);
+                    let r = self.answer_first(ask);
+                    self.depth = depth;
+                    r.map(|()| None)
+                }
+                None => self.settle(&mut f).map(Some),
+            };
+            match (r, self.waiting.take()) {
+                (Ok(Some(found)), _) => return Ok(found),
+                (Ok(None), _) => _ = waiting.pop(),
+                (Err(Stop::Deep), Some((ask, is_inside))) => {
+                    for ask in core::mem::take(&mut self.stopped).into_iter().rev() {
+                        self.mark(ask, true);
+                        self.asked.push(ask);
+                    }
+                    waiting.push((ask, self.asked.len(), is_inside));
+                }
+                (Err(stop), _) => {
+                    self.start_again(outside.0);
+                    self.is_left_open = outside.1;
+                    return Err(stop);
                 }
             }
+        }
+    }
+    /// Lets the questions behind the first ones, which have stopped, be asked again.
+    fn start_again(&mut self, count: usize) {
+        while self.asked.len() > count {
+            if let Some(ask) = self.asked.pop() {
+                self.mark(ask, false);
+            }
+        }
+    }
+    /// Says of a question without an answer whether it is being answered.
+    fn mark(&mut self, ask: Ask, is_busy: bool) {
+        fn set<V>(facts: &mut Map<Sym, Fact<V>>, s: Sym, is_busy: bool) {
+            facts.insert(s, if is_busy { Fact::Busy } else { Fact::Open });
+        }
+        match ask {
+            Ask::Type(s) => set(&mut self.types, s, is_busy),
+            Ask::Value(s) => set(&mut self.values, s, is_busy),
+            Ask::Elements(s) => set(&mut self.elements, s, is_busy),
+            Ask::Sig(s) => set(&mut self.sigs, s, is_busy),
+            Ask::Meaning(s) => set(&mut self.links.meanings, s, is_busy),
+            Ask::Claim(s) => set(&mut self.claims, s, is_busy),
         }
     }
     /// Whether a variable is declared without a type.
@@ -415,6 +482,7 @@ impl World {
             }
         }
         self.filling.pop();
+        self.news += 1;
         self.end_drafts();
         r.map(|()| id)
     }
@@ -632,6 +700,9 @@ impl World {
     }
     /// The type of a field, variable or enum case, what an alias or a struct stands for, what an extension extends, or what a base names.
     pub fn type_of(&mut self, s: Sym) -> Res<TermId> {
+        if self.is_about_member(s) {
+            return Ok(self.claim(s)?.map_or(TermId::ERROR, |c| c.bound));
+        }
         self.once(
             |w| &mut w.types,
             Ask::Type(s),
@@ -643,7 +714,7 @@ impl World {
             },
         )
     }
-    fn make_type(&mut self, s: Sym) -> Res<TermId> {
+    pub(crate) fn make_type(&mut self, s: Sym) -> Res<TermId> {
         let data = self.syms[s];
         let ast = self.ast_of(s);
         let decl = ast.decls[data.decl];

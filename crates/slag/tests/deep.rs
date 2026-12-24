@@ -583,6 +583,82 @@ fn equations_between_types_are_followed_once() {
     });
 }
 
+/// Each constraint needs what another one says, so that all of them lie in each other when they are read.
+#[test]
+fn constraints_that_need_each_other_can_have_any_order() {
+    let compile = |lines: &[String]| {
+        let lines = lines.concat();
+        compile(&program(
+            &format!(
+                "interface IContext {{ }}
+                interface IStage<T, U> where T : IContext where U : IContext
+                {{
+                    associatedtype Out : IContext;
+                    associatedtype More : IContext;
+                }}
+                interface ILayout {{ {lines} }}
+                int f<L : ILayout>(L layout) {{ return 1; }}"
+            ),
+            "",
+        ))
+    };
+    let stage = |i, from| format!("associatedtype A{i} : IStage<A{from}.Out, A{from}.More>;\n");
+    on_a_small_stack(move || {
+        for n in [2, 1000] {
+            let mut lines = vec![
+                "associatedtype Start : IContext;\n".to_string(),
+                "associatedtype A0 : IStage<Start, Start>;\n".to_string(),
+            ];
+            lines.extend((1..n).map(|i| stage(i, i - 1)));
+            for order in ["forwards", "backwards"] {
+                let answer = compile(&lines);
+                let status = answer.status;
+                assert_eq!(status, Status::Ok, "{n} {order}: {}", pages(&answer));
+                lines.reverse();
+            }
+            // Nothing says what the first one is when it needs the last one.
+            let circle: Vec<_> = (0..n).map(|i| stage(i, (i + 1) % n)).collect();
+            assert_eq!(codes(&compile(&circle)), vec!["E30027"; 2 * n]);
+        }
+    });
+}
+
+/// A way that leads back to its start is noticed after any number of steps.
+#[test]
+fn circles_of_any_length_are_one_error() {
+    type One = fn(usize, usize) -> String;
+    const CIRCLES: &[(&str, One)] = &[
+        ("E40002", |i, next| format!("typealias A{i} = A{next};\n")),
+        ("E40002", |i, next| {
+            format!("static const let c{i} = c{next};\n")
+        }),
+        ("E39999", |i, next| {
+            format!("static const int c{i} = c{next} + 1;\n")
+        }),
+        ("E39999", |i, next| {
+            format!("static const int c{i} = sizeof(int[c{next}]);\n")
+        }),
+        ("E39999", |i, next| {
+            format!("struct S{i} {{ static const int c = S{next}::c; }}\n")
+        }),
+        ("E39999", |i, next| {
+            format!("interface I{i} : I{next} {{ int f{i}(); }}\n")
+        }),
+        ("E41001", |i, next| {
+            format!("struct S{i} {{ S{next} next; }}\n")
+        }),
+    ];
+    on_a_small_stack(|| {
+        for (code, one) in CIRCLES {
+            for n in [2, 50, 100] {
+                let source = program(&repeat(n, |i| one(i, (i + 1) % n)), "");
+                let answer = compile(&source);
+                assert_eq!(codes(&answer), [*code], "{n}: {}", one(0, 1));
+            }
+        }
+    });
+}
+
 /// Every call needs a new copy of the function, for a type or number that has not been there before.
 #[test]
 fn generic_code_that_always_needs_more_of_itself_is_an_error() {

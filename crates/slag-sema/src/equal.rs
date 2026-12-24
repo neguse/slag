@@ -14,43 +14,98 @@ pub struct Claim {
 }
 
 impl World {
-    /// Reads a constraint. `None` while it is being read, so that a constraint can only build on those before it.
+    /// Reads a constraint. `None` while it cannot be read, because it is being read already or builds on something unfinished.
     pub(crate) fn claim(&mut self, c: Sym) -> Res<Option<Claim>> {
+        let claim = self.read_alone(c)?;
+        if !self.unread_claims.is_empty() && self.is_at_rest() {
+            self.read_last_claims()?;
+        }
+        Ok(claim)
+    }
+    /// Reads a constraint. Those that wait for others because of it go on doing so.
+    fn read_alone(&mut self, c: Sym) -> Res<Option<Claim>> {
         match self.claims.get(&c) {
             Some(&Fact::Done(k)) => return Ok(Some(k)),
-            _ if matches!(self.claims.get(&c), Some(Fact::Busy))
-                || matches!(self.types.get(&c), Some(Fact::Busy)) =>
-            {
+            Some(Fact::Busy) => {
+                self.read_draft();
+                return Ok(None);
+            }
+            _ if matches!(self.types.get(&c), Some(Fact::Busy)) => {
                 self.partial_reads += 1;
                 return Ok(None);
             }
             _ => {}
         }
         let is_inner = !self.is_at_rest();
-        let reads = self.partial_reads;
-        self.claims.insert(c, Fact::Busy);
-        self.open_claims += 1;
-        let outer = core::mem::take(&mut self.diags);
-        let r = self.seen_as(false, |w| w.read_claim(c));
-        let mut found = core::mem::replace(&mut self.diags, outer);
-        self.open_claims -= 1;
-        if is_inner && r.is_ok() && found.has_errors() && self.partial_reads != reads {
-            // What it could not find may be promised by something that is being read. It is asked again when nothing is.
-            self.claims.insert(c, Fact::Open);
-            self.unread_claims.push(c);
-            self.partial_reads += 1;
+        // Two constraints that need each other would be read again and again, twice as often with each one between them.
+        if is_inner && self.failed_claims.get(&c) == Some(&self.news) {
+            self.read_draft();
             return Ok(None);
         }
-        if r.is_ok() {
+        if self.in_use > 0 || self.is_too_deep() {
+            return self.wait_for(Ask::Claim(c));
+        }
+        self.claims.insert(c, Fact::Busy);
+        self.open_claims += 1;
+        let (reads, open) = (self.partial_reads, self.open_facets.len());
+        let outer = core::mem::take(&mut self.diags);
+        let r = self.answering(Ask::Claim(c), |w| {
+            w.seen_as(false, |w| {
+                let r = w.read_claim(c);
+                if !w.has(c, flag::LIBRARY) {
+                    w.check_height(w.syms[c].span);
+                }
+                r
+            })
+        });
+        let mut found = core::mem::replace(&mut self.diags, outer);
+        self.open_claims -= 1;
+        // Answers that lacked this one are wrong now.
+        self.end_drafts();
+        if is_inner && r.is_ok() && found.has_errors() && self.partial_reads != reads {
+            // What it could not find may be promised by something that is being read. It is asked again when that has been read, and in the end when nothing is.
+            self.claims.insert(c, Fact::Open);
+            self.failed_claims.insert(c, self.news);
+            self.failed_inside = self.failed_inside.max(open);
+            if !self.unread_claims.contains(&c) {
+                self.unread_claims.push(c);
+            }
+            self.read_draft();
+            return Ok(None);
+        }
+        if let Ok(claim) = r {
             self.settled.append(&mut found);
+            // Nothing follows from a constraint with a mistake.
+            if !self.terms.has_error(claim.subject) && !self.terms.has_error(claim.bound) {
+                self.news += 1;
+            }
+            if self.is_about_member(c) {
+                self.types.insert(c, Fact::Done(claim.bound));
+            }
         }
         self.claims.insert(c, r.map_or(Fact::Open, Fact::Done));
+        self.meter.cut()?;
         r.map(Some)
+    }
+    /// Reads the constraints that had to wait for others. Nothing can make them right any more, so that their mistakes are reported.
+    pub(crate) fn read_last_claims(&mut self) -> Res<()> {
+        while let Some(&c) = self.unread_claims.first() {
+            self.read_alone(c)?;
+            self.unread_claims.retain(|&x| x != c);
+        }
+        Ok(())
+    }
+    /// Whether a declaration says to what an associated type conforms.
+    pub(crate) fn is_about_member(&self, s: Sym) -> bool {
+        self.kind(s) == Kind::Base && self.kind(self.syms[s].parent) == Kind::Assoc
     }
     fn read_claim(&mut self, c: Sym) -> Res<Claim> {
         let parent = self.syms[c].parent;
         if self.kind(c) != Kind::Constraint {
-            let bound = self.type_of(c)?;
+            let bound = match self.is_about_member(c) {
+                true => self.make_type(c)?,
+                false => self.type_of(c)?,
+            };
             let (interface, assoc) = match self.kind(parent) {
                 Kind::Assoc => (self.syms[parent].parent, Some(parent)),
                 _ => (parent, None),

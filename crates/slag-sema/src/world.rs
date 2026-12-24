@@ -198,12 +198,18 @@ pub enum Ask {
     Elements(Sym),
     Sig(Sym),
     Meaning(Sym),
+    /// What a constraint of an interface says.
+    Claim(Sym),
 }
 
 impl Ask {
     pub(crate) fn about(self) -> Sym {
-        let (Ask::Type(s) | Ask::Value(s) | Ask::Elements(s) | Ask::Sig(s) | Ask::Meaning(s)) =
-            self;
+        let (Ask::Type(s)
+        | Ask::Value(s)
+        | Ask::Elements(s)
+        | Ask::Sig(s)
+        | Ask::Meaning(s)
+        | Ask::Claim(s)) = self;
         s
     }
 }
@@ -498,10 +504,14 @@ pub struct World {
     pub(crate) opened: Map<Sym, Option<List<Sym>>>,
     /// How many expressions, statements and questions the calculation is inside of.
     pub(crate) depth: u32,
-    /// The question that was too deep to be answered.
-    pub(crate) waiting: Option<Ask>,
-    /// The questions that are being answered, from the outside to the inside.
+    /// The question that has to be answered first, and whether something around it was unfinished.
+    pub(crate) waiting: Option<(Ask, bool)>,
+    /// The questions that have stopped because of it, from the inside to the outside.
+    pub(crate) stopped: List<Ask>,
+    /// The questions that are being answered or have stopped, from the outside to the inside.
     pub(crate) asked: List<Ask>,
+    /// Whether something was unfinished around the questions that have stopped.
+    pub(crate) is_left_open: bool,
     /// Declarations that need themselves. This has been reported, so nothing that follows from it is.
     pub(crate) circles: Set<Sym>,
     /// Whether a struct with too many bases has been reported.
@@ -538,6 +548,12 @@ pub struct World {
     pub(crate) open_answers: u32,
     /// Constraints that could not be read because something that they build on was unfinished.
     pub(crate) unread_claims: List<Sym>,
+    /// What [`World::news`] was when each of them was read without success.
+    pub(crate) failed_claims: Map<Sym, u32>,
+    /// Goes up when something is known now on which such a constraint can have waited.
+    pub(crate) news: u32,
+    /// How many facets were open when the reading of such a constraint began, for the one with the most since [`World::news`] went up.
+    pub(crate) failed_inside: usize,
     pub(crate) norms: Map<TermId, Fact<TermId>>,
     /// What [`World::without_proofs`] has made of types.
     pub(crate) bare: Map<TermId, TermId>,
@@ -571,6 +587,8 @@ pub struct World {
     pub(crate) knowledge: Map<GenericsId, crate::knowledge::Knowledge>,
     /// How many of them are being extended.
     pub(crate) looking: u32,
+    /// How many of them are being used. No constraint is read then.
+    pub(crate) in_use: u32,
     /// The packs that are not empty where a term is being read, because the term is only used then. A pack means something for its own parameters only.
     pub(crate) filled_packs: List<(GenericsId, TermId)>,
     pub(crate) answers: Map<(TermId, Sym), Fact<TermId>>,
@@ -786,7 +804,9 @@ impl World {
             opened: Map::new(),
             depth: 0,
             waiting: None,
+            stopped: List::new(),
             asked: List::new(),
+            is_left_open: false,
             circles: Set::new(),
             has_too_many_bases: false,
             followed: Set::new(),
@@ -809,6 +829,9 @@ impl World {
             open_claims: 0,
             open_answers: 0,
             unread_claims: List::new(),
+            failed_claims: Map::new(),
+            news: 0,
+            failed_inside: 0,
             norms: Map::new(),
             bare: Map::new(),
             claims: Map::new(),
@@ -825,6 +848,7 @@ impl World {
             callers: Map::new(),
             knowledge: Map::new(),
             looking: 0,
+            in_use: 0,
             filled_packs: List::new(),
             answers: Map::new(),
             made: Map::new(),

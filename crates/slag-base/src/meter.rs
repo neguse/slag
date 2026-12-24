@@ -9,7 +9,7 @@ pub enum Stop {
     Paused,
     /// The work or the size allowed for the request is used up.
     Limit,
-    /// Questions are nested too deeply for the stack. The innermost one is answered first, then the outer ones start again.
+    /// A question has to be answered before the ones that led to it can go on, because they are nested too deeply for the stack or use what the answer changes. Then they start again.
     Deep,
 }
 

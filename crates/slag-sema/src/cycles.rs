@@ -164,10 +164,12 @@ impl World {
         }
         d
     }
-    /// A base and an extension have no names of their own, so their type is named.
+    /// A base and an extension have no names of their own, so their type is named. A constraint is named by its interface.
     fn name_in_cycle(&self, s: Sym) -> Text {
+        let parent = self.syms[s].parent;
         let s = match self.kind(s) {
-            Kind::Base => self.syms[s].parent,
+            Kind::Constraint => return text!("a constraint of '{}'", self.sym_name(parent)),
+            Kind::Base => parent,
             _ => s,
         };
         match (self.kind(s), self.types.get(&s)) {

@@ -9,9 +9,13 @@
 //!
 //! An interface speaks about every type that is named through one that conforms to it, and such names can go on for ever, as in `T.Next.Next.Next`.
 //! What it says about them waits until somebody asks for such a name.
+//!
+//! The text of a constraint can ask for the same types as whoever needs the constraint.
+//! Therefore nothing is read while something is taken in or searched here. What needs an unread constraint stops, and starts again when that has been read.
+//! Otherwise the text would be judged by what happens to be known halfway.
 
 use crate::world::*;
-use slag_base::{List, Map, Set};
+use slag_base::{List, Map, Set, Stop};
 use slag_ir::{ListId, Sym, Term, TermId};
 
 /// An interface to which a type conforms because something says so.
@@ -25,16 +29,25 @@ pub(crate) struct Promise {
     pub proof: TermId,
 }
 
+/// To what a type is said to conform.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Bound {
+    Interface(TermId),
+    /// What stands behind an associated type, for those that see these arguments. Only questions about the type need it, so it is not read before.
+    Base(Sym, ListId),
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Said {
     /// Two names mean the same type.
     Same(TermId, TermId),
     Conforms {
         ty: TermId,
-        interface: TermId,
+        bound: Bound,
         proof: TermId,
     },
     /// An interface says something to those that see these arguments, which end with a type and the proof that it conforms.
+    /// It can be about any type that is named through that one.
     Claim {
         claim: Sym,
         args: ListId,
@@ -43,6 +56,8 @@ enum Said {
     },
     /// Something in this name has a better name, or has been promised something new.
     Changed(TermId),
+    /// More has been promised about a type after somebody had asked for that.
+    More(TermId),
 }
 
 /// How much is known about the names that go through a type.
@@ -64,10 +79,10 @@ struct About {
     better: Option<TermId>,
     /// What the type is, when that can only be said with names that go through it, as in `T.A == Box<T.A.B>`.
     form: Option<TermId>,
-    /// Interfaces with the proofs that the type conforms to them, as they were said.
-    given: List<(TermId, TermId)>,
-    /// How many of them are in `promises`, with all that they inherit from.
-    taken: usize,
+    /// What the type is said to conform to, each with the proof, as far as nobody has looked at it.
+    given: List<(Bound, TermId)>,
+    /// The others. They are in `promises`, with all that they inherit from.
+    taken: List<(Bound, TermId)>,
     promises: List<Promise>,
     opened: Opened,
     /// What can only be looked at when the type is open.
@@ -82,14 +97,25 @@ struct About {
     met: u32,
 }
 
+/// How sure it is that a name is the best one.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sure {
+    Yes,
+    /// A constraint is missing that has not been read yet.
+    Draft,
+    /// It is still being searched, or builds on something that is. A name that leads back to itself stays as it is.
+    No,
+}
+
 /// The best name that was found for a term.
 #[derive(Clone, Copy, Debug)]
 struct Best {
     name: TermId,
     version: u32,
+    /// Names that are not sure hold for one search only. The next one can know more.
+    search: u32,
     is_asked: bool,
-    /// It is being searched. A name that leads back to itself stays as it is.
-    is_open: bool,
+    sure: Sure,
 }
 
 /// What is known in one declaration.
@@ -98,13 +124,18 @@ pub(crate) struct Knowledge {
     said: List<Said>,
     /// How many entries of `said` have been looked at.
     done: usize,
-    /// Claims that cannot be read yet, because reading them led here.
+    /// What cannot be taken in before a constraint has been read.
     unread: List<Said>,
-    is_busy: bool,
+    /// Whether one of these constraints is being read. Its text gets answers without the others, because reading them all inside of each other could go as deep as there are constraints.
+    is_reading: bool,
+    /// Whether something is being taken in or searched.
+    is_used: bool,
     about: Map<TermId, About>,
     best: Map<TermId, Best>,
     /// Goes up when answers that were given can have changed.
     version: u32,
+    /// How many times something was taken in or searched.
+    search: u32,
     has_equations: bool,
     /// How many constraints have been read since something was asked for the first time.
     constraints: u32,
@@ -112,12 +143,6 @@ pub(crate) struct Knowledge {
 
 /// The version of answers that hold for none.
 const NEVER: u32 = u32::MAX;
-
-impl Knowledge {
-    fn next(&self) -> Option<Said> {
-        self.said.get(self.done).copied()
-    }
-}
 
 impl World {
     /// The term that stands for all terms which mean the same type here.
@@ -131,15 +156,7 @@ impl World {
         if !self.terms.has_proj(t) && !self.has_equations(cx) {
             return Ok(t);
         }
-        loop {
-            self.look(cx)?;
-            let best = self.best_name(cx, t, true)?;
-            // Asking can bring up what interfaces say about the names on the way.
-            let k = self.known_in(cx);
-            if k.is_busy || k.said.is_empty() {
-                return Ok(best);
-            }
-        }
+        self.search(cx, |w| w.best_name(cx, t, true))
     }
     /// Whether two terms mean the same type in the declaration that has these parameters.
     pub fn equal(&mut self, cx: GenericsId, a: TermId, b: TermId) -> Res<bool> {
@@ -151,15 +168,10 @@ impl World {
     }
     /// What has been promised about a type. It has to have its best name.
     pub(crate) fn promised(&mut self, cx: GenericsId, name: TermId) -> Res<List<Promise>> {
-        self.meet(cx, name)?;
-        loop {
-            self.look(cx)?;
-            self.take_promises(cx, name, true)?;
-            let k = self.known_in(cx);
-            if k.is_busy || k.said.is_empty() {
-                break;
-            }
-        }
+        self.search(cx, |w| {
+            w.meet(cx, name)?;
+            w.take_promises(cx, name, true)
+        })?;
         let about = self.about(cx, name);
         about.is_read = true;
         Ok(about.promises.clone())
@@ -179,6 +191,7 @@ impl World {
             k.constraints += 1;
             k.said.push(said);
         }
+        self.news += 1;
         self.end_drafts();
     }
     /// A number that changes when what was found out about types with parameters can have changed.
@@ -219,6 +232,10 @@ impl World {
             let next = todo.len();
             for b in List::from(self.children_of(sym)) {
                 if self.kind(b) == Kind::Base {
+                    let is_read = matches!(self.types.get(&b), Some(Fact::Done(_) | Fact::Busy));
+                    if !is_read && self.in_use > 0 {
+                        return self.wait_for(Ask::Type(b));
+                    }
                     let base = self.type_of(b)?;
                     let base = self.fill(base, args)?;
                     let proof = self.terms.add(Term::Proj {
@@ -268,7 +285,7 @@ impl World {
             ParamKind::Equal { optional: false } => Said::Same(p.subject, p.ty),
             ParamKind::Conforms { optional: false } => Said::Conforms {
                 ty: p.subject,
-                interface: p.ty,
+                bound: Bound::Interface(p.ty),
                 proof: self.terms.param(at as u32),
             },
             _ => return None,
@@ -276,56 +293,143 @@ impl World {
         (!self.terms.has_error(p.subject) && !self.terms.has_error(p.ty)).then_some(said)
     }
 
-    /// Looks at everything that has been said.
-    ///
-    /// Looking at something can lead to questions about the same declaration. They get their answers from what is known by then, because one look inside of another could go as deep as there are constraints.
+    /// Runs a search until it finds everything that it needs.
+    fn search<T>(&mut self, cx: GenericsId, f: impl Fn(&mut World) -> Res<T>) -> Res<T> {
+        loop {
+            self.look(cx)?;
+            match self.using(cx, &f)? {
+                Ok(found) => {
+                    // Asking can bring up what interfaces say about the names on the way.
+                    let k = self.known_in(cx);
+                    if k.is_used || k.said.is_empty() {
+                        return Ok(found);
+                    }
+                }
+                Err(ask) => self.answer_first(ask)?,
+            }
+        }
+    }
+    /// Runs something while nothing is read. When it cannot do without that, this gives the question that has to be answered before it can start again.
+    fn using<T>(
+        &mut self,
+        cx: GenericsId,
+        f: impl FnOnce(&mut World) -> Res<T>,
+    ) -> Res<Result<T, Ask>> {
+        let k = self.known_in(cx);
+        if k.is_used {
+            return f(self).map(Ok);
+        }
+        k.is_used = true;
+        k.search += 1;
+        self.in_use += 1;
+        let (len, reads, drafts) = (self.diags.len(), self.partial_reads, self.drafts.reads);
+        let r = f(self);
+        self.in_use -= 1;
+        self.known_in(cx).is_used = false;
+        if self.in_use == 0
+            && matches!(r, Err(Stop::Deep))
+            && let Some((ask, _)) = self.waiting.take()
+        {
+            self.stopped.clear();
+            self.diags.truncate(len);
+            self.partial_reads = reads;
+            self.drafts.reads = drafts;
+            return Ok(Err(ask));
+        }
+        r.map(Ok)
+    }
+    /// Takes in everything that has been said.
     fn look(&mut self, cx: GenericsId) -> Res<()> {
         let k = self.known_in(cx);
-        if k.is_busy {
-            self.read_draft();
-            return Ok(());
-        }
         if k.said.is_empty() && k.unread.is_empty() {
             return Ok(());
         }
-        k.is_busy = true;
-        self.looking += 1;
-        let drafts = self.drafts.reads;
-        let r = self.look_at_all(cx);
-        self.looking -= 1;
-        self.known_in(cx).is_busy = false;
-        if self.drafts.reads != drafts {
-            self.end_drafts();
+        if k.is_used {
+            self.read_draft();
+            return Ok(());
         }
-        r
-    }
-    fn look_at_all(&mut self, cx: GenericsId) -> Res<()> {
+        let is_outermost = self.is_at_rest();
         loop {
-            let k = self.known_in(cx);
-            k.said.extend(core::mem::take(&mut k.unread));
-            while let Some(said) = self.known_in(cx).next() {
-                self.meter.work(4);
-                self.look_at(cx, said)?;
-                self.known_in(cx).done += 1;
+            self.looking += 1;
+            let drafts = self.drafts.reads;
+            let r = self.look_at_all(cx);
+            self.looking -= 1;
+            if self.drafts.reads != drafts {
+                self.end_drafts();
             }
-            let k = self.known_in(cx);
-            let count = k.done;
-            k.said.clear();
-            k.done = 0;
-            // What stopped a claim from being read may be known now, but not when nothing else was found out.
-            if k.unread.is_empty() || k.unread.len() == count {
+            r?;
+            if self.known_in(cx).unread.is_empty() {
                 return Ok(());
             }
+            if !is_outermost || self.unread_claims.is_empty() {
+                self.read_draft();
+                return Ok(());
+            }
+            self.read_last_claims()?;
         }
     }
-    fn look_at(&mut self, cx: GenericsId, said: Said) -> Res<()> {
+    fn look_at_all(&mut self, cx: GenericsId) -> Res<()> {
+        let (mut at, mut has_news) = (0, false);
+        loop {
+            // What needs no reading comes first, so that every text is judged by all of it.
+            while let Some(&said) = {
+                let k = self.known_in(cx);
+                k.said.get(k.done)
+            } {
+                self.meter.work(4);
+                let is_taken = self.using(cx, |w| w.look_at(cx, said))?.unwrap_or(false);
+                let k = self.known_in(cx);
+                k.done += 1;
+                if !is_taken {
+                    k.unread.push(said);
+                }
+            }
+            let k = self.known_in(cx);
+            k.said.clear();
+            k.done = 0;
+            if k.is_reading {
+                return Ok(());
+            }
+            let Some(&said) = k.unread.get(at) else {
+                if !core::mem::take(&mut has_news) {
+                    return Ok(());
+                }
+                at = 0;
+                continue;
+            };
+            k.is_reading = true;
+            let r = self.read_for(cx, said);
+            let k = self.known_in(cx);
+            k.is_reading = false;
+            if r? {
+                k.unread.remove(at);
+                // The one before may have waited for this one. When constraints are written backwards, this way each of them is read twice, and not as often as there are others.
+                at = at.saturating_sub(1);
+                has_news = true;
+            } else {
+                at += 1;
+            }
+        }
+    }
+    /// Reads what something needs and takes it in. Gives `false` when that cannot be read yet.
+    fn read_for(&mut self, cx: GenericsId, said: Said) -> Res<bool> {
+        loop {
+            match self.using(cx, |w| w.look_at(cx, said))? {
+                Ok(is_taken) => return Ok(is_taken),
+                Err(ask) => self.answer_first(ask)?,
+            }
+        }
+    }
+    /// Takes in one thing. Gives `false` when a constraint that it needs cannot be read yet.
+    ///
+    /// This can stop anywhere and is done once more then, so everything that it changes has to come after the last question.
+    fn look_at(&mut self, cx: GenericsId, said: Said) -> Res<bool> {
         match said {
-            Said::Same(a, b) => self.unite(cx, a, b),
-            Said::Conforms {
-                ty,
-                interface,
-                proof,
-            } => self.promise(cx, ty, interface, proof),
+            Said::Same(a, b) => self.unite(cx, a, b)?,
+            Said::Conforms { ty, bound, proof } => {
+                let ty = self.norm(ty)?;
+                self.promise(cx, ty, bound, proof)?;
+            }
             Said::Claim {
                 claim,
                 args,
@@ -333,39 +437,58 @@ impl World {
                 is_asked,
             } => {
                 let Some(c) = self.claim(claim)? else {
-                    self.known_in(cx).unread.push(said);
-                    return Ok(());
+                    return Ok(false);
                 };
                 let subject = self.fill(c.subject, args)?;
                 let bound = self.fill(c.bound, args)?;
                 if self.terms.has_error(subject) || self.terms.has_error(bound) {
-                    return Ok(());
+                    return Ok(true);
                 }
                 if !c.equal || !is_asked {
+                    let count = self.known_in(cx).said.len();
                     let mut owner = self.unopened(cx, subject)?;
                     if owner.is_none() && c.equal {
                         owner = self.unopened(cx, bound)?;
                     }
+                    if self.put_behind(cx, said, count) {
+                        return Ok(true);
+                    }
                     if let Some(owner) = owner {
                         self.about(cx, owner).waiting.push(said);
-                        return Ok(());
+                        return Ok(true);
                     }
                 }
                 if c.equal {
-                    return self.unite(cx, subject, bound);
+                    self.unite(cx, subject, bound)?;
+                } else {
+                    let proof = self.terms.add(Term::Proj {
+                        witness: proof,
+                        req: claim,
+                        args: ListId::EMPTY,
+                    });
+                    self.promise(cx, subject, Bound::Interface(bound), proof)?;
                 }
-                let proof = self.terms.add(Term::Proj {
-                    witness: proof,
-                    req: claim,
-                    args: ListId::EMPTY,
-                });
-                self.promise(cx, subject, bound, proof)
             }
-            Said::Changed(name) => {
-                self.say_again(cx, name);
-                Ok(())
+            Said::Changed(name) => self.say_again(cx, name),
+            Said::More(name) => {
+                let count = self.known_in(cx).said.len();
+                self.take_promises(cx, name, false)?;
+                let is_taken = self.about(cx, name).given.is_empty();
+                return Ok(is_taken || self.put_behind(cx, said, count));
             }
         }
+        Ok(true)
+    }
+    /// Lets something wait for what its own search has brought up, because the names in it can change by that.
+    ///
+    /// `count` is how much had been said when the search began.
+    fn put_behind(&mut self, cx: GenericsId, said: Said, count: usize) -> bool {
+        let all = &mut self.known_in(cx).said;
+        let has_news = all.len() != count;
+        if has_news {
+            all.push(said);
+        }
+        has_news
     }
     /// Says once more what is known about a name, for the case that it is no longer the best one.
     fn say_again(&mut self, cx: GenericsId, name: TermId) {
@@ -373,9 +496,10 @@ impl World {
         let said = &mut self.known_in(cx).said;
         let other = old.better.into_iter().chain(old.form);
         said.extend(other.map(|other| Said::Same(name, other)));
-        said.extend(old.given.iter().map(|&(interface, proof)| Said::Conforms {
+        let given = old.taken.iter().chain(&old.given);
+        said.extend(given.map(|&(bound, proof)| Said::Conforms {
             ty: name,
-            interface,
+            bound,
             proof,
         }));
         said.extend(old.waiting);
@@ -385,10 +509,7 @@ impl World {
     fn unite(&mut self, cx: GenericsId, a: TermId, b: TermId) -> Res<()> {
         let count = self.known_in(cx).said.len();
         let names = (self.best_name(cx, a, false)?, self.best_name(cx, b, false)?);
-        let said = &mut self.known_in(cx).said;
-        if said.len() != count {
-            // What interfaces say about the names on the way has just come up, and it can change them.
-            said.push(Said::Same(a, b));
+        if self.put_behind(cx, Said::Same(a, b), count) {
             return Ok(());
         }
         let (a, b) = names;
@@ -408,9 +529,7 @@ impl World {
             false => (b, a),
         };
         // A rule that puts a name into itself would never come to an end.
-        let mut parts = List::new();
-        self.parts_of(cx, better, &mut parts)?;
-        if parts.contains(&worse) {
+        if self.is_built_with(cx, better, worse)? {
             core::mem::swap(&mut better, &mut worse);
             if !self.is_placeholder(worse)
                 && let Some(old) = self.about(cx, better).form.replace(worse)
@@ -499,35 +618,53 @@ impl World {
         }
         false
     }
-    fn promise(&mut self, cx: GenericsId, ty: TermId, interface: TermId, proof: TermId) -> Res<()> {
+    fn promise(&mut self, cx: GenericsId, ty: TermId, bound: Bound, proof: TermId) -> Res<()> {
+        let count = self.known_in(cx).said.len();
         let name = self.best_name(cx, ty, false)?;
         // A type without parameters says by itself to what it conforms.
-        if !self.is_open(name) {
+        if self.put_behind(cx, Said::Conforms { ty, bound, proof }, count) || !self.is_open(name) {
             return Ok(());
         }
         self.note_parts(cx, name)?;
         let about = self.about(cx, name);
-        about.given.push((interface, proof));
-        let is_used = about.is_read || about.opened != Opened::No;
-        match is_used {
-            true => self.take_promises(cx, name, false),
-            false => Ok(()),
+        let new = (bound, proof);
+        if about.given.contains(&new) || about.taken.contains(&new) {
+            return Ok(());
         }
+        about.given.push(new);
+        if about.is_read || about.opened != Opened::No {
+            self.known_in(cx).said.push(Said::More(name));
+        }
+        Ok(())
     }
-    /// Looks at the interfaces to which a type conforms and at all that they inherit from.
+    /// Looks at the interfaces to which a type conforms and at all that they inherit from. Those that cannot be read yet stay for the next time.
     ///
     /// Reading what an interface inherits from can lead here, through some other type. Only those that ask for this type need it then, and for them it is a mistake in the program.
     fn take_promises(&mut self, cx: GenericsId, name: TermId, is_asked: bool) -> Res<()> {
+        let mut at = 0;
         loop {
-            let about = self.about(cx, name);
-            let Some(&(interface, proof)) = about.given.get(about.taken) else {
+            let count = self.known_in(cx).said.len();
+            let Some(&next) = self.about(cx, name).given.get(at) else {
                 return Ok(());
             };
+            let (bound, proof) = next;
+            let interface = match bound {
+                Bound::Interface(interface) => interface,
+                Bound::Base(claim, args) => match self.claim(claim)? {
+                    Some(c) => self.fill(c.bound, args)?,
+                    None => {
+                        at += 1;
+                        continue;
+                    }
+                },
+            };
             let mut new = List::new();
-            if self.find_promise(cx, name, interface)?.is_none() {
+            if !self.terms.has_error(interface) && self.find_promise(cx, name, interface)?.is_none()
+            {
                 if !is_asked && self.is_being_read(interface) {
                     self.partial_reads += 1;
-                    return Ok(());
+                    at += 1;
+                    continue;
                 }
                 for p in self.inherited(interface, name, proof)? {
                     if self.find_promise(cx, name, p.interface)?.is_none() {
@@ -535,8 +672,19 @@ impl World {
                     }
                 }
             }
+            if self.known_in(cx).said.len() != count {
+                // The names in the interface have brought up something that can change them.
+                self.read_draft();
+                return Ok(());
+            }
             let about = self.about(cx, name);
-            about.taken += 1;
+            if about.given.get(at) != Some(&next) {
+                // The arguments of the interface have led to the same type, and that has taken this one.
+                at = 0;
+                continue;
+            }
+            about.given.remove(at);
+            about.taken.push(next);
             if new.is_empty() {
                 continue;
             }
@@ -587,34 +735,46 @@ impl World {
         let known = self.about(cx, name).promises.iter();
         let known: List<Promise> = known.copied().filter(|p| p.scope == sym).collect();
         let mut same = known.iter();
-        if let Some(p) = same.find(|p| self.same_type(p.interface, interface)) {
-            return Ok(Some(p.proof));
-        }
-        // The arguments of the interface can have other names.
-        if known.is_empty() || self.unopened(cx, interface)?.is_some() {
-            return Ok(None);
-        }
-        let wanted = self.best_name(cx, interface, false)?;
-        for p in known {
-            if self.unopened(cx, p.interface)?.is_none() {
-                let own = self.best_name(cx, p.interface, false)?;
-                if self.same_type(own, wanted) {
-                    return Ok(Some(p.proof));
+        let same = same.position(|p| self.same_type(p.interface, interface));
+        // The arguments of the interface can have other names. Those in front of one with the same names count too, because two can have turned out to be equal.
+        let others = &known[..same.unwrap_or(known.len())];
+        if !others.is_empty() && self.unopened(cx, interface)?.is_none() {
+            let wanted = self.best_name(cx, interface, false)?;
+            for p in others {
+                if self.unopened(cx, p.interface)?.is_none() {
+                    let own = self.best_name(cx, p.interface, false)?;
+                    if self.same_type(own, wanted) {
+                        return Ok(Some(p.proof));
+                    }
                 }
             }
         }
-        Ok(None)
+        Ok(same.map(|at| known[at].proof))
     }
     fn say_claims(&mut self, cx: GenericsId, promises: &[Promise], is_asked: bool) {
         // An interface can build on what the ones that it inherits from say.
         for p in promises.iter().rev() {
             for claim in self.constraints_of(p.scope) {
-                self.known_in(cx).said.push(Said::Claim {
-                    claim,
-                    args: p.args,
-                    proof: p.proof,
-                    is_asked,
-                });
+                let said = if self.is_about_member(claim) {
+                    let through = |req| Term::Proj {
+                        witness: p.proof,
+                        req,
+                        args: ListId::EMPTY,
+                    };
+                    Said::Conforms {
+                        ty: self.terms.add(through(self.syms[claim].parent)),
+                        bound: Bound::Base(claim, p.args),
+                        proof: self.terms.add(through(claim)),
+                    }
+                } else {
+                    Said::Claim {
+                        claim,
+                        args: p.args,
+                        proof: p.proof,
+                        is_asked,
+                    }
+                };
+                self.known_in(cx).said.push(said);
             }
         }
     }
@@ -698,7 +858,7 @@ impl World {
             self.about(cx, name).met = now;
         }
         for (interface, proof) in new {
-            self.promise(cx, name, interface, proof)?;
+            self.promise(cx, name, Bound::Interface(interface), proof)?;
         }
         Ok(())
     }
@@ -709,25 +869,34 @@ impl World {
             return Ok(t);
         }
         let k = self.known_in(cx);
-        let version = k.version;
+        let (version, search) = (k.version, k.search);
         if let Some(&b) = k.best.get(&t)
             && b.version == version
             && (b.is_asked || !is_asked)
+            && (b.sure == Sure::Yes || b.search == search)
         {
-            if b.is_open {
-                self.partial_reads += 1;
+            match b.sure {
+                Sure::Yes => {}
+                Sure::Draft => self.read_draft(),
+                Sure::No => self.partial_reads += 1,
             }
             return Ok(b.name);
         }
         let mut best = Best {
             name: t,
             version,
+            search,
             is_asked,
-            is_open: true,
+            sure: Sure::No,
         };
         k.best.insert(t, best);
+        let (reads, drafts) = (self.partial_reads, self.drafts.reads);
         let r = self.find_best_name(cx, t, is_asked);
-        best.is_open = false;
+        if self.partial_reads == reads {
+            best.sure = Sure::Yes;
+        } else if self.is_draft(reads, drafts) {
+            best.sure = Sure::Draft;
+        }
         match r {
             Ok(name) => best.name = name,
             Err(_) => best.version = NEVER,
@@ -773,7 +942,13 @@ impl World {
             return Ok(t);
         };
         let owner = self.best_name(cx, owner, is_asked)?;
+        let count = self.known_in(cx).said.len();
         self.open_name(cx, owner, is_asked)?;
+        if self.known_in(cx).said.len() != count {
+            // What has just come up can change every name that goes through the owner. The search starts again when it has been taken in.
+            self.read_draft();
+            return Ok(t);
+        }
         let mut own = List::from(self.terms.list(args));
         for x in own.iter_mut() {
             if !self.is_proof(*x) {
@@ -803,7 +978,7 @@ impl World {
         }
         // Only the program says what the member of an `extern` type is. Here nothing but the interface speaks about it.
         if self.find_promise(cx, owner, interface)?.is_none() {
-            self.promise(cx, owner, interface, witness)?;
+            self.promise(cx, owner, Bound::Interface(interface), witness)?;
         }
         Ok(name)
     }
@@ -878,8 +1053,8 @@ impl World {
         }
         Ok(None)
     }
-    /// Collects everything that a name is built with and that can have a better name.
-    fn parts_of(&mut self, cx: GenericsId, name: TermId, out: &mut List<TermId>) -> Res<()> {
+    /// The names with which a name is built directly, as far as they can have better ones.
+    fn parts_of(&mut self, cx: GenericsId, name: TermId) -> Res<List<TermId>> {
         let term = self.terms.get(name);
         let mut parts: List<TermId> = self.terms.parts(term).collect();
         if let Term::Proj { witness, args, .. } = term {
@@ -889,24 +1064,43 @@ impl World {
                 parts.extend(self.terms.parts(self.terms.get(interface)));
             }
         }
-        for x in parts {
-            if self.is_open(x) && !self.is_proof(x) && !out.contains(&x) {
-                out.push(x);
-                self.parts_of(cx, x, out)?;
+        parts.retain(|&x| self.is_open(x) && !self.is_proof(x));
+        Ok(parts)
+    }
+    /// Whether a name is built with another one.
+    fn is_built_with(&mut self, cx: GenericsId, name: TermId, part: TermId) -> Res<bool> {
+        let (mut todo, mut seen) = (List::from([name]), Set::new());
+        while let Some(name) = todo.pop() {
+            for x in self.parts_of(cx, name)? {
+                if x == part {
+                    return Ok(true);
+                }
+                if seen.insert(x) {
+                    todo.push(x);
+                }
             }
         }
-        Ok(())
+        Ok(false)
     }
+    /// Lets the names with which this one is built know of it, and these let theirs know.
     fn note_parts(&mut self, cx: GenericsId, name: TermId) -> Res<()> {
-        if self.about(cx, name).is_noted {
-            return Ok(());
+        let (mut todo, mut names) = (List::from([name]), Set::new());
+        let mut new = List::new();
+        while let Some(name) = todo.pop() {
+            if self.about(cx, name).is_noted || !names.insert(name) {
+                continue;
+            }
+            for part in self.parts_of(cx, name)? {
+                new.push((part, name));
+                todo.push(part);
+            }
         }
-        let mut parts = List::new();
-        self.parts_of(cx, name, &mut parts)?;
-        for x in parts {
-            self.about(cx, x).builds.push(name);
+        for (part, name) in new {
+            self.about(cx, part).builds.push(name);
         }
-        self.about(cx, name).is_noted = true;
+        for &name in names.iter() {
+            self.about(cx, name).is_noted = true;
+        }
         Ok(())
     }
 }

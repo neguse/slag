@@ -939,11 +939,13 @@ impl World {
 
     /// Whether nothing is unfinished on which an answer could depend.
     pub(crate) fn is_at_rest(&self) -> bool {
-        self.open_facets.is_empty()
+        !self.is_left_open
+            && self.open_facets.is_empty()
             && self.open_claims == 0
             && self.open_answers == 0
             && self.unsorted == 0
             && self.looking == 0
+            && self.in_use == 0
             && self.filling.is_empty()
     }
     /// What to store of an answer. One that used something unfinished may be wrong, and is kept only when nothing is unfinished any more.
@@ -1028,16 +1030,16 @@ impl World {
             // Nothing but this list was read before it was finished, and now it is.
             self.partial_reads = reads + drafts;
         }
+        if own_reads > 0 && at < self.failed_inside {
+            self.news += 1;
+            self.failed_inside = 0;
+        }
         let list = Shared::new(list);
         let is_outermost = self.is_at_rest();
-        let unread = core::mem::take(&mut self.unread_claims);
-        if is_outermost && !unread.is_empty() {
-            for c in unread {
-                self.claim(c)?;
-            }
+        if is_outermost && !self.unread_claims.is_empty() {
+            self.read_last_claims()?;
             return self.facets(cx, ty);
         }
-        self.unread_claims = unread;
         if version(self) != now {
             // Searching has brought up something that the first part of the search did not know.
             return self.facets(cx, ty);
