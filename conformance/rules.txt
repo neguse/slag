@@ -303,6 +303,8 @@ docs/generated/tests/design/cross-cutting/diagnostics/warning-group-default-fire
 docs/generated/tests/design/cross-cutting/diagnostics/warning-group-pedantic-enabled-by-wpedantic.slang 6918b4f880ee
   27-28 CHECK: warning[E38052]
   27-28 CHECK-NEXT: --> {{.*}}warning-group-pedantic-enabled-by-wpedantic.slang:20:
+docs/generated/tests/design/cross-cutting/diagnostics/warnings-disable-unknown-id-ignored.slang c2690bf3a598
+  31 CHECK: {{comma operator used in expression|this comma drops the value}}
 docs/generated/tests/design/cross-cutting/diagnostics/warnings-disable-unknown-name-diagnosed.slang 8c8803fbfc11
   32 CHECK: 'no-such-diagnostic-name'
 docs/generated/tests/design/cross-cutting/ir-instructions/decoration-glsl-frag-depth-greater-emit.slang 857057c7f823
@@ -333,6 +335,9 @@ docs/generated/tests/design/ir-reference/control-flow/switch-enum-bool-legalized
 docs/generated/tests/design/ir-reference/generics-and-existentials/buffer-read-interface-no-conformance-diagnostic.slang 83117bcf40ea
   30-31 CHECK: error[E50100]
   30-31 CHECK-NEXT: --> {{.*}}buffer-read-interface-no-conformance-diagnostic.slang:27:
+docs/generated/tests/design/ir-reference/misc/workgraph-barrier-named-flag-constants.slang 2dbd771406a9
+  46 HLSL: Barrier((ALL_MEMORY), ({{REORDER|0U}}));
+  47 HLSL: Barrier((UAV_MEMORY), ({{REORDER|0U}}));
 docs/generated/tests/design/ir-reference/resources-and-atomics/vulkan-raytracing-payload-location.slang b671dafc4e72
   35 CHECK-DAG: {{(OpDecorate +%p +Location +(int\(0\)|0L?))|(OpDecorate +%([A-Za-z0-9_]+) +Location +(int\(0\)|0L?))}}
 docs/generated/tests/design/ir-reference/types/metalpackedvec-element-extract.slang 770b366f0498
@@ -426,6 +431,8 @@ docs/generated/tests/design/syntax-reference/keywords-and-builtins/negative-let-
   25-27 CHECK-DAG: error[E30047]{{:.*[[:space:]]+}}--> {{.*}}negative-let-through-inout-argument.slang:24:
 docs/generated/tests/design/syntax-reference/keywords-and-builtins/negative-resource-descriptor-heap-metal.slang 41ddc9111cbc
   33-35 CHECK-DAG: error[E36107]{{:.*[[:space:]]+}}--> {{.*}}negative-resource-descriptor-heap-metal.slang:26:
+docs/generated/tests/design/target-pipelines/hlsl/barrier-flags-named-constants-emit.slang 3801c716f05b
+  43 CHECK: Barrier((ALL_MEMORY), ({{REORDER|0U}}));
 docs/generated/tests/design/target-pipelines/hlsl/bitcast-lowered-to-asuint-asfloat.slang b308f7363930
   33 CHECK-DAG: {{(= +asuint\(inBuf_([0-9]+)\.Load\()|(= +asuint\(inBuf_([0-9]+)\[tid_([0-9]+)\.x\]\);)}}
   34 CHECK-DAG: {{(= +asuint\(asfloat\(tid_([0-9]+)\.y\)\);)|(= +tid_([0-9]+)\.y;)}}
@@ -730,6 +737,12 @@ tests/byte-code/global-param-diagnostic.slang 13ef1166bde9
   31-33 CHECK-SAME: {{'(globalParams|inputs)'}}
 tests/byte-code/target-defined-array-size-diagnostic.slang efd5cc575104
   19 CHECK-SAME: {{compile-time constant|known when the program is compiled}}
+tests/bugs/vk-shift-uniform-issue.slang 792f7d6c4978
+  15-16 CHECK-DAG: layout(push_constant)
+  18-19 CHECK-DAG: layout(binding = 1004)
+  21-22 CHECK-DAG: layout(binding = 1003)
+  24-25 CHECK-DAG: layout(binding = 1002)
+  27-28 CHECK-DAG: layout(binding = 1001)
 tests/compute/byte-address-buffer-align-error.slang 485ebc9041e1
   22-23 CHECK: error[E41301]
   22-23 CHECK-NEXT: --> {{.*}}byte-address-buffer-align-error.slang:24:
@@ -984,11 +997,10 @@ tests/language-feature/descriptor-handle/bindless-buffer-dynamic-index-glsl.slan
   27 GLSLSPV: OpAccessChain{{.*}}%{{_+}}slang_resource_heap
 tests/language-feature/descriptor-handle/bindless-byteaddress-dynamic-index-glsl.slang c844db52cc16
   30 GLSLSPV: OpAccessChain{{.*}}%{{_+}}slang_resource_heap
+tests/language-feature/descriptor-handle/byte-address-buffer-handle.slang a5b723d86359
+  3 CHECK: OpAccessChain %_ptr_StorageBuffer_{{RWStructuredBuffer|uint}} %resourceHandles
 tests/language-feature/descriptor-handle/desc-handle-0.slang 052438153233
   27 SPVDHERR: error[E00037]
-tests/language-feature/descriptor-handle/desc-handle-nv-bindless-const-cast.slang f9e9801b5372
-  30 CHECK-DAG: {{(%([0-9A-Za-z_]+) += +OpConstant +%ulong +(int\(17179869187\)|17179869187L?))|(OpConstantComposite +%v2uint +%uint_3 +%uint_4)}}
-  31 CHECK-DAG: {{(%([0-9A-Za-z_]+) += +OpConstant +%ulong +(int\(25769803781\)|25769803781L?))|(OpConstantComposite +%v2uint +%uint_5 +%uint_6)}}
 tests/language-feature/descriptor-handle/desc-heap-combined-sampler-gh-13085.slang 5ecde893ff97
   15-20 CHECK: error[E41400]
   15-20 CHECK-NEXT: --> {{.*}}desc-heap-combined-sampler-gh-13085.slang:17:
@@ -1407,6 +1419,8 @@ tests/metal/sv_target-complex-1.slang 7372b2d4fcb6
 tests/metal/sv_target-complex-2.slang 0f0ae64ab780
   25 WGSL: {{@location\(1\) (val_)?debug1}}
   26 WGSL-DAG: {{@location\(3\) (val_)?debug2}}
+tests/metal/test_descriptor_handle.slang d041c8d4f12b
+  19 METAL: outputBuffer{{.*(inner_[0-9]+\)|param_[0-9]+->param_[0-9]+)}}.read(
 tests/metal/texture-binding-index.slang c90c8e900409
   7 METAL-DAG: {{sampler_texture_[0-9]}} {{\[\[}}texture(0)]]
   8 METAL-DAG: {{sampler_sampler_[0-9]}} {{\[\[}}sampler(0)]]
@@ -1419,8 +1433,24 @@ tests/metal/texture-multisample.slang e7ffe547bc7c
   29 METAL: {{(\.read\(vec<uint,(int\(2\)|2L?)>\()|(\.read\(uint2\(location)}}
   32 METAL: {{(\.read\(vec<uint,(int\(2\)|2L?)>\()|(\.read\(uint2\(location)}}
   35 METAL: {{(\.read\(vec<uint,(int\(2\)|2L?)>\()|(\.read\(uint2\(location)}}
+tests/metal/texture-sampler-less.slang eacded8737d1
+  466 METAL: t2D{{[^&]*}}.gather(
+  470 METAL: tCube{{[^&]*}}.gather(
+  474 METAL: t2DArray{{[^&]*}}.gather(
+  478 METAL: tCubeArray{{[^&]*}}.gather(
+  484 METAL: t2D{{[^&]*}}.gather(
+  488 METAL: t2DArray{{[^&]*}}.gather(
+  496 METAL: t2D{{[^&]*}}.sample(
+  500 METAL: t3D{{[^&]*}}.sample(
+  504 METAL: tCube{{[^&]*}}.sample(
+  508 METAL: t2DArray{{[^&]*}}.sample(
+  514 METAL: t2D{{[^&]*}}.sample(
+  518 METAL: t3D{{[^&]*}}.sample(
+  522 METAL: t2DArray{{[^&]*}}.sample(
 tests/metal/texture-store-vector.slang 04e50e92e36b
   18 METAL: {{((.*)float4\(1\.0f, +2\.0f,)|(float4\(float2\(1\.0f, +2\.0f\), +0\.0f, +0\.0f\))}}
+tests/modules/extension-warning.slang c8863a67bb17
+  6 CHECK: warning[E30506]:
 tests/neural/network-parameter-layout-converter-unsupported-target.slang a293dd2d481d
   30-31 CHECK: error[E36107]
   30-31 CHECK-NEXT: --> {{.*}}network-parameter-layout-converter-unsupported-target.slang:13:
@@ -1432,6 +1462,10 @@ tests/obfuscate/obfuscate-phi-coalesce.slang 6c1f3921307b
   10 CHECK: %[[T1:[0-9A-Za-z_]+]] = OpPhi %v4float
 tests/ray-tracing-2/frontend/entry-point/struct-entry-generic.slang 98845f74c28f
   39 ERROR: error[E30081]: {{implicit conversion not recommended|.*this conversion from 'float' to 'int'}}
+tests/slang-extension/dynamic-resource-gl.slang 03751d1bb341
+  33 CHECK: g_TextureHeap_0[{{_S1|resource_0}}]
+  42 CHECK-DAG: g_TextureHeap_1[{{3U?}}]
+  43 CHECK-DAG: g_SamplerHeap_0[{{2U?}}]
 tests/spirv/abort-args-from-another-block.slang ffd2d0f636be
   32 CHECK_GLSL: {{(abortEXT\("error +%d", +([A-Za-z_0-9]+)\))|(abortEXT\("error +%d", +_S([0-9]+)\.error_([0-9]+)\))}}
 tests/spirv/array-stride-decoration-2.slang dde449dd7811
@@ -1538,6 +1572,10 @@ tests/spirv/explicit-context-validation-builtin-vertex-glsl.slang 4f8945a9128e
 tests/spirv/get-address-buffer-element-layout.slang 580ff1f0041f
   9-10 CHECK-DAG: OpDecorate %[[PAIRS:_runtimearr_Pair[A-Za-z0-9_]*]] ArrayStride 16
   9-10 CHECK-DAG: %[[PAIRS]] = OpTypeRuntimeArray %Pair
+tests/spirv/gh-12219-fold-global-descriptor-handle-bindless.slang 039263c4f5ab
+  26 CHECK: {{OpConstant %ulong 17179869187|OpBitcast %ulong}}
+tests/spirv/gh-12219-fold-global-descriptor-handle-const.slang 49d2d3e4b05d
+  27-28 CHECK: {{OpConstant %ulong 17179869187|OpConstantComposite %v2uint %uint_3 %uint_4}}
 tests/spirv/image-atomic-array-2.slang 08413a95edd5
   3 CHECK: %{{.*}} = OpImageTexelPointer %{{.*}} %{{.*}} %{{.*}} %{{u?}}int_0
 tests/spirv/image-atomic-array.slang b3bd1556686d
@@ -1558,6 +1596,15 @@ tests/spirv/matrix-layout-late-specialize.slang f0746bdb790d
 tests/spirv/nested-block-structs.slang da2cbe1e8113
   12 CHECK: %[[VIEW:View_std140(_0)?]] = OpTypeStruct %float{{ *$}}
   12 CHECK: = OpTypeArray %[[VIEW]] %int_3
+tests/spirv/nonuniform-bindless-resource-fn-arg.slang 651116cb7905
+  11 CHECK-NOT: OpFunctionParameter %{{_ptr|StructuredBuffer}}
+  18-21 CHECK-DAG: %[[EP:[A-Za-z0-9_]+]] = OpAccessChain %_ptr_StorageBuffer_float %
+  18-21 CHECK-DAG: OpDecorate %[[EP]] NonUniform
+  22-23 CHECK-DAG: OpLoad %float %[[EP]]
+tests/spirv/nonuniform-resource-operands.slang 7cd9400aded9
+  19-22 CHECK-DAG: %[[SBEP:[A-Za-z0-9_]+]] = OpAccessChain %_ptr_StorageBuffer_float %
+  19-22 CHECK-DAG: OpDecorate %[[SBEP]] NonUniform
+  23-24 CHECK-DAG: OpLoad %float %[[SBEP]]
 tests/spirv/optional-vertex-output.slang 76f284c35e00
   7 CHECK-DAG: {{(OpDecorate +%i_inputValues +Location +(int\(2\)|2L?))|(OpDecorate +%i_inputValues_0 +Location +(int\(2\)|2L?))}}
   10 CHECK-DAG: {{(OpDecorate +%entryPointParam_vertMain_outputValues +Location +(int\(2\)|2L?))|(OpDecorate +%entryPointParam_vertMain_outputValues_0 +Location +(int\(2\)|2L?))}}
@@ -1694,3 +1741,6 @@ tests/wgsl/workgroup-uniform-load-atomic.slang 321dbd83457b
   15 WGSL: {{(: +u32 += +\(workgroupUniformLoad\(&\(\(batchStart_([0-9]+)\)\)\)\);)|(: +u32 += +workgroupUniformLoad\(&batchStart_([0-9]+)\);)}}
 tests/wgsl/workgroup-uniform-load.slang 29a4d3dcc0ed
   14 CHECK: {{((.*)workgroupUniformLoad\(&\(\(sharedVal_([a-zA-Z0-9_]*)\)\)\)(.*);)|((.*)workgroupUniformLoad\(&sharedVal_([0-9]+)\)(.*);)}}
+tests/workgraphs/barrier-intrinsic-hlsl.slang 28683f26b50a
+  29 CHK: Barrier((ALL_MEMORY), ({{REORDER|0U}}));
+  30 CHK: Barrier((UAV_MEMORY), ({{REORDER|0U}}));

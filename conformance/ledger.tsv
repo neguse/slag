@@ -1302,7 +1302,7 @@ docs/generated/tests/coverage/emit/glsl-interpolation-modifiers.slang	1	677afb8f
 docs/generated/tests/coverage/emit/glsl-interpolation-modifiers.slang	2	677afb8fe5b3	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/glsl-structured-buffer-data-layouts.slang	0	190b710fb935	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/glsl-structured-buffer-data-layouts.slang	1	190b710fb935	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/coverage/emit/glsl-track-liveness-spirv-intrinsics.slang	0	0b9f048d5179	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/coverage/emit/glsl-track-liveness-spirv-intrinsics.slang	0	0b9f048d5179	text	text=合格	text=既知の差:liveness
 docs/generated/tests/coverage/emit/make-matrix-from-scalar-fanout.slang	0	67dcbd0dd55d	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/emit/make-matrix-from-scalar-fanout.slang	1	67dcbd0dd55d	text	text=合格	text=既知の差:folded
 docs/generated/tests/coverage/emit/make-matrix-from-scalar-fanout.slang	2	67dcbd0dd55d	text	text=合格	text=既知の差:folded
@@ -1387,7 +1387,7 @@ docs/generated/tests/coverage/parser/for-init-not-a-declaration-or-expression.sl
 docs/generated/tests/coverage/parser/glsl-interface-block-forms.slang	0	90ba0928cb28	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/parser/glsl-layout-cbuffer-data-layout.slang	0	cce3f3ce2ec1	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/coverage/parser/glsl-layout-qualifier-unrecognized.slang	0	ebeb416a1738	diag	wording=合格 number=合格	number=未判定:no-slagc
-docs/generated/tests/coverage/parser/gpu-foreach-statement.slang	0	c0dae2b58faa	text	text=不合格:upstream-listed	text=未判定:no-slagc
+docs/generated/tests/coverage/parser/gpu-foreach-statement.slang	0	c0dae2b58faa	text	text=不合格:upstream-listed	text=既知の差:undeclared-function
 docs/generated/tests/coverage/parser/integer-literal-pointer-width-suffix.slang	0	2d58c9dfc829	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/coverage/parser/integer-literal-too-large-width-suffix.slang	0	75d05fea8147	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/coverage/parser/interface-partial-accessor-default-impl.slang	0	3573bf193cd5	diag	wording=合格 number=合格	number=未判定:no-slagc
@@ -1954,7 +1954,7 @@ docs/generated/tests/design/ast-reference/types/descriptorhandletype-heap-index.
 docs/generated/tests/design/ast-reference/types/descriptorhandletype-heap-index.slang	1	494d74fc29b0	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/descriptorhandletype-heap-index.slang	2	494d74fc29b0	text	text=合格	text=既知の差:entry-parameters
 docs/generated/tests/design/ast-reference/types/descriptorhandletype-heap-index.slang	3	494d74fc29b0	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/ast-reference/types/descriptorhandletype-heap-index.slang	4	494d74fc29b0	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/ast-reference/types/descriptorhandletype-heap-index.slang	4	494d74fc29b0	text	text=合格	text=既知の差:wgsl-bindings
 docs/generated/tests/design/ast-reference/types/enumtypetype-usable-as-type.slang	0	0c0474edeb83	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/errortype-cascading-suppression.slang	0	946391340c6a	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/functype-callable.slang	0	4cfc3a52eb8e	console	run=合格	interp=未判定:no-slagc
@@ -2009,7 +2009,7 @@ docs/generated/tests/design/ast-reference/types/typetype-of-type-expression.slan
 docs/generated/tests/design/ast-reference/types/untypedhandletype-descriptor-heap-emit.slang	0	317af1a1de33	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/untypedhandletype-descriptor-heap-emit.slang	1	317af1a1de33	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/untypedhandletype-descriptor-heap-emit.slang	2	317af1a1de33	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/ast-reference/types/untypedhandletype-descriptor-heap-emit.slang	3	317af1a1de33	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/ast-reference/types/untypedhandletype-descriptor-heap-emit.slang	3	317af1a1de33	text	text=合格	text=既知の差:wgsl-bindings
 docs/generated/tests/design/ast-reference/types/untypedhandletype-heap-subscript-capability-rejected.slang	0	2fa2b29b52e6	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/vectortype-components.slang	0	2050b60245dc	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/design/ast-reference/types/vectortype-size-mismatch-rejected.slang	0	8d4f4f761664	diag	wording=合格 number=合格	number=未判定:no-slagc
@@ -2133,7 +2133,7 @@ docs/generated/tests/design/cross-cutting/core-module/prelude-cuda-referenced-fr
 docs/generated/tests/design/cross-cutting/core-module/standard-module-neural-experimental-gate.slang	0	846eda45beea	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/core-module/standard-module-numerics-differentiable-import-resolves.slang	0	50ed53ddb15b	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/core-module/standard-module-numerics-experimental-gate.slang	0	95929ec3cc71	diag	wording=合格 number=合格	number=未判定:no-slagc
-docs/generated/tests/design/cross-cutting/core-module/standard-module-workgraph-import-resolves.slang	0	408c549b1b1b	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/cross-cutting/core-module/standard-module-workgraph-import-resolves.slang	0	408c549b1b1b	text	text=合格	text=既知の差:stage-inputs
 docs/generated/tests/design/cross-cutting/core-module/standard-module-workgraph-not-implicit.slang	0	4c0d7842882d	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/diagnostics-catalog/1-cannot-open-file.slang	0	ff2f87a03cef	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/cross-cutting/diagnostics-catalog/10000-illegal-character-hex.slang	0	d90114130237	diag	wording=合格 number=合格	number=未判定:no-slagc
@@ -3255,7 +3255,7 @@ docs/generated/tests/design/ir-reference/misc/untyped-descriptor-heap-handle-cas
 docs/generated/tests/design/ir-reference/misc/untyped-descriptor-heap-handle-casts.slang	1	903ac6c768fc	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ir-reference/misc/untyped-descriptor-heap-handle-casts.slang	2	903ac6c768fc	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ir-reference/misc/untyped-descriptor-heap-handle-casts.slang	3	903ac6c768fc	text	text=合格	text=未判定:no-slagc
-docs/generated/tests/design/ir-reference/misc/untyped-descriptor-heap-handle-casts.slang	4	903ac6c768fc	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/design/ir-reference/misc/untyped-descriptor-heap-handle-casts.slang	4	903ac6c768fc	text	text=合格	text=既知の差:wgsl-bindings
 docs/generated/tests/design/ir-reference/misc/workgraph-barrier-named-flag-constants.slang	0	2dbd771406a9	text	text=合格	text=未判定:no-slagc
 docs/generated/tests/design/ir-reference/misc/workgraph-barrier-unnamed-bit-diagnostic.slang	0	ece0f3f5b0f4	diag	wording=合格 number=合格	number=未判定:no-slagc
 docs/generated/tests/design/ir-reference/resources-and-atomics/append-buffer-struct.slang	0	ecaf0a9a3f87	text	text=合格	text=対象外:out-ir
@@ -6223,7 +6223,7 @@ tests/autodiff/custom-fwd-derivative-through-interface-requirement.slang	4	224d3
 tests/autodiff/custom-fwd-derivative-through-interface-requirement.slang	5	224d3459ed66	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/autodiff/custom-fwd-derivative-through-interface-requirement.slang	6	224d3459ed66	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/autodiff/custom-fwd-derivative-through-interface-requirement.slang	7	224d3459ed66	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/autodiff/custom-intrinsic-1.slang	0	0dc6b0b1566e	compute-cpu	cpu=合格	interp=未判定:no-slagc
+tests/autodiff/custom-intrinsic-1.slang	0	0dc6b0b1566e	compute-cpu	cpu=合格	interp=既知の差:cpp-text
 tests/autodiff/custom-intrinsic-2.slang	0	2202d8d6729f	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/autodiff/deduplicate-witness-table.slang	0	99ad1007c701	text	text=合格	text=既知の差:autodiff-names
 tests/autodiff/deduplicate-witness-table.slang	1	99ad1007c701	text	text=合格	text=対象外:out-cuda
@@ -6271,7 +6271,7 @@ tests/autodiff/dynamic-dispatch-diff-this.slang	0	3d4d3748143a	compute-cpu	cpu=�
 tests/autodiff/dynamic-dispatch-higher-order-fwd.slang	0	5ad082036d33	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/autodiff/dynamic-dispatch-interface-inherit.slang	0	44cc43bde19a	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/autodiff/dynamic-dispatch-interface-pointer-fwd-diff.slang	0	4a0ec19ba78c	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/autodiff/dynamic-dispatch-material.slang	0	7dc16e87a2f1	compute-cpu	cpu=未判定:cpu-input	interp=未判定:no-slagc
+tests/autodiff/dynamic-dispatch-material.slang	0	7dc16e87a2f1	compute-cpu	cpu=未判定:cpu-input	interp=既知の差:lost-gradient
 tests/autodiff/dynamic-dispatch-multi-method.slang	0	556f6304fe3c	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/autodiff/dynamic-dispatch-nested-existential-12934.slang	0	056553f828f6	text	text=合格	text=未判定:no-slagc
 tests/autodiff/dynamic-dispatch-nodiff-existential.slang	0	2f8593ed5941	compute-cpu	cpu=合格	interp=未判定:no-slagc
@@ -7196,7 +7196,7 @@ tests/bugs/gh-4305.slang	3	02b8a866acba	text	text=合格	text=未判定:no-slagc
 tests/bugs/gh-4305.slang	4	02b8a866acba	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/bugs/gh-4305.slang	5	02b8a866acba	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/bugs/gh-4345.glsl	0	4389fdce2d57	text	text=合格	text=未判定:no-slagc
-tests/bugs/gh-4395.slang	0	c0461201d447	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
+tests/bugs/gh-4395.slang	0	c0461201d447	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:outside-vector gpu=未判定:no-slagc
 tests/bugs/gh-4411.slang	0	5398e1351d0a	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/bugs/gh-4414.slang	0	ae9e5bdc8300	text	text=合格	text=未判定:no-slagc
 tests/bugs/gh-4434.slang	0	82e187c8ffba	compute-cpu	cpu=合格	interp=未判定:no-slagc
@@ -7470,7 +7470,7 @@ tests/bugs/modf-int.slang	18	e5faa9b095f8	text	text=合格	text=未判定:no-sla
 tests/bugs/modf-int.slang	19	e5faa9b095f8	text	text=合格	text=対象外:out-cuda
 tests/bugs/modf-int.slang	20	e5faa9b095f8	text	text=合格	text=対象外:out-cpp
 tests/bugs/modf-int.slang	21	e5faa9b095f8	text	text=合格	text=未判定:no-slagc
-tests/bugs/modf-int.slang	22	e5faa9b095f8	text	text=合格	text=未判定:no-slagc
+tests/bugs/modf-int.slang	22	e5faa9b095f8	text	text=合格	text=既知の差:missing-functions
 tests/bugs/modf-int.slang	23	e5faa9b095f8	text	text=合格	text=未判定:no-slagc
 tests/bugs/modf-int.slang	24	e5faa9b095f8	text	text=合格	text=対象外:out-cuda
 tests/bugs/modf-int.slang	25	e5faa9b095f8	text	text=合格	text=対象外:out-cpp
@@ -7656,7 +7656,7 @@ tests/compute/atomics.slang	0	a0eae2d55fe4	compute-gpu	gpu=未判定:gpu-run	int
 tests/compute/atomics.slang	1	a0eae2d55fe4	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/compute/bitcast-64bit.slang	0	c0af38ce6743	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/compute/bitcast-64bit.slang	1	c0af38ce6743	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/compute/bound-check-zero-index.slang	0	5498809e8066	compute-cpu	cpu=合格	interp=未判定:no-slagc
+tests/compute/bound-check-zero-index.slang	0	5498809e8066	compute-cpu	cpu=合格	interp=既知の差:downstream
 tests/compute/break-stmt.slang	0	f5f00e8aa43f	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/compute/buffer-layout.slang	0	980045bd36a8	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/compute/buffer-layout.slang	1	980045bd36a8	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
@@ -8028,11 +8028,11 @@ tests/compute/texture-simpler.slang	0	3f1af099d2e0	compute-cpu	cpu=合格	interp
 tests/compute/texture-simpler.slang	1	3f1af099d2e0	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/compute/texture-simpler.slang	2	3f1af099d2e0	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/compute/texture-simpler.slang	3	3f1af099d2e0	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/compute/texture-subscript-cuda.slang	0	b4c46d746828	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
+tests/compute/texture-subscript-cuda.slang	0	b4c46d746828	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:format-mismatch gpu=未判定:no-slagc
 tests/compute/texture-subscript-multisample.slang	0	72a9d8509aac	text	text=合格	text=未判定:no-slagc
 tests/compute/texture-subscript-multisample.slang	1	72a9d8509aac	text	text=未判定:tool-metal	text=対象外:out-metallib
 tests/compute/texture-subscript-multisample.slang	2	72a9d8509aac	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/compute/texture-subscript-uint-cuda.slang	0	218b14b92ee7	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
+tests/compute/texture-subscript-uint-cuda.slang	0	218b14b92ee7	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:format-mismatch gpu=未判定:no-slagc
 tests/compute/texture-subscript.slang	0	f078e5dab4e2	text	text=合格	text=未判定:no-slagc
 tests/compute/texture-subscript.slang	1	f078e5dab4e2	text	text=合格	text=対象外:out-cuda
 tests/compute/texture-subscript.slang	2	f078e5dab4e2	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
@@ -8065,7 +8065,7 @@ tests/cooperative-matrix/bfloat16.slang	0	ffc33eb02986	compute-gpu	gpu=未判定
 tests/cooperative-matrix/bfloat16.slang	1	ffc33eb02986	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
 tests/cooperative-matrix/coherent-load-store-pointer.slang	0	e2efba184476	text	text=合格	text=未判定:no-slagc
 tests/cooperative-matrix/coherent-load-store-pointer.slang	1	e2efba184476	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/cooperative-matrix/comparison.slang	0	7d01704ec6db	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
+tests/cooperative-matrix/comparison.slang	0	7d01704ec6db	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:data-race gpu=未判定:no-slagc
 tests/cooperative-matrix/comparison.slang	1	7d01704ec6db	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/cooperative-matrix/conversion-1.slang	0	6e4216fd3b31	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/cooperative-matrix/conversion-1.slang	1	6e4216fd3b31	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
@@ -8125,14 +8125,14 @@ tests/cooperative-matrix/load-store-tensorlayout.slang	0	bac804015f4a	text	text=
 tests/cooperative-matrix/load-store-tensorlayout.slang	1	bac804015f4a	text	text=合格	text=未判定:no-slagc
 tests/cooperative-matrix/load-store-tensorlayout.slang	2	bac804015f4a	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
 tests/cooperative-matrix/load-store-tensorlayout.slang	3	bac804015f4a	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
-tests/cooperative-matrix/load-store-tensorlayout.slang	4	bac804015f4a	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
-tests/cooperative-matrix/load-store-tensorlayout.slang	5	bac804015f4a	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
+tests/cooperative-matrix/load-store-tensorlayout.slang	4	bac804015f4a	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
+tests/cooperative-matrix/load-store-tensorlayout.slang	5	bac804015f4a	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
 tests/cooperative-matrix/load-store-tensorview.slang	0	cd648bd91c2d	text	text=合格	text=未判定:no-slagc
 tests/cooperative-matrix/load-store-tensorview.slang	1	cd648bd91c2d	text	text=合格	text=未判定:no-slagc
-tests/cooperative-matrix/load-store-tensorview.slang	2	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
-tests/cooperative-matrix/load-store-tensorview.slang	3	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
-tests/cooperative-matrix/load-store-tensorview.slang	4	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
-tests/cooperative-matrix/load-store-tensorview.slang	5	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
+tests/cooperative-matrix/load-store-tensorview.slang	2	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
+tests/cooperative-matrix/load-store-tensorview.slang	3	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
+tests/cooperative-matrix/load-store-tensorview.slang	4	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
+tests/cooperative-matrix/load-store-tensorview.slang	5	cd648bd91c2d	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
 tests/cooperative-matrix/load-store.slang	0	47301009c461	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/cooperative-matrix/load-store.slang	1	47301009c461	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/cooperative-matrix/load-store.slang	2	47301009c461	text	text=未判定:tool-dxc	text=未判定:no-slagc
@@ -8783,7 +8783,7 @@ tests/cuda/report-hit-portable.slang	0	addb0ed24db4	text	text=合格	text=対象
 tests/cuda/report-hit-portable.slang	1	addb0ed24db4	text	text=未判定:tool-nvrtc	text=対象外:out-cuda
 tests/cuda/report-hit-portable.slang	2	addb0ed24db4	text	text=合格	text=対象外:out-cuda
 tests/cuda/report-hit.slang	0	7031a07ccff8	text	text=合格	text=対象外:out-cuda
-tests/cuda/require-prelude.slang	0	afa7f60ebf0c	compute-cpu	cpu=合格	interp=未判定:no-slagc
+tests/cuda/require-prelude.slang	0	afa7f60ebf0c	compute-cpu	cpu=合格	interp=既知の差:cpp-text
 tests/cuda/rw-texture-layered-format-write.slang	0	453fa5dd12a3	text	text=合格	text=対象外:out-cuda
 tests/cuda/rw-texture-layered-format-write.slang	1	453fa5dd12a3	text	text=未判定:tool-nvrtc	text=対象外:out-cuda
 tests/cuda/sampler-comparison-state-unused.slang	0	2f6ad54021a1	text	text=合格	text=対象外:out-cuda
@@ -9306,7 +9306,7 @@ tests/diagnostics/entry-point-uniform-no-parameter-group-leak-warning.slang	1	ab
 tests/diagnostics/entry-point-varying-non-spirv.slang	0	61e73c97375f	text	text=合格	text=未判定:no-slagc
 tests/diagnostics/entry-point-varying-stage-scope.slang	0	9b1c8e23f674	text	text=合格	text=既知の差:more-checks
 tests/diagnostics/entry-point-varying-stage-scope.slang	1	9b1c8e23f674	text	text=合格	text=未判定:no-slagc
-tests/diagnostics/entry-point-varying-stage-scope.slang	2	9b1c8e23f674	text	text=合格	text=未判定:no-slagc
+tests/diagnostics/entry-point-varying-stage-scope.slang	2	9b1c8e23f674	text	text=合格	text=既知の差:missing-types
 tests/diagnostics/entry-point-varying-struct-inheritance-allowed.slang	0	b01e078c3b92	text	text=合格	text=未判定:no-slagc
 tests/diagnostics/entry-point-varying-struct-inheritance-allowed.slang	1	b01e078c3b92	text	text=合格	text=既知の差:order
 tests/diagnostics/entry-point-varying-struct-inheritance-allowed.slang	2	b01e078c3b92	text	text=合格	text=未判定:no-slagc
@@ -10122,7 +10122,7 @@ tests/front-end/integer-literal-values-dec.slang	0	14ec4a84bd92	console	run=合�
 tests/front-end/integer-literal-values-hex.slang	0	d56c9e7c39b1	console	run=合格	interp=未判定:no-slagc
 tests/front-end/integer-literal-values-oct.slang	0	c56e02c2557a	console	run=合格	interp=未判定:no-slagc
 tests/front-end/lexer-comments.slang	0	f48fc7a80728	accept	exit=合格	exit=未判定:no-slagc
-tests/front-end/link-time-struct-same-line.slang	0	a242745b4710	accept	exit=合格	exit=未判定:no-slagc
+tests/front-end/link-time-struct-same-line.slang	0	a242745b4710	accept	exit=合格	exit=対象外:out-vm
 tests/front-end/matrix-member.slang	0	d27b5734a1f6	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/front-end/modern-syntax-semantic.slang	0	c3148cac3788	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/front-end/parser-decls.slang	0	18eb0983d637	accept	exit=合格	exit=未判定:no-slagc
@@ -10525,13 +10525,13 @@ tests/glsl-intrinsic/image/uimageDim.slang	2	e1926c554d1a	compute-gpu	gpu=未判
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	0	92066781db7b	text	text=合格	text=既知の差:folded
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	1	92066781db7b	text	text=合格	text=未判定:no-slagc
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	2	92066781db7b	text	text=合格	text=既知の差:glsl-functions
-tests/glsl-intrinsic/intrinsic-basic-scalar.slang	3	92066781db7b	text	text=合格	text=未判定:no-slagc
+tests/glsl-intrinsic/intrinsic-basic-scalar.slang	3	92066781db7b	text	text=合格	text=既知の差:missing-functions
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	4	92066781db7b	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	5	92066781db7b	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-llvm gpu=対象外:out-llvm
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	0	8cfa340c3f2a	text	text=合格	text=既知の差:folded
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	1	8cfa340c3f2a	text	text=合格	text=未判定:no-slagc
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	2	8cfa340c3f2a	text	text=合格	text=既知の差:glsl-functions
-tests/glsl-intrinsic/intrinsic-basic-vector.slang	3	8cfa340c3f2a	text	text=合格	text=未判定:no-slagc
+tests/glsl-intrinsic/intrinsic-basic-vector.slang	3	8cfa340c3f2a	text	text=合格	text=既知の差:missing-functions
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	4	8cfa340c3f2a	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	5	8cfa340c3f2a	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-llvm gpu=対象外:out-llvm
 tests/glsl-intrinsic/intrinsic-texture.slang	2	74820ee47832	text	text=合格	text=既知の差:projected-sampling
@@ -10977,7 +10977,7 @@ tests/hlsl-intrinsic/quad-control/quad-control-frag.slang	2	3c933b537a34	text	te
 tests/hlsl-intrinsic/quad-control/quad-control-frag.slang	3	3c933b537a34	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/ray-tracing/ray-current-time-motion-blur-cap.slang	0	fa343e114186	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/ray-tracing/ray-current-time-motion-blur-cap.slang	1	fa343e114186	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/ray-tracing/ray-query-cluster-intrinsics.slang	0	5edfba5c0965	text	text=合格	text=未判定:no-slagc
+tests/hlsl-intrinsic/ray-tracing/ray-query-cluster-intrinsics.slang	0	5edfba5c0965	text	text=合格	text=既知の差:nvapi
 tests/hlsl-intrinsic/ray-tracing/ray-query-intrinsics.slang	0	c761943f68e8	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/hlsl-intrinsic/ray-tracing/ray-query-intrinsics.slang	1	c761943f68e8	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/hlsl-intrinsic/ray-tracing/rt-cluster-intrinsics-chit.slang	0	af10ba8b50af	text	text=不合格:broken-test	text=既知の差:nvapi
@@ -11151,9 +11151,9 @@ tests/hlsl-intrinsic/texture-lod-shadow.slang	0	b46967d4b4a5	text	text=合格	te
 tests/hlsl-intrinsic/texture-sample-grad-cuda.slang	0	759e944de69d	text	text=合格	text=対象外:out-cuda
 tests/hlsl-intrinsic/texture-sample-grad-cuda.slang	1	759e944de69d	text	text=未判定:tool-nvrtc	text=対象外:out-cuda
 tests/hlsl-intrinsic/texture-shadow-lod-no-ext.slang	0	b6a1af3133b1	text	text=合格	text=未判定:no-slagc
-tests/hlsl-intrinsic/texture/float-atomics.slang	0	0d87c6ec6a18	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
+tests/hlsl-intrinsic/texture/float-atomics.slang	0	0d87c6ec6a18	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:data-race
 tests/hlsl-intrinsic/texture/float-atomics.slang	1	0d87c6ec6a18	text	text=合格	text=既知の差:nvapi
-tests/hlsl-intrinsic/texture/float-atomics.slang	2	0d87c6ec6a18	text	text=合格	text=未判定:no-slagc
+tests/hlsl-intrinsic/texture/float-atomics.slang	2	0d87c6ec6a18	text	text=合格	text=既知の差:missing-functions
 tests/hlsl-intrinsic/texture/gather-texture2darray.slang	0	6fb785165855	text	text=合格	text=未判定:no-slagc
 tests/hlsl-intrinsic/texture/gather-texture2darray.slang	1	6fb785165855	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/hlsl-intrinsic/texture/gather-texture2darray.slang	2	6fb785165855	text	text=合格	text=未判定:no-slagc
@@ -11561,7 +11561,7 @@ tests/ir/undefined-combined-texture-sampler-whole-value.slang	3	02822231cef7	tex
 tests/ir/undefined-combined-texture-sampler-whole-value.slang	4	02822231cef7	text	text=合格	text=未判定:no-slagc
 tests/ir/undefined-combined-texture-sampler-whole-value.slang	5	02822231cef7	text	text=合格	text=未判定:no-slagc
 tests/language-feature/0-array-1.slang	0	2b6261ecae0c	text	text=合格	text=既知の差:empty-arrays
-tests/language-feature/0-array-1.slang	1	2b6261ecae0c	text	text=合格	text=未判定:no-slagc
+tests/language-feature/0-array-1.slang	1	2b6261ecae0c	text	text=合格	text=既知の差:empty-arrays
 tests/language-feature/0-array-2.slang	0	c1ece8783220	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/0-array.slang	0	b19a37875d8a	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/1-vector.slang	0	1c908e3c2a6d	compute-cpu	cpu=合格	interp=未判定:no-slagc
@@ -12053,7 +12053,7 @@ tests/language-feature/descriptor-handle/desc-handle-load-reuse.slang	1	b8629d75
 tests/language-feature/descriptor-handle/desc-handle-load-reuse.slang	2	b8629d75fd35	text	text=合格	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-handle-nonwritable.slang	0	e59ace80c0d3	text	text=合格	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-handle-nv-bindless-const-cast.slang	0	f9e9801b5372	text	text=合格	text=未判定:no-slagc
-tests/language-feature/descriptor-handle/desc-handle-nv-bindless-global-width.slang	0	13fc9ed6c45f	text	text=合格	text=未判定:no-slagc
+tests/language-feature/descriptor-handle/desc-handle-nv-bindless-global-width.slang	0	13fc9ed6c45f	text	text=合格	text=既知の差:folded
 tests/language-feature/descriptor-handle/desc-handle-nv-bindless-global-width.slang	1	13fc9ed6c45f	accept	exit=合格	exit=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-handle-nv-bindless-global-width.slang	2	13fc9ed6c45f	text	text=合格	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-handle-nv-bindless-texture-kinds.slang	0	8a3c0f3966de	text	text=合格	text=既知の差:version-limit
@@ -12093,7 +12093,7 @@ tests/language-feature/descriptor-handle/desc-heap-direct-index.slang	0	0ad4032f
 tests/language-feature/descriptor-handle/desc-heap-direct-index.slang	1	0ad4032fbe98	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-heap-direct-index.slang	2	0ad4032fbe98	text	text=合格	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-heap-direct-index.slang	3	0ad4032fbe98	text	text=合格	text=未判定:no-slagc
-tests/language-feature/descriptor-handle/desc-heap-direct-index.slang	4	0ad4032fbe98	text	text=合格	text=未判定:no-slagc
+tests/language-feature/descriptor-handle/desc-heap-direct-index.slang	4	0ad4032fbe98	text	text=合格	text=既知の差:wgsl-bindings
 tests/language-feature/descriptor-handle/desc-heap-nonuniform-spirv.slang	0	2683f05f998d	text	text=合格	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-heap-nonuniform-spirv.slang	1	2683f05f998d	text	text=合格	text=未判定:no-slagc
 tests/language-feature/descriptor-handle/desc-heap-nonuniform-spirv.slang	2	2683f05f998d	text	text=合格	text=未判定:no-slagc
@@ -12209,7 +12209,7 @@ tests/language-feature/dynamic-dispatch/dependent-assoc-types-2.slang	1	682bfff4
 tests/language-feature/dynamic-dispatch/derived-interface.slang	0	8d104b9d734d	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/derived-interface.slang	1	8d104b9d734d	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/descriptor-handle-dynamic-dispatch.slang	0	12b12217aa5d	text	text=合格	text=対象外:out-cuda
-tests/language-feature/dynamic-dispatch/descriptor-handle-dynamic-dispatch.slang	1	12b12217aa5d	text	text=合格	text=既知の差:metal-handles
+tests/language-feature/dynamic-dispatch/descriptor-handle-dynamic-dispatch.slang	1	12b12217aa5d	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/descriptor-handle-dynamic-dispatch.slang	2	12b12217aa5d	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/descriptor-handle-dynamic-dispatch.slang	3	12b12217aa5d	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/descriptor-handle-dynamic-dispatch.slang	4	12b12217aa5d	text	text=合格	text=未判定:no-slagc
@@ -12274,12 +12274,12 @@ tests/language-feature/dynamic-dispatch/diagnose-circular-optional.slang	3	14dfd
 tests/language-feature/dynamic-dispatch/diagnose-circular-optional.slang	4	14dfde95d7c0	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/diagnose-circular-optional.slang	5	14dfde95d7c0	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	0	afeda6ad3a2c	text	text=合格	text=未判定:no-slagc
-tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	1	afeda6ad3a2c	text	text=合格	text=未判定:no-slagc
+tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	1	afeda6ad3a2c	text	text=合格	text=既知の差:missing-types
 tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	2	afeda6ad3a2c	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	3	afeda6ad3a2c	text	text=合格	text=対象外:out-cuda
 tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	4	afeda6ad3a2c	text	text=合格	text=対象外:out-cpp
 tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	5	afeda6ad3a2c	text	text=合格	text=未判定:no-slagc
-tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	6	afeda6ad3a2c	text	text=合格	text=未判定:no-slagc
+tests/language-feature/dynamic-dispatch/diagnose-circular-pointer-breaks-cycle.slang	6	afeda6ad3a2c	text	text=合格	text=既知の差:missing-types
 tests/language-feature/dynamic-dispatch/diagnose-circular-three-way-cycle.slang	0	acb700a4ac2e	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/diagnose-circular-three-way-cycle.slang	1	acb700a4ac2e	text	text=合格	text=未判定:no-slagc
 tests/language-feature/dynamic-dispatch/diagnose-circular-three-way-cycle.slang	2	acb700a4ac2e	text	text=合格	text=未判定:no-slagc
@@ -12740,7 +12740,7 @@ tests/language-feature/enums/nested-enum.slang	0	59a1f5268294	compute-cpu	cpu=�
 tests/language-feature/enums/reference-previous.slang	0	00c251451581	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/enums/scoped-enum.slang	0	5c15a66ce88b	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/enums/scoped-enum.slang	1	5c15a66ce88b	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/language-feature/enums/strongly-typed-id.slang	0	392e0957a758	compute-cpu	cpu=合格	interp=未判定:no-slagc
+tests/language-feature/enums/strongly-typed-id.slang	0	392e0957a758	compute-cpu	cpu=合格	interp=既知の差:hidden-functions
 tests/language-feature/enums/unscoped-enum-explicit-type-2.slang	0	7b078d42fc68	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/enums/unscoped-enum-explicit-type.slang	0	8d9bd0e94949	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/enums/unscoped-enum-negative.slang	0	1f3c17ab7604	diag	wording=合格 number=合格	number=未判定:no-slagc
@@ -13637,7 +13637,7 @@ tests/language-feature/types/conditional-lowering.slang	0	41c37471e928	compute-c
 tests/language-feature/types/conditional-varying.slang	0	8a1f254f07b0	text	text=合格	text=未判定:no-slagc
 tests/language-feature/types/conditional-varying.slang	1	8a1f254f07b0	text	text=合格	text=未判定:no-slagc
 tests/language-feature/types/enum-invalid-tag-type.slang	0	422d77852e45	diag	wording=合格 number=合格	number=未判定:no-slagc
-tests/language-feature/types/intptr.slang	0	40e530a82728	compute-cpu	cpu=合格	interp=未判定:no-slagc
+tests/language-feature/types/intptr.slang	0	40e530a82728	compute-cpu	cpu=合格	interp=既知の差:cpp-text
 tests/language-feature/types/is-on-type.slang	0	d1fd8a308970	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/language-feature/types/matrix-layout-array-coerce-forms.slang	0	62b643bca0ca	text	text=合格	text=既知の差:matrix-storage
 tests/language-feature/types/matrix-layout-array-coerce-forms.slang	1	62b643bca0ca	text	text=合格	text=既知の差:matrix-storage
@@ -14257,8 +14257,8 @@ tests/neural/basic-inline-vector-test-bindless-storage.slang	0	1763724f34da	comp
 tests/neural/basic-inline-vector-test-bindless-storage.slang	1	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
 tests/neural/basic-inline-vector-test-bindless-storage.slang	2	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
 tests/neural/basic-inline-vector-test-bindless-storage.slang	3	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
-tests/neural/basic-inline-vector-test-bindless-storage.slang	4	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/neural/basic-inline-vector-test-bindless-storage.slang	5	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
+tests/neural/basic-inline-vector-test-bindless-storage.slang	4	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:outside-buffer gpu=未判定:no-slagc
+tests/neural/basic-inline-vector-test-bindless-storage.slang	5	1763724f34da	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:outside-buffer gpu=未判定:no-slagc
 tests/neural/basic-inline-vector-test-bindless-storage.slang	6	1763724f34da	text	text=未判定:tool-nvrtc	text=対象外:out-cuda
 tests/neural/basic-inline-vector-test.slang	0	6cdc478eedad	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/neural/basic-inline-vector-test.slang	1	6cdc478eedad	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
@@ -14439,8 +14439,8 @@ tests/neural/network-parameter-layout-converter-buffer.slang	15	4fd0132818d5	com
 tests/neural/network-parameter-layout-converter-buffer.slang	16	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
 tests/neural/network-parameter-layout-converter-buffer.slang	17	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/neural/network-parameter-layout-converter-buffer.slang	18	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
-tests/neural/network-parameter-layout-converter-buffer.slang	19	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/neural/network-parameter-layout-converter-buffer.slang	20	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
+tests/neural/network-parameter-layout-converter-buffer.slang	19	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:missing-threads gpu=未判定:no-slagc
+tests/neural/network-parameter-layout-converter-buffer.slang	20	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=既知の差:missing-threads gpu=未判定:no-slagc
 tests/neural/network-parameter-layout-converter-buffer.slang	21	4fd0132818d5	compute-gpu	gpu=未判定:gpu-run	interp=対象外:out-cuda gpu=対象外:out-cuda
 tests/neural/network-parameter-layout-converter-unsupported-target.slang	0	a293dd2d481d	text	text=合格	text=未判定:no-slagc
 tests/neural/network-parameter-layout-converter-unsupported-target.slang	1	a293dd2d481d	text	text=合格	text=未判定:no-slagc
@@ -14527,7 +14527,7 @@ tests/numerics/builtin-conversions.slang	5	461612bf8ebf	accept	exit=合格	exit=
 tests/numerics/builtin-scalar-constraint.slang	0	662db8751e20	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/numerics/builtin-scalar-numeric-extrema-invalid.slang	0	4f6c7c3f348c	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/numerics/builtin-scalar-numeric-extrema.slang	0	2acdc150a963	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/numerics/builtin-scalar-numeric-extrema.slang	1	2acdc150a963	accept	exit=合格	exit=未判定:no-slagc
+tests/numerics/builtin-scalar-numeric-extrema.slang	1	2acdc150a963	accept	exit=合格	exit=既知の差:missing-types
 tests/numerics/builtin-scalar-numeric-extrema.slang	2	2acdc150a963	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/codegen.slang	0	353049b5a4ef	text	text=合格	text=既知の差:order
 tests/numerics/codegen.slang	1	353049b5a4ef	text	text=合格	text=既知の差:order
@@ -14555,7 +14555,7 @@ tests/numerics/custom-floating-point.slang	4	28490f2be53e	compute-cpu	cpu=合格
 tests/numerics/custom-floating-point.slang	5	28490f2be53e	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/custom-floating-point.slang	6	28490f2be53e	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/custom-floating-point.slang	7	28490f2be53e	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/numerics/custom-integer.slang	0	7ebb07677be3	accept	exit=合格	exit=未判定:no-slagc
+tests/numerics/custom-integer.slang	0	7ebb07677be3	accept	exit=合格	exit=既知の差:missing-types
 tests/numerics/custom-integer.slang	1	7ebb07677be3	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/custom-integer.slang	2	7ebb07677be3	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/numerics/differentiable-builtins.slang	0	258b568643c2	accept	exit=合格	exit=未判定:no-slagc
@@ -14576,7 +14576,7 @@ tests/numerics/general-ordering.slang	1	a0e9b88aebc6	accept	exit=合格	exit=未
 tests/numerics/general-ordering.slang	2	a0e9b88aebc6	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/generic-minmax-differentiable-ordering-11075.slang	0	e2e147c331c4	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/numerics/import-required.slang	0	67ade05ee40c	diag	wording=合格 number=合格	number=未判定:no-slagc
-tests/numerics/interfaces-builtins.slang	0	97f5d2349ed4	accept	exit=合格	exit=未判定:no-slagc
+tests/numerics/interfaces-builtins.slang	0	97f5d2349ed4	accept	exit=合格	exit=既知の差:missing-types
 tests/numerics/interfaces-builtins.slang	1	97f5d2349ed4	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/interfaces-builtins.slang	2	97f5d2349ed4	accept	exit=合格	exit=未判定:no-slagc
 tests/numerics/modf-int.slang	0	8446afec7ca8	text	text=合格	text=未判定:no-slagc
@@ -15315,7 +15315,7 @@ tests/spirv/bitcast-vector.slang	0	b03dd18c63dc	text	text=合格	text=既知の�
 tests/spirv/bitcast-vector.slang	1	b03dd18c63dc	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/spirv/block-decoration.slang	0	d4342aaec03b	text	text=合格	text=未判定:no-slagc
 tests/spirv/bool-vector.slang	0	fd2f11a71ec7	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
-tests/spirv/branch-only-texture-sample.slang	0	28d1a78dff68	compute-cpu	cpu=合格	interp=未判定:no-slagc
+tests/spirv/branch-only-texture-sample.slang	0	28d1a78dff68	compute-cpu	cpu=合格	interp=既知の差:unbound
 tests/spirv/buffer-pointer-matrix-layout.slang	0	b997bbb21fe0	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/spirv/builtin-position-multi-entry.slang	0	7e426cd3930a	text	text=合格	text=既知の差:version-limit
 tests/spirv/builtin-position-shared-struct-multi-entry.slang	0	41e05c5db667	text	text=合格	text=既知の差:version-limit
@@ -15551,7 +15551,7 @@ tests/spirv/descriptor-heap-byte-address-buffer-mixed-type-loads.slang	2	317a824
 tests/spirv/descriptor-heap-byte-address-buffer-mixed-type-loads.slang	3	317a8242c5c2	text	text=合格	text=既知の差:byte-buffers
 tests/spirv/descriptor-heap-byte-address-buffer-mixed-type-loads.slang	4	317a8242c5c2	text	text=合格	text=既知の差:byte-buffers
 tests/spirv/descriptor-heap-byte-address-buffer-mixed-type-loads.slang	5	317a8242c5c2	text	text=合格	text=既知の差:byte-buffers
-tests/spirv/descriptor-heap-byte-address-buffer.slang	0	3aeb83c5cda2	compute-cpu	cpu=未判定:cpu-feature	interp=未判定:no-slagc
+tests/spirv/descriptor-heap-byte-address-buffer.slang	0	3aeb83c5cda2	compute-cpu	cpu=未判定:cpu-feature	interp=既知の差:hidden-functions
 tests/spirv/descriptor-heap-byte-address-buffer.slang	1	3aeb83c5cda2	text	text=合格	text=既知の差:hidden-functions
 tests/spirv/descriptor-heap-byte-address-buffer.slang	2	3aeb83c5cda2	text	text=合格	text=既知の差:hidden-functions
 tests/spirv/descriptor-heap-byte-address-buffer.slang	3	3aeb83c5cda2	text	text=未判定:tool-dxc	text=既知の差:hidden-functions
@@ -15658,7 +15658,7 @@ tests/spirv/get-vertex-attribute.slang	0	b12d30f620ab	text	text=合格	text=未�
 tests/spirv/get-vertex-attribute.slang	1	b12d30f620ab	text	text=合格	text=未判定:no-slagc
 tests/spirv/gh-12219-fold-global-descriptor-handle-bindless.slang	0	039263c4f5ab	text	text=合格	text=未判定:no-slagc
 tests/spirv/gh-12219-fold-global-descriptor-handle-const.slang	0	49d2d3e4b05d	text	text=合格	text=未判定:no-slagc
-tests/spirv/gh-12219-fold-global-descriptor-handle-values.slang	0	e7dc923e9bb7	text	text=合格	text=未判定:no-slagc
+tests/spirv/gh-12219-fold-global-descriptor-handle-values.slang	0	e7dc923e9bb7	text	text=合格	text=既知の差:folded
 tests/spirv/global-compute.slang	0	94b4d1981d40	text	text=合格	text=未判定:no-slagc
 tests/spirv/global-pointer.slang	0	c334cb23548b	text	text=合格	text=未判定:no-slagc
 tests/spirv/groupshared-array-atomic.slang	0	f718339cbe44	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
@@ -16415,10 +16415,10 @@ tests/vkray/empty-payload-hlsl-noinline-helper-chain.slang	2	dadc52701f53	text	t
 tests/vkray/empty-payload-hlsl-noinline-helper-chain.slang	3	dadc52701f53	text	text=合格	text=未判定:no-slagc
 tests/vkray/empty-payload-hlsl-noinline-helper-chain.slang	4	dadc52701f53	text	text=未判定:tool-dxc	text=既知の差:own-dxil
 tests/vkray/empty-payload-hlsl-noinline-helper-chain.slang	5	dadc52701f53	text	text=未判定:tool-dxc	text=既知の差:own-dxil
-tests/vkray/empty-payload-noinline-helper-chain.slang	0	ffd57551941a	text	text=合格	text=未判定:no-slagc
-tests/vkray/empty-payload-noinline-helper-chain.slang	1	ffd57551941a	text	text=合格	text=未判定:no-slagc
-tests/vkray/empty-payload-noinline-helper-chain.slang	2	ffd57551941a	text	text=合格	text=未判定:no-slagc
-tests/vkray/empty-payload-noinline-helper-chain.slang	3	ffd57551941a	text	text=合格	text=未判定:no-slagc
+tests/vkray/empty-payload-noinline-helper-chain.slang	0	ffd57551941a	text	text=合格	text=既知の差:order
+tests/vkray/empty-payload-noinline-helper-chain.slang	1	ffd57551941a	text	text=合格	text=既知の差:order
+tests/vkray/empty-payload-noinline-helper-chain.slang	2	ffd57551941a	text	text=合格	text=既知の差:order
+tests/vkray/empty-payload-noinline-helper-chain.slang	3	ffd57551941a	text	text=合格	text=既知の差:order
 tests/vkray/empty-receiver-with-nonempty-sibling.slang	0	cf551d972ce5	text	text=合格	text=未判定:no-slagc
 tests/vkray/empty-receiver-with-nonempty-sibling.slang	1	cf551d972ce5	text	text=合格	text=未判定:no-slagc
 tests/vkray/empty-receiver-with-nonempty-sibling.slang	2	cf551d972ce5	text	text=合格	text=未判定:no-slagc
@@ -16568,7 +16568,7 @@ tests/wgsl/compare-sampling-needs-depth-texture.slang	6	773004804533	text	text=�
 tests/wgsl/comparison-in-argument-list.slang	0	cf4651579f72	text	text=合格	text=既知の差:bools
 tests/wgsl/comparison-in-argument-list.slang	1	cf4651579f72	text	text=合格	text=未判定:no-slagc
 tests/wgsl/comparison-in-argument-list.slang	2	cf4651579f72	compute-cpu	cpu=合格	interp=未判定:no-slagc
-tests/wgsl/depth-texture.slang	0	961b41ece3c4	text	text=合格	text=未判定:no-slagc
+tests/wgsl/depth-texture.slang	0	961b41ece3c4	text	text=合格	text=既知の差:missing-functions
 tests/wgsl/derivative-control-half.slang	0	489f03d3f991	text	text=合格	text=既知の差:wgsl-half-derivatives
 tests/wgsl/derivative-control-half.slang	1	489f03d3f991	text	text=合格	text=既知の差:wgsl-half-derivatives
 tests/wgsl/derivative-control-half.slang	2	489f03d3f991	diag	wording=合格 number=合格	number=未判定:no-slagc
@@ -16664,7 +16664,7 @@ tests/wgsl/texture-gather-four-offsets.slang	1	84433e3f25a9	text	text=合格	tex
 tests/wgsl/texture-gather-four-offsets.slang	2	84433e3f25a9	text	text=未判定:tool-tint	text=未判定:no-slagc
 tests/wgsl/texture-gather-four-offsets.slang	3	84433e3f25a9	text	text=合格	text=未判定:no-slagc
 tests/wgsl/texture-gather-four-offsets.slang	4	84433e3f25a9	text	text=合格	text=未判定:no-slagc
-tests/wgsl/texture-gather.slang	0	725aa452e8cb	text	text=合格	text=未判定:no-slagc
+tests/wgsl/texture-gather.slang	0	725aa452e8cb	text	text=合格	text=既知の差:missing-functions
 tests/wgsl/texture-load-offset-exec.slang	0	a6e1c428981f	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/wgsl/texture-load-offset.slang	0	0378455121bc	text	text=合格	text=既知の差:texel-offsets
 tests/wgsl/texture-load-offset.slang	1	0378455121bc	text	text=未判定:tool-tint	text=未判定:no-slagc
@@ -16673,7 +16673,7 @@ tests/wgsl/texture-load-offset.slang	3	0378455121bc	text	text=合格	text=既知
 tests/wgsl/texture-load.slang	0	68adc182e7a4	text	text=合格	text=未判定:no-slagc
 tests/wgsl/texture-sampler-less.slang	0	65b6e6509d64	text	text=合格	text=未判定:no-slagc
 tests/wgsl/texture-storage.slang	0	ef7f25fafffb	text	text=合格	text=未判定:no-slagc
-tests/wgsl/texture.slang	0	d6373150cac8	text	text=合格	text=未判定:no-slagc
+tests/wgsl/texture.slang	0	d6373150cac8	text	text=合格	text=既知の差:missing-types
 tests/wgsl/uniform-array-2.slang	0	76a3eb27e1ee	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/wgsl/uniform-array.slang	0	12fa3205c783	compute-gpu	gpu=未判定:gpu-run	interp=未判定:no-slagc gpu=未判定:no-slagc
 tests/wgsl/uniform-scalar-array-element-as-call-arg.slang	0	d8613e3d0c7c	text	text=合格	text=未判定:no-slagc
@@ -16779,7 +16779,7 @@ tests/workgraphs/node-attributes.slang	0	144c06c93fff	text	text=未判定:tool-d
 tests/workgraphs/node-attributes.slang	1	144c06c93fff	text	text=合格	text=未判定:no-slagc
 tests/workgraphs/node-id-escape.slang	0	ca134e84648a	text	text=合格	text=未判定:no-slagc
 tests/workgraphs/node-output-array.slang	0	3f64cd52d4e8	text	text=未判定:tool-dxc	text=未判定:no-slagc
-tests/workgraphs/node-output-array.slang	1	3f64cd52d4e8	text	text=合格	text=未判定:no-slagc
+tests/workgraphs/node-output-array.slang	1	3f64cd52d4e8	text	text=合格	text=既知の差:called-functions
 tests/workgraphs/output-node-output.slang	0	51b189b98805	text	text=未判定:tool-dxc	text=未判定:no-slagc
 tests/workgraphs/output-node-output.slang	1	51b189b98805	text	text=合格	text=未判定:no-slagc
 tests/workgraphs/output-record-lvalue.slang	0	620ca3e1efa9	text	text=未判定:tool-dxc	text=未判定:no-slagc

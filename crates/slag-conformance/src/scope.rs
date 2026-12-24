@@ -7,7 +7,7 @@ use crate::ledger::State;
 use crate::work::Test;
 
 /// Targets that slag does not write, with the reason.
-const TARGETS: [(&str, &[&str]); 6] = [
+const TARGETS: [(&str, &[&str]); 7] = [
     (
         "out-cuda",
         &[
@@ -66,6 +66,7 @@ const TARGETS: [(&str, &[&str]); 6] = [
         "out-tint",
         &["wgsl-spirv", "wgsl-spirv-asm", "wgsl-spirv-assembly"],
     ),
+    ("out-vm", &["slangvm", "slang-vm"]),
 ];
 
 /// Options that ask for something outside the scope, with the reason. A trailing `*` accepts any ending.
@@ -226,6 +227,7 @@ mod tests {
             reason("//TEST:SIMPLE(filecheck=C):-target wgsl-spirv-asm", ""),
             Some("out-tint")
         );
+        assert_eq!(reason("//TEST:SIMPLE:-target slangvm", ""), Some("out-vm"));
         assert_eq!(reason("//TEST:SIMPLE(filecheck=C):-target wgsl", ""), None);
     }
 
