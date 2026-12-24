@@ -538,6 +538,24 @@ cbuffer Scene : register(b1) { float4 tint; }
     assert!(!done.err.contains("'View'"), "{}", done.err);
 }
 
+#[test]
+fn a_library_has_its_functions_in_every_language() {
+    let source = "export float twice(float x) { return x * 2; }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void one() {}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void two() {}
+";
+    let alone = source.lines().next().unwrap();
+    let files = [("all.slang", source), ("alone.slang", alone)];
+    let dir = folder("libraries", &files);
+    for target in ["glsl", "hlsl", "metal", "wgsl"] {
+        for (file, _) in files {
+            let done = slagc(&dir, &[file, "-target", target, "-whole-program"]);
+            assert_eq!(done.code, 0, "{}", done.err);
+            assert!(done.out.contains("twice("), "{file} {target}: {}", done.out);
+        }
+    }
+}
+
 /// Build scripts pass options on to the tools that `slangc` calls. slag calls none of them.
 #[test]
 fn options_for_other_tools_change_nothing() {

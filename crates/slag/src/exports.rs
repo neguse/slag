@@ -18,7 +18,9 @@ impl Front {
     ) -> Result<List<Export>, Stop> {
         let mut out = List::new();
         let lang = target.layout.platform.lang;
-        if !target.library || target.separate || target.only_layout || lang == Lang::Spirv {
+        // A file of GLSL has one `main`, so its entry points are apart in a library too. Each file has the functions then.
+        let is_split = target.separate && lang != Lang::Glsl;
+        if !target.library || is_split || target.only_layout || lang == Lang::Spirv {
             return Ok(out);
         }
         for m in self.main.clone() {

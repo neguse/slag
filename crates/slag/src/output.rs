@@ -264,7 +264,9 @@ pub(crate) fn write(
         rename(&mut module, name);
     }
     let all: List<EntryId> = module.entries.ids().collect();
-    let groups: List<&[EntryId]> = match target.separate {
+    // Functions for others are a program without any entry point.
+    let has_only_exports = all.is_empty() && !module.roots().is_empty();
+    let groups: List<&[EntryId]> = match target.separate && !has_only_exports {
         true => all.chunks(1).collect(),
         false => List::from([&all[..]]),
     };

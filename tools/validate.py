@@ -66,6 +66,9 @@ def programs(file, target):
         return [([], [(STAGES[file.suffix], "main")])]
     entries = ENTRY.findall(file.read_text())
     if not entries:
+        if re.search(r"^export .*\(", file.read_text(), re.M):
+            # Only a library has the functions that others call.
+            return [(["-whole-program"], [])]
         sys.exit(f'{file}: no function has `[shader("…")]`, so nothing would be checked')
     # Programs of these languages have only one.
     if target in ("dxil", "glsl"):
