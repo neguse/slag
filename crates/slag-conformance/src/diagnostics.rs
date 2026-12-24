@@ -423,8 +423,13 @@ pub fn check_numbers(
     }
 }
 
+/// Upstream calls an error fatal when it stops there at once. Where a compiler stops is its own affair.
+fn without_fatal(severity: &str) -> &str {
+    severity.strip_prefix("fatal ").unwrap_or(severity)
+}
+
 fn fits(wanted: &Expectation, found: &Diagnostic, any_severity: bool) -> bool {
-    (any_severity || wanted.severity == found.row.severity)
+    (any_severity || without_fatal(&wanted.severity) == without_fatal(&found.row.severity))
         && wanted
             .code
             .as_ref()
@@ -576,6 +581,18 @@ y;
             check_numbers(&expected, &parse_rows(&extra), "t.slang", false),
             Ok(())
         );
+    }
+
+    #[test]
+    fn an_error_can_stand_for_a_fatal_one() {
+        let expected = [expect("fatal error", "E1", "1:1-1:2")];
+        let judge = |severity: &str| {
+            let rows = parse_rows(&row("E1", severity, 1, 1, 2, ""));
+            check_numbers(&expected, &rows, "t.slang", true)
+        };
+        assert_eq!(judge("error"), Ok(()));
+        assert_eq!(judge("fatal error"), Ok(()));
+        assert!(judge("warning").is_err());
     }
 
     #[test]
