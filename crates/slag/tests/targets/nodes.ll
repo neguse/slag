@@ -7,7 +7,7 @@ target triple = "dxil-ms-dx"
 %dx.types.NodeRecordInfo = type { i32, i32 }
 %dx.types.NodeHandle = type { i8* }
 %dx.types.NodeInfo = type { i32, i32 }
-%"struct.Pair<float>_0" = type { float, float }
+%struct.Pair_0 = type { float, float }
 
 @shared = addrspace(3) global [4 x i32] undef, align 4
 
@@ -48,7 +48,7 @@ declare void @dx.op.outputComplete(i32, %dx.types.NodeRecordHandle) #1
 declare void @dx.op.barrierByMemoryType(i32, i32, i32) #2
 
 ; Function Attrs: nounwind readnone
-declare %"struct.Pair<float>_0" addrspace(6)* @"dx.op.getNodeRecordPtr.struct.Pair<float>_0"(i32, %dx.types.NodeRecordHandle, i32) #0
+declare %struct.Pair_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Pair_0(i32, %dx.types.NodeRecordHandle, i32) #0
 
 define void @spread() {
   %1 = call %dx.types.NodeRecordHandle @dx.op.createNodeInputRecordHandle(i32 250, i32 0)  ; CreateNodeInputRecordHandle(MetadataIdx)
@@ -62,93 +62,79 @@ define void @spread() {
   %9 = call i32 @dx.op.groupId.i32(i32 94, i32 0)  ; GroupId(component)
   %10 = call i32 @dx.op.flattenedThreadIdInGroup.i32(i32 96)  ; FlattenedThreadIdInGroup()
   %11 = call %struct.Work_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Work_0(i32 239, %dx.types.NodeRecordHandle %2, i32 0)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
-  %12 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 0, i32 0, i32 0
+  %12 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 2
   %13 = load i32, i32 addrspace(6)* %12, align 4
-  %14 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 0, i32 0, i32 1
-  %15 = load i32, i32 addrspace(6)* %14, align 4
-  %16 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 0, i32 1
-  %17 = load i32, i32 addrspace(6)* %16, align 4
-  %18 = icmp ne i32 %17, 0
-  %19 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 0, i32 2, i32 3
-  %20 = load float, float addrspace(6)* %19, align 4
-  %21 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 1, i32 0, i32 0
+  %14 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 3
+  %15 = load i16, i16 addrspace(6)* %14, align 2
+  %16 = and i32 %10, 1
+  %17 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 %16, i32 0, i32 0
+  %18 = load i32, i32 addrspace(6)* %17, align 4
+  %19 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 %16, i32 0, i32 1
+  %20 = load i32, i32 addrspace(6)* %19, align 4
+  %21 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 %16, i32 1
   %22 = load i32, i32 addrspace(6)* %21, align 4
-  %23 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 1, i32 0, i32 1
-  %24 = load i32, i32 addrspace(6)* %23, align 4
-  %25 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 1, i32 1
-  %26 = load i32, i32 addrspace(6)* %25, align 4
-  %27 = icmp ne i32 %26, 0
-  %28 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 1, i32 2, i32 3
-  %29 = load float, float addrspace(6)* %28, align 4
-  %30 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 2
-  %31 = load i32, i32 addrspace(6)* %30, align 4
-  %32 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 3
-  %33 = load i16, i16 addrspace(6)* %32, align 2
-  %34 = and i32 %10, 1
-  %35 = icmp eq i32 %34, 0
-  %36 = select i1 %35, i32 %13, i32 %22
-  %37 = select i1 %35, i32 %15, i32 %24
-  %38 = select i1 %35, i1 %18, i1 %27
-  %39 = select i1 %35, float %20, float %29
-  %40 = add i32 %36, %7
-  %41 = add i32 %37, %8
-  %42 = select i1 %38, i32 1, i32 0
-  %43 = call %dx.types.NodeRecordHandle @dx.op.allocateNodeOutputRecords(i32 238, %dx.types.NodeHandle %4, i32 %42, i1 true)  ; AllocateNodeOutputRecords(output,numRecords,perThread)
-  %44 = call %dx.types.NodeRecordHandle @dx.op.annotateNodeRecordHandle(i32 251, %dx.types.NodeRecordHandle %43, %dx.types.NodeRecordInfo { i32 38, i32 36 })  ; AnnotateNodeRecordHandle(noderecord,props)
-  br i1 %38, label %45, label %58
+  %23 = icmp ne i32 %22, 0
+  %24 = getelementptr %struct.Work_0, %struct.Work_0 addrspace(6)* %11, i32 0, i32 1, i32 %16, i32 2, i32 3
+  %25 = load float, float addrspace(6)* %24, align 4
+  %26 = add i32 %18, %7
+  %27 = add i32 %20, %8
+  %28 = select i1 %23, i32 1, i32 0
+  %29 = call %dx.types.NodeRecordHandle @dx.op.allocateNodeOutputRecords(i32 238, %dx.types.NodeHandle %4, i32 %28, i1 true)  ; AllocateNodeOutputRecords(output,numRecords,perThread)
+  %30 = call %dx.types.NodeRecordHandle @dx.op.annotateNodeRecordHandle(i32 251, %dx.types.NodeRecordHandle %29, %dx.types.NodeRecordInfo { i32 38, i32 36 })  ; AnnotateNodeRecordHandle(noderecord,props)
+  br i1 %23, label %31, label %44
 
-; <label>:45                                      ; preds = %0
-  %46 = call %struct.Tile_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Tile_0(i32 239, %dx.types.NodeRecordHandle %44, i32 0)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
-  %47 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 0, i32 0
-  store i32 %40, i32 addrspace(6)* %47, align 4
-  %48 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 0, i32 1
-  store i32 %41, i32 addrspace(6)* %48, align 4
-  %49 = icmp ugt i32 %40, 3
-  %50 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 1
-  %51 = zext i1 %49 to i32
-  store i32 %51, i32 addrspace(6)* %50, align 4
-  %52 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 2, i32 0
-  store float 1.000000e+00, float addrspace(6)* %52, align 4
-  %53 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 2, i32 1
-  store float 2.000000e+00, float addrspace(6)* %53, align 4
-  %54 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 2, i32 2
-  store float 3.000000e+00, float addrspace(6)* %54, align 4
-  %55 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 2, i32 3
-  store float 4.000000e+00, float addrspace(6)* %55, align 4
-  %56 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 2, i32 4
-  store float 5.000000e+00, float addrspace(6)* %56, align 4
-  %57 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %46, i32 0, i32 2, i32 5
-  store float 6.000000e+00, float addrspace(6)* %57, align 4
-  br label %58
+; <label>:31                                      ; preds = %0
+  %32 = call %struct.Tile_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Tile_0(i32 239, %dx.types.NodeRecordHandle %30, i32 0)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
+  %33 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 0, i32 0
+  store i32 %26, i32 addrspace(6)* %33, align 4
+  %34 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 0, i32 1
+  store i32 %27, i32 addrspace(6)* %34, align 4
+  %35 = icmp ugt i32 %26, 3
+  %36 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 1
+  %37 = zext i1 %35 to i32
+  store i32 %37, i32 addrspace(6)* %36, align 4
+  %38 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 2, i32 0
+  store float 1.000000e+00, float addrspace(6)* %38, align 4
+  %39 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 2, i32 1
+  store float 2.000000e+00, float addrspace(6)* %39, align 4
+  %40 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 2, i32 2
+  store float 3.000000e+00, float addrspace(6)* %40, align 4
+  %41 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 2, i32 3
+  store float 4.000000e+00, float addrspace(6)* %41, align 4
+  %42 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 2, i32 4
+  store float 5.000000e+00, float addrspace(6)* %42, align 4
+  %43 = getelementptr %struct.Tile_0, %struct.Tile_0 addrspace(6)* %32, i32 0, i32 2, i32 5
+  store float 6.000000e+00, float addrspace(6)* %43, align 4
+  br label %44
 
-; <label>:58                                      ; preds = %45, %0
-  call void @dx.op.outputComplete(i32 241, %dx.types.NodeRecordHandle %44)  ; OutputComplete(output)
-  %59 = and i32 %10, 3
-  %60 = zext i16 %33 to i32
-  %61 = add i32 %31, %60
-  %62 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared, i32 0, i32 %59
-  store i32 %61, i32 addrspace(3)* %62, align 4
+; <label>:44                                      ; preds = %31, %0
+  call void @dx.op.outputComplete(i32 241, %dx.types.NodeRecordHandle %30)  ; OutputComplete(output)
+  %45 = and i32 %10, 3
+  %46 = zext i16 %15 to i32
+  %47 = add i32 %13, %46
+  %48 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared, i32 0, i32 %45
+  store i32 %47, i32 addrspace(3)* %48, align 4
   call void @dx.op.barrierByMemoryType(i32 244, i32 2, i32 3)  ; BarrierByMemoryType(MemoryTypeFlags,SemanticFlags)
-  %63 = call %dx.types.NodeRecordHandle @dx.op.allocateNodeOutputRecords(i32 238, %dx.types.NodeHandle %6, i32 1, i1 false)  ; AllocateNodeOutputRecords(output,numRecords,perThread)
-  %64 = call %dx.types.NodeRecordHandle @dx.op.annotateNodeRecordHandle(i32 251, %dx.types.NodeRecordHandle %63, %dx.types.NodeRecordInfo { i32 70, i32 8 })  ; AnnotateNodeRecordHandle(noderecord,props)
-  %65 = icmp eq i32 %10, 0
-  br i1 %65, label %66, label %75
+  %49 = call %dx.types.NodeRecordHandle @dx.op.allocateNodeOutputRecords(i32 238, %dx.types.NodeHandle %6, i32 1, i1 false)  ; AllocateNodeOutputRecords(output,numRecords,perThread)
+  %50 = call %dx.types.NodeRecordHandle @dx.op.annotateNodeRecordHandle(i32 251, %dx.types.NodeRecordHandle %49, %dx.types.NodeRecordInfo { i32 70, i32 8 })  ; AnnotateNodeRecordHandle(noderecord,props)
+  %51 = icmp eq i32 %10, 0
+  br i1 %51, label %52, label %61
 
-; <label>:66                                      ; preds = %58
-  %67 = call %"struct.Pair<float>_0" addrspace(6)* @"dx.op.getNodeRecordPtr.struct.Pair<float>_0"(i32 239, %dx.types.NodeRecordHandle %64, i32 0)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
-  %68 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared, i32 0, i32 1
-  %69 = load i32, i32 addrspace(3)* %68, align 4
-  %70 = uitofp i32 %69 to float
-  %71 = fadd fast float %70, %39
-  %72 = getelementptr %"struct.Pair<float>_0", %"struct.Pair<float>_0" addrspace(6)* %67, i32 0, i32 0
-  store float %71, float addrspace(6)* %72, align 4
-  %73 = uitofp i32 %9 to float
-  %74 = getelementptr %"struct.Pair<float>_0", %"struct.Pair<float>_0" addrspace(6)* %67, i32 0, i32 1
-  store float %73, float addrspace(6)* %74, align 4
-  br label %75
+; <label>:52                                      ; preds = %44
+  %53 = call %struct.Pair_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Pair_0(i32 239, %dx.types.NodeRecordHandle %50, i32 0)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
+  %54 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared, i32 0, i32 1
+  %55 = load i32, i32 addrspace(3)* %54, align 4
+  %56 = uitofp i32 %55 to float
+  %57 = fadd fast float %56, %25
+  %58 = getelementptr %struct.Pair_0, %struct.Pair_0 addrspace(6)* %53, i32 0, i32 0
+  store float %57, float addrspace(6)* %58, align 4
+  %59 = uitofp i32 %9 to float
+  %60 = getelementptr %struct.Pair_0, %struct.Pair_0 addrspace(6)* %53, i32 0, i32 1
+  store float %59, float addrspace(6)* %60, align 4
+  br label %61
 
-; <label>:75                                      ; preds = %66, %58
-  call void @dx.op.outputComplete(i32 241, %dx.types.NodeRecordHandle %64)  ; OutputComplete(output)
+; <label>:61                                      ; preds = %52, %44
+  call void @dx.op.outputComplete(i32 241, %dx.types.NodeRecordHandle %50)  ; OutputComplete(output)
   ret void
 }
 
@@ -189,7 +175,7 @@ target triple = "dxil-ms-dx"
 
 %"class.RWStructuredBuffer<unsigned int>" = type { i32 }
 %dx.types.NodeRecordHandle = type { i8* }
-%"struct.Pair<float>_0" = type { float, float }
+%struct.Pair_0 = type { float, float }
 %dx.types.NodeRecordInfo = type { i32, i32 }
 %dx.types.NodeHandle = type { i8* }
 %struct.Tile_0 = type { [2 x i32], i32, [6 x float] }
@@ -218,7 +204,7 @@ declare i32 @dx.op.threadIdInGroup.i32(i32, i32) #0
 declare i32 @dx.op.getInputRecordCount(i32, %dx.types.NodeRecordHandle) #1
 
 ; Function Attrs: nounwind readnone
-declare %"struct.Pair<float>_0" addrspace(6)* @"dx.op.getNodeRecordPtr.struct.Pair<float>_0"(i32, %dx.types.NodeRecordHandle, i32) #0
+declare %struct.Pair_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Pair_0(i32, %dx.types.NodeRecordHandle, i32) #0
 
 ; Function Attrs: nounwind readnone
 declare %dx.types.NodeHandle @dx.op.indexNodeHandle(i32, %dx.types.NodeHandle, i32) #0
@@ -279,10 +265,10 @@ define void @gather() {
   br i1 %21, label %33, label %52
 
 ; <label>:22                                      ; preds = %11
-  %23 = call %"struct.Pair<float>_0" addrspace(6)* @"dx.op.getNodeRecordPtr.struct.Pair<float>_0"(i32 239, %dx.types.NodeRecordHandle %5, i32 %13)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
-  %24 = getelementptr %"struct.Pair<float>_0", %"struct.Pair<float>_0" addrspace(6)* %23, i32 0, i32 0
+  %23 = call %struct.Pair_0 addrspace(6)* @dx.op.getNodeRecordPtr.struct.Pair_0(i32 239, %dx.types.NodeRecordHandle %5, i32 %13)  ; GetNodeRecordPtr(recordhandle,arrayIndex)
+  %24 = getelementptr %struct.Pair_0, %struct.Pair_0 addrspace(6)* %23, i32 0, i32 0
   %25 = load float, float addrspace(6)* %24, align 4
-  %26 = getelementptr %"struct.Pair<float>_0", %"struct.Pair<float>_0" addrspace(6)* %23, i32 0, i32 1
+  %26 = getelementptr %struct.Pair_0, %struct.Pair_0 addrspace(6)* %23, i32 0, i32 1
   %27 = load float, float addrspace(6)* %26, align 4
   %28 = fadd fast float %25, %27
   %29 = load float, float addrspace(6)* %24, align 4

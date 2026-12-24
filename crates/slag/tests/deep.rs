@@ -478,6 +478,7 @@ fn records_that_contain_others_twice_are_looked_at_once() {
 void main(DispatchNodeInputRecord<S50> i, [MaxRecords(1)] NodeOutput<S50> o) {{}}"
         );
         let mut request = common::request("test.slang");
+        request.complete = true;
         request.experimental = true;
         let platform = Platform {
             version: (6, 8),
