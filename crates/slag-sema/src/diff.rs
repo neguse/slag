@@ -757,6 +757,7 @@ impl World {
             no_diff_result: false,
             no_diff_this: false,
             gives_place: false,
+            place_is_fixed: false,
         };
         let back = how == Derived::Backward;
         for (i, p) in f.params.iter().enumerate() {

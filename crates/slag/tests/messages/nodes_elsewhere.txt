@@ -1,0 +1,148 @@
+error[E36107]: 'reads' cannot run in the 'node' stage for the target 'spirv'
+ --> nodes_elsewhere.slang:7:6
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |      ^^^^^
+  |
+note: 'Get' is used here
+ --> nodes_elsewhere.slang:7:51
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |                                                   ---
+  |
+note: 'Get' of the core library has '[require(hlsl)]'
+note: 'ThreadNodeInputRecord' is used here
+ --> nodes_elsewhere.slang:7:12
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |            ---------------------
+  |
+note: 'ThreadNodeInputRecord' of the core library has '[require(hlsl)]'
+note: only for spirv
+
+error[E36107]: 'reads' cannot run in the 'node' stage for the target 'metal'
+ --> nodes_elsewhere.slang:7:6
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |      ^^^^^
+  |
+note: 'Get' is used here
+ --> nodes_elsewhere.slang:7:51
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |                                                   ---
+  |
+note: 'Get' of the core library has '[require(hlsl)]'
+note: 'ThreadNodeInputRecord' is used here
+ --> nodes_elsewhere.slang:7:12
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |            ---------------------
+  |
+note: 'ThreadNodeInputRecord' of the core library has '[require(hlsl)]'
+note: only for metal
+
+error[E36107]: 'reads' cannot run in the 'node' stage for the target 'wgsl'
+ --> nodes_elsewhere.slang:7:6
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |      ^^^^^
+  |
+note: 'Get' is used here
+ --> nodes_elsewhere.slang:7:51
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |                                                   ---
+  |
+note: 'Get' of the core library has '[require(hlsl)]'
+note: 'ThreadNodeInputRecord' is used here
+ --> nodes_elsewhere.slang:7:12
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |            ---------------------
+  |
+note: 'ThreadNodeInputRecord' of the core library has '[require(hlsl)]'
+note: only for wgsl
+
+error[E36107]: 'reads' cannot run in the 'node' stage for the target 'glsl'
+ --> nodes_elsewhere.slang:7:6
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |      ^^^^^
+  |
+note: 'Get' is used here
+ --> nodes_elsewhere.slang:7:51
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |                                                   ---
+  |
+note: 'Get' of the core library has '[require(hlsl)]'
+note: 'ThreadNodeInputRecord' is used here
+ --> nodes_elsewhere.slang:7:12
+  |
+7 | void reads(ThreadNodeInputRecord<R> i) { o[0] = i.Get().a; }
+  |            ---------------------
+  |
+note: 'ThreadNodeInputRecord' of the core library has '[require(hlsl)]'
+note: only for glsl
+
+error[E36107]: 'orders' cannot run in the 'compute' stage for the target 'spirv'
+ --> nodes_elsewhere.slang:9:6
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |      ^^^^^^
+  |
+note: 'Barrier' is used here
+ --> nodes_elsewhere.slang:9:17
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |                 -------
+  |
+note: 'Barrier' of the core library has '[require(hlsl, sm_6_8)]'
+note: only for spirv
+
+error[E36107]: 'orders' cannot run in the 'compute' stage for the target 'metal'
+ --> nodes_elsewhere.slang:9:6
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |      ^^^^^^
+  |
+note: 'Barrier' is used here
+ --> nodes_elsewhere.slang:9:17
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |                 -------
+  |
+note: 'Barrier' of the core library has '[require(hlsl, sm_6_8)]'
+note: only for metal
+
+error[E36107]: 'orders' cannot run in the 'compute' stage for the target 'wgsl'
+ --> nodes_elsewhere.slang:9:6
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |      ^^^^^^
+  |
+note: 'Barrier' is used here
+ --> nodes_elsewhere.slang:9:17
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |                 -------
+  |
+note: 'Barrier' of the core library has '[require(hlsl, sm_6_8)]'
+note: only for wgsl
+
+error[E36107]: 'orders' cannot run in the 'compute' stage for the target 'glsl'
+ --> nodes_elsewhere.slang:9:6
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |      ^^^^^^
+  |
+note: 'Barrier' is used here
+ --> nodes_elsewhere.slang:9:17
+  |
+9 | void orders() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+  |                 -------
+  |
+note: 'Barrier' of the core library has '[require(hlsl, sm_6_8)]'
+note: only for glsl
+

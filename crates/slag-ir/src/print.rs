@@ -16,6 +16,7 @@
 
 use crate::body::*;
 use crate::module::*;
+use crate::nodes::*;
 use crate::note::*;
 use crate::op::*;
 use crate::setup::*;
@@ -189,6 +190,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             }
             Type::AccelerationStructure => text!("accel"),
             Type::Outlet { of, kind } => text!("outlet<{}, {}>", kind.name(), self.type_text(of)),
+            Type::Node { of, kind } => text!("node<{}, {}>", kind.name(), self.type_text(of)),
             Type::HitObject => Text::from("hitobject"),
             Type::RayQuery { flags } => text!("rayquery<{flags}>"),
             Type::String => text!("string"),
@@ -424,8 +426,38 @@ impl<'a, P: Expanded> Printer<'a, P> {
             ("reconverges", s.reconverges),
         ];
         parts.extend(words.iter().filter(|w| w.1).map(|w| w.0.into()));
+        if let Some(n) = &s.node {
+            parts.push(text!("node {}", n.launch.name()));
+            parts.extend(n.grid.map(|g| {
+                let [x, y, z] = g.size;
+                text!(
+                    "{} {x} {y} {z}",
+                    if g.is_limit { "largest" } else { "grid" }
+                )
+            }));
+            parts.extend(n.id.map(|id| self.node_id(id)));
+            parts.extend(n.is_program_entry.then(|| text!("program_entry")));
+            parts.extend(n.max_records.map(|n| text!("records {n}")));
+        }
         self.put(" setup(");
         for (i, p) in parts.iter().enumerate() {
+            self.put(if i == 0 { "" } else { ", " });
+            self.put(p);
+        }
+        self.put(")");
+    }
+    fn node_id(&self, id: NodeId) -> Text {
+        text!("id {:?} {}", self.names.get(id.name), id.index)
+    }
+    fn port(&mut self, p: Port) {
+        let parts = [
+            p.max_records.map(|n| text!("records {n}")),
+            p.id.map(|id| self.node_id(id)),
+            p.array_size.map(|n| text!("array {n}")),
+            p.is_sparse.then(|| text!("sparse")),
+        ];
+        self.put(" port(");
+        for (i, p) in parts.into_iter().flatten().enumerate() {
             self.put(if i == 0 { "" } else { ", " });
             self.put(p);
         }
@@ -575,6 +607,9 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.ty(f.body.values[v]);
             if let Some(p) = p.patch {
                 self.put(format_args!(" patch {}", p.name()));
+            }
+            if let Some(p) = p.port {
+                self.port(p);
             }
             self.io(p.io);
             self.note(p.note);
@@ -865,6 +900,7 @@ pub(crate) fn data_text(op: Op, d: u32) -> Text {
             w.add(true, crate::RayValue::from_bits(d).name());
             w.add(d & crate::rays::COMMITTED != 0, "committed");
         }
+        Op::NodeIncrement => w.add(true, if d == 0 { "thread" } else { "group" }),
         Op::Interlock => w.add(true, if d == 0 { "begin" } else { "end" }),
         Op::SystemValue => w.add(true, System::ALL.get(d as usize).map_or("?", |s| s.name())),
         _ if d != 0 => w.add(true, &text!("{}", d as i32)),

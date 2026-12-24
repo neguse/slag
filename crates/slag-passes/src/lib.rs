@@ -32,6 +32,7 @@ pub mod matrices;
 pub mod memory;
 pub mod narrow;
 pub mod neighbours;
+mod nodes;
 mod numbers;
 pub mod obfuscate;
 pub mod objects;

@@ -30,12 +30,12 @@ fn main() {
     let (mut diags, mut meter) = (Diags::new(), Meter::unlimited());
     let mut read = Vec::new();
     for (name, files) in [("core", CORE)].iter().chain(MODULES) {
-        // These two name instructions. The other modules are ordinary code, for which the rules of every program hold.
+        // These name instructions. The other modules are ordinary code, for which the rules of every program hold.
         let options = Options {
             version: 2026,
             glsl: false,
             hlsl: false,
-            library: matches!(*name, "core" | "glsl"),
+            library: matches!(*name, "core" | "glsl" | "experimental/workgraph"),
             experimental: true,
             dialect: Dialect::NONE,
         };

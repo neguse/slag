@@ -115,6 +115,14 @@ impl Emitter<'_> {
                 );
             }
         }
+        if self.stage() == Stage::Node
+            && !self.has_groups()
+            && let Some(at) = self.neighbours
+        {
+            let what = "a thread node has no neighbours to compare for a derivative";
+            let d = Diag::error(36107, Span::at(at, 1), what);
+            self.report(d.help("use 'SampleLevel' or 'SampleGrad', or a broadcasting node"));
+        }
         let used = used_variables(&self.build.f, &self.out);
         let shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));
         let most = match self.stage() {
@@ -171,7 +179,7 @@ impl Emitter<'_> {
         let size = self.group_size();
         let [x, y, z] = size;
         let (most, most_together) = match self.stage() {
-            Stage::Compute => (THREADS, ALL_THREADS),
+            Stage::Compute | Stage::Node => (THREADS, ALL_THREADS),
             _ => ([mesh::THREADS; 3], mesh::THREADS as u64),
         };
         let all = size.iter().map(|&n| n as u64).product::<u64>();
@@ -194,6 +202,7 @@ impl Emitter<'_> {
             let stage = match self.stage() {
                 Stage::Amplification => "an amplification",
                 Stage::Mesh => "a mesh",
+                Stage::Node => "a node",
                 _ => "a compute",
             };
             let what = text!(

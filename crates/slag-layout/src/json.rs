@@ -155,7 +155,7 @@ fn scalar_name(s: Scalar) -> &'static str {
 fn stage_name(stage: Stage) -> Option<&'static str> {
     use Stage::*;
     match stage {
-        Vertex | Hull | Domain | Geometry | Fragment | Compute | Mesh | Amplification => {
+        Vertex | Hull | Domain | Geometry | Fragment | Compute | Mesh | Amplification | Node => {
             Some(stage.name())
         }
         _ => None,
@@ -829,6 +829,7 @@ impl Writer<'_> {
             Type::RayQuery { .. } => "RayQuery",
             Type::HitObject => "HitObject",
             Type::Outlet { kind, .. } => kind.name(),
+            Type::Node { kind, .. } => kind.name(),
             Type::String => "String",
         };
         write!(self, "{}", Quoted(name))
@@ -1011,6 +1012,16 @@ impl Writer<'_> {
                 self.comma()?;
                 self.write_str("\"elementType\": ")?;
                 self.bare(elem, Origin::Same)
+            }
+            // For upstream these are structs without members that anybody may see.
+            Type::Node { .. } => {
+                self.kind("struct")?;
+                self.comma()?;
+                self.write_str("\"name\": ")?;
+                self.type_name(ty, origin)?;
+                self.comma()?;
+                self.write_str("\"fields\": ")?;
+                self.list([(); 0], |_, _| Ok(()))
             }
             Type::RayQuery { .. } | Type::HitObject | Type::Outlet { .. } | Type::String => {
                 self.kind("None")

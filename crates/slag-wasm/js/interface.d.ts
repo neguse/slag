@@ -43,7 +43,10 @@ export type Format =
 	| "dxil"
 	| "preprocessed";
 
-/** - `none`: The attribute of the function decides. */
+/**
+ * - `none`: The attribute of the function decides.
+ * - `node`: A node of a work graph.
+ */
 export type Stage =
 	| "none"
 	| "vertex"
@@ -59,7 +62,8 @@ export type Stage =
 	| "miss"
 	| "callable"
 	| "mesh"
-	| "amplification";
+	| "amplification"
+	| "node";
 
 /** - `row_major`: Rows lie one after the other. */
 export type MatrixOrder =

@@ -461,6 +461,9 @@ impl Emitter<'_> {
             let d = self.declare(f.ty, &name, how);
             let (before, mut after) = match f.io {
                 Some(io) => self.field_io(s, i as u32, &io),
+                None if self.records.contains(&s) => {
+                    (self.varying_hlsl(&Interp::default(), f.ty), Text::new())
+                }
                 None => Default::default(),
             };
             // HLSL refuses this for a payload inside of a payload, whose fields speak for themselves.

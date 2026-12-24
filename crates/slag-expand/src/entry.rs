@@ -15,7 +15,7 @@ pub(crate) struct Open {
     /// The variable for each parameter that the host provides.
     uniforms: List<Option<GlobalId>>,
     /// What is known about each of the other parameters.
-    varyings: List<(Option<Io>, Option<NoteId>)>,
+    varyings: List<(Option<Io>, Option<NoteId>, Option<Port>)>,
     params: List<EntryParam>,
     threads: [Count; 3],
     setup: Setup,
@@ -586,13 +586,27 @@ impl Expansion {
         self.finish_structs(w)?;
         let has_varyings = !matches!(
             e.stage,
-            Stage::Compute | Stage::RayGeneration | Stage::Amplification
+            Stage::Compute | Stage::RayGeneration | Stage::Amplification | Stage::Node
         );
 
         let mut uniforms: List<Option<GlobalId>> = List::new();
         let mut ios = List::new();
         let mut params = List::new();
-        for (p, &ty) in sig.params.iter().zip(&types) {
+        let mut ports = List::new();
+        for p in &sig.params {
+            let decl = p
+                .decl
+                .filter(|_| e.stage == Stage::Node && w.node_kind(p.ty).is_some());
+            ports.push(match decl {
+                Some(d) => Some(w.port_of(sym, d)?),
+                None => None,
+            });
+        }
+        let node = match e.stage {
+            Stage::Node => self.node_setup(w, sym, &sig, &types, &mut ports)?,
+            _ => None,
+        };
+        for ((p, &ty), &port) in sig.params.iter().zip(&types).zip(&ports) {
             let (io, asked, note) = match p.decl {
                 Some(d) => (
                     io_of_decl(w, &ast, d),
@@ -604,8 +618,10 @@ impl Expansion {
             let named = io.is_some_and(|io| !io.semantic.is_none());
             let is_bound = self.is_bound(ty);
             let is_written = matches!(p.pass, Pass::Out | Pass::InOut) && !is_bound;
-            let mut is_uniform = asked || is_bound;
-            let has_no_place = !is_uniform && !has_varyings && !named && !self.has_semantics(ty);
+            let is_node = self.is_node(ty);
+            let mut is_uniform = !is_node && (asked || is_bound);
+            let has_no_place =
+                !is_uniform && !is_node && !has_varyings && !named && !self.has_semantics(ty);
             let name = text!("{}", w.name(p.name));
             if is_written && (is_uniform || has_no_place) {
                 w.diags.push(
@@ -650,7 +666,7 @@ impl Expansion {
                 });
                 let note = Some(note);
                 params.push(EntryParam::Varying(ios.len() as u32));
-                ios.push((io, note));
+                ios.push((io, note, port));
                 uniforms.push(None);
                 continue;
             }
@@ -679,7 +695,8 @@ impl Expansion {
             params.push(EntryParam::Uniform(g));
             uniforms.push(Some(g));
         }
-        let setup = self.setup(w, e, &types)?;
+        let mut setup = self.setup(w, e, &types)?;
+        setup.node = node;
         Ok(Open {
             setup,
             uniforms,
@@ -731,8 +748,9 @@ impl Expansion {
         let Some(mut f) = self.copy(w, &instance, &open.uniforms)? else {
             return Ok(());
         };
-        for (p, (io, note)) in f.params.iter_mut().zip(open.varyings) {
+        for (p, (io, note, port)) in f.params.iter_mut().zip(open.varyings) {
             p.io = io;
+            p.port = port;
             p.note = note;
             p.patch = self.patch_of(note);
         }
@@ -934,6 +952,7 @@ impl Expansion {
                     note,
                     variable: Some(g),
                     patch: None,
+                    port: None,
                 });
             }
             let mut c = Copier::new(&old, Builder::new(&types));

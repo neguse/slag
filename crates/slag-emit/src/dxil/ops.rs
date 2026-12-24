@@ -90,7 +90,15 @@ impl Emitter<'_> {
         self.known_struct("dx.types.Handle", list![p])
     }
     pub fn properties_type(&mut self) -> TyId {
-        self.known_struct("dx.types.ResourceProperties", list![self.t.int, self.t.int])
+        self.pair_type("ResourceProperties")
+    }
+    fn node_handle_type(&mut self, name: &str) -> TyId {
+        let p = self.out.ptr(self.t.byte, 0);
+        self.known_struct(&text!("dx.types.{name}"), list![p])
+    }
+    /// Two numbers that say something about a handle.
+    pub fn pair_type(&mut self, name: &str) -> TyId {
+        self.known_struct(&text!("dx.types.{name}"), list![self.t.int, self.t.int])
     }
     pub fn binding_type(&mut self) -> TyId {
         let int = self.t.int;
@@ -112,6 +120,10 @@ impl Emitter<'_> {
             b'o' => of,
             b'H' => self.handle_type(),
             b'O' => self.hit_type(),
+            b'N' => self.node_handle_type("NodeHandle"),
+            b'W' => self.node_handle_type("NodeRecordHandle"),
+            b'n' => self.pair_type("NodeInfo"),
+            b'w' => self.pair_type("NodeRecordInfo"),
             b'R' => {
                 let name = text!("dx.types.ResRet.{suffix}");
                 self.known_struct(&name, list![of, of, of, of, int])

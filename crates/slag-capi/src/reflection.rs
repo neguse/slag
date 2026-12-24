@@ -247,6 +247,7 @@ impl Maker<'_> {
             Type::RayQuery { .. }
             | Type::HitObject
             | Type::Outlet { .. }
+            | Type::Node { .. }
             | Type::String
             | Type::CoopMat { .. }
             | Type::TensorLayout { .. }
@@ -298,6 +299,7 @@ impl Maker<'_> {
             Type::RayQuery { .. } => out.name = self.arena.text("RayQuery"),
             Type::HitObject => out.name = self.arena.text("HitObject"),
             Type::String => out.name = self.arena.text("String"),
+            Type::Node { kind, .. } => out.name = self.arena.text(kind.name()),
             _ => numbers(t),
         }
     }

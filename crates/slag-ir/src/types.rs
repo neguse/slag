@@ -5,6 +5,7 @@
 
 use crate::coop::{MatrixUse, TENSOR_DIMS, TensorClamp};
 use crate::native::Header;
+use crate::nodes::NodeKind;
 use crate::note::NoteId;
 use crate::op::{Op, Scope};
 use crate::setup::Outlet;
@@ -204,6 +205,8 @@ pub enum Space {
     HitAttribute,
     /// The same for a hit that a program keeps.
     HitObjectAttribute,
+    /// The records that nodes of a work graph send to each other.
+    Record,
 }
 
 impl Space {
@@ -211,7 +214,7 @@ impl Space {
     pub fn is_received(self) -> bool {
         matches!(self, Space::RayPayloadIn | Space::CallableDataIn)
     }
-    pub const ALL: [Space; 17] = [
+    pub const ALL: [Space; 18] = [
         Space::Local,
         Space::Private,
         Space::Shared,
@@ -229,6 +232,7 @@ impl Space {
         Space::CallableDataIn,
         Space::HitAttribute,
         Space::HitObjectAttribute,
+        Space::Record,
     ];
     pub fn from_name(s: &str) -> Option<Space> {
         Space::ALL.into_iter().find(|v| v.name() == s)
@@ -256,6 +260,7 @@ impl Space {
             Space::CallableDataIn => "callable_data_in",
             Space::HitAttribute => "hit_attribute",
             Space::HitObjectAttribute => "hit_object_attribute",
+            Space::Record => "record",
         }
     }
 }
@@ -646,6 +651,12 @@ pub enum Type {
         of: TypeId,
         kind: Outlet,
     },
+    /// Records of a work graph, or a node that gets some. `of` is one record, or `void` if records are empty.
+    /// It is a value that stands for something the graph owns, and no memory can hold it.
+    Node {
+        of: TypeId,
+        kind: NodeKind,
+    },
     String,
 }
 
@@ -661,6 +672,7 @@ impl Type {
             | Type::ConstantBuffer { elem, .. }
             | Type::ParameterBlock { elem, .. }
             | Type::Outlet { of: elem, .. }
+            | Type::Node { of: elem, .. }
             | Type::Texture(Texture { elem, .. }) => Some(elem),
             _ => None,
         }

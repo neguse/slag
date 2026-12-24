@@ -798,6 +798,14 @@ impl Emitter<'_> {
             }
             Op::CoopMul | Op::CoopOuter | Op::CoopSum => self.matrix_in_memory(i, args, &types, t),
             Op::Atomic | Op::Barrier | Op::Wave => self.thread_op(i, args, &types, t),
+            Op::NodeRecord
+            | Op::NodeCount
+            | Op::NodeElem
+            | Op::NodeIsValid
+            | Op::NodeAllocate
+            | Op::NodeIncrement
+            | Op::NodeComplete
+            | Op::MemoryBarrier => self.node_op(i, args),
             op => self.compute(op, inst.data, args, &types, t),
         }
     }

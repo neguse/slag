@@ -26,6 +26,7 @@ mod matrix;
 mod memory;
 mod mesh;
 mod module;
+mod nodes;
 mod ops;
 mod parts;
 mod primitives;

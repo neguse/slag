@@ -5,6 +5,7 @@
 use super::algebra::{Matrices, place};
 use super::emit::Emitter;
 use super::library::Made;
+use super::nodes::NodeTables;
 use super::resource::Class;
 use slag_base::{List, Map, Text, list};
 
@@ -24,14 +25,14 @@ const EXTENTS: u32 = 23;
 /// The first of the tables that [`Matrices::tables`] gives, which have the numbers from here on.
 const MATRICES: u32 = 24;
 
-struct Texts {
+pub struct Texts {
     bytes: List<u8>,
     known: Map<Text, u32>,
 }
 
 impl Texts {
     /// The place of a text, which ends with a zero.
-    fn add(&mut self, s: &str) -> u32 {
+    pub fn add(&mut self, s: &str) -> u32 {
         if let Some(&at) = self.known.get(s) {
             return at;
         }
@@ -44,14 +45,14 @@ impl Texts {
 }
 
 #[derive(Default)]
-struct Lists {
+pub struct Lists {
     words: List<u32>,
     known: Map<List<u32>, u32>,
 }
 
 impl Lists {
     /// The place of a list, which starts with its length.
-    fn add(&mut self, list: List<u32>) -> u32 {
+    pub fn add(&mut self, list: List<u32>) -> u32 {
         if let Some(&at) = self.known.get(&list) {
             return at;
         }
@@ -59,6 +60,26 @@ impl Lists {
         self.words.push(list.len() as u32);
         self.words.extend_from_slice(&list);
         self.known.insert(list, at);
+        at
+    }
+}
+
+/// The records of a table, in which equal ones stand once.
+#[derive(Default)]
+pub struct Rows {
+    pub all: List<List<u32>>,
+    known: Map<List<u32>, u32>,
+}
+
+impl Rows {
+    /// The place of a record.
+    pub fn add(&mut self, row: List<u32>) -> u32 {
+        if let Some(&at) = self.known.get(&row) {
+            return at;
+        }
+        let at = self.all.len() as u32;
+        self.all.push(row.clone());
+        self.known.insert(row, at);
         at
     }
 }
@@ -106,7 +127,7 @@ fn bytes(words: &[u32]) -> List<u8> {
 }
 
 /// A table with records of equal size.
-fn table(records: &[List<u32>]) -> List<u8> {
+pub fn table(records: &[List<u32>]) -> List<u8> {
     let Some(first) = records.first() else {
         return List::new();
     };
@@ -163,6 +184,7 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
     let mut lists = Lists::default();
     let mut rows = List::new();
     let mut algebra = Algebra::default();
+    let mut nodes = NodeTables::default();
     for made in functions {
         let about = &made.about;
         let name = texts.add(&about.name);
@@ -172,6 +194,11 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             true => NONE,
             false => lists.add(places),
         };
+        let node = match &about.node {
+            Some(node) => nodes.add(node, &mut texts, &mut lists),
+            None => NONE,
+        };
+        let is_program_entry = about.node.as_ref().is_some_and(|n| n.is_program_entry);
         let properties = algebra.add(&made.matrices, &mut lists);
         let mut row = list![
             name,
@@ -188,8 +215,8 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             1 << about.kind,
             about.kind << 16 | 6 << 4 | about.minor as u32,
             // The fewest and the most lanes of a wave.
-            about.lanes as u32 | (about.lanes as u32) << 8,
-            NONE,
+            about.lanes as u32 | (about.lanes as u32) << 8 | (is_program_entry as u32) << 16,
+            node,
         ];
         if e.minor >= 10 {
             row.push(properties);
@@ -201,11 +228,14 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
         (RESOURCES, table(&resources)),
         (FUNCTIONS, table(&rows)),
         (LISTS, bytes(&lists.words)),
+    ];
+    let algebra_parts = [
         (PROPERTIES, table(&algebra.properties)),
         (EXTENTS, table(&algebra.extents)),
     ];
     let matrices = (MATRICES..).zip(algebra.tables.iter().map(|t| table(t)));
-    let parts = parts.into_iter().chain(matrices);
+    let parts = parts.into_iter().chain(nodes.parts());
+    let parts = parts.chain(algebra_parts).chain(matrices);
     let parts: List<(u32, List<u8>)> = parts.filter(|p| !p.1.is_empty()).collect();
     let mut out = bytes(&[VERSION, parts.len() as u32]);
     let mut at = out.len() + parts.len() * 4;

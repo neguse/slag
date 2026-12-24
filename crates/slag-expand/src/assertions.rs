@@ -91,6 +91,7 @@ impl Expansion {
                 io: None,
                 note: None,
                 patch: None,
+                port: None,
             }]),
             result,
             result_io: None,

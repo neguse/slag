@@ -1,0 +1,117 @@
+error[E31127]: the node 'no_launch' does not say how records start it
+ --> nodes.slang:4:23
+  |
+4 | [shader("node")] void no_launch() {}
+  |                       ^^^^^^^^^
+  |
+help: write '[NodeLaunch("broadcasting")]' before it, or 'coalescing' or 'thread' instead of 'broadcasting'
+
+error[E31128]: the node 'no_launch' does not say how many threads a group has
+ --> nodes.slang:4:23
+  |
+4 | [shader("node")] void no_launch() {}
+  |                       ^^^^^^^^^
+  |
+help: write '[numthreads(X, Y, Z)]' before it
+
+error[E31113]: a node cannot start in the way that '[NodeLaunch]' names
+ --> nodes.slang:5:19
+  |
+5 | [shader("node")] [NodeLaunch("pipeline")] [numthreads(1, 1, 1)] void other_launch() {}
+  |                   ^^^^^^^^^^
+  |
+help: write 'broadcasting', 'coalescing' or 'thread'
+
+error[E31119]: a record starts one thread of the node 'own_group', and no group
+ --> nodes.slang:6:42
+  |
+6 | [shader("node")] [NodeLaunch("thread")] [numthreads(1, 1, 1)] void own_group(ThreadNodeInputRecord<R> i) {}
+  |                                          ^^^^^^^^^^
+  |
+help: remove '[numthreads]', or choose another launch mode
+
+error[E31128]: the node 'no_group' does not say how many threads a group has
+ --> nodes.slang:7:50
+  |
+7 | [shader("node")] [NodeLaunch("coalescing")] void no_group(GroupNodeInputRecords<R> i) {}
+  |                                                  ^^^^^^^^
+  |
+help: write '[numthreads(X, Y, Z)]' before it
+
+error[E31115]: only a broadcasting node has a grid, and 'own_grid' is none
+ --> nodes.slang:8:100
+  |
+8 | [shader("node")] [NodeLaunch("coalescing")] [NodeDispatchGrid(1, 1, 1)] [numthreads(1, 1, 1)] void own_grid() {}
+  |                                                                                                    ^^^^^^^^
+  |
+help: remove '[NodeDispatchGrid]' or '[NodeMaxDispatchGrid]', or write '[NodeLaunch("broadcasting")]'
+
+error[E31118]: only an array of nodes can have some that are missing in the graph
+ --> nodes.slang:9:56
+  |
+9 | [shader("node")] [NodeLaunch("thread")] void one_node([AllowSparseNodes] NodeOutput<R> o) {}
+  |                                                        ^^^^^^^^^^^^^^^^
+  |                                                                                        - this is no such array
+  |
+help: remove the attribute, or write 'NodeOutputArray<T>' or 'EmptyNodeOutputArray' as the type
+
+error[E31202]: '[NodeLaunch]' is written twice
+  --> nodes.slang:10:42
+   |
+10 | [shader("node")] [NodeLaunch("thread")] [NodeLaunch("thread")] void twice() {}
+   |                                          ^^^^^^^^^^
+   |                   ---------- this is the other one
+   |
+help: remove one of them
+
+error[E31202]: '[NodeDispatchGrid]' and '[NodeMaxDispatchGrid]' say two different things
+  --> nodes.slang:11:76
+   |
+11 | [shader("node")] [NodeLaunch("broadcasting")] [NodeDispatchGrid(1, 1, 1)] [NodeMaxDispatchGrid(1, 1, 1)] [numthreads(1, 1, 1)] void grids() {}
+   |                                                                            ^^^^^^^^^^^^^^^^^^^
+   |                                                ---------------- this is the other one
+   |
+help: keep only one of them
+
+error[E31001]: '[NodeLaunch]' takes 1 arguments, but 2 are given
+  --> nodes.slang:12:19
+   |
+12 | [shader("node")] [NodeLaunch("thread", 2)] void too_many() {}
+   |                   ^^^^^^^^^^
+   |
+ --> experimental/workgraph.slang:9:1
+help: write a value for each parameter of the attribute
+
+error[E33071]: '[NodeID]' takes a text
+  --> nodes.slang:13:60
+   |
+13 | [shader("node")] [NodeLaunch("thread")] void names([NodeID(3)] NodeOutput<R> a, [NodeID("b", "c")] NodeOutput<R> b) {}
+   |                                                            ^
+   |
+help: write it in quotes
+
+error[E30019]: a value of type 'int' is needed here, but this is 'String'
+  --> nodes.slang:13:94
+   |
+13 | [shader("node")] [NodeLaunch("thread")] void names([NodeID(3)] NodeOutput<R> a, [NodeID("b", "c")] NodeOutput<R> b) {}
+   |                                                                                              ^^^
+   |
+
+error[E31002]: '[NodeLaunch]' has no meaning here
+  --> nodes.slang:14:2
+   |
+14 | [NodeLaunch("thread")] struct Q { [NodeID("x")] int q; };
+   |  ^^^^^^^^^^
+   |
+ --> experimental/workgraph.slang:9:1
+help: write it before a function that is a node or before one of its parameters, or remove it
+
+error[E31002]: '[NodeID]' has no meaning here
+  --> nodes.slang:14:36
+   |
+14 | [NodeLaunch("thread")] struct Q { [NodeID("x")] int q; };
+   |                                    ^^^^^^
+   |
+  --> experimental/workgraph.slang:14:1
+help: write it before a function that is a node or before one of its parameters, or remove it
+

@@ -13,7 +13,7 @@
 
 use crate::asm::{AsmId, AsmTables};
 use crate::token::TokenRange;
-use slag_base::{List, Name, Range, Span, Table, id};
+use slag_base::{List, Name, Range, Span, Table, Text, id, text};
 
 id!(
     ExprId, StmtId, DeclId, ArgId, MemberId, ItemId, CaseId, ModId, WhereId
@@ -714,6 +714,11 @@ pub struct Modifier {
     pub data: u32,
     pub args: Range<ArgId>,
     pub span: Span,
+}
+
+/// The name of the declaration of an attribute. No other declaration can have or hide it.
+pub fn attribute_key(name: &str) -> Text {
+    text!("[{name}]")
 }
 
 impl Modifier {

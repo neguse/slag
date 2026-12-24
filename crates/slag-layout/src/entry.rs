@@ -613,6 +613,8 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                 self.array(ty, elem, 0, origin, state, out)
             }
             Type::Struct(id) => Some(self.structure(ty, id, state)),
+            // The graph hands them over, so they have no place among the values of the stage.
+            Type::Node { .. } => Some(self.add(ty, origin, List::new(), Shape::Leaf)),
             _ => None,
         }
     }

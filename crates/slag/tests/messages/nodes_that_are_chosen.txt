@@ -1,0 +1,42 @@
+error[S0511]: which records or which node this means is only known while the shader runs
+  --> nodes_that_are_chosen.slang:10:24
+   |
+10 |     let r = (o[0] == 1 ? x : y).GetThreadNodeOutputRecords(1);
+   |                        ^
+   |
+help: use the parameter of the node itself, or write the code once for each of them
+
+error[S0511]: which records or which node this means is only known while the shader runs
+  --> nodes_that_are_chosen.slang:18:5
+   |
+18 |     for (uint i = 0; i < o[0]; i++)
+   |     ^^^
+   |
+help: use the parameter of the node itself, or write the code once for each of them
+
+warning[E41016]: 'x' is used here, but nothing has set it before
+  --> nodes_that_are_chosen.slang:29:12
+   |
+28 |     NodeOutput<R> x;
+   |                   - it is declared without a value
+29 |     o[0] = x.IsValid();
+   |            ^
+   |
+help: set 'x' first, or give it a value where it is declared
+
+error[S0511]: this uses records or a node that the program never got
+  --> nodes_that_are_chosen.slang:29:21
+   |
+29 |     o[0] = x.IsValid();
+   |                     ^
+   |
+help: use the parameter of the node itself, or write the code once for each of them
+
+error[S0803]: records without content are complete as soon as they are counted
+  --> nodes_that_are_chosen.slang:35:21
+   |
+35 |     x.OutputComplete();
+   |                     ^
+   |
+help: remove 'OutputComplete'
+

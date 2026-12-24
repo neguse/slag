@@ -143,6 +143,7 @@ impl Fx<'_> {
                 true => crate::instruction::instead_of(&name)
                     .unwrap_or("remove it")
                     .into(),
+                false if crate::nodes::is_attribute(&name) => crate::nodes::IMPORT.into(),
                 false => text!(
                     "remove it, or declare it as '[__AttributeUsage(...)] struct {name}Attribute'"
                 ),

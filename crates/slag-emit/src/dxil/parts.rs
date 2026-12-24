@@ -151,6 +151,7 @@ pub fn shader_kind(s: Stage) -> u32 {
         Stage::Callable => 12,
         Stage::Mesh => 13,
         Stage::Amplification => 14,
+        Stage::Node => 15,
         _ => 0,
     }
 }

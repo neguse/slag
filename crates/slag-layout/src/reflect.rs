@@ -140,7 +140,10 @@ impl Reflection {
         }
         for e in module.entries.as_slice() {
             let func = &module.funcs[e.func];
-            let has_groups = matches!(e.stage, Stage::Compute | Stage::Mesh | Stage::Amplification);
+            let has_groups = matches!(
+                e.stage,
+                Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node
+            );
             out.entries.push(Entry {
                 name: e.name,
                 stage: e.stage,

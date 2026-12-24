@@ -939,6 +939,7 @@ impl World {
             this_type: TermId::ERROR,
             variadic: false,
             gives_place: false,
+            place_is_fixed: false,
             no_diff_result: false,
             no_diff_this: false,
         });

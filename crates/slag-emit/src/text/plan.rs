@@ -320,6 +320,7 @@ impl Emitter<'_> {
             Op::FieldPtr
             | Op::ElemPtr
             | Op::OutletPtr
+            | Op::NodeRecord
             | Op::ConstPtr
             | Op::BufPtr
             | Op::BytePtr

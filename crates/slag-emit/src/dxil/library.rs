@@ -10,6 +10,7 @@ use super::ir::{
 };
 use super::memory::Object;
 use super::module::Finished;
+use super::nodes::{Described, barrier_needs};
 use super::table::{OPS, op};
 use super::{parts, runtime, tidy};
 use slag_base::*;
@@ -58,6 +59,7 @@ pub struct About {
     pub lanes: u8,
     /// The bytes that a ray carries, and those that describe where it hit.
     pub passed: [u32; 2],
+    pub node: Option<Described>,
 }
 
 impl Made {
@@ -94,11 +96,20 @@ impl Emitter<'_> {
         // Only this flag is one of the function's own properties.
         let mut properties = self.flag_property(flags & flag::EARLY_DEPTH);
         properties.extend([KIND, kind].map(|n| Some(self.out.md_int(32, n))));
+        let node = self.describe_node();
+        if let Some(node) = &node {
+            self.node_properties(node, &mut properties);
+        }
         self.add_properties(None, &mut properties);
         let lines = self.options.lines;
         let empty = self.empty_function();
         let code = core::mem::replace(&mut self.build.f, empty);
         let (minor, more) = self.least_model(&code, flags);
+        let node = node.map(|mut node| {
+            let used = tidy::used_variables(&code, &self.out);
+            node.shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));
+            node
+        });
         let records = self.bound.records.iter().enumerate();
         Some(Made {
             used: records
@@ -118,6 +129,7 @@ impl Emitter<'_> {
                 minor,
                 lanes: self.entry.setup.lanes as u8,
                 passed: self.rays.received,
+                node,
             },
             matrices: self.matrices_in([&code].into_iter()),
             code,
@@ -126,13 +138,15 @@ impl Emitter<'_> {
     /// The lowest shader model that has everything that a function uses, and the features that only functions have.
     fn least_model(&self, f: &Function, flags: u64) -> (u8, u64) {
         /// The runtime writes these in another way for the hardware that does not have them.
-        const TRANSLATED: [u16; 6] = [
+        const TRANSLATED: [u16; 7] = [
             op::RAW_BUFFER_LOAD,
             op::RAW_BUFFER_STORE,
             op::CREATE_HANDLE_FOR_LIB,
             op::ANNOTATE_HANDLE,
             op::CREATE_HANDLE_FROM_BINDING,
             op::QUAD_VOTE,
+            // Only some of them, see below.
+            op::BARRIER_BY_MEMORY_TYPE,
         ];
         const BY_FLAGS: [(u8, u64); 6] = [
             (1, flag::VIEW_ID | flag::BARYCENTRICS),
@@ -154,6 +168,7 @@ impl Emitter<'_> {
         let mut more = 0;
         let mut minor = match self.entry.setup.lanes {
             0 if self.stage().is_of_rays() => 3,
+            _ if self.stage() == Stage::Node => 8,
             0 => 0,
             _ => 6,
         };
@@ -174,6 +189,12 @@ impl Emitter<'_> {
                     op if compares(op) => more |= COMPARES,
                     op::BARRIER if self.out.as_int(args[0]) != Some(BETWEEN_GROUPS) => {
                         more |= IN_GROUP;
+                    }
+                    op::BARRIER_BY_MEMORY_TYPE => {
+                        let flags = [0, 1].map(|k| self.out.as_int(args[k]).unwrap_or(0) as u32);
+                        let (is_old, has_group) = barrier_needs(flags);
+                        minor = minor.max(if is_old { 0 } else { 8 });
+                        more |= if has_group { IN_GROUP } else { 0 };
                     }
                     op::ATOMIC_BIN_OP | op::ATOMIC_COMPARE_EXCHANGE
                         if f.insts[i].ty == self.t.long =>

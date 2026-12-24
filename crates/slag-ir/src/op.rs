@@ -495,6 +495,23 @@ ops! {
     EndHit "end_hit" Writes;
     /// `[] -> value` for the ray and the hit for which a shader runs. `data` is a [`crate::RayValue`].
     RayGet "ray_get" Reads;
+    /// `[records, index] -> ptr<record, T>`. Where there is only one record, the index is 0.
+    NodeRecord "node_record" Pure;
+    /// `[records that the node has received] -> uint`
+    NodeCount "node_count" Reads;
+    /// `[array of nodes, index] -> node`
+    NodeElem "node_elem" Pure;
+    /// `[node] -> bool`. Whether the graph has the node.
+    NodeIsValid "node_is_valid" Pure;
+    /// `[node, count] -> records` for that node, which are new and undefined. The type of the result says whether a thread or a group gets them.
+    /// All threads of a group take part, also those that want none.
+    NodeAllocate "node_allocate" Writes;
+    /// `[node, count]` sends records without content. `data` 0 counts for each thread, 1 once for the group.
+    NodeIncrement "node_increment" Writes;
+    /// `[records]`, or `[node]` where the records have no content. They are on their way, and nobody writes to them any more.
+    NodeComplete "node_complete" Writes;
+    /// `[memory, what it waits for]`, two constants whose bits are those of [`crate::nodes::memory`] and [`crate::nodes::waits`].
+    MemoryBarrier "memory_barrier" Writes;
     /// `[address] -> value` that all threads of a group get at the same time. It waits for them like a barrier.
     UniformLoad "uniform_load" Cross;
 
@@ -1042,7 +1059,7 @@ impl Op {
     pub fn gives_address(self) -> bool {
         matches!(
             self,
-            Op::FieldPtr | Op::ElemPtr | Op::ConstPtr | Op::BufPtr | Op::BytePtr
+            Op::FieldPtr | Op::ElemPtr | Op::ConstPtr | Op::BufPtr | Op::BytePtr | Op::NodeRecord
         )
     }
     /// Whether a matrix or cooperative vector among the operands or results is handled as a whole.

@@ -441,6 +441,10 @@ impl Fx<'_> {
             return Ok(self.nothing());
         };
         let owner = self.scope;
+        if self.w.ops.contains_key(&owner) {
+            // Calls are an instruction, which does the same.
+            return Ok(self.nothing());
+        }
         let place = if self.in_defer {
             Some("a 'defer'")
         } else if !self.lambdas.is_empty() {

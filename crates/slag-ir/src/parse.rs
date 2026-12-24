@@ -6,6 +6,7 @@ use crate::body::*;
 use crate::coop::{MatrixUse, TENSOR_DIMS, TensorClamp};
 use crate::module::*;
 use crate::native::Header;
+use crate::nodes::*;
 use crate::note::*;
 use crate::op::*;
 use crate::print::NAMELESS;
@@ -773,6 +774,17 @@ impl<P: Expanded> Parser<'_, P> {
                 self.expect('>')?;
                 self.m.types.add(Type::Outlet { of, kind })
             }
+            "node" => {
+                self.expect('<')?;
+                let w = self.word()?;
+                let Some(kind) = NodeKind::from_name(&w) else {
+                    return self.fail("a kind of records or nodes");
+                };
+                self.expect(',')?;
+                let of = self.ty()?;
+                self.expect('>')?;
+                self.m.types.add(Type::Node { of, kind })
+            }
             "hitobject" => self.m.types.add(Type::HitObject),
             "rayquery" => {
                 self.expect('<')?;
@@ -1022,6 +1034,7 @@ impl<P: Expanded> Parser<'_, P> {
                 name: d.1,
                 mode,
                 patch: self.patch()?,
+                port: self.port()?,
                 io: self.io()?,
                 note: self.note()?,
                 variable: self.variable()?,
@@ -1337,6 +1350,51 @@ impl<P: Expanded> Parser<'_, P> {
             None => Err(text!("unknown global @{g}")),
         }
     }
+    /// One thing that a node says about itself, after `node` and its launch mode.
+    fn node(&mut self, node: Option<&mut Node>) -> R<()> {
+        let Some(node) = node else {
+            return self.fail("'node' first");
+        };
+        let what = self.word()?;
+        match &*what {
+            "program_entry" => node.is_program_entry = true,
+            "id" => node.id = Some(self.node_id()?),
+            "records" => node.max_records = Some(self.num()?),
+            _ => {
+                node.grid = Some(Grid {
+                    size: [self.num()?, self.num()?, self.num()?],
+                    is_limit: &*what == "largest",
+                })
+            }
+        }
+        Ok(())
+    }
+    fn node_id(&mut self) -> R<NodeId> {
+        let name = self.string()?;
+        Ok(NodeId {
+            name: self.names.add(&name),
+            index: self.num()?,
+        })
+    }
+    fn port(&mut self) -> R<Option<Port>> {
+        if !self.eat_word("port") {
+            return Ok(None);
+        }
+        self.expect('(')?;
+        let mut p = Port::default();
+        while !self.eat(')') {
+            let what = self.word()?;
+            match &*what {
+                "records" => p.max_records = Some(self.num()?),
+                "id" => p.id = Some(self.node_id()?),
+                "array" => p.array_size = Some(self.num()?),
+                "sparse" => p.is_sparse = true,
+                _ => return self.fail("what a parameter of a node says"),
+            }
+            self.eat(',');
+        }
+        Ok(Some(p))
+    }
     fn setup(&mut self) -> R<Setup> {
         self.expect('(')?;
         let mut s = Setup::default();
@@ -1351,6 +1409,10 @@ impl<P: Expanded> Parser<'_, P> {
                 "full_quads" => s.full_quads = true,
                 "quad_slopes" => s.quad_slopes = true,
                 "reconverges" => s.reconverges = true,
+                "program_entry" | "largest" | "grid" | "id" | "records" => {
+                    self.at -= 1;
+                    self.node(s.node.as_mut())?;
+                }
                 "patch" => {
                     let f = self.word()?;
                     match self.funcs.get(&f) {
@@ -1376,6 +1438,16 @@ impl<P: Expanded> Parser<'_, P> {
                         "partitioning" => {
                             s.partitioning = Partitioning::from_name(&w);
                             s.partitioning.is_some()
+                        }
+                        "node" => {
+                            s.node = Launch::from_name(&w).map(|launch| Node {
+                                launch,
+                                grid: None,
+                                id: None,
+                                is_program_entry: false,
+                                max_records: None,
+                            });
+                            s.node.is_some()
                         }
                         "fours" => {
                             s.fours = Fours::from_name(&w);
@@ -1543,6 +1615,11 @@ fn data_bits(op: Op, words: &[Text]) -> Option<u32> {
             };
             crate::RayValue::from_name(first?)? as u32 | of
         }
+        Op::NodeIncrement => match first? {
+            "thread" => 0,
+            "group" => 1,
+            _ => return None,
+        },
         Op::Interlock => match first? {
             "begin" => 0,
             "end" => 1,

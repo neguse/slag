@@ -8,6 +8,7 @@ mod matrix;
 use crate::body::*;
 use crate::coop::{mul, outer};
 use crate::module::*;
+use crate::nodes::NodeKind;
 use crate::op::*;
 use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
 use crate::types::*;
@@ -74,6 +75,9 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
                 text!("a number of threads is not a specialization constant with 32 bits")
             });
         }
+        v.check(e.setup.node.is_none() || e.stage == Stage::Node, || {
+            text!("a node says how it starts, and nothing else does")
+        });
         v.check(
             e.setup.patch.is_none_or(|f| f.index() < m.funcs.len()),
             || text!("the function for patches does not exist"),
@@ -245,6 +249,10 @@ impl<P: Expanded> Verifier<'_, P> {
             let is_array = matches!(self.m.ty(b.values[v]), Type::Array { .. });
             self.check(p.patch.is_none() || is_array, || {
                 text!("a parameter for a patch is not an array")
+            });
+            let is_node = matches!(self.m.ty(b.values[v]), Type::Node { .. });
+            self.check(p.port.is_none() || is_node, || {
+                text!("a parameter with records is of no such type")
             });
         }
         self.region(f, b.root, None);
@@ -1150,6 +1158,54 @@ impl<P: Expanded> Verifier<'_, P> {
                 let ty = RayValue::from_bits(i.data).ty(&mut self.m.types);
                 one(0) && self.is_alike(results[0], ty)
             }
+            Op::NodeRecord => {
+                let (of, kind) = self.node(*args.first()?)?;
+                let to = match self.m.ty(*results.first()?) {
+                    Type::Ptr {
+                        to,
+                        space: Space::Record,
+                    } => to,
+                    _ => return Some(false),
+                };
+                one(2) && kind.is_records() && self.is_index(args[1]) && to == of
+            }
+            Op::NodeCount => one(1) && self.node(args[0])?.1.is_input() && results[0] == uint,
+            Op::NodeElem => {
+                let (array, node) = (self.node(*args.first()?)?, self.node(*results.first()?)?);
+                one(2)
+                    && self.is_index(args[1])
+                    && array.1.elem() == Some(node.1)
+                    && array.0 == node.0
+            }
+            Op::NodeIsValid => {
+                let is_bool = matches!(self.m.ty(*results.first()?), Type::Scalar(Scalar::Bool));
+                one(1) && !self.node(args[0])?.1.is_records() && is_bool
+            }
+            Op::NodeAllocate => {
+                let (node, records) = (self.node(*args.first()?)?, self.node(*results.first()?)?);
+                one(2)
+                    && args[1] == uint
+                    && node.1 == NodeKind::Output
+                    && matches!(records.1, NodeKind::ThreadOutputs | NodeKind::GroupOutputs)
+                    && node.0 == records.0
+            }
+            Op::NodeIncrement => {
+                let (_, kind) = self.node(*args.first()?)?;
+                args[1..] == [uint] && results.is_empty() && kind == NodeKind::EmptyOutput
+            }
+            Op::NodeComplete => {
+                let (_, kind) = self.node(*args.first()?)?;
+                let given = kind.is_records() && !kind.is_input();
+                args.len() == 1 && results.is_empty() && (given || kind == NodeKind::EmptyOutput)
+            }
+            Op::MemoryBarrier => {
+                let known = b
+                    .args
+                    .slice(i.args)
+                    .iter()
+                    .all(|a| a.as_const::<ConstId>().is_some());
+                known && args == [uint, uint] && results.is_empty()
+            }
             Op::TraceRay => {
                 let wanted = trace_operands(&mut self.m.types);
                 let (first, rest) = args.split_at_checked(wanted.len())?;
@@ -1242,6 +1298,13 @@ impl<P: Expanded> Verifier<'_, P> {
                 };
                 Some((of, elem))
             }
+            _ => None,
+        }
+    }
+    /// What a value of a work graph holds, and what it is.
+    fn node(&self, t: TypeId) -> Option<(TypeId, NodeKind)> {
+        match self.m.ty(t) {
+            Type::Node { of, kind } => Some((of, kind)),
             _ => None,
         }
     }

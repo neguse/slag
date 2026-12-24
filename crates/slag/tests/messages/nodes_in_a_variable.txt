@@ -1,0 +1,8 @@
+error[S0511]: the variable 'last' cannot hold records or a node
+ --> nodes_in_a_variable.slang:5:22
+  |
+5 | static NodeOutput<R> last;
+  |                      ^^^^
+  |
+help: use the parameter of the node itself, or write the code once for each of them
+

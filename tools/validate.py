@@ -91,6 +91,8 @@ def judged(command, out, entry="", stage=""):
     new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>"
     is_new = command[0] == "dxc" and re.search(new, out.read_text())
     version = "_6_9" if is_new else "_6_6"
+    if "[NodeLaunch(" in out.read_text(errors="replace"):
+        version = "_6_8"
     if is_new and "dx/linalg.h" in out.read_text():
         version = "_6_10"
     profile = PROFILES.get(stage, "lib") + version
@@ -134,7 +136,7 @@ def main():
     def options(file, target):
         text = pathlib.Path(file).read_text()
         named = (text.split("\n") + [""])[1].partition("// capabilities: ")[2].split()
-        experimental = ["-experimental-feature"] if "import slang." in text else []
+        experimental = ["-experimental-feature"] if re.search(r"import (slang|experimental)\.", text) else []
         model = re.match(rf"// targets:.* {target}-(\d+)\.(\d+)\b", text)
         kind = "metallib" if target == "metal" else "sm"
         profile = ["-profile", "{}_{}_{}".format(kind, *model.groups())] if model else []

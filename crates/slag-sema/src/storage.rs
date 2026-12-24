@@ -19,7 +19,7 @@ pub(crate) struct Storage {
     /// Something in it is a resource that the host binds. Blocks are not counted here.
     pub has_resource: bool,
     pub has_block: bool,
-    /// A search for hits is in it, which has no size in bytes either, although every variable can hold one.
+    /// A search for hits or a part of a work graph is in it, which has no size in bytes either, although every variable can hold one.
     pub has_search: bool,
     /// An array without a length is at its end, so only the memory around it knows its size.
     pub is_unsized: bool,
@@ -73,7 +73,7 @@ impl World {
             "block" => Kept::Block,
             "storage" | "structured" | "bytes" | "sampler" | "texture" | "subpass" | "accel"
             | "counter" => Kept::Resource,
-            "ray_query" | "hit_object" => Kept::Search,
+            "ray_query" | "hit_object" | "node" => Kept::Search,
             _ => Kept::Data,
         }
     }

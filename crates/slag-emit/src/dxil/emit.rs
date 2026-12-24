@@ -51,6 +51,8 @@ pub enum Known {
     Leaves(u32),
     Place(Place),
     Handle(Handle),
+    /// The handle of records or a node.
+    Node(Value),
 }
 
 pub struct Emitter<'a> {
@@ -108,6 +110,8 @@ pub struct Emitter<'a> {
     pub mesh: Mesh,
     /// What passes between the shaders that a ray runs.
     pub rays: Rays,
+    /// The structs in the records of nodes. Those that a ray carries look different, so these are types of their own.
+    pub records: Map<StructId, TyId>,
     /// The first function of a hull shader, while this is the second one.
     pub before: Option<Before>,
     /// What loads from buffers give, with their status, while somebody asks for it.
@@ -135,10 +139,10 @@ pub fn emit(
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Program> {
-    // The shaders that a ray runs exist only in libraries.
-    let is_ray = |e: &EntryId| m.entries[*e].stage.is_of_rays();
+    // Nodes and the shaders that a ray runs exist only in libraries.
+    let is_of_library = |e: &EntryId| m.entries[*e].stage.is_of_library();
     let options = &Options {
-        library: options.library || entries.iter().any(is_ray),
+        library: options.library || entries.iter().any(is_of_library),
         ..*options
     };
     if entries.is_empty() {
@@ -313,6 +317,7 @@ impl<'a> Emitter<'a> {
             streams: List::new(),
             mesh: Mesh::default(),
             rays: Rays::default(),
+            records: Map::new(),
             before: None,
             rows: None,
             sent: List::new(),
@@ -336,7 +341,7 @@ impl<'a> Emitter<'a> {
         (e.objects, e.globals, e.tables) = shared;
         (e.bound, e.told) = (self.bound, self.told);
         (e.native_16, e.reported) = (self.native_16, self.reported);
-        e.rays.structs = self.rays.structs;
+        (e.rays.structs, e.records) = (self.rays.structs, self.records);
         e
     }
     /// Goes on with the function of a hull shader that runs once for the patch.
@@ -376,9 +381,14 @@ impl<'a> Emitter<'a> {
             self.unsupported(format_args!("a {stage} shader in a library of DXIL"));
             return;
         }
-        if self.has_groups() && self.stage() != Stage::Compute {
+        if matches!(self.stage(), Stage::Mesh | Stage::Amplification) {
             self.loc = self.func.span.start;
             self.need(5, "a mesh or amplification shader");
+        }
+        if self.stage() == Stage::Node {
+            self.loc = self.func.span.start;
+            self.need(8, "a node of a work graph");
+            self.check_node();
         }
         let is_open = |n: &Count| !matches!(n, Count::Known(_));
         if self.has_groups() && self.entry.threads.iter().any(is_open) {
@@ -389,7 +399,7 @@ impl<'a> Emitter<'a> {
         if self.entry.setup.lanes != 0 {
             self.loc = self.func.span.start;
             self.need(6, "a number of lanes for each wave");
-            if self.stage() != Stage::Compute {
+            if !matches!(self.stage(), Stage::Compute | Stage::Node) {
                 self.unsupported("a number of lanes outside of compute shaders in DXIL");
                 return;
             }
@@ -486,6 +496,7 @@ impl<'a> Emitter<'a> {
             Stage::ClosestHit => stage::CLOSESTHIT,
             Stage::Miss => stage::MISS,
             Stage::Callable => stage::CALLABLE,
+            Stage::Node => stage::NODE,
         }
     }
 

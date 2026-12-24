@@ -228,6 +228,7 @@ impl Writer<'_> {
             DeclKind::TypeAlias => class(true, has_generics),
             DeclKind::Func => class(false, true),
             DeclKind::Var | DeclKind::Let | DeclKind::Namespace => class(false, has_generics),
+            DeclKind::Attribute => class(false, false),
             // Nobody asks for `import` or `using` by name, so they are read together with the module.
             _ => {
                 out.push(((Table::Declared, Name::NONE), NameClass::default()));

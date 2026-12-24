@@ -480,7 +480,9 @@ impl Emitter<'_> {
         if self.lang == Lang::Hlsl {
             for (p, v) in func.params.iter().zip(func.body.params().iter()) {
                 let name = self.namer.fresh(self.names.get(p.name));
-                if let Some(d) = self.primitive_param(stage, p, func.body.values[v], &name) {
+                let ty = func.body.values[v];
+                let whole = self.primitive_param(stage, p, ty, &name);
+                if let Some(d) = whole.or_else(|| self.node_param(p, ty, &name)) {
                     params.push(d);
                     self.frame.values.insert(v, Expr::atom(name));
                     continue;

@@ -281,25 +281,35 @@ impl Emitter<'_> {
         }
         self.ray_properties(more);
         const THREADS: u32 = 4;
-        const LANES: u32 = 11;
-        const LANES_FROM_TO: u32 = 23;
-        if self.stage() == Stage::Compute {
+        if matches!(self.stage(), Stage::Compute | Stage::Node) {
             more.push(Some(self.out.md_int(32, THREADS)));
-            let size = self.group_size();
+            let size = match self.has_groups() {
+                true => self.group_size(),
+                false => [1; 3],
+            };
             let size = size.iter().map(|&n| Some(self.out.md_int(32, n))).collect();
             more.push(Some(self.out.md_node(size)));
-            let lanes = self.entry.setup.lanes;
-            if lanes != 0 {
-                // Shader model 6.8 has a range with a favourite, in which zeros stand for a single number.
-                let (tag, numbers): (u32, &[u32]) = match self.minor {
-                    8.. => (LANES_FROM_TO, &[lanes, 0, 0]),
-                    _ => (LANES, &[lanes]),
-                };
-                more.push(Some(self.out.md_int(32, tag)));
-                let numbers = numbers.iter().map(|&n| Some(self.out.md_int(32, n)));
-                let numbers = numbers.collect();
-                more.push(Some(self.out.md_node(numbers)));
-            }
         }
+        if self.stage() == Stage::Compute {
+            self.lanes_property(more);
+        }
+    }
+    /// Adds how many lanes each wave has, if the program chooses it.
+    pub fn lanes_property(&mut self, more: &mut List<Option<MdId>>) {
+        const LANES: u32 = 11;
+        const LANES_FROM_TO: u32 = 23;
+        let lanes = self.entry.setup.lanes;
+        if lanes == 0 {
+            return;
+        }
+        // Shader model 6.8 has a range with a favourite, in which zeros stand for a single number.
+        let (tag, numbers): (u32, &[u32]) = match self.minor {
+            8.. => (LANES_FROM_TO, &[lanes, 0, 0]),
+            _ => (LANES, &[lanes]),
+        };
+        more.push(Some(self.out.md_int(32, tag)));
+        let numbers = numbers.iter().map(|&n| Some(self.out.md_int(32, n)));
+        let numbers = numbers.collect();
+        more.push(Some(self.out.md_node(numbers)));
     }
 }

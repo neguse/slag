@@ -250,7 +250,7 @@ pub struct Shell {
     taken: [List<Taken>; 2],
     /// The semantics of the present function, for inputs or outputs that go one way.
     numbers: Map<(bool, usize), Numbers>,
-    inputs: List<Slot>,
+    pub(crate) inputs: List<Slot>,
     outputs: List<Slot>,
     /// The inputs that are values of the hardware, by [`key`]. None of them can be asked for twice.
     systems: Map<Key, usize>,
@@ -263,9 +263,9 @@ pub struct Shell {
 /// A function of the source that an entry point runs, and what it exchanges.
 pub struct Part {
     pub func: FuncId,
-    params: List<Param>,
+    pub(crate) params: List<Param>,
     /// The types of the parameters, without the pointers around those that are written.
-    tys: List<TypeId>,
+    pub(crate) tys: List<TypeId>,
     pub args: List<Arg>,
     /// What comes out, with the number of the parameter unless it is the result.
     outputs: List<(Option<usize>, Tree)>,
@@ -296,6 +296,8 @@ pub enum Arg {
     Payload(At),
     /// Vertices or primitives that it makes.
     Outlet(Pile),
+    /// The parameter of the new entry point that stands for the same records or the same node.
+    Node(usize),
 }
 
 /// Where a stage puts vertices or primitives.
@@ -327,11 +329,11 @@ struct How {
     per_primitive: bool,
 }
 
-struct Context<'a> {
+pub(crate) struct Context<'a> {
     m: &'a mut Module<Mono>,
     platform: &'a Platform,
-    names: &'a mut Names,
-    diags: &'a mut Diags,
+    pub(crate) names: &'a mut Names,
+    pub(crate) diags: &'a mut Diags,
     locations: &'a dyn Locations,
     /// The globals that hold a value of the hardware for all functions.
     shared: Map<System, GlobalId>,
@@ -543,6 +545,7 @@ impl Context<'_> {
             let vertices = p.patch.is_some() || s.stage == Stage::Geometry && p.mode == Mode::In;
             args.push(match ty {
                 Type::Outlet { of, kind } => self.pile(s, how, name, tys[k], of, kind, p.io),
+                Type::Node { .. } => Arg::Node(0),
                 _ if p.mode == Mode::Out => Arg::Nothing,
                 _ if p.io.and_then(|io| io.system) == Some(System::MeshPayload) => {
                     self.payload(s, p, tys[k])
@@ -743,7 +746,10 @@ impl Context<'_> {
         if self.diags.errors() > self.before {
             return None;
         }
-        let (mut new_params, mut new_tys) = self.place_inputs(s, &main);
+        self.check_launch(s, e);
+        let (mut new_params, mut new_tys) = (List::new(), List::new());
+        self.place_nodes(&mut main, &mut new_params, &mut new_tys);
+        self.place_inputs(s, &main, &mut new_params, &mut new_tys);
         let result_struct = match self.m.types.get(main.result) {
             Type::Struct(_) => Some(main.result),
             _ => None,
@@ -1541,9 +1547,14 @@ impl Context<'_> {
     }
 
     /// Decides whether each input is a global, a parameter or a field, and gives the parameters.
-    fn place_inputs(&mut self, s: &mut Shell, part: &Part) -> (List<Param>, List<TypeId>) {
+    fn place_inputs(
+        &mut self,
+        s: &mut Shell,
+        part: &Part,
+        out: &mut List<Param>,
+        tys: &mut List<TypeId>,
+    ) {
         let params = &part.params;
-        let (mut out, mut tys) = (List::new(), List::new());
         if self.is_global() {
             let mut inputs = core::mem::take(&mut s.inputs);
             self.place_distances(s, GlobalKind::Input, &mut inputs);
@@ -1567,7 +1578,7 @@ impl Context<'_> {
                 };
                 s.inputs[k].at = At::Global(g);
             }
-            return (out, tys);
+            return;
         }
         let mut done: Map<usize, usize> = Map::new();
         for k in 0..s.inputs.len() {
@@ -1637,7 +1648,6 @@ impl Context<'_> {
                 ..Param::default()
             });
         }
-        (out, tys)
     }
     fn each(&mut self, ty: TypeId, n: u32) -> TypeId {
         match n {
@@ -2141,6 +2151,7 @@ impl Inner<'_, '_> {
                 Arg::Nothing => None,
                 Arg::Once(tree) => Some(self.join(tree)),
                 Arg::Payload(at) => Some(self.read(*at, part.tys[k])),
+                Arg::Node(at) => Some(self.out.param(*at)),
                 // The changed function reads and writes these by itself.
                 Arg::Each { .. } | Arg::Outlet(_) => {
                     let old = &funcs[part.func].body;

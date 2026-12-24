@@ -522,6 +522,10 @@ impl<'a> Emitter<'a> {
             Stage::ClosestHit => execution_model::ClosestHitKHR,
             Stage::Miss => execution_model::MissKHR,
             Stage::Callable => execution_model::CallableKHR,
+            Stage::Node => {
+                self.internal(text!("SPIR-V has no work graphs"));
+                execution_model::GLCompute
+            }
         }
     }
     fn mode(&mut self, func: u32, mode: u32, words: &[u32]) {

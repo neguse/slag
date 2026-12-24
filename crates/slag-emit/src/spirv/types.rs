@@ -180,6 +180,7 @@ impl Emitter<'_> {
             Type::Sampler { .. } => self.w.declare(op::TypeSampler, None, &[]),
             Type::Texture(t) => self.texture_type(&t, None),
             Type::Outlet { .. } => self.internal(text!("a place for vertices is used as a value")),
+            Type::Node { .. } => self.internal(text!("SPIR-V has no work graphs")),
             Type::Ptr { .. } => self.internal(text!("a pointer to a variable is used as a value")),
             Type::AccelerationStructure => {
                 self.w.declare(op::TypeAccelerationStructureKHR, None, &[])

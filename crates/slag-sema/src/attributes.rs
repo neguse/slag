@@ -268,7 +268,7 @@ impl World {
             }
             None => {
                 let place = self.name_of_attribute(m).1;
-                Fx::for_attributes(self, unit, scope)?.own_attribute(Some(kind), m, place)?;
+                Fx::for_attributes(self, unit, scope)?.other_attribute(Some(kind), m, place)?;
             }
         }
         Ok(())
@@ -472,7 +472,7 @@ impl Fx<'_> {
                 }
                 None => {
                     let place = self.w.name_of_attribute(m).1;
-                    self.own_attribute(None, m, place)?;
+                    self.other_attribute(None, m, place)?;
                 }
             }
         }

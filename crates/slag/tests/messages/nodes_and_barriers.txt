@@ -1,0 +1,24 @@
+error[E31117]: the value 0x0 does not say the memory of a barrier
+ --> nodes_and_barriers.slang:7:12
+  |
+7 |     Barrier((BarrierMemoryTypeFlags)0, BarrierSemanticFlags.REORDER);
+  |            ^
+  |
+help: combine some of 'UAV_MEMORY', 'GROUP_SHARED_MEMORY', 'NODE_INPUT_MEMORY', 'NODE_OUTPUT_MEMORY' with '|'
+
+error[E31117]: the value 0x10 does not say the memory of a barrier
+ --> nodes_and_barriers.slang:8:12
+  |
+8 |     Barrier((BarrierMemoryTypeFlags)16, BarrierSemanticFlags.GROUP_SYNC);
+  |            ^
+  |
+help: combine some of 'UAV_MEMORY', 'GROUP_SHARED_MEMORY', 'NODE_INPUT_MEMORY', 'NODE_OUTPUT_MEMORY' with '|'
+
+error[E31116]: the value 0x9 does not say what a barrier waits for
+ --> nodes_and_barriers.slang:9:12
+  |
+9 |     Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, (BarrierSemanticFlags)9);
+  |            ^
+  |
+help: combine some of 'GROUP_SYNC', 'GROUP_SCOPE', 'DEVICE_SCOPE' with '|', or write 'REORDER' alone
+

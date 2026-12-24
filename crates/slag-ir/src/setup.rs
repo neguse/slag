@@ -1,6 +1,7 @@
 //! What the stages around tessellation, geometry and meshes say about themselves beyond a function.
 
 use crate::module::FuncId;
+use crate::nodes::Node;
 use crate::op::names;
 use slag_base::{Diag, Span};
 
@@ -176,4 +177,6 @@ pub struct Setup {
     pub quad_slopes: bool,
     /// Threads that part meet again as soon as the source says so.
     pub reconverges: bool,
+    /// Set for a node of a work graph, and only for that.
+    pub node: Option<Node>,
 }

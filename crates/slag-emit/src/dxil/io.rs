@@ -61,7 +61,7 @@ impl Emitter<'_> {
             return;
         }
         for (v, p) in self.b.params().iter().zip(&self.func.params) {
-            if self.receive_primitive(v, p) {
+            if self.receive_node(v) || self.receive_primitive(v, p) {
                 continue;
             }
             let mut out = List::new();

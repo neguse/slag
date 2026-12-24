@@ -168,6 +168,7 @@ fn judge_of(s: &Sample) -> (&'static Judge, Vec<String>) {
             // DXC knows nothing before 6.0, and FXC nothing from there on.
             let is_old = s.version.0 != 0 && s.version.0 < 6 && family != "lib";
             let (major, minor) = match s.version {
+                (0, _) if stage == Some(Stage::Node) => (6, 8),
                 (0, _) => (6, 6),
                 v => v,
             };

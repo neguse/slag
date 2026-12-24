@@ -595,6 +595,11 @@ impl Parser<'_, '_> {
         }
         self.advance();
         let id = self.begin_named(head, DeclKind::Attribute, "the name of the attribute");
+        let name = self.ast.decls[id].name;
+        if !name.is_none() {
+            let key = attribute_key(self.cx.names.get(name));
+            self.ast.decls[id].name = self.cx.names.add(&key);
+        }
         if self.kind == Kind::LParen {
             let open = self.place.at;
             self.advance();

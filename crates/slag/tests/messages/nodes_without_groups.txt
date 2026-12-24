@@ -1,0 +1,48 @@
+error[S0512]: a thread node has no group whose threads could share memory
+ --> nodes_without_groups.slang:8:62
+  |
+8 | void uses_shared_memory(ThreadNodeInputRecord<R> i) { shared = i.Get().a; o[0] = shared; }
+  |                                                              ^
+  |
+help: use a buffer, or 'static' variables where each thread has its own
+
+error[S0512]: a thread node has no group whose threads could share memory
+  --> nodes_without_groups.slang:10:57
+   |
+10 | void waits() { o[0] = 1; GroupMemoryBarrierWithGroupSync(); }
+   |                                                         ^
+   |
+help: use a buffer, or 'static' variables where each thread has its own
+
+error[S0512]: a thread node has no group for which a barrier could wait
+  --> nodes_without_groups.slang:12:31
+   |
+12 | void waits_for_all() { Barrier(BarrierMemoryTypeFlags.ALL_MEMORY, BarrierSemanticFlags.GROUP_SYNC); }
+   |                               ^
+   |
+help: remove 'GROUP_SYNC' and 'GROUP_SCOPE', or use a barrier for the memory of the device
+
+error[S0512]: only a group sees this memory, so nothing in it is ordered for the device
+  --> nodes_without_groups.slang:14:30
+   |
+14 | void device_scope() { Barrier(BarrierMemoryTypeFlags.GROUP_SHARED_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+   |                              ^
+   |
+help: remove 'DEVICE_SCOPE', or add 'UAV_MEMORY'
+
+error[S0512]: the stage 'compute' has no records that a barrier could order
+  --> nodes_without_groups.slang:16:25
+   |
+16 | void records() { Barrier(BarrierMemoryTypeFlags.NODE_INPUT_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
+   |                         ^
+   |
+help: remove 'NODE_INPUT_MEMORY' and 'NODE_OUTPUT_MEMORY'
+
+error[S0512]: the stage 'fragment' has no group for which a barrier could wait
+  --> nodes_without_groups.slang:18:23
+   |
+18 | void group() { Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, BarrierSemanticFlags.GROUP_SCOPE); }
+   |                       ^
+   |
+help: remove 'GROUP_SYNC' and 'GROUP_SCOPE', or use a barrier for the memory of the device
+

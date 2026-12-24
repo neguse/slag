@@ -2,7 +2,7 @@
 
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
-    exchange, interlock, late, literals, matrices, memory, narrow, neighbours, objects, ops,
+    exchange, interlock, late, literals, matrices, memory, narrow, neighbours, nodes, objects, ops,
     orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen, split, statics,
     strings, structure, subpass, tidy, unroll, values,
 };
@@ -114,9 +114,11 @@ pub fn legalize(
     let computing = attributes::users(&m, &order);
     let ordering = interlock::users(&m, &order);
     let has_made = asm::makes_resources(&m, &order);
+    let has_nodes = nodes::are_there(&m);
     let needs_copy = |m: &Module<Mono>, f: FuncId| {
         resources::needs_inlining(m, f, has_made)
             || strings::has_text(m, f)
+            || has_nodes && nodes::is_passed(m, f)
             || users[f]
             || has_places && pointers::wants_inlining(m, f)
             || knowing[f]
@@ -216,6 +218,7 @@ pub fn legalize(
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
     check_defaults(&m, platform, names, diags);
+    nodes::check(&m, names, diags);
     let is_new = diags.errors() == before;
     for (_, g) in m.globals.iter() {
         // Layout has said why when it gives no number, but its caller may have gone on.

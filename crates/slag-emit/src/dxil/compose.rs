@@ -218,6 +218,14 @@ impl Emitter<'_> {
             Op::OutletPtr | Op::OutletSet | Op::MeshCounts | Op::DispatchMesh => {
                 self.mesh_op(i, args);
             }
+            Op::NodeRecord
+            | Op::NodeCount
+            | Op::NodeElem
+            | Op::NodeIsValid
+            | Op::NodeAllocate
+            | Op::NodeIncrement
+            | Op::NodeComplete
+            | Op::MemoryBarrier => self.node_op(i, args),
             Op::Alloc
             | Op::PtrToInt
             | Op::IntToPtr

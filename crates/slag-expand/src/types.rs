@@ -288,6 +288,17 @@ impl Expansion {
                 }
                 Type::Outlet { of, kind }
             }
+            "node" => match NodeKind::from_name(detail) {
+                Some(kind) if kind.is_empty() => Type::Node {
+                    of: self.void(),
+                    kind,
+                },
+                Some(kind) => Type::Node {
+                    of: self.ty(w, arg(0))?,
+                    kind,
+                },
+                None => Type::Void,
+            },
             "sampler" => Type::Sampler {
                 compare: detail == "compare",
             },

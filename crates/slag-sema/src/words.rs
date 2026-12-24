@@ -161,19 +161,7 @@ enum Group {
 }
 
 /// Attributes that may stand only once, although other ones may be repeated.
-const ONCE: [&str; 10] = [
-    "numthreads",
-    "vk::offset",
-    "NodeLaunch",
-    "MaxRecords",
-    "NodeID",
-    "NodeIsProgramEntry",
-    "AllowSparseNodes",
-    "NodeArraySize",
-    "NodeDispatchGrid",
-    // It sets a limit where the one above sets the number.
-    "NodeMaxDispatchGrid",
-];
+const ONCE: [&str; 2] = ["numthreads", "vk::offset"];
 
 impl World {
     fn group_of(&self, m: &Modifier) -> Option<Group> {

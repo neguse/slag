@@ -17,8 +17,9 @@ TYPES = {
     "d": "d", "pf32": "p", "$o": "o", "$r": "R", "$cb": "C", "$o_i1": "B", "$o_i32": "I", "res": "H", "resbind": "G",
     "resproperty": "P", "dims": "D", "splitdouble": "S", "twoi32": "2", "fouri32": "4", "i32c": "Y", "SamplePos": "M",
     "$vec4": "V", "$vec9": "9", "$udt": "o", "hit_object": "O",
+    "nodehandle": "N", "noderecordhandle": "W", "nodeproperty": "n", "noderecordproperty": "w",
 }
-# Types that only operations of work graphs and cooperative operations have.
+# Types that only cooperative operations have.
 OTHER = "?"
 
 ATTRIBUTES = {"": "None", "rn": "ReadNone", "ro": "ReadOnly", "nd": "NoDuplicate", "nr": "NoReturn", "amo": "ArgMemOnly"}

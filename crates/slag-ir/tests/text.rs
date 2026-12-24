@@ -125,10 +125,46 @@ entry raygeneration "rg" keep
 entry amplification "as" amplify threads 1 1 1
 "#;
 
+/// A node of a work graph with all that nodes say about themselves.
+const NODES: &str = r#"
+struct Record { size: uint3, value: float }
+fn spread(%0/work: node<DispatchNodeInputRecord, $Record>, %1/next: node<NodeOutputArray, $Record> port(records 4, id "next" 2, array 8, sparse), %2/done: node<EmptyNodeOutput, void> port(records 1), %3: uint3 sys(SV_DispatchThreadID 0)) -> void {
+  %4 = node_record %0, uint(0) : ptr<record, $Record>
+  %5 = load %4 : $Record
+  %6 = field.0 %5 : uint3
+  %7 = swizzle.x %6 : uint
+  %8 = node_elem %1, %7 : node<NodeOutput, $Record>
+  %9 = node_is_valid %8 : bool
+  if^1 %9 {
+    %10 = node_allocate %8, uint(1) : node<GroupNodeOutputRecords, $Record>
+    %11 = node_record %10, uint(0) : ptr<record, $Record>
+    store %11, %5
+    node_complete %10
+    break^1
+  } else {
+    break^1
+  }
+  memory_barrier uint(9), uint(4)
+  node_increment.group %2, uint(3)
+  return
+}
+fn gather(%0/work: node<GroupNodeInputRecords, $Record> port(records 16)) -> void {
+  %1 = node_count %0 : uint
+  return
+}
+entry node "spread" spread threads 4 2 1 setup(node broadcasting, largest 16 8 1, id "start" 1, program_entry, records 2)
+entry node "gather" gather threads 1 1 1 setup(node coalescing)
+"#;
+
 #[test]
 fn printing_and_reading_agree() {
+    agrees(PROGRAM);
+    agrees(NODES);
+}
+
+fn agrees(program: &str) {
     let mut names = Names::new();
-    let m: Module<Mono> = parse(PROGRAM, &mut names).unwrap();
+    let m: Module<Mono> = parse(program, &mut names).unwrap();
     let first = print(&m, &names);
     let again: Module<Mono> = parse(&first, &mut names).unwrap();
     assert_eq!(first, print(&again, &names));
@@ -154,15 +190,40 @@ fn printing_and_reading_agree() {
         }
         out
     };
-    assert_eq!(numbers(&words(&first)), numbers(&words(PROGRAM)));
+    assert_eq!(numbers(&words(&first)), numbers(&words(program)));
 }
 
 #[test]
 fn a_correct_module_has_no_problems() {
-    let mut names = Names::new();
-    let m: Module<Mono> = parse(PROGRAM, &mut names).unwrap();
-    let problems = verify(&m, &names);
-    assert!(problems.is_empty(), "{problems:#?}");
+    for program in [PROGRAM, NODES] {
+        let mut names = Names::new();
+        let m: Module<Mono> = parse(program, &mut names).unwrap();
+        let problems = verify(&m, &names);
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+}
+
+#[test]
+fn the_verifier_finds_what_no_node_can_do() {
+    for (old, new, problem) in [
+        (
+            "node_count %0 : uint",
+            "node_is_valid %0 : bool",
+            "node_is_valid",
+        ),
+        ("node_complete %10", "node_complete %0", "node_complete"),
+        ("node_elem %1, %7", "node_elem %2, %7", "node_elem"),
+        ("uint(9), uint(4)", "%7, uint(4)", "memory_barrier"),
+        (
+            "entry node \"gather\"",
+            "entry compute \"gather\"",
+            "a node says how it starts",
+        ),
+    ] {
+        assert!(NODES.contains(old), "{old}");
+        let said = problems_of(&NODES.replace(old, new));
+        assert!(said.contains(problem), "{new}: {said}");
+    }
 }
 
 /// Everything that a host decides when it makes a pipeline.

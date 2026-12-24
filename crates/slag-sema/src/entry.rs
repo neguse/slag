@@ -541,6 +541,7 @@ impl World {
         self.check_varying(e, sym, &sig)?;
         self.check_primitives(e, sym, &sig.params)?;
         self.check_semantics(e, sym, &sig)?;
+        self.check_node(e, sym, &sig)?;
         Ok(())
     }
 }

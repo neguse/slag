@@ -264,7 +264,7 @@ fn the_core_library_has_declarations_of_its_own() {
             ),
             (
                 "attribute_syntax [unroll(count : int = 0)] : UnrollAttribute;",
-                "(attribute unroll ((param count int = 0)) -> UnrollAttribute)",
+                "(attribute [unroll] ((param count int = 0)) -> UnrollAttribute)",
             ),
             (
                 "__require_capability a + b, c;",

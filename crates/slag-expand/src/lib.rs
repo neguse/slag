@@ -24,6 +24,7 @@ mod ignored;
 mod instruction;
 mod known;
 mod late;
+mod nodes;
 mod packs;
 mod pointers;
 mod setup;

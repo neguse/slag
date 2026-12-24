@@ -205,6 +205,7 @@ impl Need {
             Stage::Callable => "_callable",
             Stage::Mesh => "_mesh",
             Stage::Amplification => "_amplification",
+            Stage::Node => "_node",
             s => s.name(),
         })
     }

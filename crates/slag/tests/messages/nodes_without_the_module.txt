@@ -1,0 +1,8 @@
+warning[E31000]: there is no attribute 'NodeLaunch', so it is ignored
+ --> nodes_without_the_module.slang:3:2
+  |
+3 | [NodeLaunch("broadcasting")]
+  |  ^^^^^^^^^^
+  |
+help: write 'import experimental.workgraph;' at the start of the file, which declares it
+

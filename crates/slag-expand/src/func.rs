@@ -598,6 +598,22 @@ impl Replace<'_> {
                 };
                 self.address(c, id, i.op, i.data, &args, space);
             }
+            Op::NodeRecord => {
+                let mut args = c.vals(src.args(id), self);
+                // Where there is only one record, the source gives no number.
+                if args.len() == 1 {
+                    let zero = self.x.module.consts.add(Const::Scalar(Scalar::U32, 0));
+                    args.push(Val::constant(zero));
+                }
+                self.address(c, id, i.op, i.data, &args, Space::Record);
+            }
+            Op::MemoryBarrier => {
+                let args = c.vals(src.args(id), self);
+                let r = self.barrier_flags(c, &args);
+                if let Some(Some(args)) = self.caught(r) {
+                    c.out.emit(i.op, 0, &args, &[]);
+                }
+            }
             Op::PtrCast => self.point(c, id),
             Op::Alloc => return self.make_object(c, id),
             Op::PtrOffset => {

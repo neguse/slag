@@ -1129,8 +1129,8 @@ impl Fx<'_> {
         }
         // Some library functions name a place, such as the bytes at an offset of a raw buffer.
         let place = match self.w.ops.get(&c.sym).copied() {
+            _ if self.w.gives_place(c.sym)? => self.w.place_given(c.sym)?,
             Some((op, _)) if op.gives_address() => Place::Var,
-            _ if self.w.gives_place(c.sym)? => Place::Var,
             _ => Place::Value,
         };
         let call = self.placed(NodeKind::Call { func, args }, result, span, place);

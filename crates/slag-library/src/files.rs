@@ -31,6 +31,10 @@ pub const CORE: &[File] = files![
 /// The modules that a program has to import, each with its files.
 pub const MODULES: &[(&str, &[File])] = &[
     (
+        "experimental/workgraph",
+        files!["experimental/workgraph.slang"],
+    ),
+    (
         "glsl",
         files![
             "glsl/types.slang", "glsl/values.slang", "glsl/math.slang",

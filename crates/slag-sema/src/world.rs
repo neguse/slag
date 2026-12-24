@@ -335,6 +335,8 @@ pub struct Sig {
     pub no_diff_this: bool,
     /// The result is a place that holds a value of the type `result`.
     pub gives_place: bool,
+    /// The program may only read that place.
+    pub place_is_fixed: bool,
 }
 
 /// One place where the members of a type are found.
@@ -1311,6 +1313,9 @@ impl World {
             _ => {}
         }
         let comes_with_image = self.modules[self.units[unit].module].image.is_some();
+        if flags & flag::LIBRARY == 0 {
+            self.node_marks(ast, d, s);
+        }
         if flags & flag::LIBRARY != 0 || comes_with_image {
             self.library_marks(ast, d, s);
         }

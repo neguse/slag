@@ -970,6 +970,24 @@ impl World {
     pub fn named_resource(&self, t: TermId) -> Option<TermId> {
         self.first_arg(t, &[self.known.descriptor_handle])
     }
+    /// What may be done with the place that a call of this function gives.
+    pub(crate) fn place_given(&mut self, s: Sym) -> Res<crate::tree::Place> {
+        use crate::tree::Place;
+        let is_fixed = self.kind(s) == Kind::Func && {
+            let sig = self.sig(s)?;
+            self.sig_table[sig].place_is_fixed
+        };
+        Ok(if is_fixed { Place::Fixed } else { Place::Var })
+    }
+    /// Whether a `Ref<T, Access.Read>` stands here.
+    fn is_read_only(&self, reference: TermId) -> bool {
+        let Term::Ref { args, .. } = self.terms.get(reference) else {
+            return false;
+        };
+        // The number is that of `Access.ReadWrite`. A function for every kind of access has to leave the question open.
+        let access = self.terms.list(args).get(1);
+        access.is_some_and(|&a| self.terms.as_int(a).is_some_and(|n| n != 0))
+    }
     /// Whether a call of this function is a place, like a variable.
     pub fn gives_place(&mut self, s: Sym) -> Res<bool> {
         Ok(match self.kind(s) {
@@ -1354,6 +1372,7 @@ impl World {
         if data.kind == Kind::Func
             && let Some(t) = self.first_arg(sig.result, &[self.known.reference])
         {
+            sig.place_is_fixed = self.is_read_only(sig.result);
             (sig.result, sig.gives_place) = (t, true);
         }
         if let Some(e) = decl.throws {
@@ -1527,6 +1546,7 @@ impl Sig {
             this_type: TermId::ERROR,
             variadic: false,
             gives_place: false,
+            place_is_fixed: false,
             no_diff_result: false,
             no_diff_this: false,
         }

@@ -13,6 +13,7 @@ mod denormals;
 pub mod fold;
 pub mod module;
 pub mod native;
+pub mod nodes;
 pub mod note;
 pub mod op;
 pub mod parse;
@@ -34,6 +35,7 @@ pub use coop::{
 pub use denormals::{Denormal, Denormals};
 pub use module::*;
 pub use native::{Header, Native};
+pub use nodes::{Grid, Launch, Node, NodeId, NodeKind, Port};
 pub use note::*;
 pub use op::{
     Atomic, Attribute, Barrier, Combination, Effect, Level, MemoryUse, Op, Order, Packing, Part,

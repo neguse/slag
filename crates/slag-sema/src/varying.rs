@@ -22,17 +22,12 @@ struct Barred {
 impl World {
     /// Reports parameters and results of an entry point with types that no stage can receive or give.
     pub(crate) fn check_varying(&mut self, e: EntryPoint, sym: Sym, sig: &Sig) -> Res<()> {
-        if matches!(
-            e.stage,
-            Stage::Compute | Stage::RayGeneration | Stage::Amplification
-        ) {
-            // The host sets the parameters of these stages.
-            return Ok(());
-        }
         let ast = self.ast_of(sym);
         for p in &sig.params {
-            let is_uniform = p.decl.is_some_and(|d| ast.has(d, Word::Uniform));
-            if !is_uniform && !p.ty.is_error() {
+            let is_node = self.node_kind(p.ty).is_some();
+            let is_uniform = !is_node && p.decl.is_some_and(|d| ast.has(d, Word::Uniform));
+            let is_fine = is_uniform || is_node && e.stage == Stage::Node;
+            if !is_fine && !p.ty.is_error() {
                 let what = text!("the parameter '{}'", self.name(p.name));
                 self.check_exchange(e.stage, &what, p.span, p.ty)?;
             }
@@ -100,6 +95,20 @@ impl World {
         Ok(None)
     }
     fn why_barred(&mut self, stage: Stage, ty: TermId) -> Option<(Text, Text)> {
+        if self.node_kind(ty).is_some() {
+            let help = match stage {
+                Stage::Node => "write a parameter of this type itself",
+                _ => "only a function with '[shader(\"node\")]' has such parameters",
+            };
+            return Some((Text::new(), text!("{help}")));
+        }
+        if matches!(
+            stage,
+            Stage::Compute | Stage::RayGeneration | Stage::Amplification | Stage::Node
+        ) {
+            // The host sets the parameters of these stages.
+            return None;
+        }
         // The other stages exchange values in memory, where these types have a place.
         let has_locations = matches!(
             stage,

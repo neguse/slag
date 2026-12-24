@@ -365,6 +365,7 @@ impl<'a> Emitter<'a> {
             | Type::RayQuery { .. }
             | Type::HitObject
             | Type::Outlet { .. }
+            | Type::Node { .. }
             | Type::String => (self.describe(debug::DebugInfoNone, &[]), 0, 1),
         };
         self.told.types.insert(t, d);

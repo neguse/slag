@@ -231,6 +231,7 @@ impl World {
                         .help("write it before an interface or before the type of a variable")
                         .fix(m.span, "")
                 }
+                (ModKind::Library, _) if self.is_node_mark(ast, m) => continue,
                 // Only calls need to know what the function does.
                 (ModKind::Library, DeclKind::Func) if self.names.get(m.name) == INSTRUCTION => {
                     continue;

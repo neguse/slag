@@ -188,6 +188,10 @@ pub fn lower_function(w: &mut World, s: Sym, globals: &mut Globals) -> Res<Optio
         Some(_) => s,
         None => w.definition_of(s)?,
     };
+    // A module from source can name an instruction by the text for the target in its body. Nobody runs that body.
+    if w.ops.contains_key(&s) {
+        return instruction(w, s);
+    }
     let before = w.diags.len();
     let Some(checked) = w.check_body(s)? else {
         return instruction(w, s);

@@ -113,7 +113,9 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
         }
     }
     // The modules that come with slag may change, so the user has to ask for them. A file of the host would hide one.
-    request.experimental = source.contains("import slang.");
+    request.experimental = ["import slang.", "import experimental."]
+        .iter()
+        .any(|w| source.contains(w));
     request.complete = true;
     let answer = session(&[(&*file, &*source)]).compile(&request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
@@ -166,6 +168,12 @@ fn views_that_are_drawn_at_once() {
 fn loops_that_are_written_out() {
     let entries = [("blur", Stage::Fragment), ("find", Stage::Fragment)];
     check("unrolled_loops", &entries);
+}
+
+#[test]
+fn nodes_of_a_work_graph() {
+    let entries = ["spread", "gather", "tiles", "ticks"].map(|name| (name, Stage::Node));
+    check("nodes", &entries);
 }
 
 #[test]

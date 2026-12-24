@@ -95,6 +95,8 @@ enum {
 	SLAG_STAGE_CALLABLE = 12,
 	SLAG_STAGE_MESH = 13,
 	SLAG_STAGE_AMPLIFICATION = 14,
+	/* A node of a work graph. */
+	SLAG_STAGE_NODE = 15,
 };
 
 typedef uint32_t slag_matrix_order;

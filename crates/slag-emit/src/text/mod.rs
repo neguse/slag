@@ -35,6 +35,7 @@ mod matrix;
 mod memory;
 mod names;
 mod native;
+mod nodes;
 mod ops;
 mod plan;
 mod print;
@@ -193,6 +194,8 @@ struct Emitter<'a> {
     atomic_fields: Set<(StructId, u32)>,
     /// The structs with atomic fields, also those further inside.
     atomic_structs: Set<StructId>,
+    /// The structs inside of records, whose bytes other nodes and the host see.
+    records: Set<StructId>,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
     blocks: List<Block>,
@@ -276,6 +279,7 @@ impl<'a> Emitter<'a> {
             used: Set::new(),
             atomic_fields: Set::new(),
             atomic_structs: Set::new(),
+            records: nodes::records(m),
             repeated: Set::new(),
             blocks: List::new(),
             roots: Map::new(),

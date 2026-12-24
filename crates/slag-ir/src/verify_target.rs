@@ -420,7 +420,7 @@ impl Checker<'_> {
             }
             Type::Ptr { space, .. } => space == Space::Payload,
             // They say themselves what they are, or their elements do.
-            Type::Outlet { .. } => true,
+            Type::Outlet { .. } | Type::Node { .. } => true,
             Type::Array { elem, .. } if io.is_none() => self.is_group(elem),
             _ => io.is_some(),
         };

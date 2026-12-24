@@ -105,6 +105,9 @@ impl World {
         self.check_target_words(s, &ast, d)?;
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(s, &ast, d)?;
+        if self.kind(s) == Kind::Func {
+            self.check_node_words(s, &ast, d)?;
+        }
         // The parameter of `set` cannot have a default for another reason, which has a message of its own.
         if !self.kind(s).is_accessor() {
             self.check_param_defaults(&ast, d);

@@ -36,7 +36,7 @@ pub fn system_type(p: &Platform, s: System, declared: Type) -> Type {
 
 /// Whether the target has the value in this place.
 pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
-    use Stage::{Amplification, Compute, Domain, Fragment, Geometry, Hull, Mesh, Vertex};
+    use Stage::{Amplification, Compute, Domain, Fragment, Geometry, Hull, Mesh, Node, Vertex};
     let (khronos, d3d) = (p.lang.is_khronos(), p.lang.is_d3d());
     let (metal, wgsl) = (p.lang == Lang::Metal, p.lang == Lang::Wgsl);
     let takes = |all: &[Stage]| !output && all.contains(&stage);
@@ -44,7 +44,7 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
     // The stages whose vertices reach the rasterizer or the next of them.
     const VERTICES: [Stage; 5] = [Vertex, Hull, Domain, Geometry, Mesh];
     const PATCHES: [Stage; 3] = [Hull, Domain, Geometry];
-    const GROUPS: [Stage; 3] = [Compute, Mesh, Amplification];
+    const GROUPS: [Stage; 4] = [Compute, Mesh, Amplification, Node];
     match s {
         System::Position => gives(&VERTICES) || takes(&PATCHES) || takes(&[Fragment]),
         // The tiles of Metal can be read while they are drawn to.
@@ -66,7 +66,7 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, output: bool) -> bool {
             (takes(&PATCHES) || takes(&[Fragment]) || gives(&[Geometry, Mesh])) && !wgsl
         }
         System::Barycentrics => takes(&[Fragment]) && !wgsl,
-        System::ViewId => !output && !wgsl && stage != Compute,
+        System::ViewId => !output && !wgsl && !matches!(stage, Compute | Node),
         System::ViewportArrayIndex | System::RenderTargetArrayIndex => {
             !wgsl && (gives(&[Vertex, Domain, Geometry, Mesh]) || takes(&[Fragment]))
         }
@@ -111,6 +111,7 @@ pub fn has_stage(p: &Platform, stage: Stage) -> bool {
         Stage::Vertex | Stage::Fragment | Stage::Compute => true,
         Stage::Hull | Stage::Domain | Stage::Geometry => p.lang.is_khronos() || p.lang.is_d3d(),
         Stage::Mesh | Stage::Amplification => p.lang != Lang::Wgsl,
+        Stage::Node => p.lang.is_d3d(),
         _ => p.lang.is_khronos() || p.lang.is_d3d(),
     }
 }

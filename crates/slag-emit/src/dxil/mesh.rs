@@ -50,8 +50,16 @@ pub struct Packed {
     pub ptr: Value,
     /// The steps from the whole struct to the part.
     path: List<Value>,
-    /// For a row of a matrix, its number and how many there are. Its numbers do not follow each other.
-    row: Option<(Value, u32)>,
+    /// For a row of a matrix, its number and the shape of the matrix. Its numbers need not follow each other.
+    row: Option<(Value, Shape)>,
+}
+
+/// How a matrix lies in a payload or a record.
+#[derive(Clone, Copy, Debug)]
+struct Shape {
+    rows: u32,
+    cols: u32,
+    by_rows: bool,
 }
 
 /// The parts of a mesh, or what starts one.
@@ -69,10 +77,15 @@ pub struct Mesh {
 impl Emitter<'_> {
     /// Whether the threads of the shader run in groups that share memory.
     pub fn has_groups(&self) -> bool {
-        matches!(
-            self.stage(),
-            Stage::Compute | Stage::Mesh | Stage::Amplification
-        )
+        match self.stage() {
+            Stage::Compute | Stage::Mesh | Stage::Amplification => true,
+            // Each record of such a node starts one thread, which is in no group.
+            Stage::Node => {
+                let node = self.entry.setup.node;
+                node.is_none_or(|n| n.launch != Launch::Thread)
+            }
+            _ => false,
+        }
     }
 
     // What a mesh shader gives.
@@ -221,26 +234,35 @@ impl Emitter<'_> {
             }
         }
     }
-    /// The type of a payload or of a part of it.
+    /// The type of a payload, a record or a part of them.
     pub fn packed_type(&mut self, t: TypeId) -> TyId {
         let m = self.m;
+        let is_record = self.stage() == Stage::Node;
         let (scalar, len) = match m.ty(t) {
             Type::Struct(id) => {
-                if let Some(&ty) = self.rays.structs.get(&id) {
+                let known = match is_record {
+                    true => &self.records,
+                    false => &self.rays.structs,
+                };
+                if let Some(&ty) = known.get(&id) {
                     return ty;
                 }
                 let s = &m.structs[id];
                 let fields = s.fields.iter().map(|f| self.packed_type(f.ty)).collect();
                 let name = text!("struct.{}", self.name_of(s.name));
                 let ty = self.free_struct(&name, fields);
-                self.rays.structs.insert(id, ty);
+                let known = match is_record {
+                    true => &mut self.records,
+                    false => &mut self.rays.structs,
+                };
+                known.insert(id, ty);
                 return ty;
             }
             Type::Array { elem, len, .. } => {
                 let elem = self.packed_type(elem);
                 return self.out.add_type(Ty::Array(len as u64, elem));
             }
-            Type::Vector(s, n) => {
+            Type::Vector(s, n) if !is_record => {
                 let one = self.t.scalar(super::build::stored(s));
                 self.note_16(one);
                 return self.out.add_type(Ty::Vector(n as u32, one));
@@ -249,7 +271,7 @@ impl Emitter<'_> {
             ty => (ty.scalar(), Some(self.leaf_count(t))),
         };
         let Some(scalar) = scalar else {
-            self.unsupported("a payload with something that is not a number in DXIL");
+            self.unsupported("a payload or a record with something that is not a number in DXIL");
             return self.t.int;
         };
         let one = self.t.scalar(super::build::stored(scalar));
@@ -314,14 +336,34 @@ impl Emitter<'_> {
             _ => None,
         }
     }
+    /// Only the shader itself and the ones that it starts see a payload, so there every matrix lies as DXC puts it.
+    /// The host sees records, so there it lies as the program says.
+    fn shape_of(&self, ty: Type) -> Option<Shape> {
+        let Type::Matrix {
+            rows, cols, major, ..
+        } = ty
+        else {
+            return None;
+        };
+        Some(Shape {
+            rows: rows as u32,
+            cols: cols as u32,
+            by_rows: major == Major::Row && self.stage() == Stage::Node,
+        })
+    }
     /// Goes to an element of an array, a vector or a matrix.
     pub fn step_packed(&mut self, p: &mut Packed, whole: Type, index: Value) {
-        if let Type::Matrix { rows, .. } = whole {
-            p.row = Some((index, rows as u32));
+        if let Some(shape) = self.shape_of(whole) {
+            p.row = Some((index, shape));
             return;
         }
         let index = match p.row.take() {
-            Some((row, rows)) => {
+            Some((row, Shape { cols, by_rows, .. })) if by_rows => {
+                let cols = self.int(cols);
+                let start = self.bin(Binary::Mul, row, cols);
+                self.bin(Binary::Add, start, index)
+            }
+            Some((row, Shape { rows, .. })) => {
                 let rows = self.int(rows);
                 let start = self.bin(Binary::Mul, index, rows);
                 self.bin(Binary::Add, start, row)
@@ -344,9 +386,10 @@ impl Emitter<'_> {
             }
             Type::Array { len, .. } => len,
             Type::Matrix { rows, cols, .. } => {
+                let by_rows = self.shape_of(ty).is_some_and(|s| s.by_rows);
                 for k in 0..rows as u32 * cols as u32 {
                     let (row, col) = (k / cols as u32, k % cols as u32);
-                    let place = self.int(col * rows as u32 + row);
+                    let place = self.int(if by_rows { k } else { col * rows as u32 + row });
                     out.extend(ty.scalar().map(|s| (p.field(place), s)));
                 }
                 return;

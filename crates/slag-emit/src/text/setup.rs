@@ -44,7 +44,10 @@ fn built_in_type(s: System, native: Scalar) -> &'static str {
 
 /// Whether the shader runs in groups of threads.
 pub fn has_groups(s: Stage) -> bool {
-    matches!(s, Stage::Compute | Stage::Mesh | Stage::Amplification)
+    matches!(
+        s,
+        Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node
+    )
 }
 
 impl Emitter<'_> {
@@ -57,9 +60,16 @@ impl Emitter<'_> {
         if !matches!(e.stage, Stage::Vertex | Stage::Fragment) {
             lines.push(text!("shader(\"{}\")", e.stage.name()));
         }
-        if has_groups(e.stage) {
+        let is_alone = match s.node {
+            Some(node) => {
+                self.node_attributes(&node, &mut lines);
+                node.launch == Launch::Thread
+            }
+            None => false,
+        };
+        if has_groups(e.stage) && !is_alone {
             let [x, y, z] = e.threads.map(|t| t.known().unwrap_or(1));
-            if e.stage == Stage::Compute && s.lanes != 0 {
+            if matches!(e.stage, Stage::Compute | Stage::Node) && s.lanes != 0 {
                 lines.push(text!("WaveSize({})", s.lanes));
             }
             lines.push(text!("numthreads({x}, {y}, {z})"));
@@ -89,6 +99,11 @@ impl Emitter<'_> {
         {
             lines.push(text!("outputtopology(\"{}\")", p.name()));
         }
+        lines.extend(
+            s.node
+                .and_then(|n| n.max_records)
+                .map(|n| text!("MaxRecords({n})")),
+        );
         let mut t = Text::new();
         for l in lines {
             t.push_str(&text!("[{l}]\n"));

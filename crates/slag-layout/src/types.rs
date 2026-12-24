@@ -396,7 +396,8 @@ impl<P: Expanded> Builder<'_, P> {
             | Type::String
             | Type::RayQuery { .. }
             | Type::HitObject
-            | Type::Outlet { .. } => self.leaf(ty, origin, set, Info::NONE, None),
+            | Type::Outlet { .. }
+            | Type::Node { .. } => self.leaf(ty, origin, set, Info::NONE, None),
             Type::Scalar(s) => {
                 let info = self.scalar(s, set);
                 let mut made = self.leaf(ty, origin, set, info, None);

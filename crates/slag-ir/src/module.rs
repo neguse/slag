@@ -1,6 +1,7 @@
 //! A program after expansion: the functions, globals and structs that one set of entry points needs.
 
 use crate::body::{Body, Phase, Val};
+use crate::nodes::Port;
 use crate::note::{Note, NoteId};
 use crate::setup::{Patch, Setup};
 use crate::types::*;
@@ -50,10 +51,10 @@ impl Expanded for Mono {}
 impl Expanded for Target {}
 
 macro_rules! stages {
-    ($($id:ident $name:literal),* $(,)?) => {
+    ($($(#[$m:meta])* $id:ident $name:literal),* $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
         #[repr(u8)]
-        pub enum Stage { $($id),* }
+        pub enum Stage { $($(#[$m])* $id),* }
         impl Stage {
             pub const ALL: &'static [Stage] = &[$(Stage::$id),*];
             pub fn name(self) -> &'static str {
@@ -78,6 +79,8 @@ stages! {
     Callable "callable",
     Mesh "mesh",
     Amplification "amplification",
+    /// A part of a work graph, which runs when other nodes or the program send records to it.
+    Node "node",
 }
 
 impl Stage {
@@ -99,6 +102,10 @@ impl Stage {
             self,
             RayGeneration | Intersection | AnyHit | ClosestHit | Miss | Callable
         )
+    }
+    /// Whether D3D knows it only as a function of a library, not as a shader of its own.
+    pub fn is_of_library(self) -> bool {
+        self.is_of_rays() || self == Stage::Node
     }
 }
 
@@ -246,6 +253,7 @@ pub struct Param {
     /// The variable that the parameter brings in or out.
     pub variable: Option<GlobalId>,
     pub patch: Option<Patch>,
+    pub port: Option<Port>,
 }
 
 #[derive(Clone, Debug)]

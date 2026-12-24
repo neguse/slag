@@ -1,0 +1,8 @@
+error[E55202]: `SV_Target` is not supported as an output of a node shader for hlsl
+ --> nodes_with_results.slang:4:46
+  |
+4 | [shader("node")] [NodeLaunch("thread")] uint gives() : SV_Target { return 1; }
+  |                                              ^^^^^ this entry point uses it
+  |
+help: remove it, or select it with `__target_switch` for the targets that have it
+

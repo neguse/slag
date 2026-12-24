@@ -1,0 +1,32 @@
+error[E38050]: the parameter 'x' of the type 'NodeOutput<R>' cannot be in the 'compute' stage
+ --> nodes_in_other_stages.slang:7:64
+  |
+7 | [shader("compute")] [numthreads(1, 1, 1)] void a(NodeOutput<R> x) { o[0] = x.IsValid(); }
+  |                                                                ^
+  |
+help: only a function with '[shader("node")]' has such parameters
+
+error[E38050]: the parameter 'x' of the type 'ThreadNodeInputRecord<R>' cannot be in the 'fragment' stage
+ --> nodes_in_other_stages.slang:8:54
+  |
+8 | [shader("fragment")] void b(ThreadNodeInputRecord<R> x) { o[0] = x.Get().a; }
+  |                                                      ^
+  |
+help: only a function with '[shader("node")]' has such parameters
+
+error[E38050]: the parameter 'h' with a value of the type 'NodeOutput<R>' cannot be in the 'node' stage
+ --> nodes_in_other_stages.slang:9:50
+  |
+9 | [shader("node")] [NodeLaunch("thread")] void c(H h) { o[0] = h.n.IsValid(); }
+  |                                                  ^
+  |
+help: write a parameter of this type itself
+
+error[E38050]: the parameter 'x' with a value of the type 'NodeOutput<R>' cannot be in the 'node' stage
+  --> nodes_in_other_stages.slang:10:62
+   |
+10 | [shader("node")] [NodeLaunch("thread")] void d(NodeOutput<R> x[2]) { o[0] = x[1].IsValid(); }
+   |                                                              ^
+   |
+help: write a parameter of this type itself
+
