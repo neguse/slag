@@ -1,0 +1,14 @@
+numbers: 1 0 1 0 1 0 1 0
+floats: 1 0 0 1 0 1 0 1 0
+enums: 1 0 1 0
+vectors: 1 0 0 1 1 0
+arrays: 1 0
+tuples: 1 0
+optionals: 1 1 0 0
+pointers: 1 0
+structs: 1 0 0 0 1 0 1 0 1 1 0 0
+own methods: 1 0 1 0 1 0 hash 7, comparisons 4
+methods of fields: 1 0 0
+bits: 1 0 0
+order: 1 1
+same: 1 0

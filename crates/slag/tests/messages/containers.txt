@@ -1,0 +1,56 @@
+error[E36107]: 'look' cannot run in the 'compute' stage for the target 'spirv'
+ --> containers.slang:9:6
+  |
+9 | void look()
+  |      ^^^^
+  |
+note: 'Dictionary.__subscript' is used here
+  --> containers.slang:11:23
+   |
+11 |     results[0] = table[1].value;
+   |                       -
+   |
+note: 'Dictionary.__subscript' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+
+error[E36107]: 'grow' cannot run in the 'compute' stage for the target 'spirv'
+  --> containers.slang:16:6
+   |
+16 | void grow()
+   |      ^^^^
+   |
+note: 'ArrayList.__init' is used here
+  --> containers.slang:18:5
+   |
+18 |     ArrayList<int> list;
+   |     ---------
+   |
+note: 'ArrayList.__init' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+
+error[E36107]: 'compare' cannot run in the 'compute' stage for the target 'spirv'
+  --> containers.slang:24:6
+   |
+24 | void compare(ConstantBuffer<int> seed)
+   |      ^^^^^^^
+   |
+note: 'getHashCode' is used here
+  --> containers.slang:27:26
+   |
+27 |     results[0] = int(key.getHashCode());
+   |                          -----------
+   |
+note: 'getHashCode' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+
+error[E36107]: 'allocate' cannot run in the 'compute' stage for the target 'spirv'
+  --> containers.slang:32:6
+   |
+32 | void allocate()
+   |      ^^^^^^^^
+   |
+note: 'RuntimeArrayObject.__init' is used here
+  --> containers.slang:34:15
+   |
+34 |     var few = new RuntimeArrayObject<int>(4);
+   |               ---
+   |
+note: 'RuntimeArrayObject.__init' of the module 'slang/collections' needs the memory of a CPU, because 'RuntimeArrayObject' is a class
+

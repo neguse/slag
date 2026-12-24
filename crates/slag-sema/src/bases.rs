@@ -17,6 +17,8 @@ struct Seen {
     interfaces: Set<TermId>,
     /// The members that fulfil a requirement.
     used: Set<Sym>,
+    /// The proofs for which the compiler makes methods from the fields.
+    fields: Set<TermId>,
     /// The first member that lacks a derivative that is asked for. That only counts when nothing else is wrong.
     lacks_derivative: Option<Diags>,
 }
@@ -49,8 +51,9 @@ impl World {
             if self.kind(s) != Kind::Interface {
                 self.check_copies(s, b, i)?;
             }
-            // Every enum has the first of these by itself, and the compiler adds what the second one needs.
-            let is_given = [self.known.enum_type, self.known.differentiable].contains(&i);
+            // Every enum has the first of these by itself, every class the second one, and the compiler adds what the last one needs.
+            let known = &self.known;
+            let is_given = [known.enum_type, known.class_type, known.differentiable].contains(&i);
             if self.kind(s) != Kind::Interface && !is_given {
                 let cx = self.generics(s)?;
                 let n = self.generics_table[cx].params.len() as u32;
@@ -136,7 +139,10 @@ impl World {
         if !self.check_sealed(s, b, t) {
             return Ok(false);
         }
-        if self.interface_of(t).is_some() || is_library {
+        if self.interface_of(t).is_some() {
+            return Ok(is_library || self.check_values_only(s, b, t)?);
+        }
+        if is_library {
             return Ok(true);
         }
         let span = self.syms[b].span;
@@ -210,6 +216,34 @@ impl World {
         if self.is_class(t) {
             self.refuse_class(span, t);
         }
+        Ok(false)
+    }
+    /// Refuses a class that claims to conform to an interface to which it conforms already.
+    fn check_values_only(&mut self, s: Sym, b: Sym, t: TermId) -> Res<bool> {
+        let is_class = match self.kind(s) {
+            Kind::Class => true,
+            Kind::Extension => {
+                let of = self.this_type(s)?;
+                self.is_class(of)
+            }
+            _ => false,
+        };
+        if !is_class || !self.is_for_values_only(t)? {
+            return Ok(true);
+        }
+        let at = self.base_token(b);
+        let what = text!(
+            "a class cannot conform to '{}' in a way of its own, because each object is identical only to itself",
+            self.sources.text(at)
+        );
+        let d = Diag::error(30823, self.syms[b].span, what).token(at);
+        let is_itself = self
+            .interface_of(t)
+            .is_some_and(|i| self.has_attr(i, self.attrs.values_only));
+        self.diags.push(d.help(match is_itself {
+            true => "leave it out, because every class conforms already, or use a struct",
+            false => "use a struct",
+        }));
         Ok(false)
     }
     /// Where the name of a base is, without what stands before it.
@@ -342,6 +376,18 @@ impl World {
         let answer = match self.terms.get(found) {
             Term::Ref { sym, .. } if matches!(self.made.get(&sym), Some(Made::Forward(..))) => {
                 self.forwards(sym)?
+            }
+            Term::Ref { sym, .. }
+                if matches!(
+                    self.made.get(&sym),
+                    Some(Made::Hash(_) | Made::Identical(_))
+                ) =>
+            {
+                // Both methods need the same of the fields.
+                if seen.fields.insert(duty.proof) {
+                    self.check_made_of_fields(duty)?;
+                }
+                return Ok(());
             }
             Term::Ref { sym, args } => {
                 let is_called = matches!(self.kind(r), Kind::Func | Kind::Ctor);

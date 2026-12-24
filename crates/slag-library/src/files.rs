@@ -42,6 +42,10 @@ pub const MODULES: &[(&str, &[File])] = &[
             "glsl/threads.slang", "glsl/rays.slang",
         ],
     ),
+    (
+        "slang/collections",
+        files!["collections/keys.slang", "collections/containers.slang"],
+    ),
     ("slang/functional", files!["functional.slang"]),
     (
         "slang/neural",

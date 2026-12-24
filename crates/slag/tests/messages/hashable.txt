@@ -1,0 +1,103 @@
+error[E30824]: 'Holder' gets neither 'isIdenticalTo' nor 'getHashCode' from its fields, because 'Plain', the type of 'plain', does not conform to 'IHashable'
+  --> hashable.slang:12:11
+   |
+12 |     Plain plain;
+   |           ^^^^^
+   |
+help: make 'Plain' conform to 'IHashable', or declare 'isIdenticalTo' and 'getHashCode' in 'Holder'
+
+error[E30824]: 'Holder' gets neither 'isIdenticalTo' nor 'getHashCode' from its fields, because 'Plain[2]', the type of 'more', does not conform to 'IHashable'
+  --> hashable.slang:13:11
+   |
+13 |     Plain more[2];
+   |           ^^^^
+   |
+help: make 'Plain' conform to 'IHashable', or declare 'isIdenticalTo' and 'getHashCode' in 'Holder'
+
+error[E30824]: 'OneMissing' gets no 'isIdenticalTo' from its fields, because 'Plain', the type of 'plain', does not conform to 'IHashable'
+  --> hashable.slang:18:11
+   |
+18 |     Plain plain;
+   |           ^^^^^
+   |
+help: make 'Plain' conform to 'IHashable', or declare 'isIdenticalTo' in 'OneMissing'
+
+error[E30824]: 'Wrapper' gets neither 'isIdenticalTo' nor 'getHashCode' from its fields, because 'Plain', the type of 'plain', does not conform to 'IHashable'
+  --> hashable.slang:24:11
+   |
+24 |     Plain plain;
+   |           ^^^^^
+   |
+help: make 'Plain' conform to 'IHashable', or declare 'isIdenticalTo' and 'getHashCode' in 'Wrapper'
+
+error[E30824]: 'Pair<T, U>' gets neither 'isIdenticalTo' nor 'getHashCode' from its fields, because 'T', the type of 'first', does not conform to 'IHashable'
+  --> hashable.slang:30:7
+   |
+30 |     T first;
+   |       ^^^^^
+   |
+help: make 'T' conform to 'IHashable', or declare 'isIdenticalTo' and 'getHashCode' in 'Pair<T, U>'
+
+error[E30825]: 'Derived' gets neither 'isIdenticalTo' nor 'getHashCode' from its fields, because it also has those of 'Base'
+  --> hashable.slang:46:8
+   |
+46 | struct Derived : Base, IHashable
+   |        ^^^^^^^
+   |
+help: declare 'isIdenticalTo' and 'getHashCode' in 'Derived'
+
+warning[E30816]: structs that inherit from structs will go away
+  --> hashable.slang:46:18
+   |
+46 | struct Derived : Base, IHashable
+   |                  ^^^^
+   |
+help: make a field of type 'Base' instead
+
+error[E38100]: '__IHashable' asks for 'isIdenticalTo', which 'SamplerState' does not have
+  --> hashable.slang:51:26
+   |
+51 | extension SamplerState : IHashable {}
+   |                          ^^^^^^^^^
+   |
+note: add 'func isIdenticalTo(This) -> bool'
+
+error[E38100]: '__IHashable' asks for 'getHashCode', which 'SamplerState' does not have
+  --> hashable.slang:51:26
+   |
+51 | extension SamplerState : IHashable {}
+   |                          ^^^^^^^^^
+   |
+note: add 'func getHashCode() -> uint'
+
+error[E30823]: a class cannot conform to 'IHashable' in a way of its own, because each object is identical only to itself
+  --> hashable.slang:53:15
+   |
+53 | class Thing : IHashable
+   |               ^^^^^^^^^
+   |
+help: leave it out, because every class conforms already, or use a struct
+
+error[E30823]: a class cannot conform to 'IHashable' in a way of its own, because each object is identical only to itself
+  --> hashable.slang:62:19
+   |
+62 | extension Other : IHashable {}
+   |                   ^^^^^^^^^
+   |
+help: leave it out, because every class conforms already, or use a struct
+
+error[E30823]: a class cannot conform to 'IKey' in a way of its own, because each object is identical only to itself
+  --> hashable.slang:65:18
+   |
+65 | class Indirect : IKey
+   |                  ^^^^
+   |
+help: use a struct
+
+error[E38029]: 'Dictionary' cannot be used with these generic arguments
+  --> hashable.slang:75:10
+   |
+75 | int find(Dictionary<Plain, int> table) { return table.count; }
+   |          ^^^^^^^^^^^^^^^^^^^^^^ 'Plain' does not conform to '__IHashable'
+   |
+

@@ -146,6 +146,10 @@ interface __EnumType : ILogical
     __init(__Tag value);
 }
 
+// Every class conforms to it, and nothing else does.
+[__magic("class")]
+interface __ClassType {}
+
 interface IArray<T>
 {
     int getCount();

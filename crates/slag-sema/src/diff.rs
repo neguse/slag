@@ -892,7 +892,11 @@ impl World {
         req: Sym,
         inside: ListId,
     ) -> Res<TermId> {
-        if self.syms[req].parent != self.known.differentiable {
+        let interface = self.syms[req].parent;
+        if interface == self.known.hashable {
+            return self.made_of_fields(owner, cx, ty, req, inside);
+        }
+        if interface != self.known.differentiable {
             return Ok(TermId::ERROR);
         }
         let name = self.syms[req].name;
@@ -909,17 +913,28 @@ impl World {
         if self.struct_of(ty).is_none() {
             return Ok(TermId::ERROR);
         }
+        self.answer_with(owner, cx, req, inside, made)
+    }
+    /// Declares a function that nobody wrote as the answer for a requirement.
+    pub(crate) fn answer_with(
+        &mut self,
+        owner: Sym,
+        cx: GenericsId,
+        req: Sym,
+        inside: ListId,
+        made: Made,
+    ) -> Res<TermId> {
         let sig = self.sig(req)?;
         let mut sig = self.fill_sig(sig, inside)?;
         for p in sig.params.iter_mut() {
             p.decl = None;
         }
-        let d = self.syms[owner];
+        let (d, r) = (self.syms[owner], self.syms[req]);
         let s = self.syms.push(SymData {
             kind: Kind::Func,
-            name,
+            name: r.name,
             parent: owner,
-            flags: d.flags & flag::LIBRARY | flag::MADE | flag::STATIC,
+            flags: d.flags & flag::LIBRARY | flag::MADE | r.flags & flag::STATIC,
             ..d
         });
         if self.terms.is_decided_later(owner) {
@@ -933,7 +948,8 @@ impl World {
         let args = self.terms.identity(n);
         Ok(self.terms.add(Term::Ref { sym: s, args }))
     }
-    fn struct_of(&mut self, ty: TermId) -> Option<(Sym, ListId)> {
+    /// The struct behind a type, unless the library says that it is more than its fields.
+    pub(crate) fn struct_of(&mut self, ty: TermId) -> Option<(Sym, ListId)> {
         self.head(ty)
             .filter(|&(s, _)| self.kind(s) == Kind::Struct && !self.magic.contains_key(&s))
     }

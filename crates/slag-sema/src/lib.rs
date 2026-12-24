@@ -45,6 +45,7 @@ mod functions;
 mod generic_params;
 mod glsl;
 mod groups;
+mod hashable;
 mod hidden;
 mod infer;
 mod init;

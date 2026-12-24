@@ -34,7 +34,10 @@
 [__op("string_hash")] int getStringHash(String string);
 
 // What the keys of containers have. Values with the same hash need not be equal.
+// A struct that says no more gets both methods from its fields, and the checker finds the interface by its mark.
 
+[ValueTypeOnly]
+[__magic("hashable")]
 interface __IHashable
 {
     bool isIdenticalTo(This other);

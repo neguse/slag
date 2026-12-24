@@ -411,6 +411,10 @@ pub enum Made {
     Zero(TermId),
     /// Adds two values of the differential type of this type.
     Sum(TermId),
+    /// Whether two values of this struct have identical fields.
+    Identical(TermId),
+    /// The hash of all fields of this struct.
+    Hash(TermId),
 }
 
 /// Declarations of the core library that the checker knows by name.
@@ -436,9 +440,12 @@ pub struct Known {
     pub int_ptr: Sym,
     pub uint_ptr: Sym,
     pub enum_type: Sym,
+    pub class_type: Sym,
     /// `IFunc`, to which lambdas conform.
     pub func: Sym,
     pub differentiable: Sym,
+    /// `__IHashable`, for the keys of dictionaries.
+    pub hashable: Sym,
     pub differentiable_ptr: Sym,
     /// The interface of types whose variables always start with a value.
     pub default_initializable: Sym,
@@ -778,6 +785,8 @@ attr_names! {
     known_builtin "KnownBuiltin",
     sealed "sealed",
     open "open",
+    values_only "ValueTypeOnly",
+    combine_hash "__combineHash",
 }
 
 impl Default for World {
@@ -1319,13 +1328,13 @@ impl World {
         {
             self.show_around(parent, s);
         }
+        self.has_classes |= kind == Kind::Class;
         match kind {
             Kind::Extension => self.new_extensions.push(s),
-            Kind::Class => self.has_classes = true,
             // The cases of an enum without a name, or of one that asks for it, are found like variables beside it.
             Kind::Case if self.is_unscoped(parent) => self.show_around(parent, s),
-            Kind::Enum => {
-                // Every enum conforms to the library's interface for enums without saying so.
+            Kind::Enum | Kind::Class => {
+                // Every enum conforms to the library's interface for enums without saying so, and every class to the one for classes.
                 self.add_sym(SymData {
                     kind: Kind::Base,
                     name: Name::NONE,
@@ -1472,8 +1481,10 @@ impl World {
                     "intptr_t" => Some(&mut k.int_ptr),
                     "uintptr_t" => Some(&mut k.uint_ptr),
                     "enum" => Some(&mut k.enum_type),
+                    "class" => Some(&mut k.class_type),
                     "func" => Some(&mut k.func),
                     "differentiable" => Some(&mut k.differentiable),
+                    "hashable" => Some(&mut k.hashable),
                     "differentiable_ptr" => Some(&mut k.differentiable_ptr),
                     "default_initializable" => Some(&mut k.default_initializable),
                     "pair" => Some(&mut k.pair),

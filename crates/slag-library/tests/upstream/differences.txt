@@ -208,8 +208,6 @@ missing: OutputPrimitives<*.__*
 
 # The checker knows what these say about a declaration, so nothing has to declare them.
 missing: __SyntaxError()
-missing: __ClassType
-ValueTypeOnly: __IHashable
 
 # Upstream takes these needs from the body of the function. Bodies of the library are not read for that here, so the function says them.
 needs of the body: *

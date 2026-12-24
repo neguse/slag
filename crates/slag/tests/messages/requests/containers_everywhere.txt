@@ -1,0 +1,40 @@
+error[E41011]: 'ArrayList.__init' has no code for 'spirv'
+ --> containers_everywhere.slang:9:20
+  |
+9 |     ArrayList<int> list;
+  |                    ^^^^
+  |
+note: 'ArrayList.__init' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+
+error[E55219]: only a CPU has memory for the objects of the class 'RuntimeArrayObject'
+ --> containers_everywhere.slang:9:20
+  |
+9 |     ArrayList<int> list;
+  |                    ^^^^
+  |
+help: an array with a fixed length needs no such memory
+
+error[E41011]: 'append' has no code for 'spirv'
+  --> containers_everywhere.slang:10:16
+   |
+10 |     list.append(3);
+   |                ^
+   |
+note: 'append' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+
+error[E41011]: 'ArrayList.__subscript' has no code for 'spirv'
+  --> containers_everywhere.slang:13:22
+   |
+13 |     numbers[0] = list[0] + int(key.getHashCode());
+   |                      ^
+   |
+note: 'ArrayList.__subscript' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+
+error[E41011]: 'getHashCode' has no code for 'spirv'
+  --> containers_everywhere.slang:13:47
+   |
+13 |     numbers[0] = list[0] + int(key.getHashCode());
+   |                                               ^
+   |
+note: 'getHashCode' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
+

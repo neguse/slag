@@ -325,7 +325,7 @@ impl World {
         }
         let sig = self.sig(s)?;
         let sig = self.sig_table[sig].clone();
-        let span = self.syms[s].span;
+        let SymData { span, name, .. } = self.syms[s];
         let mut fx = Fx::for_decl(self, s)?;
         let params = fx.enter_function(s)?;
         let args: List<NodeId> = params.iter().map(|l| fx.local_node(l, span)).collect();
@@ -338,6 +338,8 @@ impl World {
             Made::Call(ty) => fx.call_struct(ty, &args, span)?,
             Made::Zero(ty) => fx.made_zero(ty, sig.result, span)?,
             Made::Sum(ty) => fx.made_sum(ty, sig.result, &args, span)?,
+            Made::Identical(ty) => fx.made_identical(ty, name, &args, span)?,
+            Made::Hash(ty) => fx.made_hash(ty, name, sig.result, span)?,
             Made::Default(..)
             | Made::Init(_)
             | Made::Start(_)

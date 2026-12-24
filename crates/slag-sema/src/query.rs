@@ -726,7 +726,10 @@ impl World {
         match data.kind {
             Kind::Case => self.self_ref(data.parent),
             Kind::Base if data.flags & flag::MADE != 0 => {
-                let i = self.library_type("enum", |k| k.enum_type);
+                let i = match self.kind(data.parent) {
+                    Kind::Class => self.library_type("class", |k| k.class_type),
+                    _ => self.library_type("enum", |k| k.enum_type),
+                };
                 if i.is_none() {
                     return Ok(TermId::ERROR);
                 }

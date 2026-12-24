@@ -1,0 +1,28 @@
+error[E55219]: only a CPU has memory for the objects of the class 'RuntimeArrayObject'
+ --> containers_in_fields.slang:6:8
+  |
+6 | struct Holder
+  |        ^^^^^^
+  |
+note: it is used here
+ --> containers_in_fields.slang:8:20
+  |
+8 |     ArrayList<int> list;
+  |                    ----
+  |
+help: an array with a fixed length needs no such memory
+
+error[E55219]: only a CPU has memory for the objects of the class 'RuntimeArrayObject'
+  --> containers_in_fields.slang:13:8
+   |
+13 | struct Direct
+   |        ^^^^^^
+   |
+note: it is used here
+  --> containers_in_fields.slang:16:31
+   |
+16 |     RuntimeArrayObject<float> objects;
+   |                               -------
+   |
+help: an array with a fixed length needs no such memory
+
