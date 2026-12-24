@@ -100,7 +100,7 @@ bool is_hidden_0(float3 place_1, Scene_0 constant* far_0)
     return (uint(search_0.get_committed_intersection_type()) != 0U) && (search_1 < 10U);
 }
 
-[[kernel]] void nearest(uint3 id_0 [[thread_position_in_grid]], raytracing::instance_acceleration_structure scene_0 [[buffer(0)]], float4 device* results_0 [[buffer(2)]])
+[[kernel]] void nearest(uint3 id_0 [[thread_position_in_grid]], raytracing::instance_acceleration_structure scene_0 [[buffer(0)]], packed_float4 device* results_0 [[buffer(2)]])
 {
     raytracing::intersection_query<raytracing::triangle_data, raytracing::instancing> query_0;
     RayDesc_0 ray_1 = ray_to_0(float3(id_0), 100.0f);
@@ -159,7 +159,7 @@ bool is_hidden_0(float3 place_1, Scene_0 constant* far_0)
     results_0[_S4] = _S5;
 }
 
-[[kernel]] void several(uint3 id_1 [[thread_position_in_grid]], raytracing::instance_acceleration_structure scene_0 [[buffer(0)]], float4 device* results_0 [[buffer(2)]])
+[[kernel]] void several(uint3 id_1 [[thread_position_in_grid]], raytracing::instance_acceleration_structure scene_0 [[buffer(0)]], packed_float4 device* results_0 [[buffer(2)]])
 {
     raytracing::intersection_query<raytracing::triangle_data, raytracing::instancing> shared_0;
     queries_1<3> queries_0;

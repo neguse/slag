@@ -656,14 +656,14 @@ impl Emitter<'_> {
     pub fn buffer_element(&mut self, elem: TypeId, rules: Rules, constant: bool) -> Stored {
         let mut how = Stored::new(self.abi(rules, constant));
         how.address = self.leads_to_pointers(elem);
+        // In these layouts a vector is only as aligned as its components, and the host may bind memory that is aligned no better.
+        let tight = matches!(rules, Rules::Scalar | Rules::D3dStructured | Rules::C) && !constant;
         match self.m.ty(elem) {
             Type::Array { .. } if self.lang == Lang::Metal => {
-                how.packed = self.wants_packing(elem, 0, 16, u32::MAX);
+                how.packed = self.wants_packing(elem, 0, if tight { 1 } else { 16 }, u32::MAX);
             }
             Type::Vector(s, n) => {
-                let tight =
-                    matches!(rules, Rules::Scalar | Rules::D3dStructured | Rules::C) && !constant;
-                how.packed = self.lang == Lang::Metal && n == 3 && tight;
+                how.packed = self.lang == Lang::Metal && n > 1 && tight;
                 let size = s.bits().max(8) / 8 * 3;
                 if n == 3 && self.lang == Lang::Wgsl && tight {
                     self.unsupported(format_args!(

@@ -6,7 +6,7 @@ using namespace metal;
 struct GlobalParams_0
 {
     int device* numbers_0;
-    array<array<float4, int(3)>, int(2)> device* pairs_0;
+    array<array<packed_float4, int(3)>, int(2)> device* pairs_0;
     ulong device* deep_0;
 };
 

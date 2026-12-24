@@ -370,10 +370,11 @@ impl Emitter<'_> {
         if self.lang == Lang::Glsl {
             return self.reference_target(to);
         }
+        // Memory that a pointer leads to is only as aligned as the components.
         let packed = match self.m.ty(to) {
-            Type::Vector(_, n) => n == 3,
+            Type::Vector(_, n) => n > 1,
             Type::Array { .. } | Type::RuntimeArray { .. } => {
-                self.wants_packing(to, 0, 16, u32::MAX)
+                self.wants_packing(to, 0, 1, u32::MAX)
             }
             _ => false,
         };

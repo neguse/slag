@@ -48,7 +48,7 @@ float4 read_2(float2 at_2, texture2d<float, access::sample> plain_0, sampler smo
     return plain_0.sample(smooth_0, at_2, level(0.0f)) + plain_0.read(uint2(int2(at_2 * float2(float(width_5), float(height_5)))), uint(int(0)));
 }
 
-[[kernel]] void mix_both(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> base_texture_0 [[texture(0)]], sampler base_sampler_0 [[sampler(0)]], array<texture2d<float, access::sample>, int(3)> layers_texture_0 [[texture(1)]], array<sampler, int(3)> layers_sampler_0 [[sampler(1)]], depth2d<float, access::sample> shadow_texture_0 [[texture(4)]], sampler shadow_sampler_0 [[sampler(4)]], texture2d<float, access::sample> plain_0 [[texture(5)]], sampler smooth_0 [[sampler(5)]], float4 device* colors_0 [[buffer(0)]])
+[[kernel]] void mix_both(uint3 id_0 [[thread_position_in_grid]], texture2d<float, access::sample> base_texture_0 [[texture(0)]], sampler base_sampler_0 [[sampler(0)]], array<texture2d<float, access::sample>, int(3)> layers_texture_0 [[texture(1)]], array<sampler, int(3)> layers_sampler_0 [[sampler(1)]], depth2d<float, access::sample> shadow_texture_0 [[texture(4)]], sampler shadow_sampler_0 [[sampler(4)]], texture2d<float, access::sample> plain_0 [[texture(5)]], sampler smooth_0 [[sampler(5)]], packed_float4 device* colors_0 [[buffer(0)]])
 {
     float2 at_3 = float2(id_0.xy) * float2(0.25f);
     float4 _S2 = read_0(at_3, base_texture_0, base_sampler_0);
