@@ -86,7 +86,8 @@ fn run(target: Target) -> Vec<Vec<u8>> {
     job.entries = Some(front.entries(&request, &mut List::new()).unwrap());
     let made = front.expand(&mut job, &target).unwrap();
     let mut module = job.programs[made].module.take().unwrap();
-    output::describe(&mut module, &job.names, &mut Diags::new());
+    let platform = slag_ir::Platform::new(Lang::Interp);
+    output::describe(&mut module, &platform, &job.names, &mut Diags::new());
     let program = interp::Program::new(&module, &job.names).unwrap();
     let mut host = interp::Host::new();
     // Small numbers, so that every sum of products is exact whatever it is calculated in.
@@ -124,7 +125,9 @@ fn run(target: Target) -> Vec<Vec<u8>> {
 #[test]
 fn loops_give_what_the_instructions_give() {
     let code = |lang| Target::Code(CodeTarget::new(slag_ir::Platform::new(lang)));
-    let by_instructions = run(Target::Interpreter(slag_ir::Rules::Scalar));
+    let by_instructions = run(Target::Interpreter(CodeTarget::interpreter(
+        slag_ir::Rules::Scalar,
+    )));
     assert!(by_instructions[0].iter().any(|b| *b != 0));
     assert!(by_instructions[1][64..164].iter().any(|b| *b != 0));
     for lang in [Lang::Glsl, Lang::Dxil] {

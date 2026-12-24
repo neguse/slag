@@ -16,13 +16,14 @@ mod message;
 mod offer;
 mod output;
 mod path;
+mod stand_in;
 mod told;
 
 use load::{Modules, Reading, Store};
 use message::messages;
 use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, Span, Stop, Text};
 use slag_expand::{Conformance, Entry, Expansion, Export, Program};
-use slag_ir::{Denormals, Lang, Major, Module, Mono, Rules, Stage};
+use slag_ir::{Denormals, Lang, Major, Module, Mono, Stage};
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
@@ -291,7 +292,7 @@ pub enum Status {
 pub struct Runnable {
     pub module: Module<Mono>,
     pub names: Shared<Names>,
-    raw_rules: Rules,
+    memory: interp::Memory,
     sources: Shared<Sources>,
 }
 
@@ -302,17 +303,17 @@ impl Runnable {
         Some(Runnable {
             module,
             names: self.names.clone(),
-            raw_rules: self.raw_rules,
+            memory: self.memory,
             sources: self.sources.clone(),
         })
     }
     /// Gets the program ready to run, any number of times.
     pub fn prepare(&self) -> Result<interp::Program<'_, Mono>, interp::Fault> {
-        interp::Program::with_raw_rules(&self.module, &self.names, self.raw_rules)
+        interp::Program::with_memory(&self.module, &self.names, self.memory)
     }
     /// The same for runs in which a wave has at least so many threads, which cooperative matrices have to know.
     pub fn prepare_for(&self, wave: u32) -> Result<interp::Program<'_, Mono>, interp::Fault> {
-        interp::Program::for_waves(&self.module, &self.names, self.raw_rules, wave)
+        interp::Program::for_waves(&self.module, &self.names, self.memory, wave)
     }
     /// What a run that ended early has to say, with the lines of the source.
     pub fn explain(&self, fault: &interp::Fault) -> List<Message> {
@@ -972,10 +973,12 @@ impl Front {
         };
         let target = match target {
             Target::Code(t) => t,
-            _ => {
+            Target::None | Target::Preprocessed => return Output::empty(Status::Ok),
+            Target::Interpreter(run) => {
                 let mut module = module.clone();
                 let mut found = Diags::new();
-                let reflection = output::describe(&mut module, &job.names, &mut found);
+                let platform = run.platform_to_run();
+                let reflection = output::describe(&mut module, &platform, &job.names, &mut found);
                 // A program that runs here has to run elsewhere too.
                 slag_passes::atomics::check(&module, module.funcs.ids(), &mut found);
                 slag_passes::printed::check(
@@ -1006,10 +1009,7 @@ impl Front {
                 out.program = Some(Runnable {
                     module,
                     names,
-                    raw_rules: match target {
-                        Target::Interpreter(rules) => *rules,
-                        _ => Rules::Scalar,
-                    },
+                    memory: run.memory(),
                     sources: job.sources.clone(),
                 });
                 return out;

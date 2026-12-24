@@ -19,12 +19,26 @@ fn neutral(with: Op, s: Scalar) -> u64 {
     let lowest = s.wrap(1 << (s.bits() - 1));
     match with {
         Op::Mul => scalar::cast(Scalar::U32, s, 1),
+        Op::Max if s == Scalar::Bool => 0,
         Op::Min | Op::Max if s.is_float() => scalar::format(s).inf(with == Op::Max),
         Op::Min if s.is_signed() => s.wrap(!lowest),
         Op::Min | Op::BitAnd => ones,
         Op::Max if s.is_signed() => lowest,
         _ => 0,
     }
+}
+
+/// What an operation over threads does with two values. `bool` has only the logical ones, and there `min` is the same as `and`.
+fn combine(with: Op, s: Scalar) -> Option<scalar::Binary> {
+    if s != Scalar::Bool {
+        return scalar::binary(with, s);
+    }
+    Some(match with {
+        Op::BitAnd | Op::Min | Op::Mul => |_, a, b| a & b,
+        Op::BitOr | Op::Max => |_, a, b| a | b,
+        Op::BitXor => |_, a, b| a ^ b,
+        _ => return None,
+    })
 }
 
 /// Which threads of the wave take part in the operation.
@@ -163,8 +177,7 @@ impl Strand {
                 continue;
             }
             if let Some(Combination { with, part }) = op.combination() {
-                let combine = scalar::binary(with, s);
-                let Some(combine) = combine.filter(|_| s != Scalar::Bool) else {
+                let Some(combine) = combine(with, s) else {
                     return Err(crate::compute::unsupported(
                         i,
                         "a wave operation on this type",

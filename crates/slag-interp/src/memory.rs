@@ -1,7 +1,7 @@
 //! Pointers, and reading and writing what they point to.
 
 use crate::host::{Handle, Host};
-use crate::program::{Kind, Leaf};
+use crate::layout::{Kind, Leaf};
 use crate::regions::param_of;
 use crate::scalar;
 use slag_base::List;
@@ -36,6 +36,8 @@ pub struct Pointer {
     pub index: u32,
     /// How far apart the components of a vector are, when they are not neighbours. That happens in a row of a matrix stored by columns.
     pub step: u32,
+    /// The number of the layout that holds inside of the buffer or parameter. The program has the list.
+    pub layout: u8,
     pub offset: u64,
 }
 
@@ -43,6 +45,7 @@ pub const NULL: Pointer = Pointer {
     tag: Tag::Null,
     index: 0,
     step: 0,
+    layout: 0,
     offset: 0,
 };
 
@@ -52,14 +55,21 @@ impl Pointer {
             tag,
             index,
             step: 0,
+            layout: 0,
             offset,
         }
+    }
+    pub fn laid_out(self, layout: u8) -> Pointer {
+        Pointer { layout, ..self }
     }
     pub fn device(address: u64) -> Pointer {
         Pointer::new(Tag::Device, 0, address)
     }
     pub fn words(self) -> [u64; 2] {
-        let base = self.index as u64 | (self.tag as u64) << 28 | (self.step as u64) << 32;
+        let base = self.index as u64
+            | (self.tag as u64) << 28
+            | (self.step as u64) << 32
+            | (self.layout as u64) << 60;
         [base, self.offset]
     }
     pub fn from_words(base: u64, offset: u64) -> Pointer {
@@ -75,7 +85,8 @@ impl Pointer {
         Pointer {
             tag,
             index: base as u32 & 0xfff_ffff,
-            step: (base >> 32) as u32,
+            step: (base >> 32) as u32 & 0xfff_ffff,
+            layout: (base >> 60) as u8,
             offset,
         }
     }

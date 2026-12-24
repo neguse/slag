@@ -135,7 +135,7 @@ pub fn run_as<P: Expanded>(
 ) -> Result<Out, Fault> {
     let mut names = Names::new();
     let module = parse_ok::<P>(ir, &mut names);
-    let program = Program::for_waves(&module, &names, Rules::Scalar, options.wave)?;
+    let program = Program::for_waves(&module, &names, Memory::default(), options.wave)?;
     let entry = program.entry("main").expect("an entry point 'main'");
     let (mut host, handles) = set_up(&program, binds);
     let mut meter = Meter::unlimited();

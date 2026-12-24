@@ -276,7 +276,7 @@ impl Lab {
             .collect())
     }
 
-    /// Runs a shader in the interpreter of `slagc`.
+    /// Runs a shader in the interpreter of `slagc`, which stands for the first target of the test that it can stand for.
     fn interpret_kernel(
         &self,
         test: &Test,
@@ -296,6 +296,10 @@ impl Lab {
         fs::write(&file, job::print(options, inputs)?)?;
         let mut args = kernel_args(test, options, target, &[]);
         args.extend(["-run".to_string(), file]);
+        // The bytes of a buffer and the code that a function chooses depend on it.
+        if let Some(format) = format_of(target) {
+            args.extend(["-target".to_string(), format.to_string()]);
+        }
         let run = self.subject.slangc(args)?;
         let judgement = match run.output.exit {
             Exit::Code(0) => job::parse_outputs(&run.output.stdout_text()),
@@ -405,6 +409,18 @@ pub fn entry_args(
     }
     args.extend(options.compiler.iter().cloned());
     args
+}
+
+/// The code that the harness runs for one of its targets on a device.
+fn format_of(target: &str) -> Option<&'static str> {
+    Some(match target {
+        "vk" => "spirv",
+        "glsl" => "glsl",
+        "dx11" | "dx12" => "hlsl",
+        "metal" => "metal",
+        "wgpu" => "wgsl",
+        _ => return None,
+    })
 }
 
 pub fn conformance_args(conformances: &[Conformance]) -> Vec<String> {

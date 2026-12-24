@@ -44,7 +44,19 @@ impl Expansion {
             self.stage.map(Need::of_stage).unwrap_or_default()
         } else {
             self.uses_target = true;
-            self.program.target.has.clone()
+            let is_library = |t| match w.terms.get(t) {
+                Term::Ref { sym, .. } => w.comes_with_compiler(sym),
+                _ => false,
+            };
+            let target = &self.program.target;
+            match &target.stands_for {
+                Some(has)
+                    if !self.owner.is_some_and(is_library) && has.best_case(&caps).is_some() =>
+                {
+                    has.clone()
+                }
+                _ => target.has.clone(),
+            }
         };
         match has.best_case(&caps) {
             Some(i) => caps[i].map_or(Cap::DEFAULT, |c| c.0 as i64),

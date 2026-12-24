@@ -76,9 +76,7 @@ OVER_THREADS(WavePrefixMax, "wave.prefix_max", NUMBER)
         { \
         case hlsl: \
             return IN_SET(expr, WaveActiveBallot(true)); \
-        case cuda: \
-        case glsl: \
-        case spirv: \
+        default: \
             return __##NAME(expr); \
         } \
     }

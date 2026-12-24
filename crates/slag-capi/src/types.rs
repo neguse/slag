@@ -430,6 +430,8 @@ records! {
         sampler_heap_stride: u32,
         /// The descriptors of images and buffers are as far apart as the larger ones of both are large. Then `resource_heap_stride` has to be 0.
         has_unified_heap_stride: slag_bool,
+        /// With `SLAG_INTERPRETER`, the format whose results the run has to give. `slag_run` then takes the cases of `__target_switch` for it, and buffers lie by its rules. Without it they are those of a CPU.
+        stands_for: slag_format,
     }
     /// One program, and what the host wants to have of it.
     slag_request {

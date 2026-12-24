@@ -5,8 +5,9 @@
 //! The stack of open constructs is data and not recursion, so deep nesting cannot overflow the stack of the host, and a strand can stop at a barrier and go on later.
 
 use crate::host::Host;
+use crate::layout::Leaf;
 use crate::memory::{Pointer, Slots, Tag, slot_index};
-use crate::program::{FuncInfo, Leaf, Program, undefined};
+use crate::program::{FuncInfo, Program, undefined};
 use crate::regions::{Bytes, Regions, on_stack};
 use crate::{Event, Fault, Options, Report, internal, limit};
 use slag_base::{List, Loc, Meter, Text};

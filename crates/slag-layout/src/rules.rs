@@ -303,11 +303,14 @@ impl RuleSet {
         };
         RuleSet::new(rules, Resources::Khronos, family)
     }
+    const fn cpu(rules: Rules) -> RuleSet {
+        RuleSet::new(rules, Resources::Cpu, Family::Cpu)
+    }
     /// Members of a Metal argument buffer, in bytes.
     pub const ARGUMENT_BYTES: RuleSet =
         RuleSet::new(Rules::Metal, Resources::MetalBytes, Family::Metal);
     /// The bits of a value inside of one of an interface, for hosts that write them.
-    pub const INSIDE: RuleSet = RuleSet::new(Rules::Scalar, Resources::Cpu, Family::Cpu);
+    pub const INSIDE: RuleSet = RuleSet::cpu(Rules::Scalar);
     /// The rules for the bytes, for whoever stores the type.
     pub fn rules(self) -> Rules {
         match self.values {
@@ -328,19 +331,22 @@ impl Family {
             Lang::Interp => Family::Cpu,
         }
     }
-    /// The rules that the type of a buffer names itself. Only Vulkan can follow them, and there nothing overrides them.
+    /// The rules that the type of a buffer names itself. Only Vulkan and the interpreter can follow them, and there nothing overrides them.
     fn written(self, rules: Rules) -> Option<RuleSet> {
-        let can_choose = matches!(self, Family::Khronos | Family::KhronosC);
-        (can_choose && rules != Rules::Target).then(|| RuleSet::khronos(rules))
+        match self {
+            _ if rules == Rules::Target => None,
+            Family::Khronos | Family::KhronosC => Some(RuleSet::khronos(rules)),
+            Family::Cpu => Some(RuleSet::cpu(rules)),
+            _ => None,
+        }
     }
     /// The rules of families in which every buffer is alike.
     fn plain(self) -> Option<RuleSet> {
         Some(match self {
             Family::KhronosC => RuleSet::khronos(Rules::C),
-            Family::Cpu => RuleSet::new(Rules::C, Resources::Cpu, Family::Cpu),
             Family::Metal => RuleSet::new(Rules::Metal, Resources::Metal, Family::Metal),
             Family::D3d => RuleSet::new(Rules::D3dConstant, Resources::D3d, Family::D3d),
-            Family::Khronos | Family::Wgsl => return None,
+            Family::Khronos | Family::Wgsl | Family::Cpu => return None,
         })
     }
     /// Inside a constant buffer. `written` are the rules that its type names.
@@ -348,10 +354,12 @@ impl Family {
         if let Some(r) = self.written(written).or(self.plain()) {
             return r;
         }
-        if self == Family::Wgsl {
-            return RuleSet::new(Rules::Std140, Resources::Wgsl, Family::Wgsl);
+        let named = options.platform.constant_rules;
+        match self {
+            Family::Wgsl => RuleSet::new(Rules::Std140, Resources::Wgsl, Family::Wgsl),
+            Family::Cpu => RuleSet::cpu(named.unwrap_or(Rules::C)),
+            _ => RuleSet::khronos(named.unwrap_or(Rules::Std140)),
         }
-        RuleSet::khronos(options.platform.constant_rules.unwrap_or(Rules::Std140))
     }
     pub fn block(self, options: &Options) -> RuleSet {
         match self {
@@ -378,7 +386,9 @@ impl Family {
             Family::D3d => RuleSet::new(Rules::D3dStructured, Resources::D3d, Family::D3d),
             // Packed vectors with one-byte `bool` are what a C compiler makes of the same struct.
             Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
-            Family::KhronosC | Family::Cpu => self.constant(Rules::Target, options),
+            Family::KhronosC => self.constant(Rules::Target, options),
+            // The interpreter has the rules of the target that it stands for.
+            Family::Cpu => RuleSet::cpu(options.platform.storage_rules.unwrap_or(Rules::C)),
         }
     }
     /// What a pointer points to. Its rules do not depend on where the pointer is stored.
@@ -388,7 +398,11 @@ impl Family {
     pub fn pointee(self, options: &Options) -> RuleSet {
         match self {
             Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
-            Family::Cpu => RuleSet::new(Rules::C, Resources::Cpu, Family::Cpu),
+            // Only Vulkan has other rules there, which are those of no other memory.
+            Family::Cpu => RuleSet::cpu(match options.platform.storage_rules {
+                None | Some(Rules::C) => Rules::C,
+                _ => Rules::Scalar,
+            }),
             Family::Khronos if options.platform.storage_rules == Some(Rules::C) => {
                 RuleSet::khronos(Rules::C)
             }

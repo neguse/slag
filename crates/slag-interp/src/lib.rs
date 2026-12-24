@@ -21,6 +21,7 @@ mod compute;
 mod coop;
 mod exposed;
 mod host;
+mod layout;
 mod machine;
 pub mod math;
 mod matrix;
@@ -41,6 +42,7 @@ mod wave;
 
 pub use blocks::{has_blocks, translate};
 pub use host::{Buffer, Handle, Host};
+pub use layout::Memory;
 pub use program::Program;
 pub use run::{Batch, Shaded, Varying, dispatch, draw};
 pub use scene::{Geometry, Instance, Primitives, Scene, Transform};

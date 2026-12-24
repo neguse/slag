@@ -4,7 +4,7 @@ use crate::{Profile, Request};
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{dxil, spirv, text};
-use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
+use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Target as Fit};
 use slag_layout::reflect::Reflection;
 use slag_passes::{Calls, Wishes};
 
@@ -15,8 +15,9 @@ pub enum Target {
     None,
     /// The tokens of each file of the request after preprocessing, as a text. With it, nothing else is done with the program.
     Preprocessed,
-    /// The form that the interpreter runs. The rules are those for types in raw buffers: [`Rules::Std430`], or [`Rules::Scalar`].
-    Interpreter(Rules),
+    /// The form that the interpreter runs: as itself, which [`CodeTarget::interpreter`] gives, or as if it were another target.
+    /// Then the program takes the way that it has for this target, and its buffers lie by the rules of the target.
+    Interpreter(CodeTarget),
     /// Code in the language of a platform.
     Code(CodeTarget),
 }
@@ -180,10 +181,14 @@ impl Output {
 }
 
 /// Says where the interpreter finds the parameters.
-pub(crate) fn describe(module: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Reflection {
-    let platform = Platform::new(Lang::Interp);
+pub(crate) fn describe(
+    module: &mut Module<Mono>,
+    platform: &Platform,
+    names: &Names,
+    diags: &mut Diags,
+) -> Reflection {
     slag_passes::blocks::replace(module, platform.lang, diags);
-    let layouts = slag_layout::assign(module, &platform, names, diags);
+    let layouts = slag_layout::assign(module, platform, names, diags);
     Reflection::new(module, layouts, names)
 }
 

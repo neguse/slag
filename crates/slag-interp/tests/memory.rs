@@ -380,7 +380,13 @@ entry compute \"main\" main threads 1 1 1";
     let mut names = slag_base::Names::new();
     let module = slag_ir::parse_ok::<Mono>(ir, &mut names);
     let written = |rules| -> Vec<u32> {
-        let program = Program::with_raw_rules(&module, &names, rules).unwrap();
+        let program = {
+            let memory = Memory {
+                raw: rules,
+                ..Memory::default()
+            };
+            Program::with_memory(&module, &names, memory).unwrap()
+        };
         let mut host = Host::new();
         let buffer = host.add_buffer(&[0; 76]);
         host.bind(program.param("out").unwrap(), 0, buffer);

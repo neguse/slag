@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 slag-base = { path = "../slag-base" }
 slag-ir = { path = "../slag-ir" }
+slag-layout = { path = "../slag-layout" }
 
 [lints]
 workspace = true

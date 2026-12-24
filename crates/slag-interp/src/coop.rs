@@ -5,9 +5,10 @@
 //! What is added to memory is added number by number, so nothing is lost between threads that add to the same place.
 
 use crate::compute::{each, unsupported};
+use crate::layout::{Kind, Leaf};
 use crate::machine::{Code, Strand, World};
 use crate::memory::{Pointer, Tag};
-use crate::program::{Kind, Leaf, Program};
+use crate::program::Program;
 use crate::{Fault, scalar};
 use slag_base::{List, Loc};
 use slag_ir::coop::{mul, outer};

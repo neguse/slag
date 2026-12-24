@@ -124,12 +124,17 @@ impl Target {
                     false => Rule::Open,
                 },
                 platform: t.layout.platform,
+                stands_for: None,
             },
             // The interpreter runs what is written for any target, except where the program itself chooses.
             _ => Offer {
                 has: Need::of_lang(Lang::Interp),
                 rule: Rule::Any,
                 platform: Platform::new(Lang::Interp),
+                stands_for: match self {
+                    Target::Interpreter(t) => t.stands_for(),
+                    _ => None,
+                },
             },
         }
     }

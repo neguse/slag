@@ -2,9 +2,10 @@
 
 use crate::compute::{each, unsupported};
 use crate::host::Handle;
+use crate::layout::{Kind, Leaf};
 use crate::machine::{Code, Strand, World};
 use crate::memory::{self, NULL, Pointer, Tag, leaf_offset, slot_index};
-use crate::program::{Kind, Leaf, Program};
+use crate::program::Program;
 use crate::regions;
 use crate::{Event, Fault, limit};
 use slag_base::{List, Loc, Span};
@@ -21,14 +22,15 @@ impl<P: Expanded> Program<'_, P> {
             Some(by) if p.offset.checked_add(by).is_some() => p.moved(by),
             _ => NULL,
         };
+        let layout = self.numbered(self.layout_at(p));
         match t {
             Type::Struct(s) => {
-                let place = self.own.fields[s][index as usize];
+                let place = layout.fields[s][index as usize];
                 p.moved(if slots { place.slot } else { place.offset })
             }
             Type::Array { len, .. } if index >= len as u64 => NULL,
             Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                let info = self.own.types[elem];
+                let info = layout.types[elem];
                 far(match slots {
                     true => info.slots,
                     false => info.distance(stride),
@@ -37,7 +39,7 @@ impl<P: Expanded> Program<'_, P> {
             Type::Vector(_, n) if index >= n as u64 => NULL,
             Type::Vector(s, _) => far(match p.step {
                 _ if slots => 1,
-                0 => s.bits().div_ceil(8) as u64,
+                0 => layout.size_of(s),
                 step => step as u64,
             }),
             Type::CoopVec { len, .. } if index >= len as u64 => NULL,
@@ -45,7 +47,7 @@ impl<P: Expanded> Program<'_, P> {
             Type::CoopMat { .. } if index >= self.room_of(t) => NULL,
             Type::CoopVec { scalar, .. } | Type::CoopMat { scalar, .. } => far(match slots {
                 true => 1,
-                false => self.own.size_of(scalar),
+                false => layout.size_of(scalar),
             }),
             Type::Matrix { rows, .. } if index >= rows as u64 => NULL,
             Type::Matrix {
@@ -54,13 +56,13 @@ impl<P: Expanded> Program<'_, P> {
                 cols,
                 major,
             } => {
-                let size = scalar.bits().div_ceil(8) as u64;
+                let line = layout.line_of(scalar, rows, cols, major);
                 match major {
                     _ if slots => far(cols as u64),
-                    Major::Row => far(cols as u64 * size),
+                    Major::Row => far(line),
                     Major::Column => Pointer {
-                        step: (rows as u64 * size) as u32,
-                        ..far(size)
+                        step: line as u32,
+                        ..far(layout.size_of(scalar))
                     },
                 }
             }
@@ -276,19 +278,16 @@ impl Strand {
         };
         let pointed = pointee.map_or(Type::Void, |t| c.program.module.types.get(t));
         let leaves = pointee.map_or(&[][..], |t| c.program.leaves(t));
-        let (start, stride) = match first {
-            Type::StructuredBuffer { elem, rules, .. } => match c.program.open_array(first) {
-                Some(array) => array,
-                None => (0, c.program.element_stride(elem, rules)),
-            },
-            _ => (0, 1),
-        };
-        let made = result.map_or(&[][..], |t| c.program.leaves(t));
+        let at = |p: Pointer| c.program.leaves_at(p, pointee, leaves);
+        let (start, stride) = c.program.elements_of(first);
+        // A pointer into a buffer has to know by which rules things lie there.
+        let inside = c.program.inside(first);
+        let into = |h: u64, by: u64| Pointer::new(Tag::Buffer, h as u32, by).laid_out(inside);
         let moves = c.info.moves[id];
         match i.op {
             Op::Load if moves => each!(self, t, {
                 let p = self.pointer(a, t);
-                let problem = self.read_into(w, p, leaves, t, out);
+                let problem = self.read_into(w, p, at(p), t, out);
                 self.moved[t] |= problem != Some(Event::Undefined);
                 if let Some(e) = problem.filter(|&e| e != Event::Undefined) {
                     w.event(e, i.loc);
@@ -296,7 +295,7 @@ impl Strand {
             }),
             Op::Load => each!(self, t, {
                 let p = self.pointer(a, t);
-                self.load_into(w, p, leaves, t, i.loc, out);
+                self.load_into(w, p, at(p), t, i.loc, out);
             }),
             Op::Store => each!(self, t, {
                 let p = self.pointer(a, t);
@@ -305,7 +304,7 @@ impl Strand {
                 {
                     return Err(unsupported(i, "an array without a length in this memory"));
                 }
-                self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
+                self.store(w, p, at(p), t, i.loc, |s, k| Some(s.get(b + k, t)));
                 if moves && !core::mem::take(&mut self.moved[t]) {
                     self.leave_undefined(w, p, leaves, t, i.loc, |_| true);
                 }
@@ -314,7 +313,7 @@ impl Strand {
                 let mask: List<usize> = Swizzle(i.data).iter().map(|c| c as usize).collect();
                 each!(self, t, {
                     let p = self.pointer(a, t);
-                    self.store(w, p, leaves, t, i.loc, |s, k| {
+                    self.store(w, p, at(p), t, i.loc, |s, k| {
                         let from = mask.iter().position(|&c| c == k)?;
                         Some(s.get(b + from, t))
                     });
@@ -383,29 +382,30 @@ impl Strand {
                 });
             }
             Op::PtrOffset => {
-                let size = pointee.map_or(1, |t| c.program.own.types[t].step());
                 each!(self, t, {
-                    let by = self.get(b, t).wrapping_mul(size);
-                    let p = self.pointer(a, t).moved(by);
+                    let p = self.pointer(a, t);
+                    let layout = c.program.numbered(c.program.layout_at(p));
+                    let size = pointee.map_or(1, |t| layout.types[t].step);
+                    let p = p.moved(self.get(b, t).wrapping_mul(size));
                     self.set_pointer(out, t, p);
                 });
             }
 
             Op::ConstPtr => each!(self, t, {
-                let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, 0);
+                let p = into(self.get(a, t), 0);
                 self.set_pointer(out, t, p);
             }),
             Op::BytePtr => each!(self, t, {
-                let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                let p = into(self.get(a, t), self.get(b, t));
                 self.set_pointer(out, t, p);
             }),
             Op::BufPtr => each!(self, t, {
                 let (h, index) = (self.get(a, t), self.get(b, t));
                 let p = match w.host.buffer(Handle(h)) {
                     // Kept as it is, so that the access can say that nothing is bound.
-                    None => Pointer::new(Tag::Buffer, h as u32, 0),
+                    None => into(h, 0),
                     Some(_) if index >= w.count(Handle(h), 0, stride) => NULL,
-                    Some(_) => Pointer::new(Tag::Buffer, h as u32, index * stride),
+                    Some(_) => into(h, index * stride),
                 };
                 self.set_pointer(out, t, p);
             }),
@@ -424,7 +424,7 @@ impl Strand {
             }),
             Op::BufAppend => {
                 let leaves = match first {
-                    Type::StructuredBuffer { elem, .. } => c.program.leaves(elem),
+                    Type::StructuredBuffer { elem, .. } => c.program.numbered(inside).leaves(elem),
                     _ => &[],
                 };
                 each!(self, t, {
@@ -433,14 +433,15 @@ impl Strand {
                     }
                     let h = self.get(a, t);
                     let (old, _) = self.move_counter(w, h, 1, t, i.loc);
-                    let p = Pointer::new(Tag::Buffer, h as u32, old as u64 * stride);
+                    let p = into(h, old as u64 * stride);
                     self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
                 });
             }
             Op::BufConsume => each!(self, t, {
                 let h = self.get(a, t);
                 let (_, new) = self.move_counter(w, h, u32::MAX, t, i.loc);
-                let p = Pointer::new(Tag::Buffer, h as u32, new as u64 * stride);
+                let p = into(h, new as u64 * stride);
+                let made = result.map_or(&[][..], |t| c.program.numbered(inside).leaves(t));
                 self.load_into(w, p, made, t, i.loc, out);
             }),
             Op::ByteLoad => {

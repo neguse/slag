@@ -8,6 +8,7 @@ use slag_base::{List, Map, Meter, Text, text};
 use slag_interp::{self as interp, Buffer, Handle, Host, Image, Sampler, Scene};
 use slag_ir::{EntryId, EntryParam, Format, GlobalId, GlobalKind, Scalar, TexShape, Type, TypeId};
 use slag_layout::reflect::Reflection;
+use slag_layout::rules::Style;
 use slag_layout::{LayoutId, Shape, Var, VarLayout};
 
 /// The bytes of a value of an interface before those of the value inside. The second half has the number of the type.
@@ -395,7 +396,8 @@ impl<'a> Inputs<'a> {
         let (Some(size), Some(buffer)) = (t.size().finite(), self.host.buffer_mut(handle)) else {
             return Ok(None);
         };
-        let stride = size.checked_next_multiple_of(t.align as u64);
+        let align = Style::of(t.rules).array_align.max(1) as u64;
+        let stride = size.checked_next_multiple_of(align.max(t.align as u64));
         let offset = stride.and_then(|n| n.checked_mul(i));
         let end = offset.and_then(|at| at.checked_add(stride?));
         extend(&mut buffer.bytes, end)?;

@@ -548,6 +548,8 @@ struct slag_target_desc {
 	uint32_t sampler_heap_stride;
 	/* The descriptors of images and buffers are as far apart as the larger ones of both are large. Then 'resource_heap_stride' has to be 0. */
 	slag_bool has_unified_heap_stride;
+	/* With 'SLAG_INTERPRETER', the format whose results the run has to give. 'slag_run' then takes the cases of '__target_switch' for it, and buffers lie by its rules. Without it they are those of a CPU. */
+	slag_format stands_for;
 };
 
 /* One program, and what the host wants to have of it. */

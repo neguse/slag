@@ -6,9 +6,9 @@
 //! The language wants all threads of a matrix to run these instructions together. If some are missing, their numbers are what they were before.
 
 use crate::compute::{each, unsupported};
+use crate::layout::{Kind, Leaf};
 use crate::machine::{Code, Strand, World};
 use crate::memory::{Pointer, Tag};
-use crate::program::{Kind, Leaf};
 use crate::{Event, Fault, limit, scalar};
 use slag_base::{List, Loc, Span, text};
 use slag_ir::*;
@@ -351,23 +351,25 @@ impl Strand {
     ) -> Result<Elements, Fault> {
         let slot = self.slot(c, place);
         let of = c.program.type_of(c.body, place);
-        let buffer = |at| Pointer::new(Tag::Buffer, self.get(slot, t) as u32, at);
-        let own = |t: TypeId| c.program.own.types[t].step();
+        let inside = c.program.inside(of);
+        // Without the padding that a layout puts behind an element.
+        let own = |t: TypeId| c.program.own.types[t].step;
+        let buffer = |at| Pointer::new(Tag::Buffer, self.get(slot, t) as u32, at).laid_out(inside);
         let (start, step, size) = match of {
-            Type::StructuredBuffer { elem, rules, .. } => {
-                let array = c.program.open_array(of);
-                let array = array.unwrap_or_else(|| (0, c.program.element_stride(elem, rules)));
-                (buffer(array.0), array.1, own(elem))
+            Type::StructuredBuffer { elem, .. } => {
+                let (start, step) = c.program.elements_of(of);
+                (buffer(start), step, own(elem))
             }
             Type::ByteBuffer { .. } => (buffer(0), size, size),
             Type::Ptr { to, .. } => {
+                let p = self.pointer(slot, t);
+                let types = &c.program.numbered(c.program.layout_at(p)).types;
                 let (step, size) = match c.program.module.types.get(to) {
                     Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                        (c.program.own.types[elem].distance(stride), own(elem))
+                        (types[elem].distance(stride), own(elem))
                     }
-                    _ => (own(to), own(to)),
+                    _ => (types[to].step, own(to)),
                 };
-                let p = self.pointer(slot, t);
                 // A variable whose address goes to such an instruction lies in bytes.
                 if matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table) {
                     return Err(unsupported(i, "a cooperative matrix in this memory"));

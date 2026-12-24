@@ -583,6 +583,9 @@ pub struct Offer {
     pub has: Need,
     pub rule: Rule,
     pub platform: crate::Platform,
+    /// What the target has for which the interpreter runs the program.
+    /// The code of the user then takes the cases for it, while the library keeps those that the interpreter can run.
+    pub stands_for: Option<Need>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

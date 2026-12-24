@@ -317,10 +317,25 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
     let lang = match t.format {
         SLAG_CHECK_ONLY => return Ok(Target::None),
         SLAG_PREPROCESSED => return Ok(Target::Preprocessed),
+        SLAG_INTERPRETER if t.stands_for != SLAG_CHECK_ONLY => {
+            if language(t.stands_for).is_none() {
+                return unknown(&format!("{name}.stands_for"), t.stands_for.0);
+            }
+            let other = slag_target_desc {
+                format: t.stands_for,
+                stands_for: SLAG_CHECK_ONLY,
+                ..*t
+            };
+            return Ok(match unsafe { target(&other, name) }? {
+                Target::Code(t) => Target::Interpreter(t),
+                other => other,
+            });
+        }
         SLAG_INTERPRETER => {
+            let own = |raw| Ok(Target::Interpreter(CodeTarget::interpreter(raw)));
             return match storage {
-                None => Ok(Target::Interpreter(Rules::Scalar)),
-                Some(r @ (Rules::Scalar | Rules::Std430)) => Ok(Target::Interpreter(r)),
+                None => own(Rules::Scalar),
+                Some(r @ (Rules::Scalar | Rules::Std430)) => own(r),
                 Some(_) => wrong(format!(
                     "{name}.storage_rules has to be scalar or std430 for the interpreter"
                 )),

@@ -29,7 +29,9 @@ pub fn request_to_run(file: &str) -> Request {
         stage: Some(slag::ir::Stage::Compute),
         arguments: List::new(),
     });
-    r.targets = List::from([Target::Interpreter(Rules::Scalar)]);
+    r.targets = List::from([Target::Interpreter(slag::CodeTarget::interpreter(
+        Rules::Scalar,
+    ))]);
     r
 }
 

@@ -8,7 +8,9 @@ use crate::outputs;
 use crate::target::TargetArgs;
 use slag::base::{List, Text};
 use slag::ir::{Denormal, Lang, Major, Stage};
-use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target};
+use slag::{
+    CodeTarget, ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target,
+};
 
 /// What to do after the program has been compiled.
 #[derive(Clone, Debug, PartialEq)]
@@ -628,7 +630,12 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         out.targets = vec![TargetArgs::default()];
     }
     if matches!(out.action, Action::RunMain | Action::RunJob(_)) {
-        out.request.targets = List::from([Target::Interpreter(common.raw_rules())]);
+        // A target on the command line is the one for which the program runs.
+        let t = out.targets.iter().find(|t| t.lang.is_some());
+        out.request.targets = List::from([Target::Interpreter(match t {
+            Some(t) => t.target(false),
+            None => CodeTarget::interpreter(common.raw_rules()),
+        })]);
     }
     out.request.entries = entries;
     Ok(out)

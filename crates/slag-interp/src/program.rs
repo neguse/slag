@@ -1,172 +1,13 @@
 //! What is known about a module before it runs: sizes of types, places of values, and constants.
 
 use crate::exposed::Exposed;
+use crate::layout::{Kind, Layout, Leaf, Memory, Together, elements_of};
 use crate::memory::{Pointer, Tag};
 use crate::moves;
-use crate::rays;
 use crate::regions::{self, Bytes};
-use crate::tensor;
-use crate::wave::MAX_WAVE;
 use crate::{Fault, MAX_SLOTS, Options, internal};
 use slag_base::{Diag, Id, List, Map, Names, Span, Table, text};
 use slag_ir::*;
-
-/// How large a type is, as a value and in memory that the host sees.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct TypeInfo {
-    /// Components of a value. A pointer has two.
-    pub slots: u64,
-    pub size: u64,
-    pub align: u64,
-    /// Whether it is a resource or an array of resources.
-    pub handles: bool,
-}
-
-impl TypeInfo {
-    /// The bytes from one value of this type to the next in a buffer. The size of a struct with a layout may end before that.
-    pub fn step(&self) -> u64 {
-        round_up(self.size, self.align)
-    }
-    /// The bytes from one element of this type to the next in an array with this stride. Without a stride it is 0.
-    ///
-    /// The stride of an array of resources counts the handles of the target, which have another size than those here.
-    pub fn distance(&self, stride: u32) -> u64 {
-        match stride {
-            s if s > 0 && !self.handles => s as u64,
-            _ => round_up(self.size, self.align),
-        }
-    }
-}
-
-/// The fewest threads that a wave and a group can have. They share a cooperative matrix, so a thread needs the more room the fewer they are.
-#[derive(Clone, Copy, Debug)]
-struct Together {
-    wave: u64,
-    group: u64,
-}
-
-impl Together {
-    fn find<P: Expanded>(m: &Module<P>, wave: u32) -> Together {
-        let mut least: Option<Together> = None;
-        for (_, e) in m.entries.iter().filter(|(_, e)| e.stage == Stage::Compute) {
-            let threads = e.threads.map(|t| u64::from(t.known().unwrap_or(1)));
-            let group = threads.iter().fold(1, |n: u64, &t| n.saturating_mul(t));
-            let wave = match e.setup.lanes {
-                0 => wave.clamp(1, MAX_WAVE),
-                n => n,
-            };
-            let own = Together {
-                wave: group.min(wave.into()),
-                group,
-            };
-            let least = least.get_or_insert(own);
-            least.wave = least.wave.min(own.wave);
-            least.group = least.group.min(own.group);
-        }
-        least.unwrap_or(Together { wave: 1, group: 1 })
-    }
-    fn of(self, scope: Scope) -> u64 {
-        match scope {
-            Scope::Subgroup => self.wave,
-            Scope::Workgroup => self.group,
-            _ => 1,
-        }
-        .max(1)
-    }
-}
-
-/// How types lie in one kind of memory.
-#[derive(Clone, Copy)]
-struct Style {
-    wide_bool: bool,
-    /// Whether vectors are aligned to more than their components.
-    aligned_vectors: bool,
-    /// Whether a struct fills the bytes up to its alignment.
-    pads_structs: bool,
-}
-
-impl Style {
-    /// Everything that the host shares with the program, except raw buffers.
-    const C: Style = Style {
-        wide_bool: false,
-        aligned_vectors: false,
-        pads_structs: true,
-    };
-    /// Raw buffers, where a `bool` is a whole word on every target.
-    fn of_raw(rules: Rules) -> Style {
-        let is_std430 = rules == Rules::Std430;
-        Style {
-            wide_bool: true,
-            aligned_vectors: is_std430,
-            pads_structs: is_std430,
-        }
-    }
-    fn size_of(&self, s: Scalar) -> u64 {
-        match s {
-            Scalar::Bool if self.wide_bool => 4,
-            s => s.bits().div_ceil(8) as u64,
-        }
-    }
-    /// The alignment of a vector with this many bytes and components of this size, or of such a line of a matrix.
-    fn align_of(&self, bytes: u64, component: u64) -> u64 {
-        match self.aligned_vectors {
-            true => bytes.next_power_of_two(),
-            false => component,
-        }
-    }
-}
-
-/// How many rows or columns a matrix stores whole, and how many components each of them has.
-fn lines_of(rows: u8, cols: u8, major: Major) -> (u64, u64) {
-    match major {
-        Major::Row => (rows as u64, cols as u64),
-        Major::Column => (cols as u64, rows as u64),
-    }
-}
-
-/// The places of all types and fields in one style.
-pub(crate) struct Layout {
-    style: Style,
-    pub types: Table<TypeId, TypeInfo>,
-    pub fields: Table<StructId, List<Place>>,
-}
-
-impl Layout {
-    /// The bytes of a number.
-    pub fn size_of(&self, s: Scalar) -> u64 {
-        self.style.size_of(s)
-    }
-}
-
-/// Where a field starts.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Place {
-    pub slot: u64,
-    pub offset: u64,
-}
-
-/// What one component of a value is, and where it lies in memory that the host sees.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Leaf {
-    pub kind: Kind,
-    pub offset: u64,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind {
-    Scalar(Scalar),
-    /// A `bool` that takes up a whole word.
-    WideBool,
-    /// A resource, or any other value that is a single number.
-    Handle,
-    /// The first half of a pointer. Memory holds only the second half, an address.
-    PointerBase,
-    PointerOffset,
-    /// A number of a query. A query without a ray is a value too, so nothing has to be written before it is read.
-    Query,
-    /// The address of the first element, which is the value of an array without a length. Memory has the elements in this place.
-    Elements,
-}
 
 #[derive(Clone, Debug, Default)]
 pub struct FuncInfo {
@@ -187,12 +28,14 @@ pub struct FuncInfo {
 pub struct Program<'a, P: Expanded> {
     pub(crate) module: &'a Module<P>,
     pub(crate) names: &'a Names,
+    /// How types lie in the memory of the program itself.
     pub(crate) own: Layout,
+    memory: Memory,
+    /// How they lie where other rules hold. Pointers count these from 1, and 0 stands for the memory of the program itself.
+    others: List<Layout>,
+    /// The number for what is behind an address.
+    behind: u8,
     pub(crate) funcs: Table<FuncId, FuncInfo>,
-    /// The components of types that are read, written or left undefined.
-    pub(crate) leaves: Map<TypeId, List<Leaf>>,
-    /// The same for what is read from raw buffers and written there.
-    raw_leaves: Map<TypeId, List<Leaf>>,
     /// The first slot of each constant that is an operand, and the components of all of them.
     pub(crate) const_slots: Table<ConstId, u32>,
     pub(crate) const_data: List<u64>,
@@ -246,173 +89,24 @@ pub fn undefined(kind: Kind) -> u64 {
     }
 }
 
-/// What an array without a length consists of.
-fn elements_of(t: Type) -> Option<TypeId> {
-    match t {
-        Type::RuntimeArray { elem, .. } => Some(elem),
-        _ => None,
-    }
-}
-
-/// The layout of one type, unless the type states its own. `None` while a part of it is not known yet.
-fn type_info(
-    t: Type,
-    style: Style,
-    together: Together,
-    structs: &Structs,
-    types: &Table<TypeId, Option<TypeInfo>>,
-    fields: &mut Table<StructId, List<Place>>,
-) -> Option<TypeInfo> {
-    let info = |slots: u64, size: u64, align: u64| {
-        Some(TypeInfo {
-            slots,
-            size,
-            align,
-            handles: false,
-        })
-    };
-    let handle = |size: u64| {
-        Some(TypeInfo {
-            slots: 1,
-            size,
-            align: 8,
-            handles: true,
-        })
-    };
-    match t {
-        Type::Void => info(0, 0, 1),
-        Type::CoopMat {
-            scalar,
-            rows,
-            cols,
-            scope,
-            ..
-        } => {
-            let slots = (rows as u64 * cols as u64).div_ceil(together.of(scope));
-            let component = style.size_of(scalar);
-            info(slots, slots.saturating_mul(component), component)
-        }
-        Type::TensorLayout { .. } | Type::TensorView { .. } => {
-            let slots = tensor::slots_of(t)?;
-            info(slots, slots * 8, 8)
-        }
-        Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => {
-            let component = style.size_of(t.scalar()?);
-            let (lines, width) = match t {
-                Type::Matrix {
-                    rows, cols, major, ..
-                } => lines_of(rows, cols, major),
-                t => (1, t.width()? as u64),
-            };
-            let line = width * component;
-            let align = style.align_of(line, component);
-            let size = match t {
-                Type::Matrix { .. } => lines * round_up(line, align),
-                _ => line,
-            };
-            info(lines * width, size, align)
-        }
-        Type::CoopVec { scalar, len } => {
-            let component = style.size_of(scalar);
-            info(len as u64, len as u64 * component, component)
-        }
-        Type::Array { elem, len, stride } => {
-            let e = types[elem]?;
-            let len = len as u64;
-            let whole = e.distance(stride).saturating_mul(len);
-            // Without padding, what follows the array may start right behind its last element.
-            let gap = match style.pads_structs || stride > 0 || len == 0 {
-                true => 0,
-                false => e.distance(stride) - e.size,
-            };
-            Some(TypeInfo {
-                slots: e.slots.saturating_mul(len),
-                size: whole - gap,
-                ..e
-            })
-        }
-        Type::RuntimeArray { elem, .. } => info(1, 0, types[elem]?.align),
-        Type::Struct(s) => {
-            let def = &structs[s];
-            let mut places = List::new();
-            let mut at = TypeInfo {
-                slots: 0,
-                size: 0,
-                align: 1,
-                handles: false,
-            };
-            for f in &def.fields {
-                let i = types[f.ty]?;
-                let offset = f.offset.map_or(round_up(at.size, i.align), |o| o as u64);
-                places.push(Place {
-                    slot: at.slots,
-                    offset,
-                });
-                at.slots = at.slots.saturating_add(i.slots);
-                at.size = offset.saturating_add(i.size);
-                at.align = at.align.max(i.align);
-            }
-            match def.memory {
-                Some(m) => (at.size, at.align) = (m.size as u64, m.align as u64),
-                None if style.pads_structs => at.size = round_up(at.size, at.align),
-                None => {}
-            }
-            fields[s] = places;
-            Some(at)
-        }
-        Type::Ptr { .. } => info(2, 8, 8),
-        Type::RayQuery { .. } => info(rays::SLOTS as u64, rays::SLOTS as u64 * 8, 8),
-        // The sizes are those of the C++ types with which upstream passes these resources.
-        Type::StructuredBuffer { .. } | Type::ByteBuffer { .. } => handle(16),
-        _ => handle(8),
-    }
-}
-
-/// Places all types. They may refer to later ones, so this repeats until nothing is missing.
-fn layout<P: Expanded>(m: &Module<P>, style: Style, together: Together) -> Result<Layout, Fault> {
-    let mut fields: Table<StructId, List<Place>> = Table::new();
-    fields.resize(m.structs.len(), List::new());
-    let mut found: Table<TypeId, Option<TypeInfo>> = Table::new();
-    found.resize(m.types.len(), None);
-    loop {
-        let mut progress = false;
-        for (id, t) in m.types.iter() {
-            if found[id].is_none() {
-                found[id] = type_info(t, style, together, &m.structs, &found, &mut fields);
-                progress |= found[id].is_some();
-            }
-        }
-        if let Some(types) = found.iter().map(|(_, t)| *t).collect() {
-            return Ok(Layout {
-                style,
-                types,
-                fields,
-            });
-        }
-        if !progress {
-            return Err(internal(Span::NONE, "a type contains itself").into());
-        }
-    }
-}
-
 impl<'a, P: Expanded> Program<'a, P> {
     /// Prepares a module. It fails when the module breaks the rules of the IR or needs too much memory.
     pub fn new(module: &'a Module<P>, names: &'a Names) -> Result<Self, Fault> {
-        Program::with_raw_rules(module, names, Rules::Scalar)
+        Program::with_memory(module, names, Memory::default())
     }
-    /// Prepares a module whose types lie in raw buffers as [`Rules::Std430`] or [`Rules::Scalar`] says.
-    pub fn with_raw_rules(
+    /// Prepares a module that shares memory with the host by these rules.
+    pub fn with_memory(
         module: &'a Module<P>,
         names: &'a Names,
-        raw: Rules,
+        memory: Memory,
     ) -> Result<Self, Fault> {
-        Program::for_waves(module, names, raw, Options::default().wave)
+        Program::for_waves(module, names, memory, Options::default().wave)
     }
     /// Prepares a module for runs in which a wave has at least so many threads. Only cooperative matrices need to know this.
     pub fn for_waves(
         module: &'a Module<P>,
         names: &'a Names,
-        raw: Rules,
+        memory: Memory,
         wave: u32,
     ) -> Result<Self, Fault> {
         if let Some(problem) = verify(module, names).first() {
@@ -422,10 +116,11 @@ impl<'a, P: Expanded> Program<'a, P> {
         let mut p = Program {
             module,
             names,
-            own: layout(module, Style::C, together)?,
+            own: Layout::new(module, Rules::C, together)?,
+            memory,
+            others: List::new(),
+            behind: 0,
             funcs: Table::new(),
-            leaves: Map::new(),
-            raw_leaves: Map::new(),
             const_slots: Table::new(),
             const_data: List::new(),
             global_slots: Table::new(),
@@ -439,7 +134,7 @@ impl<'a, P: Expanded> Program<'a, P> {
             table_bytes: Bytes::default(),
             own_addresses: List::new(),
         };
-        p.place_raw(Style::of_raw(raw), together)?;
+        p.place_types(together)?;
         p.place_globals()?;
         p.place_constants()?;
         for (id, f) in module.funcs.iter() {
@@ -449,31 +144,74 @@ impl<'a, P: Expanded> Program<'a, P> {
         Ok(p)
     }
 
-    /// Finds the components of everything that raw buffers hold.
-    fn place_raw(&mut self, style: Style, together: Together) -> Result<(), Fault> {
-        let mut found: Option<Layout> = None;
-        for (_, f) in self.module.funcs.iter() {
-            for (id, i) in f.body.insts.iter() {
-                let ty = match i.op {
-                    Op::ByteLoad => Some(f.body.values[i.results.at(0)]),
-                    Op::ByteStore => self.type_id_of(&f.body, f.body.args(id)[2]),
-                    _ => None,
-                };
-                let Some(ty) = ty.filter(|t| !self.raw_leaves.contains_key(t)) else {
-                    continue;
-                };
-                let layout = match &found {
-                    Some(l) => l,
-                    None => found.insert(layout(self.module, style, together)?),
-                };
-                if layout.types[ty].slots > MAX_SLOTS {
-                    return Err(self.too_large("a value", f.span).into());
-                }
-                let leaves = self.flatten(ty, layout);
-                self.raw_leaves.insert(ty, leaves);
+    /// Places the types under all rules that hold somewhere in the memory of the host.
+    fn place_types(&mut self, together: Together) -> Result<(), Fault> {
+        let m = self.module;
+        let of = self.memory;
+        let mut wanted = List::from([of.constants, of.elements, of.pointees]);
+        for (_, t) in m.types.iter() {
+            if let Type::StructuredBuffer { rules, .. } | Type::ConstantBuffer { rules, .. } = t {
+                wanted.push(rules);
             }
         }
+        let is_raw = |op| matches!(op, Op::ByteLoad | Op::ByteStore | Op::BytePtr);
+        let mut all = m.funcs.iter();
+        if all.any(|(_, f)| f.body.insts.iter().any(|(_, i)| is_raw(i.op))) {
+            wanted.push(of.raw);
+        }
+        for rules in wanted {
+            let is_own = matches!(rules, Rules::Target | Rules::C);
+            if !is_own && self.number_of(rules) == 0 {
+                self.others.push(Layout::new(m, rules, together)?);
+            }
+        }
+        self.behind = self.number_of(of.pointees);
         Ok(())
+    }
+    fn number_of(&self, rules: Rules) -> u8 {
+        let found = self.others.iter().position(|l| l.rules == rules);
+        found.map_or(0, |n| n as u8 + 1)
+    }
+    pub(crate) fn numbered(&self, layout: u8) -> &Layout {
+        match layout {
+            0 => &self.own,
+            n => &self.others[n as usize - 1],
+        }
+    }
+    /// The number of the layout inside of a buffer, or for a parameter that is data itself.
+    pub(crate) fn inside(&self, t: Type) -> u8 {
+        let (named, usual) = match t {
+            Type::StructuredBuffer { rules, .. } => (rules, self.memory.elements),
+            Type::ConstantBuffer { rules, .. } => (rules, self.memory.constants),
+            Type::ByteBuffer { .. } => (Rules::Target, self.memory.raw),
+            _ => (Rules::Target, self.memory.constants),
+        };
+        self.number_of(match named {
+            Rules::Target => usual,
+            named => named,
+        })
+    }
+    /// The number of the layout where a pointer points to.
+    #[inline]
+    pub(crate) fn layout_at(&self, p: Pointer) -> u8 {
+        match p.tag {
+            Tag::Buffer | Tag::Param => p.layout,
+            Tag::Device if !regions::belongs_to_program(p) => self.behind,
+            _ => 0,
+        }
+    }
+    /// The components of a type where a pointer points to. `own` are those in the memory of the program itself.
+    #[inline]
+    pub(crate) fn leaves_at<'b>(
+        &'b self,
+        p: Pointer,
+        ty: Option<TypeId>,
+        own: &'b [Leaf],
+    ) -> &'b [Leaf] {
+        match (self.layout_at(p), ty) {
+            (0, _) | (_, None) => own,
+            (n, Some(ty)) => self.numbered(n).leaves(ty),
+        }
     }
 
     /// How many numbers of a cooperative matrix a thread has room for.
@@ -501,103 +239,18 @@ impl<'a, P: Expanded> Program<'a, P> {
         ))
     }
 
-    /// The components of a type in the order of its slots.
-    fn flatten(&self, ty: TypeId, layout: &Layout) -> List<Leaf> {
-        let Layout {
-            style,
-            types,
-            fields,
-        } = layout;
-        let kind_of = |s| match s {
-            Scalar::Bool if style.wide_bool => Kind::WideBool,
-            s => Kind::Scalar(s),
-        };
-        let mut out = List::new();
-        let mut open = List::from([(ty, 0u64)]);
-        // The depth of the stack is that of the type, not of the machine's own stack.
-        while let Some((ty, at)) = open.pop() {
-            let info = &types[ty];
-            if info.slots == 0 {
-                // An array of empty structs can be longer than anything that the limit on slots allows.
-                continue;
-            }
-            match self.module.types.get(ty) {
-                Type::Struct(s) => {
-                    let of_struct = &self.module.structs[s].fields;
-                    for (f, p) in of_struct.iter().zip(&fields[s]).rev() {
-                        open.push((f.ty, at + p.offset));
-                    }
-                }
-                Type::Array { elem, len, stride } => {
-                    let stride = types[elem].distance(stride);
-                    for i in (0..len as u64).rev() {
-                        open.push((elem, at + i * stride));
-                    }
-                }
-                Type::Matrix {
-                    scalar,
-                    rows,
-                    cols,
-                    major,
-                } => {
-                    let (lines, _) = lines_of(rows, cols, major);
-                    let distance = info.size / lines;
-                    for i in 0..rows as u64 * cols as u64 {
-                        let (row, col) = (i / cols as u64, i % cols as u64);
-                        let (line, k) = match major {
-                            Major::Row => (row, col),
-                            Major::Column => (col, row),
-                        };
-                        out.push(Leaf {
-                            kind: kind_of(scalar),
-                            offset: at + line * distance + k * style.size_of(scalar),
-                        });
-                    }
-                }
-                Type::Ptr { .. } => {
-                    out.push(Leaf {
-                        kind: Kind::PointerBase,
-                        offset: at,
-                    });
-                    out.push(Leaf {
-                        kind: Kind::PointerOffset,
-                        offset: at,
-                    });
-                }
-                Type::Void => {}
-                Type::RuntimeArray { .. } => out.push(Leaf {
-                    kind: Kind::Elements,
-                    offset: at,
-                }),
-                Type::RayQuery { .. } => {
-                    for i in 0..info.slots {
-                        out.push(Leaf {
-                            kind: Kind::Query,
-                            offset: at + i * 8,
-                        });
-                    }
-                }
-                t => {
-                    let kind = t.scalar().map_or(Kind::Handle, kind_of);
-                    for i in 0..info.slots {
-                        out.push(Leaf {
-                            kind,
-                            offset: at + i * (info.size / info.slots),
-                        });
-                    }
-                }
-            }
-        }
-        out
-    }
-
     fn need_leaves(&mut self, ty: TypeId, span: Span) -> Result<(), Fault> {
         if self.own.types[ty].slots > MAX_SLOTS {
             return Err(self.too_large("a value", span).into());
         }
-        if !self.leaves.contains_key(&ty) {
-            let leaves = self.flatten(ty, &self.own);
-            self.leaves.insert(ty, leaves);
+        self.own.need_leaves(self.module, ty);
+        Ok(())
+    }
+    /// The same for a type that is read or written through a pointer, which may lead to any memory.
+    fn need_all_leaves(&mut self, ty: TypeId, span: Span) -> Result<(), Fault> {
+        self.need_leaves(ty, span)?;
+        for l in self.others.iter_mut() {
+            l.need_leaves(self.module, ty);
         }
         Ok(())
     }
@@ -612,10 +265,10 @@ impl<'a, P: Expanded> Program<'a, P> {
         }
     }
     pub(crate) fn raw_leaves(&self, ty: TypeId) -> &[Leaf] {
-        self.raw_leaves.get(&ty).map_or(&[], |l| &l[..])
+        self.numbered(self.number_of(self.memory.raw)).leaves(ty)
     }
     pub(crate) fn leaves(&self, ty: TypeId) -> &[Leaf] {
-        self.leaves.get(&ty).map_or(&[], |l| &l[..])
+        self.own.leaves(ty)
     }
 
     fn place_globals(&mut self) -> Result<(), Fault> {
@@ -676,7 +329,7 @@ impl<'a, P: Expanded> Program<'a, P> {
                     _ => &mut self.own_bytes,
                 };
                 bytes.resize(next_byte[memory(g.kind)] as usize);
-                let leaves = self.leaves.get(&g.ty).map_or(&[][..], |l| &l[..]);
+                let leaves = self.own.leaves(g.ty);
                 bytes.put(at, leaves, first.into_iter());
                 continue;
             }
@@ -712,7 +365,10 @@ impl<'a, P: Expanded> Program<'a, P> {
         }
         let slot = self.global_slots[g];
         match self.module.globals[g].kind {
-            GlobalKind::Param => Pointer::new(Tag::Param, g.0, 0),
+            GlobalKind::Param => {
+                let layout = self.inside(self.module.types.get(self.module.globals[g].ty));
+                Pointer::new(Tag::Param, g.0, 0).laid_out(layout)
+            }
             GlobalKind::Shared => Pointer::new(Tag::Shared, 0, slot),
             GlobalKind::Const => Pointer::new(Tag::Table, 0, slot),
             _ => Pointer::new(Tag::Local, 0, slot),
@@ -837,7 +493,10 @@ impl<'a, P: Expanded> Program<'a, P> {
                 _ => None,
             };
             if let Some(ty) = memory {
-                self.need_leaves(ty, f.span)?;
+                match i.op {
+                    Op::Var => self.need_leaves(ty, f.span)?,
+                    _ => self.need_all_leaves(ty, f.span)?,
+                }
                 if i.op == Op::Var && self.exposed.has_var(func, id) {
                     info.exposed.insert(id, info.exposed_bytes);
                     info.exposed_bytes = self.after(info.exposed_bytes, ty, f.span)?;
@@ -921,37 +580,28 @@ impl<'a, P: Expanded> Program<'a, P> {
         slots as usize
     }
 
-    /// The distance between the elements of a structured buffer.
+    /// Where the elements of a structured buffer start, and how far they are apart.
     ///
-    /// Structs and arrays that describe memory state their size. Only a bare scalar or vector depends on the rules of the buffer.
-    /// Where the array without a length starts in a storage block, and how far its elements are apart.
-    pub(crate) fn open_array(&self, block: Type) -> Option<(u64, u64)> {
-        let field = self.module.open_member(block)? as usize;
-        let Type::StructuredBuffer { elem, .. } = block else {
-            return None;
+    /// In a storage block that ends with an array without a length, they are those of the array.
+    pub(crate) fn elements_of(&self, buffer: Type) -> (u64, u64) {
+        let Type::StructuredBuffer { elem, .. } = buffer else {
+            return (0, 1);
         };
-        let Type::Struct(s) = self.module.types.get(elem) else {
-            return None;
+        let layout = self.numbered(self.inside(buffer));
+        let in_block = || {
+            let field = self.module.open_member(buffer)? as usize;
+            let Type::Struct(s) = self.module.types.get(elem) else {
+                return None;
+            };
+            let ty = self.module.structs[s].fields[field].ty;
+            let Type::RuntimeArray { elem, stride } = self.module.types.get(ty) else {
+                return None;
+            };
+            let distance = layout.types[elem].distance(stride);
+            Some((layout.fields[s][field].offset, distance))
         };
-        let ty = self.module.structs[s].fields[field].ty;
-        let Type::RuntimeArray { elem, stride } = self.module.types.get(ty) else {
-            return None;
-        };
-        let distance = self.own.types[elem].distance(stride);
-        Some((self.own.fields[s][field].offset, distance.max(1)))
-    }
-    pub(crate) fn element_stride(&self, elem: TypeId, rules: Rules) -> u64 {
-        let info = self.own.types[elem];
-        let wide = matches!(
-            rules,
-            Rules::Std140 | Rules::Std430 | Rules::Metal | Rules::Wgsl
-        );
-        match self.module.types.get(elem) {
-            Type::Vector(_, 3) if wide => info.align * 4,
-            Type::Scalar(_) | Type::Vector(..) if rules == Rules::Std140 => round_up(info.size, 16),
-            _ => info.step(),
-        }
-        .max(1)
+        let (start, distance) = in_block().unwrap_or((0, layout.types[elem].step));
+        (start, distance.max(1))
     }
 
     pub fn entry(&self, name: &str) -> Option<EntryId> {

@@ -5,8 +5,9 @@
 //! The upper half of an address says which region it points into, and the buffers of the host have the small numbers.
 
 use crate::host::Host;
+use crate::layout::Leaf;
 use crate::memory::{self, Pointer, Tag, leaf_offset};
-use crate::program::{Leaf, undefined};
+use crate::program::undefined;
 use slag_base::List;
 use slag_ir::GlobalId;
 
@@ -100,6 +101,11 @@ pub fn is_on_stack(p: Pointer) -> bool {
 /// Whether it points into something that a thread has made, which nothing outside of the run can see.
 pub fn is_own(p: Pointer) -> bool {
     is_on_stack(p) || p.tag == Tag::Device && split(p).0 == HEAP
+}
+
+/// Whether it points into memory that the program has for itself.
+pub fn belongs_to_program(p: Pointer) -> bool {
+    p.tag == Tag::Device && (STACKS..PARAMS).contains(&split(p).0)
 }
 
 /// The parameter that an address points into.
