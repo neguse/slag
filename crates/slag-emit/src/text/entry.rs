@@ -142,6 +142,21 @@ impl Emitter<'_> {
         self.close();
     }
 
+    /// Whether the compiler for Direct3D can keep a function apart. It refuses the whole shader when anything but numbers goes in or out.
+    fn can_stay_apart(&self, f: FuncId) -> bool {
+        let func = &self.m.funcs[f];
+        let is_plain = |mut t: TypeId| {
+            if let Type::Ptr { to, .. } = self.m.ty(t) {
+                t = to;
+            }
+            while let Type::Array { elem, .. } = self.m.ty(t) {
+                t = elem;
+            }
+            matches!(self.m.ty(t), Type::Scalar(_) | Type::Void)
+        };
+        let params = func.body.params().iter().map(|v| func.body.values[v]);
+        params.chain([func.result]).all(is_plain)
+    }
     /// Writes a function that is not an entry point.
     pub fn function(&mut self, f: FuncId) {
         let m = self.m;
@@ -181,7 +196,8 @@ impl Emitter<'_> {
         }
         let once = match (self.lang, func.inline) {
             (Lang::Metal, Inline::Never) => "__attribute__((noinline))\n",
-            (Lang::Hlsl, Inline::Never) => "[noinline]\n",
+            // The word is only a wish, so a shader that no compiler accepts is not worth it.
+            (Lang::Hlsl, Inline::Never) if self.can_stay_apart(f) => "[noinline]\n",
             _ => "",
         };
         let list = Expr::call(&name, &params).text;

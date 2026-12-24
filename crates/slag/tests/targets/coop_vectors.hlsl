@@ -73,7 +73,6 @@ vector<half, 6> x2B_0(vector<half, 6> v0_2, vector<half, 6> v1_2)
     return v0_2 + v1_2;
 }
 
-[noinline]
 void change_0(inout Layer_0 layer_0, uint at_0)
 {
     layer_0.scale_0[at_0] = layer_0.scale_0[at_0] + 1.0f;

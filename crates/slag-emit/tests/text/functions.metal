@@ -20,6 +20,7 @@ float half_0(float float_0)
     return float_0 * 0.5f;
 }
 
+__attribute__((noinline))
 float advance_0(Ray_0 thread* ray_0, float t_0, bool thread* hit_0)
 {
     float3 _S1 = ray_0->origin_0 + ray_0->direction_0 * float3(t_0);

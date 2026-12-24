@@ -7,7 +7,7 @@ fn half(%0/float: float) -> float noinline {
   %1 = mul %0, float(0.5) : float
   return %1
 }
-fn advance(%0/ray: inout ptr<local, $Ray>, %1/t: float, %2/hit: out ptr<local, bool>) -> float {
+fn advance(%0/ray: inout ptr<local, $Ray>, %1/t: float, %2/hit: out ptr<local, bool>) -> float noinline {
   %3 = field_ptr.0 %0 : ptr<local, float3>
   %4 = field_ptr.1 %0 : ptr<local, float3>
   %5 = load %3 : float3
