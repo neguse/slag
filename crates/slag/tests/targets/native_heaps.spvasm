@@ -1,12 +1,13 @@
 ; SPIR-V
-; Version: 1.4
+; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 244
+; Bound: 245
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageImageWriteWithoutFormat
                OpCapability UntypedPointersKHR
                OpCapability DescriptorHeapEXT
+               OpCapability ShaderNonUniform
                OpExtension "SPV_EXT_descriptor_heap"
                OpExtension "SPV_KHR_untyped_pointers"
                OpMemoryModel Logical GLSL450
@@ -90,7 +91,8 @@
                OpDecorateId %_runtimearr_111 ArrayStrideIdEXT %112
                OpDecorateId %_runtimearr_143 ArrayStrideIdEXT %144
                OpDecorateId %_runtimearr_169 ArrayStrideIdEXT %170
-               OpDecorateId %_runtimearr_184 ArrayStrideIdEXT %185
+               OpDecorate %184 NonUniform
+               OpDecorateId %_runtimearr_185 ArrayStrideIdEXT %186
                OpDecorate %_runtimearr_v4float ArrayStride 16
                OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
                OpDecorate %RWStructuredBuffer_1 Block
@@ -173,9 +175,9 @@
 %_runtimearr_169 = OpTypeRuntimeArray %169
  %_ptr_Image = OpTypeUntypedPointerKHR Image
        %bool = OpTypeBool
-        %184 = OpTypeImage %float 2D 2 0 0 2 Unknown
-        %185 = OpConstantSizeOfEXT %uint %184
-%_runtimearr_184 = OpTypeRuntimeArray %184
+        %185 = OpTypeImage %float 2D 2 0 0 2 Unknown
+        %186 = OpConstantSizeOfEXT %uint %185
+%_runtimearr_185 = OpTypeRuntimeArray %185
      %uint_5 = OpConstant %uint 5
      %uint_6 = OpConstant %uint 6
      %uint_7 = OpConstant %uint 7
@@ -304,58 +306,59 @@
         %179 = OpLabel
         %182 = OpPhi %uint %uint_1 %69 %181 %180
         %183 = OpVectorShuffle %v2uint %id %id 0 1
-        %187 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_184 %slang_resourceHeap %182
-        %188 = OpLoad %184 %187
-               OpImageWrite %188 %183 %c_0
-        %189 = OpCompositeExtract %uint %id 2
-        %190 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %191 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %190
-        %192 = OpAccessChain %_ptr_StorageBuffer_uint %191 %int_0 %uint_4
-        %193 = OpLoad %uint %192
-        %195 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %196 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %195
-        %197 = OpAccessChain %_ptr_StorageBuffer_uint %196 %int_0 %uint_5
-        %198 = OpLoad %uint %197
-        %200 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %201 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %200
-        %202 = OpAccessChain %_ptr_StorageBuffer_uint %201 %int_0 %uint_6
-        %203 = OpLoad %uint %202
-        %205 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %206 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %205
-        %207 = OpAccessChain %_ptr_StorageBuffer_uint %206 %int_0 %uint_7
-        %208 = OpLoad %uint %207
-        %210 = OpCompositeConstruct %v4uint %193 %198 %203 %208
-        %211 = OpBitcast %v4float %210
-        %212 = OpCompositeExtract %float %211 0
-        %213 = OpBitcast %uint %212
-        %214 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %215 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %214
-        %216 = OpAccessChain %_ptr_StorageBuffer_uint %215 %int_0 %uint_0
-               OpStore %216 %213
-        %217 = OpCompositeExtract %float %211 1
-        %218 = OpBitcast %uint %217
-        %219 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %220 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %219
-        %221 = OpAccessChain %_ptr_StorageBuffer_uint %220 %int_0 %uint_1
-               OpStore %221 %218
-        %222 = OpCompositeExtract %float %211 2
-        %223 = OpBitcast %uint %222
-        %224 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %225 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %224
-        %226 = OpAccessChain %_ptr_StorageBuffer_uint %225 %int_0 %uint_2
-               OpStore %226 %223
-        %227 = OpCompositeExtract %float %211 3
-        %228 = OpBitcast %uint %227
-        %230 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %189
-        %231 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %230
-        %232 = OpAccessChain %_ptr_StorageBuffer_uint %231 %int_0 %uint_3
-               OpStore %232 %228
-        %233 = OpCompositeExtract %uint %id 2
-        %234 = OpFunctionCall %void %InterlockedMax %189 %uint_4 %233
-        %235 = OpCompositeExtract %uint %id 0
-        %240 = OpFunctionCall %v4float %pick %uint_7 %uint_0
-        %241 = OpFMul %v4float %c_0 %240
-        %243 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %235
-               OpStore %243 %241
+        %184 = OpCopyObject %uint %182
+        %188 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_185 %slang_resourceHeap %184
+        %189 = OpLoad %185 %188
+               OpImageWrite %189 %183 %c_0
+        %190 = OpCompositeExtract %uint %id 2
+        %191 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %192 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %191
+        %193 = OpAccessChain %_ptr_StorageBuffer_uint %192 %int_0 %uint_4
+        %194 = OpLoad %uint %193
+        %196 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %197 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %196
+        %198 = OpAccessChain %_ptr_StorageBuffer_uint %197 %int_0 %uint_5
+        %199 = OpLoad %uint %198
+        %201 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %202 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %201
+        %203 = OpAccessChain %_ptr_StorageBuffer_uint %202 %int_0 %uint_6
+        %204 = OpLoad %uint %203
+        %206 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %207 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %206
+        %208 = OpAccessChain %_ptr_StorageBuffer_uint %207 %int_0 %uint_7
+        %209 = OpLoad %uint %208
+        %211 = OpCompositeConstruct %v4uint %194 %199 %204 %209
+        %212 = OpBitcast %v4float %211
+        %213 = OpCompositeExtract %float %212 0
+        %214 = OpBitcast %uint %213
+        %215 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %216 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %215
+        %217 = OpAccessChain %_ptr_StorageBuffer_uint %216 %int_0 %uint_0
+               OpStore %217 %214
+        %218 = OpCompositeExtract %float %212 1
+        %219 = OpBitcast %uint %218
+        %220 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %221 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %220
+        %222 = OpAccessChain %_ptr_StorageBuffer_uint %221 %int_0 %uint_1
+               OpStore %222 %219
+        %223 = OpCompositeExtract %float %212 2
+        %224 = OpBitcast %uint %223
+        %225 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %226 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %225
+        %227 = OpAccessChain %_ptr_StorageBuffer_uint %226 %int_0 %uint_2
+               OpStore %227 %224
+        %228 = OpCompositeExtract %float %212 3
+        %229 = OpBitcast %uint %228
+        %231 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_20 %slang_resourceHeap %190
+        %232 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %231
+        %233 = OpAccessChain %_ptr_StorageBuffer_uint %232 %int_0 %uint_3
+               OpStore %233 %229
+        %234 = OpCompositeExtract %uint %id 2
+        %235 = OpFunctionCall %void %InterlockedMax %190 %uint_4 %234
+        %236 = OpCompositeExtract %uint %id 0
+        %241 = OpFunctionCall %v4float %pick %uint_7 %uint_0
+        %242 = OpFMul %v4float %c_0 %241
+        %244 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %236
+               OpStore %244 %242
                OpReturn
                OpFunctionEnd

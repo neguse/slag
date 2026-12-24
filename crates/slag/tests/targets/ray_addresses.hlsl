@@ -21,7 +21,7 @@ cbuffer globalParams_0 : register(b0)
 float nearest_0(uint scene_1, uint mask_1)
 {
     RayQuery<1U> query_0;
-    RaytracingAccelerationStructure _S1 = RaytracingAccelerationStructure(ResourceDescriptorHeap[scene_1]);
+    RaytracingAccelerationStructure _S1 = RaytracingAccelerationStructure(ResourceDescriptorHeap[NonUniformResourceIndex(scene_1)]);
     RayDesc _S2 = { (float3)0.0f, 0.0f, float3(0.0f, 0.0f, 1.0f), 100.0f };
     query_0.TraceRayInline(_S1, 1U, mask_1, _S2);
     query_0.Proceed();

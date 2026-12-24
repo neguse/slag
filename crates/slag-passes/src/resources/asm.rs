@@ -41,6 +41,11 @@ impl Rewrite<'_, '_, '_> {
                     _ => self.no_operand(code, i.loc, "a struct or an array with resources"),
                 },
                 Part::Parts(_) => self.no_operand(code, i.loc, "a resource that is put together"),
+                // Only code that gives a resource itself comes here, and that cannot be the result of a branch.
+                Part::Choice(..) => {
+                    self.report(i.loc);
+                    None
+                }
                 Part::Nothing if self.of_static(a) || Self::has_several(&self.origin(a)) => {
                     self.report(i.loc);
                     None

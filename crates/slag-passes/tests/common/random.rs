@@ -88,8 +88,7 @@ struct Gen<'a> {
     bound: Vec<(GlobalId, TypeId)>,
     /// Addresses of things that can only be read.
     reads: Vec<(Val, TypeId)>,
-    /// Values with resources come out of the same parameters in the whole program.
-    /// Where different ones meet, a target cannot express it, and programs that are refused test nothing.
+    /// Values with resources come out of the same parameters in the whole program, so that it never chooses between different ones.
     fixed: bool,
 }
 
@@ -745,7 +744,7 @@ impl Gen<'_> {
             }
         }
         // One source for each type.
-        self.fixed = self.r.chance(80);
+        self.fixed = self.r.chance(30);
         if self.fixed {
             let mut kept: Vec<(GlobalId, TypeId)> = Vec::new();
             for t in [raw, small, large, outer, uint] {

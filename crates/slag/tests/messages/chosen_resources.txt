@@ -1,0 +1,18 @@
+error[E56004]: which resource this is depends on values that are known only when the shader runs
+  --> chosen_resources.slang:12:23
+   |
+12 |     Texture2D<float4> list[2] = { a, b };
+   |                       ^^^^ resources are chosen or stored here
+   |
+help: put the resources into an array and choose an index, or use each resource in its own branch
+note: only for spirv
+
+error[E56019]: which resource this is depends on values that are known only when the shader runs
+  --> chosen_resources.slang:12:23
+   |
+12 |     Texture2D<float4> list[2] = { a, b };
+   |                       ^^^^ resources are chosen or stored here
+   |
+help: put the resources into an array and choose an index, or use each resource in its own branch
+note: only for hlsl
+

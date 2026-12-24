@@ -9,16 +9,21 @@
 //! - A parameter of the module that was such a struct becomes one global for each resource, and an array of them one array for each.
 //! - A texture with a sampler of its own becomes a texture and a sampler where the target does not have such a thing, or where the program puts it together.
 //! - Parameters of the module that are plain data move into one constant buffer.
+//! - Where the program chooses one of several resources while it runs, only a number stays that says which, and each use branches on it.
 //!
 //! Functions that return resources or change a variable that contains some have to be in the place of their calls before.
 
 mod asm;
+mod choice;
+mod meeting;
 
+use self::choice::{choices_in, number_types, renumbered, values_of};
+use self::meeting::{ChoiceId, Meetings, Point};
 use crate::asm::Foreign;
 use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::reduce;
-use slag_base::{Diag, Diags, List, Loc, Map, Names, Span, Table, Text, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Span, Table, Text, text};
 use slag_ir::*;
 
 /// Where a resource is.
@@ -132,6 +137,34 @@ enum Step<I> {
     Contents,
     /// From a texture with a sampler of its own to the texture alone, which is 0, or to the sampler, which is 1.
     Separate(u32),
+    /// From a structured buffer to one of its elements.
+    Element(I),
+    /// From a raw buffer to the number that is so many bytes from its start.
+    Bytes(I),
+}
+
+impl<I: Copy> Step<I> {
+    fn index(&self) -> Option<&I> {
+        match self {
+            Step::Index(i) | Step::Element(i) | Step::Bytes(i) => Some(i),
+            _ => None,
+        }
+    }
+    /// The same step with another index, if it has one.
+    fn with<J>(self, mut index: impl FnMut(I) -> J) -> Step<J> {
+        match self {
+            Step::Field(k) => Step::Field(k),
+            Step::Index(i) => Step::Index(index(i)),
+            Step::Contents => Step::Contents,
+            Step::Separate(k) => Step::Separate(k),
+            Step::Element(i) => Step::Element(index(i)),
+            Step::Bytes(i) => Step::Bytes(index(i)),
+        }
+    }
+    /// Whether this leads from a buffer to what is in it.
+    fn enters(&self) -> bool {
+        matches!(self, Step::Contents | Step::Element(_) | Step::Bytes(_))
+    }
 }
 
 /// Where a value comes from, as far as it is known before the program runs.
@@ -141,18 +174,21 @@ enum Origin {
     Nothing,
     Data,
     /// A resource, or something with resources that is still in its global.
-    Place(GlobalId, List<Step<()>>),
+    /// An index says whether threads may have different ones although the program does not mention it at the array.
+    Place(GlobalId, List<Step<bool>>),
     /// An acceleration structure of which the program knows the address, so that no global is needed to name it.
     Address,
     /// This value of the body, which code of the target itself has made. It cannot be named, but passed on.
     Made(ValueId),
     Parts(List<Origin>),
-    /// It depends on the run which declaration this is.
+    /// One of these. A number in the program says which one, and everything with the same choice depends on the same number.
+    Choice(ChoiceId, List<Origin>),
+    /// Nobody can say what it is.
     Several,
 }
 
 /// What a value has become in the new body.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 enum Part {
     Nothing,
     Data(Val),
@@ -160,6 +196,34 @@ enum Part {
     Address(Val),
     Made(Val),
     Parts(List<Part>),
+    /// The choice, the number that says which of the resources this is, and the resources.
+    Choice(ChoiceId, Val, List<Part>),
+}
+
+impl Part {
+    /// Goes on from a place, whichever it is. Everything else stays as it is.
+    fn then(&self, step: Step<Val>) -> Part {
+        match self {
+            Part::Place(g, s) => Part::Place(*g, extended(s, step)),
+            Part::Choice(id, v, of) => {
+                Part::Choice(*id, *v, of.iter().map(|p| p.then(step)).collect())
+            }
+            p => p.clone(),
+        }
+    }
+}
+
+impl Origin {
+    /// The same for what is known before the program runs.
+    fn then(self, step: Step<bool>) -> Origin {
+        match self {
+            Origin::Place(g, s) => Origin::Place(g, extended(&s, step)),
+            Origin::Choice(id, of) => {
+                Origin::Choice(id, of.into_iter().map(|o| o.then(step)).collect())
+            }
+            o => o,
+        }
+    }
 }
 
 /// A global for one resource that was a part of another global.
@@ -529,35 +593,39 @@ impl Splitter<'_> {
         let f = &old[id];
         // The functions are elsewhere, so this splits off an empty table.
         let (mut t, _) = split(m);
-        let origins = Analysis::run(&mut t, &f.body, from);
-        let uint = Facts::<Mono>::uint_ty(&mut t);
+        let (origins, meetings) = Analysis::run(&mut t, &f.body, from);
         let mut params: List<Param> = List::new();
-        let mut tys: List<TypeId> = List::new();
-        for (p, v) in f.params.iter().zip(f.body.params().iter()) {
-            let mut list = List::new();
-            payload_types(&mut t, &origins[v], f.body.values[v], uint, &mut list);
-            for ty in list {
-                tys.push(ty);
-                params.push(p.clone());
-            }
+        let given: List<Origin> = f.body.params().iter().map(|v| origins[v].clone()).collect();
+        let old_tys: List<TypeId> = f.body.params().iter().map(|v| f.body.values[v]).collect();
+        // The selectors come first, because several parameters can depend on one.
+        params.extend(choices_in(&given).iter().map(|_| Param::default()));
+        for ((p, o), ty) in f.params.iter().zip(&given).zip(&old_tys) {
+            let n = number_types(&mut t, core::slice::from_ref(o), &[*ty]).len();
+            let n = n - choices_in(core::slice::from_ref(o)).len();
+            params.extend((0..n).map(|_| p.clone()));
         }
+        let tys = number_types(&mut t, &given, &old_tys);
         let mut parts: Table<ValueId, Option<Part>> = Table::new();
         parts.resize(f.body.values.len(), None);
         let mut c = Copier::new(&f.body, Builder::new(&tys));
-        let given: List<Val> = (0..tys.len()).map(|k| c.out.param(k)).collect();
+        let numbers: List<Val> = (0..tys.len()).map(|k| c.out.param(k)).collect();
+        let mut differing = Set::new();
+        let values = values_of(&given, numbers.into_iter(), &mut differing);
         let mut e = Rewrite {
             s: self,
             t: &mut t,
             old,
             origins,
+            meetings,
             parts,
+            chosen: List::new(),
+            differing,
             special: Table::new(),
-            failed: false,
+            // The caller has said already that nobody knows what this is.
+            failed: from.iter().any(Rewrite::has_several),
         };
         e.special.resize(f.body.insts.len(), false);
-        let mut given = given.into_iter();
-        for (k, v) in f.body.params().iter().enumerate() {
-            let part = rebuild(&e.origins[v], &mut given);
+        for ((k, v), part) in f.body.params().iter().enumerate().zip(values) {
             if let Part::Data(v) = part {
                 c.out.name(v, f.params[k].name);
             }
@@ -734,11 +802,16 @@ struct Analysis<'a, 'b, 'c> {
     t: &'a mut Tables<'b>,
     b: &'c Body<Mono>,
     origins: Table<ValueId, Origin>,
+    meetings: Meetings,
+    /// The instruction that makes each value. It is empty until somebody asks.
+    defs: Table<ValueId, Option<InstId>>,
+    /// How many jumps of each kind lead to an instruction. It is empty until somebody asks.
+    jumps: Map<(Op, u32), u32>,
     changed: bool,
 }
 
 impl Analysis<'_, '_, '_> {
-    fn run(t: T, b: &Body<Mono>, from: &List<Origin>) -> Table<ValueId, Origin> {
+    fn run(t: T, b: &Body<Mono>, from: &List<Origin>) -> (Table<ValueId, Origin>, Meetings) {
         let mut origins = Table::new();
         for (_, &ty) in b.values.iter() {
             origins.push(if leads(t, ty) {
@@ -747,6 +820,7 @@ impl Analysis<'_, '_, '_> {
                 Origin::Data
             });
         }
+        let meetings = Meetings::after(from);
         let mut from = from.iter();
         for v in b.params().iter() {
             if origins[v] == Origin::Nothing {
@@ -758,6 +832,9 @@ impl Analysis<'_, '_, '_> {
             t,
             b,
             origins,
+            meetings,
+            defs: Table::new(),
+            jumps: Map::new(),
             changed: true,
         };
         let order = b.walk();
@@ -767,7 +844,7 @@ impl Analysis<'_, '_, '_> {
                 a.inst(i);
             }
         }
-        a.origins
+        (a.origins, a.meetings)
     }
     fn of(&mut self, v: Val) -> Origin {
         if let Some(v) = v.as_value() {
@@ -775,15 +852,30 @@ impl Analysis<'_, '_, '_> {
         }
         origin_of_const(self.t, v)
     }
-    fn join(&mut self, v: ValueId, new: Origin) {
-        if self.origins[v] == Origin::Data || self.origins[v] == new {
-            return;
-        }
-        let joined = join(self.t, &self.origins[v], &new, self.b.values[v]);
-        if self.origins[v] != joined {
-            self.origins[v] = joined;
+    fn set(&mut self, v: ValueId, new: Origin) {
+        if self.origins[v] != new {
+            self.origins[v] = new;
             self.changed = true;
         }
+    }
+    /// What is known about a value that is one of these.
+    fn one_of(&mut self, at: Point, ty: TypeId, all: &[Origin]) -> Origin {
+        let mut out = Origin::Nothing;
+        for o in all {
+            let from = core::slice::from_ref(o);
+            let (mut now, changed) = self.meetings.arrive(self.t, at, &[ty], from, true);
+            self.changed |= changed;
+            out = now.pop().expect("one value gives one origin");
+        }
+        out
+    }
+    /// Whether the program says that threads may have different values.
+    fn differs(&mut self, v: Val) -> bool {
+        if v.as_value().is_some() && self.defs.is_empty() {
+            self.defs = self.b.definitions();
+        }
+        let def = v.as_value().and_then(|v| self.defs[v]);
+        def.is_some_and(|d| self.b.insts[d].op == Op::NonUniform)
     }
     fn inst(&mut self, id: InstId) {
         let b = self.b;
@@ -795,54 +887,95 @@ impl Analysis<'_, '_, '_> {
             Op::Next => b.regions[b.insts[InstId(i.data)].regions.at(0)].params,
             Op::Loop => b.regions[i.regions.at(0)].params,
             _ => {
-                let Some(v) = i.results.first() else {
+                let Some(v) = i.results.first().filter(|_| !i.op.has_regions()) else {
                     return;
                 };
-                if self.origins[v] != Origin::Data && !i.op.has_regions() {
-                    let new = self.result(i, args, b.values[v]);
-                    self.join(v, new);
+                if i.op.gives_address() && !leads(self.t, b.values[v]) {
+                    let new = self.address(i, args);
+                    self.set(v, new);
+                } else if self.origins[v] != Origin::Data {
+                    let new = self.result(i, args, v);
+                    self.set(v, new);
                 }
                 return;
             }
         };
-        for (v, &a) in to.iter().zip(args) {
+        if to.iter().all(|v| self.origins[v] == Origin::Data) {
+            return;
+        }
+        let tys: List<TypeId> = to.iter().map(|v| b.values[v]).collect();
+        let mut from = List::new();
+        for &a in args {
+            from.push(self.of(a));
+        }
+        let differs = self.has_many_ways(id);
+        let at = (to.at(0), 0);
+        let (now, changed) = self.meetings.arrive(self.t, at, &tys, &from, differs);
+        self.changed |= changed;
+        for (v, new) in to.iter().zip(now) {
             if self.origins[v] != Origin::Data {
-                let new = self.of(a);
-                self.join(v, new);
+                self.set(v, new);
             }
         }
     }
-    fn result(&mut self, i: &Inst, args: &[Val], ty: TypeId) -> Origin {
+    /// Whether another jump leads where this one does.
+    fn has_many_ways(&mut self, id: InstId) -> bool {
+        let i = &self.b.insts[id];
+        // A loop starts with what it is given, and `next` brings other values.
+        if matches!(i.op, Op::Loop | Op::Next) {
+            return true;
+        }
+        if self.jumps.is_empty() {
+            for &j in self.b.order.as_slice() {
+                let j = &self.b.insts[j];
+                if matches!(j.op, Op::Break | Op::Continue) {
+                    *self.jumps.get_or_insert_with((j.op, j.data), || 0) += 1;
+                }
+            }
+        }
+        self.jumps[&(i.op, i.data)] > 1
+    }
+    /// The address of data in a buffer. It is known where it is written, unless the buffer is one of several.
+    fn address(&mut self, i: &Inst, args: &[Val]) -> Origin {
+        match self.of(args[0]) {
+            o @ Origin::Choice(..) => o.then(self.step(i, args)),
+            _ => Origin::Data,
+        }
+    }
+    /// The step that an instruction goes from its first operand.
+    fn step(&mut self, i: &Inst, args: &[Val]) -> Step<bool> {
+        match i.op {
+            Op::Field | Op::FieldPtr => Step::Field(i.data),
+            Op::BufPtr => Step::Element(false),
+            Op::BytePtr => Step::Bytes(false),
+            Op::ConstPtr => Step::Contents,
+            _ => Step::Index(self.differs(args[1])),
+        }
+    }
+    fn result(&mut self, i: &Inst, args: &[Val], v: ValueId) -> Origin {
+        let ty = self.b.values[v];
         match i.op {
             Op::Load => self.of(args[0]),
             Op::Field | Op::FieldPtr => match self.of(args[0]) {
-                Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Field(i.data))),
                 Origin::Parts(p) => p[i.data as usize].clone(),
-                o => o,
+                o => o.then(self.step(i, args)),
             },
             Op::Elem | Op::ElemPtr => match self.of(args[0]) {
-                Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Index(()))),
                 Origin::Parts(p) => match Facts::<Mono>::number(self.t, args[1]) {
                     Some(k) => p.get(k as usize).cloned().unwrap_or(Origin::Nothing),
-                    None => p
-                        .iter()
-                        .fold(Origin::Nothing, |a, b| join(self.t, &a, b, ty)),
+                    None => self.one_of((v, 0), ty, &p),
                 },
-                o => o,
+                o => o.then(self.step(i, args)),
             },
-            Op::ConstPtr => match self.of(args[0]) {
-                Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Contents)),
-                o => o,
-            },
+            Op::ConstPtr => self.of(args[0]).then(Step::Contents),
             Op::AccelAt => Origin::Address,
             Op::Asm | Op::Native | Op::NativeRead => Origin::Made(i.results.at(0)),
             Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
             Op::TexPart => {
                 let k = part_number(self.t, ty);
                 match self.of(args[0]) {
-                    Origin::Place(g, s) => Origin::Place(g, extended(&s, Step::Separate(k))),
                     Origin::Parts(p) => p[k as usize].clone(),
-                    o => o,
+                    o => o.then(Step::Separate(k)),
                 }
             }
             Op::Splat => {
@@ -877,15 +1010,18 @@ impl Analysis<'_, '_, '_> {
                     }
                     (Origin::Parts(p), None) => {
                         let tys = parts_of(self.t, ty);
-                        let each = p.iter().zip(&tys);
-                        Origin::Parts(each.map(|(p, ty)| join(self.t, p, &new, *ty)).collect())
+                        let mut out = List::new();
+                        for (k, (old, ty)) in p.into_iter().zip(tys).enumerate() {
+                            out.push(self.one_of((v, k as u32), ty, &[new.clone(), old]));
+                        }
+                        Origin::Parts(out)
                     }
                     (o, _) => o,
                 }
             }
             Op::Select => {
-                let (a, b) = (self.of(args[1]), self.of(args[2]));
-                join(self.t, &a, &b, ty)
+                let both = [self.of(args[1]), self.of(args[2])];
+                self.one_of((v, 0), ty, &both)
             }
             // Variables that hold resources and other sources that nothing is known about.
             _ => Origin::Several,
@@ -962,77 +1098,10 @@ fn spread(t: T, o: &Origin, ty: TypeId) -> Origin {
         if !holds(t, ty) {
             return Origin::Data;
         }
-        match o {
-            Origin::Place(g, s) => {
-                let step = step_to(t, whole, k as u32);
-                Origin::Place(*g, extended(s, step.unwrap_or(Step::Index(()))))
-            }
-            o => o.clone(),
-        }
+        let step = step_to(t, whole, k as u32);
+        o.clone().then(step.unwrap_or(Step::Index(false)))
     };
     Origin::Parts(tys.iter().enumerate().map(part).collect())
-}
-
-fn join(t: T, a: &Origin, b: &Origin, ty: TypeId) -> Origin {
-    match (a, b) {
-        (a, b) if a == b => return a.clone(),
-        (Origin::Nothing, b) => return b.clone(),
-        (a, Origin::Nothing) => return a.clone(),
-        _ => {}
-    }
-    let (Origin::Parts(a), Origin::Parts(b)) = (spread(t, a, ty), spread(t, b, ty)) else {
-        return Origin::Several;
-    };
-    let tys = parts_of(t, ty);
-    let each = a.iter().zip(&b).zip(&tys);
-    Origin::Parts(each.map(|((a, b), ty)| join(t, a, b, *ty)).collect())
-}
-
-/// The types of the numbers that a value needs at run time: its data, and the indices into arrays of resources.
-fn payload_types(t: T, o: &Origin, ty: TypeId, uint: TypeId, out: &mut List<TypeId>) {
-    match o {
-        Origin::Nothing | Origin::Several => {}
-        Origin::Data => out.push(ty),
-        Origin::Place(_, s) => {
-            let indices = s.iter().filter(|s| matches!(s, Step::Index(_)));
-            out.extend(indices.map(|_| uint));
-        }
-        Origin::Address => out.push(t.types.vector(Scalar::U32, 2)),
-        Origin::Made(_) => out.push(ty),
-        Origin::Parts(p) => {
-            let tys = parts_of(t, ty);
-            for (o, ty) in p.iter().zip(tys) {
-                payload_types(t, o, ty, uint, out);
-            }
-        }
-    }
-}
-
-/// Puts a value together from its numbers.
-fn rebuild(o: &Origin, given: &mut impl Iterator<Item = Val>) -> Part {
-    let mut next = || given.next().expect("there is a number for each part");
-    match o {
-        Origin::Nothing | Origin::Several => Part::Nothing,
-        Origin::Data => Part::Data(next()),
-        Origin::Place(g, s) => {
-            let step = |s: &Step<()>| match s {
-                Step::Field(k) => Step::Field(*k),
-                Step::Index(()) => Step::Index(next()),
-                Step::Contents => Step::Contents,
-                Step::Separate(k) => Step::Separate(*k),
-            };
-            Part::Place(*g, s.iter().map(step).collect())
-        }
-        Origin::Address => Part::Address(next()),
-        Origin::Made(_) => Part::Made(next()),
-        Origin::Parts(p) => {
-            let mut parts = List::new();
-            for o in p {
-                parts.push(rebuild(o, given));
-            }
-            Part::Parts(parts)
-        }
-    }
 }
 
 type C<'a, 'b> = &'a mut Copier<'b, Mono, Mono>;
@@ -1043,7 +1112,12 @@ struct Rewrite<'a, 'b, 'c> {
     t: &'a mut Tables<'c>,
     old: &'a Table<FuncId, Func<Mono>>,
     origins: Table<ValueId, Origin>,
+    meetings: Meetings,
     parts: Table<ValueId, Option<Part>>,
+    /// The choices on which the program has branched around the instruction that is written, with their possibility there.
+    chosen: List<(ChoiceId, usize)>,
+    /// Indices of which threads may have different ones, although the program could not say so at the array.
+    differing: Set<Val>,
     /// Constructs whose results or parameters have changed, so that jumps to them have to change too.
     special: Table<InstId, bool>,
     /// Something has been reported. What depends on it is not reported again.
@@ -1060,7 +1134,7 @@ impl Rewrite<'_, '_, '_> {
     fn part(&mut self, c: C, v: Val) -> Part {
         match v.as_value() {
             Some(old) => match &self.parts[old] {
-                Some(p) => p.clone(),
+                Some(p) => self.narrowed(p.clone()),
                 None => Part::Data(c.val(v, self)),
             },
             None => match origin_of_const(self.t, v) {
@@ -1088,50 +1162,44 @@ impl Rewrite<'_, '_, '_> {
                 let ptr = self.address(c, g, &s, ty);
                 c.out.val(Op::Load, 0, &[ptr], ty)
             }
+            p @ Part::Choice(..) => self.chosen_data(c, &p, ty),
             _ => Facts::<Mono>::undef(self.t, ty),
         }
     }
     /// A part of a part.
     fn field(&mut self, p: &Part, k: u32) -> Part {
         match p {
-            Part::Place(g, s) => Part::Place(*g, extended(s, Step::Field(k))),
+            Part::Place(..) | Part::Choice(..) => p.then(Step::Field(k)),
             Part::Parts(p) => p[k as usize].clone(),
             _ => Part::Nothing,
         }
     }
-    fn elem(&mut self, c: C, p: &Part, k: Val, ty: TypeId) -> Part {
+    /// An index as the number that arrays of resources take.
+    fn unsigned(&mut self, c: C, k: Val) -> Val {
+        let uint = self.uint_ty();
+        match Facts::<Mono>::ty_of(self.t, &c.out, k) == uint {
+            true => k,
+            false => reduce::val(self.t, &mut c.out, Op::Cast, 0, &[k], uint),
+        }
+    }
+    /// An element of a value whose parts are known only if the index is known.
+    fn elem(&mut self, c: C, p: &Part, k: Val) -> Part {
         match p {
-            Part::Place(g, s) => {
-                let uint = self.uint_ty();
-                let k = match Facts::<Mono>::ty_of(self.t, &c.out, k) == uint {
-                    true => k,
-                    false => reduce::val(self.t, &mut c.out, Op::Cast, 0, &[k], uint),
-                };
-                Part::Place(*g, extended(s, Step::Index(k)))
+            Part::Place(..) | Part::Choice(..) => {
+                let k = self.unsigned(c, k);
+                p.then(Step::Index(k))
             }
-            Part::Parts(p) => match Facts::<Mono>::number(self.t, k) {
-                Some(k) => p.get(k as usize).cloned().unwrap_or(Part::Nothing),
-                None => {
-                    // The index is compared with each number but the last.
-                    let mut all = p.iter().enumerate().rev();
-                    let mut out = all.next().map_or(Part::Nothing, |p| p.1.clone());
-                    let kt = Facts::<Mono>::ty_of(self.t, &c.out, k);
-                    let bool_ = Facts::<Mono>::bool_ty(self.t);
-                    for (n, p) in all {
-                        let n = self.uint(n as u32);
-                        let n = reduce::val(self.t, &mut c.out, Op::Cast, 0, &[n], kt);
-                        let is = c.out.val(Op::Eq, 0, &[k, n], bool_);
-                        out = self.choose(c, is, p, &out, ty);
-                    }
-                    out
-                }
-            },
+            Part::Parts(p) => {
+                let k = Facts::<Mono>::number(self.t, k);
+                let part = k.and_then(|k| p.get(k as usize)).cloned();
+                part.unwrap_or(Part::Nothing)
+            }
             _ => Part::Nothing,
         }
     }
     /// Lists a part as the parts of the type, if it has some.
     fn spread(&mut self, c: C, p: &Part, ty: TypeId) -> Part {
-        if !matches!(p, Part::Place(..) | Part::Nothing) {
+        if !matches!(p, Part::Place(..) | Part::Choice(..) | Part::Nothing) {
             return p.clone();
         }
         let tys = parts_of(self.t, ty);
@@ -1142,11 +1210,10 @@ impl Rewrite<'_, '_, '_> {
         let mut parts = List::new();
         for (k, ty) in tys.into_iter().enumerate() {
             let part = match (p, step_to(self.t, whole, k as u32)) {
-                (Part::Place(g, s), Some(step)) => Part::Place(*g, extended(s, step)),
-                (_, Some(_)) => Part::Nothing,
+                (p, Some(step)) => p.then(step),
                 (_, None) => {
                     let k = self.uint(k as u32);
-                    self.elem(c, p, k, ty)
+                    self.elem(c, p, k)
                 }
             };
             parts.push(match holds(self.t, ty) {
@@ -1155,79 +1222,6 @@ impl Rewrite<'_, '_, '_> {
             });
         }
         Part::Parts(parts)
-    }
-    /// `select` for parts. The analysis has already found that both come from the same places.
-    fn choose(&mut self, c: C, cond: Val, a: &Part, b: &Part, ty: TypeId) -> Part {
-        let one = |s: &mut Self, c: C, a: Val, b: Val| {
-            let ty = Facts::<Mono>::ty_of(s.t, &c.out, a);
-            reduce::val(s.t, &mut c.out, Op::Select, 0, &[cond, a, b], ty)
-        };
-        match (a, b) {
-            (Part::Nothing, p) | (p, Part::Nothing) => p.clone(),
-            (Part::Data(a), Part::Data(b)) => Part::Data(one(self, c, *a, *b)),
-            (Part::Address(a), Part::Address(b)) => Part::Address(one(self, c, *a, *b)),
-            (Part::Place(g, a), Part::Place(h, b)) if g == h && same_steps(a, b) => {
-                let mut steps = List::new();
-                for (a, b) in a.iter().zip(b) {
-                    steps.push(match (a, b) {
-                        (Step::Index(a), Step::Index(b)) => Step::Index(one(self, c, *a, *b)),
-                        (a, _) => *a,
-                    });
-                }
-                Part::Place(*g, steps)
-            }
-            _ => {
-                let (Part::Parts(a), Part::Parts(b)) =
-                    (self.spread(c, a, ty), self.spread(c, b, ty))
-                else {
-                    return Part::Nothing;
-                };
-                let tys = parts_of(self.t, ty);
-                let mut out = List::new();
-                for ((a, b), ty) in a.iter().zip(&b).zip(tys) {
-                    out.push(self.choose(c, cond, a, b, ty));
-                }
-                Part::Parts(out)
-            }
-        }
-    }
-    /// The numbers of a value, as [`rebuild`] wants them for this origin.
-    fn payload(&mut self, c: C, p: Part, o: &Origin, ty: TypeId, out: &mut List<Val>) {
-        match (o, p) {
-            (Origin::Nothing | Origin::Several, _) => {}
-            (Origin::Data, p) => out.push(self.data(c, p, ty)),
-            (Origin::Address, Part::Address(v)) | (Origin::Made(_), Part::Made(v)) => out.push(v),
-            (Origin::Made(_), _) => out.push(Facts::<Mono>::undef(self.t, ty)),
-            (Origin::Address, _) => {
-                let ty = self.t.types.vector(Scalar::U32, 2);
-                out.push(Facts::<Mono>::undef(self.t, ty));
-            }
-            (Origin::Place(..), Part::Place(_, s)) => {
-                out.extend(s.iter().filter_map(|s| match s {
-                    Step::Index(k) => Some(*k),
-                    _ => None,
-                }));
-            }
-            (Origin::Place(_, s), _) => {
-                let ty = self.uint_ty();
-                for s in s {
-                    if let Step::Index(()) = s {
-                        out.push(Facts::<Mono>::undef(self.t, ty));
-                    }
-                }
-            }
-            (Origin::Parts(o), p) => {
-                let p = self.spread(c, &p, ty);
-                let tys = parts_of(self.t, ty);
-                for (k, (o, ty)) in o.iter().zip(tys).enumerate() {
-                    let part = match &p {
-                        Part::Parts(p) => p[k].clone(),
-                        _ => Part::Nothing,
-                    };
-                    self.payload(c, part, o, ty, out);
-                }
-            }
-        }
     }
 
     // Addresses.
@@ -1301,7 +1295,8 @@ impl Rewrite<'_, '_, '_> {
                 let d = c.out.def(v);
                 d.is_some_and(|d| c.out.body().insts[d].op == Op::NonUniform)
             };
-            let differs = indices.iter().any(|v| made(c, *v));
+            let differs = |v: &Val| made(c, *v) || self.differing.contains(v);
+            let differs = indices.iter().any(differs);
             let mut index = *first;
             for (k, n) in rest.iter().zip(&lengths[1..]) {
                 let n = self.uint(*n);
@@ -1320,7 +1315,12 @@ impl Rewrite<'_, '_, '_> {
     }
     /// The address of data in a parameter of the module.
     fn address(&mut self, c: C, g: GlobalId, steps: &[Step<Val>], ty: TypeId) -> Val {
-        let buffer = steps.iter().rposition(|s| *s == Step::Contents);
+        let buffer = steps.iter().rposition(Step::enters);
+        if let Some(k) = buffer
+            && steps[k] != Step::Contents
+        {
+            return self.element(c, g, steps, k, ty);
+        }
         let found = match buffer {
             Some(k) => self
                 .handle(c, g, &steps[..k])
@@ -1338,16 +1338,41 @@ impl Rewrite<'_, '_, '_> {
             return Facts::<Mono>::undef(self.t, ptr);
         };
         let ht = Facts::<Mono>::ty_of(self.t, &c.out, handle);
-        let (Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. }) =
-            self.t.types.get(ht)
-        else {
-            unreachable!("data of parameters is in constant buffers");
+        let (elem, space) = match self.t.types.get(ht) {
+            Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                (elem, Space::Uniform)
+            }
+            Type::StructuredBuffer { elem, .. } => (elem, Space::Storage),
+            t => unreachable!("{t:?} has no content"),
         };
-        let mut at = elem;
-        let ptr = self.t.types.ptr(at, Space::Uniform);
-        let mut v = c.out.val(Op::ConstPtr, 0, &[handle], ptr);
-        let first = field.map(Step::Field);
-        for (n, s) in first.iter().chain(rest).enumerate() {
+        let ptr = self.t.types.ptr(elem, space);
+        let v = c.out.val(Op::ConstPtr, 0, &[handle], ptr);
+        self.inside(c, v, field.map(Step::Field), rest)
+    }
+    /// The address of an element of a buffer, or of something in it.
+    fn element(&mut self, c: C, g: GlobalId, steps: &[Step<Val>], k: usize, ty: TypeId) -> Val {
+        let Some(handle) = self.handle(c, g, &steps[..k]) else {
+            self.failed = true;
+            let ptr = self.t.types.ptr(ty, Space::Storage);
+            return Facts::<Mono>::undef(self.t, ptr);
+        };
+        let ht = Facts::<Mono>::ty_of(self.t, &c.out, handle);
+        let (op, elem, index) = match (steps[k], self.t.types.get(ht)) {
+            (Step::Element(i), Type::StructuredBuffer { elem, .. }) => (Op::BufPtr, elem, i),
+            (Step::Bytes(i), _) => (Op::BytePtr, ty, i),
+            (_, t) => unreachable!("{t:?} has no elements"),
+        };
+        let ptr = self.t.types.ptr(elem, Space::Storage);
+        let v = c.out.val(op, 0, &[handle, index], ptr);
+        self.inside(c, v, None, &steps[k + 1..])
+    }
+    /// Goes on from the address of the content of a buffer. `field` is a step to the data of a global in the buffer that holds all loose data.
+    fn inside(&mut self, c: C, mut v: Val, field: Option<Step<Val>>, rest: &[Step<Val>]) -> Val {
+        let ptr = Facts::<Mono>::ty_of(self.t, &c.out, v);
+        let Type::Ptr { to: mut at, space } = self.t.types.get(ptr) else {
+            unreachable!("this is an address");
+        };
+        for (n, s) in field.iter().chain(rest).enumerate() {
             let (op, data, index) = match *s {
                 Step::Field(k) => {
                     let Type::Struct(d) = self.t.types.get(at) else {
@@ -1373,11 +1398,11 @@ impl Rewrite<'_, '_, '_> {
                     };
                     (Op::ElemPtr, 0, Some(i))
                 }
-                Step::Contents | Step::Separate(_) => {
+                Step::Contents | Step::Separate(_) | Step::Element(_) | Step::Bytes(_) => {
                     unreachable!("the last buffer on the way is the first here")
                 }
             };
-            let ptr = self.t.types.ptr(at, Space::Uniform);
+            let ptr = self.t.types.ptr(at, space);
             let mut args = List::from([v]);
             args.extend(index);
             v = c.out.val(op, data, &args, ptr);
@@ -1388,6 +1413,9 @@ impl Rewrite<'_, '_, '_> {
     // Instructions.
 
     fn report(&mut self, loc: Loc) {
+        if self.meetings.is_full {
+            return self.report_copies(loc);
+        }
         if self.failed {
             return;
         }
@@ -1407,30 +1435,39 @@ impl Rewrite<'_, '_, '_> {
             .help("put the resources into an array and choose an index, or use each resource in its own branch"),
         );
     }
+    /// The origins and old types of values that belong to a construct.
+    fn known(&self, b: &Body<Mono>, vs: slag_base::Range<ValueId>) -> (List<Origin>, List<TypeId>) {
+        let origins = vs.iter().map(|v| self.origins[v].clone());
+        (origins.collect(), vs.iter().map(|v| b.values[v]).collect())
+    }
     /// The new types of values that belong to a construct, with those that carry resources replaced by their numbers.
     fn types(&mut self, b: &Body<Mono>, vs: slag_base::Range<ValueId>) -> List<TypeId> {
-        let uint = self.uint_ty();
-        let mut out = List::new();
-        for v in vs.iter() {
-            payload_types(self.t, &self.origins[v], b.values[v], uint, &mut out);
-        }
-        out
+        let (origins, tys) = self.known(b, vs);
+        number_types(self.t, &origins, &tys)
     }
     fn assign(&mut self, c: C, old: slag_base::Range<ValueId>, new: slag_base::Range<ValueId>) {
-        let mut given = new.iter().map(Val::value);
-        for v in old.iter() {
-            let part = rebuild(&self.origins[v], &mut given);
+        let (origins, _) = self.known(c.src, old);
+        let given = new.iter().map(Val::value);
+        let parts = values_of(&origins, given, &mut self.differing);
+        for (v, part) in old.iter().zip(parts) {
             self.set(c, v, part);
         }
     }
     fn arguments(&mut self, c: C, vs: &[Val], to: slag_base::Range<ValueId>) -> List<Val> {
-        let mut out = List::new();
-        for (&v, to) in vs.iter().zip(to.iter()) {
+        let Some(first) = to.first() else {
+            return List::new();
+        };
+        let (origins, tys) = self.known(c.src, to);
+        let mut given = List::new();
+        for (&v, o) in vs.iter().zip(&origins) {
             let part = self.part(c, v);
-            let origin = self.origins[to].clone();
-            self.payload(c, part, &origin, c.src.values[to], &mut out);
+            // Such an address could be carried on only as a choice between addresses.
+            if *o == Origin::Data && matches!(part, Part::Choice(..)) {
+                self.report(c.out.loc);
+            }
+            given.push((part, self.origin(v)));
         }
-        out
+        self.numbers_at(c, (first, 0), &given, &origins, &tys)
     }
     fn has_several(o: &Origin) -> bool {
         match o {
@@ -1490,23 +1527,25 @@ impl Rewrite<'_, '_, '_> {
         let i = src.insts[id];
         let callee = FuncId(i.data);
         let params = self.old[callee].body.params();
-        let mut args = List::new();
+        let mut given = List::new();
         let mut from = List::new();
+        let mut tys = List::new();
         for (&a, p) in src.args(id).iter().zip(params.iter()) {
             let ty = self.old[callee].body.values[p];
             let part = self.part(c, a);
-            let origin = self.origin(a);
-            if !holds(self.t, ty) {
-                args.push(self.data(c, part, ty));
-                continue;
+            let mut origin = Origin::Data;
+            if holds(self.t, ty) {
+                origin = self.origin(a);
+                if Self::has_several(&origin) {
+                    self.report(i.loc);
+                }
+                from.push(asm::passed(origin.clone()));
             }
-            if Self::has_several(&origin) {
-                self.report(i.loc);
-            }
-            self.payload(c, part, &origin, ty, &mut args);
-            from.push(asm::passed(origin));
+            given.push((part, origin));
+            tys.push(ty);
         }
-        let new = self.s.copy_of(self.old, callee, from);
+        let args = self.numbers_for_call(c, &given, &tys);
+        let new = self.s.copy_of(self.old, callee, renumbered(&from));
         let results: List<TypeId> = i.results.iter().map(|v| src.values[v]).collect();
         let call = c.out.emit(Op::Call, new.0, &args, &results);
         c.out.set_flags(call, i.flags);
@@ -1517,7 +1556,7 @@ impl Rewrite<'_, '_, '_> {
     }
     fn origin(&mut self, v: Val) -> Origin {
         match v.as_value() {
-            Some(v) => self.origins[v].clone(),
+            Some(v) => self.narrowed_origin(self.origins[v].clone()),
             None => origin_of_const(self.t, v),
         }
     }
@@ -1530,19 +1569,16 @@ impl Rewrite<'_, '_, '_> {
     }
 }
 
+/// Whether it is the type of textures that have a sampler of their own.
+fn is_combined(t: T, ty: TypeId) -> bool {
+    matches!(t.types.get(ty), Type::Texture(t) if t.combined)
+}
+
 fn whole_type(t: T, b: &Body<Mono>, v: Val) -> TypeId {
     match v.as_value() {
         Some(v) => b.values[v],
         None => Facts::<Mono>::const_ty(t, v),
     }
-}
-
-fn same_steps(a: &[Step<Val>], b: &[Step<Val>]) -> bool {
-    let same = |(a, b): (&Step<Val>, &Step<Val>)| match (a, b) {
-        (Step::Index(_), Step::Index(_)) => true,
-        (a, b) => a == b,
-    };
-    a.len() == b.len() && a.iter().zip(b).all(same)
 }
 
 impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
@@ -1601,6 +1637,9 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         if !special {
             return false;
         }
+        if result.is_none() && self.dispatch(c, id) {
+            return true;
+        }
         if i.op == Op::Call {
             self.call(c, id);
             return true;
@@ -1641,6 +1680,11 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let whole = self.part(c, *first);
         let part = match i.op {
             Op::Load if matches!(whole, Part::Data(_)) => return false,
+            // How a buffer is read belongs to the instruction.
+            Op::Load if self.is_stored(src, *first) => {
+                self.resource_op(c, id);
+                return true;
+            }
             Op::AccelAt => Part::Address(c.val(*first, self)),
             Op::Load => {
                 if self.of_static(*first) {
@@ -1651,14 +1695,29 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             Op::Field | Op::FieldPtr => self.field(&whole, i.data),
             Op::Elem | Op::ElemPtr => {
                 let k = c.val(args[1], self);
-                let ty = ty.expect("an element has a type");
-                self.elem(c, &whole, k, ty)
+                match &whole {
+                    Part::Parts(p) if Facts::<Mono>::number(self.t, k).is_none() => {
+                        let v = old.expect("an element is a result");
+                        let Origin::Parts(from) = self.origin(*first) else {
+                            unreachable!("the analysis knows the parts as well");
+                        };
+                        let conditions = self.questions(c, k, p.len().saturating_sub(1));
+                        let options = p.iter().cloned().zip(from).collect();
+                        self.decide(c, (v, 0), &conditions, options, src.values[v])
+                    }
+                    p => self.elem(c, p, k),
+                }
             }
             // The address in a storage block is data like that of an element of a list.
-            Op::ConstPtr if result.is_some() => match whole {
-                Part::Place(g, s) => Part::Place(g, extended(&s, Step::Contents)),
-                p => p,
-            },
+            Op::ConstPtr if result.is_some() => whole.then(Step::Contents),
+            Op::BufPtr | Op::BytePtr if matches!(whole, Part::Choice(..)) => {
+                let k = c.val(args[1], self);
+                let k = self.unsigned(c, k);
+                whole.then(match i.op {
+                    Op::BufPtr => Step::Element(k),
+                    _ => Step::Bytes(k),
+                })
+            }
             Op::TexPart => {
                 let k = part_number(self.t, ty.expect("a part has a type"));
                 let from = whole_type(self.t, src, *first);
@@ -1679,7 +1738,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                         self.failed = true;
                         Part::Nothing
                     }
-                    Part::Place(g, s) => Part::Place(*g, extended(s, Step::Separate(k))),
+                    Part::Place(..) | Part::Choice(..) => whole.then(Step::Separate(k)),
                     p => self.field(p, k),
                 }
             }
@@ -1713,16 +1772,20 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                         Part::Parts(p)
                     }
                     (Part::Parts(p), None) => {
+                        let v = old.expect("the new array is a result");
                         let k = c.val(args[1], self);
-                        let kt = Facts::<Mono>::ty_of(self.t, &c.out, k);
-                        let bool_ = Facts::<Mono>::bool_ty(self.t);
+                        let conditions = self.questions(c, k, p.len());
                         let tys = parts_of(self.t, ty);
+                        let old = self.origin(*first);
+                        let Origin::Parts(from) = spread(self.t, &old, ty) else {
+                            unreachable!("the analysis knows the parts as well");
+                        };
+                        let new = (new, self.origin(args[2]));
                         let mut out = List::new();
-                        for (n, (p, ty)) in p.iter().zip(tys).enumerate() {
-                            let n = self.uint(n as u32);
-                            let n = reduce::val(self.t, &mut c.out, Op::Cast, 0, &[n], kt);
-                            let is = c.out.val(Op::Eq, 0, &[k, n], bool_);
-                            out.push(self.choose(c, is, &new, p, ty));
+                        for (n, ((p, from), ty)) in p.into_iter().zip(from).zip(tys).enumerate() {
+                            let options = List::from([new.clone(), (p, from)]);
+                            let at = (v, n as u32);
+                            out.push(self.decide(c, at, &conditions[n..=n], options, ty));
                         }
                         Part::Parts(out)
                     }
@@ -1730,9 +1793,13 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 }
             }
             Op::Select if result.is_some() => {
-                let (a, b) = (self.part(c, args[1]), self.part(c, args[2]));
-                let cond = c.val(args[0], self);
-                self.choose(c, cond, &a, &b, ty.expect("a choice has a type"))
+                let v = old.expect("a choice is a result");
+                let mut options = List::new();
+                for &a in &args[1..] {
+                    options.push((self.part(c, a), self.origin(a)));
+                }
+                let condition = c.val(args[0], self);
+                self.decide(c, (v, 0), &[condition], options, src.values[v])
             }
             _ => {
                 self.resource_op(c, id);
@@ -1773,21 +1840,10 @@ impl Rewrite<'_, '_, '_> {
         let mut args = List::new();
         let mut parts: List<(Val, Part)> = List::new();
         for &a in src.args(id) {
-            let part = self.part(c, a);
             let ty = whole_type(self.t, src, a);
-            let is_whole = matches!(self.t.types.get(ty), Type::Texture(t) if t.combined);
-            if !is_whole || matches!(part, Part::Place(..)) {
-                parts.push((a, part));
-                continue;
-            }
-            // The instruction gets the texture and the sampler as if the source had them apart.
-            match self.spread(c, &part, ty) {
-                Part::Parts(both) => {
-                    let takes_sampler = matches!(
-                        i.op,
-                        Op::TexSample | Op::TexGather | Op::TexLod | Op::TexFootprint
-                    );
-                    let n = if takes_sampler { 2 } else { 1 };
+            match self.operand(c, &i, a) {
+                // The instruction gets the texture and the sampler as if the source had them apart.
+                both if is_combined(self.t, ty) && !matches!(both[..], [Part::Place(..)]) => {
                     let is_other = matches!(i.op, Op::TexSample | Op::TexGather)
                         && !Sample::from_bits(i.data).compare
                         && matches!(self.t.types.get(ty), Type::Texture(t) if t.depth);
@@ -1803,9 +1859,9 @@ impl Rewrite<'_, '_, '_> {
                             .diags
                             .push(Diag::unsupported(Span::at(i.loc, 1), what));
                     }
-                    parts.extend(both.into_iter().take(n).map(|p| (a, p)));
+                    parts.extend(both.into_iter().map(|p| (a, p)));
                 }
-                p => parts.push((a, p)),
+                all => parts.extend(all.into_iter().map(|p| (a, p))),
             }
         }
         for (a, part) in parts {
@@ -1816,6 +1872,11 @@ impl Rewrite<'_, '_, '_> {
                     Some(c.out.val(Op::AccelAt, 0, &[v], ty))
                 }
                 Part::Place(g, s) if !self.is_address(src, a) => self.handle(c, g, &s),
+                Part::Place(g, s) if self.is_stored(src, a) => {
+                    let ty = whole_type(self.t, src, a);
+                    let to = Facts::<Mono>::pointee(self.t, ty);
+                    Some(self.address(c, g, &s, to))
+                }
                 Part::Nothing if !self.failed && !self.of_static(a) => {
                     self.report_unset(i.loc, 1);
                     None
@@ -1849,6 +1910,42 @@ impl Rewrite<'_, '_, '_> {
             Diag::error(56003, Span::at(loc, width), what)
                 .help("give the variable a value on every way that leads here"),
         );
+    }
+    /// What an instruction needs from an operand. Of a texture with its own sampler that can be only the texture.
+    fn operand(&mut self, c: C, i: &Inst, a: Val) -> List<Part> {
+        let part = self.part(c, a);
+        let ty = whole_type(self.t, c.src, a);
+        if !is_combined(self.t, ty) || matches!(part, Part::Place(..)) || i.op == Op::Call {
+            return List::from([part]);
+        }
+        let Part::Parts(mut both) = self.spread(c, &part, ty) else {
+            return List::from([part]);
+        };
+        // They may have been apart only because of a choice between this texture and another one.
+        if let [Part::Place(g, a), Part::Place(h, b)] = &both[..]
+            && g == h
+            && let ([a @ .., Step::Separate(0)], [b @ .., Step::Separate(1)]) = (&a[..], &b[..])
+            && a == b
+        {
+            return List::from([Part::Place(*g, List::from(a))]);
+        }
+        let takes_sampler = matches!(
+            i.op,
+            Op::TexSample | Op::TexGather | Op::TexLod | Op::TexFootprint
+        );
+        both.truncate(if takes_sampler { 2 } else { 1 });
+        both
+    }
+    /// Whether a value is the address of something in a buffer that the shader may write to.
+    fn is_stored(&mut self, b: &Body<Mono>, v: Val) -> bool {
+        let ty = whole_type(self.t, b, v);
+        match self.t.types.get(ty) {
+            Type::Ptr {
+                to,
+                space: Space::Storage,
+            } => !holds(self.t, to),
+            _ => false,
+        }
     }
     fn is_address(&mut self, b: &Body<Mono>, v: Val) -> bool {
         let ty = whole_type(self.t, b, v);

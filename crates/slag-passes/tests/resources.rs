@@ -263,10 +263,11 @@ fn main(%0/c: bool, %1/i: uint) -> uint {
         param @buffers: bytes<ro>[4] in handle bind(descriptor 0 0)
         fn main(%0/c: bool, %1/i: uint) -> uint {
           %2 = select %0, %1, uint(3) : uint
-          %3 = elem_ptr @buffers, %2 : ptr<handle, bytes<ro>>
-          %4 = load %3 : bytes<ro>
-          %5 = byte_load %4, uint(0) : uint
-          return %5
+          %3 = nonuniform %2 : uint
+          %4 = elem_ptr @buffers, %3 : ptr<handle, bytes<ro>>
+          %5 = load %4 : bytes<ro>
+          %6 = byte_load %5, uint(0) : uint
+          return %6
         }
         "#,
     );
@@ -306,41 +307,6 @@ fn main(%0/c: bool, %1/a: uint2, %2/b: uint2) -> void {
 }
 ";
     check(Lang::Spirv, text, expected);
-}
-
-#[test]
-fn an_address_and_a_binding_of_structures_are_no_choice() {
-    let text = "
-param @scene: accel in handle
-fn main(%0/c: bool, %1/a: uint2) -> void {
-  %2 = accel_at %1 : accel
-  %3 = load @scene : accel
-  %4 = select %0, %2, %3 : accel
-  %5 = var : ptr<local, rayquery<0>>
-  ray_query.trace %5, %4, uint(0), uint(255), zero<float3>, float(0.0), zero<float3>, float(1.0)
-  return
-}
-";
-    let why = "which resource this is depends on values that are known only when the shader runs";
-    assert_eq!(refused(Lang::Spirv, text), format!("E56004: {why}\n"));
-}
-
-#[test]
-fn a_choice_between_parameters_is_refused() {
-    let text = r#"
-param @a: bytes<ro> in handle
-param @b: bytes<ro> in handle
-fn main(%0/c: bool) -> uint {
-  %1 = load @a : bytes<ro>
-  %2 = load @b : bytes<ro>
-  %3 = select %0, %1, %2 : bytes<ro>
-  %4 = byte_load %3, uint(0) : uint
-  return %4
-}
-"#;
-    let why = "which resource this is depends on values that are known only when the shader runs";
-    assert_eq!(refused(Lang::Spirv, text), format!("E56004: {why}\n"));
-    assert_eq!(refused(Lang::Metal, text), format!("E56019: {why}\n"));
 }
 
 #[test]

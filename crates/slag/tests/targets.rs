@@ -426,6 +426,11 @@ fn textures_with_their_own_samplers() {
 }
 
 #[test]
+fn resources_that_the_program_chooses() {
+    check("chosen_resources", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn inputs_at_other_places() {
     let stage = Stage::Fragment;
     check("inputs", &[("vertices", stage), ("places", stage)]);
