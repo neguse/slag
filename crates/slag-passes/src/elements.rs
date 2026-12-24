@@ -1,11 +1,11 @@
-//! Finds structured buffers whose elements hold resources.
+//! Finds structured buffers whose elements hold resources, and pointers to memory with resources in it.
 //!
-//! The memory of such a buffer has bytes only, so there is no place for a texture in it.
-//! Only parameters that a shader uses are looked at, because a module can declare more than each of its shaders needs.
+//! Such memory has bytes only, so there is no place for a texture in it.
+//! Only what a shader uses is looked at, because a module can declare more than each of its shaders needs.
 
 use crate::exchange::used;
 use crate::facts::has_resource;
-use slag_base::{Diag, Diags, List, Names, Set, Span, text};
+use slag_base::{Diag, Diags, List, Loc, Names, Set, Span, text};
 use slag_ir::*;
 
 /// Reports the parameters of the module with such buffers. Each buffer that is wrong is reported once.
@@ -59,4 +59,56 @@ fn check_global(m: &Module<Mono>, g: GlobalId, names: &Names, diags: &mut Diags)
             _ => {}
         }
     }
+}
+
+/// Reports pointers to memory with a resource in it, and values that lead to such a pointer. Each function gets one report.
+///
+/// The passes that separate resources from data follow the parameters of the module, and none of them comes to what is behind an address.
+pub fn check_pointers(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) {
+    // Nearly no module has such a type, so nearly none has to be searched.
+    if !m.types.iter().any(|(_, t)| leads_to_resource(m, t)) {
+        return;
+    }
+    for &f in order {
+        if let Some(at) = first_leading(m, &m.funcs[f].body) {
+            diags.push(
+                Diag::unsupported(Span::at(at, 1), "pointers to memory with resources in it")
+                    .here("this leads to such memory")
+                    .help("move the resources out of the struct that the pointer refers to, and pass them as parameters"),
+            );
+        }
+    }
+}
+
+fn leads_to_resource(m: &Module<Mono>, t: Type) -> bool {
+    match t {
+        Type::Ptr { to, space } => space == Space::Device && has_resource(&m.types, &m.structs, to),
+        _ => false,
+    }
+}
+
+/// The first instruction whose result is or contains such a pointer, however many buffers and pointers are on the way.
+fn first_leading(m: &Module<Mono>, b: &Body<Mono>) -> Option<Loc> {
+    let mut seen: Set<TypeId> = Set::new();
+    for i in b.walk() {
+        let mut open: List<TypeId> = b.insts[i].results.iter().map(|v| b.values[v]).collect();
+        while let Some(t) = open.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            match m.types.get(t) {
+                t if leads_to_resource(m, t) => return Some(b.insts[i].loc),
+                Type::Array { elem, .. }
+                | Type::LateArray { elem, .. }
+                | Type::RuntimeArray { elem, .. }
+                | Type::ConstantBuffer { elem, .. }
+                | Type::ParameterBlock { elem, .. }
+                | Type::StructuredBuffer { elem, .. }
+                | Type::Ptr { to: elem, .. } => open.push(elem),
+                Type::Struct(s) => open.extend(m.structs[s].fields.iter().map(|f| f.ty)),
+                _ => {}
+            }
+        }
+    }
+    None
 }

@@ -2,9 +2,9 @@
 
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, counters, descriptors,
-    entry, exchange, interlock, late, literals, matrices, memory, narrow, neighbours, nodes,
-    objects, once, ops, orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen,
-    split, statics, strings, structure, subpass, tidy, unroll, values,
+    elements, entry, exchange, interlock, late, literals, matrices, memory, narrow, neighbours,
+    nodes, objects, once, ops, orders, pairs, pieces, pointers, precise, rays, resources, sampling,
+    screen, split, statics, strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -175,6 +175,10 @@ pub fn legalize(
     descriptors::declare_heaps(&mut m, &order, platform, set, names, diags)?;
     clean_all(&mut m, &order);
 
+    elements::check_pointers(&m, &order, diags);
+    if diags.errors() != sound {
+        return None;
+    }
     let declared = m.globals.len();
     let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
     // Each resource has a new global now, and nothing names those of the source any more.
