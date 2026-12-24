@@ -36,7 +36,7 @@ note: candidate: func store<L>(RWStructuredBuffer<float, L>, int) -> void
 note: argument 1 is 'float3[4]' instead of 'RWStructuredBuffer<float>'
 note: candidate: func store(Ptr<float>, int) -> void
 note: argument 1 is 'float3[4]' instead of 'Ptr<float>'
-note: candidate: func store<M>(__ref float[M], int) -> void: nothing says what 'M' is
+note: candidate: func store<M>(groupshared float[M], int) -> void: nothing says what 'M' is
 
 error[E30011]: the left side of '=' cannot be changed
   --> coop_vectors.slang:18:5

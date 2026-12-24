@@ -4,7 +4,7 @@ use crate::check::Fx;
 use crate::query::pass_of;
 use crate::world::*;
 use slag_base::{Diag, Text, text};
-use slag_ir::Sym;
+use slag_ir::{Pass, Sym};
 use slag_syntax::{Ast, DeclId, Word};
 
 impl World {
@@ -77,11 +77,20 @@ impl World {
                 d.name_span,
                 text!("the parameter '{name}' of 'set' cannot be '{word}'"),
             );
-            self.diags.push(d.help(text!(
-                "remove '{word}', because nobody reads what 'set' leaves in the value"
-            )));
+            let why = match pass_of(ast.mods(value)) {
+                Pass::ConstRef => "what is assigned does not have to be in a variable",
+                _ => "nobody reads what 'set' leaves in the value",
+            };
+            self.diags
+                .push(d.help(text!("remove '{word}', because {why}")));
         }
         Ok(())
+    }
+    /// Whether an index of a subscript is declared in a way that `check_index_params` refuses.
+    pub(crate) fn has_wrong_index(&self, s: Sym) -> bool {
+        let ast = self.ast_of(s);
+        let params = ast.members(self.decl(s).params);
+        params.iter().any(|&p| written_back(&ast, p).is_some())
     }
     /// The index of a subscript is any value, so there may be nothing that could be changed.
     pub(crate) fn check_index_params(&mut self, s: Sym) {
@@ -107,10 +116,10 @@ impl World {
 
 /// How a parameter is passed, if that is not only a value for the function.
 fn written_back(ast: &Ast, p: DeclId) -> Option<&'static str> {
-    use slag_ir::Pass;
     match pass_of(ast.mods(p)) {
         Pass::In => None,
         Pass::ConstRef if ast.has(p, Word::RefReadOnly) => Some("__ref_readonly"),
+        Pass::ConstRef if ast.has(p, Word::Ref) => Some("const __ref"),
         Pass::ConstRef => None,
         Pass::Out if ast.has(p, Word::RefWriteOnly) => Some("__ref_writeonly"),
         pass => Some(pass.text().trim_end()),

@@ -997,14 +997,12 @@ impl Lower<'_> {
                         vals.extend(args.iter().copied());
                         continue;
                     }
+                    if pass == Pass::ConstRef {
+                        vals.push(self.lent(&p, self.ty(n))?);
+                        continue;
+                    }
                     match self.address(&p) {
                         Some(a) => vals.push(a),
-                        None if pass == Pass::ConstRef => {
-                            let v = self.load(&p)?;
-                            let temp = self.variable(Name::NONE, self.ty(n));
-                            self.b.emit(Op::Store, 0, &[temp, v], &[]);
-                            vals.push(temp);
-                        }
                         None => {
                             self.w.diags.push(
                                 Diag::error(
@@ -1372,6 +1370,16 @@ impl Lower<'_> {
             _ => at(Root::Value(self.value(n)?)),
         })
     }
+    /// The address of what a function only looks at. A value that is nowhere in memory gets a variable.
+    fn lent(&mut self, p: &Place, ty: TermId) -> Res<Val> {
+        if let Some(a) = self.address(p) {
+            return Ok(a);
+        }
+        let v = self.load(p)?;
+        let temp = self.variable(Name::NONE, ty);
+        self.b.emit(Op::Store, 0, &[temp, v], &[]);
+        Ok(temp)
+    }
     /// The arguments of a property or subscript. `this` stays an address when an accessor changes it.
     fn access_args(
         &mut self,
@@ -1402,9 +1410,16 @@ impl Lower<'_> {
                     writes(self.w, set)? || writes(self.w, get)?
                 }
             };
+        let passes = passes(self.w, callee, nodes.len())?;
         let mut out = List::new();
         let mut this = List::new();
-        for (i, &n) in nodes.iter().enumerate() {
+        for (i, (&n, &pass)) in nodes.iter().zip(&passes).enumerate() {
+            // Whoever only borrows an index sees what its variable has when an accessor is called.
+            if pass == Pass::ConstRef && !(i == 0 && has_this) {
+                let p = self.place(n)?;
+                out.push(self.lent(&p, self.ty(n))?);
+                continue;
+            }
             if i == 0 && needs_address {
                 let p = self.place(n)?;
                 if let Some(a) = self.address(&p) {

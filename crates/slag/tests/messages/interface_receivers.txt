@@ -1,10 +1,10 @@
-error[E38105]: 'value' is not what 'IStored' asks for, because setting it changes the value that it belongs to, and the requirement is '[nonmutating]'
+error[E38105]: setting 'value' changes the value that it belongs to, but 'IStored' asks for a '[nonmutating] set'
  --> interface_receivers.slang:8:9
   |
 8 |     int value;
   |         ^^^^^
   |
-note: 'IStored' asks for 'property int value'
+note: 'IStored' asks for 'property int value { get; [nonmutating] set; }'
  --> interface_receivers.slang:3:18
   |
 3 |     property int value { get; [nonmutating] set; }
@@ -24,18 +24,31 @@ note: 'ICounter' asks for 'func read(__constref int) -> void'
    |          ----
    |
 
-error[E38100]: 'INamed' asks for 'name', which 'Book' does not have
-  --> interface_receivers.slang:25:15
+error[E38108]: the parameter 'total' of 'read' is '__ref' instead of 'const __ref'
+  --> interface_receivers.slang:24:47
    |
-24 | interface ITitled : INamed {}
+24 | struct Writer : IReader { void read(__ref int total[2]) { total[0] = 1; } }
+   |                                               ^^^^^
+   |
+note: 'IReader' asks for 'func read(const __ref int[2]) -> void'
+  --> interface_receivers.slang:23:26
+   |
+23 | interface IReader { void read(const __ref int total[2]); }
+   |                          ----
+   |
+
+error[E38100]: 'INamed' asks for 'name', which 'Book' does not have
+  --> interface_receivers.slang:28:15
+   |
+27 | interface ITitled : INamed {}
    |                     ------ whatever conforms here also has to conform to 'INamed'
-25 | struct Book : ITitled {}
+28 | struct Book : ITitled {}
    |               ^^^^^^^
    |
 note: add 'func name() -> int'
-  --> interface_receivers.slang:23:24
+  --> interface_receivers.slang:26:24
    |
-23 | interface INamed { int name(); }
+26 | interface INamed { int name(); }
    |                        ----
    |
 

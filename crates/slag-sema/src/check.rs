@@ -2352,50 +2352,14 @@ impl<'w> Fx<'w> {
         for a in args {
             given.push(self.passed(a)?);
         }
-        let base = match self.w.pointee(node.ty) {
-            // A pointer is indexed like an array.
-            Some(_) => base,
-            None => {
-                let base = self.auto_deref(base)?;
-                self.open(base)
-            }
-        };
-        let ty = self.ty(base);
+        let base = self.indexed(base)?;
         if self.is_error(base) || given.iter().any(|&n| self.is_error(n)) {
             return Ok(self.error_node(span));
         }
-        let elem = if let Some((elem, _)) = self.w.as_array(ty) {
-            Some(elem)
-        } else if let Some(elem) = self.w.pointee(ty) {
-            Some(elem)
-        } else if let Some((elem, _)) = self.w.as_vector(ty).or_else(|| self.w.as_coop_vec(ty)) {
-            Some(elem)
-        } else if let Some([elem, _, cols, _]) = self.w.as_matrix(ty) {
-            Some(self.w.vector(elem, cols))
-        } else {
-            None
-        };
-        if let (Some(elem), &[i]) = (elem, &given[..]) {
-            let it = self.ty(i);
-            let index = if it.as_scalar().is_some_and(Scalar::is_int) {
-                i
-            } else {
-                self.convert(
-                    i,
-                    TermId::scalar(Scalar::I32),
-                    crate::convert::Site::Argument,
-                )?
-            };
-            if self.is_error(index) {
-                return Ok(self.error_node(span));
-            }
-            self.check_bounds(ty, index, span)?;
-            let place = match self.w.points_to(ty) {
-                Some((_, place)) => place,
-                None => self.t.nodes[base].place,
-            };
-            return Ok(self.placed(NodeKind::Index { base, index }, elem, span, place));
+        if let Some(n) = self.element(base, &given, span)? {
+            return Ok(n);
         }
+        let ty = self.ty(base);
         let cands = self.members(ty, Some(base), self.w.attrs.subscript)?;
         if cands.is_empty() {
             let t = self.show(ty);
@@ -2407,6 +2371,58 @@ impl<'w> Fx<'w> {
             return Ok(self.error_node(span));
         }
         self.resolve(cands, &given, span, node.span)
+    }
+    /// The value whose elements are meant when an expression stands before `[`.
+    pub(crate) fn indexed(&mut self, n: NodeId) -> Res<NodeId> {
+        // A pointer is indexed like an array.
+        if self.w.pointee(self.ty(n)).is_some() {
+            return Ok(n);
+        }
+        let n = self.auto_deref(n)?;
+        Ok(self.open(n))
+    }
+    /// The element of an array, vector or matrix, or behind a pointer. `None` for everything else, where only a subscript could say what is meant.
+    pub(crate) fn element(
+        &mut self,
+        base: NodeId,
+        given: &[NodeId],
+        span: Span,
+    ) -> Res<Option<NodeId>> {
+        let ty = self.ty(base);
+        let elem = if let Some((elem, _)) = self.w.as_array(ty) {
+            Some(elem)
+        } else if let Some(elem) = self.w.pointee(ty) {
+            Some(elem)
+        } else if let Some((elem, _)) = self.w.as_vector(ty).or_else(|| self.w.as_coop_vec(ty)) {
+            Some(elem)
+        } else if let Some([elem, _, cols, _]) = self.w.as_matrix(ty) {
+            Some(self.w.vector(elem, cols))
+        } else {
+            None
+        };
+        let (Some(elem), &[i]) = (elem, given) else {
+            return Ok(None);
+        };
+        let index = if self.ty(i).as_scalar().is_some_and(Scalar::is_int) {
+            i
+        } else {
+            let int = TermId::scalar(Scalar::I32);
+            self.convert(i, int, crate::convert::Site::Argument)?
+        };
+        if self.is_error(index) {
+            return Ok(Some(self.error_node(span)));
+        }
+        self.check_bounds(ty, index, span)?;
+        let place = match self.w.points_to(ty) {
+            Some((_, place)) => place,
+            None => self.t.nodes[base].place,
+        };
+        Ok(Some(self.placed(
+            NodeKind::Index { base, index },
+            elem,
+            span,
+            place,
+        )))
     }
     pub(crate) fn array_length(&mut self, n: NodeId) -> Res<TermId> {
         let ty = self.ty(n);

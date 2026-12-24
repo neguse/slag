@@ -39,11 +39,43 @@ error[E31164]: the parameter 'v' of 'set' cannot be 'out'
    |
 help: remove 'out', because nobody reads what 'set' leaves in the value
 
-error[E31165]: the parameter 'i' of a subscript cannot be 'inout'
-  --> accessors.slang:13:27
+error[E31164]: the parameter 'v' of 'set' cannot be 'const __ref'
+  --> accessors.slang:12:46
    |
-13 |     __subscript(inout int i) -> float { get { return value; } }
+12 |     property float f { set(const __ref float v) { value = v; } }
+   |                                              ^
+   |
+help: remove 'const __ref', because what is assigned does not have to be in a variable
+
+error[E31165]: the parameter 'i' of a subscript cannot be 'inout'
+  --> accessors.slang:14:27
+   |
+14 |     __subscript(inout int i) -> float { get { return value; } }
    |                           ^
    |
 help: remove 'inout', because an index may be any value
+
+error[E31165]: the parameter 'i' of a subscript cannot be 'const __ref'
+  --> accessors.slang:15:33
+   |
+15 |     __subscript(const __ref int i, int j) -> float { get { return value; } }
+   |                                 ^
+   |
+help: remove 'const __ref', because an index may be any value
+
+error[E31165]: the parameter 'i' of a subscript cannot be '__ref'
+  --> accessors.slang:19:43
+   |
+19 | struct Row : IRow { __subscript(__ref int i) -> float { get { return i; } } }
+   |                                           ^
+   |
+help: remove '__ref', because an index may be any value
+
+error[E31165]: the parameter 'i' of a subscript cannot be '__ref'
+  --> accessors.slang:21:45
+   |
+21 | struct Lent : ILent { __subscript(__ref int i) -> float { get { return i; } } }
+   |                                             ^
+   |
+help: remove '__ref', because an index may be any value
 

@@ -993,12 +993,7 @@ impl Fx<'_> {
         }
         // A subscript that can do more wins.
         if self.w.kind(a.sym) == Kind::Subscript {
-            let n = |s: &Self, c: &Cand| {
-                s.w.children_of(c.sym)
-                    .iter()
-                    .filter(|&&x| s.w.kind(x).is_accessor())
-                    .count()
-            };
+            let n = |s: &Self, c: &Cand| s.w.accessors(c.sym).len();
             return Ok(n(self, b).cmp(&n(self, a)));
         }
         Ok(Ordering::Equal)
@@ -1224,7 +1219,7 @@ impl Fx<'_> {
         let s = a.cand.sym;
         let sig = self.w.signature(s, a.cand.outer)?;
         let at = self.w.syms[s].span;
-        let fname = text!("{}", self.w.sym_name(s));
+        let who = self.w.called(s);
         let d = match a.problem {
             Problem::Argument { index, wanted } => {
                 let n = args[index];
@@ -1279,14 +1274,14 @@ impl Fx<'_> {
                 Diag::error(
                     30438,
                     name,
-                    text!("'{fname}' cannot be called with {}", self.arg_types(args)),
+                    text!("{who} cannot be called with {}", self.arg_types(args)),
                 )
                 .here(text!(
                     "the arguments give the pack '{pack}' once {x} and once {y} elements"
                 ))
             }
             Problem::GenericCount { most: 0, .. } => {
-                Diag::error(39999, name, text!("'{fname}' is not generic"))
+                Diag::error(39999, name, text!("{who} is not generic"))
                     .help("remove the arguments in '<...>'")
             }
             Problem::GenericCount { given, most } => {
@@ -1328,7 +1323,7 @@ impl Fx<'_> {
                 let d = Diag::error(
                     number,
                     name,
-                    text!("'{fname}' cannot be called with {}", self.arg_types(args)),
+                    text!("{who} cannot be called with {}", self.arg_types(args)),
                 )
                 .here(why);
                 match (number, asked.map(|(p, _)| p.span)) {
@@ -1352,18 +1347,18 @@ impl Fx<'_> {
                         Diag::error(
                             30077,
                             span,
-                            text!("'{fname}' writes a value of the interface '{to}', but this variable can only have values of type '{from}'"),
+                            text!("{who} writes a value of the interface '{to}', but this variable can only have values of type '{from}'"),
                         )
                         .label(here, "this variable")
-                        .help(text!("give '{fname}' a type parameter with the constraint '{to}', or make the variable one of type '{to}'"))
+                        .help(text!("give {who} a type parameter with the constraint '{to}', or make the variable one of type '{to}'"))
                         .token(self.token_of(span))
                     } else {
                         let what = if is_var {
                             text!(
-                                "'{fname}' writes a value of type '{to}', but this variable has the type '{from}'"
+                                "{who} writes a value of type '{to}', but this variable has the type '{from}'"
                             )
                         } else {
-                            text!("'{fname}' writes to this argument, so it has to be a variable")
+                            text!("{who} writes to this argument, so it has to be a variable")
                         };
                         let d = Diag::error(30047, place, what);
                         match is_var {
@@ -1378,11 +1373,11 @@ impl Fx<'_> {
                 }
                 return Ok(());
             }
-            Problem::FixedThis => self.fixed_value(&fname, a.cand.this, span)?,
+            Problem::FixedThis => self.fixed_value(&who, a.cand.this, span)?,
             Problem::NoThis => Diag::error(
                 30100,
                 name,
-                text!("'{fname}' belongs to a value, but there is no value here"),
+                text!("{who} belongs to a value, but there is no value here"),
             ),
             Problem::None => return Ok(()),
         };
@@ -1406,25 +1401,21 @@ impl Fx<'_> {
         span: Span,
         name: Span,
     ) -> Res<()> {
-        let fname = match tried.first() {
-            Some(a) => text!("{}", self.w.sym_name(a.cand.sym)),
+        let first = tried.first().map(|a| a.cand.sym);
+        let what = match first.map(|s| (self.w.kind(s), s)) {
+            Some((Kind::Ctor, _)) => Text::from("constructor"),
+            Some((Kind::Subscript, _)) => Text::from("subscript"),
+            Some((_, s)) => text!("'{}'", self.w.sym_name(s)),
             None => Text::new(),
         };
-        let ctor = tried
-            .first()
-            .is_some_and(|a| self.w.kind(a.cand.sym) == Kind::Ctor);
         let types = self.arg_types(args);
         let is_fixed = |a: &Attempt| matches!(a.problem, Problem::GenericCount { most: 0, .. });
         let mut d = if tried.iter().all(is_fixed) {
-            Diag::error(39999, name, text!("no '{fname}' is generic"))
+            Diag::error(39999, name, text!("no {what} is generic"))
                 .token(self.token_of(name))
                 .help("remove the arguments in '<...>'")
         } else {
-            let message = if ctor {
-                text!("no constructor takes arguments of type {types}")
-            } else {
-                text!("no '{fname}' takes arguments of type {types}")
-            };
+            let message = text!("no {what} takes arguments of type {types}");
             Diag::error(39999, name, message).token(self.token_of(span))
         };
         // Those that came furthest are most likely what was meant. Another number of arguments is only worth a word when all have one.

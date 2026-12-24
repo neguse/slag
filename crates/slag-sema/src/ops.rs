@@ -723,6 +723,25 @@ impl Fx<'_> {
         }
     }
 
+    /// What `place = value` does.
+    pub(crate) fn store(&mut self, place: NodeId, value: NodeId, span: Span) -> Res<NodeId> {
+        let node = self.t.nodes[place];
+        if let Some(held) = self.w.held_by_atomic(node.ty) {
+            let v = self.convert(value, held, Site::Implicit)?;
+            return self.operator_call("__assignAtomic", &[place, v], span, 0);
+        }
+        let value = self.convert(value, node.ty, Site::Implicit)?;
+        if self.is_error(value) {
+            return Ok(self.error_node(span));
+        }
+        if node.place != Place::Var {
+            self.not_a_place(place, span, 30011, "=");
+            return Ok(self.error_node(span));
+        }
+        self.check_shared_write(place, None);
+        let kind = NodeKind::Assign { place, value };
+        Ok(self.placed(kind, node.ty, span, Place::Var))
+    }
     pub(crate) fn assign(
         &mut self,
         op: Option<BinaryOp>,
@@ -744,25 +763,7 @@ impl Fx<'_> {
         let node = self.t.nodes[l];
         self.check_readable(r);
         let Some(op) = op else {
-            if let Some(held) = self.w.held_by_atomic(node.ty) {
-                let v = self.convert(r, held, Site::Implicit)?;
-                return self.operator_call("__assignAtomic", &[l, v], span, 0);
-            }
-            let v = self.convert(r, node.ty, Site::Implicit)?;
-            if self.is_error(v) {
-                return Ok(self.error_node(span));
-            }
-            if node.place != Place::Var {
-                self.not_a_place(l, span, 30011, "=");
-                return Ok(self.error_node(span));
-            }
-            self.check_shared_write(l, None);
-            return Ok(self.placed(
-                NodeKind::Assign { place: l, value: v },
-                node.ty,
-                span,
-                Place::Var,
-            ));
+            return self.store(l, r, span);
         };
         let text = text!("{}=", op.text());
         let elem = self.w.element(node.ty);

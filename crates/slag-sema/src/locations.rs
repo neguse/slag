@@ -14,22 +14,31 @@ impl World {
         let ast = self.ast_of(f);
         p.decl.is_some_and(|d| words.iter().any(|&w| ast.has(d, w)))
     }
-    /// How a parameter is passed, as somebody would write it.
-    /// Two parameters with different words are not the same to a target, even when a function can do the same with both.
-    pub(crate) fn direction(&self, f: Sym, p: &Param) -> &'static str {
+    /// The words at a declaration that say how a parameter is passed.
+    pub(crate) fn passing_words(&self, f: Sym, p: &Param) -> &'static str {
         let has = |w| p.decl.is_some_and(|d| self.ast_of(f).has(d, w));
         match p.pass {
-            Pass::Out if has(Word::RefWriteOnly) => "__ref_writeonly",
-            Pass::ConstRef if p.is_shared || self.is_reference(f, p) => "__ref_readonly",
-            Pass::ConstRef => "__constref",
             Pass::In => "in",
+            Pass::Ref if p.is_shared => "groupshared",
+            Pass::ConstRef if p.is_shared => "const groupshared",
+            Pass::ConstRef if has(Word::RefReadOnly) => "__ref_readonly",
+            Pass::ConstRef if has(Word::Ref) => "const __ref",
+            Pass::Out if has(Word::RefWriteOnly) => "__ref_writeonly",
             pass => pass.text().trim_end(),
         }
     }
     /// Whether a member that takes `p` can do what a requirement promises for `q`.
+    ///
+    /// A reference is not the same to a target as a value that is only lent or left, even when a function can do the same with both.
     pub(crate) fn directions_fit(&self, m: Sym, p: &Param, r: Sym, q: &Param) -> bool {
-        let (has, wanted) = (self.direction(m, p), self.direction(r, q));
-        has == wanted || wanted == "inout" && matches!(has, "in" | "out")
+        let refers = |f, p: &Param| {
+            matches!(p.pass, Pass::ConstRef | Pass::Out) && (p.is_shared || self.is_reference(f, p))
+        };
+        match (p.pass, q.pass) {
+            (Pass::In, Pass::InOut) => true,
+            (Pass::Out, Pass::InOut) => !refers(m, p),
+            (has, wanted) => has == wanted && refers(m, p) == refers(r, q),
+        }
     }
     /// Whether a member that has the shape of a requirement also passes its parameters in the same way.
     pub(crate) fn has_same_directions(&mut self, m: Sym, r: Sym) -> Res<bool> {
@@ -53,8 +62,8 @@ impl Fx<'_> {
         if !is_asked || is_same && self.is_location(n) {
             return true;
         }
-        let (f, name) = (self.w.sym_name(f), self.w.name(p.name));
-        let what = text!("'{name}' of '{f}' refers to a variable, and this argument is none");
+        let (f, name) = (self.w.called(f), self.w.name(p.name));
+        let what = text!("'{name}' of {f} refers to a variable, and this argument is none");
         let span = self.span(n);
         let d = Diag::error(30047, span, what)
             .token(self.token_of(span))
@@ -121,7 +130,7 @@ impl Fx<'_> {
             .help(text!("declare '{name}' as 'inout', or copy it to a variable first if the change is only for this function"));
         self.report(d);
     }
-    /// What is wrong with a method that changes a value on which it cannot.
+    /// What is wrong with a method that changes a value on which it cannot. `method` is how a message calls it.
     pub(crate) fn fixed_value(
         &mut self,
         method: &str,
@@ -134,13 +143,13 @@ impl Fx<'_> {
             && self.w.is_unique(self.t.locals[l].ty)?
         {
             let name = self.w.name(self.t.locals[l].name);
-            let what = text!("'{method}' changes the parameter '{name}', which is only read here");
+            let what = text!("{method} changes the parameter '{name}', which is only read here");
             return Ok(Diag::error(30067, at, what)
                 .here("a value of this type cannot be copied, so there is no copy to change either")
                 .help(text!("declare '{name}' as 'inout'")));
         }
         let what =
-            text!("'{method}' changes the value it is called on, but this value cannot be changed");
+            text!("{method} changes the value it is called on, but this value cannot be changed");
         let d = Diag::error(30050, at, what);
         let d = match this {
             Some(n) => {

@@ -3,7 +3,7 @@
 use crate::world::*;
 use core::fmt::Write;
 use slag_base::{List, Name, Text, text};
-use slag_ir::{Calc, ListId, Scalar, Sym, Term, TermId};
+use slag_ir::{Calc, ListId, Pass, Scalar, Sym, Term, TermId};
 
 impl World {
     /// A function as messages show it. The arguments for what is around it take the place of its parameters.
@@ -48,7 +48,10 @@ impl World {
             if i > 0 {
                 t.push_str(", ");
             }
-            t.push_str(p.pass.text());
+            if p.pass != Pass::In {
+                t.push_str(self.passing_words(s, p));
+                t.push(' ');
+            }
             t.push_str(&self.show_in(p.ty, Some(names)));
         }
         t.push(')');

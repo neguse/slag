@@ -70,6 +70,10 @@ impl Kind {
             Kind::Struct | Kind::Class | Kind::Interface | Kind::Enum | Kind::Alias | Kind::Assoc
         )
     }
+    /// Whether the declaration is a variable, no matter where it is.
+    pub fn is_variable(self) -> bool {
+        matches!(self, Kind::Global | Kind::Field | Kind::Bits)
+    }
     /// Whether functions inside of the declaration can belong to a value of it.
     pub fn has_members(self) -> bool {
         matches!(
@@ -377,10 +381,9 @@ pub(crate) struct Drafts {
 /// Why a function exists that nobody wrote.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Made {
-    /// Calls whatever the type has under this name, because nothing there has exactly the signature of the requirement.
+    /// Uses whatever the type has under this name, because nothing there is exactly what an interface asks for.
+    /// The accessors of a property or subscript that stands for this reason say it, too.
     Forward(TermId, Name),
-    /// Reads or writes this field for a property.
-    Field(Sym),
     /// Gives the value that a function declares for one of its parameters.
     Default(Sym, u32),
     /// Gives the initial value of a variable or field.
@@ -955,6 +958,11 @@ impl World {
             .copied()
             .find(|&c| self.kind(c) == kind)
     }
+    /// The `get`, `set` and `ref` of a property or subscript.
+    pub fn accessors(&self, s: Sym) -> List<Sym> {
+        let all = self.children_of(s).iter().copied();
+        all.filter(|&c| self.kind(c).is_accessor()).collect()
+    }
     pub fn module_of(&self, s: Sym) -> ModuleId {
         self.units[self.syms[s].unit].module
     }
@@ -1327,12 +1335,7 @@ impl World {
         for &m in ast.members(decl.members) {
             self.declare(unit, ast, m, s);
         }
-        if matches!(kind, Kind::Property | Kind::Subscript)
-            && !self
-                .children_of(s)
-                .iter()
-                .any(|&c| self.kind(c).is_accessor())
-        {
+        if matches!(kind, Kind::Property | Kind::Subscript) && self.accessors(s).is_empty() {
             // Without accessors the value can be read.
             self.add_sym(SymData {
                 kind: Kind::Get,

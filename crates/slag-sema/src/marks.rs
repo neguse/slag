@@ -369,11 +369,8 @@ impl World {
     /// Whether the function `f` of a type has the derivatives that an interface promises for `r`. If not, this has been reported.
     pub(crate) fn keeps_promise(&mut self, f: Sym, r: Sym) -> Res<Kept> {
         if matches!(self.kind(r), Kind::Property | Kind::Subscript) {
-            for a in List::from(self.children_of(r)) {
-                let own = List::from(self.children_of(f));
-                let own = own.into_iter().find(|&m| self.kind(m) == self.kind(a));
-                if let Some(m) = own
-                    && self.kind(a).is_accessor()
+            for a in self.accessors(r) {
+                if let Some(m) = self.accessor(f, self.kind(a))
                     && self.keeps_promise(m, a)? != Kept::Yes
                 {
                     return Ok(Kept::No);

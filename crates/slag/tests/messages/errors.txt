@@ -99,7 +99,7 @@ note: 'IStep' asks for 'func step() -> int throws Err'
    |                       ----
    |
 
-error[E38105]: 'stay' throws 'Err', but the interface promises that it does not
+error[E38105]: 'stay' throws 'Err', but 'IStep' promises that it does not
   --> errors.slang:17:65
    |
 17 | struct Loud : IStep { int step() throws Other { return 1; } int stay() throws Err { return 1; } }

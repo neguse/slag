@@ -1,0 +1,71 @@
+error[E31165]: the parameter 'x' of a subscript cannot be 'inout'
+ --> indices_that_do_not_fit.slang:9:40
+  |
+9 | struct Changed { __subscript(inout int x) -> float { get { return x; } } }
+  |                                        ^
+  |
+help: remove 'inout', because an index may be any value
+
+error[E31165]: the parameter 'x' of a subscript cannot be 'out'
+  --> indices_that_do_not_fit.slang:10:38
+   |
+10 | struct Made { __subscript(out IShape x) -> float { get { return 1; } } }
+   |                                      ^
+   |
+help: remove 'out', because an index may be any value
+
+error[E39999]: no subscript takes arguments of type (int, int, int)
+  --> indices_that_do_not_fit.slang:15:15
+   |
+15 |     float a = g[1, 2, 3] + g["x"];
+   |               ^
+   |
+note: candidate: subscript(int) -> float: the number of arguments differs
+ --> indices_that_do_not_fit.slang:5:5
+  |
+5 |     __subscript(int x) -> float { get { return x; } }
+  |     -----------
+  |
+note: candidate: subscript(int, int) -> float: the number of arguments differs
+ --> indices_that_do_not_fit.slang:6:5
+  |
+6 |     __subscript(int x, int y) -> float { get { return x + y; } }
+  |     -----------
+  |
+
+error[E30019]: a value of type 'int' is needed here, but this is 'String'
+  --> indices_that_do_not_fit.slang:15:30
+   |
+15 |     float a = g[1, 2, 3] + g["x"];
+   |                              ^^^
+   |
+
+error[E30047]: this subscript writes to this argument, so it has to be a variable
+  --> indices_that_do_not_fit.slang:16:18
+   |
+16 |     return a + c[1] + m[s];
+   |                  ^ this is a value, and not a variable
+   |
+note: candidate: subscript(inout int) -> float
+ --> indices_that_do_not_fit.slang:9:18
+  |
+9 | struct Changed { __subscript(inout int x) -> float { get { return x; } } }
+  |                  -----------
+  |
+
+error[E30077]: this subscript writes a value of the interface 'IShape', but this variable can only have values of type 'Circle'
+  --> indices_that_do_not_fit.slang:16:23
+   |
+16 |     return a + c[1] + m[s];
+   |                       ^^^^
+   |                         - this variable
+   |
+note: candidate: subscript(out IShape) -> float
+  --> indices_that_do_not_fit.slang:10:15
+   |
+10 | struct Made { __subscript(out IShape x) -> float { get { return 1; } } }
+   |               -----------
+   |
+help: give this subscript a type parameter with the constraint 'IShape', or make the variable one of type 'IShape'
+
+numbers of notes: E40011

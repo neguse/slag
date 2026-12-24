@@ -324,6 +324,13 @@ impl World {
     }
     /// `None` while the same question is being answered.
     fn known_answer(&mut self, inside: TermId, owner: Sym, req: Sym) -> Res<Option<TermId>> {
+        let kind = self.kind(req);
+        // One member answers for all accessors, because everybody who uses the member asks it for its own accessors.
+        if kind.is_accessor() {
+            let whole = self.syms[req].parent;
+            let answer = self.known_answer(inside, owner, whole)?;
+            return Ok(answer.map(|t| self.accessor_of(t, kind)));
+        }
         let key = (inside, req);
         match self.answers.get(&key) {
             Some(&Fact::Done(t)) => Ok(Some(t)),
@@ -341,6 +348,16 @@ impl World {
                 self.answers.insert(key, fact);
                 r.map(Some)
             }
+        }
+    }
+    /// The accessor of the property or subscript that a term means, or an error term when it has none of this kind.
+    fn accessor_of(&mut self, member: TermId, kind: Kind) -> TermId {
+        let Term::Ref { sym, args } = self.terms.get(member) else {
+            return TermId::ERROR;
+        };
+        match self.accessor(sym, kind) {
+            Some(sym) => self.terms.add(Term::Ref { sym, args }),
+            None => TermId::ERROR,
         }
     }
     /// What the declaration behind a proof has for a requirement, with the parameters that both see. An error term when it has nothing.
@@ -381,41 +398,8 @@ impl World {
                     .find_proof(cx, subject, bound)?
                     .unwrap_or(TermId::ERROR))
             }
-            Kind::Global => {
-                for f in self.places(cx, ty, owner)? {
-                    let found = self
-                        .named_in(f.scope, data.name)
-                        .iter()
-                        .copied()
-                        .find(|&s| self.kind(s) == Kind::Global);
-                    if let Some(s) = found {
-                        if let Some(v) = self.value_of(s)? {
-                            return self.fill(v, f.args);
-                        }
-                        return Ok(self.terms.add(Term::Ref {
-                            sym: s,
-                            args: f.args,
-                        }));
-                    }
-                }
-                Ok(TermId::ERROR)
-            }
-            k if k.is_accessor() => {
-                let member = self.find_member(cx, ty, owner, data.parent, Some(req), inside)?;
-                let Term::Ref { sym, args } = self.terms.get(member) else {
-                    return Ok(TermId::ERROR);
-                };
-                let sym = match self.kind(sym) {
-                    k if k.is_accessor() => sym,
-                    Kind::Field | Kind::Bits => self.field_accessor(sym, data.kind, owner),
-                    _ => match self.accessor(sym, data.kind) {
-                        Some(a) => a,
-                        None => return Ok(TermId::ERROR),
-                    },
-                };
-                Ok(self.terms.add(Term::Ref { sym, args }))
-            }
-            _ => match self.find_member(cx, ty, owner, req, None, inside)? {
+            Kind::Global => self.find_constant(cx, ty, owner, req, inside),
+            _ => match self.find_member(cx, ty, owner, req, inside)? {
                 TermId::ERROR => self.made_answer(owner, cx, ty, req, inside),
                 t => Ok(t),
             },
@@ -424,7 +408,7 @@ impl World {
     /// Where the members of a type are that can fulfil what `owner` claims.
     ///
     /// Those beside the claim go first, because every extension can bring its own answers for another variant of an interface.
-    fn places(&mut self, cx: GenericsId, ty: TermId, owner: Sym) -> Res<List<Facet>> {
+    pub(crate) fn places(&mut self, cx: GenericsId, ty: TermId, owner: Sym) -> Res<List<Facet>> {
         let facets = self.facets(cx, ty)?;
         let (own, others): (List<Facet>, List<Facet>) = facets
             .iter()
@@ -471,16 +455,51 @@ impl World {
             None => Ok(TermId::ERROR),
         }
     }
+    /// The constant of a type that fulfils a requirement. Whoever uses it knows its type and calculates with its value, so nothing else can stand in for it.
+    fn find_constant(
+        &mut self,
+        cx: GenericsId,
+        ty: TermId,
+        owner: Sym,
+        req: Sym,
+        inside: ListId,
+    ) -> Res<TermId> {
+        let wanted = self.type_of(req)?;
+        let wanted = self.fill(wanted, inside)?;
+        for f in self.places(cx, ty, owner)? {
+            for s in List::from(self.named_in(f.scope, self.syms[req].name)) {
+                if !self.is_static_const(s) {
+                    continue;
+                }
+                let has = self.type_of(s)?;
+                let has = self.fill(has, f.args)?;
+                if !self.equal(cx, has, wanted)? {
+                    continue;
+                }
+                if let Some(v) = self.value_of(s)? {
+                    return self.fill(v, f.args);
+                }
+                return Ok(self.terms.add(Term::Ref {
+                    sym: s,
+                    args: f.args,
+                }));
+            }
+        }
+        Ok(TermId::ERROR)
+    }
+    /// Whether a declaration says `static const`, which is what an interface asks for.
+    pub(crate) fn is_static_const(&self, s: Sym) -> bool {
+        self.kind(s) == Kind::Global && self.has(s, flag::STATIC) && self.has(s, flag::CONST)
+    }
     /// The function, property or subscript of a type that fulfils a requirement.
     ///
-    /// For the `accessor` of a requirement the result can also be a function that does the same with a member that differs.
+    /// When nothing there is exactly what the interface asks for, the checker writes a member that uses what the type has under the name.
     fn find_member(
         &mut self,
         cx: GenericsId,
         ty: TermId,
         owner: Sym,
         req: Sym,
-        accessor: Option<Sym>,
         inside: ListId,
     ) -> Res<TermId> {
         let data = self.syms[req];
@@ -501,7 +520,6 @@ impl World {
         let wanted_args = self.terms.add_list(&wanted_args);
         let wanted = self.sig(req)?;
         let wanted = self.fill_sig(wanted, wanted_args)?;
-        let places = self.places(cx, ty, owner)?;
         // Structs without constructors can be made from the values of their fields.
         let mut near: Option<Sym> = match data.kind {
             Kind::Ctor => self
@@ -510,24 +528,19 @@ impl World {
                 .filter(|&s| self.kind(s) == Kind::Struct),
             _ => None,
         };
-        let own_type = self.head(ty).map(|(s, _)| s);
-        // A method of the base takes the base, so it needs a function that picks out the base first.
-        let mut inherited = false;
         let mut behind: Option<GenericsId> = None;
-        for f in &places {
+        'places: for f in &self.places(cx, ty, owner)? {
+            // A constructor of the base makes only a part of the value.
+            if data.kind == Kind::Ctor && f.up > 0 {
+                continue;
+            }
             for s in List::from(self.named_in(f.scope, data.name)) {
                 let kind = self.kind(s);
-                if matches!(kind, Kind::Field | Kind::Bits) && data.kind == Kind::Property {
-                    let t = self.type_of(s)?;
-                    if self.fill(t, f.args)? == wanted.result {
-                        return Ok(self.terms.add(Term::Ref {
-                            sym: s,
-                            args: f.args,
-                        }));
-                    }
-                    continue;
-                }
                 if kind != data.kind {
+                    // A variable can do what a property does, but it has no accessors that somebody could call.
+                    if data.kind == Kind::Property && kind.is_variable() {
+                        near.get_or_insert(s);
+                    }
                     continue;
                 }
                 near.get_or_insert(s);
@@ -552,55 +565,53 @@ impl World {
                 }
                 let sig = self.sig(s)?;
                 let sig = self.fill_sig(sig, args)?;
-                if inherited || !self.same_shape(around, &sig, &wanted)? {
+                if !self.same_shape(around, &sig, &wanted)? || !self.has_accessors_of(s, req) {
                     continue;
                 }
-                if kind == Kind::Func
-                    && sig.this.is_some()
-                    && self.kind(f.scope) == Kind::Struct
-                    && Some(f.scope) != own_type
-                {
-                    inherited = true;
+                // A member of the base takes the base, so it needs somebody who picks out the base first.
+                if sig.this.is_some() && f.up > 0 {
                     near = Some(s);
-                    continue;
+                    break 'places;
                 }
                 return Ok(self.terms.add(Term::Ref { sym: s, args }));
             }
         }
-        if self.has_default(req) && !inherited {
-            // A method that a call fits wins over the default even when its signature differs, as if it were written for the interface.
-            if let Some(near) = near.filter(|_| data.kind == Kind::Func) {
-                let cx = self.around_requirement(cx, req, wanted_args, own.len())?;
-                let made = self.forwarder(near, ty, req, wanted, cx);
-                if let Term::Ref { sym, .. } = self.terms.get(made)
-                    && self.forwards(sym)?
-                {
-                    return Ok(made);
-                }
-            }
-            return Ok(self.terms.add(Term::Ref {
-                sym: req,
-                args: wanted_args,
-            }));
+        // Without a value, the accessors of a subscript would have nothing whose elements they could name.
+        if data.kind == Kind::Subscript && wanted.this.is_none() {
+            near = None;
+        }
+        let has_default = self.has_default(req);
+        // Arrays, vectors and what refers to them have elements without declaring a subscript.
+        if data.kind == Kind::Subscript && wanted.this.is_some() && !has_default {
+            near.get_or_insert(owner);
         }
         // A call may still fit, with conversions or generic arguments, so the checker writes a function with that call.
-        let Some(near) = near else {
-            return Ok(TermId::ERROR);
-        };
-        let (sym, sig) = match (data.kind, accessor) {
-            (Kind::Func | Kind::Ctor, _) => (req, wanted),
-            (Kind::Subscript, Some(a)) => {
-                let sig = self.sig(a)?;
-                (a, self.fill_sig(sig, wanted_args)?)
+        if let Some(near) = near {
+            let cx = self.around_requirement(cx, req, wanted_args, own.len())?;
+            let made = self.forwarder(near, ty, req, wanted_args, cx)?;
+            // What a call fits wins over the default even when its signature differs, as if it were written for the interface.
+            if !has_default || self.forwards(made)?.unfit.is_none() {
+                let args = self
+                    .terms
+                    .identity(self.generics_table[cx].params.len() as u32);
+                return Ok(self.terms.add(Term::Ref { sym: made, args }));
             }
-            (Kind::Subscript, None) => {
-                let args = self.terms.identity(base);
-                return Ok(self.terms.add(Term::Ref { sym: near, args }));
-            }
-            _ => return Ok(TermId::ERROR),
-        };
-        let cx = self.around_requirement(cx, sym, wanted_args, own.len())?;
-        Ok(self.forwarder(near, ty, sym, sig, cx))
+        }
+        Ok(match has_default {
+            true => self.terms.add(Term::Ref {
+                sym: req,
+                args: wanted_args,
+            }),
+            false => TermId::ERROR,
+        })
+    }
+    /// Whether a property or subscript has every accessor that a requirement asks for, and none of them changes more than the requirement allows.
+    fn has_accessors_of(&self, s: Sym, req: Sym) -> bool {
+        let writes = |s: Sym| self.this_pass(s).is_some_and(Pass::writes);
+        self.accessors(req).iter().all(|&r| {
+            self.accessor(s, self.kind(r))
+                .is_some_and(|a| !writes(a) || writes(r))
+        })
     }
     /// Whether an interface itself says what a requirement does for a type that has nothing of its own.
     pub(crate) fn has_default(&self, req: Sym) -> bool {
@@ -762,67 +773,68 @@ impl World {
             _ => false,
         }
     }
-    // Functions that fulfil a requirement without being written.
+    // Members that fulfil a requirement without being written.
 
-    fn field_accessor(&mut self, field: Sym, kind: Kind, owner: Sym) -> Sym {
-        let old = self
-            .named_in(field, Name::NONE)
-            .iter()
-            .copied()
-            .find(|&s| self.kind(s) == kind);
-        if let Some(s) = old {
-            return s;
-        }
-        let f = self.syms[field];
-        let s = self.add_sym(SymData {
-            kind,
-            name: Name::NONE,
-            parent: field,
-            flags: f.flags & flag::LIBRARY | flag::MADE,
-            ..f
-        });
-        self.made.insert(s, Made::Field(field));
-        let _ = owner;
-        s
-    }
-    /// A function that does what a requirement says by calling the members of the type with its name. `near` is one of those members.
+    /// A member that does what a requirement says with whatever the type has under its name.
     ///
-    /// `cx` has the parameters that the function sees.
-    fn forwarder(&mut self, near: Sym, ty: TermId, req: Sym, sig: Sig, cx: GenericsId) -> TermId {
-        let mut sig = sig;
-        for p in sig.params.iter_mut() {
-            // It belongs to the file of the interface.
-            p.decl = None;
+    /// `near` is one of the members with that name, or the declaration that claims to conform.
+    /// `args` are what the requirement gets, and `cx` has the parameters that the member sees.
+    fn forwarder(
+        &mut self,
+        near: Sym,
+        ty: TermId,
+        req: Sym,
+        args: ListId,
+        cx: GenericsId,
+    ) -> Res<Sym> {
+        let (d, name) = (self.syms[near], self.syms[req].name);
+        // Everything that can stop comes before the first declaration.
+        let mut parts = List::new();
+        for r in [req].into_iter().chain(self.accessors(req)) {
+            let sig = self.sig(r)?;
+            let mut sig = self.fill_sig(sig, args)?;
+            for p in sig.params.iter_mut() {
+                // It belongs to the file of the interface.
+                p.decl = None;
+            }
+            parts.push((r, sig));
         }
-        let d = self.syms[near];
-        let r = self.syms[req];
-        let kind = match r.kind {
-            Kind::Ctor => Kind::Func,
-            k => k,
+        // Private members of the type can be meant, so the member stands inside of it.
+        let mut parent = match d.kind.has_members() {
+            true => near,
+            false => d.parent,
         };
-        let name = match r.kind.is_accessor() {
-            true => self.syms[r.parent].name,
-            false => r.name,
-        };
-        // Private members of the type can be meant, so the function stands inside of it.
-        let parent = if self.kind(near).is_type() || kind.is_accessor() {
-            near
-        } else {
-            d.parent
-        };
-        let s = self.syms.push(SymData {
-            kind,
-            parent,
-            flags: d.flags & flag::LIBRARY | r.flags & (flag::STATIC | flag::MUTATING) | flag::MADE,
-            ..d
-        });
-        self.made.insert(s, Made::Forward(ty, name));
-        self.generics.insert(s, Some(cx));
-        let n = self.generics_table[cx].params.len() as u32;
-        let id = self.sig_table.push(sig);
-        self.sigs.insert(s, Fact::Done(id));
-        let args = self.terms.identity(n);
-        self.terms.add(Term::Ref { sym: s, args })
+        let mut made = Sym::NONE;
+        for (r, sig) in parts {
+            const PASSED: u32 =
+                flag::STATIC | flag::MUTATING | flag::NONMUTATING | flag::CONST_REF | flag::BY_REF;
+            let r = self.syms[r];
+            let data = SymData {
+                kind: match r.kind {
+                    Kind::Ctor => Kind::Func,
+                    k => k,
+                },
+                parent,
+                flags: d.flags & flag::LIBRARY | r.flags & PASSED | flag::MADE,
+                ..d
+            };
+            let s = match made.is_none() {
+                // Nobody can find it under its name, because only the proof leads to it.
+                true => self.syms.push(data),
+                false => self.add_sym(SymData {
+                    name: Name::NONE,
+                    ..data
+                }),
+            };
+            if made.is_none() {
+                (made, parent) = (s, s);
+            }
+            self.made.insert(s, Made::Forward(ty, name));
+            self.generics.insert(s, Some(cx));
+            let id = self.sig_table.push(sig);
+            self.sigs.insert(s, Fact::Done(id));
+        }
+        Ok(made)
     }
     /// The parameters of a type with the last `own` parameters of a requirement behind them.
     ///

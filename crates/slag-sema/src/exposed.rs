@@ -104,7 +104,7 @@ impl World {
         self.has(s, flag::PUBLIC | flag::INTERNAL)
     }
     /// How a message calls a declaration that may have no name.
-    fn called(&self, s: Sym) -> Text {
+    pub(crate) fn called(&self, s: Sym) -> Text {
         match self.kind(s) {
             Kind::Ctor => Text::from("this constructor"),
             Kind::Subscript => Text::from("this subscript"),

@@ -110,7 +110,7 @@ error[E38100]: 'IOpen' asks for 'open', which 'NoOpen' does not have
 31 | struct NoOpen : IOpen { }
    |                 ^^^^^
    |
-note: add 'property int open'
+note: add 'property int open { get; }'
   --> interface_contents.slang:32:32
    |
 32 | interface IOpen { property int open { } }

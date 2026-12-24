@@ -37,7 +37,7 @@ note: it is asked for here
   |                                                                                                                             -----------
   |
 
-error[E38105]: 'area' has to take 0 parameters
+error[E38105]: 'area' has to take 0 parameters, as 'IShape' asks for
  --> interfaces.slang:7:9
   |
 7 |     int area(int digits) { return 3; }
@@ -64,7 +64,7 @@ note: the default is declared here
   |
 help: write 'override' before the declaration
 
-error[E38105]: 'corners' has to be 'static'
+error[E38105]: 'corners' has to be 'static', as 'IShape' asks for
  --> interfaces.slang:9:9
   |
 9 |     int corners() { return 0; }

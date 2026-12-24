@@ -327,23 +327,11 @@ impl World {
         let params = fx.enter_function(s)?;
         let args: List<NodeId> = params.iter().map(|l| fx.local_node(l, span)).collect();
         let value = match made {
-            Made::Field(field) => {
-                let this = fx.this_node(span)?;
-                let owner = sig.this_type;
-                let outer = match fx.w.head(owner) {
-                    Some((_, a)) => a,
-                    None => slag_ir::ListId::EMPTY,
-                };
-                let place = fx.field(this, field, outer, span)?;
-                match args.first() {
-                    Some(&v) => {
-                        let ty = fx.ty(place);
-                        fx.node(NodeKind::Assign { place, value: v }, ty, span)
-                    }
-                    None => place,
-                }
+            Made::Forward(ty, name) => {
+                // What cannot work was reported where the type claims to conform, and a conversion that loses something is nothing that the user could write in another way.
+                fx.quiet = true;
+                fx.forwarded(s, ty, name, &args, span)?
             }
-            Made::Forward(ty, name) => fx.forwarded(s, ty, name, &args, span)?,
             Made::Call(ty) => fx.call_struct(ty, &args, span)?,
             Made::Zero(ty) => fx.made_zero(ty, sig.result, span)?,
             Made::Sum(ty) => fx.made_sum(ty, sig.result, &args, span)?,
@@ -369,12 +357,48 @@ impl World {
     }
 }
 
+/// What a member that was made for a requirement finds in the type.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Forwarded {
+    /// What the type has under the name, with its arguments.
+    /// `None` when nothing there can be used in this way, or when there is no declaration, as for the elements of an array.
+    pub member: Option<(Sym, ListId)>,
+    /// The function or accessor that cannot do what the requirement says, and why.
+    pub unfit: Option<(Sym, Unfit)>,
+}
+
+/// What keeps a member from doing what a requirement says.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Unfit {
+    /// Nothing under the name can be used with what the requirement passes.
+    Unusable,
+    /// A parameter is passed in another way.
+    Passing,
+    /// It has this type, which does not become the one that is asked for.
+    Type(TermId),
+    /// It has no accessor of this kind.
+    Lacks(Kind),
+    /// It cannot be set, or not without changing the value that it belongs to.
+    Fixed,
+}
+
 impl World {
-    /// Whether the call in a function that was made for a requirement can do what the requirement says.
-    pub(crate) fn forwards(&mut self, s: Sym) -> Res<bool> {
-        let Some(&Made::Forward(ty, name)) = self.made.get(&s) else {
-            return Ok(true);
+    pub(crate) fn forwards(&mut self, s: Sym) -> Res<Forwarded> {
+        let mut found = Forwarded {
+            member: None,
+            unfit: None,
         };
+        let Some(&Made::Forward(ty, name)) = self.made.get(&s) else {
+            return Ok(found);
+        };
+        if matches!(self.kind(s), Kind::Property | Kind::Subscript) {
+            for a in self.accessors(s) {
+                let one = self.forwards(a)?;
+                found.member = found.member.or(one.member);
+                found.unfit = found.unfit.or(one.unfit);
+            }
+            return Ok(found);
+        }
         let sig = self.sig(s)?;
         let sig = self.sig_table[sig].clone();
         let span = self.syms[s].span;
@@ -382,41 +406,117 @@ impl World {
         fx.quiet = true;
         let params = fx.enter_function(s)?;
         let args: List<NodeId> = params.iter().map(|l| fx.local_node(l, span)).collect();
-        let value = fx.forwarded(s, ty, name, &args, span)?;
-        if fx.is_error(value) {
-            return Ok(false);
-        }
-        let called = match fx.t.nodes[value].kind {
-            NodeKind::Try { call, .. } => call,
-            _ => value,
-        };
-        if let NodeKind::Call { func, .. } = fx.t.nodes[called].kind
-            && let slag_ir::Term::Ref { sym, args } = fx.w.terms.get(func)
-        {
-            let has = fx.w.sig(sym)?;
-            let has = fx.w.fill_sig(has, args)?;
-            let (has, wanted) = (
-                fx.w.spread_params(&has.params),
-                fx.w.spread_params(&sig.params),
-            );
-            // A call hides that the member leaves a result unset, or changes something that the caller never sees.
-            let mut pairs = has.iter().zip(wanted.iter());
-            // The function that is made here has no words of its own that would tell a reference from a borrowed value.
-            let differs =
-                pairs.any(|(p, q)| p.pass != q.pass && !fx.w.directions_fit(sym, p, s, q));
-            if differs {
-                return Ok(false);
-            }
-        }
-        if sig.result == TermId::VOID {
-            return Ok(true);
-        }
-        let v = fx.convert(value, sig.result, Site::Implicit)?;
-        Ok(!fx.is_error(v))
+        let (n, stored) = fx.forwarded_to(s, ty, name, &args, span)?;
+        found.member = fx.member_of_use(n);
+        let unfit = fx.unfit(s, &sig, n, stored, found.member)?;
+        found.unfit = unfit.map(|why| (s, why));
+        Ok(found)
     }
 }
 
 impl Fx<'_> {
+    /// The declaration that a call or the name of a variable means.
+    fn member_of_use(&self, n: NodeId) -> Option<(Sym, ListId)> {
+        let t = match self.t.nodes[n].kind {
+            NodeKind::Try { call, .. } | NodeKind::Comma(_, call) => {
+                return self.member_of_use(call);
+            }
+            NodeKind::Field { base, field } => {
+                let owner = self.w.head_read(self.ty(base));
+                return Some((field, owner.map_or(ListId::EMPTY, |(_, args)| args)));
+            }
+            NodeKind::Call { func: t, .. }
+            | NodeKind::Access { member: t, .. }
+            | NodeKind::Global(t) => t,
+            _ => return None,
+        };
+        match self.w.terms.get(t) {
+            Term::Ref { sym, args } => Some((sym, args)),
+            _ => None,
+        }
+    }
+    /// What keeps `n`, the use of a member, from doing all that the requirement behind `s` says. `stored` is what a `set` puts there.
+    fn unfit(
+        &mut self,
+        s: Sym,
+        sig: &Sig,
+        n: NodeId,
+        stored: Option<NodeId>,
+        member: Option<(Sym, ListId)>,
+    ) -> Res<Option<Unfit>> {
+        if self.is_error(n) {
+            return Ok(Some(Unfit::Unusable));
+        }
+        if !self.passes_in_the_same_way(s, sig, member)? {
+            return Ok(Some(Unfit::Passing));
+        }
+        let node = self.t.nodes[n];
+        if let Some(v) = stored {
+            if !self.has_accessor(n, &[Kind::Set, Kind::RefGet]) {
+                return Ok(Some(Unfit::Lacks(Kind::Set)));
+            }
+            let held = self.w.held_by_atomic(node.ty).unwrap_or(node.ty);
+            if self.cost_of(v, held, Site::Implicit)?.is_none() {
+                return Ok(Some(Unfit::Type(node.ty)));
+            }
+            let n = self.store(n, v, node.span)?;
+            return Ok(self.is_error(n).then_some(Unfit::Fixed));
+        }
+        // Whoever gets a place writes there, so neither another type nor a copy would do.
+        if self.w.kind(s) == Kind::RefGet {
+            return Ok(if !self.w.same_type(node.ty, sig.result) {
+                Some(Unfit::Type(node.ty))
+            } else if !self.has_accessor(n, &[Kind::RefGet]) {
+                Some(Unfit::Lacks(Kind::RefGet))
+            } else {
+                (node.place != Place::Var).then_some(Unfit::Fixed)
+            });
+        }
+        if sig.result == TermId::VOID {
+            return Ok(None);
+        }
+        if !self.has_accessor(n, &[Kind::Get, Kind::RefGet]) {
+            return Ok(Some(Unfit::Lacks(Kind::Get)));
+        }
+        let v = self.convert(n, sig.result, Site::Implicit)?;
+        Ok(self.is_error(v).then_some(Unfit::Type(node.ty)))
+    }
+    /// Whether a function takes its parameters in the ways that a requirement promises.
+    ///
+    /// A call would hide that it leaves a result unset, or changes something that the caller never sees.
+    /// What an accessor gets is only read, so there it does not matter.
+    fn passes_in_the_same_way(
+        &mut self,
+        s: Sym,
+        wanted: &Sig,
+        member: Option<(Sym, ListId)>,
+    ) -> Res<bool> {
+        let is_function = |s| matches!(self.w.kind(s), Kind::Func | Kind::Ctor);
+        let Some((sym, args)) = member.filter(|&(m, _)| is_function(m)) else {
+            return Ok(true);
+        };
+        let has = self.w.sig(sym)?;
+        let has = self.w.fill_sig(has, args)?;
+        // A method can take the first argument of a static requirement as its `this`.
+        let first = usize::from(has.this.is_some() && wanted.this.is_none());
+        let has = self.w.spread_params(&has.params);
+        let wanted = self.w.spread_params(&wanted.params);
+        let mut pairs = has.iter().zip(wanted.iter().skip(first));
+        // The function that is made here has no words of its own that would tell a reference from a borrowed value.
+        Ok(pairs.all(|(p, q)| p.pass == q.pass || self.w.directions_fit(sym, p, s, q)))
+    }
+    /// Whether a value can be reached through one of these accessors. What is no property and no subscript needs none.
+    fn has_accessor(&self, n: NodeId, kinds: &[Kind]) -> bool {
+        let NodeKind::Access { member, .. } = self.t.nodes[n].kind else {
+            return true;
+        };
+        match self.w.terms.get(member) {
+            Term::Ref { sym, .. } | Term::Proj { req: sym, .. } => {
+                kinds.iter().any(|&k| self.w.accessor(sym, k).is_some())
+            }
+            _ => true,
+        }
+    }
     /// Whether a type itself has a function under a name that needs no value of the type.
     fn has_static(&mut self, ty: TermId, name: Name) -> Res<bool> {
         for c in self.members(ty, None, name)? {
@@ -429,7 +529,7 @@ impl Fx<'_> {
         }
         Ok(false)
     }
-    /// The call of whatever the type has under a name, in a function that was made for a requirement.
+    /// The body of a function or accessor that was made for a requirement.
     fn forwarded(
         &mut self,
         s: Sym,
@@ -438,19 +538,44 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<NodeId> {
+        let (n, stored) = self.forwarded_to(s, ty, name, args, span)?;
+        match stored.filter(|_| !self.is_error(n)) {
+            Some(v) => self.store(n, v, span),
+            None => Ok(n),
+        }
+    }
+    /// The call of what the type has under a name. For an accessor it is the place that belongs to the name, and the value that has to be stored there.
+    fn forwarded_to(
+        &mut self,
+        s: Sym,
+        ty: TermId,
+        name: Name,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<(NodeId, Option<NodeId>)> {
         // One of the two may take a pack where the other one names each parameter.
         let (args, _) = self.spread_values(args);
-        let args = &args[..];
+        let mut args = &args[..];
         if name == self.w.attrs.ctor {
-            return self.construct(ty, args, span);
+            return Ok((self.construct(ty, args, span)?, None));
         }
         // The function belongs to the interface, but it is only used for this one type.
         let place = self.this.map(|(_, place)| place);
         let mut this = place.map(|p| self.placed(NodeKind::This, ty, span, p));
-        let (mut args, stored) = match (self.w.kind(s), args) {
-            (Kind::Set, [index @ .., v]) => (index, Some(*v)),
-            (_, all) => (all, None),
-        };
+        let kind = self.w.kind(s);
+        if kind.is_accessor() {
+            let mut stored = None;
+            if let (Kind::Set, [index @ .., v]) = (kind, args) {
+                (args, stored) = (index, Some(*v));
+            }
+            let n = match this {
+                Some(this) if name == self.w.attrs.subscript => {
+                    self.element_of_this(ty, this, args, span)?
+                }
+                _ => self.variable_of_this(ty, this, name, span)?,
+            };
+            return Ok((n, stored));
+        }
         // A method takes the first argument of a static requirement as its `this`.
         if let [first, rest @ ..] = args
             && this.is_none()
@@ -459,13 +584,14 @@ impl Fx<'_> {
         {
             (this, args) = (Some(*first), rest);
         }
-        // What the interface has under this name is the requirement itself.
-        let mut cands = self.members(ty, this, name)?;
-        cands.retain(|c| c.proof.is_none());
+        let mut cands = self.own_members(ty, this, name)?;
+        if cands.is_empty() {
+            return Ok((self.error_node(span), None));
+        }
         // The generic arguments of the requirement may show in none of its parameters.
         let g = self.w.generics(s)?;
         let (outer, own) = (self.w.generics_table[g].outer, self.w.generics_table[g].own);
-        if own > 0 && !self.w.kind(s).is_accessor() {
+        if own > 0 {
             let given: List<NodeId> = (outer..outer + own)
                 .map(|i| self.param_node(i, span))
                 .collect();
@@ -477,14 +603,54 @@ impl Fx<'_> {
                 }
             }
         }
-        let place = self.resolve(cands, args, span, span)?;
-        let place = self.pass_on(place)?;
-        let Some(v) = stored else {
-            return Ok(place);
-        };
-        let ty = self.ty(place);
-        let value = self.convert(v, ty, Site::Implicit)?;
-        Ok(self.node(NodeKind::Assign { place, value }, ty, span))
+        let call = self.resolve(cands, args, span, span)?;
+        Ok((self.pass_on(call)?, None))
+    }
+    /// The members with a name that a type has without an interface. What an interface has under this name can be the requirement itself.
+    fn own_members(&mut self, ty: TermId, this: Option<NodeId>, name: Name) -> Res<List<Cand>> {
+        let mut cands = self.members(ty, this, name)?;
+        cands.retain(|c| c.proof.is_none());
+        Ok(cands)
+    }
+    /// The variable or property of `this` with a name.
+    fn variable_of_this(
+        &mut self,
+        ty: TermId,
+        this: Option<NodeId>,
+        name: Name,
+        span: Span,
+    ) -> Res<NodeId> {
+        let cands = self.own_members(ty, this, name)?;
+        if cands.is_empty() {
+            return Ok(self.error_node(span));
+        }
+        let n = self.entity(cands, span)?;
+        self.need_value(n)
+    }
+    /// What `this[args]` means.
+    fn element_of_this(
+        &mut self,
+        ty: TermId,
+        this: NodeId,
+        args: &[NodeId],
+        span: Span,
+    ) -> Res<NodeId> {
+        let name = self.w.attrs.subscript;
+        let mut cands = self.own_members(ty, Some(this), name)?;
+        if cands.is_empty() {
+            let base = self.indexed(this)?;
+            if self.is_error(base) {
+                return Ok(base);
+            }
+            if let Some(n) = self.element(base, args, span)? {
+                return Ok(n);
+            }
+            cands = self.own_members(self.ty(base), Some(base), name)?;
+        }
+        if cands.is_empty() {
+            return Ok(self.error_node(span));
+        }
+        self.resolve(cands, args, span, span)
     }
     /// Declares the parameters and `this`.
     fn enter_function(&mut self, s: Sym) -> Res<slag_base::Range<LocalId>> {
