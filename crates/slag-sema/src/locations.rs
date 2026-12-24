@@ -23,6 +23,7 @@ impl World {
             Pass::ConstRef if p.is_shared => "const groupshared",
             Pass::ConstRef if has(Word::RefReadOnly) => "__ref_readonly",
             Pass::ConstRef if has(Word::Ref) => "const __ref",
+            Pass::ConstRef if has(Word::Borrow) => "__borrow",
             Pass::Out if has(Word::RefWriteOnly) => "__ref_writeonly",
             pass => pass.text().trim_end(),
         }

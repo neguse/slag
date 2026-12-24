@@ -209,7 +209,7 @@ docs/generated/tests/design/ast-reference/expressions/builtin-op-float-mod-uses-
 docs/generated/tests/design/ast-reference/types/byteaddressbuffertype-hlsl-emit.slang 435790dcb330
   42 SPIRV-DAG: {{OpUDiv %uint %byteOffset %uint_4|OpShiftRightLogical %uint %byteOffset %uint_2}}
 docs/generated/tests/design/ast-reference/types/functype-ref-and-borrow-modes-in-signature.slang 103ce239245c
-  29 CHECK: candidate: func f({{(borrow|__constref)}} int, {{(__)?ref}} int, {{(ref_readonly|__constref)}} int, {{(ref_writeonly|out)}} int) -> void
+  29 CHECK: candidate: func f({{(__)?borrow}} int, {{(__)?ref}} int, {{(__)?ref_readonly}} int, {{(__)?ref_writeonly}} int) -> void
 docs/generated/tests/design/ast-reference/types/namedexpressiontype-alias-diagnostic-shows-aliased.slang b91daaf1d5cd
   28-29 CHECK: error[E30019]
   28-29 CHECK-NEXT: --> {{.*}}namedexpressiontype-alias-diagnostic-shows-aliased.slang:26:
