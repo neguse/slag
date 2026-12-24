@@ -13,14 +13,27 @@ pub struct Assertion {
     at: Span,
     /// What the condition comes from.
     condition: Span,
-    why: Text,
+    claim: Claim,
     /// Which generic arguments the function around it has.
     copy: Option<Text>,
 }
 
+/// What an assertion is about.
+#[derive(Clone, Debug)]
+enum Claim {
+    /// `static_assert`, with the reason that the program gives.
+    Written(Option<Text>),
+    /// Reading the value of an optional says that there is one.
+    HasValue(Text),
+}
+
 impl Assertion {
     pub fn fails(&self) -> Diag {
-        fails(self.at, &self.why, self.copy.as_ref())
+        fails(self.at, &self.claim, self.copy.as_ref())
+    }
+    /// Whether it is a mistake that nobody knows the condition when the program is compiled.
+    pub fn must_be_known(&self) -> bool {
+        matches!(self.claim, Claim::Written(_))
     }
     pub fn is_unknown(&self) -> Diag {
         Diag::error(
@@ -32,16 +45,20 @@ impl Assertion {
     }
 }
 
-fn fails(at: Span, why: &str, copy: Option<&Text>) -> Diag {
+fn fails(at: Span, claim: &Claim, copy: Option<&Text>) -> Diag {
     let what = "this static assertion does not hold";
-    let d = Diag::error(
-        41400,
-        at,
-        match why {
-            "" => text!("{what}"),
-            why => text!("{what}: {why}"),
-        },
-    );
+    let d = match claim {
+        Claim::Written(None) => Diag::error(41401, at, what)
+            .help("write the reason as a text between quotes, so that this message can show it"),
+        Claim::Written(Some(why)) if why.is_empty() => Diag::error(41400, at, what),
+        Claim::Written(Some(why)) => Diag::error(41400, at, text!("{what}: {why}")),
+        Claim::HasValue(ty) => Diag::error(
+            41027,
+            at,
+            text!("this '{ty}' is always 'none' here, so it has no value to read"),
+        )
+        .help("give it a value first, or read it only inside of 'if (let value = ...)'"),
+    };
     match copy {
         Some(copy) => d.here(copy.clone()),
         None => d,
@@ -53,7 +70,13 @@ impl Expansion {
     pub fn assertions(&mut self) -> List<Assertion> {
         core::mem::take(&mut self.assertions)
     }
-    fn assertion(&mut self, name: Name, condition: Span, why: Text, copy: Option<Text>) -> FuncId {
+    fn assertion(
+        &mut self,
+        name: Name,
+        condition: Span,
+        claim: Claim,
+        copy: Option<Text>,
+    ) -> FuncId {
         let bool = self.module.types.scalar(Scalar::Bool);
         let result = self.void();
         let mut body = Builder::new(&[bool]);
@@ -78,7 +101,7 @@ impl Expansion {
             func,
             at: self.at,
             condition,
-            why,
+            claim,
             copy,
         });
         func
@@ -89,14 +112,14 @@ impl Replace<'_> {
     /// The condition can depend on generic arguments, so it is known here at the earliest.
     pub(crate) fn check_assertion(&mut self, c: &mut Copying<'_>, args: &[Val]) {
         let constant = |v: Val| v.as_const().map(|c| self.x.module.consts.get(c));
-        let why = match args.get(1).copied().and_then(constant) {
-            Some(&Const::String(n)) => Text::from(self.w.name(n)),
-            _ => Text::new(),
-        };
+        let claim = Claim::Written(match args.get(1).copied().and_then(constant) {
+            Some(&Const::String(n)) => Some(Text::from(self.w.name(n))),
+            _ => None,
+        });
         match constant(args[0]) {
             Some(Const::Scalar(_, 0)) => {
                 let copy = self.x.copy_here(self.w);
-                self.w.diags.push(fails(self.x.at, &why, copy.as_ref()));
+                self.w.diags.push(fails(self.x.at, &claim, copy.as_ref()));
             }
             Some(Const::Scalar(..)) => {}
             _ => {
@@ -105,9 +128,51 @@ impl Replace<'_> {
                 let condition = from.map_or(self.x.at, |at| self.w.sources.token(at));
                 let name = self.w.names.add("static_assert");
                 let copy = self.x.copy_here(self.w);
-                let func = self.x.assertion(name, condition, why, copy);
+                let func = self.x.assertion(name, condition, claim, copy);
                 c.out.emit(Op::Call, func.0, &args[..1], &[]);
             }
         }
+    }
+    /// Whether a value in the program before expansion can be an optional. For a constant, only its type after expansion says so.
+    pub(crate) fn reads_optional(&self, src: &Body<Generic>, v: Val) -> bool {
+        match v.as_value() {
+            Some(v) => self.w.optional_content(src.values[v]).is_some(),
+            None => true,
+        }
+    }
+    /// Reading the value of an optional is a mistake where it is always `none`.
+    ///
+    /// Only simplifying the program can tell, so this becomes an assertion that may stay unknown.
+    pub(crate) fn check_optional_value(&mut self, c: &mut Copying<'_>, id: InstId) {
+        let src = c.src;
+        let read = src.args(id)[0];
+        // `if (let x = ...)` reads the value too, but looks at the flag before anything uses it.
+        let asks_first = src.insts.get(InstId(id.0 + 1)).is_some_and(|next| {
+            next.op == Op::Field && next.data == 1 && src.args(InstId(id.0 + 1))[0] == read
+        });
+        if asks_first {
+            return;
+        }
+        let v = c.vals(src.args(id), self)[0];
+        let from = self.val_type(c, v);
+        let Type::Struct(s) = self.x.module.types.get(from) else {
+            return;
+        };
+        if !self.x.optionals.contains(&s) {
+            return;
+        }
+        let has = match self.optional_pointer(from) {
+            Some(content) => self.has_pointer(c, v, content),
+            None => {
+                let flag = self.x.module.types.scalar(Scalar::Bool);
+                c.out.val(Op::Field, 1, &[v], flag)
+            }
+        };
+        let ty = Text::from(self.w.name(self.x.module.structs[s].name));
+        let name = self.w.names.add("has_value");
+        let copy = self.x.copy_here(self.w);
+        let at = self.x.at;
+        let func = self.x.assertion(name, at, Claim::HasValue(ty), copy);
+        c.out.emit(Op::Call, func.0, &[has], &[]);
     }
 }

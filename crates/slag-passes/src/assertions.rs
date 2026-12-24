@@ -21,10 +21,12 @@ pub enum Outcome {
 /// Finds out what the conditions are.
 ///
 /// Each function in `asked` stands for one assertion. The program calls it with the condition where the assertion was.
+/// Where `must_be_known` says no, a condition that stays unknown counts as one that holds.
 /// When a loop or a call that cannot be written out keeps a condition from being known, `messages` gets that reason, and the assertion counts as unknown no longer.
 pub fn outcomes(
     m: &Module<Mono>,
     asked: &[FuncId],
+    must_be_known: &[bool],
     names: &Names,
     messages: &mut Diags,
 ) -> List<Outcome> {
@@ -33,15 +35,15 @@ pub fn outcomes(
         // The interpreter runs functions that call themselves, and for other targets this is said later.
         let all: List<FuncId> = m.funcs.ids().collect();
         clean_all(&mut m, &all, Calls::All);
-        return judged(&m, &all, asked);
+        return judged(&m, &all, asked, must_be_known);
     };
     let mut reasons = Diags::new();
     let order = simplify(&mut m, &order, names, &mut reasons).unwrap_or(order);
-    let mut out = judged(&m, &order, asked);
+    let mut out = judged(&m, &order, asked, must_be_known);
     if out.contains(&Outcome::Unknown) && unroll::unroll(&mut m, &order, &mut reasons) == Some(true)
     {
         clean_all(&mut m, &order, Calls::All);
-        out = judged(&m, &order, asked);
+        out = judged(&m, &order, asked, must_be_known);
     }
     if reasons.has_errors() && out.contains(&Outcome::Unknown) {
         for o in out.iter_mut().filter(|o| **o == Outcome::Unknown) {
@@ -70,7 +72,12 @@ fn simplify(
     Some(order)
 }
 
-fn judged(m: &Module<Mono>, order: &[FuncId], asked: &[FuncId]) -> List<Outcome> {
+fn judged(
+    m: &Module<Mono>,
+    order: &[FuncId],
+    asked: &[FuncId],
+    must_be_known: &[bool],
+) -> List<Outcome> {
     let mut out: List<Outcome> = asked.iter().map(|_| Outcome::Holds).collect();
     for &f in order {
         let b = &m.funcs[f].body;
@@ -84,6 +91,7 @@ fn judged(m: &Module<Mono>, order: &[FuncId], asked: &[FuncId]) -> List<Outcome>
                 Some(Const::Scalar(_, n)) if *n != 0 => continue,
                 Some(Const::Scalar(..) | Const::Zero(_)) => Outcome::Fails,
                 _ if out[k] == Outcome::Fails => continue,
+                _ if !must_be_known[k] => continue,
                 _ => Outcome::Unknown,
             };
         }

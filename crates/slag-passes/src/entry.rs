@@ -1177,7 +1177,12 @@ impl Context<'_> {
                 called(&new.name),
                 new.from.max(other.from)
             );
-            let d = Diag::new(Severity::Error, SHARED_PLACE, s.span, what);
+            // Upstream refuses every result beside such outputs, but only one at the same location is a mistake.
+            let is_result = |t: &Taken| t.name.starts_with(RESULT);
+            let d = match output && is_result(other) != is_result(&new) {
+                true => Diag::error(58001, s.span, what),
+                false => Diag::new(Severity::Error, SHARED_PLACE, s.span, what),
+            };
             let help = match output && s.stage == Stage::Fragment {
                 true => {
                     "choose another '[[vk::location(...)]]', or give one of them '[[vk::index(1)]]' to blend with both"

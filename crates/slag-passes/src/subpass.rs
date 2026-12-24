@@ -5,7 +5,7 @@
 
 use crate::entry::type_name;
 use crate::facts::split;
-use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, text};
+use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, Span, text};
 use slag_ir::*;
 
 const TWO_TYPES: Code = Code::own(501);
@@ -77,8 +77,10 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
                             "'SubpassLoad' of '{}' always gives the sample for which the shader runs on metal, whatever its argument says",
                             names.get(global.name)
                         );
+                        let at = Span::at(m.funcs[f].body.insts[i].loc, 1);
                         diags.push(
-                            Diag::warning(56107, global.span, what)
+                            Diag::warning(56107, at, what)
+                                .note(global.span, "the input is declared here")
                                 .help("pass 'SV_SampleIndex' if that is the sample that you want"),
                         );
                     }

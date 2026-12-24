@@ -1208,15 +1208,16 @@ impl Emitter<'_> {
             let ordered = contains(&m.types, &m.structs, global.ty, is_ordered);
             if ordered && (self.lang == Lang::Wgsl || self.roots.contains_key(g)) {
                 self.span = global.span;
-                self.unsupported(format_args!(
-                    "resources that are accessed in the order of primitives {}in {}",
-                    if self.lang == Lang::Metal {
-                        "in a block "
-                    } else {
-                        ""
-                    },
-                    self.lang.name()
-                ));
+                match self.lang {
+                    Lang::Metal => self.unsupported(
+                        "resources that are accessed in the order of primitives in a block in metal",
+                    ),
+                    _ => self.lacks(
+                        41400,
+                        "wgsl has no resources that are accessed in the order of primitives".into(),
+                        "use blending, or leave the shader out when compiling for wgsl".into(),
+                    ),
+                }
             }
         }
     }

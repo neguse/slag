@@ -15,7 +15,7 @@ use super::rules::{self, Values};
 use super::straight::{Places, straighten};
 use super::walk::Old;
 use super::{Env, Shape, Split};
-use slag_base::{List, Map, Shared, Table, text};
+use slag_base::{Diag, List, Map, Shared, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
 use slag_sema::{Custom, Derived, Res, World};
@@ -113,6 +113,16 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let Some(src) = env.source(func)? else {
         return Ok(None);
     };
+    // Nothing says what the way back does for threads that ended on the way forward.
+    if let Some((_, i)) = src.body.insts.iter().find(|(_, i)| i.op == Op::Abort) {
+        let at = env.w.sources.token(i.loc);
+        let what = "a function with 'abort' has no reverse derivative";
+        let d = Diag::error(55212, at, what);
+        env.w
+            .diags
+            .push(d.help("return a value instead, or give the function a derivative of its own"));
+        return Ok(None);
+    }
     let is_trivial = env.is_trivial(func)?;
     let mut shape = env.shape(func)?;
     let mut src = src;

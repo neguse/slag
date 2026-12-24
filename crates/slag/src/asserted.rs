@@ -13,7 +13,8 @@ pub(crate) fn judge(
     messages: &mut Diags,
 ) {
     let funcs: List<FuncId> = asked.iter().map(|a| a.func).collect();
-    let outcomes = assertions::outcomes(module, &funcs, names, messages);
+    let must_be_known: List<bool> = asked.iter().map(Assertion::must_be_known).collect();
+    let outcomes = assertions::outcomes(module, &funcs, &must_be_known, names, messages);
     for (a, outcome) in asked.iter().zip(outcomes) {
         match outcome {
             Outcome::Holds => {}

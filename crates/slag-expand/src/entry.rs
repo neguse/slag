@@ -627,6 +627,14 @@ impl Expansion {
                 if let Some(note) = note {
                     crate::ignored::warn(&self.module.notes[note], &name, p.span, &mut w.diags);
                 }
+                // Messages about what the stages exchange lead to the parameter.
+                let note = note.unwrap_or_else(|| {
+                    self.note(Note {
+                        span: p.span,
+                        ..Note::default()
+                    })
+                });
+                let note = Some(note);
                 params.push(EntryParam::Varying(ios.len() as u32));
                 ios.push((io, note));
                 uniforms.push(None);

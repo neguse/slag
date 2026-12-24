@@ -97,8 +97,13 @@ impl Expansion {
         Ok(match self.module.types.get(id) {
             Type::Scalar(s) => s,
             _ => {
-                let name = w.show(t);
-                self.unsupported(w, text!("a vector or matrix of '{name}'"));
+                let what = text!(
+                    "a vector or matrix cannot have elements of type '{}'",
+                    w.show(t)
+                );
+                let d = Diag::error(38203, self.at, what);
+                w.diags
+                    .push(d.help("use an array, or a matrix for a vector of vectors"));
                 Scalar::I32
             }
         })
@@ -166,8 +171,16 @@ impl Expansion {
             .unwrap_or(Access::Read);
         Ok(match kind {
             "vector" => {
+                let len = self.number(w, a.get(1).copied())?;
+                let elem = self.ty(w, arg(0))?;
+                if len == 1 && !matches!(self.module.types.get(elem), Type::Scalar(_)) {
+                    // Other compilers take one of anything for the thing itself.
+                    let name = w.show(arg(0));
+                    self.unsupported(w, text!("a vector with one element of type '{name}'"));
+                    return Ok(Type::Scalar(Scalar::I32));
+                }
                 let scalar = self.scalar_of(w, arg(0))?;
-                match self.number(w, a.get(1).copied())? {
+                match len {
                     1 => Type::Scalar(scalar),
                     n @ 2..=4 => Type::Vector(scalar, n as u8),
                     n => {
@@ -676,6 +689,22 @@ impl Expansion {
                 note,
                 ..Field::new(name, ty)
             });
+        }
+        // A field without a location is only a mistake beside one that has it, and then a message has to find both.
+        let is_located = |f: &Field| {
+            let note = f.note.map(|n| &self.module.notes[n]);
+            note.is_some_and(|n| n.places.iter().any(|p| matches!(p.at, At::Location(_))))
+        };
+        if out.iter().any(is_located) {
+            let own = out.len() - w.fields_of(sym)?.len();
+            for (f, s) in out[own..].iter_mut().zip(w.fields_of(sym)?) {
+                if f.note.is_none() {
+                    f.note = Some(self.note(Note {
+                        span: w.syms[s].span,
+                        ..Note::default()
+                    }));
+                }
+            }
         }
         Ok(out)
     }

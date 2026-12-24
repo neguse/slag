@@ -479,7 +479,8 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             At::Index(n) => Some(n),
             _ => None,
         });
-        if let Some((_, span)) = index.filter(|_| !is_color) {
+        let word = note.word_of(|at| matches!(at, At::Index(_)));
+        if let Some((_, span)) = index.filter(|_| !is_color && location.is_some()) {
             let what =
                 "only the outputs of a fragment shader have a second color at their location";
             // Upstream forgets the number at an input, but writes it out at an output of another stage, which Vulkan refuses.
@@ -502,7 +503,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                 "write '[[vk::index(0)]]' for the color and '[[vk::index(1)]]' for its factor";
             self.b.types.diags.push(d.help(help));
         }
-        match (location, index.filter(|_| is_color)) {
+        match (location, index.filter(|_| is_color || location.is_none())) {
             (Some((at, _)), index) => {
                 v.is_placed = true;
                 for u in &self.b.types.out.types[v.layout].uses {
@@ -519,6 +520,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                     span,
                     "'vk::index' has no effect without 'vk::location'",
                 )
+                .token(word)
                 .help("add '[[vk::location(...)]]' to say which location the index belongs to"),
             ),
             (None, None) => {}

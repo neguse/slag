@@ -13,12 +13,16 @@ const ASKED: [FuncId; 1] = [FuncId(0)];
 /// What is known about the assertion of a program that starts with `main`, and the reasons why it is not known.
 /// Finding out leaves the program as it is.
 fn outcome_and_reasons(source: &str) -> (Outcome, Vec<String>) {
+    outcome_if(source, true)
+}
+
+fn outcome_if(source: &str, must_be_known: bool) -> (Outcome, Vec<String>) {
     let (m, names) = read(&format!(
         "{source}entry compute \"main\" main threads 1 1 1\n"
     ));
     let before = print(&m, &names);
     let mut reasons = Diags::new();
-    let found = outcomes(&m, &ASKED, &names, &mut reasons);
+    let found = outcomes(&m, &ASKED, &[must_be_known], &names, &mut reasons);
     assert_eq!(print(&m, &names), before);
     let reasons = reasons.iter().map(|d| d.code.to_string()).collect();
     (found[0], reasons)
@@ -49,6 +53,22 @@ fn main() -> int {{ %0 = call checked(int({count})) : int; return %0 }}
     assert_eq!(outcome(&source(" inline", 4)), Outcome::Fails);
     // Without the mark, the function is there for every caller.
     assert_eq!(outcome(&source("", 3)), Outcome::Unknown);
+}
+
+#[test]
+fn a_condition_that_may_stay_unknown_only_fails_when_it_is_false() {
+    let source = |condition: &str| {
+        format!(
+            r#"
+fn has_value(%0: bool) -> void {{ return }}
+fn main(%0/given: bool) -> void {{ call has_value({condition}); return }}
+"#
+        )
+    };
+    let outcome = |condition| outcome_if(&source(condition), false);
+    assert_eq!(outcome("%0"), (Outcome::Holds, vec![]));
+    assert_eq!(outcome("true"), (Outcome::Holds, vec![]));
+    assert_eq!(outcome("false"), (Outcome::Fails, vec![]));
 }
 
 #[test]

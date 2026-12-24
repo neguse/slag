@@ -322,23 +322,22 @@ extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let isM
     FROM_HANDLES(UntypedResourceHandle, __getUntypedResourceHandleIndex, TWO_NUMBERS(This.kind))
 }
 
-#define NOT_ONE_NUMBER(MESSAGE) \
+#define NOT_ONE_NUMBER(MESSAGE, OTHERWISE) \
     __target_switch \
     { \
     case spvBindlessTextureNV: \
         if (__isBindlessTextureNVEncodable<T>()) \
             static_assert(false, MESSAGE); \
         break; \
-    case spirv: break; \
-    default: break; \
+    case spirv: OTHERWISE break; \
+    default: OTHERWISE break; \
     }
 
 extension<T : __IDynamicResourceCastable<__DynamicResourceKind.General>> DescriptorHandle<T>
 {
     [require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [ForceInline] __implicit_conversion(10) __init(UntypedResourceHandle h)
     {
-        NOT_ONE_NUMBER("a number in ResourceDescriptorHeap is not a handle of this target; assign the element of the heap to a variable with the type of the resource")
-        TWO_NUMBERS(T.kind)
+        NOT_ONE_NUMBER("a number in ResourceDescriptorHeap is not a handle of this target; assign the element of the heap to a variable with the type of the resource", TWO_NUMBERS(T.kind))
         this = DescriptorHandle<T>(uint2(__getUntypedResourceHandleIndex(h), 0));
     }
 }
@@ -346,7 +345,7 @@ extension<T : __IDynamicResourceCastable<__DynamicResourceKind.Sampler>> Descrip
 {
     [require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [ForceInline] __implicit_conversion(10) __init(UntypedSamplerHandle h)
     {
-        NOT_ONE_NUMBER("a number in SamplerDescriptorHeap is not a handle of this target; assign the element of the heap to a variable with the type of the sampler")
+        NOT_ONE_NUMBER("a number in SamplerDescriptorHeap is not a handle of this target; assign the element of the heap to a variable with the type of the sampler", )
         this = DescriptorHandle<T>(uint2(__getUntypedSamplerHandleIndex(h), 0));
     }
 }

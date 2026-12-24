@@ -48,8 +48,9 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             if let Some((what, help)) = mistake(&t, elem, i.op, s, platform.lang) {
                 let place = Span::at(i.loc, 1);
                 // Metal has no type for such a depth texture at all.
-                let is_absent =
-                    platform.lang == Lang::Metal && t.shape == TexShape::D3 && s.compare;
+                let is_absent = platform.lang == Lang::Metal
+                    && matches!(t.shape, TexShape::D1 | TexShape::D3)
+                    && s.compare;
                 let code = if is_absent { 55204 } else { 41400 };
                 diags.push(Diag::error(code, place, what).help(help));
             }
@@ -98,6 +99,19 @@ fn mistake(
         return Some((
             text!("the texels of a texture with three dimensions cannot be compared"),
             "read the texel and compare it with '<'",
+        ));
+    }
+    if t.shape == TexShape::D1
+        && s.compare
+        && op != Op::TexLod
+        && matches!(lang, Lang::Metal | Lang::Wgsl)
+    {
+        return Some((
+            text!(
+                "{} cannot compare the texels of a texture with one dimension",
+                lang.name()
+            ),
+            "use a texture with two dimensions that is one texel high",
         ));
     }
     let filters = (lang.is_d3d() || lang == Lang::Wgsl) && matches!(op, Op::TexSample | Op::TexLod);

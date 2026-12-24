@@ -271,6 +271,9 @@ const SIZE: usize = 1 << 22;
 /// The resources that one parameter may contain. Structs that contain the same struct twice double the number at each level.
 const LEAVES: usize = 1 << 14;
 
+/// Why a parameter is refused. Inside of a parameter block, Metal is what does not allow it.
+pub(crate) const FULL_BUFFER: &str = "a constant buffer that contains resources";
+
 impl Splitter<'_> {
     /// The number of the copy of a function for arguments that come from these places.
     fn copy_of(
@@ -540,7 +543,13 @@ impl Splitter<'_> {
                 }
                 if content.is_resource() {
                     // Only fields tell a buffer from what is in it.
-                    self.refuse(g, "a constant buffer whose content is itself a resource");
+                    self.refuse(
+                        g,
+                        match content {
+                            Type::ConstantBuffer { elem, .. } if holds_in(m, elem) => FULL_BUFFER,
+                            _ => "a constant buffer whose content is itself a resource",
+                        },
+                    );
                     return;
                 }
                 if let Some(data) = self.without_resources(m, elem) {
@@ -1277,8 +1286,20 @@ impl Rewrite<'_, '_, '_> {
             .collect();
         let Some(new) = self.s.globals.get(&(g, fields)).cloned() else {
             if let Some(what) = self.s.refused.get_mut(&g).and_then(Option::take) {
-                let span = self.t.globals[g].span;
-                self.s.diags.push(Diag::unsupported(span, what));
+                let (span, ty) = (self.t.globals[g].span, self.t.globals[g].ty);
+                let is_block = matches!(self.t.types.get(ty), Type::ParameterBlock { .. });
+                let is_nested = is_block && &*what == FULL_BUFFER;
+                self.s.diags.push(match self.s.platform.lang {
+                    Lang::Metal if is_nested => {
+                        let name = self.s.names.get(self.t.globals[g].name);
+                        let what = text!(
+                            "'{name}' has {what}, which Metal does not allow in a parameter block"
+                        );
+                        Diag::error(56101, span, what)
+                            .help("write 'ParameterBlock' instead of 'ConstantBuffer' inside of it")
+                    }
+                    _ => Diag::unsupported(span, what),
+                });
             }
             self.failed = true;
             return None;

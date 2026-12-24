@@ -472,7 +472,7 @@ fn main(%0/i: uint) -> uint {{
   %6 = field_ptr.0 %5 : ptr<uniform, bytes<ro>>
   %7 = load %6 : bytes<ro>",
         ),
-        "S0001: slag does not support a constant buffer that contains resources, in a parameter block on Metal yet\n"
+        "E56101: 'p' has a constant buffer that contains resources, which Metal does not allow in a parameter block\n"
     );
     assert_eq!(
         refused(
@@ -484,7 +484,7 @@ fn main(%0/i: uint) -> uint {{
   %5 = field_ptr.0 %4 : ptr<uniform, bytes<ro>>
   %7 = load %5 : bytes<ro>",
         ),
-        "S0001: slag does not support a constant buffer whose content is itself a resource yet\n"
+        "E56101: 'p' has a constant buffer that contains resources, which Metal does not allow in a parameter block\n"
     );
 }
 

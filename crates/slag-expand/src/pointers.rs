@@ -163,6 +163,22 @@ impl Replace<'_> {
             _ => false,
         }
     }
+    /// Reports an alignment that no address can have.
+    pub(crate) fn check_alignment(&mut self, given: Val) {
+        let known = given.as_const().map(|c| self.x.module.consts.get(c));
+        if let Some(&Const::Scalar(_, n)) = known
+            && !n.is_power_of_two()
+        {
+            self.wrong_alignment();
+        }
+    }
+    fn wrong_alignment(&mut self) {
+        let what = "the alignment of a load or store has to be a power of two";
+        let d = Diag::error(41301, self.x.at, what);
+        self.w
+            .diags
+            .push(d.help("write 1, 2, 4, 8 or another power of two"));
+    }
     /// A load or store about which the program says more. Behind its own arguments are the alignment and maybe the scope.
     pub(crate) fn access(&mut self, c: &mut Copying<'_>, id: InstId) {
         let i = c.src.insts[id];
@@ -181,14 +197,7 @@ impl Replace<'_> {
         let (align, scope) = (number(0), number(1));
         let align = align.filter(|a| a.is_power_of_two());
         if align.is_none() {
-            let d = Diag::error(
-                41301,
-                self.x.at,
-                "the alignment of a load or store has to be a power of two",
-            );
-            self.w
-                .diags
-                .push(d.help("write 1, 2, 4, 8 or another power of two"));
+            self.wrong_alignment();
         }
         if args.len() > own + 1 && scope.is_none() {
             let d = Diag::error(

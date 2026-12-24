@@ -2,7 +2,7 @@
 
 use crate::entry::Locations;
 use crate::pairs;
-use crate::resources::{Bindings, Place};
+use crate::resources::{Bindings, FULL_BUFFER, Place};
 use slag_base::List;
 use slag_ir::*;
 use slag_layout::{Class, LayoutId, Layouts, Offset, Shape, Size, Var, VarLayout};
@@ -185,9 +185,7 @@ fn in_argument_buffer(
                 byte = 0;
             }
             Shape::Container { .. } if !way.is_empty() => {
-                return Err(
-                    "a constant buffer that contains resources, in a parameter block on Metal",
-                );
+                return Err(FULL_BUFFER);
             }
             _ => {}
         }

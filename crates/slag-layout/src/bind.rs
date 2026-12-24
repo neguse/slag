@@ -579,7 +579,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     text!("the parameters '{a}' and '{b}' are bound to the same place"),
                 )
                 .here(text!("'{a}' is at {}", place_text(&new)))
-                .label(self.span(other), text!("'{b}' overlaps it"))
+                .note_code(39001, self.span(other), text!("'{b}' is declared here"))
                 .help("give one of them another number, or none so that it gets a free one"),
             );
         }

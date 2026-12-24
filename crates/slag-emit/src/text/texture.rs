@@ -42,11 +42,12 @@ impl Emitter<'_> {
             let depth = if depth { "depth " } else { "" };
             let ms = if t.multisample { "multisampled " } else { "" };
             let array = if t.array { "arrays of " } else { "" };
-            self.unsupported(format_args!(
-                "{array}{storage}{depth}{ms}textures of the shape {} in {}",
-                t.shape.name(),
-                self.lang.name()
-            ));
+            let (shape, lang) = (t.shape.name(), self.lang.name());
+            self.lacks(
+                41400,
+                text!("{lang} has no {array}{storage}{depth}{ms}textures of the shape {shape}"),
+                text!("use another kind of texture when compiling for {lang}"),
+            );
         }
         if t.combined && self.lang != Lang::Glsl {
             self.unsupported(format_args!(
@@ -102,7 +103,11 @@ impl Emitter<'_> {
                 };
                 if t.is_storage() {
                     if t.multisample {
-                        self.unsupported("multisampled textures that a shader writes in wgsl");
+                        self.lacks(
+                            41400,
+                            "wgsl has no multisampled textures that a shader writes".into(),
+                            "write to a texture array with one layer for each sample".into(),
+                        );
                     }
                     let format = self.format_wgsl(t, elem);
                     if traits.reads && traits.writes && !takes_both(&format) {

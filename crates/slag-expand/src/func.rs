@@ -198,6 +198,10 @@ impl Replace<'_> {
             self.check_assertion(c, &args);
             return;
         }
+        if self.magic(sym) == "alignment" {
+            self.check_alignment(args[0]);
+            return;
+        }
         let r = self.this_as_wanted(c, TermId(inst.data), sym, args);
         let Some(args) = self.caught(r) else {
             return;
@@ -704,6 +708,10 @@ impl Replace<'_> {
                 };
                 let v = self.cast_bits(c, args[0], to, order);
                 self.instead(c, id, v);
+            }
+            Op::Field if i.data == 0 && self.reads_optional(src, src.args(id)[0]) => {
+                self.check_optional_value(c, id);
+                return false;
             }
             Op::Field if i.data == 1 => {
                 let args = c.vals(src.args(id), self);

@@ -144,4 +144,9 @@ impl Note {
             .iter()
             .find_map(|p| pick(p.at).map(|x| (x, p.span)))
     }
+    /// The word that says what the first place of a kind is.
+    pub fn word_of(&self, is_it: impl Fn(At) -> bool) -> Span {
+        let found = self.places.iter().find(|p| is_it(p.at));
+        found.map_or(Span::NONE, |p| p.word)
+    }
 }
