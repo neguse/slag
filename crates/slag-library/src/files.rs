@@ -39,6 +39,14 @@ pub const MODULES: &[(&str, &[File])] = &[
         ],
     ),
     ("slang/functional", files!["functional.slang"]),
+    (
+        "slang/neural",
+        files![
+            "neural/vectors.slang", "neural/addresses.slang", "neural/shared.slang",
+            "neural/products.slang", "neural/layers.slang", "neural/encoder.slang",
+            "neural/converter.slang",
+        ],
+    ),
     ("slang/numerics", files!["numerics/functions.slang"]),
     (
         "slang/numerics/__types",

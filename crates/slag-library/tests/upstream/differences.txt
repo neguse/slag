@@ -297,7 +297,6 @@ missing: _Texture<*>.operator[].ref(*
 
 # The same number, written in another way, or with all of its 64 bits, where upstream keeps the last 32.
 value: double.m*Value
-value: _Texture<*.kind *
 parameters: __DynamicResource<kind>
 parameters: __IDynamicResourceCastable<kind>
 

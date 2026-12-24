@@ -218,7 +218,18 @@ fn every_difference_in_a_module_has_a_reason() {
             });
             continue;
         }
-        let (theirs, ours) = (read::read(&files_of(&start)), read::read(&ours));
+        let theirs = files_of(&start);
+        let is_newest = theirs
+            .iter()
+            .any(|(_, t)| t.contains("#language slang 2026"));
+        let is_open = theirs.iter().any(|(_, t)| t.starts_with("public module "));
+        let open = match (is_open, is_newest) {
+            (true, _) => read::Open::All,
+            (_, true) => read::Open::Members,
+            _ => read::Open::Nothing,
+        };
+        let theirs = read::read_module(&theirs, open);
+        let ours = read::read_module(&ours, read::Open::Members);
         found.extend(compare::compare(&theirs, &ours));
     }
     explain(&found, "modules.txt", include_str!("modules.txt"));

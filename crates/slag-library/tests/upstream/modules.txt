@@ -1,32 +1,20 @@
-# Upstream needs names for these combinations, so that conformances are found in one way only.
-missing: __IScalarNumericDotProduct*
+# Upstream needs a name for this combination, so that conformances are found in one way only.
 missing: * : __IScalarNumericDotProduct
-missing: __IScalarDifferentiableFloatingPointDotProduct*
-missing: __IDifferentiableFloatingPointVectorDotProduct*
 missing: * : __IScalarDifferentiableFloatingPointDotProduct
 missing: * : __IDifferentiableFloatingPointVectorDotProduct *
-
-# The mask of a scalar is `bool`.
-result: *.isNaN()
-result: *.isFinite()
-result: *.isInfinite()
 
 # The functions of the core library are called by their names, because the module that has the built-in types declares none of the same name.
 missing: module slang/numerics/__builtin
 missing: module slang/numerics/__builtin-differentiable
 
-# Comparisons of vectors, which the module `__builtin` has in upstream.
-extra: equal<*
-extra: less<*
-extra: lessOrEqual<*
+# An address that only programs for CUDA can have.
+missing: TorchTensorViewAddress<T>*
 
-# The extensions for cooperative vectors say once what all of their members need, and these types are members, too.
-needs: CoopVec<T, N>.Scalar *
-needs: CoopVec<T, N>.Mask *
-needs: CoopVec<T, N>.ShiftAmount *
+# Upstream asks for this type inside of the module. Programs cannot do anything with it.
+missing: IPointerLikeAddress<T>.BufferType *
 
-# A later stage: networks.
-missing: module slang/neural
+# Upstream has these functions only in builds for its own tests.
+missing: neural_unittest::*
 
 # A later stage: work graphs.
 missing: module slang/experimental/workgraph

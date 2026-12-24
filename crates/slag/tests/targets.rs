@@ -554,6 +554,11 @@ fn cooperative_matrices() {
 }
 
 #[test]
+fn library_modules() {
+    check("library_neural", &[("computeMain", Stage::Compute)]);
+}
+
+#[test]
 fn groups_of_threads() {
     let stage = Stage::Compute;
     check("groups", &[("small", stage), ("large", stage)]);

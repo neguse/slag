@@ -51,10 +51,22 @@ enum CoopMatMatrixLayout
 [__magic("coopmat")]
 NEEDS struct CoopMat OF(ELEMENT) : IArray<T>
 {
-    NEEDS __init() {}
+    // No target needs a value before the program sets one.
+    // Where the program runs, the end of the constructor would count as reading what nobody wrote.
+    NEEDS __init()
+    {
+        __target_switch
+        {
+        case cpp: this = MATRIX(T(0));
+        default: {}
+        }
+    }
     [__op("splat")] NEEDS __init(T t);
     [__op("cast")] CONVERTS __init<U : ELEMENT, let R1 : USE>(CoopMat<U, S, M, N, R1> other);
     NEEDS __init(This x) { this = x; }
+    // Only another use needs an extension.
+    // Another type of the numbers does not.
+    [__op("cast")] NEEDS internal static This __sameUse<U : ELEMENT>(CoopMat<U, S, M, N, R> other);
     [OverloadRank(-10)] NEEDS __init(int i) { this = MATRIX(T(i)); }
     [mutating] NEEDS void fill(T t) { this = MATRIX(t); }
     [mutating] NEEDS void clear() { this = MATRIX(T(0)); }

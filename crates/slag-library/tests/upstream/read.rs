@@ -182,11 +182,32 @@ impl Files for NoFiles {
 }
 
 pub fn read(files: &[(String, String)]) -> Library {
-    read_inside(&[], files)
+    read_files(&[], files, Open::All)
+}
+
+/// Reads a module, of which other modules see only what is `public`.
+pub fn read_module(files: &[(String, String)], open: Open) -> Library {
+    read_files(&[], files, open)
+}
+
+/// Which declarations other modules see when nothing is said about it.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Open {
+    All,
+    /// The members of what they see.
+    /// This is the rule since the version 2026 of the language.
+    Members,
+    /// None.
+    /// This is the rule of older versions.
+    Nothing,
 }
 
 /// Reads a module that uses the declarations of `around`. Those come out with a mark, so that they can be partners without being compared themselves.
 pub fn read_inside(around: &[(String, String)], files: &[(String, String)]) -> Library {
+    read_files(around, files, Open::All)
+}
+
+fn read_files(around: &[(String, String)], files: &[(String, String)], open: Open) -> Library {
     let (mut names, mut sources) = (Names::new(), Sources::new());
     let (mut diags, mut meter) = (Diags::new(), Meter::unlimited());
     let mut trees = Vec::new();
@@ -246,6 +267,7 @@ pub fn read_inside(around: &[(String, String)], files: &[(String, String)]) -> L
             global: &global,
             placed: &placed,
             space: "",
+            open,
         };
         let first = out.items.len();
         let root = tree.root.unwrap();
@@ -269,6 +291,8 @@ struct Around {
     wheres: Vec<Term>,
     names: Meanings,
     need: Need,
+    /// The kind of the type or extension around it.
+    kind: Option<DeclKind>,
     is_hidden: bool,
 }
 
@@ -284,6 +308,7 @@ struct Reader<'a> {
     placed: &'a BTreeSet<String>,
     /// The namespace around what is read, whose types can be written without its name.
     space: &'a str,
+    open: Open,
 }
 
 impl Reader<'_> {
@@ -298,6 +323,7 @@ impl Reader<'_> {
             global: self.global,
             placed: self.placed,
             space: self.space,
+            open: self.open,
         }
     }
 
@@ -375,13 +401,42 @@ impl Reader<'_> {
         }
     }
 
+    /// Whether other modules may not name a declaration in something that they may name.
+    fn is_closed(&self, d: DeclId, around: &Around) -> bool {
+        let has = |w| self.tree.has(d, w);
+        if has(Word::Public) || has(Word::Internal) || has(Word::Private) {
+            return !has(Word::Public);
+        }
+        // What an extension declares can be closed, but the extension itself has no name.
+        let kind = self.tree.decls[d].kind;
+        if self.open == Open::All || matches!(kind, DeclKind::Namespace | DeclKind::Extension) {
+            return false;
+        }
+        match around.kind {
+            Some(DeclKind::Interface) => false,
+            Some(DeclKind::Struct | DeclKind::Class) => self.open == Open::Nothing,
+            _ => true,
+        }
+    }
+
+    /// Whether a value comes from a type that other modules may not name.
+    /// Such types differ between the libraries.
+    fn is_inside(&self, value: &Term) -> bool {
+        let Term::Is(name, args) = value else {
+            return false;
+        };
+        let closed = |&(tree, d): &(&Ast, DeclId)| self.at(tree).is_closed(d, &Around::default());
+        self.global.get(name).is_some_and(closed) || args.iter().any(|a| self.is_inside(a))
+    }
+
     fn decl(&self, d: DeclId, around: &Around, out: &mut Library) {
         let decl = &self.tree.decls[d];
         let mut inside = around.clone();
         self.enter(d, &mut inside);
         let (own, says) = self.required(d);
         inside.need = own.and_where_possible(&around.need);
-        inside.is_hidden |= self.tree.has(d, Word::Internal) || self.tree.has(d, Word::Private);
+        inside.is_hidden |= self.is_closed(d, around);
+        inside.kind = Some(decl.kind);
         let mut name = self.text(decl.name);
         if self.tree.has(d, Word::Prefix) {
             name = format!("prefix {name}");
@@ -404,9 +459,7 @@ impl Reader<'_> {
             has_body: decl.body.is_some(),
             place: self.place(decl.name_span),
         };
-        if inside.is_hidden {
-            item.marks.insert("hidden", String::new());
-        }
+        item.marks.extend(hidden(inside.is_hidden));
         match decl.kind {
             DeclKind::Func | DeclKind::Ctor => {
                 item.params = self.params(d, &inside.names);
@@ -501,7 +554,11 @@ impl Reader<'_> {
                 item.kind = Kind::Field;
                 if let Some(value) = decl.init {
                     let value = self.term(value, &inside.names);
-                    item.marks.insert("value", show(&value, &item.generics));
+                    let value = match self.is_inside(&value) {
+                        true => "from the inside of the module".into(),
+                        false => show(&value, &item.generics),
+                    };
+                    item.marks.insert("value", value);
                 }
                 out.items.push(item);
             }
@@ -610,7 +667,7 @@ impl Reader<'_> {
                 wheres: inside.wheres.clone(),
                 params: Vec::new(),
                 result: Some(self.term(b, &inside.names)),
-                marks: BTreeMap::new(),
+                marks: hidden(inside.is_hidden),
                 need: Need::default(),
                 says: String::new(),
                 has_body: false,
@@ -671,7 +728,7 @@ impl Reader<'_> {
                 wheres: Vec::new(),
                 params: Vec::new(),
                 result: Some(value),
-                marks: BTreeMap::new(),
+                marks: hidden(inside.is_hidden),
                 need: Need::default(),
                 says: String::new(),
                 has_body: false,
@@ -886,6 +943,10 @@ impl Reader<'_> {
                     _ => Term::Is(op.text().into(), vec![arg]),
                 }
             }
+            Expr::Select { cond, yes, no } => Term::Is(
+                "?:".into(),
+                [cond, yes, no].map(|e| self.term(e, names)).into(),
+            ),
             Expr::Paren(inner) => self.term(inner, names),
             Expr::Cast { value, .. } => self.term(value, names),
             Expr::PtrType(inner) => self.named("Ptr", vec![self.term(inner, names)]),
@@ -915,6 +976,13 @@ impl Reader<'_> {
             other => atom(&format!("?{other:?}")),
         }
     }
+}
+
+fn hidden(is_hidden: bool) -> BTreeMap<&'static str, String> {
+    is_hidden
+        .then(|| ("hidden", String::new()))
+        .into_iter()
+        .collect()
 }
 
 fn lookup<'a>(name: &str, names: &'a Meanings) -> Option<&'a Term> {
@@ -962,6 +1030,10 @@ pub fn show(t: &Term, generics: &[Generic]) -> String {
             ("<>", [f, args @ ..]) => format!("{}<{}>", show(f, generics), list(args, ", ")),
             ("functype", [r, args @ ..]) => {
                 format!("functype({}) -> {}", list(args, ", "), show(r, generics))
+            }
+            ("?:", [a, b, c]) => {
+                let [a, b, c] = [a, b, c].map(|t| show(t, generics));
+                format!("({a} ? {b} : {c})")
             }
             ("{}", _) => format!("{{ {} }}", list(args, ", ")),
             (_, [of]) if name.starts_with('.') => format!("{}{name}", show(of, generics)),
