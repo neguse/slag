@@ -40,6 +40,21 @@ impl Spread {
     }
 }
 
+/// Memory for matrices, for one thread.
+pub struct Elements {
+    start: Pointer,
+    /// The bytes from one element to the next.
+    step: u64,
+    /// The bytes of an element without what the layout puts behind it.
+    size: u64,
+}
+
+impl Elements {
+    pub fn at(&self, element: u64) -> Pointer {
+        self.start.moved(element.wrapping_mul(self.step))
+    }
+}
+
 /// Where the numbers of a matrix lie in memory, for one thread.
 struct Lines {
     start: Pointer,
@@ -314,50 +329,54 @@ impl Strand {
     ) -> Result<Lines, Fault> {
         let args = c.body.args.slice(i.args);
         let size = s.scalar.bits().div_ceil(8) as u64;
-        let (start, step) = self.start_of(c, i, args[0], size, t)?;
+        let all = self.elements(c, i, args[0], size, t)?;
         let [element, stride, order] = [1, 2, 3].map(|k| self.get(self.slot(c, args[k]), t));
         Ok(Lines {
-            start: start.moved(element.wrapping_mul(step)),
-            stride: stride.wrapping_mul(step),
+            start: all.at(element),
+            // SPIR-V ignores the stride of the array here, so a line can begin where a layout with padding has no element.
+            stride: stride.wrapping_mul(all.size),
             by_columns: order == MatrixOrder::Columns as u64,
             size,
         })
     }
-    /// The first byte of a place for matrices, and the bytes from one of its elements to the next. `size` is that of a number, which raw buffers count.
-    pub fn start_of<P: Expanded>(
+    /// The elements of a place for matrices.
+    /// `size` is that of a number, which raw buffers count.
+    pub fn elements<P: Expanded>(
         &self,
         c: Code<P>,
         i: &Inst,
         place: Val,
         size: u64,
         t: usize,
-    ) -> Result<(Pointer, u64), Fault> {
+    ) -> Result<Elements, Fault> {
         let slot = self.slot(c, place);
         let of = c.program.type_of(c.body, place);
         let buffer = |at| Pointer::new(Tag::Buffer, self.get(slot, t) as u32, at);
-        Ok(match of {
+        let own = |t: TypeId| c.program.own.types[t].step();
+        let (start, step, size) = match of {
             Type::StructuredBuffer { elem, rules, .. } => {
                 let array = c.program.open_array(of);
                 let array = array.unwrap_or_else(|| (0, c.program.element_stride(elem, rules)));
-                (buffer(array.0), array.1)
+                (buffer(array.0), array.1, own(elem))
             }
-            Type::ByteBuffer { .. } => (buffer(0), size),
+            Type::ByteBuffer { .. } => (buffer(0), size, size),
             Type::Ptr { to, .. } => {
-                let step = match c.program.module.types.get(to) {
+                let (step, size) = match c.program.module.types.get(to) {
                     Type::Array { elem, stride, .. } | Type::RuntimeArray { elem, stride } => {
-                        c.program.own.types[elem].distance(stride)
+                        (c.program.own.types[elem].distance(stride), own(elem))
                     }
-                    _ => c.program.own.types[to].step(),
+                    _ => (own(to), own(to)),
                 };
                 let p = self.pointer(slot, t);
                 // A variable whose address goes to such an instruction lies in bytes.
                 if matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table) {
                     return Err(unsupported(i, "a cooperative matrix in this memory"));
                 }
-                (p, step)
+                (p, step, size)
             }
             _ => return Err(unsupported(i, "a cooperative matrix in this memory")),
-        })
+        };
+        Ok(Elements { start, step, size })
     }
     pub fn read_number<P: Expanded>(
         &self,

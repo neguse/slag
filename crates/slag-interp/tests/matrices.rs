@@ -52,6 +52,27 @@ fn the_order_and_the_stride_say_where_the_numbers_are() {
 }
 
 #[test]
+fn only_the_first_number_counts_the_padding_of_a_layout() {
+    // An element of this buffer takes 16 bytes, and SPIR-V counts from the first number on as if it took 4.
+    let ir = "param @out: bytes<rw> in handle
+param @wide: structured<float, rw, std140> in handle
+fn main() -> void {
+  %0 = load @out : bytes<rw>
+  %1 = load @wide : structured<float, rw, std140>
+  %2 = coop_mat_load %1, uint(1), uint(3), int(0) : coopmat<float, 2, 2, sum, subgroup>
+  coop_mat_store %0, uint(0), uint(2), int(0), %2
+  coop_mat_store %1, uint(3), uint(2), int(0), %2
+  return
+}
+entry compute \"main\" main threads 4 1 1";
+    let numbers: Vec<f32> = (0..16).map(|k| k as f32).collect();
+    let binds = [("out", room(4)), ("wide", Bind::Buffer(floats(&numbers)))];
+    let out = run(ir, [1; 3], &binds);
+    assert_eq!(out.floats("out"), [4.0, 5.0, 7.0, 8.0]);
+    assert_eq!(out.floats("wide")[11..], [11.0, 4.0, 5.0, 7.0, 8.0]);
+}
+
+#[test]
 fn each_thread_of_a_wave_holds_its_own_numbers() {
     // Two waves of 4 threads: 15 numbers in 4 places each, of which the last one has none.
     let body = format!(

@@ -239,9 +239,8 @@ impl Strand {
                 w.meter.work(self.active.len().saturating_mul(s.each));
                 w.meter.check().map_err(Fault::Stop)?;
                 each!(self, t, {
-                    let (start, step) = self.start_of(c, i, args[0], size, t)?;
-                    let element = self.get(self.slot(c, args[1]), t);
-                    let start = start.moved(element.wrapping_mul(step));
+                    let all = self.elements(c, i, args[0], size, t)?;
+                    let start = all.at(self.get(self.slot(c, args[1]), t));
                     let tensor = self.tensor(c, &args[3..], t);
                     for k in 0..s.each {
                         let (row, column) = s.number_of(first + t, k);
