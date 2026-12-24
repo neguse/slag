@@ -240,7 +240,7 @@ struct Narrow<'a, 'b> {
     places: Map<ValueId, (Val, u32)>,
     /// What has been read in the place of its load.
     early: Set<InstId>,
-    /// The parts that have been read, by the address of the whole and the field or the index.
+    /// The parts that have been read in the place of the current load, by the address of the whole and the field or the index.
     known: Map<(Val, u32, Option<Val>), Val>,
 }
 
@@ -301,6 +301,8 @@ impl Edit<Mono, Mono> for Narrow<'_, '_> {
         if i.op == Op::Load {
             let at = c.val(c.src.args(id)[0], self);
             self.places.insert(i.results.at(0), (at, i.data));
+            // The memory may have changed since the last load, and that one may be in a branch that did not run.
+            self.known.clear();
             let fixed = self.fixed;
             for &part in fixed.get(&id).into_iter().flatten() {
                 self.part(c, part, true);

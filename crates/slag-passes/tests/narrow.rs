@@ -176,3 +176,48 @@ fn main(%0/i: int) -> $Scene {
     assert!(text.contains(" = load %2 : $Scene\n"), "{text}");
     assert_eq!(text.matches(" = load ").count(), 2, "{text}");
 }
+
+/// Each load gets the parts that are there when it runs, and not those that an earlier one has read.
+#[test]
+fn a_second_load_sees_what_was_stored_in_between() {
+    let kept = "shared @kept: $Scene in shared";
+    let main = r#"
+fn main(%0/power: float) -> float {
+  %1 = load @kept : $Scene
+  %2 = field.0 %1 : $Light[8]
+  %3 = elem %2, int(2) : $Light
+  %4 = field.1 %3 : float
+  %5 = field_ptr.0 @kept : ptr<shared, $Light[8]>
+  %6 = elem_ptr %5, int(2) : ptr<shared, $Light>
+  %7 = field_ptr.1 %6 : ptr<shared, float>
+  store %7, %0
+  %8 = load @kept : $Scene
+  %9 = field.0 %8 : $Light[8]
+  %10 = elem %9, int(2) : $Light
+  %11 = field.1 %10 : float
+  %12 = add %4, %11 : float
+  return %12
+}
+"#;
+    expect(
+        &main_of(&format!("{kept}{main}")),
+        r#"
+        fn main(%0/power: float) -> float {
+          %1 = field_ptr.0 @kept : ptr<shared, $Light[8]>
+          %2 = elem_ptr %1, int(2) : ptr<shared, $Light>
+          %3 = load %2 : $Light
+          %4 = field.1 %3 : float
+          %5 = field_ptr.0 @kept : ptr<shared, $Light[8]>
+          %6 = elem_ptr %5, int(2) : ptr<shared, $Light>
+          %7 = field_ptr.1 %6 : ptr<shared, float>
+          store %7, %0
+          %8 = field_ptr.0 @kept : ptr<shared, $Light[8]>
+          %9 = elem_ptr %8, int(2) : ptr<shared, $Light>
+          %10 = load %9 : $Light
+          %11 = field.1 %10 : float
+          %12 = add %4, %11 : float
+          return %12
+        }
+        "#,
+    );
+}
