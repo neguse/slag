@@ -58,8 +58,8 @@ HANGS = ("crash_aftermath", "AftermathTests", "headless")
 LOOP_TEST = re.compile(r"\bif\(([^\n]*)\)(\s*(?:#line[^\n]*\s*)*)\{\s*\}\s*(?:#line[^\n]*\s*)*else\b")
 FUNCTION = re.compile(r"(?m)^((?!struct |template)[A-Za-z_][\w:<>, ]*[ &*]+\w+\([^;{}\[]*\)\s*\{)")
 
-# A variable without a value in upstream's MSL. The context only passes on what the function gets.
-UNSET = re.compile(r"(?m)^(\s*thread (?!KernelContext)[\w:<>, ()]+ \w+);$")
+# A variable without a value in upstream's MSL. The context holds the outputs of GLSL, too.
+UNSET = re.compile(r"(?m)^(\s*thread [\w:<>, ()]+ \w+);$")
 # The lines with which naga ends every loop after 2 to the power of 64 rounds.
 LOOP_GUARD = re.compile(r"(?m)^ *(?:uint2 loop_bound\w* = |if \(metal::all\(loop_bound\w* == |loop_bound\w* -= )[^\n]*\n")
 
@@ -67,6 +67,7 @@ SCALARS = {
     "bool": "u", "int8": "b", "uint8": "B", "int16": "h", "uint16": "H", "float16": "e", "int32": "i", "uint32": "I", "float32": "f",
     "int64": "q", "uint64": "Q", "float64": "d", "intptr": "q", "uintptr": "Q",
 }
+IGNORE = "-ignore-capabilities"
 CLASSES = {"b": "constantBuffer", "t": "shaderResource", "s": "samplerState"}
 IS_EXTENT = re.compile(r"size|resolution|dim|extent|width|height|viewport|screen|stride|pitch", re.IGNORECASE)
 IS_INVERSE = re.compile(r"inv|rcp|texel|recip|pixelsize", re.IGNORECASE)
@@ -494,13 +495,15 @@ def plain(name):
 def meanings(both):
     """What each link means in both programs. The names of the members say it, unless they differ. Then the names of the links do."""
     left, right = ({name: link for name, _, link in one} for one in both)
-    by_name = set(left) == set(right) and all(len(set(n for n, _, _ in one)) == len(one) for one in both)
+    # Upstream leaves out what a stage of GLSL does not use.
+    by_name = (set(left) <= set(right) or set(right) <= set(left)) and all(len(set(n for n, _, _ in one)) == len(one) for one in both)
     note = "" if not by_name or left == right else "the links between the stages have other names"
     return [{link: name if by_name else link for name, _, link in one} for one in both], note
 
 
 def colors(text):
-    return {int(n): VECTOR.match(kind)[1] for kind, _, n in re.findall(r"^\s*(?:\[\[\w+\]\]\s*)?(\S+)\s+(\w+)\s*\[\[color\((\d+)\)", text, re.MULTILINE) if VECTOR.match(kind)}
+    """The kind of numbers and how many of them each output of a fragment function has."""
+    return {int(n): (VECTOR.match(kind)[1], int(VECTOR.match(kind)[2] or 1)) for kind, _, n in re.findall(r"^\s*(?:\[\[\w+\]\]\s*)?(\S+)\s+(\w+)\s*\[\[color\((\d+)\)", text, re.MULTILINE) if VECTOR.match(kind)}
 
 
 def with_colors_of(text, other):
@@ -510,6 +513,25 @@ def with_colors_of(text, other):
     if set(own) != set(wanted) or len(set(wanted.values())) != len(wanted):
         return text
     return re.sub(pattern, lambda m: m[1] + m[2] + wanted[plain(m[1])], text)
+
+
+def with_inputs_of(text, reflection):
+    """Gives the inputs of a vertex function the numbers that the reflection says."""
+
+    def inputs(variable, start=0):
+        number = index_of(variable, "varyingInput")
+        if number is None:
+            return []
+        fields = variable["type"].get("fields")
+        return [one for f in fields for one in inputs(f, start + number)] if fields else [(plain(variable["name"]), start + number)]
+
+    found = [one for v in [*reflection["parameters"], *reflection["entryPoints"][0].get("parameters", [])] for one in inputs(v)]
+    wanted = dict(found)
+    pattern = r"(\w+)(\s*\[\[attribute\()(\d+)"
+    own = [plain(m[1]) for m in re.finditer(pattern, text)]
+    if len(wanted) != len(found) or len(set(own)) != len(own) or not set(own) <= set(wanted):
+        return text
+    return re.sub(pattern, lambda m: f"{m[1]}{m[2]}{wanted[plain(m[1])]}", text)
 
 
 def triangle(name, links, meaning):
@@ -713,6 +735,10 @@ class Comparison:
                 status, text = validate.run(command)
             except subprocess.TimeoutExpired:
                 return f"{side} takes too long"
+            if status != 0 and "E36107" in text and IGNORE not in self.options:
+                # Much GLSL code asks for a layout of Vulkan, or for a feature that the target has under another name.
+                self.options = [*self.options, IGNORE]
+                return self.compile()
             if status != 0 or not code.exists():
                 return f"{side} refuses: {shader_collections.first_error(text)}"
             if self.target != "metal" and (found := self.translate(code)):
@@ -793,6 +819,10 @@ class Comparison:
         letters = "c"
         if self.stage == "vertex":
             meaning, self.note = meanings([results_of(t) for t in texts.values()])
+            # Upstream does not always number them as its reflection says, by which a host has to go.
+            renumbered = with_inputs_of(texts["upstream"], reflection)
+            if renumbered != texts["upstream"]:
+                texts["upstream"], self.note = renumbered, ", ".join(filter(None, (self.note, "upstream numbers the inputs otherwise than its reflection")))
             sizes = []
             for side, one in zip(texts, meaning):
                 texts[side], kinds = as_kernel(texts[side], 3 if self.is_small else VERTICES, one)
@@ -815,12 +845,15 @@ class Comparison:
                 fill.write_text(triangle(side, one, its))
                 lines.append(f"program {side} {fill}")
             targets = colors(texts["upstream"])
-            for n, kind in targets.items():
+            for n, (kind, width) in targets.items():
+                # Metal wants a value for each component of the target.
+                channels = {1: "r", 2: "rg"}.get(width, "rgba")
                 texel = {"float": "32float", "half": "32float", "int": "32sint", "short": "32sint"}.get(kind, "32uint")
-                lines.append(f"texture color{n} 2d rgba{texel} {self.side} {self.side} 1 - 1 1 target")
-                outputs.append((f"color{n}", 16, {i: "f" if "float" in texel else "I" for i in range(0, 16, 4)}))
+                lines.append(f"texture color{n} 2d {channels}{texel} {self.side} {self.side} 1 - 1 1 target")
+                size = 4 * len(channels)
+                outputs.append((f"color{n}", size, {i: "f" if "float" in texel else "I" for i in range(0, size, 4)}))
                 quick = texel.replace("32float", "16float")
-                lines.append(f"texture quick{n} 2d rgba{quick} {self.side * 2} {self.side * 2} 1 - 1 1 target")
+                lines.append(f"texture quick{n} 2d {channels}{quick} {self.side * 2} {self.side * 2} 1 - 1 1 target")
             lines.append(f"texture depth 2d depth32float {self.side} {self.side} 1 - 1 1 target")
             lines.append(f"texture quickdepth 2d depth32float {self.side * 2} {self.side * 2} 1 - 1 1 target")
         for job, side, mode in ("u", "upstream", ""), ("s", "slag", ""), ("v", "upstream", ""), ("us", "upstream", " safe"), ("ss", "slag", " safe"):

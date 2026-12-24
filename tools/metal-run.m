@@ -176,10 +176,11 @@ static id<MTLLibrary> compile(NSString *source, NSString *what, BOOL isSafe) {
 - (void)drawSamples:(NSData *)data layer:(NSUInteger)layer {
     id<MTLTexture> t = self.texture;
     BOOL isDepth = self.isDepth;
-    int parts = isDepth ? 1 : self.texelBytes / 4;
-    if (self.texelBytes % 4 || t.pixelFormat == MTLPixelFormatRGBA8Unorm) fail(1, @"%@: samples need 32-bit channels", self.name);
+    BOOL isHalf = t.pixelFormat == MTLPixelFormatR16Float || t.pixelFormat == MTLPixelFormatRG16Float || t.pixelFormat == MTLPixelFormatRGBA16Float;
+    int parts = isDepth ? 1 : self.texelBytes / (isHalf ? 2 : 4);
+    if (!isHalf && (self.texelBytes % 4 || t.pixelFormat == MTLPixelFormatRGBA8Unorm)) fail(1, @"%@: samples need 32-bit channels or half", self.name);
     BOOL isFloat = isDepth || t.pixelFormat == MTLPixelFormatR32Float || t.pixelFormat == MTLPixelFormatRG32Float || t.pixelFormat == MTLPixelFormatRGBA32Float;
-    NSString *type = isFloat ? @"float" : @"uint";
+    NSString *type = isHalf ? @"half" : isFloat ? @"float" : @"uint";
     NSString *source = [NSString stringWithFormat:
         @"#include <metal_stdlib>\nusing namespace metal;\n"
         @"vertex float4 corner(uint i [[vertex_id]]) { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0.5, 1); }\n"
