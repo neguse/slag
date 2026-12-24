@@ -27,6 +27,8 @@ pub struct Lab {
     pub expectations: BTreeMap<Key, Vec<Expectation>>,
     pub rewrites: Rewrites,
     pub ledger: Ledger,
+    /// The program that runs MSL on the GPU, when the reader wants the compute tests to run there too.
+    pub metal_run: Option<PathBuf>,
     /// Keeps the full texts of lines that pass, which takes much memory for a full run.
     pub is_verbose: bool,
 }

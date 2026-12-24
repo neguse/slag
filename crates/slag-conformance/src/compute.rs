@@ -2,12 +2,13 @@
 //!
 //! Upstream compiles the shader into a CPU library that the host process runs.
 //! `slagc` runs the shader itself from a job file.
+//! The module `gpu` runs the MSL of either of them.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 
-use crate::bind::{self, Binder};
+use crate::bind::{self, Binder, Machine};
 use crate::host::{self, Kernel};
 use crate::job::{self, Options};
 use crate::json::Json;
@@ -20,7 +21,7 @@ use crate::test_input::{self, Conformance, Inputs};
 use crate::work::{Test, digest, golden};
 
 /// Why a test has no verdict.
-enum Obstacle {
+pub enum Obstacle {
     /// This program cannot hand the inputs to the kernel.
     Input(String),
     /// The runner or its surroundings are broken.
@@ -40,14 +41,22 @@ impl From<String> for Obstacle {
 }
 
 /// What a run leaves behind, in the same form for both subjects.
-struct Results {
+pub struct Results {
+    pub method: &'static str,
     /// The text that the shader prints, and the diagnostics of the compiler.
-    console: Output,
-    buffers: Vec<job::Output>,
-    commands: Vec<String>,
+    pub console: Output,
+    pub buffers: Vec<job::Output>,
+    pub commands: Vec<String>,
 }
 
-fn undecided(method: &'static str, reason: &str, detail: String) -> Outcome {
+/// What the binder has to know about the values behind an interface.
+#[derive(Default)]
+pub struct Known {
+    pub types: BTreeMap<String, Json>,
+    pub conformances: Vec<Conformance>,
+}
+
+pub fn undecided(method: &'static str, reason: &str, detail: String) -> Outcome {
     Outcome {
         detail,
         ..Outcome::new(method, State::Undecided, Some(reason))
@@ -57,14 +66,19 @@ fn undecided(method: &'static str, reason: &str, detail: String) -> Outcome {
 impl Lab {
     pub fn compute(&self, test: &Test, source: &str) -> Result<Vec<Outcome>, String> {
         let methods = methods(test.kind, self.subject.side);
-        let gpu = undecided("gpu", "gpu-run", String::new());
         let mut outcomes = Vec::new();
         if methods[0] != "gpu" {
             let options = job::options(&test.directive, &test.path)?;
             outcomes.push(self.run_shader(test, source, &options, methods[0])?);
         }
-        if methods.contains(&"gpu") {
-            outcomes.push(gpu);
+        if let Some(runner) = &self.metal_run {
+            outcomes.push(self.run_on_gpu(runner, test, source)?);
+        } else if methods.contains(&"gpu") {
+            // The ledger keeps what a machine with a GPU has found out.
+            outcomes.push(Outcome {
+                verdict: Verdict::Skipped("gpu-run".into()),
+                ..undecided("gpu", "gpu-run", String::new())
+            });
         }
         Ok(outcomes)
     }
@@ -105,7 +119,7 @@ impl Lab {
         Ok(outcome)
     }
 
-    fn scratch_file(&self, name: &str) -> String {
+    pub fn scratch_file(&self, name: &str) -> String {
         let file = self.scratch.join(name.replace('/', "-"));
         file.to_string_lossy().into_owned()
     }
@@ -122,27 +136,8 @@ impl Lab {
         args.extend(["-target", "shader-sharedlib"].map(str::to_string));
         let name = format!("{}-{}", test.path, test.directive.index);
         let mut commands = Vec::new();
-        let mut conformances = inputs.conformances.clone();
-        // Values behind an interface need the layout of their type, and the kernel must know the types before it is built.
-        let mut types = BTreeMap::new();
-        let names = bind::object_types(inputs);
-        if !names.is_empty() {
-            let plan = self.scratch_file(&format!("{name}.plan.json"));
-            let more = ["-no-codegen", "-reflection-json", &plan].map(str::to_string);
-            let run = self
-                .subject
-                .slangc([args.clone(), more.to_vec()].concat())?;
-            commands.push(run.command);
-            let is_dynamic =
-                fs::read_to_string(&plan).is_ok_and(|text| text.contains("\"Interface\""));
-            if is_dynamic {
-                types = self.layouts(test, &args, &names, &mut commands)?;
-                let reflection = read_json(&plan)?;
-                let binder = Binder::new(&reflection, &types, conformances);
-                conformances = binder.bind(inputs).map_err(Obstacle::Input)?.1;
-            }
-        }
-        args.extend(conformance_args(&conformances));
+        let known = self.known_types(Machine::Cpu, test, &args, inputs, &mut commands)?;
+        args.extend(conformance_args(&known.conformances));
         // The name depends on the arguments, so that a stored answer never comes with the files of another command.
         let stamp = digest(args.join("\n").as_bytes()) as u32;
         let file = |ending: &str| self.scratch_file(&format!("{name}-{stamp:08x}{ending}"));
@@ -164,7 +159,7 @@ impl Lab {
             });
         }
         let reflection = read_json(&layout)?;
-        let binder = Binder::new(&reflection, &types, conformances);
+        let binder = Binder::new(Machine::Cpu, &reflection, &known.types, known.conformances);
         let (memory, _) = binder.bind(inputs).map_err(Obstacle::Input)?;
         let scalars: Vec<_> = memory
             .dumps
@@ -192,6 +187,7 @@ impl Lab {
         };
         let buffers = dumps.into_iter().zip(scalars);
         let results = Results {
+            method,
             console: Output {
                 stdout: printed.into_bytes(),
                 ..run.output
@@ -204,7 +200,38 @@ impl Lab {
         Ok(self.judge_results(test, source, options, results)?)
     }
 
-    /// Asks upstream for the layout of types that the kernel only sees behind an interface.
+    /// Finds out what the values behind an interface need: the layout of their types, and the types that the kernel must know before it is built.
+    pub fn known_types(
+        &self,
+        machine: Machine,
+        test: &Test,
+        args: &[String],
+        inputs: &Inputs,
+        commands: &mut Vec<String>,
+    ) -> Result<Known, Obstacle> {
+        let mut known = Known {
+            conformances: inputs.conformances.clone(),
+            ..Known::default()
+        };
+        let names = bind::object_types(inputs);
+        if names.is_empty() {
+            return Ok(known);
+        }
+        let name = format!("{}-{}", test.path, test.directive.index);
+        let plan = self.scratch_file(&format!("{name}.{machine:?}.plan.json"));
+        let more = ["-no-codegen", "-reflection-json", &plan].map(str::to_string);
+        let run = self.subject.slangc([args, more.as_slice()].concat())?;
+        commands.push(run.command);
+        if fs::read_to_string(&plan).is_ok_and(|text| text.contains("\"Interface\"")) {
+            known.types = self.layouts(test, args, &names, commands)?;
+            let reflection = read_json(&plan)?;
+            let binder = Binder::new(machine, &reflection, &known.types, known.conformances);
+            known.conformances = binder.bind(inputs).map_err(Obstacle::Input)?.1;
+        }
+        Ok(known)
+    }
+
+    /// Asks the compiler for the layout of types that the kernel only sees behind an interface.
     fn layouts(
         &self,
         test: &Test,
@@ -278,6 +305,7 @@ impl Lab {
             Err(error) => Ok(self.decide("interp", &run, Err(error))),
             Ok((printed, buffers)) => {
                 let results = Results {
+                    method: "interp",
                     console: Output {
                         stdout: printed.into_bytes(),
                         ..run.output
@@ -291,7 +319,7 @@ impl Lab {
     }
 
     /// Compares the buffers and the printed text with the expectations of the test.
-    fn judge_results(
+    pub fn judge_results(
         &self,
         test: &Test,
         source: &str,
@@ -327,7 +355,6 @@ impl Lab {
                 judge::golden("", &printed).map_err(|error| format!("printed text\n{error}"))
             }
         });
-        let method = methods(test.kind, self.subject.side)[0];
         let run = subject::Run {
             command: String::new(),
             output: results.console,
@@ -336,13 +363,13 @@ impl Lab {
             expected,
             actual,
             commands: results.commands,
-            ..self.decide(method, &run, judgement)
+            ..self.decide(results.method, &run, judgement)
         })
     }
 }
 
 /// Builds the part of the command line that both subjects share.
-fn kernel_args(test: &Test, options: &Options, target: &str, types: &[String]) -> Vec<String> {
+pub fn kernel_args(test: &Test, options: &Options, target: &str, types: &[String]) -> Vec<String> {
     let mut args = Vec::new();
     if !options
         .compiler
@@ -368,7 +395,7 @@ fn kernel_args(test: &Test, options: &Options, target: &str, types: &[String]) -
     args
 }
 
-fn conformance_args(conformances: &[Conformance]) -> Vec<String> {
+pub fn conformance_args(conformances: &[Conformance]) -> Vec<String> {
     let print = |one: &Conformance| {
         let id = one.id.map_or(String::new(), |id| format!("={id}"));
         [

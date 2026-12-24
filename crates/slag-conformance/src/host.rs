@@ -57,6 +57,8 @@ impl Kernel {
         {
             let _ = match target {
                 Target::Block(target) => writeln!(text, "link {block} {offset} block {target}"),
+                // The binder makes these for Metal only.
+                Target::Texels(..) | Target::Sampler(_) | Target::Scene => Ok(()),
                 Target::Texture(texture) => {
                     let content = CONTENTS
                         .iter()
@@ -210,6 +212,9 @@ pub fn run(kernel: &Kernel) -> Result<(), String> {
         let address = match &link.target {
             Target::Block(target) => *addresses.get(*target).ok_or("a link has no target")?,
             Target::Texture(texture) => TextureObject::leak(texture)?.cast(),
+            Target::Texels(..) | Target::Sampler(_) | Target::Scene => {
+                return Err("a link has a target that the CPU does not know".into());
+            }
         };
         let place = *addresses.get(link.block).ok_or("a link has no block")?;
         if link.offset + 8 > memory.blocks[link.block].len() {

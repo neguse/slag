@@ -178,7 +178,7 @@ pub fn print(options: &Options, inputs: &Inputs) -> Result<String, String> {
 }
 
 /// The triangle that `render-test` puts into every acceleration structure.
-const SCENE: [[f32; 3]; 3] = [[0.0, 0.0, 0.5], [0.0, 1.0, 0.5], [1.0, 0.0, 0.5]];
+pub const SCENE: [[f32; 3]; 3] = [[0.0, 0.0, 0.5], [0.0, 1.0, 0.5], [1.0, 0.0, 0.5]];
 
 fn print_input(text: &mut String, path: &str, input: &Input) -> Result<(), String> {
     let direction = if input.is_output { "out" } else { "in" };

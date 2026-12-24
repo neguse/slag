@@ -1,18 +1,59 @@
-//! Lays the inputs of a compute test out in memory for a kernel that upstream compiled for the CPU.
+//! Lays the inputs of a compute test out in memory for a kernel that runs on the CPU or on a GPU with Metal.
 //!
-//! The reflection JSON of the kernel gives the offsets, and this module follows the memory layout of `slang-cpp-types.h`:
-//! a buffer is a pointer and a count, a constant buffer is a pointer, and a texture is a pointer to an object.
+//! The reflection JSON of the kernel gives the offsets and the numbers.
+//! On the CPU this module follows the memory layout of `slang-cpp-types.h`: a buffer is a pointer and a count, a constant buffer is a pointer, and a texture is a pointer to an object.
+//! On Metal a buffer is a pointer, a texture and a sampler are IDs of 8 bytes, and what does not lie in memory has a number among the arguments of the function.
 
 use std::collections::BTreeMap;
 
 use crate::json::Json;
-use crate::test_input::{Buffer, Conformance, Data, Field, Input, Inputs, Texture, Value};
+use crate::test_input::{Buffer, Conformance, Data, Field, Input, Inputs, Sampler, Texture, Value};
 
-/// What a pointer in a block points at.
+/// The machine that reads the memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Machine {
+    Cpu,
+    Metal,
+}
+
+/// What a pointer in a block points at, or what an argument of the function is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Block(usize),
+    /// A block that the shader reads as texels of this format.
+    Texels(usize, String),
     Texture(Texture),
+    Sampler(Sampler),
+    Scene,
+}
+
+/// The arguments of a Metal function that have numbers of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    Buffer,
+    Texture,
+    Sampler,
+}
+
+impl Class {
+    const ALL: [Class; 3] = [Class::Buffer, Class::Texture, Class::Sampler];
+
+    /// The name in the reflection JSON, which upstream took over from Direct3D.
+    fn name(self) -> &'static str {
+        match self {
+            Class::Buffer => "constantBuffer",
+            Class::Texture => "shaderResource",
+            Class::Sampler => "samplerState",
+        }
+    }
+}
+
+/// An argument of the function.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slot {
+    pub class: Class,
+    pub index: usize,
+    pub target: Target,
 }
 
 /// A pointer that the host writes after it has placed the blocks.
@@ -37,6 +78,7 @@ pub struct Dump {
 pub struct Memory {
     pub blocks: Vec<Vec<u8>>,
     pub links: Vec<Link>,
+    pub slots: Vec<Slot>,
     pub dumps: Vec<Dump>,
 }
 
@@ -74,28 +116,49 @@ pub fn object_types(inputs: &Inputs) -> Vec<String> {
 struct Cursor<'a> {
     block: usize,
     offset: usize,
+    /// The first number of each class.
+    slots: [usize; 3],
+    /// Which element of the arrays around this place it is.
+    /// The numbers of one resource go up through all elements before those of the next field begin.
+    element: usize,
     layout: &'a Json,
 }
 
+impl<'a> Cursor<'a> {
+    /// The start of a new block.
+    fn start(block: usize, layout: &'a Json) -> Self {
+        Cursor {
+            block,
+            offset: 0,
+            slots: [0; 3],
+            element: 0,
+            layout,
+        }
+    }
+}
+
 pub struct Binder<'a> {
+    machine: Machine,
     reflection: &'a Json,
     /// Layouts of the types that `new` creates.
     types: &'a BTreeMap<String, Json>,
     /// Starts with the lines of the test and grows by the pairs that the values need.
     conformances: Vec<Conformance>,
     memory: Memory,
-    /// Blocks behind constant buffers, by the place of the pointer.
+    /// Blocks behind constant buffers, by the place of the pointer or by the number.
     contents: BTreeMap<(usize, usize), usize>,
     named: BTreeMap<String, usize>,
 }
 
 impl<'a> Binder<'a> {
     pub fn new(
+        machine: Machine,
         reflection: &'a Json,
         types: &'a BTreeMap<String, Json>,
         conformances: Vec<Conformance>,
     ) -> Self {
         Binder {
+            machine,
             reflection,
             types,
             conformances,
@@ -117,19 +180,65 @@ impl<'a> Binder<'a> {
             };
             self.assign(cursor, &field.input, field.name.as_deref())?;
         }
+        if self.machine == Machine::Metal {
+            self.pass_uniforms();
+        }
         Ok((self.memory, self.conformances))
     }
 
-    /// Lists the global parameters and then those of the entry point.
-    fn parameters(&self) -> Vec<(usize, &'a Json)> {
+    fn entry(&self) -> Option<&'a Json> {
+        self.reflection.get("entryPoints")?.list().first()
+    }
+
+    /// Lists the global parameters and then those of the entry point, with the scope that they belong to.
+    fn parameters(&self) -> Vec<(Cursor<'a>, &'a Json)> {
         let list = |json: Option<&'a Json>| json.map(Json::list).unwrap_or_default();
         let globals = list(self.reflection.get("parameters"));
-        let entry = list(self.reflection.get("entryPoints")).first();
-        let locals = list(entry.and_then(|entry| entry.get("parameters")));
-        let globals = globals.iter().map(|parameter| (GLOBALS, parameter));
+        let locals = list(self.entry().and_then(|entry| entry.get("parameters")));
+        let global = Cursor::start(GLOBALS, &Json::Null);
+        let local = Cursor {
+            slots: self.end_of_globals(),
+            ..Cursor::start(PARAMETERS, &Json::Null)
+        };
+        let globals = globals.iter().map(|parameter| (global, parameter));
         globals
-            .chain(locals.iter().map(|parameter| (PARAMETERS, parameter)))
+            .chain(locals.iter().map(|parameter| (local, parameter)))
             .collect()
+    }
+
+    /// The numbers of the entry point begin after those of the global parameters, and the JSON counts them from 0.
+    fn end_of_globals(&self) -> [usize; 3] {
+        let globals = self.reflection.get("parameters");
+        let globals = globals.map(Json::list).unwrap_or_default().iter();
+        let all = globals.chain(self.reflection.get("globalScope"));
+        let bindings: Vec<&Json> = all.flat_map(bindings).collect();
+        Class::ALL.map(|class| {
+            let end = |one: &&Json| {
+                let count = one.get("count").and_then(Json::number).unwrap_or(1);
+                Some(one.get("index")?.number()? + count)
+            };
+            let same = bindings.iter().filter(|one| kind(one) == class.name());
+            same.filter_map(end).max().unwrap_or(0)
+        })
+    }
+
+    /// Passes the two blocks with the plain values that are not in a constant buffer of their own.
+    fn pass_uniforms(&mut self) {
+        let base = self.end_of_globals()[Class::Buffer as usize];
+        let entry = self.entry().and_then(|entry| entry.get("scope"));
+        for (block, base, scope) in [
+            (GLOBALS, 0, self.reflection.get("globalScope")),
+            (PARAMETERS, base, entry),
+        ] {
+            let index = scope.and_then(|scope| binding(scope, Class::Buffer.name(), "index"));
+            if let Some(index) = index {
+                self.memory.slots.push(Slot {
+                    class: Class::Buffer,
+                    index: base + index,
+                    target: Target::Block(block),
+                });
+            }
+        }
     }
 
     fn root_index(&self, index: usize) -> Result<Cursor<'a>, String> {
@@ -137,7 +246,7 @@ impl<'a> Binder<'a> {
         // Varying parameters such as the thread index have no place in memory.
         let mut bound = parameters
             .iter()
-            .filter_map(|&(block, one)| variable(block, 0, one));
+            .filter_map(|&(scope, one)| variable(scope, one));
         bound
             .nth(index)
             .ok_or(format!("the shader has no parameter {index}"))
@@ -150,7 +259,7 @@ impl<'a> Binder<'a> {
         let mut found = parameters
             .iter()
             .filter(|(_, one)| one.get("name").and_then(Json::text) == Some(name));
-        let root = found.find_map(|&(block, one)| variable(block, 0, one));
+        let root = found.find_map(|&(scope, one)| variable(scope, one));
         let root = root.ok_or(format!("the shader has no parameter `{name}`"))?;
         self.follow(root, rest)
     }
@@ -183,37 +292,35 @@ impl<'a> Binder<'a> {
             .iter()
             .find(|field| field.get("name").and_then(Json::text) == Some(name));
         field
-            .and_then(|field| variable(cursor.block, cursor.offset, field))
+            .and_then(|field| variable(cursor, field))
             .ok_or(format!("there is no field `{name}`"))
     }
 
     fn element(&mut self, cursor: Cursor<'a>, index: usize) -> Result<Cursor<'a>, String> {
         let cursor = self.content(cursor);
-        let Cursor {
-            block,
-            offset,
-            layout,
-        } = cursor;
+        let Cursor { offset, layout, .. } = cursor;
         let place = match kind(layout) {
             "struct" => {
                 let fields = layout.get("fields").map(Json::list).unwrap_or_default();
-                fields
-                    .get(index)
-                    .and_then(|field| variable(block, offset, field))
+                fields.get(index).and_then(|field| variable(cursor, field))
             }
             "array" => {
                 let element = layout.get("elementType");
                 let stride = layout.get("uniformStride").and_then(Json::number);
+                let count = layout.get("elementCount").and_then(Json::number);
+                let is_in_slots = Class::ALL.iter().any(|class| slots(layout, *class) > 0);
+                let stride = stride.or(is_in_slots.then_some(0));
                 element.zip(stride).map(|(element, stride)| Cursor {
-                    block,
                     offset: offset + index * stride,
+                    element: cursor.element * count.unwrap_or(1) + index,
                     layout: element,
+                    ..cursor
                 })
             }
             "vector" => layout.get("elementType").map(|element| Cursor {
-                block,
                 offset: offset + index * scalar_size(element),
                 layout: element,
+                ..cursor
             }),
             _ => None,
         };
@@ -228,7 +335,19 @@ impl<'a> Binder<'a> {
         let Some(element) = cursor.layout.get("elementType") else {
             return cursor;
         };
-        let place = (cursor.block, cursor.offset);
+        let is_in_memory = self.machine == Machine::Cpu || size(cursor.layout) > 0;
+        if !is_in_memory && slot(cursor, Class::Buffer).is_none() {
+            // Metal has no buffer for a block that holds nothing but textures and samplers.
+            return self.content(Cursor {
+                layout: element,
+                ..cursor
+            });
+        }
+        const NUMBERED: usize = usize::MAX;
+        let place = match slot(cursor, Class::Buffer) {
+            Some(index) => (NUMBERED, index),
+            None => (cursor.block, cursor.offset),
+        };
         let block = match self.contents.get(&place) {
             Some(&block) => block,
             None => {
@@ -242,6 +361,7 @@ impl<'a> Binder<'a> {
             block,
             offset: 0,
             layout: element,
+            ..cursor
         })
     }
 
@@ -260,6 +380,19 @@ impl<'a> Binder<'a> {
     }
 
     fn link(&mut self, cursor: Cursor, target: Target) {
+        let class = match target {
+            Target::Block(_) | Target::Scene => Class::Buffer,
+            Target::Texels(..) | Target::Texture(_) => Class::Texture,
+            Target::Sampler(_) => Class::Sampler,
+        };
+        if let Some(index) = slot(cursor, class) {
+            self.memory.slots.push(Slot {
+                class,
+                index,
+                target,
+            });
+            return;
+        }
         self.write(cursor, &[0; 8]);
         self.memory.links.push(Link {
             block: cursor.block,
@@ -277,18 +410,36 @@ impl<'a> Binder<'a> {
         match &input.value {
             Value::Data(data) => self.assign_data(cursor, data),
             Value::Buffer(buffer) => self.assign_buffer(cursor, buffer, input.is_output, name),
-            Value::Texture(texture) | Value::TextureSampler(texture, _) => {
+            Value::Texture(texture) => {
                 self.link(cursor, Target::Texture(texture.clone()));
                 Ok(())
             }
-            // The CPU textures ignore the sampler, so a null pointer is enough.
-            Value::Sampler(_) => {
-                self.write(cursor, &[0; 8]);
+            Value::TextureSampler(texture, sampler) => {
+                self.link(cursor, Target::Texture(texture.clone()));
+                if self.machine == Machine::Metal {
+                    let behind = Cursor {
+                        offset: cursor.offset + 8,
+                        ..cursor
+                    };
+                    self.link(behind, Target::Sampler(*sampler));
+                }
                 Ok(())
             }
-            Value::AccelerationStructure => {
-                Err("an acceleration structure does not exist on the CPU".into())
+            Value::Sampler(sampler) => {
+                match self.machine {
+                    // The CPU textures ignore the sampler, so a null pointer is enough.
+                    Machine::Cpu => self.write(cursor, &[0; 8]),
+                    Machine::Metal => self.link(cursor, Target::Sampler(*sampler)),
+                }
+                Ok(())
             }
+            Value::AccelerationStructure => match self.machine {
+                Machine::Cpu => Err("an acceleration structure does not exist on the CPU".into()),
+                Machine::Metal => {
+                    self.link(cursor, Target::Scene);
+                    Ok(())
+                }
+            },
             Value::Aggregate(fields) => self.assign_fields(cursor, fields),
             Value::Array(items) => {
                 for (index, item) in items.iter().enumerate() {
@@ -351,10 +502,22 @@ impl<'a> Binder<'a> {
             self.named.insert(name.to_string(), block);
         }
         let bytes = self.memory.blocks[block].len();
-        self.link(cursor, Target::Block(block));
         let element = element_type(cursor.layout);
-        if kind(cursor.layout) == "resource" {
-            let stride = match cursor.layout.get("baseShape").and_then(Json::text) {
+        let shape = cursor.layout.get("baseShape").and_then(Json::text);
+        let target = match self.machine {
+            Machine::Metal if buffer.counter.is_some() => {
+                return Err("a counter has no number in the reflection".into());
+            }
+            Machine::Metal if shape == Some("textureBuffer") => {
+                let format = buffer.format.clone().or_else(|| texel_format(element?));
+                let format = format.ok_or("the format of the texels is not known")?;
+                Target::Texels(block, format)
+            }
+            _ => Target::Block(block),
+        };
+        self.link(cursor, target);
+        if kind(cursor.layout) == "resource" && self.machine == Machine::Cpu {
+            let stride = match shape {
                 Some("byteAddressBuffer") => 1,
                 _ if buffer.stride > 0 => buffer.stride,
                 _ => element.map_or(4, size).max(1),
@@ -409,12 +572,13 @@ impl<'a> Binder<'a> {
             let stride = size(element);
             let block = self.new_block(vec![0; stride * items.len()]);
             self.link(cursor, Target::Block(block));
-            self.write_count(cursor, items.len());
+            if self.machine == Machine::Cpu {
+                self.write_count(cursor, items.len());
+            }
             for (index, item) in items.iter().enumerate() {
                 let place = Cursor {
-                    block,
                     offset: index * stride,
-                    layout: element,
+                    ..Cursor::start(block, element)
                 };
                 self.assign(place, &item.input, None)?;
             }
@@ -470,18 +634,71 @@ fn size(layout: &Json) -> usize {
         .unwrap_or_default()
 }
 
-/// Returns the place of a variable that has one in memory.
-fn variable(block: usize, base: usize, variable: &Json) -> Option<Cursor<'_>> {
-    let single = variable.get("binding").into_iter();
+/// Lists the places of a variable, one for each kind.
+fn bindings(variable: &Json) -> impl Iterator<Item = &Json> {
     let several = variable.get("bindings").map(Json::list).unwrap_or_default();
-    let binding = single
-        .chain(several)
-        .find(|binding| kind(binding) == "uniform")?;
+    variable.get("binding").into_iter().chain(several)
+}
+
+/// Returns the offset or the index of a variable among the places of one kind.
+fn binding(variable: &Json, wanted: &str, key: &str) -> Option<usize> {
+    let found = bindings(variable).find(|one| kind(one) == wanted)?;
+    found.get(key)?.number()
+}
+
+/// Returns how many numbers of a class a type takes.
+fn slots(layout: &Json, class: Class) -> usize {
+    let sizes = layout.get("sizes").map(Json::list).unwrap_or_default();
+    let size = sizes.iter().find(|size| kind(size) == class.name());
+    size.and_then(|size| size.get("value"))
+        .and_then(Json::number)
+        .unwrap_or(0)
+}
+
+/// Returns the number of a place, or nothing when it lies in memory.
+fn slot(cursor: Cursor, class: Class) -> Option<usize> {
+    let count = slots(cursor.layout, class);
+    let first = cursor.slots[class as usize];
+    (count > 0).then_some(first + cursor.element * count)
+}
+
+/// Returns the place of a variable inside of another one, or nothing for a varying one, which has none.
+fn variable<'a>(parent: Cursor<'a>, variable: &'a Json) -> Option<Cursor<'a>> {
+    let offset = binding(variable, "uniform", "offset");
+    let indices = Class::ALL.map(|class| binding(variable, class.name(), "index"));
+    if offset.is_none() && indices.iter().all(Option::is_none) {
+        return None;
+    }
+    let mut slots = parent.slots;
+    for (slot, index) in slots.iter_mut().zip(indices) {
+        *slot += index.unwrap_or(0);
+    }
     Some(Cursor {
-        block,
-        offset: base + binding.get("offset")?.number()?,
+        offset: parent.offset + offset.unwrap_or(0),
+        slots,
         layout: variable.get("type")?,
+        ..parent
     })
+}
+
+/// Names the format whose texels have the type of the elements.
+fn texel_format(element: &Json) -> Option<String> {
+    let (count, scalar) = match kind(element) {
+        "vector" => (
+            element.get("elementCount")?.number()?,
+            element.get("elementType")?,
+        ),
+        _ => (1, element),
+    };
+    let channels = ["R", "RG", "RGBA", "RGBA"].get(count.checked_sub(1)?)?;
+    let numbers = match scalar.get("scalarType")?.text()? {
+        "float32" => "32Float",
+        "float16" => "16Float",
+        "int32" => "32Sint",
+        "uint32" => "32Uint",
+        _ => return None,
+    };
+    Some(format!("{channels}{numbers}"))
 }
 
 /// Returns the element type of a buffer, or of the data behind a pointer.
@@ -549,7 +766,7 @@ mod tests {
             .map(|(name, text)| (name.to_string(), Json::parse(text).unwrap()));
         let types = types.collect();
         let inputs = test_input::parse(lines).unwrap();
-        Binder::new(&reflection, &types, Vec::new())
+        Binder::new(Machine::Cpu, &reflection, &types, Vec::new())
             .bind(&inputs)
             .unwrap()
     }
@@ -622,7 +839,7 @@ mod tests {
         let reflection = Json::parse(r#"{"parameters": []}"#).unwrap();
         let types = BTreeMap::new();
         let inputs = test_input::parse("//TEST_INPUT: set q = 1").unwrap();
-        let binder = Binder::new(&reflection, &types, Vec::new());
+        let binder = Binder::new(Machine::Cpu, &reflection, &types, Vec::new());
         assert!(binder.bind(&inputs).unwrap_err().contains('q'));
     }
 }
