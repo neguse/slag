@@ -30,7 +30,7 @@ M __slang_simdgroup_mul_add(M a, M b, M c)
 Pair_0 make_0(float x_0, uint k_0, const uint device* given_0)
 {
     array<simdgroup_matrix<float, 8, 8>, int(2)> p_0;
-    simdgroup_matrix<float, 8, 8> this_0 = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
+    simdgroup_matrix<float, 8, 8> p_1 = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
     int i_0 = int(0);
     for(;;)
     {
@@ -42,7 +42,7 @@ Pair_0 make_0(float x_0, uint k_0, const uint device* given_0)
         i_0 = i_0 + int(1);
     }
     p_0[k_0] = __slang_simdgroup_load<simdgroup_matrix<float, 8, 8>>((const device float*)((const device float*)(given_0) + 64U * k_0), 8U, false);
-    return Pair_0{ this_0, x_0, p_0 };
+    return Pair_0{ p_1, x_0, p_0 };
 }
 
 simdgroup_matrix<float, 8, 8> choose_0(bool first_0, simdgroup_matrix<float, 8, 8> a_0, simdgroup_matrix<float, 8, 8> b_0)
@@ -62,9 +62,9 @@ simdgroup_matrix<float, 8, 8> choose_0(bool first_0, simdgroup_matrix<float, 8, 
 [[kernel]] void run(uint3 group_0 [[threadgroup_position_in_grid]], const uint device* given_0 [[buffer(0)]], uint device* found_0 [[buffer(1)]])
 {
     threadgroup array<float, int(256)> tile_0;
-    Pair_0 p_1 = make_0(float(group_0.x), group_0.y & 1U, given_0);
+    Pair_0 p_2 = make_0(float(group_0.x), group_0.y & 1U, given_0);
     simdgroup_matrix<float, 8, 8> right_0 = __slang_simdgroup_load<simdgroup_matrix<float, 8, 8>>((const device float*)((const device float*)(given_0) + 256U), 8U, true);
-    simdgroup_matrix<float, 8, 8> sum_1 = __slang_simdgroup_mul_add(p_1.factors_0[group_0.z & 1U], right_0, p_1.sum_0);
+    simdgroup_matrix<float, 8, 8> sum_1 = __slang_simdgroup_mul_add(p_2.factors_0[group_0.z & 1U], right_0, p_2.sum_0);
     simdgroup_matrix<float, 8, 8> sum_2 = sum_1;
     uint i_1 = 0U;
     for(;;)
@@ -73,10 +73,10 @@ simdgroup_matrix<float, 8, 8> choose_0(bool first_0, simdgroup_matrix<float, 8, 
         {
             break;
         }
-        sum_2 = __slang_simdgroup_mul_add(p_1.factors_0[int(1)], right_0, sum_2);
+        sum_2 = __slang_simdgroup_mul_add(p_2.factors_0[int(1)], right_0, sum_2);
         i_1 = i_1 + 1U;
     }
-    simdgroup_store(choose_0(p_1.scale_0 > 3.0f, sum_2, sum_1), (threadgroup float*)(&tile_0[group_0.x]), 8U, ulong2(0), false);
+    simdgroup_store(choose_0(p_2.scale_0 > 3.0f, sum_2, sum_1), (threadgroup float*)(&tile_0[group_0.x]), 8U, ulong2(0), false);
     simdgroup_matrix<float, 8, 8> again_0 = __slang_simdgroup_load<simdgroup_matrix<float, 8, 8>>((const threadgroup float*)(&tile_0[64U]), 8U, false);
     simdgroup_store(again_0, (device float*)((const device float*)(found_0) + 64U), 8U, ulong2(0), true);
     simdgroup_store(again_0, (device float*)((const device float*)(found_0) + group_0.x), 8U, ulong2(0), true);

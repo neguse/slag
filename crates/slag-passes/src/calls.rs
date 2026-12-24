@@ -390,6 +390,7 @@ impl<P: Expanded> Edit<P, P> for Inliner<'_, '_, P> {
         }
         let i = c.src.insts[id];
         let args = c.vals(c.src.args(id), self);
+        let before = c.out.body().values.len();
         let result = expand(
             self.t,
             &self.funcs[FuncId(i.data)],
@@ -401,6 +402,12 @@ impl<P: Expanded> Edit<P, P> for Inliner<'_, '_, P> {
             // A function that never returns gives no value, and nothing after it runs.
             let ty = c.src.values[v];
             let new = result.unwrap_or_else(|| Facts::<P>::undef(self.t, ty));
+            // The variable of the caller says more about a value than that of the function that has made it.
+            if new.as_value().is_some_and(|v| v.0 as usize >= before)
+                && let Some(&name) = c.src.names.get(&v)
+            {
+                c.out.name(new, name);
+            }
             c.map(v, new);
         }
         true
@@ -433,6 +440,7 @@ pub fn expand<P: Expanded>(
     });
     let taken = core::mem::replace(out, Builder::new(&[]));
     let mut inner = Copier::new(b, taken);
+    inner.keeps_names = f.inline != Inline::Small;
     for (p, &a) in b.params().iter().zip(args) {
         inner.map(p, a);
     }

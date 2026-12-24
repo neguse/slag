@@ -29,15 +29,10 @@
                OpName %buffer_1 "buffer"
                OpName %this_0 "this"
                OpName %buffer_2 "buffer"
-               OpName %buffer_3 "buffer"
                OpName %seen "seen"
-               OpName %buffer_4 "buffer"
                OpName %rows "rows"
                OpName %words "words"
-               OpName %v0 "v0"
-               OpName %v1 "v1"
                OpName %back "back"
-               OpName %this_1 "this"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %halves "halves"
@@ -132,12 +127,12 @@
          %53 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_2
                OpCooperativeVectorStoreNV %53 %int_0 %this_0 Aligned|NonPrivatePointer 16
          %54 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_3 = OpLoad %_ptr_PhysicalStorageBuffer_float %54 NonPrivatePointer
-         %56 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_3
+         %55 = OpLoad %_ptr_PhysicalStorageBuffer_float %54 NonPrivatePointer
+         %56 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %55
        %seen = OpCooperativeVectorLoadNV %30 %56 %int_128 Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_1
          %60 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_4 = OpLoad %_ptr_PhysicalStorageBuffer_float %60 NonPrivatePointer
-         %62 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_4
+         %61 = OpLoad %_ptr_PhysicalStorageBuffer_float %60 NonPrivatePointer
+         %62 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %61
                OpCooperativeVectorStoreNV %62 %int_256 %seen Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_2
          %65 = OpCompositeExtract %uint %id 0
          %68 = OpIEqual %bool %65 %uint_0
@@ -149,11 +144,11 @@
                OpBranch %69
          %69 = OpLabel
                OpControlBarrier %uint_2 %uint_2 %uint_24840
-         %v0 = OpCooperativeVectorLoadNV %30 %rows %int_32 NonPrivatePointer
-         %v1 = OpCooperativeVectorLoadNV %30 %words %int_0 NonPrivatePointer
-       %back = OpFAdd %30 %v0 %v1
-     %this_1 = OpFConvert %84 %back
+         %81 = OpCooperativeVectorLoadNV %30 %rows %int_32 NonPrivatePointer
+         %82 = OpCooperativeVectorLoadNV %30 %words %int_0 NonPrivatePointer
+       %back = OpFAdd %30 %81 %82
+         %85 = OpFConvert %84 %back
          %90 = OpAccessChain %_ptr_StorageBuffer__runtimearr_half %halves %int_0
-               OpCooperativeVectorStoreNV %90 %int_16 %this_1 NonPrivatePointer
+               OpCooperativeVectorStoreNV %90 %int_16 %85 NonPrivatePointer
                OpReturn
                OpFunctionEnd

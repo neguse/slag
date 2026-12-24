@@ -78,17 +78,14 @@ fn main_cs(@builtin(global_invocation_id) dispatchThreadID_0 : vec3<u32>)
     case i32(1), i32(3) :
         {
             _S8 = _S7;
-            break;
         }
     case i32(2) :
         {
             _S8 = 2.0f;
-            break;
         }
     default :
         {
             _S8 = -1.0f;
-            break;
         }
     }
     var v_0 : vec4<f32> = vec4<f32>(0.0f);

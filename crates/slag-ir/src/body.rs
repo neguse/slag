@@ -519,6 +519,8 @@ pub struct Copier<'a, P: Phase, Q: Phase> {
     pub out: Builder<Q>,
     values: Table<ValueId, Option<Val>>,
     insts: Table<InstId, Option<InstId>>,
+    /// Whether the values keep their names. Those of the library say nothing to somebody who reads the user's code.
+    pub keeps_names: bool,
 }
 
 impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
@@ -549,12 +551,14 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
             out,
             values,
             insts,
+            keeps_names: true,
         }
     }
     /// Says which new value stands for an old one.
     pub fn map(&mut self, old: ValueId, new: Val) {
         self.values[old] = Some(new);
-        if let Some(&n) = self.src.names.get(&old)
+        if self.keeps_names
+            && let Some(&n) = self.src.names.get(&old)
             && let Some(v) = new.as_value()
             && !self.out.body.names.contains_key(&v)
         {

@@ -27,23 +27,12 @@
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %numbers_0 "numbers"
                OpName %m "m"
-               OpName %this_0 "this"
-               OpName %this_1 "this"
-               OpName %newValue "newValue"
                OpName %i_0 "i"
-               OpName %lhs "lhs"
-               OpName %v0 "v0"
-               OpName %v0_0 "v0"
-               OpName %this_2 "this"
-               OpName %v1 "v1"
-               OpName %v0_1 "v0"
                OpName %halves "halves"
                OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %numbers_1 "numbers"
                OpName %found "found"
-               OpName %v0_2 "v0"
-               OpName %this_3 "this"
                OpDecorate %gl_LocalInvocationID BuiltIn LocalInvocationId
                OpDecorate %_runtimearr_float ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
@@ -169,44 +158,44 @@
                OpLoopMerge %69 %70 None
                OpBranch %72
          %72 = OpLabel
-     %this_0 = OpLoad %9 %m
+         %73 = OpLoad %9 %m
          %74 = OpCooperativeMatrixLengthKHR %uint %9
          %75 = OpBitcast %int %74
          %76 = OpSLessThan %bool %71 %75
                OpSelectionMerge %77 None
                OpBranchConditional %76 %77 %69
          %77 = OpLabel
-     %this_1 = OpLoad %9 %m
-               OpStore %50 %this_1
+         %78 = OpLoad %9 %m
+               OpStore %50 %78
          %79 = OpAccessChain %_ptr_Function_float %50 %71
          %80 = OpLoad %float %79
          %81 = OpCompositeExtract %uint %id 0
          %82 = OpConvertUToF %float %81
-   %newValue = OpFAdd %float %80 %82
+         %83 = OpFAdd %float %80 %82
          %84 = OpAccessChain %_ptr_Function_float %m %71
-               OpStore %84 %newValue
+               OpStore %84 %83
                OpBranch %70
          %70 = OpLabel
         %i_0 = OpIAdd %int %71 %int_1
                OpBranch %68
          %69 = OpLabel
-        %lhs = OpLoad %9 %m
+         %86 = OpLoad %9 %m
          %88 = OpCompositeConstruct %9 %float_2
-         %v0 = OpFMul %9 %lhs %88
-       %v0_0 = OpLoad %9 %m
-     %this_2 = OpCompositeConstruct %9 %float_4
-         %v1 = OpFDiv %9 %v0_0 %this_2
-       %v0_1 = OpFAdd %9 %v0 %v1
-         %95 = OpFNegate %9 %v0_1
+         %89 = OpFMul %9 %86 %88
+         %90 = OpLoad %9 %m
+         %92 = OpCompositeConstruct %9 %float_4
+         %93 = OpFDiv %9 %90 %92
+         %94 = OpFAdd %9 %89 %93
+         %95 = OpFNegate %9 %94
                OpStore %m %95
          %96 = OpLoad %9 %m
      %halves = OpFConvert %98 %96
         %106 = OpAccessChain %_ptr_StorageBuffer_half %numbers_1 %int_0 %uint_256
                OpCooperativeMatrixStoreKHR %106 %halves %int_0 %uint_16 Aligned|NonPrivatePointer 16
         %107 = OpCompositeExtract %uint %id 0
-       %v0_2 = OpLoad %9 %m
-     %this_3 = OpCompositeConstruct %9 %float_1
-        %112 = OpFunctionCall %bool %linalg_CoopMat_lessThan %v0_2 %this_3
+        %109 = OpLoad %9 %m
+        %111 = OpCompositeConstruct %9 %float_1
+        %112 = OpFunctionCall %bool %linalg_CoopMat_lessThan %109 %111
                OpSelectionMerge %113 None
                OpBranchConditional %112 %114 %113
         %114 = OpLabel

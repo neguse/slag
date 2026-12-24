@@ -47,7 +47,6 @@
                OpName %c_0 "c"
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
-               OpName %value_3 "value"
                OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %colors "colors"
@@ -317,11 +316,11 @@
         %210 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %209
         %211 = OpAccessChain %_ptr_StorageBuffer_uint %210 %int_0 %uint_3
                OpStore %211 %207
-    %value_3 = OpCompositeExtract %uint %id 2
+        %212 = OpCompositeExtract %uint %id 2
         %213 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_70 %slang_resourceHeap %164
         %214 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer_0 %213
         %215 = OpAccessChain %_ptr_StorageBuffer_uint %214 %int_0 %uint_1
-        %216 = OpAtomicUMax %uint %215 %uint_1 %uint_0 %value_3
+        %216 = OpAtomicUMax %uint %215 %uint_1 %uint_0 %212
         %217 = OpCompositeExtract %uint %id 0
         %222 = OpFunctionCall %v4float %pick %uint_7 %uint_0
         %223 = OpFMul %v4float %c_0 %222

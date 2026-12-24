@@ -68,6 +68,10 @@ fn all_entry_points_share_a_file_unless_they_are_named() {
     assert_eq!(names(&slagc(&dir, &one).out), ["main"]);
     let kept = [&one[..], &["-fvk-use-entrypoint-name"]].concat();
     assert_eq!(names(&slagc(&dir, &kept).out), ["fs"]);
+    let both = [&one[..], &["-entry", "vs"]].concat();
+    let both = slagc(&dir, &both);
+    assert_eq!(names(&both.out), ["fs", "vs"]);
+    assert_eq!(both.out.matches("OpMemoryModel").count(), 1);
 }
 
 #[test]

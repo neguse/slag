@@ -39,7 +39,6 @@
                OpName %wanted "wanted"
                OpName %context "context"
                OpName %hidden "hidden"
-               OpName %v0 "v0"
                OpName %error "error"
                OpName %squares "squares"
                OpName %DiffPair_CoopVec "DiffPair_CoopVec"
@@ -66,9 +65,7 @@
                OpName %resultGradient_0 "resultGradient"
                OpName %run "run"
                OpName %id "id"
-               OpName %byteOffset16ByteAligned "byteOffset16ByteAligned"
                OpName %input_4 "input"
-               OpName %byteOffset16ByteAligned_0 "byteOffset16ByteAligned"
                OpName %wanted_1 "wanted"
                OpName %pair "pair"
                OpDecorate %_runtimearr_uint ArrayStride 4
@@ -163,8 +160,8 @@
      %hidden = OpExtInst %10 %50 NMax %45 %49
          %53 = OpAccessChain %_ptr_Function_10 %context %int_1
                OpStore %53 %hidden
-         %v0 = OpFunctionCall %10 %layer %56 %hidden
-      %error = OpFSub %10 %v0 %wanted
+         %57 = OpFunctionCall %10 %layer %56 %hidden
+      %error = OpFSub %10 %57 %wanted
     %squares = OpFMul %10 %error %error
          %60 = OpCompositeConstruct %s_bwdCallableCtx %error %error
          %62 = OpAccessChain %_ptr_Function_s_bwdCallableCtx %context %int_0
@@ -296,16 +293,16 @@
         %187 = OpCompositeExtract %uint %id 0
         %188 = OpBitcast %int %187
         %190 = OpIMul %int %188 %int_16
-%byteOffset16ByteAligned = OpIAdd %int %int_256 %190
+        %192 = OpIAdd %int %int_256 %190
         %193 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
-    %input_4 = OpCooperativeVectorLoadNV %10 %193 %byteOffset16ByteAligned NonPrivatePointer
+    %input_4 = OpCooperativeVectorLoadNV %10 %193 %192 NonPrivatePointer
         %195 = OpCompositeExtract %uint %id 0
         %196 = OpBitcast %int %195
         %197 = OpIMul %int %196 %int_16
         %198 = OpIAdd %int %int_256 %197
-%byteOffset16ByteAligned_0 = OpIAdd %int %198 %int_8
+        %200 = OpIAdd %int %198 %int_8
         %201 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
-   %wanted_1 = OpCooperativeVectorLoadNV %10 %201 %byteOffset16ByteAligned_0 NonPrivatePointer
+   %wanted_1 = OpCooperativeVectorLoadNV %10 %201 %200 NonPrivatePointer
         %203 = OpCompositeConstruct %DiffPair_CoopVec %input_4 %114
                OpStore %pair %203
         %205 = OpFunctionCall %void %s_bwd_loss %pair %wanted_1 %half_0x1p_0

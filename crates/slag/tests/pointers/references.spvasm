@@ -49,10 +49,6 @@
                OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %result "result"
-               OpName %this "this"
-               OpName %this_0 "this"
-               OpName %ptr "ptr"
-               OpName %this_1 "this"
                OpDecorate %_arr_int_int_4 ArrayStride 4
                OpMemberDecorate %Node_natural 0 Offset 0
                OpMemberDecorate %Node_natural 1 Offset 8
@@ -334,14 +330,14 @@
         %197 = OpCompositeExtract %float %196 0
         %198 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_2
                OpStore %198 %197
-       %this = OpBitcast %_ptr_PhysicalStorageBuffer_float %numbers
-        %200 = OpLoad %float %this Aligned 4
+        %199 = OpBitcast %_ptr_PhysicalStorageBuffer_float %numbers
+        %200 = OpLoad %float %199 Aligned 4
         %201 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_3
                OpStore %201 %200
-     %this_0 = OpConvertPtrToU %ulong %numbers
-        %ptr = OpLoad %_ptr_PhysicalStorageBuffer_int %shared_pointer
-     %this_1 = OpConvertPtrToU %ulong %ptr
-        %205 = OpULessThan %bool %this_0 %this_1
+        %202 = OpConvertPtrToU %ulong %numbers
+        %203 = OpLoad %_ptr_PhysicalStorageBuffer_int %shared_pointer
+        %204 = OpConvertPtrToU %ulong %203
+        %205 = OpULessThan %bool %202 %204
         %206 = OpSelect %int %205 %int_1 %int_0
         %207 = OpConvertSToF %float %206
         %208 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_4

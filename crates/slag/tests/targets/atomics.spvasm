@@ -45,7 +45,6 @@
                OpName %RWStructuredBuffer_2 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_2 0 "__member0"
                OpName %raw_1 "raw"
-               OpName %fp16x2Value "fp16x2Value"
                OpDecorate %_runtimearr_v2half ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
@@ -219,8 +218,8 @@
         %123 = OpIAdd %uint %i %uint_2
         %124 = OpIAdd %uint %i %uint_3
         %125 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %124
-%fp16x2Value = OpLoad %uint %125
-        %127 = OpBitcast %v2half %fp16x2Value
+        %126 = OpLoad %uint %125
+        %127 = OpBitcast %v2half %126
         %128 = OpAccessChain %_ptr_StorageBuffer_v2half %raw %int_0 %uint_3
         %129 = OpAtomicFAddEXT %v2half %128 %uint_1 %uint_0 %127
         %130 = OpBitcast %uint %129

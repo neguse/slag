@@ -35,7 +35,7 @@ layout(r32f)
 layout(binding = 1, set = 1)
 uniform readonly image2D images_plain_0;
 
-layout(std430, binding = 4) readonly buffer StructuredBuffer_float_t_2
+coherent layout(std430, binding = 4) readonly buffer StructuredBuffer_float_t_2
 {
     float _data[];
 } fixed_0;

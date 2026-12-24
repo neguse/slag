@@ -20,9 +20,8 @@
                OpName %x "x"
                OpName %k "k"
                OpName %p "p"
-               OpName %this "this"
+               OpName %p_0 "p"
                OpName %i "i"
-               OpName %element "element"
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %given "given"
@@ -35,16 +34,13 @@
                OpName %b "b"
                OpName %run "run"
                OpName %group "group"
-               OpName %p_0 "p"
+               OpName %p_1 "p"
                OpName %right "right"
-               OpName %matA "matA"
-               OpName %matC "matC"
                OpName %sum "sum"
-               OpName %matA_0 "matA"
                OpName %sum_0 "sum"
                OpName %i_0 "i"
                OpName %sum_1 "sum"
-               OpName %element_0 "element"
+               OpName %element "element"
                OpName %tile "tile"
                OpName %again "again"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
@@ -53,7 +49,6 @@
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %found_0 "found"
-               OpName %element_1 "element"
                OpDecorate %_runtimearr_float ArrayStride 4
                OpMemberDecorate %StructuredBuffer 0 Offset 0
                OpDecorate %StructuredBuffer Block
@@ -133,7 +128,7 @@
           %k = OpFunctionParameter %uint
          %19 = OpLabel
           %p = OpVariable %_ptr_Function__arr_11_int_2 Function
-       %this = OpCompositeConstruct %9 %float_0
+        %p_0 = OpCompositeConstruct %9 %float_0
                OpBranch %25
          %25 = OpLabel
          %28 = OpPhi %int %int_0 %19 %i %27
@@ -154,13 +149,13 @@
           %i = OpIAdd %int %28 %int_1
                OpBranch %25
          %26 = OpLabel
-    %element = OpIMul %uint %uint_64 %k
-         %51 = OpAccessChain %_ptr_StorageBuffer_float %given %int_0 %element
+         %41 = OpIMul %uint %uint_64 %k
+         %51 = OpAccessChain %_ptr_StorageBuffer_float %given %int_0 %41
          %52 = OpCooperativeMatrixLoadKHR %11 %51 %int_0 %uint_8 Aligned|NonPrivatePointer 16
          %53 = OpAccessChain %_ptr_Function_11 %p %k
                OpStore %53 %52
          %54 = OpLoad %_arr_11_int_2 %p
-         %55 = OpCompositeConstruct %Pair %this %x %54
+         %55 = OpCompositeConstruct %Pair %p_0 %x %54
                OpReturnValue %55
                OpFunctionEnd
      %choose = OpFunction %9 None %56
@@ -184,17 +179,17 @@
          %73 = OpConvertUToF %float %72
          %74 = OpCompositeExtract %uint %group 1
          %76 = OpBitwiseAnd %uint %74 %uint_1
-        %p_0 = OpFunctionCall %Pair %make %73 %76
+        %p_1 = OpFunctionCall %Pair %make %73 %76
          %79 = OpAccessChain %_ptr_StorageBuffer_float %given %int_0 %uint_256
       %right = OpCooperativeMatrixLoadKHR %80 %79 %int_1 %uint_8 Aligned|NonPrivatePointer 16
          %82 = OpCompositeExtract %uint %group 2
          %83 = OpBitwiseAnd %uint %82 %uint_1
-         %84 = OpCompositeExtract %_arr_11_int_2 %p_0 2
+         %84 = OpCompositeExtract %_arr_11_int_2 %p_1 2
                OpStore %67 %84
          %85 = OpAccessChain %_ptr_Function_11 %67 %83
-       %matA = OpLoad %11 %85
-       %matC = OpCompositeExtract %9 %p_0 0
-        %sum = OpCooperativeMatrixMulAddKHR %9 %matA %right %matC
+         %86 = OpLoad %11 %85
+         %87 = OpCompositeExtract %9 %p_1 0
+        %sum = OpCooperativeMatrixMulAddKHR %9 %86 %right %87
                OpBranch %89
          %89 = OpLabel
          %92 = OpPhi %9 %sum %66 %sum_0 %91
@@ -207,26 +202,26 @@
                OpSelectionMerge %97 None
                OpBranchConditional %96 %97 %90
          %97 = OpLabel
-         %98 = OpCompositeExtract %_arr_11_int_2 %p_0 2
-     %matA_0 = OpCompositeExtract %11 %98 1
-      %sum_0 = OpCooperativeMatrixMulAddKHR %9 %matA_0 %right %92
+         %98 = OpCompositeExtract %_arr_11_int_2 %p_1 2
+         %99 = OpCompositeExtract %11 %98 1
+      %sum_0 = OpCooperativeMatrixMulAddKHR %9 %99 %right %92
                OpBranch %91
          %91 = OpLabel
         %i_0 = OpIAdd %uint %93 %uint_1
                OpBranch %89
          %90 = OpLabel
-        %102 = OpCompositeExtract %float %p_0 1
+        %102 = OpCompositeExtract %float %p_1 1
         %104 = OpFOrdGreaterThan %bool %102 %float_3
       %sum_1 = OpFunctionCall %9 %choose %104 %92 %sum
-  %element_0 = OpCompositeExtract %uint %group 0
-        %112 = OpAccessChain %_ptr_Workgroup_float %tile %element_0
+    %element = OpCompositeExtract %uint %group 0
+        %112 = OpAccessChain %_ptr_Workgroup_float %tile %element
                OpCooperativeMatrixStoreKHR %112 %sum_1 %int_0 %uint_8 Aligned|NonPrivatePointer 16
         %113 = OpAccessChain %_ptr_Workgroup_float %tile %uint_64
       %again = OpCooperativeMatrixLoadKHR %9 %113 %int_0 %uint_8 Aligned|NonPrivatePointer 16
         %121 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %uint_64
                OpCooperativeMatrixStoreKHR %121 %again %int_1 %uint_8 Aligned|NonPrivatePointer 16
-  %element_1 = OpCompositeExtract %uint %group 0
-        %123 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %element_1
+        %122 = OpCompositeExtract %uint %group 0
+        %123 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %122
                OpCooperativeMatrixStoreKHR %123 %again %int_1 %uint_8 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

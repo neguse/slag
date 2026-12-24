@@ -514,7 +514,8 @@ impl Splitter<'_> {
                 w.named = named;
             }
             t => {
-                let coherent = writes(t) && (w.coherent || elements_are_coherent(m, t));
+                let can_be = writes(t) || self.platform.lang.is_khronos() && is_buffer(t);
+                let coherent = can_be && (w.coherent || elements_are_coherent(m, t));
                 let leaf = |ty| Leaf {
                     name: name.clone(),
                     path: w.path.clone(),
@@ -708,7 +709,13 @@ struct Leaf {
     memory_words: MemoryWords,
 }
 
-/// Whether a shader can write through the resource. Nobody has to see anything of the others.
+/// A buffer that the shader only reads can share its memory with one that others write to.
+/// Only the languages of Khronos have a word for that. HLSL has it for what can be written to.
+fn is_buffer(t: Type) -> bool {
+    matches!(t, Type::StructuredBuffer { .. } | Type::ByteBuffer { .. })
+}
+
+/// Whether a shader can write through the resource.
 fn writes(t: Type) -> bool {
     match t {
         Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access.writes(),

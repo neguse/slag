@@ -826,6 +826,13 @@ impl Front {
         {
             self.world.diags.push(d);
         }
+        if let Target::Code(t) = target
+            && t.library
+            && !t.only_layout
+            && job.entries.as_ref().is_none_or(|l| l.is_empty())
+        {
+            self.refuse_exports()?;
+        }
         for &e in job.entries.iter().flat_map(|l| l.iter()) {
             self.world.run(|w| w.check_entry_needs(e, &offer))?;
             let has_code = !matches!(target, Target::Code(t) if t.only_layout);
@@ -846,6 +853,24 @@ impl Front {
         let fits = !found.has_errors();
         job.add_for_next(found);
         Ok(fits)
+    }
+    /// Reports the functions that a library without entry points would hold.
+    /// Code starts at entry points, so the output would be empty, and nobody would know why.
+    fn refuse_exports(&mut self) -> Result<(), Stop> {
+        for m in self.main.clone() {
+            let functions = self.world.run(|w| load::functions(w, m, 0))?;
+            let w = &mut self.world;
+            let is_exported = |s: &&slag_ir::Sym| w.has(**s, slag_sema::world::flag::EXPORT);
+            if let Some(&s) = functions.iter().find(is_exported) {
+                let at = w.syms[s].span;
+                let name = slag_base::text!("{}", w.names.get(w.syms[s].name));
+                let what =
+                    slag_base::text!("the exported function '{name}' in the code of a library");
+                let help = "mark a function that starts a shader with '[shader(...)]', and let it call this one";
+                w.diags.push(Diag::unsupported(at, what).help(help));
+            }
+        }
+        Ok(())
     }
     /// Makes the program that the entry points reach, if there is none yet for such a target. Gives its position.
     fn expand(&mut self, job: &mut Job, target: &Target) -> Result<usize, Stop> {

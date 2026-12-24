@@ -780,10 +780,10 @@ impl<F> Tidy<'_, F> {
         let kept: List<usize> = (0..i.results.len())
             .filter(|k| self.plan.keeps(i.results.at(*k)))
             .collect();
-        if !kept
-            .iter()
-            .all(|k| reduce::selectable(self.facts, src.values[i.results.at(*k)]))
-        {
+        let selectable = |k: &usize| reduce::selectable(self.facts, src.values[i.results.at(*k)]);
+        // `select` evaluates both sides, and `[branch]` asks for a jump.
+        let has_to_jump = i.flags & body::flags::BRANCH != 0 && !kept.is_empty();
+        if has_to_jump || !kept.iter().all(selectable) {
             return false;
         }
         self.changes += 1;

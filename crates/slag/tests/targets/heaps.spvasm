@@ -45,7 +45,6 @@
                OpName %StructuredBuffer_0 "StructuredBuffer"
                OpMemberName %StructuredBuffer_0 0 "__member0"
                OpName %__slang_resource_heap_3 "__slang_resource_heap"
-               OpName %x "x"
                OpDecorate %__slang_resource_heap Binding 2
                OpDecorate %__slang_resource_heap DescriptorSet 1
                OpDecorate %__slang_resource_heap_0 Binding 0
@@ -202,8 +201,8 @@
         %105 = OpFMul %v4float %c %104
         %107 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %86
                OpStore %107 %105
-          %x = OpIEqual %v2bool %54 %108
-        %112 = OpAll %bool %x
+        %111 = OpIEqual %v2bool %54 %108
+        %112 = OpAll %bool %111
                OpSelectionMerge %113 None
                OpBranchConditional %112 %114 %113
         %114 = OpLabel

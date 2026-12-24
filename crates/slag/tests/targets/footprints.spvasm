@@ -22,34 +22,18 @@
                OpMemberName %TextureFootprint 1 "_isSingleLevel"
                OpName %mix "mix"
                OpName %f "f"
-               OpName %this "this"
-               OpName %this_0 "this"
-               OpName %this_1 "this"
-               OpName %this_2 "this"
-               OpName %this_3 "this"
                OpName %ask "ask"
                OpName %uv "uv"
                OpName %uv_0 "uv"
                OpName %size "size"
                OpName %size_0 "size"
-               OpName %coords "coords"
                OpName %colors "colors"
                OpName %s "s"
-               OpName %f_0 "f"
                OpName %r "r"
-               OpName %coords_0 "coords"
-               OpName %f_1 "f"
                OpName %r_0 "r"
-               OpName %coords_1 "coords"
-               OpName %f_2 "f"
                OpName %r_1 "r"
-               OpName %coords_2 "coords"
-               OpName %dx "dx"
-               OpName %dy "dy"
-               OpName %f_3 "f"
                OpName %r_2 "r"
                OpName %volume "volume"
-               OpName %f_4 "f"
                OpName %r_3 "r"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -114,22 +98,22 @@
         %mix = OpFunction %uint None %8
           %f = OpFunctionParameter %TextureFootprint
          %10 = OpLabel
-       %this = OpCompositeExtract %__TextureFootprintData %f 0
-         %12 = OpCompositeExtract %v2uint %this 0
+         %11 = OpCompositeExtract %__TextureFootprintData %f 0
+         %12 = OpCompositeExtract %v2uint %11 0
          %13 = OpCompositeExtract %uint %12 0
-     %this_0 = OpCompositeExtract %__TextureFootprintData %f 0
-         %15 = OpCompositeExtract %v2uint %this_0 1
+         %14 = OpCompositeExtract %__TextureFootprintData %f 0
+         %15 = OpCompositeExtract %v2uint %14 1
          %16 = OpCompositeExtract %uint %15 1
          %17 = OpBitwiseXor %uint %13 %16
-     %this_1 = OpCompositeExtract %__TextureFootprintData %f 0
-         %19 = OpCompositeExtract %v2uint %this_1 2
+         %18 = OpCompositeExtract %__TextureFootprintData %f 0
+         %19 = OpCompositeExtract %v2uint %18 2
          %20 = OpCompositeExtract %uint %19 0
          %21 = OpBitwiseXor %uint %17 %20
-     %this_2 = OpCompositeExtract %__TextureFootprintData %f 0
-         %23 = OpCompositeExtract %uint %this_2 3
+         %22 = OpCompositeExtract %__TextureFootprintData %f 0
+         %23 = OpCompositeExtract %uint %22 3
          %24 = OpBitwiseXor %uint %21 %23
-     %this_3 = OpCompositeExtract %__TextureFootprintData %f 0
-         %26 = OpCompositeExtract %uint %this_3 4
+         %25 = OpCompositeExtract %__TextureFootprintData %f 0
+         %26 = OpCompositeExtract %uint %25 4
          %27 = OpBitwiseXor %uint %24 %26
          %28 = OpCompositeExtract %bool %f 1
          %31 = OpSelect %uint %28 %uint_1 %uint_0
@@ -140,60 +124,60 @@
          %35 = OpLabel
        %uv_0 = OpLoad %v3float %uv
      %size_0 = OpLoad %uint %size
-     %coords = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
+         %45 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
          %49 = OpLoad %46 %colors
          %53 = OpLoad %50 %s
          %55 = OpSampledImage %54 %49 %53
-         %58 = OpImageSampleFootprintNV %_struct_57 %55 %coords %size_0 %true
+         %58 = OpImageSampleFootprintNV %_struct_57 %55 %45 %size_0 %true
          %59 = OpCompositeExtract %bool %58 0
          %60 = OpCompositeExtract %v2uint %58 1
          %61 = OpCompositeExtract %v2uint %58 2
          %62 = OpCompositeExtract %v2uint %58 3
          %63 = OpCompositeExtract %uint %58 4
-        %f_0 = OpCompositeExtract %uint %58 5
-         %65 = OpCompositeConstruct %__TextureFootprintData %60 %61 %62 %63 %f_0
+         %64 = OpCompositeExtract %uint %58 5
+         %65 = OpCompositeConstruct %__TextureFootprintData %60 %61 %62 %63 %64
          %66 = OpCompositeConstruct %TextureFootprint %65 %59
           %r = OpFunctionCall %uint %mix %66
-   %coords_0 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
+         %68 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
          %69 = OpSampledImage %54 %49 %53
-         %72 = OpImageSampleFootprintNV %_struct_57 %69 %coords_0 %size_0 %false Bias %float_1
+         %72 = OpImageSampleFootprintNV %_struct_57 %69 %68 %size_0 %false Bias %float_1
          %73 = OpCompositeExtract %bool %72 0
          %74 = OpCompositeExtract %v2uint %72 1
          %75 = OpCompositeExtract %v2uint %72 2
          %76 = OpCompositeExtract %v2uint %72 3
          %77 = OpCompositeExtract %uint %72 4
-        %f_1 = OpCompositeExtract %uint %72 5
-         %79 = OpCompositeConstruct %__TextureFootprintData %74 %75 %76 %77 %f_1
+         %78 = OpCompositeExtract %uint %72 5
+         %79 = OpCompositeConstruct %__TextureFootprintData %74 %75 %76 %77 %78
          %80 = OpCompositeConstruct %TextureFootprint %79 %73
          %81 = OpFunctionCall %uint %mix %80
         %r_0 = OpBitwiseXor %uint %r %81
-   %coords_1 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
+         %83 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
          %84 = OpSampledImage %54 %49 %53
-         %86 = OpImageSampleFootprintNV %_struct_57 %84 %coords_1 %size_0 %true Lod %float_2
+         %86 = OpImageSampleFootprintNV %_struct_57 %84 %83 %size_0 %true Lod %float_2
          %87 = OpCompositeExtract %bool %86 0
          %88 = OpCompositeExtract %v2uint %86 1
          %89 = OpCompositeExtract %v2uint %86 2
          %90 = OpCompositeExtract %v2uint %86 3
          %91 = OpCompositeExtract %uint %86 4
-        %f_2 = OpCompositeExtract %uint %86 5
-         %93 = OpCompositeConstruct %__TextureFootprintData %88 %89 %90 %91 %f_2
+         %92 = OpCompositeExtract %uint %86 5
+         %93 = OpCompositeConstruct %__TextureFootprintData %88 %89 %90 %91 %92
          %94 = OpCompositeConstruct %TextureFootprint %93 %87
          %95 = OpFunctionCall %uint %mix %94
         %r_1 = OpBitwiseXor %uint %r_0 %95
-   %coords_2 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
+         %97 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
          %98 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
-         %dx = OpDPdx %v2float %98
+         %99 = OpDPdx %v2float %98
         %100 = OpVectorShuffle %v2float %uv_0 %uv_0 0 1
-         %dy = OpDPdy %v2float %100
+        %101 = OpDPdy %v2float %100
         %102 = OpSampledImage %54 %49 %53
-        %104 = OpImageSampleFootprintNV %_struct_57 %102 %coords_2 %size_0 %false Grad|MinLod %dx %dy %float_0_5
+        %104 = OpImageSampleFootprintNV %_struct_57 %102 %97 %size_0 %false Grad|MinLod %99 %101 %float_0_5
         %105 = OpCompositeExtract %bool %104 0
         %106 = OpCompositeExtract %v2uint %104 1
         %107 = OpCompositeExtract %v2uint %104 2
         %108 = OpCompositeExtract %v2uint %104 3
         %109 = OpCompositeExtract %uint %104 4
-        %f_3 = OpCompositeExtract %uint %104 5
-        %111 = OpCompositeConstruct %__TextureFootprintData %106 %107 %108 %109 %f_3
+        %110 = OpCompositeExtract %uint %104 5
+        %111 = OpCompositeConstruct %__TextureFootprintData %106 %107 %108 %109 %110
         %112 = OpCompositeConstruct %TextureFootprint %111 %105
         %113 = OpFunctionCall %uint %mix %112
         %r_2 = OpBitwiseXor %uint %r_1 %113
@@ -205,7 +189,7 @@
         %126 = OpCompositeExtract %v3uint %123 2
         %127 = OpCompositeExtract %v2uint %123 3
         %128 = OpCompositeExtract %uint %123 4
-        %f_4 = OpCompositeExtract %uint %123 5
+        %129 = OpCompositeExtract %uint %123 5
         %130 = OpCompositeExtract %uint %125 2
         %r_3 = OpBitwiseXor %uint %r_2 %130
         %139 = OpAccessChain %_ptr_StorageBuffer_uint %result %int_0 %int_0

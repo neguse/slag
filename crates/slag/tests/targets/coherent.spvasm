@@ -59,6 +59,7 @@
                OpDecorate %fixed Binding 4
                OpDecorate %fixed DescriptorSet 0
                OpDecorate %fixed NonWritable
+               OpDecorate %fixed Coherent
                OpDecorate %_runtimearr_uint ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
                OpDecorate %RWStructuredBuffer_1 Block

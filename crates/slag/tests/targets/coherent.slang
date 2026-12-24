@@ -17,7 +17,7 @@ globallycoherent RWStructuredBuffer<float> values;
 RWStructuredBuffer<float> others;
 globallycoherent RWByteAddressBuffer raw;
 ParameterBlock<Images> images;
-// Nobody writes here, so there is nothing to see.
+// Others can write to the same memory through another buffer, which only GLSL and SPIR-V can say of one that is only read.
 globallycoherent StructuredBuffer<float> fixed;
 
 void add(RWStructuredBuffer<float> to, uint i, float x) { to[i] += x; }

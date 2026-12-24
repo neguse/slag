@@ -23,12 +23,8 @@
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %sums "sums"
                OpName %x "x"
-               OpName %value "value"
                OpName %bits "bits"
-               OpName %mask "mask"
-               OpName %value_0 "value"
                OpName %result "result"
-               OpName %i_0 "i"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_runtimearr_uint ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
@@ -92,8 +88,8 @@
          %33 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
           %x = OpLoad %float %33
          %35 = OpGroupNonUniformFAdd %float %uint_3 PartitionedExclusiveScanEXT %x %set
-      %value = OpCompositeConstruct %v2float %x %float_2
-         %38 = OpGroupNonUniformFMul %v2float %uint_3 PartitionedInclusiveScanEXT %value %set
+         %37 = OpCompositeConstruct %v2float %x %float_2
+         %38 = OpGroupNonUniformFMul %v2float %uint_3 PartitionedInclusiveScanEXT %37 %set
          %39 = OpCompositeExtract %float %38 1
          %40 = OpFAdd %float %35 %39
          %41 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
@@ -108,8 +104,8 @@
          %50 = OpLoad %uint %49
          %51 = OpGroupNonUniformBitwiseXor %uint %uint_3 ExclusiveScan %i
          %54 = OpGroupNonUniformBallot %v4uint %uint_3 %true
-       %mask = OpCompositeExtract %uint %54 0
-         %57 = OpCompositeConstruct %v4uint %mask %uint_0 %uint_0 %uint_0
+         %55 = OpCompositeExtract %uint %54 0
+         %57 = OpCompositeConstruct %v4uint %55 %uint_0 %uint_0 %uint_0
          %58 = OpGroupNonUniformIAdd %uint %uint_3 PartitionedExclusiveScanEXT %i %57
          %59 = OpIAdd %uint %51 %58
          %60 = OpIAdd %uint %50 %59
@@ -118,11 +114,11 @@
          %63 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
          %64 = OpLoad %float %63
          %65 = OpCompositeConstruct %v2float %x %x
-    %value_0 = OpCompositeConstruct %mat2v2float %65 %65
-               OpStore %9 %value_0
+         %66 = OpCompositeConstruct %mat2v2float %65 %65
+               OpStore %9 %66
                OpBranch %68
          %68 = OpLabel
-         %71 = OpPhi %int %int_0 %4 %i_0 %70
+         %71 = OpPhi %int %int_0 %4 %84 %70
                OpLoopMerge %69 %70 None
                OpBranch %72
          %72 = OpLabel
@@ -137,7 +133,7 @@
                OpStore %82 %81
                OpBranch %70
          %70 = OpLabel
-        %i_0 = OpIAdd %int %71 %int_1
+         %84 = OpIAdd %int %71 %int_1
                OpBranch %68
          %69 = OpLabel
          %85 = OpLoad %mat2v2float %result

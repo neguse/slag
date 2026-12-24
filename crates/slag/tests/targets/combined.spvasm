@@ -13,20 +13,17 @@
                OpName %read "read"
                OpName %at "at"
                OpName %base "base"
-               OpName %size "size"
                OpName %width "width"
                OpName %height "height"
                OpName %read_0 "read"
                OpName %t "t"
                OpName %at_0 "at"
                OpName %layers "layers"
-               OpName %size_0 "size"
                OpName %width_0 "width"
                OpName %height_0 "height"
                OpName %read_1 "read"
                OpName %at_1 "at"
                OpName %plain "plain"
-               OpName %size_1 "size"
                OpName %width_1 "width"
                OpName %height_1 "height"
                OpName %smooth "smooth"
@@ -103,9 +100,9 @@
          %10 = OpLabel
          %15 = OpLoad %12 %base
          %16 = OpImage %11 %15
-       %size = OpImageQuerySizeLod %v2uint %16 %uint_0
-      %width = OpCompositeExtract %uint %size 0
-     %height = OpCompositeExtract %uint %size 1
+         %20 = OpImageQuerySizeLod %v2uint %16 %uint_0
+      %width = OpCompositeExtract %uint %20 0
+     %height = OpCompositeExtract %uint %20 1
          %24 = OpImageSampleExplicitLod %v4float %15 %at Lod %float_0
          %25 = OpConvertUToF %float %width
          %26 = OpConvertUToF %float %height
@@ -124,9 +121,9 @@
          %44 = OpAccessChain %_ptr_UniformConstant_12 %layers %t
          %45 = OpLoad %12 %44
          %46 = OpImage %11 %45
-     %size_0 = OpImageQuerySizeLod %v2uint %46 %uint_0
-    %width_0 = OpCompositeExtract %uint %size_0 0
-   %height_0 = OpCompositeExtract %uint %size_0 1
+         %47 = OpImageQuerySizeLod %v2uint %46 %uint_0
+    %width_0 = OpCompositeExtract %uint %47 0
+   %height_0 = OpCompositeExtract %uint %47 1
          %50 = OpAccessChain %_ptr_UniformConstant_12 %layers %t
          %51 = OpLoad %12 %50
          %52 = OpImageSampleExplicitLod %v4float %51 %at_0 Lod %float_0
@@ -146,9 +143,9 @@
        %at_1 = OpFunctionParameter %v2float
          %64 = OpLabel
          %67 = OpLoad %11 %plain
-     %size_1 = OpImageQuerySizeLod %v2uint %67 %uint_0
-    %width_1 = OpCompositeExtract %uint %size_1 0
-   %height_1 = OpCompositeExtract %uint %size_1 1
+         %68 = OpImageQuerySizeLod %v2uint %67 %uint_0
+    %width_1 = OpCompositeExtract %uint %68 0
+   %height_1 = OpCompositeExtract %uint %68 1
          %74 = OpLoad %71 %smooth
          %75 = OpSampledImage %12 %67 %74
          %76 = OpImageSampleExplicitLod %v4float %75 %at_1 Lod %float_0

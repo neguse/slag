@@ -229,13 +229,19 @@ impl Emitter<'_> {
         if format != Format::UNKNOWN {
             return Some(name);
         }
+        // No format has three components.
+        let by_width = |names: [&'static str; 3]| names[(n as usize - 1).min(2)];
         Some(match elem.scalar() {
-            Some(Scalar::F16) => ["r16f", "rg16f", "rgba16f"][(n as usize - 1).min(2)],
+            Some(Scalar::F16) => by_width(["r16f", "rg16f", "rgba16f"]),
+            Some(Scalar::I16) => by_width(["r16i", "rg16i", "rgba16i"]),
+            Some(Scalar::U16) => by_width(["r16ui", "rg16ui", "rgba16ui"]),
+            Some(Scalar::I8) => by_width(["r8i", "rg8i", "rgba8i"]),
+            Some(Scalar::U8) => by_width(["r8ui", "rg8ui", "rgba8ui"]),
             Some(Scalar::U64) => "r64ui",
             Some(Scalar::I64) => "r64i",
-            Some(s) if s.is_float() => ["r32f", "rg32f", "rgba32f"][(n as usize - 1).min(2)],
-            Some(s) if s.is_unsigned() => ["r32ui", "rg32ui", "rgba32ui"][(n as usize - 1).min(2)],
-            _ => ["r32i", "rg32i", "rgba32i"][(n as usize - 1).min(2)],
+            Some(s) if s.is_float() => by_width(["r32f", "rg32f", "rgba32f"]),
+            Some(s) if s.is_unsigned() => by_width(["r32ui", "rg32ui", "rgba32ui"]),
+            _ => by_width(["r32i", "rg32i", "rgba32i"]),
         })
     }
     fn format_wgsl(&mut self, t: &Texture, elem: Type) -> Text {
@@ -403,7 +409,6 @@ impl Emitter<'_> {
                 Lang::Wgsl => Expr::call("textureNumLevels", &[args[0].text.clone()]),
                 _ => {
                     let x = self.sizeable_glsl(&t, &args[0]);
-                    self.head("#extension GL_EXT_samplerless_texture_functions : require");
                     Expr::atom(text!("uint(textureQueryLevels({x}))"))
                 }
             },

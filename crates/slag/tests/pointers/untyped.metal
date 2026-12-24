@@ -27,8 +27,8 @@ void device* pick_0(void device* a_0, void device* b_0, bool is_first_0)
 
 [[kernel]] void compute_main(SLANG_ParameterGroup_Params_0 constant* Params_0 [[buffer(0)]], float device* result_0 [[buffer(1)]])
 {
-    void device* this_0 = ((void device*)Params_0->second_0);
-    result_0[int(0)] = *((float device*)pick_0(Params_0->first_0, this_0, Params_0->choice_0 == 0U));
-    result_0[int(1)] = (*((array<float4, int(4)> device*)this_0))[int(1)].y;
+    void device* all_0 = ((void device*)Params_0->second_0);
+    result_0[int(0)] = *((float device*)pick_0(Params_0->first_0, all_0, Params_0->choice_0 == 0U));
+    result_0[int(1)] = (*((array<float4, int(4)> device*)all_0))[int(1)].y;
     result_0[int(2)] = *(((float device*)Params_0->last_0) + Params_0->choice_0);
 }

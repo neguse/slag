@@ -38,9 +38,16 @@ NEEDS [__op("atan2")] T atan<T : FLOAT>(T y, T x);
 NEEDS [__op("atan2")] VECTOR atan<T : FLOAT, let N : int>(VECTOR y, VECTOR x);
 
 // The result has the sign of the second operand, other than that of `fmod`.
-[ForceInline] NEEDS T mod<T : FLOAT>(T x, T y) { return x - y * floor(x / y); }
+#define FLOOR_MOD(TYPE) \
+    __target_switch \
+    { \
+    case spirv: return spirv_asm { result:$$TYPE = OpFMod $x $y }; \
+    default: return x - y * floor(x / y); \
+    }
+[ForceInline] NEEDS T mod<T : FLOAT>(T x, T y) { FLOOR_MOD(T) }
 [ForceInline] NEEDS VECTOR mod<T : FLOAT, let N : int>(VECTOR x, T y) { return mod(x, VECTOR(y)); }
-[ForceInline] NEEDS VECTOR mod<T : FLOAT, let N : int>(VECTOR x, VECTOR y) { return x - y * floor(x / y); }
+[ForceInline] NEEDS VECTOR mod<T : FLOAT, let N : int>(VECTOR x, VECTOR y) { FLOOR_MOD(VECTOR) }
+#undef FLOOR_MOD
 
 [ForceInline] NEEDS VECTOR min<T : FLOAT, let N : int>(VECTOR x, T y) { return min(x, VECTOR(y)); }
 [ForceInline] NEEDS VECTOR max<T : FLOAT, let N : int>(VECTOR x, T y) { return max(x, VECTOR(y)); }

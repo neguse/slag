@@ -56,40 +56,29 @@
                OpMemberName %GlobalParams_std140 0 "outside"
                OpMemberName %GlobalParams_std140 1 "by"
                OpName %globalParams "globalParams"
-               OpName %buffer "buffer"
                OpName %m "m"
                OpName %turned "turned"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %plain "plain"
                OpName %most "most"
-               OpName %first "first"
-               OpName %mapOp "mapOp"
                OpName %mapped "mapped"
                OpName %all "all"
                OpName %tensor "tensor"
                OpName %view "view"
-               OpName %tensorView "tensorView"
                OpName %numbers "numbers"
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %numbers_0 "numbers"
                OpName %part "part"
                OpName %blocks "blocks"
-               OpName %tensorLayout "tensorLayout"
                OpName %decoded "decoded"
-               OpName %v1 "v1"
-               OpName %this_1 "this"
-               OpName %buffer_0 "buffer"
                OpName %left "left"
                OpName %right "right"
-               OpName %matC "matC"
                OpName %sum "sum"
-               OpName %this_2 "this"
                OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %padded "padded"
-               OpName %this_3 "this"
                OpDecorate %_ptr_PhysicalStorageBuffer_uint ArrayStride 4
                OpDecorate %block Aliased
                OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
@@ -259,50 +248,50 @@
         %run = OpFunction %void None %80
          %81 = OpLabel
          %87 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %globalParams %int_0
-     %buffer = OpLoad %_ptr_PhysicalStorageBuffer_float %87 NonPrivatePointer
-         %90 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %buffer %uint_0
+         %88 = OpLoad %_ptr_PhysicalStorageBuffer_float %87 NonPrivatePointer
+         %90 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %88 %uint_0
           %m = OpCooperativeMatrixLoadKHR %94 %90 %int_0 %uint_8 Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_2
      %turned = OpCooperativeMatrixTransposeNV %97 %m
         %104 = OpAccessChain %_ptr_StorageBuffer_float %plain %int_0 %uint_0
                OpCooperativeMatrixStoreKHR %104 %turned %int_0 %uint_4 Aligned|NonPrivatePointer 16
        %most = OpCooperativeMatrixReduceEXT %94 %m Row|Column %larger
-      %first = OpCooperativeMatrixPerElementOpEXT %94 %m %moved
+        %106 = OpCooperativeMatrixPerElementOpEXT %94 %m %moved
         %108 = OpAccessChain %_ptr_Uniform_float %globalParams %int_1
         %109 = OpLoad %float %108 NonPrivatePointer
-      %mapOp = OpCompositeConstruct %Scaled %109
-     %mapped = OpCooperativeMatrixPerElementOpEXT %94 %first %linalg___applyTo %most %mapOp
+        %110 = OpCompositeConstruct %Scaled %109
+     %mapped = OpCooperativeMatrixPerElementOpEXT %94 %106 %linalg___applyTo %most %110
         %all = OpCreateTensorLayoutNV %112
         %116 = OpTensorLayoutSetDimensionNV %112 %all %uint_16 %uint_32
         %117 = OpTensorLayoutSliceNV %112 %116 %uint_4 %uint_4 %uint_0 %uint_8
      %tensor = OpTensorLayoutSetClampValueNV %112 %117 %int_1065353216
        %view = OpCreateTensorViewNV %122
         %124 = OpTensorViewSetDimensionNV %122 %view %uint_8 %uint_4
- %tensorView = OpTensorViewSetClipNV %122 %124 %uint_0 %uint_2 %uint_0 %uint_8
+        %125 = OpTensorViewSetClipNV %122 %124 %uint_0 %uint_2 %uint_0 %uint_8
         %132 = OpAccessChain %_ptr_StorageBuffer_float_0 %numbers %int_0 %uint_0
-       %part = OpCooperativeMatrixLoadTensorNV %94 %132 %133 %tensor Aligned|NonPrivatePointer 16 TensorView %tensorView
+       %part = OpCooperativeMatrixLoadTensorNV %94 %132 %133 %tensor Aligned|NonPrivatePointer 16 TensorView %125
      %blocks = OpCreateTensorLayoutNV %135
         %137 = OpTensorLayoutSetBlockSizeNV %135 %blocks %uint_1 %uint_4
-%tensorLayout = OpTensorLayoutSetDimensionNV %135 %137 %uint_4 %uint_32
+        %138 = OpTensorLayoutSetDimensionNV %135 %137 %uint_4 %uint_32
         %140 = OpAccessChain %_ptr_StorageBuffer_float_0 %numbers %int_0 %uint_512
-    %decoded = OpCooperativeMatrixLoadTensorNV %94 %140 %133 %tensorLayout Aligned|NonPrivatePointer 16 DecodeFunc %byteOf
-         %v1 = OpFMul %94 %decoded %mapped
-     %this_1 = OpFAdd %94 %part %v1
+    %decoded = OpCooperativeMatrixLoadTensorNV %94 %140 %133 %138 Aligned|NonPrivatePointer 16 DecodeFunc %byteOf
+        %142 = OpFMul %94 %decoded %mapped
+        %143 = OpFAdd %94 %part %142
         %145 = OpAccessChain %_ptr_StorageBuffer_float_0 %numbers %int_0 %uint_1024
-               OpCooperativeMatrixStoreTensorNV %145 %this_1 %tensor Aligned|NonPrivatePointer 16 None
+               OpCooperativeMatrixStoreTensorNV %145 %143 %tensor Aligned|NonPrivatePointer 16 None
         %146 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %globalParams %int_0
-   %buffer_0 = OpLoad %_ptr_PhysicalStorageBuffer_float %146 NonPrivatePointer
-        %148 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %buffer_0 %uint_32
+        %147 = OpLoad %_ptr_PhysicalStorageBuffer_float %146 NonPrivatePointer
+        %148 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %147 %uint_32
                OpCooperativeMatrixStoreKHR %148 %mapped %int_1 %uint_4 Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_1
        %left = OpCompositeConstruct %151 %char_3
       %right = OpCompositeConstruct %154 %char_n2
-       %matC = OpCompositeConstruct %156 %int_1
-        %sum = OpCooperativeMatrixMulAddKHR %156 %left %right %matC MatrixASignedComponentsKHR|MatrixBSignedComponentsKHR|MatrixCSignedComponentsKHR|MatrixResultSignedComponentsKHR|SaturatingAccumulationKHR
-     %this_2 = OpConvertSToF %94 %sum
+        %157 = OpCompositeConstruct %156 %int_1
+        %sum = OpCooperativeMatrixMulAddKHR %156 %left %right %157 MatrixASignedComponentsKHR|MatrixBSignedComponentsKHR|MatrixCSignedComponentsKHR|MatrixResultSignedComponentsKHR|SaturatingAccumulationKHR
+        %159 = OpConvertSToF %94 %sum
         %161 = OpAccessChain %_ptr_StorageBuffer_float %plain %int_0 %uint_64
-               OpCooperativeMatrixStoreKHR %161 %this_2 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+               OpCooperativeMatrixStoreKHR %161 %159 %int_0 %uint_8 Aligned|NonPrivatePointer 16
         %167 = OpAccessChain %_ptr_StorageBuffer_float_1 %padded %int_0 %uint_2
-     %this_3 = OpCooperativeMatrixLoadKHR %94 %167 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+        %168 = OpCooperativeMatrixLoadKHR %94 %167 %int_0 %uint_8 Aligned|NonPrivatePointer 16
         %169 = OpAccessChain %_ptr_StorageBuffer_float_1 %padded %int_0 %uint_64
-               OpCooperativeMatrixStoreKHR %169 %this_3 %int_0 %uint_4 Aligned|NonPrivatePointer 16
+               OpCooperativeMatrixStoreKHR %169 %168 %int_0 %uint_4 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

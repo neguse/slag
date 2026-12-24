@@ -86,11 +86,11 @@ impl World {
                     DeclKind::Block => Some("std140"),
                     _ => None,
                 };
-                self.block_with_rules(buffer, content, &ast, d, default)?
+                self.block_with_rules(buffer, content, s, default)?
             }
             BlockKind::Storage => {
                 let buffer = self.library_type("storage", |k| k.storage_block);
-                self.block_with_rules(buffer, content, &ast, d, None)?
+                self.block_with_rules(buffer, content, s, None)?
             }
             BlockKind::Input | BlockKind::Output => content,
         };
@@ -109,10 +109,11 @@ impl World {
         &mut self,
         buffer: Sym,
         content: TermId,
-        ast: &Ast,
-        d: DeclId,
+        s: Sym,
         default: Option<&str>,
     ) -> Res<TermId> {
+        let ast = self.ast_of(s);
+        let (d, unit) = (self.syms[s].decl, self.syms[s].unit);
         let named = ast.mods(d).iter().find_map(|m| match m.kind {
             ModKind::Layout => {
                 let known = ["std140", "std430", "scalar"].into_iter();
@@ -120,10 +121,10 @@ impl World {
             }
             _ => None,
         });
-        let rules = match named
-            .or(default)
-            .filter(|_| ast.decls[d].kind == DeclKind::Block)
-        {
+        // Only a GLSL file may say how a `cbuffer` is laid out. Elsewhere the word is one of a language that the file does not use.
+        let is_glsl = self.units[unit].options.glsl;
+        let may_say = ast.decls[d].kind == DeclKind::Block || is_glsl;
+        let rules = match named.or(default).filter(|_| may_say) {
             Some("std140") => self.library_type("rules std140", |k| k.std140_layout),
             Some("std430") => self.library_type("rules std430", |k| k.std430_layout),
             Some(_) => self.library_type("rules scalar", |k| k.scalar_layout),

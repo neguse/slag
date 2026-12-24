@@ -45,8 +45,6 @@
                OpName %hit "hit"
                OpName %hit_0 "hit"
                OpName %at_0 "at"
-               OpName %value_0 "value"
-               OpName %this "this"
                OpName %normal "normal"
                OpName %Light "Light"
                OpMemberName %Light 0 "at"
@@ -292,10 +290,10 @@
         %122 = OpFMul %v3float %118 %121
        %at_0 = OpFAdd %v3float %117 %122
         %127 = OpLoad %mat4v3float %126
-    %value_0 = OpTranspose %mat3v4float %127
-       %this = OpFunctionCall %mat3v3float %__cut %value_0
+        %128 = OpTranspose %mat3v4float %127
+        %129 = OpFunctionCall %mat3v3float %__cut %128
         %130 = OpCompositeExtract %v3float %hit_0 0
-     %normal = OpVectorTimesMatrix %v3float %130 %this
+     %normal = OpVectorTimesMatrix %v3float %130 %129
         %134 = OpLoad %uint %133
         %137 = OpCompositeConstruct %Light %at_0 %135
                OpStore %data %137

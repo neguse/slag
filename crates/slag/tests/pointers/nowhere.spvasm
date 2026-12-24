@@ -14,7 +14,6 @@
                OpMemberName %Node 0 "next"
                OpMemberName %Node 1 "at"
                OpName %chain "chain"
-               OpName %this "this"
                OpName %read "read"
                OpName %p "p"
                OpName %pick "pick"
@@ -125,8 +124,8 @@
 %_ptr_Private_v2float = OpTypePointer Private %v2float
       %chain = OpFunction %_arr_Node_int_3 None %13
          %14 = OpLabel
-       %this = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_16
-         %20 = OpCompositeConstruct %Node %this %19
+         %17 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_16
+         %20 = OpCompositeConstruct %Node %17 %19
          %22 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
          %25 = OpCompositeConstruct %Node %22 %24
          %26 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0

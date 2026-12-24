@@ -47,7 +47,6 @@
                OpName %SLANG_ParameterGroup_Shadow_std140 "SLANG_ParameterGroup_Shadow_std140"
                OpMemberName %SLANG_ParameterGroup_Shadow_std140 0 "bias"
                OpName %Shadow "Shadow"
-               OpName %location "location"
                OpName %Shadow_depths "Shadow.depths"
                OpName %v_0 "v"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
@@ -221,9 +220,9 @@
         %114 = OpFAdd %v3float %92 %113
         %118 = OpAccessChain %_ptr_Uniform_float %Shadow %int_0
         %119 = OpLoad %float %118
-   %location = OpVectorShuffle %v2uint %id %id 0 1
+        %121 = OpVectorShuffle %v2uint %id %id 0 1
         %125 = OpLoad %122 %Shadow_depths
-        %126 = OpImageFetch %v4float %125 %location Lod %int_0
+        %126 = OpImageFetch %v4float %125 %121 Lod %int_0
         %127 = OpCompositeExtract %float %126 0
         %128 = OpFAdd %float %119 %127
         %130 = OpAccessChain %_ptr_Uniform_int %Table %int_1

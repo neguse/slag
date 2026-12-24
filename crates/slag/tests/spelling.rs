@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
-use slag::{Code, CodeTarget, EntryRequest, Status, Target};
+use slag::{Code, CodeTarget, EntryRequest, Language, Status, Target};
 
 /// The code for one entry point, `main`.
 fn code(source: &str, stage: Stage, lang: Lang) -> String {
@@ -194,4 +194,118 @@ fn attachments_can_be_chosen_by_each_pixel() {
             "OpCapability InputAttachmentArrayNonUniformIndexing",
         ],
     );
+}
+
+/// Who writes `[branch]` wants the skipped side not to run, so it does not become a selection between two values.
+#[test]
+fn a_demanded_branch_stays_a_branch() {
+    let source = "cbuffer C { uint k; float4 a; } RWStructuredBuffer<float4> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    float4 x = a;
+    [branch] if (k > 3) x = a * 2; else x = a + 1;
+    uint y = 1;
+    if (k > 4) y = 2;
+    o[0] = x; o[1] = y;
+}";
+    let hlsl = code(source, Stage::Compute, Lang::Hlsl);
+    has(&hlsl, &["[branch]\n    if(C_0.k_0 > 3U)", "k_0 > 4U ?"]);
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    has(&spirv, &["DontFlatten", "OpSelect"]);
+}
+
+/// Another invocation writes what a shader reads, so the word matters for a buffer without a store as well.
+#[test]
+fn a_coherent_buffer_that_is_only_read_stays_coherent() {
+    let source = "globallycoherent RWStructuredBuffer<uint> shared; RWStructuredBuffer<uint> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = shared[1]; }";
+    let glsl = code(source, Stage::Compute, Lang::Glsl);
+    has(&glsl, &["coherent layout(std430, binding = 0)"]);
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    has(&spirv, &["OpDecorate %shared Coherent"]);
+}
+
+/// GLSL reads an image only if its format is known, so the format follows the type of the texels.
+#[test]
+fn images_of_small_integers_have_a_format() {
+    let source = "RWTexture2D<uint8_t4> bytes; RWTexture2D<int16_t2> pairs;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint2 i : SV_DispatchThreadID)
+{ bytes[i] = bytes[i + 1]; pairs[i] = pairs[i + 1]; }";
+    let glsl = code(source, Stage::Compute, Lang::Glsl);
+    has(&glsl, &["rgba8ui", "rg16i"]);
+}
+
+/// `textureQueryLevels` without the extension takes a combined sampler, so programs with one need no extension.
+#[test]
+fn combined_samplers_need_no_extension_for_their_levels() {
+    let source = |ty: &str| {
+        format!(
+            "{ty} t; RWStructuredBuffer<uint> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{{ uint w, h, n; t.GetDimensions(0, w, h, n); o[0] = w + n; }}"
+        )
+    };
+    const NAME: &str = "GL_EXT_samplerless_texture_functions";
+    let combined = code(&source("Sampler2D"), Stage::Compute, Lang::Glsl);
+    has(&combined, &["textureQueryLevels(t_0)"]);
+    assert!(!combined.contains(NAME), "{combined}");
+    let plain = code(&source("Texture2D"), Stage::Compute, Lang::Glsl);
+    has(&plain, &["textureQueryLevels(", NAME]);
+}
+
+/// `mod` has the sign of its second argument and `fmod` that of the first, and SPIR-V has an instruction for each.
+#[test]
+fn the_remainders_of_glsl_and_hlsl_stay_apart() {
+    let source = "import glsl; RWStructuredBuffer<float3> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{ o[0] = mod(o[1], o[2]) + mod(o[3], o[4].x); o[1] = fmod(o[1], o[2]); }";
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    assert_eq!(spirv.matches("OpFMod %v3float").count(), 2, "{spirv}");
+    assert_eq!(spirv.matches("OpFRem %v3float").count(), 1, "{spirv}");
+}
+
+/// The parameters of a library function say nothing about the values of the user.
+#[test]
+fn values_have_the_names_of_the_users_variables() {
+    let source = "uniform int* q; RWStructuredBuffer<int64_t> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{ int64_t place = int64_t(q); int* back = (int*)(place + 8); o[0] = place; o[1] = back[1]; }";
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
+    has(&spirv, &["%place = OpBitcast %long"]);
+    assert!(!spirv.contains("%this"), "{spirv}");
+}
+
+/// The host fills the buffer with these offsets, so a layout that a GLSL file asks for may not get lost.
+#[test]
+fn a_glsl_file_chooses_the_layout_of_its_constant_buffers() {
+    let source = "layout(std430) cbuffer A { float a[4]; float b; }
+cbuffer B { float c[4]; float d; } RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = a[1] + b + c[1] + d; }";
+    let mut r = request("m.slang");
+    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(Lang::Glsl)))]);
+    let texts = [Some(Language::Glsl), None].map(|language| {
+        r.modules[0].language = language;
+        let answer = session(&[("m.slang", source)]).compile(&r);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        match &answer.outputs[0].code[0] {
+            Code::Text(text) => String::from(text.as_str()),
+            _ => panic!("GLSL is a text"),
+        }
+    });
+    let count = |text: &String| text.matches("layout(std430) uniform").count();
+    assert_eq!(texts.each_ref().map(count), [1, 0], "{texts:?}");
+}
+
+/// Code starts at entry points, so a library that only exports functions would be an empty file.
+#[test]
+fn a_library_without_entry_points_is_refused() {
+    let mut r = request("m.slang");
+    let mut target = CodeTarget::new(Platform::new(Lang::Hlsl));
+    target.library = true;
+    r.targets = List::from([Target::Code(target)]);
+    let source = "export int twice(int x) { return x * 2; }";
+    let answer = session(&[("m.slang", source)]).compile(&r);
+    assert_ne!(answer.status, Status::Ok);
+    let text = pages(&answer);
+    assert!(text.contains("S0001") && text.contains("'twice'"), "{text}");
 }

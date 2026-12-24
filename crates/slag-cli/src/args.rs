@@ -6,7 +6,7 @@ use crate::names::{Sort, numbers};
 use crate::options::{self, Use};
 use crate::target::TargetArgs;
 use slag::base::{List, Text};
-use slag::ir::{Denormal, Major, Stage};
+use slag::ir::{Denormal, Lang, Major, Stage};
 use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target};
 
 /// What to do after the program has been compiled.
@@ -563,7 +563,12 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         for t in &mut out.targets {
             t.check_debug(&mut out.warnings)?;
             // One file for several entry points holds all of them.
-            let separate = !entries.is_empty() && !(entries.len() > 1 && t.outputs.len() == 1);
+            // Without a file they follow each other, and nobody can tell where one module of SPIR-V ends and the next begins.
+            let is_one = match t.outputs.len() {
+                0 => t.lang == Some(Lang::Spirv),
+                n => n == 1,
+            };
+            let separate = !entries.is_empty() && !(entries.len() > 1 && is_one);
             for tool in tools {
                 if let Some(what) = foreign::missed(tool, t.lang)
                     && !out.warnings.iter().any(|w| w.1 == what)
