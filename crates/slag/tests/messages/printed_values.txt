@@ -1,0 +1,314 @@
+warning[S0513]: '%d' in the format does not fit a value of type 'float'
+  --> printed_values.slang:17:11
+   |
+17 |     printf("%d", x);
+   |           ^
+   |
+help: write '%f'
+note: only for spirv
+
+error[S0513]: '%d' in the format does not fit a value of type 'float'
+  --> printed_values.slang:17:11
+   |
+17 |     printf("%d", x);
+   |           ^
+   |
+help: write '%f'
+note: only for metal
+
+warning[S0513]: '%d' in the format does not fit a value of type 'float'
+  --> printed_values.slang:23:11
+   |
+23 |     printf(format, x);
+   |           ^
+   |
+help: write '%f'
+note: only for spirv
+
+error[S0513]: '%d' in the format does not fit a value of type 'float'
+  --> printed_values.slang:23:11
+   |
+23 |     printf(format, x);
+   |           ^
+   |
+help: write '%f'
+note: only for metal
+
+warning[S0513]: `printf` cannot print a value of type 'Point'
+  --> printed_values.slang:38:11
+   |
+38 |     printf("%d", p);
+   |           ^
+   |
+help: print its parts one by one
+note: only for spirv
+
+error[S0513]: `printf` cannot print a value of type 'Point'
+  --> printed_values.slang:38:11
+   |
+38 |     printf("%d", p);
+   |           ^
+   |
+help: print its parts one by one
+note: only for metal
+
+warning[S0513]: `printf` cannot print a value of type 'int[2]'
+  --> printed_values.slang:39:11
+   |
+39 |     printf("%d", list);
+   |           ^
+   |
+help: print its parts one by one
+note: only for spirv
+
+error[S0513]: `printf` cannot print a value of type 'int[2]'
+  --> printed_values.slang:39:11
+   |
+39 |     printf("%d", list);
+   |           ^
+   |
+help: print its parts one by one
+note: only for metal
+
+warning[S0513]: `printf` cannot print a value of type 'float4x4'
+  --> printed_values.slang:40:11
+   |
+40 |     printf("%f", turn);
+   |           ^
+   |
+help: print its parts one by one
+note: only for spirv
+
+error[S0513]: `printf` cannot print a value of type 'float4x4'
+  --> printed_values.slang:40:11
+   |
+40 |     printf("%f", turn);
+   |           ^
+   |
+help: print its parts one by one
+note: only for metal
+
+error[S0513]: `printf` cannot print a resource
+  --> printed_values.slang:41:11
+   |
+41 |     printf("%d", numbers);
+   |           ^
+   |
+help: print a value that is loaded from it
+
+warning[S0513]: '%d' in the format does not fit a value of type 'float'
+  --> printed_values.slang:43:11
+   |
+43 |     printf("%d", 1.5);
+   |           ^
+   |
+help: write '%f'
+note: only for spirv
+
+error[S0513]: '%d' in the format does not fit a value of type 'float'
+  --> printed_values.slang:43:11
+   |
+43 |     printf("%d", 1.5);
+   |           ^
+   |
+help: write '%f'
+note: only for metal
+
+warning[S0513]: '%f' in the format does not fit a value of type 'int'
+  --> printed_values.slang:44:11
+   |
+44 |     printf("%f", kind);
+   |           ^
+   |
+help: write '%d'
+note: only for spirv
+
+error[S0513]: '%f' in the format does not fit a value of type 'int'
+  --> printed_values.slang:44:11
+   |
+44 |     printf("%f", kind);
+   |           ^
+   |
+help: write '%d'
+note: only for metal
+
+warning[S0513]: '%s' in the format does not fit a value of type 'int'
+  --> printed_values.slang:45:11
+   |
+45 |     printf("%s", kind);
+   |           ^
+   |
+help: write '%d'
+note: only for spirv
+
+error[S0513]: '%s' in the format does not fit a value of type 'int'
+  --> printed_values.slang:45:11
+   |
+45 |     printf("%s", kind);
+   |           ^
+   |
+help: write '%d'
+note: only for metal
+
+warning[S0513]: '%f' in the format does not fit a value of type 'float2'
+  --> printed_values.slang:46:11
+   |
+46 |     printf("%f", p.at);
+   |           ^
+   |
+help: write '%v2f'
+note: only for spirv
+
+error[S0513]: '%f' in the format does not fit a value of type 'float2'
+  --> printed_values.slang:46:11
+   |
+46 |     printf("%f", p.at);
+   |           ^
+   |
+help: write '%v2f'
+note: only for metal
+
+warning[S0513]: '%v3f' in the format does not fit a value of type 'float2'
+  --> printed_values.slang:47:11
+   |
+47 |     printf("%v3f", p.at);
+   |           ^
+   |
+help: write '%v2f'
+note: only for spirv
+
+error[S0513]: '%v3f' in the format does not fit a value of type 'float2'
+  --> printed_values.slang:47:11
+   |
+47 |     printf("%v3f", p.at);
+   |           ^
+   |
+help: write '%v2f'
+note: only for metal
+
+warning[S0513]: '%v2d' in the format does not fit a value of type 'int'
+  --> printed_values.slang:48:11
+   |
+48 |     printf("%v2d", kind);
+   |           ^
+   |
+help: write '%d'
+note: only for spirv
+
+error[S0513]: '%v2d' in the format does not fit a value of type 'int'
+  --> printed_values.slang:48:11
+   |
+48 |     printf("%v2d", kind);
+   |           ^
+   |
+help: write '%d'
+note: only for metal
+
+warning[S0513]: a '*' in '%*d' stands for a value of type 'int'
+  --> printed_values.slang:55:11
+   |
+55 |     printf("%*d", 1.5, kind);
+   |           ^
+   |
+help: convert the value to 'int', or write the number into the format
+note: only for spirv
+
+error[S0513]: a '*' in '%*d' stands for a value of type 'int'
+  --> printed_values.slang:55:11
+   |
+55 |     printf("%*d", 1.5, kind);
+   |           ^
+   |
+help: convert the value to 'int', or write the number into the format
+note: only for metal
+
+warning[S0513]: the format has places for 2 values, but the call gives 1
+  --> printed_values.slang:56:11
+   |
+56 |     printf("%d %d", kind);
+   |           ^
+   |
+help: give a value for each '%', or write '%%' for the character itself
+note: only for spirv
+
+error[S0513]: the format has places for 2 values, but the call gives 1
+  --> printed_values.slang:56:11
+   |
+56 |     printf("%d %d", kind);
+   |           ^
+   |
+help: give a value for each '%', or write '%%' for the character itself
+note: only for metal
+
+warning[S0513]: the format has a place for 1 value, but the call gives 2
+  --> printed_values.slang:57:11
+   |
+57 |     printf("%d", kind, kind);
+   |           ^
+   |
+help: add a place for each value, for example '%d' or '%f'
+note: only for spirv
+
+error[S0513]: the format has a place for 1 value, but the call gives 2
+  --> printed_values.slang:57:11
+   |
+57 |     printf("%d", kind, kind);
+   |           ^
+   |
+help: add a place for each value, for example '%d' or '%f'
+note: only for metal
+
+warning[S0513]: the format has no place for a value, but the call gives 1
+  --> printed_values.slang:58:11
+   |
+58 |     printf("done", kind);
+   |           ^
+   |
+help: add a place for each value, for example '%d' or '%f'
+note: only for spirv
+
+error[S0513]: the format has no place for a value, but the call gives 1
+  --> printed_values.slang:58:11
+   |
+58 |     printf("done", kind);
+   |           ^
+   |
+help: add a place for each value, for example '%d' or '%f'
+note: only for metal
+
+warning[S0513]: the format ends in the middle of '%'
+  --> printed_values.slang:59:11
+   |
+59 |     printf("100%");
+   |           ^
+   |
+help: write '%%' for the character itself, or a letter such as 'd', 'u', 'x', 'f' or 'g' for a value
+note: only for spirv
+
+error[S0513]: the format ends in the middle of '%'
+  --> printed_values.slang:59:11
+   |
+59 |     printf("100%");
+   |           ^
+   |
+help: write '%%' for the character itself, or a letter such as 'd', 'u', 'x', 'f' or 'g' for a value
+note: only for metal
+
+warning[S0513]: '%y' in the format stands for nothing
+  --> printed_values.slang:60:11
+   |
+60 |     printf("%y", kind);
+   |           ^
+   |
+help: write '%%' for the character itself, or a letter such as 'd', 'u', 'x', 'f' or 'g' for a value
+note: only for spirv
+
+error[S0513]: '%y' in the format stands for nothing
+  --> printed_values.slang:60:11
+   |
+60 |     printf("%y", kind);
+   |           ^
+   |
+help: write '%%' for the character itself, or a letter such as 'd', 'u', 'x', 'f' or 'g' for a value
+note: only for metal
+

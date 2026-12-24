@@ -45,6 +45,7 @@ pub mod pieces;
 pub mod placement;
 pub mod pointers;
 pub mod precise;
+pub mod printed;
 pub mod promote;
 pub mod rays;
 pub mod reduce;

@@ -354,9 +354,16 @@ fn texels_that_a_sample_reads() {
 
 #[test]
 fn printed_texts() {
+    check("printed", &[("run", Stage::Compute)]);
+    let one = "RWStructuredBuffer<uint64_t> all;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void run() { printf(\"%llu of %d\", all[0], all[1]); }";
+    let r = request_for("m.slang", &[("run", Stage::Compute)], &[Lang::Hlsl]);
+    let text = code_of(&session(&[("m.slang", one)]).compile(&r), 0);
+    assert!(text.contains("printf(\"%lu of %ld\", "), "{text}");
+    // A text with a width is not a part of the format.
     let source =
         "[shader(\"compute\")] [numthreads(1, 1, 1)] void run(uint3 i : SV_DispatchThreadID)
-{ printf(\"%u %s %s\", i.x, \"left\", i.x == i.y ? \"left\" : \"left\"); }";
+{ printf(\"%u %8s %8s\", i.x, \"left\", i.x == i.y ? \"left\" : \"left\"); }";
     let r = request_for("m.slang", &[("run", Stage::Compute)], &[Lang::Spirv]);
     let a = session(&[("m.slang", source)]).compile(&r);
     assert_eq!(a.status, Status::Ok, "{}", pages(&a));
@@ -371,7 +378,7 @@ fn printed_texts() {
     let call = text.lines().find(|l| l.contains(" DebugPrintf ")).unwrap();
     let last = format!(" {0} {0}", named("left"));
     assert!(
-        call.contains(named("%u %s %s")) && call.ends_with(&last),
+        call.contains(named("%u %8s %8s")) && call.ends_with(&last),
         "{text}"
     );
 }
@@ -696,6 +703,7 @@ fn pointers() {
     check_for(&[spirv, metal, glsl], "pointers/nowhere", &entry);
     check_for(&[spirv, metal, glsl], "pointers/open", &entry);
     check_for(&[spirv, metal], "pointers/places", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/printed", &entry);
     check_for(&[spirv, glsl], "pointers/references", &entry);
     check_for(&[spirv, metal], "pointers/shared", &entry);
     check_for(&[spirv, glsl], "pointers/tail", &entry);
@@ -1736,7 +1744,7 @@ fn micromaps_belong_to_the_type_of_a_query() {
     let ty = "RayQuery<1024U, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> query_0;";
     assert!(code.contains(ty), "{code}");
     let said = pages(&compile(flag, "0", (6, 8)));
-    let what = "opacity micromaps in hlsl before version 6.9";
+    let what = "hlsl before version 6.9 does not support opacity micromaps";
     assert!(said.contains(what), "{said}");
     let said = pages(&compile("RAY_FLAG_NONE", flag, (6, 9)));
     let what = "for a query whose type does not have it";

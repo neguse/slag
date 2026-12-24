@@ -190,6 +190,29 @@ void main()
 }
 
 /// An input stands outside of the functions that use it.
+/// The function belongs to the library, but the mistake is where it is called.
+#[test]
+fn printed_values_have_to_fit_the_format() {
+    let source = r#"
+#extension GL_EXT_debug_printf : enable
+layout(location = 0) in vec4 color;
+void main()
+{
+    debugPrintfEXT("%v4f", color);
+    debugPrintfEXT("%f", color);
+}
+"#;
+    let a = compile("a.frag", source, Stage::Fragment, &[Lang::Glsl]);
+    assert_eq!(a.status, Status::Ok);
+    let said = pages(&a);
+    let what = "warning[S0513]: '%f' in the format does not fit a value of type 'float4'";
+    assert_eq!(said.matches("S0513").count(), 1, "{said}");
+    assert!(
+        said.contains(what) && said.contains("a.frag:7:19"),
+        "{said}"
+    );
+}
+
 #[test]
 fn inputs_are_computed_for_another_place() {
     let source = r#"#version 450

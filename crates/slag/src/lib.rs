@@ -990,6 +990,13 @@ impl Front {
                 let reflection = output::describe(&mut module, &job.names, &mut found);
                 // A program that runs here has to run elsewhere too.
                 slag_passes::atomics::check(&module, module.funcs.ids(), &mut found);
+                slag_passes::printed::check(
+                    &module,
+                    module.funcs.ids(),
+                    Lang::Interp,
+                    &job.names,
+                    &mut found,
+                );
                 let mut names = job.names.clone();
                 if interp::has_blocks(&module) && !found.has_errors() {
                     // The code of a target may be impossible here, but not when nobody needs its result.

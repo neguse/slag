@@ -1,0 +1,66 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 35
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability PhysicalStorageBufferAddresses
+               OpExtension "SPV_KHR_non_semantic_info"
+         %22 = OpExtInstImport "NonSemantic.DebugPrintf"
+               OpMemoryModel PhysicalStorageBuffer64 GLSL450
+               OpEntryPoint GLCompute %compute_main "compute_main" %globalParams
+               OpExecutionMode %compute_main LocalSize 1 1 1
+               OpSource Slang 1
+         %21 = OpString "%p: %d"
+         %29 = OpString "%p"
+               OpName %compute_main "compute_main"
+               OpName %GlobalParams_std140 "GlobalParams_std140"
+               OpMemberName %GlobalParams_std140 0 "first"
+               OpName %Node_natural "Node_natural"
+               OpMemberName %Node_natural 0 "next"
+               OpMemberName %Node_natural 1 "value"
+               OpName %globalParams "globalParams"
+               OpMemberDecorate %GlobalParams_std140 0 Offset 0
+               OpDecorate %GlobalParams_std140 Block
+               OpMemberDecorate %Node_natural 0 Offset 0
+               OpMemberDecorate %Node_natural 1 Offset 8
+               OpDecorate %_ptr_PhysicalStorageBuffer_Node_natural ArrayStride 16
+               OpDecorate %globalParams Binding 0
+               OpDecorate %globalParams DescriptorSet 0
+               OpDecorate %_ptr_PhysicalStorageBuffer_int ArrayStride 4
+               OpDecorate %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Node_natural ArrayStride 8
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+               OpTypeForwardPointer %_ptr_PhysicalStorageBuffer_Node_natural PhysicalStorageBuffer
+%GlobalParams_std140 = OpTypeStruct %_ptr_PhysicalStorageBuffer_Node_natural
+%Node_natural = OpTypeStruct %_ptr_PhysicalStorageBuffer_Node_natural %int
+%_ptr_PhysicalStorageBuffer_Node_natural = OpTypePointer PhysicalStorageBuffer %Node_natural
+%_ptr_Uniform_GlobalParams_std140 = OpTypePointer Uniform %GlobalParams_std140
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams_std140 Uniform
+%_ptr_Uniform__ptr_PhysicalStorageBuffer_Node_natural = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Node_natural
+      %int_1 = OpConstant %int 1
+%_ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %int
+%_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Node_natural = OpTypePointer PhysicalStorageBuffer %_ptr_PhysicalStorageBuffer_Node_natural
+      %ulong = OpTypeInt 64 0
+    %ulong_0 = OpConstant %ulong 0
+%compute_main = OpFunction %void None %3
+          %4 = OpLabel
+         %13 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Node_natural %globalParams %int_0
+         %14 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %13
+         %15 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Node_natural %globalParams %int_0
+         %16 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %15
+         %19 = OpAccessChain %_ptr_PhysicalStorageBuffer_int %16 %int_1
+         %20 = OpLoad %int %19 Aligned 4
+         %23 = OpExtInst %void %22 DebugPrintf %21 %14 %20
+         %24 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Node_natural %globalParams %int_0
+         %25 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %24
+         %27 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Node_natural %25 %int_0
+         %28 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %27 Aligned 8
+         %30 = OpExtInst %void %22 DebugPrintf %29 %28
+         %33 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Node_natural %ulong_0
+         %34 = OpExtInst %void %22 DebugPrintf %29 %33
+               OpReturn
+               OpFunctionEnd

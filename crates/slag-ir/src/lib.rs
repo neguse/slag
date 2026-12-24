@@ -18,6 +18,7 @@ pub mod note;
 pub mod op;
 pub mod parse;
 pub mod print;
+pub mod printf;
 pub mod rays;
 pub mod setup;
 pub mod spirv;
