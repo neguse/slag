@@ -77,12 +77,12 @@
 | storage-class | slagは、SPIR-V 1.3以上の `StorageBuffer` を使う。上流は古い書き方の `BufferBlock` を使う。 |
 | restrict | slagは、重ならないと分かっていないポインターに `Restrict` を付けない。 |
 | coherent-members | slagは、`globallycoherent` をメンバーではなくバッファーの全体に付ける。 |
-| push-constants | 入口のパラメーターに付けた `[vk::push_constant]` を、どちらも警告して無視する。残ったバッファーを、slagはほかの `uniform` と同じ決まりで置く。 |
+| push-constants | 入口のパラメーターに付けた `[vk::push_constant]` を、どちらも警告して無視する。残ったバッファーを、slagはほかの `uniform` と同じ決まりで置く。上流はプッシュ定数の決まりのまま置くので、Vulkanがユニフォームバッファーに認めない置き方になる。 |
 | exports | slagは、入口からも、残る関数からも呼ばれない `export` の関数を、入口のあるシェーダーに書かない。 |
 | heap-pointers | ディスクリプターヒープからリソースを取り出す命令と、型のないポインターの作り方が違う。 |
 | locations | WGSLの入出力の `@location` を、slagはリフレクションと同じ順で割り当てる。 |
 | nested-semantics | 入れ子の構造体に付いたセマンティクスで、slagはHLSLと同じように外側のものから順に番号を振る。 |
-| built-in-types | slagは、システム値を決められた型でしか受け取らない。上流は、違う型を受け取って変換する。 |
+| built-in-types | `SV_Position` の出力は4成分でなければならない。上流は足りない成分に0を入れるので、wが0になって何も描けないか、下流のコンパイラが拒む型を書く。 |
 | stage-inputs | 対象の言語にない入力か、その段階で使えないリソースの使い方なので、slagは止まる。上流は、下流のコンパイラが拒む出力を書く。 |
 | stage-rules | 入口に、その段階で必要な属性がないか、段階の指定が食い違うので、slagは止まる。 |
 | attribute-name | `EvaluateAttributeCentroid` は、HLSLの正しい名前である。上流の `EvaluateAttributeAtCentroid` は、HLSLにない。 |
