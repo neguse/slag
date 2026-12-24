@@ -12,6 +12,7 @@ mod assertions;
 mod bits;
 mod choice;
 mod coop;
+mod copies;
 mod defaults;
 mod diff;
 mod disputed;
@@ -150,6 +151,7 @@ pub struct Expansion {
     /// How many generic functions called each other with new arguments to get to a function.
     depths: Map<FuncId, u32>,
     starts: List<Start>,
+    copies: copies::Copies,
     exchanged: List<entry::Exchanged>,
     entries_done: usize,
     /// The stage of the entry points from which functions are reached now.
@@ -213,6 +215,7 @@ impl Expansion {
             waiting: List::new(),
             depths: Map::new(),
             starts: List::new(),
+            copies: copies::Copies::default(),
             exchanged: List::new(),
             entries_done: 0,
             stage: None,
@@ -230,6 +233,10 @@ impl Expansion {
             disputed: List::new(),
             assertions: List::new(),
         }
+    }
+    /// Whether the shader assigns to a parameter.
+    fn is_assigned(&self, s: Sym) -> bool {
+        self.bodies.is_assigned(s)
     }
     /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
     pub fn run(&mut self, w: &mut World) -> Res<()> {

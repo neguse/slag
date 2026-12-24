@@ -40,6 +40,10 @@ impl World {
         );
         Ok(TermId::ERROR)
     }
+    /// Whether only some interfaces and types can be used with `dyn` where something is declared.
+    fn limits_dyn(&self, s: Sym) -> bool {
+        self.version_of(s) >= 2026 && !self.dialect_of(s).free_dyn
+    }
     /// Checks an interface itself, and what it inherits from.
     pub(crate) fn check_interface(&mut self, s: Sym) -> Res<()> {
         self.check_value_size(s)?;
@@ -47,7 +51,7 @@ impl World {
         if is_com {
             self.check_guid(s);
         }
-        let is_dyn = self.is_dyn(s) && self.version_of(s) >= 2026;
+        let is_dyn = self.is_dyn(s) && self.limits_dyn(s);
         let name = text!("{}", self.sym_name(s));
         for m in List::from(self.children_of(s)) {
             let at = self.syms[m].span;
@@ -129,7 +133,7 @@ impl World {
             return Ok(());
         }
         let name = text!("{}", self.sym_name(s));
-        if self.version_of(s) >= 2026 {
+        if self.limits_dyn(s) {
             if self.kind(s) == Kind::Extension {
                 let ast = self.ast_of(s);
                 let at = ast.decls[self.syms[s].decl]

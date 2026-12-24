@@ -225,6 +225,7 @@ fn read_files(around: &[(String, String)], files: &[(String, String)], open: Ope
             hlsl: false,
             library: true,
             experimental: true,
+            dialect: Dialect::NONE,
         };
         let unit = preprocess(id, &[], &mut NoFiles, &mut cx).unwrap();
         trees.push(parse_module(&unit.tokens, options, &mut cx).unwrap());

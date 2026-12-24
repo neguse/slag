@@ -1096,6 +1096,21 @@ impl World {
             }
         }
         let decl = &ast.decls[d];
+        let options = &self.units[unit].options;
+        let is_silent = || {
+            f & (RECEIVER | flag::STATIC) == 0
+                && !ast
+                    .mods(d)
+                    .iter()
+                    .any(|m| crate::words::is_about_this(ast, d, m))
+        };
+        if options.dialect.mutating_methods
+            && options.hlsl
+            && decl.kind == DeclKind::Func
+            && is_silent()
+        {
+            f |= flag::MUTATING;
+        }
         if !decl.generics.is_empty() {
             f |= flag::HAS_GENERICS;
         }
@@ -1312,6 +1327,10 @@ impl World {
     /// The language version of the file that contains a declaration.
     pub fn version_of(&self, s: Sym) -> u32 {
         self.units[self.syms[s].unit].options.version
+    }
+    /// The rules that the host has asked for in that file.
+    pub(crate) fn dialect_of(&self, s: Sym) -> slag_syntax::Dialect {
+        self.units[self.syms[s].unit].options.dialect
     }
     pub(crate) fn is_unscoped(&self, s: Sym) -> bool {
         let d = &self.syms[s];

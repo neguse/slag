@@ -89,6 +89,7 @@ pub(crate) struct Reading {
     pub evaluate_both: bool,
     pub packing: slag_sema::Packing,
     pub experimental: bool,
+    pub dialect: slag_syntax::Dialect,
     /// Only the tokens are wanted, so nothing is parsed or imported.
     pub only_tokens: bool,
     /// Goes on with what is there when a file is missing or has mistakes. Only an editor wants that.
@@ -584,6 +585,7 @@ impl Loader<'_> {
                 hlsl: language == Language::Hlsl && !glsl,
                 library: false,
                 experimental: reading.experimental,
+                dialect: reading.dialect,
             };
             #[cfg_attr(not(feature = "editor"), allow(unused_mut))]
             let mut ast = slag_syntax::parse_module(&unit.tokens, options, &mut cx)?;

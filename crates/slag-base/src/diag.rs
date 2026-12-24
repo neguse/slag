@@ -38,6 +38,8 @@ impl Code {
     pub const fn own(n: u32) -> Code {
         Code(n | OWN)
     }
+    /// For what somebody has asked to be told. There is nothing to look up or to turn off.
+    pub const NONE: Code = Code(0);
     /// A construct that slag does not handle yet. It stops the compilation instead of producing wrong output.
     pub const UNSUPPORTED: Code = Code::own(1);
     /// Two parts of slag disagree. This is never the fault of the shader.
@@ -46,7 +48,9 @@ impl Code {
 
 impl fmt::Display for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0 & OWN != 0 {
+        if *self == Code::NONE {
+            Ok(())
+        } else if self.0 & OWN != 0 {
             write!(f, "S{:04}", self.0 & !OWN)
         } else {
             write!(f, "E{:05}", self.0)
@@ -351,7 +355,10 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
 
 /// The page a person reads.
 pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
-    let _ = writeln!(out, "{}[{}]: {}", d.severity.as_str(), d.code, d.message);
+    let _ = match d.code {
+        Code::NONE => writeln!(out, "{}: {}", d.severity.as_str(), d.message),
+        code => writeln!(out, "{}[{code}]: {}", d.severity.as_str(), d.message),
+    };
     let mut blocks: List<Block> = List::new();
     for (i, l) in d.labels.iter().enumerate() {
         add_mark(&mut blocks, sources, l.span, &l.text, i == 0);

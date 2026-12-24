@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
+mod assigned;
 mod body;
 mod demand;
 mod flow;
@@ -12,13 +13,16 @@ pub mod known;
 mod native;
 mod precise;
 mod references;
+mod uniform;
 mod unset;
 
 pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, lower_function, passes};
 
+pub use uniform::check_uniformity;
+
 pub use native::{Written, add_text, written};
 
-use slag_base::{Map, Name, Range, Shared};
+use slag_base::{Map, Name, Range, Set, Shared};
 use slag_ir::{Op, Sym};
 use slag_sema::{ModuleId, Res, World};
 use unset::Globals;
@@ -42,6 +46,8 @@ pub const WARNINGS_ABOUT_WAYS: [u32; 9] = [
 pub struct Bodies {
     known: Map<Sym, Option<Shared<GenericFunc>>>,
     globals: Globals,
+    /// The shader parameters that some function changes.
+    assigned: Set<Sym>,
 }
 
 impl Bodies {
@@ -53,9 +59,18 @@ impl Bodies {
         let f = w
             .fact(|w| lower_function(w, s, &mut self.globals))?
             .map(Shared::new);
+        if let Some(f) = &f {
+            assigned::find(w, f, &mut self.assigned)?;
+        }
         self.known.insert(s, f.clone());
         w.meter.cut()?;
         Ok(f)
+    }
+    /// Whether some function changes this parameter of the shader, so that each run needs a copy of its own.
+    ///
+    /// All functions of the program that can do so have to be lowered before.
+    pub fn is_assigned(&self, s: Sym) -> bool {
+        self.assigned.contains(&s)
     }
     /// The same as [`Bodies::get`], but every place that a call borrows is copied into a variable.
     ///

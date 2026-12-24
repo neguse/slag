@@ -19,7 +19,7 @@ pub use write::{File, Module, write};
 
 use slag_base::names::FixedNames;
 use slag_base::{Loc, Name};
-use slag_syntax::{Kind, NameClass, Options, Token, Tokens};
+use slag_syntax::{Dialect, Kind, NameClass, Options, Token, Tokens};
 
 /// The start of every image. Another version of slag may number tokens differently, so the version is a part of it.
 const MAGIC: &[u8; 8] = b"slag\0\0\0\x01";
@@ -160,6 +160,7 @@ impl Image {
             hlsl: bits & 2 != 0,
             library: bits & 4 != 0,
             experimental: bits & 8 != 0,
+            dialect: Dialect::NONE,
         }
     }
     fn rows(&self, module: usize, table: Table) -> Words {

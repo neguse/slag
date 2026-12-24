@@ -2,7 +2,7 @@
 
 use slag_base::{Diags, List, Meter, Name, Names, SourceId, Sources, Stop, Text};
 use slag_image::{File, Image, Module, Table, write};
-use slag_syntax::{Ast, Context, Files, Options, Tokens, dump, parse_module, preprocess};
+use slag_syntax::{Ast, Context, Dialect, Files, Options, Tokens, dump, parse_module, preprocess};
 
 const OPTIONS: Options = Options {
     version: 2026,
@@ -10,6 +10,7 @@ const OPTIONS: Options = Options {
     hlsl: false,
     library: true,
     experimental: true,
+    dialect: Dialect::NONE,
 };
 
 const FIRST: &str = "\

@@ -448,6 +448,7 @@ impl Expansion {
             fields: List::new(),
             memory: None,
             outside: None,
+            keeps: false,
             note: None,
             span: slag_base::Span::NONE,
         });
@@ -505,6 +506,8 @@ impl Expansion {
             None if has_arguments => Some(plain.clone()),
             _ => None,
         };
+        let keeps = matches!(w.terms.get(t), Term::Ref { sym, .. }
+            if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "context"));
         let note = (shown.is_some() || !attrs.is_empty()).then(|| {
             self.note(Note {
                 name: shown.map(|name| w.names.add(&name)),
@@ -517,6 +520,7 @@ impl Expansion {
             fields: List::new(),
             memory: None,
             outside: outside.map(slag_base::Shared::new),
+            keeps,
             note,
             span,
         });

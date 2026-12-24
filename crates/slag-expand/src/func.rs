@@ -569,6 +569,7 @@ impl Replace<'_> {
                 }
                 self.address(c, id, i.op, i.data, &args, space);
             }
+            Op::ConstPtr if let Some(copy) = self.content_copy(c, id) => self.instead(c, id, copy),
             Op::ConstPtr | Op::BufPtr | Op::BytePtr | Op::OutletPtr => {
                 let args = c.vals(src.args(id), self);
                 let ty = self.val_type(c, args[0]);

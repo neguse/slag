@@ -239,6 +239,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 self.note(s.note);
                 self.put(" ");
             }
+            self.put(if s.keeps { "keeps " } else { "" });
             if let Some(m) = s.memory {
                 self.put(format_args!(
                     "[{} size {} align {}] ",

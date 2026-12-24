@@ -1,10 +1,10 @@
 //! From an expanded program to the code for one target.
 
-use crate::Profile;
+use crate::{Profile, Request};
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{dxil, spirv, text};
-use slag_ir::{Cap, Denormals, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
+use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
 use slag_layout::reflect::Reflection;
 use slag_passes::{Calls, Wishes};
 
@@ -203,7 +203,7 @@ pub(crate) struct Written {
 pub(crate) fn write(
     mut module: Module<Mono>,
     target: &CodeTarget,
-    denormals: &Denormals,
+    request: &Request,
     names: &mut Names,
     sources: &Sources,
     diags: &mut Diags,
@@ -243,6 +243,9 @@ pub(crate) fn write(
         inverts_w: target.inverts_w,
     };
     let mut module = slag_passes::legalize(module, &layouts, platform, &wishes, names, diags)?;
+    if request.reports_kept {
+        slag_passes::kept::report(&module, names, sources, diags);
+    }
     debug_assert_eq!(slag_ir::verify(&module, names), List::new());
     for (id, e) in module.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
@@ -278,7 +281,7 @@ pub(crate) fn write(
                     has_vulkan_memory: has("spvVulkanMemoryModelDeviceScopeKHR"),
                     heap_strides: target.heap_strides,
                     has_nv_hits: has("spvShaderInvocationReorderNV"),
-                    denormals: *denormals,
+                    denormals: request.denormals,
                     has_sources: target.has_sources,
                     is_separate: target.separates_debug,
                 };
@@ -297,7 +300,7 @@ pub(crate) fn write(
                 let options = dxil::Options {
                     library,
                     lines,
-                    denormals: denormals.f32,
+                    denormals: request.denormals.f32,
                 };
                 let p = dxil::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)

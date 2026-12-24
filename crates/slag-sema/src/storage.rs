@@ -500,7 +500,7 @@ impl World {
     /// Whether a `static` variable can hold the resources of this type.
     ///
     /// Each target has a way to choose between textures or buffers of one kind while the shader runs, but not between other resources.
-    fn can_be_chosen(&self, t: TermId) -> bool {
+    pub(crate) fn can_be_chosen(&self, t: TermId) -> bool {
         let kind = self.kind_of_resource(self.innermost(t));
         matches!(&*kind, "texture" | "sampler" | "structured" | "bytes")
     }

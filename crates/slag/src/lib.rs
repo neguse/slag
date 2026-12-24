@@ -26,6 +26,7 @@ use slag_sema::disputed::Disputed;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
 
 pub use slag_sema::Packing;
+pub use slag_syntax::Dialect;
 
 pub use inputs::{Bound, Inputs, Misfit};
 pub use message::{Fix, Label, Message, Place};
@@ -143,6 +144,10 @@ pub struct Request {
     pub major: Major,
     /// Add a note for each call that has to choose between several types while the program runs.
     pub report_sites: bool,
+    /// Add a note for each function with a reverse derivative about what it keeps in memory until the way back.
+    pub reports_kept: bool,
+    /// Warn where a value that can differ between threads is given to something that is `dynamic_uniform`.
+    pub checks_uniformity: bool,
     /// How fields of some bits share memory.
     pub packing: Packing,
     /// The host has given everything that there is, so nothing is missing: it does not exist.
@@ -156,6 +161,7 @@ pub struct Request {
     pub evaluate_both: bool,
     /// Lets the program import modules of the library and write forms of the language that may still change.
     pub experimental: bool,
+    pub dialect: Dialect,
     /// What happens to denormal numbers. The interpreter follows it, SPIR-V says it, and DXIL for numbers of 32 bits.
     /// Languages with a text have no words for it, so there the next compiler has to be told.
     pub denormals: Denormals,
@@ -174,10 +180,17 @@ pub struct WarningRules {
     pub shown: List<u32>,
     /// Shows the warnings about what is often right.
     pub pedantic: bool,
+    /// Leaves out what is found by following values through functions: variables without a value, functions that can end without one, and shifts by too much.
+    pub essential_only: bool,
 }
 
 /// The warnings that nobody sees who does not ask for them.
-const PEDANTIC: &[u32] = &[];
+const PEDANTIC: &[u32] = &[38052];
+
+/// The warnings that follow values through functions.
+const ABOUT_VALUES: &[u32] = &[
+    41010, 41015, 41016, 41017, 41018, 41020, 41021, 41030, 41033, 41034, 41035, 41036, 41045,
+];
 
 impl WarningRules {
     /// Leaves out messages with these numbers, whatever was said about them before.
@@ -202,7 +215,8 @@ impl WarningRules {
             let mut d = d.clone();
             if d.severity == Severity::Warning {
                 let is_quiet = listed(PEDANTIC, &d) && !self.pedantic && !listed(&self.shown, &d);
-                if listed(&self.hidden, &d) || is_quiet {
+                let is_extra = self.essential_only && listed(ABOUT_VALUES, &d);
+                if listed(&self.hidden, &d) || is_quiet || is_extra {
                     continue;
                 }
                 if self.all_are_errors || listed(&self.errors, &d) {
@@ -229,6 +243,8 @@ impl Default for Request {
             version: 2018,
             major: Major::Row,
             report_sites: false,
+            reports_kept: false,
+            checks_uniformity: false,
             packing: Packing::default(),
             complete: false,
             warnings: WarningRules::default(),
@@ -236,6 +252,7 @@ impl Default for Request {
             restrict_capabilities: false,
             evaluate_both: false,
             experimental: false,
+            dialect: Dialect::NONE,
             denormals: Denormals::default(),
             limits: Limits::default(),
         }
@@ -471,6 +488,7 @@ impl Session {
             evaluate_both: request.evaluate_both,
             packing: request.packing,
             experimental: request.experimental,
+            dialect: request.dialect,
             only_tokens: request.targets.contains(&Target::Preprocessed),
             tolerant: false,
             typed: None,
@@ -583,7 +601,15 @@ impl Front {
             });
             job.messages.append(&mut self.new_messages());
             job.has_wrong_entry = job.messages.has_errors();
-            job.entries = Some(entries?);
+            let entries = entries?;
+            if job.request.checks_uniformity && !job.has_wrong_entry {
+                let all: List<_> = entries.iter().map(|e| e.func).collect();
+                let bodies = &mut self.bodies;
+                self.world
+                    .run(|w| slag_lower::check_uniformity(w, bodies, &all))?;
+                job.messages.append(&mut self.new_messages());
+            }
+            job.entries = Some(entries);
         }
         if self.shown(job).has_errors() {
             return Ok(());
@@ -941,9 +967,15 @@ impl Front {
         let refused = &job.programs[program].refused;
         let written = match has_handles || !refused.has_errors() {
             true => {
-                let denormals = &job.request.denormals;
                 let (module, sources) = (module.clone(), &job.sources);
-                output::write(module, target, denormals, &mut names, sources, &mut found)
+                output::write(
+                    module,
+                    target,
+                    &job.request,
+                    &mut names,
+                    sources,
+                    &mut found,
+                )
             }
             false => {
                 found = refused.clone();

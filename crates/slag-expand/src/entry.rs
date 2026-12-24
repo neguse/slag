@@ -425,7 +425,11 @@ impl Expansion {
             note,
             span: data.span,
         };
-        let g = self.module.globals.push(global);
+        let mut g = self.module.globals.push(global);
+        // The content of a buffer has a copy, but not the buffer itself.
+        if data.kind != Kind::Block && ty == inner && self.is_assigned(sym) {
+            g = self.copy_of(g, None, sym, args);
+        }
         self.globals.insert(key, g);
         // What a block has in that place is the name of its variable.
         let has_start = data.kind != Kind::Block && (is_special || kind == GlobalKind::Static);

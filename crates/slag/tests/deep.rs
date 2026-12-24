@@ -33,6 +33,9 @@ fn compile(source: &str) -> Answer {
         .map(|lang| Target::Code(CodeTarget::new(Platform::new(lang))))
         .into_iter()
         .collect();
+    // What a host can ask for on top has to get through the same programs.
+    request.checks_uniformity = true;
+    request.reports_kept = true;
     common::session(&[("test.slang", source)]).compile(&request)
 }
 

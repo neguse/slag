@@ -45,6 +45,32 @@ pub struct Options {
     pub library: bool,
     /// Forms that may still change have a meaning: `__func_extension`.
     pub experimental: bool,
+    pub dialect: Dialect,
+}
+
+/// Rules of older sources that a host asks for. The core library never has them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Dialect {
+    /// A shader can assign to what the host sets, if the source is HLSL. Each run changes a copy of its own.
+    pub mutable_parameters: bool,
+    /// An `enum` without `class` puts its cases into the scope around it.
+    pub unscoped_enums: bool,
+    /// Methods of HLSL that do not say what they do with `this` may change it.
+    pub mutating_methods: bool,
+    /// `<string name = "x";>` after the name of a variable tells something to a tool and has no meaning here.
+    pub annotations: bool,
+    /// Every interface and type can be used with `dyn`, whatever the version of the language says.
+    pub free_dyn: bool,
+}
+
+impl Dialect {
+    pub const NONE: Dialect = Dialect {
+        mutable_parameters: false,
+        unscoped_enums: false,
+        mutating_methods: false,
+        annotations: false,
+        free_dyn: false,
+    };
 }
 
 /// What a name stands for, as far as the parser needs to know.

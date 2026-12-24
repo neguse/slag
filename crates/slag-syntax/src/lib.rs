@@ -26,7 +26,7 @@ pub use asm::*;
 pub use ast::*;
 pub use dump::{dump, dump_expr, dump_stmt};
 pub use parse::{
-    NameClass, Options, Oracle, SPELLINGS, attribute_name, parse_body, parse_expression,
+    Dialect, NameClass, Options, Oracle, SPELLINGS, attribute_name, parse_body, parse_expression,
     parse_module,
 };
 pub use preprocess::{Files, Language, Unit, preprocess};

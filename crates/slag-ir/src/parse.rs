@@ -233,6 +233,7 @@ impl<P: Expanded> Parser<'_, P> {
                         fields: List::new(),
                         memory: None,
                         outside: None,
+                        keeps: false,
                         note: None,
                         span: Span::NONE,
                     });
@@ -296,6 +297,7 @@ impl<P: Expanded> Parser<'_, P> {
         let name = self.word()?;
         let id = self.structs[&name];
         let note = self.note()?;
+        let keeps = self.eat_word("keeps");
         let mut memory = None;
         if self.eat('[') {
             let r = self.word()?;
@@ -348,6 +350,7 @@ impl<P: Expanded> Parser<'_, P> {
         }
         self.m.structs[id].fields = fields;
         self.m.structs[id].memory = memory;
+        self.m.structs[id].keeps = keeps;
         self.m.structs[id].note = note;
         self.m.structs[id].outside = (outside != Outside::default()).then(|| Shared::new(outside));
         Ok(())

@@ -32,7 +32,7 @@ error[E20001]: no target reads annotations like these
 10 | Texture2D picture <string name = "wood"; int order = 3;>;
    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
-help: remove them
+help: remove them, or skip all of them with -enable-effect-annotations
 
 error[E20001]: this `{` is never closed
   --> missing_signs.slang:13:1

@@ -344,10 +344,30 @@ impl Parser<'_, '_> {
             let span = self.span_from(start);
             wraps.push(Wrap::Array { length, span });
         }
+        if self.options.dialect.annotations {
+            self.skip_annotation();
+        }
         for at in stars.rev() {
             wraps.push(Wrap::Pointer(self.tokens[at].span()));
         }
         found
+    }
+    /// Goes past `<string name = "x";>`. A `;` before the `>` tells it from the parameters of a generic function.
+    fn skip_annotation(&mut self) {
+        let is_generic =
+            self.next_word(1) == Key::Start(Start::Let) || self.next_kind(2) == Kind::Colon;
+        if self.kind != Kind::Less || is_generic {
+            return;
+        }
+        let ends = |k| matches!(k, Kind::Greater | Kind::End);
+        let mut inside = (1..).map(|n| self.next_kind(n)).take_while(|&k| !ends(k));
+        if !inside.any(|k| k == Kind::Semi) {
+            return;
+        }
+        while !ends(self.kind) {
+            self.advance();
+        }
+        self.expect(Kind::Greater);
     }
 
     /// The type of the name inside of a declarator.

@@ -1688,6 +1688,7 @@ impl Context<'_> {
             fields: list,
             memory: None,
             outside: None,
+            keeps: false,
             span,
             note: None,
         });

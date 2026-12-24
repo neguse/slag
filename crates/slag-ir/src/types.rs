@@ -941,6 +941,8 @@ pub struct StructDef {
     pub memory: Option<Memory>,
     /// Set when the program describes the type in the words of the target.
     pub outside: Option<Shared<Outside>>,
+    /// The struct holds what a function keeps in memory for its reverse derivative.
+    pub keeps: bool,
     pub note: Option<NoteId>,
     /// Where the struct is declared, for messages.
     pub span: Span,

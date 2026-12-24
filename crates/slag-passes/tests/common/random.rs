@@ -118,6 +118,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
     let mut define = |n: &str, fields: &[Field]| {
         let s = m.structs.push(StructDef {
             outside: None,
+            keeps: false,
             name: names.add(n),
             fields: fields.into(),
             memory: None,
@@ -222,6 +223,7 @@ impl Gen<'_> {
         let mut define = |m: &mut Module<Mono>, n: &str, fields: &[(&str, TypeId)]| {
             let s = m.structs.push(StructDef {
                 outside: None,
+                keeps: false,
                 name: names.add(n),
                 fields: fields
                     .iter()
@@ -535,6 +537,7 @@ impl Gen<'_> {
         // An array has the same stride in every layout only inside a struct.
         let s = self.m.structs.push(StructDef {
             outside: None,
+            keeps: false,
             name: self.names.add("Result"),
             fields: [
                 Field::new(self.names.add("tag"), uint),
@@ -645,6 +648,7 @@ impl Gen<'_> {
         let mut define = |m: &mut Module<Mono>, n: &str, fields: &[(&str, TypeId)]| {
             let s = m.structs.push(StructDef {
                 outside: None,
+                keeps: false,
                 name: names.add(n),
                 fields: fields
                     .iter()
@@ -793,6 +797,7 @@ impl Gen<'_> {
         let fields = fields.map(|(n, t)| Field::new(self.names.add(n), t));
         let kit = m.structs.push(StructDef {
             outside: None,
+            keeps: false,
             name: self.names.add("Kit"),
             fields: fields.into_iter().collect(),
             memory: None,

@@ -209,6 +209,7 @@ impl Expansion {
             fields: List::new(),
             memory: None,
             outside: None,
+            keeps: false,
             note: None,
             span: Span::NONE,
         })

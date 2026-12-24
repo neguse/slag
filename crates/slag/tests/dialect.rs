@@ -1,0 +1,269 @@
+//! Rules of older sources that a host can ask for, and the checks and reports that it can switch on and off.
+
+mod common;
+
+use common::*;
+use slag::base::{List, Meter};
+use slag::interp::{Host, Options};
+use slag::ir::{EntryId, Lang, Platform};
+use slag::{Answer, Code, CodeTarget, Dialect, Request, Status, Target};
+
+fn answer(file: &str, source: &str, ask: impl Fn(&mut Request)) -> Answer {
+    let mut r = request(file);
+    ask(&mut r);
+    session(&[(file, source)]).compile(&r)
+}
+/// The numbers of the messages for a source, without any and with what `ask` changes.
+fn both(file: &str, source: &str, ask: impl Fn(&mut Request)) -> [Vec<String>; 2] {
+    let codes = |a: &Answer| codes(a).into_iter().map(String::from).collect();
+    [
+        codes(&answer(file, source, |_| {})),
+        codes(&answer(file, source, ask)),
+    ]
+}
+fn hlsl(r: &mut Request) {
+    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(Lang::Hlsl)))]);
+}
+fn text_of(a: &Answer) -> String {
+    assert_eq!(a.status, Status::Ok, "{}", pages(a));
+    match &a.outputs[0].code[0] {
+        Code::Text(t) => t.as_str().into(),
+        c => panic!("{c:?} is no text"),
+    }
+}
+
+/// Parameters of each kind that can be assigned, and a helper that sees the same copies.
+const ASSIGNED: &str = "uniform uint x;
+uniform uint4 values[2];
+struct Data { uint value; };
+uniform Data data;
+uniform uint y;
+uniform uint z;
+void more(inout uint v) { v++; }
+void replace(uint by) { x += by; y += by; more(z); values[1].x += by; data.value += by; }
+[shader(\"compute\")] [numthreads(3, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x != 0) replace(id.x);
+    printf(\"%d;\", x + y + z + values[1].x + data.value);
+}
+";
+
+fn assignable(r: &mut Request) {
+    r.dialect.mutable_parameters = true;
+}
+
+#[test]
+fn a_shader_can_assign_to_copies_of_its_parameters() {
+    let mut r = request_to_run("a.hlsl");
+    assignable(&mut r);
+    let answer = session(&[("a.hlsl", ASSIGNED)]).compile(&r);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let p = answer.outputs[0].program.as_ref().unwrap();
+    let program = p.prepare().unwrap();
+    let mut host = Host::new();
+    let mut set = |name, words: &[u32]| {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        host.set(program.param(name).unwrap(), 0, &bytes);
+    };
+    set("x", &[5]);
+    set("y", &[7]);
+    set("z", &[11]);
+    set("values", &[13, 0, 0, 0, 17, 0, 0, 0]);
+    set("data", &[19]);
+    let (entry, options) = (EntryId(0), Options::default());
+    let mut meter = Meter::unlimited();
+    let ran = slag::interp::dispatch(&program, entry, [1, 1, 1], &mut host, &options, &mut meter);
+    // Each thread starts from what the host has set, whatever the ones before it have done.
+    assert_eq!(ran.unwrap().text.as_str(), "59;64;68;");
+}
+
+#[test]
+fn only_what_is_assigned_gets_a_copy() {
+    let source = "float a; float b; Texture2D t; RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { a += 1; o[0] = a + b + t[uint2(0)].x; }
+";
+    let ask = |r: &mut Request| {
+        hlsl(r);
+        assignable(r);
+    };
+    let code = text_of(&answer("a.hlsl", source, ask));
+    assert_eq!(code.matches("static ").count(), 1, "{code}");
+    assert!(code.contains("static float a_0;"), "{code}");
+    // The members of a buffer have one copy together, which starts from the buffer.
+    let source = source.replace("float a; float b;", "cbuffer Both { float a; float b; };");
+    let code = text_of(&answer("a.hlsl", &source, ask));
+    assert_eq!(code.matches("static ").count(), 1, "{code}");
+    assert!(code.contains("{ Both_1.a_1, Both_1.b_1 }"), "{code}");
+}
+
+#[test]
+fn parameters_without_a_place_for_a_copy_stay_as_they_are() {
+    let main = "[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { ";
+    for (declared, write) in [
+        ("const float a;", "a = 1;"),
+        ("struct S { Texture2D t; float x; }; S s;", "s.x = 1;"),
+        ("struct S { float x; }; ParameterBlock<S> s;", "s.x = 1;"),
+        ("tbuffer B { float x; };", "x = 1;"),
+        ("[SpecializationConstant] const int c = 1;", "c = 2;"),
+    ] {
+        let source = format!("{declared}\n{main}{write} }}\n");
+        let [before, after] = both("a.hlsl", &source, assignable);
+        assert!(before.contains(&"E30011".into()), "{declared}: {before:?}");
+        assert!(after.contains(&"E30011".into()), "{declared}: {after:?}");
+    }
+    // Slang has other words for this, so its sources keep their meaning.
+    let source = format!("uniform float a;\n{main}a = 1; }}\n");
+    let [_, after] = both("a.slang", &source, assignable);
+    assert_eq!(after, ["E30011"]);
+    let [before, after] = both("a.hlsl", &source, assignable);
+    assert_eq!((&before[..], &after[..]), (&["E30011".into()][..], &[][..]));
+}
+
+#[test]
+fn cases_can_be_seen_without_the_name_of_their_enum() {
+    let source = "enum Color { Red, Green = 4 };
+enum class Shape { Round };
+int f() { return int(Green); }
+int g() { return int(Color.Green); }
+";
+    let open = |r: &mut Request| r.dialect.unscoped_enums = true;
+    let [before, after] = both("a.slang", source, open);
+    assert_eq!((&before[..], &after[..]), (&["E30015".into()][..], &[][..]));
+    let closed = source
+        .replace("Green)", "Round)")
+        .replace("Color.", "Shape.");
+    let [_, after] = both("a.slang", &closed, open);
+    assert_eq!(after, ["E30015"]);
+}
+
+#[test]
+fn methods_of_hlsl_can_change_their_struct() {
+    let source = "struct S
+{
+    float x;
+    void set() { x = 1; }
+    void keep() const { x = 1; }
+};
+";
+    let free = |r: &mut Request| r.dialect.mutating_methods = true;
+    let [before, after] = both("a.hlsl", source, free);
+    assert_eq!((before.len(), after.len()), (2, 1), "{before:?} {after:?}");
+    let [before, after] = both("a.slang", source, free);
+    assert_eq!(before, after);
+}
+
+#[test]
+fn notes_for_tools_can_be_skipped() {
+    let source = "float brightness < string UIName = \"Brightness\"; float UIMin = 0.0; > = 1.5;
+bool f(float a, float b) { return a < b; }
+";
+    let skip = |r: &mut Request| r.dialect.annotations = true;
+    let [before, after] = both("a.slang", source, skip);
+    assert!(before.iter().any(|c| c.starts_with("E2")), "{before:?}");
+    assert!(!after.iter().any(|c| c.starts_with("E2")), "{after:?}");
+}
+
+#[test]
+fn any_interface_can_be_used_with_dyn() {
+    let source = "dyn interface I { [mutating] void f(); associatedtype A; }\n";
+    let ask = |r: &mut Request| r.version = 2026;
+    let free = |r: &mut Request| {
+        ask(r);
+        r.dialect.free_dyn = true;
+    };
+    let before = answer("a.slang", source, ask);
+    assert_eq!(codes(&before), ["E33075", "E33073"]);
+    let after = answer("a.slang", source, free);
+    assert_eq!(after.status, Status::Ok, "{}", pages(&after));
+}
+
+#[test]
+fn a_dialect_does_not_leak_into_the_next_request() {
+    let mut s = session(&[("a.hlsl", "float a;\nvoid f() { a = 1; }\n")]);
+    let mut r = request("a.hlsl");
+    r.warnings.hidden.push(39019);
+    assert_eq!(codes(&s.compile(&r)), ["E30011"]);
+    assignable(&mut r);
+    assert_eq!(s.compile(&r).status, Status::Ok);
+    r.dialect = Dialect::NONE;
+    assert_eq!(codes(&s.compile(&r)), ["E30011"]);
+}
+
+#[test]
+fn values_that_differ_between_threads_are_found_on_request() {
+    let source = "RWStructuredBuffer<int> o;
+void take(dynamic_uniform int v) { o[0] = v; }
+int twice(int x) { return x * 2; }
+[shader(\"compute\")] [numthreads(4, 1, 1)] void main(int id : SV_DispatchThreadID, uniform int host)
+{
+    take(host);
+    take(twice(host));
+    take(twice(id));
+    take(asDynamicUniform(id));
+    int n = 0;
+    for (int i = 0; i < 4; i++) { if (i == id) break; n += 1; }
+    take(n);
+}
+";
+    let ask = |r: &mut Request| {
+        hlsl(r);
+        r.checks_uniformity = true;
+    };
+    let found = answer("a.slang", source, ask);
+    let places: Vec<_> = found
+        .messages
+        .iter()
+        .map(|m| (m.code.as_str(), m.place.line))
+        .collect();
+    assert_eq!(places, [("E41201", 8), ("E41201", 12)], "{}", pages(&found));
+    assert!(codes(&answer("a.slang", source, hlsl)).is_empty());
+}
+
+#[test]
+fn a_request_can_ask_what_derivatives_keep() {
+    let source = "RWStructuredBuffer<float> o;
+[Differentiable] float power(float x, int n)
+{
+    float y = 1;
+    [MaxIters(8)] for (int i = 0; i < n; i++) y = y * x;
+    return y;
+}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
+{
+    var x = diffPair(o[1], 0);
+    bwd_diff(power)(x, int(id.x), 1);
+    o[0] = x.d;
+}
+";
+    let ask = |r: &mut Request| {
+        hlsl(r);
+        r.reports_kept = true;
+    };
+    let told = answer("a.slang", source, ask);
+    let page = pages(&told);
+    assert!(
+        page.starts_with("note: checkpointing context of "),
+        "{page}"
+    );
+    assert!(page.contains("associated with: 'power'"), "{page}");
+    assert!(page.contains("32 bytes (FixedArray<float, 8> )"), "{page}");
+    let source = source.replace("bwd_diff(power)(x, int(id.x), 1);", "");
+    let told = pages(&answer("a.slang", &source, ask));
+    assert_eq!(told, "note: no checkpoint contexts to report\n\n");
+}
+
+#[test]
+fn warnings_come_in_groups() {
+    let source = "struct V { float4 at; };
+[shader(\"vertex\")] V main() { V v; return v; }
+";
+    let [plain, pedantic] = both("a.slang", source, |r| r.warnings.pedantic = true);
+    let position = String::from("E38052");
+    assert!(!plain.contains(&position), "{plain:?}");
+    assert!(pedantic.contains(&position), "{pedantic:?}");
+    let [_, named] = both("a.slang", source, |r| r.warnings.show([38052]));
+    assert_eq!(named, pedantic);
+    assert!(!plain.is_empty());
+    let [_, essential] = both("a.slang", source, |r| r.warnings.essential_only = true);
+    assert!(essential.is_empty(), "{essential:?}");
+}

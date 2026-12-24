@@ -32,7 +32,8 @@ impl Parser<'_, '_> {
             Key::Class => DeclKind::Class,
             _ => DeclKind::Enum,
         };
-        if kind == DeclKind::Enum && self.word() == Key::Class {
+        let is_scoped = kind == DeclKind::Enum && self.word() == Key::Class;
+        if is_scoped {
             let name = self.cx.names.add(Word::EnumClass.text());
             self.mods.push(Modifier {
                 kind: ModKind::Word(Word::EnumClass),
@@ -53,6 +54,7 @@ impl Parser<'_, '_> {
             self.attributes_after_struct(word_span);
         }
         let (mut name, mut span) = (Name::NONE, word_span);
+        let mut is_unscoped = !is_scoped && self.options.dialect.unscoped_enums;
         if self.kind == Kind::Ident {
             (name, span) = (self.name(), self.span());
             self.advance();
@@ -63,9 +65,7 @@ impl Parser<'_, '_> {
             kind = DeclKind::Error;
         }
         if name.is_none() {
-            if word == Key::Enum {
-                self.unscoped(span);
-            }
+            is_unscoped = true;
             let text = text!("SLANG_anonymous_{}", self.unnamed);
             self.unnamed += 1;
             name = self.cx.names.add(&text);
@@ -73,6 +73,9 @@ impl Parser<'_, '_> {
         let id = self.begin(head, kind, name, span);
         let scope = self.locals.len();
         self.generics(head, id);
+        if word == Key::Enum && is_unscoped && self.ast.decls[id].generics.is_empty() {
+            self.unscoped(span);
+        }
         self.bases(id);
         if kind == DeclKind::Struct && self.eat(Kind::Assign) {
             self.ast.decls[id].ty = Some(self.ty());

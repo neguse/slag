@@ -339,7 +339,7 @@ impl Parser<'_, '_> {
             let span = p.span_from(start);
             Diag::error(20001, span, "no target reads annotations like these")
                 .token(semi.unwrap_or(span))
-                .help("remove them")
+                .help("remove them, or skip all of them with -enable-effect-annotations")
                 .fix(span, "")
         });
     }

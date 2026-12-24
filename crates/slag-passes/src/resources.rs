@@ -407,6 +407,7 @@ impl Splitter<'_> {
                     .collect(),
                 memory: None,
                 outside: None,
+                keeps: false,
                 span: Span::NONE,
                 note: None,
             });

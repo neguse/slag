@@ -48,6 +48,7 @@ mod instruction;
 mod knowledge;
 mod lambda;
 mod layouts;
+mod legacy;
 mod library;
 mod link;
 mod literal;

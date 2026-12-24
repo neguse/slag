@@ -1,7 +1,7 @@
 //! Reads the core library once, so that no session has to do it.
 
 use slag_base::{Diags, Meter, Names, SourceId, Sources, Stop, Text, diag};
-use slag_syntax::{Context, Files, Options, parse_module, preprocess};
+use slag_syntax::{Context, Dialect, Files, Options, parse_module, preprocess};
 
 include!("src/files.rs");
 
@@ -37,6 +37,7 @@ fn main() {
             hlsl: false,
             library: matches!(*name, "core" | "glsl"),
             experimental: true,
+            dialect: Dialect::NONE,
         };
         let mut parts = Vec::new();
         for f in *files {

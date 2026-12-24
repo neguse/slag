@@ -53,6 +53,7 @@ pub fn separate(m: &mut Module<Mono>, names: &mut Names) {
             fields: fields.map(|(n, ty)| Field::new(names.add(n), ty)).collect(),
             memory: None,
             outside: None,
+            keeps: false,
             span: Span::NONE,
             note: None,
         });

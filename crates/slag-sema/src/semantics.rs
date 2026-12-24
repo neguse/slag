@@ -37,9 +37,17 @@ enum Step {
 /// A depth that a fragment shader gives.
 type Depth = (Name, Span);
 
+/// What the values of an entry point are together.
+#[derive(Default)]
+struct Found {
+    depths: List<Depth>,
+    gives_something: bool,
+    gives_position: bool,
+}
+
 impl World {
     pub(crate) fn check_semantics(&mut self, e: EntryPoint, sym: Sym, sig: &Sig) -> Res<()> {
-        let mut depths = List::new();
+        let mut found = Found::default();
         for p in sig.params.iter() {
             let Some(decl) = p.decl else { continue };
             let word = self.magic_of(p.ty);
@@ -58,6 +66,7 @@ impl World {
                 _ => &[false],
             };
             for &output in ways {
+                found.gives_something |= output;
                 let value = Value {
                     of: sym,
                     decl,
@@ -67,7 +76,7 @@ impl World {
                     for_vertices: matches!(&*word, "outlet vertices" | "outlet indices"),
                     in_array: false,
                 };
-                self.check_exchanged(e.stage, value, &mut depths)?;
+                self.check_exchanged(e.stage, value, &mut found)?;
             }
         }
         let result = Value {
@@ -79,8 +88,8 @@ impl World {
             for_vertices: false,
             in_array: false,
         };
-        self.check_exchanged(e.stage, result, &mut depths)?;
-        if let [(first, _), (second, at), ..] = depths[..]
+        self.check_exchanged(e.stage, result, &mut found)?;
+        if let [(first, _), (second, at), ..] = found.depths[..]
             && e.stage == Stage::Fragment
         {
             let (first, second) = (self.name(first), self.name(second));
@@ -95,15 +104,25 @@ impl World {
                 .help("keep the one that says most about the depth"),
             );
         }
+        found.gives_something |= sig.result != TermId::VOID;
+        // GLSL gives the position through a variable, and such a shader seems to give nothing.
+        if e.stage == Stage::Vertex && found.gives_something && !found.gives_position {
+            let name = text!("{}", self.sym_name(sym));
+            let what = text!("the vertex shader '{name}' gives no 'SV_Position'");
+            self.diags.push(
+                Diag::warning(38052, self.syms[sym].span, what)
+                    .help("give the position with this semantic, unless a stage between this one and the rasterizer does so"),
+            );
+        }
         Ok(())
     }
-    fn check_exchanged(&mut self, stage: Stage, v: Value, depths: &mut List<Depth>) -> Res<()> {
+    fn check_exchanged(&mut self, stage: Stage, v: Value, found: &mut Found) -> Res<()> {
         let mut todo = List::from([Step::Open(v)]);
         let mut count = 0;
         while let Some(step) = todo.pop() {
             let mut v = match step {
                 Step::Close(v) => {
-                    self.check_one(stage, v, depths)?;
+                    self.check_one(stage, v, found)?;
                     continue;
                 }
                 Step::Open(v) => v,
@@ -139,7 +158,7 @@ impl World {
         }
         Ok(())
     }
-    fn check_one(&mut self, stage: Stage, v: Value, depths: &mut List<Depth>) -> Res<()> {
+    fn check_one(&mut self, stage: Stage, v: Value, found: &mut Found) -> Res<()> {
         let ast = self.ast_of(v.of);
         let mut mods = ast.mods(v.decl).iter();
         let Some(m) = mods.find(|m| m.kind == ModKind::Semantic) else {
@@ -151,8 +170,9 @@ impl World {
             Some(System::Depth | System::DepthGreaterEqual | System::DepthLessEqual)
         );
         if v.output && is_depth {
-            depths.push((m.name, m.span));
+            found.depths.push((m.name, m.span));
         }
+        found.gives_position |= v.output && system == Some(System::Position);
         let of_primitive = matches!(
             system,
             Some(

@@ -3,8 +3,8 @@
 
 use slag_base::{Diags, Meter, Name, Names, SourceId, Sources, Stop, Text};
 use slag_syntax::{
-    Ast, Context, Files, Kind, NameClass, Options, Oracle, TokenRange, Tokens, dump, dump_stmt,
-    parse_body, parse_module, preprocess,
+    Ast, Context, Dialect, Files, Kind, NameClass, Options, Oracle, TokenRange, Tokens, dump,
+    dump_stmt, parse_body, parse_module, preprocess,
 };
 
 #[derive(Default)]
@@ -98,6 +98,7 @@ pub const SLANG: Options = Options {
     hlsl: false,
     library: false,
     experimental: true,
+    dialect: Dialect::NONE,
 };
 pub const HLSL: Options = Options {
     hlsl: true,

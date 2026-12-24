@@ -957,7 +957,8 @@ impl<'w> Fx<'w> {
                 }
                 let changes = self.w.has(c.sym, flag::STATIC) && !self.w.is_constant(c.sym)
                     || self.w.has(c.sym, flag::SHARED)
-                    || self.w.is_given(c.sym);
+                    || self.w.is_given(c.sym)
+                    || self.w.is_mutable_parameter(c.sym)?;
                 let t = self.w.terms.add(Term::Ref {
                     sym: c.sym,
                     args: c.outer,
@@ -972,11 +973,11 @@ impl<'w> Fx<'w> {
                 if let Some(value) = self.counter(c.sym, ty, span)? {
                     return Ok(value);
                 }
+                let place = if changes { Place::Var } else { Place::Fixed };
                 if let Some(buffer) = self.w.pushed_buffer(c.sym)? {
                     let g = self.placed(NodeKind::Global(t), buffer, span, Place::Fixed);
-                    return Ok(self.placed(NodeKind::Deref(g), ty, span, Place::Fixed));
+                    return Ok(self.placed(NodeKind::Deref(g), ty, span, place));
                 }
-                let place = if changes { Place::Var } else { Place::Fixed };
                 Ok(self.placed(NodeKind::Global(t), ty, span, place))
             }
             Kind::Block => self.block(c.sym, span),
@@ -1029,7 +1030,11 @@ impl<'w> Fx<'w> {
             return Ok(None);
         }
         let g = self.block(block, span)?;
-        Ok(Some(self.opened(g, span).unwrap_or(g)))
+        let content = self.opened(g, span).unwrap_or(g);
+        if self.w.is_mutable_parameter(block)? {
+            self.t.nodes[content].place = Place::Var;
+        }
+        Ok(Some(content))
     }
     pub(crate) fn field(
         &mut self,
