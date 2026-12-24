@@ -11,7 +11,7 @@ use super::plan::all_insts;
 use super::types::kind_name;
 use crate::Length;
 use crate::formats::named_format;
-use slag_base::{List, Set, Table, Text, text};
+use slag_base::{Diag, List, Set, Table, Text, text};
 use slag_ir::*;
 
 /// Something that a function needs from the entry point, besides its parameters.
@@ -530,12 +530,23 @@ impl Emitter<'_> {
         }
         let e = Expr::atom(name.clone());
         match self.lang {
+            Lang::Metal if len == Some(Length::Open) => self.lacks_length(g),
             Lang::Metal => {}
             Lang::Wgsl => self.param_wgsl(g, one, len, &name),
             Lang::Hlsl => self.param_hlsl(g, one, len, &name),
             _ => self.param_glsl(g, one, len, &name),
         }
         e
+    }
+
+    /// Reports an array of resources without a length. An argument buffer could hold one, but the host has been told that there is none.
+    fn lacks_length(&mut self, g: GlobalId) {
+        let global = &self.m.globals[g];
+        let name = self.names.get(global.name);
+        let what = text!("metal needs to know how many resources there are in '{name}'");
+        let help = "write a length between the brackets, or let the program find the resources by 'DescriptorHandle'";
+        self.diags
+            .push(Diag::error(56019, global.span, what).help(help));
     }
 
     /// A resource, and the length if it is an array of resources, which is declared like one resource.
@@ -1102,6 +1113,8 @@ impl Emitter<'_> {
                 let t = self.resource_type(m.ty(elem), Some(g));
                 text!("array<{t}, int({len})>")
             }
+            // This has been reported where the parameter is declared.
+            Type::RuntimeArray { elem, .. } => self.resource_type(m.ty(elem), Some(g)),
             t => self.resource_type(t, Some(g)),
         }
     }
@@ -1159,6 +1172,7 @@ impl Emitter<'_> {
         let m = self.m;
         let (one, len) = match m.ty(m.globals[g].ty) {
             Type::Array { elem, len, .. } => (m.ty(elem), len),
+            Type::RuntimeArray { .. } => return,
             t => (t, 1),
         };
         // The last numbers are those of the MSL specification.

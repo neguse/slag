@@ -1,0 +1,16 @@
+error[E55200]: wgsl has no buffers of texels
+ --> texel_buffers_on_wgsl.slang:1:15
+  |
+1 | Buffer<float> given;
+  |               ^^^^^
+  |
+help: use a 'StructuredBuffer', or read from a texture
+
+error[E55200]: wgsl has no buffers of texels
+ --> texel_buffers_on_wgsl.slang:2:17
+  |
+2 | RWBuffer<float> results;
+  |                 ^^^^^^^
+  |
+help: use a 'StructuredBuffer', or read from a texture
+

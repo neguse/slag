@@ -130,7 +130,7 @@ impl Emitter<'_> {
             return false;
         }
         if let Type::Texture(t) = self.val_type(body, body.args(i)[0]) {
-            self.check_sampled_atomic(&t);
+            self.check_sampled_atomic(&t, op);
         }
         let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
         let v = inst.results.at(0);
@@ -147,6 +147,9 @@ impl Emitter<'_> {
                 let old = self.declare_result(i);
                 let (call, seen) = if let Type::Texture(t) = types[0] {
                     let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
+                    if s.is_float() {
+                        self.lacks_atomic(op, &text!("a texture of {}", s.name()));
+                    }
                     let four = super::types::vector_name(self.lang, s, 4);
                     let expected = self.namer.temp();
                     self.put(text!("{four} {expected} = {four}({});", compare.text));
@@ -158,9 +161,9 @@ impl Emitter<'_> {
                 } else {
                     self.put(text!("{old} = {};", compare.text));
                     if types.get(1).is_some_and(|t| is_long(*t)) {
-                        self.unsupported("compareExchange on ulong in metal");
+                        self.lacks_atomic(op, "ulong");
                     }
-                    let place = self.atomic_place(&args[0], types[0]);
+                    let place = self.atomic_place(op, &args[0], types[0]);
                     let e = Expr::call(
                         "atomic_compare_exchange_weak_explicit",
                         &[
@@ -214,12 +217,9 @@ impl Emitter<'_> {
     }
 
     /// Reports an atomic instruction on one sample of a texture, for which only GLSL has a function.
-    pub fn check_sampled_atomic(&mut self, t: &Texture) {
+    pub fn check_sampled_atomic(&mut self, t: &Texture, op: Atomic) {
         if t.multisample {
-            self.unsupported(format_args!(
-                "atomic instructions on multisampled textures in {}",
-                self.lang.name()
-            ));
+            self.lacks_atomic(op, "a sample of a texture");
         }
     }
 
@@ -266,14 +266,11 @@ impl Emitter<'_> {
             match op {
                 // DXC has these functions for no other floats.
                 Atomic::Exchange | Atomic::Store | Atomic::CompareExchange if s != Scalar::F32 => {
-                    self.unsupported(format_args!("atomic instructions on {} in hlsl", s.name()));
+                    self.lacks_atomic(op, s.name());
                 }
                 Atomic::Exchange | Atomic::Store => {}
                 Atomic::CompareExchange => name.push_str("FloatBitwise"),
-                _ => self.unsupported(format_args!(
-                    "the atomic instruction {} on floats in hlsl",
-                    op.name()
-                )),
+                _ => self.lacks_atomic(op, s.name()),
             }
         }
         let needs_old = matches!(
@@ -292,7 +289,7 @@ impl Emitter<'_> {
     }
 
     /// The address of an atomic place in MSL, where ordinary memory has to be named as atomic.
-    pub fn atomic_place(&mut self, place: &Expr, t: Type) -> Text {
+    pub fn atomic_place(&mut self, op: Atomic, place: &Expr, t: Type) -> Text {
         let Type::Ptr { to, space } = t else {
             return place.text.clone();
         };
@@ -301,16 +298,19 @@ impl Emitter<'_> {
             Scalar::I32 => "atomic_int",
             Scalar::U32 => "atomic_uint",
             Scalar::F32 | Scalar::U64 if space == Space::Shared => {
-                self.unsupported(format_args!(
-                    "atomic instructions on {} in groupshared memory in metal",
-                    s.name()
-                ));
+                self.lacks_atomic(op, &text!("{} in 'groupshared' memory", s.name()));
                 "atomic_uint"
             }
-            Scalar::F32 => "atomic_float",
+            Scalar::F32 => {
+                let is_bits = matches!(op, Atomic::And | Atomic::Or | Atomic::Xor);
+                if is_bits || matches!(op, Atomic::Min | Atomic::Max) {
+                    self.lacks_atomic(op, s.name());
+                }
+                "atomic_float"
+            }
             Scalar::U64 => "atomic_ulong",
             _ => {
-                self.unsupported(format_args!("atomic instructions on {} in metal", s.name()));
+                self.lacks_atomic(op, s.name());
                 "atomic_uint"
             }
         };
@@ -355,7 +355,7 @@ impl Emitter<'_> {
         let names = atomic_name(op);
         match lang {
             Lang::Metal => {
-                let mut list = List::from([self.atomic_place(&args[0], types[0])]);
+                let mut list = List::from([self.atomic_place(op, &args[0], types[0])]);
                 list.extend(args.get(1).map(|v| v.text.clone()));
                 list.push(RELAXED.into());
                 let name = match op {
@@ -363,9 +363,11 @@ impl Emitter<'_> {
                     Atomic::Min if s == Scalar::U64 && !is_used => "min",
                     Atomic::Max if s == Scalar::U64 && !is_used => "max",
                     _ if s == Scalar::U64 => {
-                        self.unsupported(
-                            "atomic instructions on ulong other than min and max without the old value in metal",
-                        );
+                        let what = match op {
+                            Atomic::Min | Atomic::Max => "ulong that gives the old value",
+                            _ => "ulong",
+                        };
+                        self.lacks_atomic(op, what);
                         names[0]
                     }
                     _ => names[0],
@@ -377,7 +379,7 @@ impl Emitter<'_> {
             }
             Lang::Wgsl => {
                 if s.is_float() {
-                    self.unsupported("atomic instructions on floats in wgsl");
+                    self.lacks_atomic(op, s.name());
                 }
                 let mut list = List::from([self.address(&args[0])]);
                 list.extend(args.get(1).map(|v| v.arg(lang)));
@@ -572,10 +574,12 @@ impl Emitter<'_> {
             }
         }
         if lang == Lang::Metal && types.first().is_some_and(|t| is_long(*t)) {
-            self.unsupported(format_args!(
-                "the wave operation `{}` on integers of 64 bits in metal",
+            let message = text!(
+                "metal has no wave operation '{}' on integers of 64 bits",
                 w.name()
-            ));
+            );
+            let help = "use numbers of 32 bits, or give metal other code with '__target_switch'";
+            self.lacks(55204, message, help.into());
             return Expr::atom("0");
         }
         if let Some(partly) = partly {

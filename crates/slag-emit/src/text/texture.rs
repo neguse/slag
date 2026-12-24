@@ -93,7 +93,11 @@ impl Emitter<'_> {
                     TexShape::D3 => "3d",
                     TexShape::Cube => "cube",
                     TexShape::Buffer => {
-                        self.unsupported("typed buffers in wgsl");
+                        self.lacks(
+                            55200,
+                            "wgsl has no buffers of texels".into(),
+                            "use a 'StructuredBuffer', or read from a texture".into(),
+                        );
                         "1d"
                     }
                     TexShape::Subpass => {
@@ -1344,12 +1348,9 @@ impl Emitter<'_> {
         let lang = self.lang;
         let mut list = self.texel_place(t, &args[1], types[1], None);
         let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
-        if s == Scalar::F16 || lang == Lang::Metal && s.is_float() {
-            self.unsupported(format_args!(
-                "atomic instructions on textures of {} in {}",
-                s.name(),
-                lang.name()
-            ));
+        let is_missing = s == Scalar::F16 || lang == Lang::Metal && s.is_float();
+        if is_missing {
+            self.lacks_atomic(op, &text!("a texture of {}", s.name()));
         }
         match lang {
             Lang::Metal => {
@@ -1368,8 +1369,8 @@ impl Emitter<'_> {
                 };
                 // No version has these for samples, so asking for a newer one would mislead.
                 if t.multisample {
-                    self.check_sampled_atomic(t);
-                } else {
+                    self.check_sampled_atomic(t, op);
+                } else if !is_missing {
                     self.need_version((3, 1), "atomic instructions on textures");
                 }
                 if op != Atomic::Load {
@@ -1417,7 +1418,7 @@ impl Emitter<'_> {
                 Expr::call(f, &list)
             }
             _ => {
-                self.unsupported("atomic instructions on textures in wgsl");
+                self.lacks_atomic(op, "a texture");
                 args[2].clone()
             }
         }

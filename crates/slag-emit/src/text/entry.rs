@@ -320,7 +320,7 @@ impl Emitter<'_> {
             "main".into()
         } else if names::is_reserved(self.lang, own) {
             let new = self.namer.fresh(own);
-            self.diags.push(Diag::warning(
+            self.renamed.push(Diag::warning(
                 40100,
                 self.span,
                 text!(

@@ -111,8 +111,16 @@ pub fn emit(
     }
     let mut e = Emitter::new(module, platform, options, names, diags);
     e.module(entries);
+    let renamed = core::mem::take(&mut e.renamed);
     let text = e.finish();
-    (diags.errors() == before).then_some(text)
+    let is_written = diags.errors() == before;
+    // Nobody can meet the new name of a function that is not written.
+    if is_written {
+        for d in renamed {
+            diags.push(d);
+        }
+    }
+    is_written.then_some(text)
 }
 
 /// How deep types and regions may be nested. Each level takes some of the stack.
@@ -210,6 +218,8 @@ struct Emitter<'a> {
     waiting: List<TypeId>,
     /// What the rules of storage buffers make of a struct, where they agree with its layout.
     standard: Map<StructId, Option<(u32, u32)>>,
+    /// The warnings about entry points that got another name.
+    renamed: List<Diag>,
     /// Types that the language lacks and that have been reported.
     missing: Set<Scalar>,
     /// The struct that an entry point returns, with the stage whose attributes it carries.
@@ -287,6 +297,7 @@ impl<'a> Emitter<'a> {
             references: Map::new(),
             waiting: List::new(),
             standard: Map::new(),
+            renamed: List::new(),
             missing: Set::new(),
             returned: Map::new(),
             systems: Map::new(),
@@ -406,6 +417,14 @@ impl<'a> Emitter<'a> {
             "give {} other code with '__target_switch'",
             self.lang.name()
         );
+        self.lacks(55204, message, help);
+    }
+
+    /// Reports an atomic instruction that no version of the language has.
+    fn lacks_atomic(&mut self, op: Atomic, what: &str) {
+        let (name, lang) = (op.name(), self.lang.name());
+        let message = text!("{lang} has no atomic instruction '{name}' on {what}");
+        let help = text!("give {lang} other code with '__target_switch'");
         self.lacks(55204, message, help);
     }
 

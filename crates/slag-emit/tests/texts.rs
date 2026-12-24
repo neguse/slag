@@ -205,14 +205,14 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %2 = cast %1 : uint
          store @sink, %2",
         "metal wgsl",
-        "S0001 E55200",
+        "E55204 E55200",
     ),
     (
         "atomic instructions on groupshared floats",
         "shared @all: float in shared",
         "%0 = atomic.add @all, float(1) : float",
         "metal wgsl hlsl",
-        "S0001",
+        "E55204",
     ),
     (
         "atomic instructions that give an integer of 64 bits",
@@ -223,7 +223,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %3 = cast %2 : uint
          store @sink, %3",
         "metal wgsl",
-        "S0001 E55200",
+        "E55204 E55200",
     ),
     (
         "integers of 16 bits",

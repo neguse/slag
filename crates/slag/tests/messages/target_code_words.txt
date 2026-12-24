@@ -2,7 +2,7 @@ error[S0509]: the code of 'too_far' names argument 1, but there is only one argu
  --> target_code_words.slang:9:26
   |
 9 | float too_far(float x) { __intrinsic_asm "f($0, $1)"; }
-  |                          ^
+  |                          ^^^^^^^^^^^^^^^
   |
 help: the first argument is '$0'
 
@@ -10,7 +10,7 @@ error[S0509]: the code of 'no_type' names argument 3, but there is only one argu
   --> target_code_words.slang:10:26
    |
 10 | float no_type(float x) { __intrinsic_asm "f($T3)"; }
-   |                          ^
+   |                          ^^^^^^^^^^^^^^^
    |
 help: the first argument is '$0'
 
@@ -18,7 +18,7 @@ error[S0509]: the code of 'no_extra' names value 4 behind it, which is not there
   --> target_code_words.slang:11:27
    |
 11 | float no_extra(float x) { __intrinsic_asm "f($[4])"; }
-   |                           ^
+   |                           ^^^^^^^^^^^^^^^
    |
 help: write the values after the text, with commas between them: '$[0]' is the first
 
@@ -26,7 +26,7 @@ error[S0509]: '$Q' has no meaning in the code of 'unknown'
   --> target_code_words.slang:12:26
    |
 12 | float unknown(float x) { __intrinsic_asm "f($Q)"; }
-   |                          ^
+   |                          ^^^^^^^^^^^^^^^
    |
 help: write '$0' for the first argument, and '$T0' for its type
 
@@ -34,7 +34,7 @@ error[S0509]: '$' has no meaning in the code of 'at_the_end'
   --> target_code_words.slang:13:29
    |
 13 | float at_the_end(float x) { __intrinsic_asm "f($0) $"; }
-   |                             ^
+   |                             ^^^^^^^^^^^^^^^
    |
 help: write '$0' for the first argument, and '$T0' for its type
 
@@ -42,7 +42,7 @@ error[S0509]: '$G0' has no meaning in the code of 'only_upstream'
   --> target_code_words.slang:14:32
    |
 14 | float only_upstream(float x) { __intrinsic_asm "f($G0)"; }
-   |                                ^
+   |                                ^^^^^^^^^^^^^^^
    |
 help: write '$0' for the first argument, and '$T0' for its type
 
@@ -50,7 +50,7 @@ error[S0509]: the code of 'no_texture' is about a texture, but the first argumen
   --> target_code_words.slang:15:29
    |
 15 | float no_texture(float x) { __intrinsic_asm "f($p)"; }
-   |                             ^
+   |                             ^^^^^^^^^^^^^^^
    |
 help: make the texture the first parameter
 
@@ -58,7 +58,7 @@ error[S0509]: the code of 'no_data' names argument 0, which has a type without d
   --> target_code_words.slang:16:28
    |
 16 | float no_data(Nothing n) { __intrinsic_asm "f($0)"; }
-   |                            ^
+   |                            ^^^^^^^^^^^^^^^
    |
 help: remove it from the text, or give its type a field
 
@@ -66,7 +66,7 @@ error[S0509]: the code of 'no_member' names argument 0, but there are no argumen
   --> target_code_words.slang:17:21
    |
 17 | float no_member() { __intrinsic_asm ".member"; }
-   |                     ^
+   |                     ^^^^^^^^^^^^^^^
    |
 help: give it a parameter
 

@@ -1261,7 +1261,7 @@ fn a_target_refuses_code_of_the_library_where_the_program_calls_it() {
 }";
     let request = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Metal]);
     let a = session(&[("m.slang", source)]).compile(&request);
-    let refused = a.messages.iter().find(|m| m.code.as_str() == "S0001");
+    let refused = a.messages.iter().find(|m| m.code.as_str() == "E55204");
     assert_eq!(refused.map(|m| m.place.line), Some(5), "{}", pages(&a));
 }
 
@@ -2172,7 +2172,7 @@ fn samples_that_a_target_cannot_write_are_refused() {
     };
     // Metal has no way to name the sample, so its code would write to all of them.
     assert_eq!(refused("write"), [("E41404".to_string(), vec![1], 2)]);
-    let at = |target| ("S0001".to_string(), vec![target], 3);
+    let at = |target| ("E55204".to_string(), vec![target], 3);
     assert_eq!(refused("add"), [at(1), at(2)]);
 }
 

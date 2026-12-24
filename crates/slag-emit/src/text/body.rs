@@ -76,7 +76,7 @@ impl<'a> Emitter<'a> {
         let body = self.body();
         let inst = &body.insts[i];
         if !inst.loc.is_none() {
-            self.span = Span::at(inst.loc, 0);
+            self.span = Span::at(inst.loc, 1);
         }
         self.place = Some(inst.loc);
         match inst.op {

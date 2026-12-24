@@ -1,7 +1,8 @@
-error[S0001]: slag does not support atomic instructions on half in hlsl yet
+error[E55204]: hlsl has no atomic instruction 'compare_exchange' on half
   --> atomics_hlsl.slang:10:30
    |
 10 |     __atomic_compare_exchange(halves[id], 1.0h, 2.0h);
    |                              ^
    |
+help: give hlsl other code with '__target_switch'
 
