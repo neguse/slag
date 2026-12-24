@@ -304,6 +304,19 @@ impl World {
         r
     }
 
+    /// Whether the program gives a derivative of a function, and whether everything about the function promises to look only at the arguments.
+    pub fn sources_of_derivative(&mut self, f: Sym) -> Res<(bool, bool)> {
+        let mut is_pure = self.has_attr(f, self.attrs.read_none);
+        let mut is_given = false;
+        for kind in [Custom::Forward, Custom::Backward, Custom::Apply] {
+            if let Some(by) = self.any_custom(kind, f)? {
+                is_given = true;
+                is_pure &= self.has_attr(by, self.attrs.read_none);
+            }
+        }
+        Ok((is_given, is_pure))
+    }
+
     /// Whether the program gives something of this kind for a function, at least for some generic arguments.
     pub(crate) fn has_custom(&mut self, kind: Custom, f: Sym) -> Res<bool> {
         Ok(self.any_custom(kind, f)?.is_some())

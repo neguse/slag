@@ -723,7 +723,8 @@ impl World {
             true => self.type_of(owner)?,
             false => self.self_ref(owner)?,
         };
-        let Some((_, around)) = self.differential(cx, ty)? else {
+        // What refers to memory can say it too: its derivative refers to other memory.
+        let Some(around) = self.role(cx, ty, false)?.differential() else {
             let name = self.show_there(cx, ty);
             self.diags.push(
                 Diag::error(
@@ -736,7 +737,7 @@ impl World {
             return Ok(());
         };
         let t = self.type_of(f)?;
-        let Some((_, wanted)) = self.differential(cx, t)? else {
+        let Some(wanted) = self.role(cx, t, false)?.differential() else {
             if !self.terms.has_error(t) {
                 let t = self.show_there(cx, t);
                 self.diags.push(

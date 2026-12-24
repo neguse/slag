@@ -21,6 +21,8 @@ struct Callee {
     params: List<(Pass, bool)>,
     /// The program says that no derivative is wanted, or no argument could have one.
     is_exempt: bool,
+    /// Its derivative can come from somewhere else than the arguments, such as a buffer.
+    has_source: bool,
     /// It gives an address together with the address of derivatives, which has no way back.
     gives_pointer: bool,
     is_library: bool,
@@ -284,6 +286,7 @@ impl Flow<'_> {
                         level: Level::None,
                         params,
                         is_exempt,
+                        has_source: !is_exempt,
                         gives_pointer: false,
                         is_library: false,
                         is_given: false,
@@ -315,12 +318,17 @@ impl Flow<'_> {
                 Some(op) if is_library && is_plain(op) => Level::Both,
                 _ => self.w.level(sym)?,
             };
+            let has_source = !is_library && {
+                let (is_given, is_pure) = self.w.sources_of_derivative(sym)?;
+                !is_pure && (!is_exempt || is_given && !params.iter().any(|p| p.1))
+            };
             self.calls.insert(
                 id,
                 Callee {
                     level,
                     params,
                     is_exempt: is_exempt || i.flags & flags::NO_DIFF != 0,
+                    has_source,
                     gives_pointer,
                     is_library,
                     is_given: self.w.comes_with_compiler(sym),
@@ -956,10 +964,9 @@ impl Flow<'_> {
                 _ => {
                     let mut carries = args.iter().any(|&a| self.is_on(a));
                     if let Some(c) = self.calls.get(&id) {
-                        // A derivative that the program gives can come from somewhere else than the arguments.
                         carries = !c.detaches
                             && c.level >= self.level
-                            && (!c.is_library && !c.is_exempt
+                            && (c.has_source
                                 || args
                                     .iter()
                                     .zip(&c.params)

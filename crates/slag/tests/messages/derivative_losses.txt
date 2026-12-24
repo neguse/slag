@@ -86,26 +86,34 @@ error[E41022]: the derivative gets lost here, because a lambda has no reverse de
    |
 help: write 'no_diff' in front of the call if no derivative is wanted, or call a function with '[Differentiable]' instead
 
-error[E41022]: the derivative gets lost here, because 'plain' has no reverse derivative
-  --> derivative_losses.slang:44:24
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivative_losses.slang:44:92
    |
-44 |     expand sum += plain((each parts).get());
+44 | [Differentiable] void loses_what_a_buffer_gives(uint i, no_diff out Plain p) { p = {}; p.v = from_buffer(i); }
+   |                                                                                            ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41022]: the derivative gets lost here, because 'plain' has no reverse derivative
+  --> derivative_losses.slang:52:24
+   |
+52 |     expand sum += plain((each parts).get());
    |                        ^
    |
 help: write 'no_diff' in front of the call if no derivative is wanted, or mark 'plain' with '[Differentiable]'
 
 error[E41025]: the derivative of what 'add' changes gets lost when it is called through 'ICounter', which has none for it
-  --> derivative_losses.slang:58:39
+  --> derivative_losses.slang:66:39
    |
-58 |     [Differentiable] [mutating] float add(float x) { sum += x; return sum; }
+66 |     [Differentiable] [mutating] float add(float x) { sum += x; return sum; }
    |                                       ^^^
    |
 help: let 'ICounter' ask for 'IDifferentiable' for the type that is changed, or leave it out there
 
 error[E41025]: the derivative of what 'start' changes gets lost when it is called through 'ICounter', which has none for it
-  --> derivative_losses.slang:59:34
+  --> derivative_losses.slang:67:34
    |
-59 |     [Differentiable] static void start(out Counter c, float x) { c.sum = x; }
+67 |     [Differentiable] static void start(out Counter c, float x) { c.sum = x; }
    |                                  ^^^^^
    |
 help: let 'ICounter' ask for 'IDifferentiable' for the type that is changed, or leave it out there

@@ -36,6 +36,14 @@ struct Ray : IDifferentiable { float2 at; float length; }
     return twice(x);
 }
 
+// A derivative that the program gives can come from a buffer, unless the functions promise to look only at their arguments.
+void add_to_buffer(uint i, float d) { buffer[i] += d; }
+[BackwardDerivative(add_to_buffer)] float from_buffer(uint i) { return buffer[i]; }
+[__readNone] void double_back(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, 2 * d); }
+[__readNone] [BackwardDerivative(double_back)] float double_pure(float x) { return 2 * x; }
+[Differentiable] void loses_what_a_buffer_gives(uint i, no_diff out Plain p) { p = {}; p.v = from_buffer(i); }
+[Differentiable] void has_nothing_to_lose(no_diff float x, no_diff out Plain p) { p = {}; p.v = double_pure(x); }
+
 // What is repeated for a pack.
 interface IPart : IDifferentiable { [Differentiable] float get(); }
 [Differentiable] float by_pack<each T : IPart>(expand each T parts)

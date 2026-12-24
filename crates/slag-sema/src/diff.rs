@@ -56,6 +56,17 @@ pub enum Role {
     Pointer { proof: TermId, differential: TermId },
 }
 
+impl Role {
+    pub fn differential(self) -> Option<TermId> {
+        match self {
+            Role::Plain => None,
+            Role::Value { differential, .. } | Role::Pointer { differential, .. } => {
+                Some(differential)
+            }
+        }
+    }
+}
+
 /// Whether the type of a declaration is written with `no_diff`.
 pub(crate) fn is_no_diff(ast: &Ast, ty: Option<ExprId>) -> bool {
     let Some(Expr::ModType { mods, .. }) = ty.map(|e| ast.exprs[e]) else {

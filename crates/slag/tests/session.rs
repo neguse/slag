@@ -96,6 +96,21 @@ fn a_backslash_leads_into_a_folder_on_every_system() {
 }
 
 #[test]
+fn backslashes_in_paths_separate_folders_everywhere() {
+    let main = r#"
+        import "lib\round.slang";
+        #include "..\inc\x.h"
+        void main() { printf("%d %d\n", area(2), X); }"#;
+    let s = [
+        ("src/main.slang", main),
+        ("src/lib/round.slang", ROUND),
+        ("inc/x.h", "#define X 7\n"),
+    ];
+    let a = session(&s).compile(&request_to_run("src/main.slang"));
+    assert_eq!(run(&a), "12 7\n");
+}
+
+#[test]
 fn a_file_that_does_not_exist_is_a_mistake() {
     let mut s = session(&[("m.slang", "import nothing;\nvoid main() {}")]);
     let mut request = request_to_run("m.slang");
