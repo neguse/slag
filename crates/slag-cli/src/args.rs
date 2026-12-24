@@ -4,7 +4,7 @@ use crate::extras::{Ask, Extras};
 use crate::foreign;
 use crate::names::{Sort, numbers};
 use crate::options::{self, Use};
-use crate::target::{TargetArgs, form_of};
+use crate::target::TargetArgs;
 use slag::base::{List, Text};
 use slag::ir::{Denormal, Major, Stage};
 use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target};
@@ -546,9 +546,15 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     if out.targets.is_empty() {
         // The names of the files say what they are.
         for path in common.outputs.clone() {
-            let ending = path.rsplit('.').next().unwrap_or("");
-            let name = form_of(ending).map_or(ending, |_| ending);
-            let mut t = common.with_name(name)?;
+            let file = path.rsplit('/').next().unwrap_or("");
+            let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
+            let mut t = common.with_name(ending).map_err(|bad| match bad {
+                Bad::Wrong(..) => {
+                    let what = "does not say what to write; add '-target <target>'";
+                    Bad::Wrong(60, format!("the output path '{path}' {what}"))
+                }
+                other => other,
+            })?;
             t.outputs = vec![path];
             out.targets.push(t);
         }

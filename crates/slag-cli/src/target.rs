@@ -303,7 +303,7 @@ impl TargetArgs {
                 let what = "'-separate-debug-info-output' does nothing without '-separate-debug-info'; add it";
                 Err(Bad::Wrong(110, what.into()))
             }
-            (None, true) if self.outputs.is_empty() => {
+            (None, true) if self.outputs.iter().all(|o| o == "-") => {
                 let what = "'-separate-debug-info' needs a file to write to; add '-o <path>' or '-separate-debug-info-output <path>'";
                 Err(Bad::Wrong(109, what.into()))
             }

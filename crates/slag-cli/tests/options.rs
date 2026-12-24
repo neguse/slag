@@ -90,17 +90,39 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
         ("-o a.slang-module", "S0001"),
         ("b.slang-module", "S0001"),
         ("-separate-debug-info-output a.dbg.spv", "E00110"),
+        ("-target spirv -separate-debug-info", "E00109"),
+        ("-target spirv -separate-debug-info -o -", "E00109"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
         assert!(done.err.contains(number), "{line}: {}", done.err);
         let code = match number {
             "S0001" => 77,
             // This is only wrong once the files are written.
-            "E00110" => 2,
+            "E00109" | "E00110" => 2,
             _ => 1,
         };
         assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
     }
+}
+
+#[test]
+fn the_name_of_the_output_says_what_to_write() {
+    let dir = folder("inferred", &[("a.slang", SHADER)]);
+    for (path, number) in [
+        ("a.xyz", "E00060"),
+        ("spirv", "E00060"),
+        ("v1.2/hlsl", "E00060"),
+        ("a.cpp", "S0001"),
+    ] {
+        let done = run(
+            &dir,
+            &format!("a.slang -entry main -stage compute -o {path}"),
+        );
+        assert!(done.err.contains(number), "{path}: {}", done.err);
+    }
+    let done = run(&dir, "a.slang -entry main -stage compute -o ./b.hlsl");
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(std::fs::read_to_string(dir.join("b.hlsl")).is_ok());
 }
 
 /// Something in the form that the help gives for the value of an option.
