@@ -2,6 +2,7 @@
 //!
 //! A library has no registers in its handles: each resource is a variable of the module, and code loads it from there.
 
+use super::algebra::Matrices;
 use super::emit::Emitter;
 use super::flags::{compares, feature_bits, flag};
 use super::ir::{
@@ -42,6 +43,7 @@ pub struct Made {
     /// The description for tools.
     told: Option<MdId>,
     pub about: About,
+    pub matrices: Matrices,
 }
 
 /// What the runtime wants to know about a function before it has the state of a pipeline.
@@ -117,6 +119,7 @@ impl Emitter<'_> {
                 lanes: self.entry.setup.lanes as u8,
                 passed: self.rays.received,
             },
+            matrices: self.matrices_in([&code].into_iter()),
             code,
         })
     }

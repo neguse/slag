@@ -171,7 +171,9 @@ impl Emitter<'_> {
             | ll::Op::Cmp(_)
             | ll::Op::Select
             | ll::Op::Gep
-            | ll::Op::ExtractValue(_) => true,
+            | ll::Op::ExtractValue(_)
+            | ll::Op::ExtractElement
+            | ll::Op::InsertElement => true,
             ll::Op::Call(f) => self.repeatable.contains(&f),
             _ => false,
         }

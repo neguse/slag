@@ -37,6 +37,7 @@ enum CoopVecComponentType
 // Whether there is an instruction for such a matrix. The answer is a constant, so only one side of a branch on it becomes part of the program.
 [__magic("coop_products read_only")] internal bool __hasProducts();
 [__magic("coop_products writable")] internal bool __hasWritableProducts();
+[__magic("coop_products any_width")] internal bool __hasProductsOfAnyWidth();
 [__magic("coop_products training")] internal bool __hasTraining();
 [__magic("coop_products ordered")] internal bool __hasOrderedTraining();
 
@@ -274,10 +275,11 @@ internal void __outerProductByLoops<T : NUMBER, let M : int, let N : int>(
 #define MULTIPLIED_AND_ADDED(MATRIX, BIAS) __coopMul<T, M>(GIVEN_INPUT, MATRIX, matrixInterpretation, k GIVEN_FORM, BIAS, biasInterpretation)
 #define BY_LOOPS __productByLoops<T, M>(GIVEN_INPUT, matrix, matrixOffset, matrixInterpretation, k GIVEN_FORM)
 
+#define FITS ((k >= 4 && k <= 128) || __hasProductsOfAnyWidth())
 #define PRODUCTS_IN_RAW(BUFFER, HAS) \
     PRODUCTS(WITH_RAW, , , BUFFER matrix COMMA int32_t matrixOffset, matrix COMMA matrixOffset, BUFFER bias COMMA int32_t biasOffset, bias COMMA biasOffset, \
-        if (HAS()) return MULTIPLIED(matrix COMMA matrixOffset); else return BY_LOOPS;, \
-        if (HAS()) return MULTIPLIED_AND_ADDED(matrix COMMA matrixOffset, bias COMMA biasOffset); \
+        if (HAS() && FITS) return MULTIPLIED(matrix COMMA matrixOffset); else return BY_LOOPS;, \
+        if (HAS() && FITS) return MULTIPLIED_AND_ADDED(matrix COMMA matrixOffset, bias COMMA biasOffset); \
         else return __withBias<T COMMA M>(BY_LOOPS COMMA bias COMMA biasOffset COMMA biasInterpretation);)
 #define PRODUCTS_IN_LISTS(BUFFER) \
     PRODUCTS(WITH_LISTS, COMMA A, COMMA B, BUFFER<A> matrix COMMA int32_t matrixOffset, matrix COMMA matrixOffset, BUFFER<B> bias COMMA int32_t biasOffset, bias COMMA biasOffset, \

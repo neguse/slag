@@ -1,13 +1,15 @@
 //! The parts of the container that tell the runtime about the program without a look at its code.
 
+use super::algebra::run;
 use super::depend::{Dependencies, Reach};
 use super::emit::Emitter;
+use super::ir::FnId;
 use super::resource::{Class, Detail, Record};
 use super::signature::{Element, Side, Signature, meaning};
 use slag_base::{List, Text, list};
 use slag_ir::{Domain, Scalar, Stage};
 
-fn word(out: &mut List<u8>, n: u32) {
+pub fn word(out: &mut List<u8>, n: u32) {
     out.extend_from_slice(&n.to_le_bytes());
 }
 
@@ -197,7 +199,13 @@ impl Reach {
 
 impl Emitter<'_> {
     /// The part from which the runtime makes the state of a pipeline.
-    pub fn validation_part(&self, d: &Dependencies, uses_view: bool) -> List<u8> {
+    pub fn validation_part(
+        &self,
+        functions: &[FnId],
+        d: &Dependencies,
+        uses_view: bool,
+    ) -> List<u8> {
+        /// Bytes that say something about the whole program. Shader model 6.10 has two more numbers.
         const INFO: u32 = 52;
         const RESOURCE: u32 = 24;
         const ELEMENT: u32 = 16;
@@ -214,8 +222,12 @@ impl Emitter<'_> {
         texts.push(0);
         align(&mut texts);
 
+        let matrices = self.matrices_in(functions.iter().map(|&f| &self.out.funcs[f]));
+        let matrices = matrices.part(&mut indices);
+
         let mut out = list![];
-        word(&mut out, INFO);
+        let counts_shared = self.minor >= 10;
+        word(&mut out, INFO + 8 * counts_shared as u32);
         // What only one kind of shader has.
         let mut own = [0u8; 16];
         let has_position = self.outputs.has(&[meaning::POSITION]) as u8;
@@ -281,6 +293,13 @@ impl Emitter<'_> {
             word(&mut out, n);
         }
         word(&mut out, entry_name);
+        if counts_shared {
+            word(
+                &mut out,
+                self.shared_bytes(self.out.vars.iter().map(|v| v.1)),
+            );
+            word(&mut out, !matrices.is_empty() as u32);
+        }
 
         let bound = self.bound.declared().count() as u32;
         word(&mut out, bound);
@@ -328,6 +347,7 @@ impl Emitter<'_> {
             };
             p.write_inputs(rows, &mut out);
         }
+        out.extend_from_slice(&matrices);
         out
     }
 }
@@ -345,12 +365,7 @@ fn describe(e: &Element, texts: &mut List<u8>, indices: &mut List<u32>, out: &mu
     word(out, name);
     // The numbers of the rows stand one after the other, and elements with the same ones share them.
     let own: List<u32> = (0..e.rows).map(|k| e.index.wrapping_add(k)).collect();
-    let known = indices.windows(own.len()).position(|w| w == &own[..]);
-    let index = known.unwrap_or_else(|| {
-        indices.extend_from_slice(&own);
-        indices.len() - own.len()
-    });
-    word(out, index as u32);
+    word(out, run(indices, &own));
     let (row, place) = match e.row {
         Some(r) => (r as u8, 0x40 | e.col << 4),
         None => (0, 0),

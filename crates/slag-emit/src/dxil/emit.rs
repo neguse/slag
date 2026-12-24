@@ -6,6 +6,7 @@
 use super::build::{Build, Common};
 use super::io::Spot;
 use super::ir::{self as ll, FnId, TyId, Value};
+use super::linalg::Shape;
 use super::memory::{Object, Place};
 use super::mesh::Mesh;
 use super::module::Finished;
@@ -22,7 +23,7 @@ use slag_ir::*;
 /// The most scalars that one value may have.
 pub const MAX_LEAVES: u64 = 1 << 14;
 /// The newest shader model that is known here.
-pub const NEWEST: u8 = 9;
+pub const NEWEST: u8 = 10;
 
 /// What the host asks for besides the platform.
 #[derive(Clone, Copy, Default)]
@@ -63,6 +64,8 @@ pub struct Emitter<'a> {
     pub t: Common,
     /// The functions of `dx.op`, by their class and the type that they work on.
     pub ops: Map<(&'static str, TyId), FnId>,
+    /// What the types of matrices stand for.
+    pub matrices: Map<TyId, Shape>,
     /// Those that give the same value wherever they are called.
     pub repeatable: Set<FnId>,
     pub entry: &'a EntryPoint,
@@ -280,6 +283,7 @@ impl<'a> Emitter<'a> {
             out,
             t,
             ops: Map::new(),
+            matrices: Map::new(),
             repeatable: Set::new(),
             entry,
             func,
@@ -324,6 +328,7 @@ impl<'a> Emitter<'a> {
         let mut e = Emitter::new(m, (entry, func), models, options, names, self.diags);
         e.build = Build::new(new_function(&mut self.out, names.get(entry.name)));
         (e.out, e.t, e.ops, e.repeatable) = (self.out, self.t, self.ops, self.repeatable);
+        e.matrices = self.matrices;
         (e.objects, e.globals, e.tables) = shared;
         (e.bound, e.told) = (self.bound, self.told);
         (e.native_16, e.reported) = (self.native_16, self.reported);

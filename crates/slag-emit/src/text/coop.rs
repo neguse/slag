@@ -200,9 +200,12 @@ impl Emitter<'_> {
             given.push(text!("{}", is_unsigned(vector_of(types[mul::INPUT]).0)));
             given.push(text!("{}", is_unsigned(result)));
         }
-        for k in [mul::MATRIX, mul::MATRIX + 1, mul::STRIDE] {
-            given.push(texts[k].clone());
-        }
+        given.extend([texts[mul::MATRIX].clone(), texts[mul::MATRIX + 1].clone()]);
+        // Where the driver arranges the numbers, a stride means nothing, and the header wants to see none.
+        given.push(match order {
+            MatrixOrder::Inference | MatrixOrder::Training if is_header => "0U".into(),
+            _ => texts[mul::STRIDE].clone(),
+        });
         if bias {
             of.push(self.component(fixed[mul::BIAS_KIND], is_header));
             given.extend([texts[mul::BIAS].clone(), texts[mul::BIAS + 1].clone()]);

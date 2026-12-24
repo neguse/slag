@@ -496,6 +496,7 @@ fn cooperative_vectors() {
     check("coop_vectors_at", &entry);
     check("coop_products", &entry);
     check("coop_products_at", &entry);
+    check("coop_products_dxil", &entry);
     check("coop_gradients", &entry);
 }
 

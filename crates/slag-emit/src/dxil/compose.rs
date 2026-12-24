@@ -76,6 +76,7 @@ impl Emitter<'_> {
             | Op::TexSamplePosition
             | Op::TexAtomic => self.texture_op(i, args),
             Op::Attribute => self.attribute(i, args),
+            Op::CoopMul | Op::CoopOuter | Op::CoopSum => self.linear_algebra(i, args),
             Op::EmitVertex | Op::EndStrip => self.stream_op(i, args),
             Op::Resident => {
                 // `status_of` has explained the status already.
@@ -224,9 +225,6 @@ impl Emitter<'_> {
             | Op::DebugBreak
             | Op::CoopLoad
             | Op::CoopStore
-            | Op::CoopMul
-            | Op::CoopOuter
-            | Op::CoopSum
             | Op::Asm
             | Op::Native
             | Op::NativeRead

@@ -2,6 +2,7 @@
 //!
 //! DXIL is LLVM 3.7 bitcode in a container. Everything here is written for the part of LLVM that DXIL allows.
 
+mod algebra;
 mod arith;
 mod bits;
 mod buffer;
@@ -20,6 +21,7 @@ mod io;
 pub mod ir;
 mod library;
 mod limits;
+mod linalg;
 mod memory;
 mod mesh;
 mod module;

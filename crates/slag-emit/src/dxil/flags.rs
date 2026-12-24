@@ -56,6 +56,7 @@ flags! {
     WRITABLE_MULTISAMPLED = 35 0x4000_0000,
     COMPARE_GRADIENT = 37 0x8000_0000,
     COMMAND_INFO = 38 0x1_0000_0000,
+    LINEAR_ALGEBRA = 41 0x2_0000_0000,
 }
 
 const NATIVE_LOW_PRECISION: u64 = 0x4_0000;
@@ -249,6 +250,10 @@ impl Emitter<'_> {
         let clamps = || args.last().is_some_and(|&v| !self.is_absent(v));
         match op {
             110..=123 | 135 | 136 | 165..=167 | 222 => *flags |= flag::WAVE,
+            op::LIN_ALG_MATRIX_MULTIPLY_ACCUMULATE
+                ..=op::LIN_ALG_VECTOR_ACCUMULATE_TO_DESCRIPTOR => {
+                *flags |= flag::LINEAR_ALGEBRA;
+            }
             op::CHECK_ACCESS_FULLY_MAPPED => *flags |= flag::TILED,
             op::INNER_COVERAGE => *flags |= flag::INNER_COVERAGE,
             op::VIEW_ID => *flags |= flag::VIEW_ID,

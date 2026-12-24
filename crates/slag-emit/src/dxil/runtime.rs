@@ -2,6 +2,7 @@
 //!
 //! It has tables of records, and what records refer to by a place: texts and lists of numbers.
 
+use super::algebra::{Matrices, place};
 use super::emit::Emitter;
 use super::library::Made;
 use super::resource::Class;
@@ -17,6 +18,11 @@ const TEXTS: u32 = 1;
 const LISTS: u32 = 2;
 const RESOURCES: u32 = 3;
 const FUNCTIONS: u32 = 4;
+/// What a function does with matrices: pairs of the number of a table and a list of its rows.
+const PROPERTIES: u32 = 22;
+const EXTENTS: u32 = 23;
+/// The first of the tables that [`Matrices::tables`] gives, which have the numbers from here on.
+const MATRICES: u32 = 24;
 
 struct Texts {
     bytes: List<u8>,
@@ -54,6 +60,44 @@ impl Lists {
         self.words.extend_from_slice(&list);
         self.known.insert(list, at);
         at
+    }
+}
+
+/// The tables about matrices. All functions use the same rows.
+#[derive(Default)]
+struct Algebra {
+    properties: List<List<u32>>,
+    extents: List<List<u32>>,
+    tables: [List<List<u32>>; 6],
+}
+
+impl Algebra {
+    /// The place of the list of what a function does with matrices.
+    fn add(&mut self, m: &Matrices, lists: &mut Lists) -> u32 {
+        let mut own = List::new();
+        for (n, rows) in m.tables().into_iter().enumerate() {
+            if rows.is_empty() {
+                continue;
+            }
+            let mut places = List::new();
+            for r in rows {
+                let mut words = List::new();
+                if let Some(extents) = r.extents {
+                    let extents = extents
+                        .iter()
+                        .map(|e| place(&mut self.extents, e[..].into()));
+                    words.push(lists.add(extents.collect()));
+                }
+                words.push(u32::from_le_bytes(r.kinds));
+                places.push(place(&mut self.tables[n], words));
+            }
+            let property = list![n as u32 + 1, lists.add(places)];
+            own.push(place(&mut self.properties, property));
+        }
+        match own.is_empty() {
+            true => NONE,
+            false => lists.add(own),
+        }
     }
 }
 
@@ -118,6 +162,7 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
     }
     let mut lists = Lists::default();
     let mut rows = List::new();
+    let mut algebra = Algebra::default();
     for made in functions {
         let about = &made.about;
         let name = texts.add(&about.name);
@@ -127,7 +172,8 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             true => NONE,
             false => lists.add(places),
         };
-        rows.push(list![
+        let properties = algebra.add(&made.matrices, &mut lists);
+        let mut row = list![
             name,
             // The name before the types of the parameters were added to it, which are not in these names.
             name,
@@ -144,15 +190,23 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             // The fewest and the most lanes of a wave.
             about.lanes as u32 | (about.lanes as u32) << 8,
             NONE,
-        ]);
+        ];
+        if e.minor >= 10 {
+            row.push(properties);
+        }
+        rows.push(row);
     }
     let parts = [
         (TEXTS, texts.bytes),
         (RESOURCES, table(&resources)),
         (FUNCTIONS, table(&rows)),
         (LISTS, bytes(&lists.words)),
+        (PROPERTIES, table(&algebra.properties)),
+        (EXTENTS, table(&algebra.extents)),
     ];
-    let parts: List<(u32, List<u8>)> = parts.into_iter().filter(|p| !p.1.is_empty()).collect();
+    let matrices = (MATRICES..).zip(algebra.tables.iter().map(|t| table(t)));
+    let parts = parts.into_iter().chain(matrices);
+    let parts: List<(u32, List<u8>)> = parts.filter(|p| !p.1.is_empty()).collect();
     let mut out = bytes(&[VERSION, parts.len() as u32]);
     let mut at = out.len() + parts.len() * 4;
     for (_, content) in &parts {

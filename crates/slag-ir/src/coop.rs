@@ -74,6 +74,8 @@ names! {
         ReadOnly "read_only",
         /// It is multiplied and lies in a buffer that the shader can write.
         Writable "writable",
+        /// It is multiplied and has fewer than 4 or more than 128 columns.
+        AnyWidth "any_width",
         /// An outer product is added to it, and its numbers are in the order [`MatrixOrder::Training`].
         Training "training",
         /// The same with another order.

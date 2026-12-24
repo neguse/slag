@@ -1233,8 +1233,13 @@ impl<P: Expanded> Verifier<'_, P> {
             _ => args.len() == 1,
         }
     }
+    /// Where a target has no cooperative vectors but operations on them, arrays hold their numbers.
     fn is_coop_vec(&self, t: TypeId) -> bool {
-        matches!(self.m.ty(t), Type::CoopVec { .. })
+        match self.m.ty(t) {
+            Type::CoopVec { .. } => true,
+            Type::Array { elem, .. } => matches!(self.m.ty(elem), Type::Scalar(_)),
+            _ => false,
+        }
     }
     /// Whether cooperative vectors can be in the memory that a value names.
     fn is_place(&self, t: TypeId, written: bool) -> bool {

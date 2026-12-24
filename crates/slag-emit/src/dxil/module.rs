@@ -69,8 +69,11 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
     e.out.add_named("dx.entryPoints", entry);
     if e.options.lines.is_some() {
         let program = e.program();
-        let programs: List<(MdId, FnId)> =
-            told.into_iter().chain([program]).zip(functions).collect();
+        let programs: List<(MdId, FnId)> = told
+            .into_iter()
+            .chain([program])
+            .zip(functions.iter().copied())
+            .collect();
         e.finish_debug(&programs);
     }
 
@@ -85,7 +88,7 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
         let is_output = matches!(e.stage(), Stage::Hull | Stage::Mesh);
         parts.push((*b"PSG1", parts::signature(&e.patch, is_output, domain)));
     }
-    parts.push((*b"PSV0", e.validation_part(&depends, uses_view)));
+    parts.push((*b"PSV0", e.validation_part(&functions, &depends, uses_view)));
     parts.extend([hash, code]);
     Some(Finished {
         module: e.out,

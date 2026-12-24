@@ -193,6 +193,20 @@ impl Emitter<'_> {
         }
         (0..n).map(|k| self.extract(row, k)).collect()
     }
+    /// Reads any count of numbers from a raw buffer.
+    pub fn load_run(&mut self, buffer: &Handle, at: Val, s: Scalar, count: u32) -> List<Value> {
+        let start = self.byte_offset(at);
+        let mut out = List::new();
+        for first in (0..count).step_by(4) {
+            let at = Offset {
+                terms: start.terms.clone(),
+                add: start.add.wrapping_add(first * (s.bits() / 8)),
+            };
+            let n = (count - first).min(4);
+            out.append(&mut self.load_numbers(buffer, None, &at, s, n, None));
+        }
+        out
+    }
     /// Reads integers of 32 bits, of which one instruction gives four.
     fn load_words(
         &mut self,

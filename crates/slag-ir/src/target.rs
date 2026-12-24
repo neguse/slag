@@ -198,10 +198,15 @@ impl Platform {
     pub fn has_coop_products(&self, matrix: MatrixPlace) -> bool {
         match self.lang {
             Lang::Spirv | Lang::Interp => true,
+            // Without a choice of the host, a program gets the lowest shader model that is enough, and loops need no special one.
+            Lang::Dxil if self.version < (6, 10) => false,
+            Lang::Dxil => matches!(matrix, MatrixPlace::ReadOnly | MatrixPlace::Training),
             Lang::Hlsl => match matrix {
                 MatrixPlace::ReadOnly => self.allows((6, 9)),
                 // Shader model 6.10 took these away again.
-                MatrixPlace::Writable => self.allows((6, 9)) && self.version < (6, 10),
+                MatrixPlace::Writable | MatrixPlace::AnyWidth => {
+                    self.allows((6, 9)) && self.version < (6, 10)
+                }
                 MatrixPlace::Training => self.allows((6, 9)),
                 MatrixPlace::Ordered => false,
             },
