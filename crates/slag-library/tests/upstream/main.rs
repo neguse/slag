@@ -202,7 +202,14 @@ fn every_difference_in_a_module_has_a_reason() {
             Some((folder, file)) if folder.split('/').any(|f| f == file) => folder,
             _ => &path,
         };
-        let (name, parts) = (format!("slang/{name}"), format!("slang/{name}/__"));
+        // The folder for experiments stands beside the one that has all others.
+        let around = if name.starts_with("experimental/") {
+            ""
+        } else {
+            "slang/"
+        };
+        let name = format!("{around}{name}");
+        let parts = format!("{name}/__");
         let is_ours = |n: &str| n == name || n.starts_with(&parts);
         let ours: Vec<_> = slag_library::MODULES
             .iter()

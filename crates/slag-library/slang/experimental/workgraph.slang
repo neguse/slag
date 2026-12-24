@@ -17,72 +17,72 @@ __attributeTarget(ParamDecl) attribute_syntax [AllowSparseNodes] : AllowSparseNo
 
 #define INPUT(NAME) \
     [__magic("node " #NAME)] [require(hlsl)] \
-    struct NAME<T> \
+    public struct NAME<T> \
     { \
-        [__op("node_record")] Ref<T, Access.Read> Get(); \
+        [__op("node_record")] public Ref<T, Access.Read> Get(); \
     }
 
 INPUT(DispatchNodeInputRecord)
 INPUT(ThreadNodeInputRecord)
 
 [__magic("node GroupNodeInputRecords")] [require(hlsl)]
-struct GroupNodeInputRecords<T>
+public struct GroupNodeInputRecords<T>
 {
-    [__op("node_count")] uint Count();
-    [__op("node_record")] Ref<T, Access.Read> Get(uint index = 0);
-    __subscript(uint index) -> T { [__op("node_record")] get; }
+    [__op("node_count")] public uint Count();
+    [__op("node_record")] public Ref<T, Access.Read> Get(uint index = 0);
+    public __subscript(uint index) -> T { [__op("node_record")] get; }
 }
 
 [__magic("node EmptyNodeInput")] [require(hlsl)]
-struct EmptyNodeInput
+public struct EmptyNodeInput
 {
-    [__op("node_count")] uint Count();
+    [__op("node_count")] public uint Count();
 }
 
 #define OUTPUT(NAME) \
     [__magic("node " #NAME)] [require(hlsl)] \
-    struct NAME<T> \
+    public struct NAME<T> \
     { \
-        [__op("node_record")] Ref<T> Get(uint index = 0); \
-        __subscript(uint index) -> T { [__op("node_record")] [nonmutating] ref; } \
-        [__op("node_complete")] void OutputComplete(); \
+        [__op("node_record")] public Ref<T> Get(uint index = 0); \
+        public __subscript(uint index) -> T { [__op("node_record")] [nonmutating] ref; } \
+        [__op("node_complete")] public void OutputComplete(); \
     }
 
 OUTPUT(ThreadNodeOutputRecords)
 OUTPUT(GroupNodeOutputRecords)
 
 [__magic("node NodeOutput")] [require(hlsl)]
-struct NodeOutput<T>
+public struct NodeOutput<T>
 {
-    [__op("node_is_valid")] bool IsValid();
-    [__op("node_allocate")] ThreadNodeOutputRecords<T> GetThreadNodeOutputRecords(uint count);
-    [__op("node_allocate")] GroupNodeOutputRecords<T> GetGroupNodeOutputRecords(uint count);
+    [__op("node_is_valid")] public bool IsValid();
+    [__op("node_allocate")] public ThreadNodeOutputRecords<T> GetThreadNodeOutputRecords(uint count);
+    [__op("node_allocate")] public GroupNodeOutputRecords<T> GetGroupNodeOutputRecords(uint count);
 }
 
 [__magic("node NodeOutputArray")] [require(hlsl)]
-struct NodeOutputArray<T>
+public struct NodeOutputArray<T>
 {
-    [__op("node_elem")] NodeOutput<T> Get(uint index);
-    __subscript(uint index) -> NodeOutput<T> { [__op("node_elem")] get; }
+    [__op("node_elem")] public NodeOutput<T> Get(uint index);
+    public __subscript(uint index) -> NodeOutput<T> { [__op("node_elem")] get; }
 }
 
 [__magic("node EmptyNodeOutput")] [require(hlsl)]
-struct EmptyNodeOutput
+public struct EmptyNodeOutput
 {
-    [__op("node_is_valid")] bool IsValid();
-    [__op("node_increment.thread")] void ThreadIncrementOutputCount(uint count);
-    [__op("node_increment.group")] void GroupIncrementOutputCount(uint count);
-    [__op("node_complete")] void OutputComplete();
+    [__op("node_is_valid")] public bool IsValid();
+    [__op("node_increment.thread")] public void ThreadIncrementOutputCount(uint count);
+    [__op("node_increment.group")] public void GroupIncrementOutputCount(uint count);
+    [__op("node_complete")] public void OutputComplete();
 }
 
 [__magic("node EmptyNodeOutputArray")] [require(hlsl)]
-struct EmptyNodeOutputArray
+public struct EmptyNodeOutputArray
 {
-    [__op("node_elem")] EmptyNodeOutput Get(uint index);
-    __subscript(uint index) -> EmptyNodeOutput { [__op("node_elem")] get; }
+    [__op("node_elem")] public EmptyNodeOutput Get(uint index);
+    public __subscript(uint index) -> EmptyNodeOutput { [__op("node_elem")] get; }
 }
 
-enum BarrierMemoryTypeFlags : uint
+public enum BarrierMemoryTypeFlags : uint
 {
     UAV_MEMORY = 1,
     GROUP_SHARED_MEMORY = 2,
@@ -91,7 +91,7 @@ enum BarrierMemoryTypeFlags : uint
     ALL_MEMORY = 15,
 }
 
-enum BarrierSemanticFlags : uint
+public enum BarrierSemanticFlags : uint
 {
     REORDER = 0,
     GROUP_SYNC = 1,
@@ -100,4 +100,4 @@ enum BarrierSemanticFlags : uint
 }
 
 [require(hlsl, sm_6_8)] [__op("memory_barrier")]
-void Barrier(constexpr BarrierMemoryTypeFlags memoryTypeFlags, constexpr BarrierSemanticFlags semanticFlags);
+public void Barrier(constexpr BarrierMemoryTypeFlags memoryTypeFlags, constexpr BarrierSemanticFlags semanticFlags);

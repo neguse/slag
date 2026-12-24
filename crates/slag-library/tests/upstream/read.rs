@@ -123,6 +123,7 @@ fn place(class: &str) -> &'static str {
         "FuncDecl" => "a function",
         "FunctionDeclBase" => "a function, a constructor or an accessor",
         "VarDeclBase" => "a variable, a field or a parameter",
+        "ParamDecl" => "a parameter",
         "StructDecl" => "a struct",
         "EnumDecl" => "an enum",
         "InterfaceDecl" => "an interface",
@@ -589,7 +590,8 @@ impl Reader<'_> {
                     Expr::Name(n) => place(self.names.get(n)),
                     _ => panic!("the place of an attribute is a word"),
                 });
-                let name = slag_syntax::attribute_name(&item.name);
+                // The brackets are part of the name of such a declaration.
+                let name = slag_syntax::attribute_name(item.name.trim_matches(['[', ']']));
                 item.result = None;
                 item.name = attribute(&name, least.count(), params.len(), places.collect());
                 out.items.push(item);

@@ -16,8 +16,5 @@ missing: IPointerLikeAddress<T>.BufferType *
 # Upstream has these functions only in builds for its own tests.
 missing: neural_unittest::*
 
-# A later stage: work graphs.
-missing: module slang/experimental/workgraph
-
 # These lists count references to memory that only programs on a host have.
 missing: module slang/collections
