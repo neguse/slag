@@ -159,6 +159,25 @@ impl World {
         Ok(())
     }
     fn check_one(&mut self, stage: Stage, v: Value, found: &mut Found) -> Res<()> {
+        let is_drawing = matches!(
+            stage,
+            Stage::Vertex
+                | Stage::Hull
+                | Stage::Domain
+                | Stage::Geometry
+                | Stage::Mesh
+                | Stage::Fragment
+        );
+        if is_drawing && let Term::Dyn(i) = self.terms.get(v.ty) {
+            let (name, i) = (text!("{}", self.sym_name(v.of)), self.show(i));
+            let what = text!(
+                "'{name}' cannot be passed between stages, because the interface '{i}' does not say which numbers it has"
+            );
+            let help =
+                "use a type that conforms to it, or pass its fields and make the value again";
+            self.diags.push(Diag::error(39028, v.at, what).help(help));
+            return Ok(());
+        }
         let ast = self.ast_of(v.of);
         let mut mods = ast.mods(v.decl).iter();
         let Some(m) = mods.find(|m| m.kind == ModKind::Semantic) else {

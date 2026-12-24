@@ -152,6 +152,10 @@ impl Fx<'_> {
                 self.warn_about_loss(n, to, cost)?;
                 self.warn_about_double(n, to, site);
             }
+            // The conversion is not in the source, so what goes wrong in it belongs to what is converted.
+            if r != n && self.span(r) == span {
+                self.t.nodes[r].at = self.t.nodes[n].at;
+            }
             return Ok(r);
         }
         self.mismatch(n, to)?;
@@ -207,6 +211,14 @@ impl Fx<'_> {
             d = d.note_code(30021, Span::NONE, why).help(text!(
                 "write a generic function with the constraint '{i}', in which both values have the same type"
             ));
+        } else if self.w.terms.has_opened(from)
+            && self.w.terms.has_opened(to)
+            && self.show(from) == self.show(to)
+        {
+            let why = "each of them belongs to another value of an interface, and those values can have different types";
+            d = d.note_code(30021, Span::NONE, why).help(
+                "write a generic function with the interface as a constraint, in which both values have the same type",
+            );
         }
         self.report(d);
         Ok(())
@@ -830,6 +842,19 @@ impl Fx<'_> {
     /// `(ty)value`
     pub(crate) fn cast(&mut self, to: TermId, n: NodeId, span: slag_base::Span) -> Res<NodeId> {
         if self.is_zero_of(to, n)? {
+            // Slang 202c has no special rule for the zero, so it is a value like any other.
+            let version = self.w.version_of(self.scope);
+            if version >= 2027 {
+                return self.cast_by_call(to, n, span);
+            }
+            if version >= 2026 {
+                let t = self.show(to);
+                let what = text!(
+                    "'({t})0' gives every field its default here, but only sets the first field from language version 202c on"
+                );
+                let d = Diag::warning(30087, span, what).token(self.token_of(span));
+                self.report(d.help(text!("write '{t}()' for the defaults")));
+            }
             // It gives every part what the part starts with, so the type may not say itself how to make it.
             if self.declares_ctor(to)? {
                 let t = self.show(to);

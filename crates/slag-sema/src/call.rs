@@ -85,7 +85,7 @@ struct Attempt {
 
 impl World {
     /// An operator of the library stands for one function per type, so naming the one that is written there would mislead.
-    fn is_operator(&self, s: Sym) -> bool {
+    pub(crate) fn is_operator(&self, s: Sym) -> bool {
         let name = self.name(self.syms[s].name);
         self.kind(s) == Kind::Func && !name.starts_with(|c: char| c.is_alphabetic() || c == '_')
     }
@@ -1129,13 +1129,7 @@ impl Fx<'_> {
         }
         let args = self.refs(&all);
         if self.w.kind(c.sym) == Kind::Subscript {
-            let place = if self.w.accessor(c.sym, Kind::Set).is_some()
-                || self.w.accessor(c.sym, Kind::RefGet).is_some()
-            {
-                Place::Var
-            } else {
-                Place::Value
-            };
+            let place = self.place_of_access(c.sym, all.first().copied());
             return Ok(self.placed(NodeKind::Access { member: func, args }, result, span, place));
         }
         // Some library functions name a place, such as the bytes at an offset of a raw buffer.
@@ -1377,8 +1371,8 @@ impl Fx<'_> {
                             false => self.explain_fixed(d, n),
                         }
                     };
-                    if !is_boxed && !is_var && from != to {
-                        d = d.note_code(30064, place, text!("the '{from}' would also have to become a '{to}' first, and nothing could be written back through that"));
+                    if !is_boxed && from != to {
+                        d = self.note_cast(d, place, ty, p.ty, p.pass);
                     }
                     self.report(d.note_code(40011, at, text!("candidate: {sig}")));
                 }
@@ -1444,22 +1438,32 @@ impl Fx<'_> {
         order.sort_by(|&x, &y| tried[y].stage.cmp(&tried[x].stage).then(x.cmp(&y)));
         for &i in order.iter().take(LISTED) {
             let a = &tried[i];
-            let mut proof = None;
+            let at = self.w.syms[a.cand.sym].span;
+            // What keeps the call from a candidate has a number of its own, when it is the type of an argument or a constraint.
+            let (mut reason, mut constraint) = (None, None);
             let sig = self.w.signature(a.cand.sym, a.cand.outer)?;
             let why = match a.problem {
-                Problem::Argument { index, wanted } => text!(
-                    ": argument {} is '{}' instead of '{}'",
-                    index + 1,
-                    self.show(self.ty(args[index])),
-                    self.show(wanted)
-                ),
+                Problem::Argument { index, wanted } => {
+                    let (is, wanted) = (self.show(self.ty(args[index])), self.show(wanted));
+                    let what = text!("argument {} is '{is}' instead of '{wanted}'", index + 1);
+                    reason = Some((40018, at, what));
+                    Text::new()
+                }
                 Problem::Unsolved(Unsolved::Proof(t, i)) => {
-                    proof = Some(self.explain_proof(t, i));
+                    reason = Some((40022, self.token_of(span), self.explain_proof(t, i)));
                     Text::new()
                 }
                 Problem::Unsolved(e) => {
                     let g = self.w.generics(a.cand.sym)?;
-                    text!(": {}", self.explain(g, e))
+                    let what = self.explain(g, e);
+                    match e.constraint(&self.w.generics_table[g]) {
+                        Some((p, _)) => {
+                            reason = Some((40023, self.token_of(span), what));
+                            constraint = Some(p.span);
+                            Text::new()
+                        }
+                        None => text!(": {what}"),
+                    }
                 }
                 Problem::Count { .. } => Text::from(": the number of arguments differs"),
                 Problem::GenericCount { most: 0, .. } => Text::from(": it is not generic"),
@@ -1469,13 +1473,12 @@ impl Fx<'_> {
                 Problem::Given => Text::from(": the arguments in '<...>' do not fit"),
                 _ => Text::new(),
             };
-            d = d.note_code(
-                40011,
-                self.w.syms[a.cand.sym].span,
-                text!("candidate: {sig}{why}"),
-            );
-            if let Some(why) = proof {
-                d = d.note_code(40022, self.token_of(span), why);
+            d = d.note_code(40011, at, text!("candidate: {sig}{why}"));
+            if let Some((code, at, what)) = reason {
+                d = d.note_code(code, at, what);
+            }
+            if let Some(at) = constraint {
+                d = d.note(at, "the constraint is here");
             }
         }
         if order.len() > LISTED {
@@ -1488,6 +1491,29 @@ impl Fx<'_> {
         }
         self.report(d);
         Ok(())
+    }
+    /// Says that an argument has to be converted, so that nothing could be written through the result.
+    pub(crate) fn note_cast(
+        &self,
+        d: Diag,
+        at: Span,
+        from: TermId,
+        to: TermId,
+        pass: Pass,
+    ) -> Diag {
+        let is_int = |t: TermId| {
+            let s = self.w.element(t).as_scalar();
+            matches!(s, Some(Scalar::I32 | Scalar::U32))
+        };
+        // Upstream writes through casts between these, but not here.
+        let has_same_shape = self.w.shape(from).map(|s| s.0) == self.w.shape(to).map(|s| s.0);
+        let number = match pass {
+            Pass::Ref => 30062,
+            _ if has_same_shape && is_int(from) && is_int(to) => 30064,
+            _ => 30063,
+        };
+        let (from, to) = (self.show(from), self.show(to));
+        d.note_code(number, at, text!("the argument would be converted from '{from}' to '{to}' first, and nothing could be written back through that"))
     }
     fn explain_proof(&self, t: TermId, interface: TermId) -> Text {
         let (t, i) = (self.show(t), self.show(interface));

@@ -401,7 +401,9 @@ impl World {
             );
             // A call hides that the member leaves a result unset, or changes something that the caller never sees.
             let mut pairs = has.iter().zip(wanted.iter());
-            let differs = pairs.any(|(p, q)| !fx.w.directions_fit(sym, p, s, q));
+            // The function that is made here has no words of its own that would tell a reference from a borrowed value.
+            let differs =
+                pairs.any(|(p, q)| p.pass != q.pass && !fx.w.directions_fit(sym, p, s, q));
             if differs {
                 return Ok(false);
             }
@@ -525,7 +527,9 @@ impl Fx<'_> {
     pub(crate) fn declare_param(&mut self, g: GenericsId, p: &Param, ast: &Ast) {
         let fixed = p.pass == Pass::ConstRef
             || p.pass == Pass::In && self.w.is_class(p.ty)
-            || p.decl.is_some_and(|d| ast.has(d, Word::Const));
+            || p.decl.is_some_and(|d| {
+                ast.has(d, Word::Const) || ast.decls[d].is_modern && !p.pass.writes()
+            });
         let place = if fixed { Place::Fixed } else { Place::Var };
         let function = self.w.function_of_param(g, p);
         let function = function.map(|i| self.w.terms.param(i));

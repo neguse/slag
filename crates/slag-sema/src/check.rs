@@ -10,7 +10,9 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Text, text};
 use slag_ir::{Calc, ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
-use slag_syntax::{Ast, BinaryOp, Expr, ExprId, FloatSuffix, ModId, ModKind, Special, Via};
+use slag_syntax::{
+    Ast, BinaryOp, DeclKind, Expr, ExprId, FloatSuffix, ModId, ModKind, Special, Via,
+};
 
 /// What a name declared inside a body means.
 #[derive(Clone, Copy, Debug)]
@@ -742,7 +744,9 @@ impl<'w> Fx<'w> {
             let t = self.w.name(n);
             // One mistake in a short name, two in a longer one.
             let limit = if wanted.len().min(t.len()) < 6 { 1 } else { 2 };
-            if let Some(d) = distance(wanted, t, limit)
+            let has_other_case = wanted != t && wanted.eq_ignore_ascii_case(t);
+            let d = distance(wanted, t, limit).or(has_other_case.then_some(limit));
+            if let Some(d) = d
                 && best.is_none_or(|(b, _)| d < b)
             {
                 best = Some((d, n));
@@ -1006,8 +1010,6 @@ impl<'w> Fx<'w> {
                 let ty = self.w.sig(c.sym)?;
                 let ty = self.w.sig_table[ty].result;
                 let ty = self.w.fill(ty, c.outer)?;
-                let writes = self.w.accessor(c.sym, Kind::Set).is_some()
-                    || self.w.accessor(c.sym, Kind::RefGet).is_some();
                 let mut args = List::new();
                 // Outside of types a property belongs to nothing.
                 if !self.w.has(c.sym, flag::STATIC) && self.w.owner(c.sym).is_some() {
@@ -1016,16 +1018,42 @@ impl<'w> Fx<'w> {
                         None => return self.this_node(span),
                     }
                 }
+                let place = self.place_of_access(c.sym, args.first().copied());
                 let args = self.refs(&args);
-                let place = if writes { Place::Var } else { Place::Value };
                 Ok(self.placed(NodeKind::Access { member, args }, ty, span, place))
             }
             // Inside of an accessor its name hides functions outside of it.
             _ if kind.is_accessor() => {
                 Ok(self.unsupported(span, "calling an accessor by its own name"))
             }
-            _ => Ok(self.error_node(span)),
+            _ => {
+                self.report_unbound(c.sym);
+                Ok(self.error_node(span))
+            }
         }
+    }
+    /// Says that nothing gives a global parameter such as `type_param T` its meaning.
+    fn report_unbound(&mut self, s: Sym) {
+        let decl = self.w.decl(s);
+        let word = match decl.kind {
+            DeclKind::GlobalTypeParam => "type",
+            DeclKind::GlobalValueParam => "value",
+            _ => return,
+        };
+        let name = text!("{}", self.w.sym_name(s));
+        let what =
+            text!("nothing says which {word} '{name}' stands for, so shader code cannot use it");
+        // It does not name the use, so that all uses together give one message.
+        let d = Diag::error(38207, decl.name_span, what);
+        let help = match word {
+            "type" => text!(
+                "make the function that uses it generic, or define the type with 'typealias {name} = ...;'"
+            ),
+            _ => text!(
+                "make the function that uses it generic, or define a constant 'static const ... {name} = ...;'"
+            ),
+        };
+        self.report(d.help(help));
     }
     /// The value that something in a block without a variable belongs to when only its name is written.
     fn value_around(&mut self, s: Sym, span: Span) -> Res<Option<NodeId>> {
@@ -1955,7 +1983,7 @@ impl<'w> Fx<'w> {
                         );
                         return Ok(self.error_node(span));
                     }
-                    self.no_member(name, ty, span)?;
+                    self.no_member(name, ty, span, true)?;
                     return Ok(self.error_node(span));
                 }
                 return self.entity(found, span);
@@ -2005,7 +2033,7 @@ impl<'w> Fx<'w> {
         }
         let found = self.members(ty, Some(base), name)?;
         if found.is_empty() {
-            self.no_member(name, ty, span)?;
+            self.no_member(name, ty, span, false)?;
             return Ok(self.error_node(span));
         }
         self.entity(found, span)
@@ -2085,7 +2113,8 @@ impl<'w> Fx<'w> {
         });
         (l, self.placed(NodeKind::Local(l), ty, span, Place::Fixed))
     }
-    fn no_member(&mut self, name: Name, ty: TermId, span: Span) -> Res<()> {
+    /// `is_static` says that the name stands behind a type, and not behind a value.
+    fn no_member(&mut self, name: Name, ty: TermId, span: Span, is_static: bool) -> Res<()> {
         if let Some(interface) = self.untested(ty, name)? {
             let (name, ty) = (text!("{}", self.w.name(name)), self.show(ty));
             let interface = self.show(interface);
@@ -2128,8 +2157,85 @@ impl<'w> Fx<'w> {
         if let Some((_, n)) = best {
             d = d.help(text!("did you mean '{}'?", self.w.name(n)));
         }
+        let d = match self.w.terms.get(ty) {
+            Term::Param(_) => self.suggest_constraints(d, name, ty, span, is_static)?,
+            _ => d,
+        };
         self.report(d);
         Ok(())
+    }
+    /// Names the interfaces with which a generic parameter would have a member.
+    fn suggest_constraints(
+        &mut self,
+        mut d: Diag,
+        name: Name,
+        ty: TermId,
+        span: Span,
+        is_static: bool,
+    ) -> Res<Diag> {
+        // The constraint stands at the declaration with the parameter, where a name can mean something else than here.
+        let Some(place) = self.scope_of_param(ty)? else {
+            return Ok(d);
+        };
+        let interfaces: List<Sym> = self
+            .w
+            .syms
+            .iter()
+            .filter(|(_, s)| s.kind == Kind::Interface && s.flags & flag::LIBRARY == 0)
+            .map(|(s, _)| s)
+            .collect();
+        let mut found: List<(Text, Sym)> = List::new();
+        for i in interfaces {
+            let members = List::from(self.w.named_in(i, name));
+            // `T.make()` finds only what needs no value.
+            let needs_no_value = |m: Sym| {
+                self.w.has(m, flag::STATIC) || matches!(self.w.kind(m), Kind::Assoc | Kind::Ctor)
+            };
+            let fits = members.iter().any(|&m| !is_static || needs_no_value(m));
+            if fits && self.is_named_at(place, i, span)? {
+                found.push((text!("{}", self.w.sym_name(i)), i));
+            }
+        }
+        found.sort();
+        let at = self.token_of(span);
+        let (name, ty) = (text!("{}", self.w.name(name)), self.show(ty));
+        for (interface, i) in found {
+            let g = self.w.generics(i)?;
+            d = match self.w.generics_table[g].own {
+                0 => d.note_code(30032, at, text!("'{interface}' has '{name}', so 'where {ty} : {interface}' would allow this")),
+                _ => d.note_code(30033, at, text!("the generic interface '{interface}' has '{name}', so a constraint on '{ty}' with the right arguments for it would allow this")),
+            };
+        }
+        Ok(d)
+    }
+    /// The declaration that has a generic parameter.
+    fn scope_of_param(&mut self, ty: TermId) -> Res<Option<Sym>> {
+        let Term::Param(i) = self.w.terms.get(ty) else {
+            return Ok(None);
+        };
+        let name = self.w.generics_table[self.cx].params[i as usize].name;
+        let mut s = self.scope;
+        while !s.is_none() {
+            if self.generic_param(s, name)? == Some(i) {
+                return Ok(Some(s));
+            }
+            s = self.w.syms[s].parent;
+        }
+        Ok(None)
+    }
+    /// Whether the name of a declaration means it and nothing else in a scope.
+    fn is_named_at(&mut self, scope: Sym, s: Sym, span: Span) -> Res<bool> {
+        let name = self.w.syms[s].name;
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let here = core::mem::replace(&mut self.scope, scope);
+        let found = self.lookup(name, span);
+        let found = match found? {
+            Ok(_) => List::new(),
+            Err(cands) => self.visible(cands, span)?,
+        };
+        self.quiet = quiet;
+        self.scope = here;
+        Ok(found.len() == 1 && found[0].sym == s)
     }
     /// Components of a vector, elements of a matrix, or a scalar repeated.
     fn swizzle(&mut self, base: NodeId, name: Name, span: Span) -> Res<Option<NodeId>> {
@@ -2314,6 +2420,17 @@ impl<'w> Fx<'w> {
         };
         let int = TermId::scalar(Scalar::I32);
         let mut len = self.late_constant_of(n, ty)?;
+        let number = match self.w.is_enum(ty) {
+            Some(e) => self.w.tag_type(e)?,
+            None => ty,
+        };
+        let is_unsigned = number.as_scalar().is_some_and(Scalar::is_unsigned);
+        let is_too_large = |n: i64| n > i32::MAX as i64 || n < 0 && is_unsigned;
+        if self.w.terms.as_int(len).is_some_and(is_too_large) {
+            let d = Diag::error(30034, self.span(n), "the length of an array is too large");
+            self.report(d.help(text!("an array has at most {} elements", i32::MAX)));
+            return Ok(TermId::ERROR);
+        }
         if ty != int {
             len = self.w.terms.calc(Calc::Cast, int, &[len]);
         }

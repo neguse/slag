@@ -4,9 +4,26 @@ use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, Text, text};
-use slag_ir::TermId;
+use slag_ir::{Pass, Sym, TermId};
 
 impl Fx<'_> {
+    /// Whether something can be written through a property or a subscript of a value.
+    pub(crate) fn place_of_access(&self, s: Sym, this: Option<NodeId>) -> Place {
+        if self.w.accessor(s, Kind::RefGet).is_some() {
+            return Place::Var;
+        }
+        let Some(set) = self.w.accessor(s, Kind::Set) else {
+            return Place::Value;
+        };
+        // What the library declares writes to resources, whoever holds them.
+        let changes_this =
+            !self.w.has(s, flag::LIBRARY) && self.w.this_pass(set).is_some_and(Pass::writes);
+        match this.filter(|_| changes_this) {
+            Some(n) if self.w.is_class(self.ty(n)) => Place::Var,
+            Some(n) if self.t.nodes[n].place != Place::Var => Place::Fixed,
+            _ => Place::Var,
+        }
+    }
     /// Adds to a message about a place that cannot be changed what stands there instead of a variable.
     pub(crate) fn explain_fixed(&mut self, d: Diag, n: NodeId) -> Diag {
         let mut at = n;
@@ -24,8 +41,11 @@ impl Fx<'_> {
                 | NodeKind::Parts { base, .. }
                 | NodeKind::Retype(base) => base,
                 NodeKind::Access { member, args } => {
-                    let owner = self.t.refs.slice(args).first().map(|&n| self.ty(n));
-                    return self.explain_access(d, member, owner);
+                    let owner = self.t.refs.slice(args).first().copied();
+                    return match node.place {
+                        Place::Fixed => self.explain_set(d, member, owner),
+                        _ => self.explain_access(d, member, owner.map(|n| self.ty(n))),
+                    };
                 }
                 NodeKind::Call { .. } | NodeKind::Try { .. } => {
                     return d
@@ -46,6 +66,22 @@ impl Fx<'_> {
                 _ => return d.here("this is a value, and not a variable"),
             };
         }
+    }
+    /// The same for a property or subscript whose `set` changes a value that cannot be changed.
+    fn explain_set(&mut self, d: Diag, member: TermId, this: Option<NodeId>) -> Diag {
+        let set = self
+            .w
+            .head(member)
+            .and_then(|(s, _)| self.w.accessor(s, Kind::Set));
+        let (Some(set), Some(this)) = (set, this) else {
+            return d;
+        };
+        let what = "its 'set' can change the whole value, and that value cannot be changed here";
+        let d = d.here(what).note(
+            self.w.syms[set].span,
+            "write '[nonmutating] set' here if it only writes to resources",
+        );
+        self.explain_root(d, this)
     }
     /// The same for a property or subscript that can only be read.
     fn explain_access(&mut self, d: Diag, member: TermId, owner: Option<TermId>) -> Diag {

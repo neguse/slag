@@ -561,7 +561,11 @@ impl World {
                 }
                 ParamKind::Conforms { .. } => {
                     let bound = Fx::for_decl(self, s)?.type_expr(right)?;
-                    self.as_constraint(s, bound, ast.expr_spans[right])
+                    let about = left.is_none().then(|| {
+                        let p = &self.generics_table[id].params[owner(self)];
+                        (p.name, p.kind == ParamKind::TypePack)
+                    });
+                    self.as_constraint(s, bound, ast.expr_spans[right], about)
                 }
                 ParamKind::Equal { .. } => {
                     let t = Fx::for_decl(self, s)?.term_expr(right)?;

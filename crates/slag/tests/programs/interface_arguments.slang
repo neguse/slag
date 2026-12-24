@@ -61,6 +61,14 @@ int inside(IThing a)
 int is_one<T : IThing>(T a) { return (a is One) ? 1 : 0; }
 int as_one<T : IThing>(T a) { return (a as One).hasValue ? 1 : 0; }
 
+// A function that fulfils a requirement can take more, as long as it says what to use then.
+interface ILast { int last(const __ref int a[3]); }
+struct Scaled : ILast
+{
+    int last(const __ref int a[3], int scale = 2) { return a[2] * scale; }
+}
+int last<T : ILast>(T of, __ref int a[3]) { return of.last(a); }
+
 void test(One one, IThing i)
 {
     printf("%d %d\n", base(one), base(i));
@@ -89,4 +97,6 @@ void main()
     Two two = { 4 };
     test(one, two);
     test(one, one);
+    int a[3] = { 1, 2, 3 };
+    printf("%d\n", last(Scaled(), a));
 }

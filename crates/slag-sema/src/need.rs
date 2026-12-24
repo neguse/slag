@@ -7,7 +7,7 @@ use crate::access::Access;
 use crate::uses::{Cases, Use, What, uses_of, uses_of_type};
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, Text, text};
-use slag_ir::{Cap, Lack, Need, Offer, Rule, Stage, Sym, System, Term, listed};
+use slag_ir::{Cap, Lack, Need, Offer, Rule, Stage, Sym, System, Term, TermId, listed};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier};
 
 /// Code whose needs are being added up.
@@ -789,6 +789,14 @@ impl World {
         let Err(missing) = fits else {
             return Ok(());
         };
+        // What a shader struct takes is an ordinary value, so there only what its function uses can be missing.
+        if missing.is_empty()
+            && e.shader.is_none()
+            && let Some(d) = self.no_ray_parameters(e.stage, sym, offer)?
+        {
+            self.diags.push(d);
+            return Ok(());
+        }
         let name = text!("{}", self.sym_name(sym));
         let mut d = shortage(&name, e.stage, place, offer, &missing);
         for u in &uses {
@@ -810,6 +818,35 @@ impl World {
         }
         self.diags.push(d);
         Ok(())
+    }
+    /// Reports what a shader exchanges with others that run for a ray, for a target that has nothing like it.
+    fn no_ray_parameters(&mut self, stage: Stage, s: Sym, offer: &Offer) -> Res<Option<Diag>> {
+        let exchanges = matches!(
+            stage,
+            Stage::AnyHit | Stage::ClosestHit | Stage::Miss | Stage::Callable
+        );
+        let target = offer.has.only_target().map_or("target", Cap::public_name);
+        if !exchanges || target != "metal" {
+            return Ok(None);
+        }
+        let sig = self.sig(s)?;
+        let sig = &self.sig_table[sig];
+        let mut places: List<Span> = sig.params.iter().map(|p| p.span).collect();
+        if sig.result != TermId::VOID {
+            places.push(self.syms[s].span);
+        }
+        let mut places = places.into_iter();
+        let Some(first) = places.next() else {
+            return Ok(None);
+        };
+        let stage = stage.name();
+        let what = text!("the target '{target}' has no parameters for the '{stage}' stage");
+        let mut d = Diag::error(39032, first, what)
+            .help("compile this entry point for SPIR-V or D3D, or look for hits with a 'RayQuery'");
+        for at in places {
+            d = d.label(at, text!("this cannot be passed on '{target}' either"));
+        }
+        Ok(Some(d))
     }
     /// What the values of the hardware need that a declaration names, for those that need more than the stage.
     fn system_uses(&mut self, ast: &Ast, d: Option<DeclId>, out: &mut List<Use>) {

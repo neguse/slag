@@ -4,8 +4,8 @@ use crate::check::Fx;
 use crate::infer::Infer;
 use crate::world::*;
 use slag_base::{Diag, List, Name, text};
-use slag_ir::Sym;
-use slag_syntax::{Ast, Decl, DeclKind, Expr, ExprId, Special};
+use slag_ir::{Pass, Sym};
+use slag_syntax::{Ast, Decl, DeclId, DeclKind, Expr, ExprId, Special};
 
 /// What a generic parameter says about itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -87,6 +87,42 @@ impl World {
             "remove it, because what is extended always says what the generic parameters are",
         ));
         false
+    }
+    /// Reports defaults of the parameters of a function that no call could ever use.
+    pub(crate) fn check_param_defaults(&mut self, ast: &Ast, d: DeclId) {
+        let mut before = None;
+        for &p in ast.members(ast.decls[d].params) {
+            let decl = &ast.decls[p];
+            let name = text!("{}", self.name(decl.name));
+            match (decl.init, &before) {
+                (Some(e), _) => {
+                    before = Some((name.clone(), ast.expr_spans[e]));
+                    let pass = crate::query::pass_of(ast.mods(p));
+                    if matches!(pass, Pass::Out | Pass::InOut) {
+                        let word = pass.text().trim_end();
+                        let what = text!("the '{word}' parameter '{name}' cannot have a default");
+                        let d =
+                            Diag::error(30700, ast.expr_spans[e], what).token(ast.expr_tokens[e]);
+                        self.diags.push(d.help("remove it, because the function needs a variable to put its result into"));
+                    }
+                }
+                (None, Some((earlier, at))) => {
+                    let what = text!(
+                        "the parameter '{name}' needs a default, because '{earlier}' before it has one"
+                    );
+                    let d = Diag::error(30704, decl.name_span, what);
+                    let d = d.label(
+                        *at,
+                        text!("a call can leave out '{earlier}' only together with all after it"),
+                    );
+                    let help = text!("give '{name}' a default too, or write it before '{earlier}'");
+                    self.diags.push(d.help(help));
+                    // The others behind it are the same mistake.
+                    return;
+                }
+                (None, None) => {}
+            }
+        }
     }
     /// Reports defaults that break a constraint. Without that a mistake would only come up where somebody relies on them.
     pub(crate) fn check_defaults(&mut self, s: Sym) -> Res<()> {

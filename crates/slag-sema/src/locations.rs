@@ -139,10 +139,22 @@ impl Fx<'_> {
                 .here("a value of this type cannot be copied, so there is no copy to change either")
                 .help(text!("declare '{name}' as 'inout'")));
         }
-        Ok(Diag::error(
-            30050,
-            at,
-            text!("'{method}' changes the value it is called on, but this value cannot be changed"),
-        ))
+        let what =
+            text!("'{method}' changes the value it is called on, but this value cannot be changed");
+        let d = Diag::error(30050, at, what);
+        let d = match this {
+            Some(n) => {
+                let d = self.explain_root(d, n);
+                match d.notes.is_empty() && d.help.is_empty() {
+                    true => self.explain_fixed(d, n),
+                    false => d,
+                }
+            }
+            None => d,
+        };
+        Ok(match d.help.is_empty() {
+            true => d.help("copy the value to a variable first, and call it on that"),
+            false => d,
+        })
     }
 }

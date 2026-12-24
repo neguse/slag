@@ -4,12 +4,12 @@
 //! Only its proof is special: nobody declares it, it is made of the proofs for the sides.
 
 use crate::world::*;
-use slag_base::{Diag, List, Span, text};
+use slag_base::{Diag, List, Name, Span, text};
 use slag_ir::{Sym, Term, TermId};
 
 impl World {
     pub(crate) fn both(&mut self, sides: [(TermId, Span); 2]) -> TermId {
-        let [a, b] = sides.map(|(t, span)| self.as_constraint(Sym::NONE, t, span));
+        let [a, b] = sides.map(|(t, span)| self.as_constraint(Sym::NONE, t, span, None));
         if a.is_error() || b.is_error() {
             return TermId::ERROR;
         }
@@ -28,7 +28,15 @@ impl World {
         }
     }
     /// What a type has to fulfil, if it is something that a type can fulfil. The library also asks for what its parameters stand for.
-    pub(crate) fn as_constraint(&mut self, user: Sym, bound: TermId, at: Span) -> TermId {
+    ///
+    /// `about` is the generic parameter in front of the colon, and whether it is a pack.
+    pub(crate) fn as_constraint(
+        &mut self,
+        user: Sym,
+        bound: TermId,
+        at: Span,
+        about: Option<(Name, bool)>,
+    ) -> TermId {
         let is_library = !user.is_none() && self.has(user, flag::LIBRARY);
         if bound.is_error() || is_library || self.interface_of(bound).is_some() {
             return bound;
@@ -38,15 +46,20 @@ impl World {
             "" => self.show(bound),
             written => written.into(),
         };
-        self.diags.push(
-            Diag::error(
-                30401,
-                at,
-                text!("the type '{t}' cannot be used as a constraint"),
-            )
-            .token(self.sources.first_word(at))
-            .help("name an interface that the type has to conform to"),
-        );
+        let what = text!("the type '{t}' cannot be used as a constraint");
+        let token = self.sources.first_word(at);
+        let mut d = Diag::error(30401, at, what).token(token);
+        // Somebody who writes a number there most likely wants to give the parameter a number.
+        if let Some((name, is_pack)) = about.filter(|_| self.is_countable(bound)) {
+            let name = self.name(name);
+            let what = "write 'let' in front of the name for a parameter that is a value";
+            d = match is_pack {
+                true => d.note_code(30509, token, text!("{what}: 'let each {name} : {t}'")),
+                false => d.note_code(30499, token, text!("{what}: 'let {name} : {t}'")),
+            };
+        }
+        self.diags
+            .push(d.help("name an interface that the type has to conform to"));
         TermId::ERROR
     }
     /// The proof that a type fulfils `A & B`, from the proofs for `A` and `B`.

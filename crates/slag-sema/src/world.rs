@@ -8,7 +8,7 @@ pub use crate::bits::{Bits, Packing};
 use crate::disputed::Disputed;
 use crate::storage::Storage;
 use slag_base::{
-    Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id,
+    Diag, Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id, text,
 };
 use slag_ir::{Need, Op, Scalar, Sym, TermId, Terms};
 use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, WhereKind, Word};
@@ -1239,6 +1239,15 @@ impl World {
                 if flags & flag::LIBRARY != 0 {
                     self.semantics.insert(name, (unit, d));
                 }
+                return None;
+            }
+            DeclKind::GlobalTypeParam if self.kind(parent) != Kind::Module => {
+                let what = text!(
+                    "'type_param {}' has to stand outside of functions and types",
+                    self.name(name)
+                );
+                let help = "move it there, or give the function or type a generic parameter";
+                self.diags.push(Diag::error(30305, span, what).help(help));
                 return None;
             }
             _ => Kind::Other,

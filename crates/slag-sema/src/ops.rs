@@ -9,7 +9,7 @@ use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
-use slag_ir::{Op, Scalar, Term, TermId};
+use slag_ir::{Op, Pass, Scalar, Term, TermId};
 use slag_syntax::{BinaryOp, Expr, ExprId, UnaryOp, Word};
 
 /// What is known about the numbers that an element type stands for.
@@ -251,6 +251,9 @@ impl Fx<'_> {
             if fx.bool {
                 elem = TermId::scalar(Scalar::I32);
             }
+            if op == BinaryOp::Shl && !self.w.units[self.unit].options.library {
+                self.warn_about_narrow_shift(x, y, r, span);
+            }
         }
         let known = match op {
             BinaryOp::Eq | BinaryOp::Ne => family.builtin,
@@ -306,6 +309,26 @@ impl Fx<'_> {
             return Ok(self.op(whole, &[result], TermId::BOOL, span));
         }
         Ok(result)
+    }
+    /// Warns where C would make a small number an `int` before it shifts it, and Slang does not.
+    ///
+    /// A constant amount says itself how many bits are lost.
+    fn warn_about_narrow_shift(&mut self, of: TermId, by: TermId, amount: NodeId, span: Span) {
+        let (Some(of), Some(by)) = (of.as_scalar(), by.as_scalar()) else {
+            return;
+        };
+        let is_known = matches!(self.t.nodes[amount].kind, NodeKind::Const(_));
+        if of == Scalar::Bool || of.bits() >= 32 || by.bits() <= of.bits() || is_known {
+            return;
+        }
+        let (ty, bits) = (of.name(), of.bits());
+        let wide = if of.is_signed() { "int" } else { "uint" };
+        let what = text!("the result of this shift is a '{ty}' too, so it keeps only {bits} bits");
+        let help = text!(
+            "write '{wide}(...)' around the left side to keep more bits, or a cast to '{ty}' around the amount"
+        );
+        let d = Diag::warning(41034, span, what).token(self.token_of(span));
+        self.report(d.help(help));
     }
     /// Whether the module with the names of GLSL has the function for an operator: a product of linear algebra, or a comparison of whole vectors.
     ///
@@ -623,6 +646,15 @@ impl Fx<'_> {
             let d = d.note(at, text!("'{name}' is declared as 'readonly' here"));
             return self.report(d.help("remove 'readonly'"));
         }
+        d = self.explain_root(d, n);
+        if d.notes.is_empty() && d.help.is_empty() {
+            d = self.explain_fixed(d, n);
+        }
+        self.report(d)
+    }
+    /// Adds to a message what keeps the variable from being changed that an expression selects a part of.
+    pub(crate) fn explain_root(&mut self, mut d: Diag, n: NodeId) -> Diag {
+        let node = self.t.nodes[n];
         let root = self.root_of(n);
         match self.t.nodes[root].kind {
             NodeKind::This if root == n && self.w.is_class(node.ty) => {
@@ -669,10 +701,7 @@ impl Fx<'_> {
             }
             _ => {}
         }
-        if d.notes.is_empty() && d.help.is_empty() {
-            d = self.explain_fixed(d, n);
-        }
-        self.report(d)
+        d
     }
     /// The variable that an expression selects a part of.
     pub(crate) fn root_of(&self, n: NodeId) -> NodeId {
@@ -803,6 +832,8 @@ impl Fx<'_> {
                     ),
                 );
                 let d = self.say_how_to_fit(v, node.ty, d)?;
+                let at = self.token_of(node.span);
+                let d = self.note_cast(d, at, node.ty, self.ty(v), Pass::InOut);
                 self.report(d);
                 return Ok(self.error_node(span));
             }

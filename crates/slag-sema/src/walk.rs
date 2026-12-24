@@ -1,7 +1,7 @@
 //! Checks all declarations of a module, also those that nobody uses.
 
 use crate::world::*;
-use slag_base::{Diag, text};
+use slag_base::{Diag, Loc, Span, text};
 use slag_ir::{Sym, Term, TermId};
 use slag_syntax::DeclKind;
 
@@ -66,6 +66,28 @@ impl World {
             );
         }
     }
+    /// Reports an operator inside of a type, which `a + b` would never look for there.
+    fn check_operator_place(&mut self, s: Sym) {
+        let data = &self.syms[s];
+        let is_inside = matches!(
+            self.kind(data.parent),
+            Kind::Struct | Kind::Class | Kind::Interface | Kind::Enum | Kind::Extension
+        );
+        let name = self.name(data.name);
+        // A call belongs to the type of its value, and the end of an object has a name that nobody writes.
+        if !is_inside || !self.is_operator(s) || name.starts_with(['(', '$']) {
+            return;
+        }
+        let what =
+            text!("'{name}' finds operators only outside of types, so nothing can use this one");
+        let help = text!(
+            "move 'operator{name}' out of the type, and give it the left side as its first parameter"
+        );
+        // The word `operator` stands in front of the sign.
+        let sign = Span::at(Loc(data.span.end.0 - name.len() as u32), name.len());
+        self.diags
+            .push(Diag::error(30073, data.span, what).token(sign).help(help));
+    }
     fn check_declaration(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
         let ast = self.units[unit].ast.clone();
@@ -83,10 +105,15 @@ impl World {
         self.check_target_words(s, &ast, d)?;
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(s, &ast, d)?;
+        // The parameter of `set` cannot have a default for another reason, which has a message of its own.
+        if !self.kind(s).is_accessor() {
+            self.check_param_defaults(&ast, d);
+        }
         self.check_memory_words(unit, &ast, d, false);
         let cx = self.generics(s)?;
         self.check_lanes(s)?;
         self.check_param_names(s);
+        self.check_operator_place(s);
         self.check_generic_params(s)?;
         self.check_defaults(s)?;
         self.check_name(s)?;
