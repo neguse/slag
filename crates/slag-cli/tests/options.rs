@@ -171,6 +171,20 @@ fn the_document_has_every_option() {
         let (_, rest) = document.split_once(title).expect(title);
         rest.split("\n## ").next().unwrap()
     });
+    // The last column has the names of the interface for C.
+    let header = concat!(env!("CARGO_MANIFEST_DIR"), "/../slag-capi/include/slag.h");
+    let header = std::fs::read_to_string(header).unwrap();
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let known: Vec<&str> = header.split(|c| !is_part(c)).collect();
+    for row in taken.lines().filter(|l| l.starts_with("| `")) {
+        let last = row.trim_end_matches(" |").rsplit("| ").next().unwrap();
+        for name in last
+            .split(['`', '、', '.'])
+            .filter(|n| n.starts_with(is_part))
+        {
+            assert!(known.contains(&name), "{name}: {row}");
+        }
+    }
     for o in GROUPS.iter().flat_map(|g| g.options) {
         let part = match o.usage {
             Use::Followed => taken,

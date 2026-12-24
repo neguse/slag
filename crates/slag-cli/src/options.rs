@@ -561,6 +561,11 @@ pub const GROUPS: &[Group] = &[
     Group {
         name: "Experimental",
         options: &[
+            refused(
+                &["-heterogeneous"],
+                "",
+                "slag writes no code for the CPU, and 'slangc' itself only has it in its help",
+            ),
             followed(
                 &["-Gec"],
                 "",

@@ -41,7 +41,7 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-enable-experimental-dynamic-dispatch` | `dyn` を使えるインターフェースと型を、言語の版で制限しない | `allows_any_dyn` |
 | `--` | この後ろをすべてファイルとして読む。`-` は標準入力を表す | なし |
 
-`-Gec` で代入できるのは、数値からなるパラメーターと定数バッファのメンバーである。
+`-Gec` で代入できるのは、数値、テクスチャ、サンプラー、`StructuredBuffer`、`ByteAddressBuffer` のパラメーターと、定数バッファのメンバーである。
 シェーダーは自分の写しを変え、写しは実行のたびにホストが渡した値から始まる。
 `const`、特殊化定数、リソースを含む構造体、`ParameterBlock`、`tbuffer` には代入できない。
 
@@ -237,6 +237,7 @@ SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式があ�
 | `-pass-through <compiler>` | 入力をそのまま別のコンパイラに渡すものである。そのコンパイラを直接呼び出す |
 | `-dump-ast`、`-dump-ir`、`-dump-ir-ids`、`-dump-ir-before <passes>`、`-dump-ir-after <passes>`、`-dump-intermediates`、`-dump-intermediate-prefix <prefix>`、`-dump-module <path>` | 上流の内部の形を表示するもので、slagには同じ形がない |
 | `-trace-coverage`、`-trace-function-coverage`、`-trace-branch-coverage`、`-trace-coverage-boolean`、`-trace-coverage-binding <index> <space>`、`-trace-coverage-bindless-index <index>`、`-trace-coverage-reserved-space <space>`、`-trace-coverage-counter-width <bits>`、`-coverage-manifest-output <path>` | カバレッジを計測しない |
+| `-heterogeneous` | CPUとGPUにまたがるプログラムを書かない。上流でもヘルプにあるだけで、使うとE00017になる |
 | `-track-liveness` | 変数が使われる範囲を、出力に書かない |
 | `-dump-repro <path>`、`-dump-repro-on-error`、`-extract-repro <path>`、`-load-repro <path>`、`-load-repro-directory <path>`、`-repro-file-system <path>`、`-repro-fallback-directory <path>` | コンパイルを記録しない。コマンドラインとソースを残せば、同じ出力が得られる |
 
