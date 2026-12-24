@@ -201,11 +201,11 @@ error[S0202]: OpExecutionMode is about an entry point, which has no other name h
    |
 help: write '__entryPoint' for each entry point that runs this code
 
-error[S0202]: this has to be a constant, because it becomes a part of the instruction
+error[S0202]: OpStore needs a value: '$x' of the program, or '%x' of another instruction here
   --> spirv_blocks.slang:28:28
    |
 28 |     spirv_asm { OpStore &x !x };
    |                            ^^
+   |                 ------- this instruction needs it
    |
-help: write a number, or the name of a 'static const' integer
 

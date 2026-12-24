@@ -1,0 +1,233 @@
+error[E29100]: SPIR-V has no instruction with this number
+ --> spirv_instructions.slang:7:25
+  |
+7 | [[vk::spirv_instruction(99999)]]
+  |                         ^^^^^
+  |
+help: the second argument names the set when the number is that of an extended instruction, as in '[[vk::spirv_instruction(12, "GLSL.std.450")]]'
+note: only for spirv
+
+error[S0202]: there is no set of extended instructions 'GLSL.std.451'
+  --> spirv_instructions.slang:10:29
+   |
+10 | [[vk::spirv_instruction(12, "GLSL.std.451")]]
+   |                             ^^^^^^^^^^^^^^
+   |
+help: write a known one, such as "GLSL.std.450", or one that starts with "NonSemantic."
+note: only for spirv
+
+error[S0202]: 'GLSL.std.450' has no instruction with this number
+  --> spirv_instructions.slang:13:25
+   |
+13 | [[vk::spirv_instruction(999, "GLSL.std.450")]]
+   |                         ^^^
+   |
+help: write the number from the specification of the set
+note: only for spirv
+
+error[S0202]: OpFAdd gives a value, but 'without_result' has the result 'void'
+  --> spirv_instructions.slang:17:6
+   |
+17 | void without_result(float a, float b);
+   |      ^^^^^^^^^^^^^^
+   |
+help: write the type of the value before the name of the function
+note: only for spirv
+
+error[S0202]: OpControlBarrier gives no value, but 'with_result' has a result
+  --> spirv_instructions.slang:20:5
+   |
+20 | int with_result(uint a, uint b, uint c);
+   |     ^^^^^^^^^^^
+   |
+help: write 'void' before the name of the function
+note: only for spirv
+
+error[S0202]: 'too_many' hands over 2 values, but Degrees takes only 1
+  --> spirv_instructions.slang:23:7
+   |
+23 | float too_many(float a, float b);
+   |       ^^^^^^^^
+   |
+help: remove the parameters behind them
+note: only for spirv
+
+error[S0202]: 'too_few' hands over one value, but OpFAdd takes more
+  --> spirv_instructions.slang:26:7
+   |
+26 | float too_few(float a);
+   |       ^^^^^^^
+   |
+help: write one parameter for each operand, in the order of the specification
+note: only for spirv
+
+error[S0202]: 'of' hands over 2 values, but Degrees takes only 1
+  --> spirv_instructions.slang:36:11
+   |
+36 |     float of(float a);
+   |           ^^
+   |
+help: write 'static', because the object of a method is the first value
+note: only for spirv
+
+error[S0202]: OpCapability stands outside of functions, so 'of_the_module' cannot be it
+  --> spirv_instructions.slang:39:25
+   |
+39 | [[vk::spirv_instruction(17)]]
+   |                         ^^
+   |
+help: write it in a 'spirv_asm' block, from which it goes to its place
+note: only for spirv
+
+error[S0202]: OpTypeBool declares something, which no function can give
+  --> spirv_instructions.slang:43:6
+   |
+43 | void nothing_to_give();
+   |      ^^^^^^^^^^^^^^^
+   |
+help: write a 'spirv_asm' block, where other instructions can use it
+note: only for spirv
+
+error[S0001]: slag does not support a function that is OpReturn yet
+  --> spirv_instructions.slang:45:25
+   |
+45 | [[vk::spirv_instruction(253)]]
+   |                         ^^^
+   |
+help: write calls, jumps and returns in Slang, and what a module declares as options and attributes
+note: only for spirv
+
+error[S0001]: slag does not support a function that is OpStore with operands that a number announces yet
+  --> spirv_instructions.slang:49:6
+   |
+49 | void announced(out float to, float value, constexpr uint access, constexpr uint align);
+   |      ^^^^^^^^^
+   |
+help: write a 'spirv_asm' block
+note: only for spirv
+
+error[S0508]: 'only_there' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:63:28
+   |
+63 |     results[0] = only_there(x);
+   |                            ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'no_such_instruction' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:64:37
+   |
+64 |     results[1] = no_such_instruction(x);
+   |                                     ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'no_such_set' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:65:29
+   |
+65 |     results[2] = no_such_set(x);
+   |                             ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'not_in_the_set' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:66:32
+   |
+66 |     results[3] = not_in_the_set(x);
+   |                                ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'without_result' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:67:19
+   |
+67 |     without_result(x, x);
+   |                   ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'with_result' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:68:29
+   |
+68 |     results[4] = with_result(2, 2, 264);
+   |                             ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'too_many' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:69:26
+   |
+69 |     results[5] = too_many(x, x);
+   |                          ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'too_few' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:70:25
+   |
+70 |     results[6] = too_few(x);
+   |                         ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'of' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:72:26
+   |
+72 |     results[7] = angle.of(x);
+   |                          ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'of_the_module' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:73:18
+   |
+73 |     of_the_module(1);
+   |                  ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'nothing_to_give' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:74:20
+   |
+74 |     nothing_to_give();
+   |                    ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'jump' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:75:9
+   |
+75 |     jump();
+   |         ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'announced' has code only for 'spirv', 'glsl'
+  --> spirv_instructions.slang:77:14
+   |
+77 |     announced(y, x, 2, 4);
+   |              ^
+   |
+help: give the function a body, which all other targets take
+note: only for hlsl
+
+error[S0508]: 'nowhere' has no code for any target
+  --> spirv_instructions.slang:78:25
+   |
+78 |     results[8] = nowhere(x);
+   |                         ^
+   |
+help: give the function a body, which all other targets take
+

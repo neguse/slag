@@ -16,6 +16,7 @@ mod dynamic;
 mod entry;
 mod func;
 mod functions;
+mod instruction;
 mod known;
 mod late;
 mod packs;

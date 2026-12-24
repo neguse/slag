@@ -169,6 +169,7 @@ impl<'a> Reader<'a> {
         Ok(Block {
             lines,
             assumes_valid: false,
+            call: None,
         })
     }
     fn line(&mut self) -> R<Line> {

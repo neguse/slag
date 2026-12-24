@@ -1,0 +1,57 @@
+error[S0202]: Degrees cannot give 'int'
+ --> spirv_instructions_types.slang:5:3
+  |
+5 | T to_degrees<T>(T a);
+  |   ^^^^^^^^^^
+  |
+help: its result is one float of at most 32 bits or a vector of them
+
+error[S0202]: Degrees cannot give 'double'
+ --> spirv_instructions_types.slang:5:3
+  |
+5 | T to_degrees<T>(T a);
+  |   ^^^^^^^^^^
+  |
+help: its result is one float of at most 32 bits or a vector of them
+
+error[S0202]: OpFAdd cannot take 'float2' as its second value
+ --> spirv_instructions_types.slang:8:7
+  |
+8 | float sum(float a, float2 b);
+  |       ^^^
+  |
+help: it needs 'float', as the result is
+
+error[S0202]: 'part' needs a number that is known when the program is compiled
+  --> spirv_instructions_types.slang:11:7
+   |
+11 | float part(float2 a, int at);
+   |       ^^^^
+   |
+help: pass a literal or a 'static const' variable
+
+error[S0202]: OpAtomicIAdd works on memory that several threads share, and this variable belongs to one thread
+  --> spirv_instructions_types.slang:14:6
+   |
+14 | uint count(inout uint at, uint scope, uint order, uint n);
+   |      ^^^^^
+   |
+help: use a 'groupshared' variable or an element of a buffer of the kind 'RW'
+
+error[S0202]: OpImageSampleImplicitLod cannot take a texture as its first value
+  --> spirv_instructions_types.slang:17:8
+   |
+17 | float4 read(Texture2D<float4> image, float2 at);
+   |        ^^^^
+   |
+help: it needs a texture together with a sampler, which OpSampledImage makes
+
+error[S0202]: no function of GLSL can be OpKill, because nothing runs after it
+  --> spirv_instructions_types.slang:20:6
+   |
+20 | void stop();
+   |      ^^^^
+   |
+help: write 'discard', or give the function a body for GLSL
+note: only for glsl
+

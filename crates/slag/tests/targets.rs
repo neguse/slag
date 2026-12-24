@@ -531,6 +531,11 @@ fn target_code_spirv() {
 }
 
 #[test]
+fn instructions() {
+    check("instructions", &[("pixel", Stage::Fragment)]);
+}
+
+#[test]
 fn lists() {
     check("lists", &[("main", Stage::Compute)]);
 }

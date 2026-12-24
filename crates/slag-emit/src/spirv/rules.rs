@@ -14,6 +14,12 @@ pub const AGAINST_VULKAN: Code = Code::own(601);
 /// Something in a block does not fit to its instruction or to the shader around it, which only types and origins show.
 pub const MISFIT: Code = Code::own(202);
 
+/// What is wrong with an atomic instruction on a variable that other threads cannot see.
+pub const OWN_MEMORY: &str =
+    "works on memory that several threads share, and this variable belongs to one thread";
+pub const OWN_MEMORY_HELP: &str =
+    "use a 'groupshared' variable or an element of a buffer of the kind 'RW'";
+
 /// Capabilities that no device with Vulkan has. The others may be missing on some devices, which only their drivers know.
 pub const ELSEWHERE: [&str; 16] = [
     "Kernel",
@@ -248,9 +254,9 @@ impl Emitter<'_> {
             self.warn(d.help("remove it, and what needs it"));
         }
     }
-    /// The start of the block that is being written.
+    /// The start of the block that is being written, or the name of the function that is one instruction.
     pub fn block_span(&self) -> Span {
-        Span::at(self.loc, "spirv_asm".len())
+        Span::at(self.loc, 1)
     }
     /// Writes the modes that the blocks of an entry point ask for, behind those that the shader itself has.
     pub fn block_modes(&mut self, stage: Stage, func: u32, reached: &[FuncId]) {

@@ -91,6 +91,10 @@ pub fn refuse(
     let elsewhere = |at: Span, what: Text, help: Text| {
         Diag::new(Severity::Error, ELSEWHERE, at, what).help(help)
     };
+    let is_call = |i: &Inst| {
+        let block = Block::read(names.get(Name(i.data)));
+        block.is_some_and(|b| b.call.is_some())
+    };
     let mut found = List::new();
     // Only DXC makes DXIL from text.
     let text_help = match platform.lang {
@@ -106,6 +110,7 @@ pub fn refuse(
                 continue;
             }
             match i.op {
+                Op::Asm if platform.lang == Lang::Glsl && is_call(i) => {}
                 Op::Asm if platform.lang != Lang::Spirv => found.push(elsewhere(
                     Span::at(i.loc, WIDTH),
                     text!("'spirv_asm' contains SPIR-V, which {lang} cannot run"),

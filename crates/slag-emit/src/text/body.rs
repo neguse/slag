@@ -125,6 +125,7 @@ impl<'a> Emitter<'a> {
                 self.primitive_statement(i)
             }
             Op::Native | Op::NativeRead => self.native(i),
+            Op::Asm => self.declared_instruction(i),
             Op::Header => self.header(i),
             Op::Var => self.var(i),
             Op::Store => {

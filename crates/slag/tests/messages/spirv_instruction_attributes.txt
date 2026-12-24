@@ -1,0 +1,128 @@
+error[E31001]: '[vk::spirv_instruction]' takes 1 to 2 arguments, but none is given
+ --> spirv_instruction_attributes.slang:3:7
+  |
+3 | [[vk::spirv_instruction]]
+  |       ^^^^^^^^^^^^^^^^^
+  |
+help: write as many as it takes
+
+error[E31001]: '[vk::spirv_instruction]' takes 1 to 2 arguments, but 3 are given
+ --> spirv_instruction_attributes.slang:6:7
+  |
+6 | [[vk::spirv_instruction(12, "GLSL.std.450", 1)]]
+  |       ^^^^^^^^^^^^^^^^^
+  |
+help: write as many as it takes
+
+error[E31007]: the first argument of '[vk::spirv_instruction]' is the number of an instruction
+ --> spirv_instruction_attributes.slang:9:7
+  |
+9 | [[vk::spirv_instruction("GLSL.std.450", 12)]]
+  |       ^^^^^^^^^^^^^^^^^
+  |
+help: write the number from the specification of SPIR-V
+
+error[E31007]: the first argument of '[vk::spirv_instruction]' is the number of an instruction
+  --> spirv_instruction_attributes.slang:14:7
+   |
+14 | [[vk::spirv_instruction(SIN, "GLSL.std.450")]]
+   |       ^^^^^^^^^^^^^^^^^
+   |
+help: write the number from the specification of SPIR-V
+
+error[E31008]: the second argument of '[vk::spirv_instruction]' is the name of a set of instructions
+  --> spirv_instruction_attributes.slang:17:7
+   |
+17 | [[vk::spirv_instruction(12, GLSL)]]
+   |       ^^^^^^^^^^^^^^^^^
+   |
+help: write it in quotes, as in '"GLSL.std.450"'
+
+error[E31002]: '[vk::spirv_instruction]' has no meaning here
+  --> spirv_instruction_attributes.slang:20:7
+   |
+20 | [[vk::spirv_instruction(12)]]
+   |       ^^^^^^^^^^^^^^^^^
+   |
+help: write it before a function, or remove it
+
+error[E31002]: '[vk::spirv_instruction]' has no meaning here
+  --> spirv_instruction_attributes.slang:23:7
+   |
+23 | [[vk::spirv_instruction(12)]]
+   |       ^^^^^^^^^^^^^^^^^
+   |
+help: write it before a function, or remove it
+
+warning[E31000]: there is no attribute 'vk::ext_instruction', so it is ignored
+  --> spirv_instruction_attributes.slang:29:7
+   |
+29 | [[vk::ext_instruction(12, "GLSL.std.450")]]
+   |       ^^^^^^^^^^^^^^^
+   |
+help: write '[[vk::spirv_instruction(number, "set")]]', or a 'spirv_asm' block in the body
+
+warning[E31000]: there is no attribute 'vk::ext_capability', so it is ignored
+  --> spirv_instruction_attributes.slang:30:7
+   |
+30 | [[vk::ext_capability(5055)]]
+   |       ^^^^^^^^^^^^^^
+   |
+help: remove it, because an instruction brings its own with it; others stand in a 'spirv_asm' block, as in 'OpCapability Int64;'
+
+warning[E31000]: there is no attribute 'vk::ext_extension', so it is ignored
+  --> spirv_instruction_attributes.slang:31:7
+   |
+31 | [[vk::ext_extension("SPV_KHR_shader_ballot")]]
+   |       ^^^^^^^^^^^^^
+   |
+help: remove it, because an instruction brings its own with it; others stand in a 'spirv_asm' block, as in 'OpCapability Int64;'
+
+warning[E31000]: there is no attribute 'vk::ext_reference', so it is ignored
+  --> spirv_instruction_attributes.slang:32:20
+   |
+32 | float of_dxc([[vk::ext_reference]] inout float a, [[vk::ext_literal]] int b)
+   |                    ^^^^^^^^^^^^^
+   |
+help: remove it, because an 'inout' parameter hands over the address
+
+warning[E31000]: there is no attribute 'vk::ext_literal', so it is ignored
+  --> spirv_instruction_attributes.slang:32:57
+   |
+32 | float of_dxc([[vk::ext_reference]] inout float a, [[vk::ext_literal]] int b)
+   |                                                         ^^^^^^^^^^^
+   |
+help: remove it, because a constant becomes part of the instruction where that needs a number
+
+warning[E31000]: there is no attribute 'vk::ext_builtin_input', so it is ignored
+  --> spirv_instruction_attributes.slang:37:7
+   |
+37 | [[vk::ext_builtin_input(5055)]]
+   |       ^^^^^^^^^^^^^^^^^
+   |
+help: remove it, and write 'builtin(Name : type)' in a 'spirv_asm' block
+
+warning[E31000]: there is no attribute 'vk::ext_decorate', so it is ignored
+  --> spirv_instruction_attributes.slang:40:7
+   |
+40 | [[vk::ext_decorate(14)]]
+   |       ^^^^^^^^^^^^
+   |
+help: remove it, and write 'OpDecorate' in a 'spirv_asm' block
+
+warning[E31000]: there is no attribute 'vk::ext_execution_mode', so it is ignored
+  --> spirv_instruction_attributes.slang:41:7
+   |
+41 | [[vk::ext_execution_mode(31)]]
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+help: remove it, and write 'OpExecutionMode' in a 'spirv_asm' block
+
+warning[E31000]: there is no attribute 'vk::ext_storage_class', so it is ignored
+  --> spirv_instruction_attributes.slang:42:7
+   |
+42 | [[vk::ext_storage_class(5)]]
+   |       ^^^^^^^^^^^^^^^^^
+   |
+help: remove it
+

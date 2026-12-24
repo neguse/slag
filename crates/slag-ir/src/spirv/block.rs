@@ -17,10 +17,16 @@ pub struct Block {
     pub lines: List<Line>,
     /// The author has promised that nothing is lost when the block does not run because one of its resources was never set.
     pub assumes_valid: bool,
+    /// The name of the function that is this instruction. Then the last line has all arguments of the call in their order.
+    ///
+    /// GLSL can declare such a function, so it takes this block and no other.
+    pub call: Option<Text>,
 }
 
 /// How the text starts of a block with that promise.
 const VALID: &str = "[valid] ";
+/// How it goes on for a function.
+const CALL: &str = "[call ";
 
 /// One instruction.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -88,6 +94,9 @@ pub enum Part {
 impl Block {
     pub fn write(&self) -> Text {
         let mut out = Text::from(if self.assumes_valid { VALID } else { "" });
+        if let Some(name) = &self.call {
+            let _ = write!(out, "{CALL}{name}] ");
+        }
         for (i, l) in self.lines.iter().enumerate() {
             out.push_str(if i == 0 { "" } else { "; " });
             l.write(&mut out);
@@ -113,6 +122,11 @@ impl Block {
         let mut r = Reader {
             rest: rest.unwrap_or(text),
         };
+        let mut call = None;
+        if r.eat(CALL) {
+            let (name, rest) = r.rest.split_once("] ")?;
+            (call, r.rest) = (Some(Text::from(name)), rest);
+        }
         let mut lines = List::new();
         while !r.rest.is_empty() {
             lines.push(r.line()?);
@@ -124,6 +138,7 @@ impl Block {
         Some(Block {
             lines,
             assumes_valid,
+            call,
         })
     }
 }
@@ -315,6 +330,7 @@ mod tests {
         for text in [
             "",
             "[valid] OpNop",
+            "[call f] result = OpIAdd $$2 $0 $1",
             "OpNop",
             "%6 = OpConstant $$0 5; result = OpIAdd $$0 %6 $1",
             "OpDecorate %x 11 24; OpStore &2 $3 2 16; OpExtension 'it\\'s \\\\ %a; b'",
@@ -335,6 +351,7 @@ mod tests {
             "%a OpNop",
             "OpLoad $",
             "OpLoad texel(1",
+            "[call f OpNop",
             "'",
         ] {
             assert_eq!(Block::read(text), None, "{text}");

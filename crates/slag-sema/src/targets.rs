@@ -5,6 +5,7 @@
 //! What they mean depends on the target, so [`World::meaning_for`] is asked again for each one.
 
 use crate::check::Fx;
+use crate::instruction::Instruction;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Code, Diag, List, Name, Range, Severity, Shared, Span, Text, text};
@@ -47,7 +48,7 @@ struct Given {
 #[derive(Clone, Default, Debug)]
 pub(crate) struct Variants {
     texts: List<Given>,
-    /// The declarations with bodies. The one without a target is for all others.
+    /// The declarations with bodies, and those that are an instruction of SPIR-V. The one without a target is for all others.
     bodies: List<(Option<Cap>, Sym)>,
 }
 
@@ -56,6 +57,8 @@ pub(crate) struct Variants {
 pub enum Meaning {
     /// The code before this declaration.
     Text(Sym, Name),
+    /// The instruction that the attribute before this declaration names.
+    Instruction(Sym, Instruction),
     /// The body of this declaration.
     Body(Sym),
     /// The body of this declaration, though every body is for another target. Upstream takes the first one then.
@@ -184,9 +187,10 @@ impl World {
         }
         let has_words = |t: &Sym| {
             let (ast, d) = (self.ast_of(*t), self.syms[*t].decl);
-            [INTRINSIC, SPECIALIZED]
-                .iter()
-                .any(|w| !self.library_words(&ast, d, w).is_empty())
+            ast.attr(d, self.attrs.instruction).is_some()
+                || [INTRINSIC, SPECIALIZED]
+                    .iter()
+                    .any(|w| !self.library_words(&ast, d, w).is_empty())
         };
         let found = if all.iter().any(has_words) {
             let mut v = Variants::default();
@@ -197,9 +201,12 @@ impl World {
                 if has_body || !has_common {
                     v.texts.extend(self.texts_of(t)?);
                 }
-                if has_body {
-                    let caps = self.targets_of_body(t);
-                    v.bodies.extend(caps.into_iter().map(|c| (c, t)));
+                let is_instruction = self.instruction_of(t).is_some();
+                if has_body || is_instruction {
+                    let caps = self.targets_of_body(t).into_iter();
+                    // The same holds for an instruction.
+                    let caps = caps.filter(|c| c.is_some() || has_body || !has_common);
+                    v.bodies.extend(caps.map(|c| (c, t)));
                 }
             }
             Some(Shared::new(v))
@@ -231,11 +238,21 @@ impl World {
         if let Some(i) = has.best_case(&caps) {
             return Ok(Some(Meaning::Text(texts[i].by, texts[i].text)));
         }
-        let caps: List<Option<Cap>> = v.bodies.iter().map(|b| b.0).collect();
-        Ok(Some(match has.best_case(&caps) {
-            Some(i) => Meaning::Body(v.bodies[i].1),
-            None => match v.bodies.first() {
-                Some(b) => Meaning::Foreign(b.1),
+        let with_body = |s: &Sym| self.decl(*s).body.is_some();
+        // Where a function cannot be an instruction, a declaration that is nothing else says nothing.
+        let is_code =
+            |b: &&(Option<Cap>, Sym)| with_body(&b.1) || Self::takes_instruction(has, false);
+        let bodies: List<(Option<Cap>, Sym)> = v.bodies.iter().filter(is_code).copied().collect();
+        let caps: List<Option<Cap>> = bodies.iter().map(|b| b.0).collect();
+        Ok(Some(match has.best_case(&caps).map(|i| bodies[i].1) {
+            Some(by) => match self.instruction_of(by) {
+                Some(i) if Self::takes_instruction(has, with_body(&by)) => {
+                    Meaning::Instruction(by, i)
+                }
+                _ => Meaning::Body(by),
+            },
+            None => match v.bodies.iter().map(|b| b.1).find(with_body) {
+                Some(by) => Meaning::Foreign(by),
                 None => Meaning::Nothing,
             },
         }))
@@ -279,7 +296,14 @@ impl World {
     pub fn targets_with_code(&mut self, s: Sym) -> Res<Text> {
         let v = self.variants(s)?.unwrap_or_default();
         let texts = v.texts.iter().filter_map(|t| t.cap);
-        let bodies = v.bodies.iter().filter_map(|b| b.0);
+        let bodies = v.bodies.iter().flat_map(|&(cap, s)| {
+            // A declaration that is only an instruction has code where a function can be one.
+            let own = Self::targets_of_instructions();
+            let own = own.filter(move |c| cap.is_none_or(|named| named == *c));
+            let is_body = self.decl(s).body.is_some();
+            let named = cap.filter(|_| is_body).into_iter();
+            named.chain(own.filter(move |_| !is_body))
+        });
         let mut names: List<Text> = List::new();
         for c in texts.chain(bodies) {
             let name = text!("'{}'", c.public_name());

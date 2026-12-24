@@ -214,3 +214,19 @@ error[S0202]: the value and the memory of OpStore have different types
    |
 help: convert the value outside of the block, or with OpBitcast
 
+error[S0202]: '!' needs a number that is known when the program is compiled
+  --> spirv_blocks_types.slang:35:3
+   |
+35 |   spirv_asm { %a:$$float = OpCompositeExtract $v !x };
+   |   ^^^^^^^^^
+   |
+help: write a constant behind it
+
+error[S0202]: OpAtomicIAdd works on memory that several threads share, and this variable belongs to one thread
+  --> spirv_blocks_types.slang:36:3
+   |
+36 |   spirv_asm { %a:$$uint = OpAtomicIAdd &x Device None $x };
+   |   ^^^^^^^^^
+   |
+help: use a 'groupshared' variable or an element of a buffer of the kind 'RW'
+

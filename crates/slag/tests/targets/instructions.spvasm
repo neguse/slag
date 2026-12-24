@@ -1,0 +1,94 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 53
+; Schema: 0
+               OpCapability Shader
+               OpCapability SubgroupVoteKHR
+               OpCapability DemoteToHelperInvocation
+               OpExtension "SPV_EXT_demote_to_helper_invocation"
+               OpExtension "SPV_KHR_subgroup_vote"
+          %7 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %pixel "pixel" %uv %entryPointParam_pixel
+               OpExecutionMode %pixel OriginUpperLeft
+               OpSource Slang 1
+               OpName %down "down"
+               OpName %a "a"
+               OpName %pixel "pixel"
+               OpName %uv "uv"
+               OpName %uv_0 "uv"
+               OpName %whole "whole"
+               OpName %a_0 "a"
+               OpName %a_1 "a"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %counts "counts"
+               OpName %entryPointParam_pixel "entryPointParam_pixel"
+               OpDecorate %uv Location 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %counts Binding 0
+               OpDecorate %counts DescriptorSet 0
+               OpDecorate %entryPointParam_pixel Location 0
+      %float = OpTypeFloat 32
+          %4 = OpTypeFunction %float %float
+       %void = OpTypeVoid
+         %10 = OpTypeFunction %void
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %uv = OpVariable %_ptr_Input_v2float Input
+%_ptr_Function_float = OpTypePointer Function %float
+  %float_0_5 = OpConstant %float 0.5
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %int_1 = OpConstant %int 1
+       %uint = OpTypeInt 32 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %counts = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+     %uint_2 = OpConstant %uint 2
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_pixel = OpVariable %_ptr_Output_v4float Output
+       %down = OpFunction %float None %4
+          %a = OpFunctionParameter %float
+          %6 = OpLabel
+          %8 = OpExtInst %float %7 Floor %a
+               OpReturnValue %8
+               OpFunctionEnd
+      %pixel = OpFunction %void None %10
+         %11 = OpLabel
+      %whole = OpVariable %_ptr_Function_float Function
+       %uv_0 = OpLoad %v2float %uv
+        %a_0 = OpCompositeExtract %float %uv_0 0
+         %19 = OpExtInst %float %7 Modf %a_0 %whole
+        %a_1 = OpFOrdGreaterThan %bool %19 %float_0_5
+         %23 = OpSubgroupAllKHR %bool %a_1
+               OpSelectionMerge %24 None
+               OpBranchConditional %23 %25 %24
+         %25 = OpLabel
+               OpDemoteToHelperInvocation
+               OpBranch %24
+         %24 = OpLabel
+         %35 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_1
+         %39 = OpAtomicIAdd %uint %35 %uint_1 %uint_0 %uint_2
+         %40 = OpExtInst %v2float %7 Degrees %uv_0
+         %41 = OpLoad %float %whole
+         %42 = OpFAdd %float %19 %41
+         %43 = OpCompositeExtract %float %uv_0 1
+         %44 = OpFAdd %float %42 %43
+         %45 = OpCompositeExtract %float %uv_0 1
+         %46 = OpFunctionCall %float %down %45
+         %47 = OpConvertUToF %float %39
+         %48 = OpFAdd %float %46 %47
+         %50 = OpCompositeConstruct %v4float %40 %44 %48
+               OpStore %entryPointParam_pixel %50
+               OpReturn
+               OpFunctionEnd

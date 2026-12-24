@@ -452,27 +452,31 @@ impl<'a> Emitter<'a> {
             self.lacks_data(call, n);
             return Expr::atom("0");
         }
-        let e = self.val(call.args[n]);
+        let e = self.passed(call.args[n], call.code.name);
         let Type::Ptr { space, .. } = t else {
             return e;
         };
-        let how = e.stored;
-        let is_changed = how.packed && self.lang != Lang::Metal
-            || how.native.is_some()
-            || how.each.is_some()
-            || how.address;
-        if is_changed {
-            self.unsupported(format_args!(
-                "a place that {} stores in another form, as an argument of '{}'",
-                self.lang.name(),
-                call.code.name
-            ));
-        }
         if self.lang == Lang::Metal && call.code.is_atomic(n as u32) {
             return Expr::new(self.atomic_place(&e, t), Prec::Prefix);
         }
         if self.lang == Lang::Metal || space == Space::Device {
             return Expr::new(self.address(&e), Prec::Prefix);
+        }
+        e
+    }
+    /// An argument of code that the target itself has to understand, so a place has to look there as the program says.
+    pub fn passed(&mut self, v: Val, name: &str) -> Expr {
+        let e = self.val(v);
+        let how = e.stored;
+        let is_changed = how.packed && self.lang != Lang::Metal
+            || how.native.is_some()
+            || how.each.is_some()
+            || how.address;
+        if is_changed && matches!(self.val_type(self.body(), v), Type::Ptr { .. }) {
+            self.unsupported(format_args!(
+                "a place that {} stores in another form, as an argument of '{name}'",
+                self.lang.name()
+            ));
         }
         e
     }

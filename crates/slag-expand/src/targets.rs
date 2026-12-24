@@ -5,7 +5,7 @@ use crate::func::{Copying, Replace};
 use slag_base::{Code, Diag, List, Name, Set, Severity, Shared, Span, Text, text};
 use slag_ir::*;
 use slag_lower::GenericFunc;
-use slag_sema::{Kind, Meaning, Res, World};
+use slag_sema::{Instruction, Kind, Meaning, Res, World};
 
 /// Code of one target is in a program for another.
 const OTHER_TARGET: Code = Code::own(508);
@@ -13,7 +13,10 @@ const OTHER_TARGET: Code = Code::own(508);
 /// Reports a function that says something about targets, but nothing about this one.
 pub(crate) fn report_other_target(w: &mut World, s: Sym, at: Span) -> Res<()> {
     let (name, targets) = (text!("{}", w.name_in_program(s)), w.targets_with_code(s)?);
-    let what = text!("'{name}' has code only for {targets}");
+    let what = match targets.is_empty() {
+        true => text!("'{name}' has no code for any target"),
+        false => text!("'{name}' has code only for {targets}"),
+    };
     let d = Diag::new(Severity::Error, OTHER_TARGET, at, what);
     w.diags
         .push(d.help("give the function a body, which all other targets take"));
@@ -46,13 +49,18 @@ impl Expansion {
             return Ok(Ok(self.bodies.get(w, s)?));
         };
         self.uses_target = true;
+        enum Written {
+            Text(Name),
+            Instruction(Instruction),
+        }
         let (by, code) = match meaning {
             Meaning::Body(by) => return Ok(Ok(self.bodies.get(w, by)?)),
             Meaning::Foreign(by) => {
                 report_foreign_body(w, by, self.at)?;
                 return Ok(Ok(self.bodies.get(w, by)?));
             }
-            Meaning::Text(by, code) => (by, code),
+            Meaning::Text(by, code) => (by, Written::Text(code)),
+            Meaning::Instruction(by, i) => (by, Written::Instruction(i)),
             Meaning::Nothing => {
                 report_other_target(w, s, self.at)?;
                 return Ok(Err(()));
@@ -74,23 +82,30 @@ impl Expansion {
             self.unsupported(w, what);
             return Ok(Err(()));
         };
-        if !is_spirv {
+        if let Written::Text(code) = code
+            && !is_spirv
+        {
             let v = slag_lower::add_text(w, s, code, &mut to)?;
             return Ok(Ok(Some(Shared::new(to.finish(v, w, s)))));
         }
-        let text = Text::from(w.name(code));
         // Which instruction is meant can depend on the types.
         for p in to.params.iter_mut() {
             p.ty = w.fill(p.ty, args)?;
         }
         let result = w.fill(to.result, args)?;
-        let at = w.syms[s].span;
-        let Some(found) = crate::snippet::read(w, &text, &to.params, result, at) else {
+        let found = match code {
+            Written::Text(code) => {
+                let (text, at) = (Text::from(w.name(code)), w.syms[s].span);
+                crate::snippet::read(w, &text, &to.params, result, at).map(|f| (f.block, f.more))
+            }
+            Written::Instruction(i) => crate::instruction::block(w, s, i, &to.params, result),
+        };
+        let Some((block, more)) = found else {
             return Ok(Err(()));
         };
-        let data = w.names.add(&found.block.write()).0;
+        let data = w.names.add(&block.write()).0;
         let mut vals: List<Val> = (0..to.params.len()).map(|k| to.b.param(k)).collect();
-        vals.extend(found.more);
+        vals.extend(more);
         let v = match result {
             TermId::VOID => {
                 to.b.emit(Op::Asm, data, &vals, &[]);

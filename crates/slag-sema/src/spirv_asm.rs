@@ -151,6 +151,7 @@ impl Fx<'_> {
         let code = Block {
             lines: c.lines,
             assumes_valid: ast.asm.blocks[block].assume_valid,
+            call: None,
         }
         .write();
         let data = self.w.names.add(&code).0;
@@ -374,9 +375,10 @@ impl Fx<'_> {
             c.late.push(too_few(&around));
         }
         // The grammar lets the path of a part be empty, and only the text of the specification does not.
+        let given = operands.len() - result.is_some() as usize;
         let has_no_path = match opcode.name() {
-            "CompositeExtract" => line.parts.len() == 2,
-            "CompositeInsert" => line.parts.len() == 3,
+            "CompositeExtract" => given == 2,
+            "CompositeInsert" => given == 3,
             _ => false,
         };
         if has_no_path {
@@ -591,10 +593,14 @@ impl Fx<'_> {
                 Part::Texel(push(c, n))
             }
             K::Immediate(e) => {
-                let n = self.asm_constant(c, e, first.span)?;
-                if self.is_error(n) {
+                let mut n = self.asm_value(c, e)?;
+                let ty = self.ty(n);
+                if let Some(value) = self.fold(n)? {
+                    n = self.constant_node(value, ty, first.span);
+                } else if self.is_error(n) {
                     return Ok(None);
                 }
+                // Another one may still become known when the function stands in the place of its call, so the emitters look at it again.
                 Part::Immediate(push(c, n))
             }
             K::Location(what, e) => {

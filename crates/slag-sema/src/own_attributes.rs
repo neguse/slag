@@ -140,7 +140,9 @@ impl Fx<'_> {
                 text!("there is no attribute '{name}', so it is ignored"),
             );
             let help = match name.contains("::") {
-                true => "remove it".into(),
+                true => crate::instruction::instead_of(&name)
+                    .unwrap_or("remove it")
+                    .into(),
                 false => text!(
                     "remove it, or declare it as '[__AttributeUsage(...)] struct {name}Attribute'"
                 ),

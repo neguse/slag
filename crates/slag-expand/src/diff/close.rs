@@ -5,7 +5,7 @@
 use super::make::Make;
 use super::packs::Element;
 use super::{Diff, Env};
-use slag_base::{List, Name, Shared, Span, Stop, Text};
+use slag_base::{List, Name, Shared, Span, Stop, Text, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc, GenericParam};
 use slag_sema::{Meaning, Res, Role, World};
@@ -100,7 +100,17 @@ fn body_of(env: &mut Env<'_>, sym: Sym, args: ListId, has: &Need) -> Res<Option<
             Some(by)
         }
         // A text has no derivative, but the body that it replaces on this target has one.
-        Meaning::Text(..) => env.w.common_body(sym)?,
+        Meaning::Text(..) | Meaning::Instruction(..) => {
+            let by = env.w.common_body(sym)?;
+            if by.is_none() {
+                let name = text!("{}", env.w.name_in_program(sym));
+                env.unsupported(text!(
+                    "the derivative of '{name}', which is only code of the target"
+                ));
+                return Ok(None);
+            }
+            by
+        }
         Meaning::Nothing => None,
     };
     if by.is_none() {

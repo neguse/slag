@@ -294,6 +294,7 @@ impl World {
             let d = match (is_short, most) {
                 (true, _) => Diag::error(31001, place, what),
                 (false, _) if known == USAGE => Diag::error(31120, place, what),
+                (false, _) if known == "vk::spirv_instruction" => Diag::error(31001, place, what),
                 (false, 0) => Diag::error(39999, place, what),
                 // Upstream reads the first ones and says nothing.
                 _ => Diag::warning(39999, place, what),
@@ -341,7 +342,7 @@ impl World {
                 Diag::error(33071, at, text!("'[{name}]' takes a text"))
                     .help("write it in quotes")
             }
-            "vk::spirv_instruction" if is_text => {
+            "vk::spirv_instruction" if !crate::instruction::is_plain_number(ast, first) => {
                 Diag::error(31007, place, "the first argument of '[vk::spirv_instruction]' is the number of an instruction")
                     .help("write the number from the specification of SPIR-V")
             }

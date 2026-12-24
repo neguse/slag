@@ -21,6 +21,16 @@ pub enum Kit {
     Other,
 }
 
+impl Kit {
+    pub fn of(set: &str) -> Kit {
+        match set {
+            "GLSL.std.450" => Kit::Glsl,
+            "NonSemantic.DebugPrintf" => Kit::Print,
+            _ => Kit::Other,
+        }
+    }
+}
+
 /// As much of a type as the rules look at.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shape {

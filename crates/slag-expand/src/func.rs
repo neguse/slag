@@ -1011,11 +1011,14 @@ impl Expansion {
             return Err(stop);
         }
         let mut inline = self.inline_of(w, sym);
+        let wants_numbers = |(at, i): (InstId, &Inst)| {
+            i.op.is_native() || i.op == Op::Asm && crate::instruction::wants_numbers(w, &body, at)
+        };
+        if body.insts.iter().any(wants_numbers) {
+            // The code can want its arguments as they are written in the call.
+            inline = Inline::Always;
+        }
         for (_, i) in body.insts.iter_mut() {
-            if i.op.is_native() {
-                // The text can want its arguments as they are written in the call.
-                inline = Inline::Always;
-            }
             i.flags &= !(flags::NO_DIFF | flags::FLAT);
             if i.op == Op::Unreachable && i.flags & flags::NO_RETURN != 0 {
                 i.flags &= !flags::NO_RETURN;

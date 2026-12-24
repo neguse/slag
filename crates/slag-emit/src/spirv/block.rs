@@ -3,69 +3,17 @@
 //! The checker has looked at the operands, so only what depends on types and on the rest of the module can still be wrong here.
 
 use super::emit::{Emitter, FuncInfo, Slot};
-use super::fit::{self, Given, Kit, Shape, declared, shape_of, spell};
+use super::fit::{self, Kit, Shape, declared, shape_of, spell};
 use super::func::{Body, Place, Value};
 use super::names::{capability, memory_access, op, storage_class};
-use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode};
+use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode, OWN_MEMORY, OWN_MEMORY_HELP};
+use super::shapes::{Shapes, kinds};
 use super::system::{BuiltInKey, Words};
 use super::types::vector;
 use slag_base::*;
 use slag_ir::spirv::grammar::kind;
-use slag_ir::spirv::{self, Block, Line, Location, Need, Opcode, Part, Target, Walk};
+use slag_ir::spirv::{self, Block, Home, Line, Location, Need, Opcode, Part, Target};
 use slag_ir::*;
-
-/// Where an instruction belongs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Home {
-    Code,
-    Capability,
-    Extension,
-    Import,
-    Name,
-    Annotation,
-    Text,
-    /// The same words mean the same thing, and may stand in the module only once.
-    Declaration,
-    /// Decorations can make two of them different, so every place in the source has its own.
-    Own,
-    Mode,
-}
-
-fn home(l: &Line) -> Home {
-    let name = l.op.name();
-    match name {
-        "Capability" => Home::Capability,
-        "Extension" => Home::Extension,
-        "ExtInstImport" => Home::Import,
-        "Name" | "MemberName" => Home::Name,
-        "String" => Home::Text,
-        "ExecutionMode" | "ExecutionModeId" => Home::Mode,
-        "Undef" => Home::Declaration,
-        "DecorationGroup" => Home::Annotation,
-        "TypeStruct" | "TypeArray" | "TypeRuntimeArray" | "TypeForwardPointer" => Home::Own,
-        // The first operand is the type.
-        "Variable" if l.parts.get(1) != Some(&Part::Number(storage_class::Function)) => Home::Own,
-        _ if name.contains("Decorate") => Home::Annotation,
-        _ if name.starts_with("Type") || name.starts_with("Constant") => Home::Declaration,
-        _ if name.starts_with("SpecConstant") => Home::Own,
-        _ => Home::Code,
-    }
-}
-
-/// Whether nothing of the block can run after it.
-fn is_end(o: Opcode) -> bool {
-    let name = o.name();
-    matches!(
-        name,
-        "Kill"
-            | "Unreachable"
-            | "TerminateInvocation"
-            | "TerminateRayKHR"
-            | "IgnoreIntersectionKHR"
-            | "EmitMeshTasksEXT"
-            | "AbortKHR"
-    )
-}
 
 /// Whether an instruction compares neighbouring threads, which only some stages have.
 fn crosses(o: Opcode) -> bool {
@@ -96,6 +44,8 @@ fn is_aggregate(t: Type) -> bool {
 /// What a line has to be told about the block around it.
 struct Around<'b> {
     args: &'b [Val],
+    /// The function that is one instruction, if the block is its call.
+    call: Option<Text>,
     ids: Map<Text, u32>,
     /// The bits of the numeric types that the block itself declares, and whether they have a sign.
     numbers: Map<u32, (u32, bool)>,
@@ -152,73 +102,6 @@ pub struct Asked {
     pub loc: Loc,
     pub need: Need,
     pub what: Text,
-}
-
-/// The operands of an instruction as the rules about types want them.
-struct Shapes {
-    name: &'static str,
-    is_extended: bool,
-    values: List<Shape>,
-    numbers: List<u32>,
-    image: Option<(u32, usize)>,
-    /// `debugPrintf`, which takes a text.
-    prints: bool,
-}
-
-impl Shapes {
-    fn new(l: &Line) -> Shapes {
-        Shapes {
-            name: l.op.name(),
-            is_extended: false,
-            values: List::new(),
-            numbers: List::new(),
-            image: None,
-            prints: false,
-        }
-    }
-    fn add(&mut self, k: u8, word: u32, shape: Shape) {
-        match k {
-            kind::LiteralExtInstInteger => {
-                let kit = self.values.pop();
-                let glsl = spirv::set_of("GLSL.std.450");
-                let set = glsl.filter(|_| kit == Some(Shape::Set(Kit::Glsl)));
-                let row = set.and_then(|s| spirv::ext_row(s, word));
-                (self.name, self.is_extended) = (row.map_or("", |r| r.name), true);
-                self.prints = kit == Some(Shape::Set(Kit::Print));
-            }
-            kind::LiteralSpecConstantOpInteger => {
-                self.name = spirv::op_row(word).map_or("", |r| r.name);
-            }
-            kind::LiteralInteger => self.numbers.push(word),
-            kind::ImageOperands => self.image = Some((word, self.values.len())),
-            kind::IdRef => self.values.push(shape),
-            _ => {}
-        }
-    }
-    fn check(&self, body: &mut Body, result: Shape) {
-        if self.prints {
-            let format = self.values.first().copied().unwrap_or(Shape::Unknown);
-            if result != Shape::Void && result != Shape::Unknown {
-                let what = text!("debugPrintf cannot give {}", spell(result));
-                body.misfit(what, "write '$$void' as the type of its result");
-            } else if format != Shape::Text {
-                let what = text!("debugPrintf cannot take {} as its format", spell(format));
-                body.misfit(what, "give the format a name with OpString first");
-            }
-            return;
-        }
-        let given = Given {
-            name: self.name,
-            is_extended: self.is_extended,
-            result,
-            values: &self.values,
-            numbers: &self.numbers,
-            image: self.image,
-        };
-        if let Some(w) = given.check(body.e.m) {
-            body.misfit(w.what, &w.help);
-        }
-    }
 }
 
 impl Emitter<'_> {
@@ -324,7 +207,13 @@ impl Emitter<'_> {
                 continue;
             };
             if self.w.need(version).is_err() {
-                match a.need.extension {
+                // Of some instructions the grammar names the extension only at their capability.
+                let of = |&c: &u16| spirv::enum_need(kind::Capability, c as u32);
+                let extension = match a.need.extension {
+                    "" => all.first().and_then(of).map_or("", |n| n.extension),
+                    e => e,
+                };
+                match extension {
                     "" => _ = self.need(version, &a.what),
                     e => self.w.extension(e),
                 }
@@ -346,39 +235,6 @@ impl Emitter<'_> {
     }
 }
 
-/// The operands with their kinds. The result is no operand here.
-fn kinds(l: &Line) -> List<(u8, &Part)> {
-    let Opcode::Op(number) = l.op else {
-        return List::new();
-    };
-    let pattern = spirv::op_row(number as u32).map_or(0, |r| r.pattern);
-    let mut walk = Walk::new(pattern);
-    let mut set = None;
-    let mut out = List::new();
-    for p in &l.parts {
-        let mut k = walk.take();
-        if k == Some(kind::IdResult) {
-            k = walk.take();
-        }
-        // Behind a number that only the program knows, everything that follows is written as it is.
-        let k = k.unwrap_or(kind::IdRef);
-        match (k, p) {
-            (kind::LiteralExtInstInteger, &Part::Number(n)) => {
-                if let Some(s) = set {
-                    walk.extended(s, n);
-                }
-            }
-            (kind::LiteralSpecConstantOpInteger, &Part::Number(n)) => walk.computed(n),
-            (k, &Part::Number(n)) => walk.value(k, n),
-            (_, Part::Glsl450) => set = spirv::set_of("GLSL.std.450"),
-            (_, Part::DebugPrintf) => set = spirv::set_of("NonSemantic.DebugPrintf"),
-            _ => {}
-        }
-        out.push((k, p));
-    }
-    out
-}
-
 impl Body<'_, '_> {
     /// Writes the instructions of a block. What declares something goes to its section.
     pub fn asm(&mut self, i: &Inst, args: &[Val]) {
@@ -388,6 +244,7 @@ impl Body<'_, '_> {
         };
         let mut a = Around {
             args,
+            call: block.call.clone(),
             ids: Map::new(),
             numbers: Map::new(),
             code,
@@ -398,7 +255,7 @@ impl Body<'_, '_> {
             values: Map::new(),
         };
         for (n, l) in block.lines.iter().enumerate() {
-            let home = home(l);
+            let home = l.home();
             // Nothing in the code can follow a jump, but what is said about the module still holds.
             if self.block == 0 && home == Home::Code {
                 continue;
@@ -453,12 +310,7 @@ impl Body<'_, '_> {
                     self.non_semantic();
                 }
                 let id = self.e.w.set(s);
-                let kit = match &**s {
-                    "GLSL.std.450" => Kit::Glsl,
-                    "NonSemantic.DebugPrintf" => Kit::Print,
-                    _ => Kit::Other,
-                };
-                a.values.insert(id, Shape::Set(kit));
+                a.values.insert(id, Shape::Set(Kit::of(s)));
                 return Some(id);
             }
             (Home::Text, Some(Part::Str(s))) => {
@@ -474,6 +326,7 @@ impl Body<'_, '_> {
         let operands = kinds(l);
         self.e.check_rules(l, &operands);
         let mut shapes = Shapes::new(l);
+        let outline = spirv::outline(spirv::op_row(number as u32)?.pattern);
         for (at, (k, p)) in operands.into_iter().enumerate() {
             // An operand can be missing only when the code that gives it cannot be reached.
             let word = self.asm_operand(a, &mut words, k, p)?;
@@ -496,7 +349,7 @@ impl Body<'_, '_> {
             }
             let shape = self.shape(a, p, word);
             shapes.add(k, word, shape);
-            if at == (l.op.name() == "Load") as usize {
+            if at == outline.has_type as usize {
                 class = self.class_of_address(a, p).map(|c| (c, word));
             }
         }
@@ -507,6 +360,11 @@ impl Body<'_, '_> {
         {
             let what = text!("Op{name} writes to memory that shaders can only read");
             self.misfit(what, "write to a variable, or to a buffer of the kind 'RW'");
+        }
+        if let Some((storage_class::Function | storage_class::Private, _)) = class
+            && name.starts_with("Atomic")
+        {
+            self.misfit(text!("Op{name} {OWN_MEMORY}"), OWN_MEMORY_HELP);
         }
         if let "ImageRead" | "ImageSparseRead" | "ImageWrite" = name {
             self.asm_format(a, l);
@@ -520,14 +378,15 @@ impl Body<'_, '_> {
             }
             _ => {}
         }
-        let outline = spirv::outline(spirv::op_row(number as u32)?.pattern);
         let ty = outline.has_type.then(|| words[0]);
         let result = ty.and_then(|t| a.types.get(&t).copied());
         let result = result.unwrap_or(Shape::Unknown);
         let is_far = ty.is_some_and(|t| a.devices.contains(&t));
         // What has been said about an access to memory is not said again.
-        if !matches!((name, class), ("Load" | "Store", Some(_))) {
-            shapes.check(self, result);
+        if !matches!((name, class), ("Load" | "Store", Some(_)))
+            && let Some(w) = shapes.check(self.e.m, result)
+        {
+            self.misfit(w.what, &w.help);
         }
         let rest = &words[ty.is_some() as usize..];
         match home {
@@ -587,12 +446,12 @@ impl Body<'_, '_> {
             // All variables of a function have to stand at its beginning.
             _ if name == "Variable" => self.declare_local(&words),
             _ => {
-                if is_end(l.op) && self.is_step() {
+                if l.op.is_end() && self.is_step() {
                     self.e
                         .unsupported(text!("Op{name} in the code that repeats a loop"));
                 }
                 self.stmt(number, &words);
-                if is_end(l.op) {
+                if l.op.is_end() {
                     self.block = 0;
                 }
             }
@@ -750,8 +609,16 @@ impl Body<'_, '_> {
                 }
                 Some(Const::Zero(_)) => 0,
                 _ => {
-                    self.e
-                        .unsupported("a value that is not known here behind '!' in 'spirv_asm'");
+                    let known = "a number that is known when the program is compiled";
+                    match &a.call {
+                        Some(name) => self.misfit(
+                            text!("'{name}' needs {known}"),
+                            "pass a literal or a 'static const' variable",
+                        ),
+                        None => {
+                            self.misfit(text!("'!' needs {known}"), "write a constant behind it")
+                        }
+                    }
                     0
                 }
             },

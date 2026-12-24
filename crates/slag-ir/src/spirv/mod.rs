@@ -4,8 +4,10 @@
 
 mod block;
 pub mod grammar;
+mod home;
 
 pub use block::{Block, Line, Location, Opcode, Part, Target};
+pub use home::Home;
 
 use grammar::{KIND_NAMES, KINDS, MANY, NEEDS, OPTIONAL, PATTERNS, SETS, kind};
 use slag_base::List;

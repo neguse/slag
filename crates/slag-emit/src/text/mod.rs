@@ -25,6 +25,7 @@ mod entry;
 mod expr;
 mod globals;
 mod hits;
+mod instruction;
 mod late;
 mod literal;
 mod memory;
@@ -142,6 +143,8 @@ struct Emitter<'a> {
     /// Constants that needed a declaration.
     constants: Map<ConstId, Text>,
     helpers: Map<&'static str, Text>,
+    /// The functions that are one instruction of SPIR-V, by all that their declaration says.
+    instructions: Map<Text, Text>,
     /// The functions of GLSL that copy values with arrays whose length the host sets, and those that return such values of zeros.
     late_copiers: Map<TypeId, Text>,
     late_zeros: Map<TypeId, Text>,
@@ -226,6 +229,7 @@ impl<'a> Emitter<'a> {
             globals: Map::new(),
             constants: Map::new(),
             helpers: Map::new(),
+            instructions: Map::new(),
             late_copiers: Map::new(),
             late_zeros: Map::new(),
             functions: Map::new(),

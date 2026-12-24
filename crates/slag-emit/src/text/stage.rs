@@ -89,14 +89,14 @@ impl Emitter<'_> {
             }
             (Op::DebugBreak, Lang::Glsl) => {
                 self.extension("GL_EXT_spirv_intrinsics");
-                let name = match self.helpers.get("debugBreak") {
+                let name = match self.helpers.get("glslDebugBreak") {
                     Some(name) => name.clone(),
                     None => {
-                        let name = self.namer.fresh("debugBreak");
+                        let name = self.namer.fresh("glslDebugBreak");
                         self.decls.push_str(&text!(
-                            "spirv_instruction(set = \"NonSemantic.DebugBreak\", id = 1)\nvoid {name}();\n\n"
+                            "spirv_instruction(id = 1, set = \"NonSemantic.DebugBreak\")\nvoid {name}();\n\n"
                         ));
-                        self.helpers.insert("debugBreak", name.clone());
+                        self.helpers.insert("glslDebugBreak", name.clone());
                         name
                     }
                 };
