@@ -124,6 +124,14 @@ pub struct Ledger {
 const HEADER: &str = "path\tindex\thash\tkind\tupstream\tslag";
 
 impl Ledger {
+    /// Whether the ledger accepts that slag answers this line differently from upstream.
+    pub fn has_known_difference(&self, key: &Key) -> bool {
+        let is_known = |cell: &Cell| cell.state == State::KnownDifference;
+        self.rows
+            .get(key)
+            .is_some_and(|row| row.cells(Side::Slag).iter().any(is_known))
+    }
+
     pub fn print(&self) -> String {
         let mut text = format!("{HEADER}\n");
         for ((path, index), row) in &self.rows {
@@ -241,6 +249,16 @@ mod tests {
         let twice = text.clone() + text.lines().nth(1).unwrap() + "\n";
         assert!(Ledger::parse(&twice).is_err());
         assert!(Ledger::parse(&text.replace("合格", "ごうかく")).is_err());
+    }
+
+    #[test]
+    fn knows_the_lines_where_slag_may_differ() {
+        let text = format!(
+            "{HEADER}\na\t0\t0\ttext\ttext=合格\ttext=既知の差:more-supported\na\t1\t0\ttext\ttext=既知の差:x\ttext=不合格\n"
+        );
+        let ledger = Ledger::parse(&text).unwrap();
+        let is_known = |index| ledger.has_known_difference(&("a".to_string(), index));
+        assert_eq!([0, 1, 2].map(is_known), [true, false, false]);
     }
 
     #[test]

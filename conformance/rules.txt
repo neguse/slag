@@ -858,6 +858,8 @@ tests/diagnostics/interpolation-mode-and-sampling.slang 867e399bc35b
   18 HLSL: centroid {{(linear )?}}float z
 tests/diagnostics/line-directive-display.slang c9ca5aa9967c
   26 CHECK-NOT: uint b
+tests/diagnostics/opaque-local-resource-combined-sampler.slang c8ae963338a7
+  13 CHECK: error[E56004]: {{opaque type in local variable|[a-z]+ cannot take the (sampler|texture) of}}
 tests/diagnostics/optional-resource-generic-none-sampler.slang db31d21163aa
   18-19 CHECK: error[E56004]
   18-19 CHECK-NEXT: --> {{.*}}optional-resource-generic-none-sampler.slang:31:

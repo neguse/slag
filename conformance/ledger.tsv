@@ -9671,9 +9671,9 @@ tests/diagnostics/nodiscard.slang	0	82f925ae6d51	diag	wording=合格 number=合�
 tests/diagnostics/non-standard-extension.slang	0	434cbdf46902	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/diagnostics/opaque-local-resource-accel.slang	0	c736b9c615e3	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/diagnostics/opaque-local-resource-categories.slang	0	015913cc87ac	text	text=合格	text=既知の差:more-supported
-tests/diagnostics/opaque-local-resource-combined-sampler.slang	0	c8ae963338a7	text	text=合格	text=既知の差:better-place
-tests/diagnostics/opaque-local-resource-combined-sampler.slang	1	c8ae963338a7	text	text=合格	text=既知の差:better-place
-tests/diagnostics/opaque-local-resource-combined-sampler.slang	2	c8ae963338a7	text	text=合格	text=既知の差:better-place
+tests/diagnostics/opaque-local-resource-combined-sampler.slang	0	c8ae963338a7	text	text=合格	text=未判定:no-slagc
+tests/diagnostics/opaque-local-resource-combined-sampler.slang	1	c8ae963338a7	text	text=合格	text=未判定:no-slagc
+tests/diagnostics/opaque-local-resource-combined-sampler.slang	2	c8ae963338a7	text	text=合格	text=未判定:no-slagc
 tests/diagnostics/opaque-local-resource-combined-sampler.slang	3	c8ae963338a7	text	text=合格	text=既知の差:more-supported
 tests/diagnostics/opaque-local-resource-combined-sampler.slang	4	c8ae963338a7	text	text=合格	text=未判定:no-slagc
 tests/diagnostics/opaque-local-resource-combined-sampler.slang	5	c8ae963338a7	text	text=合格	text=未判定:no-slagc

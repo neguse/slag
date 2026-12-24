@@ -491,6 +491,7 @@ impl Options {
         let (upstream, slag) = self.both_sides()?;
         let lab = slag.lab()?;
         let tests = slag.tests()?;
+        let ledger = self.read_ledger()?;
         let mut faults: Vec<String> = Vec::new();
         for (path, test) in lab.rewrites.tests() {
             let lines = tests.iter().filter(|one| one.path == *path);
@@ -535,6 +536,11 @@ impl Options {
                 }
                 count += 1;
                 if let Err(error) = judge::file_check(&new, prefix, &outcome.actual) {
+                    // Lines share a prefix, and the ledger may accept that slag differs in only some of them.
+                    let key = (test.path.clone(), test.directive.index);
+                    if side == "slag" && ledger.has_known_difference(&key) {
+                        return;
+                    }
                     return faults.push(format!("{name}: does not hold for {side}: {error}"));
                 }
                 let edits = lab.rewrites.tests().find(|(path, _)| **path == test.path);
