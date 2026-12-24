@@ -359,7 +359,8 @@ impl Emitter<'_> {
                 text!("[{}]", odd.text)
             }
         };
-        text!("f16(unpack2x16float({}){which})", w.text)
+        // `unpack2x16float` would go through 32 bits, which can change the bits of what is no number.
+        text!("bitcast<vec2<f16>>({}){which}", w.text)
     }
     fn read_word(&mut self, buffer: &Expr, offset: &Expr, k: u32, from: Type) -> Expr {
         let w = self.word(buffer, offset, k);

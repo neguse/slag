@@ -356,6 +356,25 @@ fn long_numbers_in_raw_buffers_are_read_as_words_in_msl() {
     assert!(!msl.contains("long device*"), "{msl}");
 }
 
+/// A way through 32 bits could change the bits of what is no number.
+#[test]
+fn halves_in_raw_buffers_keep_their_bits_in_wgsl() {
+    let source = "RWByteAddressBuffer b;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint3 t : SV_DispatchThreadID)
+{
+    b.Store(0, float(b.Load<half>(6)) + float(b.Load<half>(t.x * 2)));
+}";
+    let wgsl = code(source, Stage::Compute, Lang::Wgsl);
+    has(
+        &wgsl,
+        &[
+            "f32(bitcast<vec2<f16>>(b_0[u32(1)]).y)",
+            "f32(bitcast<vec2<f16>>(b_0[_S2 / u32(4)])[_S2 / u32(2) % u32(2)])",
+        ],
+    );
+    assert!(!wgsl.contains("unpack2x16float"), "{wgsl}");
+}
+
 /// Only an extension of one vendor tells in GLSL whether a triangle covers the whole pixel.
 #[test]
 fn glsl_tells_whether_a_pixel_is_covered_completely() {

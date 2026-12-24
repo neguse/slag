@@ -69,6 +69,12 @@ void main()
     // The numbers follow the names of the types.
     for (uint i = 0; i < 3; i++)
         printf("%d\n", use(createDynamicObject<IShape>(i, bits), 1));
+    // No type of the interface reads more than the first 24 bytes.
+    Words<9> more = {};
+    for (int i = 0; i < 6; i++)
+        more.words[i] = bits.words[i];
+    for (uint i = 0; i < 3; i++)
+        printf("%d\n", use(createDynamicObject<IShape>(i, more), 1));
     for (uint i = 0; i < 2; i++)
         printf("%d\n", createDynamicObject<ITag>(i).tag());
     ITag tag = First();

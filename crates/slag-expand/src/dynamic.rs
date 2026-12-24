@@ -1073,6 +1073,7 @@ impl Expansion {
                 let b = self.dynamic.boxes.entry_at(i).1;
                 let (id, old, fixed) = (b.bits, b.room.clone(), b.fixed);
                 let inside = b.contents();
+                let inside = self.without_surplus(w, i, inside, fixed)?;
                 let room = self.room_for(w, id, &inside, DEFAULT_SIZE, fixed)?;
                 if room != old {
                     self.give_room(w, id, &room);
@@ -1106,6 +1107,37 @@ impl Expansion {
                 return Ok(());
             }
         }
+    }
+    /// Leaves out what a program copies into a box as nothing but bits, when it is larger than the box.
+    ///
+    /// Every type that the box can be read as fits into it, so nobody misses the rest.
+    fn without_surplus(
+        &mut self,
+        w: &mut World,
+        of: usize,
+        types: List<TermId>,
+        fixed: Option<u64>,
+    ) -> Res<List<TermId>> {
+        let Some(given) = fixed else {
+            return Ok(types);
+        };
+        let mut out = List::new();
+        for t in types {
+            let b = self.dynamic.boxes.entry_at(of).1;
+            let is_bare = !b.members.iter().any(|m| m.ty == t);
+            let ty = self.ty(w, t)?;
+            self.finish_structs(w)?;
+            let is_surplus = is_bare
+                && self.has_bits(w, t, ty)?
+                // More than this cannot be taken apart, which is reported where the room is measured.
+                && self
+                    .extent(ty)
+                    .is_some_and(|(size, _)| size > given && size <= 4 * MAX_LEAVES as u64);
+            if !is_surplus {
+                out.push(t);
+            }
+        }
+        Ok(out)
     }
     /// The room in which a value of each of these types fits.
     fn room_for(
