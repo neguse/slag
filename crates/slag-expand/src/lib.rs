@@ -10,6 +10,7 @@ mod again;
 mod alignment;
 mod ask;
 mod assertions;
+mod bare;
 mod bits;
 mod choice;
 mod coop;

@@ -119,7 +119,7 @@ impl Replace<'_> {
             },
         }
     }
-    fn type_at(&mut self, c: &Copying<'_>, v: Val) -> Type {
+    pub(crate) fn type_at(&mut self, c: &Copying<'_>, v: Val) -> Type {
         let t = self.val_type(c, v);
         self.x.module.types.get(t)
     }
@@ -631,6 +631,7 @@ impl Replace<'_> {
                 }
                 self.address(c, id, i.op, i.data, &args, space);
             }
+            Op::BufPtr | Op::ByteLoad | Op::ByteStore if self.uses_bare_buffer(c, id) => {}
             Op::ConstPtr if let Some(copy) = self.content_copy(c, id) => self.instead(c, id, copy),
             Op::ConstPtr | Op::BufPtr | Op::BytePtr | Op::OutletPtr => {
                 let args = c.vals(src.args(id), self);

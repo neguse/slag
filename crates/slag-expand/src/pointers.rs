@@ -42,6 +42,9 @@ impl Expansion {
     /// The memory that a pointer with this layout points to.
     pub(crate) fn device_memory(&mut self, w: &mut World, layout: TermId) -> Space {
         let rules = self.rules(w, layout);
+        self.named_memory(w, rules)
+    }
+    pub(crate) fn named_memory(&mut self, w: &mut World, rules: Rules) -> Space {
         Space::device(rules).unwrap_or_else(|| {
             let what = text!("a pointer to data with the layout '{}'", rules.name());
             self.unsupported(w, what);

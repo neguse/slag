@@ -1078,7 +1078,10 @@ impl Context<'_> {
             let next = &mut s.next[how.output as usize];
             *next = (*next).max(at.saturating_add(size));
             if !self.platform.lang.is_khronos()
-                && matches!(self.m.types.get(ty), Type::Vector(Scalar::U64 | Scalar::I64, 3..))
+                && matches!(
+                    self.m.types.get(ty),
+                    Type::Vector(Scalar::U64 | Scalar::I64, 3..)
+                )
             {
                 let what = text!(
                     "vectors of three or four numbers of 64 bits between stages in {}",
@@ -2207,9 +2210,14 @@ fn is_halves(halves: Type, whole: Type) -> bool {
 /// Whether arrays of these types say the same, one of them with other numbers in the place of pointers or long numbers.
 fn is_carried(t: &Tables<'_>, a: TypeId, b: TypeId) -> bool {
     match (t.types.get(a), t.types.get(b)) {
-        (Type::Array { elem: a, len, .. }, Type::Array { elem: b, len: other, .. }) => {
-            len == other && is_carried(t, a, b)
-        }
+        (
+            Type::Array { elem: a, len, .. },
+            Type::Array {
+                elem: b,
+                len: other,
+                ..
+            },
+        ) => len == other && is_carried(t, a, b),
         (Type::Ptr { .. }, _) | (_, Type::Ptr { .. }) => a != b,
         (a, b) => is_halves(a, b) || is_halves(b, a),
     }

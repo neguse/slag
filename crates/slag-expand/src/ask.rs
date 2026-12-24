@@ -78,6 +78,9 @@ impl Replace<'_> {
                 if self.val_type(c, v) == to {
                     return Some(v);
                 }
+                if let Some(address) = self.first_element(c, v, to) {
+                    return Some(address);
+                }
                 self.x
                     .unsupported(self.w, "a value of one type in the place of another type");
                 return Some(self.undefined(to));

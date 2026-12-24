@@ -1,0 +1,113 @@
+//! What programs read from buffers of the host, and write there.
+
+mod common;
+
+use common::*;
+use slag::base::Meter;
+use slag::interp::{Host, Options};
+use slag::ir::{EntryId, Lang, Platform};
+use slag::{CodeTarget, Status, Target};
+
+/// Runs the first entry point with buffers for some parameters, and returns the words that `result` has afterwards.
+///
+/// `target` is the one in whose place the program runs, if it is not the interpreter itself.
+fn result_of(source: &str, target: Option<Lang>, buffers: &[(&str, Vec<u8>)]) -> Vec<u32> {
+    let mut request = request_to_run("m.slang");
+    if let Some(lang) = target {
+        request.targets = [Target::Interpreter(CodeTarget::new(Platform::new(lang)))].into();
+    }
+    let answer = session(&[("m.slang", source)]).compile(&request);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let program = answer.outputs[0].program.as_ref().unwrap();
+    let program = program.prepare().unwrap();
+    let mut host = Host::new();
+    let mut result = None;
+    for (name, bytes) in buffers {
+        let buffer = host.add_buffer(bytes);
+        host.bind(program.param(name).unwrap(), 0, buffer);
+        if *name == "result" {
+            result = Some(buffer);
+        }
+    }
+    let (options, mut meter) = (Options::default(), Meter::unlimited());
+    let ran = slag::interp::dispatch(
+        &program,
+        EntryId(0),
+        [1, 1, 1],
+        &mut host,
+        &options,
+        &mut meter,
+    );
+    assert_eq!(ran.unwrap().events.len(), 0);
+    let written = &host.buffer(result.unwrap()).unwrap().bytes;
+    let words = written.chunks(4);
+    words
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .collect()
+}
+
+fn floats(all: &[f32]) -> Vec<u8> {
+    all.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// Hosts write the address of such a buffer into their own structs, so the struct has to lie as they expect.
+#[test]
+fn a_buffer_without_a_length_is_an_address() {
+    let source = "RWStructuredBuffer<uint> result;
+StructuredBuffer<uint> numbers;
+RWByteAddressBuffer bytes;
+struct Row { float3 a; float b; }
+StructuredBuffer<Row> rows;
+struct Buffers
+{
+    __UnsizedStructuredBuffer<uint> numbers;
+    uint marker;
+    __UnsizedRWByteAddressBuffer bytes;
+}
+struct Pair { uint8_t a; uint2 b; }
+void raise(inout uint n) { n += 1000; }
+uint second(__UnsizedStructuredBuffer<Row> rows) { return uint(rows[1].b); }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    Buffers all = { numbers, 7, bytes };
+    result[0] = __sizeOf<Buffers>();
+    result[1] = __sizeOf<StructuredBuffer<uint>>();
+    result[2] = all.numbers[2] + all.numbers.Load(1L) + all.marker;
+    all.bytes.Store(8, Pair(uint8_t(5), uint2(6, 7)));
+    all.bytes.Store(16, all.bytes.Load(16) + 30);
+    result[3] = bytes.Load(8) * 100 + bytes.Load<uint2>(12).y;
+    result[4] = all.bytes.Load<Pair>(8).b.x;
+    __UnsizedRWStructuredBuffer<uint> own = result;
+    own[5] = 1;
+    raise(own[5]);
+    result[6] = second(rows);
+}
+";
+    let numbers = [10u32, 20, 30].iter().flat_map(|n| n.to_le_bytes());
+    let buffers = [
+        ("result", vec![0; 28]),
+        ("numbers", numbers.collect()),
+        ("bytes", vec![0; 32]),
+        ("rows", floats(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])),
+    ];
+    assert_eq!(
+        result_of(source, None, &buffers),
+        [24, 16, 57, 537, 6, 1001, 8]
+    );
+}
+
+/// Those targets have atomic operations on such buffers, for which they have to be resources.
+#[test]
+fn a_buffer_without_a_length_is_a_resource_on_a_gpu() {
+    let source = "RWStructuredBuffer<uint> result;
+__UnsizedRWByteAddressBuffer bytes;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    bytes.InterlockedAdd(4, 30, result[0]);
+    result[1] = bytes.Load(4);
+}
+";
+    let numbers = [1u32, 2].iter().flat_map(|n| n.to_le_bytes());
+    let buffers = [("result", vec![0; 8]), ("bytes", numbers.collect())];
+    assert_eq!(result_of(source, Some(Lang::Metal), &buffers), [2, 32]);
+}

@@ -325,7 +325,7 @@ impl World {
         };
         let magic = self.magic.get(&s).map_or("", |&m| self.name(m));
         match magic.split_once(' ') {
-            Some(("structured" | "bytes", access)) => access != "ro",
+            Some(("structured" | "bytes", access)) => !access.starts_with("ro"),
             _ if magic == "texture" => {
                 let access = self.terms.list(args).get(TEXTURE_ACCESS);
                 access.and_then(|&a| self.terms.as_int(a)) != Some(0)

@@ -27,7 +27,8 @@ impl World {
     /// The kinds of registers that can hold a resource, the usual one first. Empty for types that say nothing about it.
     pub(crate) fn registers_of(&mut self, t: TermId) -> &'static [&'static str] {
         match &*self.magic_of(t) {
-            "structured ro" | "bytes ro" | "accel" => &["t"],
+            "accel" => &["t"],
+            word if word.starts_with("structured ro") || word.starts_with("bytes ro") => &["t"],
             "cbuffer" => &["b"],
             word if word.starts_with("sampler") => &["s"],
             word if word.starts_with("structured ") || word.starts_with("bytes ") => &["u"],

@@ -172,6 +172,16 @@ impl Expansion {
         let mut words = magic.split(' ');
         let kind = words.next().unwrap_or("");
         let detail = words.next().unwrap_or("");
+        // Everywhere but on a CPU these are the same as buffers with a length.
+        if words.next() == Some("bare") {
+            let (elem, rules) = match kind {
+                "structured" => (Some(self.ty(w, arg(0))?), self.rules(w, arg(1))),
+                _ => (None, Rules::Target),
+            };
+            if let Some(address) = self.bare_buffer(w, elem, rules) {
+                return Ok(address);
+            }
+        }
         let access = Access::ALL
             .into_iter()
             .find(|x| x.name() == detail)

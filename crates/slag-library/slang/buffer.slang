@@ -188,8 +188,8 @@ struct StructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IArray<T
     __subscript<TIndex : __BuiltinIntegerType>(TIndex index) -> T { [require(ALL, structuredbuffer)] [__op("buf_ptr")] get; }
 }
 
-// The same without a length, which some targets have to store beside the buffer.
-[__magic("structured ro")]
+// The same without a length, which some targets have to store beside the buffer. On a CPU `bare` leaves only an address.
+[__magic("structured ro bare")]
 struct __UnsizedStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 {
     __implicit_conversion(1) [__magic("same_value")] __init(StructuredBuffer<T, L> buffer);
@@ -209,7 +209,7 @@ struct RWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout> : IRWArr
     [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
 
-[__magic("structured rw")] [require(ALL, structuredbuffer_rw)]
+[__magic("structured rw bare")] [require(ALL, structuredbuffer_rw)]
 struct __UnsizedRWStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 {
     __implicit_conversion(1) [__magic("same_value")] __init(RWStructuredBuffer<T, L> buffer);
@@ -345,7 +345,7 @@ struct ByteAddressBuffer
     RAW_LOADS(byteaddressbuffer)
 }
 
-[__magic("bytes ro")] [require(ALL, byteaddressbuffer)]
+[__magic("bytes ro bare")] [require(ALL, byteaddressbuffer)]
 struct __UnsizedByteAddressBuffer
 {
     __implicit_conversion(1) [__magic("same_value")] __init(ByteAddressBuffer buffer);
@@ -362,7 +362,7 @@ struct RWByteAddressBuffer
     WIDE_ATOMICS
 }
 
-[__magic("bytes rw")] [require(byteaddressbuffer_rw)]
+[__magic("bytes rw bare")] [require(byteaddressbuffer_rw)]
 struct __UnsizedRWByteAddressBuffer
 {
     __implicit_conversion(1) [__magic("same_value")] __init(RWByteAddressBuffer buffer);
