@@ -457,6 +457,10 @@ impl Body<'_, '_> {
         self.debug(debug::DebugFunctionDefinition, &[func, id]);
         self.enter_scope();
         let params = &self.e.m.funcs[self.f].params;
+        if !params.is_empty() {
+            // Without a line, a debugger shows the parameters at the last line of the function before.
+            self.tell_line();
+        }
         for (n, v) in self.b.params().iter().enumerate() {
             let name = params.get(n).map_or(Name::NONE, |p| p.name);
             self.describe_variable(v, name, n as u32 + 1);

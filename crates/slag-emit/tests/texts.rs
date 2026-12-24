@@ -88,7 +88,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "",
         "printf \"%d\", int(1)",
         "metal wgsl",
-        "E55204",
+        "S0001 E55204",
     ),
     (
         "matching waves",
