@@ -676,7 +676,10 @@ impl Emitter<'_> {
                 let Type::Ptr { to, .. } = types[0] else {
                     return args[0].clone();
                 };
-                let e = self.element_of(&args[0], self.m.ty(to), &args[1], body.args(i)[1]);
+                let mut e = self.element_of(&args[0], self.m.ty(to), &args[1], body.args(i)[1]);
+                if self.lang == Lang::Metal && matches!(self.m.ty(to), Type::Vector(..)) {
+                    e.component = Some((args[0].primary(), args[1].at(Prec::Multiplicative)));
+                }
                 self.part_of(e, result.expect("an address has a type"))
             }
             Op::Elem => {

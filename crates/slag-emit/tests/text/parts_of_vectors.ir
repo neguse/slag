@@ -1,0 +1,17 @@
+// metal
+// Metal has no address of a component, only of the whole vector.
+param @buffer: structured<uint2, rw, c> in handle bind(buffer 0 0)
+shared @sum: uint4 in shared
+fn main() -> void {
+  %0 = system_value.SV_GroupIndex  : uint
+  %1 = load @buffer : structured<uint2, rw, c>
+  %2 = buf_ptr %1, %0 : ptr<storage, uint2>
+  %3 = elem_ptr %2, uint(1) : ptr<storage, uint>
+  %4 = atomic.add %3, uint(1) : uint
+  %5 = bitand %0, uint(3) : uint
+  %6 = elem_ptr @sum, %5 : ptr<shared, uint>
+  %7 = atomic.add %6, %4 : uint
+  store %3, %7
+  return
+}
+entry compute "main_cs" main threads 8 1 1

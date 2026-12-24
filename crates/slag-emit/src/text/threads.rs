@@ -318,6 +318,9 @@ impl Emitter<'_> {
             Space::Shared => "threadgroup",
             _ => "device",
         };
+        if let Some((vector, n)) = &place.component {
+            return text!("({name} {space}*)&{vector} + {n}");
+        }
         let a = self.address(place);
         text!("({name} {space}*){a}")
     }

@@ -34,6 +34,8 @@ pub struct Expr {
     pub stored: Stored,
     /// The scalar that fills the vector, in languages where a scalar can take the place of such a vector.
     pub filled_with: Option<(Text, Prec)>,
+    /// The vector and the index, if this is a component of a vector in memory and Metal is the language, which gives no address of it.
+    pub component: Option<(Text, Text)>,
 }
 
 impl Expr {
@@ -43,6 +45,7 @@ impl Expr {
             prec,
             stored: Stored::default(),
             filled_with: None,
+            component: None,
         }
     }
     pub fn atom(text: impl Into<Text>) -> Expr {
