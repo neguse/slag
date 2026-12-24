@@ -72,8 +72,8 @@ fn selector_type(t: T, ways: usize) -> TypeId {
 /// The type of what names a resource without a global, as [`Op::ResourceAt`] takes it.
 fn address_type(t: T, resource: TypeId) -> TypeId {
     match t.types.get(resource) {
-        Type::Texture(_) | Type::Sampler { .. } => t.types.scalar(Scalar::U64),
-        _ => t.types.vector(Scalar::U32, 2),
+        Type::AccelerationStructure => t.types.vector(Scalar::U32, 2),
+        _ => t.types.scalar(Scalar::U64),
     }
 }
 

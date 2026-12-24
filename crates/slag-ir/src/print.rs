@@ -189,6 +189,8 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 text!("block<{}, {}>", list(elem), rules.name())
             }
             Type::AccelerationStructure => text!("accel"),
+            Type::Untyped { sampler: false } => text!("untyped"),
+            Type::Untyped { sampler: true } => text!("untyped_sampler"),
             Type::Outlet { of, kind } => text!("outlet<{}, {}>", kind.name(), self.type_text(of)),
             Type::Node { of, kind } => text!("node<{}, {}>", kind.name(), self.type_text(of)),
             Type::HitObject => Text::from("hitobject"),

@@ -173,7 +173,9 @@ impl Strand {
                 if from.is_none() {
                     w.event(Event::Undefined, i.loc);
                 }
-                results.extend((0..slots).map(|k| from.map_or(0, |x| self.get(a + k, x))));
+                // Without a thread there, devices leave the register as it was, so the thread keeps its own value.
+                let from = from.unwrap_or(t);
+                results.extend((0..slots).map(|k| self.get(a + k, from)));
                 continue;
             }
             if let Some(Combination { with, part }) = op.combination() {

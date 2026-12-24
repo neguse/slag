@@ -96,7 +96,9 @@ pub fn legalize(
         neighbours::ask(&mut m, &order, platform, diags);
         return (diags.errors() == before).then(|| compact::compact(&m, &order));
     }
-    if !matches!(platform.lang, Lang::Spirv | Lang::Glsl) {
+    crate::untyped::settle(&mut m, platform.lang, diags);
+    let has_no_pairs = !matches!(platform.lang, Lang::Spirv | Lang::Glsl);
+    if has_no_pairs {
         pairs::separate(&mut m, names);
     }
     calls::copy_arguments(&mut m);
@@ -161,6 +163,10 @@ pub fn legalize(
         }
         clean_all(&mut m, &order);
     }
+    // A pointer may still lead to a parameter before this, which is no memory that holds numbers.
+    if platform.lang == Lang::Metal {
+        crate::numbered::read_from_memory(&mut m, diags);
+    }
     // By now the branches for other stages are gone, and what they ask for with them.
     neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;
@@ -192,7 +198,9 @@ pub fn legalize(
     // Splitting has left out what nobody calls.
     let order: List<FuncId> = m.funcs.ids().collect();
     clean_all(&mut m, &order);
-    pairs::check(&m, &shrunk, diags);
+    if has_no_pairs {
+        pairs::check(&m, &shrunk, diags);
+    }
     memory::legalize_memory(&mut m, platform.lang, layouts, &shrunk, diags)?;
     counters::declare(&mut m, platform, names);
     values::legalize_types(&mut m, platform);

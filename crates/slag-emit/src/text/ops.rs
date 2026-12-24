@@ -799,6 +799,9 @@ impl Emitter<'_> {
             | Op::TexFeedback
             | Op::TexLod
             | Op::TexAtomic => self.texture(i, args, &types, t),
+            Op::ResourceAt if self.lang == Lang::Metal => {
+                self.numbered_resource(&args[0], &types, t)
+            }
             Op::ResourceAt => Expr::call("accelerationStructureEXT", &[args[0].arg(self.lang)]),
             Op::RayQuery | Op::RayQueryGet => self.ray_query(inst, args, t),
             Op::HitObject | Op::HitObjectGet | Op::ReorderThread => self.hit_object(inst, args, t),

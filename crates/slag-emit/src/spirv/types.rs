@@ -181,6 +181,7 @@ impl Emitter<'_> {
             Type::Texture(t) => self.texture_type(&t, None),
             Type::Outlet { .. } => self.internal(text!("a place for vertices is used as a value")),
             Type::Node { .. } => self.internal(text!("SPIR-V has no work graphs")),
+            Type::Untyped { .. } => self.internal(text!("a resource without a type")),
             Type::Ptr { .. } => self.internal(text!("a pointer to a variable is used as a value")),
             Type::AccelerationStructure => {
                 self.w.declare(op::TypeAccelerationStructureKHR, None, &[])

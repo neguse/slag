@@ -3,7 +3,7 @@
 
 use slag_base::{List, Meter, Names};
 use slag_interp::*;
-use slag_ir::{Expanded, Mono, Rules, Scalar, parse_ok};
+use slag_ir::{Expanded, Mono, Scalar, parse_ok};
 
 /// What a parameter is bound to.
 #[derive(Clone)]

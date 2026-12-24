@@ -36,6 +36,8 @@ impl Expansion {
             });
             return Cap::DEFAULT;
         }
+        // What the program asked for, which the messages name.
+        let mut asked = None;
         let has = if op == Calc::Stage {
             self.uses_stage = true;
             if let Some(f) = self.current {
@@ -44,17 +46,17 @@ impl Expansion {
             self.stage.map(Need::of_stage).unwrap_or_default()
         } else {
             self.uses_target = true;
+            // The core library has its instructions for the interpreter. Modules that a program imports describe the memory of a target.
             let is_library = |t| match w.terms.get(t) {
-                Term::Ref { sym, .. } => w.comes_with_compiler(sym),
+                Term::Ref { sym, .. } => w.is_library(sym),
                 _ => false,
             };
             let target = &self.program.target;
-            match &target.stands_for {
-                Some(has)
-                    if !self.owner.is_some_and(is_library) && has.best_case(&caps).is_some() =>
-                {
-                    has.clone()
-                }
+            if !self.owner.is_some_and(is_library) {
+                asked = target.stands_for.clone();
+            }
+            match &asked {
+                Some(has) if has.best_case(&caps).is_some() => has.clone(),
                 _ => target.has.clone(),
             }
         };
@@ -62,7 +64,7 @@ impl Expansion {
             Some(i) => caps[i].map_or(Cap::DEFAULT, |c| c.0 as i64),
             None => {
                 if op == Calc::Target {
-                    self.report_no_case(w, &has, &caps);
+                    self.report_no_case(w, asked.as_ref().unwrap_or(&has), &caps);
                 }
                 Cap::DEFAULT
             }

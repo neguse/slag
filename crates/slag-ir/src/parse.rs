@@ -665,6 +665,8 @@ impl<P: Expanded> Parser<'_, P> {
             "sampler" => self.m.types.add(Type::Sampler { compare: false }),
             "sampler_cmp" => self.m.types.add(Type::Sampler { compare: true }),
             "accel" => self.m.types.add(Type::AccelerationStructure),
+            "untyped" => self.m.types.add(Type::Untyped { sampler: false }),
+            "untyped_sampler" => self.m.types.add(Type::Untyped { sampler: true }),
             "ptr" => {
                 self.expect('<')?;
                 let space = self.space()?;

@@ -65,6 +65,7 @@ fn name_of(m: &Module<Mono>, names: &Names, t: TypeId, depth: u32) -> Text {
         Type::Sampler { compare: true } => "SamplerComparisonState".into(),
         Type::Sampler { .. } => "SamplerState".into(),
         Type::AccelerationStructure => "RaytracingAccelerationStructure".into(),
+        Type::Untyped { .. } => "__DynamicResource".into(),
         Type::Texture(t) => texture(&t),
         _ => Text::new(),
     }

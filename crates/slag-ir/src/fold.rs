@@ -220,6 +220,9 @@ pub fn instruction(t: &mut Tables, op: Op, data: u32, args: &[Val], ty: TypeId) 
             }
         }
         Op::BitCast if a.scalar.bits() == to.bits() => out = a.bits,
+        Op::BitCast if a.scalar.bits() as usize * a.len == to.bits() as usize * n => {
+            regroup(a, to, &mut out[..n]);
+        }
         _ if elementwise(op) && args.iter().all(|x| x.len == n) => {
             for (i, o) in out[..n].iter_mut().enumerate() {
                 let mut x = [0u64; 4];
@@ -235,6 +238,15 @@ pub fn instruction(t: &mut Tables, op: Op, data: u32, args: &[Val], ty: TypeId) 
         *o = to.wrap(*o);
     }
     Some(Val::constant(constant(t, ty, &out[..n])))
+}
+
+/// Makes numbers of another size from the same bytes. The first number has the lowest ones.
+fn regroup(from: &Numbers, to: Scalar, out: &mut [u64]) {
+    let (old, new) = (from.scalar.bits() as usize / 8, to.bits() as usize / 8);
+    for k in 0..old * from.len {
+        let byte = from.bits[k / old] >> (8 * (k % old)) & 0xff;
+        out[k / new] |= byte << (8 * (k % new));
+    }
 }
 
 /// Whether shading languages have the instruction for scalars that the host sets when it makes the pipeline.

@@ -42,8 +42,8 @@ enum __DynamicResourceKind
 [__magic("dynamic")]
 struct __DynamicResource<let kind : __DynamicResourceKind = __DynamicResourceKind.General>
 {
-    T as<T : __IDynamicResourceCastable<kind>>();
-    T asOpaqueDescriptor<T : IOpaqueDescriptor>();
+    [__op("resource_as")] T as<T : __IDynamicResourceCastable<kind>>();
+    [__op("resource_as")] T asOpaqueDescriptor<T : IOpaqueDescriptor>();
 }
 
 interface __IDynamicResourceCastable<let kind : __DynamicResourceKind = __DynamicResourceKind.General> : IOpaqueDescriptor {}
@@ -257,7 +257,7 @@ extern T getDescriptorFromHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> hand
 
 #define FROM_HANDLES(UNTYPED, INDEX, CHECK) \
     typealias Handle = DescriptorHandle<This>; \
-    __implicit_conversion(1) __init(__DynamicResource res); \
+    [__op("resource_as")] __implicit_conversion(1) __init(__DynamicResource res); \
     [require(ALL, descriptor_handle)] [ForceInline] __implicit_conversion(10) __init(DescriptorHandle<This> bindless) { this = getDescriptorFromHandle(bindless); } \
     [require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [ForceInline] __implicit_conversion(10) __init(UNTYPED h) \
     { \

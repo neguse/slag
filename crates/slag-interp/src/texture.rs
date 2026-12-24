@@ -492,10 +492,16 @@ impl Reader<'_> {
         };
         let value = match border {
             true => self.sampler.border.map(f64::from),
-            false => self
-                .image
-                .read(texel)
-                .map_or([0.0; 4], |v| v.map(|c| scalar::to_f64(Scalar::F32, c))),
+            false => {
+                let class = self.image.class();
+                let number = |c| match class {
+                    Class::Uint => c as f64,
+                    Class::Sint => c as i64 as f64,
+                    _ => scalar::to_f64(Scalar::F32, c),
+                };
+                let texel = self.image.read(texel);
+                texel.map_or([0.0; 4], |v| v.map(number))
+            }
         };
         Some(match self.reference {
             None => value,

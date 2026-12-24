@@ -483,6 +483,7 @@ impl<P: Expanded> Builder<'_, P> {
                 },
             ),
             Type::AccelerationStructure => resource(self, Resource::AccelerationStructure),
+            Type::Untyped { .. } => resource(self, Resource::Untyped),
             Type::StructuredBuffer {
                 elem,
                 access,

@@ -124,6 +124,8 @@ pub enum Resource {
     Sampler,
     AccelerationStructure,
     Subpass,
+    /// The program chooses the type where it uses the resource.
+    Untyped,
 }
 
 /// What resources take up.
@@ -195,7 +197,7 @@ impl Resource {
                 BindClass::UnorderedRegister
             }
             Sampler => BindClass::SamplerRegister,
-            Block | Combined | RwCombined | Subpass => return None,
+            Block | Combined | RwCombined | Subpass | Untyped => return None,
         })
     }
 }
@@ -385,7 +387,8 @@ impl Family {
             Family::Wgsl => RuleSet::khronos(Rules::Std430),
             Family::D3d => RuleSet::new(Rules::D3dStructured, Resources::D3d, Family::D3d),
             // Packed vectors with one-byte `bool` are what a C compiler makes of the same struct.
-            Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
+            // The host writes the address or the number of a resource there, whatever registers upstream reports.
+            Family::Metal => RuleSet::new(Rules::C, Resources::MetalBytes, Family::Metal),
             Family::KhronosC => self.constant(Rules::Target, options),
             // The interpreter has the rules of the target that it stands for.
             Family::Cpu => RuleSet::cpu(options.platform.storage_rules.unwrap_or(Rules::C)),
@@ -397,7 +400,7 @@ impl Family {
     /// Elsewhere the numbers follow each other without gaps, unless the host wants its own structs in all memory.
     pub fn pointee(self, options: &Options) -> RuleSet {
         match self {
-            Family::Metal => RuleSet::new(Rules::C, Resources::Metal, Family::Metal),
+            Family::Metal => RuleSet::new(Rules::C, Resources::MetalBytes, Family::Metal),
             // Only Vulkan has other rules there, which are those of no other memory.
             Family::Cpu => RuleSet::cpu(match options.platform.storage_rules {
                 None | Some(Rules::C) => Rules::C,

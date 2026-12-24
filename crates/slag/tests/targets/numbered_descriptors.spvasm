@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 96
+; Bound: 93
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -96,8 +96,7 @@
      %uint_1 = OpConstant %uint 1
      %uint_0 = OpConstant %uint 0
        %bool = OpTypeBool
-     %uint_2 = OpConstant %uint 2
-         %78 = OpConstantComposite %v2uint %uint_1 %uint_2
+%ulong_8589934593 = OpConstant %ulong 8589934593
 %_runtimearr_v2uint = OpTypeRuntimeArray %v2uint
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_v2uint
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
@@ -139,26 +138,23 @@
          %68 = OpBitwiseAnd %uint %66 %uint_1
          %71 = OpINotEqual %bool %68 %uint_0
                OpSelectionMerge %72 None
-               OpBranchConditional %71 %73 %74
-         %73 = OpLabel
+               OpBranchConditional %71 %74 %72
+         %74 = OpLabel
          %75 = OpAccessChain %_ptr_Uniform_ulong %scene %int_0
          %76 = OpLoad %ulong %75
                OpBranch %72
-         %74 = OpLabel
-         %79 = OpBitcast %ulong %78
-               OpBranch %72
          %72 = OpLabel
-     %chosen = OpPhi %ulong %76 %73 %79 %74
-         %81 = OpCompositeExtract %uint %at 0
-         %86 = OpBitcast %v2uint %chosen
-         %88 = OpAccessChain %_ptr_StorageBuffer_v2uint %found %int_0 %81
-               OpStore %88 %86
-         %89 = OpCompositeExtract %uint %at 1
-         %91 = OpIEqual %bool %chosen %ulong_5
-         %92 = OpSelect %int %91 %int_1 %int_0
-         %93 = OpBitcast %uint %92
-         %94 = OpCompositeConstruct %v2uint %93 %93
-         %95 = OpAccessChain %_ptr_StorageBuffer_v2uint %found %int_0 %89
-               OpStore %95 %94
+     %chosen = OpPhi %ulong %ulong_8589934593 %4 %76 %74
+         %78 = OpCompositeExtract %uint %at 0
+         %83 = OpBitcast %v2uint %chosen
+         %85 = OpAccessChain %_ptr_StorageBuffer_v2uint %found %int_0 %78
+               OpStore %85 %83
+         %86 = OpCompositeExtract %uint %at 1
+         %88 = OpIEqual %bool %chosen %ulong_5
+         %89 = OpSelect %int %88 %int_1 %int_0
+         %90 = OpBitcast %uint %89
+         %91 = OpCompositeConstruct %v2uint %90 %90
+         %92 = OpAccessChain %_ptr_StorageBuffer_v2uint %found %int_0 %86
+               OpStore %92 %91
                OpReturn
                OpFunctionEnd

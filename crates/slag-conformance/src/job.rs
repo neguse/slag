@@ -34,7 +34,8 @@
 //! - `object` says that the value at the path is created with this type. It comes before the items for its content, whose paths go on from the same path. It appears for constant buffers and parameter blocks, for values behind an interface, and for buffers whose elements are listed one by one.
 //! - `specialize` gives the type arguments for the value at the path, which its other items describe.
 //! - `address` puts the 64-bit address of an earlier buffer into two words of the buffer at the path, starting at `<word>`.
-//! - The layers of a cube texture count its faces, and `-` means that the texture is not an array. `texels` gives every channel of every texel of one mip level, in the order channel, x, y, z. A channel is the bits of a 32-bit float for the `Unorm` and `Float` formats, an integer for the `Sint` and `Uint` formats, and two words with the low one first for formats with 64 bits.
+//! - The layers of a cube texture count its faces, and `-` means that the texture is not an array. `texels` gives every channel of every texel of one mip level, in the order channel, x, y, z. A channel is the bits of a 32-bit float for the `Unorm` and `Float` formats, an integer for the `Sint` and `Uint` formats, and two words with the low one first for formats with 64 bits. All samples of a pixel get the same.
+//! - Plain data that no item mentions is zero, as in upstream's harness. Resources that no item mentions stay unbound.
 //! - `acceleration-structure` gives the corners of triangles, which are opaque and have two sides. One instance shows them where they are.
 //!
 //! The standard output holds the text that the shader prints, which ends with a line break when it is not empty, and then one line for each `out` buffer, in the order of the job file:

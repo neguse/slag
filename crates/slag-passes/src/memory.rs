@@ -40,6 +40,7 @@ pub fn legalize_memory(
         raw: Map::new(),
         values: Map::new(),
         elements: Map::new(),
+        numbered: Map::new(),
         empty: Set::new(),
         starts: Map::new(),
         alignments: Map::new(),
@@ -85,6 +86,8 @@ struct Context<'a> {
     values: Map<TypeId, TypeId>,
     /// What is in the buffer that a global names, or in each buffer of an array: the old type and its layout.
     elements: Map<GlobalId, (TypeId, LayoutId)>,
+    /// The same for buffers that a number names, by the type of the buffer.
+    numbered: Map<TypeId, (TypeId, LayoutId)>,
     /// Buffers without any data, which a target cannot declare. Nothing is read or written there, so they vanish.
     empty: Set<GlobalId>,
     /// Where the fields of a struct begin, also those without data.
@@ -98,6 +101,7 @@ impl Context<'_> {
     fn without_a_global(&mut self, m: &mut Module<Mono>) {
         let mut pointees = List::new();
         let mut wanted = List::new();
+        let mut buffers = List::new();
         for (_, t) in m.types.iter() {
             if let Type::Ptr {
                 to,
@@ -132,8 +136,24 @@ impl Context<'_> {
                 match i.op {
                     Op::ByteLoad => wanted.extend(i.results.iter().map(|v| b.values[v])),
                     Op::ByteStore => wanted.push(type_of(&mut t, b, b.args(id)[2])),
+                    Op::ResourceAt => buffers.push((b.values[i.results.at(0)], i.loc)),
                     _ => {}
                 }
+            }
+        }
+        for (ty, loc) in buffers {
+            let Some(elem) = content_of(m.types.get(ty)) else {
+                continue;
+            };
+            if self.numbered.contains_key(&ty) {
+                continue;
+            }
+            let whole = self.layouts.of(m, ty, Rules::Target, self.diags);
+            if let Some(at) = self.inside(whole)
+                && let Some(new) = self.buffer(m, ty, elem, at, Span::at(loc, 1))
+            {
+                self.numbered.insert(ty, (elem, at));
+                self.values.insert(ty, new);
             }
         }
         for t in wanted {
@@ -155,11 +175,8 @@ impl Context<'_> {
                 | Type::RuntimeArray { elem, .. } => elem,
                 _ => ty,
             };
-            let elem = match m.types.get(inner) {
-                Type::ConstantBuffer { elem, .. }
-                | Type::ParameterBlock { elem, .. }
-                | Type::StructuredBuffer { elem, .. } => elem,
-                _ => continue,
+            let Some(elem) = content_of(m.types.get(inner)) else {
+                continue;
             };
             // The parameters that were split are still there, but nothing uses them.
             let at = match m.globals[g].kind {
@@ -170,26 +187,19 @@ impl Context<'_> {
                 }
                 _ => self.content(m, g, elem),
             };
+            // For layout, an untyped resource had no content.
+            let at = match at {
+                None if self.shrunk.globals.contains_key(&g) => {
+                    let whole = self.layouts.of(m, inner, Rules::Target, self.diags);
+                    self.inside(whole)
+                }
+                at => at,
+            };
             let Some(at) = at else {
                 continue;
             };
-            // One without elements has room for whatever is at its end.
-            let end = match m.types.get(inner) {
-                Type::StructuredBuffer { single: true, .. } => End::Block,
-                Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => End::Constant,
-                _ => End::Closed,
-            };
             let before = self.diags.errors();
-            let new = match m.types.get(elem) {
-                // Such a block is the only content of its buffer, so its last member may go on to the end of it.
-                Type::Struct(s) if end != End::Closed => match self.stored.get(&(elem, at)) {
-                    Some(&t) => t,
-                    None => self.stored_struct(m, elem, s, at, end),
-                },
-                _ if self.is_open(at) => self.open(m, elem, span),
-                _ => self.stored(m, elem, at, span),
-            };
-            let Some(new) = new else {
+            let Some(new) = self.buffer(m, inner, elem, at, span) else {
                 if self.diags.errors() == before {
                     self.empty.insert(g);
                     // Without its place, nobody takes it for the numbers of a struct that has only resources.
@@ -198,20 +208,7 @@ impl Context<'_> {
                 continue;
             };
             self.elements.insert(g, (elem, at));
-            // Emitters place a bare vector by the rules of its buffer, so these have to be the ones that layout used.
-            let rules = self.layouts.types[at].rules;
-            let buffer = match m.types.get(inner) {
-                Type::ConstantBuffer { .. } => Type::ConstantBuffer { elem: new, rules },
-                Type::ParameterBlock { .. } => Type::ParameterBlock { elem: new, rules },
-                Type::StructuredBuffer { access, single, .. } => Type::StructuredBuffer {
-                    elem: new,
-                    access,
-                    rules,
-                    single,
-                },
-                t => t,
-            };
-            let elem = m.types.add(buffer);
+            let elem = new;
             m.globals[g].ty = match m.types.get(ty) {
                 Type::Array { len, stride, .. } => m.types.add(Type::Array { elem, len, stride }),
                 Type::LateArray { len, stride, .. } => {
@@ -223,6 +220,45 @@ impl Context<'_> {
                 _ => elem,
             };
         }
+    }
+    /// The type of a buffer whose content is as it lies in memory, unless there is no data in it.
+    fn buffer(
+        &mut self,
+        m: &mut Module<Mono>,
+        buffer: TypeId,
+        elem: TypeId,
+        at: LayoutId,
+        span: Span,
+    ) -> Option<TypeId> {
+        let buffer = m.types.get(buffer);
+        // One without elements has room for whatever is at its end.
+        let end = match buffer {
+            Type::StructuredBuffer { single: true, .. } => End::Block,
+            Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => End::Constant,
+            _ => End::Closed,
+        };
+        let new = match m.types.get(elem) {
+            // Such a block is the only content of its buffer, so its last member may go on to the end of it.
+            Type::Struct(s) if end != End::Closed => match self.stored.get(&(elem, at)) {
+                Some(&t) => t,
+                None => self.stored_struct(m, elem, s, at, end),
+            },
+            _ if self.is_open(at) => self.open(m, elem, span),
+            _ => self.stored(m, elem, at, span),
+        }?;
+        // Emitters place a bare vector by the rules of its buffer, so these have to be the ones that layout used.
+        let rules = self.layouts.types[at].rules;
+        Some(m.types.add(match buffer {
+            Type::ConstantBuffer { .. } => Type::ConstantBuffer { elem: new, rules },
+            Type::ParameterBlock { .. } => Type::ParameterBlock { elem: new, rules },
+            Type::StructuredBuffer { access, single, .. } => Type::StructuredBuffer {
+                elem: new,
+                access,
+                rules,
+                single,
+            },
+            t => t,
+        }))
     }
     /// The layout of what is in the buffer of a global.
     fn content(&self, m: &Module<Mono>, g: GlobalId, elem: TypeId) -> Option<LayoutId> {
@@ -645,8 +681,19 @@ impl Context<'_> {
                 places,
                 kept,
                 handles,
+                numbered: Map::new(),
             },
         )
+    }
+}
+
+/// What a buffer holds, if that has a type.
+fn content_of(buffer: Type) -> Option<TypeId> {
+    match buffer {
+        Type::ConstantBuffer { elem, .. }
+        | Type::ParameterBlock { elem, .. }
+        | Type::StructuredBuffer { elem, .. } => Some(elem),
+        _ => None,
     }
 }
 
@@ -814,6 +861,8 @@ struct Rewrite<'a, 'b, 'c> {
     kept: Table<ValueId, Option<Place>>,
     /// The global that a resource or its address comes from.
     handles: Table<ValueId, Option<GlobalId>>,
+    /// What is in the buffers that a number names.
+    numbered: Map<ValueId, (TypeId, LayoutId)>,
 }
 
 type C<'a, 'b> = &'a mut Copier<'b, Mono, Mono>;
@@ -1715,10 +1764,11 @@ impl Rewrite<'_, '_, '_> {
         {
             return None;
         }
-        let found = self.handle(buffer).and_then(|g| {
-            let (ty, at) = *self.c.elements.get(&g)?;
-            Some((ty, at, self.stored(ty, at)?))
-        });
+        let known = match self.handle(buffer) {
+            Some(g) => self.c.elements.get(&g),
+            None => buffer.as_value().and_then(|v| self.numbered.get(&v)),
+        };
+        let found = known.and_then(|&(ty, at)| Some((ty, at, self.stored(ty, at)?)));
         if found.is_none() {
             // Layout has reported a parameter that has no place.
             let what = "the data of a parameter without a layout";
@@ -1794,6 +1844,13 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 }
                 let new = c.out.val(i.op, i.data, &args, ty);
                 c.map(v, new);
+            }
+            Op::ResourceAt => {
+                let v = result.expect("a resource is a result");
+                if let Some(&content) = self.c.numbered.get(&src.values[v]) {
+                    self.numbered.insert(v, content);
+                }
+                return false;
             }
             Op::ConstPtr | Op::BufPtr => {
                 let v = result.expect("an address is a result");

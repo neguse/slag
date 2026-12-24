@@ -4,7 +4,7 @@
 //! They are a copy, because later passes split structs and remove parameters, and the host wants to see them all.
 
 use crate::entry::varying_type;
-use crate::{Class, Layouts, Size, Var};
+use crate::{Class, Layouts, Shape, Size, TypeLayout, Var};
 use slag_base::{List, Name, Names, Set, Table};
 use slag_ir::*;
 
@@ -168,6 +168,27 @@ impl Reflection {
             }
         }
         out
+    }
+    /// Forgets structs that the source does not have. Each stands with the type of its only field, which takes its place.
+    pub fn unwrap(&mut self, around: &[(TypeId, TypeId)]) {
+        let new: List<(TypeId, Type)> = around
+            .iter()
+            .map(|&(s, content)| (s, self.types.get(content)))
+            .collect();
+        self.types.replace(&new);
+        for id in self.layouts.types.ids() {
+            let whole = &self.layouts.types[id];
+            if let Some(&(_, content)) = around.iter().find(|(s, _)| whole.ty == Some(*s))
+                && let Shape::Struct(fields) = &whole.shape
+                && let [field] = &fields[..]
+            {
+                let inside = self.layouts.types[field.layout].clone();
+                self.layouts.types[id] = TypeLayout {
+                    ty: Some(content),
+                    ..inside
+                };
+            }
+        }
     }
     /// What the source says about something that has a layout. Results and buffers have no declaration of their own.
     pub fn declaration(&self, var: Var) -> Option<&Declaration> {

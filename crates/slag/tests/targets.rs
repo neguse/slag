@@ -685,6 +685,14 @@ fn material() {
 }
 
 #[test]
+fn resources_behind_numbers_and_without_a_type() {
+    let entry = [("computeMain", Stage::Compute)];
+    check("resources_in_memory", &entry);
+    check("untyped_resources", &entry);
+    check("blocks_of_resources", &entry);
+}
+
+#[test]
 fn constants() {
     let entry = [("compute_main", Stage::Compute)];
     check("constants", &entry);

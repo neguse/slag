@@ -854,8 +854,42 @@ entry compute \"main\" main threads 1024 1 1";
     assert_eq!(text, "a value is too large to run");
 }
 
+/// The host may give fewer bytes than the element has. The status of a load says that no page is missing.
 #[test]
-fn an_output_parameter_starts_undefined() {
+fn a_buffer_can_end_inside_of_an_element() {
+    let ir = "struct S { a: uint, b: uint, c: uint }
+param @in: structured<$S, ro, c> in handle
+param @out: structured<uint, rw, c> in handle
+fn main() -> void {
+  %0 = load @in : structured<$S, ro, c>
+  %1 = buf_ptr %0, uint(1) : ptr<storage, $S>
+  %2 = field_ptr.0 %1 : ptr<storage, uint>
+  %3 = load %2 : uint
+  %4, %5 = buf_load_status %0, uint(0) : $S, uint
+  %6 = resident %5 : bool
+  %7 = cast %6 : uint
+  %8 = load @out : structured<uint, rw, c>
+  %9 = buf_ptr %8, uint(0) : ptr<storage, uint>
+  store %9, %3
+  %10 = buf_ptr %8, uint(1) : ptr<storage, uint>
+  store %10, %7
+  %11 = field.2 %4 : uint
+  %12 = buf_ptr %8, uint(2) : ptr<storage, uint>
+  store %12, %11
+  return
+}
+entry compute \"main\" main threads 1 1 1";
+    let out = run(
+        ir,
+        [1; 3],
+        &[("in", words(&[1, 2, 3, 4])), ("out", room(3))],
+    );
+    assert_eq!(out.words("out"), [4, 1, 3]);
+}
+
+/// The function has the address of the variable, as on the targets, so what it leaves out is what was there before.
+#[test]
+fn an_output_parameter_starts_undefined_but_keeps_its_value() {
     let ir = "param @out: structured<uint, rw, c> in handle
 fn f(%0/kept: inout ptr<local, uint>, %1/lost: out ptr<local, uint>) -> void {
   return
@@ -877,7 +911,7 @@ fn main() -> void {
 }
 entry compute \"main\" main threads 1 1 1";
     let out = run(ir, [1; 3], &[("out", room(2))]);
-    assert_eq!(out.words("out"), [1, 0xcdcd_cdcd]);
+    assert_eq!(out.words("out"), [1, 2]);
     assert_eq!(events(&out), [(Event::Undefined, 1)]);
 }
 

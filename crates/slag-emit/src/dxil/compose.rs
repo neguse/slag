@@ -246,6 +246,7 @@ impl Emitter<'_> {
             | Op::TessFactors
             | Op::Exchanged
             | Op::ResourceAt
+            | Op::ResourceAs
             | Op::UniformLoad
             | Op::Abort
             | Op::DebugBreak

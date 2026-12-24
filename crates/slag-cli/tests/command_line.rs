@@ -483,7 +483,19 @@ fn attributes_are_known_by_all_their_names() {
     }
 }
 
-/// Build scripts pass options on to the tools that `slangc` calls. slag calls none of them.
+/// The buffer that slag makes for loose parameters is a constant buffer like the others.
+#[test]
+fn a_shift_moves_the_buffer_of_loose_parameters() {
+    let shader = "uniform float4 tint;
+[shader(\"fragment\")] float4 fs() : SV_Target { return tint; }
+";
+    let dir = folder("shifted_globals", &[("a.slang", shader)]);
+    let args = ["a.slang", "-target", "glsl", "-fvk-b-shift", "5", "0"];
+    let done = slagc(&dir, &args);
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.contains("layout(binding = 5)"), "{}", done.out);
+}
+
 #[test]
 fn a_shift_can_move_registers_down_but_not_below_zero() {
     let shader = "cbuffer View : register(b2) { float4x4 view; }
@@ -512,6 +524,7 @@ cbuffer Scene : register(b1) { float4 tint; }
     assert!(!done.err.contains("'View'"), "{}", done.err);
 }
 
+/// Build scripts pass options on to the tools that `slangc` calls. slag calls none of them.
 #[test]
 fn options_for_other_tools_change_nothing() {
     let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";

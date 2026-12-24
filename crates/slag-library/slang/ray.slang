@@ -40,7 +40,7 @@ extension RaytracingAccelerationStructure : __IDynamicResourceCastable<__Dynamic
     static const DescriptorKind kind = DescriptorKind.AccelerationStructure;
     static const DescriptorAccess descriptorAccess = DescriptorAccess.Read;
     typealias Handle = DescriptorHandle<This>;
-    __implicit_conversion(1) __init(__DynamicResource res);
+    [__op("resource_as")] __implicit_conversion(1) __init(__DynamicResource res);
     [require(cpp_cuda_glsl_hlsl_metal_spirv_wgsl, descriptor_handle)] [ForceInline] __implicit_conversion(10) __init(DescriptorHandle<This> bindless) { this = getDescriptorFromHandle(bindless); }
     [require(glsl_hlsl_spirv_wgsl, descriptor_handle)] [ForceInline] __implicit_conversion(10) __init(UntypedResourceHandle h) { this = getDescriptorFromExplicitHeapIndex<This>(uint2(__getUntypedResourceHandleIndex(h), 0)); }
 }

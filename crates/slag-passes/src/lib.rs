@@ -34,6 +34,7 @@ pub mod memory;
 pub mod narrow;
 pub mod neighbours;
 mod nodes;
+mod numbered;
 mod numbers;
 pub mod obfuscate;
 pub mod objects;
@@ -59,7 +60,9 @@ pub mod subpass;
 pub mod systems;
 pub mod tidy;
 pub mod unroll;
+pub mod untyped;
 pub mod values;
+pub mod wrapped;
 
 pub use denormals::flush;
 pub use facts::{Facts, Shape, Tables, split};

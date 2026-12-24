@@ -1,0 +1,56 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 30
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %computeMain "computeMain" %gl_GlobalInvocationID
+               OpExecutionMode %computeMain LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %computeMain "computeMain"
+               OpName %id "id"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %list "list"
+               OpName %picture "picture"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %list Binding 0
+               OpDecorate %list DescriptorSet 0
+               OpDecorate %picture Binding 0
+               OpDecorate %picture DescriptorSet 1
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_int = OpTypeRuntimeArray %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_int
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+       %list = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %v2uint = OpTypeVector %uint 2
+      %float = OpTypeFloat 32
+         %20 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_20 = OpTypePointer UniformConstant %20
+    %picture = OpVariable %_ptr_UniformConstant_20 UniformConstant
+    %v4float = OpTypeVector %float 4
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+%computeMain = OpFunction %void None %3
+          %4 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %10 = OpCompositeExtract %uint %id 0
+         %18 = OpVectorShuffle %v2uint %id %id 0 1
+         %23 = OpLoad %20 %picture
+         %25 = OpImageFetch %v4float %23 %18 Lod %int_0
+         %26 = OpCompositeExtract %float %25 0
+         %27 = OpConvertFToS %int %26
+         %29 = OpAccessChain %_ptr_StorageBuffer_int %list %int_0 %10
+               OpStore %29 %27
+               OpReturn
+               OpFunctionEnd

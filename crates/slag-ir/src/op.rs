@@ -344,8 +344,10 @@ ops! {
     /// `[texture with its own sampler] -> texture` or the sampler, as the type of the result says.
     TexPart "tex_part" Pure;
     /// `[uint2] -> acceleration structure` whose address in the memory of the device has these halves, the lower one first.
-    /// `[uint64] -> texture or sampler` for which the device itself has given out this number.
+    /// `[uint64] -> any other resource` for which the device itself has given out this number.
     ResourceAt "resource_at" Pure;
+    /// `[untyped resource] -> resource` of the type that the program says.
+    ResourceAs "resource_as" Pure;
 
     /// `[uint2] -> resource` that a number of the host names. The second component is that of the sampler if the resource has one of its own.
     Descriptor "descriptor" Reads;

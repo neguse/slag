@@ -404,8 +404,11 @@ impl Strand {
                 let p = match w.host.buffer(Handle(h)) {
                     // Kept as it is, so that the access can say that nothing is bound.
                     None => into(h, 0),
-                    Some(_) if index >= w.count(Handle(h), 0, stride) => NULL,
-                    Some(_) => into(h, index * stride),
+                    // The host may bind a buffer that ends inside of an element. What comes before the end is there.
+                    Some(buffer) => match index.checked_mul(stride) {
+                        Some(at) if at < buffer.bytes.len() as u64 => into(h, at),
+                        _ => NULL,
+                    },
                 };
                 self.set_pointer(out, t, p);
             }),
@@ -444,11 +447,25 @@ impl Strand {
                 let made = result.map_or(&[][..], |t| c.program.numbered(inside).leaves(t));
                 self.load_into(w, p, made, t, i.loc, out);
             }),
-            Op::ByteLoad => {
-                let made = result.map_or(&[][..], |t| c.program.raw_leaves(t));
+            Op::ByteLoad | Op::BufLoadStatus => {
+                let is_raw = !matches!(first, Type::StructuredBuffer { .. });
+                let made = result.map_or(&[][..], |t| match is_raw {
+                    true => c.program.raw_leaves(t),
+                    false => c.program.numbered(inside).leaves(t),
+                });
+                // Nothing is ever missing from memory, which is what the status says.
+                let status = i.results.iter().nth(1);
+                let status = status.map(|v| self.value_slot(c, v));
                 each!(self, t, {
-                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                    let (h, at) = (self.get(a, t), self.get(b, t));
+                    let p = match is_raw {
+                        true => Pointer::new(Tag::Buffer, h as u32, at),
+                        false => into(h, at.saturating_mul(stride)),
+                    };
                     self.load_into(w, p, made, t, i.loc, out);
+                    if let Some(status) = status {
+                        self.set(status, t, 1);
+                    }
                 });
             }
             Op::ByteStore => {

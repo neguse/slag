@@ -15,6 +15,22 @@ fn as_argument(name: Text) -> Text {
 }
 
 impl Emitter<'_> {
+    /// The resource whose number the host has written into the memory of Metal.
+    ///
+    /// The language converts no number to a texture, but both are the same 64 bits.
+    pub fn numbered_resource(&mut self, number: &Expr, types: &[Type], t: Type) -> Expr {
+        let f = self.helper("resource_at", |name| {
+            text!(
+                "template<typename T>\nT {name}(ulong number)\n{{\n    return reinterpret_cast<thread const T&>(number);\n}}\n"
+            )
+        });
+        let ty = as_argument(self.resource_type(t, None));
+        let number = match types.first() {
+            Some(Type::Vector(..)) => Expr::call("as_type<ulong>", &[number.arg(self.lang)]),
+            _ => number.clone(),
+        };
+        Expr::call(&text!("{f}<{ty}>"), &[number.arg(self.lang)])
+    }
     /// Whether the text for a raw buffer contains an operand more than once.
     pub fn bytes_repeat(&self, body: &Body<Target>, i: InstId, k: usize) -> bool {
         let inst = &body.insts[i];

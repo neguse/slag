@@ -21,7 +21,7 @@ enum Shape {
 
 /// Replaces storage blocks, unless the target has them.
 pub fn replace(m: &mut Module<Mono>, lang: Lang, diags: &mut Diags) {
-    if matches!(lang, Lang::Glsl | Lang::Spirv) {
+    if matches!(lang, Lang::Glsl | Lang::Spirv | Lang::Interp) {
         return;
     }
     let mut shapes: Map<TypeId, Shape> = Map::new();

@@ -132,6 +132,29 @@ impl<'a> Inputs<'a> {
         })
     }
 
+    /// Gives zeros to all plain data that has not been set, as a host does that clears its memory first. Resources stay unbound.
+    pub fn clear_rest(&mut self) -> Result<()> {
+        for g in self.roots() {
+            if let GlobalKind::Specialization(_) = self.program.module.globals[g].kind {
+                continue;
+            }
+            let whole = Place {
+                base: Base::Param(g),
+                offset: 0,
+                layout: self.reflection().layouts.globals[g].layout,
+            };
+            let p = self.contents(whole)?;
+            let is_data = self
+                .ty(p)
+                .is_some_and(|t| !self.program.module.has_resource(t));
+            if p.base == whole.base && is_data {
+                let size = self.reflection().layouts.types[p.layout].size();
+                extend(self.host.param_memory(g), size.finite())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Runs the entry point.
     pub fn run(
         &mut self,
@@ -237,7 +260,8 @@ impl<'a> Inputs<'a> {
             *c = counter;
         }
         match ty {
-            Some(Type::Ptr { .. }) => {
+            // A program can also keep an address as a number.
+            Some(Type::Ptr { .. } | Type::Scalar(Scalar::U64)) => {
                 let address = self.host.address(handle);
                 self.write(p, &address.to_le_bytes())?;
             }
@@ -408,6 +432,18 @@ impl<'a> Inputs<'a> {
         }))
     }
 
+    fn array_element(&self, p: Place, i: u64, elem: LayoutId, stride: u64) -> Option<Place> {
+        let len = match self.ty(p).map(|t| self.program.module.types.get(t)) {
+            Some(Type::Array { len, .. } | Type::CoopVec { len, .. }) => len as u64,
+            _ => MAX_ELEMENTS,
+        };
+        (i < len).then_some(Place {
+            offset: p.offset + i * stride,
+            layout: elem,
+            ..p
+        })
+    }
+
     /// A component of a vector. Nothing asks for its layout.
     fn component(&self, p: Place, i: u64, stride: u64) -> Option<Place> {
         let width = self.program.module.types.get(self.ty(p)?).width()?;
@@ -473,15 +509,10 @@ impl<'a> Inputs<'a> {
             p = self.enter(p)?;
             let next = match (step, self.shape(p)) {
                 (Step::Element(i), Shape::Array { elem, stride }) => {
-                    let len = match self.ty(p).map(|t| self.program.module.types.get(t)) {
-                        Some(Type::Array { len, .. } | Type::CoopVec { len, .. }) => len as u64,
-                        _ => MAX_ELEMENTS,
-                    };
-                    (i < len).then_some(Place {
-                        offset: p.offset + i * stride,
-                        layout: *elem,
-                        ..p
-                    })
+                    self.array_element(p, i, *elem, *stride)
+                }
+                (Step::Position(i), Shape::Array { elem, stride }) => {
+                    self.array_element(p, i as u64, *elem, *stride)
                 }
                 (Step::Position(i), Shape::Vector { stride }) => {
                     self.component(p, i as u64, *stride)

@@ -347,10 +347,9 @@ impl Expansion {
                     None => Type::Void,
                 }
             }
-            "dynamic" => {
-                self.unsupported(w, "a descriptor whose type the program chooses");
-                Type::Void
-            }
+            "dynamic" => Type::Untyped {
+                sampler: self.number(w, a.first().copied())? == 1,
+            },
             // The host names a resource by two numbers. Only the library knows what they mean.
             // Memory of Metal has the resource itself.
             "descriptor" => {

@@ -445,6 +445,8 @@ export interface TargetDesc {
 	samplerHeapStride?: number;
 	/** The descriptors of images and buffers are as far apart as the larger ones of both are large. Then `resourceHeapStride` has to be 0. */
 	hasUnifiedHeapStride?: boolean;
+	/** With `interpreter`, the format whose results the run has to give. `run` then takes the cases of `__target_switch` for it, and buffers lie by its rules. Without it they are those of a CPU. */
+	standsFor?: Format;
 }
 
 /** One program, and what the host wants to have of it. */

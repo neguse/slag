@@ -511,7 +511,11 @@ impl Splitter<'_> {
                     w.coherent |= f.coherent;
                     w.memory_words = w.memory_words.and(f.memory_words);
                     w.path.push(k as u32);
-                    let name = text!("{name}{:.<points$}{own}", "");
+                    let name = match own.is_empty() {
+                        // The struct around the only thing in a block. The source calls that like the block.
+                        true => name.clone(),
+                        false => text!("{name}{:.<points$}{own}", ""),
+                    };
                     self.leaves(m, w, name, ty, out, g);
                     w.path.pop();
                     w.format = around;
@@ -545,31 +549,8 @@ impl Splitter<'_> {
                         return;
                     }
                 };
-                let mut content = m.types.get(elem);
-                while let Type::Array { elem, .. }
-                | Type::LateArray { elem, .. }
-                | Type::RuntimeArray { elem, .. } = content
-                {
-                    content = m.types.get(elem);
-                }
-                if content.is_resource() {
-                    // Only fields tell a buffer from what is in it.
-                    let is_full = match content {
-                        Type::ConstantBuffer { elem, .. } => holds_in(m, elem),
-                        _ => false,
-                    };
-                    let around = m.types.get(m.globals[g].ty);
-                    let is_inside = matches!(t, Type::ConstantBuffer { .. })
-                        && matches!(around, Type::ParameterBlock { .. });
-                    self.refuse(
-                        g,
-                        match is_full || is_inside {
-                            true => FULL_BUFFER,
-                            false => "a constant buffer whose content is itself a resource",
-                        },
-                    );
-                    return;
-                }
+                // Without a field, the resource would have the path of the block around it.
+                debug_assert!(!crate::wrapped::is_resource(&m.types, elem));
                 if let Some(data) = self.without_resources(m, elem) {
                     out.push(leaf(m.types.add(match t {
                         Type::ParameterBlock { .. } => Type::ParameterBlock { elem: data, rules },

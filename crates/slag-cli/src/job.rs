@@ -205,6 +205,7 @@ impl Job {
         for (path, input) in &self.inputs {
             put(&mut inputs, path, input, &mut outputs)?;
         }
+        inputs.clear_rest()?;
         let (options, mut meter) = (interp::Options::default(), Meter::unlimited());
         let report = inputs
             .run(self.groups, &options, &mut meter)
@@ -407,13 +408,15 @@ fn fill(image: &mut Image, layer: u32, level: u32, words: &[u32]) {
                         (false, false) => low,
                     };
                 }
-                let at = Texel {
-                    level,
-                    layer,
-                    at: [x, y, z],
-                    sample: 0,
-                };
-                image.write(at, value);
+                for sample in 0..image.samples {
+                    let at = Texel {
+                        level,
+                        layer,
+                        at: [x, y, z],
+                        sample,
+                    };
+                    image.write(at, value);
+                }
             }
         }
     }

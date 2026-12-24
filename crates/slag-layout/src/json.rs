@@ -826,6 +826,7 @@ impl Writer<'_> {
             Type::ConstantBuffer { .. } => "ConstantBuffer",
             Type::ParameterBlock { .. } => "ParameterBlock",
             Type::AccelerationStructure => "RaytracingAccelerationStructure",
+            Type::Untyped { .. } => "__DynamicResource",
             Type::RayQuery { .. } => "RayQuery",
             Type::HitObject => "HitObject",
             Type::Outlet { kind, .. } => kind.name(),
@@ -996,6 +997,7 @@ impl Writer<'_> {
             Type::Sampler { .. } => self.kind("samplerState"),
             Type::ByteBuffer { access } => self.resource("byteAddressBuffer", access),
             Type::AccelerationStructure => self.resource("accelerationStructure", Access::Read),
+            Type::Untyped { .. } => self.kind("DynamicResource"),
             Type::StructuredBuffer { elem, access, .. } => {
                 self.resource("structuredBuffer", access)?;
                 self.comma()?;

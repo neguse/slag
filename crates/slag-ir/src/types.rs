@@ -674,6 +674,11 @@ pub enum Type {
         rules: Rules,
     },
     AccelerationStructure,
+    /// A resource whose type the program chooses where it uses the resource, by [`Op::ResourceAs`].
+    /// The host binds samplers in other places than everything else.
+    Untyped {
+        sampler: bool,
+    },
     /// What a ray has hit, or that it has hit nothing. It exists only in the variable where it was made.
     HitObject,
     RayQuery {
@@ -722,6 +727,7 @@ impl Type {
                 | Type::ConstantBuffer { .. }
                 | Type::ParameterBlock { .. }
                 | Type::AccelerationStructure
+                | Type::Untyped { .. }
         )
     }
     pub fn scalar(self) -> Option<Scalar> {

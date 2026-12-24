@@ -95,6 +95,7 @@ pub(crate) fn is_handle(t: Type) -> bool {
             | Type::ConstantBuffer { .. }
             | Type::ParameterBlock { .. }
             | Type::AccelerationStructure
+            | Type::Untyped { .. }
             | Type::String
     )
 }

@@ -473,6 +473,13 @@ impl Checker<'_> {
                     ty if ty.is_resource() && i.op == Op::TexPart => {
                         self.platform.lang == Lang::Spirv && matches!(ty, Type::Texture(_))
                     }
+                    // The memory of Metal holds a number for every resource.
+                    ty if ty.is_resource()
+                        && i.op == Op::ResourceAt
+                        && self.platform.lang == Lang::Metal =>
+                    {
+                        true
+                    }
                     // Only Vulkan finds what a ray can hit by an address.
                     Type::AccelerationStructure if i.op == Op::ResourceAt => {
                         self.platform.lang.is_khronos()

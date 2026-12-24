@@ -249,6 +249,7 @@ impl Maker<'_> {
             | Type::Outlet { .. }
             | Type::Node { .. }
             | Type::String
+            | Type::Untyped { .. }
             | Type::CoopMat { .. }
             | Type::TensorLayout { .. }
             | Type::TensorView { .. } => SLAG_TYPE_OTHER,

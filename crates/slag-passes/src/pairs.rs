@@ -20,6 +20,21 @@ const COMPARISON: u32 = 2;
 /// The types of the three fields, and whether the texture is meant for comparing.
 type Parts = ([TypeId; 3], bool);
 
+/// Whether a type is what [`separate`] makes of a texture with its own sampler.
+pub fn is_pair(types: &Types, structs: &Structs, ty: TypeId) -> bool {
+    let Type::Struct(s) = types.get(ty) else {
+        return false;
+    };
+    let is = |k: u32, f: &Field| match types.get(f.ty) {
+        Type::Texture(_) => k == TEXTURE,
+        Type::Sampler { compare } => k == if compare { COMPARISON } else { SAMPLER },
+        _ => false,
+    };
+    let fields = &structs[s].fields;
+    // No struct of a program can get both kinds of samplers from one place of the host.
+    fields.len() == 3 && structs[s].span.is_none() && (0..).zip(fields).all(|(k, f)| is(k, f))
+}
+
 /// Which of the two bindings that layout gives to the whole belongs to a field of the struct.
 pub fn binding_of(field: u32) -> usize {
     (field != TEXTURE) as usize

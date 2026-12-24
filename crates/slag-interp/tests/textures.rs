@@ -211,6 +211,35 @@ fn levels_are_chosen_and_mixed() {
     assert_eq!(read(T2, levels(), bias, "float", &lines[..2]), [20.0, 27.5]);
 }
 
+/// Integers have no mean, so a sampler with a linear filter reads the nearest one.
+#[test]
+fn integers_are_sampled_without_a_filter() {
+    let words = [5, -16_i32 as u32];
+    for (name, ty) in [("r32ui", "uint"), ("r32i", "int")] {
+        let texels = || {
+            let mut i = Image::new(TexShape::D2, format(name), [2, 1, 1], 1, 1, 1).unwrap();
+            i.texels = list(&bytes(&words));
+            i
+        };
+        let bits = |found: Vec<f32>| -> Vec<u32> { found.iter().map(|v| v.to_bits()).collect() };
+        let shader_type = format!("tex<2d, {ty}>");
+        let lines = [
+            "tex_sample.level %1, %2, const<float2>{float(0.3), float(0.5)}, float(0)",
+            "tex_sample.level %1, %2, const<float2>{float(0.6), float(0.5)}, float(0)",
+        ];
+        let found = read(&shader_type, texels(), linear(), ty, &lines);
+        assert_eq!(bits(found), words, "{name}");
+        let lines = ["tex_gather.red %1, %2, const<float2>{float(0.5), float(0.5)}"];
+        let four = format!("{ty}4");
+        let found = read(&shader_type, texels(), linear(), &four, &lines);
+        assert_eq!(
+            bits(found),
+            [words[0], words[1], words[1], words[0]],
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn levels_follow_from_the_neighbours() {
     // The four threads step two texels in x and one in y.

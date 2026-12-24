@@ -80,13 +80,16 @@ impl Bindings for Layouts {
             return Ok(place);
         }
         let mut bindings = self.binding(global, path);
-        // The parts of a texture with its own sampler are one thing for layout, with a binding for each.
         if bindings.is_empty()
             && let Some((&part, whole)) = path.split_last()
-            && let both = self.binding(global, whole)
-            && both.len() == 2
         {
-            bindings.push(both[pairs::binding_of(part)]);
+            let found = self.binding(global, whole);
+            match found.len() {
+                // The parts of a texture with its own sampler are one thing for layout, with a binding for each.
+                2 => bindings.push(found[pairs::binding_of(part)]),
+                // Every type of an untyped resource is at the same place.
+                _ => bindings = found,
+            }
         }
         Ok(Place {
             bindings,
@@ -120,7 +123,7 @@ impl Bindings for Layouts {
             };
             let (base, inner) = (of(base.copied()), of(inner));
             out.push(Binding {
-                class,
+                class: self.bound(class),
                 // The source may ask for the last number that there is.
                 set: base.0.saturating_add(inner.0),
                 index: base.1.saturating_add(inner.1),

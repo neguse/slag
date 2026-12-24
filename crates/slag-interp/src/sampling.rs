@@ -5,7 +5,7 @@ use crate::host::Handle;
 use crate::machine::{Code, Strand, World};
 use crate::memory;
 use crate::scalar;
-use crate::texture::{self, Class, Image, Lod, Lookup, Sampler, Texel};
+use crate::texture::{self, Class, Filter, Image, Lod, Lookup, Sampler, Texel};
 use crate::{Event, Fault, limit};
 use slag_base::{List, Span, text};
 use slag_ir::*;
@@ -269,9 +269,19 @@ impl Strand {
                 _ => found.map(|v| scalar::from_f64(u.to, v)),
             });
         }
-        if matches!(image.class(), Class::Uint | Class::Sint) {
-            return Err(unsupported(u.i, "filtering of integers"));
+        let is_whole = matches!(image.class(), Class::Uint | Class::Sint);
+        if is_whole && u.elem.bits() > 32 {
+            return Err(unsupported(u.i, "sampling integers of 64 bits"));
         }
+        // No API has a mean of integers, and devices read the nearest one whatever the sampler says.
+        let nearest = Sampler {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            max_anisotropy: 1,
+            ..*sampler
+        };
+        let sampler = if is_whole { &nearest } else { sampler };
         l.lod = match info.level {
             Level::Implicit => implicit(0.0),
             Level::Bias => implicit(self.real(ops.next(), t)),
@@ -288,7 +298,11 @@ impl Strand {
         if info.min_level {
             l.min_level = self.real(ops.next(), t);
         }
-        Ok(texture::sample(image, sampler, &l).map(|v| scalar::from_f64(u.to, v)))
+        let found = texture::sample(image, sampler, &l);
+        Ok(found.map(|v| match is_whole {
+            true => u.to.wrap(v as i64 as u64),
+            false => scalar::from_f64(u.to, v),
+        }))
     }
 
     /// Reads or writes one texel. The result is what was there before.

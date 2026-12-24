@@ -443,6 +443,20 @@ impl Layouts {
             _ => None,
         }
     }
+    /// What a register is for the target. Shifted registers are descriptors as soon as they have their final numbers.
+    pub fn bound(&self, class: BindClass) -> BindClass {
+        match class {
+            BindClass::ConstantRegister
+            | BindClass::ResourceRegister
+            | BindClass::UnorderedRegister
+            | BindClass::SamplerRegister
+                if self.options.has_descriptors() =>
+            {
+                BindClass::Descriptor
+            }
+            c => c,
+        }
+    }
     /// The binding of the resource that is reached from a global through these fields. Arrays do not count as steps.
     ///
     /// Data has none, and neither does a path that leads nowhere.
@@ -493,18 +507,7 @@ impl Layouts {
                 continue;
             };
             let (index, set) = at.of(u.class);
-            // Shifted registers are descriptors as soon as they have their final numbers.
-            let class = match class {
-                BindClass::ConstantRegister
-                | BindClass::ResourceRegister
-                | BindClass::UnorderedRegister
-                | BindClass::SamplerRegister
-                    if self.options.has_descriptors() =>
-                {
-                    BindClass::Descriptor
-                }
-                c => c,
-            };
+            let class = self.bound(class);
             let index = index.small().unwrap_or(u32::MAX);
             let is_open = self.open.contains(&global);
             out.push(Binding {

@@ -8,7 +8,7 @@ use crate::host::Host;
 use crate::layout::Leaf;
 use crate::memory::{Pointer, Slots, Tag, slot_index};
 use crate::program::{FuncInfo, Program, undefined};
-use crate::regions::{Bytes, Regions, on_stack};
+use crate::regions::{Bytes, Regions, is_on_stack, on_stack};
 use crate::{Event, Fault, Options, Report, internal, limit};
 use slag_base::{List, Loc, Meter, Text};
 use slag_ir::*;
@@ -499,7 +499,7 @@ impl Strand {
                     if p.mode == Mode::Out {
                         let slot = self.slot(c, a);
                         let leaves = c.program.pointee_leaves(c.body, a);
-                        self.forget(&mut w.regions, leaves, slot);
+                        self.disown(&mut w.regions, leaves, slot);
                     }
                 }
                 self.push_frame(w, func, result)?;
@@ -537,6 +537,27 @@ impl Strand {
                 }
             } else {
                 regions.forget(p, leaves);
+            }
+        }
+    }
+
+    /// Notes that a function has not written its `out` parameter yet, whose address `slot` holds.
+    ///
+    /// The values stay.
+    /// Targets give the function the address of the variable, so what a function leaves out is what was there before.
+    fn disown(&mut self, regions: &mut Regions, leaves: &[Leaf], slot: usize) {
+        for i in self.active.start..self.active.end {
+            let t = self.lanes[i] as usize;
+            let p = self.pointer(slot, t);
+            for (k, leaf) in leaves.iter().enumerate() {
+                if p.tag == Tag::Local {
+                    let at = slot_index(p, k, self.width, t);
+                    if let Some(defined) = self.locals.defined.get_mut(at) {
+                        *defined = false;
+                    }
+                } else if is_on_stack(p) {
+                    regions.define(p, *leaf, k, false);
+                }
             }
         }
     }

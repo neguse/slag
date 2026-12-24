@@ -333,7 +333,10 @@ impl Emitter<'_> {
                 .map(|f| match f.native {
                     Some(name) => self.names.get(name).into(),
                     None if is_outside => self.names.get(f.name).into(),
-                    None => self.namer.fresh(self.names.get(f.name)),
+                    None => self.namer.fresh(match self.names.get(f.name) {
+                        "" => "inner",
+                        name => name,
+                    }),
                 })
                 .collect();
             self.fields.insert(s, names);

@@ -889,11 +889,15 @@ impl<P: Expanded> Verifier<'_, P> {
                         Type::AccelerationStructure => {
                             matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
                         }
-                        Type::Texture(_) | Type::Sampler { .. } => {
-                            matches!(ty(self, 0)?, Type::Scalar(Scalar::U64))
+                        made => {
+                            made.is_resource() && matches!(ty(self, 0)?, Type::Scalar(Scalar::U64))
                         }
-                        _ => false,
                     }
+            }
+            Op::ResourceAs => {
+                one(1)
+                    && matches!(ty(self, 0)?, Type::Untyped { .. })
+                    && self.m.ty(results[0]).is_resource()
             }
             Op::DescriptorHeap => match self.m.ty(*results.first()?) {
                 Type::RuntimeArray { elem, .. } => {

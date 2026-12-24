@@ -123,6 +123,13 @@ impl Strand {
                     self.discarded[t] = true;
                 });
             }
+            // What reads a texture gives 1 when all texels were in memory. Everything else is the word of another device.
+            Op::Resident => each!(self, t, {
+                let status = self.get(self.slot(c, args[0]), t);
+                self.set(out, t, (status == 1) as u64);
+            }),
+            // Both are the handle that the host has given.
+            Op::ResourceAs => self.copy(self.slot(c, args[0]), out, slots),
             Op::IsHelper => {
                 each!(self, t, { self.set(out, t, self.helper[t] as u64) });
             }
@@ -493,7 +500,6 @@ impl Strand {
             | Op::SubpassLoad
             | Op::TexFeedback
             | Op::TexFootprint
-            | Op::Resident
             | Op::TexLod
             | Op::TexAtomic => {
                 self.texture(w, c, id)?;

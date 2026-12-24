@@ -154,7 +154,12 @@ impl<'a, P: Expanded> Program<'a, P> {
                 wanted.push(rules);
             }
         }
-        let is_raw = |op| matches!(op, Op::ByteLoad | Op::ByteStore | Op::BytePtr);
+        let is_raw = |op| {
+            matches!(
+                op,
+                Op::ByteLoad | Op::BufLoadStatus | Op::ByteStore | Op::BytePtr
+            )
+        };
         let mut all = m.funcs.iter();
         if all.any(|(_, f)| f.body.insts.iter().any(|(_, i)| is_raw(i.op))) {
             wanted.push(of.raw);
@@ -475,7 +480,9 @@ impl<'a, P: Expanded> Program<'a, P> {
             info.vars.push(info.var_slots as u32);
             let memory = match i.op {
                 Op::Var => self.pointee(body.values[body.insts[id].results.at(0)]),
-                Op::Load | Op::ByteLoad | Op::BufConsume => Some(body.values[i.results.at(0)]),
+                Op::Load | Op::ByteLoad | Op::BufConsume | Op::BufLoadStatus => {
+                    Some(body.values[i.results.at(0)])
+                }
                 Op::Store | Op::StoreSwizzle | Op::Atomic | Op::RayQuery | Op::RayQueryGet => {
                     self.pointee_of(body, body.args(id)[0])
                 }
