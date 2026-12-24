@@ -634,6 +634,46 @@ impl Loader<'_> {
         self.m.read.insert(id, Some(file));
         Ok(())
     }
+    /// Finds files of one module whose first lines choose different languages or versions.
+    ///
+    /// Each file could be read as its line says, but the declarations of a module see each other, and the same word would mean two things there.
+    fn check_directives(&mut self, files: &[SourceId]) {
+        let chosen = |&id: &SourceId| {
+            let &(language, at) = self.m.languages.get(&id)?;
+            let file = self.m.read.get(&id)?.as_ref()?;
+            let version = match language {
+                Language::Glsl => 0,
+                _ => file.options.version,
+            };
+            Some((language, version, at?))
+        };
+        let mut all = files.iter().filter_map(chosen);
+        let Some((language, version, first)) = all.next() else {
+            return;
+        };
+        for (other, its_version, at) in all {
+            let is_glsl = |l| l == Language::Glsl;
+            let (code, what, note) = if is_glsl(other) != is_glsl(language) {
+                let written = if is_glsl(other) { "GLSL" } else { "Slang" };
+                let first = if is_glsl(language) { "GLSL" } else { "Slang" };
+                let what = text!(
+                    "this line chooses {written}, but another file of the module chooses {first}"
+                );
+                (121, what, "the language of the module was chosen here")
+            } else if its_version != version {
+                let what = text!(
+                    "this line chooses version {its_version} of Slang, but another file of the module chooses {version}"
+                );
+                (126, what, "the version of the module was chosen here")
+            } else {
+                continue;
+            };
+            let d = Diag::error(code, at, what)
+                .note_code(code, first, note)
+                .help("make both lines equal, or compile the files as modules of their own");
+            self.w.diags.push(d);
+        }
+    }
     /// The file behind the name of a module.
     fn file_of(
         &mut self,
@@ -755,6 +795,7 @@ impl Loader<'_> {
             self.m.failed = true;
             return Ok(None);
         }
+        self.check_directives(&files[..named]);
         let mut parts = List::new();
         // A GLSL file has the names of GLSL without an import.
         let is_glsl = |id| matches!(self.m.read.get(id), Some(Some(f)) if f.options.glsl);

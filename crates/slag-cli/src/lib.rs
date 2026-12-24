@@ -13,6 +13,7 @@ mod job;
 mod look;
 mod names;
 pub mod options;
+mod outputs;
 mod target;
 
 use args::{Action, Args, Bad};
@@ -209,6 +210,11 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         }
     }
     let is_unsupported = report(look, &answer, system);
+    if args.extras.reflection.is_some() && args.targets.is_empty() && answer.status == Status::Ok {
+        let what = "'-reflection-json' tells where a target puts the parameters, but nothing says for which; add a '-target'";
+        look.error(52009, what, system);
+        return REJECTED;
+    }
     // What fails for one target is no reason to keep the code for another from the user.
     if args.action == Action::Write {
         if let Err(path) = write(args, &answer, system) {

@@ -92,7 +92,6 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
         ("b.slang-module", "S0001"),
         ("-separate-debug-info-output a.dbg.spv", "E00110"),
         ("-target spirv -separate-debug-info", "E00109"),
-        ("-target spirv -separate-debug-info -o -", "E00109"),
         ("-target spirv -debug-info-include-source", "E57007"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
@@ -125,6 +124,118 @@ fn the_name_of_the_output_says_what_to_write() {
     let done = run(&dir, "a.slang -entry main -stage compute -o ./b.hlsl");
     assert_eq!(done.code, 0, "{}", done.err);
     assert!(std::fs::read_to_string(dir.join("b.hlsl")).is_ok());
+}
+
+#[test]
+fn options_that_do_not_agree_have_the_numbers_of_upstream() {
+    let two = "[shader(\"compute\")] [numthreads(1, 1, 1)] void a() {}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void b() {}
+";
+    let dir = folder("disagree", &[("a.slang", SHADER), ("two.slang", two)]);
+    for (line, number) in [
+        ("a.car", "E00012"),
+        ("a", "E00012"),
+        ("a.cu", "S0001"),
+        ("a.slang -entry main -stage compute -stage vertex", "E00031"),
+        ("a.slang -target hlsl -target metal -target hlsl", "E00050"),
+        (
+            "a.slang -target hlsl -profile sm_6_0 -profile sm_5_0",
+            "E00041",
+        ),
+        ("a.slang -profile sm_6_0 -profile glsl_450", "E00042"),
+        ("a.slang -profile spirv_1_3", "E00042"),
+        (
+            "a.slang -profile sm_6_0 -target hlsl -target metal",
+            "E00043",
+        ),
+        ("a.slang -fp-mode precise", "E00044"),
+        (
+            "a.slang -fp-mode precise -target hlsl -target metal",
+            "E00045",
+        ),
+        // What is wrong with the files is said before what slag does not write.
+        (
+            "a.slang -target dxbc -target spirv -o a.dxbc -o b.xyz",
+            "E00060",
+        ),
+        ("a.slang -target dxbc -target spirv -o a.hlsl", "E00061"),
+        ("two.slang -entry a -entry b -o a.dxbc", "E00070"),
+        ("two.slang -entry a -entry b -o a.glsl", "E00070"),
+        ("two.slang -entry a -o a.spv -o a.spv", "E00080"),
+        ("two.slang -target cuda -o a.cu -o b.cu", "E00081"),
+        (
+            "two.slang -entry a -entry b -o a.spv -o b.spv -o c.spv",
+            "E00081",
+        ),
+        ("a.slang -target dxbc -o a.dxbc", "S0001"),
+    ] {
+        let done = run(&dir, line);
+        assert!(done.err.contains(number), "{line}: {}", done.err);
+        let code = if number == "S0001" { 77 } else { 1 };
+        assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
+    }
+    for (line, number) in [
+        (
+            "a.slang -target hlsl -entry main -stage compute -stage compute",
+            "warning[E00030]",
+        ),
+        (
+            "a.slang -target hlsl -profile sm_6_0 -profile sm_6_0",
+            "warning[E00040]",
+        ),
+    ] {
+        let done = run(&dir, line);
+        assert!(done.err.starts_with(number), "{line}: {}", done.err);
+        assert_eq!(done.code, 0, "{line}");
+    }
+    let printed = run(&dir, "a.slang -target spirv -separate-debug-info -o -");
+    assert!(printed.err.contains("E00109"), "{}", printed.err);
+    let nothing = run(&dir, "a.slang -reflection-json a.json");
+    assert!(nothing.err.contains("E52009"), "{}", nothing.err);
+    assert_eq!(nothing.code, 2);
+}
+
+#[test]
+fn every_file_goes_to_the_target_of_its_ending() {
+    let two = "[shader(\"compute\")] [numthreads(1, 1, 1)] void a() {}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void b() {}
+";
+    let dir = folder("endings", &[("two.slang", two)]);
+    let done = run(
+        &dir,
+        "two.slang -target hlsl -target metal -entry a -o a.metal -o a.hlsl -entry b -o b.hlsl -o b.metal",
+    );
+    assert_eq!((done.code, done.out.as_str()), (0, ""), "{}", done.err);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    for (path, holds) in [
+        ("a.metal", "[[kernel]] void a("),
+        ("b.metal", "[[kernel]] void b("),
+        ("a.hlsl", "\nvoid a("),
+        ("b.hlsl", "\nvoid b("),
+    ] {
+        assert!(read(path).contains(holds), "{path}: {}", read(path));
+    }
+}
+
+#[test]
+fn the_files_of_a_module_choose_one_language() {
+    let dir = folder(
+        "chosen_twice",
+        &[
+            ("a.slang", "#language slang 2025\nstruct A {}\n"),
+            ("b.slang", "#language slang 2026\nstruct B {}\n"),
+            ("c.slang", "#version 450\nstruct C {};\n"),
+            ("d.slang", "#language slang 2025\nstruct D {}\n"),
+        ],
+    );
+    let other_version = run(&dir, "a.slang b.slang");
+    assert_eq!(other_version.code, 2);
+    let place = "error[E00126]: this line chooses version 2026 of Slang";
+    assert!(other_version.err.contains(place), "{}", other_version.err);
+    let other_language = run(&dir, "a.slang c.slang -Wno-120");
+    let place = "error[E00121]: this line chooses GLSL";
+    assert!(other_language.err.contains(place), "{}", other_language.err);
+    assert_eq!(run(&dir, "a.slang d.slang").code, 0);
 }
 
 /// Something in the form that the help gives for the value of an option.

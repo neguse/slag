@@ -63,6 +63,13 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-no-codegen`、`-skip-codegen` | 検査と配置だけを行い、コードを出力しない | `only_reflection` |
 | `-E`、`-output-preprocessor` | プリプロセッサを通した字句だけを出力する | `SLAG_PREPROCESSED` |
 
+`-target` が複数あるとき、`-o` のファイルは、名前の拡張子が表す出力先のものになる。
+`-target` がないときも、拡張子が出力先を決める。
+1つの出力先に `-o` を複数書けるのは、`-entry` と同じ数のときだけである。
+このとき、ファイルは `-entry` と同じ順で対応する。
+
+`-profile` と `-fp-mode precise` は、`-target` が複数あるときは、それぞれの `-target` の後ろに書く。
+
 `-E` は、ファイルごとに1行を標準出力に書き、`-o` に従わない。
 これは上流と同じである。
 

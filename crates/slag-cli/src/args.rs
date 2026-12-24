@@ -4,6 +4,7 @@ use crate::extras::{Ask, Extras};
 use crate::foreign;
 use crate::names::{Sort, numbers};
 use crate::options::{self, Use};
+use crate::outputs;
 use crate::target::TargetArgs;
 use slag::base::{List, Text};
 use slag::ir::{Denormal, Lang, Major, Stage};
@@ -122,21 +123,53 @@ fn language_name(l: Language) -> &'static str {
     }
 }
 
-/// Gives a stage to the last entry point, or to the one that is not named yet. Returns what is wrong when it has another one.
+/// Gives a stage to the last entry point, or to the one that is not named yet. Returns the number and the text of what is wrong when it has one already.
 fn set_stage(
     entries: &mut List<EntryRequest>,
     first: &mut Option<Stage>,
     s: Stage,
-) -> Option<String> {
+) -> Option<(u32, String)> {
     let (name, stage) = match entries.last_mut() {
         Some(e) => (e.name.to_string(), &mut e.stage),
         None => ("main".into(), first),
     };
-    let old = *stage.get_or_insert(s);
-    (old != s).then(|| {
-        let (a, b) = (old.name(), s.name());
-        format!("the entry point '{name}' gets the stages '{a}' and '{b}'; keep the '-stage' or the '-profile' that is right")
+    let Some(old) = stage.replace(s) else {
+        return None;
+    };
+    let (a, b) = (old.name(), s.name());
+    Some(match old == s {
+        true => (
+            30,
+            format!("the entry point '{name}' gets the stage '{a}' twice; remove one of them"),
+        ),
+        false => (
+            31,
+            format!(
+                "the entry point '{name}' gets the stages '{a}' and '{b}'; keep the '-stage' or the '-profile' that is right"
+            ),
+        ),
     })
+}
+
+/// The language that the name of a file stands for. The ones with the names of stages are GLSL.
+fn language_of(path: &str) -> Result<Language, Bad> {
+    let ending = path.rsplit_once('.').map_or("", |(_, ending)| ending);
+    match ending {
+        "slang" | "md" => Ok(Language::Slang),
+        "hlsl" | "fx" => Ok(Language::Hlsl),
+        "glsl" => Ok(Language::Glsl),
+        _ if stage_of_file(path).is_some() => Ok(Language::Glsl),
+        "c" | "cpp" | "cu" | "wgsl" => {
+            let why = "slag reads slang, hlsl and glsl, and hands no source on to another compiler";
+            Err(Bad::Refused(path.into(), why.into()))
+        }
+        _ => {
+            let what = format!(
+                "the name of '{path}' does not say in which language it is; write '-lang slang' before it"
+            );
+            Err(Bad::Wrong(12, what))
+        }
+    }
 }
 
 /// The stage that the name of a GLSL file stands for.
@@ -209,6 +242,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     };
     // What stands before the first `-target` holds for all of them.
     let mut common = TargetArgs::default();
+    let mut paths: Vec<String> = Vec::new();
     let mut only_layout = false;
     let mut only_tokens = false;
     let mut packing: Option<Packing> = None;
@@ -221,8 +255,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     let mut unit: Option<usize> = None;
     // The stage before the first `-entry`.
     let mut stage = None;
-    // The first function that gets two stages. What is wrong with all of the options together is said before it.
-    let mut two_stages = None;
+    // The functions that get two stages. What is wrong with all of the options together is said before it.
+    let mut two_stages: Vec<(u32, String)> = Vec::new();
     let mut entries: List<EntryRequest> = List::new();
     let mut module_name = Text::new();
     // Behind `--` everything is a file.
@@ -271,7 +305,13 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 return Ok(out);
             }
             "-module-name" => module_name = word(&value()?),
-            "-target" => out.targets.push(common.with_name(&value()?)?),
+            "-target" => {
+                let t = common.with_name(&value()?)?;
+                // The same name again goes on with the target that it has just started.
+                if !out.targets.last().is_some_and(|l| l.is_like(&t)) {
+                    out.targets.push(t);
+                }
+            }
             "-ignore-capabilities" => out.request.ignore_capabilities = true,
             "-disable-short-circuit" => out.request.evaluate_both = true,
             "-default-image-format-unknown" => out.request.leave_formats_open = true,
@@ -321,15 +361,13 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 let name = value()?;
                 let s = Stage::from_name(&name)
                     .ok_or(Bad::Wrong(15, format!("there is no stage '{name}'")))?;
-                let conflict = set_stage(&mut entries, &mut stage, s);
-                two_stages = two_stages.or(conflict);
+                two_stages.extend(set_stage(&mut entries, &mut stage, s));
             }
             "-profile" => {
                 let name = value()?;
                 let target = out.targets.last_mut().unwrap_or(&mut common);
                 if let Some(s) = target.set_profile(&name)? {
-                    let conflict = set_stage(&mut entries, &mut stage, s);
-                    two_stages = two_stages.or(conflict);
+                    two_stages.extend(set_stage(&mut entries, &mut stage, s));
                 }
             }
             "-o" => {
@@ -338,8 +376,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                     let what = format!("-o {path}");
                     return Err(Bad::Refused(what, options::NO_MODULES.into()));
                 }
-                let target = out.targets.last_mut().unwrap_or(&mut common);
-                target.outputs.push(path);
+                paths.push(path);
             }
             "-conformance" => {
                 // Scripts for `slangc` also pass quotes on, which it takes away.
@@ -428,9 +465,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 }
                 let is_slang = match current {
                     Some(l) => l == Language::Slang,
-                    None => {
-                        file.ends_with(".slang") || file.ends_with(".md") || !file.contains('.')
-                    }
+                    None => language_of(file)? == Language::Slang,
                 };
                 match slang.filter(|_| is_slang) {
                     Some(m) => {
@@ -484,8 +519,12 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     } else if stage.is_some() && entries.is_empty() && out.request.modules.len() > 1 {
         let what = "a stage is given, but no '-entry' says which function has it";
         return Err(Bad::Wrong(33, what.into()));
-    } else if let Some(what) = two_stages {
-        return Err(Bad::Wrong(31, what));
+    } else {
+        let (same, other): (Vec<_>, _) = two_stages.into_iter().partition(|t| t.0 == 30);
+        if let Some((code, what)) = other.into_iter().next() {
+            return Err(Bad::Wrong(code, what));
+        }
+        out.warnings.extend(same);
     }
     if let Some(m) = slang {
         out.request.modules[m].name = module_name;
@@ -544,21 +583,20 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             m.language = Some(Language::Glsl);
         }
     }
-    if out.targets.is_empty() {
-        // The names of the files say what they are.
-        for path in common.outputs.clone() {
-            let file = path.rsplit(['/', '\\']).next().unwrap_or("");
-            let ending = file.rsplit_once('.').map_or("", |(_, ending)| ending);
-            let mut t = common.with_name(ending).map_err(|bad| match bad {
-                Bad::Wrong(..) => {
-                    let what = "does not say what to write; add '-target <target>'";
-                    Bad::Wrong(60, format!("the output path '{path}' {what}"))
-                }
-                other => other,
-            })?;
-            t.outputs = vec![path];
-            out.targets.push(t);
+    let has_targets = !out.targets.is_empty();
+    outputs::assign(&mut out.targets, &common, paths)?;
+    outputs::check_targets(&out.targets, &common, &mut out.warnings)?;
+    if has_targets || out.action == Action::Write {
+        for t in &out.targets {
+            outputs::check_files(t, &entries)?;
         }
+    }
+    if let Some((t, why)) = out
+        .targets
+        .iter()
+        .find_map(|t| Some((t, t.refused.clone()?)))
+    {
+        return Err(Bad::Refused(format!("the target '{}'", t.name), why));
     }
     if out.action == Action::Write {
         for t in &mut out.targets {

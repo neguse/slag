@@ -1,6 +1,7 @@
 //! What the command line says about one target.
 
 use crate::args::{Bad, OURS, one_of};
+use crate::outputs;
 use slag::base::Text;
 use slag::emit::spirv::HeapStride;
 use slag::emit::text::Files;
@@ -48,9 +49,15 @@ const DEBUG: [(&str, Option<Lines>); 15] = [
 /// Everything after one `-target`.
 #[derive(Clone, Debug)]
 pub struct TargetArgs {
+    /// The name on the command line, for messages.
+    pub name: String,
     pub lang: Option<Lang>,
     pub form: Form,
     pub outputs: Vec<String>,
+    /// The profiles that this target got, without those for all targets.
+    pub profiles: Vec<String>,
+    /// Why slag does not write this target. It is only said when the rest of the command line is right.
+    pub refused: Option<String>,
     version: Option<(Lang, (u8, u8))>,
     lines: Option<Lines>,
     /// Entry points keep their names in SPIR-V, where they are called `main` otherwise.
@@ -63,9 +70,12 @@ pub struct TargetArgs {
 impl Default for TargetArgs {
     fn default() -> Self {
         TargetArgs {
+            name: String::new(),
             lang: None,
             form: Form::Code,
             outputs: Vec::new(),
+            profiles: Vec::new(),
+            refused: None,
             version: None,
             lines: None,
             keep_names: false,
@@ -132,27 +142,45 @@ fn unknown(name: &str) -> Bad {
 impl TargetArgs {
     /// Starts another target with the options that hold for all.
     pub fn with_name(&self, name: &str) -> Result<TargetArgs, Bad> {
-        let (lang, form) = form_of(name).ok_or_else(|| {
-            let ours = "spirv, spirv-asm, metal, wgsl, glsl, hlsl, dxil and dxil-asm";
-            match OTHERS.split_ascii_whitespace().any(|o| o == name) {
-                true => Bad::Refused(format!("the target '{name}'"), format!("it writes {ours}")),
-                false => {
-                    let what = format!("there is no target '{name}'; slag writes {ours}");
-                    Bad::Wrong(13, what)
-                }
-            }
-        })?;
+        let found = form_of(name);
+        let ours = "spirv, spirv-asm, metal, wgsl, glsl, hlsl, dxil and dxil-asm";
+        if found.is_none() && !OTHERS.split_ascii_whitespace().any(|o| o == name) {
+            let what = format!("there is no target '{name}'; slag writes {ours}");
+            return Err(Bad::Wrong(13, what));
+        }
         Ok(TargetArgs {
-            lang: Some(lang),
-            form,
+            name: name.into(),
+            lang: found.map(|f| f.0),
+            form: found.map_or(Form::Code, |f| f.1),
+            profiles: Vec::new(),
+            refused: found.is_none().then(|| format!("it writes {ours}")),
             ..self.clone()
         })
+    }
+
+    /// Whether both write the same thing, whatever their names and options are.
+    pub fn is_like(&self, other: &TargetArgs) -> bool {
+        match (self.lang, other.lang) {
+            (None, None) => self.name == other.name,
+            (a, b) => (a, self.form) == (b, other.form),
+        }
+    }
+    pub fn has_one_entry_per_file(&self) -> bool {
+        outputs::holds_one_entry(&self.name)
+    }
+    pub fn has_other_profiles(&self) -> bool {
+        self.profiles.iter().any(|p| *p != self.profiles[0])
+    }
+    /// Whether the code has to compute exactly as the source says.
+    pub fn is_exact(&self) -> bool {
+        self.options.is_exact
     }
 
     /// Follows `-profile`, whose value can go on with capabilities. Gives the stage in the name.
     pub fn set_profile(&mut self, value: &str) -> Result<Option<Stage>, Bad> {
         let (name, more) = value.split_once('+').unwrap_or((value, ""));
         let profile = Profile::named(name).ok_or_else(|| unknown(name))?;
+        self.profiles.push(name.into());
         self.options.profile = Some(profile);
         self.options.library |= name.starts_with("lib_");
         self.version = version_of(name).or(self.version);
