@@ -1,0 +1,32 @@
+error[E38206]: a vector has 1 to 4 components, but 'float8' has 8
+ --> sizes_of_vectors.slang:2:38
+  |
+2 | RWStructuredBuffer<vector<float, 8>> wide;
+  |                                      ^^^^
+  |
+help: use an array for more values
+
+error[E38206]: a vector has 1 to 4 components, but 'int0' has 0
+ --> sizes_of_vectors.slang:9:20
+  |
+9 |     vector<int, 0> nothing;
+  |                    ^^^^^^^
+  |
+help: use an array for more values
+
+error[E38206]: a vector has 1 to 4 components, but 'float6' has 6
+  --> sizes_of_vectors.slang:10:26
+   |
+10 |     vector<float, 6> v = 1.0;
+   |                          ^
+   |
+help: use an array for more values
+
+error[E38206]: a matrix has 1 to 4 rows and columns, but 'float5x2' has 5 rows and 2 columns
+  --> sizes_of_vectors.slang:11:24
+   |
+11 |     wide[0] = v[0] + w.all[0][0];
+   |                        ^^^
+   |
+help: use an array for more values
+

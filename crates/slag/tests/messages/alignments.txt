@@ -14,3 +14,19 @@ error[E41301]: the alignment of a load or store has to be a power of two
   |
 help: write 1, 2, 4, 8 or another power of two
 
+error[E41303]: the address 20 is not a multiple of the alignment 16
+  --> alignments.slang:13:40
+   |
+13 |     int4 four = bytes.LoadAligned<int4>(20, 16);
+   |                                        ^
+   |
+help: write 4 or less for the alignment, or leave it out
+
+error[E41300]: the alignment 4 is too small, because a part of the value needs 8
+  --> alignments.slang:14:25
+   |
+14 |     bytes.Store<int64_t>(8, four.x, 4);
+   |                         ^
+   |
+help: write 8 or more, or leave the alignment out
+

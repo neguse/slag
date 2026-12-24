@@ -1,0 +1,50 @@
+warning[E41016]: 'current' is used here before anything has set it
+  --> static_resources_unset.slang:20:37
+   |
+ 7 | static Texture2D<float4> current;
+   |                          ------- it is declared without a value
+   ...
+12 | [noinline] float4 shown() { return current.Load(int3(0)); }
+   |                                    ------- this call needs 'current' here
+   ...
+20 | void forgets() { output[0] = through(); }
+   |                                     ^
+   |
+help: set 'current' before this place in every entry point that comes here
+
+warning[E41016]: 'given' is used here before anything has set it
+  --> static_resources_unset.slang:25:10
+   |
+ 8 | static Texture2D<float4> given;
+   |                          ----- it is declared without a value
+   ...
+25 |     maybe(given);
+   |          ^
+   |
+help: set 'given' before this place in every entry point that comes here
+
+warning[E41035]: 'given' may not have been set on every way that leads here
+  --> static_resources_unset.slang:26:17
+   |
+ 8 | static Texture2D<float4> given;
+   |                          ----- it is declared without a value
+   ...
+26 |     output[0] = given.Load(int3(0));
+   |                 ^^^^^
+   |
+help: set 'given' before this place in every entry point that comes here
+
+warning[E41035]: 'current' may not have been set on every way that leads here
+  --> static_resources_unset.slang:35:32
+   |
+ 7 | static Texture2D<float4> current;
+   |                          ------- it is declared without a value
+   ...
+12 | [noinline] float4 shown() { return current.Load(int3(0)); }
+   |                                    ------- this call needs 'current' here
+   ...
+35 |             output[i] = through();
+   |                                ^
+   |
+help: set 'current' before this place in every entry point that comes here
+

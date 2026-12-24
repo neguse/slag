@@ -16,6 +16,7 @@
 mod asm;
 mod choice;
 mod meeting;
+mod moved;
 mod peers;
 mod unset;
 
@@ -336,6 +337,7 @@ impl Splitter<'_> {
             };
             let name: Text = self.names.get(global.name).into();
             self.leaves(m, &mut walk, name, global.ty, &mut found, g);
+            self.warn_moved(m, g, &found);
             for leaf in found {
                 let place = match bindings.place(g, &leaf.path) {
                     // Layout knows only what the source declares.
@@ -1280,10 +1282,15 @@ impl Rewrite<'_, '_, '_> {
             if !self.failed {
                 let part = if k == 1 { "sampler" } else { "texture" };
                 let lang = self.s.platform.lang.name();
-                self.s.diags.push(Diag::unsupported(
-                    self.t.globals[g].span,
-                    text!("the {part} of a texture with its own sampler apart from it in {lang}"),
-                ));
+                let global = &self.t.globals[g];
+                let name = self.s.names.get(global.name);
+                let what = text!("{lang} cannot take the {part} of '{name}' apart from the whole");
+                self.s.diags.push(
+                    Diag::error(56004, Span::at(c.out.loc, 1), what)
+                        .here(text!("this needs the {part} alone"))
+                        .label(global.span, "this is a texture with its own sampler")
+                        .help("declare the texture and the sampler as two parameters"),
+                );
             }
             self.failed = true;
             return None;

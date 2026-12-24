@@ -8,7 +8,7 @@
 mod assigned;
 mod body;
 mod demand;
-mod flow;
+pub mod flow;
 pub mod known;
 mod lost;
 mod native;

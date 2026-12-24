@@ -201,9 +201,8 @@ impl Replace<'_> {
             self.check_assertion(c, &args);
             return;
         }
-        if self.magic(sym) == "alignment" {
-            self.check_alignment(args[0]);
-            return;
+        if self.magic(sym) == "aligned" {
+            self.check_promise(c, id, &args);
         }
         let r = self.this_as_wanted(c, TermId(inst.data), sym, args);
         let Some(args) = self.caught(r) else {
@@ -397,6 +396,9 @@ impl Replace<'_> {
             Term::Mode { ty, .. } => ty,
             _ => t,
         };
+        if Expansion::has_wrong_size(self.w, t) {
+            return;
+        }
         let t = self.w.show(t);
         self.w.diags.push(Diag::error(
             30029,

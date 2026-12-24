@@ -956,6 +956,12 @@ impl Front {
     fn output(&mut self, job: &mut Job, target: &Target, program: usize) -> Output {
         job.add_for_next(job.programs[program].messages.clone());
         let Some(module) = &job.programs[program].module else {
+            // These types are wrong whatever else is, and nothing after this would say so.
+            if let Target::Code(t) = target
+                && t.layout.platform.lang != Lang::Metal
+            {
+                job.add_for_next(job.programs[program].refused.clone());
+            }
             return Output::empty(Status::Failed);
         };
         let target = match target {

@@ -39,6 +39,7 @@ impl Globals {
             if holds_nothing(w, ty)? || w.holds_reference(ty)? || w.start_function(g)?.is_some() {
                 continue;
             }
+            w.never_set.insert(g);
             let name = text!("{}", w.sym_name(g));
             let mut told = Set::new();
             for &(at, token) in &uses.reads {

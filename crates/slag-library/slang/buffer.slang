@@ -255,8 +255,6 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
 
 // Raw buffers.
 
-[__magic("alignment")] void __check_alignment(constexpr uint alignment);
-
 #define RAW_LOAD(NAME, TYPE, KIND) \
     [require(ALL, KIND)] [__op("byte_load")] TYPE NAME(uint location); \
     [require(hlsl, KIND)] [__op("buf_load_status")] TYPE NAME(uint location, out uint status); \
@@ -271,7 +269,7 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     RAW_LOAD(Load4, uint4, KIND) \
     [require(ALL, KIND)] [__op("byte_load")] T Load<T>(uint location); \
     [require(ALL, KIND)] [__op("byte_load")] T LoadAligned<T>(uint location); \
-    [require(ALL, KIND)] T LoadAligned<T>(uint location, constexpr uint alignment) { __check_alignment(alignment); return Load<T>(location); }
+    [require(ALL, KIND)] [__magic("aligned")] T LoadAligned<T>(uint location, constexpr uint alignment) { return Load<T>(location); }
 
 // What atomic operations need on a word, and on two words together.
 #define WORDS cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_cuda_metal
@@ -299,7 +297,7 @@ struct ConsumeStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>
     RAW_STORE(Store3, uint3) \
     RAW_STORE(Store4, uint4) \
     [require(ALL)] [__op("byte_store")] void Store<T>(uint address, T value); \
-    [require(ALL)] void Store<T>(uint address, T value, constexpr uint alignment) { __check_alignment(alignment); Store<T>(address, value); } \
+    [require(ALL)] [__magic("aligned")] void Store<T>(uint address, T value, constexpr uint alignment) { Store<T>(address, value); } \
     [require(ALL)] [__op("byte_store")] void StoreAligned<T>(uint address, T value); \
     RAW_ATOMIC(InterlockedAdd, __atomic_add) \
     RAW_ATOMIC(InterlockedAnd, __atomic_and) \

@@ -1,0 +1,60 @@
+error[E56004]: spirv cannot take the sampler of 'first' apart from the whole
+  --> parts_of_combined_textures.slang:10:29
+   |
+ 3 | Sampler2D<float4> first;
+   |                   ----- this is a texture with its own sampler
+   ...
+10 |     return plain.SampleLevel(first.__getSampler(), uv, 0);
+   |                             ^ this needs the sampler alone
+   |
+help: declare the texture and the sampler as two parameters
+note: only for spirv
+
+error[E56004]: glsl cannot take the sampler of 'first' apart from the whole
+  --> parts_of_combined_textures.slang:10:29
+   |
+ 3 | Sampler2D<float4> first;
+   |                   ----- this is a texture with its own sampler
+   ...
+10 |     return plain.SampleLevel(first.__getSampler(), uv, 0);
+   |                             ^ this needs the sampler alone
+   |
+help: declare the texture and the sampler as two parameters
+note: only for glsl
+
+error[E56004]: spirv cannot take the sampler of 'first' apart from the whole
+  --> parts_of_combined_textures.slang:18:29
+   |
+ 3 | Sampler2D<float4> first;
+   |                   ----- this is a texture with its own sampler
+   ...
+18 |     return plain.SampleLevel(sampler, uv, 0);
+   |                             ^ this needs the sampler alone
+   |
+help: declare the texture and the sampler as two parameters
+note: only for spirv
+
+error[E56004]: glsl cannot take the sampler of 'first' apart from the whole
+  --> parts_of_combined_textures.slang:18:29
+   |
+ 3 | Sampler2D<float4> first;
+   |                   ----- this is a texture with its own sampler
+   ...
+18 |     return plain.SampleLevel(sampler, uv, 0);
+   |                             ^ this needs the sampler alone
+   |
+help: declare the texture and the sampler as two parameters
+note: only for glsl
+
+error[E56004]: glsl cannot take the texture of 'first' apart from the whole
+  --> parts_of_combined_textures.slang:26:38
+   |
+ 3 | Sampler2D<float4> first;
+   |                   ----- this is a texture with its own sampler
+   ...
+26 |     return chosen.__getTexture().Load(int3(0));
+   |                                      ^ this needs the texture alone
+   |
+help: declare the texture and the sampler as two parameters
+note: only for glsl
+

@@ -1,0 +1,42 @@
+warning[E31107]: 'map' gets a binding outside of 'surface'
+ --> resources_in_buffers.slang:3:50
+  |
+3 | struct Surface { float4 color; Texture2D<float4> map; SamplerState sampler; }
+  |                                                  ^^^
+  |
+note: only for spirv
+
+warning[E31107]: 'sampler' gets a binding outside of 'surface'
+ --> resources_in_buffers.slang:3:68
+  |
+3 | struct Surface { float4 color; Texture2D<float4> map; SamplerState sampler; }
+  |                                                                    ^^^^^^^
+  |
+note: only for spirv
+
+warning[E31106]: 'surface' is not completely in the constant buffer, because resources need bindings of their own
+ --> resources_in_buffers.slang:6:25
+  |
+6 | ConstantBuffer<Surface> surface;
+  |                         ^^^^^^^
+  |
+help: use a 'ParameterBlock', or declare the resources outside of the buffer
+note: only for spirv
+
+warning[E31106]: 'Settings' is not completely in the constant buffer, because resources need bindings of their own
+  --> resources_in_buffers.slang:10:9
+   |
+10 | cbuffer Settings { float strength; Texture2D<float4> noise; }
+   |         ^^^^^^^^
+   |
+help: use a 'ParameterBlock', or declare the resources outside of the buffer
+note: only for spirv
+
+warning[E31107]: 'noise' gets a binding outside of 'Settings'
+  --> resources_in_buffers.slang:10:54
+   |
+10 | cbuffer Settings { float strength; Texture2D<float4> noise; }
+   |                                                      ^^^^^
+   |
+note: only for spirv
+

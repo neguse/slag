@@ -92,21 +92,14 @@ impl Expansion {
             }
         })
     }
-    fn scalar_of(&mut self, w: &mut World, t: TermId) -> Res<Scalar> {
+    /// The scalar type `t`, of which the type `whole` has several.
+    fn scalar_of(&mut self, w: &mut World, whole: TermId, t: TermId) -> Res<Scalar> {
         let id = self.ty(w, t)?;
-        Ok(match self.module.types.get(id) {
-            Type::Scalar(s) => s,
-            _ => {
-                let what = text!(
-                    "a vector or matrix cannot have elements of type '{}'",
-                    w.show(t)
-                );
-                let d = Diag::error(38203, self.at, what);
-                w.diags
-                    .push(d.help("use an array, or a matrix for a vector of vectors"));
-                Scalar::I32
-            }
-        })
+        if let Type::Scalar(s) = self.module.types.get(id) {
+            return Ok(s);
+        }
+        self.refuse_elements(w, whole, t)?;
+        Ok(Scalar::I32)
     }
     /// The type for a term without parameters. Pointers to places of an unknown kind point to local variables.
     pub(crate) fn ty(&mut self, w: &mut World, t: TermId) -> Res<TypeId> {
@@ -179,22 +172,21 @@ impl Expansion {
                     self.unsupported(w, text!("a vector with one element of type '{name}'"));
                     return Ok(Type::Scalar(Scalar::I32));
                 }
-                let scalar = self.scalar_of(w, arg(0))?;
+                let scalar = self.scalar_of(w, t, arg(0))?;
                 match len {
                     1 => Type::Scalar(scalar),
                     n @ 2..=4 => Type::Vector(scalar, n as u8),
                     n => {
-                        self.unsupported(w, text!("a vector of {n} components"));
+                        self.check_width(w, t, n)?;
                         Type::Scalar(scalar)
                     }
                 }
             }
             "matrix" => {
-                let scalar = self.scalar_of(w, arg(0))?;
+                let scalar = self.scalar_of(w, t, arg(0))?;
                 let rows = self.number(w, a.get(1).copied())?;
                 let cols = self.number(w, a.get(2).copied())?;
-                if !(1..=4).contains(&rows) || !(1..=4).contains(&cols) {
-                    self.unsupported(w, text!("a matrix of {rows} rows and {cols} columns"));
+                if !self.check_sides(w, t, [rows, cols])? {
                     return Ok(Type::Scalar(scalar));
                 }
                 Type::Matrix {
@@ -209,7 +201,7 @@ impl Expansion {
                 }
             }
             "coopvec" => {
-                let scalar = self.scalar_of(w, arg(0))?;
+                let scalar = self.scalar_of(w, t, arg(0))?;
                 let len = self.number(w, a.get(1).copied())?;
                 Type::CoopVec {
                     scalar,
@@ -217,7 +209,7 @@ impl Expansion {
                 }
             }
             "coopmat" => {
-                let scalar = self.scalar_of(w, arg(0))?;
+                let scalar = self.scalar_of(w, t, arg(0))?;
                 self.matrix_type(w, scalar, &a)?
             }
             "tensor_layout" => self.layout_type(w, &a)?,
@@ -366,7 +358,7 @@ impl Expansion {
             _ => match w.kind(sym) {
                 Kind::Enum => {
                     let tag = w.tag_type(sym)?;
-                    Type::Scalar(self.scalar_of(w, tag)?)
+                    Type::Scalar(self.scalar_of(w, tag, tag)?)
                 }
                 Kind::Struct | Kind::Block => Type::Struct(self.struct_of(w, t)?),
                 // A value of a class is the address of the object.
@@ -737,7 +729,7 @@ impl Expansion {
         let t = w.norm(t)?;
         Ok(Some(match w.terms.get(t) {
             Term::Value { ty, bits } => {
-                let s = self.scalar_of(w, ty)?;
+                let s = self.scalar_of(w, ty, ty)?;
                 self.module.consts.add(Const::Scalar(s, bits))
             }
             Term::Calc {

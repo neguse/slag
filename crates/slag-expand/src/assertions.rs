@@ -142,6 +142,19 @@ impl Replace<'_> {
             None => true,
         }
     }
+    /// Whether a function of the library gave the value that an instruction reads.
+    fn is_from_library(&self, src: &Body<Generic>, reader: InstId, v: Val) -> bool {
+        let gives = |i: &InstId| {
+            let mut results = src.insts[*i].results.iter();
+            results.any(|r| v.as_value() == Some(r))
+        };
+        let maker = (0..reader.0).rev().map(InstId).find(gives);
+        let call = maker.map(|i| &src.insts[i]).filter(|i| i.op == Op::Call);
+        call.is_some_and(|i| match self.w.terms.get(TermId(i.data)) {
+            Term::Ref { sym, .. } => self.w.is_library(sym),
+            _ => false,
+        })
+    }
     /// Reading the value of an optional is a mistake where it is always `none`.
     ///
     /// Only simplifying the program can tell, so this becomes an assertion that may stay unknown.
@@ -163,9 +176,12 @@ impl Replace<'_> {
         let Some(&of) = self.x.optionals.get(&s) else {
             return;
         };
-        // Finding the resources of a program says more about one that is not there.
         let done = self.x.finish_structs(self.w);
-        if self.caught(done).is_none() || self.x.holds_handle(from) {
+        if self.caught(done).is_none() {
+            return;
+        }
+        // Slang compiles a function of the program that never finds a resource, and the ways of the resources say more about it.
+        if self.x.holds_handle(from) && !self.is_from_library(src, id, read) {
             return;
         }
         let has = match self.optional_pointer(from) {

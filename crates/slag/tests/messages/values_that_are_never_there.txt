@@ -14,3 +14,11 @@ error[E41027]: this 'Optional<int>' is always 'none' here, so it has no value to
    |
 help: give it a value first, or read it only inside of 'if (let value = ...)'
 
+error[E41027]: this 'Optional<Texture2D<int>>' is always 'none' here, so it has no value to read
+  --> values_that_are_never_there.slang:26:29
+   |
+26 |     output[0] = image.get().value.Load(int3(0));
+   |                             ^^^^^
+   |
+help: give it a value first, or read it only inside of 'if (let value = ...)'
+

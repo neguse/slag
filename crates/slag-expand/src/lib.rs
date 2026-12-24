@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod again;
+mod alignment;
 mod ask;
 mod assertions;
 mod bits;
@@ -23,6 +24,7 @@ mod functions;
 mod ignored;
 mod instruction;
 mod known;
+mod lanes;
 mod late;
 mod nodes;
 mod packs;
@@ -34,6 +36,7 @@ mod snippet;
 mod starts;
 mod targets;
 mod types;
+mod unset;
 
 pub use assertions::Assertion;
 pub use diff::{check_derivatives, check_repeated};
@@ -269,6 +272,7 @@ impl Expansion {
         self.report_mapped(w);
         self.complete_entries();
         self.compute_starts();
+        self.check_unset(w);
         self.check_defaults(w);
         self.check_demands(w);
         self.report_disputed(w);

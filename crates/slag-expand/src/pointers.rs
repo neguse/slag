@@ -167,16 +167,7 @@ impl Replace<'_> {
             _ => false,
         }
     }
-    /// Reports an alignment that no address can have.
-    pub(crate) fn check_alignment(&mut self, given: Val) {
-        let known = given.as_const().map(|c| self.x.module.consts.get(c));
-        if let Some(&Const::Scalar(_, n)) = known
-            && !n.is_power_of_two()
-        {
-            self.wrong_alignment();
-        }
-    }
-    fn wrong_alignment(&mut self) {
+    pub(crate) fn wrong_alignment(&mut self) {
         let what = "the alignment of a load or store has to be a power of two";
         let d = Diag::error(41301, self.x.at, what);
         self.w

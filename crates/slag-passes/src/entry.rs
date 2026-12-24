@@ -10,7 +10,9 @@ use crate::numbers::{Clash, Numbers, common};
 use crate::pieces::Pieces;
 use crate::reduce;
 use crate::systems::{Source, has_stage, has_system, source_of, system_type};
-use slag_base::{Code, Diag, Diags, List, Map, Name, Names, Severity, Span, Table, Text, text};
+use slag_base::{
+    Code, Diag, Diags, List, Loc, Map, Name, Names, Severity, Span, Table, Text, text,
+};
 use slag_ir::*;
 
 /// More values than any device passes between stages.
@@ -151,6 +153,8 @@ pub struct Leaf {
     pub io: Io,
     /// How many of them there are, one for each vertex or primitive. 0 when it exists once.
     each: u32,
+    /// Where the field with its semantic is declared. `NONE` when a parameter or the result has it.
+    at: Span,
 }
 
 impl Tree {
@@ -705,7 +709,7 @@ impl Context<'_> {
     /// What an amplification shader has written for this mesh shader.
     fn payload(&mut self, s: &Shell, p: &Param, ty: TypeId) -> Arg {
         if !has_system(self.platform, System::MeshPayload, s.stage, false) {
-            self.no_system(s, System::MeshPayload, false);
+            self.no_system(s, System::MeshPayload, false, Span::NONE);
         }
         Arg::Payload(match self.is_global() {
             true => At::Global(self.payload_global(p.name, ty)),
@@ -864,6 +868,7 @@ impl Context<'_> {
             is_written: true,
             words: Io::default(),
             path: List::new(),
+            at: Span::NONE,
         };
         if how.in_array {
             walk.path.push(0);
@@ -890,16 +895,23 @@ impl Context<'_> {
             )
         );
         let mut turned = None;
-        let parts: List<(Text, TypeId, Option<Io>)> = match self.m.types.get(ty) {
+        let parts: List<(Text, TypeId, Option<Io>, Span)> = match self.m.types.get(ty) {
             Type::Struct(d) => {
                 let fields = self.m.structs[d].fields.clone();
-                let part = |f: Field| (text!("{name}.{}", self.names.get(f.name)), f.ty, f.io);
+                let part = |f: Field| {
+                    let name = text!("{name}.{}", self.names.get(f.name));
+                    let at = match f.loc {
+                        Loc::NONE => Span::NONE,
+                        loc => Span::at(loc, 1),
+                    };
+                    (name, f.ty, f.io, at)
+                };
                 fields.into_iter().map(part).collect()
             }
             Type::Array { elem, len, .. }
                 if !whole && !self.is_whole_array(elem, system.is_some()) =>
             {
-                let part = |k| (text!("{name}.{k}"), elem, None);
+                let part = |k| (text!("{name}.{k}"), elem, None, Span::NONE);
                 // The number of values is limited below, so more parts than that need not be listed.
                 (0..len.min(MAX_VALUES as u32 + 1)).map(part).collect()
             }
@@ -923,7 +935,7 @@ impl Context<'_> {
                     }));
                 }
                 let line = self.m.types.vector(scalar, width as u32);
-                let part = |k| (text!("{name}.{k}"), line, None);
+                let part = |k| (text!("{name}.{k}"), line, None, Span::NONE);
                 (0..lines as u32).map(part).collect()
             }
             _ => return Tree::Leaf(self.leaf(s, w, name, ty, io)),
@@ -944,13 +956,18 @@ impl Context<'_> {
         let words = w.words;
         w.words = below(&io.unwrap_or_default(), &words);
         let mut trees = List::new();
-        for (k, (name, ty, io)) in parts.into_iter().enumerate() {
+        let outer = w.at;
+        for (k, (name, ty, io, at)) in parts.into_iter().enumerate() {
             if s.values > MAX_VALUES {
                 break;
+            }
+            if w.inherited.is_none() && !at.is_none() {
+                w.at = at;
             }
             w.path.push(k as u32);
             trees.push(self.walk(s, w, name, ty, io));
             w.path.pop();
+            w.at = outer;
         }
         w.words = words;
         if outermost {
@@ -1085,7 +1102,14 @@ impl Context<'_> {
             );
         }
         let each = how.each;
-        Leaf { ty, name, io, each }
+        let at = w.at;
+        Leaf {
+            ty,
+            name,
+            io,
+            each,
+            at,
+        }
     }
     /// How many registers or locations a value takes that is passed in one piece. Its semantic has as many numbers.
     fn registers(&self, ty: TypeId) -> u32 {
@@ -1281,7 +1305,7 @@ impl Context<'_> {
             return;
         }
         if !has_system(self.platform, x, s.stage, false) {
-            self.no_system(s, x, false);
+            self.no_system(s, x, false, declared.map_or(Span::NONE, |d| d.0.at));
             return;
         }
         let own = declared.map_or(Type::Scalar(Scalar::U32), |d| d.1);
@@ -1318,19 +1342,18 @@ impl Context<'_> {
             at: At::Open,
         });
     }
-    fn no_system(&mut self, s: &Shell, x: System, output: bool) {
+    fn no_system(&mut self, s: &Shell, x: System, output: bool, at: Span) {
         let (name, lang) = (x.name(), self.platform.lang.name());
         let stage = s.stage.name();
         let way = if output { "an output" } else { "an input" };
-        self.diags.push(
-            Diag::error(
-                55202,
-                s.span,
-                text!("`{name}` is not supported as {way} of a {stage} shader for {lang}"),
-            )
-            .here("this entry point uses it")
-            .help("remove it, or select it with `__target_switch` for the targets that have it"),
-        );
+        let what = text!("`{name}` is not supported as {way} of a {stage} shader for {lang}");
+        let here = "this entry point uses it";
+        let d = match at.is_none() {
+            true => Diag::error(55202, s.span, what).here(here),
+            false => Diag::error(55202, at, what).label(s.span, here),
+        };
+        let help = "remove it, or select it with `__target_switch` for the targets that have it";
+        self.diags.push(d.help(help));
     }
     /// The type in which the target passes a value of the program.
     fn passed(&mut self, ty: TypeId) -> TypeId {
@@ -1380,7 +1403,7 @@ impl Context<'_> {
         let mut ty = self.passed(l.ty);
         if let Some(x) = l.io.system {
             if !has_system(self.platform, x, s.stage, true) {
-                self.no_system(s, x, true);
+                self.no_system(s, x, true, l.at);
                 return 0;
             }
             let of_patch = s.stage == Stage::Hull && l.each == 0;
@@ -1909,6 +1932,8 @@ struct Walk {
     /// What the declarations around the present place say about all values in them.
     words: Io,
     path: List<u32>,
+    /// Where the field is declared that has the semantic of the present place.
+    at: Span,
 }
 
 /// What the declaration of a value and those around it say together.

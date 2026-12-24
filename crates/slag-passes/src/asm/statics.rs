@@ -76,10 +76,14 @@ pub fn refuse(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
     for (f, defs) in &bodies {
         let b = &funcs[*f].body;
         for (id, i) in b.insts.iter() {
-            if i.op != Op::Call || !has_text(FuncId(i.data)) {
+            let is_text = i.op.is_foreign() || i.op == Op::Call && has_text(FuncId(i.data));
+            if !is_text {
                 continue;
             }
-            let place = |v: &Val| global_of(&t, *v).or_else(|| copied(&t, b, defs, *v));
+            let place = |v: &Val| {
+                let v = without_casts(b, defs, *v);
+                global_of(&t, v).or_else(|| copied(&t, b, defs, v))
+            };
             let mut places = b.args(id).iter().filter_map(place);
             if places.any(|g| is_kept(&t, g)) {
                 let what = "code of the target gets the address of a static variable that holds a resource";
@@ -89,6 +93,16 @@ pub fn refuse(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut
             }
         }
     }
+}
+
+/// The address before it became one that the program can write down.
+fn without_casts(b: &Body<Mono>, defs: &Defs, mut v: Val) -> Val {
+    while let Some(d) = v.as_value().and_then(|v| defs[v])
+        && b.insts[d].op == Op::PtrCast
+    {
+        v = b.args(d)[0];
+    }
+    v
 }
 
 /// The global that an argument for `inout` is a copy of. The copy gets its value right before the call.
