@@ -293,7 +293,7 @@ impl World {
         out
     }
     /// The name in parentheses after a word of the library, such as `__intrinsic_type(NodeOutput)`.
-    fn named_by<'a>(&'a self, ast: &Ast, m: &Modifier, word: &str) -> Option<&'a str> {
+    pub(crate) fn named_by<'a>(&'a self, ast: &Ast, m: &Modifier, word: &str) -> Option<&'a str> {
         let &[e] = ast.args(m.args) else { return None };
         match ast.exprs[e] {
             Expr::Name(n) if m.kind == ModKind::Library && self.name(m.name) == word => {

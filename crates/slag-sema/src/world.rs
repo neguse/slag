@@ -1325,9 +1325,7 @@ impl World {
         if flags & flag::LIBRARY != 0 || comes_with_image {
             self.library_marks(ast, d, s);
         }
-        if comes_with_image {
-            self.note_role(ast, d, s);
-        }
+        self.note_role(ast, d, s);
         if matches!(kind, Kind::Func) {
             self.note_offers(ast, d, s);
         }

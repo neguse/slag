@@ -29,3 +29,19 @@ error[E31229]: only the core library can use '__builtin_requirement'
   |
 help: remove it, and use the type of the core library by its name
 
+error[E31229]: only the core library can use '__magic_type'
+  --> core_words.slang:16:1
+   |
+16 | __magic_type(MissShaderType) struct Missed {}
+   | ^^^^^^^^^^^^
+   |
+help: remove it, and use the type of the core library by its name
+
+error[E31229]: only the core library can use '__magic_type'
+  --> core_words.slang:17:1
+   |
+17 | __magic_type(TraceProgramDescriptorType) interface IPrograms {}
+   | ^^^^^^^^^^^^
+   |
+help: remove it, and use the type of the core library by its name
+

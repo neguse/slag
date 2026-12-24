@@ -4,13 +4,13 @@ namespace rt
 {
 
 // A type that conforms to one of these is a shader. Its `invoke` is what the device calls.
-[require(closesthit)] [KnownBuiltin("RayTracingClosestHitShader")]
+[require(closesthit)] __magic_type(ClosestHitShaderType)
 public interface IClosestHitShader
 {
     associatedtype Context : IHitContext;
     static void invoke(in ClosestHitInput<Context> input);
 }
-[require(anyhit)] [KnownBuiltin("RayTracingAnyHitShader")]
+[require(anyhit)] __magic_type(AnyHitShaderType)
 public interface IAnyHitShader
 {
     associatedtype Context : IHitContext;
@@ -21,19 +21,19 @@ public interface IIntersectionStage
 {
     associatedtype Context : IHitContext;
 }
-[require(intersection)] [KnownBuiltin("RayTracingIntersectionShader")]
+[require(intersection)] __magic_type(IntersectionShaderType)
 public interface IIntersectionShader : IIntersectionStage
 {
     __constraint Context.Primitive : ICustomIntersectionPrimitive;
     static void invoke(in IntersectionInput<Context> input);
 }
-[require(miss)] [KnownBuiltin("RayTracingMissShader")]
+[require(miss)] __magic_type(MissShaderType)
 public interface IMissShader
 {
     associatedtype Context : IPayloadContext;
     static void invoke(in MissInput<Context> input);
 }
-[require(callable)] [KnownBuiltin("RayTracingCallableShader")]
+[require(callable)] __magic_type(CallableShaderType)
 public interface ICallableShader
 {
     associatedtype Context : ICallableContext;
@@ -115,7 +115,7 @@ public interface ITraceProgramSchema
 }
 
 // The table of the host. Direct3D and Vulkan give it to the device and not to the shader, so it takes no binding there.
-[KnownBuiltin("RayTracingProgramDescriptor")]
+__magic_type(TraceProgramDescriptorType)
 public struct TraceProgramDescriptor<Schema>
     where Schema : ITraceProgramSchema
 {}

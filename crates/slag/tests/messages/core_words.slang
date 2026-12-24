@@ -8,3 +8,10 @@ struct Maker : IDefaultInitializable
 {
     __builtin_requirement(2) __init() {}
 }
+
+// Upstream's module for ray tracing says with some of these words what its types are, so every module may, if they fit what they stand before.
+__magic_type(MissShaderType) interface IMissed {}
+__magic_type(TraceProgramDescriptorType) struct Programs {}
+__intrinsic_type(RaytracingAccelerationStructure) struct Scene {}
+__magic_type(MissShaderType) struct Missed {}
+__magic_type(TraceProgramDescriptorType) interface IPrograms {}

@@ -6,9 +6,11 @@
 use crate::world::*;
 use slag_base::{Diag, List, Span, text};
 use slag_ir::{Stage, Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, Expr};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier};
 
-/// What a declaration of the library is for these shaders. `[KnownBuiltin("...")]` says it there.
+/// What a declaration is for these shaders. A mark before it says so.
+///
+/// Every module may write these marks, because upstream's module with these shaders is one like others.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Role {
     /// An interface whose conforming structs are shaders.
@@ -21,18 +23,18 @@ pub(crate) enum Role {
     Table,
 }
 
-const ROLES: &[(&str, Role)] = &[
-    (
-        "RayTracingClosestHitShader",
-        Role::Shader(Stage::ClosestHit),
-    ),
-    ("RayTracingAnyHitShader", Role::Shader(Stage::AnyHit)),
-    (
-        "RayTracingIntersectionShader",
-        Role::Shader(Stage::Intersection),
-    ),
-    ("RayTracingMissShader", Role::Shader(Stage::Miss)),
-    ("RayTracingCallableShader", Role::Shader(Stage::Callable)),
+/// What `__magic_type(...)` says.
+const MAGIC: &[(&str, Role)] = &[
+    ("ClosestHitShaderType", Role::Shader(Stage::ClosestHit)),
+    ("AnyHitShaderType", Role::Shader(Stage::AnyHit)),
+    ("IntersectionShaderType", Role::Shader(Stage::Intersection)),
+    ("MissShaderType", Role::Shader(Stage::Miss)),
+    ("CallableShaderType", Role::Shader(Stage::Callable)),
+    ("TraceProgramDescriptorType", Role::Table),
+];
+
+/// What `[KnownBuiltin("...")]` says.
+const KNOWN: &[(&str, Role)] = &[
     ("RayTracingClosestHitInput", Role::Input(Stage::ClosestHit)),
     ("RayTracingAnyHitInput", Role::Input(Stage::AnyHit)),
     (
@@ -47,7 +49,12 @@ const ROLES: &[(&str, Role)] = &[
         "RayTracingProgramCallableShaders",
         Role::List("callable shader"),
     ),
-    ("RayTracingProgramDescriptor", Role::Table),
+];
+
+/// The types that `__intrinsic_type(...)` names there, and what the library calls the same type. Without a name the role says all.
+const TYPES: &[(&str, &str)] = &[
+    ("RaytracingAccelerationStructure", "accel"),
+    ("TraceProgramDescriptor", ""),
 ];
 
 /// A shader that the host names by its type.
@@ -61,18 +68,51 @@ pub(crate) enum Named {
 }
 
 impl World {
-    /// Remembers what a declaration of the library is. Declarations of programs cannot say this about themselves.
+    /// Remembers what the marks before a declaration say about it.
     pub(crate) fn note_role(&mut self, ast: &Ast, d: DeclId, s: Sym) {
-        let Some(m) = ast.attr(d, self.attrs.known_builtin) else {
-            return;
-        };
-        let Some(Expr::Str(name)) = ast.args(m.args).first().map(|&e| ast.exprs[e]) else {
-            return;
-        };
-        let name = self.names.get(name);
-        if let Some(&(_, role)) = ROLES.iter().find(|r| r.0 == name) {
-            self.roles.insert(s, role);
+        for m in ast.mods(d) {
+            if let Some(role) = self.role_in(ast, d, m) {
+                self.roles.insert(s, role);
+            }
+            if let Some(name) = self.type_in(ast, d, m).filter(|n| !n.is_empty()) {
+                let name = self.names.add(name);
+                self.magic.insert(s, name);
+            }
         }
+    }
+    /// The role that a mark gives to the declaration behind it.
+    fn role_in(&self, ast: &Ast, d: DeclId, m: &Modifier) -> Option<Role> {
+        let (name, roles) = match ast.args(m.args) {
+            &[e] if m.kind == ModKind::Attribute && m.name == self.attrs.known_builtin => {
+                let Expr::Str(name) = ast.exprs[e] else {
+                    return None;
+                };
+                (self.names.get(name), KNOWN)
+            }
+            _ => (self.named_by(ast, m, "__magic_type")?, MAGIC),
+        };
+        let role = roles.iter().find(|r| r.0 == name)?.1;
+        let fits = match role {
+            Role::Shader(_) => ast.decls[d].kind == DeclKind::Interface,
+            Role::Table => ast.decls[d].kind == DeclKind::Struct,
+            Role::Input(_) | Role::List(_) => true,
+        };
+        fits.then_some(role)
+    }
+    /// What the library calls the type that a mark names.
+    fn type_in(&self, ast: &Ast, d: DeclId, m: &Modifier) -> Option<&'static str> {
+        let name = self.named_by(ast, m, "__intrinsic_type")?;
+        if ast.decls[d].kind != DeclKind::Struct {
+            return None;
+        }
+        let ty = TYPES.iter().find(|t| t.0 == name)?.1;
+        let mut around = ast.mods(d).iter();
+        let is_table = around.any(|m| self.role_in(ast, d, m) == Some(Role::Table));
+        (is_table || !ty.is_empty()).then_some(ty)
+    }
+    /// Whether a word of the library says something here that [`World::note_role`] understands.
+    pub(crate) fn is_ray_mark(&self, ast: &Ast, d: DeclId, m: &Modifier) -> bool {
+        self.role_in(ast, d, m).is_some() || self.type_in(ast, d, m).is_some()
     }
     pub(crate) fn role_of(&self, t: TermId) -> Option<Role> {
         if self.roles.is_empty() {
