@@ -511,7 +511,12 @@ impl Body<'_, '_> {
                     _ => Shape::Pointer(None),
                 };
             }
-            Part::Location(..) => return Shape::Pointer(None),
+            Part::Location(_, n) => {
+                return match of(self, n) {
+                    p @ Shape::Pointer(_) => p,
+                    _ => Shape::Pointer(None),
+                };
+            }
             Part::Glsl450 => return Shape::Set(Kit::Glsl),
             Part::DebugPrintf => return Shape::Set(Kit::Print),
             Part::Type(n) => {
@@ -944,17 +949,18 @@ impl Body<'_, '_> {
     }
     /// The variable that has a location, which has to exist.
     fn asm_location(&mut self, what: Location, at: Val) -> u32 {
-        let spaces = match what {
-            Location::Payload => [Space::RayPayload, Space::RayPayloadIn],
-            Location::Attribute => [Space::HitObjectAttribute, Space::HitAttribute],
-            Location::Callable => [Space::CallableData, Space::CallableDataIn],
+        let m = self.e.m;
+        // The program has named the variable, or slag has made it for a call.
+        let named = match at.as_const().map(|c| m.consts.get(c)) {
+            Some(Const::Global(g)) => Some(*g),
+            _ => None,
         };
         let wanted = self.const_int(at).map(|n| n as u32);
-        let mut all = self.e.m.globals.iter();
-        let found = all.find(|(id, g)| {
-            spaces.contains(&g.space) && crate::hits::location(self.e.m, *id) == wanted
-        });
-        let Some((g, _)) = found else {
+        let is_it = |(id, g): (GlobalId, &Global)| {
+            let is_there = what.spaces().contains(&g.space);
+            (is_there && crate::hits::location(m, id) == wanted).then_some(id)
+        };
+        let Some(g) = named.or_else(|| m.globals.iter().find_map(is_it)) else {
             self.e.unsupported(text!(
                 "the location {} in 'spirv_asm', which no variable has,",
                 wanted.unwrap_or(0)

@@ -9,6 +9,7 @@
 //! ```
 
 use super::{op_named, op_row};
+use crate::Space;
 use core::fmt::Write;
 use slag_base::{List, Text};
 
@@ -61,6 +62,17 @@ pub enum Location {
     Callable,
 }
 
+impl Location {
+    /// The memory in which such a variable can be.
+    pub fn spaces(self) -> [Space; 2] {
+        match self {
+            Location::Payload => [Space::RayPayload, Space::RayPayloadIn],
+            Location::Attribute => [Space::HitObjectAttribute; 2],
+            Location::Callable => [Space::CallableData, Space::CallableDataIn],
+        }
+    }
+}
+
 /// An operand. The numbers count the arguments of the block.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Part {
@@ -84,7 +96,7 @@ pub enum Part {
     Texel(u32),
     /// A built-in variable, and the argument that has its type.
     BuiltIn(u32, u32),
-    /// A variable whose location is the value of the argument.
+    /// A variable whose location is the value of the argument. When the program declares one, the argument is its address instead.
     Location(Location, u32),
     EntryPoint,
     Glsl450,
@@ -108,6 +120,14 @@ impl Block {
         self.lines.iter().flat_map(|l| &l.parts).any(|p| match *p {
             Part::Type(n) | Part::SampledType(n) | Part::BuiltIn(_, n) => n == arg,
             _ => false,
+        })
+    }
+    /// Which variable an argument stands for, if it is a location.
+    pub fn location(&self, arg: u32) -> Option<Location> {
+        let mut all = self.lines.iter().flat_map(|l| &l.parts);
+        all.find_map(|p| match *p {
+            Part::Location(what, n) if n == arg => Some(what),
+            _ => None,
         })
     }
     /// Whether an instruction works with an argument, and does not only ask for its type.

@@ -3,6 +3,7 @@
 use crate::Expansion;
 use crate::func::{Copying, Replace};
 use slag_base::{Code, Diag, List, Name, Set, Severity, Shared, Span, Text, text};
+use slag_ir::spirv::Location;
 use slag_ir::*;
 use slag_lower::GenericFunc;
 use slag_sema::{Instruction, Kind, Meaning, Res, World};
@@ -148,6 +149,34 @@ impl Expansion {
     }
 }
 
+impl Expansion {
+    /// The address of the variable with a location. It takes the place of the number, because nothing else may use the variable, and then it would be left out.
+    fn variable_at(&mut self, what: Location, at: Val) -> Option<Val> {
+        let number = match *self.module.consts.get(at.as_const()?) {
+            Const::Scalar(_, n) => n,
+            Const::Zero(_) => 0,
+            _ => return None,
+        };
+        let place = |g: &Global| g.io.and_then(|io| io.location).map(u64::from);
+        let is_it = |g: &Global| what.spaces().contains(&g.space) && place(g) == Some(number);
+        let found = |(id, g): (GlobalId, &Global)| is_it(g).then_some(id);
+        let g = self.module.globals.iter().find_map(found)?;
+        Some(self.module.global_addr(g))
+    }
+}
+
+/// What code of a target does with one of its operands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Use {
+    Value,
+    /// It asks for a type.
+    Type,
+    /// It never names the operand.
+    Nothing,
+    /// The number says where the variable is that the code wants.
+    Location(Location),
+}
+
 impl Replace<'_> {
     /// Copies code of a target. A type among its operands becomes the undefined value of that type, so that whoever changes types later changes it too.
     /// The same happens to a number that the code does not need.
@@ -156,15 +185,15 @@ impl Replace<'_> {
         c: &mut Copying<'_>,
         id: InstId,
         data: u32,
-        is_type: impl Fn(u32) -> bool,
-        is_idle: impl Fn(u32) -> bool,
+        use_of: impl Fn(u32) -> Use,
     ) {
         let i = c.src.insts[id];
         let mut args = List::new();
         for (n, &a) in c.src.args(id).iter().enumerate() {
-            let named = a.as_const().filter(|_| is_type(n as u32));
+            let use_of = use_of(n as u32);
+            let named = a.as_const().filter(|_| use_of == Use::Type);
             let of = match named {
-                None if is_idle(n as u32) => Some(self.term_of(c, a)),
+                None if use_of == Use::Nothing => Some(self.term_of(c, a)),
                 named => named,
             };
             let of = of.map(|t| Edit::<Generic, Mono>::ty(self, t));
@@ -174,7 +203,10 @@ impl Replace<'_> {
             };
             args.push(match of.filter(|&t| named.is_some() || is_number(t)) {
                 Some(t) => Val::constant(self.x.module.consts.add(Const::Undef(t))),
-                None => c.val(a, self),
+                None => match (use_of, c.val(a, self)) {
+                    (Use::Location(what), at) => self.x.variable_at(what, at).unwrap_or(at),
+                    (_, v) => v,
+                },
             });
         }
         let results: List<TypeId> = i
@@ -202,7 +234,11 @@ impl Replace<'_> {
         code.params = &params;
         let data = self.w.names.add(&code.write()).0;
         // Nobody needs a value that the text never names. Its type may still matter, and the text has numbers for the others.
-        self.copy_code(c, id, data, |n| code.is_type(n), |n| code.uses(n) == 0);
+        self.copy_code(c, id, data, |n| match n {
+            n if code.is_type(n) => Use::Type,
+            n if code.uses(n) == 0 => Use::Nothing,
+            _ => Use::Value,
+        });
     }
     /// Whether a place holds an `Atomic<T>`. After this nobody can tell it from a `T`, but some targets declare it otherwise.
     fn is_atomic(&mut self, c: &Copying<'_>, v: Val) -> bool {

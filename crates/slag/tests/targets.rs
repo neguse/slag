@@ -200,6 +200,12 @@ fn instructions_of_spirv() {
     check("spirv_blocks", &entries);
 }
 
+/// Nothing else uses these variables, and they are still there.
+#[test]
+fn instructions_find_variables_by_their_location() {
+    check("spirv_block_locations", &[("main", Stage::RayGeneration)]);
+}
+
 /// A thread can go on in another subgroup after it has started a ray, so the validation of Vulkan wants to see that every load looks again.
 /// The memory model decides whether the variable or each load says it.
 #[test]

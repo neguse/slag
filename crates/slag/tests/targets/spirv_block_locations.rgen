@@ -1,0 +1,25 @@
+// targets: spirv
+// Only blocks name these variables, and by nothing but their location.
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+layout(binding = 0) uniform accelerationStructureEXT scene;
+layout(location = 0) rayPayloadEXT vec4 color;
+layout(location = 1) rayPayloadEXT uint hits;
+layout(location = 1) callableDataEXT float light;
+
+void main()
+{
+    uint none = 0, all = 0xff;
+    vec3 origin = vec3(0), direction = vec3(0, 0, 1);
+    float near = 0, far = 10;
+    spirv_asm
+    {
+        OpTraceRayKHR $scene $none $all $none $none $none $origin $near $direction $far __rayPayloadFromLocation(1);
+        OpExecuteCallableKHR $none __rayCallableFromLocation(1);
+        %n:$$uint = OpLoad __rayPayloadFromLocation(1);
+        %wide:$$float = OpConvertUToF %n;
+        %white:$$vec4 = OpCompositeConstruct %wide %wide %wide %wide;
+        OpStore __rayPayloadFromLocation(0) %white;
+    };
+}

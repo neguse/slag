@@ -4,6 +4,7 @@ use crate::bits::Order;
 use crate::known::Known;
 use crate::packs::Element;
 use crate::pointers::has_to_stay;
+use crate::targets::Use;
 use crate::{Expansion, Instance};
 use slag_base::{Diag, List, Map, Name, Set, Span, Stop, Text, text};
 use slag_ir::spirv::Block;
@@ -491,7 +492,11 @@ impl Edit<Generic, Mono> for Replace<'_> {
         self.check_choice(c, id);
         if i.op == Op::Asm {
             let code = Block::read(self.w.names.get(Name(i.data))).unwrap_or_default();
-            self.copy_code(c, id, i.data, |n| code.takes_type(n), |_| false);
+            self.copy_code(c, id, i.data, |n| match code.location(n) {
+                Some(what) => Use::Location(what),
+                None if code.takes_type(n) => Use::Type,
+                None => Use::Value,
+            });
             return true;
         }
         if i.op.is_native() {

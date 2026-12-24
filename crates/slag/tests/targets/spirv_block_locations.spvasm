@@ -1,0 +1,57 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 29
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayTracingKHR
+               OpExtension "SPV_KHR_ray_tracing"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint RayGenerationKHR %main "main" %scene %hits %light %color
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %scene "scene"
+               OpName %hits "hits"
+               OpName %light "light"
+               OpName %n "n"
+               OpName %wide "wide"
+               OpName %white "white"
+               OpName %color "color"
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpDecorate %hits Location 1
+               OpDecorate %light Location 1
+               OpDecorate %color Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+          %5 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_5 = OpTypePointer UniformConstant %5
+      %scene = OpVariable %_ptr_UniformConstant_5 UniformConstant
+       %uint = OpTypeInt 32 0
+     %uint_0 = OpConstant %uint 0
+   %uint_255 = OpConstant %uint 255
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+    %float_0 = OpConstant %float 0
+         %15 = OpConstantComposite %v3float %float_0 %float_0 %float_0
+    %float_1 = OpConstant %float 1
+         %17 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+   %float_10 = OpConstant %float 10
+%_ptr_RayPayloadKHR_uint = OpTypePointer RayPayloadKHR %uint
+       %hits = OpVariable %_ptr_RayPayloadKHR_uint RayPayloadKHR
+%_ptr_CallableDataKHR_float = OpTypePointer CallableDataKHR %float
+      %light = OpVariable %_ptr_CallableDataKHR_float CallableDataKHR
+    %v4float = OpTypeVector %float 4
+%_ptr_RayPayloadKHR_v4float = OpTypePointer RayPayloadKHR %v4float
+      %color = OpVariable %_ptr_RayPayloadKHR_v4float RayPayloadKHR
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %8 = OpLoad %5 %scene
+               OpTraceRayKHR %8 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %15 %float_0 %17 %float_10 %hits
+               OpExecuteCallableKHR %uint_0 %light
+          %n = OpLoad %uint %hits
+       %wide = OpConvertUToF %float %n
+      %white = OpCompositeConstruct %v4float %wide %wide %wide %wide
+               OpStore %color %white
+               OpReturn
+               OpFunctionEnd
