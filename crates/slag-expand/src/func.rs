@@ -970,7 +970,8 @@ impl Expansion {
     }
     /// Reports a function of the library that has no code here: only other targets have any, or its meaning is still missing.
     fn report_without_code(&mut self, w: &mut World, s: Sym, func: TermId) -> Res<()> {
-        if let Some(class) = w.owner(s).filter(|&o| w.kind(o) == Kind::Class)
+        let class = w.owner(s).filter(|&o| w.kind(o) == Kind::Class);
+        if let Some(class) = class
             && !self.is_for_cpu()
         {
             // Without the class, nothing is left to say about its members.
@@ -984,7 +985,8 @@ impl Expansion {
         };
         let has = self.program.target.has.clone();
         self.uses_target = true;
-        if !has.excludes(&w.declared_need(s)?) {
+        // The interpreter has memory for objects, so what every class needs is no reason there.
+        if class.is_some() || !has.excludes(&w.declared_need(s)?) {
             self.unsupported(w, text!("the function '{name}', which has no body"));
             return Ok(());
         }

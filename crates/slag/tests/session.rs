@@ -280,6 +280,7 @@ fn a_module_that_may_change_has_to_be_asked_for() {
 /// Where a program finds each module that comes with upstream's compiler, and the folder and the file of its source.
 const UPSTREAM: &[(&str, &str, &str)] = &[
     ("experimental/workgraph", "experimental", "workgraph.slang"),
+    ("slang/collections", "collections", "collections.slang"),
     ("slang/functional", "functional", "functional.slang"),
     ("slang/neural", "neural", "neural.slang"),
     ("slang/numerics", "numerics", "numerics.slang"),

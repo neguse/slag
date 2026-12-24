@@ -47,6 +47,9 @@ const INSTRUCTIONS: [(&str, Op, usize); 22] = [
     ("BuiltinCast", Op::Cast, 1),
 ];
 
+/// The class of upstream whose objects are arrays with a length of their own. As with functions, only calls of its members need to know what they do.
+const ARRAY_OBJECT: &str = "RuntimeArrayObject";
+
 /// The value of a number that is written out, perhaps with a sign.
 pub(crate) fn written_number(ast: &Ast, e: ExprId) -> Option<i64> {
     let (e, sign) = match ast.exprs[e] {
@@ -249,7 +252,13 @@ impl World {
                     continue;
                 }
                 // Only calls need to know what the function does.
-                (ModKind::Library, DeclKind::Func) if self.names.get(m.name) == INSTRUCTION => {
+                (
+                    ModKind::Library,
+                    DeclKind::Func | DeclKind::Ctor | DeclKind::Get | DeclKind::Set | DeclKind::Ref,
+                ) if self.names.get(m.name) == INSTRUCTION => continue,
+                (ModKind::Library, DeclKind::Class)
+                    if self.named_by(ast, m, "__intrinsic_type") == Some(ARRAY_OBJECT) =>
+                {
                     continue;
                 }
                 (ModKind::Library, _) if MAGIC.contains(&self.names.get(m.name)) => {
