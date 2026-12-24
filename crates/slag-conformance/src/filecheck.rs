@@ -71,6 +71,36 @@ struct Rule {
 struct Variables {
     text: BTreeMap<String, String>,
     numbers: BTreeMap<String, (i64, Format)>,
+    /// The matches so far, in the order in which the rules were satisfied.
+    found: Vec<Match>,
+}
+
+/// The place that satisfied a rule.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Match {
+    /// The 1-based line of the rule.
+    pub rule_line: usize,
+    /// The 1-based first and last line of the match in the output.
+    pub lines: (usize, usize),
+}
+
+impl Variables {
+    fn note(&mut self, pattern: &Pattern, output: &str, (start, end): (usize, usize)) {
+        if pattern.kind != Kind::End {
+            // A match that ends with a line break does not reach into the next line.
+            let last = start.max(end.saturating_sub(1));
+            self.found.push(Match {
+                rule_line: pattern.line,
+                lines: (line_of(output, start) + 1, line_of(output, last) + 1),
+            });
+        }
+    }
+}
+
+/// Counts the line breaks before a place.
+fn line_of(output: &str, at: usize) -> usize {
+    let before = &output.as_bytes()[..at];
+    before.iter().filter(|&&byte| byte == b'\n').count()
 }
 
 /// Why the output does not satisfy the rules.
@@ -98,9 +128,48 @@ impl Mismatch {
 /// Checks `output` against the rules with `prefix` in `source`.
 pub fn check(source: &str, prefix: &str, output: &str) -> Result<(), Mismatch> {
     let rules = parse_rules(source, prefix).map_err(Mismatch::of_rules)?;
-    let output = canonical(output);
-    let output = output.as_str();
+    check_rules(&rules, &canonical(output), &mut Variables::default())
+}
+
+/// Lists where the rules match, up to the first one that does not.
+pub fn trace(source: &str, prefix: &str, output: &str) -> Vec<Match> {
     let mut variables = Variables::default();
+    if let Ok(rules) = parse_rules(source, prefix) {
+        // The matches before a failure are the answer, and `check` reports the failure itself.
+        let _ = check_rules(&rules, &canonical(output), &mut variables);
+    }
+    variables.found
+}
+
+/// Lists the lines of the positive rules that no part of the output satisfies, whatever their order and their variables are.
+///
+/// `check` stops at the first failure, and this shows what else is missing.
+pub fn missing_anywhere(source: &str, prefix: &str, output: &str) -> Vec<(usize, String)> {
+    let output = canonical(output);
+    let mut lines = Vec::new();
+    for rule in parse_rules(source, prefix).unwrap_or_default() {
+        for pattern in rule.before.into_iter().chain([rule.pattern]) {
+            if matches!(pattern.kind, Kind::Not | Kind::Empty | Kind::End) {
+                continue;
+            }
+            let any = || Part::Text(regex::parse(".*").expect("the expression is a constant"));
+            let loose = |part: &Part| match part {
+                Part::Use(_) | Part::Number(_) => any(),
+                Part::Define(_, node) => Part::Text(node.clone()),
+                Part::Text(_) => part.clone(),
+            };
+            let parts = pattern.parts.iter().map(loose).collect();
+            let alone = Pattern { parts, ..pattern };
+            let found = find(&alone, &output, 0, output.len(), &mut Variables::default());
+            if matches!(found, Ok(None)) {
+                lines.push((alone.line, alone.text));
+            }
+        }
+    }
+    lines
+}
+
+fn check_rules(rules: &[Rule], output: &str, variables: &mut Variables) -> Result<(), Mismatch> {
     let mut rest = 0;
     let mut first = 0;
     // Labels split the output into regions first, so that one failure cannot hide in the next region.
@@ -109,8 +178,8 @@ pub fn check(source: &str, prefix: &str, output: &str) -> Result<(), Mismatch> {
             None => (output.len(), next),
             Some(rule) if rule.pattern.kind == Kind::Label => {
                 let label = &rule.pattern;
-                let (_, end) = find(label, output, rest, output.len(), &mut variables)?
-                    .ok_or_else(|| missing(label, output, rest, output.len(), &variables))?;
+                let (_, end) = find(label, output, rest, output.len(), variables)?
+                    .ok_or_else(|| missing(label, output, rest, output.len(), variables))?;
                 // The label closes this region, and its own `NOT` and `DAG` rules are checked here.
                 (end, next + 1)
             }
@@ -118,7 +187,7 @@ pub fn check(source: &str, prefix: &str, output: &str) -> Result<(), Mismatch> {
         };
         let mut at = rest;
         for rule in &rules[first..last] {
-            at = check_rule(rule, output, at, region_end, &mut variables)?;
+            at = check_rule(rule, output, at, region_end, variables)?;
         }
         first = last;
         rest = region_end;
@@ -161,6 +230,7 @@ fn check_rule(
         return Err(mismatch(pattern, message, output, from, Some(start)));
     }
     check_absent(&forbidden, output, from, start, variables)?;
+    variables.note(pattern, output, (start, at));
     Ok(at)
 }
 
@@ -193,6 +263,7 @@ fn check_group<'a>(
             }
         };
         matched.push(range);
+        variables.note(pattern, output, range);
         let group_ends = patterns
             .get(index + 1)
             .is_none_or(|next| next.kind == Kind::Not);
@@ -672,7 +743,7 @@ fn mismatch(
         Kind::Plain | Kind::End => String::new(),
         kind => format!("{kind:?} ").to_uppercase(),
     };
-    let line_of = |at: usize| output[..at].bytes().filter(|&byte| byte == b'\n').count();
+    let line_of = |at: usize| line_of(output, at);
     let start = line_of(from);
     let mut shown: Vec<usize> = (start..start + 4).collect();
     if let Some(near) = near.map(line_of) {

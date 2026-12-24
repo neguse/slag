@@ -3,6 +3,7 @@
 //! `docs/conformance.md` says what counts as compatible, and the usage text below lists the commands.
 
 mod bind;
+mod compare;
 mod compute;
 mod diagnostics;
 mod directive;
@@ -42,6 +43,7 @@ usage: slag-conformance <command> [options] [path text]
 commands
   run       judge the selected lines and explain the failures; the ledger stays as it is
   update    judge the selected lines and write the results to the ledger
+  compare   show the text lines that slag fails next to what upstream prints for them
   check     fail if the ledger does not match the pinned revision or a line stopped passing
   summary   count the states of the ledger by kind
   expect    translate the wording of the diagnostic tests into numbers and positions
@@ -60,6 +62,7 @@ options
   --jobs N          number of commands at the same time (4)
   --timeout SECONDS limit for one command (60)
   --ledger-only     let `check` skip the run
+  --texts DIR       let `compare` also store both outputs of every line there
   --slagc FILE      judge this `slagc`, and `slagd` next to it, instead of upstream (SLAGC)
   --upstream DIR    folder with the released `slangc`, `slangi`, and `slangd` (SLANG_BIN)
   --source DIR      clone of shader-slang/slang                       (SLANG_SOURCE)
@@ -81,6 +84,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[derive(Clone)]
 struct Options {
     command: String,
     text: Option<String>,
@@ -90,6 +94,7 @@ struct Options {
     sample: Option<usize>,
     is_verbose: bool,
     is_ledger_only: bool,
+    texts: Option<PathBuf>,
     jobs: usize,
     limit: Duration,
     slagc: Option<PathBuf>,
@@ -120,6 +125,7 @@ impl Options {
             sample: None,
             is_verbose: false,
             is_ledger_only: false,
+            texts: None,
             jobs: 4,
             limit: Duration::from_secs(60),
             slagc: from_env("SLAGC"),
@@ -152,6 +158,7 @@ impl Options {
                 "--timeout" => options.limit = Duration::from_secs(number(value()?)? as u64),
                 "--verbose" | "-v" => options.is_verbose = true,
                 "--ledger-only" => options.is_ledger_only = true,
+                "--texts" => options.texts = Some(value()?.into()),
                 "--slagc" => options.slagc = Some(value()?.into()),
                 "--upstream" => options.upstream = Some(value()?.into()),
                 "--source" => options.source = Some(value()?.into()),
@@ -171,6 +178,7 @@ impl Options {
         match self.command.as_str() {
             "run" => self.run(),
             "update" => self.update(),
+            "compare" => self.compare(),
             "check" => self.check(),
             "expect" => self.expect(),
             "summary" => {
@@ -443,6 +451,67 @@ impl Options {
         })?;
         print!("{}", tally.print());
         Ok(tally.failures() == 0)
+    }
+
+    /// Runs both compilers on the lines that slag fails, and shows what each missing rule meant.
+    fn compare(&self) -> Result<bool, String> {
+        if self.side() != Side::Slag {
+            return Err("`compare` needs `--slagc`".into());
+        }
+        let upstream = Options {
+            slagc: None,
+            is_verbose: true,
+            kind: Some(Kind::Text),
+            ..self.clone()
+        };
+        let slag = Options {
+            slagc: self.slagc.clone(),
+            ..upstream.clone()
+        };
+        let lab = slag.lab()?;
+        let tests = slag.tests()?;
+        let mut failed: BTreeMap<Key, String> = BTreeMap::new();
+        slag.judge(&lab, &tests, |test, outcomes| {
+            for outcome in outcomes {
+                if outcome.state() == Some(State::Fail) {
+                    failed.insert((test.path.clone(), test.directive.index), outcome.actual);
+                }
+            }
+        })?;
+        let other = upstream.lab()?;
+        let is_failed =
+            |test: &Test| failed.contains_key(&(test.path.clone(), test.directive.index));
+        let lines: Vec<Test> = tests
+            .iter()
+            .filter(|test| is_failed(test))
+            .cloned()
+            .collect();
+        if let Some(folder) = &self.texts {
+            fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+        }
+        let mut stored = Ok(());
+        upstream.judge(&other, &lines, |test, outcomes| {
+            let key = (test.path.clone(), test.directive.index);
+            let (Some(outcome), Some(text)) = (outcomes.first(), failed.get(&key)) else {
+                return;
+            };
+            let source = fs::read(lab.subject.root.join(&test.path)).unwrap_or_default();
+            let source = String::from_utf8_lossy(&source);
+            let prefix = test.directive.option("filecheck").unwrap_or_default();
+            let gaps = compare::gaps(&source, prefix, &outcome.actual, text);
+            println!("{}", report::describe(test));
+            println!("{}", compare::describe(&gaps));
+            if let Some(folder) = &self.texts {
+                let name = format!("{}.{}", test.path.replace('/', "--"), test.directive.index);
+                for (side, text) in [("upstream", &outcome.actual), ("slag", text)] {
+                    let written = fs::write(folder.join(format!("{name}.{side}")), text);
+                    stored = stored
+                        .clone()
+                        .and(written.map_err(|error| error.to_string()));
+                }
+            }
+        })?;
+        stored.map(|()| failed.is_empty())
     }
 
     fn update(&self) -> Result<bool, String> {
