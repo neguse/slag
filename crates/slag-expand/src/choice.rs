@@ -242,7 +242,7 @@ impl Replace<'_> {
         self.only_region(c, id, taken);
         true
     }
-    fn number(&self, v: Val) -> Option<u64> {
+    pub(crate) fn number(&self, v: Val) -> Option<u64> {
         match self.x.module.consts.get(v.as_const()?) {
             Const::Scalar(_, bits) => Some(*bits),
             _ => None,
@@ -260,13 +260,11 @@ impl Replace<'_> {
         c.region_to(id, region, new, 0, self);
         // Otherwise a function that calls itself with other arguments until a condition holds would never end.
         c.out.end_unless_left(new);
-        // Where nothing but numbers of the caller was left, the block gives constants, which assertions behind it need.
+        // Where nothing but numbers was left, the block gives constants, which assertions and choices behind it need.
         // The blocks in it can be there for a condition such as `a || (b && c)`, whose parts are choices themselves.
         let body = c.out.body();
         let known = match body.insts_of(body.insts[new].regions.at(0)).split_last() {
-            Some((&last, before))
-                if self.calculates && before.iter().all(|i| self.idle.contains(i)) =>
-            {
+            Some((&last, before)) if before.iter().all(|i| self.idle.contains(i)) => {
                 List::from(body.args(last))
             }
             _ => List::new(),

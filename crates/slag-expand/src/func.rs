@@ -43,8 +43,6 @@ pub(crate) struct Replace<'a> {
     pub copies: u32,
     /// Whether a borrowed place is passed itself, and what is read from such a place to be copied back.
     pub lent: Map<ValueId, bool>,
-    /// The caller gives numbers for some parameters, so what follows from them is known here, too.
-    pub calculates: bool,
     /// The blocks of the new function that only give constants.
     pub idle: Set<InstId>,
 }
@@ -66,7 +64,6 @@ impl<'a> Replace<'a> {
             elements: List::new(),
             copies: 0,
             lent: Map::new(),
-            calculates: false,
             idle: Set::new(),
         }
     }
@@ -538,18 +535,28 @@ impl Edit<Generic, Mono> for Replace<'_> {
 }
 
 impl Replace<'_> {
-    /// Replaces an instruction on numbers of the caller by its value. `false` when it is something else.
+    /// Replaces an instruction on numbers that are known by its value. `false` when it is something else.
     ///
     /// Later passes would find out the same, but assertions and choices between types are decided here.
     fn calculated(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let i = c.src.insts[id];
-        if !self.calculates || !fold::can_wait(i.op) {
+        if !fold::can_wait(i.op) {
             return false;
         }
         let args = c.vals(c.src.args(id), self);
+        if args.iter().any(|a| a.as_value().is_some()) {
+            return false;
+        }
         let ty = self.result_type(c, id);
-        let is_known = args.iter().all(|a| a.as_value().is_none());
-        if !is_known || !self.is_scalar(ty) {
+        if !self.is_scalar(ty) {
+            return false;
+        }
+        // What targets disagree about is no number that is known, and it gets a message when the function is finished.
+        if let &[x, y] = &args[..]
+            && let Some(kind) = self.x.module.types.get(ty).scalar()
+            && let (x, Some(y)) = (self.number(x), self.number(y))
+            && fold::depends_on_target(i.op, kind, x, y)
+        {
             return false;
         }
         let (mut t, _) = fold::split(&mut self.x.module);
@@ -1028,7 +1035,6 @@ impl Expansion {
         let mut r = Replace::new(self, w, args);
         r.outside = caller;
         r.is_derivative = is_derivative;
-        r.calculates = !i.consts.is_empty();
         r.opens = generic.body.insts.iter().any(|(_, i)| i.op == Op::OpenDyn);
         let mut spaces = i.spaces.iter().copied();
         let mut types = List::new();
