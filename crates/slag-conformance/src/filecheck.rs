@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::loose;
 use crate::regex::{self, Node, Program};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -315,16 +316,31 @@ fn find(
         }
         _ => {}
     }
-    let compiled = Compiled::new(pattern, variables)
-        .map_err(|message| mismatch(pattern, message, output, from, None))?;
-    let Some(found) = compiled.program.find(region) else {
+    let compile = |is_exact| {
+        Compiled::new(pattern, variables, is_exact)
+            .map_err(|message| mismatch(pattern, message, output, from, None))
+    };
+    let mut compiled = compile(true)?;
+    let mut found = compiled.program.find(region);
+    if found.is_none() {
+        compiled = compile(false)?;
+        found = compiled.program.find(region);
+    }
+    let Some(found) = found else {
         return Ok(None);
     };
     for (slot, define) in compiled.defines.iter().enumerate() {
         let Some((start, stop)) = found.captures[slot] else {
             continue;
         };
-        let text = String::from_utf8_lossy(&region[start..stop]).into_owned();
+        let text = String::from_utf8_lossy(&region[start..stop]);
+        // An optional space after a variable can end up inside of it.
+        let text = if compiled.is_exact {
+            &text
+        } else {
+            text.trim_end()
+        }
+        .to_string();
         match define {
             Define::Text(name) => drop(variables.text.insert(name.clone(), text)),
             Define::Number(name, format) => {
@@ -351,10 +367,12 @@ struct Compiled {
     program: Program,
     /// What each capture slot defines.
     defines: Vec<Define>,
+    /// The pattern is what the rule says, letter by letter.
+    is_exact: bool,
 }
 
 impl Compiled {
-    fn new(pattern: &Pattern, variables: &Variables) -> Result<Self, String> {
+    fn new(pattern: &Pattern, variables: &Variables, is_exact: bool) -> Result<Self, String> {
         let mut defines: Vec<Define> = Vec::new();
         let mut nodes = Vec::new();
         for part in &pattern.parts {
@@ -392,8 +410,15 @@ impl Compiled {
                 }
             }
         }
-        let program = Program::new(&Node::Cat(nodes), defines.len());
-        Ok(Compiled { program, defines })
+        let node = match is_exact {
+            true => Node::Cat(nodes),
+            false => loose::loosen(nodes),
+        };
+        Ok(Compiled {
+            program: Program::new(&node, defines.len()),
+            defines,
+            is_exact,
+        })
     }
 }
 

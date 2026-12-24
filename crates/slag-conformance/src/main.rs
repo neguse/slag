@@ -14,6 +14,7 @@ mod json;
 mod judge;
 mod lang_server;
 mod ledger;
+mod loose;
 mod process;
 mod regex;
 mod report;

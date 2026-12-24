@@ -21,6 +21,15 @@ pub enum Node {
     LineStart,
     LineEnd,
     WordBoundary,
+    /// Holds where neither a letter, nor a digit, nor a fraction follows. No expression writes it.
+    NumberEnd,
+}
+
+impl Node {
+    /// Returns true if a set contains the byte.
+    pub fn accepts(&self, byte: u8) -> bool {
+        matches!(self, Node::Set(set) if contains(set, byte))
+    }
 }
 
 /// Matches the text exactly.
@@ -224,6 +233,7 @@ enum Inst {
     LineStart,
     LineEnd,
     WordBoundary,
+    NumberEnd,
     Match,
 }
 
@@ -330,6 +340,7 @@ impl Program {
             Node::LineStart => self.code.push(Inst::LineStart),
             Node::LineEnd => self.code.push(Inst::LineEnd),
             Node::WordBoundary => self.code.push(Inst::WordBoundary),
+            Node::NumberEnd => self.code.push(Inst::NumberEnd),
         }
     }
 
@@ -403,6 +414,10 @@ impl Program {
                             let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
                             let before = at > 0 && is_word(text[at - 1]);
                             (before != next.is_some_and(is_word)).then_some(0)
+                        }
+                        Inst::NumberEnd => {
+                            let goes_on = |b: u8| b.is_ascii_alphanumeric() || b"_.".contains(&b);
+                            (!next.is_some_and(goes_on)).then_some(0)
                         }
                         Inst::Backref(index) => {
                             let (from, to) = (slots[index * 2], slots[index * 2 + 1]);
