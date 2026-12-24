@@ -277,6 +277,69 @@ fn a_module_that_may_change_has_to_be_asked_for() {
     assert!(a.messages.is_empty(), "{}", pages(&a));
 }
 
+/// Where a program finds each module that comes with upstream's compiler, and the folder and the file of its source.
+const UPSTREAM: &[(&str, &str, &str)] = &[
+    ("experimental/workgraph", "experimental", "workgraph.slang"),
+    ("slang/functional", "functional", "functional.slang"),
+    ("slang/neural", "neural", "neural.slang"),
+    ("slang/numerics", "numerics", "numerics.slang"),
+    ("slang/numerics/__builtin", "numerics", "__builtin.slang"),
+    (
+        "slang/numerics/__builtin_differentiable",
+        "numerics",
+        "__builtin-differentiable.slang",
+    ),
+    (
+        "slang/numerics/differentiable",
+        "numerics",
+        "differentiable.slang",
+    ),
+    (
+        "slang/raytracing/portable",
+        "raytracing/portable",
+        "raytracing.slang",
+    ),
+];
+
+/// A program that brings the modules of upstream with it gets them instead of those that come with slag.
+///
+/// ```sh
+/// SLAG_UPSTREAM_MODULES=<upstream>/source/standard-modules cargo test -p slag --test session -- --ignored
+/// ```
+#[test]
+#[ignore = "needs the source of upstream"]
+fn modules_of_upstream_can_be_read_from_their_source() {
+    let all =
+        std::env::var_os("SLAG_UPSTREAM_MODULES").expect("SLAG_UPSTREAM_MODULES names a folder");
+    let mut files: Vec<(String, String)> = Vec::new();
+    for (name, folder, main) in UPSTREAM {
+        let folder = std::path::Path::new(&all).join(folder);
+        let around = name.rsplit_once('/').unwrap().0;
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let file = path.file_name().unwrap().to_str().unwrap();
+            if file.ends_with(".slang") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                files.push((format!("lib/{around}/{file}"), text));
+            }
+        }
+        let text = std::fs::read_to_string(folder.join(main)).unwrap();
+        files.push((format!("lib/{name}.slang"), text));
+    }
+    for (name, ..) in UPSTREAM {
+        files.push(("main.slang".into(), format!("import \"{name}\";")));
+        let mut r = request("main.slang");
+        r.experimental = true;
+        r.complete = true;
+        r.search.push(text("lib"));
+        let a = session(&files).compile(&r);
+        assert_eq!(a.status, Status::Ok, "{name}: {}", pages(&a));
+        let file = format!("lib/{name}.slang");
+        assert!(a.files.iter().any(|f| f.as_str() == file), "{:?}", a.files);
+        files.pop();
+    }
+}
+
 #[test]
 fn a_broken_import_is_reported_at_the_import() {
     let a = session(&[
