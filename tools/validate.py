@@ -102,6 +102,11 @@ def judge_of(target):
 
 def judged(command, out, entry="", stage=""):
     """Whether a command accepts a file, as an exit code and what it says."""
+    # glslang reads only whole shaders, so the functions of a library get an entry point that does nothing.
+    if out.suffix == ".glsl" and not entry:
+        whole = out.with_suffix(".whole.glsl")
+        whole.write_text(out.read_text() + "\nlayout(local_size_x = 1) in;\nvoid main() {}\n")
+        out, entry, stage = whole, "main", "compute"
     # Every device of today has the older version. Hit objects, micromaps, long vectors and writes to single samples are only in the newer one.
     new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>"
     is_new = command[0] == "dxc" and re.search(new, out.read_text())
