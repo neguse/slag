@@ -4,7 +4,7 @@
 //! None of these can change what a program means, so a rule that fails as it is written gets a second try in which they may differ.
 //! The second try accepts everything that the first one accepts, so it also makes rules that forbid something stricter.
 //!
-//! - Spaces are optional, except where they keep two words or two operators apart.
+//! - Spaces are optional, except where they keep two words or two operators apart. A line may be indented.
 //! - Parentheses in the rule are optional around one operand, such as a name or a call, and around a whole argument or a whole value. Where they decide the order of two operators they stay necessary.
 //! - The first four elements of a vector have names, so `v[int(0)]` is the same as `v.x`.
 //! - HLSL does not tell capital letters in the names of semantics, and a semantic without a number has the number 0.
@@ -100,6 +100,9 @@ fn gap(items: &[Node], at: usize) -> Option<Node> {
     let has_space = items.get(at) == Some(&space());
     let before = previous_solid(items, at).map(|index| &items[index]);
     let after = next_solid(items, at).map(|index| &items[index]);
+    if before == Some(&Node::LineStart) {
+        return after.is_some().then(optional);
+    }
     let is_needed = match (before, after) {
         (Some(before), Some(after)) => match (byte(Some(before)), byte(Some(after))) {
             (Some(a), Some(b)) => (is_word_byte(a) && is_word_byte(b)) || is_one_token(a, b),
@@ -445,6 +448,8 @@ mod tests {
         assert!(!fits("int x", "intx"));
         assert!(!fits("a + +b", "a ++b"));
         assert!(!fits("{{[a-z]+}} x", "intx"));
+        assert!(fits("{{^}}OpSource Slang 1{{$}}", "   OpSource Slang 1"));
+        assert!(!fits("{{^}}x = 1;", "int x = 1;"));
     }
 
     #[test]

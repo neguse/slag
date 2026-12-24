@@ -520,6 +520,11 @@ impl Options {
                     Some(Err(error)) => return faults.push(format!("{name}: {error}")),
                     Some(Ok(new)) => new,
                 };
+                // Nothing can be said about code that slag refuses to make, or that is out of scope.
+                let is_judged = matches!(outcome.state(), Some(State::Pass | State::Fail));
+                if side == "slag" && !is_judged {
+                    return;
+                }
                 count += 1;
                 if let Err(error) = judge::file_check(&new, prefix, &outcome.actual) {
                     return faults.push(format!("{name}: does not hold for {side}: {error}"));
