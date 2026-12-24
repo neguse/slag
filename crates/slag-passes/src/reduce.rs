@@ -119,7 +119,9 @@ pub fn reduce<P: Phase, F: Facts<P>>(
         _ if args.len() == 2 => {
             let (a, b) = (args[0], args[1]);
             match (whole(f, a), whole(f, b)) {
-                (None, Some((s, n))) => with_constant(op, s, n, a, b),
+                (None, Some((s, n))) => {
+                    with_constant(op, s, n, a, b).or_else(|| together(f, out, op, data, a, b, ty))
+                }
                 (Some((s, n)), None) if commutes(op) => with_constant(op, s, n, b, a),
                 _ if a == b => match op {
                     Op::And | Op::Or | Op::BitAnd | Op::BitOr => Some(a),
@@ -157,6 +159,53 @@ fn with_constant(op: Op, s: Scalar, n: u64, x: Val, c: Val) -> Option<Val> {
         (Op::BitOr, n) if n == ones => Some(c),
         _ => None,
     }
+}
+
+/// `x op (n op m)` for `(x op n) op m`, where `m` is the last operand.
+///
+/// A counter that a loop raises in several steps stays one addition away from its value in the round before.
+/// Compilers behind slag follow such a counter only then.
+fn together<P: Phase, F: Facts<P>>(
+    f: &mut F,
+    out: &mut Builder<P>,
+    op: Op,
+    data: u32,
+    from: Val,
+    last: Val,
+    ty: P::Ty,
+) -> Option<Val> {
+    // Subtracting twice is subtracting the sum.
+    let of_numbers = if op == Op::Sub { Op::Add } else { op };
+    if !commutes(of_numbers) {
+        return None;
+    }
+    let d = made_by(out, from, op).filter(|d| out.body().insts[*d].data == data)?;
+    let args = out.body().args(d);
+    let (x, first, a) = match (whole(f, args[0]), whole(f, args[1])) {
+        (None, Some((_, a))) => (args[0], args[1], a),
+        (Some((_, a)), None) if commutes(op) => (args[1], args[0], a),
+        _ => return None,
+    };
+    let (s, b) = whole(f, last)?;
+    if overflows(of_numbers, s, a, b) {
+        return None;
+    }
+    let n = f.fold(of_numbers, data, &[first, last], ty)?;
+    Some(val(f, out, op, data, &[x, n], ty))
+}
+
+/// Whether a signed result does not fit its type.
+///
+/// MSL and GLSL leave open what such a step gives, so none may appear where the program has none.
+fn overflows(op: Op, s: Scalar, a: u64, b: u64) -> bool {
+    let unused = 64 - s.bits().min(64);
+    let wide = |n: u64| i128::from(((n << unused) as i64) >> unused);
+    let exact = match op {
+        Op::Add => wide(a) + wide(b),
+        Op::Mul => wide(a) * wide(b),
+        _ => return false,
+    };
+    s.is_signed() && exact != wide(exact as u64)
 }
 
 /// Whether a constant can stand wherever its value is used. A table would be built again at every use.

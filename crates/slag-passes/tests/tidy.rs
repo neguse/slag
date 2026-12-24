@@ -452,3 +452,64 @@ fn keep(%0/x: int) -> void {
             "#,
     );
 }
+
+/// `list[n++] = a; list[n++] = b;` in a loop has to raise `n` by 2 in one step, or compilers behind slag do not see how far apart the elements are.
+/// The sum of signed constants stays apart when it does not fit, because MSL leaves open what `x + (a + b)` is then.
+#[test]
+fn constants_of_several_steps_come_together() {
+    let text = clean_text(
+        "
+fn main(%0/n: uint, %1/v: int3) -> uint {
+  %2 = add %0, uint(1) : uint
+  %3 = add uint(4294967295), %2 : uint
+  %4 = add %3, uint(2) : uint
+  %5 = sub %4, uint(3) : uint
+  %6 = sub %5, uint(4) : uint
+  %7 = mul %6, uint(6) : uint
+  %8 = mul %7, uint(7) : uint
+  %9 = bitand %8, uint(12) : uint
+  %10 = bitand %9, uint(6) : uint
+  %11 = add %1, const<int3>{int(1), int(1), int(1)} : int3
+  %12 = add %11, const<int3>{int(2), int(2), int(2)} : int3
+  %13 = swizzle.x %12 : int
+  %14 = cast %13 : uint
+  %15 = shl %14, uint(1) : uint
+  %16 = shl %15, uint(1) : uint
+  %17 = bitxor %10, %16 : uint
+  %18 = add %13, int(2147483647) : int
+  %19 = add %18, int(2) : int
+  %20 = mul %13, int(65536) : int
+  %21 = mul %20, int(-32769) : int
+  %22 = add %19, %21 : int
+  %23 = cast %22 : uint
+  %24 = bitxor %17, %23 : uint
+  return %24
+}
+",
+    );
+    assert_eq!(
+        text,
+        "\
+fn main(%0/n: uint, %1/v: int3) -> uint {
+  %2 = add %0, uint(2) : uint
+  %3 = sub %2, uint(7) : uint
+  %4 = mul %3, uint(42) : uint
+  %5 = bitand %4, uint(4) : uint
+  %6 = add %1, const<int3>{int(3), int(3), int(3)} : int3
+  %7 = swizzle.x %6 : int
+  %8 = cast %7 : uint
+  %9 = shl %8, uint(1) : uint
+  %10 = shl %9, uint(1) : uint
+  %11 = bitxor %5, %10 : uint
+  %12 = add %7, int(2147483647) : int
+  %13 = add %12, int(2) : int
+  %14 = mul %7, int(65536) : int
+  %15 = mul %14, int(-32769) : int
+  %16 = add %13, %15 : int
+  %17 = cast %16 : uint
+  %18 = bitxor %11, %17 : uint
+  return %18
+}
+"
+    );
+}
