@@ -23,6 +23,14 @@ const TOOLS: [&str; 15] = [
     "downstream",
     "linker",
 ];
+/// The last names of [`TOOLS`] stand for whatever compiler or linker is used, and are none on their own.
+const GENERAL: usize = 2;
+
+/// Whether this is a compiler or tool that has a path of its own.
+pub fn is_compiler(name: &str) -> bool {
+    TOOLS[..TOOLS.len() - GENERAL].contains(&name)
+}
+
 /// Ends the options after `-X<tool>...`.
 const END: &str = "-X.";
 

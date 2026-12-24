@@ -20,7 +20,7 @@ use load::{Modules, Reading, Store};
 use message::messages;
 use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, Span, Stop, Text};
 use slag_expand::{Conformance, Entry, Expansion, Program};
-use slag_ir::{Lang, Major, Module, Mono, Rules, Stage};
+use slag_ir::{Denormals, Lang, Major, Module, Mono, Rules, Stage};
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
@@ -156,6 +156,9 @@ pub struct Request {
     pub evaluate_both: bool,
     /// Lets the program import modules of the library and write forms of the language that may still change.
     pub experimental: bool,
+    /// What happens to denormal numbers. The interpreter follows it, SPIR-V says it, and DXIL for numbers of 32 bits.
+    /// Languages with a text have no words for it, so there the next compiler has to be told.
+    pub denormals: Denormals,
     pub limits: Limits,
 }
 
@@ -165,28 +168,49 @@ pub struct WarningRules {
     pub all_are_errors: bool,
     /// The numbers of warnings that count as errors.
     pub errors: List<u32>,
-    /// The numbers of warnings that are left out.
+    /// The numbers of warnings and notes that are left out.
     pub hidden: List<u32>,
+    /// The numbers of warnings that are shown although their group is off.
+    pub shown: List<u32>,
+    /// Shows the warnings about what is often right.
+    pub pedantic: bool,
 }
 
+/// The warnings that nobody sees who does not ask for them.
+const PEDANTIC: &[u32] = &[];
+
 impl WarningRules {
-    fn apply(&self, all: Diags) -> Diags {
-        if *self == WarningRules::default() {
-            return all;
+    /// Leaves out messages with these numbers, whatever was said about them before.
+    pub fn hide(&mut self, numbers: impl IntoIterator<Item = u32>) {
+        for n in numbers {
+            self.shown.retain(|&s| s != n);
+            self.hidden.push(n);
         }
-        let listed =
-            |l: &List<u32>, d: &Diag| l.iter().any(|&n| slag_base::Code::upstream(n) == d.code);
+    }
+    /// Shows warnings with these numbers, whatever was said about them before.
+    pub fn show(&mut self, numbers: impl IntoIterator<Item = u32>) {
+        for n in numbers {
+            self.hidden.retain(|&h| h != n);
+            self.shown.push(n);
+        }
+    }
+    fn apply(&self, all: Diags) -> Diags {
+        let named = |l: &[u32], code| l.iter().any(|&n| slag_base::Code::upstream(n) == code);
+        let listed = |l: &[u32], d: &Diag| named(l, d.code);
         let mut out = Diags::new();
         for d in all.iter() {
             let mut d = d.clone();
             if d.severity == Severity::Warning {
-                if listed(&self.hidden, &d) {
+                let is_quiet = listed(PEDANTIC, &d) && !self.pedantic && !listed(&self.shown, &d);
+                if listed(&self.hidden, &d) || is_quiet {
                     continue;
                 }
                 if self.all_are_errors || listed(&self.errors, &d) {
                     d.severity = Severity::Error;
                 }
             }
+            d.notes
+                .retain(|n| !n.code.is_some_and(|c| named(&self.hidden, c)));
             out.push(d);
         }
         out
@@ -212,6 +236,7 @@ impl Default for Request {
             restrict_capabilities: false,
             evaluate_both: false,
             experimental: false,
+            denormals: Denormals::default(),
             limits: Limits::default(),
         }
     }
@@ -288,6 +313,8 @@ pub struct Answer {
     pub missing: List<Missing>,
     /// The paths of all files that were read, first those of the request, each followed by what it includes and imports.
     pub files: List<Text>,
+    /// The same files below the ones that include them, with the number of files around each. What is imported stands behind the files of the request.
+    pub reads: List<(Text, u32)>,
     pub messages: List<Message>,
     /// In the order of the request.
     pub outputs: List<Output>,
@@ -425,6 +452,7 @@ impl Session {
             status,
             missing: front.loaded.take_missing(),
             files: front.loaded.files(&front.world.sources),
+            reads: front.loaded.reads(&front.world.sources),
             messages: match is_unfinished {
                 true => List::new(),
                 false => messages(&shown, &front.world.sources, &request.targets),
@@ -443,6 +471,7 @@ impl Session {
             evaluate_both: request.evaluate_both,
             packing: request.packing,
             experimental: request.experimental,
+            only_tokens: request.targets.contains(&Target::Preprocessed),
             tolerant: false,
             typed: None,
         };
@@ -538,6 +567,11 @@ impl Front {
         let mut found = self.new_messages();
         self.messages.append(&mut found);
         r?;
+        if self.reading.only_tokens {
+            let ok = !self.shown(job).has_errors();
+            job.outputs = self.tokens(job, if ok { Status::Ok } else { Status::Failed });
+            return Ok(());
+        }
         if self.shown(job).has_errors() {
             return self.check_entries_anyway(job);
         }
@@ -568,6 +602,20 @@ impl Front {
         }
         Ok(())
     }
+    /// The tokens for the targets that want them. They are of use even when the source has mistakes.
+    fn tokens(&self, job: &Job, status: Status) -> List<Output> {
+        let texts = self.loaded.main.iter();
+        let texts = texts.filter_map(|f| self.loaded.spelled.get(f).cloned());
+        let code: List<Code> = texts.map(Code::Text).collect();
+        let output = |t: &Target| Output {
+            code: match t {
+                Target::Preprocessed => code.clone(),
+                _ => List::new(),
+            },
+            ..Output::empty(status)
+        };
+        job.request.targets.iter().map(output).collect()
+    }
     /// The messages as the host gets them.
     fn shown(&self, job: &Job) -> Diags {
         let mut all = self.messages.clone();
@@ -591,7 +639,7 @@ impl Front {
                 r => files.push((m, r?)),
             }
         }
-        if stop.is_none() {
+        if stop.is_none() && !reading.only_tokens {
             for (m, files) in files {
                 let loaded = &mut self.loaded;
                 match loaded.main(w, store, reading, &m.name, files, m.language) {
@@ -853,6 +901,7 @@ impl Front {
                     interp::translate(&mut module, &needed, &mut own, &mut found);
                     names = Shared::new(own);
                 }
+                slag_passes::flush(&mut module, &job.request.denormals);
                 let mut out = Output::empty(match found.has_errors() {
                     true => Status::Failed,
                     false => Status::Ok,
@@ -891,7 +940,11 @@ impl Front {
         }
         let refused = &job.programs[program].refused;
         let written = match has_handles || !refused.has_errors() {
-            true => output::write(module.clone(), target, &mut names, &job.sources, &mut found),
+            true => {
+                let denormals = &job.request.denormals;
+                let (module, sources) = (module.clone(), &job.sources);
+                output::write(module, target, denormals, &mut names, sources, &mut found)
+            }
             false => {
                 found = refused.clone();
                 None
@@ -901,10 +954,11 @@ impl Front {
             Some(_) => Status::Ok,
             None => Status::Failed,
         });
-        if let Some((code, reflection)) = written {
-            out.code = code;
+        if let Some(written) = written {
+            out.code = written.code;
+            out.descriptions = written.descriptions;
             out.reflection = Some(Reflected {
-                reflection,
+                reflection: written.reflection,
                 names: Shared::new(names),
             });
         }

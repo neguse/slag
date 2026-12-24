@@ -116,6 +116,7 @@ impl Declare<'_, '_> {
             class: BindClass::Descriptor,
             set,
             index,
+            is_open: false,
         });
         let ty = self.t.types.add(Type::RuntimeArray { elem, stride: 0 });
         let g = GlobalId(self.first + self.new.len() as u32);
@@ -124,6 +125,8 @@ impl Declare<'_, '_> {
             coherent: false,
             memory_words: MemoryWords::default(),
             exchange: None,
+            is_kept: false,
+            called: None,
             name: self.names.add("__slang_resource_heap"),
             ty,
             kind: GlobalKind::Heap,

@@ -17,10 +17,12 @@
 //! | `rays` | Queries and what a ray hits |
 //! | `late` | Arrays whose length the host sets |
 //! | `globals`, `entry` | Declarations of resources, entry points and their inputs and outputs |
+//! | `chosen` | Names and forms of declarations that a host asks for |
 
 mod blocks;
 mod body;
 mod buffers;
+mod chosen;
 mod coop;
 mod entry;
 mod expr;
@@ -59,11 +61,31 @@ use slag_base::{
 use slag_ir::*;
 use types::Extent;
 
+/// How `#line` names a file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Files {
+    /// As every compiler of the language takes it.
+    #[default]
+    Usual,
+    /// By its name. A compiler of GLSL needs an extension for that.
+    Names,
+    /// By a number, as in GLSL. Compilers of the other languages do not take it.
+    Numbers,
+}
+
 /// What the host may choose about the text.
 #[derive(Clone, Copy, Default)]
 pub struct Options<'a> {
     /// Set to write `#line` directives, with the files that they name. WGSL has no such directive.
     pub lines: Option<&'a Sources>,
+    /// How the directives name the files.
+    pub files: Files,
+    /// Parameters, and the members of constant buffers, keep their names where the language allows it.
+    pub keeps_names: bool,
+    /// HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer.
+    pub spreads_buffers: bool,
+    /// GLSL gets no format for images for which the source has none, instead of the usual one for their elements.
+    pub has_open_formats: bool,
     /// The host has promised `GL_NV_shader_invocation_reorder`, which GLSL then uses for hit objects instead of the extension for all devices.
     pub has_nv_hits: bool,
 }
@@ -134,6 +156,12 @@ struct Emitter<'a> {
     place: Option<slag_base::Loc>,
 
     fields: Map<StructId, List<Text>>,
+    /// The names that the host wants to find again, and the structs whose fields have such names.
+    kept: Map<GlobalId, Text>,
+    kept_fields: Set<StructId>,
+    /// The constant buffers without a struct around their members, and the names of these by that of the buffer.
+    spread: Set<GlobalId>,
+    members_of: Map<Text, List<Text>>,
     forms: Map<(StructId, Abi), StructForm>,
     /// How arrays are declared, by the type and distance of their elements and how they are stored.
     elements: Map<(TypeId, u32, Stored), Element>,
@@ -224,6 +252,10 @@ impl<'a> Emitter<'a> {
             files: List::new(),
             place: None,
             fields: Map::new(),
+            kept: Map::new(),
+            kept_fields: Set::new(),
+            spread: Set::new(),
+            members_of: Map::new(),
             forms: Map::new(),
             elements: Map::new(),
             contents: Map::new(),
@@ -291,12 +323,14 @@ impl<'a> Emitter<'a> {
                 self.decls.push_str(&lines);
             }
         }
+        self.keep_names();
+        self.find_spread(&order);
         let mut stages = entries.iter().map(|&e| self.m.entries[e].stage);
         self.stage = stages.next().filter(|&s| stages.all(|t| s == t));
         self.find_returned(entries);
         self.find_repeated();
         self.find_blocks();
-        self.survey(&order);
+        self.survey(&order, entries);
         self.check_order();
         // Entry points come last, because every function has to stand before its callers.
         for &f in &order {
@@ -448,7 +482,15 @@ impl<'a> Emitter<'a> {
         {
             return;
         }
-        let file = if self.lang == Lang::Glsl {
+        let is_glsl = self.lang == Lang::Glsl;
+        if is_glsl && self.options.files == Files::Names {
+            self.extension("GL_GOOGLE_cpp_style_line_directive");
+        }
+        let has_numbers = match self.options.files {
+            Files::Usual => is_glsl,
+            files => files == Files::Numbers,
+        };
+        let file = if has_numbers {
             let old = self.files.iter().position(|f| &**f == path);
             let number = old.unwrap_or_else(|| {
                 self.files.push(path.into());

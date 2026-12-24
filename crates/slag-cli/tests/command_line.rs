@@ -1,36 +1,8 @@
 //! What `slagc` does with a command line: what it prints, what it writes, and how it ends.
 
-use std::path::PathBuf;
-use std::process::Command;
+mod common;
 
-struct Done {
-    code: i32,
-    out: String,
-    err: String,
-}
-
-/// A folder of its own for each test, because tests run at the same time.
-fn folder(test: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(test);
-    std::fs::create_dir_all(&dir).unwrap();
-    for (name, content) in files {
-        std::fs::write(dir.join(name), content).unwrap();
-    }
-    dir
-}
-
-fn slagc(dir: &PathBuf, args: &[&str]) -> Done {
-    let done = Command::new(env!("CARGO_BIN_EXE_slagc"))
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
-    Done {
-        code: done.status.code().unwrap(),
-        out: String::from_utf8_lossy(&done.stdout).into(),
-        err: String::from_utf8_lossy(&done.stderr).into(),
-    }
-}
+use common::{folder, slagc};
 
 const TWO_STAGES: &str = r#"
 struct V { float4 at : SV_Position; float2 uv : UV; }

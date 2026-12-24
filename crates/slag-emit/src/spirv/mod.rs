@@ -20,6 +20,7 @@ mod names;
 mod rays;
 mod read;
 mod rules;
+mod separate;
 mod shapes;
 mod special;
 mod stage;
@@ -35,6 +36,7 @@ pub use emit::{Options, emit};
 pub(crate) use handed::Handed;
 pub use heap::{HeapStride, HeapStrides};
 pub(crate) use rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, OWN_MEMORY, OWN_MEMORY_HELP};
+pub use separate::separate;
 pub(crate) use shapes::wrong_call;
 
 /// The first word of a module.

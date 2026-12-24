@@ -17,7 +17,7 @@ fn params(lang: Lang, text: &str) -> Result<String, String> {
         m,
         &layouts,
         &platform,
-        Calls::Needed,
+        &Wishes::NONE,
         &mut names,
         &mut diags,
     );
@@ -183,7 +183,7 @@ entry fragment "main" main
             m,
             &layouts,
             &platform,
-            Calls::Needed,
+            &Wishes::NONE,
             &mut names,
             &mut diags,
         );

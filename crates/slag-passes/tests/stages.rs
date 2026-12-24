@@ -6,7 +6,7 @@ use common::*;
 use slag_base::Diags;
 use slag_ir::*;
 use slag_layout::assign;
-use slag_passes::{Calls, legalize};
+use slag_passes::{Wishes, legalize};
 
 /// The program for a target, or what stands in its way.
 fn legal(lang: Lang, text: &str) -> String {
@@ -18,7 +18,7 @@ fn legal(lang: Lang, text: &str) -> String {
         m,
         &layouts,
         &platform,
-        Calls::Needed,
+        &Wishes::NONE,
         &mut names,
         &mut diags,
     ) {

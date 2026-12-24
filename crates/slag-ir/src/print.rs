@@ -323,6 +323,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 Some(_) => " exchanged out",
                 None => "",
             });
+            self.put(if g.is_kept { " kept" } else { "" });
+            if let Some(n) = g.called {
+                self.put(format_args!(" called {:?}", self.names.get(n)));
+            }
             if let Some(e) = g.entry {
                 self.put(format_args!(" entry {}", e.0));
             }

@@ -124,6 +124,7 @@ impl Bindings for Layouts {
                 // The source may ask for the last number that there is.
                 set: base.0.saturating_add(inner.0),
                 index: base.1.saturating_add(inner.1),
+                is_open: false,
             });
         }
         out
@@ -149,6 +150,7 @@ fn in_argument_buffer(
         class: BindClass::MetalBuffer,
         set: way.len() as u32,
         index: byte,
+        is_open: false,
     };
     let Some(var) = layouts.globals.get(global) else {
         return Ok(None);

@@ -398,14 +398,15 @@ fn debug_information_has_the_expected_text() {
 
 #[test]
 fn a_long_source_is_told_in_parts() {
-    // A character of two bytes begins at the last byte that would fit.
-    let long = format!("{SHADER}//{}\n", "é".repeat(200_000));
+    // Characters of two bytes also stand where a part has to end, and no two parts are the same text.
+    let long: String = (0..40_000).map(|n| format!("//{n}ééé\n")).collect();
+    let long = format!("{SHADER}{long}");
     let mut sources = Sources::new();
     let (m, names) = placed(&mut sources, &long);
     let words = write(&m, &names, (1, 5), Debug::Full(&sources)).unwrap();
-    assert_eq!(lines_with(&words, " DebugSourceContinued ").len(), 1);
+    assert_eq!(lines_with(&words, " DebugSourceContinued ").len(), 8);
     let written = text(&words);
-    assert_eq!(written.matches('é').count(), 200_000);
+    assert_eq!(written.matches('é').count(), 120_000);
 }
 
 #[test]

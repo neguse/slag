@@ -160,6 +160,8 @@ pub struct Binding {
     pub class: BindClass,
     pub set: u32,
     pub index: u32,
+    /// The next compiler may choose another place, because the source names none and the host does not want ours.
+    pub is_open: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -210,6 +212,10 @@ pub struct Global {
     ///
     /// The variable itself keeps the value while the shader runs, and a parameter of each entry point brings it in or out.
     pub exchange: Option<Mode>,
+    /// The output declares the parameter even if nothing uses it, because the host relies on it.
+    pub is_kept: bool,
+    /// What tools should call the type of a parameter, when the host wants the output to say it.
+    pub called: Option<Name>,
     /// Set when only one entry point has this parameter.
     pub entry: Option<EntryId>,
     pub note: Option<NoteId>,

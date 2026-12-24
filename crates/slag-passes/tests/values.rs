@@ -37,7 +37,7 @@ fn legal(lang: Lang, text: &str) -> (Module<Target>, Names) {
         m,
         &layouts,
         &platform,
-        Calls::Needed,
+        &Wishes::NONE,
         &mut names,
         &mut diags,
     );
@@ -55,7 +55,7 @@ fn errors(lang: Lang, text: &str) -> Vec<(String, String)> {
         m,
         &layouts,
         &platform,
-        Calls::Needed,
+        &Wishes::NONE,
         &mut names,
         &mut diags,
     );
@@ -434,7 +434,7 @@ fn errors_from_before_do_not_change_the_result() {
             m,
             &layouts,
             &platform,
-            Calls::Needed,
+            &Wishes::NONE,
             &mut names,
             &mut diags,
         )

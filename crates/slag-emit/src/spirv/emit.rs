@@ -34,6 +34,11 @@ pub struct Options<'a> {
     pub has_vulkan_memory: bool,
     /// The host has promised `SPV_NV_shader_invocation_reorder`, which is then used for hit objects instead of the extension for all devices.
     pub has_nv_hits: bool,
+    pub denormals: Denormals,
+    /// The module has the texts of its files even if it only tells lines. With descriptions it always has them.
+    pub has_sources: bool,
+    /// The module is going to be [separated](super::separate) from what it tells about its source.
+    pub is_separate: bool,
 }
 
 /// How a global appears in the module.
@@ -173,7 +178,7 @@ pub fn emit(
         reported: Set::new(),
         failed: false,
     };
-    e.w.put(|s| &mut s.strings, op::Source, &[SLANG, 1]);
+    e.tell_language(false);
     e.survey(entries);
     e.choose_memory_model();
     for (f, _) in module.funcs.iter() {
@@ -190,6 +195,7 @@ pub fn emit(
         entries.iter().for_each(|&entry| e.entry(entry));
     }
     e.check_old_block();
+    e.tell_language(true);
     if e.w.overflow {
         e.unsupported(TOO_LONG);
     }
@@ -203,8 +209,6 @@ pub fn emit(
     Some(e.w.finish(addressing, memory))
 }
 
-/// The number of the language in `OpSource`.
-const SLANG: u32 = 11;
 const LOGICAL: u32 = 0;
 const ADDRESSES: u32 = 5348;
 const GLSL450: u32 = 1;
@@ -418,9 +422,13 @@ impl<'a> Emitter<'a> {
             }
         }
         for (g, global) in self.m.globals.iter() {
-            if all && global.space.is_received() && global.entry == Some(id) {
+            let is_received = global.space.is_received() && global.entry == Some(id);
+            let is_kept = global.is_kept && global.entry.is_none_or(|e| e == id);
+            if all && is_received || is_kept {
                 let stage = 1 << e.stage as u32;
-                if let Slot::Variable { id, .. } = self.slot(g, stage) {
+                if let Slot::Variable { id, .. } = self.slot(g, stage)
+                    && all
+                {
                     variables.push(id);
                 }
             }
@@ -564,6 +572,15 @@ impl<'a> Emitter<'a> {
         if e.setup.quad_slopes {
             self.capability(capability::QuadControlKHR);
             self.mode(func, QuadDerivativesKHR, &[]);
+        }
+        for (bits, d) in self.options.denormals.chosen() {
+            let (capability, mode) = match d {
+                Denormal::Flush => (capability::DenormFlushToZero, DenormFlushToZero),
+                _ => (capability::DenormPreserve, DenormPreserve),
+            };
+            self.capability(capability);
+            self.w.extension("SPV_KHR_float_controls");
+            self.mode(func, mode, &[bits]);
         }
         if e.setup.reconverges {
             self.w.extension("SPV_KHR_maximal_reconvergence");
@@ -862,7 +879,16 @@ impl<'a> Emitter<'a> {
         if self.is_native_heap(id) {
             return self.heap(t, class, ty);
         }
-        let id = self.bound_variable(g, class, ty, &lengths, 0, self.names.get(g.name));
+        let name = self.names.get(g.name);
+        let name = match t {
+            // Upstream calls the two variables of such a buffer like this.
+            Type::StructuredBuffer {
+                access: Access::Append | Access::Consume,
+                ..
+            } => text!("{name}_elements"),
+            _ => name.into(),
+        };
+        let id = self.bound_variable(g, class, ty, &lengths, 0, &name);
         let access = match t {
             Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => Some(access),
             Type::Texture(t) if t.is_storage() => Some(t.access),
@@ -877,7 +903,19 @@ impl<'a> Emitter<'a> {
             None => {}
         }
         self.share(g, id);
+        self.tell_type(g, id);
         Slot::Variable { id, class }
+    }
+    /// Says what the source calls the type of a parameter, for tools that show parameters to people.
+    fn tell_type(&mut self, g: &Global, id: u32) {
+        let Some(name) = g.called else { return };
+        self.w.extension("SPV_GOOGLE_user_type");
+        let name = self.names.get(name);
+        self.w.decorate_string(id, decoration::UserTypeGOOGLE, name);
+        let semantic = g.io.map(|io| self.names.get(io.semantic));
+        if let Some(s) = semantic.filter(|s| !s.is_empty()) {
+            self.w.decorate_string(id, decoration::UserSemantic, s);
+        }
     }
     /// The type of a buffer that is one element. Content that is not a struct has one around it, with this name.
     fn whole(&mut self, elem: TypeId, mark: Content, name: &'static str) -> u32 {
@@ -1029,6 +1067,13 @@ impl<'a> Emitter<'a> {
         };
         let ty = self.elements_type(id, elem);
         let var = self.bound_variable(g, class, ty, &lengths, number, &name);
+        self.tell_type(g, var);
+        if view == View::Counter
+            && g.called.is_some()
+            && let Slot::Variable { id: buffer, .. } = self.slot(id, 0)
+        {
+            self.w.decorate_id(buffer, decoration::CounterBuffer, var);
+        }
         if let View::Elements(_) = view {
             self.share(g, var);
             // Both variables change the same memory, which compilers may otherwise assume not to happen.

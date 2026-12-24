@@ -278,6 +278,7 @@ fn reading_of(request: &Request, typed: Option<Typed>) -> Reading {
         packing: request.packing,
         // The compiler says what may change. Here it only has to be found.
         experimental: true,
+        only_tokens: false,
         tolerant: true,
         typed,
     }

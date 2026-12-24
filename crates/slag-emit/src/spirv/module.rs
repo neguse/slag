@@ -210,6 +210,11 @@ impl Writer {
         let words = [id, decoration, value];
         self.put(|s| &mut s.annotations, op::DecorateId, &words);
     }
+    pub fn decorate_string(&mut self, id: u32, decoration: u32, value: &str) {
+        let mut all = List::from([id, decoration]);
+        push_string(&mut all, value);
+        self.put(|s| &mut s.annotations, op::DecorateString, &all);
+    }
     pub fn decorate_member(&mut self, id: u32, member: u32, decoration: u32, words: &[u32]) {
         let mut all = List::from([id, member, decoration]);
         all.extend_from_slice(words);

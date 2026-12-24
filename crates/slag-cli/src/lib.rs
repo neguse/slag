@@ -5,17 +5,25 @@
 #![forbid(unsafe_code)]
 
 mod args;
+mod check;
+mod embed;
+mod extras;
 mod foreign;
 mod job;
+mod look;
 mod names;
+pub mod options;
 mod target;
 
 use args::{Action, Args, Bad};
+use check::{Sample, Verdict};
+use embed::Content;
+use extras::{Ask, Color, Shape};
 use slag::base::diag::render_rows;
-use slag::base::{Code, Diag, Names, Shared, Sources, Span, Text};
+use slag::base::{Code, Diag, Names, Severity, Shared, Sources, Span, Text};
 use slag::emit::dxil;
 use slag::emit::spirv::{TextOptions, disassemble};
-use slag::{Answer, Missing, Runnable, Session, Status, interp, ir};
+use slag::{Answer, Missing, Output, Runnable, Session, Status, Target, interp, ir};
 use target::Form;
 
 /// The files and the output of a process.
@@ -28,6 +36,30 @@ pub trait System {
     fn write(&mut self, path: &str, bytes: &[u8]) -> bool;
     fn print(&mut self, bytes: &[u8]);
     fn print_error(&mut self, text: &str);
+    /// Everything that comes in through the standard input. `None` when it cannot be read.
+    fn read_input(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+    /// Whether messages go to a terminal, which shows colors.
+    fn has_terminal(&self) -> bool {
+        false
+    }
+    /// The whole path of a program, which is a name for the folders of the PATH or a path of its own.
+    fn find_program(&mut self, _name: &str) -> Option<String> {
+        None
+    }
+    /// Starts a program and gives it, as its last argument, a file with this content and this ending.
+    ///
+    /// Gives whether it was content, and what it said. `None` when it could not be started.
+    fn show_to(
+        &mut self,
+        _program: &str,
+        _args: &[String],
+        _ending: &str,
+        _content: &[u8],
+    ) -> Option<(bool, String)> {
+        None
+    }
 }
 
 /// Everything went well.
@@ -41,20 +73,58 @@ const UNSUPPORTED: u8 = 77;
 /// slag has a defect.
 pub const BROKEN: u8 = 101;
 
-macro_rules! complain {
-    ($system:expr, $($text:tt)*) => {
-        $system.print_error(&(format!($($text)*) + "\n"))
-    };
+/// The compiler for a target does not take the code.
+const NOT_ACCEPTED: Code = Code::own(900);
+/// One option takes back what another one asks for, and `slangc` has no number for it.
+const TAKEN_BACK: Code = Code::own(901);
+
+/// How messages look.
+#[derive(Clone, Copy)]
+struct Look {
+    shape: Shape,
+    is_colored: bool,
 }
 
-/// A mistake on the command line, in the form that programs read.
-fn row(d: Diag) -> Text {
-    let mut out = Text::new();
-    render_rows(&d, &Sources::default(), &mut out);
-    out
+impl Look {
+    fn new(words: &[String], system: &dyn System) -> Look {
+        let (shape, color) = extras::look_of_messages(words);
+        Look {
+            shape,
+            is_colored: match color {
+                Color::Always => true,
+                Color::Never => false,
+                Color::Auto => system.has_terminal(),
+            },
+        }
+    }
+    /// Prints a message for which the library has made a page and rows.
+    fn print(self, page: &str, rows: &str, system: &mut dyn System) {
+        match self.shape {
+            Shape::Rows => system.print_error(rows),
+            Shape::Studio => system.print_error(&look::for_studio(page)),
+            Shape::Page if self.is_colored => system.print_error(&look::painted(page)),
+            Shape::Page => system.print_error(page),
+        }
+    }
+    /// Says something about the command line or about files, which has no place in a source.
+    fn say(self, severity: Severity, code: Code, what: &str, system: &mut dyn System) {
+        let mut rows = Text::new();
+        let d = Diag::new(severity, code, Span::NONE, what);
+        render_rows(&d, &Sources::default(), &mut rows);
+        let page = format!("{}[{code}]: {what}\n", severity.as_str());
+        self.print(&page, &rows, system);
+    }
+    fn error(self, code: u32, what: &str, system: &mut dyn System) {
+        self.say(Severity::Error, Code::upstream(code), what, system);
+    }
+    fn unsupported(self, what: &str, system: &mut dyn System) {
+        let what = format!("{what} is not supported yet");
+        self.say(Severity::Error, Code::UNSUPPORTED, &what, system);
+    }
 }
+
 /// Says that an option should not be used any more. That counts even when the command line has a mistake elsewhere.
-fn warn_about_options(words: &[String], rows: bool, system: &mut dyn System) {
+fn warn_about_options(words: &[String], look: Look, system: &mut dyn System) {
     if !words.iter().any(|w| w == args::OLD_PACKING) {
         return;
     }
@@ -62,47 +132,53 @@ fn warn_about_options(words: &[String], rows: bool, system: &mut dyn System) {
         "'{}' numbers the bits from the top, unlike MSVC; write '-bitfield-packing-rules legacy-msb-first-msvc' for that, or 'msvc' for the order of MSVC",
         args::OLD_PACKING
     );
-    warn(134, &what, rows, system);
-}
-
-/// Says that something on the command line looks like a mistake.
-fn warn(code: u32, what: &str, rows: bool, system: &mut dyn System) {
-    match rows {
-        true => system.print_error(&row(Diag::warning(code, Span::NONE, what))),
-        false => complain!(system, "warning[{}]: {what}", Code::upstream(code)),
-    }
+    look.say(Severity::Warning, Code::upstream(134), &what, system);
 }
 
 /// Follows a command line, which does not have the name of the program. Gives the exit code.
 pub fn run(words: &[String], system: &mut dyn System) -> u8 {
-    // The option counts even behind a mistake, where nobody has read it.
-    let rows = words.iter().any(|w| w == args::ROWS);
-    warn_about_options(words, rows, system);
+    let look = Look::new(words, system);
+    warn_about_options(words, look, system);
     let mut args = match args::parse(words) {
         Ok(a) => a,
         Err(Bad::Wrong(code, what)) => {
-            match rows {
-                true => system.print_error(&row(Diag::error(code, Span::NONE, what))),
-                false => complain!(system, "error[{}]: {what}", Code::upstream(code)),
-            }
-            return FAILED;
+            look.error(code, &what, system);
+            // `slangc` finds these mistakes only when it writes the files.
+            return match code {
+                109..=114 => REJECTED,
+                _ => FAILED,
+            };
+        }
+        Err(Bad::Refused(what, why)) => {
+            let what = format!("slag does not take '{what}': {why}");
+            look.say(Severity::Error, Code::UNSUPPORTED, &what, system);
+            return UNSUPPORTED;
         }
         Err(Bad::Unsupported(what)) => {
-            complain!(
-                system,
-                "error[{}]: {what} is not supported yet",
-                Code::UNSUPPORTED
-            );
+            look.unsupported(&what, system);
             return UNSUPPORTED;
         }
     };
     for (code, what) in &args.warnings {
-        warn(*code, what, rows, system);
+        let code = match *code {
+            args::OURS => TAKEN_BACK,
+            n => Code::upstream(n),
+        };
+        look.say(Severity::Warning, code, what, system);
+    }
+    for ask in &args.extras.asks {
+        if let Err((code, what)) = answer(ask, &args.extras, system) {
+            look.error(code, &what, system);
+            return FAILED;
+        }
+    }
+    if args.action == Action::Answer {
+        return DONE;
     }
     let job = match &args.action {
         Action::RunJob(path) => match read_job(path, system) {
             Ok(j) => Some(j),
-            Err(f) => return job_failed(&f, system),
+            Err(f) => return job_failed(&f, look, system),
         },
         _ => None,
     };
@@ -123,17 +199,22 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
             _ => break a,
         }
     };
-    let is_unsupported = report(args, &answer, system);
+    if args.extras.shows_includes {
+        for (path, depth) in answer.reads.iter() {
+            let gap = "  ".repeat(*depth as usize);
+            system.print_error(&format!("note: include {gap}'{path}'\n"));
+        }
+    }
+    let is_unsupported = report(look, &answer, system);
     // What fails for one target is no reason to keep the code for another from the user.
-    if args.action == Action::Write
-        && let Err(path) = write(args, &answer, system)
-    {
-        complain!(
-            system,
-            "error[{}]: cannot write '{path}'",
-            Code::upstream(4)
-        );
-        return FAILED;
+    if args.action == Action::Write {
+        if let Err(path) = write(args, &answer, system) {
+            look.error(4, &format!("cannot write '{path}'"), system);
+            return REJECTED;
+        }
+        if args.extras.validates && !validate(args, &answer, look, system) {
+            return REJECTED;
+        }
     }
     if is_unsupported {
         return UNSUPPORTED;
@@ -145,8 +226,8 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         };
     }
     match &args.action {
-        Action::Write => DONE,
-        Action::RunMain => run_main(args, &answer, system),
+        Action::Write | Action::Answer => DONE,
+        Action::RunMain => run_main(args, &answer, look, system),
         Action::RunJob(_) => {
             let (Some(job), Some(output)) = (&job, answer.outputs.first()) else {
                 return FAILED;
@@ -157,7 +238,7 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
                     DONE
                 }
                 (Err(job::Failure::Fault(f)), Some(p)) => stopped(p, &f, system),
-                (Err(f), _) => job_failed(&f, system),
+                (Err(f), _) => job_failed(&f, look, system),
             }
         }
     }
@@ -169,75 +250,199 @@ fn read_job(path: &str, system: &mut dyn System) -> Result<job::Job, job::Failur
     job::Job::read(&text)
 }
 
-fn job_failed(f: &job::Failure, system: &mut dyn System) -> u8 {
+fn job_failed(f: &job::Failure, look: Look, system: &mut dyn System) -> u8 {
     match f {
         job::Failure::Unsupported(what) => {
-            complain!(
-                system,
-                "error[{}]: {what} is not supported yet",
-                Code::UNSUPPORTED
-            );
+            look.unsupported(what, system);
             UNSUPPORTED
         }
         job::Failure::Wrong(what) => {
-            complain!(system, "error: {what}");
+            system.print_error(&format!("error: {what}\n"));
             FAILED
         }
         job::Failure::Fault(_) => FAILED,
     }
 }
 
+/// Answers a question about slag, or gives the number and the text of what is wrong with it.
+fn answer(
+    ask: &Ask,
+    extras: &extras::Extras,
+    system: &mut dyn System,
+) -> Result<(), (u32, String)> {
+    match ask {
+        Ask::Version => {
+            system.print_error(concat!("slag-", env!("CARGO_PKG_VERSION"), "\n"));
+        }
+        Ask::Warnings => system.print_error(&names::listing()),
+        Ask::Path(name) => {
+            let found = check::find(name, &extras.paths, system);
+            let path = found.as_deref().unwrap_or("not found");
+            system.print_error(&format!("{name} path: {path}\n"));
+        }
+        Ask::Help(group) => match options::help(group.as_deref()) {
+            Some(text) => system.print(text.as_bytes()),
+            None => {
+                let group = group.as_deref().unwrap_or_default();
+                let what =
+                    format!("there is no group '{group}' of options; '-h' prints their names");
+                return Err((63, what));
+            }
+        },
+    }
+    Ok(())
+}
+
+/// The bytes of the code in the form that the command line asks for.
+fn written(code: &slag::Code, form: Form) -> (Vec<u8>, Content) {
+    match (code, form) {
+        (slag::Code::Spirv(words), Form::Assembly) => {
+            let options = TextOptions {
+                sections: true,
+                ..TextOptions::default()
+            };
+            let text = disassemble(words, options).unwrap_or_else(|why| why);
+            (text.as_bytes().to_vec(), Content::Text)
+        }
+        (slag::Code::Dxil(bytes), Form::Assembly) => {
+            let bitcode = dxil::container::bitcode(bytes).unwrap_or_default();
+            let text = match dxil::read(bitcode) {
+                Ok(module) => dxil::print(&module),
+                Err(why) => slag::base::text!("{why:?}"),
+            };
+            (text.as_bytes().to_vec(), Content::Text)
+        }
+        (slag::Code::Spirv(_), Form::Code) => (code.bytes().to_vec(), Content::Words),
+        (slag::Code::Dxil(_), Form::Code) => (code.bytes().to_vec(), Content::Bytes),
+        (slag::Code::Text(_), _) => (code.bytes().to_vec(), Content::Text),
+    }
+}
+
+/// Lets the compiler for each target look at the code. Says whether all of them take it.
+fn validate(args: &Args, answer: &Answer, look: Look, system: &mut dyn System) -> bool {
+    let mut is_good = true;
+    for (target, o) in args.request.targets.iter().zip(&answer.outputs) {
+        let Target::Code(target) = target else {
+            continue;
+        };
+        for (i, code) in o.code.iter().enumerate() {
+            let entry = match o.code.len() == 1 {
+                true => entry_of(o, None),
+                false => entry_of(o, Some(i)),
+            };
+            let bytes = code.bytes();
+            let sample = Sample {
+                lang: target.layout.platform.lang,
+                version: target.layout.platform.version,
+                entry: entry.as_ref().map(|(s, n)| (*s, n.as_str())),
+                code: &bytes,
+            };
+            match check::judge(&sample, &args.extras.paths, system) {
+                Verdict::Good => continue,
+                // slag has a defect, or the target lacks something that nobody has said.
+                Verdict::Bad(what) => look.say(Severity::Error, NOT_ACCEPTED, &what, system),
+                Verdict::NoJudge(what) => look.error(100, &what, system),
+            }
+            is_good = false;
+        }
+    }
+    is_good
+}
+
+/// The stage and the name of an entry point. Without a number there has to be only one.
+fn entry_of(o: &Output, index: Option<usize>) -> Option<(ir::Stage, String)> {
+    let r = o.reflection.as_ref()?;
+    let mut entries = r.reflection.entries.iter().map(|(_, e)| e);
+    let e = match index {
+        Some(i) => entries.nth(i)?,
+        None => {
+            let first = entries.next()?;
+            if entries.next().is_some() {
+                return None;
+            }
+            first
+        }
+    };
+    Some((e.stage, r.names.get(e.name).to_string()))
+}
+
 /// Writes the code for all targets into the files of the command line, or prints it.
 ///
 /// Gives the name of a file that could not be written.
-fn write<'a>(args: &'a Args, answer: &Answer, system: &mut dyn System) -> Result<(), &'a str> {
-    let mut to_file = |path: &'a str, bytes: &[u8]| match system.write(path, bytes) {
-        true => Ok(()),
-        false => Err(path),
-    };
+fn write(args: &Args, answer: &Answer, system: &mut dyn System) -> Result<(), String> {
     let mut printed = Vec::new();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut add = |path: &str, bytes: Vec<u8>| match path {
+        "-" => printed.extend(bytes),
+        _ => files.push((path.into(), bytes)),
+    };
+    let embed = &args.extras.embed;
+    let mut made = Vec::new();
     for (t, o) in args.targets.iter().zip(&answer.outputs) {
         for (i, code) in o.code.iter().enumerate() {
-            let bytes = match code {
-                slag::Code::Spirv(words) if t.form == Form::Assembly => {
-                    let options = TextOptions {
-                        sections: true,
-                        ..TextOptions::default()
-                    };
-                    let text = disassemble(words, options);
-                    text.unwrap_or_else(|why| why).as_bytes().to_vec()
-                }
-                slag::Code::Dxil(bytes) if t.form == Form::Assembly => {
-                    let bitcode = dxil::container::bitcode(bytes).unwrap_or_default();
-                    let text = match dxil::read(bitcode) {
-                        Ok(module) => dxil::print(&module),
-                        Err(why) => slag::base::text!("{why:?}"),
-                    };
-                    text.as_bytes().to_vec()
-                }
-                _ => code.bytes().to_vec(),
-            };
-            match t.outputs.get(i) {
-                Some(path) => to_file(path, &bytes)?,
-                None => printed.extend(bytes),
+            let (bytes, content) = written(code, t.form);
+            let path = t.outputs.get(i).map_or("-".into(), |path| embed.path(path));
+            add(&path, embed.write(&bytes, content));
+            if let Some(more) = o.descriptions.get(i) {
+                add(&t.debug_path(&path), written(more, Form::Code).0);
             }
+            made.push(path);
         }
     }
     let found = answer.outputs.iter().find_map(|o| o.reflection.as_ref());
-    if let (Some(path), Some(r)) = (&args.reflection, found) {
-        let json = r.json().ok_or(path.as_str())?;
-        to_file(path, json.as_bytes())?;
+    if let (Some(path), Some(r)) = (&args.extras.reflection, found) {
+        let json = r.json().ok_or(path)?;
+        add(path, json.as_bytes().to_vec());
+    }
+    if let Some(path) = &args.extras.dependencies {
+        let mut paths = Vec::new();
+        for file in answer.files.iter().filter(|f| f.as_str() != args::INPUT) {
+            // Build tools compare paths, so the same file has to have the same one from every folder.
+            let whole = system.identity(file);
+            paths.push(escaped(if whole.is_empty() { file } else { &whole }));
+        }
+        let paths = paths.join(" ");
+        if made.is_empty() {
+            made.push("-".into());
+        }
+        let rules: Vec<String> = made
+            .iter()
+            .map(|to| format!("{}: {paths}\n", escaped(to)))
+            .collect();
+        add(path, rules.concat().into_bytes());
+    }
+    for (path, bytes) in files {
+        if !system.write(&path, &bytes) {
+            return Err(path);
+        }
     }
     system.print(&printed);
     Ok(())
 }
 
+/// A path in a rule for `make`, which gives some signs a meaning.
+fn escaped(path: &str) -> String {
+    let path = path.replace('$', "$$");
+    path.replace(' ', "\\ ").replace('#', "\\#")
+}
+
 /// Gives the first candidate that is a file, and says of the ones before it that they do not exist.
 fn fetch(session: &mut Session, m: &Missing, system: &mut dyn System) {
     for c in m.candidates.iter() {
-        match system.read(c) {
+        let is_input = c.as_str() == args::INPUT;
+        let read = if is_input {
+            system.read_input()
+        } else {
+            system.read(c)
+        };
+        match read {
             Some(bytes) => {
-                session.provide(c, &system.identity(c), &String::from_utf8_lossy(&bytes));
+                let identity = if is_input {
+                    c.to_string()
+                } else {
+                    system.identity(c)
+                };
+                session.provide(c, &identity, &String::from_utf8_lossy(&bytes));
                 return;
             }
             None => session.provide_absent(c),
@@ -246,16 +451,16 @@ fn fetch(session: &mut Session, m: &Missing, system: &mut dyn System) {
 }
 
 /// Prints the messages. Returns whether something is not supported yet.
-fn report(args: &Args, answer: &Answer, system: &mut dyn System) -> bool {
+fn report(look: Look, answer: &Answer, system: &mut dyn System) -> bool {
     let mut is_unsupported = false;
     for m in answer.messages.iter() {
         is_unsupported |= m.code.as_str() == Code::UNSUPPORTED.to_string();
-        system.print_error(if args.rows { &m.rows } else { &m.page });
+        look.print(&m.page, &m.rows, system);
     }
     is_unsupported
 }
 
-fn run_main(args: &Args, answer: &Answer, system: &mut dyn System) -> u8 {
+fn run_main(args: &Args, answer: &Answer, look: Look, system: &mut dyn System) -> u8 {
     let Some(mut p) = answer.outputs.first().and_then(|o| o.program.clone()) else {
         return FAILED;
     };
@@ -274,11 +479,8 @@ fn run_main(args: &Args, answer: &Answer, system: &mut dyn System) -> u8 {
         Err(f) => return stopped(&p, &f, system),
     };
     let Some(entry) = program.entry(name) else {
-        complain!(
-            system,
-            "error[{}]: there is no function '{name}' to start",
-            Code::upstream(38000)
-        );
+        let what = format!("there is no function '{name}' to start");
+        look.error(38000, &what, system);
         return FAILED;
     };
     let mut meter = slag::base::Meter::unlimited();

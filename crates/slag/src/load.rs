@@ -89,6 +89,8 @@ pub(crate) struct Reading {
     pub evaluate_both: bool,
     pub packing: slag_sema::Packing,
     pub experimental: bool,
+    /// Only the tokens are wanted, so nothing is parsed or imported.
+    pub only_tokens: bool,
     /// Goes on with what is there when a file is missing or has mistakes. Only an editor wants that.
     pub tolerant: bool,
     /// Replaces the word that the cursor of an editor touches in a file.
@@ -327,6 +329,8 @@ pub(crate) struct Modules {
     warnings: List<slag_syntax::warnings::Warnings>,
     /// The files that the request names.
     pub main: List<SourceId>,
+    /// The tokens of the files, when somebody only wants these.
+    pub spelled: Map<SourceId, Text>,
     /// What each file defines, when somebody asks about the sources themselves.
     pub macros: Map<SourceId, Shared<Macros>>,
 }
@@ -351,6 +355,33 @@ impl Modules {
             .iter()
             .map(|&(_, f)| sources.get(f).path.clone())
             .collect()
+    }
+    /// The files that were read, each below the one that includes it, with their depth.
+    pub(crate) fn reads(&self, sources: &slag_base::Sources) -> List<(Text, u32)> {
+        let order = self.found.in_order(&self.main);
+        let included = |f: &SourceId| {
+            let mut all = self.found.includes.values();
+            all.any(|l| l.contains(f))
+        };
+        let mut roots = self.main.clone();
+        let mut others: List<(u32, SourceId)> = order.iter().map(|(&f, &n)| (n, f)).collect();
+        others.sort_by_key(|(n, _)| *n);
+        let others = others.iter().map(|&(_, f)| f);
+        roots.extend(others.filter(|f| !self.main.contains(f) && !included(f)));
+        let mut out = List::new();
+        let mut open: List<(SourceId, u32)> = roots.iter().rev().map(|&f| (f, 0)).collect();
+        let mut seen: List<SourceId> = List::new();
+        while let Some((f, depth)) = open.pop() {
+            out.push((sources.get(f).path.clone(), depth));
+            // What a file includes is listed once, because files that include each other would go on forever.
+            if seen.contains(&f) {
+                continue;
+            }
+            seen.push(f);
+            let inside = self.found.includes.get(&f).map_or(&[][..], |l| l);
+            open.extend(inside.iter().rev().map(|&i| (i, depth + 1)));
+        }
+        out
     }
     /// The messages as the host gets them: in the order of the files, and without the warnings that the source turns off.
     pub(crate) fn shown(&self, messages: Diags, sources: &slag_base::Sources) -> Diags {
@@ -515,6 +546,7 @@ impl Loader<'_> {
             reading,
             found,
         };
+        let mut spelled = None;
         let (file, warnings, macros, read_as, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
@@ -529,7 +561,11 @@ impl Loader<'_> {
                     .iter()
                     .map(|(n, v)| (n.as_str(), v.as_str())),
             );
-            let unit = slag_syntax::preprocess(id, &defines, &mut finder, &mut cx)?;
+            let mut unit = slag_syntax::preprocess(id, &defines, &mut finder, &mut cx)?;
+            if reading.only_tokens {
+                spelled = Some(slag_syntax::spelled(&unit.tokens, cx.names));
+                unit.tokens = slag_syntax::Tokens::default();
+            }
             let own = unit.language;
             let glsl = own.map_or(language == Language::Glsl, |l| l.glsl);
             let is_other = |l: &slag_syntax::Language| match l.glsl {
@@ -576,6 +612,9 @@ impl Loader<'_> {
             let is_broken = w.diags.has_errors();
             Ok((file, unit.warnings, unit.macros, read_as, is_broken))
         })?;
+        if let Some(text) = spelled {
+            self.m.spelled.insert(id, text);
+        }
         self.m.languages.insert(id, read_as);
         self.m.warnings.push(warnings);
         if reading.tolerant {

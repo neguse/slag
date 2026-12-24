@@ -760,6 +760,8 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
             coherent: false,
             memory_words: MemoryWords::default(),
             exchange: None,
+            is_kept: false,
+            called: None,
             name: names.add("table"),
             ty,
             kind: GlobalKind::Const,

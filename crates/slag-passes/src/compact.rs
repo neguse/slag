@@ -82,7 +82,7 @@ impl<P: Expanded, Q: Expanded> Compactor<'_, P, Q> {
         let mut used: Table<GlobalId, bool> = Table::new();
         used.resize(m.globals.len(), false);
         for (id, g) in m.globals.iter() {
-            used[id] = g.space.is_received() && g.entry.is_some();
+            used[id] = g.is_kept || g.space.is_received() && g.entry.is_some();
         }
         for &f in order {
             for v in m.funcs[f].body.args.as_slice() {

@@ -1,6 +1,6 @@
 //! Tokens, as the preprocessor hands them to the parser.
 
-use slag_base::{Loc, Name, Range, Span, Table, id};
+use slag_base::{Loc, Name, Names, Range, Span, Table, Text, id};
 
 id!(TokenId);
 
@@ -117,5 +117,21 @@ impl Token {
 
 /// The tokens of one translation unit, after preprocessing. The last one is [`Kind::End`].
 pub type Tokens = Table<TokenId, Token>;
+
+/// One line with the text of all tokens, each with a space behind it, as the preprocessor of `slangc` prints them.
+pub fn spelled(tokens: &Tokens, names: &Names) -> Text {
+    let mut out = Text::new();
+    for (_, t) in tokens.iter().filter(|(_, t)| t.kind != Kind::End) {
+        match t.kind {
+            Kind::Ident | Kind::Int | Kind::Float | Kind::Str | Kind::Char | Kind::Invalid => {
+                out.push_str(names.get(t.text));
+            }
+            k => out.push_str(k.text()),
+        }
+        out.push(' ');
+    }
+    out.push('\n');
+    out
+}
 
 pub type TokenRange = Range<TokenId>;

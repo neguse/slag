@@ -3,8 +3,8 @@
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
     exchange, interlock, late, literals, matrices, memory, neighbours, objects, ops, orders, pairs,
-    pieces, pointers, precise, rays, resources, sampling, split, statics, strings, structure,
-    subpass, tidy, unroll, values,
+    pieces, pointers, precise, rays, resources, sampling, screen, split, statics, strings,
+    structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -27,6 +27,28 @@ pub enum Calls {
     All,
 }
 
+/// What the host wants of the program, whatever the target can express.
+#[derive(Clone, Debug)]
+pub struct Wishes {
+    pub calls: Calls,
+    /// Parameters of the program stay when nothing uses them.
+    pub keeps_params: bool,
+    /// The stages before the fragment shader give the position with the other sign in `y`. Only Vulkan and OpenGL need it.
+    pub turns_y: bool,
+    /// The fragment shader gets `w` of the position as Direct3D gives it, and not `1/w`. Only Vulkan and OpenGL need it.
+    pub inverts_w: bool,
+}
+
+impl Wishes {
+    /// What nobody asked to be different.
+    pub const NONE: Wishes = Wishes {
+        calls: Calls::Needed,
+        keeps_params: false,
+        turns_y: false,
+        inverts_w: false,
+    };
+}
+
 /// Turns a checked and expanded program into what the target can express, as [`slag_ir::target`] promises it to emitters.
 ///
 /// The layouts are those of this module, from [`slag_layout::assign`].
@@ -35,11 +57,11 @@ pub fn legalize(
     mut m: Module<Mono>,
     layouts: &Layouts,
     platform: &Platform,
-    calls: Calls,
+    wishes: &Wishes,
     names: &mut Names,
     diags: &mut Diags,
 ) -> Option<Module<Target>> {
-    let clean_all = |m: &mut Module<Mono>, order: &[FuncId]| clean_all(m, order, calls);
+    let clean_all = |m: &mut Module<Mono>, order: &[FuncId]| clean_all(m, order, wishes.calls);
     let before = diags.errors();
     check_types(&m, diags)?;
     late::check(&m, platform, names, diags)?;
@@ -63,6 +85,8 @@ pub fn legalize(
         pairs::separate(&mut m, names);
     }
     calls::copy_arguments(&mut m);
+    // No function gets the address of a position now, so each access says what it is.
+    screen::change_positions(&mut m, platform, wishes);
     // Small bodies first, because they are copied for each call.
     clean_all(&mut m, &order);
     asm::refuse(&m, &order, platform, names, diags);
@@ -125,7 +149,12 @@ pub fn legalize(
     descriptors::declare_heaps(&mut m, &order, platform, set, names, diags)?;
     clean_all(&mut m, &order);
 
+    let declared = m.globals.len();
     let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
+    // Each resource has a new global now, and nothing names those of the source any more.
+    for (_, g) in m.globals.iter_mut().skip(declared) {
+        g.is_kept = wishes.keeps_params && g.kind == GlobalKind::Param;
+    }
     subpass::make_inputs(&mut m, platform, names, diags);
     // Splitting has left out what nobody calls.
     let order: List<FuncId> = m.funcs.ids().collect();
@@ -154,6 +183,10 @@ pub fn legalize(
         }
     }
     let order = calls::callees_first(&m, names, diags)?;
+    for (_, g) in m.globals.iter_mut() {
+        // Buffers without any data have lost their places, because no target can declare them.
+        g.is_kept &= !g.bindings.is_empty();
+    }
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
     check_defaults(&m, platform, names, diags);

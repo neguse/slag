@@ -1,8 +1,10 @@
 //! What the module tells about its source: files, lines, and what the source calls functions, variables and types.
 
+use super::asm::push_string;
 use super::emit::{Emitter, buffer_name, scope_number};
 use super::func::{Body, Value};
 use super::names::{debug, op};
+use super::separate::NOTHING;
 use slag_base::*;
 use slag_ir::*;
 
@@ -26,16 +28,16 @@ impl<'a> Debug<'a> {
     }
 }
 
-const SET: &str = "NonSemantic.Shader.DebugInfo.100";
+pub const SET: &str = "NonSemantic.Shader.DebugInfo.100";
 /// The versions of the set and of DWARF whose rules the descriptions follow.
 const SET_VERSION: u32 = 100;
 const DWARF_VERSION: u32 = 5;
-/// The number of the language in `DebugCompilationUnit`.
+/// The number of the language in `OpSource` and `DebugCompilationUnit`.
 const SLANG: u32 = 11;
 /// The flag of types whose place in memory may differ from what is described.
 const UNKNOWN_LAYOUT: u32 = 1 << 17;
-/// The bytes of text that fit in one instruction, with the zero at the end.
-const LONGEST_TEXT: usize = 0xfffc * 4;
+/// The bytes of text that every reader of a module takes in one instruction.
+const LONGEST_TEXT: usize = 0xffff;
 
 /// A position as the module tells it.
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -74,6 +76,15 @@ pub struct Scope {
 }
 
 impl<'a> Emitter<'a> {
+    /// Says from which language the module comes.
+    ///
+    /// A text of a file says it as well, and only at the end it is known whether there is one.
+    pub fn tell_language(&mut self, is_end: bool) {
+        let has_texts = self.options.has_sources && matches!(self.options.debug, Debug::Lines(_));
+        if has_texts == is_end && self.told.files.is_empty() {
+            self.w.put(|s| &mut s.strings, op::Source, &[SLANG, 1]);
+        }
+    }
     fn is_full(&self) -> bool {
         matches!(self.options.debug, Debug::Full(_))
     }
@@ -114,6 +125,19 @@ impl<'a> Emitter<'a> {
                 let all = self.words_of(debug::DebugSourceContinued, &[part]);
                 let void = self.ty(Type::Void);
                 self.w.declare_new(op::ExtInst, Some(void), &all);
+            }
+        }
+        if !self.is_full() && self.options.has_sources {
+            let mut parts = pieces(text);
+            let mut words = List::from([SLANG, 1, id]);
+            if let Some(first) = parts.next() {
+                push_string(&mut words, first);
+            }
+            self.w.put(|s| &mut s.strings, op::Source, &words);
+            for part in parts {
+                let mut words = List::new();
+                push_string(&mut words, part);
+                self.w.put(|s| &mut s.strings, op::SourceContinued, &words);
             }
         }
         self.told.files.insert(Text::from(path), id);
@@ -167,6 +191,11 @@ impl<'a> Emitter<'a> {
         let [set, dwarf, language] = [SET_VERSION, DWARF_VERSION, SLANG].map(|n| self.uint(n));
         let id = self.describe(debug::DebugCompilationUnit, &[set, dwarf, file, language]);
         self.told.unit = Some(id);
+        if self.options.is_separate {
+            let name = self.w.string(NOTHING);
+            let flags = self.uint(0);
+            self.describe(debug::DebugBuildIdentifier, &[name, flags]);
+        }
         id
     }
 
@@ -507,7 +536,7 @@ impl Body<'_, '_> {
 /// The text in parts that fit in one instruction each. An empty text has no parts.
 fn pieces(mut text: &str) -> impl Iterator<Item = &str> {
     core::iter::from_fn(move || {
-        let mut end = text.len().min(LONGEST_TEXT - 1);
+        let mut end = text.len().min(LONGEST_TEXT);
         while !text.is_char_boundary(end) {
             end -= 1;
         }

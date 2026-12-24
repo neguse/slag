@@ -10,7 +10,7 @@ use slag_base::{Diags, Meter, Names, Severity};
 use slag_emit::dxil;
 use slag_interp::{Event, Handle, Host, Options, Program, Report, dispatch};
 use slag_ir::*;
-use slag_passes::{Calls, legalize};
+use slag_passes::{Wishes, legalize};
 
 const GROUPS: [u32; 3] = [3, 1, 1];
 
@@ -162,7 +162,7 @@ fn random_shaders_compute_the_same_in_dxil() {
                 legal,
                 &layouts,
                 &platform,
-                Calls::Needed,
+                &Wishes::NONE,
                 &mut names,
                 &mut diags,
             ),

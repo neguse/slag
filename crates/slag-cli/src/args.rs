@@ -1,10 +1,12 @@
 //! The options of the command line, which have the names that `slangc` gives them.
 
+use crate::extras::{Ask, Extras};
 use crate::foreign;
-use crate::names::numbers;
+use crate::names::{Sort, numbers};
+use crate::options::{self, Use};
 use crate::target::{TargetArgs, form_of};
 use slag::base::{List, Text};
-use slag::ir::{Major, Stage};
+use slag::ir::{Denormal, Major, Stage};
 use slag::{ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target};
 
 /// What to do after the program has been compiled.
@@ -16,21 +18,23 @@ pub enum Action {
     RunMain,
     /// Run what this file describes.
     RunJob(String),
+    /// Only answer the questions.
+    Answer,
 }
 
 #[derive(Clone, Debug)]
 pub struct Args {
     pub request: Request,
     pub action: Action,
-    /// Print messages for programs instead of for people.
-    pub rows: bool,
     /// One for each target of the request, unless something is run.
     pub targets: Vec<TargetArgs>,
-    /// Where to write what the host can ask about the program.
-    pub reflection: Option<String>,
+    pub extras: Extras,
     /// What looks like a mistake on the command line, with the numbers of `slangc`.
     pub warnings: Vec<(u32, String)>,
 }
+
+/// The number of a warning that `slangc` does not have.
+pub const OURS: u32 = 0;
 
 /// Why the command line cannot be followed.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,7 +43,28 @@ pub enum Bad {
     Wrong(u32, String),
     /// `slangc` knows the option, and `slagc` does not follow it yet.
     Unsupported(String),
+    /// `slangc` knows the option, and `slagc` cannot do what it asks for. The reason stands behind it.
+    Refused(String, String),
 }
+
+/// The words that an option can have as its value, with what they mean.
+pub fn one_of<T: Copy>(option: &str, value: &str, table: &[(&str, T)]) -> Result<T, Bad> {
+    let found = table.iter().find(|(name, _)| *name == value);
+    found.map(|(_, meaning)| *meaning).ok_or_else(|| {
+        let names: Vec<&str> = table.iter().map(|(name, _)| *name).collect();
+        let names = names.join("', '");
+        Bad::Wrong(
+            62,
+            format!("'{option}' cannot be '{value}'; write one of '{names}'"),
+        )
+    })
+}
+
+const DENORMALS: [(&str, Denormal); 3] = [
+    ("any", Denormal::Any),
+    ("preserve", Denormal::Preserve),
+    ("ftz", Denormal::Flush),
+];
 
 /// The rules by which fields of some bits share memory.
 const PACKINGS: [(&str, Packing); 3] = [
@@ -49,39 +74,41 @@ const PACKINGS: [(&str, Packing); 3] = [
 ];
 /// The name for the third of them from before they had names. `slangc` warns about it.
 pub const OLD_PACKING: &str = "-msvc-style-bitfield-packing";
-/// Options that change nothing about what is correct, each with the number of its values.
-const IGNORED: &[(&str, usize)] = &[
-    ("-O", 0),
-    ("-gnone", 0),
-    ("-O0", 0),
-    ("-O1", 0),
-    ("-O2", 0),
-    ("-O3", 0),
-    ("-validate-ir", 0),
-    ("-validate-ir-detailed", 0),
-    ("-emit-spirv-directly", 0),
-    ("-enable-experimental-passes", 0),
-    ("-disable-non-essential-validations", 0),
-    ("-no-mangle", 0),
-    ("-diagnostic-color", 1),
-    ("-report-downstream-time", 0),
-    ("-minimum-slang-optimization", 0),
-    ("-loop-inversion", 0),
-    ("-skip-spirv-validation", 0),
+/// How well `slangc` makes code. slag always does the same, so only the words are checked.
+const LEVELS: [(&str, ()); 9] = [
+    ("", ()),
+    ("0", ()),
+    ("none", ()),
+    ("1", ()),
+    ("default", ()),
+    ("2", ()),
+    ("high", ()),
+    ("3", ()),
+    ("maximal", ()),
 ];
 
 /// The number of the module of an entry point before the file of one was given.
 const NO_MODULE: u32 = u32::MAX;
 
-/// Asks for messages that programs read.
-pub const ROWS: &str = "-enable-machine-readable-diagnostics";
+/// The name under which messages speak of the standard input.
+pub const INPUT: &str = "<stdin>";
 
-fn language(name: &str) -> Option<Language> {
-    Some(match name {
+/// Languages that `slangc` hands on to other compilers.
+const FOREIGN: [&str; 8] = ["c", "C", "cpp", "c++", "C++", "cxx", "cu", "cuda"];
+
+fn language(name: &str) -> Result<Language, Bad> {
+    Ok(match name {
         "slang" => Language::Slang,
         "hlsl" => Language::Hlsl,
         "glsl" => Language::Glsl,
-        _ => return None,
+        _ if FOREIGN.contains(&name) => {
+            let why = "slag reads slang, hlsl and glsl, and hands no source on to another compiler";
+            return Err(Bad::Refused(format!("-lang {name}"), why.into()));
+        }
+        _ => {
+            let what = format!("there is no language '{name}'; write 'slang', 'hlsl' or 'glsl'");
+            return Err(Bad::Wrong(19, what));
+        }
     })
 }
 
@@ -174,14 +201,14 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             ..Request::default()
         },
         action: Action::Write,
-        rows: false,
         targets: Vec::new(),
-        reflection: None,
+        extras: Extras::default(),
         warnings: Vec::new(),
     };
     // What stands before the first `-target` holds for all of them.
     let mut common = TargetArgs::default();
     let mut only_layout = false;
+    let mut only_tokens = false;
     let mut packing: Option<Packing> = None;
     let mut old_packing = false;
     // Every file that is not Slang is a module of its own. All Slang files together are one.
@@ -195,6 +222,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     // The first function that gets two stages. What is wrong with all of the options together is said before it.
     let mut two_stages = None;
     let mut entries: List<EntryRequest> = List::new();
+    let mut module_name = Text::new();
+    // Behind `--` everything is a file.
+    let mut are_files = false;
+    let mut reads_input = false;
     let mut it = args.iter().peekable();
     while let Some(a) = it.next() {
         let mut value = || {
@@ -202,27 +233,58 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 .cloned()
                 .ok_or(Bad::Wrong(100001, format!("'{a}' needs a value")))
         };
-        if let Some(&(_, n)) = IGNORED.iter().find(|(name, _)| name == a) {
-            for _ in 0..n {
-                value()?;
+        if !are_files && a.starts_with('-') {
+            if out.extras.follow(a, &mut value)? {
+                continue;
             }
+            let Some(option) = options::find(a) else {
+                let what = format!("there is no option '{a}'; '-h' prints all of them");
+                return Err(Bad::Wrong(17, what));
+            };
+            match option.usage {
+                Use::Followed => {}
+                Use::Idle(_) => {
+                    if let Some(level) = a.strip_prefix("-O") {
+                        one_of("-O", level, &LEVELS)?;
+                    }
+                    for _ in 0..option.count() {
+                        value()?;
+                    }
+                    continue;
+                }
+                Use::Refused(why) => return Err(Bad::Refused(a.clone(), why.into())),
+            }
+        }
+        let target = out.targets.last_mut().unwrap_or(&mut common);
+        if !are_files && target.follow(a, &mut value)? {
             continue;
         }
-        if out
-            .targets
-            .last_mut()
-            .unwrap_or(&mut common)
-            .follow(a, &mut value)?
-        {
-            continue;
-        }
-        match a.as_str() {
+        let option = if are_files { "" } else { a.as_str() };
+        match option {
+            "--" => are_files = true,
+            "-h" | "-help" | "--help" => {
+                let group = it.next_if(|a| !a.starts_with('-')).cloned();
+                out.extras.asks.push(Ask::Help(group));
+                out.action = Action::Answer;
+                return Ok(out);
+            }
+            "-module-name" => module_name = word(&value()?),
             "-target" => out.targets.push(common.with_name(&value()?)?),
             "-ignore-capabilities" => out.request.ignore_capabilities = true,
             "-disable-short-circuit" => out.request.evaluate_both = true,
             "-restrictive-capability-check" => out.request.restrict_capabilities = true,
+            "-denorm-mode-fp16" => {
+                out.request.denormals.f16 = one_of(a, &value()?, &DENORMALS)?;
+            }
+            "-denorm-mode-fp32" => {
+                out.request.denormals.f32 = one_of(a, &value()?, &DENORMALS)?;
+            }
+            "-denorm-mode-fp64" => {
+                out.request.denormals.f64 = one_of(a, &value()?, &DENORMALS)?;
+            }
             "-experimental-feature" => out.request.experimental = true,
-            "-no-codegen" => only_layout = true,
+            "-no-codegen" | "-skip-codegen" => only_layout = true,
+            "-E" | "-output-preprocessor" => only_tokens = true,
             "-entry" => entries.push(EntryRequest {
                 module: unit.map_or(NO_MODULE, |m| m as u32),
                 name: word(&value()?),
@@ -276,17 +338,11 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 out.request.conformances.push(found);
             }
             "-report-dynamic-dispatch-sites" => out.request.report_sites = true,
-            "-reflection-json" => out.reflection = Some(value()?),
-            "-lang" => {
-                let name = value()?;
-                current = Some(
-                    language(&name).ok_or(Bad::Unsupported(format!("the language '{name}'")))?,
-                );
-            }
+            "-lang" => current = Some(language(&value()?)?),
             "-std" => {
                 let name = value()?;
                 out.request.version = version(&name).ok_or(Bad::Wrong(
-                    17,
+                    15207,
                     format!("there is no language version '{name}'"),
                 ))?;
             }
@@ -295,36 +351,62 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-D" => define(&mut out.request, &value()?),
             "-matrix-layout-row-major" => out.request.major = Major::Row,
             "-matrix-layout-column-major" => out.request.major = Major::Column,
-            "-bitfield-packing-rules" => {
-                let name = value()?;
-                let named = PACKINGS.iter().find(|(n, _)| *n == name);
-                packing = Some(named.map(|(_, p)| *p).ok_or_else(|| {
-                    let names = PACKINGS.map(|(n, _)| n).join("', '");
-                    Bad::Wrong(
-                        62,
-                        format!("there are no rules '{name}' for '{a}'; write '{names}'"),
-                    )
-                })?);
-            }
+            "-bitfield-packing-rules" => packing = Some(one_of(a, &value()?, &PACKINGS)?),
             OLD_PACKING => old_packing = true,
-            ROWS => out.rows = true,
             "-warnings-as-errors" => {
                 let which = value()?;
                 match which.as_str() {
                     "all" => out.request.warnings.all_are_errors = true,
-                    list => out.request.warnings.errors.extend(numbers(list)),
+                    list => {
+                        let list = numbers(a, list, Sort::Warning)?;
+                        out.request.warnings.errors.extend(list);
+                    }
                 }
             }
-            "-warnings-disable" => out.request.warnings.hidden.extend(numbers(&value()?)),
+            "-warnings-disable" => out
+                .request
+                .warnings
+                .hide(numbers(a, &value()?, Sort::Warning)?),
+            "-notes-disable" => out
+                .request
+                .warnings
+                .hide(numbers(a, &value()?, Sort::Note)?),
+            // The other two groups have no warning that is off without them.
+            "-Wall" | "-Wextra" => {}
+            "-Wpedantic" => out.request.warnings.pedantic = true,
             "-run-main" => out.action = Action::RunMain,
             "-run" => out.action = Action::RunJob(value()?),
-            _ if a.starts_with("-D") => define(&mut out.request, &a[2..]),
-            _ if a.starts_with("-I") => out.request.search.push(word(&a[2..])),
-            _ if a.starts_with("-Wno-") => out.request.warnings.hidden.extend(numbers(&a[5..])),
-            _ if a.starts_with('-') && a.len() > 1 => {
+            _ if option.starts_with("-D") => define(&mut out.request, &a[2..]),
+            _ if option.starts_with("-I") => out.request.search.push(word(&a[2..])),
+            _ if option.starts_with("-Wno-") => {
+                out.request
+                    .warnings
+                    .hide(numbers("-Wno-", &a[5..], Sort::Warning)?)
+            }
+            // Nothing behind the letter turns nothing on.
+            "-W" => {}
+            _ if option.starts_with("-W") => {
+                out.request
+                    .warnings
+                    .show(numbers("-W", &a[2..], Sort::Warning)?)
+            }
+            _ if option.starts_with('-') => {
                 return Err(Bad::Unsupported(format!("the option '{a}'")));
             }
-            file => {
+            _ => {
+                let mut file = a.as_str();
+                if file == "-" {
+                    if current.is_none() {
+                        let what = "nothing says which language the standard input has; write '-lang slang' before it";
+                        return Err(Bad::Wrong(12, what.into()));
+                    }
+                    if std::mem::replace(&mut reads_input, true) {
+                        let what =
+                            "the standard input can only be read once; remove the second '-'";
+                        return Err(Bad::Wrong(108, what.into()));
+                    }
+                    file = INPUT;
+                }
                 let is_slang = match current {
                     Some(l) => l == Language::Slang,
                     None => {
@@ -352,7 +434,14 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
         }
     }
+    if let Some(bad) = out.extras.conflict() {
+        return Err(bad);
+    }
     if out.request.modules.is_empty() {
+        if !out.extras.asks.is_empty() {
+            out.action = Action::Answer;
+            return Ok(out);
+        }
         return Err(Bad::Wrong(5, "there is no input file".into()));
     }
     out.request.packing = match (packing, old_packing) {
@@ -378,6 +467,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         return Err(Bad::Wrong(33, what.into()));
     } else if let Some(what) = two_stages {
         return Err(Bad::Wrong(31, what));
+    }
+    if let Some(m) = slang {
+        out.request.modules[m].name = module_name;
     }
     let is_alone = out.request.modules.len() == 1;
     for e in entries.iter_mut() {
@@ -444,7 +536,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         }
     }
     if out.action == Action::Write {
-        for t in &out.targets {
+        for t in &mut out.targets {
+            t.check_debug(&mut out.warnings)?;
             // One file for several entry points holds all of them.
             let separate = !entries.is_empty() && !(entries.len() > 1 && t.outputs.len() == 1);
             let mut target = t.target(separate);
@@ -454,6 +547,11 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             out.request.targets.push(Target::Code(target));
         }
+    }
+    if only_tokens && out.action == Action::Write {
+        // As `slangc` does, whatever the targets and files are.
+        out.request.targets = List::from([Target::Preprocessed]);
+        out.targets = vec![TargetArgs::default()];
     }
     if matches!(out.action, Action::RunMain | Action::RunJob(_)) {
         out.request.targets = List::from([Target::Interpreter(common.raw_rules())]);
@@ -560,11 +658,40 @@ mod tests {
     }
 
     #[test]
+    fn options_without_an_effect_take_their_values_with_them() {
+        let a = parse("-O3 -llvm-cpu x86 -help-style text a.slang -archive-type zip").unwrap();
+        assert_eq!(a.request.modules.len(), 1);
+        assert_eq!(a.request.modules[0].files, List::from([word("a.slang")]));
+    }
+
+    #[test]
+    fn two_dashes_end_the_options() {
+        let a = parse("-lang slang -- -a.slang -").unwrap();
+        let files = &a.request.modules[0].files;
+        assert_eq!(*files, List::from([word("-a.slang"), word(INPUT)]));
+        assert!(matches!(parse("-- -"), Err(Bad::Wrong(12, _))));
+        assert!(matches!(parse("a.slang -"), Err(Bad::Wrong(17, _))));
+    }
+
+    #[test]
+    fn questions_need_no_file() {
+        let a = parse("-v").unwrap();
+        assert_eq!(
+            (a.action, a.extras.asks),
+            (Action::Answer, vec![Ask::Version])
+        );
+        let a = parse("a.slang -v").unwrap();
+        assert_eq!(a.action, Action::Write);
+    }
+
+    #[test]
     fn options_that_are_not_followed_are_refused() {
         assert!(matches!(
-            parse("a.slang -obfuscate"),
-            Err(Bad::Unsupported(_))
+            parse("a.slang -trace-coverage"),
+            Err(Bad::Refused(..))
         ));
+        assert!(matches!(parse("a.slang -bogus"), Err(Bad::Wrong(17, _))));
+        assert!(matches!(parse("a.slang -O9"), Err(Bad::Wrong(62, _))));
         assert!(matches!(
             parse("a.slang -stage"),
             Err(Bad::Wrong(100001, _))

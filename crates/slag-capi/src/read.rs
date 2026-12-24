@@ -142,6 +142,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             )?,
             errors: unsafe { plain(r.errors, r.error_count, "request->errors") }?.into(),
             hidden: unsafe { plain(r.hidden, r.hidden_count, "request->hidden") }?.into(),
+            ..WarningRules::default()
         },
         limits: Limits {
             work_per_call: (r.work_per_call > 0).then_some(r.work_per_call),

@@ -9,6 +9,7 @@ pub mod body;
 pub mod caps;
 mod caps_table;
 pub mod coop;
+mod denormals;
 pub mod fold;
 pub mod module;
 pub mod native;
@@ -30,6 +31,7 @@ pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
 pub use coop::{
     Component, MatrixOrder, MatrixPlace, MatrixUse, TENSOR_DIMS, TensorClamp, TensorPart,
 };
+pub use denormals::{Denormal, Denormals};
 pub use module::*;
 pub use native::{Header, Native};
 pub use note::*;

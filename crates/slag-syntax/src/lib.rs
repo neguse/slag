@@ -30,7 +30,7 @@ pub use parse::{
     parse_module,
 };
 pub use preprocess::{Files, Language, Unit, preprocess};
-pub use token::{Kind, Token, TokenId, TokenRange, Tokens};
+pub use token::{Kind, Token, TokenId, TokenRange, Tokens, spelled};
 pub use warnings::Warnings;
 
 use slag_base::{Diags, Meter, Names, Sources};

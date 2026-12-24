@@ -33,6 +33,8 @@ pub struct Options<'a> {
     pub library: bool,
     /// The source that the program tells about: its files, and the places, names and types of what it computes.
     pub lines: Option<&'a Sources>,
+    /// What happens to denormal numbers of 32 bits. Numbers of other sizes are always kept.
+    pub denormals: Denormal,
 }
 
 /// A finished shader.
@@ -272,7 +274,7 @@ impl<'a> Emitter<'a> {
         }
         let t = Common::new(&mut out);
         let func = &m.funcs[func];
-        let f = new_function(&mut out, names.get(entry.name));
+        let f = new_function(&mut out, names.get(entry.name), options.denormals);
         Emitter {
             m,
             names,
@@ -327,7 +329,8 @@ impl<'a> Emitter<'a> {
         let shared = self.leave_function();
         let (m, options, names) = (self.m, self.options, self.names);
         let mut e = Emitter::new(m, (entry, func), models, options, names, self.diags);
-        e.build = Build::new(new_function(&mut self.out, names.get(entry.name)));
+        let f = new_function(&mut self.out, names.get(entry.name), options.denormals);
+        e.build = Build::new(f);
         (e.out, e.t, e.ops, e.repeatable) = (self.out, self.t, self.ops, self.repeatable);
         e.matrices = self.matrices;
         (e.objects, e.globals, e.tables) = shared;
@@ -352,6 +355,10 @@ impl<'a> Emitter<'a> {
         e
     }
     fn run(&mut self) {
+        if self.options.denormals != Denormal::Any {
+            self.loc = self.func.span.start;
+            self.need(2, "a choice for denormal numbers");
+        }
         if self.options.library {
             self.loc = self.func.span.start;
             match self.stage().is_of_rays() {
@@ -723,7 +730,7 @@ impl<'a> Emitter<'a> {
 }
 
 /// A function that takes nothing and gives nothing, as all entry points of DXIL.
-fn new_function(m: &mut ll::Module, name: &str) -> ll::Function {
+fn new_function(m: &mut ll::Module, name: &str, denormals: Denormal) -> ll::Function {
     let ret = m.add_type(ll::Ty::Void);
     let ty = m.add_type(ll::Ty::Func {
         ret,
@@ -731,7 +738,15 @@ fn new_function(m: &mut ll::Module, name: &str) -> ll::Function {
         varargs: false,
     });
     let ptr = m.ptr(ty, 0);
-    ll::Function::new(name.into(), ty, ptr)
+    let mut f = ll::Function::new(name.into(), ty, ptr);
+    let mode = match denormals {
+        Denormal::Any => return f,
+        Denormal::Preserve => "preserve",
+        Denormal::Flush => "ftz",
+    };
+    let mode = ll::Attribute::Text("fp32-denorm-mode".into(), mode.into());
+    f.attributes = m.attribute_set(list![(u32::MAX, list![mode])]);
+    f
 }
 
 /// The scalars of a scalar, vector or matrix. A cooperative matrix is one value here, and other types have none.

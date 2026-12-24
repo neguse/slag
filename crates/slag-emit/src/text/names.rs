@@ -21,6 +21,10 @@ impl Namer {
     pub fn reserve(&mut self, name: &str) {
         self.taken.insert(name.into());
     }
+    /// Hands out a name as it is. Gives `false` when something else has it.
+    pub fn take(&mut self, name: &str) -> bool {
+        self.taken.insert(name.into())
+    }
     /// A new name for something that the source calls `hint`.
     pub fn fresh(&mut self, hint: &str) -> Text {
         let base = scrub(hint);
@@ -120,8 +124,16 @@ min16float min16int min16uint namespace nointerpolation noperspective null opera
 point precise register return row_major sample sampler shared snorm stateblock stateblock_state static string struct \
 switch tbuffer technique technique10 technique11 texture triangle triangleadj true typedef uint uniform unorm unsigned \
 vector vertexfragment void volatile while";
-// Every GLSL entry point is called `main`, because GLSL has no other.
-const GLSL: &str = "";
+// `main` is not here, because every entry point of GLSL has this name.
+const GLSL: &str = "active asm atomic_uint attribute bool break buffer bvec2 bvec3 bvec4 case cast centroid class coherent \
+common const continue default discard dmat2 dmat3 dmat4 do double dvec2 dvec3 dvec4 else enum extern external false filter \
+fixed flat float for fvec2 fvec3 fvec4 goto half highp hvec2 hvec3 hvec4 if image1D image2D image3D imageBuffer \
+imageCube in inline inout input int interface invariant isampler2D iimage2D ivec2 ivec3 ivec4 layout long lowp mat2 mat3 \
+mat4 mediump namespace noinline noperspective out output partition patch precise precision public readonly resource \
+restrict return sample sampler sampler1D sampler2D sampler3D samplerBuffer samplerCube samplerShadow shared short sizeof \
+smooth static struct subroutine superp switch template texture texture1D texture2D texture3D textureBuffer textureCube \
+this true typedef uimage2D uint uniform union unsigned usampler2D using uvec2 uvec3 uvec4 varying vec2 vec3 vec4 void \
+volatile while writeonly";
 
 #[cfg(test)]
 mod tests {

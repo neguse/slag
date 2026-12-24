@@ -7,7 +7,7 @@ use common::*;
 use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Host, Options, Program, Report, dispatch};
 use slag_ir::*;
-use slag_passes::{Calls, legalize};
+use slag_passes::{Wishes, legalize};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 const LANGS: [Lang; 6] = [
@@ -73,7 +73,7 @@ fn legal(
     // What has no layout is refused before the passes, and they may take any place for it.
     let new = match diags.has_errors() {
         true => None,
-        false => legalize(m, &layouts, platform, Calls::Needed, names, &mut diags),
+        false => legalize(m, &layouts, platform, &Wishes::NONE, names, &mut diags),
     };
     let errors = diags.iter().filter(|d| d.severity == Severity::Error);
     let errors: String = errors

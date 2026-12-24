@@ -1,8 +1,9 @@
 //! What the command line says about one target.
 
-use crate::args::Bad;
+use crate::args::{Bad, OURS, one_of};
 use slag::base::Text;
 use slag::emit::spirv::HeapStride;
+use slag::emit::text::Files;
 use slag::ir::{BindClass, Cap, Lang, Platform, Rules, Stage};
 use slag::layout::Shift;
 use slag::{CodeTarget, Lines, Profile};
@@ -16,6 +17,34 @@ pub enum Form {
     Assembly,
 }
 
+const LINES: [(&str, (Lines, Files)); 5] = [
+    ("none", (Lines::None, Files::Usual)),
+    // slag writes no map, and `slangc` leaves the lines out of the code in this mode.
+    ("source-map", (Lines::None, Files::Usual)),
+    ("default", (Lines::Lines, Files::Usual)),
+    ("standard", (Lines::Lines, Files::Names)),
+    ("glsl", (Lines::Lines, Files::Numbers)),
+];
+const ARITHMETIC: [(&str, bool); 3] = [("default", false), ("fast", false), ("precise", true)];
+/// What stands behind `-g`. Formats say nothing about how much there is, and SPIR-V and DXIL have only one each.
+const DEBUG: [(&str, Option<Lines>); 15] = [
+    ("", Some(Lines::Full)),
+    ("0", Some(Lines::None)),
+    ("none", Some(Lines::None)),
+    ("1", Some(Lines::Lines)),
+    ("minimal", Some(Lines::Lines)),
+    ("2", Some(Lines::Full)),
+    ("standard", Some(Lines::Full)),
+    ("3", Some(Lines::Full)),
+    ("maximal", Some(Lines::Full)),
+    ("default-format", None),
+    ("c7", None),
+    ("pdb", None),
+    ("stabs", None),
+    ("coff", None),
+    ("dwarf", None),
+];
+
 /// Everything after one `-target`.
 #[derive(Clone, Debug)]
 pub struct TargetArgs {
@@ -26,6 +55,8 @@ pub struct TargetArgs {
     lines: Option<Lines>,
     /// Entry points keep their names in SPIR-V, where they are called `main` otherwise.
     keep_names: bool,
+    /// Where the second module goes that tells about the source.
+    debug_output: Option<String>,
     options: CodeTarget,
 }
 
@@ -38,6 +69,7 @@ impl Default for TargetArgs {
             version: None,
             lines: None,
             keep_names: false,
+            debug_output: None,
             options: CodeTarget::new(Platform::new(Lang::Spirv)),
         }
     }
@@ -57,6 +89,13 @@ pub fn form_of(name: &str) -> Option<(Lang, Form)> {
         _ => return None,
     })
 }
+
+/// What `slangc` also writes, by all its names.
+const OTHERS: &str = "cuda cu cuh ptx torch torch-binding pytorch c cpp hpp c++ cxx h host-cpp host-hpp torch-cpp exe \
+executable sharedlib sharedlibrary dll shader-sharedlib shader-sharedlibrary shader-dll host-callable callable \
+shader-host-callable host-host-callable host-object object-code shader-object-code host-object-code llvm-ir \
+llvm-shader-ir llvm-host-ir host-llvm-ir shader-llvm-ir dxbc dxbc-asm dxbc-assembly metallib metallib-asm \
+metal-lib metal-lib-asm wgsl-spirv wgsl-spirv-asm wgsl-spirv-assembly none unknown hostvm host-vm slangvm slang-vm";
 
 /// The newest version that the output may ask for when the command line names none.
 ///
@@ -93,8 +132,16 @@ fn unknown(name: &str) -> Bad {
 impl TargetArgs {
     /// Starts another target with the options that hold for all.
     pub fn with_name(&self, name: &str) -> Result<TargetArgs, Bad> {
-        let (lang, form) =
-            form_of(name).ok_or_else(|| Bad::Unsupported(format!("the target '{name}'")))?;
+        let (lang, form) = form_of(name).ok_or_else(|| {
+            let ours = "spirv, spirv-asm, metal, wgsl, glsl, hlsl, dxil and dxil-asm";
+            match OTHERS.split_ascii_whitespace().any(|o| o == name) {
+                true => Bad::Refused(format!("the target '{name}'"), format!("it writes {ours}")),
+                false => {
+                    let what = format!("there is no target '{name}'; slag writes {ours}");
+                    Bad::Wrong(13, what)
+                }
+            }
+        })?;
         Ok(TargetArgs {
             lang: Some(lang),
             form,
@@ -195,41 +242,93 @@ impl TargetArgs {
                 }
             }
             "-line-directive-mode" => {
-                let mode = value()?;
-                self.lines = Some(match mode.as_str() {
-                    "none" => Lines::None,
-                    "default" | "standard" => Lines::Lines,
-                    _ => {
-                        return Err(Bad::Unsupported(format!(
-                            "the line directive mode '{mode}'"
-                        )));
-                    }
-                });
+                let (lines, files) = one_of(option, &value()?, &LINES)?;
+                (self.lines, self.options.files) = (Some(lines), files);
             }
+            "-obfuscate" => self.options.hides_names = true,
+            "-debug-info-include-source" => self.options.has_sources = true,
+            "-separate-debug-info" => self.options.separates_debug = true,
+            "-separate-debug-info-output" => self.debug_output = Some(value()?),
+            "-fspv-reflect" => self.options.tells_types = true,
+            "-preserve-params" => self.options.keeps_params = true,
+            "-fvk-invert-y" => self.options.turns_y = true,
+            "-fvk-use-dx-position-w" => self.options.inverts_w = true,
+            "-no-mangle" => self.options.keeps_names = true,
+            "-no-hlsl-binding" => self.options.layout.only_named = true,
+            "-no-hlsl-pack-constant-buffer-elements" => self.options.spreads_buffers = true,
+            "-default-image-format-unknown" => self.options.has_open_formats = true,
+            // No arithmetic is ever changed here. Without `precise` only the next compiler may do it.
             "-fp-mode" | "-floating-point-mode" => {
-                let mode = value()?;
-                self.options.is_exact = match mode.as_str() {
-                    "precise" => true,
-                    // No arithmetic is ever changed here. These two only allow the next compiler to do it.
-                    "default" | "fast" => false,
-                    _ => {
-                        return Err(Bad::Wrong(
-                            62,
-                            format!(
-                                "'{option}' is 'default', 'fast' or 'precise', but not '{mode}'"
-                            ),
-                        ));
-                    }
-                };
+                self.options.is_exact = one_of(option, &value()?, &ARITHMETIC)?;
             }
             "-capability" => self.add_capabilities(&value()?)?,
             "-whole-program" => self.options.library = true,
-            "-g0" => self.options.lines = Lines::None,
-            "-g1" => self.options.lines = Lines::Lines,
-            "-g" | "-g2" | "-g3" => self.options.lines = Lines::Full,
+            // Everything that starts like this and is no option by itself is one of these.
+            _ if option.starts_with("-g") => {
+                if let Some(lines) = one_of("-g", &option[2..], &DEBUG)? {
+                    self.options.lines = lines;
+                }
+            }
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// Finds options about debug information that this target has no use for, and those that contradict each other.
+    pub fn check_debug(&mut self, warnings: &mut Vec<(u32, String)>) -> Result<(), Bad> {
+        let options = &mut self.options;
+        let is_spirv = self.lang.unwrap_or(Lang::Spirv) == Lang::Spirv;
+        if options.has_sources && !is_spirv {
+            let what = "'-debug-info-include-source' changes only SPIR-V";
+            warnings.push((21, what.into()));
+        } else if options.has_sources && options.lines == Lines::None {
+            let what = "'-debug-info-include-source' needs debug information; add '-g1' or '-g2'";
+            return Err(Bad::Wrong(57007, what.into()));
+        }
+        if options.separates_debug && !(is_spirv && self.form == Form::Code) {
+            let what =
+                "'-separate-debug-info' changes only binary SPIR-V, which '-target spirv' asks for";
+            warnings.push((18, what.into()));
+            options.separates_debug = false;
+            // The other targets on the command line may have use for the path.
+            self.debug_output = None;
+        }
+        if options.hides_names && options.lines != Lines::None {
+            let what =
+                "'-obfuscate' leaves out all debug information, because it would show the source";
+            warnings.push((OURS, what.into()));
+        }
+        match (&self.debug_output, options.separates_debug) {
+            (Some(_), false) => {
+                let what = "'-separate-debug-info-output' does nothing without '-separate-debug-info'; add it";
+                Err(Bad::Wrong(110, what.into()))
+            }
+            (None, true) if self.outputs.is_empty() => {
+                let what = "'-separate-debug-info' needs a file to write to; add '-o <path>' or '-separate-debug-info-output <path>'";
+                Err(Bad::Wrong(109, what.into()))
+            }
+            (Some(path), true) if self.outputs.contains(path) => {
+                let what = format!(
+                    "'-separate-debug-info-output' and '-o' both write '{path}'; give them different paths"
+                );
+                Err(Bad::Wrong(111, what))
+            }
+            (Some(_), true) if self.outputs.len() > 1 => {
+                let what = "'-separate-debug-info-output' names one file for the code of several entry points; leave it out to have one beside each '-o'";
+                Err(Bad::Wrong(114, what.into()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Where the second module for a code goes. Without a name it is beside the code.
+    pub fn debug_path(&self, code: &str) -> String {
+        if let Some(path) = &self.debug_output {
+            return path.clone();
+        }
+        let start = code.rfind('/').map_or(0, |i| i + 1);
+        let end = code[start..].rfind('.').map_or(code.len(), |i| start + i);
+        format!("{}.dbg.spv", &code[..end])
     }
 
     /// The rules for types in raw buffers when the interpreter runs the program.

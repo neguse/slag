@@ -1,0 +1,343 @@
+//! What a host can choose about the code for a target.
+
+mod common;
+
+use common::*;
+use slag::emit::text::Files;
+use slag::ir::{Denormal, Lang, Platform};
+use slag::{Code, CodeTarget, Lines, Request, Status, Target};
+
+/// Compiles a source for one language, with what `choose` changes about the target.
+fn code(source: &str, lang: Lang, choose: impl Fn(&mut CodeTarget)) -> String {
+    code_with(source, lang, |_| {}, choose)
+}
+fn code_with(
+    source: &str,
+    lang: Lang,
+    ask: impl Fn(&mut Request),
+    choose: impl Fn(&mut CodeTarget),
+) -> String {
+    let mut t = CodeTarget::new(Platform::new(lang));
+    choose(&mut t);
+    let mut r = request("a.slang");
+    r.targets = [Target::Code(t)].into_iter().collect();
+    ask(&mut r);
+    let answer = session(&[("a.slang", source)]).compile(&r);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    match &answer.outputs[0].code[0] {
+        Code::Text(t) => t.as_str().into(),
+        Code::Spirv(words) => {
+            let options = slag::emit::spirv::TextOptions::default();
+            let text = slag::emit::spirv::disassemble(words, options);
+            text.unwrap().as_str().into()
+        }
+        Code::Dxil(bytes) => {
+            let bitcode = slag::emit::dxil::container::bitcode(bytes).unwrap();
+            let module = slag::emit::dxil::read(bitcode).unwrap();
+            slag::emit::dxil::print(&module).as_str().into()
+        }
+    }
+}
+fn has(text: &str, part: &str) {
+    assert!(text.contains(part), "no '{part}' in\n{text}");
+}
+fn lacks(text: &str, part: &str) {
+    assert!(!text.contains(part), "'{part}' in\n{text}");
+}
+
+const BUFFERS: &str = "struct M { float3 c; float r; };
+cbuffer A : register(b3) { float x; M m; float2 ar[2]; }
+ConstantBuffer<M> B; ConstantBuffer<M> C; ConstantBuffer<M> Whole;
+RWStructuredBuffer<float> texture : register(u1);
+RWStructuredBuffer<M> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    texture[0] = x + m.r + ar[1].y + B.r + C.r;
+    M all[2] = { Whole, Whole };
+    o[0].r = all[uint(x)].r;
+}
+";
+
+#[test]
+fn parameters_can_keep_their_names() {
+    let keep = |t: &mut CodeTarget| t.keeps_names = true;
+    let hlsl = code(BUFFERS, Lang::Hlsl, keep);
+    has(&hlsl, "cbuffer A : register(b3)");
+    has(&hlsl, "A.x + A.m.r");
+    has(&hlsl, "RWStructuredBuffer<float> texture_0 : register(u1);");
+    // A name that the language has for something else gets a number.
+    let source = BUFFERS.replace("texture", "buffer");
+    has(&code(&source, Lang::Hlsl, keep), "<float> buffer : ");
+    has(&code(&source, Lang::Glsl, keep), "} buffer_0;");
+    has(&code(&source, Lang::Metal, keep), "device* buffer [[");
+    has(&code(BUFFERS, Lang::Hlsl, |_| {}), "cbuffer A_0 ");
+}
+
+#[test]
+fn constant_buffers_of_hlsl_can_have_their_members_without_a_struct() {
+    let spread = |t: &mut CodeTarget| t.spreads_buffers = true;
+    let hlsl = code(BUFFERS, Lang::Hlsl, spread);
+    has(&hlsl, "register(b3)\n{\n    float x_0;\n");
+    // Two buffers with the same struct cannot have the same names for its fields.
+    has(&hlsl, "x_0 + m_0.r_0 + ar_0[1L].y + r_0 + r_1;");
+    // The value of a whole buffer is made of its members.
+    has(&hlsl, "{ { c_2, r_2 }, { c_2, r_2 } }");
+    let both = |t: &mut CodeTarget| (t.spreads_buffers, t.keeps_names) = (true, true);
+    let hlsl = code(BUFFERS, Lang::Hlsl, both);
+    has(&hlsl, "register(b3)\n{\n    float x;\n");
+    has(&hlsl, "x + m.r + ar[1L].y + r + r_0;");
+}
+
+#[test]
+fn hlsl_can_leave_registers_to_its_compiler() {
+    let open = |t: &mut CodeTarget| t.layout.only_named = true;
+    let hlsl = code(BUFFERS, Lang::Hlsl, open);
+    has(&hlsl, "cbuffer A_0 : register(b3)\n");
+    has(&hlsl, "cbuffer B_0\n");
+    has(&hlsl, " : register(u1);\n");
+    has(&hlsl, "RWStructuredBuffer<M_1> o_0;\n");
+}
+
+#[test]
+fn lines_can_name_files_by_text_or_number() {
+    let line = |lang, files| {
+        code(BUFFERS, lang, |t| {
+            (t.lines, t.files) = (Lines::Lines, files);
+        })
+    };
+    has(&line(Lang::Hlsl, Files::Usual), "#line 8 \"a.slang\"\n");
+    has(&line(Lang::Hlsl, Files::Numbers), "#line 8 0\n");
+    has(&line(Lang::Glsl, Files::Usual), "#line 8 0\n");
+    let glsl = line(Lang::Glsl, Files::Names);
+    has(&glsl, "#line 8 \"a.slang\"\n");
+    has(&glsl, "GL_GOOGLE_cpp_style_line_directive : require\n");
+}
+
+#[test]
+fn images_can_have_no_format() {
+    let source =
+        "RWTexture2D<float> i; [format(\"r16f\")] RWTexture2D<float> k; RWTexture2D<uint> n;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    k[uint2(0)] = i[uint2(1)];
+    uint old;
+    InterlockedAdd(n[uint2(0)], 1, old);
+}
+";
+    has(
+        &code(source, Lang::Glsl, |_| {}),
+        "layout(r32f, binding = 0)",
+    );
+    let open = code(source, Lang::Glsl, |t| t.has_open_formats = true);
+    has(&open, "layout(binding = 0)");
+    has(&open, "GL_EXT_shader_image_load_formatted");
+    has(&open, "layout(r16f, binding = 1)");
+    // Atomic instructions need one.
+    has(&open, "layout(r32ui, binding = 2)");
+    has(&code(source, Lang::Spirv, |_| {}), "2D 2 0 0 2 Unknown");
+}
+
+const SPARE: &str = "struct C { float4 a; }; ConstantBuffer<C> spare; Texture2D<float4> image;
+uniform float loose; groupshared float shared[4];
+RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uniform float4 own) { o[0] = 1; }
+";
+
+#[test]
+fn parameters_that_nothing_uses_can_stay() {
+    let keep = |t: &mut CodeTarget| t.keeps_params = true;
+    let hlsl = code(SPARE, Lang::Hlsl, keep);
+    has(&hlsl, "cbuffer spare_0 : register(b1)");
+    has(&hlsl, "Texture2D<float4> image_0 : register(t0);");
+    has(&hlsl, "float loose_0;");
+    has(&hlsl, "float4 own_0;");
+    lacks(&hlsl, "shared");
+    lacks(&code(SPARE, Lang::Hlsl, |_| {}), "spare");
+    has(
+        &code(SPARE, Lang::Spirv, keep),
+        "OpDecorate %image Binding 2",
+    );
+    has(&code(SPARE, Lang::Glsl, keep), "uniform texture2D image_0;");
+    has(
+        &code(SPARE, Lang::Wgsl, keep),
+        "var image_0 : texture_2d<f32>;",
+    );
+    // Metal has no parameters outside of its functions.
+    has(&code(SPARE, Lang::Metal, keep), "image_0 [[texture(0)]]");
+}
+
+#[test]
+fn y_of_the_position_can_change_its_sign() {
+    let turn = |t: &mut CodeTarget| t.turns_y = true;
+    let source = "[shader(\"vertex\")] float4 main(float4 p : P) : SV_Position { return p; }";
+    let glsl = code(source, Lang::Glsl, turn);
+    has(&glsl, ".y = -p_0.y;\n");
+    has(&code(source, Lang::Spirv, turn), "OpFNegate");
+    // The other languages have the axis of Direct3D.
+    for lang in [Lang::Hlsl, Lang::Metal, Lang::Wgsl] {
+        assert_eq!(code(source, lang, turn), code(source, lang, |_| {}));
+    }
+    // The components of a vertex of a mesh are written one by one, and are read back.
+    let source = "struct V { float4 p : SV_Position; };
+[shader(\"mesh\")] [outputtopology(\"triangle\")] [numthreads(1, 1, 1)]
+void main(uint i : SV_GroupIndex, out vertices V v[3], out indices uint3 t[1])
+{
+    SetMeshOutputCounts(3, 1);
+    v[0].p = float4(1, 2, 3, 4);
+    v[1].p.y = 5;
+    v[2].p.xy = float2(6, 7);
+    v[0].p[i] = 8;
+    t[0] = uint3(0, 1, 2);
+}
+";
+    let glsl = code(source, Lang::Glsl, turn);
+    has(&glsl, "gl_Position = vec4(1.0, -2.0, 3.0, 4.0);");
+    has(&glsl, "gl_Position.y = -5.0;");
+    has(&glsl, "gl_Position.xy = vec2(6.0, -7.0);");
+    has(&glsl, "= gl_LocalInvocationIndex == 1U ? -8.0 : 8.0;");
+}
+
+#[test]
+fn w_of_the_position_can_be_that_of_direct3d() {
+    let source =
+        "[shader(\"fragment\")] float4 main(float4 p : SV_Position) : SV_Target { return p.w; }";
+    let glsl = code(source, Lang::Glsl, |t| t.inverts_w = true);
+    has(&glsl, "1.0 / gl_FragCoord.w");
+    lacks(&code(source, Lang::Glsl, |_| {}), "1.0 /");
+}
+
+#[test]
+fn denormal_numbers_have_the_mode_that_the_host_wants() {
+    let source = "RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[1] = o[0] / 10; }
+";
+    let ask = |d: Denormal| {
+        move |r: &mut Request| {
+            r.denormals.f32 = d;
+        }
+    };
+    let spirv = code_with(source, Lang::Spirv, ask(Denormal::Preserve), |_| {});
+    has(&spirv, "OpExecutionMode %main DenormPreserve 32");
+    let dxil = code_with(source, Lang::Dxil, ask(Denormal::Flush), |_| {});
+    has(&dxil, "attributes #0 = { \"fp32-denorm-mode\"=\"ftz\" }");
+    lacks(&code(source, Lang::Spirv, |_| {}), "Denorm");
+    let program = "groupshared float s;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    s = asfloat(0x00800000);
+    float small = -s / 10;
+    printf(\"%x %x %d\\n\", asuint(small), asuint(small * 4), int(small < 0));
+}
+";
+    let printed = |d: Denormal| {
+        let mut r = request_to_run("a.slang");
+        ask(d)(&mut r);
+        run(&session(&[("a.slang", program)]).compile(&r))
+    };
+    assert_eq!(printed(Denormal::Any), "800ccccd 80333334 1\n");
+    assert_eq!(printed(Denormal::Flush), "80000000 80000000 0\n");
+}
+
+#[test]
+fn spirv_can_name_the_types_of_parameters() {
+    let source = "struct S { float4 a; };
+Texture2D<float4> image : COLORS; StructuredBuffer<S> list; ConstantBuffer<S> one; Texture2D several[4];
+AppendStructuredBuffer<float> out_list; uniform float loose;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    float4 c = image.Load(int3(0)) + list[0].a + one.a + several[1].Load(int3(0));
+    out_list.Append(c.x + loose);
+}
+";
+    let spirv = code(source, Lang::Spirv, |t| t.tells_types = true);
+    for told in [
+        "%image UserTypeGOOGLE \"texture2d\"",
+        "%image UserSemantic \"COLORS\"",
+        "%list UserTypeGOOGLE \"structuredbuffer:<S>\"",
+        "%one UserTypeGOOGLE \"cbuffer:<S>\"",
+        "%several UserTypeGOOGLE \"array:<Texture2D,4>\"",
+        "%out_list_elements UserTypeGOOGLE \"appendstructuredbuffer:<float>\"",
+        "%out_list_counter UserTypeGOOGLE \"appendstructuredbuffer:<float>\"",
+        "%globalParams UserTypeGOOGLE \"cbuffer:<GlobalParams>\"",
+    ] {
+        has(&spirv, &format!("OpDecorateString {told}"));
+    }
+    has(
+        &spirv,
+        "OpDecorateId %out_list_elements CounterBuffer %out_list_counter",
+    );
+    lacks(&code(source, Lang::Spirv, |_| {}), "UserType");
+}
+
+#[test]
+fn spirv_can_have_the_source_beside_its_lines() {
+    let with_source = |t: &mut CodeTarget| (t.lines, t.has_sources) = (Lines::Lines, true);
+    let short = code(SPARE, Lang::Spirv, with_source);
+    has(&short, "OpSource Slang 1 %");
+    has(&short, "ConstantBuffer<C> spare;");
+    lacks(&short, "DebugSource");
+    // No instruction has room for more than a part of such a text. A letter is never cut.
+    let long = format!("{SPARE}//{}é", "x".repeat(65535 - SPARE.len() - 3));
+    has(
+        &code(&long, Lang::Spirv, with_source),
+        "OpSourceContinued \"é\"",
+    );
+}
+
+#[test]
+fn what_spirv_tells_about_its_source_can_be_a_second_module() {
+    let mut t = CodeTarget::new(Platform::new(Lang::Spirv));
+    (t.lines, t.separates_debug) = (Lines::Full, true);
+    let mut r = request("a.slang");
+    r.targets = [Target::Code(t)].into_iter().collect();
+    let answer = session(&[("a.slang", SPARE)]).compile(&r);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let o = &answer.outputs[0];
+    let [program, full] = [&o.code[0], &o.descriptions[0]].map(|c| match c {
+        Code::Spirv(words) => {
+            let options = slag::emit::spirv::TextOptions::default();
+            slag::emit::spirv::disassemble(words, options).unwrap()
+        }
+        _ => panic!("this is no SPIR-V"),
+    });
+    lacks(&program, "OpName");
+    lacks(&program, "a.slang");
+    lacks(&program, "DebugFunction");
+    has(&full, "DebugFunction");
+    let identity = |text: &str| {
+        let used = text.lines().find(|l| l.contains("DebugBuildIdentifier"));
+        let id = used.unwrap().split_whitespace().nth(6).unwrap();
+        let line = text
+            .lines()
+            .find(|l| l.contains("OpString") && l.trim().starts_with(&format!("{id} =")));
+        line.unwrap().split('"').nth(1).unwrap().to_string()
+    };
+    assert_eq!(identity(&program), identity(&full));
+    assert_ne!(identity(&full), "0".repeat(40));
+}
+
+#[test]
+fn names_of_the_source_can_be_hidden() {
+    let hide = |t: &mut CodeTarget| (t.hides_names, t.lines) = (true, Lines::Full);
+    let source = "struct Secret { float amount; }; ConstantBuffer<Secret> hidden;
+float helper(float x) { float local = x * 2; return local + 1; }
+[shader(\"vertex\")] float4 main(float4 place : PLACE) : SV_Position { return place * helper(hidden.amount); }
+";
+    for lang in [
+        Lang::Hlsl,
+        Lang::Glsl,
+        Lang::Metal,
+        Lang::Wgsl,
+        Lang::Spirv,
+        Lang::Dxil,
+    ] {
+        let text = code(source, lang, hide);
+        for word in ["Secret", "amount", "hidden", "helper", "local", "a.slang"] {
+            lacks(&text, word);
+        }
+        assert_eq!(text, code(source, lang, hide));
+    }
+    let hlsl = code(source, Lang::Hlsl, hide);
+    has(&hlsl, ": PLACE");
+    has(&hlsl, " main(");
+}

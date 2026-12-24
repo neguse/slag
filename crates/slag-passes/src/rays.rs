@@ -298,6 +298,8 @@ impl Places {
             coherent: false,
             memory_words: MemoryWords::default(),
             exchange: None,
+            is_kept: false,
+            called: None,
             name,
             ty,
             kind: GlobalKind::Static,

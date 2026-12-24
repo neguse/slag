@@ -106,7 +106,7 @@ impl Emitter<'_> {
     }
 
     /// Reads all functions once and notes what declarations depend on.
-    pub fn survey(&mut self, order: &[FuncId]) {
+    pub fn survey(&mut self, order: &[FuncId], entries: &[EntryId]) {
         let m = self.m;
         // Callers come after what they call, so going backwards the stages of a function are complete.
         for &f in order.iter().rev() {
@@ -128,6 +128,13 @@ impl Emitter<'_> {
             let defs = body.definitions();
             let mut hidden: Set<Hidden> = Set::new();
             let mut effect = Effect::Pure;
+            for g in self.kept_params(f, entries) {
+                self.used.insert(g);
+                if self.is_hidden(g) {
+                    let root = self.roots.get(&g);
+                    hidden.insert(root.map_or(Hidden::Global(g), |&k| Hidden::Block(k)));
+                }
+            }
             for i in all_insts(body) {
                 let inst = &body.insts[i];
                 for a in body.args(i) {
@@ -416,6 +423,9 @@ impl Emitter<'_> {
         e
     }
     fn name_of(&mut self, g: GlobalId) -> Text {
+        if let Some(name) = self.kept.get(&g) {
+            return name.clone();
+        }
         let hint = self.names.get(self.m.globals[g].name);
         self.namer.fresh(hint)
     }
@@ -681,6 +691,7 @@ impl Emitter<'_> {
             Text::new()
         } else {
             match self.binding(g, class) {
+                Some(b) if b.is_open => Text::new(),
                 Some(b) if b.set != 0 => {
                     text!(" : register({}{}, space{})", class.name(), b.index, b.set)
                 }
@@ -703,6 +714,10 @@ impl Emitter<'_> {
                 if self.names_content(g) {
                     let ty = self.content_hlsl(elem, how);
                     text!("{push}{kind}<{ty}> {name}{dims}{register};")
+                } else if self.spread.contains(&g)
+                    && let Some(members) = self.spread_members(name, elem, how)
+                {
+                    text!("{word} {name}{register}\n{{\n{members}}}")
                 } else {
                     let d = self.declare(elem, name, how);
                     text!("{word} {name}{register}\n{{\n    {d};\n}}")
@@ -857,8 +872,17 @@ impl Emitter<'_> {
             }
             Type::Texture(tex) if tex.is_storage() => {
                 let ty = self.resource_type(t, Some(g));
-                let format = self.format_glsl(&named_format(self.m, g, tex));
+                let named = named_format(self.m, g, tex);
                 let traits = self.traits.get(&g).copied().unwrap_or_default();
+                // Atomic instructions need to know the format.
+                let is_open = self.options.has_open_formats && !traits.atomic;
+                let format = match named.format == Format::UNKNOWN && is_open {
+                    true => {
+                        self.extension("GL_EXT_shader_image_load_formatted");
+                        None
+                    }
+                    false => self.format_glsl(&named),
+                };
                 let access = match (traits.reads, traits.writes) {
                     (false, true) => Access::Write,
                     (true, false) => Access::Read,
@@ -899,7 +923,7 @@ impl Emitter<'_> {
         self.namer.fresh(&text!("{kind}_{hint}"))
     }
     /// The members of a uniform block. A struct gives its fields, so that they are reached without a detour.
-    fn block_body(&mut self, elem: TypeId, how: Stored) -> Text {
+    pub fn block_body(&mut self, elem: TypeId, how: Stored) -> Text {
         if let Type::Struct(s) = self.m.ty(elem) {
             // The block has the text that the struct has. Declaring the struct gives it, and other uses may need it.
             let name = self.struct_name(s, how.abi);

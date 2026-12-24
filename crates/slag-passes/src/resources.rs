@@ -24,6 +24,7 @@ pub use self::unset::check_calls;
 use self::choice::{choices_in, number_types, renumbered, values_of};
 use self::meeting::{ChoiceId, Meetings, Point};
 use crate::asm::Foreign;
+use crate::called::marked;
 use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
 use crate::reduce;
@@ -374,6 +375,8 @@ impl Splitter<'_> {
                     ty,
                     space: Space::Handle,
                     bindings: place.bindings,
+                    // A part of a parameter has another type than the whole.
+                    called: global.called.filter(|_| leaf.path.is_empty()),
                     ..global.clone()
                 });
                 self.shrunk.globals.insert(new, (g, leaf.path.clone()));
@@ -407,6 +410,9 @@ impl Splitter<'_> {
                 span: Span::NONE,
                 note: None,
             });
+            let mut calls = data.iter().map(|(g, _)| m.globals[*g].called);
+            let called = calls.find_map(|c| c);
+            let called = called.map(|_| self.names.add(&marked(&text!("cbuffer<{ty}>"))));
             let all = data.iter().map(|(g, _)| *g).collect();
             self.shrunk.scopes.insert(s, all);
             let elem = m.types.add(Type::Struct(s));
@@ -419,6 +425,8 @@ impl Splitter<'_> {
                 coherent: false,
                 memory_words: MemoryWords::default(),
                 exchange: None,
+                is_kept: false,
+                called,
                 name: self.names.add(var),
                 ty,
                 kind: GlobalKind::Param,

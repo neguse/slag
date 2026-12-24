@@ -564,6 +564,8 @@ impl<P: Expanded> Parser<'_, P> {
             coherent: false,
             memory_words: MemoryWords::default(),
             exchange: None,
+            is_kept: false,
+            called: None,
             name: self.plain(&w),
             ty,
             kind,
@@ -592,7 +594,12 @@ impl<P: Expanded> Parser<'_, P> {
             };
             let (set, index) = (self.num()?, self.num()?);
             self.expect(')')?;
-            g.bindings.push(Binding { class, set, index });
+            g.bindings.push(Binding {
+                class,
+                set,
+                index,
+                is_open: false,
+            });
         }
         g.io = self.io()?;
         g.format = self.format()?;
@@ -604,6 +611,11 @@ impl<P: Expanded> Parser<'_, P> {
                 false if self.eat_word("out") => Mode::Out,
                 false => return self.fail("'in' or 'out'"),
             });
+        }
+        g.is_kept = self.eat_word("kept");
+        if self.eat_word("called") {
+            let text = self.string()?;
+            g.called = Some(self.names.add(&text));
         }
         if self.eat_word("entry") {
             g.entry = Some(EntryId(self.num()?));

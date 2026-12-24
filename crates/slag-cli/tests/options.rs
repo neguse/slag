@@ -1,0 +1,277 @@
+//! What the options of `slagc` do that are not about code.
+
+mod common;
+
+use common::{Done, folder, slagc};
+use slag_cli::options::{GROUPS, Use};
+use std::path::Path;
+
+const SHADER: &str = "RWStructuredBuffer<int> b;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { b[0] = 7; }
+";
+const WRONG: &str = "void f(int a) {}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    f(true, 1);
+    int a = b;
+}
+";
+
+fn words(line: &str) -> Vec<&str> {
+    line.split(' ').filter(|w| !w.is_empty()).collect()
+}
+fn run(dir: &Path, line: &str) -> Done {
+    slagc(&dir.to_path_buf(), &words(line))
+}
+
+#[test]
+fn questions_are_answered_and_the_compilation_goes_on() {
+    let dir = folder("questions", &[("a.slang", SHADER)]);
+    let version = run(&dir, "-v");
+    assert_eq!((version.code, version.out.as_str()), (0, ""));
+    assert!(version.err.starts_with("slag-") && !version.err.contains(' '));
+    let both = run(
+        &dir,
+        "a.slang -target hlsl -dump-warning-diagnostics -get-fxc-path",
+    );
+    assert_eq!(both.code, 0);
+    assert!(both.err.contains("\n41010 : missing-return\n"));
+    assert!(both.err.contains("fxc path: "));
+    assert!(both.out.contains("void main("));
+}
+
+#[test]
+fn help_has_every_option_and_can_be_about_one_group() {
+    let dir = folder("help", &[]);
+    let all = run(&dir, "-h");
+    assert_eq!((all.code, all.err.as_str()), (0, ""));
+    for o in GROUPS.iter().flat_map(|g| g.options) {
+        assert!(all.out.contains(o.names[0].trim_end_matches("...")));
+        // An option without an effect says why, so that nobody waits for one.
+        match o.usage {
+            Use::Followed => assert!(all.out.contains(o.about)),
+            Use::Idle(why) | Use::Refused(why) => assert!(all.out.contains(why)),
+        }
+    }
+    let one = run(&dir, "-h repro");
+    assert!(one.out.contains("-load-repro") && !one.out.contains("-target"));
+    let none = run(&dir, "-h nothing");
+    assert_eq!(none.code, 1);
+    assert!(none.err.contains("E00063"));
+}
+
+#[test]
+fn a_wrong_command_line_has_the_numbers_of_upstream() {
+    let dir = folder("wrong", &[("a.slang", SHADER)]);
+    for (line, number) in [
+        ("-bogus", "E00017"),
+        ("-O9", "E00062"),
+        ("-gfoo", "E00062"),
+        ("-target bogus", "E00013"),
+        ("-lang bogus", "E00019"),
+        ("-lang cuda", "S0001"),
+        ("-target cuda", "S0001"),
+        ("-std 1999", "E15207"),
+        ("-file-system bogus", "E00062"),
+        ("-line-directive-mode bogus", "E00062"),
+        ("-diagnostic-format bogus", "E00062"),
+        ("-source-embed-language hlsl", "E00051"),
+        ("-default-downstream-compiler bogus dxc", "E00019"),
+        ("-default-downstream-compiler hlsl bogus", "E00016"),
+        ("-warnings-disable bogus", "E31111"),
+        ("-notes-disable 39999", "E31111"),
+        ("-depfile a -depfile b", "E00082"),
+        (
+            "-skip-spirv-validation -validate-with-downstream-compiler",
+            "E00136",
+        ),
+        ("-dump-ast", "S0001"),
+    ] {
+        let done = run(&dir, &format!("a.slang -target hlsl {line}"));
+        assert!(done.err.contains(number), "{line}: {}", done.err);
+        let code = if number == "S0001" { 77 } else { 1 };
+        assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
+    }
+}
+
+#[test]
+fn messages_have_the_form_that_the_command_line_asks_for() {
+    let dir = folder("messages", &[("a.slang", WRONG)]);
+    let page = run(&dir, "a.slang -target hlsl");
+    assert!(page.err.contains("error[E30015]") && page.err.contains(" --> a.slang:5:13"));
+    let vs = run(
+        &dir,
+        "a.slang -target hlsl -diagnostic-color always -diagnostic-format vs",
+    );
+    assert_eq!(vs.code, 2);
+    assert!(vs.err.contains("a.slang(5,13): error E30015: "));
+    assert!(vs.err.contains("\n    5 |     int a = b;\n"));
+    assert!(!vs.err.contains('\x1b') && !vs.err.contains("error["));
+    let colored = run(&dir, "a.slang -target hlsl -diagnostic-color always");
+    assert!(colored.err.contains("\x1b[31merror\x1b[0m[E30015]"));
+    // The option counts for mistakes on the command line, too.
+    let bad = run(&dir, "-diagnostic-format vs -bogus");
+    assert!(bad.err.starts_with("error E00017: "), "{}", bad.err);
+}
+
+#[test]
+fn notes_and_warnings_can_be_turned_off_and_on() {
+    let shader = "RWStructuredBuffer<int> o;
+void f(int a) {} void f(float a, int b) {}
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { int x; o[0] = x; BAD }
+";
+    let dir = folder("notes", &[("a.slang", shader)]);
+    let err = |line: &str| run(&dir, &format!("a.slang -target hlsl {line}")).err;
+    assert!(err("-DBAD").contains("E41016"));
+    assert!(!err("-DBAD -Wno-41016").contains("E41016"));
+    assert!(err("-DBAD -Wno-41016 -W41016 -Wall").contains("E41016"));
+    assert!(
+        !err("-DBAD -Wusing-uninitialized-variable -warnings-disable 41016").contains("E41016")
+    );
+    let call = "-DBAD=f(\"x\",1,2);";
+    assert!(err(call).contains("candidate: func f(int)"));
+    let without = err(&format!("{call} -notes-disable overload-candidate"));
+    assert!(without.contains("E39999") && !without.contains("candidate"));
+}
+
+#[test]
+fn the_files_of_a_compilation_can_be_listed() {
+    let files = [
+        (
+            "a.slang",
+            "#include \"in/b c.slangh\"\n#include \"d.slangh\"\nimport m;\n",
+        ),
+        ("m.slang", "module m;\n"),
+        ("d.slangh", ""),
+    ];
+    let dir = folder("listed", &files);
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    std::fs::write(dir.join("in/b c.slangh"), "#include \"../d.slangh\"\n").unwrap();
+    let done = run(&dir, "a.slang -target hlsl -output-includes");
+    let lines: Vec<&str> = done.err.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "note: include 'a.slang'",
+            "note: include   'in/b c.slangh'",
+            "note: include     'd.slangh'",
+            "note: include   'd.slangh'",
+            "note: include 'm.slang'",
+        ]
+    );
+    let done = run(&dir, "a.slang -target spirv -o a.spv -depfile a.d");
+    assert_eq!(done.code, 0, "{}", done.err);
+    let rule = std::fs::read_to_string(dir.join("a.d")).unwrap();
+    let whole = dir.canonicalize().unwrap();
+    let whole = whole.to_str().unwrap().replace(' ', "\\ ");
+    assert_eq!(
+        rule,
+        format!(
+            "a.spv: {whole}/a.slang {whole}/in/b\\ c.slangh {whole}/d.slangh {whole}/m.slang\n"
+        )
+    );
+    // Without a file the code is printed, and so is the rule for it.
+    let done = run(&dir, "a.slang -target hlsl -depfile -");
+    assert!(done.out.contains("\n-: "));
+}
+
+#[test]
+fn code_can_be_an_array_for_a_program_in_c() {
+    let dir = folder("array", &[("a.slang", SHADER)]);
+    let done = run(
+        &dir,
+        "a.slang -target spirv -source-embed-style default -source-embed-name code -o a.spv",
+    );
+    assert_eq!(done.code, 0, "{}", done.err);
+    let text = std::fs::read_to_string(dir.join("a.spv.h")).unwrap();
+    assert!(text.starts_with("const uint32_t code[] = \n{\n    0x07230203, "));
+    let text = run(&dir, "a.slang -target metal -source-embed-style text").out;
+    assert!(text.starts_with("const char data[] = \n    \"#include <metal_stdlib>\\n\"\n"));
+}
+
+#[test]
+fn the_preprocessor_can_work_alone() {
+    let source = "#define F(a, b) a + b /* no */
+#include \"nowhere.h\"
+int   a = F(1,  2.5f); // tail
+import missing; string s = \"x\\n\"; a<<=(;
+";
+    let files = [
+        ("a.slang", source),
+        ("nowhere.h", "#if 0\nx\n#else\ny\n#endif\n"),
+        ("b.slang", "b"),
+    ];
+    let dir = folder("tokens", &files);
+    // Nobody looks at what the tokens mean, or for what they import.
+    let done = run(&dir, "a.slang b.slang -E");
+    assert_eq!((done.code, done.err.as_str()), (0, ""));
+    assert_eq!(
+        done.out,
+        "y int a = 1 + 2.5f ; import missing ; string s = \"x\\n\" ; a <<= ( ; \nb \n"
+    );
+    std::fs::write(dir.join("a.slang"), "a\n#error no\nb\n").unwrap();
+    let done = run(&dir, "a.slang -E");
+    assert_eq!((done.code, done.out.as_str()), (2, "a b \n"));
+    assert!(done.err.contains("E15900"));
+}
+
+#[test]
+fn a_module_can_be_named_and_code_printed_by_a_dash() {
+    let dir = folder("named", &[("a.slang", SHADER)]);
+    let done = run(&dir, "a.slang -module-name other -target hlsl -o -");
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.contains("void main("));
+    let done = run(&dir, "a.slang -target spirv -o nowhere/a.spv");
+    assert_eq!(done.code, 2);
+    assert!(done.err.contains("E00004"));
+}
+
+#[test]
+fn the_source_can_come_from_the_standard_input() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let dir = folder("input", &[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_slagc"))
+        .args(words("-lang slang -target hlsl -- -"))
+        .current_dir(&dir)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(WRONG.as_bytes())
+        .unwrap();
+    let done = child.wait_with_output().unwrap();
+    assert_eq!(done.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&done.stderr).contains(" --> <stdin>:5:13"));
+}
+
+/// Stands for the compilers that a computer may have.
+#[cfg(unix)]
+#[test]
+fn the_compiler_for_the_target_can_look_at_the_code() {
+    use std::os::unix::fs::PermissionsExt;
+    let script =
+        "#!/bin/sh\nfor f; do :; done\ngrep -q numthreads \"$f\" || { echo no threads; exit 1; }\n";
+    let dir = folder("judged", &[("a.slang", SHADER), ("dxc", script)]);
+    let program = dir.join("dxc");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let judged = |line: &str| {
+        let line = format!("a.slang -validate-with-downstream-compiler {line}");
+        run(&dir, &line)
+    };
+    let good = judged("-target hlsl -dxc-path .");
+    assert_eq!((good.code, good.err.as_str()), (0, ""));
+    // DXIL is binary, so the program does not find what it looks for.
+    std::fs::copy(&program, dir.join("dxv")).unwrap();
+    let bad = judged("-target dxil -dxc-path .");
+    assert_eq!(bad.code, 2);
+    assert!(bad.err.contains("S0900") && bad.err.contains("no threads"));
+    let missing = judged("-target hlsl -profile sm_5_0");
+    assert_eq!(missing.code, 2);
+    assert!(missing.err.contains("E00100") && missing.err.contains("-fxc-path"));
+}

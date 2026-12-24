@@ -318,6 +318,11 @@ impl Emitter<'_> {
     }
     /// The names of the fields of a struct, which are the same in all its declarations.
     pub fn field_name(&mut self, s: StructId, field: u32) -> Text {
+        if !self.fields.contains_key(&s)
+            && let Some(names) = self.kept_names(s)
+        {
+            self.fields.insert(s, names);
+        }
         if !self.fields.contains_key(&s) {
             let def = &self.m.structs[s];
             // The target decides what the members of its own types are called.

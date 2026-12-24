@@ -4,15 +4,17 @@ use crate::Profile;
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{dxil, spirv, text};
-use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
+use slag_ir::{Cap, Denormals, EntryId, Lang, Module, Mono, Platform, Rules, Target as Fit};
 use slag_layout::reflect::Reflection;
-use slag_passes::Calls;
+use slag_passes::{Calls, Wishes};
 
 /// What to make of the program.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Target {
     /// Nothing. The program is only checked.
     None,
+    /// The tokens of each file of the request after preprocessing, as a text. With it, nothing else is done with the program.
+    Preprocessed,
     /// The form that the interpreter runs. The rules are those for types in raw buffers: [`Rules::Std430`], or [`Rules::Scalar`].
     Interpreter(Rules),
     /// Code in the language of a platform.
@@ -24,6 +26,7 @@ impl Target {
     pub fn name(&self) -> &'static str {
         match self {
             Target::None => "none",
+            Target::Preprocessed => "preprocessed",
             Target::Interpreter(_) => "interpreter",
             Target::Code(t) => t.layout.platform.lang.name(),
         }
@@ -43,6 +46,33 @@ pub struct CodeTarget {
     /// The compiler after this one may not fuse or reorder any arithmetic, as if all variables were `precise`.
     pub is_exact: bool,
     pub lines: Lines,
+    /// How `#line` names the files.
+    pub files: text::Files,
+    /// Parameters, and the members of constant buffers, are called as in the source where the language allows it.
+    ///
+    /// Without it every name has a number behind it, so that no name is a word of any language.
+    pub keeps_names: bool,
+    /// HLSL gets the members of constant buffers without a struct around them, unless something takes the whole buffer.
+    pub spreads_buffers: bool,
+    /// GLSL gets no format for images for which the source has none, instead of the usual one for their elements. SPIR-V never gets one.
+    pub has_open_formats: bool,
+    /// The output declares the parameters of the program that nothing uses. DXIL has no place for them.
+    pub keeps_params: bool,
+    /// Vertices for Vulkan and OpenGL get the position with the other sign in `y`, so that a viewport of Direct3D fits.
+    ///
+    /// Every stage before the fragment shader does it, so only the last of them should be compiled with it.
+    pub turns_y: bool,
+    /// Fragment shaders for Vulkan and OpenGL read `w` of the position as in Direct3D, where it is not `1/w`.
+    pub inverts_w: bool,
+    /// SPIR-V names the types and the semantics that the source has for parameters, as tools for reflection want it.
+    pub tells_types: bool,
+    /// SPIR-V with [`Lines::Lines`] also has the texts of the files. With [`Lines::Full`] it always has them.
+    pub has_sources: bool,
+    /// SPIR-V tells about its source only in a second module, which is in [`Output::descriptions`].
+    pub separates_debug: bool,
+    /// The output has other names than the source, except for entry points and semantics.
+    /// The host learns from the reflection what the source calls a parameter. Nothing tells about the source then, whatever `lines` says.
+    pub hides_names: bool,
     /// How far apart the descriptors in the heaps of SPIR-V are.
     pub heap_strides: spirv::HeapStrides,
     /// How the entry points are called in the code. Without it they keep their names, if the language allows them.
@@ -63,6 +93,17 @@ impl CodeTarget {
             only_layout: false,
             is_exact: false,
             lines: Lines::None,
+            files: text::Files::Usual,
+            keeps_names: false,
+            spreads_buffers: false,
+            has_open_formats: false,
+            keeps_params: false,
+            turns_y: false,
+            inverts_w: false,
+            tells_types: false,
+            has_sources: false,
+            separates_debug: false,
+            hides_names: false,
             heap_strides: spirv::HeapStrides::default(),
             entry_name: None,
             profile: None,
@@ -124,6 +165,8 @@ pub struct Output {
     pub program: Option<Runnable>,
     /// One code for all entry points, or one for each in the order of the request.
     pub code: List<Code>,
+    /// For each code the same one with what it tells about its source, if [`CodeTarget::separates_debug`] asks for it.
+    pub descriptions: List<Code>,
     pub reflection: Option<Reflected>,
 }
 
@@ -133,6 +176,7 @@ impl Output {
             status,
             program: None,
             code: List::new(),
+            descriptions: List::new(),
             reflection: None,
         }
     }
@@ -146,17 +190,29 @@ pub(crate) fn describe(module: &mut Module<Mono>, names: &Names, diags: &mut Dia
     Reflection::new(module, layouts, names)
 }
 
+/// What there is for a target when everything went well.
+pub(crate) struct Written {
+    pub code: List<Code>,
+    pub descriptions: List<Code>,
+    pub reflection: Reflection,
+}
+
 /// Writes the program for one target. The size of what was done is that of the module, which the caller counts.
 ///
 /// Gives `None` when the diagnostics say why there is no code.
 pub(crate) fn write(
     mut module: Module<Mono>,
     target: &CodeTarget,
+    denormals: &Denormals,
     names: &mut Names,
     sources: &Sources,
     diags: &mut Diags,
-) -> Option<(List<Code>, Reflection)> {
+) -> Option<Written> {
     let before = diags.errors();
+    let told = match target.hides_names {
+        true => Lines::None,
+        false => target.lines,
+    };
     let platform = &target.layout.platform;
     slag_passes::blocks::replace(&mut module, platform.lang, diags);
     let layouts = slag_layout::assign_with(&mut module, &target.layout, names, diags);
@@ -165,21 +221,36 @@ pub(crate) fn write(
         return None;
     }
     if target.only_layout {
-        return Some((List::new(), reflection));
+        return Some(Written {
+            code: List::new(),
+            descriptions: List::new(),
+            reflection,
+        });
+    }
+    if target.tells_types && platform.lang == Lang::Spirv {
+        slag_passes::called::note_types(&mut module, names);
     }
     if target.is_exact {
         slag_passes::precise::mark_all(&mut module, platform, diags);
     }
-    let calls = match target.lines {
-        Lines::Full => Calls::All,
-        Lines::None | Lines::Lines => Calls::Needed,
+    let wishes = Wishes {
+        calls: match told {
+            Lines::Full => Calls::All,
+            Lines::None | Lines::Lines => Calls::Needed,
+        },
+        keeps_params: target.keeps_params,
+        turns_y: target.turns_y,
+        inverts_w: target.inverts_w,
     };
-    let mut module = slag_passes::legalize(module, &layouts, platform, calls, names, diags)?;
+    let mut module = slag_passes::legalize(module, &layouts, platform, &wishes, names, diags)?;
     debug_assert_eq!(slag_ir::verify(&module, names), List::new());
     for (id, e) in module.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             reflection.record_uses(id, &module, f);
         }
+    }
+    if target.hides_names {
+        slag_passes::obfuscate::hide_names(&mut module, names);
     }
     if let Some(name) = &target.entry_name {
         let name = names.add(name);
@@ -191,11 +262,12 @@ pub(crate) fn write(
         false => List::from([&all[..]]),
     };
     let mut out = List::new();
+    let mut descriptions = List::new();
     let has = |name| Cap::find(name).is_some_and(|c| target.offers().mentions(c));
     for entries in groups {
         out.push(match platform.lang {
             Lang::Spirv => {
-                let debug = match target.lines {
+                let debug = match told {
                     Lines::None => spirv::Debug::None,
                     Lines::Lines => spirv::Debug::Lines(sources),
                     Lines::Full => spirv::Debug::Full(sources),
@@ -206,22 +278,38 @@ pub(crate) fn write(
                     has_vulkan_memory: has("spvVulkanMemoryModelDeviceScopeKHR"),
                     heap_strides: target.heap_strides,
                     has_nv_hits: has("spvShaderInvocationReorderNV"),
+                    denormals: *denormals,
+                    has_sources: target.has_sources,
+                    is_separate: target.separates_debug,
                 };
-                let words = spirv::emit(&module, platform, entries, &options, names, diags)?;
+                let mut words = spirv::emit(&module, platform, entries, &options, names, diags)?;
+                if target.separates_debug {
+                    let program = spirv::separate(&mut words);
+                    descriptions.push(Code::Spirv(words));
+                    words = program;
+                }
                 Code::Spirv(words)
             }
             Lang::Dxil => {
                 // The tools for DXIL know only one form, which has everything.
-                let lines = (target.lines != Lines::None).then_some(sources);
+                let lines = (told != Lines::None).then_some(sources);
                 let library = !target.separate && (target.library || entries.len() > 1);
-                let options = dxil::Options { library, lines };
+                let options = dxil::Options {
+                    library,
+                    lines,
+                    denormals: denormals.f32,
+                };
                 let p = dxil::emit(&module, platform, entries, &options, names, diags)?;
                 Code::Dxil(p.container)
             }
             _ => {
-                let lines = (target.lines != Lines::None).then_some(sources);
+                let lines = (told != Lines::None).then_some(sources);
                 let options = text::Options {
                     lines,
+                    files: target.files,
+                    keeps_names: target.keeps_names,
+                    spreads_buffers: target.spreads_buffers,
+                    has_open_formats: target.has_open_formats,
                     has_nv_hits: has("_GL_NV_shader_invocation_reorder"),
                 };
                 Code::Text(text::emit(
@@ -230,7 +318,11 @@ pub(crate) fn write(
             }
         });
     }
-    (diags.errors() == before).then_some((out, reflection))
+    (diags.errors() == before).then_some(Written {
+        code: out,
+        descriptions,
+        reflection,
+    })
 }
 
 fn rename(module: &mut Module<Fit>, name: Name) {

@@ -310,6 +310,9 @@ impl Emitter<'_> {
         };
         let name = self.field_name(s, field);
         let how = self.field_stored(s, field, base.stored);
+        if let Some(member) = self.spread_member(base, field) {
+            return member.stored(how);
+        }
         base.member(self.lang, &name).stored(how)
     }
 

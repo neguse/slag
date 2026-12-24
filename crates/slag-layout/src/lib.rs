@@ -18,7 +18,7 @@ mod types;
 
 use rules::{Family, RuleSet};
 pub use size::Size;
-use slag_base::{Diags, List, Map, Name, Names, Span, Table, id};
+use slag_base::{Diags, List, Map, Name, Names, Set, Span, Table, id};
 use slag_ir::*;
 use types::{Builder, Key, Made};
 
@@ -206,6 +206,8 @@ pub struct Options {
     pub globals: Option<(u32, u32)>,
     /// The first descriptor set in which to look for a place for bindless descriptors.
     pub bindless_set: Option<u32>,
+    /// HLSL says where a parameter is bound only if the source does. The compiler of HLSL chooses the other places.
+    pub only_named: bool,
 }
 
 impl Options {
@@ -215,6 +217,7 @@ impl Options {
             shifts: List::new(),
             globals: None,
             bindless_set: None,
+            only_named: false,
         }
     }
     fn has_descriptors(&self) -> bool {
@@ -282,6 +285,8 @@ pub struct Layouts {
     pub named: Map<GlobalId, VarLayout>,
     /// The descriptor set that is left for bindless descriptors.
     pub bindless_set: Option<u32>,
+    /// The parameters whose places the output does not name.
+    open: Set<GlobalId>,
     cache: Map<Key, Made>,
     /// Layouts that were asked for on the way and are still missing.
     later: List<Key>,
@@ -308,6 +313,18 @@ pub fn assign_with<P: Expanded>(
 ) -> Layouts {
     let mut layouts = Layouts::new(options.clone());
     bind::assign(module, options, names, diags, &mut layouts);
+    if options.only_named {
+        let has_name = |g: &Global| {
+            let places = g.note.map(|n| &module.notes[n].places);
+            let mut places = places.into_iter().flatten();
+            places.any(|p| matches!(p.at, At::Register { .. }))
+        };
+        let all = module.globals.iter();
+        layouts.open = all
+            .filter(|(_, g)| !has_name(g))
+            .map(|(id, _)| id)
+            .collect();
+    }
     for id in module.globals.ids() {
         match &mut module.globals[id].kind {
             GlobalKind::Param => module.globals[id].bindings = layouts.binding(id, &[]),
@@ -345,6 +362,7 @@ impl Layouts {
             entries: Table::new(),
             named: Map::new(),
             bindless_set: None,
+            open: Set::new(),
             cache: Map::new(),
             later: List::new(),
         }
@@ -488,7 +506,13 @@ impl Layouts {
                 c => c,
             };
             let index = index.small().unwrap_or(u32::MAX);
-            out.push(Binding { class, set, index });
+            let is_open = self.open.contains(&global);
+            out.push(Binding {
+                class,
+                set,
+                index,
+                is_open,
+            });
             let split = self.types[inner].uses.len() == 1
                 && u.count == Size::new(2)
                 && matches!(self.types[inner].shape, Shape::Leaf);
@@ -497,6 +521,7 @@ impl Layouts {
                     class,
                     set,
                     index: index.saturating_add(1),
+                    is_open,
                 });
             }
         }
