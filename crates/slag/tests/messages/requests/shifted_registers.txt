@@ -1,0 +1,10 @@
+error[E39025]: the shifted register of 'image' meets the descriptor of 'output' at binding 3 of set 0
+ --> shifted_registers.slang:1:19
+  |
+1 | Texture2D<float4> image : register(t0);
+  |                   ^^^^^
+2 | [[vk::binding(3)]] RWStructuredBuffer<float4> output;
+  |                                               ------ 'output' is here
+  |
+help: choose a larger shift, or shift the other class of registers too
+

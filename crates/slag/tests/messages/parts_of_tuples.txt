@@ -1,0 +1,7 @@
+error[E30052]: 'Tuple<int, float>' has no element '_2'
+ --> parts_of_tuples.slang:3:17
+  |
+3 |     return pair._2;
+  |                 ^^
+  |
+

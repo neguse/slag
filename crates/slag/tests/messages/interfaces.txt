@@ -141,3 +141,4 @@ error[E30027]: 'perimeter' is not a member of 'Square'
    |       ^^^^^^^^^
    |
 
+numbers of notes: E40011

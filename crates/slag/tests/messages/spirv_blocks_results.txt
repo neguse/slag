@@ -1,0 +1,65 @@
+error[E30019]: a value of type 'uint' is needed here, but this is 'void'
+ --> spirv_blocks_results.slang:9:17
+  |
+9 |     output[0] = spirv_asm { result:$$uint = OpIAdd $x $x; %y:$$uint = OpCopyObject %result; };
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: the last instruction of a block gives its value, as in 'result:$$uint = OpCopyObject %x'
+
+error[E29101]: 'result' stands for the value of the block, which the last instruction gives
+ --> spirv_blocks_results.slang:9:29
+  |
+9 |     output[0] = spirv_asm { result:$$uint = OpIAdd $x $x; %y:$$uint = OpCopyObject %result; };
+  |                             ^^^^^^
+  |
+note: end the block with an OpCopyObject that gives 'result'
+
+error[E29117]: OpStore gives no result
+  --> spirv_blocks_results.slang:10:18
+   |
+10 |     spirv_asm { %a:$$uint = OpStore &output[0] $x; };
+   |                  ^
+   |
+help: write 'OpStore' without a name and '=' in front
+
+error[E29117]: OpNop gives no result
+  --> spirv_blocks_results.slang:11:18
+   |
+11 |     spirv_asm { %a = OpNop; };
+   |                  ^
+   |
+help: write 'OpNop' without a name and '=' in front
+
+error[E29105]: the result of OpString has no type of its own
+  --> spirv_blocks_results.slang:12:22
+   |
+12 |     spirv_asm { %a:$$uint = OpString "x"; };
+   |                      ^^^^
+   |
+help: write '... = OpString ...' without ':' and a type
+
+error[E29118]: OpNop takes no operands
+  --> spirv_blocks_results.slang:13:17
+   |
+13 |     spirv_asm { OpNop $x; };
+   |                 ^^^^^
+   |
+help: remove what follows it
+
+error[E29109]: a number has to fit into 32 bits here
+  --> spirv_blocks_results.slang:14:40
+   |
+14 |     spirv_asm { %m:$$uint = OpConstant 4294967296; };
+   |                                        ^^^^^^^^^^
+   |
+help: the largest one is 0xffffffff; make larger numbers from a value of the program with '$'
+
+error[E29108]: '|' joins only numbers and names of SPIR-V
+  --> spirv_blocks_results.slang:15:33
+   |
+15 |     spirv_asm { OpMemoryBarrier $x | $x None; };
+   |                                 ^^
+   |
+help: compute the value outside of the block, and write '$(a | b)'
+
+numbers of notes: E29102

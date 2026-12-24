@@ -1,0 +1,8 @@
+error[E58001]: 'color' and the result are both at location 0
+ --> outputs_at_one_place.slang:5:8
+  |
+5 | float4 meeting() : SV_Target0
+  |        ^^^^^^^
+  |
+help: choose another '[[vk::location(...)]]', or give one of them '[[vk::index(1)]]' to blend with both
+

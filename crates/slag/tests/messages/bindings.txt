@@ -1,0 +1,32 @@
+error[E39020]: there can be one constant buffer for the shader record, but there are 2
+ --> bindings.slang:5:44
+  |
+5 | [[vk::shader_record]] ConstantBuffer<Data> record;
+  |                                            ^^^^^^
+  |
+help: put the data of all of them into one struct
+
+error[E39021]: 'located' is not passed between stages, so it has no location
+ --> bindings.slang:7:3
+  |
+7 | [[vk::location(1)]] Texture2D located;
+  |   ^^^^^^^^^^^^^^^
+  |
+help: use '[[vk::binding(...)]]' to choose where a buffer or resource is bound
+
+warning[E39013]: the register of 'both' has no meaning for a texture with a sampler on Vulkan
+ --> bindings.slang:8:18
+  |
+8 | Sampler2D both : register(t2);
+  |                  ^^^^^^^^^^^^
+  |
+help: add '[[vk::binding(binding, set)]]'
+
+warning[E39022]: 'vk::index' has no effect without 'vk::location'
+  --> bindings.slang:11:16
+   |
+11 | float4 shade([[vk::index(1)]] float4 other : TEXCOORD) : SV_Target
+   |                ^^^^^^^^^^^^
+   |
+help: add '[[vk::location(...)]]' to say which location the index belongs to
+

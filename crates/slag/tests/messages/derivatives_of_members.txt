@@ -1,0 +1,8 @@
+warning[E31159]: 'by' has no derivative here, because the type around it is not differentiable
+ --> derivatives_of_members.slang:5:52
+  |
+5 |     [Differentiable] float times(float x) { return by * x; }
+  |                                                    ^^
+  |
+help: make the type conform to 'IDifferentiable', or write '[NoDiffThis]' in front of the function if that is intended
+

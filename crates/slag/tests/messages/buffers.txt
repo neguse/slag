@@ -65,12 +65,19 @@ error[E30050]: 'reset' changes the value it is called on, but this value cannot 
 17 |     reset();
    |     ^^^^^
    |
+note: 'Frame' is set by the host, and a shader can only read it
+ --> buffers.slang:2:9
+  |
+2 | cbuffer Frame
+  |         -----
+  |
 note: candidate: func reset() -> void
  --> buffers.slang:7:21
   |
 7 |     [mutating] void reset() { time = 0; }
   |                     -----
   |
+help: copy the value to a variable first, and call it on that
 
 error[E30015]: the name 'Light' is not declared
   --> buffers.slang:18:15
@@ -87,3 +94,4 @@ error[E30015]: the name 'tme' is not declared
    |                             ^^^
    |
 
+numbers of notes: E40011

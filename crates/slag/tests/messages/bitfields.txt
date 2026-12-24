@@ -100,3 +100,4 @@ error[E31400]: an extension cannot add a variable to each value
    |
 help: declare it in the type itself, or make it 'static'
 
+numbers of notes: E40011

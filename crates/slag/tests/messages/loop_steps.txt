@@ -1,0 +1,72 @@
+warning[E30507]: this loop starts and tests 'i', but it changes 'j'
+ --> loop_steps.slang:5:28
+  |
+5 |     for (int i = 0; i < 4; j++) printf("%d\n", i);
+  |                            ^
+  |
+help: change 'i' here
+
+warning[E30508]: this loop starts and changes 'i', but it tests 'j'
+ --> loop_steps.slang:6:23
+  |
+6 |     for (int i = 0; j < 4; i++) printf("%d\n", i);
+  |                       ^
+  |
+help: test 'i' here
+
+warning[E30511]: this step moves 'i' away from the end of the loop
+ --> loop_steps.slang:7:29
+  |
+7 |     for (int i = 0; i < 4; i--) printf("%d\n", i);
+  |                             ^^
+  |
+help: turn the step or the condition round
+
+warning[E30512]: this step leaves 'i' as it is
+ --> loop_steps.slang:8:30
+  |
+8 |     for (int i = 0; i < 4; i += 0) printf("%d\n", i);
+  |                              ^^
+  |
+help: use another number than 0
+
+warning[E30514]: this loop never runs, so it is removed
+ --> loop_steps.slang:9:5
+  |
+9 |     for (int i = 4; i < 4; i++) printf("%d\n", i);
+  |     ^^^
+  |
+help: correct the first value or the condition
+
+warning[E30514]: this loop never runs, so it is removed
+  --> loop_steps.slang:10:5
+   |
+10 |     for (int i = -1; i < 4u; i++) printf("%d\n", i);
+   |     ^^^
+   |
+help: correct the first value or the condition
+
+warning[E30527]: the comparison is made with the type 'uint', where the first value -1 becomes 4294967295
+  --> loop_steps.slang:10:24
+   |
+10 |     for (int i = -1; i < 4u; i++) printf("%d\n", i);
+   |                        ^
+   |
+help: give both sides the same type
+
+warning[E30528]: 'i' has the type 'uint8_t', which cannot hold 300
+  --> loop_steps.slang:11:27
+   |
+11 |     for (uint8_t i = 0; i < 300; i++) printf("%d\n", int(i));
+   |                           ^
+   |
+help: give the variable a larger type
+
+warning[E30519]: this loop runs at most 4 times, which is less than '[MaxIters]' says
+  --> loop_steps.slang:12:6
+   |
+12 |     [MaxIters(9)]
+   |      ^^^^^^^^
+   |
+help: write '[MaxIters(4)]', or leave the attribute out
+

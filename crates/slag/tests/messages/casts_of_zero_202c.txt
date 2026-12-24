@@ -1,0 +1,8 @@
+error[E30523]: the list has 1 values, but 'Empty' takes only 0
+ --> casts_of_zero_202c.slang:5:26
+  |
+5 | Empty nothing() { return (Empty)0; }
+  |                          ^^^^^^^^
+  |                                 - this value is left over
+  |
+

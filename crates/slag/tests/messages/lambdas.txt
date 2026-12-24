@@ -28,7 +28,9 @@ error[E30050]: 'add' changes the value it is called on, but this value cannot be
 26 |     let atomic = () => { lock.count.add(1); };
    |                          ^^^^^^^^^^
    |
+note: the lambda has its own copy of this
 note: candidate: func add(int, MemoryOrder) -> int
+help: a lambda works with copies of the variables around it, so let it return the new value
 
 error[E30111]: this gives a 'float', but an earlier 'return' of the lambda gives a 'int'
   --> lambdas.slang:29:51
@@ -135,12 +137,13 @@ error[E39999]: no '()' takes arguments of type (String)
 48 |     f("text");
    |     ^
    |
-note: candidate: func ()(int) -> int: argument 1 is 'String' instead of 'int'
+note: candidate: func ()(int) -> int
   --> lambdas.slang:46:21
    |
 46 |     let f = (int x) => x;
    |                     --
    |
+note: argument 1 is 'String' instead of 'int'
 
 error[E30015]: the name 'again' is not declared
   --> lambdas.slang:49:28
@@ -163,3 +166,4 @@ error[E30003]: 'break' is only allowed inside a loop or 'switch'
    |                                   ^^^^^^
    |
 
+numbers of notes: E30049 E40011 E40018

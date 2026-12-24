@@ -1,0 +1,158 @@
+error[E39999]: no 'kept' takes arguments of type (Plain)
+ --> many_candidates.slang:8:30
+  |
+8 | void by_interface(Plain p) { kept(p); }
+  |                              ^^^^
+  |
+note: candidate: func kept<T>(T) -> T
+ --> many_candidates.slang:6:3
+  |
+6 | T kept<T : I0>(T x) { return x; }
+  |   ----
+  |
+note: 'Plain' does not conform to 'I0', which the generic parameter asks for
+ --> many_candidates.slang:8:34
+  |
+8 | void by_interface(Plain p) { kept(p); }
+  |                                  -
+  |
+note: candidate: func kept<T>(T) -> T
+ --> many_candidates.slang:7:3
+  |
+7 | T kept<T : I1>(T x) { return x; }
+  |   ----
+  |
+note: 'Plain' does not conform to 'I1', which the generic parameter asks for
+ --> many_candidates.slang:8:34
+  |
+8 | void by_interface(Plain p) { kept(p); }
+  |                                  -
+  |
+
+error[E39999]: no 'only' takes arguments of type (Plain)
+  --> many_candidates.slang:12:25
+   |
+12 | void by_type(Plain p) { only(p); }
+   |                         ^^^^
+   |
+note: candidate: func only<T>(T) -> int
+  --> many_candidates.slang:10:5
+   |
+10 | int only<T>(T x) where T == int { return 0; }
+   |     ----
+   |
+note: 'Plain' and 'int' have to be equal
+  --> many_candidates.slang:12:29
+   |
+12 | void by_type(Plain p) { only(p); }
+   |                             -
+   |
+note: the constraint is here
+  --> many_candidates.slang:10:26
+   |
+10 | int only<T>(T x) where T == int { return 0; }
+   |                          --
+   |
+note: candidate: func only<T>(T) -> int
+  --> many_candidates.slang:11:5
+   |
+11 | int only<T>(T x) where T == float { return 0; }
+   |     ----
+   |
+note: 'Plain' and 'float' have to be equal
+  --> many_candidates.slang:12:29
+   |
+12 | void by_type(Plain p) { only(p); }
+   |                             -
+   |
+note: the constraint is here
+  --> many_candidates.slang:11:26
+   |
+11 | int only<T>(T x) where T == float { return 0; }
+   |                          --
+   |
+
+error[E39999]: no 'pick' takes arguments of type (String, int)
+  --> many_candidates.slang:26:27
+   |
+26 | void by_shape(String s) { pick(s, 1); }
+   |                           ^^^^
+   |
+note: candidate: func pick(int2, int) -> int
+  --> many_candidates.slang:14:5
+   |
+14 | int pick(int2 a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'int2'
+note: candidate: func pick(int3, int) -> int
+  --> many_candidates.slang:15:5
+   |
+15 | int pick(int3 a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'int3'
+note: candidate: func pick(int4, int) -> int
+  --> many_candidates.slang:16:5
+   |
+16 | int pick(int4 a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'int4'
+note: candidate: func pick(float2x2, int) -> int
+  --> many_candidates.slang:17:5
+   |
+17 | int pick(float2x2 a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'float2x2'
+note: candidate: func pick(float3x3, int) -> int
+  --> many_candidates.slang:18:5
+   |
+18 | int pick(float3x3 a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'float3x3'
+note: candidate: func pick(float4x4, int) -> int
+  --> many_candidates.slang:19:5
+   |
+19 | int pick(float4x4 a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'float4x4'
+note: candidate: func pick(Texture2D<float4>, int) -> int
+  --> many_candidates.slang:20:5
+   |
+20 | int pick(Texture2D a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'Texture2D<float4>'
+note: candidate: func pick(SamplerState, int) -> int
+  --> many_candidates.slang:21:5
+   |
+21 | int pick(SamplerState a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'SamplerState'
+note: candidate: func pick(Plain, int) -> int
+  --> many_candidates.slang:22:5
+   |
+22 | int pick(Plain a, int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'Plain'
+note: candidate: func pick(int[2], int) -> int
+  --> many_candidates.slang:23:5
+   |
+23 | int pick(int a[2], int b) { return 0; }
+   |     ----
+   |
+note: argument 1 is 'String' instead of 'int[2]'
+note: 2 more candidates are not shown
+  --> many_candidates.slang:26:31
+   |
+26 | void by_shape(String s) { pick(s, 1); }
+   |                               -
+   |
+
+numbers of notes: E40011 E40015 E40018 E40022 E40023

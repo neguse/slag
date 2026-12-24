@@ -1,0 +1,20 @@
+error[E39999]: too many arguments: 2 are given, and at most 1 is needed
+ --> hidden_fields_of_lists.slang:7:27
+  |
+7 | Account opened() { return { 1, 2 }; }
+  |                           ^^^^^^^^
+  |
+note: candidate: Account(int), one for each field
+ --> hidden_fields_of_lists.slang:2:15
+  |
+2 | public struct Account
+  |               -------
+  |
+note: 'balance' is internal, but 'Account' is public, so a list or a call cannot set it
+ --> hidden_fields_of_lists.slang:5:18
+  |
+5 |     internal int balance;
+  |                  -------
+  |
+
+numbers of notes: E30516 E40011

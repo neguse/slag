@@ -1,0 +1,24 @@
+error[E38207]: nothing says which type 'Whole' stands for, so shader code cannot use it
+ --> type_params_in_functions.slang:2:12
+  |
+2 | type_param Whole : IShape;
+  |            ^^^^^
+  |
+help: make the function that uses it generic, or define the type with 'typealias Whole = ...;'
+
+error[E38207]: nothing says which value 'Count' stands for, so shader code cannot use it
+ --> type_params_in_functions.slang:3:23
+  |
+3 | __generic_value_param Count : int;
+  |                       ^^^^^
+  |
+help: make the function that uses it generic, or define a constant 'static const ... Count = ...;'
+
+error[E30305]: 'type_param Local' has to stand outside of functions and types
+ --> type_params_in_functions.slang:8:16
+  |
+8 |     type_param Local : IShape;
+  |                ^^^^^
+  |
+help: move it there, or give the function or type a generic parameter
+

@@ -1,0 +1,31 @@
+error[E33078]: an extension cannot make a type conform to the 'dyn' interface 'IGet'
+ --> dyn_conformances.slang:5:11
+  |
+5 | extension Late : IGet { }
+  |           ^^^^
+  |
+help: name the interface where the type is declared
+
+error[E33082]: the generic type 'Any' cannot conform to the 'dyn' interface 'IGet'
+ --> dyn_conformances.slang:6:17
+  |
+6 | struct Any<T> : IGet { T x; int get() { return 1; } }
+  |                 ^^^^
+  |
+
+error[E33079]: 'Endless' conforms to the 'dyn' interface 'IGet', but its field 'numbers' has no size
+ --> dyn_conformances.slang:7:29
+  |
+7 | struct Endless : IGet { int numbers[]; int get() { return 1; } }
+  |                             ^^^^^^^
+  |
+help: remove the field, or declare the interface without 'dyn'
+
+error[E33081]: 'Owner' conforms to the 'dyn' interface 'IGet', but its field 'single' cannot be copied
+  --> dyn_conformances.slang:10:30
+   |
+10 | struct Owner : IGet { Single single; int get() { return 1; } }
+   |                              ^^^^^^
+   |
+help: remove the field, or declare the interface without 'dyn'
+

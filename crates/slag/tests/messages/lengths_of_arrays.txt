@@ -1,0 +1,51 @@
+error[E30025]: the length of an array cannot be negative
+ --> lengths_of_arrays.slang:2:14
+  |
+2 | int negative[less];
+  |              ^^^^
+  |
+
+error[E30034]: the length of an array is too large
+ --> lengths_of_arrays.slang:3:10
+  |
+3 | int huge[3000000000];
+  |          ^^^^^^^^^^
+  |
+help: an array has at most 2147483647 elements
+
+warning[E41024]: this comma drops the value on its left side
+ --> lengths_of_arrays.slang:4:9
+  |
+4 | int two[2, 3];
+  |         ^^^^
+  |
+help: write two statements if both sides matter
+
+error[E39999]: the value of this expression has to be known while compiling
+ --> lengths_of_arrays.slang:4:9
+  |
+4 | int two[2, 3];
+  |         ^^^^
+  |
+
+error[E30009]: 'void' has no values, so there is no array of it
+ --> lengths_of_arrays.slang:5:1
+  |
+5 | void nothing[4];
+  | ^^^^
+  |
+
+error[E30009]: 'void' has no values, so there is no variable of it
+ --> lengths_of_arrays.slang:9:5
+  |
+9 |     void empty;
+  |     ^^^^
+  |
+
+error[E30013]: a value of type 'int' cannot be indexed
+  --> lengths_of_arrays.slang:11:12
+   |
+11 |     return number[0] + numbers[1];
+   |            ^^^^^^^^^
+   |
+

@@ -1,0 +1,8 @@
+error[E41401]: this static assertion does not hold
+ --> assertions_without_texts.slang:8:18
+  |
+8 |     static_assert(sizeof(int) == 8, reason());
+  |                  ^
+  |
+help: write the reason as a text between quotes, so that this message can show it
+

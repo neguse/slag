@@ -1,0 +1,3 @@
+warning[S0600]: GLSL takes 'partitioning' only from the domain shader
+help: put the same '[partitioning("…")]' on the domain shader
+

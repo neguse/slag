@@ -1,0 +1,14 @@
+error[E30108]: 'break' cannot leave a 'defer'
+ --> ends_inside_of_defer.slang:8:25
+  |
+8 |             if (i == 2) break;
+  |                         ^^^^^^
+  |
+
+error[E30109]: 'continue' cannot leave a 'defer'
+ --> ends_inside_of_defer.slang:9:25
+  |
+9 |             if (i == 1) continue;
+  |                         ^^^^^^^^^
+  |
+

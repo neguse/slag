@@ -1,0 +1,7 @@
+warning[E38006]: 'fill' is compiled for the fragment stage, but its attribute says 'compute'
+ --> other_stage.slang:4:6
+  |
+4 | void fill() { output[0] = 1; }
+  |      ^^^^
+  |
+

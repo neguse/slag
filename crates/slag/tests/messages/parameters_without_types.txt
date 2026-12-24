@@ -1,0 +1,7 @@
+error[E30625]: a generic value parameter needs a type
+ --> parameters_without_types.slang:1:15
+  |
+1 | int first<let N>() { return N; }
+  |               ^
+  |
+

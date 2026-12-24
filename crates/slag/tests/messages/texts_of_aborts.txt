@@ -1,0 +1,8 @@
+error[E55210]: the format string passed to 'abort' must be a string literal.
+ --> texts_of_aborts.slang:2:37
+  |
+2 | void stop(NativeString text) { abort(text); }
+  |                                     ^
+  |
+help: write the text between quotes in the call
+

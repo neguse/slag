@@ -1,0 +1,43 @@
+error[E30027]: 'area' is not a member of 'T'
+  --> interfaces_to_ask_for.slang:20:18
+   |
+20 |     return shape.area() * 2.0;
+   |                  ^^^^
+   |
+note: 'IArea' has 'area', so 'where T : IArea' would allow this
+
+error[E30027]: 'make' is not a member of 'T'
+  --> interfaces_to_ask_for.slang:24:14
+   |
+24 |     return T.make();
+   |              ^^^^
+   |
+note: 'IArea' has 'make', so 'where T : IArea' would allow this
+
+error[E30027]: 'load' is not a member of 'S'
+  --> interfaces_to_ask_for.slang:28:18
+   |
+28 |     return store.load();
+   |                  ^^^^
+   |
+note: the generic interface 'IStore' has 'load', so a constraint on 'S' with the right arguments for it would allow this
+
+error[E30401]: the type 'int' cannot be used as a constraint
+  --> interfaces_to_ask_for.slang:32:15
+   |
+32 | int sized<N : int>()
+   |               ^^^
+   |
+note: write 'let' in front of the name for a parameter that is a value: 'let N : int'
+help: name an interface that the type has to conform to
+
+error[E30401]: the type 'int' cannot be used as a constraint
+  --> interfaces_to_ask_for.slang:36:21
+   |
+36 | int shaped<each D : int>()
+   |                     ^^^
+   |
+note: write 'let' in front of the name for a parameter that is a value: 'let each D : int'
+help: name an interface that the type has to conform to
+
+numbers of notes: E30032 E30033 E30499 E30509

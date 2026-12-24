@@ -1,0 +1,78 @@
+error[E30311]: 'Both' conforms to 'IDifferentiable' and to 'IDifferentiablePtrType'
+ --> derivative_marks.slang:1:8
+  |
+1 | struct Both : IDifferentiable, IDifferentiablePtrType { }
+  |        ^^^^
+  |
+help: keep the first one for a value, and the second one for something that points to values
+
+error[E38100]: 'IDifferentiablePtrType' asks for 'Differential', which 'Both' does not have
+ --> derivative_marks.slang:1:32
+  |
+1 | struct Both : IDifferentiable, IDifferentiablePtrType { }
+  |                                ^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: add 'typealias Differential = ...'
+
+error[E30313]: '[TreatAsDifferentiable]' cannot be used for a function that an interface asks for
+ --> derivative_marks.slang:5:6
+  |
+5 |     [TreatAsDifferentiable] float zero(float x);
+  |      ^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write it at the functions of the types, and '[Differentiable]' here
+
+error[E30314]: '[MaybeDifferentiable]' can only be used for a function that an interface asks for
+ --> derivative_marks.slang:7:2
+  |
+7 | [MaybeDifferentiable] float maybe(float x) { return x; }
+  |  ^^^^^^^^^^^^^^^^^^^
+  |
+help: write '[Differentiable]', or remove the attribute
+
+error[E38034]: 'v' has a derivative, so it cannot be borrowed
+ --> derivative_marks.slang:9:33
+  |
+9 | [Differentiable] float borrowed(__constref float3 v) { return v.x; }
+  |                                 ^^^^^^^^^^
+  |
+help: remove this word, or write 'no_diff' in front of the parameter
+
+error[E38036]: 'Vector' has a derivative, so a differentiable method cannot use '[constref]'
+  --> derivative_marks.slang:13:23
+   |
+13 |     [Differentiable] [constref] float length(float y) { return x * y; }
+   |                       ^^^^^^^^
+   |
+help: remove the attribute
+
+error[E38038]: 'add' cannot be differentiated, because it receives 'to' by reference
+  --> derivative_marks.slang:17:40
+   |
+17 | [Differentiable] float add(__ref float to, float x) { return to + x; }
+   |                                        ^^
+   |
+note: this asks for a derivative
+  --> derivative_marks.slang:17:2
+   |
+17 | [Differentiable] float add(__ref float to, float x) { return to + x; }
+   |  --------------
+   |
+help: remove that attribute if nobody needs the derivative, or pass the parameter by value
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> derivative_marks.slang:19:49
+   |
+19 | [Differentiable] float unused(float x) { return no_diff x; }
+   |                                                 ^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38033]: 'no_diff' has no meaning here, because this function has no derivative
+  --> derivative_marks.slang:20:31
+   |
+20 | float plain(float x) { return no_diff maybe(x); }
+   |                               ^^^^^^^^^^^^^^^^
+   |
+help: remove 'no_diff', or mark the function with '[Differentiable]'
+

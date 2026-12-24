@@ -1,0 +1,8 @@
+error[E30030]: a field cannot have the type 'Ref<int>'
+ --> fields_that_refer.slang:3:14
+  |
+3 |     Ref<int> number;
+  |              ^^^^^^
+  |
+help: only parameters and results of functions can be references
+

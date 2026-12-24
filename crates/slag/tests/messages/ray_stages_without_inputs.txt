@@ -1,0 +1,8 @@
+error[E39018]: the callable stage has no 'in' parameters
+ --> ray_stages_without_inputs.slang:3:20
+  |
+3 | void reads(in Call call) { }
+  |                    ^^^^
+  |
+help: remove the parameter, or add 'uniform' if the host sets it
+

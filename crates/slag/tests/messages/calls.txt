@@ -70,6 +70,7 @@ error[E30047]: 'change' writes a value of type 'int', but this variable has the 
 18 |     float f = 1; change(f);
    |                         ^
    |
+note: the argument would be converted from 'float' to 'int' first, and nothing could be written back through that
 note: candidate: func change(inout int) -> void
  --> calls.slang:4:6
   |
@@ -83,12 +84,19 @@ error[E30050]: 'add' changes the value it is called on, but this value cannot be
 20 |     c.add();
    |     ^
    |
+note: 'c' is declared here and cannot be changed
+  --> calls.slang:19:19
+   |
+19 |     const Counter c = { 1 };
+   |                   -
+   |
 note: candidate: func add() -> void
  --> calls.slang:5:41
   |
 5 | struct Counter { int n; [mutating] void add() { n++; } int get() { return n; } }
   |                                         ---
   |
+help: copy the value to a variable first, and call it on that
 
 error[E30100]: 'get' belongs to a value, but there is no value here
   --> calls.slang:21:5
@@ -243,3 +251,4 @@ note: 'Plain' does not conform to 'IFloat', which the generic parameter asks for
 note: candidate: func -<T>(T) -> T
 note: 'Plain' does not conform to 'IDifferentiableArithmetic', which the generic parameter asks for
 
+numbers of notes: E30063 E40011 E40022

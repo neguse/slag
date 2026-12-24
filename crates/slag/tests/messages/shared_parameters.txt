@@ -121,3 +121,4 @@ error[E30711]: 'x' refers to 'groupshared' memory, but this argument is not ther
    |
 help: pass a 'groupshared' variable or a part of one, or declare 'x' without 'groupshared'
 
+numbers of notes: E40011

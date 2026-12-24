@@ -101,3 +101,4 @@ error[E39999]: the two results have the types 'near.Spot' and 'far.Spot', which 
    |             ^^^^^^^^^^^^^^^^
    |
 
+numbers of notes: E40011

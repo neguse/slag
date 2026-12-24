@@ -1,0 +1,8 @@
+warning[E41034]: the result of this shift is a 'uint8_t' too, so it keeps only 8 bits
+ --> small_shifts.slang:3:13
+  |
+3 |     return (high << low) | low;
+  |             ^^^^^^^^^^^
+  |
+help: write 'uint(...)' around the left side to keep more bits, or a cast to 'uint8_t' around the amount
+

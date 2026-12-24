@@ -12,6 +12,7 @@ error[E30401]: the type 'int' cannot be used as a constraint
 4 | int f<T : int>(T t) { return 1; }
   |           ^^^
   |
+note: write 'let' in front of the name for a parameter that is a value: 'let T : int'
 help: name an interface that the type has to conform to
 
 error[E30401]: the type 'S' cannot be used as a constraint
@@ -69,3 +70,4 @@ note: candidate: func named<T>(T) -> int
   |     -----
   |
 
+numbers of notes: E30499 E40011

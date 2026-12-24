@@ -1,0 +1,16 @@
+error[E38039]: a derivative of this function would write 'pair' as a whole, and undo what other threads write to it
+ --> group_memory_in_derivatives.slang:7:10
+  |
+7 |     pair.x = x;
+  |          ^
+  |
+help: move this into a function that is not differentiable or has a derivative of its own
+
+error[E38039]: a derivative of this function would write 'numbers' as a whole, and undo what other threads write to it
+ --> group_memory_in_derivatives.slang:8:12
+  |
+8 |     numbers[1] = x;
+  |            ^
+  |
+help: move this into a function that is not differentiable or has a derivative of its own
+

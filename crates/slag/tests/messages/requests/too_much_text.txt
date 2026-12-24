@@ -1,0 +1,8 @@
+error[S0300]: the shader prints more text than the host allows
+ --> main.slang:5:41
+  |
+5 |     for (int i = 0; i < 100; i++) printf("%d\n", i);
+  |                                         ^
+  |
+help: print less, or raise the limit of the host
+

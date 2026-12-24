@@ -324,3 +324,4 @@ error[E31201]: 'globallycoherent' is about memory that other threads see at the 
    |
 help: remove the modifier
 
+numbers of notes: E30049

@@ -1,0 +1,8 @@
+error[E00124]: Slang 202c cannot import the module `glsl`
+ --> glsl_module_202c.slang:2:8
+  |
+2 | import glsl;
+  |        ^^^^
+  |
+help: make the file a GLSL file instead
+

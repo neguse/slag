@@ -80,6 +80,7 @@ error[E30047]: the result of '+' is 'int3', which does not fit into this 'int'
 20 |     whole += wide;
    |     ^^^^^
    |
+note: the argument would be converted from 'int' to 'int3' first, and nothing could be written back through that
 help: '.x' takes the first component
 
 warning[E30081]: this conversion from 'float3' to 'int3' may lose something
@@ -112,6 +113,7 @@ error[E30047]: the result of '+' is 'int', which does not fit into this 'Marks'
 25 |     marks += 1;
    |     ^^^^^
    |
+note: the argument would be converted from 'Marks' to 'int' first, and nothing could be written back through that
 help: 'Marks(...)' converts it
 
 error[E30047]: the left side of '|=' cannot be changed
@@ -129,3 +131,4 @@ error[E30106]: a value is needed here, but 'Meter' is a type
    |
 help: 'Meter(...)' makes a value of this type
 
+numbers of notes: E30063

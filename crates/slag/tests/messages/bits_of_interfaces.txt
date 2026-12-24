@@ -1,0 +1,8 @@
+error[E41204]: 'bit_cast' cannot make a value of an interface, because its bits do not say which type it has
+  --> bits_of_interfaces.slang:10:36
+   |
+10 |     IValue value = bit_cast<IValue>(number);
+   |                                    ^
+   |
+help: use 'createDynamicObject' with the number of the type
+

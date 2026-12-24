@@ -1,0 +1,8 @@
+error[E38058]: the struct 'Color' cannot start, because it conforms to no interface of a shader
+ --> structs_that_are_no_shaders.slang:3:8
+  |
+3 | struct Color { float4 value; }
+  |        ^^^^^
+  |
+help: name a function, or make the struct conform to an interface such as 'rt::IMissShader'
+

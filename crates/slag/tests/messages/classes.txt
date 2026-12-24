@@ -262,3 +262,4 @@ note: candidate: func ==<E>(E, E) -> bool
 note: 'Counter' does not conform to '__EnumType', which the generic parameter asks for
 note: candidate: func ==<T, A, S, L>(Ptr<T, A, S, L>, Ptr<T, A, S, L>) -> bool: nothing says what 'T' is
 
+numbers of notes: E30046 E40011 E40022

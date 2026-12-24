@@ -209,3 +209,4 @@ error[S0202]: OpStore needs a value: '$x' of the program, or '%x' of another ins
    |                 ------- this instruction needs it
    |
 
+numbers of notes: E29102

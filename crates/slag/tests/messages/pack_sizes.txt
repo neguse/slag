@@ -1,0 +1,73 @@
+error[E30416]: this pack is a parameter of a declaration further out, which has its arguments already
+ --> pack_sizes.slang:3:35
+  |
+3 |     int first<U>() where nonempty(T) { return 1; }
+  |                                   ^
+  |
+help: write the constraint there
+
+error[E30431]: this pack is a parameter of a declaration further out, which has its arguments already
+ --> pack_sizes.slang:4:35
+  |
+4 |     int second<U>() where countof(T) == 2 { return 1; }
+  |                                   ^
+  |
+help: write the constraint there
+
+error[E30415]: 'optional' has no meaning for 'nonempty'
+ --> pack_sizes.slang:6:45
+  |
+6 | int maybe<each T>() where optional nonempty(T) { return 1; }
+  |                                             ^
+  |
+help: remove 'optional'
+
+error[E30434]: 'optional' has no meaning for 'countof'
+ --> pack_sizes.slang:7:48
+  |
+7 | int maybe_two<each T>() where optional countof(T) == 2 { return 1; }
+  |                                                ^
+  |
+help: remove 'optional'
+
+error[E30430]: 'countof' in a constraint needs a generic parameter that is a pack, but this is 'T'
+ --> pack_sizes.slang:8:32
+  |
+8 | int no_pack<T>() where countof(T) == 2 { return 1; }
+  |                                ^
+  |
+
+error[E30432]: the size of a pack is an integer that is known while the program is compiled
+ --> pack_sizes.slang:9:45
+  |
+9 | int no_number<each T>() where countof(T) == 2.5 { return 1; }
+  |                                             ^^^
+  |
+
+error[E30440]: a constraint asks for a pack that is not empty
+  --> pack_sizes.slang:11:21
+   |
+11 | int none() { return not_empty(); }
+   |                     ^^^^^^^^^^^
+   |
+note: the constraint is here
+  --> pack_sizes.slang:10:51
+   |
+10 | int not_empty<each T>(expand each T values) where nonempty(T) { return 1; }
+   |                                                   --------
+   |
+note: candidate: func not_empty<T>(expand each T) -> int
+  --> pack_sizes.slang:10:5
+   |
+10 | int not_empty<each T>(expand each T values) where nonempty(T) { return 1; }
+   |     ---------
+   |
+
+error[E30414]: a constraint asks for a pack that is not empty
+  --> pack_sizes.slang:13:1
+   |
+13 | Full<> nothing;
+   | ^^^^^^
+   |
+
+numbers of notes: E40011

@@ -1,0 +1,8 @@
+error[E31302]: a field without bits has no meaning with '-bitfield-packing-rules msvc'
+ --> fields_without_bits.slang:4:16
+  |
+4 |     uint gap : 0;
+  |                ^
+  |
+help: remove the field
+

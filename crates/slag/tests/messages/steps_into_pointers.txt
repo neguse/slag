@@ -1,0 +1,8 @@
+error[E30101]: '->' needs a pointer, but this is a value of type 'Point'
+ --> steps_into_pointers.slang:2:29
+  |
+2 | int step(Point p) { return p->x; }
+  |                             ^^
+  |
+help: use '.' to select a member of a value
+

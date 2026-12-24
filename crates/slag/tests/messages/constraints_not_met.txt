@@ -134,3 +134,4 @@ error[E38029]: 'Sorted' cannot be used with these generic arguments
    |     ^^^^^^^^^^^^ 'Name' does not conform to 'IComparable'
    |
 
+numbers of notes: E40011

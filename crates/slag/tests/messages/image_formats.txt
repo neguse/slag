@@ -1,0 +1,8 @@
+warning[E31105]: Image format 'rgba16' is not explicitly supported by the WGSL backend
+ --> image_formats.slang:2:40
+  |
+2 | [format("rgba16")] RWTexture2D<float4> image;
+  |                                        ^^^^^ not every device has this format for images that a shader writes
+  |
+help: ask the device for the feature 'texture-formats-tier1', or use a format such as 'rgba8', 'rgba16f' or 'r32f'
+

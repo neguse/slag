@@ -58,3 +58,4 @@ note: candidate: func second<T, U>(T, U) -> int
   |     ------
   |
 
+numbers of notes: E40011 E40022

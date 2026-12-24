@@ -1,0 +1,10 @@
+error[E39023]: 'second' has no location, but 'first' in the same struct has one
+ --> locations_of_some_fields.slang:5:12
+  |
+4 |     [[vk::location(0)]] float4 first : SV_Target0;
+  |                                ----- 'first' has a location
+5 |     float4 second : SV_Target1;
+  |            ^^^^^^
+  |
+help: give a location to all members or to none
+

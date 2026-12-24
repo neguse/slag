@@ -1,0 +1,8 @@
+error[E38007]: nothing says for which stage 'fill' is
+ --> no_stage.slang:3:6
+  |
+3 | void fill() { output[0] = 1; }
+  |      ^^^^
+  |
+help: write an attribute such as [shader("compute")] before the function
+

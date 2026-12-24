@@ -1,0 +1,8 @@
+error[E38057]: a function that the host starts cannot take or return 'MissInput<Beyond>'
+  --> functions_with_inputs_of_shaders.slang:16:10
+   |
+16 | void sky(rt::MissInput<Beyond> input) { input.payload.value = 1; }
+   |          ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: make it the 'invoke' of a struct that conforms to the interface of the shader
+

@@ -1,0 +1,7 @@
+warning[E00119]: GLSL source always imports the module `glsl`, so this `import` can go
+ --> glsl_module.glsl:2:8
+  |
+2 | import glsl;
+  |        ^^^^
+  |
+

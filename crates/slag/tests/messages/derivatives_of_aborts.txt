@@ -1,0 +1,8 @@
+error[E55212]: a function with 'abort' has no reverse derivative
+ --> derivatives_of_aborts.slang:7:23
+  |
+7 |     if (x > 100) abort("%f is too large", x);
+  |                       ^
+  |
+help: return a value instead, or give the function a derivative of its own
+

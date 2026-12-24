@@ -112,3 +112,4 @@ error[S0001]: slag does not support a function as an element of a pack yet
    |               ^^^^
    |
 
+numbers of notes: E40011

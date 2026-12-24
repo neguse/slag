@@ -1,0 +1,28 @@
+error[E30125]: the 'dzero' that the compiler writes would leave out 'value', because its type is only differentiable as 'T'
+ --> fields_only_known_to_extensions.slang:3:7
+  |
+3 |     T value;
+  |       ^^^^^
+  |
+note: the type becomes differentiable here
+ --> fields_only_known_to_extensions.slang:5:32
+  |
+5 | extension<T : IDifferentiable> Box<T> : IDifferentiable { }
+  |                                ------
+  |
+help: write 'dzero' in the extension, or ask for a differentiable type where the struct is declared
+
+error[E30125]: the 'dadd' that the compiler writes would leave out 'value', because its type is only differentiable as 'T'
+ --> fields_only_known_to_extensions.slang:3:7
+  |
+3 |     T value;
+  |       ^^^^^
+  |
+note: the type becomes differentiable here
+ --> fields_only_known_to_extensions.slang:5:32
+  |
+5 | extension<T : IDifferentiable> Box<T> : IDifferentiable { }
+  |                                ------
+  |
+help: write 'dadd' in the extension, or ask for a differentiable type where the struct is declared
+

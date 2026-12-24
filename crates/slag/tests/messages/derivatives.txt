@@ -205,3 +205,4 @@ error[E39999]: this derivative has other parameters than (DifferentialPair<T>)
    |
 help: use the parameters of the derivative that the compiler would make
 
+numbers of notes: E40011

@@ -1,0 +1,8 @@
+error[E39011]: a constant register has no such component
+ --> packed_components.slang:4:30
+  |
+4 |     float4 tint : packoffset(c1.q);
+  |                              ^^^^
+  |
+help: write `c` and a number, and optionally a component: `packoffset(c1.y)`
+

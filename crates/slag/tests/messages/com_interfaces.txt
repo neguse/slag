@@ -1,0 +1,30 @@
+error[E31122]: a [COM] interface cannot have an associated type
+ --> com_interfaces.slang:9:20
+  |
+9 |     associatedtype Element;
+  |                    ^^^^^^^
+  |
+
+error[E31123]: '0123' is no GUID
+  --> com_interfaces.slang:12:2
+   |
+12 | [COM("0123")]
+   |  ^^^^^^^^^^^
+   |
+help: write 32 hexadecimal digits as in '01234567-89ab-cdef-0123-456789abcdef'
+
+error[E31126]: 'IDerived' inherits from the [COM] interface 'IObject', but is none itself
+  --> com_interfaces.slang:15:22
+   |
+15 | interface IDerived : IObject { int more(); }
+   |                      ^^^^^^^
+   |
+help: give 'IDerived' a [COM] attribute with a GUID of its own
+
+error[E31124]: a struct cannot conform to the [COM] interface 'IObject'
+  --> com_interfaces.slang:17:16
+   |
+17 | struct Plain : IObject
+   |                ^^^^^^^
+   |
+

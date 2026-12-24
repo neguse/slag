@@ -34,12 +34,19 @@ error[E30050]: 'add' changes the value it is called on, but this value cannot be
 13 |     fixed.add(1);
    |     ^^^^^
    |
+note: 'fixed' is declared here and cannot be changed
+ --> references.slang:8:81
+  |
+8 | int uses(Meter meter, Meter meters[2], Lock lock, in Holder holder, const Meter fixed, inout Meter kept)
+  |                                                                                 -----
+  |
 note: candidate: func add(int) -> void
  --> references.slang:2:43
   |
 2 | struct Meter { int count; [mutating] void add(int n) { count += n; } int get() { return count; } }
   |                                           ---
   |
+help: copy the value to a variable first, and call it on that
 
 error[E30067]: 'open' changes the parameter 'lock', which is only read here
   --> references.slang:14:5
@@ -137,6 +144,7 @@ error[E30047]: 'write' writes a value of type 'int', but this variable has the t
 31 |     write(other);
    |           ^^^^^
    |
+note: the argument would be converted from 'float' to 'int' first, and nothing could be written back through that
 note: candidate: func write(__ref int) -> void
  --> references.slang:7:6
   |
@@ -144,3 +152,4 @@ note: candidate: func write(__ref int) -> void
   |      -----
   |
 
+numbers of notes: E30062 E40011

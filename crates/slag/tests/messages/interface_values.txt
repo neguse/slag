@@ -238,3 +238,4 @@ error[E30015]: the name 'Missing' is not declared
    |                      ^^^^^^^
    |
 
+numbers of notes: E30021 E40011

@@ -1,0 +1,30 @@
+error[E15600]: `#pragma` needs a name
+ --> pragmas.slang:1:8
+  |
+1 | #pragma
+  |        ^
+  |
+help: slag knows `#pragma once` and `#pragma warning(...)`
+
+error[E15600]: `#pragma` needs a name
+ --> pragmas.slang:2:10
+  |
+2 | #pragma 3
+  |          ^
+  |
+help: slag knows `#pragma once` and `#pragma warning(...)`
+
+warning[E15615]: this `#pragma warning` is inside the line that a `suppress` is about
+ --> pragmas.slang:6:45
+  |
+6 | #pragma warning(suppress : 30081; disable : 30081)
+  |                                             ^^^^^ this has no effect
+  |
+note: the `suppress` is here
+ --> pragmas.slang:6:28
+  |
+6 | #pragma warning(suppress : 30081; disable : 30081)
+  |                            -----
+  |
+
+numbers of notes: E15616

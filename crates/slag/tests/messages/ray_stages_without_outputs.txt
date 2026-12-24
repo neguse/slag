@@ -1,0 +1,8 @@
+error[E39017]: the intersection stage has no 'out' parameters
+ --> ray_stages_without_outputs.slang:2:24
+  |
+2 | void writes(out float3 place : PLACE) { place = 1; }
+  |                        ^^^^^
+  |
+help: remove the parameter, or add 'uniform' if the host sets it
+

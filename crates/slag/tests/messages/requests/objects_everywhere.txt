@@ -1,0 +1,14 @@
+error[E55219]: only a CPU has memory for the objects of the class 'Counter'
+ --> objects_everywhere.slang:1:7
+  |
+1 | class Counter { int value; }
+  |       ^^^^^^^
+  |
+note: it is used here
+ --> objects_everywhere.slang:7:23
+  |
+7 |     Counter counter = new Counter();
+  |                       ---
+  |
+help: use a struct in the code for this target
+

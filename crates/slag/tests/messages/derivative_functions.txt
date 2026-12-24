@@ -1,0 +1,99 @@
+error[E31146]: 'cube' has '[ForwardDerivative]' already
+  --> derivative_functions.slang:13:2
+   |
+13 | [ForwardDerivativeOf(cube)]
+   |  ^^^^^^^^^^^^^^^^^^^
+   |
+note: 'cube' is declared here
+  --> derivative_functions.slang:11:7
+   |
+11 | float cube(float x) { return x * x * x; }
+   |       ----
+   |
+help: leave out one of the two attributes
+
+error[E31147]: the function that this derivative belongs to was not found
+  --> derivative_functions.slang:16:2
+   |
+16 | [ForwardDerivativeOf(unknown)]
+   |  ^^^^^^^^^^^^^^^^^^^
+   |
+help: name a function in this attribute
+
+error[E30015]: the name 'unknown' is not declared
+  --> derivative_functions.slang:16:22
+   |
+16 | [ForwardDerivativeOf(unknown)]
+   |                      ^^^^^^^
+   |
+
+error[E31151]: the generic parameters do not follow from the types of the parameters
+  --> derivative_functions.slang:20:2
+   |
+20 | [ForwardDerivativeOf(same)]
+   |  ^^^^^^^^^^^^^^^^^^^
+   |
+help: both functions need parameters and generic parameters that belong together
+
+error[E31154]: the derivative of 'times' has to belong to a value of the same type, and to receive it in the same way
+  --> derivative_functions.slang:27:6
+   |
+27 |     [ForwardDerivative(times_fwd)]
+   |      ^^^^^^^^^^^^^^^^^
+   |
+help: declare both without 'static', and with the same '[mutating]', '[constref]' or '[__ref]'
+
+error[E31156]: the derivative of 'fixed' cannot belong to a value
+  --> derivative_functions.slang:31:6
+   |
+31 |     [ForwardDerivative(fixed_fwd)]
+   |      ^^^^^^^^^^^^^^^^^
+   |
+help: declare the derivative as 'static'
+
+error[E31152]: a function that an interface requires cannot have a derivative of its own
+  --> derivative_functions.slang:38:6
+   |
+38 |     [ForwardDerivative(curve_fwd)]
+   |      ^^^^^^^^^^^^^^^^^
+   |
+help: give the derivative for the function of a type
+
+error[E31153]: a function that an interface requires cannot be the derivative of another one
+  --> derivative_functions.slang:45:2
+   |
+45 | [ForwardDerivative(ICurve.fixed_fwd)]
+   |  ^^^^^^^^^^^^^^^^^
+   |
+help: name a function that has a body
+
+error[E31149]: parameter 0 of the derivative is passed as '__ref', but has to be passed as 'in'
+  --> derivative_functions.slang:50:2
+   |
+50 | [ForwardDerivativeOf(smooth)]
+   |  ^^^^^^^^^^^^^^^^^^^
+   |
+help: declare it as 'in DifferentialPair<float>'
+
+error[E38044]: the derivative 'smooth_fwd' cannot receive 'x' by reference
+  --> derivative_functions.slang:51:66
+   |
+51 | DifferentialPair<float> smooth_fwd(__ref DifferentialPair<float> x) { return x; }
+   |                                                                  ^
+   |
+note: this makes the function a derivative
+  --> derivative_functions.slang:50:2
+   |
+50 | [ForwardDerivativeOf(smooth)]
+   |  -------------------
+   |
+help: pass the parameter by value, or use a global variable directly
+
+error[E31158]: 'square_plain' has fewer derivatives than the function that it stands for
+  --> derivative_functions.slang:53:2
+   |
+53 | [PrimalSubstituteOf(square)]
+   |  ^^^^^^^^^^^^^^^^^^
+   |
+help: write '[Differentiable]' in front of 'square_plain', or '[TreatAsDifferentiable]' if the derivative is zero
+

@@ -4,23 +4,29 @@
 
 mod common;
 
-use slag::ir::{Lang, Platform};
-use std::path::Path;
+use slag::ir::{BindClass, Lang, Platform, Stage};
+use slag::{EntryRequest, Message, Packing, Request};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// The folder with the programs and the pages.
+fn folder() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages")
+}
 
 fn check(name: &str) {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
-    let files = ["slang", "glsl"].map(|e| format!("{name}.{e}"));
-    let file = files.iter().find(|f| folder.join(f).exists()).unwrap();
-    let sources = common::sources(&folder.join(file));
+    let files = ["slang", "glsl", "hlsl"].map(|e| format!("{name}.{e}"));
+    let file = files.iter().find(|f| folder().join(f).exists()).unwrap();
+    let sources = common::sources(&folder().join(file));
     // Some mistakes show only when the functions are put together for an entry point.
     let text = &sources[0].1;
     let mut request = match text.contains("[shader(") {
         true if text.contains(" main(") => common::request_to_run(file),
         _ => common::request(file),
     };
+    let first = text.lines().next().unwrap();
     // Without a function `main` all entry points are compiled, for a target that has every stage or for those that the first line names.
     if text.contains("[shader(") && request.entries.is_empty() {
-        let first = text.lines().next().unwrap();
         let langs = first.strip_prefix("// targets: ").unwrap_or("spirv");
         let targets = langs.split(' ').map(|name| {
             // A shader model can follow, as in `hlsl-6.10`.
@@ -30,24 +36,54 @@ fn check(name: &str) {
             if let Some((major, minor)) = version.split_once('.') {
                 platform.version = (major.parse().unwrap(), minor.parse().unwrap());
             }
-            slag::Target::Code(slag::CodeTarget::new(platform))
+            code(platform)
         });
         request.targets = targets.collect();
     }
     request.complete = true;
-    request.experimental = [
-        "__func_extension",
-        "import slang.raytracing.",
-        "import slang.numerics",
-        "import slang.neural",
-    ]
-    .iter()
-    .any(|w| sources[0].1.contains(w));
+    request.experimental = first != "// experimental: no"
+        && [
+            "__func_extension",
+            "import slang.raytracing.",
+            "import slang.numerics",
+            "import slang.neural",
+        ]
+        .iter()
+        .any(|w| text.contains(w));
     let answer = common::session(&sources).compile(&request);
-    let pages = common::pages(&answer);
-    let expected = folder.join(format!("{name}.txt"));
+    compare(name, &shown(&answer.messages));
+}
+
+fn code(platform: Platform) -> slag::Target {
+    slag::Target::Code(slag::CodeTarget::new(platform))
+}
+
+/// All messages as people see them, and the numbers that only programs see: a note has none on the page.
+fn shown(messages: &[Message]) -> String {
+    let mut out: String = messages.iter().map(|m| format!("{}\n", m.page)).collect();
+    let notes: BTreeSet<&str> = messages
+        .iter()
+        .flat_map(|m| m.rows.lines())
+        .filter(|row| row.split('\t').nth(1) == Some("note"))
+        .filter_map(|row| row.split('\t').next())
+        .collect();
+    let own: BTreeSet<&str> = messages.iter().map(|m| m.code.as_str()).collect();
+    // A remark that upstream does not make has no number.
+    let others: Vec<&str> = notes
+        .difference(&own)
+        .copied()
+        .filter(|n| *n != "E")
+        .collect();
+    if !others.is_empty() {
+        out += &format!("numbers of notes: {}\n", others.join(" "));
+    }
+    out
+}
+
+fn compare(name: &str, pages: &str) {
+    let expected = folder().join(format!("{name}.txt"));
     if std::env::var_os("SLAG_BLESS").is_some() {
-        std::fs::write(&expected, &pages).unwrap();
+        std::fs::write(&expected, pages).unwrap();
         return;
     }
     let wanted = std::fs::read_to_string(&expected).unwrap();
@@ -69,17 +105,266 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses accessors assertions_in_loops atomics atomics_hlsl attributes bases_of_other_modules bitfields blocks blocks_of_parameters broken_floats buffers calls capabilities capabilities_of_values choices_of_vectors chosen_resources chosen_resources_threads circles circles_of_calls class_references class_stand_ins classes code_in_functions com compound_assignments constant_arguments constant_parameters constants_in_blocks constants_of_targets constraint_types constraints constraints_not_met constraints_of_packs coop_gradients coop_in_interfaces coop_matrices coop_matrices_elsewhere coop_matrices_functions coop_matrices_gradients coop_matrices_hlsl coop_matrices_hlsl_shared coop_matrices_in_bytes coop_matrices_in_memory coop_matrices_metal coop_matrices_metal_loops coop_matrices_scopes coop_matrices_sizes coop_products coop_products_order coop_vectors core_words cycles defaults_of_generics derivative_bodies derivative_links derivative_losses derivative_repetitions derivative_types derivatives dyn_rules endless entries_beside_errors enum_values errors exposed_types fewest_parameters float_conversions foreign_words from_zero functions_as_values generic_assertions generic_counts generic_parameters glsl_counters glsl_ignored glsl_images glsl_layouts glsl_memory glsl_outputs glsl_values hidden_fields hit_objects hit_vendors host_circles host_constants host_defaults imports_in_a_circle impossible_values indices instructions interface_contents interface_receivers interface_values interfaces kernels labels lambdas language_lines large_integers late_assertions late_constants late_lengths lengths_of_targets library_modules library_neural library_neural_arrays link_time linking lists literals loop_heads loops_over_lists loose_data matrix_words meanings members_of_members memory_orders mesh_indices mesh_parameters mesh_words missing_returns missing_returns_strict missing_signs modules names numbers objects own_circles pack_copies pack_ends pack_lengths pack_limits pack_shapes packs places_without_host pointers promised_members push_constants qualifiers raw_texts ray_attributes ray_parameters ray_payloads ray_programs ray_queries ray_variables ray_variables_computed ray_variables_of_stages receivers references refused_values register_words registers repeats requirements_generic resources_in_elements resources_never_set results same_variable_twice semantics shared_parameters shared_semantics shared_words sizes sizes_unknown spirv_blocks spirv_blocks_modes spirv_blocks_rays spirv_blocks_types spirv_blocks_written spirv_instruction_attributes spirv_instructions spirv_instructions_rays spirv_instructions_types statements static_resources structs_never_set tags_of_enums target_code target_code_bodies target_code_declarations target_code_derivatives target_code_refusals target_code_snippets target_code_statics target_code_statics_replaced target_code_words thread_groups types_as_values types_of_the_program types_with_one_name unchangeable_receivers uniform_results unknown_functions unreachable_code unrolled_by_words unrolled_by_words_removed unrolled_loops unset_beside_errors unset_globals unset_outputs unset_variables values values_between_stages values_of_targets volatile_removed volatile_words warnings words_against_each_other words_of_attributes words_out_of_place }
+messages! { accesses accessors alignments assertions_in_loops assertions_without_texts atomics atomics_hlsl attributes bases_in_the_wrong_place bases_of_other_modules bindings bindings_of_d3d bitfields bits_of_interfaces blocks blocks_of_parameters broken_floats broken_text buffers calls capabilities capabilities_of_values casts_of_zero casts_of_zero_202c choices_of_vectors chosen_resources chosen_resources_threads circles circles_of_calls class_references class_stand_ins classes code_in_functions coercions_that_are_missing com com_interfaces compound_assignments constant_arguments constant_parameters constants_in_blocks constants_of_targets constraint_types constraints constraints_not_met constraints_of_packs coop_gradients coop_in_interfaces coop_matrices coop_matrices_elsewhere coop_matrices_functions coop_matrices_gradients coop_matrices_hlsl coop_matrices_hlsl_shared coop_matrices_in_bytes coop_matrices_in_memory coop_matrices_metal coop_matrices_metal_loops coop_matrices_scopes coop_matrices_sizes coop_products coop_products_order coop_vectors core_words cycles defaults_of_generics derivative_bodies derivative_functions derivative_links derivative_losses derivative_marks derivative_repetitions derivative_types derivatives derivatives_elsewhere derivatives_of_aborts derivatives_of_members digits_cut_off dropped_values dyn_conformances dyn_rules elements_that_are_no_numbers endless ends_inside_of_defer entries_beside_errors enum_values errors exposed_types extensions_not_allowed extensions_of_functions fewest_parameters fields_only_known_to_extensions fields_that_refer float_conversions foreign_words from_zero functions_as_values generic_assertions generic_counts generic_parameters glsl_counters glsl_ignored glsl_images glsl_layouts glsl_memory glsl_module glsl_module_202c glsl_module_hlsl glsl_outputs glsl_values group_memory_in_derivatives hidden_fields hidden_fields_of_lists hit_objects hit_vendors host_circles host_constants host_defaults image_formats imports_in_a_circle impossible_values indices instructions interface_contents interface_receivers interface_values interfaces interfaces_to_ask_for kernels keywords_as_names labels lambdas language_lines large_integers late_assertions late_constants late_lengths lengths_of_arrays lengths_of_targets library_modules library_neural library_neural_arrays link_time linking lists literals locations_of_some_fields loop_heads loop_steps loops_over_lists loose_data many_candidates matrix_words meanings members_of_members memory_orders mesh_indices mesh_parameters mesh_words missing_returns missing_returns_strict missing_signs modules names number_names numbers objects objects_on_a_gpu operators_in_types outputs_at_one_place own_circles pack_copies pack_ends pack_lengths pack_limits pack_shapes pack_sizes packed_components packs parameters_with_defaults parameters_without_types parts_of_tuples places_without_host pointers pragmas promised_members push_constants qualifiers raw_texts ray_attributes ray_parameters ray_payloads ray_programs ray_queries ray_stages_without_inputs ray_stages_without_outputs ray_values_on_metal ray_variables ray_variables_computed ray_variables_of_stages receivers references references_that_stay refused_values register_words registers repeats requirements_generic resources_in_elements resources_never_set results same_variable_twice semantics shapes shared_parameters shared_semantics shared_words sizes sizes_unknown small_shifts spirv_blocks spirv_blocks_cut spirv_blocks_modes spirv_blocks_rays spirv_blocks_results spirv_blocks_types spirv_blocks_written spirv_instruction_attributes spirv_instructions spirv_instructions_rays spirv_instructions_types stages_and_targets_of_cases stages_of_entries statements static_resources steps_into_pointers structs_never_set tags_of_enums target_code target_code_bodies target_code_declarations target_code_derivatives target_code_refusals target_code_snippets target_code_statics target_code_statics_replaced target_code_words tessellation_of_glsl texts_of_aborts texts_that_are_not_known thread_groups type_params_in_functions types_as_values types_of_the_program types_that_are_not_given types_with_one_name unchangeable_receivers uniform_results unknown_functions unreachable_code unrolled_by_words unrolled_by_words_removed unrolled_loops unset_beside_errors unset_globals unset_outputs unset_variables values values_between_stages values_of_interfaces values_of_targets values_that_are_never_there volatile_removed volatile_words warnings words_against_each_other words_for_constants words_of_attributes words_out_of_place words_that_are_missing written_through_casts }
+
+/// Mistakes in what a request asks for, or that need one of its settings. The programs are in a folder of their own.
+#[test]
+fn requests_can_be_wrong() {
+    fn start(r: &mut Request, name: &str, stage: Option<Stage>) {
+        r.entries.push(EntryRequest {
+            module: 0,
+            name: common::text(name),
+            stage,
+            arguments: slag::base::List::new(),
+        });
+        r.targets = slag::base::List::from([code(Platform::new(Lang::Spirv))]);
+    }
+    type Change = fn(&mut Request);
+    let cases: [(&str, Change); 11] = [
+        ("unknown_argument", |r| {
+            start(r, "fill", None);
+            r.entries[0].arguments.push(common::text("Missing"));
+        }),
+        ("other_stage", |r| start(r, "fill", Some(Stage::Fragment))),
+        ("no_stage", |r| start(r, "fill", None)),
+        ("taken_set", |r| {
+            start(r, "fill", None);
+            let mut target = slag::CodeTarget::new(Platform::new(Lang::Spirv));
+            target.layout.bindless_set = Some(0);
+            r.targets = slag::base::List::from([slag::Target::Code(target)]);
+        }),
+        ("fields_without_bits", |r| r.packing = Packing::Msvc),
+        ("shifted_registers", |r| {
+            start(r, "fill", None);
+            let mut target = slag::CodeTarget::new(Platform::new(Lang::Spirv));
+            target.layout.shifts.push(slag::layout::Shift {
+                class: BindClass::ResourceRegister,
+                set: None,
+                by: 3,
+            });
+            r.targets = slag::base::List::from([slag::Target::Code(target)]);
+        }),
+        ("objects_everywhere", |r| {
+            start(r, "fill", None);
+            r.ignore_capabilities = true;
+        }),
+        ("shaders_without_a_stage", |r| start(r, "Both", None)),
+        ("shaders_of_another_stage", |r| {
+            start(r, "Sky", Some(Stage::ClosestHit));
+        }),
+        ("structs_that_are_no_shaders", |r| {
+            start(r, "Color", Some(Stage::Miss));
+        }),
+        ("functions_with_inputs_of_shaders", |r| {
+            start(r, "sky", Some(Stage::Miss));
+        }),
+    ];
+    for (name, change) in cases {
+        let file = format!("{name}.slang");
+        let source = std::fs::read_to_string(folder().join("requests").join(&file)).unwrap();
+        let mut request = common::request(&file);
+        request.complete = true;
+        request.experimental = true;
+        change(&mut request);
+        let answer = common::session(&[(file, source)]).compile(&request);
+        compare(&format!("requests/{name}"), &shown(&answer.messages));
+    }
+}
+
+/// What the interpreter says when a run needs more than the host allows.
+#[test]
+fn runs_have_limits() {
+    let source = "[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main()
+{
+    for (int i = 0; i < 100; i++) printf(\"%d\\n\", i);
+}
+";
+    let answer =
+        common::session(&[("main.slang", source)]).compile(&common::request_to_run("main.slang"));
+    let p = answer.outputs[0].program.as_ref().unwrap();
+    let program = slag::interp::Program::new(&p.module, &p.names).unwrap();
+    let options = slag::interp::Options {
+        max_text: 16,
+        ..slag::interp::Options::default()
+    };
+    let fault = slag::interp::dispatch(
+        &program,
+        slag::ir::EntryId(0),
+        [1, 1, 1],
+        &mut slag::interp::Host::new(),
+        &options,
+        &mut slag::base::Meter::unlimited(),
+    )
+    .unwrap_err();
+    compare("requests/too_much_text", &shown(&p.explain(&fault)));
+}
 
 #[test]
 fn every_file_in_the_folder_has_a_test() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/messages");
-    let mut found: Vec<String> = std::fs::read_dir(folder)
+    let mut found: Vec<String> = std::fs::read_dir(folder())
         .unwrap()
         .map(|f| f.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "slang" || e == "glsl"))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e == "slang" || e == "glsl" || e == "hlsl")
+        })
         .map(|p| p.file_stem().unwrap().to_str().unwrap().into())
         .collect();
     found.sort();
     assert_eq!(found, ALL);
+}
+
+/// Files whose numbers of five digits are something else: words of SPIR-V, capabilities, and errors of the protocol for editors.
+///
+/// The names that upstream gives to numbers also stand for those that slag never says.
+const OTHER_NUMBERS: [&str; 6] = [
+    "slag-ir/src/spirv/grammar.rs",
+    "slag-emit/src/spirv/names.rs",
+    "slag-emit/src/dxil/debug.rs",
+    "slag-ir/src/caps_table.rs",
+    "slag-lsp/src/server.rs",
+    "slag-cli/src/names.rs",
+];
+
+/// Numbers in other files that are no numbers of messages.
+const NO_MESSAGES: [&str; 5] = ["E10000", "E32768", "E65535", "E65599", "E90000"];
+
+/// S0002 says that the compiler itself is wrong, so no program is a sample of it.
+const NO_SAMPLES: [&str; 1] = ["S0002"];
+
+/// Calls behind which a number of a message stands, however small it is.
+const REPORTS: [&str; 5] = ["error", "error_at", "warning", "note_code", "upstream"];
+
+/// A number that no test shows is a message that nobody has read.
+#[test]
+fn every_number_has_a_sample() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut given = BTreeSet::new();
+    let mut shown = BTreeSet::new();
+    for one in std::fs::read_dir(crates).unwrap() {
+        let one = one.unwrap().path();
+        // The judge writes down the numbers of upstream.
+        if one.ends_with("slag-conformance") {
+            continue;
+        }
+        for file in files(&one.join("src")) {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let (code, tests) = text
+                .split_once("\n#[cfg(test)]\nmod ")
+                .unwrap_or((&text, ""));
+            if !OTHER_NUMBERS.iter().any(|other| file.ends_with(other)) {
+                given.extend(numbers_of_messages(code));
+            }
+            shown.extend(numbers_shown(tests));
+        }
+        for file in files(&one.join("tests")) {
+            shown.extend(numbers_shown(
+                &std::fs::read_to_string(&file).unwrap_or_default(),
+            ));
+        }
+    }
+    let known: BTreeSet<String> = [&NO_MESSAGES[..], &NO_SAMPLES[..]]
+        .concat()
+        .into_iter()
+        .map(String::from)
+        .collect();
+    assert!(given.len() > 500, "the search finds too little");
+    let missing: Vec<_> = given
+        .iter()
+        .filter(|n| !shown.contains(*n) && !known.contains(*n))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "no page in tests/messages shows {missing:?}"
+    );
+}
+
+fn files(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten() {
+        let path = entry.unwrap().path();
+        match path.is_dir() {
+            true => found.extend(files(&path)),
+            false => found.push(path),
+        }
+    }
+    found
+}
+
+/// The numbers that code gives to messages: all with five digits, and smaller ones where a message is made.
+fn numbers_of_messages(code: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    // The last word, and the one in front of the parenthesis that is open now.
+    let (mut last, mut call) = ("", "");
+    let mut rest = code;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("//") {
+            rest = rest.split_once('\n').map_or("", |r| r.1);
+            continue;
+        }
+        if let Some(after) = rest
+            .strip_prefix("'\"'")
+            .or_else(|| rest.strip_prefix(r"'\''"))
+        {
+            rest = after;
+            continue;
+        }
+        if let Some(raw) = rest.strip_prefix("r#\"") {
+            rest = raw.split_once("\"#").map_or("", |r| r.1);
+            continue;
+        }
+        if c == '"' {
+            let mut escaped = false;
+            let end = rest[1..].find(|c| {
+                let ends = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                ends
+            });
+            rest = end.map_or("", |end| &rest[end + 2..]);
+            continue;
+        }
+        let end = rest
+            .find(|c: char| !c.is_alphanumeric() && c != '_' && c != '.')
+            .unwrap_or(rest.len());
+        if end == 0 {
+            if c == '(' {
+                call = last;
+            }
+            if !c.is_whitespace() {
+                last = "";
+            }
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        let word = &rest[..end];
+        rest = &rest[end..];
+        let digits = word.replace('_', "");
+        if let Ok(number) = digits.parse::<u32>() {
+            if call == "own" {
+                found.push(format!("S{number:04}"));
+            } else if (10000..100000).contains(&number) || REPORTS.contains(&call) {
+                found.push(format!("E{number:05}"));
+            }
+        }
+        last = word.rsplit('.').next().unwrap();
+        if !digits.is_empty() {
+            call = "";
+        }
+    }
+    found
+}
+
+/// The numbers in a text such as `error[E30015]`.
+fn numbers_shown(text: &str) -> Vec<String> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    text.split(|c| !is_word(c))
+        .filter(|w| match w.split_at_checked(1) {
+            Some(("E", digits)) => digits.len() == 5 && digits.parse::<u32>().is_ok(),
+            Some(("S", digits)) => digits.len() == 4 && digits.parse::<u32>().is_ok(),
+            _ => false,
+        })
+        .map(String::from)
+        .collect()
 }

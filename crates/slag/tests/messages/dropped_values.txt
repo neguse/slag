@@ -1,0 +1,8 @@
+warning[E41024]: this comma drops the value on its left side
+ --> dropped_values.slang:3:12
+  |
+3 |     return a, b;
+  |            ^^^^
+  |
+help: write two statements if both sides matter
+

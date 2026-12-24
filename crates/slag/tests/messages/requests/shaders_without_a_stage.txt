@@ -1,0 +1,8 @@
+error[E38055]: 'Both' has shaders for several stages, and nothing says which one to start
+  --> shaders_without_a_stage.slang:22:8
+   |
+22 | struct Both : rt::IClosestHitShader, rt::IAnyHitShader
+   |        ^^^^
+   |
+help: name the stage in the request, for example with '-stage miss'
+

@@ -1,0 +1,8 @@
+warning[E30131]: '__func_extension' is experimental, so this one is ignored
+ --> extensions_not_allowed.slang:5:18
+  |
+5 | __func_extension fwd_diff(square)(DifferentialPair<float> x) -> DifferentialPair<float>
+  |                  ^^^^^^^^
+  |
+help: compile with '-experimental-feature'
+

@@ -1,0 +1,30 @@
+error[E30810]: the interface 'ICounts' cannot inherit from 'Number', which is no interface
+ --> bases_in_the_wrong_place.slang:3:21
+  |
+3 | interface ICounts : Number { }
+  |                     ^^^^^^
+  |
+
+error[E32000]: 'Number' is no integer type, so it cannot store an enum
+ --> bases_in_the_wrong_place.slang:4:14
+  |
+4 | enum Color : Number { Red }
+  |              ^^^^^^
+  |
+help: name the integer type that stores the enum, for example 'uint'
+
+error[E30821]: the integer type of an enum has to be the first in the list
+ --> bases_in_the_wrong_place.slang:5:21
+  |
+5 | enum Shape : IKind, int { Round }
+  |                     ^^^
+  |
+
+error[E30812]: 'T' is no integer type, so it cannot store an enum
+ --> bases_in_the_wrong_place.slang:6:32
+  |
+6 | struct Outer<T> { enum Inner : T { Red }; }
+  |                                ^
+  |
+help: name the integer type that stores the enum, for example 'uint'
+

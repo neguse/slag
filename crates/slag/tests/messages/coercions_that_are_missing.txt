@@ -1,0 +1,27 @@
+error[E38042]: 'measured' cannot be called with (Meters)
+  --> coercions_that_are_missing.slang:13:12
+   |
+13 |     return measured<Meters>(m) + joined<Meters>(m);
+   |            ^^^^^^^^^^^^^^^^ 'float' only becomes 'Meters' when the program writes the conversion
+   |
+note: candidate: func measured<T>(T) -> float
+ --> coercions_that_are_missing.slang:8:7
+  |
+8 | float measured<T>(T x) where T(float) implicit { return 1.0; }
+  |       --------
+  |
+
+error[E38043]: 'joined' cannot be called with (Meters)
+  --> coercions_that_are_missing.slang:13:34
+   |
+13 |     return measured<Meters>(m) + joined<Meters>(m);
+   |                                  ^^^^^^^^^^^^^^ 'Feet' cannot be converted to 'Meters'
+   |
+note: candidate: func joined<T>(T) -> float
+ --> coercions_that_are_missing.slang:9:7
+  |
+9 | float joined<T>(T x) where T(Feet) { return 1.0; }
+  |       ------
+  |
+
+numbers of notes: E40011

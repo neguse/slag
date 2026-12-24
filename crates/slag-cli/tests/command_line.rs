@@ -497,3 +497,31 @@ fn options_for_other_tools_change_nothing() {
         );
     }
 }
+
+#[test]
+fn options_that_say_the_same_thing_twice_are_refused() {
+    let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
+    let dir = folder("strides", &[("a.slang", source)]);
+    let done = slagc(
+        &dir,
+        &[
+            "a.slang",
+            "-target",
+            "spirv",
+            "-spirv-resource-heap-stride",
+            "8",
+            "-spirv-unified-descriptor-heap-stride",
+        ],
+    );
+    assert_eq!(done.code, 1);
+    assert!(done.err.starts_with("error[E57006]: "), "{}", done.err);
+}
+
+#[test]
+fn a_file_that_cannot_be_written_is_an_error() {
+    let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
+    let dir = folder("unwritten", &[("a.slang", source)]);
+    let done = slagc(&dir, &["a.slang", "-target", "hlsl", "-o", "none/a.hlsl"]);
+    assert_eq!(done.code, 1);
+    assert_eq!(done.err, "error[E00004]: cannot write 'none/a.hlsl'\n");
+}

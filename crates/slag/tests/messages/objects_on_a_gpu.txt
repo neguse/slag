@@ -1,0 +1,20 @@
+error[E36107]: 'counts' cannot run in the 'compute' stage for the target 'spirv'
+ --> objects_on_a_gpu.slang:6:6
+  |
+6 | void counts()
+  |      ^^^^^^
+  |
+note: 'Counter' is used here
+ --> objects_on_a_gpu.slang:8:5
+  |
+8 |     Counter counter = new Counter();
+  |     -------
+  |
+note: 'Counter' is declared here
+ --> objects_on_a_gpu.slang:2:7
+  |
+2 | class Counter { int value; }
+  |       -------
+  |
+note: 'Counter' is a class, whose objects need the memory of a CPU; a struct works on other targets
+

@@ -1,0 +1,17 @@
+error[E30700]: the 'out' parameter 'x' cannot have a default
+ --> parameters_with_defaults.slang:1:25
+  |
+1 | void result(out int x = 1) { x = 2; }
+  |                         ^
+  |
+help: remove it, because the function needs a variable to put its result into
+
+error[E30704]: the parameter 'b' needs a default, because 'a' before it has one
+ --> parameters_with_defaults.slang:2:24
+  |
+2 | int sum(int a = 1, int b, int c) { return a + b + c; }
+  |                        ^
+  |                 - a call can leave out 'a' only together with all after it
+  |
+help: give 'b' a default too, or write it before 'a'
+

@@ -1,0 +1,10 @@
+error[E30019]: a value of type 'some IShape.Unit' is needed here, but this is 'some IShape.Unit'
+  --> values_of_interfaces.slang:10:22
+   |
+10 |     return a.measure(b.unit());
+   |                      ^^^^^^^^
+   |
+note: each of them belongs to another value of an interface, and those values can have different types
+help: write a generic function with the interface as a constraint, in which both values have the same type
+
+numbers of notes: E30021

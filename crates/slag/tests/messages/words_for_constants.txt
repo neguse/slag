@@ -1,0 +1,70 @@
+error[E31209]: there is no version 12000 of the language
+ --> words_for_constants.slang:3:2
+  |
+3 | [RemovedSince(12000, "it is gone")]
+  |  ^^^^^^^^^^^^
+  |               ----- this has to be a number from -1 to 9999
+  |
+help: write the version since which the name is gone, or -1 for all versions
+
+error[E31207]: 'stale' does not exist any more: use 'fresh' now
+ --> words_for_constants.slang:8:12
+  |
+8 |     return stale();
+  |            ^^^^^
+  |
+note: 'stale' is declared here
+ --> words_for_constants.slang:2:5
+  |
+2 | int stale() { return 1; }
+  |     -----
+  |
+
+error[E31223]: modules can share constants and parameters, but 'shared' is neither: it has 'static' without 'const'
+  --> words_for_constants.slang:12:19
+   |
+12 | extern static int shared;
+   |                   ^^^^^^
+   |
+help: write 'static const' for a constant, or remove 'static' for a parameter that the host sets
+
+error[E31224]: 'from_host' is a parameter that the host sets, so it cannot have an initial value
+  --> words_for_constants.slang:13:11
+   |
+13 | const int from_host = 1;
+   |           ^^^^^^^^^
+   |
+help: write 'static const' for a constant, or remove the value
+
+error[E31225]: the constant 'empty' has no value
+  --> words_for_constants.slang:14:18
+   |
+14 | static const int empty;
+   |                  ^^^^^
+   |
+help: write one after '=', or write 'extern' if another module gives it
+
+warning[E31227]: 'constexpr' only means 'const' here
+  --> words_for_constants.slang:16:1
+   |
+16 | constexpr int seven = 7;
+   | ^^^^^^^^^
+   |
+help: write 'const'
+
+error[E31224]: 'seven' is a parameter that the host sets, so it cannot have an initial value
+  --> words_for_constants.slang:16:15
+   |
+16 | constexpr int seven = 7;
+   |               ^^^^^
+   |
+help: write 'static const' for a constant, or remove the value
+
+warning[E31228]: 'constexpr' has no effect here
+  --> words_for_constants.slang:17:1
+   |
+17 | constexpr int doubled(int x) { return x * 2; }
+   | ^^^^^^^^^
+   |
+help: remove it
+

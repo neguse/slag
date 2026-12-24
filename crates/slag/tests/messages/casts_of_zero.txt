@@ -1,0 +1,8 @@
+warning[E30087]: '(Size)0' gives every field its default here, but only sets the first field from language version 202c on
+ --> casts_of_zero.slang:3:25
+  |
+3 | Size nothing() { return (Size)0; }
+  |                         ^^^^^^^
+  |
+help: write 'Size()' for the defaults
+

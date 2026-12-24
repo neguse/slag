@@ -1,0 +1,8 @@
+error[E38203]: a vector or matrix cannot have elements of type 'float2'
+ --> elements_that_are_no_numbers.slang:8:21
+  |
+8 |     output[0] = both(float2(1, 2))[0][1];
+  |                     ^
+  |
+help: use an array, or a matrix for a vector of vectors
+

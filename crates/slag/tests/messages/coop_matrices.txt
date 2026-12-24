@@ -25,3 +25,4 @@ error[E38029]: 'CoopMat' cannot be used with these generic arguments
    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'bool' does not conform to 'ICoopElement'
    |
 
+numbers of notes: E40011 E40022

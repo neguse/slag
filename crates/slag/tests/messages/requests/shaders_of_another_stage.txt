@@ -1,0 +1,8 @@
+error[E38093]: 'Sky' is no shader for the closesthit stage
+  --> shaders_of_another_stage.slang:15:8
+   |
+15 | struct Sky : rt::IMissShader
+   |        ^^^
+   |
+help: request the stage of the interface that it conforms to
+

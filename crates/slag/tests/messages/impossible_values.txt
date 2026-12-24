@@ -165,3 +165,4 @@ error[E30019]: a value of type 'float' is needed here, but this is 'float2'
    |
 help: '.x' takes the first component
 
+numbers of notes: E30516 E40011

@@ -1,0 +1,8 @@
+error[E39000]: the parameter 'twice' is bound to two different places
+ --> bindings_of_d3d.slang:2:11
+  |
+2 | Texture2D twice : register(t0) : register(t1);
+  |           ^^^^^ bound to t0 in space 0 and to t1 in space 0
+  |
+help: keep one of them
+

@@ -1,0 +1,16 @@
+error[E38207]: nothing says which type 'Shape' stands for, so shader code cannot use it
+ --> types_that_are_not_given.slang:3:12
+  |
+3 | type_param Shape : IShape;
+  |            ^^^^^
+  |
+help: make the function that uses it generic, or define the type with 'typealias Shape = ...;'
+
+error[E38207]: nothing says which value 'Count' stands for, so shader code cannot use it
+ --> types_that_are_not_given.slang:4:23
+  |
+4 | __generic_value_param Count : int;
+  |                       ^^^^^
+  |
+help: make the function that uses it generic, or define a constant 'static const ... Count = ...;'
+

@@ -1,0 +1,43 @@
+error[E30047]: 'number' writes a value of type 'float', but this variable has the type 'int'
+ --> written_through_casts.slang:8:12
+  |
+8 |     number(i);
+  |            ^
+  |
+note: the argument would be converted from 'int' to 'float' first, and nothing could be written back through that
+note: candidate: func number(out float) -> void
+ --> written_through_casts.slang:1:6
+  |
+1 | void number(out float x) { x = 1.0; }
+  |      ------
+  |
+
+error[E30047]: 'place' writes a value of type 'float', but this variable has the type 'int'
+  --> written_through_casts.slang:10:11
+   |
+10 |     place(i);
+   |           ^
+   |
+note: the argument would be converted from 'int' to 'float' first, and nothing could be written back through that
+note: candidate: func place(__ref float) -> void
+ --> written_through_casts.slang:3:6
+  |
+3 | void place(__ref float x) { x = 1.0; }
+  |      -----
+  |
+
+error[E30047]: 'raise' writes to this argument, so it has to be a variable
+  --> written_through_casts.slang:11:13
+   |
+11 |     raise(i + 1);
+   |             ^ this is a value, and not a variable
+   |
+note: the argument would be converted from 'int' to 'uint' first, and nothing could be written back through that
+note: candidate: func raise(inout uint) -> void
+ --> written_through_casts.slang:2:6
+  |
+2 | void raise(inout uint x) { x += 1; }
+  |      -----
+  |
+
+numbers of notes: E30062 E30063 E30064 E40011

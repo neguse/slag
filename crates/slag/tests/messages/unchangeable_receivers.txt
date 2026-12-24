@@ -31,12 +31,14 @@ error[E30050]: 'reset' changes the value it is called on, but this value cannot 
 12 |     void restart() { reset(); }
    |                      ^^^^^
    |
+note: this belongs to 'this', which the function cannot change
 note: candidate: func reset() -> void
   --> unchangeable_receivers.slang:11:21
    |
 11 |     [mutating] void reset() { count = 0; }
    |                     -----
    |
+help: mark the function with [mutating] if it should change its value
 
 error[E39999]: no '==' takes arguments of type (some IShape, some IShape)
   --> unchangeable_receivers.slang:14:40
@@ -50,3 +52,4 @@ note: candidate: func ==<T>(T, T) -> bool: 'T' can only be one type, but two val
 note: candidate: func ==<E>(E, E) -> bool: 'E' can only be one type, but two values of the interface 'IShape' can have different types
 note: candidate: func ==<T, A, S, L>(Ptr<T, A, S, L>, Ptr<T, A, S, L>) -> bool: nothing says what 'T' is
 
+numbers of notes: E30049 E40011

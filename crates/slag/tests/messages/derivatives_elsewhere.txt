@@ -1,0 +1,8 @@
+error[E31162]: the users of this public function cannot see its derivative 'square_fwd'
+ --> derivatives_elsewhere.slang:3:2
+  |
+3 | [ForwardDerivative(square_fwd)]
+  |  ^^^^^^^^^^^^^^^^^
+  |
+help: write '__exported import' for the module of the derivative
+

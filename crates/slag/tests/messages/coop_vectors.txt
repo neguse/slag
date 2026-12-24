@@ -30,9 +30,12 @@ error[E39999]: no 'store' takes arguments of type (float3[4], int)
 17 |     a.store(rows, 0);
    |     ^^^^^^^
    |
-note: candidate: func store(RWByteAddressBuffer, int) -> void: argument 1 is 'float3[4]' instead of 'RWByteAddressBuffer'
-note: candidate: func store<L>(RWStructuredBuffer<float, L>, int) -> void: argument 1 is 'float3[4]' instead of 'RWStructuredBuffer<float>'
-note: candidate: func store(Ptr<float>, int) -> void: argument 1 is 'float3[4]' instead of 'Ptr<float>'
+note: candidate: func store(RWByteAddressBuffer, int) -> void
+note: argument 1 is 'float3[4]' instead of 'RWByteAddressBuffer'
+note: candidate: func store<L>(RWStructuredBuffer<float, L>, int) -> void
+note: argument 1 is 'float3[4]' instead of 'RWStructuredBuffer<float>'
+note: candidate: func store(Ptr<float>, int) -> void
+note: argument 1 is 'float3[4]' instead of 'Ptr<float>'
 note: candidate: func store<M>(__ref float[M], int) -> void: nothing says what 'M' is
 
 error[E30011]: the left side of '=' cannot be changed
@@ -48,3 +51,4 @@ note: 'a' is declared here and cannot be changed
    |         -
    |
 
+numbers of notes: E40011 E40018 E40022

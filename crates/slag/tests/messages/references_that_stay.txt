@@ -1,0 +1,18 @@
+error[E30011]: the left side of '=' cannot be changed
+ --> references_that_stay.slang:6:9
+  |
+6 |         this = other;
+  |         ^^^^
+  |
+note: 'this' always refers to the same object; only the fields of the object can be changed
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> references_that_stay.slang:14:9
+   |
+14 |         count += 1;
+   |         ^^^^^
+   |
+note: this belongs to 'this', which the function cannot change
+help: mark the function with [mutating] if it should change its value
+
+numbers of notes: E30046 E30049

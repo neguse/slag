@@ -1,0 +1,16 @@
+error[E41301]: the alignment of a load or store has to be a power of two
+ --> alignments.slang:7:40
+  |
+7 |     int2 pair = bytes.LoadAligned<int2>(0, 6);
+  |                                        ^
+  |
+help: write 1, 2, 4, 8 or another power of two
+
+error[E41301]: the alignment of a load or store has to be a power of two
+ --> alignments.slang:8:22
+  |
+8 |     bytes.Store<int2>(8, pair, 12);
+  |                      ^
+  |
+help: write 1, 2, 4, 8 or another power of two
+

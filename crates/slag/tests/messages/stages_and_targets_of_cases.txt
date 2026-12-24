@@ -1,0 +1,32 @@
+error[E29115]: 'compute' is a stage, and '__target_switch' chooses by the target
+ --> stages_and_targets_of_cases.slang:5:10
+  |
+5 |     case compute: return 1;
+  |          ^^^^^^^
+  |
+help: use '__stage_switch' for code that differs between stages
+
+error[E36109]: 'image_loadstore' cannot be a case of '__target_switch', because it does not belong to one target
+ --> stages_and_targets_of_cases.slang:6:10
+  |
+6 |     case image_loadstore: return 2;
+  |          ^^^^^^^^^^^^^^^ it stands for 'glsl' or 'spirv'
+  |
+help: write a case for each target
+
+error[E31100]: 'hlsl' is not a stage
+  --> stages_and_targets_of_cases.slang:14:10
+   |
+14 |     case hlsl: return 1;
+   |          ^^^^
+   |
+help: the cases of '__stage_switch' are stages such as 'vertex', 'fragment' or 'compute'
+
+error[E29110]: there is no target or capability 'oval'
+  --> stages_and_targets_of_cases.slang:15:10
+   |
+15 |     case oval: return 2;
+   |          ^^^^
+   |
+help: name a target such as 'spirv', 'hlsl', 'glsl', 'metal', 'wgsl' or 'cpp', or a version such as 'sm_6_0'
+
