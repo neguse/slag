@@ -198,9 +198,11 @@ impl Collector<'_> {
                 self.term(ty, span);
             }
             NodeKind::Call { func, args } => {
-                // `T(x)` converts `x`, just as `T t = x` does, so both have the place of the value.
+                // `T(x)` converts `x`, just as `T t = x` does, so both have the place of the value. `new T(x)` converts nothing.
                 let place = match (self.w.terms.get(func), t.args(args)) {
-                    (Term::Ref { sym, .. }, &[value]) if self.w.kind(sym) == Kind::Ctor => {
+                    (Term::Ref { sym, .. }, &[value])
+                        if self.w.kind(sym) == Kind::Ctor && !self.w.is_class(ty) =>
+                    {
                         t.nodes[value].span
                     }
                     _ => span,

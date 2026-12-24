@@ -60,22 +60,33 @@ impl Expansion {
     }
     /// Reports a class on a target that has no memory for objects.
     pub(crate) fn check_objects(&mut self, w: &mut World, class: Sym) {
-        if self.is_for_cpu() || !self.refused.insert(class) {
+        // Nobody can change a class that comes with slag, so its place is that of the struct that has one.
+        let is_ours = w.comes_with_compiler(class);
+        let place = if is_ours { self.holder } else { Some(class) };
+        if self.is_for_cpu() || !self.refused.insert(place.unwrap_or(class)) {
             return;
         }
-        let (name, span) = (text!("{}", w.sym_name(class)), w.syms[class].span);
-        let d = match self.is_for_host {
-            true => {
-                let what = text!("the host cannot give a shader objects of the class '{name}'");
-                Diag::error(39031, span, what).note(self.at, "it is part of a parameter here")
-            }
-            false => {
-                let what = text!("only a CPU has memory for the objects of the class '{name}'");
-                Diag::error(55219, span, what).note(self.at, "it is used here")
-            }
+        let name = text!("{}", w.sym_name(class));
+        let (code, what, used) = match self.is_for_host {
+            true => (
+                39031,
+                text!("the host cannot give a shader objects of the class '{name}'"),
+                "it is part of a parameter here",
+            ),
+            false => (
+                55219,
+                text!("only a CPU has memory for the objects of the class '{name}'"),
+                "it is used here",
+            ),
         };
-        w.diags
-            .push(d.help("use a struct in the code for this target"));
+        let d = match place {
+            Some(s) => Diag::error(code, w.syms[s].span, what).note(self.at, used),
+            None => Diag::error(code, self.at, what),
+        };
+        w.diags.push(d.help(match is_ours {
+            true => "an array with a fixed length needs no such memory",
+            false => "use a struct in the code for this target",
+        }));
     }
 }
 

@@ -1,0 +1,143 @@
+error[E36107]: 'make' cannot run in the 'compute' stage for the target 'spirv'
+  --> needs_of_types.slang:30:6
+   |
+30 | void make()
+   |      ^^^^
+   |
+note: 'Few.__init' is used here
+  --> needs_of_types.slang:32:5
+   |
+32 |     Few<int> few;
+   |     ---
+   |
+note: 'Few.__init' is declared here
+ --> needs_of_types.slang:6:5
+  |
+6 |     __init() { count = 0; }
+  |     ------
+  |
+note: this says what 'Few.__init' needs
+ --> needs_of_types.slang:2:2
+  |
+2 | [require(cuda)]
+  |  -------
+  |
+
+error[E36107]: 'call' cannot run in the 'compute' stage for the target 'spirv'
+  --> needs_of_types.slang:38:6
+   |
+38 | void call(StructuredBuffer<Few<int>> all)
+   |      ^^^^
+   |
+note: 'left' is used here
+  --> needs_of_types.slang:40:25
+   |
+40 |     results[0] = all[0].left;
+   |                         ----
+   |
+note: 'left' is declared here
+ --> needs_of_types.slang:9:18
+  |
+9 |     property int left { get { return 4 - count; } }
+  |                  ----
+  |
+note: this says what 'left' needs
+ --> needs_of_types.slang:2:2
+  |
+2 | [require(cuda)]
+  |  -------
+  |
+note: 'Few' is used here
+  --> needs_of_types.slang:38:11
+   |
+38 | void call(StructuredBuffer<Few<int>> all)
+   |           ----------------
+   |
+note: 'Few' is declared here
+ --> needs_of_types.slang:3:8
+  |
+3 | struct Few<T>
+  |        ---
+  |
+note: this says what 'Few' needs
+ --> needs_of_types.slang:2:2
+  |
+2 | [require(cuda)]
+  |  -------
+  |
+
+error[E36107]: 'callStatic' cannot run in the 'compute' stage for the target 'spirv'
+  --> needs_of_types.slang:45:6
+   |
+45 | void callStatic()
+   |      ^^^^^^^^^^
+   |
+note: 'most' is used here
+  --> needs_of_types.slang:47:27
+   |
+47 |     results[0] = Few<int>.most();
+   |                           ----
+   |
+note: 'most' is declared here
+ --> needs_of_types.slang:8:16
+  |
+8 |     static int most() { return 4; }
+  |                ----
+  |
+note: this says what 'most' needs
+ --> needs_of_types.slang:2:2
+  |
+2 | [require(cuda)]
+  |  -------
+  |
+
+error[E36107]: 'makePlain' cannot run in the 'compute' stage for the target 'spirv'
+  --> needs_of_types.slang:52:6
+   |
+52 | void makePlain()
+   |      ^^^^^^^^^
+   |
+note: 'Plain' is used here
+  --> needs_of_types.slang:54:5
+   |
+54 |     Plain plain;
+   |     -----
+   |
+note: 'Plain' is declared here
+  --> needs_of_types.slang:13:8
+   |
+13 | struct Plain
+   |        -----
+   |
+note: this says what 'Plain' needs
+  --> needs_of_types.slang:12:2
+   |
+12 | [require(cuda)]
+   |  -------
+   |
+
+error[E36107]: 'makeObject' cannot run in the 'compute' stage for the target 'spirv'
+  --> needs_of_types.slang:60:6
+   |
+60 | void makeObject()
+   |      ^^^^^^^^^^
+   |
+note: 'Thing.__init' is used here
+  --> needs_of_types.slang:62:19
+   |
+62 |     results[0] = (new Thing(3)).value;
+   |                   ---
+   |
+note: 'Thing.__init' is declared here
+  --> needs_of_types.slang:23:5
+   |
+23 |     __init(int start) { value = start; }
+   |     ------
+   |
+note: 'Thing' is a class, whose objects need the memory of a CPU; a struct works on other targets
+  --> needs_of_types.slang:20:7
+   |
+20 | class Thing
+   |       -----
+   |
+

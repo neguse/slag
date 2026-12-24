@@ -4,9 +4,9 @@
 //! What a library type is stands in its `[__magic]` attribute.
 
 use crate::Expansion;
-use slag_base::{Diag, List, Name, Text, text};
+use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::*;
-use slag_sema::{Kind, Res, World};
+use slag_sema::{Kind, Res, SymData, World};
 
 /// A struct whose fields have not been looked up yet. Its number is known, so that types can refer to each other.
 #[derive(Clone, Copy, Debug)]
@@ -15,6 +15,9 @@ pub(crate) struct OpenStruct {
     term: TermId,
     /// How many structs led to this one, each by the type of a field.
     depth: u32,
+    /// The place that led to it, and the struct of the program in which that is a field.
+    at: Span,
+    holder: Option<Sym>,
     /// Its fields are being looked up. A length among them can ask for the size of other structs, which need their fields first.
     is_busy: bool,
 }
@@ -569,6 +572,8 @@ impl Expansion {
                 id,
                 term: t,
                 depth,
+                at: self.at,
+                holder: self.holder,
                 is_busy: false,
             });
         }
@@ -582,8 +587,13 @@ impl Expansion {
             self.open_structs[i].is_busy = true;
             let around = core::mem::replace(&mut self.struct_depth, s.depth);
             let owner = self.owner.replace(s.term);
+            self.at = s.at;
+            self.holder = match w.terms.get(s.term) {
+                Term::Ref { sym, .. } if !w.comes_with_compiler(sym) => Some(sym),
+                _ => s.holder,
+            };
             let fields = self.fields_of(w, s.term);
-            (self.struct_depth, self.owner) = (around, owner);
+            (self.struct_depth, self.owner, self.holder) = (around, owner, None);
             // A length among the fields can finish structs that stand before this one, so it has to be found again.
             let Some(i) = self.open_structs.iter().rposition(|o| o.id == s.id) else {
                 continue;
@@ -676,12 +686,16 @@ impl Expansion {
                 ..Field::new(name, ty)
             });
         }
+        let is_ours = w.comes_with_compiler(sym);
         for f in w.fields_of(sym)? {
             let written = w.type_of(f)?;
             let ty = w.fill(written, args)?;
-            let name = w.syms[f].name;
-            self.at = w.syms[f].span;
-            let loc = self.at.start;
+            let SymData { name, span, .. } = w.syms[f];
+            // Nobody can change a struct that comes with slag, so its mistakes belong to what led to it.
+            if !is_ours {
+                self.at = span;
+            }
+            let loc = span.start;
             let note = self.note_of(w, f, ty)?;
             let (coherent, memory_words) = crate::entry::memory_of_member(w, f);
             let native = match w.speaks_of_targets(f) {

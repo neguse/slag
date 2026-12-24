@@ -968,6 +968,32 @@ impl Expansion {
         self.complete(w, f)?;
         Ok(true)
     }
+    /// Reports a function of the library that has no code here: only other targets have any, or its meaning is still missing.
+    fn report_without_code(&mut self, w: &mut World, s: Sym, func: TermId) -> Res<()> {
+        if let Some(class) = w.owner(s).filter(|&o| w.kind(o) == Kind::Class)
+            && !self.is_for_cpu()
+        {
+            // Without the class, nothing is left to say about its members.
+            self.check_objects(w, class);
+            return Ok(());
+        }
+        let name = match w.kind(s) {
+            // 'get' or '$init' alone would not say of what.
+            k if k.is_accessor() || k == Kind::Ctor => w.title(s),
+            _ => w.show(func),
+        };
+        let has = self.program.target.has.clone();
+        self.uses_target = true;
+        if !has.excludes(&w.declared_need(s)?) {
+            self.unsupported(w, text!("the function '{name}', which has no body"));
+            return Ok(());
+        }
+        let target = has.only_target().map_or("target", Cap::public_name);
+        let what = text!("'{name}' has no code for '{target}'");
+        let d = w.note_needs(Diag::error(41011, self.at, what), s);
+        w.diags.push(d);
+        Ok(())
+    }
     /// Reports a function that can end without a value, where the target has no way to write that.
     fn report_no_return(&mut self, w: &mut World, s: Sym) {
         let Some(target) = self.program.target.has.only_target().map(Cap::public_name) else {
@@ -1008,14 +1034,8 @@ impl Expansion {
             // A function without a body has no meaning here. Errors in a body have been reported.
             let has_none = w.decl(sym).body.is_none() || w.is_unwritten(sym);
             if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
-                // The library has functions whose meaning is still missing here.
                 if !self.derivatives(w).report_bodiless(sym)? {
-                    let name = match w.kind(sym).is_accessor() {
-                        // 'get' alone would not say of what.
-                        true => w.title(sym),
-                        false => w.show(i.func),
-                    };
-                    self.unsupported(w, text!("the function '{name}', which has no body"));
+                    self.report_without_code(w, sym, i.func)?;
                 }
             } else if w.original(sym, args)?.is_some()
                 && !self.diff.has_failed

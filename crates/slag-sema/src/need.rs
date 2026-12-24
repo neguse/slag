@@ -273,7 +273,7 @@ impl World {
         names.fold(Need::default(), |all, c| all.and(&c.need()))
     }
     /// What the attributes say, together with those of everything around the declaration.
-    pub(crate) fn declared_need(&mut self, s: Sym) -> Res<Need> {
+    pub fn declared_need(&mut self, s: Sym) -> Res<Need> {
         let mut out = Need::default();
         let mut at = s;
         while !at.is_none() {
@@ -569,7 +569,7 @@ impl World {
             .help(text!(
                 "add the targets of '{name}' to the '[require]', or take it out"
             ));
-            let mut d = self.note_decl(d, t);
+            let mut d = self.note_needs(d, t);
             if self.kind(s) == Kind::Subscript {
                 // Upstream names the parenthesis behind the word.
                 let word = self.sources.first_word(self.syms[s].span);
@@ -632,7 +632,7 @@ impl World {
             }
         };
         for d in found {
-            let d = self.note_decl(d, above);
+            let d = self.note_needs(d, above);
             self.diags.push(d);
         }
         Ok(())
@@ -684,7 +684,7 @@ impl World {
             }
         };
         for d in found {
-            let d = self.note_decl(d, asked);
+            let d = self.note_needs(d, asked);
             self.diags.push(d);
         }
         Ok(())
@@ -826,7 +826,7 @@ impl World {
                 }
                 What::Decl(s) => {
                     let d = d.note(u.span, text!("'{}' is used here", self.title(s)));
-                    self.note_decl(d, s)
+                    self.note_needs(d, s)
                 }
                 What::Word(w, _) => d.note(u.span, text!("'{w}' is used here")),
                 _ => d,
@@ -948,9 +948,14 @@ impl World {
         }
     }
     /// Points at a declaration and at what it says about its needs.
-    fn note_decl(&mut self, d: Diag, s: Sym) -> Diag {
+    pub fn note_needs(&mut self, d: Diag, s: Sym) -> Diag {
         let name = self.title(s);
         let (says, first) = self.requires_as_written(s);
+        let class = match self.kind(s) {
+            Kind::Class => Some(s),
+            _ => self.owner(s).filter(|&o| self.kind(o) == Kind::Class),
+        };
+        let class = class.map(|c| (self.syms[c].span, text!("{}", self.sym_name(c))));
         // What comes with slag has no place that a user could change.
         if self.comes_with_compiler(s) {
             let from = match self.has(s, flag::LIBRARY) {
@@ -960,15 +965,23 @@ impl World {
                     text!("the module '{}'", self.name(module))
                 }
             };
-            return d.note(Span::NONE, text!("'{name}' of {from} has {says}"));
+            let what = match class {
+                Some((_, class)) => {
+                    text!(
+                        "'{name}' of {from} needs the memory of a CPU, because '{class}' is a class"
+                    )
+                }
+                None => text!("'{name}' of {from} has {says}"),
+            };
+            return d.note(Span::NONE, what);
         }
         let d = d.note(self.syms[s].span, text!("'{name}' is declared here"));
-        let d = match self.kind(s) {
-            Kind::Class => d.note(
-                self.syms[s].span,
-                text!("'{name}' is a class, whose objects need the memory of a CPU; a struct works on other targets"),
+        let d = match class {
+            Some((at, class)) => d.note(
+                at,
+                text!("'{class}' is a class, whose objects need the memory of a CPU; a struct works on other targets"),
             ),
-            _ => d,
+            None => d,
         };
         match first {
             Some(at) => d.note(at, text!("this says what '{name}' needs")),
@@ -1061,7 +1074,7 @@ impl World {
         )
         .here(text!("the rest is only for {sum}"));
         if let What::Decl(s) = u.what {
-            d = self.note_decl(d, s);
+            d = self.note_needs(d, s);
         }
         self.diags
             .push(d.help("move code for different targets into the cases of a '__target_switch'"));
@@ -1082,7 +1095,7 @@ impl World {
         .help(text!(
             "remove the case, or add '[require({cap})]' to '{name}'"
         ));
-        let d = self.note_decl(d, f);
+        let d = self.note_needs(d, f);
         self.diags.push(d);
     }
     fn report_wrong_case(&mut self, f: Sym, body: Loc, label: Span, case: &Need, need: &Need) {
@@ -1095,7 +1108,7 @@ impl World {
         )
         .label(label, text!("this is for {case}"))
         .help("move the code into a case for a target that has what it needs");
-        let d = self.note_decl(d, f);
+        let d = self.note_needs(d, f);
         self.diags.push(d);
     }
     fn report_case_conflict(&mut self, span: Span, cap: Option<Cap>, new: &Need, old: &Need) {
@@ -1206,7 +1219,8 @@ impl World {
             let Some(s) = next else { break };
             seen.insert(s);
             at = s;
-            if !self.has_body(s) || !self.own_requires(s).is_empty() {
+            let is_said = !self.own_requires(s).is_empty() || has_it(&self.declared_need(s)?);
+            if !self.has_body(s) || is_said {
                 break;
             }
         }
@@ -1228,7 +1242,7 @@ impl World {
             };
             d = d.note(word, text);
             if let (What::Decl(s), true) = (&u.what, i == last) {
-                d = self.note_decl(d, *s);
+                d = self.note_needs(d, *s);
             }
         }
         self.diags.truncate(messages);
