@@ -2,7 +2,7 @@
 
     python3 tools/validate.py [--slagc <path>] [--slangc <path>] [--keep <folder>] [<file.slang> ...]
 
-Without files it takes the shaders of `crates/slag/tests/targets`.
+Without files it takes the shaders of `crates/slag/tests/targets` and `crates/slag/tests/pointers`.
 The entry points are those with `[shader("...")]`.
 A first line `// targets: spirv metal-3.2 hlsl-6.10` names the targets that have what a shader uses, some with a version.
 A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
@@ -39,14 +39,24 @@ TARGETS = {
 PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fragment": "ps", "compute": "cs", "mesh": "ms", "amplification": "as"}
 
 
-# What the files with shaders end in. The code for the targets lies beside them.
-SOURCES = (".slang", ".vert", ".frag", ".comp", ".rgen", ".rchit", ".rahit", ".rint", ".rmiss", ".rcall")
 # What stands before the name of an entry point: the stage, other attributes and the type of the result.
 ENTRY = re.compile(r'\[shader\("(\w+)"\)\](?:\s*\[[^\]]*\]+)*\s*[\w<>:,.]+\s+(\w+)\s*\(')
 
 
 # A file of GLSL has one entry point, whose stage its ending tells.
-STAGES = {".vert": "vertex", ".frag": "fragment", ".comp": "compute"}
+STAGES = {
+    ".vert": "vertex",
+    ".frag": "fragment",
+    ".comp": "compute",
+    ".rgen": "raygeneration",
+    ".rchit": "closesthit",
+    ".rahit": "anyhit",
+    ".rint": "intersection",
+    ".rmiss": "miss",
+    ".rcall": "callable",
+}
+# What the files with shaders end in. The code for the targets lies beside them.
+SOURCES = (".slang", *STAGES)
 
 
 def programs(file, target):
@@ -55,6 +65,8 @@ def programs(file, target):
     if file.suffix in STAGES:
         return [([], [(STAGES[file.suffix], "main")])]
     entries = ENTRY.findall(file.read_text())
+    if not entries:
+        sys.exit(f'{file}: no function has `[shader("…")]`, so nothing would be checked')
     # Programs of these languages have only one.
     if target in ("dxil", "glsl"):
         return [(["-stage", stage, "-entry", entry], [(stage, entry)]) for stage, entry in entries]
@@ -124,7 +136,8 @@ def main():
     args = parser.parse_args()
     if args.slangc:
         use_compiler(args.slangc)
-    files = args.files or sorted(str(f) for f in ROOT.glob("crates/slag/tests/targets/*") if f.suffix in SOURCES)
+    known = [f for folder in ("targets", "pointers") for f in (ROOT / "crates/slag/tests" / folder).iterdir()]
+    files = args.files or sorted(str(f) for f in known if f.suffix in SOURCES)
     judges = {t: judge_of(t) for t in TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
     folder.mkdir(parents=True, exist_ok=True)

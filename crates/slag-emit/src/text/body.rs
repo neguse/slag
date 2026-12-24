@@ -143,7 +143,7 @@ impl<'a> Emitter<'a> {
                 match self.frame.plan.init.get(&i) {
                     Some(&var) => self.declare_var(var, Some(value)),
                     None => {
-                        let mut to = self.val(place);
+                        let mut to = self.place(place);
                         if let Some(c) = to.component.take()
                             && !c.is_packed
                             && let Some(v) = self.in_parts(&c.vector, c.of)
@@ -156,7 +156,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             Op::StoreSwizzle => {
-                let place = self.val(body.args(i)[0]);
+                let place = self.place(body.args(i)[0]);
                 let v = self.val(body.args(i)[1]);
                 let ty = self.val_type(body, body.args(i)[0]);
                 let s = Swizzle(inst.data);
@@ -194,7 +194,13 @@ impl<'a> Emitter<'a> {
                     self.bind(i, e);
                     return;
                 }
-                let mut args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
+                let mut args = List::new();
+                for (k, &a) in body.args(i).iter().enumerate() {
+                    args.push(match k == 0 && follows_address(op) {
+                        true => self.place(a),
+                        false => self.val(a),
+                    });
+                }
                 if matches!(self.lang, Lang::Wgsl | Lang::Hlsl) {
                     self.delay(i, &mut args);
                 }
@@ -326,7 +332,11 @@ impl<'a> Emitter<'a> {
         );
         let plan = &self.frame.plan;
         let short = e.text.len() <= LONG || plan.whole[v];
-        if plan.inline[v] && (short || address || e.is_word()) {
+        // See `place`.
+        let is_known = self.lang == Lang::Glsl
+            && body.insts[i].op == Op::IntToPtr
+            && body.args(i)[0].as_value().is_none();
+        if plan.inline[v] && (short || address || e.is_word()) && !is_known {
             self.frame.values.insert(v, e);
         } else if self.frame.plan.uses[v] == 0 {
             self.put(text!("{};", e.text));
@@ -449,6 +459,23 @@ impl<'a> Emitter<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// The text of an operand that leads an instruction to memory.
+    ///
+    /// Compilers of GLSL calculate a constant address, and then they do not know any more what is behind it.
+    /// So such an address gets a name. One that is made from a number always has one, because they also crash on structs with it.
+    fn place(&mut self, v: Val) -> Expr {
+        let ty = self.type_id_of(self.body(), v);
+        match (v.as_const::<ConstId>(), ty) {
+            (Some(c), Some(t))
+                if self.lang == Lang::Glsl && matches!(self.m.ty(t), Type::Ptr { .. }) =>
+            {
+                let name = Expr::atom(self.named_constant(c));
+                self.held(name, t)
+            }
+            _ => self.val(v),
         }
     }
 
@@ -1192,6 +1219,13 @@ fn replace_word(text: &str, from: &str, to: &str) -> Text {
     }
     out.push_str(rest);
     out
+}
+
+/// Whether an instruction uses what is behind its first operand, or goes on from there, if that is an address.
+fn follows_address(op: Op) -> bool {
+    op.gives_address()
+        || matches!(op, Op::PtrOffset | Op::PtrCast)
+        || matches!(op.effect(), Effect::Reads | Effect::Writes)
 }
 
 #[cfg(test)]

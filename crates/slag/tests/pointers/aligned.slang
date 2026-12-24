@@ -1,4 +1,5 @@
-// Loads and stores that say more about an address than its type does. `validate.py` does not find this file, because not every target can compile it.
+// targets: spirv metal
+// Loads and stores that say more about an address than its type does.
 
 struct Point
 {
@@ -20,6 +21,7 @@ float weight<let bytes : int>(Point* from)
     return loadAligned<bytes * 2>(from).weight;
 }
 
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void compute_main(uint3 id : SV_DispatchThreadID)
 {

@@ -19,6 +19,7 @@ struct Scaled : IFunc<float, uint, uint, float, float>
 }
 float byteOf(uint* block, uint at[2], uint inside[2]) { return ((*block >> (8 * inside[1])) & 0xff) + at[0]; }
 
+[shader("compute")]
 [numthreads(32, 1, 1)]
 void run(uint3 id : SV_GroupThreadID)
 {

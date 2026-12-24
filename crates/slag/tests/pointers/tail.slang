@@ -1,3 +1,4 @@
+// targets: spirv glsl
 // An array without a length at the end of what a pointer points to.
 
 struct Mesh
@@ -16,6 +17,7 @@ uniform Mesh* mesh;
 uniform Packed* bytes;
 RWStructuredBuffer<uint> result;
 
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void compute_main(uint3 id : SV_DispatchThreadID)
 {

@@ -1592,15 +1592,15 @@ impl Rewrite<'_, '_, '_> {
     }
     /// The place that an address of the source names, if it is in a buffer.
     fn place(&mut self, c: C, v: Val) -> Option<Place> {
-        let old = v.as_value()?;
-        if let Some(p) = self.places[old] {
+        if let Some(p) = v.as_value().and_then(|old| self.places[old]) {
             return Some(p);
         }
-        // A device pointer is a value that can come from anywhere.
+        // A device pointer is a value that can come from anywhere. A constant one leads nowhere, and is still used like others.
+        let ty = type_of(self.t, c.src, v);
         let Type::Ptr {
             to,
             space: Space::Device,
-        } = self.t.types.get(c.src.values[old])
+        } = self.t.types.get(ty)
         else {
             return None;
         };

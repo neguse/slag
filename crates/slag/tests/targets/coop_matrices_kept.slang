@@ -20,6 +20,7 @@ Optional<Sum> find(uint k)
     return fixed[k & 1];
 }
 
+[shader("compute")]
 [numthreads(32, 1, 1)]
 void run(uint3 group : SV_GroupID)
 {

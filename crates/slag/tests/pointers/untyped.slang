@@ -1,4 +1,5 @@
-// Pointers that do not say what they lead to. `validate.py` does not find this file, because not every target can compile it.
+// targets: spirv metal
+// Pointers that do not say what they lead to.
 
 cbuffer Params
 {
@@ -15,6 +16,7 @@ void* pick(void* a, void* b, bool is_first)
     return is_first ? a : b;
 }
 
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void compute_main()
 {

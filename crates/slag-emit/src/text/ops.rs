@@ -1786,6 +1786,7 @@ impl Emitter<'_> {
             return call;
         }
         let init = self.constant(c);
+        let init = Expr::atom(self.as_value(&init, *t));
         let name = self.namer.temp();
         self.declare_constant(*t, &name, &init);
         self.constants.insert(c, name.clone());

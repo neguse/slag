@@ -408,6 +408,8 @@ impl<'a> Body<'_, 'a> {
         match v.as_value().map(|v| &self.values[v]) {
             Some(Value::Place(p)) => return p.clone(),
             Some(Value::Id(id)) => place.base = *id,
+            // A pointer that leads nowhere is a constant, and a program can still write what would happen behind it.
+            None if matches!(self.type_of(v), Type::Ptr { .. }) => place.base = self.id(v),
             _ => {
                 self.e
                     .internal(text!("an operand that should be a pointer is not one"));

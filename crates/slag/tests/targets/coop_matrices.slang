@@ -28,6 +28,7 @@ Pair make(float x, uint k)
 }
 Sum choose(bool first, Sum a, Sum b) { return first ? a : b; }
 
+[shader("compute")]
 [numthreads(32, 1, 1)]
 void run(uint3 group : SV_GroupID)
 {

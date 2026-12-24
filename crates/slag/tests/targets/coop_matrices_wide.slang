@@ -7,6 +7,7 @@ typealias Sum = CoopMat<float, MemoryScope.Workgroup, 4, 16, CoopMatMatrixUse.Ma
 RWByteAddressBuffer numbers;
 RWStructuredBuffer<uint> found;
 
+[shader("compute")]
 [numthreads(32, 1, 1)]
 void run(uint3 id : SV_GroupThreadID)
 {

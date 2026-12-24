@@ -1,10 +1,12 @@
-// Loads and stores that name the threads that see them. `validate.py` does not find this file, because not every target can compile it.
+// targets: spirv
+// Loads and stores that name the threads that see them.
 
 groupshared int turn;
 RWStructuredBuffer<int> result;
 RWByteAddressBuffer raw;
 uniform int4* place;
 
+[shader("compute")]
 [numthreads(4, 1, 1)]
 void compute_main(uint index : SV_GroupIndex)
 {

@@ -1,4 +1,5 @@
-// Pointers on targets that have some. `validate.py` does not find this file, because not every target can compile it.
+// targets: spirv metal
+// Pointers on targets that have some.
 
 struct Item
 {
@@ -15,6 +16,7 @@ RWStructuredBuffer<Item> buffer;
 RWStructuredBuffer<float> result;
 groupshared int shared[16];
 
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void compute_main(uint3 id : SV_DispatchThreadID)
 {

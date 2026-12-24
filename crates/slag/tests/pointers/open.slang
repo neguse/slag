@@ -1,3 +1,4 @@
+// targets: spirv metal glsl
 // Pointers to arrays without a length. A step over such an array goes to its next element.
 
 uniform Ptr<int[]> numbers;
@@ -12,6 +13,7 @@ void put(Ptr<int[]> to, int i)
     (*to)[i] = 7;
 }
 
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void compute_main(uint3 id : SV_DispatchThreadID)
 {

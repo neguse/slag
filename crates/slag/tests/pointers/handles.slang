@@ -1,4 +1,5 @@
-// The address of a parameter that names a buffer. `validate.py` does not find this file, because not every target can compile it.
+// targets: spirv metal
+// The address of a parameter that names a buffer.
 
 struct Light
 {
@@ -16,6 +17,7 @@ float power(ConstantBuffer<Light> light)
     return (*same).power;
 }
 
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void compute_main()
 {

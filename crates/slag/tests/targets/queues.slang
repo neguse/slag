@@ -11,6 +11,7 @@ StructuredBuffer<Job> todo;
 AppendStructuredBuffer<Job> later;
 RWStructuredBuffer<uint> kinds;
 
+[shader("compute")]
 [numthreads(8, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID)
 {

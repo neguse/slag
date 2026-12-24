@@ -692,6 +692,7 @@ fn pointers() {
     check_for(&[spirv, metal], "pointers/chains", &entry);
     check_for(&[spirv], "pointers/coherent", &entry);
     check_for(&[spirv, metal], "pointers/handles", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/nothing", &entry);
     check_for(&[spirv, metal, glsl], "pointers/nowhere", &entry);
     check_for(&[spirv, metal, glsl], "pointers/open", &entry);
     check_for(&[spirv, metal], "pointers/places", &entry);

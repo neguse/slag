@@ -1,3 +1,4 @@
+// targets: spirv glsl
 // Pointers in all the places where GLSL has to write them as references to blocks.
 
 struct Node
@@ -39,6 +40,7 @@ float sum(Node* from)
     return s;
 }
 
+[shader("compute")]
 [numthreads(4, 1, 1)]
 void compute_main(uint3 id : SV_DispatchThreadID, uint index : SV_GroupIndex)
 {

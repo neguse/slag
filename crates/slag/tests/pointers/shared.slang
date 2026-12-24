@@ -1,4 +1,5 @@
-// Parameters that refer to `groupshared` memory. `validate.py` does not find this file, because not every target can compile it.
+// targets: spirv metal
+// Parameters that refer to `groupshared` memory.
 
 groupshared int numbers[16];
 groupshared float4 sums;
@@ -23,6 +24,7 @@ void add(groupshared float at, float x)
     at += x;
 }
 
+[shader("compute")]
 [numthreads(4, 1, 1)]
 void compute_main(uint3 id : SV_GroupThreadID, uint index : SV_GroupIndex)
 {
