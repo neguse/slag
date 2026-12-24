@@ -22,6 +22,7 @@ import argparse
 import array
 import collections
 import concurrent.futures
+import itertools
 import json
 import math
 import os
@@ -50,8 +51,8 @@ SIZES, WRITTEN = 29, 30
 # How far results may be apart, relative to the number or to 1.
 CLOSE = 1e-4
 SPELLING = "depends on spelling"
-# Files with shaders that keep the GPU from others. The first stops it on purpose, and the second counts up to a number that it reads.
-HANGS = ("crash_aftermath", "headless")
+# Files with shaders that keep the GPU from others. The first two stop it on purpose, and the third counts up to a number that it reads.
+HANGS = ("crash_aftermath", "AftermathTests", "headless")
 # The test at the start of a loop as upstream writes it, and the start of a function that is no entry point.
 LOOP_TEST = re.compile(r"\bif\(([^\n]*)\)(\s*(?:#line[^\n]*\s*)*)\{\s*\}\s*(?:#line[^\n]*\s*)*else\b")
 FUNCTION = re.compile(r"(?m)^((?!struct |template)[A-Za-z_][\w:<>, ]*[ &*]+\w+\([^;{}\[]*\)\s*\{)")
@@ -492,6 +493,15 @@ def colors(text):
     return {int(n): VECTOR.match(kind)[1] for kind, _, n in re.findall(r"^\s*(\S+)\s+(\w+)\s*\[\[color\((\d+)\)", text, re.MULTILINE) if VECTOR.match(kind)}
 
 
+def with_colors_of(text, other):
+    """Gives the outputs of a fragment function the numbers that those with the same names have in another program."""
+    pattern = r"(\w+)(\s*\[\[color\()(\d+)"
+    own, wanted = ({plain(m[1]): m[3] for m in re.finditer(pattern, t)} for t in (text, other))
+    if set(own) != set(wanted) or len(set(wanted.values())) != len(wanted):
+        return text
+    return re.sub(pattern, lambda m: m[1] + m[2] + wanted[plain(m[1])], text)
+
+
 def triangle(name, links, meaning):
     """A vertex function that covers the picture and lets every link vary over it, in a way that follows from what it means."""
     fields, body = ["    float4 position [[position]];"], []
@@ -526,8 +536,9 @@ def as_kernel(text, count, meaning):
         kind = words[: -len(short)].strip()
         if mark == "stage_in":
             before.append(f"    {kind} in;")
-            for one, member, place in members_of(text, kind):
-                n, shape = int(re.match(r"attribute\((\d+)", place)[1]), VECTOR.match(one)
+            # Both programs get them in one order, because the order alone can change the time of a short shader.
+            for n, one, member in sorted((int(re.match(r"attribute\((\d+)", place)[1]), one, member) for one, member, place in members_of(text, kind)):
+                shape = VECTOR.match(one)
                 values = ", ".join(f"fract(sin(float(i * 4 + {j}) * 12.9898 + {n}.0) * 437.5)" for j in range(int(shape[2] or 1)))
                 scale = "" if shape[1] in ("float", "half") else " * 4"
                 before.append(f"    in.{member} = {one}(float{shape[2]}({values}){scale});")
@@ -586,8 +597,13 @@ def places_in(path):
     return {names.get(i, ""): (sets.get(i, 0), b) for i, b in bindings.items()}
 
 
-def without_push_constants(data):
-    """SPIR-V whose push constants are uniform buffers instead. In MSL both are a reference to constant memory."""
+def without_push_constants(path):
+    """Makes uniform buffers of the push constants in a file. In MSL both are a reference to constant memory."""
+    data = path.read_bytes()
+    if path.suffix == ".wgsl":
+        numbers = itertools.count()
+        path.write_text(re.sub(r"\bvar<immediate>", lambda _: f"@group(99) @binding({next(numbers)}) var<uniform>", data.decode()))
+        return
     words = struct.unpack(f"<{len(data) // 4}I", data)
     head, rest, moved, at = [*words[:5]], [], [], 5
     while at < len(words):
@@ -603,7 +619,7 @@ def without_push_constants(data):
         at += length
     for n, variable in enumerate(moved):
         head += [4 << 16 | 71, variable, 34, 99, 4 << 16 | 71, variable, 33, n]
-    return struct.pack(f"<{len(head) + len(rest)}I", *head, *rest)
+    path.write_bytes(struct.pack(f"<{len(head) + len(rest)}I", *head, *rest))
 
 
 def number_arguments(text, stage, known, numbers):
@@ -667,6 +683,7 @@ class Comparison:
         # The threads of a kernel may write to one place in any order, and a vertex function may have an array for the 3 vertices of a triangle.
         # Then one group of threads or 3 vertices still give an answer that does not change from run to run.
         self.is_small = False
+        self.is_for_few = False
         self.side = SMALL_SIDE
         self.can_run = True
         # What is different although the results are the same.
@@ -712,7 +729,7 @@ class Comparison:
         status, text = validate.run(command)
         if status != 0 and "immediate address space" in text:
             # naga takes no arrays there, and that is how slag writes a matrix in memory.
-            source.write_bytes(without_push_constants(source.read_bytes()))
+            without_push_constants(source)
             status, text = validate.run(command)
         if status != 0:
             return shader_collections.first_error("\n".join(line for line in text.splitlines() if " WARN " not in line))
@@ -776,6 +793,10 @@ class Comparison:
             letters = "f"
             links = [list(varyings(t)) for t in texts.values()]
             meaning, self.note = meanings(links)
+            # Upstream does not always number them as its reflection says.
+            renumbered = with_colors_of(texts["upstream"], texts["slag"])
+            if renumbered != texts["upstream"]:
+                texts["upstream"], self.note = renumbered, ", ".join(filter(None, (self.note, "the outputs have other numbers")))
             for side, one, its in zip(texts, links, meaning):
                 fill = self.folder / f"{side}.fill.metal"
                 fill.write_text(triangle(side, one, its))
@@ -866,6 +887,10 @@ class Comparison:
             return "no output", ""
         for _ in range(2):
             if wrong := self.guard():
+                if len(wrong) == 2 and not self.is_small and self.stage == "compute":
+                    # Many kernels have as many elements as threads in one group.
+                    self.is_small = self.is_for_few = True
+                    return self.judge()
                 if len(wrong) == 2:
                     raise Unsupported(f"both programs leave their buffers: {wrong['slag']}")
                 self.can_run = False
@@ -888,7 +913,8 @@ class Comparison:
                 return self.judge()
             return "not repeatable", f"upstream's code differs from itself: {noise[2]} in {noise[3]}"
         if not found[0]:
-            few = "in one group, because the results of many are not repeatable" if self.is_small else ""
+            why = "leave their buffers" if self.is_for_few else "do not give the same twice"
+            few = f"in one group, because many {why}" if self.is_small else ""
             return "same", ", ".join(filter(None, (self.note, few)))
         self.args.safe = ("us", "ss")
         self.plan()
@@ -916,8 +942,8 @@ class Comparison:
 
     def speed(self):
         self.args.safe = ()
-        # A vertex function that reads outside of an array would be timed for what it finds there.
-        self.is_small = self.is_small and self.stage == "vertex"
+        # A shader that reads outside of an array would be timed for what it finds there.
+        self.is_small = self.is_small and (self.stage == "vertex" or self.is_for_few)
         self.plan()
         # The rounds of a long shader are fewer, because others use the GPU, too.
         rounds = max(5, min(self.args.rounds, int(200_000 // max(self.time(1, 0)[0], 1))))
