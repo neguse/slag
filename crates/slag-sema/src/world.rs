@@ -893,6 +893,18 @@ impl World {
     pub fn kind(&self, s: Sym) -> Kind {
         self.syms[s].kind
     }
+    /// The token that upstream names when it talks about a declaration. A subscript has no name, so there it is the bracket after the word.
+    pub(crate) fn place_of(&self, s: Sym) -> Span {
+        let span = self.syms[s].span;
+        if self.kind(s) != Kind::Subscript {
+            return span;
+        }
+        let rest = Span::new(span.end, self.decl(s).span.end.max(span.end));
+        match self.sources.text(rest).find('(') {
+            Some(i) => Span::at(rest.start.offset(i), 1),
+            None => span,
+        }
+    }
     pub fn has(&self, s: Sym, f: u32) -> bool {
         self.syms[s].flags & f != 0
     }
@@ -1233,7 +1245,8 @@ impl World {
         };
         if self.kind(parent) == Kind::Interface && matches!(kind, Kind::Assoc | Kind::Other) {
             self.declare_constraints(unit, ast, d, parent, flags);
-            if kind == Kind::Other {
+            // Modifiers in front of nothing still have to be checked.
+            if kind == Kind::Other && ast.decls[d].kind != DeclKind::Modifiers {
                 return None;
             }
         }

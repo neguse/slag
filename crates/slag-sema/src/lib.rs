@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod access;
+mod accessors;
 mod aliases;
 pub mod attributes;
 mod bases;
@@ -40,6 +41,7 @@ mod exposed;
 mod fixed;
 mod fold;
 mod functions;
+mod generic_params;
 mod glsl;
 mod groups;
 mod hidden;

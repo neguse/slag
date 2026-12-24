@@ -1,0 +1,49 @@
+error[E31112]: only 'set' can have a parameter, but 'get' has one
+ --> accessors.slang:6:24
+  |
+6 |     property float a { get(int i) { return value; } }
+  |                        ^^^
+  |                                - this has no meaning
+  |
+help: write 'get' without parentheses
+
+error[E31108]: 'set' has only one parameter, which is the new value
+ --> accessors.slang:7:43
+  |
+7 |     property float b { set(float v, float w) { value = v; } }
+  |                                           ^
+  |
+help: remove the other parameters
+
+error[E31109]: the parameter 'v' of 'set' has the type 'int', but what it sets is a 'float'
+ --> accessors.slang:9:32
+  |
+9 |     property float c { set(int v) { value = v; } }
+  |                                ^
+  |
+help: give it the type 'float', or write only 'v'
+
+error[E31163]: the parameter 'v' of 'set' cannot have a default
+  --> accessors.slang:10:38
+   |
+10 |     property float d { set(float v = 1) { value = v; } }
+   |                                      ^
+   |
+help: remove it, because an assignment always gives the value
+
+error[E31164]: the parameter 'v' of 'set' cannot be 'out'
+  --> accessors.slang:11:38
+   |
+11 |     property float e { set(out float v) { v = 1; } }
+   |                                      ^
+   |
+help: remove 'out', because nobody reads what 'set' leaves in the value
+
+error[E31165]: the parameter 'i' of a subscript cannot be 'inout'
+  --> accessors.slang:13:27
+   |
+13 |     __subscript(inout int i) -> float { get { return value; } }
+   |                           ^
+   |
+help: remove 'inout', because an index may be any value
+

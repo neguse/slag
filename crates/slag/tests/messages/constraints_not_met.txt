@@ -24,6 +24,12 @@ error[E30440]: 'halves' cannot be called with (Whole)
 17 |     halves(whole);
    |     ^^^^^^ 'float' and 'int' have to be equal
    |
+note: the constraint is here
+ --> constraints_not_met.slang:6:44
+  |
+6 | void halves<T : INumber>(T t) where T.Half == int { }
+  |                                            --
+  |
 note: candidate: func halves<T>(T) -> void
  --> constraints_not_met.slang:6:6
   |
@@ -50,6 +56,12 @@ error[E30440]: 'equal' cannot be called with (int, float)
 19 |     equal(1, 2.0f);
    |     ^^^^^ 'int' and 'float' have to be equal
    |
+note: the constraint is here
+ --> constraints_not_met.slang:7:36
+  |
+7 | void equal<T, U>(T t, U u) where T == U { }
+  |                                    --
+  |
 note: candidate: func equal<T, U>(T, U) -> void
  --> constraints_not_met.slang:7:6
   |
@@ -101,6 +113,12 @@ error[E30440]: 'converted' cannot be called with (Name)
    |
 23 |     converted<int>(name);
    |     ^^^^^^^^^^^^^^ 'Name' cannot be converted to 'int'
+   |
+note: the constraint is here
+  --> constraints_not_met.slang:10:32
+   |
+10 | T converted<T, U>(U u) where T(U) { return T(u); }
+   |                                -
    |
 note: candidate: func converted<T, U>(U) -> T
   --> constraints_not_met.slang:10:3

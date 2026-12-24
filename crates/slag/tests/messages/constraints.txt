@@ -32,6 +32,12 @@ error[E30440]: 'first' cannot be called with (Whole, int)
 11 |     first(w, 1);
    |     ^^^^^ 'float' and 'int' have to be equal
    |
+note: the constraint is here
+ --> constraints.slang:5:40
+  |
+5 | int first<T, U>(T a, U b) where T.Half == U where T : INumber { return a.count(); }
+  |                                        --
+  |
 note: candidate: func first<T, U>(T, U) -> int
  --> constraints.slang:5:5
   |

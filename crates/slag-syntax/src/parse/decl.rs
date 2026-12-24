@@ -268,6 +268,7 @@ impl Parser<'_, '_> {
                     left,
                     right,
                     span,
+                    token: self.ast.decls[id].name_span,
                 }]);
                 self.expect(Kind::Semi);
                 self.end(head, id);

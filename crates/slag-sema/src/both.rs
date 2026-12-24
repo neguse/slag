@@ -44,6 +44,7 @@ impl World {
                 at,
                 text!("the type '{t}' cannot be used as a constraint"),
             )
+            .token(self.sources.first_word(at))
             .help("name an interface that the type has to conform to"),
         );
         TermId::ERROR

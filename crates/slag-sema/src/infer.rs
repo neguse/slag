@@ -40,12 +40,12 @@ pub enum Unsolved {
     Conflict(u32, TermId, TermId),
     /// The type does not conform to the interface.
     Proof(TermId, TermId),
-    /// `where` asks for two equal types.
-    NotEqual(TermId, TermId),
+    /// `where` asks for two equal types. The first number is that of the constraint, here and in the next two.
+    NotEqual(u32, TermId, TermId),
     /// `where` asks for a conversion from the second type to the first.
-    NoConversion(TermId, TermId),
+    NoConversion(u32, TermId, TermId),
     /// The same, and there is one, but it has to be written.
-    OnlyExplicit(TermId, TermId),
+    OnlyExplicit(u32, TermId, TermId),
     /// `where` asks for a pack with elements, and this one has none.
     Empty,
     /// Nothing says whether it has some.
@@ -54,6 +54,25 @@ pub enum Unsolved {
     OtherCount { wanted: i64, is: i64 },
     /// Nothing says whether it has that size.
     AnyCount,
+}
+
+impl Unsolved {
+    /// The constraint that asks for something else than what is there, and the number of the message when the program writes the arguments.
+    pub(crate) fn constraint(self, g: &Generics) -> Option<(GenericParam, u32)> {
+        let (Unsolved::NotEqual(i, ..)
+        | Unsolved::NoConversion(i, ..)
+        | Unsolved::OnlyExplicit(i, ..)) = self
+        else {
+            return None;
+        };
+        let p = *g.params.get(i as usize)?;
+        let number = match p.kind {
+            ParamKind::Convert { implicit: true } => 38042,
+            ParamKind::Convert { implicit: false } => 38043,
+            _ => 38029,
+        };
+        Some((p, number))
+    }
 }
 
 pub struct Infer {
@@ -223,8 +242,8 @@ impl Infer {
             (
                 Term::Calc {
                     op: Calc::Cast,
+                    ty: length,
                     args,
-                    ..
                 },
                 _,
             ) if matches!(w.terms.get(w.terms.list(args)[0]), Term::Param(_)) => {
@@ -232,8 +251,16 @@ impl Infer {
                     return Ok(true);
                 };
                 let ty = w.generics_table[self.generics].params[i as usize].ty;
-                if w.terms.has_params(ty) || self.found[i as usize].is_some_and(|f| !f.weak) {
+                if w.terms.has_params(ty) {
                     return Ok(true);
+                }
+                if let Some(old) = self.found[i as usize].filter(|f| !f.weak) {
+                    // Two known lengths differ for good, but one with a parameter in it can still become the other.
+                    let old = w.terms.calc(Calc::Cast, length, &[old.term]);
+                    let is_known = !w.terms.has_params(old) && !w.terms.has_params(a);
+                    if !is_known || old == a || a == TermId::UNSIZED {
+                        return Ok(true);
+                    }
                 }
                 // The other length may be the same conversion of a parameter that has this type already.
                 if let Term::Calc {
@@ -667,7 +694,7 @@ impl Infer {
                 for (a, b) in w.pairs(a, b) {
                     is_equal &= w.equal(cx, a, b)?;
                     if !is_equal && !optional {
-                        return Ok(Err(Unsolved::NotEqual(a, b)));
+                        return Ok(Err(Unsolved::NotEqual(i as u32, a, b)));
                     }
                 }
                 if !is_equal {
@@ -712,8 +739,8 @@ impl Infer {
                         let is_possible =
                             implicit && fx.conversion_cost(from, to, false)?.is_some();
                         return Ok(Err(match is_possible {
-                            true => Unsolved::OnlyExplicit(to, from),
-                            false => Unsolved::NoConversion(to, from),
+                            true => Unsolved::OnlyExplicit(i as u32, to, from),
+                            false => Unsolved::NoConversion(i as u32, to, from),
                         }));
                     }
                 }

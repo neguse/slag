@@ -629,6 +629,8 @@ impl Fx<'_> {
                 d = self.fixed_reference(d, n, "this");
             }
             NodeKind::This if !self.lambdas.is_empty() => {
+                let at = self.w.sources.word_at(node.at);
+                d = d.note_code(30049, at, "the lambda has its own copy of this");
                 d = d.help("a lambda works with copies of the variables around it, so let it return the new value");
             }
             NodeKind::This if node.place == Place::Fixed => {

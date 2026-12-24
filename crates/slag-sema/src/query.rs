@@ -451,7 +451,7 @@ impl World {
                     let right = ast.args(w.right).first().copied();
                     // Without a number it has been reported.
                     if kind == ParamKind::NonEmpty || right.is_some() {
-                        let at = proof(&mut g, kind, TermId::ERROR, w.span);
+                        let at = proof(&mut g, kind, TermId::ERROR, w.token);
                         sizes.push((at, *w, right.unwrap_or(w.left)));
                     }
                     continue;
@@ -466,7 +466,7 @@ impl World {
             };
             for &r in ast.args(w.right) {
                 for r in conjuncts(ast, r) {
-                    let at = proof(&mut g, kind, TermId::ERROR, w.span);
+                    let at = proof(&mut g, kind, TermId::ERROR, w.token);
                     todo.push((at, r, Some(w.left)));
                 }
             }
@@ -565,7 +565,10 @@ impl World {
                 }
                 ParamKind::Equal { .. } => {
                     let t = Fx::for_decl(self, s)?.term_expr(right)?;
-                    self.each_of(id, t)
+                    match self.can_be_equal_to(id, t, ast.expr_spans[right]) {
+                        true => self.each_of(id, t),
+                        false => TermId::ERROR,
+                    }
                 }
                 _ => {
                     let t = Fx::for_decl(self, s)?.value_type(right)?;
@@ -1172,12 +1175,11 @@ impl World {
                 crate::tree::NodeKind::Error => {}
                 _ => {
                     let what = fx.describe(n);
-                    let span = fx.span(n);
-                    self.error(
-                        30061,
-                        span,
-                        text!("'using' needs a namespace, but this is {what}"),
-                    );
+                    let what = text!("'using' needs a namespace, but this is {what}");
+                    let d = slag_base::Diag::error(30061, fx.span(n), what);
+                    self.diags.push(d.help(
+                        "only the names in a namespace need it, so remove it for anything else",
+                    ));
                 }
             }
         }
@@ -1504,6 +1506,7 @@ impl World {
                 span,
                 text!("'{name}' takes {takes}, but {got} {are} given"),
             )
+            .token(self.sources.first_word(span))
             .note(at, text!("'{name}' is declared here")),
         );
         Ok(())

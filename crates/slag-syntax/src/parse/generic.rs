@@ -188,6 +188,7 @@ impl Parser<'_, '_> {
     fn where_clause(&mut self, start: usize, optional: bool) -> Where {
         let from = self.args.len();
         let word = self.word();
+        let mut token = self.span();
         // The other clauses begin with a type, which could be long, so messages point to their `where`.
         let start = match word {
             Key::NonEmpty => self.place.at,
@@ -238,6 +239,7 @@ impl Parser<'_, '_> {
             }
             _ => {
                 let left = self.ty();
+                token = self.span();
                 let kind = match self.kind {
                     Kind::Colon => {
                         while self.eat(Kind::Colon) || self.eat(Kind::Comma) {
@@ -255,6 +257,7 @@ impl Parser<'_, '_> {
                     Kind::LParen => {
                         let open = self.place.at;
                         self.advance();
+                        token = self.span();
                         let source = self.inside_brackets(|p| p.ty());
                         self.args.push(source);
                         self.close(open);
@@ -279,6 +282,7 @@ impl Parser<'_, '_> {
             left,
             right,
             span,
+            token,
         }
     }
 

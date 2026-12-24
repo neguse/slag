@@ -295,7 +295,13 @@ impl<'w> Fx<'w> {
             NodeKind::Type(t) => text!("the type '{}'", self.show(t)),
             NodeKind::Scope(s) => text!("the namespace '{}'", self.w.sym_name(s)),
             NodeKind::Overload(s) => match self.t.cands(s).first() {
-                Some(c) => text!("the function '{}'", self.w.sym_name(c.sym)),
+                Some(c) => {
+                    let name = self.w.sym_name(c.sym);
+                    match self.w.kind(c.sym) {
+                        kind if kind.is_type() => text!("the generic type '{name}'"),
+                        _ => text!("the function '{name}'"),
+                    }
+                }
                 None => Text::from("a function"),
             },
             NodeKind::Unclear(_) => Text::from("a name with several meanings"),
@@ -1285,7 +1291,11 @@ impl<'w> Fx<'w> {
                     return Ok(TermId::ERROR);
                 }
                 let missing = matches!(e, crate::infer::Unsolved::Missing { .. });
-                if missing && written.is_some() && !packs {
+                // What the few arguments are does not matter when there are not enough of them.
+                let params = &self.w.generics_table[g].params;
+                let mine = &params[start..][..own];
+                let least = mine.iter().filter(|p| p.default.is_none()).count();
+                if (missing || given.len() < least) && written.is_some() && !packs {
                     self.w.wrong_arg_count(c.sym, span, given.len())?;
                     return Ok(TermId::ERROR);
                 }
@@ -1300,12 +1310,16 @@ impl<'w> Fx<'w> {
                     Diag::error(number, span, why)
                 } else {
                     let why = self.explain(g, e);
-                    Diag::error(
-                        if missing { 30075 } else { 38029 },
-                        span,
-                        text!("'{name}' cannot be used with these generic arguments"),
-                    )
-                    .here(why)
+                    let asked = e.constraint(&self.w.generics_table[g]);
+                    let number = match asked {
+                        _ if missing => 30075,
+                        Some((_, number)) => number,
+                        None => 38029,
+                    };
+                    let what = text!("'{name}' cannot be used with these generic arguments");
+                    Diag::error(number, span, what)
+                        .here(why)
+                        .token(self.w.sources.first_word(span))
                 };
                 self.report(d);
                 Ok(TermId::ERROR)
@@ -1438,15 +1452,15 @@ impl<'w> Fx<'w> {
                 text!("'{}' would have to be both '{a}' and '{b}'", name(self, i))
             }
             Proof(t, i) => text!("'{}' does not conform to '{}'", self.show(t), self.show(i)),
-            NotEqual(a, b) => {
+            NotEqual(_, a, b) => {
                 let (a, b) = self.show_two(a, b);
                 text!("'{a}' and '{b}' have to be equal")
             }
-            NoConversion(to, from) => {
+            NoConversion(_, to, from) => {
                 let (from, to) = self.show_two(from, to);
                 text!("'{from}' cannot be converted to '{to}'")
             }
-            OnlyExplicit(to, from) => {
+            OnlyExplicit(_, to, from) => {
                 let (from, to) = self.show_two(from, to);
                 text!("'{from}' only becomes '{to}' when the program writes the conversion")
             }

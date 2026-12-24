@@ -7,7 +7,7 @@ use crate::check::Fx;
 use crate::marks::Kept;
 use crate::world::*;
 use slag_base::{Diag, Diags, List, Set, Text, text};
-use slag_ir::{ListId, Pass, Sym, Term, TermId};
+use slag_ir::{ListId, Sym, Term, TermId};
 
 /// What the checks of one declaration have seen.
 #[derive(Default)]
@@ -347,10 +347,30 @@ impl World {
                     }
                     own
                 }
-                _ => Some(sym),
+                _ => {
+                    let is_called =
+                        matches!(self.kind(r), Kind::Func | Kind::Ctor | Kind::Subscript);
+                    if is_called && !self.has_same_directions(sym, r)? {
+                        return self.report_missing(s, base, proof, interface, r, seen);
+                    }
+                    Some(sym)
+                }
             },
             _ => None,
         };
+        if let Some(m) = by
+            && let Some(why) = self.accessors_differ(m, r, found)?
+        {
+            seen.used.insert(m);
+            let i = text!("{}", self.sym_name(interface));
+            let name = self.title(m);
+            let what = text!("'{name}' is not what '{i}' asks for, because {why}");
+            let shown = self.requirement_text(r)?;
+            let d = Diag::error(38105, self.syms[m].span, what).token(self.place_of(m));
+            self.diags
+                .push(d.note(self.place_of(r), text!("'{i}' asks for '{shown}'")));
+            return Ok(());
+        }
         let is_value = matches!(self.kind(r), Kind::Assoc | Kind::Global);
         if let Some(m) = by {
             self.fulfilled.push((m, r));
@@ -399,6 +419,32 @@ impl World {
         }
         self.report_missing(s, base, proof, interface, r, seen)
     }
+    /// What the accessors of a member do that the requirement rules out. `found` is what answers the requirement.
+    fn accessors_differ(&mut self, m: Sym, r: Sym, found: TermId) -> Res<Option<&'static str>> {
+        if !matches!(self.kind(r), Kind::Property | Kind::Subscript) {
+            return Ok(None);
+        }
+        // Without a value, the call in a function made for the requirement would have nothing to belong to.
+        let is_made = matches!(self.terms.get(found), Term::Ref { sym, .. } if matches!(self.made.get(&sym), Some(Made::Forward(..))));
+        if is_made && self.has(r, flag::STATIC) {
+            return Ok(Some("a 'static' member has to have exactly the same types"));
+        }
+        let Some(set) = self.accessor(r, Kind::Set) else {
+            return Ok(None);
+        };
+        let writes = |w: &World, s: Sym| w.this_pass(s).is_some_and(|p| p.writes());
+        if self.this_pass(set).is_none() || writes(self, set) {
+            return Ok(None);
+        }
+        let changes = match self.kind(m) {
+            Kind::Field | Kind::Bits => {
+                let owner = self.syms[m].parent;
+                self.kind(owner) != Kind::Class
+            }
+            _ => self.accessor(m, Kind::Set).is_some_and(|s| writes(self, s)),
+        };
+        Ok(changes.then_some("setting it changes the value that it belongs to, and the requirement is '[nonmutating]'"))
+    }
     fn report_missing(
         &mut self,
         s: Sym,
@@ -444,12 +490,20 @@ impl World {
             Kind::Subscript => Text::from("a subscript"),
             _ => text!("'{}'", self.name(name)),
         };
-        let d = Diag::error(
+        let mut d = Diag::error(
             38100,
             self.syms[base].span,
             text!("'{i}' asks for {member}, which '{t}' does not have"),
         )
         .token(self.base_token(base));
+        // The type may never name the interface that asks, only another one that builds on it.
+        if let Term::Proj { req, .. } = self.terms.get(proof)
+            && self.kind(req) == Kind::Base
+            && !self.comes_with_compiler(req)
+        {
+            let what = text!("whatever conforms here also has to conform to '{i}'");
+            d = d.label(self.base_token(req), what);
+        }
         self.diags.push(d.note(at, text!("add '{shown}'")));
         Ok(())
     }
@@ -547,12 +601,8 @@ impl World {
                     "the parameter '{param}' of '{name}' has the type '{a}' instead of '{b}'"
                 )));
             }
-            if p.pass != q.pass {
-                let word = |p: Pass| match p.text().trim_end() {
-                    "" => "in",
-                    t => t,
-                };
-                let (a, b) = (word(p.pass), word(q.pass));
+            if !self.directions_fit(m, p, r, q) {
+                let (a, b) = (self.direction(m, p), self.direction(r, q));
                 return Ok(Diag::error(
                     38108,
                     p.span,

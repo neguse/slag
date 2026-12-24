@@ -19,6 +19,13 @@ impl World {
         for s in all {
             self.check_declaration(s)?;
         }
+        // Otherwise only a name that is not found would show what is wrong with a `using`.
+        let scopes: slag_base::List<Sym> = self.usings.iter().map(|(&s, _)| s).collect();
+        for s in scopes {
+            if self.module_of(s) == m {
+                self.opened_by(s)?;
+            }
+        }
         let units = self.units.iter().filter(|(_, u)| u.module == m);
         let units: slag_base::List<UnitId> = units.map(|(id, _)| id).collect();
         for u in units {
@@ -80,6 +87,7 @@ impl World {
         let cx = self.generics(s)?;
         self.check_lanes(s)?;
         self.check_param_names(s);
+        self.check_generic_params(s)?;
         self.check_defaults(s)?;
         self.check_name(s)?;
         self.check_place_in_type(s)?;
@@ -99,7 +107,10 @@ impl World {
         self.check_marks(s)?;
         self.check_usable_types(s)?;
         match self.kind(s) {
-            Kind::RefGet => self.check_place_accessor(s)?,
+            Kind::RefGet => {
+                self.check_accessor_params(s)?;
+                self.check_place_accessor(s)?;
+            }
             Kind::Interface => self.check_interface(s)?,
             Kind::Field => {
                 self.check_constant(s);
@@ -135,6 +146,11 @@ impl World {
                 self.check_group(s, &ast, d)?;
                 self.check_kernel(s, &ast, d)?;
                 self.check_customs(s)?;
+                match self.kind(s) {
+                    Kind::Get | Kind::Set => self.check_accessor_params(s)?,
+                    Kind::Subscript => self.check_index_params(s),
+                    _ => {}
+                }
             }
             Kind::Block => {
                 let t = self.type_of(s)?;

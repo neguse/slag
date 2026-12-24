@@ -1,0 +1,54 @@
+warning[E30515]: the generic parameter 'T' hides the one of the same name around this declaration
+ --> generic_parameters.slang:6:16
+  |
+6 |     bool holds<T>(T value) { return false; }
+  |                ^
+  |
+note: this one is hidden
+ --> generic_parameters.slang:2:13
+  |
+2 | struct List<T>
+  |             -
+  |
+help: give it another name, or remove it if both are meant to be the same type
+
+error[E30855]: nothing says what the generic parameter 'U' of this extension is
+  --> generic_parameters.slang:10:14
+   |
+10 | extension<T, U> List<T> { int x() { return 1; } }
+   |              ^
+   |
+help: the type 'List<T>' does not name it, so remove it or move it to the functions that need it
+
+warning[E30856]: only a constraint says what the generic parameter 'U' of this extension is
+  --> generic_parameters.slang:11:14
+   |
+11 | extension<T, U : IPair> List<T> where T == U.First { int y() { return 2; } }
+   |              ^
+   |
+help: other compilers may not find it, so use it in the type 'List<T>' if you can
+
+error[E30404]: no type can be equal to 'IPair', because it is an interface
+  --> generic_parameters.slang:13:43
+   |
+13 | int f<T : IPair>(T pair) where T.First == IPair { return 3; }
+   |                                           ^^^^^
+   |
+help: write ': IPair' for a type that conforms to it
+
+error[E30061]: 'using' needs a namespace, but this is the generic type 'List'
+  --> generic_parameters.slang:16:7
+   |
+16 | using List;
+   |       ^^^^
+   |
+help: only the names in a namespace need it, so remove it for anything else
+
+error[E31002]: '[numthreads]' has no meaning here
+  --> generic_parameters.slang:20:6
+   |
+20 |     [numthreads(1, 1, 1)];
+   |      ^^^^^^^^^^
+   |
+help: write it before a function, or remove it
+

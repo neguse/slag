@@ -400,11 +400,8 @@ impl World {
                 fx.w.spread_params(&sig.params),
             );
             // A call hides that the member leaves a result unset, or changes something that the caller never sees.
-            let differs = has.iter().zip(wanted.iter()).any(|(p, q)| match q.pass {
-                Pass::Out => p.pass != Pass::Out,
-                Pass::In | Pass::ConstRef => p.pass.writes(),
-                Pass::InOut | Pass::Ref => false,
-            });
+            let mut pairs = has.iter().zip(wanted.iter());
+            let differs = pairs.any(|(p, q)| !fx.w.directions_fit(sym, p, s, q));
             if differs {
                 return Ok(false);
             }

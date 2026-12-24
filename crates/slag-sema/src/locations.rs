@@ -14,6 +14,30 @@ impl World {
         let ast = self.ast_of(f);
         p.decl.is_some_and(|d| words.iter().any(|&w| ast.has(d, w)))
     }
+    /// How a parameter is passed, as somebody would write it.
+    /// Two parameters with different words are not the same to a target, even when a function can do the same with both.
+    pub(crate) fn direction(&self, f: Sym, p: &Param) -> &'static str {
+        let has = |w| p.decl.is_some_and(|d| self.ast_of(f).has(d, w));
+        match p.pass {
+            Pass::Out if has(Word::RefWriteOnly) => "__ref_writeonly",
+            Pass::ConstRef if p.is_shared || self.is_reference(f, p) => "__ref_readonly",
+            Pass::ConstRef => "__constref",
+            Pass::In => "in",
+            pass => pass.text().trim_end(),
+        }
+    }
+    /// Whether a member that takes `p` can do what a requirement promises for `q`.
+    pub(crate) fn directions_fit(&self, m: Sym, p: &Param, r: Sym, q: &Param) -> bool {
+        let (has, wanted) = (self.direction(m, p), self.direction(r, q));
+        has == wanted || wanted == "inout" && matches!(has, "in" | "out")
+    }
+    /// Whether a member that has the shape of a requirement also passes its parameters in the same way.
+    pub(crate) fn has_same_directions(&mut self, m: Sym, r: Sym) -> Res<bool> {
+        let (has, wanted) = (self.sig(m)?, self.sig(r)?);
+        let (has, wanted) = (&self.sig_table[has].params, &self.sig_table[wanted].params);
+        let mut pairs = has.iter().zip(wanted.iter());
+        Ok(pairs.all(|(p, q)| self.directions_fit(m, p, r, q)))
+    }
 }
 
 impl Fx<'_> {

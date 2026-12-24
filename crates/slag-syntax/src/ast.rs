@@ -676,6 +676,8 @@ pub struct Where {
     pub left: ExprId,
     pub right: Range<ArgId>,
     pub span: Span,
+    /// What makes it a constraint: the `:`, the `==`, the type that a conversion starts from, or the first word.
+    pub token: Span,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

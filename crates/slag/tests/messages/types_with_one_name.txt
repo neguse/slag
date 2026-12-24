@@ -61,6 +61,12 @@ error[E30440]: 'same' cannot be called with (Spot, Spot)
 15 |     same(a, b);
    |     ^^^^ 'near.Spot' and 'far.Spot' have to be equal
    |
+note: the constraint is here
+ --> types_with_one_name.slang:7:35
+  |
+7 | void same<T, U>(T t, U u) where T == U { }
+  |                                   --
+  |
 note: candidate: func same<T, U>(T, U) -> void
  --> types_with_one_name.slang:7:6
   |

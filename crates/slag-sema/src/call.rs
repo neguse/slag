@@ -1321,16 +1321,15 @@ impl Fx<'_> {
                 // When the program writes all arguments, these are wrong. Otherwise the call does not lead to any that fit.
                 let own = self.w.generics_table[g].own as usize;
                 let is_written = own > 0 && a.cand.given.len() == own;
+                let asked = e.constraint(&self.w.generics_table[g]);
                 let number = match e {
                     Unsolved::Missing { asked: false, .. } => 30439,
                     Unsolved::Conflict(..) => 30442,
-                    Unsolved::NotEqual(..) if is_written => 38029,
-                    Unsolved::OnlyExplicit(..) if is_written => 38042,
-                    Unsolved::NoConversion(..) if is_written => 38043,
-                    Unsolved::NotEqual(..)
-                    | Unsolved::OnlyExplicit(..)
-                    | Unsolved::NoConversion(..) => 30440,
-                    _ => 39999,
+                    _ => match asked {
+                        Some((_, number)) if is_written => number,
+                        Some(_) => 30440,
+                        None => 39999,
+                    },
                 };
                 let d = Diag::error(
                     number,
@@ -1338,8 +1337,9 @@ impl Fx<'_> {
                     text!("'{fname}' cannot be called with {}", self.arg_types(args)),
                 )
                 .here(why);
-                match number {
-                    38029 | 38042 | 38043 => d.token(self.w.sources.first_word(name)),
+                match (number, asked.map(|(p, _)| p.span)) {
+                    (38029 | 38042 | 38043, _) => d.token(self.w.sources.first_word(name)),
+                    (30440, Some(at)) => d.note(at, "the constraint is here"),
                     _ => d,
                 }
             }
