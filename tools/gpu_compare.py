@@ -55,6 +55,7 @@ CLASSES = {"b": "constantBuffer", "t": "shaderResource", "s": "samplerState"}
 IS_EXTENT = re.compile(r"size|resolution|dim|extent|width|height|viewport|screen|stride|pitch", re.IGNORECASE)
 IS_INVERSE = re.compile(r"inv|rcp|texel|recip|pixelsize", re.IGNORECASE)
 IS_COUNT = re.compile(r"count|num|samples|steps|iterations|bounces|levels|length", re.IGNORECASE)
+IS_OF_THREADS = re.compile(r"particle|vertex|vertices|element|instance|object|item|draw|point|triangle", re.IGNORECASE)
 
 
 class Unsupported(Exception):
@@ -169,7 +170,7 @@ class Inputs:
         block = self.blocks[place.block]
         block.extend(bytes(max(0, place.offset + size - len(block))))
 
-    def number(self, name, code, in_buffer):
+    def number(self, name, code, in_buffer, is_vector=False):
         """A number that the name of a value suggests."""
         rng = random.Random(zlib.crc32(name.encode()))
         last = name.rsplit(".", 1)[-1]
@@ -181,7 +182,8 @@ class Inputs:
             return SIDE if IS_EXTENT.search(last) and not in_buffer else round(rng.uniform(0.05, 1), 4)
         top = 127 if code in "bB" else SIDE
         if IS_COUNT.search(last):
-            return 4
+            # Such a number often says which threads have something to do, and others how often a loop runs.
+            return SIDE if is_vector else 1024 if IS_OF_THREADS.search(last) else 4
         return top if IS_EXTENT.search(last) and not in_buffer else rng.randrange(PATTERN // 2 if in_buffer else 4)
 
     def numbers(self, block, offset, layout, name, in_buffer=False):
@@ -215,7 +217,7 @@ class Inputs:
                 code = {1: "B", 4: "I"}[width]
                 values = [self.number(f"{name}[{i}]", "u", in_buffer) for i in range(count)]
             else:
-                values = [self.number(f"{name}[{i}]" if count > 1 and not IS_EXTENT.search(name) else name, code, in_buffer) for i in range(count)]
+                values = [self.number(f"{name}[{i}]" if count > 1 and not IS_EXTENT.search(name) else name, code, in_buffer, count > 1) for i in range(count)]
             need = offset + count * struct.calcsize(code)
             if isinstance(block, bytearray) and len(block) < need:
                 block.extend(bytes(need - len(block)))
@@ -502,9 +504,9 @@ def triangle(name, links, meaning):
 
 
 def as_kernel(text, count, meaning):
-    """Turns a vertex function into a kernel that writes the results of many vertices, sorted by what they mean.
+    """Turns a vertex function into kernels for many vertices, whose numbers start again after `count`.
 
-    The numbers of the vertices start again after `count`.
+    One writes all results, sorted by what they mean. The other one is for the clock and mixes them, because writing them all would take longer than most shaders.
     """
     found, result, name, begin, end = head_of(text, "vertex")
     given, passed, before = [], [], []
@@ -536,18 +538,22 @@ def as_kernel(text, count, meaning):
         members.append((meaning[mark.split(",")[0]], member, shape))
     if not members:
         raise Unsupported("a vertex function whose result has no members")
-    lines, codes = [], []
+    lines, mixed, codes = [], [], []
     for n, (_, member, shape) in enumerate(sorted(members, key=lambda m: m[0])):
         width, is_float = int(shape[2] or 1), shape[1] in ("float", "half")
         padded = f"{'float' if is_float else 'uint'}4({'float' if is_float else 'uint'}{shape[2]}(r.{member}){', 0' * (4 - width)})"
-        lines.append(f"    written[i * {len(members)} + {n}] = {'as_type<uint4>' if is_float else ''}({padded});")
+        bits = f"{'as_type<uint4>' if is_float else ''}({padded})"
+        lines.append(f"    written[i * {len(members)} + {n}] = {bits};")
+        mixed.append(bits)
         codes += ["f" if is_float else "I"] * 4
     plain = re.sub(r"\[\[.*?\]\]", "", text[begin:end])
     head = text[: found.start()] + f"{result} {name}(" + plain
-    kernel = [f"[[kernel]] void run_vertices(uint i [[thread_position_in_grid]], device metal::uint4* written [[buffer({WRITTEN})]]"]
-    kernel[0] += "".join(f", {one}" for one in given) + ")"
-    kernel += ["{", "    using namespace metal;", *before, f"    {result} r = {name}({', '.join(passed)});", *lines, "}", ""]
-    return head + text[end:] + "\n" + "\n".join(kernel), {i * 4: c for i, c in enumerate(codes)}
+    kernels = []
+    for title, writes in ("run_vertices", lines), ("time_vertices", [f"    written[i] = {' ^ '.join(mixed)};"]):
+        words = [f"uint i [[thread_position_in_grid]], device metal::uint4* written [[buffer({WRITTEN})]]", *given]
+        kernels += [f"[[kernel]] void {title}({', '.join(words)})", "{", "    using namespace metal;", *before]
+        kernels += [f"    {result} r = {name}({', '.join(passed)});", *writes, "}", ""]
+    return head + text[end:] + "\n" + "\n".join(kernels), {i * 4: c for i, c in enumerate(codes)}
 
 
 def places_in(path):
@@ -735,7 +741,7 @@ class Comparison:
             lines.append(f"program {job} {code}{mode}")
             stage = "compute" if self.stage == "vertex" else self.stage
             _, _, name, _, _ = head_of(texts[side], stage)
-            jobs = [job]
+            jobs = [job] if self.stage == "compute" else [job, f"{job}q"]
             if stage == "compute":
                 group = [64, 1, 1]
                 if self.stage == "compute":
@@ -743,16 +749,17 @@ class Comparison:
                 # A kernel in one dimension covers a line.
                 size = [self.side * self.side, 1, 1] if group[1] == group[2] == 1 else [self.side, self.side, 1]
                 groups = [1 if self.is_small and self.stage == "compute" else max(1, s // g) for s, g in zip(size, group)]
-                lines.append(f"compute {job} {job} {name} {' '.join(map(str, groups + group))}")
+                for one in jobs:
+                    kernel = "time_vertices" if one != job else name
+                    lines.append(f"compute {one} {job} {kernel} {' '.join(map(str, groups + group))}")
             else:
-                jobs.append(f"{job}q")
                 for one, prefix in (job, ""), (f"{job}q", "quick"):
                     lines.append(f"draw {one} {side} {side} {job} {name} 3 1 triangle")
                     lines += [f"target {one} {n} {prefix or 'color'}{n}" for n in targets]
                     lines.append(f"target {one} depth {prefix}depth")
             lines += [f"set {one} {letters} {n} {r}" for one in jobs for (_, n), r in sorted(bound.items(), key=str)]
         self.outputs, self.lines = outputs, lines
-        self.timed = [f"{j}q" if self.stage == "fragment" else j for j in "usv"]
+        self.timed = [j if self.stage == "compute" else f"{j}q" for j in "usv"]
 
     def guard(self):
         """Runs both programs while Metal checks each access, so none that leaves its buffers can disturb other users of the GPU.
