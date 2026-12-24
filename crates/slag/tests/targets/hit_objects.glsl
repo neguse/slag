@@ -81,19 +81,17 @@ void main()
     }
     else
     {
-        vec4 path_3;
         if(hitObjectIsHitEXT(hit_0))
         {
             hitObjectGetAttributesEXT(hit_0, 1);
-            vec4 path_4 = _S2.color_0;
-            path_4.xyz = attributes_1.normal_0;
-            path_3 = path_4;
+            vec4 path_3 = _S2.color_0;
+            path_3.xyz = attributes_1.normal_0;
+            path_0 = path_3;
         }
         else
         {
-            path_3 = _S2.color_0;
+            path_0 = _S2.color_0;
         }
-        path_0 = path_3;
     }
     imageStore(image_0, ivec2(at_0), path_0);
 }

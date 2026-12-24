@@ -93,16 +93,14 @@ void nearest(uint3 id_0 : SV_DispatchThreadID)
         float _S8 = float(query_0.RayFlags());
         float3 _S9 = float4(query_0.CommittedRayT(), query_0.CommittedTriangleBarycentrics(), _S8).xyz + mul(float4(query_0.CommittedObjectRayOrigin(), 1.0f), query_0.CommittedObjectToWorld4x3()) + mul(transpose(query_0.CommittedWorldToObject4x3()), float4(query_0.WorldRayDirection(), query_0.RayTMin()));
         float4 text_0 = float4(_S9, _S8 + float(query_0.CommittedInstanceIndex() + query_0.CommittedInstanceID() * 2U) + float(query_0.CommittedPrimitiveIndex() + query_0.CommittedGeometryIndex() * 2U));
-        float4 _S10;
         if(query_0.CommittedTriangleFrontFace())
         {
-            _S10 = text_0;
+            _S7 = text_0;
         }
         else
         {
-            _S10 = -text_0;
+            _S7 = -text_0;
         }
-        _S7 = _S10;
     }
     else
     {
@@ -124,46 +122,46 @@ void several(uint3 id_1 : SV_DispatchThreadID)
             break;
         }
         RayDesc_0 ray_2 = ray_to_0(float3(id_1 + uint(i_0)), 10.0f);
-        RayDesc _S11 = { ray_2.Origin_0, ray_2.TMin_0, ray_2.Direction_0, ray_2.TMax_0 };
-        queries_0[i_0].TraceRayInline(scene_0, 1U, 255U, _S11);
+        RayDesc _S10 = { ray_2.Origin_0, ray_2.TMin_0, ray_2.Direction_0, ray_2.TMax_0 };
+        queries_0[i_0].TraceRayInline(scene_0, 1U, 255U, _S10);
         queries_0[i_0].Proceed();
         i_0 = i_0 + 1L;
     }
     RayDesc_0 ray_3 = ray_to_0(float3(id_1), 10.0f);
-    RayDesc _S12 = { ray_3.Origin_0, ray_3.TMin_0, ray_3.Direction_0, ray_3.TMax_0 };
-    shared_0.TraceRayInline(scene_0, 0U, 255U, _S12);
+    RayDesc _S11 = { ray_3.Origin_0, ray_3.TMin_0, ray_3.Direction_0, ray_3.TMax_0 };
+    shared_0.TraceRayInline(scene_0, 0U, 255U, _S11);
     shared_0.Proceed();
-    uint _S13 = id_1.x;
-    uint _S14 = id_1.x % 3U;
-    float _S15 = float(queries_0[_S14].RayFlags());
-    float3 _S16 = float4(queries_0[_S14].CommittedRayT(), queries_0[_S14].CommittedTriangleBarycentrics(), _S15).xyz + mul(float4(queries_0[_S14].CommittedObjectRayOrigin(), 1.0f), queries_0[_S14].CommittedObjectToWorld4x3()) + mul(transpose(queries_0[_S14].CommittedWorldToObject4x3()), float4(queries_0[_S14].WorldRayDirection(), queries_0[_S14].RayTMin()));
-    float4 text_1 = float4(_S16, _S15 + float(queries_0[_S14].CommittedInstanceIndex() + queries_0[_S14].CommittedInstanceID() * 2U) + float(queries_0[_S14].CommittedPrimitiveIndex() + queries_0[_S14].CommittedGeometryIndex() * 2U));
-    float4 _S17;
-    if(queries_0[_S14].CommittedTriangleFrontFace())
+    uint _S12 = id_1.x;
+    uint _S13 = id_1.x % 3U;
+    float _S14 = float(queries_0[_S13].RayFlags());
+    float3 _S15 = float4(queries_0[_S13].CommittedRayT(), queries_0[_S13].CommittedTriangleBarycentrics(), _S14).xyz + mul(float4(queries_0[_S13].CommittedObjectRayOrigin(), 1.0f), queries_0[_S13].CommittedObjectToWorld4x3()) + mul(transpose(queries_0[_S13].CommittedWorldToObject4x3()), float4(queries_0[_S13].WorldRayDirection(), queries_0[_S13].RayTMin()));
+    float4 text_1 = float4(_S15, _S14 + float(queries_0[_S13].CommittedInstanceIndex() + queries_0[_S13].CommittedInstanceID() * 2U) + float(queries_0[_S13].CommittedPrimitiveIndex() + queries_0[_S13].CommittedGeometryIndex() * 2U));
+    float4 _S16;
+    if(queries_0[_S13].CommittedTriangleFrontFace())
     {
-        _S17 = text_1;
+        _S16 = text_1;
     }
     else
     {
-        _S17 = -text_1;
+        _S16 = -text_1;
     }
-    float _S18 = float(shared_0.RayFlags());
-    float3 _S19 = float4(shared_0.CommittedRayT(), shared_0.CommittedTriangleBarycentrics(), _S18).xyz + mul(float4(shared_0.CommittedObjectRayOrigin(), 1.0f), shared_0.CommittedObjectToWorld4x3()) + mul(transpose(shared_0.CommittedWorldToObject4x3()), float4(shared_0.WorldRayDirection(), shared_0.RayTMin()));
-    float4 text_2 = float4(_S19, _S18 + float(shared_0.CommittedInstanceIndex() + shared_0.CommittedInstanceID() * 2U) + float(shared_0.CommittedPrimitiveIndex() + shared_0.CommittedGeometryIndex() * 2U));
-    float4 _S20;
+    float _S17 = float(shared_0.RayFlags());
+    float3 _S18 = float4(shared_0.CommittedRayT(), shared_0.CommittedTriangleBarycentrics(), _S17).xyz + mul(float4(shared_0.CommittedObjectRayOrigin(), 1.0f), shared_0.CommittedObjectToWorld4x3()) + mul(transpose(shared_0.CommittedWorldToObject4x3()), float4(shared_0.WorldRayDirection(), shared_0.RayTMin()));
+    float4 text_2 = float4(_S18, _S17 + float(shared_0.CommittedInstanceIndex() + shared_0.CommittedInstanceID() * 2U) + float(shared_0.CommittedPrimitiveIndex() + shared_0.CommittedGeometryIndex() * 2U));
+    float4 _S19;
     if(shared_0.CommittedTriangleFrontFace())
     {
-        _S20 = text_2;
+        _S19 = text_2;
     }
     else
     {
-        _S20 = -text_2;
+        _S19 = -text_2;
     }
-    results_0[_S13] = _S17 + _S20;
+    results_0[_S12] = _S16 + _S19;
 }
 
 float4 shade(float3 place_2 : PLACE) : SV_Target
 {
-    bool _S21 = is_hidden_0(place_2);
-    return (float4)(_S21 ? 0.20000000298023224f : 1.0f);
+    bool _S20 = is_hidden_0(place_2);
+    return (float4)(_S20 ? 0.20000000298023224f : 1.0f);
 }

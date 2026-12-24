@@ -41,16 +41,21 @@ fn find(_S2 : pixelInput_1) -> pixelOutput_1
     }
     else
     {
-        var _S3 : i32;
         if(keys_0[i32(1)] == _S2.key_0)
         {
-            _S3 = i32(1);
+            found_0 = i32(1);
         }
         else
         {
-            _S3 = select(i32(-1), i32(2), (keys_0[i32(2)] == _S2.key_0));
+            if(keys_0[i32(2)] == _S2.key_0)
+            {
+                found_0 = i32(2);
+            }
+            else
+            {
+                found_0 = i32(-1);
+            }
         }
-        found_0 = _S3;
     }
     var sum_0 : vec4<f32> = vec4<f32>(0.0f) + textureSampleLevel(image_0, taps_0, _S2.uv_1, 1.0f, vec2<i32>(i32(0), i32(1))) + textureSampleLevel(image_0, taps_0, _S2.uv_1, 2.0f, vec2<i32>(i32(0), i32(2))) + textureSampleLevel(image_0, taps_0, _S2.uv_1, 2.0f, vec2<i32>(i32(1), i32(2)));
     return pixelOutput_1(sum_0 * vec4<f32>(f32(found_0)));

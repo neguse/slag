@@ -29,6 +29,8 @@ pub struct Frame {
     pub hidden: Map<Hidden, Expr>,
     /// The regions around the current statement that jumps can name.
     pub targets: Map<InstId, Exit>,
+    /// The variables of outer constructs that these results go to, and nowhere else.
+    pub passed: Map<ValueId, Text>,
     /// What `return` has to do with the result.
     pub output: Output,
     /// What the entry point says about itself, for functions that something outside starts.
@@ -63,6 +65,7 @@ impl<'a> Emitter<'a> {
             return;
         }
         let body = self.body();
+        self.find_passed(r);
         for &i in body.insts_of(r) {
             self.inst(i);
         }
@@ -89,8 +92,10 @@ impl<'a> Emitter<'a> {
             Op::Loop => self.loop_(i),
             Op::Break => {
                 let target = InstId(inst.data);
-                let results = self.exit(target).results;
-                self.assign(&results, body.args(i));
+                if !self.branch(i) {
+                    let results = self.results_of(target);
+                    self.assign(&results, body.args(i));
+                }
                 let left = &body.insts[target];
                 // In WGSL a case ends at its last statement, and nothing falls into the next one.
                 let ends_case = self.lang == Lang::Wgsl
@@ -696,6 +701,10 @@ impl<'a> Emitter<'a> {
     fn exit(&self, target: InstId) -> Exit {
         self.frame.targets.get(&target).cloned().unwrap_or_default()
     }
+    /// The variables that a jump out of `target` fills. Those of results without a use are empty.
+    pub fn results_of(&self, target: InstId) -> List<Text> {
+        self.exit(target).results
+    }
     /// Declares a variable without a value.
     fn declare_empty(&mut self, v: ValueId) -> Text {
         let name = self.new_name(v);
@@ -703,9 +712,13 @@ impl<'a> Emitter<'a> {
         let d = self.declare(ty, &name, Stored::default());
         let var = if self.lang == Lang::Wgsl { "var " } else { "" };
         self.put(text!("{var}{d};"));
-        let e = self.held(Expr::atom(name.clone()), ty);
-        self.frame.values.insert(v, e);
+        self.stand_for(v, &name);
         name
+    }
+    /// Reads `v` from a variable from now on.
+    pub fn stand_for(&mut self, v: ValueId, name: &str) {
+        let e = self.held(Expr::atom(name), self.body().values[v]);
+        self.frame.values.insert(v, e);
     }
     pub fn declare_result(&mut self, i: InstId) -> Text {
         let v = self.body().insts[i].results.at(0);
@@ -723,7 +736,7 @@ impl<'a> Emitter<'a> {
             names.push(if self.frame.plan.uses[v] == 0 {
                 Text::new()
             } else {
-                self.declare_empty(v)
+                self.result_variable(v)
             });
         }
         self.frame.targets.insert(
@@ -1017,7 +1030,7 @@ impl<'a> Emitter<'a> {
                 self.frame.values.insert(v, e);
                 params[at].clone()
             } else {
-                self.declare_empty(v)
+                self.result_variable(v)
             });
         }
         self.frame.targets.insert(

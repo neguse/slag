@@ -48,16 +48,21 @@ void main()
     }
     else
     {
-        int _S1;
         if(keys_0._data[1] == key_0)
         {
-            _S1 = 1;
+            found_0 = 1;
         }
         else
         {
-            _S1 = keys_0._data[2] == key_0 ? 2 : -1;
+            if(keys_0._data[2] == key_0)
+            {
+                found_0 = 2;
+            }
+            else
+            {
+                found_0 = -1;
+            }
         }
-        found_0 = _S1;
     }
     entryPointParam_find_0 = (0.0 + textureLodOffset(sampler2D(image_0, taps_0), uv_0, 1.0, ivec2(0, 1)) + textureLodOffset(sampler2D(image_0, taps_0), uv_0, 2.0, ivec2(0, 2)) + textureLodOffset(sampler2D(image_0, taps_0), uv_0, 2.0, ivec2(1, 2))) * float(found_0);
 }

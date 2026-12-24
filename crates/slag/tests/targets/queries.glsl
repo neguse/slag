@@ -65,16 +65,14 @@ void main()
         vec3 _S5 = vec4(rayQueryGetIntersectionTEXT(query_0, true), rayQueryGetIntersectionBarycentricsEXT(query_0, true), _S4).xyz + rayQueryGetIntersectionObjectToWorldEXT(query_0, true) * vec4(rayQueryGetIntersectionObjectRayOriginEXT(query_0, true), 1.0) + vec4(rayQueryGetWorldRayDirectionEXT(query_0), rayQueryGetRayTMinEXT(query_0)) * transpose(rayQueryGetIntersectionWorldToObjectEXT(query_0, true));
         float _S6 = _S4 + float(uint(rayQueryGetIntersectionInstanceIdEXT(query_0, true)) + uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query_0, true)) * 2U) + float(uint(rayQueryGetIntersectionPrimitiveIndexEXT(query_0, true)) + uint(rayQueryGetIntersectionGeometryIndexEXT(query_0, true)) * 2U);
         vec4 text_0 = vec4(_S5, _S6);
-        vec4 _S7;
         if(rayQueryGetIntersectionFrontFaceEXT(query_0, true))
         {
-            _S7 = text_0;
+            _S3 = text_0;
         }
         else
         {
-            _S7 = -text_0;
+            _S3 = -text_0;
         }
-        _S3 = _S7;
     }
     else
     {

@@ -38,16 +38,21 @@ struct pixelOutput_1
     }
     else
     {
-        int _S3;
         if(keys_0[int(1)] == _S2.key_0)
         {
-            _S3 = int(1);
+            found_0 = int(1);
         }
         else
         {
-            _S3 = keys_0[int(2)] == _S2.key_0 ? int(2) : int(-1);
+            if(keys_0[int(2)] == _S2.key_0)
+            {
+                found_0 = int(2);
+            }
+            else
+            {
+                found_0 = int(-1);
+            }
         }
-        found_0 = _S3;
     }
     return pixelOutput_1{ (float4(0.0f) + image_0.sample(taps_0, _S2.uv_1, level(1.0f), int2(int(0), int(1))) + image_0.sample(taps_0, _S2.uv_1, level(2.0f), int2(int(0), int(2))) + image_0.sample(taps_0, _S2.uv_1, level(2.0f), int2(int(1), int(2)))) * float4(float(found_0)) };
 }

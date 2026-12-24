@@ -18,16 +18,21 @@ float4 find(float2 uv_1 : UV, nointerpolation int key_0 : KEY) : SV_Target
     }
     else
     {
-        int _S1;
         if(keys_0[1L] == key_0)
         {
-            _S1 = 1L;
+            found_0 = 1L;
         }
         else
         {
-            _S1 = keys_0[2L] == key_0 ? 2L : int(-1);
+            if(keys_0[2L] == key_0)
+            {
+                found_0 = 2L;
+            }
+            else
+            {
+                found_0 = int(-1);
+            }
         }
-        found_0 = _S1;
     }
     return (0.0f + image_0.SampleLevel(taps_0, uv_1, 1.0f, int2(int(0), 1L)) + image_0.SampleLevel(taps_0, uv_1, 2.0f, int2(int(0), 2L)) + image_0.SampleLevel(taps_0, uv_1, 2.0f, int2(1L, 2L))) * float(found_0);
 }

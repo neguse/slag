@@ -37,6 +37,7 @@ mod names;
 mod native;
 mod nodes;
 mod ops;
+mod passed;
 mod plan;
 mod print;
 mod rays;

@@ -141,16 +141,14 @@ bool is_hidden_0(float3 place_1, Scene_0 constant* far_0)
         float _S6 = float(rayFlags_0(query_0.get_intersection_params()));
         float3 _S7 = float4(query_0.get_committed_distance(), query_0.get_committed_triangle_barycentric_coord(), _S6).xyz + query_0.get_committed_object_to_world_transform() * float4(query_0.get_committed_ray_origin(), 1.0f) + float4(query_0.get_world_space_ray_direction(), query_0.get_ray_min_distance()) * transpose(query_0.get_committed_world_to_object_transform());
         float4 text_0 = float4(_S7, _S6 + float(query_0.get_committed_instance_id() + query_0.get_committed_user_instance_id() * 2U) + float(query_0.get_committed_primitive_id() + query_0.get_committed_geometry_id() * 2U));
-        float4 _S8;
         if(query_0.is_committed_triangle_front_facing())
         {
-            _S8 = text_0;
+            _S5 = text_0;
         }
         else
         {
-            _S8 = -text_0;
+            _S5 = -text_0;
         }
-        _S5 = _S8;
     }
     else
     {
@@ -178,37 +176,37 @@ bool is_hidden_0(float3 place_1, Scene_0 constant* far_0)
     RayDesc_0 ray_3 = ray_to_0(float3(id_1), 10.0f);
     shared_0.reset(raytracing::ray(ray_3.Origin_0, ray_3.Direction_0, ray_3.TMin_0, ray_3.TMax_0), scene_0, 255U, rayParameters_0(0U));
     shared_0.next();
-    uint _S10 = id_1.x;
-    uint _S11 = id_1.x % 3U;
-    float _S12 = float(rayFlags_0(queries_0[_S11].get_intersection_params()));
-    float3 _S13 = float4(queries_0[_S11].get_committed_distance(), queries_0[_S11].get_committed_triangle_barycentric_coord(), _S12).xyz + queries_0[_S11].get_committed_object_to_world_transform() * float4(queries_0[_S11].get_committed_ray_origin(), 1.0f) + float4(queries_0[_S11].get_world_space_ray_direction(), queries_0[_S11].get_ray_min_distance()) * transpose(queries_0[_S11].get_committed_world_to_object_transform());
-    float4 text_1 = float4(_S13, _S12 + float(queries_0[_S11].get_committed_instance_id() + queries_0[_S11].get_committed_user_instance_id() * 2U) + float(queries_0[_S11].get_committed_primitive_id() + queries_0[_S11].get_committed_geometry_id() * 2U));
-    float4 _S14;
-    if(queries_0[_S11].is_committed_triangle_front_facing())
+    uint _S9 = id_1.x;
+    uint _S10 = id_1.x % 3U;
+    float _S11 = float(rayFlags_0(queries_0[_S10].get_intersection_params()));
+    float3 _S12 = float4(queries_0[_S10].get_committed_distance(), queries_0[_S10].get_committed_triangle_barycentric_coord(), _S11).xyz + queries_0[_S10].get_committed_object_to_world_transform() * float4(queries_0[_S10].get_committed_ray_origin(), 1.0f) + float4(queries_0[_S10].get_world_space_ray_direction(), queries_0[_S10].get_ray_min_distance()) * transpose(queries_0[_S10].get_committed_world_to_object_transform());
+    float4 text_1 = float4(_S12, _S11 + float(queries_0[_S10].get_committed_instance_id() + queries_0[_S10].get_committed_user_instance_id() * 2U) + float(queries_0[_S10].get_committed_primitive_id() + queries_0[_S10].get_committed_geometry_id() * 2U));
+    float4 _S13;
+    if(queries_0[_S10].is_committed_triangle_front_facing())
     {
-        _S14 = text_1;
+        _S13 = text_1;
     }
     else
     {
-        _S14 = -text_1;
+        _S13 = -text_1;
     }
-    float _S15 = float(rayFlags_0(shared_0.get_intersection_params()));
-    float3 _S16 = float4(shared_0.get_committed_distance(), shared_0.get_committed_triangle_barycentric_coord(), _S15).xyz + shared_0.get_committed_object_to_world_transform() * float4(shared_0.get_committed_ray_origin(), 1.0f) + float4(shared_0.get_world_space_ray_direction(), shared_0.get_ray_min_distance()) * transpose(shared_0.get_committed_world_to_object_transform());
-    float4 text_2 = float4(_S16, _S15 + float(shared_0.get_committed_instance_id() + shared_0.get_committed_user_instance_id() * 2U) + float(shared_0.get_committed_primitive_id() + shared_0.get_committed_geometry_id() * 2U));
-    float4 _S17;
+    float _S14 = float(rayFlags_0(shared_0.get_intersection_params()));
+    float3 _S15 = float4(shared_0.get_committed_distance(), shared_0.get_committed_triangle_barycentric_coord(), _S14).xyz + shared_0.get_committed_object_to_world_transform() * float4(shared_0.get_committed_ray_origin(), 1.0f) + float4(shared_0.get_world_space_ray_direction(), shared_0.get_ray_min_distance()) * transpose(shared_0.get_committed_world_to_object_transform());
+    float4 text_2 = float4(_S15, _S14 + float(shared_0.get_committed_instance_id() + shared_0.get_committed_user_instance_id() * 2U) + float(shared_0.get_committed_primitive_id() + shared_0.get_committed_geometry_id() * 2U));
+    float4 _S16;
     if(shared_0.is_committed_triangle_front_facing())
     {
-        _S17 = text_2;
+        _S16 = text_2;
     }
     else
     {
-        _S17 = -text_2;
+        _S16 = -text_2;
     }
-    results_0[_S10] = _S14 + _S17;
+    results_0[_S9] = _S13 + _S16;
 }
 
-[[fragment]] pixelOutput_0 shade(pixelInput_0 _S18 [[stage_in]], Scene_0 constant* far_0 [[buffer(1)]])
+[[fragment]] pixelOutput_0 shade(pixelInput_0 _S17 [[stage_in]], Scene_0 constant* far_0 [[buffer(1)]])
 {
-    bool _S19 = is_hidden_0(_S18.place_2, far_0);
-    return pixelOutput_0{ float4(_S19 ? 0.20000000298023224f : 1.0f) };
+    bool _S18 = is_hidden_0(_S17.place_2, far_0);
+    return pixelOutput_0{ float4(_S18 ? 0.20000000298023224f : 1.0f) };
 }
