@@ -845,7 +845,7 @@ docs/generated/tests/conformance/types-pointer/immutableptr-type-functional.slan
 docs/generated/tests/conformance/types-pointer/no-implicit-rw-to-immutable-negative.slang	0	a09d17ba61b8	diag	wording=合格 number=合格	number=対象外:out-cpp
 docs/generated/tests/conformance/types-pointer/null-pointer-functional.slang	0	ede35abd72b3	console	run=合格	interp=未判定:no-slagc
 docs/generated/tests/conformance/types-pointer/pointer-arithmetic-add-functional.slang	0	09b30772927a	console	run=合格	interp=未判定:no-slagc
-docs/generated/tests/conformance/types-pointer/pointer-arithmetic-spirv-emission.slang	0	9926d22bcb34	text	text=合格	text=未判定:no-slagc
+docs/generated/tests/conformance/types-pointer/pointer-arithmetic-spirv-emission.slang	0	9926d22bcb34	text	text=合格	text=既知の差:loads
 docs/generated/tests/conformance/types-pointer/pointer-arithmetic-spirv-emission.slang	1	9926d22bcb34	text	text=合格	text=対象外:out-cpp
 docs/generated/tests/conformance/types-pointer/pointer-arithmetic-spirv-emission.slang	2	9926d22bcb34	text	text=合格	text=対象外:out-cuda
 docs/generated/tests/conformance/types-pointer/pointer-arithmetic-sub-functional.slang	0	37e2cf575ccc	console	run=合格	interp=未判定:no-slagc
@@ -16178,7 +16178,7 @@ tests/spirv/texture-array-texel-write.slang	0	1f4e765a8334	text	text=合格	text
 tests/spirv/texture-query-lod.slang	0	a1ff3ac5eec1	text	text=合格	text=未判定:no-slagc
 tests/spirv/texture-query-lod.slang	1	a1ff3ac5eec1	text	text=合格	text=未判定:no-slagc
 tests/spirv/texture-sample-internal-opname.slang	0	85e840452bd9	text	text=合格	text=未判定:no-slagc
-tests/spirv/type-layout-memoization.slang	0	0b9f9d646351	text	text=合格	text=未判定:no-slagc
+tests/spirv/type-layout-memoization.slang	0	0b9f9d646351	text	text=合格	text=既知の差:pointer-strides
 tests/spirv/u-to-accelstruct.slang	0	ade0fcba8c12	text	text=合格	text=未判定:no-slagc
 tests/spirv/u-to-accelstruct.slang	1	ade0fcba8c12	text	text=合格	text=未判定:no-slagc
 tests/spirv/uconvert-vector-typecheck.slang	0	18cda3d22429	text	text=合格	text=未判定:no-slagc

@@ -31,6 +31,7 @@
 | initial-values | slagは、グローバル変数の宣言に初期値を書く。上流は入口の先頭で代入する。 |
 | aggregate-initializers | slagは、構造体や配列の全体を1つの式で作る。上流は要素を1つずつ代入する。 |
 | array-copies | slagは、配列をコピーしないで元の場所を直接読むか、全体を1度にコピーする。WGSLで配列を包む構造体も作らない。 |
+| pointer-strides | SPIR-Vのポインターの型の `ArrayStride` を、slagは `OpPtrAccessChain` で進む型にだけ付け、1つ進む長さを書く。上流は、進まない型にも付ける。 |
 | loads | メモリを読み書きする細かさが違う。slagは使う部分だけを読むか、まとめて読み、アドレスの計算を1つの命令にまとめる。 |
 | shared-arguments | `groupshared` の変数やバッファーの要素を `inout` や `out` の引数に渡すと、slagは関数を呼び出しの場所に展開して、渡されたものを直接読み書きする。上流は、置き場所ごとに別の関数を作る。 |
 | parameters-by-value | Metalの関数の構造体の引数を、slagは値で渡す。上流は読み取り専用の参照で渡す。 |

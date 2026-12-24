@@ -135,6 +135,48 @@ fn f(%0/i: int) -> int {
     );
 }
 
+/// The other elements are reached from the pointer, although nothing names them.
+#[test]
+fn an_array_stays_whole_when_a_pointer_leads_to_an_element() {
+    let source = "
+struct Pair { list: int[2], other: int }
+fn f(%0/i: int) -> int {
+  %1/a = var : ptr<local, $Pair>
+  %2 = field_ptr.0 %1 : ptr<local, int[2]>
+  %3 = elem_ptr %2, int(0) : ptr<local, int>
+  store %3, %0
+  %4 = elem_ptr %2, int(1) : ptr<local, int>
+  store %4, int(7)
+  %5 = field_ptr.1 %1 : ptr<local, int>
+  store %5, int(8)
+  %6 = ptr_cast %3 : ptr<device, int>
+  %7 = ptr_offset %6, %0 : ptr<device, int>
+  %8 = load %7 : int
+  %9 = load %5 : int
+  %10 = add %8, %9 : int
+  return %10
+}
+";
+    expect(
+        &clean_text(source),
+        "
+        struct Pair { list: int[2], other: int }
+        fn f(%0/i: int) -> int {
+          %1 = var : ptr<local, int[2]>
+          %2 = elem_ptr %1, int(0) : ptr<local, int>
+          store %2, %0
+          %3 = elem_ptr %1, int(1) : ptr<local, int>
+          store %3, int(7)
+          %4 = ptr_cast %2 : ptr<device, int>
+          %5 = ptr_offset %4, %0 : ptr<device, int>
+          %6 = load %5 : int
+          %7 = add %6, int(8) : int
+          return %7
+        }
+        ",
+    );
+}
+
 #[test]
 fn cases_that_fall_through_share_one_region() {
     let text = clean_text(

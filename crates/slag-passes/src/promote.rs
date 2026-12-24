@@ -21,6 +21,8 @@ struct Node<T> {
     ty: T,
     shape: Shape<T>,
     kids: Range<NodeId>,
+    /// The array that this is an element of.
+    array: Option<NodeId>,
     /// The address is needed, so this and everything in it stays in memory.
     pinned: bool,
     /// An element is read whose number is not known.
@@ -132,6 +134,12 @@ impl<T: Copy> Analysis<T> {
                     );
                 if !address && let Some(Place::Node(n) | Place::Inside(n, _)) = of(&a, v) {
                     a.nodes[n].pinned = true;
+                    // A pointer to an element can go on to those beside it, so they have to stay beside it.
+                    if matches!(i.op, Op::PtrCast | Op::PtrOffset)
+                        && let Some(array) = a.nodes[n].array
+                    {
+                        a.nodes[array].pinned = true;
+                    }
                 }
             }
             match i.op {
@@ -188,6 +196,7 @@ impl<T: Copy> Analysis<T> {
             ty,
             shape,
             kids: Range::EMPTY,
+            array: None,
             pinned: false,
             indexed: false,
             dropped: false,
@@ -206,8 +215,10 @@ impl<T: Copy> Analysis<T> {
             _ => List::new(),
         };
         let start = self.nodes.len() as u32;
+        let is_array = matches!(self.nodes[n].shape, Shape::Array(..));
         for &t in &tys {
-            self.node(facts, t);
+            let kid = self.node(facts, t);
+            self.nodes[kid].array = is_array.then_some(n);
         }
         let kids = Range::new(start, start + tys.len() as u32);
         self.nodes[n].kids = kids;
