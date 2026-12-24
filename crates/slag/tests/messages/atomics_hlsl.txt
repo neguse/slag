@@ -1,0 +1,7 @@
+error[S0001]: slag does not support atomic instructions on half in hlsl yet
+  --> atomics_hlsl.slang:10:30
+   |
+10 |     __atomic_compare_exchange(halves[id], 1.0h, 2.0h);
+   |                              ^
+   |
+

@@ -264,6 +264,10 @@ impl Emitter<'_> {
         }
         if s.is_float() {
             match op {
+                // DXC has these functions for no other floats.
+                Atomic::Exchange | Atomic::Store | Atomic::CompareExchange if s != Scalar::F32 => {
+                    self.unsupported(format_args!("atomic instructions on {} in hlsl", s.name()));
+                }
                 Atomic::Exchange | Atomic::Store => {}
                 Atomic::CompareExchange => name.push_str("FloatBitwise"),
                 _ => self.unsupported(format_args!(
