@@ -387,6 +387,11 @@ fn hlsl_has_forms_that_slang_has_not() {
             ("while (bool x = a) {}", "(while (var x bool = a) {})"),
             ("if (T (x) = a) {}", "(if (var x T = a) {})"),
             ("if (f(x) = a) {}", "(if (= (call f x) a) {})"),
+            // No value begins with a modifier, so this declares although nothing is known about the type.
+            (
+                "if (const A::B (x) = a) {}",
+                "(if (var x [const] (:: A B) = a) {})",
+            ),
             ("unsigned int x;", "(var x (type [unsigned] int))"),
             (
                 "class P { int x; }; P p;",

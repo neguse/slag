@@ -468,8 +468,10 @@ impl Parser<'_, '_> {
             let ty = p.array_suffix(at, ty);
             let is_possible = match p.kind {
                 Kind::Ident | Kind::Star => true,
-                // `Type (name) = value`, but not `function(argument) = value`.
-                Kind::LParen => p.class_of_path(ty).is_some_and(|c| c.is_type),
+                // `Type (name) = value`, but not `function(argument) = value`. No value starts with a modifier.
+                Kind::LParen => {
+                    p.mods.len() > mods || p.class_of_path(ty).is_some_and(|c| c.is_type)
+                }
                 _ => false,
             };
             if !is_possible {
