@@ -4,6 +4,7 @@ error[E41400]: this static assertion does not hold: for packed inputInterpretati
 11 |     return coopVecMatMul<float, 2>(v, Kind::SignedInt8Packed, matrix, 0, Kind::Float32, Order::RowMajor, false, 4);
    |                                   ^
    |
+note: the assertion is in the library's 'coopVecMatMul<float, 2, 1, uint>', which this uses
 
 error[E41400]: this static assertion does not hold: for packed inputInterpretation values k must be less than or equal to the input vector length times the packing factor
   --> coop_products.slang:16:41
@@ -11,6 +12,7 @@ error[E41400]: this static assertion does not hold: for packed inputInterpretati
 16 |     return coopVecMatMulPacked<float, 2>(v, Kind::UnsignedInt8Packed, 5, matrix, 0, Kind::Float32, Order::RowMajor, false, 20);
    |                                         ^
    |
+note: the assertion is in the library's 'coopVecMatMulPacked<float, 2, 1, uint>', which this uses
 
 error[E41400]: this static assertion does not hold: can't use packed component type in matrixInterpretation
   --> coop_products.slang:21:35
@@ -18,4 +20,5 @@ error[E41400]: this static assertion does not hold: can't use packed component t
 21 |     return coopVecMatMul<float, 2>(v, Kind::Float32, matrix, 0, Kind::SignedInt8Packed, Order::RowMajor, false, 4);
    |                                   ^
    |
+note: the assertion is in the library's 'coopVecMatMulPacked<float, 2, 4, float>', which this uses
 

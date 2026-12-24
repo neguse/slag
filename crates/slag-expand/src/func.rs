@@ -1019,11 +1019,7 @@ impl Expansion {
             self.check_objects(w, class);
             return Ok(());
         }
-        let name = match w.kind(s) {
-            // 'get' or '$init' alone would not say of what.
-            k if k.is_accessor() || k == Kind::Ctor => w.title(s),
-            _ => w.show(func),
-        };
+        let name = name_of_function(w, func);
         let has = self.program.target.has.clone();
         self.uses_target = true;
         // The interpreter has memory for objects, so what every class needs is no reason there.
@@ -1297,5 +1293,16 @@ impl Expansion {
         let f = w.value_function(Made::Init(s))?;
         let func = w.terms.add(Term::Ref { sym: f, args });
         self.instance(w, Instance::new(func, List::new()))
+    }
+}
+
+/// How messages call a function.
+pub(crate) fn name_of_function(w: &World, func: TermId) -> Text {
+    match w.terms.get(func) {
+        // 'get' or '$init' alone would not say of what.
+        Term::Ref { sym, .. } if w.kind(sym).is_accessor() || w.kind(sym) == Kind::Ctor => {
+            w.title(sym)
+        }
+        _ => w.show(func),
     }
 }

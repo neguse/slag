@@ -19,5 +19,6 @@ error[E41400]: this static assertion does not hold: 'ShMemSize' of 'WaveTangledV
 16 |     let y = Waves(1.0f).linearTransform<Address, LinearLayout, Waves>(Address(weights));
    |                                                                      ^
    |
+note: the assertion is in the library's 'own', which this uses
 note: only for spirv
 

@@ -30,6 +30,7 @@ error[E41400]: this static assertion does not hold: number of arguments to CoopV
 13 |     let few = CoopVec<int, 4>(1, 2, 3);
    |                              ^
    |
+note: the assertion is in the library's 'CoopVec.__init', which this uses
 
 error[E30029]: index 4 is outside of 'CoopVec<int, 4>', which has 4 elements here
   --> generic_assertions.slang:14:21

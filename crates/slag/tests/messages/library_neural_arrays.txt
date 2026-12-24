@@ -4,4 +4,5 @@ error[E41400]: this static assertion does not hold: an array needs a number for 
 13 |     numbers[1] = InlineVector<float, 4>(few)[0];
    |                                        ^
    |
+note: the assertion is in the library's 'InlineVector.__init', which this uses
 

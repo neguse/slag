@@ -2,7 +2,7 @@
 
 use crate::Expansion;
 use crate::disputed::Copied;
-use crate::func::{Copying, Replace};
+use crate::func::{Copying, Replace, name_of_function};
 use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::*;
 
@@ -23,7 +23,11 @@ pub struct Assertion {
 #[derive(Clone, Debug)]
 enum Claim {
     /// `static_assert`, with the reason that the program gives.
-    Written(Option<Text>),
+    Written {
+        why: Option<Text>,
+        /// The function that it is in, if that is not one of the user.
+        library: Option<Text>,
+    },
     /// Reading the value of an optional says that there is one.
     HasValue(Text),
 }
@@ -34,7 +38,7 @@ impl Assertion {
     }
     /// Whether it is a mistake that nobody knows the condition when the program is compiled.
     pub fn must_be_known(&self) -> bool {
-        matches!(self.claim, Claim::Written(_))
+        matches!(self.claim, Claim::Written { .. })
     }
     pub fn is_unknown(&self) -> Diag {
         Diag::error(
@@ -49,16 +53,27 @@ impl Assertion {
 fn fails(at: Span, claim: &Claim, copy: Option<&Copied>) -> Diag {
     let what = "this static assertion does not hold";
     let d = match claim {
-        Claim::Written(None) => Diag::error(41401, at, what)
+        Claim::Written { why: None, .. } => Diag::error(41401, at, what)
             .help("write the reason as a text between quotes, so that this message can show it"),
-        Claim::Written(Some(why)) if why.is_empty() => Diag::error(41400, at, what),
-        Claim::Written(Some(why)) => Diag::error(41400, at, text!("{what}: {why}")),
+        Claim::Written { why: Some(why), .. } if why.is_empty() => Diag::error(41400, at, what),
+        Claim::Written { why: Some(why), .. } => Diag::error(41400, at, text!("{what}: {why}")),
         Claim::HasValue(ty) => Diag::error(
             41027,
             at,
             text!("this '{ty}' is always 'none' here, so it has no value to read"),
         )
         .help("give it a value first, or read it only inside of 'if (let value = ...)'"),
+    };
+    // The place is that of the call, where nobody sees an assertion.
+    let d = match claim {
+        Claim::Written {
+            library: Some(name),
+            ..
+        } => d.note(
+            at,
+            text!("the assertion is in the library's '{name}', which this uses"),
+        ),
+        _ => d,
     };
     match copy {
         Some(copy) => copy.explain(d),
@@ -114,10 +129,15 @@ impl Replace<'_> {
     /// The condition can depend on generic arguments, so it is known here at the earliest.
     pub(crate) fn check_assertion(&mut self, c: &mut Copying<'_>, args: &[Val]) {
         let constant = |v: Val| v.as_const().map(|c| self.x.module.consts.get(c));
-        let claim = Claim::Written(match args.get(1).copied().and_then(constant) {
+        let why = match args.get(1).copied().and_then(constant) {
             Some(&Const::String(n)) => Some(Text::from(self.w.name(n))),
             _ => None,
-        });
+        };
+        let library = self.x.owner.filter(|_| self.outside.is_some());
+        let claim = Claim::Written {
+            why,
+            library: library.map(|t| name_of_function(self.w, t)),
+        };
         match constant(args[0]) {
             // Simplifying the program can still show that it never gets into the branch.
             Some(Const::Scalar(_, 0)) if !c.out.is_in_branch() => {
