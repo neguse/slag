@@ -486,6 +486,10 @@ impl View {
                 out.list = all.map(|n| Suggestion::word(n, Shape::Keyword)).collect();
                 let own = out.view.own_attributes();
                 out.list.extend(own);
+                let declared = out.view.main.map(|m| out.view.world.declared_attributes(m));
+                let declared = declared.unwrap_or_default().into_iter();
+                out.list
+                    .extend(declared.map(|n| Suggestion::word(&n, Shape::Keyword)));
             }
             Context::Override => {
                 let list = out.view.overrides(at);

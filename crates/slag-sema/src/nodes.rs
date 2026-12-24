@@ -133,7 +133,12 @@ impl Fx<'_> {
         place: Span,
     ) -> Res<()> {
         match self.declared_attribute(m.name)? {
-            Some(s) => self.check_declared_attribute(s, kind, m, place),
+            Some(s) => {
+                if self.notes() {
+                    self.note_struct(s, place)?;
+                }
+                self.check_declared_attribute(s, kind, m, place);
+            }
             None => _ = self.own_attribute(kind, m, place)?,
         }
         Ok(())
@@ -155,27 +160,31 @@ impl Fx<'_> {
         m: &Modifier,
         place: Span,
     ) {
-        if let Err(d) = self.attribute_fits(s, kind, m, place) {
+        if let Some(d) = self.misplaced(s, kind, m, place) {
             self.report(d);
         }
     }
-    fn attribute_fits(
-        &self,
-        s: Sym,
-        kind: Option<DeclKind>,
-        m: &Modifier,
-        place: Span,
-    ) -> Result<About, Diag> {
+    /// What the class of a declared attribute means.
+    fn about(&self, s: Sym) -> Option<About> {
+        let class = class_of(&self.w.ast_of(s), self.w.syms[s].decl);
+        let class = self.w.name(class);
+        CLASSES.iter().find(|c| c.0 == class).map(|c| c.1)
+    }
+    /// Why an attribute cannot stand where it does or as it does.
+    fn misplaced(&self, s: Sym, kind: Option<DeclKind>, m: &Modifier, place: Span) -> Option<Diag> {
         let (theirs, d) = (self.w.ast_of(s), self.w.syms[s].decl);
         let (name, declared) = (self.w.name(m.name), self.w.syms[s].span);
         let params = theirs.members(theirs.decls[d].params);
         let (given, most) = (m.args.len(), params.len());
         let least = params.iter().filter(|&&p| theirs.decls[p].init.is_none());
         if given < least.count() || given > most {
-            let what = text!("'[{name}]' takes {most} arguments, but {given} are given");
-            return Err(Diag::error(31001, place, what)
-                .label(declared, "the attribute is declared here")
-                .help("write a value for each parameter of the attribute"));
+            let s = if most == 1 { "" } else { "s" };
+            let what = text!("'[{name}]' takes {most} argument{s}, and not {given}");
+            return Some(
+                Diag::error(31001, place, what)
+                    .label(declared, "the attribute is declared here")
+                    .help("write a value for each parameter of the attribute"),
+            );
         }
         let mut targets = theirs.mods(d).iter().flat_map(|t| {
             let is_target =
@@ -192,18 +201,18 @@ impl Fx<'_> {
             _ => "",
         };
         if !targets.any(|t| t == wanted) {
-            return Err(
+            return Some(
                 Diag::error(31002, place, text!("'[{name}]' has no meaning here"))
                     .label(declared, "the attribute is declared here")
                     .help("write it before a function that is a node or before one of its parameters, or remove it"),
             );
         }
+        if self.about(s).is_some() {
+            return None;
+        }
         let class = self.w.name(class_of(&theirs, d));
-        let known = CLASSES.iter().find(|c| c.0 == class);
-        known.map(|c| c.1).ok_or_else(|| {
-            Diag::unsupported(place, text!("an attribute of the class '{class}'"))
-                .label(declared, "the attribute is declared here")
-        })
+        let d = Diag::unsupported(place, text!("an attribute of the class '{class}'"));
+        Some(d.label(declared, "the attribute is declared here"))
     }
     /// The values in an attribute of work graphs. `None` for other attributes, and for one with a mistake.
     ///
@@ -212,9 +221,12 @@ impl Fx<'_> {
         let Some(s) = self.declared_attribute(m.name)? else {
             return Ok(None);
         };
-        let Ok(about) = self.attribute_fits(s, Some(kind), m, Span::NONE) else {
+        let Some(about) = self.about(s) else {
             return Ok(None);
         };
+        if self.misplaced(s, Some(kind), m, Span::NONE).is_some() {
+            return Ok(None);
+        }
         let (theirs, d) = (self.w.ast_of(s), self.w.syms[s].decl);
         let ast = self.ast.clone();
         let args = ast.args(m.args);
@@ -264,6 +276,22 @@ impl Fx<'_> {
 }
 
 impl World {
+    /// The names of the attributes that a module and those it imports declare.
+    pub fn declared_attributes(&mut self, m: ModuleId) -> List<Text> {
+        let root = self.modules[m].root;
+        let mut out: List<Text> = List::new();
+        for scope in core::iter::once(root).chain(self.continued(root)) {
+            for name in self.names_in(scope) {
+                let name = self.name(name).strip_prefix('[');
+                if let Some(name) = name.and_then(|n| n.strip_suffix(']'))
+                    && !out.iter().any(|n| **n == *name)
+                {
+                    out.push(text!("{name}"));
+                }
+            }
+        }
+        out
+    }
     /// The name in parentheses after a word of the library, such as `__intrinsic_type(NodeOutput)`.
     fn named_by<'a>(&'a self, ast: &Ast, m: &Modifier, word: &str) -> Option<&'a str> {
         let &[e] = ast.args(m.args) else { return None };

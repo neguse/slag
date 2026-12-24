@@ -22,13 +22,13 @@ error[S0512]: a thread node has no group for which a barrier could wait
    |
 help: remove 'GROUP_SYNC' and 'GROUP_SCOPE', or use a barrier for the memory of the device
 
-error[S0512]: only a group sees this memory, so nothing in it is ordered for the device
+warning[S0512]: only a group sees this memory, so 'DEVICE_SCOPE' orders nothing
   --> nodes_without_groups.slang:14:30
    |
 14 | void device_scope() { Barrier(BarrierMemoryTypeFlags.GROUP_SHARED_MEMORY, BarrierSemanticFlags.DEVICE_SCOPE); }
    |                              ^
    |
-help: remove 'DEVICE_SCOPE', or add 'UAV_MEMORY'
+help: remove 'DEVICE_SCOPE', which DXC refuses here, or add 'UAV_MEMORY'
 
 error[S0512]: the stage 'compute' has no records that a barrier could order
   --> nodes_without_groups.slang:16:25

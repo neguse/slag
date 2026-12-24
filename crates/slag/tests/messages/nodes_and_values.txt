@@ -1,0 +1,22 @@
+error[E40012]: this decides 'memoryTypeFlags' of 'Barrier', which has to be known when the program is compiled
+ --> nodes_and_values.slang:8:18
+  |
+8 |     let memory = (BarrierMemoryTypeFlags)values[0];
+  |                  ^
+  |                                                - only the running program can read this
+9 |     Barrier(memory, BarrierSemanticFlags.GROUP_SYNC);
+  |             ------ this is given for 'memoryTypeFlags'
+  |
+help: write a constant
+
+error[E40012]: this decides 'semanticFlags' of 'Barrier', which has to be known when the program is compiled
+  --> nodes_and_values.slang:14:24
+   |
+14 |     uint n = values[0] + 1;
+   |                        ^
+   |                    - only the running program can read this
+15 |     Barrier(BarrierMemoryTypeFlags.UAV_MEMORY, (BarrierSemanticFlags)n);
+   |                                                ----------------------- this is given for 'semanticFlags'
+   |
+help: write a constant
+

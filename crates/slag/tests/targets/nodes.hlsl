@@ -40,13 +40,12 @@ float sum_0(Pairx3Cfloatx3E_0 this_0)
     return x2B_0(this_0.first_0, this_0.second_0);
 }
 
-[shader("node")]
-[NodeLaunch("broadcasting")]
+[shader("node")][NodeLaunch("broadcasting")]
 [NodeMaxDispatchGrid(16, 8, 1)]
 [NodeID("start", 2)]
 [NodeIsProgramEntry]
 [numthreads(4, 2, 1)]
-void spread(DispatchNodeInputRecord<Work_0> input_0, [MaxRecords(8)] [NodeID("tiles", 0)] NodeOutput<Tile_0> tiles_1, [MaxRecords(1)] [NodeID("sum", 1)] NodeOutput<Pairx3Cfloatx3E_0> sums_0, uint3 thread_0 : SV_DispatchThreadID, uint3 group_0 : SV_GroupID, uint index_0 : SV_GroupIndex)
+void spread(DispatchNodeInputRecord<Work_0> input_0, [NodeID("tiles", 0)] [MaxRecords(8)] NodeOutput<Tile_0> tiles_1, [NodeID("sum", 1)] [MaxRecords(1)] NodeOutput<Pairx3Cfloatx3E_0> sums_0, uint3 thread_0 : SV_DispatchThreadID, uint3 group_0 : SV_GroupID, uint index_0 : SV_GroupIndex)
 {
     Work_0 work_0 = input_0.Get();
     Tile_0 tile_0 = work_0.tiles_0[index_0 & 1U];
@@ -70,11 +69,10 @@ void spread(DispatchNodeInputRecord<Work_0> input_0, [MaxRecords(8)] [NodeID("ti
     all_0.OutputComplete();
 }
 
-[shader("node")]
-[NodeLaunch("coalescing")]
+[shader("node")][NodeLaunch("coalescing")]
 [NodeID("sum", 1)]
 [numthreads(8, 1, 1)]
-void gather([MaxRecords(16)] GroupNodeInputRecords<Pairx3Cfloatx3E_0> input_1, [MaxRecords(4)] [NodeID("next", 0)] [NodeArraySize(6)] [AllowSparseNodes] NodeOutputArray<Tile_0> next_0, [MaxRecords(4)] [NodeID("ticks", 0)] [NodeArraySize(3)] EmptyNodeOutputArray ticks_0, uint3 index_1 : SV_GroupThreadID)
+void gather([MaxRecords(16)] GroupNodeInputRecords<Pairx3Cfloatx3E_0> input_1, [NodeID("next", 0)] [MaxRecords(4)] [NodeArraySize(6)] [AllowSparseNodes] NodeOutputArray<Tile_0> next_0, [NodeID("ticks", 0)] [MaxRecords(4)] [NodeArraySize(3)] EmptyNodeOutputArray ticks_0, uint3 index_1 : SV_GroupThreadID)
 {
     uint index_2 = index_1.x;
     float sum_1 = 0.0f;
@@ -109,17 +107,15 @@ void gather([MaxRecords(16)] GroupNodeInputRecords<Pairx3Cfloatx3E_0> input_1, [
     Barrier((ALL_MEMORY), (0U));
 }
 
-[shader("node")]
-[NodeLaunch("thread")]
-void tiles(ThreadNodeInputRecord<Tile_0> input_2, [MaxRecords(1)] [NodeID("done", 0)] EmptyNodeOutput done_0)
+[shader("node")][NodeLaunch("thread")]
+void tiles(ThreadNodeInputRecord<Tile_0> input_2, [NodeID("done", 0)] [MaxRecords(1)] EmptyNodeOutput done_0)
 {
     uint2 at_3 = input_2.Get().at_0;
     bytes_0.Store(at_3.x * 4U, at_3.y);
     done_0.ThreadIncrementOutputCount(uint(input_2.Get().isLit_0 ? 1L : int(0)));
 }
 
-[shader("node")]
-[NodeLaunch("coalescing")]
+[shader("node")][NodeLaunch("coalescing")]
 [numthreads(1, 1, 1)]
 void ticks([MaxRecords(32)] EmptyNodeInput input_3)
 {

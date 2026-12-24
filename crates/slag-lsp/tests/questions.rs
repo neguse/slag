@@ -503,12 +503,28 @@ fn functions_of_the_library_come_with_an_explanation() {
 }
 
 #[test]
+fn attributes_of_a_module_are_known_after_the_import() {
+    let mut e = Editor::new(&[]);
+    let node = "[shader(\"node\")] [¦NodeLaunch(\"thread\")] void f() {}";
+    let text = e.hover(&format!("import experimental.workgraph;\n{node}"));
+    assert!(text.contains("attribute [NodeLaunch]"), "{text}");
+    assert!(text.contains("a node of a work graph"), "{text}");
+    let names = e.names("import experimental.workgraph;\n[¦]\nvoid f() {}");
+    assert!(names.iter().any(|n| n == "NodeDispatchGrid"));
+    let names = e.names("[¦]\nvoid f() {}");
+    assert!(!names.iter().any(|n| n.starts_with("Node")));
+    let names = e.names("import experimental.workgraph;\nvoid f() { ¦ }");
+    assert!(!names.iter().any(|n| n.contains('[')), "{names:?}");
+}
+
+#[test]
 fn every_explained_name_is_in_the_library() {
     let texts = include_str!("../src/library.txt");
     let mut e = Editor::new(&[]);
-    let names = e.names("void f() { ¦ }");
+    let import = "import experimental.workgraph;";
+    let names = e.names(&format!("{import}\nvoid f() {{ ¦ }}"));
     let semantics = e.names("void f(uint a : ¦) {}");
-    let attributes = e.names("[¦]\nvoid f() {}");
+    let attributes = e.names(&format!("{import}\n[¦]\nvoid f() {{}}"));
     for line in texts.lines().filter(|l| l.starts_with("# ")) {
         for name in line[2..].split(' ') {
             let is_among = |names: &[String], name: &str| names.iter().any(|n| n == name);

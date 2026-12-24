@@ -1,7 +1,7 @@
 //! Work graphs: nodes, and the records that one sends to the other.
 //!
 //! A record is a struct in memory whose layout each program that sends or receives it has to know, so it is the one that DXC makes:
-//! a vector is an array, and so is a matrix, column by column.
+//! a vector is an array, and so is a matrix, by rows or by columns as its type says.
 
 use super::emit::{Emitter, Known};
 use super::ir::{Const as LlConst, MdId, Value};

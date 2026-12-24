@@ -134,6 +134,9 @@ impl Context<'_> {
                 self.convert(m, to).map(|to| m.types.ptr(to, space))
             }
             Type::Struct(s) if m.structs[s].memory.is_none() => self.convert_struct(m, ty, s),
+            Type::Node { of, kind } if !kind.is_empty() => self
+                .convert(m, of)
+                .map(|of| m.types.add(Type::Node { of, kind })),
             _ => Some(ty),
         };
         self.types.insert(ty, new);

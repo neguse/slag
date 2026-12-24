@@ -73,7 +73,7 @@ error[E31202]: '[NodeDispatchGrid]' and '[NodeMaxDispatchGrid]' say two differen
    |
 help: keep only one of them
 
-error[E31001]: '[NodeLaunch]' takes 1 arguments, but 2 are given
+error[E31001]: '[NodeLaunch]' takes 1 argument, and not 2
   --> nodes.slang:12:19
    |
 12 | [shader("node")] [NodeLaunch("thread", 2)] void too_many() {}
@@ -97,19 +97,26 @@ error[E30019]: a value of type 'int' is needed here, but this is 'String'
    |                                                                                              ^^^
    |
 
-error[E31002]: '[NodeLaunch]' has no meaning here
-  --> nodes.slang:14:2
+error[E39999]: a number that the graph uses cannot depend on generic arguments
+  --> nodes.slang:14:73
    |
-14 | [NodeLaunch("thread")] struct Q { [NodeID("x")] int q; };
+14 | [shader("node")] [NodeLaunch("thread")] void generic<int N>([MaxRecords(N)] NodeOutput<R> o) {}
+   |                                                                         ^
+   |
+
+error[E31002]: '[NodeLaunch]' has no meaning here
+  --> nodes.slang:15:2
+   |
+15 | [NodeLaunch("thread")] struct Q { [NodeID("x")] int q; };
    |  ^^^^^^^^^^
    |
  --> experimental/workgraph.slang:9:1
 help: write it before a function that is a node or before one of its parameters, or remove it
 
 error[E31002]: '[NodeID]' has no meaning here
-  --> nodes.slang:14:36
+  --> nodes.slang:15:36
    |
-14 | [NodeLaunch("thread")] struct Q { [NodeID("x")] int q; };
+15 | [NodeLaunch("thread")] struct Q { [NodeID("x")] int q; };
    |                                    ^^^^^^
    |
   --> experimental/workgraph.slang:14:1

@@ -2,7 +2,7 @@
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
-use slag_base::{Code, Diag, List, Severity, Span, Text, text};
+use slag_base::{Code, Diag, List, Loc, Severity, Span, Text, text};
 use slag_ir::nodes::{memory, waits};
 use slag_ir::*;
 use slag_sema::{Res, Sig, World};
@@ -19,6 +19,10 @@ const GRID: &str = "SV_DispatchGrid";
 fn refuse(w: &mut World, at: Span, what: Text, help: &str) {
     w.diags
         .push(Diag::new(Severity::Error, NO_NODE, at, what).help(help));
+}
+
+fn is_grid(w: &World, f: &Field) -> bool {
+    f.io.is_some_and(|io| w.name(io.semantic).eq_ignore_ascii_case(GRID))
 }
 
 impl Expansion {
@@ -127,17 +131,10 @@ impl Expansion {
                 text!("'{own}' stands for records or a node, so nothing can be written to it");
             refuse(w, at, what, "remove 'out' or 'inout'");
         }
-        if !kind.is_empty() {
-            let is_struct = matches!(self.module.types.get(of), Type::Struct(_));
-            if !is_struct || !self.holds_only_numbers(of) {
-                let what = text!("the records of '{shown}' are no struct of numbers");
-                refuse(
-                    w,
-                    at,
-                    what,
-                    "write a struct whose fields are all numbers, vectors, matrices, arrays or structs of these",
-                );
-            }
+        if !kind.is_empty()
+            && let Some((what, help)) = self.wrong_record(w, of)
+        {
+            refuse(w, at, text!("the records of '{shown}' {what}"), help);
         }
         if kind.is_input() && (port.id.is_some() || port.array_size.is_some()) {
             let what =
@@ -160,19 +157,61 @@ impl Expansion {
             );
         }
     }
-    fn holds_only_numbers(&self, record: TypeId) -> bool {
+    /// Why no node can send or receive records of this type, with a way out.
+    fn wrong_record(&self, w: &World, record: TypeId) -> Option<(&'static str, &'static str)> {
+        let types = &self.module.types;
+        let no_struct = (
+            "are no struct of numbers",
+            "write a struct whose fields are all numbers, vectors, matrices, arrays or structs of these",
+        );
+        if !matches!(types.get(record), Type::Struct(_)) {
+            return Some(no_struct);
+        }
+        let (mut has_numbers, mut grids) = (false, 0);
         let mut todo = List::from([record]);
         while let Some(ty) = todo.pop() {
-            match self.module.types.get(ty) {
-                Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => {}
+            match types.get(ty) {
+                Type::Scalar(_) | Type::Vector(..) | Type::Matrix { .. } => has_numbers = true,
+                Type::Array { len: 0, .. } => {}
                 Type::Array { elem, .. } => todo.push(elem),
                 Type::Struct(s) => {
-                    todo.extend(self.module.structs[s].fields.iter().map(|f| f.ty));
+                    for f in self.module.structs[s].fields.iter() {
+                        todo.push(f.ty);
+                        if is_grid(w, f) {
+                            grids += 1;
+                            if !self.counts_groups(f.ty) {
+                                return Some((
+                                    "say how many groups they start with something that is no such number",
+                                    "write 'uint3', 'uint2', 'uint' or one of their kinds with 16 bits as the type of 'SV_DispatchGrid'",
+                                ));
+                            }
+                        }
+                    }
                 }
-                _ => return false,
+                _ => return Some(no_struct),
             }
         }
-        true
+        if grids > 1 {
+            let help = "remove 'SV_DispatchGrid' from all fields but one";
+            return Some(("say several times how many groups they start", help));
+        }
+        let help =
+            "write 'EmptyNodeInput', 'EmptyNodeOutput' or 'EmptyNodeOutputArray' as the type";
+        (!has_numbers).then_some(("have nothing in them", help))
+    }
+    /// Whether a value of this type can be the size of a grid.
+    fn counts_groups(&self, ty: TypeId) -> bool {
+        let types = &self.module.types;
+        let (scalar, len) = match types.get(ty) {
+            Type::Scalar(s) => (Some(s), 1),
+            Type::Vector(s, n) => (Some(s), n as u32),
+            Type::Array { elem, len, .. } => match types.get(elem) {
+                Type::Scalar(s) => (Some(s), len),
+                _ => (None, len),
+            },
+            _ => (None, 0),
+        };
+        matches!(scalar, Some(Scalar::U32 | Scalar::U16)) && (1..=3).contains(&len)
     }
     /// Whether a record says how many groups it starts.
     fn has_grid(&self, w: &World, record: TypeId) -> bool {
@@ -182,14 +221,26 @@ impl Expansion {
                 continue;
             };
             for f in self.module.structs[s].fields.iter() {
-                let name = f.io.map_or("", |io| w.name(io.semantic));
-                if name.eq_ignore_ascii_case(GRID) {
+                if is_grid(w, f) {
                     return true;
                 }
                 todo.push(f.ty);
             }
         }
         false
+    }
+}
+
+/// Where the program reads what a number is converted from.
+fn read_at(c: &Copying<'_>, mut v: Val) -> Option<Loc> {
+    loop {
+        let def = c.out.def(v)?;
+        let body = c.out.body();
+        match body.insts[def].op {
+            Op::Load => return Some(body.insts[def].loc),
+            Op::Cast => v = body.args(def)[0],
+            _ => return None,
+        }
     }
 }
 
@@ -220,11 +271,17 @@ impl Replace<'_> {
         for (&arg, (code, what, all, names, may_be_zero)) in args.iter().zip(flags) {
             let known = self.x.constant_of(self.w, &c.out, arg)?;
             let Some(&Const::Scalar(_, bits)) = known.map(|k| self.x.module.consts.get(k)) else {
-                let what = text!("{what} has to be known when the program is compiled");
+                let must = "has to be known when the program is compiled";
+                let d = match read_at(c, arg) {
+                    Some(loc) => {
+                        let at = self.w.sources.token(loc);
+                        let d = Diag::error(40012, at, text!("this decides {what}, which {must}"));
+                        d.here("only the running program can read this")
+                    }
+                    None => Diag::error(40013, self.x.at, text!("{what} {must}")),
+                };
                 let help = "write constants, such as 'BarrierMemoryTypeFlags.UAV_MEMORY' and 'BarrierSemanticFlags.GROUP_SYNC'";
-                self.w
-                    .diags
-                    .push(Diag::error(40013, self.x.at, what).help(help));
+                self.w.diags.push(d.help(help));
                 return Ok(None);
             };
             let bits = bits & u64::from(u32::MAX);

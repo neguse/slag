@@ -485,6 +485,10 @@ impl World {
         let (name, span) = (self.syms[sym].name, self.syms[sym].span);
         let name = text!("{}", self.name(name));
         if self.terms.has_params(e.func) {
+            if e.stage == Stage::Node && self.diags.has_errors() {
+                // An attribute of a node that uses the parameter is reported already, and no argument makes it right.
+                return Ok(());
+            }
             self.diags.push(
                 Diag::error(
                     38014,

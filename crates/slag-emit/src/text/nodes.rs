@@ -58,9 +58,8 @@ impl Emitter<'_> {
     fn node_id(&self, id: NodeId) -> Text {
         text!("NodeID({}, {})", quoted(self.names.get(id.name)), id.index)
     }
-    /// What the function of a node says about itself, in front of the size of its groups.
+    /// What the function of a node says about itself, between its launch mode and the size of its groups.
     pub fn node_attributes(&self, node: &Node, lines: &mut List<Text>) {
-        lines.push(text!("NodeLaunch(\"{}\")", node.launch.name()));
         if let Some(Grid { size, is_limit }) = node.grid {
             let word = match is_limit {
                 true => "NodeMaxDispatchGrid",
@@ -83,15 +82,15 @@ impl Emitter<'_> {
         };
         let port = p.port.unwrap_or_default();
         let mut t = Text::new();
-        if let Some(n) = port.max_records {
-            t.push_str(&text!("[MaxRecords({n})] "));
-        }
         if !kind.is_input() {
             let id = port.id.unwrap_or(NodeId {
                 name: p.name,
                 index: 0,
             });
             t.push_str(&text!("[{}] ", self.node_id(id)));
+        }
+        if let Some(n) = port.max_records {
+            t.push_str(&text!("[MaxRecords({n})] "));
         }
         if let Some(n) = port.array_size {
             t.push_str(&text!("[NodeArraySize({n})] "));

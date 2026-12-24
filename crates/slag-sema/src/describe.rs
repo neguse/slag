@@ -105,6 +105,9 @@ impl World {
                 DeclKind::TBuffer => "tbuffer ",
                 _ => "cbuffer ",
             }),
+            Kind::Other if ast.decls[d].kind == DeclKind::Attribute => {
+                out.text.push_str("attribute ");
+            }
             Kind::Case | Kind::Field | Kind::Bits | Kind::Global => {
                 let t = self.type_of(s)?;
                 let t = self.fill(t, seen.args)?;

@@ -1,0 +1,38 @@
+error[S0803]: these records may be on their way already, so nothing can use them any more
+  --> nodes_sent_before.slang:11:30
+   |
+10 |     r.OutputComplete();
+   |                     - this sends them
+11 |     if (o[0] == 0) r.Get().a = 1;
+   |                              ^
+   |
+help: move this before 'OutputComplete', or get new records for it
+
+error[S0803]: these records may be on their way already, so nothing can use them any more
+  --> nodes_sent_before.slang:18:15
+   |
+17 |     if (o[0] == 0) r.OutputComplete();
+   |                                    - this sends them
+18 |     r.Get().a = 1;
+   |               ^
+   |
+help: move this before 'OutputComplete', or get new records for it
+
+error[S0803]: these records may be on their way already, so nothing can use them any more
+  --> nodes_sent_before.slang:25:53
+   |
+25 |     for (uint i = 0; i < o[0]; i++) r.OutputComplete();
+   |                                                     ^
+   |
+help: move this before 'OutputComplete', or get new records for it
+
+error[S0803]: these records may be on their way already, so nothing can use them any more
+  --> nodes_sent_before.slang:34:23
+   |
+33 |     case 0: r.OutputComplete();
+   |                             - this sends them
+34 |     case 1: r.Get().a = 2; break;
+   |                       ^
+   |
+help: move this before 'OutputComplete', or get new records for it
+

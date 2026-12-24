@@ -13,7 +13,7 @@ fn legal(text: &str) -> Result<String, String> {
     let mut platform = Platform::new(Lang::Hlsl);
     platform.version = (6, 8);
     let mut diags = Diags::new();
-    let layouts = slag_layout::assign(&mut m, &platform, &mut names, &mut diags);
+    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let done = legalize(
         m,
         &layouts,

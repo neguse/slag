@@ -58,7 +58,10 @@ impl Emitter<'_> {
         let s = &e.setup;
         let mut lines: List<Text> = List::new();
         if !matches!(e.stage, Stage::Vertex | Stage::Fragment) {
-            lines.push(text!("shader(\"{}\")", e.stage.name()));
+            let launch = s.node.map(|n| n.launch.name());
+            let launch = launch.map(|l| text!("][NodeLaunch(\"{l}\")"));
+            let launch = launch.unwrap_or_default();
+            lines.push(text!("shader(\"{}\"){launch}", e.stage.name()));
         }
         let is_alone = match s.node {
             Some(node) => {

@@ -1,7 +1,7 @@
 //! Work graphs: the parameters of a node that stand for records, and what D3D does not let a program do with them.
 
 use crate::entry::{Arg, Context, Part, Shell};
-use slag_base::{Code, Diag, Diags, List, Map, Names, Severity, Span, Table, Text, text};
+use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, Span, Table, Text, text};
 use slag_ir::nodes::{memory, waits};
 use slag_ir::*;
 
@@ -157,7 +157,78 @@ fn check_chosen(m: &Module<Target>, names: &Names, diags: &mut Diags) {
             // What follows uses the same value.
             break;
         }
+        if let Some((used, sent)) = use_after_complete(b) {
+            let [at, there] = [used, sent].map(|i| Span::at(b.insts[i].loc, 1));
+            let what =
+                "these records may be on their way already, so nothing can use them any more";
+            let mut d = error(NO_NODE, at, what.into());
+            if at != there {
+                d = d.label(there, "this sends them");
+            }
+            diags.push(d.help("move this before 'OutputComplete', or get new records for it"));
+        }
     }
+}
+
+/// An instruction that can come to use records after another one has sent them, and that other one.
+///
+/// The validator only finds a use that every way leads to from there, and says nothing about a branch or a loop that sends them sometimes.
+fn use_after_complete(b: &Body<Target>) -> Option<(InstId, InstId)> {
+    let all = b.order.as_slice();
+    let sends = |i: &&InstId| b.insts[**i].op == Op::NodeComplete;
+    if !all.iter().any(|i| sends(&i)) {
+        return None;
+    }
+    let first = |r: RegionId| b.order.slice(b.regions[r].insts).first().copied();
+    // What follows an instruction that does not jump. The end of a case can go on with the next one.
+    let mut after: Table<InstId, Option<InstId>> = Table::new();
+    after.resize(b.insts.len(), None);
+    for (_, r) in b.regions.iter() {
+        for pair in b.order.slice(r.insts).windows(2) {
+            after[pair[0]] = Some(pair[1]);
+        }
+    }
+    for &i in all.iter().filter(|&&i| b.insts[i].op == Op::Switch) {
+        let regions: List<RegionId> = b.insts[i].regions.iter().collect();
+        for pair in regions.windows(2) {
+            if let Some(&end) = b.order.slice(b.regions[pair[0]].insts).last() {
+                after[end] = first(pair[1]);
+            }
+        }
+    }
+    let follow = |i: InstId, open: &mut List<InstId>| {
+        let inst = &b.insts[i];
+        let part = |of: InstId, k: usize| first(b.insts[of].regions.at(k));
+        match inst.op {
+            Op::Return | Op::Unreachable => {}
+            Op::Break => open.extend(after[InstId(inst.data)]),
+            Op::Continue => open.extend(part(InstId(inst.data), 1)),
+            Op::Next => open.extend(part(InstId(inst.data), 0)),
+            Op::Block | Op::Loop => open.extend(part(i, 0)),
+            op if op.has_regions() => open.extend(inst.regions.iter().filter_map(first)),
+            _ => open.extend(after[i]),
+        }
+    };
+    for &sent in all.iter().filter(sends) {
+        let records = b.args(sent)[0];
+        let Some(made) = records.as_value() else {
+            continue;
+        };
+        let mut seen: Set<InstId> = Set::new();
+        let mut open = List::new();
+        follow(sent, &mut open);
+        while let Some(i) = open.pop() {
+            // Where the program gets new records, nothing has sent those yet.
+            if !seen.insert(i) || b.insts[i].results.iter().any(|v| v == made) {
+                continue;
+            }
+            if b.args(i).contains(&records) {
+                return Some((i, sent));
+            }
+            follow(i, &mut open);
+        }
+    }
+    None
 }
 
 const PASS: &str = "use the parameter of the node itself, or write the code once for each of them";
@@ -174,7 +245,6 @@ fn misses(e: &EntryPoint, memory: u32, waits: u32) -> Option<(Text, &'static str
         None => text!("the stage '{}'", e.stage.name()),
     };
     let is_all = memory == memory::ALL;
-    let device = memory::BUFFERS | memory::INPUT | memory::OUTPUT;
     Some(if !has_group && !is_all && memory & memory::SHARED != 0 {
         (
             text!("{stage} has no group whose threads could share memory"),
@@ -190,17 +260,12 @@ fn misses(e: &EntryPoint, memory: u32, waits: u32) -> Option<(Text, &'static str
             text!("{stage} has no group for which a barrier could wait"),
             "remove 'GROUP_SYNC' and 'GROUP_SCOPE', or use a barrier for the memory of the device",
         )
-    } else if waits & waits::DEVICE != 0 && memory & device == 0 {
-        (
-            text!("only a group sees this memory, so nothing in it is ordered for the device"),
-            "remove 'DEVICE_SCOPE', or add 'UAV_MEMORY'",
-        )
     } else {
         return None;
     })
 }
 
-/// Reports memory and barriers that the stage does not have. DXC refuses them too, so the text for HLSL would be of no use.
+/// Reports memory and barriers that the stage does not have. The validator of D3D refuses them, so the text for HLSL would be of no use.
 fn check_memory(m: &Module<Target>, e: &EntryPoint, diags: &mut Diags) {
     let is_shared = |v: &Val| match v.as_const().map(|k| m.consts.get(k)) {
         Some(Const::Global(g)) => m.globals[*g].space == Space::Shared,
@@ -245,6 +310,13 @@ fn check_memory(m: &Module<Target>, e: &EntryPoint, diags: &mut Diags) {
             if let Some((what, help)) = misses(e, memory, waits) {
                 diags.push(error(NO_MEMORY, Span::at(inst.loc, 1), what).help(help));
                 return;
+            }
+            if waits & waits::DEVICE != 0 && memory == memory::SHARED {
+                let what = "only a group sees this memory, so 'DEVICE_SCOPE' orders nothing";
+                let d = Diag::new(Severity::Warning, NO_MEMORY, Span::at(inst.loc, 1), what);
+                diags.push(
+                    d.help("remove 'DEVICE_SCOPE', which DXC refuses here, or add 'UAV_MEMORY'"),
+                );
             }
         }
     }

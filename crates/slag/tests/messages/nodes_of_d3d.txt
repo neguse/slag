@@ -1,103 +1,127 @@
 error[S0803]: the broadcasting node 'no_grid' does not say how many groups a record starts
- --> nodes_of_d3d.slang:6:74
+ --> nodes_of_d3d.slang:9:74
   |
-6 | [shader("node")] [NodeLaunch("broadcasting")] [numthreads(1, 1, 1)] void no_grid(DispatchNodeInputRecord<R> i) {}
+9 | [shader("node")] [NodeLaunch("broadcasting")] [numthreads(1, 1, 1)] void no_grid(DispatchNodeInputRecord<R> i) {}
   |                                                                          ^^^^^^^
   |
 help: write '[NodeDispatchGrid(X, Y, Z)]' before it, or '[NodeMaxDispatchGrid(X, Y, Z)]' when each record says that
 
 error[S0803]: the node 'bad_grid' cannot start a grid of 0 x -1 x 1 groups
- --> nodes_of_d3d.slang:7:103
-  |
-7 | [shader("node")] [NodeLaunch("broadcasting")] [NodeDispatchGrid(0, -1, 1)] [numthreads(1, 1, 1)] void bad_grid(DispatchNodeInputRecord<R> i) {}
-  |                                                                                                       ^^^^^^^^
-  |
+  --> nodes_of_d3d.slang:10:103
+   |
+10 | [shader("node")] [NodeLaunch("broadcasting")] [NodeDispatchGrid(0, -1, 1)] [numthreads(1, 1, 1)] void bad_grid(DispatchNodeInputRecord<R> i) {}
+   |                                                                                                       ^^^^^^^^
+   |
 help: write numbers from 1 to 65535 whose product is at most 16777215
 
 error[S0803]: no record says how many groups the node 'grid_of_nobody' starts
- --> nodes_of_d3d.slang:8:105
-  |
-8 | [shader("node")] [NodeLaunch("broadcasting")] [NodeMaxDispatchGrid(4, 1, 1)] [numthreads(1, 1, 1)] void grid_of_nobody(DispatchNodeInputRecord<R> i) {}
-  |                                                                                                         ^^^^^^^^^^^^^^
-  |
+  --> nodes_of_d3d.slang:11:105
+   |
+11 | [shader("node")] [NodeLaunch("broadcasting")] [NodeMaxDispatchGrid(4, 1, 1)] [numthreads(1, 1, 1)] void grid_of_nobody(DispatchNodeInputRecord<R> i) {}
+   |                                                                                                         ^^^^^^^^^^^^^^
+   |
 help: add a field such as 'uint3 grid : SV_DispatchGrid' to its records, or write '[NodeDispatchGrid(X, Y, Z)]'
 
 error[S0803]: a thread node cannot receive its records as 'DispatchNodeInputRecord'
- --> nodes_of_d3d.slang:9:85
-  |
-9 | [shader("node")] [NodeLaunch("thread")] void other_input(DispatchNodeInputRecord<R> i) {}
-  |                                                                                     ^
-  |
+  --> nodes_of_d3d.slang:12:85
+   |
+12 | [shader("node")] [NodeLaunch("thread")] void other_input(DispatchNodeInputRecord<R> i) {}
+   |                                                                                     ^
+   |
 help: write 'ThreadNodeInputRecord<T>'
 
 error[S0803]: the node 'two_inputs' can only receive one kind of records
-  --> nodes_of_d3d.slang:10:110
+  --> nodes_of_d3d.slang:13:110
    |
-10 | [shader("node")] [NodeLaunch("thread")] void two_inputs(ThreadNodeInputRecord<R> i, ThreadNodeInputRecord<R> k) {}
+13 | [shader("node")] [NodeLaunch("thread")] void two_inputs(ThreadNodeInputRecord<R> i, ThreadNodeInputRecord<R> k) {}
    |                                                                                                              ^
    |
 help: remove the parameter, or send its records to a node of their own
 
 error[S0803]: a node makes its 'ThreadNodeOutputRecords' itself, and nobody gives it any
-  --> nodes_of_d3d.slang:11:85
+  --> nodes_of_d3d.slang:14:85
    |
-11 | [shader("node")] [NodeLaunch("thread")] void own_records(ThreadNodeOutputRecords<R> o) {}
+14 | [shader("node")] [NodeLaunch("thread")] void own_records(ThreadNodeOutputRecords<R> o) {}
    |                                                                                     ^
    |
 help: write 'NodeOutput<T>' as the type of the parameter, and call 'GetThreadNodeOutputRecords' or 'GetGroupNodeOutputRecords'
 
 error[S0803]: 'o' stands for records or a node, so nothing can be written to it
-  --> nodes_of_d3d.slang:12:72
+  --> nodes_of_d3d.slang:15:72
    |
-12 | [shader("node")] [NodeLaunch("thread")] void written(out NodeOutput<R> o) {}
+15 | [shader("node")] [NodeLaunch("thread")] void written(out NodeOutput<R> o) {}
    |                                                                        ^
    |
 help: remove 'out' or 'inout'
 
 warning[E41018]: the function ends here, but nothing has set the 'out' parameter 'o'
-  --> nodes_of_d3d.slang:12:76
+  --> nodes_of_d3d.slang:15:76
    |
-12 | [shader("node")] [NodeLaunch("thread")] void written(out NodeOutput<R> o) {}
+15 | [shader("node")] [NodeLaunch("thread")] void written(out NodeOutput<R> o) {}
    |                                                                            ^
    |
 help: set 'o' before, because the caller gets what it has at the end
 
 error[S0803]: the records of 'NodeOutput<uint>' are no struct of numbers
-  --> nodes_of_d3d.slang:13:76
+  --> nodes_of_d3d.slang:16:76
    |
-13 | [shader("node")] [NodeLaunch("thread")] void not_a_struct(NodeOutput<uint> o) {}
+16 | [shader("node")] [NodeLaunch("thread")] void not_a_struct(NodeOutput<uint> o) {}
    |                                                                            ^
    |
 help: write a struct whose fields are all numbers, vectors, matrices, arrays or structs of these
 
 error[S0803]: the records of 'NodeOutput<Q>' are no struct of numbers
-  --> nodes_of_d3d.slang:14:72
+  --> nodes_of_d3d.slang:17:72
    |
-14 | [shader("node")] [NodeLaunch("thread")] void with_buffer(NodeOutput<Q> o) {}
+17 | [shader("node")] [NodeLaunch("thread")] void with_buffer(NodeOutput<Q> o) {}
    |                                                                        ^
    |
 help: write a struct whose fields are all numbers, vectors, matrices, arrays or structs of these
 
-error[S0803]: 'ThreadNodeInputRecord' is what the node receives, so it does not name another node
-  --> nodes_of_d3d.slang:15:107
+error[S0803]: the records of 'NodeOutput<Nothing>' have nothing in them
+  --> nodes_of_d3d.slang:18:74
    |
-15 | [shader("node")] [NodeLaunch("thread")] void words([MaxRecords(2)] [NodeID("x")] ThreadNodeInputRecord<R> i, [NodeArraySize(2)] NodeOutput<R> o) {}
+18 | [shader("node")] [NodeLaunch("thread")] void nothing(NodeOutput<Nothing> o) {}
+   |                                                                          ^
+   |
+help: write 'EmptyNodeInput', 'EmptyNodeOutput' or 'EmptyNodeOutputArray' as the type
+
+error[S0803]: the records of 'NodeOutput<Wide>' say how many groups they start with something that is no such number
+  --> nodes_of_d3d.slang:19:68
+   |
+19 | [shader("node")] [NodeLaunch("thread")] void wide(NodeOutput<Wide> o) {}
+   |                                                                    ^
+   |
+help: write 'uint3', 'uint2', 'uint' or one of their kinds with 16 bits as the type of 'SV_DispatchGrid'
+
+error[S0803]: the records of 'NodeOutput<Twice>' say several times how many groups they start
+  --> nodes_of_d3d.slang:20:74
+   |
+20 | [shader("node")] [NodeLaunch("thread")] void two_grids(NodeOutput<Twice> o) {}
+   |                                                                          ^
+   |
+help: remove 'SV_DispatchGrid' from all fields but one
+
+error[S0803]: 'ThreadNodeInputRecord' is what the node receives, so it does not name another node
+  --> nodes_of_d3d.slang:21:107
+   |
+21 | [shader("node")] [NodeLaunch("thread")] void words([MaxRecords(2)] [NodeID("x")] ThreadNodeInputRecord<R> i, [NodeArraySize(2)] NodeOutput<R> o) {}
    |                                                                                                           ^
    |
 help: remove '[NodeID]' and '[NodeArraySize]'
 
 error[S0803]: 'ThreadNodeInputRecord' always holds one record
-  --> nodes_of_d3d.slang:15:107
+  --> nodes_of_d3d.slang:21:107
    |
-15 | [shader("node")] [NodeLaunch("thread")] void words([MaxRecords(2)] [NodeID("x")] ThreadNodeInputRecord<R> i, [NodeArraySize(2)] NodeOutput<R> o) {}
+21 | [shader("node")] [NodeLaunch("thread")] void words([MaxRecords(2)] [NodeID("x")] ThreadNodeInputRecord<R> i, [NodeArraySize(2)] NodeOutput<R> o) {}
    |                                                                                                           ^
    |
 help: remove '[MaxRecords]'
 
 error[S0803]: 'NodeOutput' is a single node and no array
-  --> nodes_of_d3d.slang:15:143
+  --> nodes_of_d3d.slang:21:143
    |
-15 | [shader("node")] [NodeLaunch("thread")] void words([MaxRecords(2)] [NodeID("x")] ThreadNodeInputRecord<R> i, [NodeArraySize(2)] NodeOutput<R> o) {}
+21 | [shader("node")] [NodeLaunch("thread")] void words([MaxRecords(2)] [NodeID("x")] ThreadNodeInputRecord<R> i, [NodeArraySize(2)] NodeOutput<R> o) {}
    |                                                                                                                                               ^
    |
 help: remove '[NodeArraySize]', or write 'NodeOutputArray<T>' or 'EmptyNodeOutputArray' as the type

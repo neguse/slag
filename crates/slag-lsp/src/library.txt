@@ -3740,3 +3740,78 @@ Marks a function that the compiler calls by itself.
 
 # [__AttributeUsage]
 Makes a struct an attribute. The argument says at what it can stand.
+
+# [NodeLaunch]
+Makes a function with `[shader("node")]` a node of a work graph, and says what its records start: `"broadcasting"` a grid of groups for each record, `"coalescing"` one group for several records, `"thread"` one thread for each record.
+
+# [NodeDispatchGrid]
+How many groups each record starts in a broadcasting node, along x, y and z.
+
+# [NodeMaxDispatchGrid]
+The largest grid of groups in a broadcasting node, along x, y and z. Each record says its own size in a field with `SV_DispatchGrid`.
+
+# [NodeIsProgramEntry]
+Lets the program send records to a node, also when other nodes of the graph send some.
+
+# [NodeID]
+The name of a node in the graph, and its index in an array of nodes. At a parameter it names the node that gets the records. Without it, the name of the function or of the parameter counts.
+
+# [MaxRecords]
+The most records that a node receives together, or that one group or thread sends to a node.
+
+# [NodeArraySize]
+How many nodes an array of nodes has, to which a parameter sends records.
+
+# [AllowSparseNodes]
+Allows a graph that does not have every node of the array. `IsValid` tells whether a node is there.
+
+# DispatchNodeInputRecord
+The record that started a broadcasting node. All groups of its grid see the same one.
+
+# ThreadNodeInputRecord
+The record that started a thread node.
+
+# GroupNodeInputRecords
+The records that started a coalescing node together. `Count` tells how many there are.
+
+# EmptyNodeInput
+How many records without content started a coalescing node together.
+
+# NodeOutput
+A node to which this one can send records.
+
+# NodeOutputArray
+Several nodes with one name to which this one can send records. An index chooses one of them.
+
+# EmptyNodeOutput
+A node that this one can start with records that have no content.
+
+# EmptyNodeOutputArray
+Several nodes with one name that this one can start with records that have no content.
+
+# ThreadNodeOutputRecords GroupNodeOutputRecords
+New records for another node. Nothing is in them until the program writes it, and `OutputComplete` sends them.
+
+# NodeOutput.GetThreadNodeOutputRecords
+Makes this many records for the node, which only this thread sees. All threads of the group have to call it together, but each can ask for another number, also for 0.
+
+# NodeOutput.GetGroupNodeOutputRecords
+Makes this many records for the node, which all threads of the group see. All of them have to call it together and ask for the same number.
+
+# EmptyNodeOutput.ThreadIncrementOutputCount
+Sends this many records without content to the node, for each thread that calls it. All threads of the group have to call it together.
+
+# EmptyNodeOutput.GroupIncrementOutputCount
+Sends this many records without content to the node, once for the whole group. All its threads have to call it together and ask for the same number.
+
+# NodeOutput.IsValid EmptyNodeOutput.IsValid
+Whether the graph has this node, and enough levels are left to reach it.
+
+# Barrier
+Orders reads and writes in the kinds of memory that `memoryTypeFlags` names. `semanticFlags` says for whom, and whether all threads of the group wait for each other. Both have to be constants.
+
+# BarrierMemoryTypeFlags
+The kinds of memory whose reads and writes a `Barrier` orders.
+
+# BarrierSemanticFlags
+For whom a `Barrier` orders reads and writes, and whether threads wait at it.
