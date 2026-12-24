@@ -835,6 +835,13 @@ impl Body<'_, '_> {
             _ => None,
         };
         let is_load = l.op.name() == "Load";
+        // The author cannot know that a built-in variable changes here, and only the model of memory decides who has to say it.
+        if is_load && self.e.volatile.contains(&pointer) {
+            match words.get_mut(2) {
+                Some(mask) => *mask |= memory_access::Volatile,
+                None => words.push(memory_access::Volatile),
+            }
+        }
         let at = is_load as usize;
         let (memory, value) = (value_of(l.parts.get(at)), value_of(l.parts.get(1 - at)));
         let Some(Type::Ptr { to, .. }) = memory else {
@@ -873,10 +880,6 @@ impl Body<'_, '_> {
         if class == storage_class::PhysicalStorageBuffer {
             let align = self.e.scalar_align(to);
             add_alignment(words, align);
-        } else if words.len() > 2 {
-            return Some(());
-        } else if is_load && self.e.volatile.contains(&pointer) {
-            words.push(memory_access::Volatile);
         }
         Some(())
     }

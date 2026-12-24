@@ -200,6 +200,44 @@ fn instructions_of_spirv() {
     check("spirv_blocks", &entries);
 }
 
+/// A thread can go on in another subgroup after it has started a ray, so the validation of Vulkan wants to see that every load looks again.
+/// The memory model decides whether the variable or each load says it.
+#[test]
+fn instructions_look_again_at_what_changes() {
+    let source = "RWStructuredBuffer<uint> b;
+[shader(\"raygeneration\")] void run() { b[0] = spirv_asm
+{
+    OpCapability GroupNonUniform;
+    %first:$$uint = OpLoad builtin(SubgroupLocalInvocationId : uint);
+    %second:$$uint = OpLoad builtin(SubgroupLocalInvocationId : uint) Nontemporal;
+    %launch:$$uint3 = OpLoad builtin(LaunchIdKHR : uint3);
+    %x:$$uint = OpCompositeExtract %launch 0;
+    %sum:$$uint = OpIAdd %first %second;
+    result:$$uint = OpIAdd %sum %x;
+}; }";
+    let with = |capability: Option<&str>| {
+        let entries = [("run", Stage::RayGeneration)];
+        let mut r = request_for("m.slang", &entries, &[Lang::Spirv]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.capabilities
+            .extend(capability.map(|c| Cap::find(c).unwrap()));
+        let a = session(&[("m.slang", source)]).compile(&r);
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let code = code_of(&a, 0);
+        let has = |line: &str| code.lines().any(|l| l.trim_start().contains(line));
+        [
+            has("OpDecorate %SubgroupLocalInvocationId Volatile"),
+            has("OpLoad %uint %SubgroupLocalInvocationId Volatile"),
+            has("OpLoad %uint %SubgroupLocalInvocationId Volatile|Nontemporal"),
+            has("OpLoad %v3uint %LaunchIdKHR Volatile"),
+        ]
+    };
+    assert_eq!(with(None), [true, false, false, false]);
+    assert_eq!(with(Some("vk_mem_model")), [false, true, true, false]);
+}
+
 /// A branch that a target leaves out may contain them.
 #[test]
 fn instructions_of_spirv_are_only_for_spirv() {
