@@ -5,6 +5,7 @@
 use crate::check::Fx;
 use crate::own_attributes::USAGE;
 use crate::registers::{OVERLAP, names_overlap};
+use crate::spirv_asm::nearest;
 use crate::world::*;
 use slag_base::{Diag, List, Severity, Span, Text, text};
 use slag_ir::{Sym, TermId};
@@ -228,6 +229,15 @@ fn show_places(at: u16) -> Text {
     out
 }
 
+/// The declarations that upstream's compiler finds by `[KnownBuiltin("...")]`, which can also give the number that a name has in this list.
+///
+/// Only some of them mean something here.
+const KNOWN_TO_COMPILER: &str = "GeometryStreamAppend GeometryStreamRestart GetAttributeAtVertex DispatchMesh \
+saturated_cooperation saturated_cooperation_using IDifferentiable IDifferentiablePtr IForwardDifferentiable \
+IBackwardDifferentiable IBwdCallable NullDifferential OperatorAddressOf WaveIsFirstLane WaveReadLaneFirst CallShader \
+ReportHit RayTracingClosestHitInput RayTracingAnyHitInput RayTracingIntersectionInput RayTracingMissInput \
+RayTracingCallableInput RayTracingProgramHitGroups RayTracingProgramMissShaders RayTracingProgramCallableShaders IEnumerable";
+
 impl World {
     /// Reports an attribute that nobody knows, that cannot stand here, or that lacks arguments.
     ///
@@ -263,6 +273,9 @@ impl World {
                         Fx::for_attributes(self, unit, scope)?.check_usage(d, m, place)?;
                     }
                     "patchconstantfunc" => self.check_patch_function(unit, ast, m)?,
+                    "KnownBuiltin" => {
+                        Fx::for_attributes(self, unit, scope)?.check_computed_role(m)?
+                    }
                     _ => {}
                 }
             }
@@ -376,6 +389,21 @@ impl World {
                 Diag::error(33071, at, text!("'[{name}]' takes a text"))
                     .help("write it in quotes")
             }
+            "KnownBuiltin"
+                if let Expr::Str(t) = ast.exprs[first]
+                    && !names_of_compiler().any(|n| n == self.name(t)) =>
+            {
+                let given = self.name(t);
+                let at = ast.expr_spans[first];
+                let what = text!("the compiler looks for no declaration called '{given}'");
+                let d = Diag::error(31166, at, what);
+                match nearest(given, names_of_compiler()) {
+                    Some(near) => d
+                        .help(text!("did you mean '{near}'?"))
+                        .fix(at, text!("\"{near}\"")),
+                    None => d.help("remove the attribute, which is for modules that come with a compiler"),
+                }
+            }
             // Without a word nobody would notice that the warning still comes.
             "allow" if let Expr::Str(t) = ast.exprs[first]
                 && !names_overlap(self.name(t)) =>
@@ -442,6 +470,10 @@ impl World {
 }
 
 /// What is wrong with the number in `[WaveSize]`.
+pub(crate) fn names_of_compiler() -> impl Iterator<Item = &'static str> {
+    KNOWN_TO_COMPILER.split_ascii_whitespace()
+}
+
 pub fn wrong_lanes(n: i64, at: Span) -> Diag {
     Diag::error(31103, at, text!("a wave cannot have {n} lanes"))
         .help("write 4, 8, 16, 32, 64 or 128")

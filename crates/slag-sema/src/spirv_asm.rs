@@ -875,7 +875,10 @@ fn nth(operands: &[AsmOperand], n: usize) -> Option<usize> {
     { firsts }.nth(n).map(|(at, _)| at)
 }
 
-fn nearest(wanted: &str, all: impl Iterator<Item = &'static str>) -> Option<&'static str> {
+pub(crate) fn nearest(
+    wanted: &str,
+    all: impl Iterator<Item = &'static str>,
+) -> Option<&'static str> {
     let limit = if wanted.len() < 5 { 1 } else { 2 };
     let near = all.filter_map(|n| match n == wanted {
         true => Some((0, n)),

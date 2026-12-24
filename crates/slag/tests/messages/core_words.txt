@@ -45,3 +45,33 @@ error[E31229]: only the core library can use '__magic_type'
    |
 help: remove it, and use the type of the core library by its name
 
+error[E31166]: the compiler looks for no declaration called 'GeometryStreamAppen'
+  --> core_words.slang:21:15
+   |
+21 | [KnownBuiltin("GeometryStreamAppen")] void append() {}
+   |               ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: did you mean 'GeometryStreamAppend'?
+
+error[E31166]: the compiler looks for no declaration called 'COUNT'
+  --> core_words.slang:22:15
+   |
+22 | [KnownBuiltin("COUNT")] void count() {}
+   |               ^^^^^^^
+   |
+help: remove the attribute, which is for modules that come with a compiler
+
+error[S0001]: slag does not support '[KnownBuiltin]' with a computed number that stands for 'RayTracingAnyHitInput' yet
+  --> core_words.slang:25:15
+   |
+25 | [KnownBuiltin(17 + 1)] struct TooLate {}
+   |               ^^^^^^
+   |
+
+error[E30015]: the name 'missing' is not declared
+  --> core_words.slang:26:15
+   |
+26 | [KnownBuiltin(missing)] void unknown() {}
+   |               ^^^^^^^
+   |
+

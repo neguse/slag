@@ -3,9 +3,11 @@
 //! A struct that conforms to one of its interfaces is a shader, and gets everything that it can ask from the device in one parameter.
 //! That parameter has no data, so nothing but the device can make one, and no variable can keep it.
 
+use crate::attributes::names_of_compiler;
+use crate::check::Fx;
 use crate::world::*;
 use slag_base::{Diag, List, Span, text};
-use slag_ir::{Stage, Sym, Term, TermId};
+use slag_ir::{Scalar, Stage, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier};
 
 /// What a declaration is for these shaders. A mark before it says so.
@@ -67,6 +69,35 @@ pub(crate) enum Named {
     Other,
 }
 
+impl Fx<'_> {
+    /// Checks the number in `[KnownBuiltin(number)]` when it is not written as one.
+    ///
+    /// What a declaration is for is read before anything can be computed, so a number that means something here would have no effect.
+    pub(crate) fn check_computed_role(&mut self, m: &Modifier) -> Res<()> {
+        let ast = self.ast.clone();
+        let &[e] = ast.args(m.args) else {
+            return Ok(());
+        };
+        if matches!(ast.exprs[e], Expr::Str(_) | Expr::Int(..)) {
+            return Ok(());
+        }
+        let number = self.constant(e, TermId::scalar(Scalar::I32))?;
+        let number = self
+            .w
+            .terms
+            .as_int(number)
+            .and_then(|n| usize::try_from(n).ok());
+        let name = number.and_then(|n| names_of_compiler().nth(n));
+        if let Some(name) = name.filter(|n| KNOWN.iter().any(|k| k.0 == *n)) {
+            let what = text!("'[KnownBuiltin]' with a computed number that stands for '{name}'");
+            self.w
+                .diags
+                .push(Diag::unsupported(ast.expr_spans[e], what));
+        }
+        Ok(())
+    }
+}
+
 impl World {
     /// Remembers what the marks before a declaration say about it.
     pub(crate) fn note_role(&mut self, ast: &Ast, d: DeclId, s: Sym) {
@@ -84,10 +115,12 @@ impl World {
     fn role_in(&self, ast: &Ast, d: DeclId, m: &Modifier) -> Option<Role> {
         let (name, roles) = match ast.args(m.args) {
             &[e] if m.kind == ModKind::Attribute && m.name == self.attrs.known_builtin => {
-                let Expr::Str(name) = ast.exprs[e] else {
-                    return None;
+                let name = match ast.exprs[e] {
+                    Expr::Str(name) => self.names.get(name),
+                    Expr::Int(n, ..) => names_of_compiler().nth(usize::try_from(n).ok()?)?,
+                    _ => return None,
                 };
-                (self.names.get(name), KNOWN)
+                (name, KNOWN)
             }
             _ => (self.named_by(ast, m, "__magic_type")?, MAGIC),
         };
