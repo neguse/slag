@@ -195,6 +195,26 @@ fn parameters_that_nothing_uses_can_stay() {
     has(&code(SPARE, Lang::Metal, keep), "image_0 [[texture(0)]]");
 }
 
+/// What only an unused parameter needs belongs to the module as well, or tools refuse it.
+#[test]
+fn unused_parameters_bring_what_they_need_in_spirv() {
+    let keep = |t: &mut CodeTarget| t.keeps_params = true;
+    let with = |spare: &str| {
+        let main = "RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = 1; }
+";
+        code(&format!("{spare}\n{main}"), Lang::Spirv, keep)
+    };
+    let scene = with("RaytracingAccelerationStructure scene;");
+    has(&scene, "OpCapability RayQueryKHR");
+    has(&scene, "OpExtension \"SPV_KHR_ray_query\"");
+    // An array without a size raises the version, and from 1.4 on an entry point names all variables.
+    let list = with("Texture2D list[];");
+    has(&list, "; Version: 1.5");
+    let entry = list.lines().find(|l| l.contains("OpEntryPoint")).unwrap();
+    assert!(entry.contains("%o") && entry.contains("%list"), "{entry}");
+}
+
 #[test]
 fn y_of_the_position_can_change_its_sign() {
     let turn = |t: &mut CodeTarget| t.turns_y = true;
@@ -297,6 +317,7 @@ AppendStructuredBuffer<float> out_list; uniform float loose;
         &spirv,
         "OpDecorateId %out_list_elements CounterBuffer %out_list_counter",
     );
+    has(&spirv, "OpExtension \"SPV_GOOGLE_hlsl_functionality1\"");
     lacks(&code(source, Lang::Spirv, |_| {}), "UserType");
 }
 

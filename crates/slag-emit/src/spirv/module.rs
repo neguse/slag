@@ -211,6 +211,10 @@ impl Writer {
         self.put(|s| &mut s.annotations, op::DecorateId, &words);
     }
     pub fn decorate_string(&mut self, id: u32, decoration: u32, value: &str) {
+        // The instruction came with version 1.4, and what is said about a semantic with this extension.
+        if self.version < (1, 4) {
+            self.extension("SPV_GOOGLE_hlsl_functionality1");
+        }
         let mut all = List::from([id, decoration]);
         push_string(&mut all, value);
         self.put(|s| &mut s.annotations, op::DecorateString, &all);

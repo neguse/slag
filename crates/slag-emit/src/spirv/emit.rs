@@ -202,7 +202,7 @@ pub fn emit(
     }
     // What is wrong with one entry point says nothing about the others.
     if !e.failed {
-        entries.iter().for_each(|&entry| e.entry(entry));
+        e.entries(entries);
     }
     e.check_old_block();
     e.tell_language(true);
@@ -422,7 +422,18 @@ impl<'a> Emitter<'a> {
             }
         }
     }
-    fn entry(&mut self, id: EntryId) {
+    /// Declares the entry points.
+    ///
+    /// Which variables one has to list depends on the version of the module, which any other one can raise.
+    fn entries(&mut self, entries: &[EntryId]) {
+        let started: List<_> = entries.iter().map(|&id| self.start_entry(id)).collect();
+        self.settle_scenes();
+        for (&id, (model, reached)) in entries.iter().zip(&started) {
+            self.finish_entry(id, *model, reached);
+        }
+    }
+    /// Declares what an entry point needs besides its code.
+    fn start_entry(&mut self, id: EntryId) -> (u32, List<FuncId>) {
         let e = &self.m.entries[id];
         self.loc = self.m.funcs[e.func].span.start;
         let reached = self.reached(e.func);
@@ -430,28 +441,35 @@ impl<'a> Emitter<'a> {
         let model = self.model(e.stage);
         self.modes(e, func, &reached);
         self.block_modes(e.stage, func, &reached);
+        for (g, global) in self.m.globals.iter() {
+            if global.is_kept && global.entry.is_none_or(|e| e == id) {
+                self.slot(g, 1 << e.stage as u32);
+            }
+        }
+        (model, reached)
+    }
+    fn finish_entry(&mut self, id: EntryId, model: u32, reached: &[FuncId]) {
+        let e = &self.m.entries[id];
+        let func = self.funcs[e.func].id;
         let mut words = List::from([model, func]);
         super::asm::push_string(&mut words, self.names.get(e.name));
         // Up to version 1.3 the interface holds only what stages exchange, later it holds every variable.
         let all = self.w.version() >= (1, 4);
         let mut variables: List<u32> = List::new();
-        for f in &reached {
+        for f in reached {
             for &(id, class) in &self.funcs[*f].variables {
                 if all || class == storage_class::Input || class == storage_class::Output {
                     variables.push(id);
                 }
             }
         }
-        for (g, global) in self.m.globals.iter() {
+        for (g, global) in self.m.globals.iter().filter(|_| all) {
             let is_received = global.space.is_received() && global.entry == Some(id);
             let is_kept = global.is_kept && global.entry.is_none_or(|e| e == id);
-            if all && is_received || is_kept {
-                let stage = 1 << e.stage as u32;
-                if let Slot::Variable { id, .. } = self.slot(g, stage)
-                    && all
-                {
-                    variables.push(id);
-                }
+            if (is_received || is_kept)
+                && let Slot::Variable { id, .. } = self.slot(g, 1 << e.stage as u32)
+            {
+                variables.push(id);
             }
         }
         variables.sort_unstable();
@@ -459,6 +477,15 @@ impl<'a> Emitter<'a> {
         words.extend_from_slice(&variables);
         self.w.put(|s| &mut s.entries, op::EntryPoint, &words);
         self.describe_entry(e.func);
+    }
+    /// A scene that no ray uses still needs a capability that has its type.
+    fn settle_scenes(&mut self) {
+        let has_rays = [capability::RayTracingKHR, capability::RayQueryKHR]
+            .iter()
+            .any(|&c| self.w.has_capability(c));
+        if !has_rays && self.types.contains_key(&Type::AccelerationStructure) {
+            self.capability(capability::RayQueryKHR);
+        }
     }
     fn model(&mut self, stage: Stage) -> u32 {
         if stage.is_of_rays() {
