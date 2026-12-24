@@ -3,6 +3,7 @@
 //! The source names the input by a value, because functions can take it as a parameter.
 //! Targets need the input itself, so this pass looks for the input from which the value was read.
 
+use crate::calls;
 use crate::clean;
 use crate::facts::{Facts, Tables, split};
 use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, text};
@@ -18,16 +19,7 @@ const STEPS: usize = 32;
 ///
 /// Only the entry point has the inputs, so these have to be put in the place of their calls.
 pub fn users(m: &Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
-    let mut users: Table<FuncId, bool> = m.funcs.iter().map(|_| false).collect();
-    for &f in order {
-        let b = &m.funcs[f].body;
-        users[f] = b.order.as_slice().iter().any(|&i| match b.insts[i].op {
-            Op::Attribute => true,
-            Op::Call => users[FuncId(b.insts[i].data)],
-            _ => false,
-        });
-    }
-    users
+    calls::reaching_ops(&m.funcs, order, &[Op::Attribute])
 }
 
 /// Where the value of an [`Op::Attribute`] comes from.

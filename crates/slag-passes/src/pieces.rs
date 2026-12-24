@@ -11,7 +11,7 @@ use slag_base::{Diag, Diags, List, Map, Names, Set, Span};
 use slag_ir::*;
 
 /// Puts functions into the entry points of these stages when only an entry point can do their work:
-/// those that receive a place for vertices, and those that end an amplification shader.
+/// those that receive a place for vertices, those that end an amplification shader, and those that call one of these.
 pub fn inline_users(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
     let is_outlet = |m: &Module<Mono>, ty: TypeId| {
         let ty = match m.types.get(ty) {
@@ -20,20 +20,21 @@ pub fn inline_users(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> O
         };
         matches!(m.types.get(ty), Type::Outlet { .. })
     };
-    let uses = |m: &Module<Mono>, f: FuncId| {
-        let b = &m.funcs[f].body;
+    let uses = |m: &Module<Mono>, f: &Func<Mono>| {
+        let b = &f.body;
         b.params().iter().any(|v| is_outlet(m, b.values[v]))
             || b.order.as_slice().iter().any(|&i| {
                 let i = &b.insts[i];
                 i.op == Op::DispatchMesh || i.op == Op::MeshCounts
             })
     };
-    if !m.funcs.ids().any(|f| uses(m, f)) {
+    if !m.funcs.iter().any(|(_, f)| uses(m, f)) {
         return Some(());
     }
     let order = calls::callees_first(m, names, diags)?;
+    let users = calls::reaching(&m.funcs, &order, |f| uses(m, f));
     calls::copy_arguments(m);
-    calls::inline(m, &order, diags, uses)?;
+    calls::inline(m, &order, diags, |_, f| users[f])?;
     check_reads(m, diags)?;
     // Copies of parameters disappear here, so each use names its parameter.
     let entries: List<FuncId> = m.entries.iter().map(|(_, e)| e.func).collect();

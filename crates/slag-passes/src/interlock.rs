@@ -3,6 +3,7 @@
 //! HLSL and Metal keep that order themselves. The others keep it only between two instructions,
 //! which this pass puts around everything that an entry point does, unless the program says where they go.
 
+use crate::calls;
 use crate::facts::split;
 use slag_base::{List, Table};
 use slag_ir::*;
@@ -14,16 +15,7 @@ const END: u32 = 1;
 ///
 /// GLSL allows them only in `main`, so these functions have to be put in the place of their calls.
 pub fn users(m: &Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
-    let mut users: Table<FuncId, bool> = m.funcs.iter().map(|_| false).collect();
-    for &f in order {
-        let b = &m.funcs[f].body;
-        users[f] = b.order.as_slice().iter().any(|&i| match b.insts[i].op {
-            Op::Interlock => true,
-            Op::Call => users[FuncId(b.insts[i].data)],
-            _ => false,
-        });
-    }
-    users
+    calls::reaching_ops(&m.funcs, order, &[Op::Interlock])
 }
 
 fn is_ordered(t: Type) -> bool {

@@ -33,19 +33,14 @@ pub fn users_of(
     is_meant: impl Fn(&Tables, GlobalId) -> bool,
 ) -> Table<FuncId, bool> {
     let (t, funcs) = split(m);
-    let mut users: Table<FuncId, bool> = funcs.ids().map(|_| false).collect();
     if !t.globals.ids().any(|g| is_meant(&t, g)) {
-        return users;
+        return funcs.ids().map(|_| false).collect();
     }
-    for &f in order {
-        let b = &funcs[f].body;
-        users[f] = b.order.as_slice().iter().any(|&i| {
-            let calls = b.insts[i].op == Op::Call && users[FuncId(b.insts[i].data)];
-            let mut args = b.args(i).iter();
-            calls || args.any(|a| global_of(&t, *a).is_some_and(|g| is_meant(&t, g)))
-        });
-    }
-    users
+    calls::reaching(funcs, order, |f| {
+        let b = &f.body;
+        let mut args = b.order.as_slice().iter().flat_map(|&i| b.args(i));
+        args.any(|a| global_of(&t, *a).is_some_and(|g| is_meant(&t, g)))
+    })
 }
 
 /// Gives every entry point its own variables. The functions that [`users`] names must be gone from `order`.

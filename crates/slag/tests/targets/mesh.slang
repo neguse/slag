@@ -23,14 +23,25 @@ struct Side
 float4x4 view;
 groupshared Task task;
 
+// The shader ends two calls deep.
+void send(uint count)
+{
+    DispatchMesh(count, 1, 1, task);
+}
+
+void finish(float size)
+{
+    task.size = size;
+    send(4);
+}
+
 [shader("amplification")]
 [numthreads(1, 1, 1)]
 void start(uint3 id : SV_DispatchThreadID)
 {
     for (uint i = 0; i < 4; i++)
         task.ids[i] = id.x + i;
-    task.size = 1;
-    DispatchMesh(4, 1, 1, task);
+    finish(1);
 }
 
 [shader("mesh")]

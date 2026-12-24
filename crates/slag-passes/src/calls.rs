@@ -78,6 +78,34 @@ pub fn callees_first<P: Expanded>(
     Some(out)
 }
 
+/// The functions for which something holds, and those that lead to one of them by a call. `order` has callees first.
+pub fn reaching<P: Phase>(
+    funcs: &Table<FuncId, Func<P>>,
+    order: &[FuncId],
+    holds: impl Fn(&Func<P>) -> bool,
+) -> Table<FuncId, bool> {
+    let mut found: Table<FuncId, bool> = funcs.ids().map(|_| false).collect();
+    for &f in order {
+        let b = &funcs[f].body;
+        let mut all = b.order.as_slice().iter().map(|&i| &b.insts[i]);
+        let calls = all.any(|i| i.op == Op::Call && found[FuncId(i.data)]);
+        found[f] = calls || holds(&funcs[f]);
+    }
+    found
+}
+
+/// The same for functions that have one of some instructions.
+pub fn reaching_ops<P: Phase>(
+    funcs: &Table<FuncId, Func<P>>,
+    order: &[FuncId],
+    ops: &[Op],
+) -> Table<FuncId, bool> {
+    reaching(funcs, order, |f| {
+        let mut all = f.body.order.as_slice().iter();
+        all.any(|&i| ops.contains(&f.body.insts[i].op))
+    })
+}
+
 /// Whether an operand is the address of a whole variable or a parameter.
 fn is_whole<P: Phase>(b: &Body<P>, defs: &Table<ValueId, Option<InstId>>, v: Val) -> bool {
     v.as_value()
