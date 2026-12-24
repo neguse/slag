@@ -143,6 +143,35 @@ RWStructuredBuffer<float> o;
 [shader(\"compute\")] [numthreads(1, 1, 1)] void main(uniform float4 own) { o[0] = 1; }
 ";
 
+/// Vulkan allows a shader one block of push constants, so an unused one stays only where it is alone.
+#[test]
+fn unused_push_constants_stay_only_without_others() {
+    let source = "struct A { float4 a; }; struct B { float4 b; };
+[[vk::push_constant]] uniform A first; [[vk::push_constant]] uniform B second;
+RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = READ; }
+";
+    let blocks = |read: &str, lang| {
+        let code = code(&source.replace("READ", read), lang, |t| {
+            t.keeps_params = true
+        });
+        let word = match lang {
+            Lang::Glsl => "layout(push_constant)",
+            _ => "Variable %_ptr_PushConstant",
+        };
+        (code.matches(word).count(), code)
+    };
+    for lang in [Lang::Glsl, Lang::Spirv] {
+        let (count, code) = blocks("second.b.x", lang);
+        assert_eq!(count, 1, "{code}");
+        has(&code, "second");
+        lacks(&code, "first");
+        let (count, code) = blocks("1", lang);
+        assert_eq!(count, 1, "{code}");
+        has(&code, "first");
+    }
+}
+
 #[test]
 fn parameters_that_nothing_uses_can_stay() {
     let keep = |t: &mut CodeTarget| t.keeps_params = true;

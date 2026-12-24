@@ -206,6 +206,9 @@ pub fn legalize(
         }
     }
     let order = calls::callees_first(&m, names, diags)?;
+    if platform.lang.is_khronos() {
+        keep_one_block(&mut m, &order);
+    }
     for (_, g) in m.globals.iter_mut() {
         // Buffers without any data have lost their places, because no target can declare them.
         g.is_kept &= !g.bindings.is_empty();
@@ -225,6 +228,26 @@ pub fn legalize(
         check_result(&m, platform, names, diags);
     }
     (diags.errors() == before).then_some(m)
+}
+
+/// Lets go of push constants that nothing uses if there are others.
+///
+/// A shader of Vulkan has at most one block of them, so a second one would make it invalid for nothing.
+fn keep_one_block(m: &mut Module<Mono>, order: &[FuncId]) {
+    let is_block = |g: &Global| (g.bindings.iter()).any(|b| b.class == BindClass::PushConstant);
+    let (t, funcs) = split(m);
+    let mut has_one = order.iter().any(|&f| {
+        let b = &funcs[f].body;
+        let mut args = b.order.as_slice().iter().flat_map(|&i| b.args(i));
+        args.any(|&a| statics::global_of(&t, a).is_some_and(|g| is_block(&t.globals[g])))
+    });
+    for (_, g) in m.globals.iter_mut() {
+        if g.is_kept && is_block(g) {
+            // One that is used stays without this.
+            g.is_kept = !has_one;
+            has_one = true;
+        }
+    }
 }
 
 /// Reports numbers of threads that the host decides later, for targets where they are fixed.
