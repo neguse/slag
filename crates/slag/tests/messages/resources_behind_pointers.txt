@@ -31,10 +31,10 @@ error[S0001]: slag does not support pointers to memory with resources in it yet
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
 
 error[S0001]: slag does not support pointers to memory with resources in it yet
-  --> resources_behind_pointers.slang:23:27
+  --> resources_behind_pointers.slang:23:38
    |
 23 | void held() { result[0] = holders[0].count; }
-   |                           ^^^^^^^ this leads to such memory
+   |                                      ^^^^^ this leads to such memory
    |
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
 
