@@ -1,6 +1,7 @@
 //! The names of warnings and notes, which options can give instead of their numbers.
 
 use crate::args::Bad;
+use crate::errors::is_error;
 
 /// The names that upstream gives to its warnings.
 /// slag never reports some of them, but scripts turn them off for `slangc`.
@@ -242,6 +243,7 @@ pub enum Sort {
 /// The numbers in a list with commas, which has numbers and names in any way of writing them, such as `missing-return` and `missingReturn`.
 ///
 /// A name that nobody has is a mistake, because the message that the user means would stay.
+/// A number that nobody has is left out, because a script can name a warning that only another version gives.
 pub fn numbers(option: &str, list: &str, sort: Sort) -> Result<Vec<u32>, Bad> {
     let (table, what) = match sort {
         Sort::Warning => (WARNINGS, "warning"),
@@ -266,6 +268,9 @@ pub fn numbers(option: &str, list: &str, sort: Sort) -> Result<Vec<u32>, Bad> {
                 return Err(Bad::Refused(format!("{option} {n}"), why));
             }
             Some(code) => out.push(code),
+            None if n.parse().is_ok_and(|n: u32| !is_taken(n)) => {}
+            // A number can also be too large for any version.
+            None if n.len() > 9 && n.bytes().all(|b| b.is_ascii_digit()) => {}
             None => {
                 let help =
                     "'-dump-warning-diagnostics' prints the numbers and names of the warnings";
@@ -275,6 +280,13 @@ pub fn numbers(option: &str, list: &str, sort: Sort) -> Result<Vec<u32>, Bad> {
         }
     }
     Ok(out)
+}
+
+/// Whether some message has this number.
+fn is_taken(number: u32) -> bool {
+    let has = |table: &[(&str, u32)]| table.iter().any(|&(_, code)| code == number);
+    // The tables write a zero for a message without a number.
+    number == 0 || is_error(number) || has(WARNINGS) || has(NOTES)
 }
 
 /// A line with the number and the name for each warning.
@@ -310,6 +322,9 @@ mod tests {
         ));
         // An error is no warning.
         assert!(matches!(of("39999"), Err(Bad::Wrong(31111, _))));
+        // Neither is a note.
+        assert!(matches!(of("40011"), Err(Bad::Wrong(31111, _))));
+        assert_eq!(of("987654,41010,99999999999999"), Ok(vec![41010]));
     }
 
     #[test]

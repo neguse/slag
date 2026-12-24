@@ -234,13 +234,14 @@ fn every_file_in_the_folder_has_a_test() {
 /// Files whose numbers of five digits are something else: words of SPIR-V, capabilities, and errors of the protocol for editors.
 ///
 /// The names that upstream gives to numbers also stand for those that slag never says.
-const OTHER_NUMBERS: [&str; 6] = [
+const OTHER_NUMBERS: [&str; 7] = [
     "slag-ir/src/spirv/grammar.rs",
     "slag-emit/src/spirv/names.rs",
     "slag-emit/src/dxil/debug.rs",
     "slag-ir/src/caps_table.rs",
     "slag-lsp/src/server.rs",
     "slag-cli/src/names.rs",
+    "slag-cli/src/errors.rs",
 ];
 
 /// Numbers in other files that are no numbers of messages.

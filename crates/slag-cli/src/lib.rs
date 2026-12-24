@@ -7,6 +7,7 @@
 mod args;
 mod check;
 mod embed;
+mod errors;
 mod extras;
 mod foreign;
 mod job;

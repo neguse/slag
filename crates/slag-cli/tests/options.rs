@@ -80,6 +80,7 @@ fn a_wrong_command_line_has_the_numbers_of_upstream() {
         ("-default-downstream-compiler hlsl bogus", "E00016"),
         ("-warnings-disable bogus", "E31111"),
         ("-notes-disable 39999", "E31111"),
+        ("-stage vertex -profile cs_6_0", "E00031"),
         ("-depfile a -depfile b", "E00082"),
         (
             "-skip-spirv-validation -validate-with-downstream-compiler",
@@ -345,11 +346,13 @@ fn options_that_do_something_else_than_they_seem_to_are_warned_about() {
     for (line, number) in [
         ("-msvc-style-bitfield-packing", "E00134"),
         ("-g -obfuscate", "S0901"),
+        ("-stage compute -stage compute -profile cs_6_0", "E00030"),
     ] {
         let done = run(&dir, &format!("a.slang -target hlsl {line}"));
         assert_eq!(done.code, 0, "{}", done.err);
         let start = format!("warning[{number}]: ");
         assert!(done.err.starts_with(&start), "{line}: {}", done.err);
+        assert_eq!(done.err.matches(&start).count(), 1, "{line}");
     }
 }
 
