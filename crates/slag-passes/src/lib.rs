@@ -43,6 +43,7 @@ pub mod structure;
 pub mod subpass;
 pub mod systems;
 pub mod tidy;
+pub mod unroll;
 pub mod values;
 
 pub use facts::{Facts, Shape, Tables, split};

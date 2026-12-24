@@ -1067,13 +1067,13 @@ impl<P: Expanded> Parser<'_, P> {
         Ok(())
     }
     fn structured(&mut self, b: &mut Builder<P>, op: Op) -> R<InstId> {
-        self.expect('^')?;
-        let target = self.word()?;
-        let flags = self.flags()?;
         let data = match self.data_words()?.first() {
             Some(w) => w.parse().map_err(|_| "bad number")?,
             None => 0,
         };
+        self.expect('^')?;
+        let target = self.word()?;
+        let flags = self.flags()?;
         let mut params = List::new();
         let mut args = List::new();
         if op == Op::Loop {

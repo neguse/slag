@@ -593,16 +593,19 @@ impl Parser<'_, '_> {
             self.unexpected(20003, "`for` after `$`");
             return Stmt::Error;
         }
+        let word = self.place.at;
         self.advance();
         let help = "write `[ForceUnroll] for (int i = 0; i < n; i++)`";
-        let span = self.span_from(start);
+        let (span, word) = (self.span_from(start), self.span_from(word));
         if self.options.version >= 2027 {
             self.complain(|_| {
-                Diag::error(30526, span, "`$for` is no longer part of the language").help(help)
+                Diag::error(30526, span, "`$for` is no longer part of the language")
+                    .token(word)
+                    .help(help)
             });
         } else if self.options.version >= 2025 {
             let d = Diag::warning(30525, span, "`$for` is deprecated");
-            self.push(d.help(help));
+            self.push(d.token(word).help(help));
         }
         let (name, first, last) = self.header(|p| {
             let name = p.name();

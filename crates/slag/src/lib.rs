@@ -350,7 +350,8 @@ impl Job {
         }
     }
     /// Adds what was found for the target whose output comes next.
-    fn add_for_next(&mut self, found: Diags) {
+    fn add_for_next(&mut self, mut found: Diags) {
+        found.widen(&self.sources);
         let (this, all) = (self.outputs.len() as u32, self.request.targets.iter());
         let count = all.filter(|t| **t != Target::None).count();
         self.messages.add_for_target(found, this, count);

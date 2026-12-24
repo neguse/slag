@@ -768,7 +768,7 @@ impl Reverse<'_, '_> {
         self.m.store(left, n);
         let new = self.m.b.begin(Op::Loop, times.0, &[], 2, &[]);
         // The number of steps comes from memory here, and DXC refuses to unroll a loop whose number it cannot find.
-        let unrolled = flags::UNROLL | flags::FORCE_UNROLL;
+        let unrolled = flags::UNROLL | flags::FORCE_UNROLL | flags::COUNTED;
         self.m.b.set_flags(new, i.flags & !unrolled);
         self.m.b.open(new, 0, &[]);
         let n = self.m.load(left)?;

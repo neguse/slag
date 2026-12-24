@@ -58,7 +58,6 @@ void main()
 
 #version 460
 #extension GL_EXT_ray_tracing : require
-#extension GL_EXT_control_flow_attributes : require
 
 struct Payload_0
 {
@@ -93,29 +92,7 @@ layout(binding = 0) uniform accelerationStructureEXT scene_0;
 
 mat3x3 _cut_0(mat3x4 value_0)
 {
-    mat3x3 result_0;
-    int r_0 = 0;
-    [[unroll]]
-    for(;;)
-    {
-        if(!(r_0 < 3))
-        {
-            break;
-        }
-        int c_0 = 0;
-        [[unroll]]
-        for(;;)
-        {
-            if(!(c_0 < 3))
-            {
-                break;
-            }
-            result_0[r_0][c_0] = value_0[r_0][c_0];
-            c_0 = c_0 + 1;
-        }
-        r_0 = r_0 + 1;
-    }
-    return result_0;
+    return mat3x3(vec3(value_0[0].x, value_0[0].y, value_0[0].z), vec3(value_0[1].x, value_0[1].y, value_0[1].z), vec3(value_0[2].x, value_0[2].y, value_0[2].z));
 }
 
 mat3x3 x24init_0(mat3x4 value_1)

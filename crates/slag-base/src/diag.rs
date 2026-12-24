@@ -192,6 +192,18 @@ impl Diags {
         self.errors += (d.severity == Severity::Error) as usize;
         self.items.push(d);
     }
+    /// Gives places of a single character the whole word or operator that starts there.
+    ///
+    /// The stages after checking know for each instruction where the source asks for it, but not how long that is.
+    pub fn widen(&mut self, sources: &Sources) {
+        for d in self.items.iter_mut() {
+            let labels = d.labels.iter_mut().map(|l| &mut l.span);
+            let notes = d.notes.iter_mut().map(|n| &mut n.span);
+            for span in labels.chain(notes).filter(|s| s.end.0 == s.start.0 + 1) {
+                *span = sources.token(span.start);
+            }
+        }
+    }
     /// Takes out the warnings with a number.
     pub fn remove(&mut self, warning: u32) {
         self.items

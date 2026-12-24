@@ -91,6 +91,16 @@ impl Replace<'_> {
             None => t,
         }
     }
+    /// How many rounds a loop with `[ForceUnroll(t)]` may begin. The last of them only finds out that the loop is over.
+    fn rounds(&mut self, t: TermId) -> u32 {
+        let t = self.fill(t);
+        let n = self.x.number(self.w, Some(t));
+        match self.caught(n) {
+            // Zero stands for no number.
+            None | Some(0) => 0,
+            Some(n) => n.clamp(0, i32::MAX as i64) as u32 + 1,
+        }
+    }
     pub(crate) fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TypeId {
         match v.as_value() {
             Some(v) => c.out.ty(v),
@@ -979,10 +989,19 @@ impl Expansion {
         }
         crate::entry::load_uniforms(&mut r, &mut c, uniforms);
         c.region_insts(generic.body.root, &mut r);
+        let mut body = c.out.finish();
+        for (_, i) in body.insts.iter_mut().filter(|(_, i)| i.op == Op::Loop) {
+            let is_promise = i.flags & flags::FORCE_UNROLL != 0 && i.flags & flags::COUNTED != 0;
+            i.flags &= !flags::COUNTED;
+            // How often another loop runs at most only matters for derivatives.
+            let term = core::mem::replace(&mut i.data, 0);
+            if is_promise {
+                i.data = r.rounds(TermId(term));
+            }
+        }
         if let Some(stop) = r.stop {
             return Err(stop);
         }
-        let mut body = c.out.finish();
         for (_, i) in body.insts.iter_mut() {
             i.flags &= !(flags::NO_DIFF | flags::FLAT);
             if i.op == Op::Unreachable && i.flags & flags::NO_RETURN != 0 {
@@ -991,10 +1010,6 @@ impl Expansion {
             }
             if let Some(at) = caller {
                 i.loc = at.start;
-            }
-            if i.op == Op::Loop {
-                // How often a loop runs at most only matters for derivatives.
-                i.data = 0;
             }
         }
         let result = match w.terms.get(generic.result) {

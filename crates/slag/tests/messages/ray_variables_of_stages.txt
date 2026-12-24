@@ -5,7 +5,7 @@ error[S0507]: 'received' holds the payload that a shader gets from its ray, whic
   |                                           -------- it is declared here
   ...
 8 | void take() { value = received; }
-  |                       ^ 'received' is used here
+  |                       ^^^^^^^^ 'received' is used here
   |
 help: use it only in shaders of these stages: anyhit, closesthit, miss
 
@@ -13,10 +13,10 @@ error[S0507]: a shader can have only one variable for the payload that a shader 
   --> ray_variables_of_stages.glsl:8:23
    |
  8 | void take() { value = received; }
-   |                       ^ 'received' is used here
+   |                       ^^^^^^^^ 'received' is used here
    ...
 10 | [shader("miss")] void sky() { take(); value += other; }
-   |                                                - 'other' is used here
+   |                                                ----- 'other' is used here
    |
 help: put everything into one struct
 

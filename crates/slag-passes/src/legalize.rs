@@ -3,7 +3,8 @@
 use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
     exchange, interlock, late, literals, memory, neighbours, objects, ops, pairs, pieces, pointers,
-    precise, rays, resources, sampling, split, statics, strings, structure, subpass, tidy, values,
+    precise, rays, resources, sampling, split, statics, strings, structure, subpass, tidy, unroll,
+    values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -88,6 +89,10 @@ pub fn legalize(
     let order = calls::callees_first(&m, names, diags)?;
     statics::make_local(&mut m, &order);
     clean_all(&mut m, &order);
+    // Everything after this may ask for constants, and in the rounds that are written out there are more of them.
+    if unroll::unroll(&mut m, &order, diags)? {
+        clean_all(&mut m, &order);
+    }
     attributes::name_inputs(&mut m, &order, platform, diags)?;
     if has_places {
         pointers::follow(&mut m, &order, diags);

@@ -602,12 +602,12 @@ impl<'a, P: Expanded> Printer<'a, P> {
         self.put(i.op.name());
         let results = i.results.iter().map(|v| b.values[v]);
         if i.op.has_regions() {
+            if i.op == Op::Loop && i.data != 0 {
+                self.put(format_args!(".{}", i.data));
+            }
             self.put(format_args!("^{}", id.0));
             if i.flags != 0 {
                 self.put(format_args!("!{}", i.flags));
-            }
-            if i.op == Op::Loop && i.data != 0 {
-                self.put(format_args!(".{}", i.data));
             }
             let args = b.args(id);
             match i.op {

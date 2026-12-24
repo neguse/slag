@@ -64,29 +64,7 @@ float4 follow_0(float3 from_0, float3 to_0, uint depth_0)
 
 float3x3 _cut_0(float3x4 value_0)
 {
-    float3x3 result_0;
-    int r_0 = int(0);
-    [unroll]
-    for(;;)
-    {
-        if(!(r_0 < 3L))
-        {
-            break;
-        }
-        int c_0 = int(0);
-        [unroll]
-        for(;;)
-        {
-            if(!(c_0 < 3L))
-            {
-                break;
-            }
-            result_0[r_0][c_0] = value_0[r_0][c_0];
-            c_0 = c_0 + 1L;
-        }
-        r_0 = r_0 + 1L;
-    }
-    return result_0;
+    return float3x3(float3(value_0[int(0)].x, value_0[int(0)].y, value_0[int(0)].z), float3(value_0[1L].x, value_0[1L].y, value_0[1L].z), float3(value_0[2L].x, value_0[2L].y, value_0[2L].z));
 }
 
 float3x3 x24init_0(float3x4 value_1)

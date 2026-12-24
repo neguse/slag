@@ -23,7 +23,7 @@ error[S0001]: slag does not support the function 'failing', which has no body ye
   --> instructions.slang:24:14
    |
 24 |     do { n = try failing(1, 2); } catch { }
-   |              ^
+   |              ^^^
    |
 
 error[S0001]: slag does not support the instruction of 'scale' for these types yet

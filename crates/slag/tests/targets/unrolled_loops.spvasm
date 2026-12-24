@@ -1,0 +1,159 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 98
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %blur "blur" %uv %entryPointParam_blur
+               OpEntryPoint Fragment %find "find" %uv_1 %key %entryPointParam_find
+               OpExecutionMode %blur OriginUpperLeft
+               OpExecutionMode %find OriginUpperLeft
+               OpSource Slang 1
+               OpName %blur "blur"
+               OpName %uv "uv"
+               OpName %uv_0 "uv"
+               OpName %image "image"
+               OpName %taps "taps"
+               OpName %sum "sum"
+               OpName %sum_0 "sum"
+               OpName %sum_1 "sum"
+               OpName %entryPointParam_blur "entryPointParam_blur"
+               OpName %find "find"
+               OpName %uv_1 "uv"
+               OpName %uv_2 "uv"
+               OpName %key "key"
+               OpName %key_0 "key"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %keys "keys"
+               OpName %found "found"
+               OpName %sum_2 "sum"
+               OpName %sum_3 "sum"
+               OpName %sum_4 "sum"
+               OpName %entryPointParam_find "entryPointParam_find"
+               OpDecorate %uv Location 0
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %taps Binding 1
+               OpDecorate %taps DescriptorSet 0
+               OpDecorate %entryPointParam_blur Location 0
+               OpDecorate %uv_1 Location 0
+               OpDecorate %key Location 1
+               OpDecorate %key Flat
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %keys Binding 2
+               OpDecorate %keys DescriptorSet 0
+               OpDecorate %keys NonWritable
+               OpDecorate %entryPointParam_find Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %uv = OpVariable %_ptr_Input_v2float Input
+         %11 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_11 = OpTypePointer UniformConstant %11
+      %image = OpVariable %_ptr_UniformConstant_11 UniformConstant
+         %15 = OpTypeSampler
+%_ptr_UniformConstant_15 = OpTypePointer UniformConstant %15
+       %taps = OpVariable %_ptr_UniformConstant_15 UniformConstant
+         %19 = OpTypeSampledImage %11
+    %float_0 = OpConstant %float 0
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+     %int_n1 = OpConstant %int -1
+      %int_0 = OpConstant %int 0
+         %26 = OpConstantComposite %v2int %int_n1 %int_0
+    %v4float = OpTypeVector %float 4
+ %float_0_25 = OpConstant %float 0.25
+         %30 = OpConstantComposite %v4float %float_0_25 %float_0_25 %float_0_25 %float_0_25
+         %32 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+         %35 = OpConstantNull %v2int
+  %float_0_5 = OpConstant %float 0.5
+         %38 = OpConstantComposite %v4float %float_0_5 %float_0_5 %float_0_5 %float_0_5
+      %int_1 = OpConstant %int 1
+         %43 = OpConstantComposite %v2int %int_1 %int_0
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_blur = OpVariable %_ptr_Output_v4float Output
+       %uv_1 = OpVariable %_ptr_Input_v2float Input
+%_ptr_Input_int = OpTypePointer Input %int
+        %key = OpVariable %_ptr_Input_int Input
+%_runtimearr_int = OpTypeRuntimeArray %int
+%StructuredBuffer = OpTypeStruct %_runtimearr_int
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+       %keys = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+       %bool = OpTypeBool
+      %int_2 = OpConstant %int 2
+    %float_1 = OpConstant %float 1
+         %82 = OpConstantComposite %v2int %int_0 %int_1
+    %float_2 = OpConstant %float 2
+         %87 = OpConstantComposite %v2int %int_0 %int_2
+         %91 = OpConstantComposite %v2int %int_1 %int_2
+%entryPointParam_find = OpVariable %_ptr_Output_v4float Output
+       %blur = OpFunction %void None %4
+          %5 = OpLabel
+       %uv_0 = OpLoad %v2float %uv
+         %14 = OpLoad %11 %image
+         %18 = OpLoad %15 %taps
+         %20 = OpSampledImage %19 %14 %18
+         %28 = OpImageSampleExplicitLod %v4float %20 %uv_0 Lod|ConstOffset %float_0 %26
+         %31 = OpFMul %v4float %28 %30
+        %sum = OpFAdd %v4float %32 %31
+         %34 = OpSampledImage %19 %14 %18
+         %36 = OpImageSampleExplicitLod %v4float %34 %uv_0 Lod|ConstOffset %float_0 %35
+         %39 = OpFMul %v4float %36 %38
+      %sum_0 = OpFAdd %v4float %sum %39
+         %41 = OpSampledImage %19 %14 %18
+         %44 = OpImageSampleExplicitLod %v4float %41 %uv_0 Lod|ConstOffset %float_0 %43
+         %45 = OpFMul %v4float %44 %30
+      %sum_1 = OpFAdd %v4float %sum_0 %45
+               OpStore %entryPointParam_blur %sum_1
+               OpReturn
+               OpFunctionEnd
+       %find = OpFunction %void None %4
+         %49 = OpLabel
+       %uv_2 = OpLoad %v2float %uv_1
+      %key_0 = OpLoad %int %key
+         %60 = OpAccessChain %_ptr_StorageBuffer_int %keys %int_0 %int_0
+         %61 = OpLoad %int %60
+         %63 = OpIEqual %bool %61 %key_0
+               OpSelectionMerge %64 None
+               OpBranchConditional %63 %64 %65
+         %65 = OpLabel
+         %66 = OpAccessChain %_ptr_StorageBuffer_int %keys %int_0 %int_1
+         %67 = OpLoad %int %66
+         %68 = OpIEqual %bool %67 %key_0
+               OpSelectionMerge %69 None
+               OpBranchConditional %68 %69 %70
+         %70 = OpLabel
+         %72 = OpAccessChain %_ptr_StorageBuffer_int %keys %int_0 %int_2
+         %73 = OpLoad %int %72
+         %74 = OpIEqual %bool %73 %key_0
+         %75 = OpSelect %int %74 %int_2 %int_n1
+               OpBranch %69
+         %69 = OpLabel
+         %76 = OpPhi %int %int_1 %65 %75 %70
+               OpBranch %64
+         %64 = OpLabel
+      %found = OpPhi %int %int_0 %49 %76 %69
+         %78 = OpLoad %11 %image
+         %79 = OpLoad %15 %taps
+         %80 = OpSampledImage %19 %78 %79
+         %83 = OpImageSampleExplicitLod %v4float %80 %uv_2 Lod|ConstOffset %float_1 %82
+      %sum_2 = OpFAdd %v4float %32 %83
+         %85 = OpSampledImage %19 %78 %79
+         %88 = OpImageSampleExplicitLod %v4float %85 %uv_2 Lod|ConstOffset %float_2 %87
+      %sum_3 = OpFAdd %v4float %sum_2 %88
+         %90 = OpSampledImage %19 %78 %79
+         %92 = OpImageSampleExplicitLod %v4float %90 %uv_2 Lod|ConstOffset %float_2 %91
+      %sum_4 = OpFAdd %v4float %sum_3 %92
+         %94 = OpConvertSToF %float %found
+         %95 = OpCompositeConstruct %v4float %94 %94 %94 %94
+         %96 = OpFMul %v4float %sum_4 %95
+               OpStore %entryPointParam_find %96
+               OpReturn
+               OpFunctionEnd

@@ -10,7 +10,7 @@ error[S0001]: slag does not support copies of a ray query or a hit object yet
   --> ray_queries.slang:17:38
    |
 17 |     RayQuery<RAY_FLAG_NONE> second = first;
-   |                                      ^
+   |                                      ^^^^^
    |
 help: use one variable, and pass it to functions as 'inout'
 

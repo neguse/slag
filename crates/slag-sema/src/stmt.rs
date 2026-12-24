@@ -683,7 +683,7 @@ impl Fx<'_> {
                 if !self.is_hlsl() {
                     self.names.truncate(names);
                 }
-                let times = self.most_repetitions(mods)?;
+                let (times, promise) = self.most_repetitions(mods)?;
                 let counted = counted.map(|(n, by)| Counted {
                     times: n,
                     by,
@@ -695,7 +695,7 @@ impl Fx<'_> {
                     step,
                     body,
                     after: false,
-                    hint: self.hint(mods),
+                    hint: self.hint(mods) | promise,
                     times,
                     counted,
                 });
@@ -711,8 +711,8 @@ impl Fx<'_> {
                 let body = self.scoped(body)?;
                 self.jumps.pop();
                 self.names.truncate(names);
-                let hint = self.hint(mods);
-                let times = self.most_repetitions(mods)?;
+                let (times, promise) = self.most_repetitions(mods)?;
+                let hint = self.hint(mods) | promise;
                 Ok(self.step(Step::Loop {
                     id,
                     cond: Some(cond),
@@ -729,8 +729,8 @@ impl Fx<'_> {
                 let body = self.scoped(body)?;
                 self.jumps.pop();
                 let cond = self.condition(cond)?;
-                let hint = self.hint(mods);
-                let times = self.most_repetitions(mods)?;
+                let (times, promise) = self.most_repetitions(mods)?;
+                let hint = self.hint(mods) | promise;
                 Ok(self.step(Step::Loop {
                     id,
                     cond: Some(cond),
@@ -911,24 +911,33 @@ impl Fx<'_> {
             .filter_map(|m| known.iter().find(|k| k.0 == m.name))
             .fold(0, |all, k| all | k.1)
     }
-    /// How often a loop runs at most, as its attributes say.
-    fn most_repetitions(&mut self, mods: &[Modifier]) -> Res<Option<TermId>> {
-        let names = [
-            self.w.attrs.max_iters,
-            self.w.attrs.force_unroll,
-            self.w.attrs.unroll,
-        ];
-        let is_bound = |m: &&Modifier| m.kind == ModKind::Attribute && names.contains(&m.name);
-        let Some(m) = mods.iter().find(is_bound) else {
-            return Ok(None);
-        };
+    /// How often a loop runs at most, as its attributes say, and [`flags::COUNTED`] when `[ForceUnroll]` is the one that says it.
+    fn most_repetitions(&mut self, mods: &[Modifier]) -> Res<(Option<TermId>, u16)> {
+        let a = &self.w.attrs;
+        // The first is a promise about the output, and a loop cannot run more often than that.
+        let names = [a.force_unroll, a.max_iters, a.unroll];
         let int = TermId::scalar(Scalar::I32);
-        match self.ast.args(m.args).first() {
-            // HLSL has this one, and there it is only a wish.
-            Some(&e) if m.name == self.w.attrs.unroll => self.try_constant(e, int),
-            Some(&e) => self.constant(e, int).map(Some),
-            None => Ok(None),
+        for name in names {
+            let found = mods
+                .iter()
+                .find(|m| m.kind == ModKind::Attribute && m.name == name);
+            let Some(&e) = found.and_then(|m| self.ast.args(m.args).first()) else {
+                continue;
+            };
+            if name == names[2] {
+                // HLSL has this one, and there it is only a wish.
+                return Ok((self.try_constant(e, int)?, 0));
+            }
+            let n = self.constant(e, int)?;
+            if name == names[1] {
+                return Ok((Some(n), 0));
+            }
+            // Zero stands for no number.
+            if self.w.terms.as_int(n) != Some(0) {
+                return Ok((Some(n), flags::COUNTED));
+            }
         }
+        Ok((None, 0))
     }
     /// The `[MaxIters]` of a loop that runs less often than it says.
     fn spare_repetitions(

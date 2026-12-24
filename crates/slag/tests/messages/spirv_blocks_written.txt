@@ -10,7 +10,7 @@ error[S0001]: slag does not support a type in 'spirv_asm' that has another form 
   --> spirv_blocks_written.slang:15:5
    |
 15 |     spirv_asm { OpStore &flags[0] $b };
-   |     ^
+   |     ^^^^^^^^^
    |
 
 error[S0202]: OpStore cannot take 'uint' as its first value

@@ -9,7 +9,7 @@
 use crate::op::Op;
 use core::fmt::Debug;
 use core::hash::Hash;
-use slag_base::{Id, List, Loc, Map, Name, Range, Set, Table, id};
+use slag_base::{Id, List, Loc, Map, Name, Range, Table, id};
 
 id!(ValueId, InstId, RegionId, OrderId, ArgId, CaseId);
 
@@ -76,13 +76,17 @@ pub mod flags {
     pub const BRANCH: u16 = 1;
     /// `if` and `switch`: compute both sides.
     pub const FLATTEN: u16 = 2;
-    /// `loop`: repeat the body in the output instead of looping. `data` is the number of times, or 0.
-    /// In generic code it is the term for how often the loop runs at most, or 0, whatever the flags are.
+    /// `loop`: the compiler of the target should write out the rounds.
     pub const UNROLL: u16 = 1;
     /// `loop`: do not unroll.
     pub const KEEP_LOOP: u16 = 2;
-    /// `loop`: unrolling is required, and failing to do it is an error.
+    /// `loop`: the passes have to write out the rounds, and failing to do it is an error.
+    /// `data` is how many rounds may begin, or 0 when the source does not say. The last of them may only find out that the loop is over.
+    ///
+    /// In generic code `data` is the term for how often a loop runs at most, or 0, whatever the flags are.
     pub const FORCE_UNROLL: u16 = 4;
+    /// `loop`, in generic code: `data` is the number that the source gives for [`FORCE_UNROLL`].
+    pub const COUNTED: u16 = 8;
     /// Instructions of [`crate::Op::is_arithmetic`]: do not fuse or reorder.
     pub const PRECISE: u16 = 1;
     /// Calls and reads: the result counts as constant when a derivative is taken.
@@ -249,8 +253,8 @@ pub struct Builder<P: Phase> {
     open: List<Open>,
     /// The instruction that makes each value. Parameters of regions have none.
     defs: Table<ValueId, Option<InstId>>,
-    /// The instructions that some `break` leaves.
-    left: Set<InstId>,
+    /// How many `break`s leave each instruction.
+    exits: Map<InstId, u32>,
     /// The place that new instructions get.
     pub loc: Loc,
     pub flags: u16,
@@ -273,7 +277,7 @@ impl<P: Phase> Builder<P> {
             },
             open: List::new(),
             defs: Table::new(),
-            left: Set::new(),
+            exits: Map::new(),
             loc: Loc::NONE,
             flags: 0,
             precise: false,
@@ -325,7 +329,7 @@ impl<P: Phase> Builder<P> {
             o.insts.push(id);
             o.ended = ends;
             if inst.op == Op::Break {
-                self.left.insert(InstId(inst.data));
+                *self.exits.get_or_insert_with(InstId(inst.data), || 0) += 1;
             }
         }
         self.made(id);
@@ -430,6 +434,36 @@ impl<P: Phase> Builder<P> {
             self.body.regions[o.region].insts = insts;
         }
     }
+    /// The last instruction of the current region so far.
+    pub fn last(&self) -> Option<InstId> {
+        self.open.last()?.insts.last().copied()
+    }
+    /// How many `break`s leave an instruction so far. Those that can never run do not count.
+    pub fn exits(&self, inst: InstId) -> u32 {
+        self.exits.get(&inst).copied().unwrap_or(0)
+    }
+    /// Ends the current region and puts its content in the place of its construct, without the `break` at the end that leaves it.
+    ///
+    /// The construct must have no other region, and nothing else may leave it.
+    pub fn dissolve(&mut self) {
+        if !self.ended() {
+            self.emit(Op::Unreachable, 0, &[], &[]);
+        }
+        let Some(mut inner) = self.open.pop() else {
+            return;
+        };
+        let Some(around) = self.open.last_mut() else {
+            return;
+        };
+        let construct = around.insts.pop();
+        let jump = inner.insts.last().map(|i| self.body.insts[*i]);
+        around.ended =
+            !jump.is_some_and(|j| j.op == Op::Break && Some(InstId(j.data)) == construct);
+        if !around.ended {
+            inner.insts.pop();
+        }
+        around.insts.append(&mut inner.insts);
+    }
     /// Gives the results of an instruction after its regions are known.
     pub fn set_results(&mut self, inst: InstId, results: &[P::Ty]) {
         let results = self.body.values.extend(results.iter().copied());
@@ -452,7 +486,7 @@ impl<P: Phase> Builder<P> {
     ///
     /// What would follow can never run.
     pub fn end_unless_left(&mut self, inst: InstId) {
-        if !self.left.contains(&inst) {
+        if self.exits(inst) == 0 {
             self.emit(Op::Unreachable, 0, &[], &[]);
         }
     }

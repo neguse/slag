@@ -157,6 +157,12 @@ fn single_samples_of_images_are_written() {
 }
 
 #[test]
+fn loops_that_are_written_out() {
+    let entries = [("blur", Stage::Fragment), ("find", Stage::Fragment)];
+    check("unrolled_loops", &entries);
+}
+
+#[test]
 fn lengths_that_the_host_sets() {
     check("late_lengths", &[("main", Stage::Compute)]);
     check("late_lengths_shared", &[("main", Stage::Compute)]);
@@ -334,16 +340,22 @@ fn what_the_next_compiler_would_refuse() {
 /// The way back takes the number of steps from memory, so DXC would refuse to unroll it.
 #[test]
 fn only_the_way_forth_of_a_loop_is_unrolled() {
-    let source = "RWStructuredBuffer<float> o;
-[Differentiable] float f(float x) { [ForceUnroll] for (int i = 0; i < 3; i++) x = x * x; return x; }
-[shader(\"compute\")] [numthreads(1, 1, 1)] void run()
-{ var x = diffPair(o[0]); bwd_diff(f)(x, 1.0); o[1] = x.d; }";
-    let r = request_for("m.slang", &[("run", Stage::Compute)], &[Lang::Hlsl]);
-    let a = session(&[("m.slang", source)]).compile(&r);
-    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
-    let text = code_of(&a, 0);
-    let counts = ["for(;;)", "[unroll]"].map(|w| text.matches(w).count());
-    assert_eq!(counts, [2, 1], "{text}");
+    let counts = |attribute: &str| {
+        let source = format!(
+            "RWStructuredBuffer<float> o;
+            [Differentiable] float f(float x) {{ {attribute} for (int i = 0; i < 3; i++) x = x * x; return x; }}
+            [shader(\"compute\")] [numthreads(1, 1, 1)] void run()
+            {{ var x = diffPair(o[0]); bwd_diff(f)(x, 1.0); o[1] = x.d; }}"
+        );
+        let r = request_for("m.slang", &[("run", Stage::Compute)], &[Lang::Hlsl]);
+        let a = session(&[("m.slang", &source)]).compile(&r);
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let text = code_of(&a, 0);
+        ["for(;;)", "[unroll]"].map(|w| text.matches(w).count())
+    };
+    assert_eq!(counts("[unroll]"), [2, 1]);
+    // Here slag writes out the rounds itself.
+    assert_eq!(counts("[ForceUnroll]"), [1, 0]);
 }
 
 #[test]

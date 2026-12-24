@@ -1,0 +1,64 @@
+error[E40020]: '[ForceUnroll]' writes out all rounds of this loop, but how many there are is known only when the program runs
+  --> unrolled_loops.slang:15:5
+   |
+15 |     for (int i = 0; i < count; i++)
+   |     ^^^
+   |                       - whether the loop goes on is decided here, when the program runs
+   |
+help: compare with a constant to end the loop, or leave '[ForceUnroll]' out
+
+error[E40020]: '[ForceUnroll]' writes out all rounds of this loop, but how many there are is known only when the program runs
+  --> unrolled_loops.slang:20:5
+   |
+20 |     while (sum < count)
+   |     ^^^^^
+   |                - whether the loop goes on is decided here, when the program runs
+   |
+help: compare with a constant to end the loop, or leave '[ForceUnroll]' out
+
+error[E40020]: '[ForceUnroll]' writes out all rounds of this loop, but how many there are is known only when the program runs
+  --> unrolled_loops.slang:28:5
+   |
+28 |     for (;;)
+   |     ^^^
+   ...
+30 |         if (numbers[sum] == 0)
+   |                          -- whether the loop goes on is decided here, when the program runs
+   |
+help: compare with a constant to end the loop, or leave '[ForceUnroll]' out
+
+error[E40020]: this loop goes on after 3 rounds, and its '[ForceUnroll]' allows no more
+  --> unrolled_loops.slang:36:5
+   |
+36 |     for (int i = 0; i < 4; i++)
+   |     ^^^
+   |
+help: write in '[ForceUnroll]' how many rounds the loop has at most
+
+error[E40020]: this loop may go on after 1 round, and its '[ForceUnroll]' allows no more
+  --> unrolled_loops.slang:40:5
+   |
+40 |     do
+   |     ^^
+   ...
+43 |     } while (sum < 4);
+   |                  - whether the loop goes on is decided here, when the program runs
+   |
+help: write in '[ForceUnroll]' how many rounds the loop has at most
+
+error[E40020]: the number in the '[ForceUnroll]' of this loop is negative, so it allows no round
+  --> unrolled_loops.slang:46:5
+   |
+46 |     for (int i = 0; i < 4; i++)
+   |     ^^^
+   |
+help: write in '[ForceUnroll]' how many rounds the loop has at most
+
+error[E40020]: '[ForceUnroll]' writes out all rounds of this loop, but the loop goes on after 4096 rounds
+  --> unrolled_loops.slang:50:5
+   |
+50 |     for (int i = 0; i < 5000; i++)
+   |     ^^^
+   |
+help: let the loop end earlier, or leave '[ForceUnroll]' out
+
