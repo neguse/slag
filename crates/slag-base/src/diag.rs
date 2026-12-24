@@ -306,6 +306,7 @@ impl Diags {
 /// One line per place, with tab-separated fields: number, kind, path, start line and column, end line and column, text.
 ///
 /// This is the form that upstream prints for `-enable-machine-readable-diagnostics`.
+/// Like there, a place in the text of a macro is one in its definition, while the page for people starts at the call.
 pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
     let mut row = |code: Option<Code>, kind: &str, span: Span, text: &str| {
         match code {
@@ -313,7 +314,6 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
             None => out.push('E'),
         }
         let _ = write!(out, "\t{kind}\t");
-        let span = sources.visible(span);
         match (sources.place(span.start), sources.place(span.end)) {
             (Some(a), Some(b)) => {
                 let (path, line) = sources.shown(&a);
@@ -332,7 +332,8 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
         }
         out.push('\n');
     };
-    let first = d.token.unwrap_or(d.span());
+    let place = d.token.unwrap_or(d.span());
+    let first = sources.written(place);
     row(Some(d.code), d.severity.as_str(), first, &d.message);
     for (i, l) in d.labels.iter().enumerate() {
         let text = if l.text.is_empty() {
@@ -340,11 +341,20 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
         } else {
             &l.text
         };
-        let span = if i == 0 { first } else { l.span };
+        let span = if i == 0 {
+            first
+        } else {
+            sources.written(l.span)
+        };
         row(Some(d.code), "span", span, text);
     }
+    // The first place is in the definition of the macro, which does not say which of its calls is wrong.
+    let call = sources.visible(place);
+    if call != first {
+        row(Some(d.code), "span", call, "in this macro call");
+    }
     for n in &d.notes {
-        row(n.code, "note", n.span, &n.message);
+        row(n.code, "note", sources.written(n.span), &n.message);
     }
     // Upstream has no kind for advice and prints it as a note at the place of the message.
     // Without the place a program that reads the rows could not tell which message the advice belongs to.
@@ -362,16 +372,11 @@ pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
     let mut blocks: List<Block> = List::new();
     for (i, l) in d.labels.iter().enumerate() {
         add_mark(&mut blocks, sources, l.span, &l.text, i == 0);
-        if i == 0 {
-            for call in macro_steps(sources, l.span) {
-                add_mark(
-                    &mut blocks,
-                    sources,
-                    call,
-                    "in the macro defined here",
-                    false,
-                );
-            }
+        // For a place inside a macro, where the text was written in the definition.
+        let written = sources.written(l.span);
+        if i == 0 && written.start != sources.visible(l.span).start {
+            let text = "in the macro defined here";
+            add_mark(&mut blocks, sources, written, text, false);
         }
     }
     for b in &blocks {
@@ -392,16 +397,6 @@ pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
     for h in &d.help {
         let _ = writeln!(out, "help: {h}");
     }
-}
-
-/// For a place inside a macro, where the text was written in the definition.
-fn macro_steps(sources: &Sources, span: Span) -> List<Span> {
-    let spelled = sources.spelling(span.start);
-    if spelled == sources.visible(span).start || spelled.is_none() {
-        return List::new();
-    }
-    let len = (span.end.0.saturating_sub(span.start.0) as usize).max(1);
-    List::from([Span::at(spelled, len)])
 }
 
 /// Marks that are shown together because they are in the same file.
@@ -432,7 +427,7 @@ fn add_mark<'a>(
     let span = if primary {
         sources.visible(span)
     } else {
-        Span::new(sources.spelling(span.start), sources.visible(span).end)
+        sources.written(span)
     };
     let Some(a) = sources.place(span.start) else {
         return;
@@ -555,6 +550,24 @@ mod tests {
              E30015\tspan\tmain.slang\t2\t6\t2\t12\tno 漢字\n\
              E\tnote\tmain.slang\t1\t1\t1\t2\tsee this\n\
              E30015\tnote\tmain.slang\t2\t6\t2\t12\tdeclare it\n"
+        );
+    }
+
+    #[test]
+    fn rows_name_the_definition_of_a_macro_and_the_call() {
+        let mut s = Sources::new();
+        let f = s.add_file("main.slang", Text::from("#define M x+y\nz = M;"));
+        let start = s.start_of(f);
+        let call = Span::at(start.offset(18), 1);
+        let body = s.add_macro(call, start.offset(10), 3);
+        let d = Diag::error(30015, Span::at(body.offset(2), 1), "no y");
+        let mut out = Text::new();
+        render_rows(&d, &s, &mut out);
+        assert_eq!(
+            &*out,
+            "E30015\terror\tmain.slang\t1\t13\t1\t14\tno y\n\
+             E30015\tspan\tmain.slang\t1\t13\t1\t14\tno y\n\
+             E30015\tspan\tmain.slang\t2\t5\t2\t6\tin this macro call\n"
         );
     }
 

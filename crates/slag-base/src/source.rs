@@ -252,6 +252,37 @@ impl Sources {
             self.outermost(span.end, true),
         )
     }
+    /// The place where the text of a span was written, which for macro text is in the definition.
+    ///
+    /// A span whose ends come from different expansions grows until both are in the same text.
+    pub fn written(&self, span: Span) -> Span {
+        let (mut start, mut end) = (span.start, span.end);
+        while let (Some(a), Some(b)) = (self.find(start), self.find(self.last(start, end))) {
+            // An expansion begins after everything that it came out of, so the later one is the inner one.
+            let inner = &self.items[a.max(b)];
+            match inner.kind {
+                SourceKind::File => break,
+                SourceKind::Macro { body, .. } if a == b => {
+                    let at = |l: Loc| body.offset((l.0 - inner.base) as usize);
+                    return Span::new(at(start), at(end));
+                }
+                SourceKind::Made { from, .. } if a == b => return from,
+                SourceKind::Macro { call, .. } | SourceKind::Made { call, .. } => {
+                    if a >= b {
+                        start = call.start;
+                    }
+                    if b >= a {
+                        end = call.end;
+                    }
+                }
+            }
+        }
+        Span::new(start, end)
+    }
+    /// The last character of a span, which has one character at least.
+    fn last(&self, start: Loc, end: Loc) -> Loc {
+        Loc(end.0.saturating_sub(1).max(start.0))
+    }
     fn outermost(&self, mut loc: Loc, end: bool) -> Loc {
         // The end of a span is one past its last character, which may be one past a macro's range.
         let probe = |l: Loc| if end && l.0 > 1 { Loc(l.0 - 1) } else { l };
@@ -436,6 +467,10 @@ mod tests {
         assert_eq!(s.text(y), "y");
         assert_eq!(s.visible(y), call);
         assert_eq!(s.spelling(y.start), start.offset(12));
+        assert_eq!(s.written(y), Span::at(start.offset(12), 1));
+        // From the text of the macro to what follows the call.
+        let more = Span::new(y.start, start.offset(20));
+        assert_eq!(s.written(more), Span::new(call.start, start.offset(20)));
     }
 
     #[test]
