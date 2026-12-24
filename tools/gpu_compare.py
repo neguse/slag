@@ -101,8 +101,10 @@ def index_of(variable, kind, key="index"):
 class Place:
     """Where a value is: in a block of memory, or at a number among the arguments."""
 
-    def __init__(self, block, offset=0, slots=None, space=0, element=0, name=""):
+    def __init__(self, block, offset=0, slots=None, space=0, element=0, name="", starts=None):
         self.block, self.offset, self.slots, self.space, self.element, self.name = block, offset, slots or {}, space, element, name
+        # The first number of each kind, for a variable that has one.
+        self.starts = starts or {}
 
     def moved(self, **more):
         return Place(**{**self.__dict__, **more})
@@ -115,7 +117,7 @@ class Place:
         slots = dict(self.slots)
         for p in places(variable):
             if "index" in p:
-                slots[p["kind"]] = slots.get(p["kind"], 0) + p["index"]
+                slots[p["kind"]] = slots.get(p["kind"], self.starts.get(p["kind"], 0)) + p["index"]
         space = self.space + next((p.get("space", 0) for p in places(variable)), 0)
         return self.moved(
             offset=self.offset + (index_of(variable, "uniform", "offset") or 0), slots=slots, space=space, name=f"{self.name}.{variable.get('name', '')}"
@@ -126,7 +128,7 @@ class Inputs:
     """Makes everything that a shader reads and writes, as lines of a plan."""
 
     def __init__(self, target, reflection, types, depth_names, folder):
-        self.is_metal = target == "metal"
+        self.is_metal, self.is_wgsl = target == "metal", target == "wgsl"
         # What the names mean that the reflection gives to the targets of pointers.
         self.types = types
         self.depth_names, self.folder = depth_names, folder
@@ -137,16 +139,16 @@ class Inputs:
         entry = reflection["entryPoints"][0]
         globals_, locals_ = Place("globals"), Place("locals")
         self.blocks = {"globals": bytearray(), "locals": bytearray()}
-        if self.is_metal:
-            # The numbers of the entry point begin after those of the global parameters.
-            ends = {}
-            for v in [*reflection["parameters"], reflection.get("globalScope", {})]:
-                for p in places(v):
-                    if not isinstance(p.get("count", 1), int):
-                        raise Unsupported("an array without a length")
-                    if "index" in p:
-                        ends[p["kind"]] = max(ends.get(p["kind"], 0), p["index"] + p.get("count", 1))
-            locals_.slots = {kind: ends.get(kind, 0) for kind in CLASSES.values()}
+        # The numbers of the entry point begin after those of the global parameters.
+        for v in [*reflection["parameters"], reflection.get("globalScope", {})]:
+            for p in places(v):
+                if "index" in p and not p.get("space"):
+                    count = p.get("count", 1)
+                    if not isinstance(count, int):
+                        if self.is_metal:
+                            raise Unsupported("an array without a length")
+                        count = 1
+                    locals_.starts[p["kind"]] = max(locals_.starts.get(p["kind"], 0), p["index"] + count)
         for scope, name, parameters in (reflection.get("globalScope", {}), globals_, reflection["parameters"]), (entry.get("scope", {}), locals_, entry.get("parameters", [])):
             for v in parameters:
                 # Both programs hold the values that such constants have without the host.
@@ -383,7 +385,11 @@ class Inputs:
         if layout.get("combined"):
             sampler = self.new()
             self.lines.append(f"sampler {sampler} linear repeat less")
-            self.bind(place.moved(offset=place.offset + 8), "s", sampler, layout)
+            half = place.moved(offset=place.offset + 8)
+            if self.is_wgsl:
+                # There the two halves are two variables.
+                half.slots = {**place.slots, "descriptorTableSlot": place.slots.get("descriptorTableSlot", 0) + 1}
+            self.bind(half, "s", sampler, layout)
 
     def noise(self, texel, side, count=0):
         """A file with smooth hills and noise, which all shaders share."""
