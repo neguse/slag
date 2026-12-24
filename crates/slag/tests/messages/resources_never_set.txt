@@ -40,8 +40,17 @@ error[E56004]: a resource is used here, but there is none
   --> resources_never_set.slang:36:41
    |
 36 |     colors[0] = holder.find().value.Load(int3(0));
-   |                                         ^ this comes from an 'Optional' that is always 'none'
+   |                                         ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
    |
-help: ask 'hasValue' before the resource is used
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
 note: only for spirv
+
+warning[E56004]: there is no resource here, so this does nothing
+  --> resources_never_set.slang:36:41
+   |
+36 |     colors[0] = holder.find().value.Load(int3(0));
+   |                                         ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for hlsl
 

@@ -1608,7 +1608,8 @@ impl Rewrite<'_, '_, '_> {
                 if Self::has_several(&origin) {
                     self.report(i.loc);
                 }
-                if part == Part::Nothing {
+                // Where such a call may stay, the instructions in the function that use the resource go away.
+                if part == Part::Nothing && self.needs_all() {
                     self.report_none(i.loc, a);
                 }
                 from.push(asm::passed(origin.clone()));

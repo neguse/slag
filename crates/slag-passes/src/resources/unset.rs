@@ -6,6 +6,9 @@
 
 use super::*;
 
+/// The number of the warnings about variables that nothing has set before something reads them.
+pub const NEVER_SET: u32 = 41016;
+
 /// Reports calls that get a struct with resources of which nothing has been set.
 ///
 /// This has to run before calls are replaced by the bodies of their functions, because afterwards nobody can tell which programs had such a call.
@@ -41,25 +44,35 @@ impl Rewrite<'_, '_, '_> {
             self.s.diags.push(never_set(loc, width));
         }
     }
-    /// Reports the use of a resource from an `Optional` that is always `none`, where upstream does not accept that.
+    /// Whether the target refuses what is done with a resource that is not there.
+    ///
+    /// Elsewhere upstream declares a variable without a value for it. A program that only comes there with other arguments compiles, so it has to compile here, too.
+    pub(super) fn needs_all(&self) -> bool {
+        let lang = self.s.platform.lang;
+        !lang.is_d3d() && lang != Lang::Metal
+    }
+    /// Reports the use of a resource from an `Optional` that is always `none`, or from a list that does not give it.
     ///
     /// Such a value is all zeros and not undefined, so the program has said that there is nothing.
     pub(super) fn report_none(&mut self, loc: Loc, v: Val) {
-        let lang = self.s.platform.lang;
-        let is_meant = lang.is_khronos() || lang == Lang::Wgsl;
-        if self.failed || !is_meant || !v.is_const() || Facts::<Mono>::is_undef(self.t, v) {
+        if self.failed || !v.is_const() || Facts::<Mono>::is_undef(self.t, v) {
             return;
         }
         let ty = Facts::<Mono>::const_ty(self.t, v);
         if !self.t.types.get(ty).is_resource() {
             return;
         }
-        self.failed = true;
-        let what = "a resource is used here, but there is none";
+        let at = Span::at(loc, 1);
+        let d = match self.needs_all() {
+            true => Diag::error(56004, at, "a resource is used here, but there is none"),
+            // The instruction goes away, and one message about that is enough.
+            false if !self.s.warned.insert((loc, NEVER_SET)) => return,
+            false => Diag::warning(56004, at, "there is no resource here, so this does nothing"),
+        };
+        self.failed |= self.needs_all();
         self.s.diags.push(
-            Diag::error(56004, Span::at(loc, 1), what)
-                .here("this comes from an 'Optional' that is always 'none'")
-                .help("ask 'hasValue' before the resource is used"),
+            d.here("it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out")
+                .help("give a resource there, or ask 'hasValue' before one from an 'Optional' is used"),
         );
     }
     /// Whether an operand is a buffer with a counter where the target has only separate buffers for the two.
@@ -82,6 +95,16 @@ impl Rewrite<'_, '_, '_> {
     }
     /// Leaves out an instruction that uses a resource which has never been set.
     pub(super) fn leave_out(&mut self, c: C, id: InstId) {
+        let loc = c.src.insts[id].loc;
+        // Often there has been a warning about the variable, and then nobody shows this one.
+        if !self.failed && self.s.warned.insert((loc, NEVER_SET)) {
+            let what = "nothing has set the resource that is used here, so this does nothing";
+            self.s
+                .diags
+                .push(Diag::warning(NEVER_SET, Span::at(loc, 1), what).help(
+                    "give the variable, or the field that holds the resource, a value first",
+                ));
+        }
         for v in c.src.insts[id].results.iter() {
             let ty = self.ty(c.src.values[v]);
             // What uses an address would still be there, and no target can write through one that is undefined.

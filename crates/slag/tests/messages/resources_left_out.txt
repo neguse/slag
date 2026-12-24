@@ -1,0 +1,72 @@
+warning[E56004]: there is no resource here, so this does nothing
+  --> resources_left_out.slang:18:30
+   |
+18 |     colors[0] = pages[1].Load(int3(0));
+   |                              ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for hlsl, metal
+
+error[E56004]: a resource is used here, but there is none
+  --> resources_left_out.slang:18:30
+   |
+18 |     colors[0] = pages[1].Load(int3(0));
+   |                              ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for wgsl, spirv
+
+warning[E56004]: there is no resource here, so this does nothing
+  --> resources_left_out.slang:26:55
+   |
+26 |     colors[1] = pages[0].Load(int3(0)) + pages[1].Load(int3(0));
+   |                                                       ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for hlsl, metal
+
+error[E56004]: a resource is used here, but there is none
+  --> resources_left_out.slang:26:55
+   |
+26 |     colors[1] = pages[0].Load(int3(0)) + pages[1].Load(int3(0));
+   |                                                       ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for wgsl, spirv
+
+warning[E56004]: there is no resource here, so this does nothing
+  --> resources_left_out.slang:34:34
+   |
+34 |     colors[2] = all[1].image.Load(int3(0)) * all[1].scale;
+   |                                  ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for hlsl, metal
+
+error[E56004]: a resource is used here, but there is none
+  --> resources_left_out.slang:34:34
+   |
+34 |     colors[2] = all[1].image.Load(int3(0)) * all[1].scale;
+   |                                  ^ it comes from an 'Optional' that is always 'none', or from a list like '{}' that leaves it out
+   |
+help: give a resource there, or ask 'hasValue' before one from an 'Optional' is used
+note: only for wgsl, spirv
+
+warning[E41016]: nothing has set the resource that is used here, so this does nothing
+  --> resources_left_out.slang:44:32
+   |
+44 |     colors[3] = here.image.Load(int3(0)) * here.scale;
+   |                                ^
+   |
+help: give the variable, or the field that holds the resource, a value first
+
+warning[E41016]: 'image' is used here, but nothing has set it before
+  --> resources_left_out.slang:54:17
+   |
+53 |     Texture2D<float4> image;
+   |                       ----- it is declared without a value
+54 |     colors[4] = image.Load(int3(0));
+   |                 ^^^^^
+   |
+help: set 'image' first, or give it a value where it is declared
+

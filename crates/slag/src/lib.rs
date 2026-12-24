@@ -15,6 +15,7 @@ mod message;
 mod offer;
 mod output;
 mod path;
+mod told;
 
 use load::{Modules, Reading, Store};
 use message::messages;
@@ -1063,6 +1064,11 @@ impl Front {
                 reflection: written.reflection,
                 names: Shared::new(names),
             });
+        }
+        let made = &job.programs[program];
+        if let Some(m) = &made.module {
+            let told = self.messages.iter().chain(made.messages.iter());
+            found = told::without_told(found, told, m, &job.sources);
         }
         job.add_for_next(found);
         out
