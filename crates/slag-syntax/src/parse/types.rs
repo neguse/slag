@@ -393,23 +393,28 @@ impl Parser<'_, '_> {
             return self.operator_name();
         }
         let (name, span) = (self.name(), self.span());
+        self.warn_about_keyword();
+        self.expect_name("a name");
+        Declarator {
+            name,
+            span,
+            sign: None,
+        }
+    }
+
+    /// Reports a name that is also a keyword, which is allowed.
+    pub(super) fn warn_about_keyword(&mut self) {
         if matches!(
             self.word(),
             Key::Struct | Key::Class | Key::Enum | Key::Start(Start::Typedef | Start::TypeAlias)
         ) {
             let d = Diag::warning(
                 20103,
-                span,
+                self.span(),
                 text!("{} is a keyword and a confusing name", self.found()),
             )
             .help("choose another name, because this one cannot be used where a type may start");
             self.push(d);
-        }
-        self.expect_name("a name");
-        Declarator {
-            name,
-            span,
-            sign: None,
         }
     }
 

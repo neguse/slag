@@ -464,7 +464,7 @@ impl Parser<'_, '_> {
     }
 
     fn pack_offset(&mut self, start: usize) {
-        let open = self.place.at;
+        let (word, open) = (self.previous(), self.place.at);
         let Some((name, mask)) = self.register_name("a constant register, such as `c0`") else {
             return;
         };
@@ -485,9 +485,16 @@ impl Parser<'_, '_> {
             .filter(|_| self.cx.names.get(letter) == "c")
             .and_then(|n| n.checked_mul(4));
         let (Some(number), Some(component)) = (number, component) else {
-            let d = Diag::error(39007, register, "this is not a constant register")
-                .help("write `c` and a number, and optionally a component: `packoffset(c1.y)`");
-            return self.push(d);
+            let d = match number {
+                Some(_) => {
+                    Diag::error(39011, register, "a constant register has no such component")
+                        .token(word)
+                }
+                None => Diag::error(39007, register, "this is not a constant register"),
+            };
+            return self.push(
+                d.help("write `c` and a number, and optionally a component: `packoffset(c1.y)`"),
+            );
         };
         let name = self.cx.names.add("packoffset");
         self.add_modifier(

@@ -327,7 +327,7 @@ pub(crate) struct Modules {
     /// Where each import stands, by the importing and the imported module.
     pub import_spans: Map<(ModuleId, ModuleId), Span>,
     /// What `#pragma warning` says in each file that was read on its own.
-    warnings: List<slag_syntax::warnings::Warnings>,
+    warnings: List<(SourceId, slag_syntax::warnings::Warnings)>,
     /// The files that the request names.
     pub main: List<SourceId>,
     /// The tokens of the files, when somebody only wants these.
@@ -389,7 +389,7 @@ impl Modules {
         let order = self.found.in_order(&self.main);
         let rank = |s| order.get(&s).copied().unwrap_or(u32::MAX - 1);
         let mut all = messages.sorted(sources, rank);
-        for w in self.warnings.iter() {
+        for (_, w) in self.warnings.iter() {
             all = w.filter(all, sources);
         }
         all
@@ -437,8 +437,9 @@ impl Modules {
             m: self,
             open: List::new(),
         };
-        for &id in ids.iter() {
-            match l.read(id, language.map_or(Asked::Name, Asked::Options)) {
+        for (i, &id) in ids.iter().enumerate() {
+            let before = i.checked_sub(1).map(|i| ids[i]);
+            match l.read(id, language.map_or(Asked::Name, Asked::Options), before) {
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 r => r?,
             }
@@ -529,7 +530,9 @@ struct Loader<'a> {
 
 impl Loader<'_> {
     /// Reads a file, unless that has been done.
-    fn read(&mut self, id: SourceId, asked: Asked) -> Result<(), Stop> {
+    ///
+    /// `before` is the file of the same module that was read before it.
+    fn read(&mut self, id: SourceId, asked: Asked, before: Option<SourceId>) -> Result<(), Stop> {
         if self.m.read.contains_key(&id) {
             return Ok(());
         }
@@ -548,6 +551,9 @@ impl Loader<'_> {
             found,
         };
         let mut spelled = None;
+        let warnings = &self.m.warnings;
+        let before = before.and_then(|b| warnings.iter().find(|(f, _)| *f == b));
+        let before = before.map(|(_, w)| w);
         let (file, warnings, macros, read_as, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
@@ -562,7 +568,8 @@ impl Loader<'_> {
                     .iter()
                     .map(|(n, v)| (n.as_str(), v.as_str())),
             );
-            let mut unit = slag_syntax::preprocess(id, &defines, &mut finder, &mut cx)?;
+            let mut unit =
+                slag_syntax::preprocess_after(before, id, &defines, &mut finder, &mut cx)?;
             if reading.only_tokens {
                 spelled = Some(slag_syntax::spelled(&unit.tokens, cx.names));
                 unit.tokens = slag_syntax::Tokens::default();
@@ -618,7 +625,7 @@ impl Loader<'_> {
             self.m.spelled.insert(id, text);
         }
         self.m.languages.insert(id, read_as);
-        self.m.warnings.push(warnings);
+        self.m.warnings.push((id, warnings));
         if reading.tolerant {
             self.m.macros.insert(id, Shared::new(macros));
         } else if is_broken {
@@ -680,7 +687,8 @@ impl Loader<'_> {
                 asked = Asked::Module(language, chosen);
             }
             i += 1;
-            self.read(id, asked)?;
+            let before = i.checked_sub(2).map(|i| files[i]);
+            self.read(id, asked, before)?;
             if self.m.broken.contains(&id) {
                 is_broken = true;
                 continue;

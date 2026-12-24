@@ -382,8 +382,13 @@ pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
     for b in &blocks {
         draw(b, sources, out);
     }
+    let mut before = None;
     for n in &d.notes {
         let _ = writeln!(out, "note: {}", n.message);
+        // Two notes on one place, such as a candidate and what is wrong with it, need its line only once.
+        if before.replace(n.span) == Some(n.span) {
+            continue;
+        }
         let mut blocks = List::new();
         // The lines of the primary place are above already.
         let shown = d.span();

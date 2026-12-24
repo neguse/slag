@@ -40,6 +40,27 @@ pub(crate) enum Effect {
 }
 
 impl Warnings {
+    /// What a file starts with that the same module reads after this one: the state at its end.
+    fn at_the_end(&self) -> Warnings {
+        let mut next = Warnings::default();
+        for (&code, changes) in self.changes.iter() {
+            if let Some(&c) = changes.last()
+                && c.effect != Effect::Default
+            {
+                let start = Change {
+                    time: 0,
+                    suppress: false,
+                    ..c
+                };
+                next.changes.insert(code, List::from([start]));
+            }
+        }
+        next
+    }
+    /// The state for a file that a module reads after `before`, and for its first file.
+    pub(crate) fn following(before: Option<&Warnings>) -> Warnings {
+        before.map_or_else(Warnings::default, Warnings::at_the_end)
+    }
     /// Applies the directives to warnings, which have to be in the order in which they will be shown.
     pub fn filter(&self, diags: Diags, sources: &Sources) -> Diags {
         if self.changes.is_empty() {

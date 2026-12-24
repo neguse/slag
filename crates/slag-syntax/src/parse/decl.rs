@@ -224,6 +224,7 @@ impl Parser<'_, '_> {
                 self.end(head, id);
             }
             Start::TypeAlias => {
+                self.warn_about_keyword();
                 let id = self.begin_named(head, DeclKind::TypeAlias, "a name for the type");
                 self.generics(head, id);
                 self.wheres(id);

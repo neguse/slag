@@ -84,6 +84,7 @@ impl Parser<'_, '_> {
     fn generic_param(&mut self) -> Decl {
         let named = |p: &mut Self, kind| {
             let (name, span) = (p.name(), p.span());
+            p.warn_about_keyword();
             p.expect_name("the name of a generic parameter");
             Decl::new(kind, name, span)
         };

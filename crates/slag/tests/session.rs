@@ -283,6 +283,33 @@ fn warnings_can_be_turned_off_and_raised() {
     assert_eq!((a.status, codes(&a)), (Status::Ok, vec![]));
 }
 
+/// A module reads its files one after another, and an imported module starts anew.
+#[test]
+fn warnings_stay_off_in_the_files_that_a_module_reads_next() {
+    let narrowed = |name: &str| format!("int {name}(float x) {{ int a = x; return a; }}\n");
+    let part = |name: &str| format!("implementing m;\n{}", narrowed(name));
+    let off = "#pragma warning(disable : 30081)\n";
+    let on = "#pragma warning(default : 30081)\n";
+    let codes_of = |first: String| {
+        let after_it = format!("{}{on}", part("b"));
+        let mut s = session(&[
+            ("m.slang", &first),
+            ("b.slang", &after_it),
+            ("c.slang", &part("c")),
+            ("other.slang", &narrowed("other")),
+        ]);
+        codes(&s.compile(&request("m.slang")))
+            .iter()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+    };
+    let includes = "module m;\n__include b;\n__include c;\n";
+    assert_eq!(codes_of(includes.into()), ["E30081", "E30081"]);
+    assert_eq!(codes_of(format!("{includes}{off}")), ["E30081"]);
+    let import = "module m;\nimport other;\n";
+    assert_eq!(codes_of(format!("{import}{off}")), ["E30081"]);
+}
+
 #[test]
 fn a_namespace_goes_on_in_the_modules_that_are_imported() {
     let mut s = session(&[

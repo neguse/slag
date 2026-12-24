@@ -68,6 +68,17 @@ pub fn preprocess(
     files: &mut dyn Files,
     cx: &mut Context,
 ) -> Result<Unit, Stop> {
+    preprocess_after(None, source, defines, files, cx)
+}
+
+/// The same for a further file of a module. Warnings that the file before it has turned off at its end stay off.
+pub fn preprocess_after(
+    before: Option<&Warnings>,
+    source: SourceId,
+    defines: &[(&str, &str)],
+    files: &mut dyn Files,
+    cx: &mut Context,
+) -> Result<Unit, Stop> {
     let mut p = Preprocessor {
         cx,
         files,
@@ -81,7 +92,7 @@ pub fn preprocess(
         has_enough: false,
         once: Set::new(),
         language: None,
-        warnings: Warnings::default(),
+        warnings: Warnings::following(before),
     };
     for (name, kind) in [("__FILE__", MacroKind::File), ("__LINE__", MacroKind::Line)] {
         let m = Macro::new(Span::NONE, kind, List::new(), p.cx);
@@ -636,7 +647,7 @@ impl Preprocessor<'_, '_> {
                     name.span(),
                     text!("the macro `{word}` is defined again"),
                 )
-                .note(old.name, "it was defined here")
+                .note_code(15400, old.name, "it was defined here")
                 .help(text!("add `#undef {word}` before this line"))
             };
             self.report(d);
@@ -771,6 +782,7 @@ impl Preprocessor<'_, '_> {
     fn pragma(&mut self, line: &Line) -> Result<(), Stop> {
         let Some(name) = line.rest.first().filter(|t| t.kind == Kind::Ident).copied() else {
             let d = Diag::error(15600, line.end, "`#pragma` needs a name")
+                .token(line.name.span())
                 .help("slag knows `#pragma once` and `#pragma warning(...)`");
             self.report(d);
             return Ok(());
@@ -914,7 +926,7 @@ impl Preprocessor<'_, '_> {
             let place = tokens.first().map_or(line.end, Token::span);
             let d = Diag::error(15206, place, "`#version` needs the number of a version")
                 .help("write for example `#version 460`");
-            self.report(d);
+            self.report(d.token(line.name.span()));
             return Ok(());
         };
         let version = to_int(self.cx.names.get(t.text)) as u32;
@@ -929,7 +941,7 @@ impl Preprocessor<'_, '_> {
                     text!("there is no version {version} of GLSL"),
                 )
                 .help("the newest version is 460");
-                self.report(d);
+                self.report(d.token(line.name.span()));
             }
         }
         Ok(())
@@ -945,7 +957,7 @@ impl Preprocessor<'_, '_> {
         let Some(t) = version.filter(|t| matches!(t.kind, Kind::Int | Kind::Ident)) else {
             let place = version.map_or(line.end, Token::span);
             let d = Diag::error(15206, place, "the version of the language is missing here");
-            self.report(d.help(versions));
+            self.report(d.help(versions).token(line.name.span()));
             return Ok(());
         };
         let word = self.cx.names.get(t.text);
@@ -962,7 +974,7 @@ impl Preprocessor<'_, '_> {
                     Diag::error(15207, t.span(), text!("unknown version `{word}` of Slang"))
                         .help(versions)
                 };
-                self.report(d);
+                self.report(d.token(line.name.span()));
                 return Ok(());
             }
         };

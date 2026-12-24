@@ -615,6 +615,8 @@ pub struct Decl {
     pub params: Range<MemberId>,
     /// `...` at the end of the parameters.
     pub variadic: bool,
+    /// The type comes after the name: `x: int`. Such a parameter cannot be changed.
+    pub is_modern: bool,
     pub ty: Option<ExprId>,
     /// The type after `throws`.
     pub throws: Option<ExprId>,
@@ -640,6 +642,7 @@ impl Decl {
             wheres: Range::EMPTY,
             params: Range::EMPTY,
             variadic: false,
+            is_modern: false,
             ty: None,
             throws: None,
             init: None,

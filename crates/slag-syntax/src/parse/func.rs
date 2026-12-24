@@ -137,6 +137,7 @@ impl Parser<'_, '_> {
     pub(super) fn modern_variable(&mut self, kind: DeclKind) -> Decl {
         let name = self.declared_name();
         let mut d = Decl::new(kind, name.name, name.span);
+        d.is_modern = true;
         self.check_no_operator(name);
         d.ty = Some(if self.eat(Kind::Colon) {
             self.ty()

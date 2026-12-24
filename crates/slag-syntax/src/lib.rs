@@ -29,7 +29,7 @@ pub use parse::{
     Dialect, NameClass, Options, Oracle, SPELLINGS, attribute_name, parse_body, parse_expression,
     parse_module,
 };
-pub use preprocess::{Files, Language, Unit, preprocess};
+pub use preprocess::{Files, Language, Unit, preprocess, preprocess_after};
 pub use token::{Kind, Token, TokenId, TokenRange, Tokens, spelled};
 pub use warnings::Warnings;
 

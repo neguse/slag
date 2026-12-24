@@ -279,9 +279,14 @@ impl Sources {
         }
         Span::new(start, end)
     }
-    /// The last character of a span, which has one character at least.
+    /// The last character of a span, or its place if it has none.
+    ///
+    /// The end can be in front of the start, when only one of them is in the text of a macro.
     fn last(&self, start: Loc, end: Loc) -> Loc {
-        Loc(end.0.saturating_sub(1).max(start.0))
+        match start == end {
+            true => start,
+            false => Loc(end.0.saturating_sub(1)),
+        }
     }
     fn outermost(&self, mut loc: Loc, end: bool) -> Loc {
         // The end of a span is one past its last character, which may be one past a macro's range.

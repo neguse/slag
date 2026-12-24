@@ -466,6 +466,10 @@ impl Preprocessor<'_, '_> {
             a.tokens.push(t);
         }
         if a.close.is_none() {
+            // An argument of another macro ends with that argument, and nobody knows where the file goes on.
+            let file = self.stack.last().filter(|_| s.file);
+            let end = file.and_then(|f| f.tokens.as_slice().get(f.at));
+            let end = end.map_or(open, |t| Span::at(t.loc, 0));
             let d = Diag::warning(
                 15500,
                 open,
@@ -475,6 +479,7 @@ impl Preprocessor<'_, '_> {
                 ),
             )
             .here("this parenthesis has no partner")
+            .token(end)
             .help("add `)` at the end of the arguments");
             self.cx.diags.push(d);
         }
