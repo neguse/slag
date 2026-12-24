@@ -65,12 +65,9 @@ needs: linalg::CoopMat<BFloat16, S, M, N, R>.lessThanOrEquals(*
 
 # These are steps of the bodies that upstream writes in Slang.
 missing: linalg::__requirePrelude_hlsl_cm_scale()
-missing: linalg::CoopMat<*.__fragmentWrite(*
-missing: linalg::CoopMat<*.__fragmentRead(*
 missing: linalg::CoopMat<*.__indexRead(*
 missing: linalg::CoopMat<*.__indexRef(*
 missing: linalg::CoopMat<*.__getPackedFragmentCount()*
-missing: linalg::CoopMat<*.__ChangeMajor()*
 missing: linalg::CoopMat<*.__store<*
 missing: linalg::CoopMat<*.__loadLayout<*
 missing: linalg::CoopMat<*.__loadView<*
@@ -84,17 +81,11 @@ missing: __getCoopVecComponentScalarType*
 
 # Only CUDA has these, and it is no target.
 missing: TorchTensor*
-missing: TensorView<T>*
-missing: TensorView<int*
-missing: TensorView<uint*
-missing: TensorView<float>*
+missing: TensorView<T>.$init(TorchTensor<T>)
 missing: syncTorchCudaStream*
 missing: saturated_cooperation*
 missing: __WaveMatchBuitin*
 missing: __WaveReadLaneAtBuiltin*
-missing: cudaThreadIdx()
-missing: cudaBlockIdx()
-missing: cudaBlockDim()
 missing: __cuda*
 needs: __atomic_reduce_add(*BFloat16*
 
@@ -206,8 +197,7 @@ missing: __packInt2x16(*
 missing: __unpackInt2x16ToInt32(*
 missing: __getRegisterSpace*
 missing: __getRegisterIndex*
-missing: __get*BufferPtr*
-missing: __getStructuredBufferElementPtr*
+missing: __getByteAddressBufferPtr*
 missing: __getEquivalentStructuredBuffer*
 missing: *.__glslImageStore(*
 missing: *.__metalImageStore*

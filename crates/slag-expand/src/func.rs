@@ -989,7 +989,11 @@ impl Expansion {
             if w.kind(sym) != Kind::Global && has_none && !w.is_made(sym) {
                 // The library has functions whose meaning is still missing here.
                 if !self.derivatives(w).report_bodiless(sym)? {
-                    let name = w.show(i.func);
+                    let name = match w.kind(sym).is_accessor() {
+                        // 'get' alone would not say of what.
+                        true => w.title(sym),
+                        false => w.show(i.func),
+                    };
                     self.unsupported(w, text!("the function '{name}', which has no body"));
                 }
             } else if w.original(sym, args)?.is_some()

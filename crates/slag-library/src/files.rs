@@ -25,7 +25,7 @@ pub const CORE: &[File] = files![
     "size.slang",
     "texture.slang", "descriptor.slang", "feedback.slang", "ray.slang", "hit_object.slang",
     "coop_vec.slang", "coop_product.slang", "coop_mat.slang", "tensor.slang",
-    "wave.slang", "wave_sets.slang", "stage.slang", "pieces.slang", "semantic.slang",
+    "wave.slang", "wave_sets.slang", "stage.slang", "pieces.slang", "semantic.slang", "cuda.slang",
 ];
 
 /// The modules that a program has to import, each with its files.

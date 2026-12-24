@@ -231,6 +231,12 @@ struct RasterizerOrderedStructuredBuffer<T, L : IBufferDataLayout = DefaultDataL
     [require(hlsl)] [__op("buf_count.-1")] uint DecrementCounter();
 }
 
+// The memory of a buffer, or of one element, as a pointer. slag has no code for these, but upstream's modules name them.
+[require(cpp_cuda_spirv, structuredbuffer)] LayoutPtr<T[], L> __getStructuredBufferPtr<T, L : IBufferDataLayout>(StructuredBuffer<T, L> buffer);
+[require(cpp_cuda_spirv, structuredbuffer)] LayoutPtr<T[], L> __getStructuredBufferPtr<T, L : IBufferDataLayout>(RWStructuredBuffer<T, L> buffer);
+[require(spirv, structuredbuffer)] LayoutPtr<T, L> __getStructuredBufferElementPtr<T, L : IBufferDataLayout>(StructuredBuffer<T, L> buffer, uint element);
+[require(spirv, structuredbuffer)] LayoutPtr<T, L> __getStructuredBufferElementPtr<T, L : IBufferDataLayout>(RWStructuredBuffer<T, L> buffer, uint element);
+
 [__magic("structured append")]
 [require(ALL, appendstructuredbuffer)]
 struct AppendStructuredBuffer<T, L : IBufferDataLayout = DefaultDataLayout>

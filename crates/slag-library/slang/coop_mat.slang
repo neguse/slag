@@ -71,6 +71,10 @@ NEEDS struct CoopMat OF(ELEMENT) : IArray<T>
     [mutating] NEEDS void fill(T t) { this = MATRIX(t); }
     [mutating] NEEDS void clear() { this = MATRIX(T(0)); }
     [mutating] CONVERTS void copyFrom<U : ELEMENT, let R1 : USE>(CoopMat<U, S, M, N, R1> other) { this = MATRIX(other); }
+    // Only CUDA has these. It keeps a matrix in registers of 32 bits, which a thread can read and write.
+    [__NoSideEffect] [require(cuda, cooperative_matrix)] uint __fragmentRead(int regIndex);
+    [mutating] [require(cuda, cooperative_matrix)] void __fragmentWrite(int regIndex, uint value);
+    [mutating] [require(cuda, cooperative_matrix)] void __ChangeMajor();
 
     // How many numbers a thread has follows from the type. HLSL still asks a matrix, and only one that has a value.
     [__op("coop_mat_length")] internal static uint __lengthOf(This matrix);
