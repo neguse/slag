@@ -1,0 +1,69 @@
+error[S0508]: this is code in the text of a target, which cannot become part of dxil
+ --> target_code.slang:6:5
+  |
+6 |     __intrinsic_asm "(2 * $0)";
+  |     ^^^^^^^^^^^^^^^
+  |
+help: compile for hlsl, and give the result to DXC
+note: only for dxil
+
+error[S0508]: this writes text before the code, and dxil has no place for text
+  --> target_code.slang:11:21
+   |
+11 |     __requirePrelude("#define HALF 0.5");
+   |                     ^
+   |
+help: compile for hlsl, and give the result to DXC
+note: only for dxil
+
+error[S0508]: this is code in the text of a target, which cannot become part of dxil
+  --> target_code.slang:17:7
+   |
+17 | float slope(float x);
+   |       ^^^^^
+   |
+help: compile for hlsl, and give the result to DXC
+note: only for dxil
+
+error[S0508]: this type has the name of another one in the text of a target, which cannot become part of dxil
+  --> target_code.slang:26:8
+   |
+26 | struct Known
+   |        ^^^^^
+   |
+help: compile for hlsl, and give the result to DXC
+note: only for dxil
+
+error[S0508]: this is code in the text of a target, which cannot become part of dxil
+  --> target_code.slang:37:9
+   |
+37 |         __intrinsic_asm "abs($0)";
+   |         ^^^^^^^^^^^^^^^
+   |
+help: compile for hlsl, and give the result to DXC
+note: only for dxil
+
+error[S0508]: 'slope' has code only for 'hlsl', 'metal'
+  --> target_code.slang:52:17
+   |
+52 |     return slope(x) + third(x);
+   |                 ^
+   |
+help: give the function a body, which all other targets take
+note: only for spirv
+
+warning[S0508]: 'third' has bodies only for 'hlsl', so the first one is taken
+  --> target_code.slang:52:28
+   |
+52 |     return slope(x) + third(x);
+   |                            ^
+   |
+note: this one is taken
+  --> target_code.slang:20:7
+   |
+20 | float third(float x)
+   |       -----
+   |
+help: give the function a body without '__specialized_for_target', which all other targets take
+note: only for spirv
+

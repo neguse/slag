@@ -207,6 +207,10 @@ fn a_block_of_spirv_is_a_list_of_instructions() {
             "(spirv_asm assume_valid (OpX glsl450 debug_printf entry_point result) (truncate ($$ (<> Array T 2))))",
         ),
         (
+            r#"__intrinsic_asm "g($[0])", 1, float;"#,
+            r#"(intrinsic_asm "g($[0])" 1 float)"#,
+        ),
+        (
             "spirv_asm { OpX builtin(Position:float4) builtin(Layer : $$int) __sampledType(T) __imageType(t[0]) __sampledImageType(t) __convertTexel(a, b) };",
             "(spirv_asm (OpX (built_in Position float4) (built_in Layer int) (sampled_type T) (image_type (index t 0)) (sampled_image_type t) (convert_texel (, a b))))",
         ),

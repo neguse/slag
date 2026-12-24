@@ -137,3 +137,45 @@ entry fragment "compared" compared
         "S0001: slag does not support a texture with its own sampler that is read both with and without a comparison yet\n"
     );
 }
+
+/// The text counts its arguments, so what is one more argument than the program has written gets a number of its own.
+#[test]
+fn code_of_the_target_gets_a_texture_and_a_sampler() {
+    let text = r#"
+param @map: tex<2d, float4, combined> in handle
+fn main(%0/uv: float2 io(UV 0)) -> float4 sys(SV_Target 0) {
+  %1 = load @map : tex<2d, float4, combined>
+  %2 = native "vv+v read\n$0.Sample($1, $2, $[0])" %1, %0, float(3) : float4
+  return %2
+}
+entry fragment "main" main
+"#;
+    let (m, mut names) = read(text);
+    let texts = [Lang::Hlsl, Lang::Glsl].map(|lang| {
+        let mut m = m.clone();
+        let mut diags = Diags::new();
+        let platform = Platform::new(lang);
+        let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
+        let m = legalize(
+            m,
+            &layouts,
+            &platform,
+            Calls::Needed,
+            &mut names,
+            &mut diags,
+        );
+        let text = print(&m.unwrap(), &names);
+        let native = text.lines().find(|l| l.contains("native ")).unwrap();
+        native.split_once(" = ").unwrap().1.to_owned()
+    });
+    assert!(
+        texts[0].starts_with(r#"native "vvv+v read\n$0.Sample($1, $2, $[0])""#),
+        "{}",
+        texts[0]
+    );
+    assert!(
+        texts[1].starts_with(r#"native "vv+v read\n"#),
+        "{}",
+        texts[1]
+    );
+}

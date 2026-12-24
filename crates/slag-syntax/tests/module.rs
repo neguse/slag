@@ -364,3 +364,33 @@ fn every_declaration_knows_its_parent_and_its_place() {
     let body = f.body.expect("the function has a body");
     assert_eq!(s.spell_range(&tokens, body), "{ }");
 }
+
+#[test]
+fn functions_have_code_for_single_targets() {
+    check(&[
+        (
+            "__target_intrinsic(hlsl, \"max($0,\" \"1)\") float f(float x);",
+            "(func f [(library __target_intrinsic hlsl \"max($0, 1)\")] ((param x float)) -> float)",
+        ),
+        (
+            "__target_intrinsic(glsl, texelFetch) float f(float x);",
+            "(func f [(library __target_intrinsic glsl texelFetch)] ((param x float)) -> float)",
+        ),
+        (
+            "__target_intrinsic(hlsl, integral(T), \"a\") T f<T>(T x);",
+            "(func f [(library __target_intrinsic hlsl integral T \"a\")] <(type T)> ((param x T)) -> T)",
+        ),
+        (
+            "__target_intrinsic float f(float x) { return x; }",
+            "(func f [(library __target_intrinsic)] ((param x float)) -> float {})",
+        ),
+        (
+            "__specialized_for_target(metal) void f() {}",
+            "(func f [(library __specialized_for_target metal)] () -> void {})",
+        ),
+        (
+            "__glsl_version(460) __glsl_extension(GL_A) __spirv_version(1.4) __wgsl_extension(f16) void f();",
+            "(func f [(library __glsl_version \"460\") (library __glsl_extension GL_A) (library __spirv_version \"1.4\") (library __wgsl_extension f16)] () -> void)",
+        ),
+    ]);
+}

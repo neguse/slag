@@ -1,0 +1,24 @@
+error[E56013]: the value of 'made' comes from code of the target, so nobody knows whether each entry point may run it
+ --> target_code_statics.slang:9:26
+  |
+9 | static Texture2D<float4> made = make(3);
+  |                          ^^^^
+  |
+help: set the variable at the start of the entry point
+
+error[E56014]: 'by_itself' is code of the target, so it cannot use a static variable that holds a resource
+  --> target_code_statics.slang:13:7
+   |
+13 | float by_itself(float2 at)
+   |       ^^^^^^^^^
+   |
+help: make the resource a parameter, and write '$0' for it in the code
+
+error[E56009]: code of the target gets the address of a static variable that holds a resource
+  --> target_code_statics.slang:30:11
+   |
+30 |     change(current);
+   |           ^
+   |
+help: copy the resource into a variable of the function, and pass that by value
+

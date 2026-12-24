@@ -7,9 +7,12 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Range, Shared, Span, Text, text};
+use slag_base::{Code, Diag, List, Name, Range, Severity, Shared, Span, Text, text};
 use slag_ir::{Cap, Header, ListId, Native, Need, Op, Outside, Pass, Sym, TermId};
 use slag_syntax::{ArgId, Ast, DeclId, Expr, ExprId, ModKind, Modifier};
+
+/// A modifier for a target has a name that is not that of a target.
+const NO_TARGET: Code = Code::own(205);
 
 const INTRINSIC: &str = "__target_intrinsic";
 const SPECIALIZED: &str = "__specialized_for_target";
@@ -55,6 +58,8 @@ pub enum Meaning {
     Text(Sym, Name),
     /// The body of this declaration.
     Body(Sym),
+    /// The body of this declaration, though every body is for another target. Upstream takes the first one then.
+    Foreign(Sym),
     /// No declaration says it.
     Nothing,
 }
@@ -65,7 +70,7 @@ impl World {
         let is_it = |m: &&Modifier| m.kind == ModKind::Library && self.names.get(m.name) == word;
         ast.mods(d).iter().filter(is_it).copied().collect()
     }
-    /// The target that a modifier names. `Some(None)` when it names none, and `None` when nobody knows the name.
+    /// The target that a modifier names. `Some(None)` when it names none, and `None` when the name is not that of a target.
     fn target_named(&self, ast: &Ast, m: &Modifier) -> Option<Option<Cap>> {
         let Some(&e) = ast.args(m.args).first() else {
             return Some(None);
@@ -73,26 +78,33 @@ impl World {
         let Expr::Name(n) = ast.exprs[e] else {
             return None;
         };
-        Some(Some(Cap::find(self.names.get(n))?))
+        let cap = Cap::find(self.names.get(n))?;
+        let is_target = cap.stage().is_none()
+            && (cap.need().only_target().is_some() || !cap.whole_targets().is_empty());
+        is_target.then_some(Some(cap))
     }
-    /// The targets for which a declaration has its body. Empty when the body is for all.
-    fn targets_of_body(&self, s: Sym) -> List<Cap> {
+    /// The same for what is said in its place. As in upstream, a name that is not that of a target stands for all of them.
+    fn target_meant(&self, ast: &Ast, m: &Modifier) -> Option<Cap> {
+        self.target_named(ast, m).flatten()
+    }
+    /// The targets for which a declaration has its body, where `None` stands for all of them.
+    fn targets_of_body(&self, s: Sym) -> List<Option<Cap>> {
         let (ast, d) = (self.ast_of(s), self.syms[s].decl);
         let words = self.library_words(&ast, d, SPECIALIZED);
-        let named = words.iter().filter_map(|m| self.target_named(&ast, m)?);
-        named.collect()
+        if words.is_empty() {
+            return List::from([None]);
+        }
+        words.iter().map(|m| self.target_meant(&ast, m)).collect()
     }
     /// Whether a declaration has a body for all targets that nothing else is said about.
     pub(crate) fn has_common_body(&self, s: Sym) -> bool {
-        self.decl(s).body.is_some() && self.targets_of_body(s).is_empty()
+        self.decl(s).body.is_some() && self.targets_of_body(s).contains(&None)
     }
     fn texts_of(&mut self, s: Sym) -> Res<List<Given>> {
         let (ast, d) = (self.ast_of(s), self.syms[s].decl);
         let mut out = List::new();
         for m in self.library_words(&ast, d, INTRINSIC) {
-            let Some(cap) = self.target_named(&ast, &m) else {
-                continue;
-            };
+            let cap = self.target_meant(&ast, &m);
             let args = ast.args(m.args);
             let text = match args.last().map(|&e| ast.exprs[e]) {
                 Some(Expr::Str(n)) => n,
@@ -187,10 +199,7 @@ impl World {
                 }
                 if has_body {
                     let caps = self.targets_of_body(t);
-                    v.bodies.extend(caps.iter().map(|&c| (Some(c), t)));
-                    if caps.is_empty() {
-                        v.bodies.push((None, t));
-                    }
+                    v.bodies.extend(caps.into_iter().map(|c| (c, t)));
                 }
             }
             Some(Shared::new(v))
@@ -225,7 +234,10 @@ impl World {
         let caps: List<Option<Cap>> = v.bodies.iter().map(|b| b.0).collect();
         Ok(Some(match has.best_case(&caps) {
             Some(i) => Meaning::Body(v.bodies[i].1),
-            None => Meaning::Nothing,
+            None => match v.bodies.first() {
+                Some(b) => Meaning::Foreign(b.1),
+                None => Meaning::Nothing,
+            },
         }))
     }
     /// Whether code of the target can stand for a call of this function.
@@ -279,18 +291,17 @@ impl World {
     }
     /// Whether two declarations of one function say something for the same target.
     pub(crate) fn meet_on_a_target(&self, old: Sym, new: Sym) -> bool {
-        let targets = |s: Sym| {
-            if self.decl(s).body.is_some() {
-                let caps = self.targets_of_body(s);
-                if caps.is_empty() {
-                    return List::from([None]);
-                }
-                return caps.into_iter().map(Some).collect();
-            }
+        // Upstream takes the first of several that name no target, without a word.
+        let targets = |s: Sym| -> List<Option<Cap>> {
             let (ast, d) = (self.ast_of(s), self.syms[s].decl);
-            let words = self.library_words(&ast, d, INTRINSIC);
+            let has_body = self.decl(s).body.is_some();
+            let word = if has_body { SPECIALIZED } else { INTRINSIC };
+            let words = self.library_words(&ast, d, word);
+            if has_body && words.is_empty() {
+                return List::from([None]);
+            }
             let named = words.iter().filter_map(|m| self.target_named(&ast, m));
-            named.collect::<List<Option<Cap>>>()
+            named.collect()
         };
         let old = targets(old);
         targets(new).iter().any(|t| old.contains(t))
@@ -374,7 +385,20 @@ impl World {
                 && let Some(&e) = ast.args(m.args).first()
                 && let Expr::Name(name) = ast.exprs[e]
             {
-                Fx::for_decl(self, s)?.case_name(name, false, ast.expr_spans[e]);
+                let span = ast.expr_spans[e];
+                // Upstream refuses an unknown word in an attribute, but in a modifier it never looks at one.
+                if m.kind == ModKind::Attribute {
+                    self.capability(name, span);
+                } else if self.target_named(ast, m).is_none() {
+                    let what = text!(
+                        "'{}' is not the name of a target, so this is for all targets",
+                        self.name(name)
+                    );
+                    let d = Diag::new(Severity::Warning, NO_TARGET, span, what);
+                    self.diags.push(
+                        d.help("name a target such as 'spirv', 'hlsl', 'glsl', 'metal' or 'wgsl'"),
+                    );
+                }
             }
         }
         self.texts_of(s)?;

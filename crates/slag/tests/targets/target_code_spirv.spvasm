@@ -1,0 +1,121 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 75
+; Schema: 0
+               OpCapability Shader
+         %11 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %pixel "pixel" %at %k %pair %entryPointParam_pixel
+               OpExecutionMode %pixel OriginUpperLeft
+               OpSource Slang 1
+               OpName %larger "larger"
+               OpName %a "a"
+               OpName %b "b"
+               OpName %middle "middle"
+               OpName %a_0 "a"
+               OpName %b_0 "b"
+               OpName %a_1 "a"
+               OpName %larger_0 "larger"
+               OpName %a_2 "a"
+               OpName %b_1 "b"
+               OpName %larger_1 "larger"
+               OpName %a_3 "a"
+               OpName %b_2 "b"
+               OpName %pixel "pixel"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %k "k"
+               OpName %k_0 "k"
+               OpName %pair "pair"
+               OpName %entryPointParam_pixel "entryPointParam_pixel"
+               OpDecorate %at Location 0
+               OpDecorate %k Location 1
+               OpDecorate %k Flat
+               OpDecorate %pair Binding 0
+               OpDecorate %pair DescriptorSet 0
+               OpDecorate %entryPointParam_pixel Location 0
+        %int = OpTypeInt 32 1
+          %7 = OpTypeFunction %int %int %int
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+         %15 = OpTypeFunction %v2float %v2float %v2float
+  %float_0_5 = OpConstant %float 0.5
+    %float_2 = OpConstant %float 2
+         %22 = OpConstantComposite %v2float %float_0_5 %float_2
+         %24 = OpTypeFunction %float %float %float
+       %uint = OpTypeInt 32 0
+         %30 = OpTypeFunction %uint %uint %uint
+       %void = OpTypeVoid
+         %36 = OpTypeFunction %void
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %at = OpVariable %_ptr_Input_v2float Input
+      %v2int = OpTypeVector %int 2
+%_ptr_Input_v2int = OpTypePointer Input %v2int
+          %k = OpVariable %_ptr_Input_v2int Input
+         %45 = OpTypeImage %float 2D 2 0 0 1 Unknown
+         %46 = OpTypeSampledImage %45
+%_ptr_UniformConstant_46 = OpTypePointer UniformConstant %46
+       %pair = OpVariable %_ptr_UniformConstant_46 UniformConstant
+         %51 = OpConstantNull %v2int
+      %int_0 = OpConstant %int 0
+    %v4float = OpTypeVector %float 4
+ %float_0_25 = OpConstant %float 0.25
+     %uint_3 = OpConstant %uint 3
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_pixel = OpVariable %_ptr_Output_v4float Output
+     %larger = OpFunction %int None %7
+          %a = OpFunctionParameter %int
+          %b = OpFunctionParameter %int
+         %10 = OpLabel
+         %12 = OpExtInst %int %11 SMax %a %b
+               OpReturnValue %12
+               OpFunctionEnd
+     %middle = OpFunction %v2float None %15
+        %a_0 = OpFunctionParameter %v2float
+        %b_0 = OpFunctionParameter %v2float
+         %18 = OpLabel
+        %a_1 = OpFAdd %v2float %a_0 %b_0
+         %23 = OpFMul %v2float %a_1 %22
+               OpReturnValue %23
+               OpFunctionEnd
+   %larger_0 = OpFunction %float None %24
+        %a_2 = OpFunctionParameter %float
+        %b_1 = OpFunctionParameter %float
+         %27 = OpLabel
+         %28 = OpExtInst %float %11 FMax %a_2 %b_1
+               OpReturnValue %28
+               OpFunctionEnd
+   %larger_1 = OpFunction %uint None %30
+        %a_3 = OpFunctionParameter %uint
+        %b_2 = OpFunctionParameter %uint
+         %33 = OpLabel
+         %34 = OpExtInst %uint %11 UMax %a_3 %b_2
+               OpReturnValue %34
+               OpFunctionEnd
+      %pixel = OpFunction %void None %36
+         %37 = OpLabel
+       %at_0 = OpLoad %v2float %at
+        %k_0 = OpLoad %v2int %k
+         %49 = OpLoad %46 %pair
+         %50 = OpImage %45 %49
+         %54 = OpImageFetch %v4float %50 %51 Lod %int_0
+         %55 = OpCompositeExtract %int %k_0 0
+         %56 = OpCompositeExtract %int %k_0 1
+         %57 = OpFunctionCall %int %larger %55 %56
+         %58 = OpConvertSToF %float %57
+         %59 = OpCompositeConstruct %v4float %58 %58 %58 %58
+         %60 = OpFAdd %v4float %54 %59
+         %61 = OpVectorShuffle %v2float %at_0 %at_0 1 0
+         %62 = OpFunctionCall %v2float %middle %at_0 %61
+         %63 = OpCompositeExtract %float %at_0 0
+         %65 = OpFunctionCall %float %larger_0 %63 %float_0_25
+         %66 = OpCompositeExtract %int %k_0 0
+         %67 = OpBitcast %uint %66
+         %69 = OpFunctionCall %uint %larger_1 %67 %uint_3
+         %70 = OpConvertUToF %float %69
+         %71 = OpCompositeConstruct %v4float %62 %65 %70
+         %72 = OpFAdd %v4float %60 %71
+               OpStore %entryPointParam_pixel %72
+               OpReturn
+               OpFunctionEnd

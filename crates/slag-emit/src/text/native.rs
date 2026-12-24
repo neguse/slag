@@ -82,21 +82,32 @@ impl<'a> Emitter<'a> {
         defs: &Table<ValueId, Option<InstId>>,
         i: InstId,
     ) {
-        let Some(code) = Native::of(self.names, &body.insts[i]) else {
-            return;
-        };
-        // A variable of the program could hide a function that the text calls.
-        let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
-        for word in code.text.split(|c| !is_part(c)) {
-            if word.starts_with(|c: char| !c.is_ascii_digit()) {
-                self.namer.reserve(word);
+        let inst = &body.insts[i];
+        if inst.op == Op::Header && Header::from_bits(inst.data) == Header::Prelude {
+            let text = body.args(i).first().and_then(|a| a.as_const::<ConstId>());
+            if let Some(&Const::String(text)) = text.map(|c| self.m.consts.get(c)) {
+                self.reserve_words(self.names.get(text));
             }
         }
+        let Some(code) = Native::of(self.names, inst) else {
+            return;
+        };
+        self.reserve_words(code.text);
         if self.lang == Lang::Wgsl {
             for (n, &a) in body.args(i).iter().enumerate() {
                 if code.is_atomic(n as u32) {
                     self.note_atomic(body, defs, a);
                 }
+            }
+        }
+    }
+
+    /// Keeps names of the program away from the words of a text, because a variable could hide a function that the text calls.
+    fn reserve_words(&mut self, text: &str) {
+        let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        for word in text.split(|c| !is_part(c)) {
+            if word.starts_with(|c: char| !c.is_ascii_digit()) {
+                self.namer.reserve(word);
             }
         }
     }
@@ -367,17 +378,21 @@ impl<'a> Emitter<'a> {
         true
     }
     fn lacks_argument(&mut self, call: &Call<'_>, n: u32) {
-        let count = match call.code.count() {
-            0 => "there are no arguments".into(),
-            1 => "there is only one argument".into(),
-            n => text!("there are only {n} arguments"),
-        };
-        self.wrong_text(
-            text!(
-                "the code of '{}' names argument {n}, but {count}",
-                call.code.name
+        let (count, help) = match call.code.count() {
+            0 => ("there are no arguments".into(), "give it a parameter"),
+            1 => (
+                "there is only one argument".into(),
+                "the first argument is '$0'",
             ),
-            "the first argument is '$0'".into(),
+            n => (
+                text!("there are only {n} arguments"),
+                "the first argument is '$0'",
+            ),
+        };
+        let name = call.code.name;
+        self.wrong_text(
+            text!("the code of '{name}' names argument {n}, but {count}"),
+            help.into(),
         );
     }
     fn lacks_data(&mut self, call: &Call<'_>, n: usize) {

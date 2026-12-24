@@ -95,6 +95,10 @@ fn body_of(env: &mut Env<'_>, sym: Sym, args: ListId, has: &Need) -> Res<Option<
     env.d.uses_target = true;
     let by = match meaning {
         Meaning::Body(by) => Some(by),
+        Meaning::Foreign(by) => {
+            crate::targets::report_foreign_body(env.w, by, env.at)?;
+            Some(by)
+        }
         // A text has no derivative, but the body that it replaces on this target has one.
         Meaning::Text(..) => env.w.common_body(sym)?,
         Meaning::Nothing => None,

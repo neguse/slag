@@ -26,10 +26,11 @@ impl Parser<'_, '_> {
                 self.in_parentheses(|p| p.name_argument("the name of an extension"));
             }
             "__glsl_version" => self.in_parentheses(|p| {
-                if p.kind != Kind::Int {
+                if p.kind == Kind::Int {
+                    p.word_argument();
+                } else {
                     p.unexpected(20001, "a version such as `450`");
                 }
-                p.word_argument();
             }),
             "__spirv_version" => self.in_parentheses(Self::version_argument),
             _ => return false,

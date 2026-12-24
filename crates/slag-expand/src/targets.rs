@@ -20,6 +20,19 @@ pub(crate) fn report_other_target(w: &mut World, s: Sym, at: Span) -> Res<()> {
     Ok(())
 }
 
+/// Warns about a function whose bodies are all for other targets.
+pub(crate) fn report_foreign_body(w: &mut World, by: Sym, at: Span) -> Res<()> {
+    let (name, targets) = (text!("{}", w.name_in_program(by)), w.targets_with_code(by)?);
+    let what = text!("'{name}' has bodies only for {targets}, so the first one is taken");
+    let d = Diag::new(Severity::Warning, OTHER_TARGET, at, what);
+    let first = "this one is taken";
+    let d = d.note(w.syms[by].span, first);
+    w.diags.push(d.help(
+        "give the function a body without '__specialized_for_target', which all other targets take",
+    ));
+    Ok(())
+}
+
 impl Expansion {
     /// The generic form of what a function does on the target. An error means that the function has no code for it, which has been reported.
     pub(crate) fn body_for_target(
@@ -35,6 +48,10 @@ impl Expansion {
         self.uses_target = true;
         let (by, code) = match meaning {
             Meaning::Body(by) => return Ok(Ok(self.bodies.get(w, by)?)),
+            Meaning::Foreign(by) => {
+                report_foreign_body(w, by, self.at)?;
+                return Ok(Ok(self.bodies.get(w, by)?));
+            }
             Meaning::Text(by, code) => (by, code),
             Meaning::Nothing => {
                 report_other_target(w, s, self.at)?;

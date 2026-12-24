@@ -1,0 +1,18 @@
+error[S0001]: slag does not support the derivative of the code that 'text' has for a target yet
+  --> target_code_derivatives.slang:10:9
+   |
+10 |         __intrinsic_asm "exp($0)";
+   |         ^^^^^^^^^^^^^^^
+   |
+help: give 'text' a derivative with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'
+note: only for hlsl
+
+error[E41901]: a 'spirv_asm' block that has the address of a variable has no derivative
+  --> target_code_derivatives.slang:23:9
+   |
+23 |         spirv_asm { OpStore &y $x };
+   |         ^^^^^^^^^
+   |
+help: let the block give a value with 'result', or call a function with this block as 'no_diff'
+note: only for spirv
+

@@ -1,0 +1,9 @@
+error[E55204]: intrinsic operation 'refused' is not supported for the current target
+  --> target_code_refusals.slang:18:19
+   |
+18 |     return refused(x);
+   |                   ^
+   |
+help: give metal other code with '__target_switch'
+note: only for metal
+

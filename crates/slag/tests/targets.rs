@@ -504,6 +504,16 @@ fn blocks() {
 }
 
 #[test]
+fn target_code() {
+    check("target_code", &[("pixel", Stage::Fragment)]);
+}
+
+#[test]
+fn target_code_spirv() {
+    check("target_code_spirv", &[("pixel", Stage::Fragment)]);
+}
+
+#[test]
 fn lists() {
     check("lists", &[("main", Stage::Compute)]);
 }

@@ -1,0 +1,40 @@
+error[E29000]: this is no code for SPIR-V: OpFAdd resultType resultId _0
+ --> target_code_snippets.slang:4:7
+  |
+4 | float too_few(float a, float b);
+  |       ^^^^^^^
+  |
+help: write instructions such as "OpFAdd resultType resultId _0 _1", with a ';' between them
+
+error[E29000]: this is no code for SPIR-V: OpFrobnicate resultType resultId _0
+ --> target_code_snippets.slang:7:7
+  |
+7 | float unknown(float a);
+  |       ^^^^^^^
+  |
+help: write instructions such as "OpFAdd resultType resultId _0 _1", with a ';' between them
+
+error[E29001]: nothing defines '%b' in this code for SPIR-V: OpFMul resultType resultId _0 %b
+  --> target_code_snippets.slang:10:7
+   |
+10 | float undefined(float a);
+   |       ^^^^^^^^^
+   |
+help: write '%b =' before the instruction that gives it
+
+error[E29002]: '_4' means nothing in this code for SPIR-V: OpFMul resultType resultId _0 _4
+  --> target_code_snippets.slang:13:7
+   |
+13 | float too_far(float a);
+   |       ^^^^^^^
+   |
+help: an operand is 'resultType', 'resultId', an argument such as '_0', a number, or a constant such as 'const(int, 1)'
+
+error[E29000]: this is no code for SPIR-V: OpFMul resultType resultId _0 const(float2, 1, 2, 3)
+  --> target_code_snippets.slang:16:8
+   |
+16 | float2 too_many(float2 a);
+   |        ^^^^^^^^
+   |
+help: write instructions such as "OpFAdd resultType resultId _0 _1", with a ';' between them
+

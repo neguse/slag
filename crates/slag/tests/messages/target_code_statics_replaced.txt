@@ -1,0 +1,8 @@
+error[E56015]: 'replaced' is code of the target here, so nobody passes it the static variable with a resource that its body uses
+  --> target_code_statics_replaced.slang:15:7
+   |
+15 | float replaced(int2 at)
+   |       ^^^^^^^^
+   |
+help: make the resource a parameter, and write '$0' for it in the code
+

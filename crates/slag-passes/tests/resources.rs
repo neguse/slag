@@ -75,7 +75,8 @@ fn assert_named(m: &Module<Mono>, names: &Names) {
             let op = defs[v].map(|i| b.insts[i].op);
             assert!(
                 matches!(op, Some(Op::Load | Op::ElemPtr | Op::AccelAt))
-                    || has_block && matches!(op, None | Some(Op::Asm)),
+                    || has_block
+                        && matches!(op, None | Some(Op::Asm | Op::Native | Op::NativeRead)),
                 "{v:?} is a resource from {op:?}\n{}",
                 print(m, names)
             );
@@ -789,6 +790,43 @@ fn main(%0: float2) -> float4 {
   %3 = asm "%x = OpImage image_type(0) $1; OpNop; result = OpCopyObject image_type(0) %x" %1, %2 : tex<2d, float4>
   %4 = asm "result = OpImageFetch sampled_type(0) $1 #1" undef<float4>, %3 : float4
   return %4
+}
+entry fragment "main" main
+"#,
+    );
+}
+
+/// A function cannot pass on what the text of the target gives, unless it is a part of its caller.
+#[test]
+fn text_of_the_target_gives_resources() {
+    let text = r#"
+param @all: tex<2d, float4>[4] in handle bind(t 0 0)
+fn pick(%0: int, %1: tex<2d, float4>[4]) -> tex<2d, float4> {
+  %2 = native "vv+ pick\n$1[$0]" %0, %1 : tex<2d, float4>
+  return %2
+}
+fn read(%0: tex<2d, float4>) -> float4 noinline {
+  %1 = native_read "v+ read\nfirst($0)" %0 : float4
+  return %1
+}
+fn main(%0: int) -> float4 {
+  %1 = load @all : tex<2d, float4>[4]
+  %2 = call pick(%0, %1) : tex<2d, float4>
+  %3 = call read(%2) : float4
+  return %3
+}
+entry fragment "main" main
+"#;
+    check(
+        Lang::Hlsl,
+        text,
+        r#"
+param @all: tex<2d, float4>[4] in handle bind(t 0 0)
+fn main(%0: int) -> float4 {
+  %1 = load @all : tex<2d, float4>[4]
+  %2 = native "vv+ pick\n$1[$0]" %0, %1 : tex<2d, float4>
+  %3 = native_read "v+ read\nfirst($0)" %2 : float4
+  return %3
 }
 entry fragment "main" main
 "#,

@@ -1,0 +1,22 @@
+error[E20001]: expected the name of a target, found `)`
+ --> target_code_declarations.slang:3:20
+  |
+3 | __target_intrinsic()
+  |                    ^
+  |
+
+error[E20001]: expected a version such as `450`, found `high`
+ --> target_code_declarations.slang:6:16
+  |
+6 | __glsl_version(high)
+  |                ^^^^
+  |
+
+error[E20012]: this is no version of SPIR-V
+ --> target_code_declarations.slang:9:17
+  |
+9 | __spirv_version(16)
+  |                 ^^
+  |
+help: write it as `1.4`, or as "1.4" in quotes
+

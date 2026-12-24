@@ -164,7 +164,9 @@ impl Emitter<'_> {
                             hidden.insert(h);
                         }
                     }
-                    Op::Native | Op::NativeRead => self.survey_native(body, &defs, i),
+                    Op::Native | Op::NativeRead | Op::Header => {
+                        self.survey_native(body, &defs, i);
+                    }
                     Op::Atomic if self.lang == Lang::Wgsl => {
                         self.note_atomic(body, &defs, body.args(i)[0]);
                     }

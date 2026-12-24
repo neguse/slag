@@ -471,7 +471,7 @@ ops! {
     /// Only the emitters of text know what it does. For everyone else it reads and writes everything.
     Native "native" Writes;
     /// The same, when the program promises that nothing but the result comes from it, so that nobody misses it without that.
-    NativeRead "native.read" Reads;
+    NativeRead "native_read" Reads;
     /// `[text]` that the file needs before its code. `data` is a [`crate::Header`]. Nothing happens when it is reached.
     Header "header" Writes;
     /// `[format string, values]`

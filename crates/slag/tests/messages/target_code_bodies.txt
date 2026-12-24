@@ -1,0 +1,52 @@
+error[E30201]: 'twice' already has a body
+ --> target_code_bodies.slang:6:7
+  |
+6 | float twice(float x);
+  |       ^^^^^
+  |
+note: the first body is here
+ --> target_code_bodies.slang:4:7
+  |
+4 | float twice(float x);
+  |       -----
+  |
+help: remove one of them, or give the functions different parameters
+
+error[E30201]: 'same' already has a body
+  --> target_code_bodies.slang:11:7
+   |
+11 | float same(float x) { return x * 2; }
+   |       ^^^^
+   |
+note: the first body is here
+ --> target_code_bodies.slang:9:7
+  |
+9 | float same(float x) { return x; }
+  |       ----
+  |
+help: remove one of them, or give the functions different parameters
+
+error[E36105]: there is no capability 'nowhere'
+  --> target_code_bodies.slang:18:17
+   |
+18 | [RequirePrelude(nowhere, "#define A")]
+   |                 ^^^^^^^
+   |
+help: name a target or a version of it, such as 'spirv', 'hlsl' or 'sm_6_0', or a feature such as 'raytracing'
+
+warning[S0205]: 'nowhere' is not the name of a target, so this is for all targets
+  --> target_code_bodies.slang:24:20
+   |
+24 | __target_intrinsic(nowhere, "g($0)")
+   |                    ^^^^^^^
+   |
+help: name a target such as 'spirv', 'hlsl', 'glsl', 'metal' or 'wgsl'
+
+error[E29110]: there is no target or capability 'nowhere'
+  --> target_code_bodies.slang:31:10
+   |
+31 |     case nowhere:
+   |          ^^^^^^^
+   |
+help: name a target such as 'spirv', 'hlsl', 'glsl', 'metal', 'wgsl' or 'cpp', or a version such as 'sm_6_0'
+
