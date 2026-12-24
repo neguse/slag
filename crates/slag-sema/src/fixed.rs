@@ -7,6 +7,47 @@ use slag_base::{Diag, Text, text};
 use slag_ir::{Pass, Sym, TermId};
 
 impl Fx<'_> {
+    /// Reports what a `ref` accessor cannot return: whoever called it writes there after it has returned.
+    pub(crate) fn check_returned_place(&mut self, n: NodeId) {
+        if self.is_error(n) {
+            return;
+        }
+        let mut root = n;
+        loop {
+            root = match self.t.nodes[root].kind {
+                // What an object or a pointer refers to does not end with the variable that refers to it.
+                NodeKind::Field { base, .. } if self.w.is_class(self.ty(base)) => return,
+                NodeKind::Index { base, .. } if self.w.pointee(self.ty(base)).is_some() => return,
+                NodeKind::Field { base, .. }
+                | NodeKind::Super(base)
+                | NodeKind::Part { base, .. }
+                | NodeKind::Parts { base, .. }
+                | NodeKind::Swizzle { base, .. }
+                | NodeKind::Picks { base, .. }
+                | NodeKind::Index { base, .. } => base,
+                _ => break,
+            };
+        }
+        let help =
+            "write 'get' and 'set' instead of 'ref' for a value that has no place of its own";
+        let d = match self.t.nodes[root].kind {
+            NodeKind::Local(l) => {
+                let name = self.w.name(self.t.locals[l].name);
+                let what = text!(
+                    "'{name}' is gone when this 'ref' accessor returns, so nobody can write to it"
+                );
+                Diag::error(31167, self.span(n), what)
+            }
+            // Programs return parts of `this` without `[mutating]`, and that works.
+            NodeKind::This => return,
+            _ if self.t.nodes[n].place == Place::Var => return,
+            _ => {
+                let what = "this is only a value, but a 'ref' accessor has to return a place that can be written to";
+                Diag::error(31168, self.span(n), what)
+            }
+        };
+        self.report(d.help(help));
+    }
     /// Whether something can be written through a property or a subscript of a value.
     pub(crate) fn place_of_access(&self, s: Sym, this: Option<NodeId>) -> Place {
         if self.w.accessor(s, Kind::RefGet).is_some() {

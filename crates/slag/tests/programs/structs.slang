@@ -33,6 +33,11 @@ struct Grid
         [mutating] ref { asked++; return cells[i]; }
     }
 }
+struct Tint
+{
+    float4 color;
+    property float green { get { return color.y; } [mutating] ref { return color.y; } }
+}
 struct Counter { int n; __init() { n = 5; } }
 struct Holder
 {
@@ -67,4 +72,7 @@ void main()
     bump_again(g.asked);
     Shown some = { 1 };
     printf("%d %d %d\n", g.asked, some.seen, some.hidden);
+    Tint tint = { float4(1, 2, 3, 4) };
+    tint.green += 5;
+    printf("%f %f\n", tint.color.y, tint.color.x);
 }

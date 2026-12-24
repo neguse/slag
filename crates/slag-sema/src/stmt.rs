@@ -1040,7 +1040,11 @@ impl Fx<'_> {
                     let r = self.step(Step::Return(None));
                     return Ok(self.sequence(&[s, r]));
                 }
-                Some(self.convert(n, result, Site::Implicit)?)
+                let n = self.convert(n, result, Site::Implicit)?;
+                if self.w.kind(self.scope) == Kind::RefGet {
+                    self.check_returned_place(n);
+                }
+                Some(n)
             }
             None => {
                 if result != TermId::VOID && !result.is_error() {

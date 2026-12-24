@@ -28,4 +28,5 @@ void main()
     printf("%d %d\n", i, j);
     printf("%d %d\n", 0x1F, 0b1011);
     printf("%f %f %f\n", min(1.5, 2.5), clamp(5.0, 0.0, 1.0), lerp(1.0, 3.0, 0.25));
+    printf("%d %d %d\n", __floatAsInt(1.0), __floatAsInt(-0.0), int(__floatAsInt(half(-1))));
 }

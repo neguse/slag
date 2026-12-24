@@ -357,6 +357,17 @@ impl Expansion {
         }
         Ok(())
     }
+    /// The type of something that the host sets.
+    ///
+    /// Its structs are finished at once, so that a message about a field says that a parameter has it.
+    fn type_for_host(&mut self, w: &mut World, t: TermId) -> Res<TypeId> {
+        let before = core::mem::replace(&mut self.is_for_host, true);
+        let id = self.ty(w, t);
+        let done = self.finish_structs(w);
+        self.is_for_host = before;
+        done?;
+        id
+    }
     /// The variable for a term that names one.
     pub(crate) fn global(&mut self, w: &mut World, t: TermId) -> Res<GlobalId> {
         let key = w.without_proofs(t);
@@ -385,7 +396,10 @@ impl Expansion {
         let ast = w.ast_of(sym);
         let (coherent, memory_words) = memory_of(&ast, data.decl);
         self.check_coherent(w, coherent, ty)?;
-        let id = self.ty(w, ty)?;
+        let id = match is_parameter(w, sym) {
+            true => self.type_for_host(w, ty)?,
+            false => self.ty(w, ty)?,
+        };
         let mut note = self.note_of(w, sym, inner)?;
         let mut exchange = None;
         let (kind, space) = if w.has(sym, flag::SHARED) {
@@ -566,7 +580,7 @@ impl Expansion {
             self.at = p.span;
             let coherent = p.decl.is_some_and(|d| memory_of(&ast, d).0);
             self.check_coherent(w, coherent, p.ty)?;
-            types.push(self.ty(w, p.ty)?);
+            types.push(self.type_for_host(w, p.ty)?);
         }
         // Whether a struct carries semantics can only be seen when its fields are known.
         self.finish_structs(w)?;

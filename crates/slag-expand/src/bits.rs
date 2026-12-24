@@ -161,7 +161,16 @@ impl Replace<'_> {
         match made {
             Some(v) => v,
             None => {
-                if !self.x.dynamic.is_lost {
+                let is_opaque = self.x.holds_handle(from) || self.x.holds_handle(to);
+                if self.x.dynamic.is_lost {
+                    // The reason has been reported.
+                } else if is_opaque && order != Order::Box {
+                    let what = "a resource, a sampler or a text has no bits that could be read as another type";
+                    let d = Diag::error(41014, self.x.at, what);
+                    self.w
+                        .diags
+                        .push(d.help("convert only the numbers, each on its own"));
+                } else {
                     self.x
                         .unsupported(self.w, text!("'bit_cast' between types like these"));
                 }

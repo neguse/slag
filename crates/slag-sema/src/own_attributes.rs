@@ -265,7 +265,7 @@ impl Fx<'_> {
     /// The value of a number with a fraction, in the forms that people write as an argument.
     ///
     /// Everywhere else the checker calculates with whole numbers only.
-    fn written_number(&mut self, n: NodeId) -> Res<Option<f64>> {
+    pub(crate) fn written_number(&mut self, n: NodeId) -> Res<Option<f64>> {
         let Node { kind, ty, .. } = self.t.nodes[n];
         if self.w.is_countable(ty) {
             let v = self.fold(n)?;

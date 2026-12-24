@@ -63,13 +63,17 @@ impl Expansion {
         if self.is_for_cpu() || !self.refused.insert(class) {
             return;
         }
-        let name = text!("{}", w.sym_name(class));
-        let d = Diag::error(
-            55219,
-            w.syms[class].span,
-            text!("only a CPU has memory for the objects of the class '{name}'"),
-        );
-        let d = d.note(self.at, "it is used here");
+        let (name, span) = (text!("{}", w.sym_name(class)), w.syms[class].span);
+        let d = match self.is_for_host {
+            true => {
+                let what = text!("the host cannot give a shader objects of the class '{name}'");
+                Diag::error(39031, span, what).note(self.at, "it is part of a parameter here")
+            }
+            false => {
+                let what = text!("only a CPU has memory for the objects of the class '{name}'");
+                Diag::error(55219, span, what).note(self.at, "it is used here")
+            }
+        };
         w.diags
             .push(d.help("use a struct in the code for this target"));
     }

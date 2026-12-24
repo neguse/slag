@@ -1,0 +1,16 @@
+error[E41014]: a resource, a sampler or a text has no bits that could be read as another type
+  --> no_bits.slang:10:55
+   |
+10 | void reads_a_material() { output[0] = reinterpret<int>(material); }
+   |                                                       ^
+   |
+help: convert only the numbers, each on its own
+
+error[E41014]: a resource, a sampler or a text has no bits that could be read as another type
+  --> no_bits.slang:16:33
+   |
+16 |     output[0] = reinterpret<int>(text);
+   |                                 ^
+   |
+help: convert only the numbers, each on its own
+

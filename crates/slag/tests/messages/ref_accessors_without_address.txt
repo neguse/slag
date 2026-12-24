@@ -1,0 +1,24 @@
+error[E40027]: this has no address of its own that a 'ref' accessor could return
+  --> ref_accessors_without_address.slang:10:78
+   |
+10 |     property float2 parts { get { return color.xz; } [mutating] ref { return color.xz; } }
+   |                                                                              ^^^^^^^^
+   |
+help: write 'get' and 'set' instead of 'ref'
+
+error[E40027]: this has no address of its own that a 'ref' accessor could return
+  --> ref_accessors_without_address.slang:11:73
+   |
+11 |     property int one_bit { get { return flag; } [mutating] ref { return flag; } }
+   |                                                                         ^^^^
+   |
+help: write 'get' and 'set' instead of 'ref'
+
+error[E40027]: this is written with 'set', so it has no address that a 'ref' accessor could return
+  --> ref_accessors_without_address.slang:12:77
+   |
+12 |     property int forwarded { get { return stored; } [mutating] ref { return by_set; } }
+   |                                                                             ^^^^^^
+   |
+help: write 'get' and 'set' instead of 'ref'
+

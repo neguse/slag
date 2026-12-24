@@ -1,0 +1,16 @@
+error[E30085]: '__floatAsInt' needs a number that is written here
+ --> bits_of_floats.slang:6:47
+  |
+6 | int calculated(float x) { return __floatAsInt(x); }
+  |                                               ^
+  |
+help: use 'asint' for a value that the shader calculates
+
+error[E30084]: '__floatAsInt' needs a 'half', 'float' or 'double', but this is 'int'
+ --> bits_of_floats.slang:7:41
+  |
+7 | int not_a_float() { return __floatAsInt(3); }
+  |                                         ^
+  |
+help: convert it first, as in '__floatAsInt(float(...))'
+

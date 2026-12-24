@@ -137,6 +137,8 @@ pub struct Expansion {
     optionals: Set<StructId>,
     /// The classes that have been reported because the target has no memory for objects.
     refused: Set<Sym>,
+    /// What is being made is the type of a parameter that the host sets.
+    is_for_host: bool,
     absent: Option<StructId>,
     globals: Map<TermId, GlobalId>,
     /// Calculations with specialization constants. A calculation can use the same part so often that each use must not begin anew.
@@ -205,6 +207,7 @@ impl Expansion {
             struct_depth: 0,
             optionals: Set::new(),
             refused: Set::new(),
+            is_for_host: false,
             absent: None,
             globals: Map::new(),
             late: Map::new(),

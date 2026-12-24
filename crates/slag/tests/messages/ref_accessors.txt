@@ -1,0 +1,40 @@
+error[E31167]: 'a' is gone when this 'ref' accessor returns, so nobody can write to it
+  --> ref_accessors.slang:12:79
+   |
+12 |     property int local { get { return 0; } [mutating] ref { int a = 1; return a; } }
+   |                                                                               ^
+   |
+help: write 'get' and 'set' instead of 'ref' for a value that has no place of its own
+
+error[E31167]: 'cells' is gone when this 'ref' accessor returns, so nobody can write to it
+  --> ref_accessors.slang:13:89
+   |
+13 |     __subscript(int cells[2], int i) -> int { get { return 0; } [mutating] ref { return cells[i]; } }
+   |                                                                                         ^^^^^^^^
+   |
+help: write 'get' and 'set' instead of 'ref' for a value that has no place of its own
+
+error[E31168]: this is only a value, but a 'ref' accessor has to return a place that can be written to
+  --> ref_accessors.slang:14:70
+   |
+14 |     property int literal { get { return 0; } [mutating] ref { return 0; } }
+   |                                                                      ^
+   |
+help: write 'get' and 'set' instead of 'ref' for a value that has no place of its own
+
+error[E31168]: this is only a value, but a 'ref' accessor has to return a place that can be written to
+  --> ref_accessors.slang:15:67
+   |
+15 |     property int call { get { return 0; } [mutating] ref { return make(); } }
+   |                                                                   ^^^^^^
+   |
+help: write 'get' and 'set' instead of 'ref' for a value that has no place of its own
+
+error[E31168]: this is only a value, but a 'ref' accessor has to return a place that can be written to
+  --> ref_accessors.slang:17:70
+   |
+17 |     property int through { get { return 0; } [mutating] ref { return read_only; } }
+   |                                                                      ^^^^^^^^^
+   |
+help: write 'get' and 'set' instead of 'ref' for a value that has no place of its own
+

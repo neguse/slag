@@ -478,6 +478,24 @@ impl Lower<'_> {
         self.b.name(v, name);
         v
     }
+    /// Reports what a `ref` accessor cannot return although it can be written to.
+    fn no_address(&mut self, n: NodeId, p: &Place) -> Val {
+        let (span, at) = (self.t.nodes[n].span, self.t.nodes[n].at);
+        if let Root::Value(_) = p.root {
+            return self.unsupported(span, "a 'ref' accessor for this value");
+        }
+        let what = match p.root {
+            Root::Access { .. } => {
+                "this is written with 'set', so it has no address that a 'ref' accessor could return"
+            }
+            _ => "this has no address of its own that a 'ref' accessor could return",
+        };
+        let d = Diag::error(40027, span, what).token(Span::at(at, 1));
+        self.w
+            .diags
+            .push(d.help("write 'get' and 'set' instead of 'ref'"));
+        Val::constant(TermId::ERROR)
+    }
     fn unsupported(&mut self, span: Span, what: &str) -> Val {
         self.w.diags.push(Diag::unsupported(span, what));
         Val::constant(TermId::ERROR)
@@ -2156,11 +2174,19 @@ impl Lower<'_> {
                 }
             }
             Step::Return(Some(n)) if self.returns_place => {
-                let p = self.place(n)?;
-                let span = self.t.nodes[n].span;
+                let mut p = self.place(n)?;
+                for (part, _) in p.parts.iter_mut() {
+                    // One component has an address like an element.
+                    if let Part::Swizzle(m) = *part
+                        && m.len() == 1
+                    {
+                        let i = self.w.terms.int(m.get(0) as i64);
+                        *part = Part::Elem(Val::constant(i), self.t.nodes[n].at);
+                    }
+                }
                 let v = match self.address(&p) {
                     Some(a) => a,
-                    None => self.unsupported(span, "a 'ref' accessor for this value"),
+                    None => self.no_address(n, &p),
                 };
                 self.leave_function(Some(v))?;
             }

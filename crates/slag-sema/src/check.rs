@@ -2533,8 +2533,43 @@ impl<'w> Fx<'w> {
             }
             (Special::FwdDiff, [e]) => self.derivative(Derived::Forward, *e, span),
             (Special::BwdDiff, [e]) => self.derivative(Derived::Backward, *e, span),
+            (Special::FloatAsInt, [e]) => self.float_as_int(*e, span),
             _ => Ok(self.unsupported(span, "this built-in function")),
         }
+    }
+    /// `__floatAsInt(1.0)`: the bits of a number, which count as a whole number that the program knows.
+    fn float_as_int(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
+        let n = self.value(e)?;
+        let n = self.settled(n)?;
+        if self.is_error(n) {
+            return Ok(self.error_node(span));
+        }
+        let ty = self.ty(n);
+        let result = match ty.as_scalar() {
+            Some(Scalar::F16) => Scalar::I16,
+            Some(Scalar::F32) => Scalar::I32,
+            Some(Scalar::F64) => Scalar::I64,
+            _ => {
+                let what = text!(
+                    "'__floatAsInt' needs a 'half', 'float' or 'double', but this is '{}'",
+                    self.show(ty)
+                );
+                let d =
+                    Diag::error(30084, self.span(n), what).token(self.w.sources.first_word(span));
+                self.report(d.help("convert it first, as in '__floatAsInt(float(...))'"));
+                return Ok(self.error_node(span));
+            }
+        };
+        let Some(x) = self.written_number(n)? else {
+            let what = "'__floatAsInt' needs a number that is written here";
+            let d = Diag::error(30085, self.span(n), what).token(self.w.sources.first_word(span));
+            self.report(d.help("use 'asint' for a value that the shader calculates"));
+            return Ok(self.error_node(span));
+        };
+        let bits = ty.as_scalar().map_or(0, |s| s.float_bits(x));
+        let ty = TermId::scalar(result);
+        let v = self.w.terms.value(ty, result.wrap(bits));
+        Ok(self.constant_node(v, ty, span))
     }
     pub(crate) fn op(&mut self, op: Op, args: &[NodeId], ty: TermId, span: Span) -> NodeId {
         let args = self.refs(args);
