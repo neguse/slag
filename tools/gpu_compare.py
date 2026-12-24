@@ -408,7 +408,8 @@ class Inputs:
 
 # The rest of a function's head up to its body.
 HEAD = r"(?:\[\[{0}\]\]|\b{0}\b)\s+(\w+)\s+(\w+)\s*\("
-MEMBER = re.compile(r"^\s*((?:metal::)?\w+)\s+(\w+)(?:\s*\[\[([^\n]*?)\]\])?(?:\[(\d+)\])?\s*;", re.MULTILINE)
+# A word such as `[[flat]]` may stand before the type.
+MEMBER = re.compile(r"^\s*(?:\[\[\w+\]\]\s*)?((?:metal::)?\w+)\s+(\w+)(?:\s*\[\[([^\n]*?)\]\])?(?:\[(\d+)\])?\s*;", re.MULTILINE)
 VECTOR = re.compile(r"(?:metal::)?(bool|half|float|int|uint|short|ushort)([234]?)$")
 
 
@@ -493,7 +494,7 @@ def meanings(both):
 
 
 def colors(text):
-    return {int(n): VECTOR.match(kind)[1] for kind, _, n in re.findall(r"^\s*(\S+)\s+(\w+)\s*\[\[color\((\d+)\)", text, re.MULTILINE) if VECTOR.match(kind)}
+    return {int(n): VECTOR.match(kind)[1] for kind, _, n in re.findall(r"^\s*(?:\[\[\w+\]\]\s*)?(\S+)\s+(\w+)\s*\[\[color\((\d+)\)", text, re.MULTILINE) if VECTOR.match(kind)}
 
 
 def with_colors_of(text, other):
