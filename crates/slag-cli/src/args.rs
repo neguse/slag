@@ -93,6 +93,23 @@ fn language_name(l: Language) -> &'static str {
     }
 }
 
+/// Gives a stage to the last entry point, or to the one that is not named yet. Returns what is wrong when it has another one.
+fn set_stage(
+    entries: &mut List<EntryRequest>,
+    first: &mut Option<Stage>,
+    s: Stage,
+) -> Option<String> {
+    let (name, stage) = match entries.last_mut() {
+        Some(e) => (e.name.to_string(), &mut e.stage),
+        None => ("main".into(), first),
+    };
+    let old = *stage.get_or_insert(s);
+    (old != s).then(|| {
+        let (a, b) = (old.name(), s.name());
+        format!("the entry point '{name}' gets the stages '{a}' and '{b}'; keep the '-stage' or the '-profile' that is right")
+    })
+}
+
 /// The stage that the name of a GLSL file stands for.
 fn stage_of_file(path: &str) -> Option<Stage> {
     let (_, ending) = path.rsplit_once('.')?;
@@ -175,6 +192,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     let mut unit: Option<usize> = None;
     // The stage before the first `-entry`.
     let mut stage = None;
+    // The first function that gets two stages. What is wrong with all of the options together is said before it.
+    let mut two_stages = None;
     let mut entries: List<EntryRequest> = List::new();
     let mut it = args.iter().peekable();
     while let Some(a) = it.next() {
@@ -229,19 +248,15 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 let name = value()?;
                 let s = Stage::from_name(&name)
                     .ok_or(Bad::Wrong(15, format!("there is no stage '{name}'")))?;
-                match entries.last_mut() {
-                    Some(e) => e.stage = Some(s),
-                    None => stage = Some(s),
-                }
+                let conflict = set_stage(&mut entries, &mut stage, s);
+                two_stages = two_stages.or(conflict);
             }
             "-profile" => {
                 let name = value()?;
                 let target = out.targets.last_mut().unwrap_or(&mut common);
                 if let Some(s) = target.set_profile(&name)? {
-                    match entries.last_mut() {
-                        Some(e) => e.stage = e.stage.or(Some(s)),
-                        None => stage = stage.or(Some(s)),
-                    }
+                    let conflict = set_stage(&mut entries, &mut stage, s);
+                    two_stages = two_stages.or(conflict);
                 }
             }
             "-o" => {
@@ -361,6 +376,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     } else if stage.is_some() && entries.is_empty() && out.request.modules.len() > 1 {
         let what = "a stage is given, but no '-entry' says which function has it";
         return Err(Bad::Wrong(33, what.into()));
+    } else if let Some(what) = two_stages {
+        return Err(Bad::Wrong(31, what));
     }
     let is_alone = out.request.modules.len() == 1;
     for e in entries.iter_mut() {
@@ -475,6 +492,19 @@ mod tests {
             parse("a.slang -stage vertex -entry v -entry f"),
             Err(Bad::Wrong(34, _))
         ));
+    }
+
+    #[test]
+    fn an_entry_has_one_stage() {
+        for args in [
+            "a.slang -entry m -stage compute -stage vertex",
+            "a.slang -profile cs_6_5 -entry m -stage vertex",
+            "a.slang -entry m -stage vertex -profile cs_6_5",
+            "a.slang -stage compute -stage vertex",
+        ] {
+            assert!(matches!(parse(args), Err(Bad::Wrong(31, _))), "{args}");
+        }
+        parse("a.slang -profile cs_6_5 -entry m -stage compute").unwrap();
     }
 
     #[test]

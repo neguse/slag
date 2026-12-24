@@ -1,0 +1,23 @@
+error[E20001]: `continue` does not take a label
+  --> labels.slang:10:48
+   |
+10 |             if (list[i * 2 + j] == 0) continue outer;
+   |                                                ^^^^^ it always goes on with the innermost loop
+   |
+help: leave the inner loop with `break` instead, and skip the rest of the outer one with a condition
+
+error[E30053]: no statement around this 'break' has the label 'inner'
+  --> labels.slang:12:24
+   |
+12 |             if (j > i) break inner;
+   |                        ^^^^^^^^^^^^
+   |
+
+error[E30054]: 'block' is no loop or 'switch', so 'break' cannot leave it
+  --> labels.slang:17:24
+   |
+17 |         if (found < 0) break block;
+   |                        ^^^^^^^^^^^^
+   |
+help: put the label before the loop, or put the statements into a function and use 'return'
+

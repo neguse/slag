@@ -8,6 +8,12 @@ use crate::ast::*;
 use crate::token::Kind;
 use slag_base::{Diag, List, Name, Range, Text, text};
 
+/// How many tokens in the head of a `for` are looked at for its parts. Without an end, loops that are never closed would each read the rest of the file.
+const LONGEST_HEAD: usize = 1000;
+
+/// How a loop over a list is written.
+const COUNTED: &str = "count with an ordinary `for`, as in `for (int i = 0; i < n; i++)`";
+
 impl Parser<'_, '_> {
     /// `{ ... }`, which is a scope of its own.
     pub(super) fn block(&mut self) -> StmtId {
@@ -189,12 +195,19 @@ impl Parser<'_, '_> {
                 let mut label = Name::NONE;
                 if self.kind == Kind::Ident && !self.starts_line() {
                     label = self.name();
+                    if key == Key::Continue {
+                        self.complain(|p| {
+                            Diag::error(20001, p.span(), "`continue` does not take a label")
+                                .here("it always goes on with the innermost loop")
+                                .help("leave the inner loop with `break` instead, and skip the rest of the outer one with a condition")
+                        });
+                    }
                     self.advance();
                 }
                 self.expect(Kind::Semi);
                 match key {
                     Key::Break => Stmt::Break(label),
-                    _ => Stmt::Continue(label),
+                    _ => Stmt::Continue,
                 }
             }
             Key::Return => {
@@ -411,13 +424,24 @@ impl Parser<'_, '_> {
             decl.init = Some(self.argument());
             return self.condition_variable(start, decl);
         }
+        if matches!(self.word(), Key::Struct | Key::Class | Key::Enum)
+            && self.next_kind(1) == Kind::Ident
+        {
+            self.advance();
+            self.fail(|p| {
+                Diag::error(30102, p.span(), "a condition cannot declare a type")
+                    .help("declare the type before the statement")
+            });
+            return self.error_expr();
+        }
         let Some((mods, ty, name, mut wraps)) = self.declaration_as_condition() else {
             return self.expression();
         };
         if !self.options.hlsl {
-            let span = self.span_from(start);
+            let (span, first) = (self.span_from(start), self.tokens[start].span());
             self.fail(|_| {
                 Diag::error(30444, span, "a condition cannot declare a variable")
+                    .token(first)
                     .help("declare the variable before the statement and test it here")
             });
             return self.error_expr();
@@ -474,6 +498,10 @@ impl Parser<'_, '_> {
         self.advance();
         let s = if self.is_for_in() {
             self.for_in()
+        } else if self.has_wrong_parts() {
+            // The body cannot make up for the names that the head may have meant to declare.
+            self.body(false);
+            Stmt::Error
         } else {
             let open = self.place.at;
             let (mut init, mut cond, mut step) = (None, None, None);
@@ -510,6 +538,62 @@ impl Parser<'_, '_> {
         s
     }
 
+    /// Reports a `for` with another number of parts than three, and leaves out its head.
+    fn has_wrong_parts(&mut self) -> bool {
+        let Some((count, wrong, end)) = self.count_parts() else {
+            return false;
+        };
+        let is_empty = matches!(self.next_kind(wrong - 1), Kind::LParen | Kind::Semi);
+        let Some(at) = self.next(wrong).map(|t| t.span()) else {
+            return false;
+        };
+        let ins = (1..end).find(|&n| {
+            self.next_word(n) == Key::Modifier(Word::In) && self.next_kind(n - 1) == Kind::Ident
+        });
+        self.complain(|p| {
+            if let Some(at) = ins.filter(|_| count == 0).and_then(|n| p.next(n)) {
+                let what = "a `for` cannot go through a list like this";
+                return Diag::error(20001, at.span(), what).help(COUNTED);
+            }
+            let what = match count {
+                0 => "the two `;` between the parts of a `for` are missing",
+                1 => "one of the two `;` between the parts of a `for` is missing",
+                _ => "a `for` has only two `;` between its parts",
+            };
+            // The number depends on whether an expression could stand here.
+            Diag::error(if is_empty { 20002 } else { 20001 }, at, what).help(
+                "write `for (start; condition; step) { ... }`, where each part can be left empty",
+            )
+        });
+        for _ in 0..=end {
+            self.advance();
+        }
+        true
+    }
+    /// For a wrong number of `;` in the parentheses that follow, gives the number, and how far away the first wrong token and the last `)` are.
+    fn count_parts(&self) -> Option<(usize, usize, usize)> {
+        if self.kind != Kind::LParen {
+            return None;
+        }
+        let (mut depth, mut semis, mut third) = (0u32, 0, None);
+        for n in 0..LONGEST_HEAD {
+            match self.next_kind(n) {
+                Kind::LParen | Kind::LBracket | Kind::LBrace => depth += 1,
+                Kind::RParen | Kind::RBracket | Kind::RBrace if depth > 1 => depth -= 1,
+                Kind::RParen if semis != 2 => return Some((semis, third.unwrap_or(n), n)),
+                Kind::RParen | Kind::RBracket | Kind::RBrace | Kind::End => return None,
+                Kind::Semi if depth == 1 => {
+                    semis += 1;
+                    if semis == 3 {
+                        third = Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
     /// The first part of `for (...; ...; ...)`, with its `;`.
     fn first_part(&mut self) -> StmtId {
         let start = self.place.at;
@@ -526,7 +610,9 @@ impl Parser<'_, '_> {
                     span,
                     "a `for` starts with a declaration or an expression",
                 )
+                .help("declare variables of other types before the loop")
             });
+            self.eat(Kind::Semi);
         }
         s
     }
@@ -568,7 +654,7 @@ impl Parser<'_, '_> {
             if p.options.version < 2027 {
                 p.complain(|p| {
                     Diag::error(20027, p.span(), "`for ... in` needs language version 202c")
-                        .help("choose the version with `#language slang 202c`, or count with an ordinary `for`")
+                        .help(COUNTED)
                 });
             }
             p.advance();

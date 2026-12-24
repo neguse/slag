@@ -11,6 +11,9 @@ typedef Sooner Later;
 struct Up : Down { int x; }
 struct Down : Up { int y; }
 
+interface INear : IFar { int near(); }
+interface IFar : INear { int far(); }
+
 // A constant has one value, and no steps that lead to it.
 struct Factorial<let N : int> { static const int value = N <= 1 ? 1 : N * Factorial<N - 1>::value; }
 

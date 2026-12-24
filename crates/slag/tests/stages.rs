@@ -197,7 +197,7 @@ fn a_hull_shader_names_a_function_that_exists() {
 [patchconstantfunc(\"nowhere\")]
 V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) {{ return v[i]; }}"
     );
-    assert_eq!(said(Stage::Hull, Lang::Hlsl, &source), ["E31003 3"]);
+    assert_eq!(said(Stage::Hull, Lang::Hlsl, &source), ["E31006 3"]);
 }
 
 /// In Metal an attachment is a parameter and a result of the same shader, and both have one type.

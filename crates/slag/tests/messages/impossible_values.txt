@@ -1,0 +1,167 @@
+error[E30513]: nothing makes a value of 'Texture2D<float4>', because only the host has one
+  --> impossible_values.slang:14:25
+   |
+14 |     Texture2D texture = {};
+   |                         ^^
+   |
+help: declare it outside of functions without an initial value, and the host binds one to it
+
+error[E30513]: nothing makes a value of 'Hidden', because its fields are hidden
+  --> impossible_values.slang:15:21
+   |
+15 |     Hidden hidden = {};
+   |                     ^^
+   |
+note: 'secret' is private, but 'Hidden' is internal, so a list or a call cannot set it
+ --> impossible_values.slang:4:29
+  |
+4 | struct Hidden { private int secret; }
+  |                             ------
+  |
+help: give 'Hidden' a constructor, as in '__init() { ... }'
+
+error[E30513]: nothing makes a value of 'Hidden', because its fields are hidden
+  --> impossible_values.slang:16:19
+   |
+16 |     Hidden made = Hidden(1);
+   |                   ^^^^^^^^^
+   |
+note: 'secret' is private, but 'Hidden' is internal, so a list or a call cannot set it
+ --> impossible_values.slang:4:29
+  |
+4 | struct Hidden { private int secret; }
+  |                             ------
+  |
+help: give 'Hidden' a constructor, as in '__init() { ... }'
+
+error[E39999]: too many arguments: 2 are given, and at most 1 is needed
+  --> impossible_values.slang:17:21
+   |
+17 |     Partly partly = { 1, 2 };
+   |                     ^^^^^^^^
+   |
+note: candidate: Partly(int), one for each field
+ --> impossible_values.slang:5:8
+  |
+5 | struct Partly { private int secret; int shown; }
+  |        ------
+  |
+note: 'secret' is private, but 'Partly' is internal, so a list or a call cannot set it
+ --> impossible_values.slang:5:29
+  |
+5 | struct Partly { private int secret; int shown; }
+  |                             ------
+  |
+
+error[E39999]: too few arguments: 0 are given, and 2 are needed
+  --> impossible_values.slang:18:17
+   |
+18 |     Asks asks = {};
+   |                 ^^
+   |
+note: candidate: Asks(int, int)
+ --> impossible_values.slang:6:24
+  |
+6 | struct Asks { int sum; __init(int a, int b) { sum = a + b; } }
+  |                        ------
+  |
+
+error[E39999]: too many arguments: 3 are given, and 2 are needed
+  --> impossible_values.slang:19:17
+   |
+19 |     Asks many = { 1, 2, 3 };
+   |                 ^^^^^^^^^^^
+   |
+note: candidate: Asks(int, int)
+ --> impossible_values.slang:6:24
+  |
+6 | struct Asks { int sum; __init(int a, int b) { sum = a + b; } }
+  |                        ------
+  |
+
+error[E39999]: 'Twice' has more than one constructor that needs no arguments
+  --> impossible_values.slang:20:19
+   |
+20 |     Twice twice = {};
+   |                   ^^
+   |
+note: candidate
+ --> impossible_values.slang:7:23
+  |
+7 | struct Twice { int a; __init() { a = 1; } __init(int b = 2) { a = b; } }
+  |                       ------
+  |
+note: candidate
+ --> impossible_values.slang:7:43
+  |
+7 | struct Twice { int a; __init() { a = 1; } __init(int b = 2) { a = b; } }
+  |                                           ------
+  |
+help: remove one of them, or call the one that is meant with arguments
+
+error[E30622]: 'Twice' has more than one constructor that needs no arguments
+  --> impossible_values.slang:21:11
+   |
+21 |     Twice again;
+   |           ^^^^^
+   |
+note: candidate
+ --> impossible_values.slang:7:23
+  |
+7 | struct Twice { int a; __init() { a = 1; } __init(int b = 2) { a = b; } }
+  |                       ------
+  |
+note: candidate
+ --> impossible_values.slang:7:43
+  |
+7 | struct Twice { int a; __init() { a = 1; } __init(int b = 2) { a = b; } }
+  |                                           ------
+  |
+help: remove one of them, or call the one that is meant with arguments
+
+warning[E30521]: an empty value of the interface 'IShape' has no type, so nothing can be called on it
+  --> impossible_values.slang:22:20
+   |
+22 |     IShape shape = {};
+   |                    ^^
+   |
+help: give it a value of a type that conforms to 'IShape', or leave out the initial value
+
+error[E30019]: a value of type 'IShape' is needed here, but this is 'int'
+  --> impossible_values.slang:23:23
+   |
+23 |     IShape number = { 1 };
+   |                       ^
+   |
+
+error[E39999]: too few arguments: 0 are given, and 2 are needed
+  --> impossible_values.slang:24:36
+   |
+24 |     DifferentialPair<float> pair = {};
+   |                                    ^^
+   |
+note: candidate: DifferentialPair<float>(float, float)
+
+error[E30019]: a value of type 'int' is needed here, but this is 'Disc'
+  --> impossible_values.slang:25:18
+   |
+25 |     int text = { Disc(1) };
+   |                  ^^^^^^^
+   |
+
+error[E30019]: a value of type 'float' is needed here, but this is 'float2'
+  --> impossible_values.slang:29:19
+   |
+29 |     Wide wide = { half, half, 1 };
+   |                   ^^^^
+   |
+help: '.x' takes the first component
+
+error[E30019]: a value of type 'float' is needed here, but this is 'float2'
+  --> impossible_values.slang:30:24
+   |
+30 |     float4 rows[2] = { half, half, 1, 2, 3, 4 };
+   |                        ^^^^
+   |
+help: '.x' takes the first component
+

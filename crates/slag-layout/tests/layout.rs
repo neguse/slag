@@ -455,20 +455,21 @@ fn mistakes_are_reported_with_the_numbers_of_upstream() {
             format!("param @a: {t} note(binding(3 1))\nparam @b: {t} note(binding(3 1))"),
             vec!["E39001"],
         ),
+        // The checker has said what is wrong with these.
         (
             target(Lang::Hlsl),
-            format!("param @a: {t} note(register(\"q0\"))"),
-            vec!["E39007"],
+            format!(
+                "param @a: {t} note(register(\"q0\"))\nparam @b: {t} note(register(\"t\"))\nparam @c: {t} note(register(\"t0\" \"t1\"))"
+            ),
+            vec![],
         ),
+        // Whoever allows it for both means the same register.
         (
             target(Lang::Hlsl),
-            format!("param @a: {t} note(register(\"t\"))"),
-            vec!["E39008"],
-        ),
-        (
-            target(Lang::Hlsl),
-            format!("param @a: {t} note(register(\"t0\" \"t1\"))"),
-            vec!["E39009"],
+            format!(
+                "param @a: {t} note(register(\"t0\") overlap)\nparam @b: {t} note(register(\"t0\") overlap)"
+            ),
+            vec![],
         ),
         (
             target(Lang::Spirv),
@@ -532,10 +533,6 @@ fn what_does_not_fit_is_reported_instead_of_cut_off() {
         (
             target(Lang::Hlsl),
             format!("param @a: {t}[4000000000] in handle\nparam @b: {t}[4000000000] in handle"),
-        ),
-        (
-            target(Lang::Hlsl),
-            format!("param @a: {t} in handle note(register(\"t99999999999999999999\"))"),
         ),
         (
             target(Lang::Spirv),

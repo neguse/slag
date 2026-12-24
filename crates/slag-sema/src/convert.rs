@@ -162,17 +162,17 @@ impl Fx<'_> {
         if matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.settled(n)? != n {
             return Ok(());
         }
-        let what = match self.ty(n) {
-            TermId::NONE | TermId::NULL | TermId::OVERLOAD => self.describe(n),
-            t => text!("'{}'", self.show(t)),
+        let (wanted, what) = match self.ty(n) {
+            TermId::NONE | TermId::NULL | TermId::OVERLOAD => (self.show(to), self.describe(n)),
+            t => {
+                let (wanted, what) = self.show_two(to, t);
+                (wanted, text!("'{what}'"))
+            }
         };
         let mut d = Diag::error(
             30019,
             self.span(n),
-            text!(
-                "a value of type '{}' is needed here, but this is {what}",
-                self.show(to)
-            ),
+            text!("a value of type '{wanted}' is needed here, but this is {what}"),
         );
         if let NodeKind::Op { op: Op::Asm, .. } = self.t.nodes[n].kind
             && self.ty(n) == TermId::VOID
@@ -250,7 +250,7 @@ impl Fx<'_> {
         None
     }
     /// Says what to write to get a value of the needed type, if that is clear.
-    fn say_how_to_fit(&mut self, n: NodeId, to: TermId, d: Diag) -> Res<Diag> {
+    pub(crate) fn say_how_to_fit(&mut self, n: NodeId, to: TermId, d: Diag) -> Res<Diag> {
         let wanted = self.show(to);
         if to == TermId::VOID {
             return Ok(d.note(self.span(n), "'(void)' before a value throws it away"));
@@ -831,7 +831,7 @@ impl Fx<'_> {
     pub(crate) fn cast(&mut self, to: TermId, n: NodeId, span: slag_base::Span) -> Res<NodeId> {
         if self.is_zero_of(to, n)? {
             // It gives every part what the part starts with, so the type may not say itself how to make it.
-            if self.has_own_ctor(to)? {
+            if self.declares_ctor(to)? {
                 let t = self.show(to);
                 let d = Diag::error(
                     30513,

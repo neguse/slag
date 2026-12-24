@@ -192,6 +192,13 @@ int f<T : I{n}>(T t) {{ return t.g(); }}"
             "S s; x = f(s);",
         )
     }),
+    ("structs that inherit from each other", |n| {
+        let types = repeat(n, |i| format!("struct S{} : S{i} {{ }}\n", i + 1));
+        program(
+            &format!("#pragma warning(disable: 30816)\nstruct S0 {{ int k; }}\n{types}"),
+            &format!("S{n} s; s.k = x; x = s.k;"),
+        )
+    }),
     ("macro calls", |n| {
         program(
             "#define F(a) (a)",
@@ -322,6 +329,22 @@ const LONG: &[(&str, Make)] = &[
         let more = repeat(n, |i| format!("case {i}: y += 1; break;\n"));
         program("", &format!("switch (x) {{ {more} default: break; }}"))
     }),
+    ("defaults of generic parameters", |n| {
+        let types = repeat(n, |i| {
+            format!("struct S{i}<T : I = A, let N : int = {i}> {{ T t; int a[N + 1]; }}\n")
+        });
+        program(
+            &format!("interface I {{ }}\nstruct A : I {{ int v; }}\n{types}"),
+            &repeat(n, |i| format!("S{i}<> s{i} = {{ }}; x += s{i}.t.v;\n")),
+        )
+    }),
+    ("values beside a constructor of an extension", |n| {
+        program(
+            "struct S { int a; int b; }
+            extension S { __init(int2 v) { a = v.x; b = v.y; } }",
+            &repeat(n, |i| format!("S s{i} = {{ x, {i} }}; x = s{i}.b;\n")),
+        )
+    }),
     ("the derivative of statements", |n| {
         both_derivatives("", &"x = x * x + 1;\n".repeat(n))
     }),
@@ -363,6 +386,17 @@ fn too_deep_nesting_is_an_error() {
             assert!(codes.len() < 4, "{name}: {codes:?}");
         }
     });
+}
+
+/// Nobody knows which fields the bases have that were not looked at, so a missing one is no second mistake.
+#[test]
+fn too_many_bases_are_one_error() {
+    let is_chain = |c: &&(&str, Make)| c.0 == "structs that inherit from each other";
+    let (_, source) = NESTED.iter().find(is_chain).unwrap();
+    for n in [128, 129, 200, 1000] {
+        let answer = compile(&source(n));
+        assert_eq!(codes(&answer), ["E39997"], "{n} structs");
+    }
 }
 
 #[test]

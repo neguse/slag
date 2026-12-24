@@ -342,8 +342,10 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
     for n in &d.notes {
         row(n.code, "note", n.span, &n.message);
     }
+    // Upstream has no kind for advice and prints it as a note at the place of the message.
+    // Without the place a program that reads the rows could not tell which message the advice belongs to.
     for h in &d.help {
-        row(None, "help", Span::NONE, h);
+        row(Some(d.code), "note", first, h);
     }
 }
 
@@ -536,14 +538,16 @@ mod tests {
         let (s, start) = sources();
         let d = Diag::error(30015, Span::at(start.offset(7), 6), "undefined identifier")
             .here("no 漢字")
-            .note(Span::at(start, 1), "see\nthis");
+            .note(Span::at(start, 1), "see\nthis")
+            .help("declare it");
         let mut out = Text::new();
         render_rows(&d, &s, &mut out);
         assert_eq!(
             &*out,
             "E30015\terror\tmain.slang\t2\t6\t2\t12\tundefined identifier\n\
              E30015\tspan\tmain.slang\t2\t6\t2\t12\tno 漢字\n\
-             E\tnote\tmain.slang\t1\t1\t1\t2\tsee this\n"
+             E\tnote\tmain.slang\t1\t1\t1\t2\tsee this\n\
+             E30015\tnote\tmain.slang\t2\t6\t2\t12\tdeclare it\n"
         );
     }
 

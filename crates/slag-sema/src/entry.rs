@@ -6,7 +6,7 @@ use crate::stmt::Around;
 use crate::tree::NodeKind;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Set, Shared, Span, Text, text};
-use slag_ir::{Cap, ListId, Pass, Stage, Sym, Term, TermId};
+use slag_ir::{Cap, ListId, Stage, Sym, Term, TermId};
 use slag_syntax::{Expr, Options, Tokens};
 
 /// A function with its generic arguments, and the stage for which it runs.
@@ -385,13 +385,8 @@ impl World {
             return Ok(None);
         }
         let Some(func) = self.function_with(m, code, arguments)? else {
-            let d = Diag::error(
-                38000,
-                Span::NONE,
-                text!("there is no function '{code}' to start"),
-            );
-            self.diags
-                .push(d.help("the name of an entry point is that of a function in the module"));
+            let d = self.no_entry(m, code);
+            self.diags.push(d);
             return Ok(None);
         };
         let Term::Ref { sym, .. } = self.terms.get(func) else {
@@ -461,7 +456,10 @@ impl World {
                     todo.extend(inner.into_iter().rev());
                 }
                 Kind::Func if self.decl(s).body.is_some() => {
-                    let Some(stage) = self.stage_of(s).or_else(|| self.implied_stage(s)) else {
+                    // Without `[shader]` a generic function may only be there to be started with arguments that the host names.
+                    let is_generic = self.has(s, flag::HAS_GENERICS);
+                    let implied = || self.implied_stage(s).filter(|_| !is_generic);
+                    let Some(stage) = self.stage_of(s).or_else(implied) else {
                         continue;
                     };
                     let func = self.entry_ref(s)?;
@@ -531,7 +529,7 @@ impl World {
             );
         }
         for p in sig.params.iter() {
-            if matches!(p.pass, Pass::Ref | Pass::ConstRef) {
+            if self.is_reference(sym, p) {
                 let param = text!("{}", self.name(p.name));
                 self.error(
                     38054,
@@ -540,6 +538,7 @@ impl World {
                 );
             }
         }
+        self.check_varying(e, sym, &sig)?;
         self.check_primitives(e, sym, &sig.params)?;
         self.check_semantics(e, sym, &sig)?;
         Ok(())

@@ -1,0 +1,104 @@
+error[E39008]: 't' needs a number after it
+ --> register_words.slang:2:24
+  |
+2 | Texture2D a : register(t);
+  |                        ^
+  |
+help: write for example 't0'
+
+error[E39009]: expected 'space', found 's1'
+ --> register_words.slang:3:28
+  |
+3 | Texture2D b : register(t1, s1);
+  |                            ^^
+  |
+help: write the register space as 'space' and its number, such as 'space1'
+
+error[E39010]: 'space' needs a number after it
+ --> register_words.slang:4:28
+  |
+4 | Texture2D c : register(t2, space);
+  |                            ^^^^^
+  |
+help: write for example 'space0'
+
+error[E39007]: 't3x' is not a class of registers
+ --> register_words.slang:5:24
+  |
+5 | Texture2D d : register(t3x);
+  |                        ^^^
+  |
+help: use b for constant buffers, t for textures and other inputs, u for writable resources, or s for samplers
+
+error[S0001]: the number of the register is above 4294967295
+ --> register_words.slang:6:24
+  |
+6 | Texture2D e : register(t99999999999);
+  |                        ^^^^^^^^^^^^
+  |
+help: use a smaller number
+
+error[S0001]: the number of the register is above 4294967295
+ --> register_words.slang:7:28
+  |
+7 | Texture2D f : register(t4, space99999999999);
+  |                            ^^^^^^^^^^^^^^^^
+  |
+help: use a smaller number
+
+error[E39014]: 'space2' cannot follow a register space
+ --> register_words.slang:9:48
+  |
+9 | ParameterBlock<Scene> scene : register(space1, space2);
+  |                                                ^^^^^^
+  |
+help: remove it
+
+error[E39007]: 'c' is not a class of registers
+  --> register_words.slang:10:24
+   |
+10 | float4 tint : register(c3);
+   |                        ^^
+   |
+help: use b for constant buffers, t for textures and other inputs, u for writable resources, or s for samplers
+
+error[E31201]: 'register' is not allowed at a variable of a function
+  --> register_words.slang:16:18
+   |
+16 |     float4 sum : register(c1) = light.color;
+   |                  ^^^^^^^^
+   |
+help: remove it, because only what the host sets has such a place
+
+error[E31201]: 'COUNT' is not allowed at a variable of a function
+  --> register_words.slang:17:17
+   |
+17 |     int count : COUNT = 1;
+   |                 ^^^^^
+   |
+help: remove it, because only parameters, results and fields have a semantic
+
+error[E31201]: 'packoffset' is not allowed at a variable of a function
+  --> register_words.slang:18:26
+   |
+18 |     static float4 last : packoffset(c0);
+   |                          ^^^^^^^^^^
+   |
+help: remove it, because only what the host sets has such a place
+
+warning[E31111]: '[allow]' has no effect on 'unused-variable'
+  --> register_words.slang:24:8
+   |
+24 | [allow("unused-variable")] Texture2D i : register(t6);
+   |        ^^^^^^^^^^^^^^^^^
+   |
+help: it is only for 'overlapping-bindings'; other warnings are turned off with '#pragma warning(disable: ...)'
+
+error[E33071]: '[allow]' takes a text
+  --> register_words.slang:25:8
+   |
+25 | [allow(39001)] Texture2D j : register(t7);
+   |        ^^^^^
+   |
+help: write it in quotes
+

@@ -190,9 +190,8 @@ impl Parser<'_, '_> {
         if self.kind == Kind::Ident && (is_case || self.starts_line()) {
             return self.complain(|p| {
                 let place = p.after_previous();
-                Diag::error(20001, place, "missing `,`")
-                    .here("add `,` here")
-                    .fix(place, ",")
+                let d = Diag::error(20001, place, "missing `,`").here("add `,` here");
+                p.with_next(d.fix(place, ","))
             });
         }
         if self.kind != Kind::Ident {

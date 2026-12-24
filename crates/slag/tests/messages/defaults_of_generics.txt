@@ -1,0 +1,57 @@
+error[E30122]: the default of the generic parameter 'T' names 'U', which comes after it
+ --> defaults_of_generics.slang:5:18
+  |
+5 | struct Later<T = U, U = int> { }
+  |                  ^
+  |                     - declared here
+  |
+help: write 'U' before 'T'
+
+error[E30122]: the default of the generic parameter 'T' names itself
+ --> defaults_of_generics.slang:6:16
+  |
+6 | struct Own<T = T> { }
+  |                ^
+  |
+help: name something that is known without it
+
+error[E30122]: the default of the generic parameter 'N' names 'M', which comes after it
+ --> defaults_of_generics.slang:7:29
+  |
+7 | struct Number<let N : int = M, let M : int = 3> { }
+  |                             ^
+  |                                    - declared here
+  |
+help: write 'M' before 'N'
+
+error[E30117]: the constraint of the generic parameter 'T' names 'U', which comes after it
+ --> defaults_of_generics.slang:8:18
+  |
+8 | struct Bound<T : IPair<U>, U> { }
+  |                  ^^^^^
+  |                            - declared here
+  |
+help: write 'U' before 'T'
+
+error[E38029]: the default of the generic parameter 'T' does not fulfil its constraint
+  --> defaults_of_generics.slang:10:27
+   |
+10 | struct Wrong<T : IShape = Name> { }
+   |                           ^^^^ 'Name' does not conform to 'IShape'
+   |
+
+error[E20104]: the generic parameter 'T' of an extension cannot have a default
+  --> defaults_of_generics.slang:12:15
+   |
+12 | extension<T = int> Array<T, 2> { }
+   |               ^^^
+   |
+help: remove it, because what is extended always says what the generic parameters are
+
+error[E38029]: the default of the generic parameter 'T' does not fulfil its constraint
+  --> defaults_of_generics.slang:13:24
+   |
+13 | void draw<T : IShape = Name>() { }
+   |                        ^^^^ 'Name' does not conform to 'IShape'
+   |
+

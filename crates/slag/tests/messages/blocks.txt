@@ -1,0 +1,94 @@
+error[E30102]: an enumeration cannot be declared in a function
+ --> blocks.slang:8:14
+  |
+8 |         enum Way { In }
+  |              ^^^
+  |
+help: move it out
+
+error[E31400]: an interface cannot be declared in a function
+ --> blocks.slang:9:19
+  |
+9 |         interface IInner { }
+  |                   ^^^^^^
+  |
+help: move it out
+
+error[E30015]: the name 'Point' is not declared
+  --> blocks.slang:12:5
+   |
+12 |     Point p;
+   |     ^^^^^
+   |
+note: this 'Point' is only known until the end of the block or loop around it
+ --> blocks.slang:5:16
+  |
+5 |         struct Point { int x; }
+  |                -----
+  |
+help: declare 'Point' before that block
+
+error[E30015]: the name 'Number' is not declared
+  --> blocks.slang:13:5
+   |
+13 |     Number n;
+   |     ^^^^^^
+   |
+note: this 'Number' is only known until the end of the block or loop around it
+ --> blocks.slang:6:23
+  |
+6 |         typedef float Number;
+  |                       ------
+  |
+help: declare 'Number' before that block
+
+error[E30015]: the name 'SIZE' is not declared
+  --> blocks.slang:14:14
+   |
+14 |     int list[SIZE];
+   |              ^^^^
+   |
+note: this 'SIZE' is only known until the end of the block or loop around it
+ --> blocks.slang:7:26
+  |
+7 |         static const int SIZE = 2;
+  |                          ----
+  |
+help: declare 'SIZE' before that block
+
+error[E20001]: missing `;`
+  --> blocks.slang:15:39
+   |
+15 |     if (b) { struct Point { float y; } Point q = { 1.5 }; return int(q.y); }
+   |                                       ^ add `;` here
+   |                                        ----- this follows instead
+   |
+
+error[E30015]: the name 'Way' is not declared
+  --> blocks.slang:17:12
+   |
+17 |     return Way::In;
+   |            ^^^
+   |
+note: this 'Way' is only known until the end of the block or loop around it
+ --> blocks.slang:8:14
+  |
+8 |         enum Way { In }
+  |              ---
+  |
+help: declare 'Way' before that block
+
+error[E30015]: 'This' only exists inside of a type
+  --> blocks.slang:20:1
+   |
+20 | This nowhere;
+   | ^^^^
+   |
+
+error[E30015]: 'This' only exists inside of a type
+  --> blocks.slang:21:13
+   |
+21 | int outside(This other) { return 1; }
+   |             ^^^^
+   |
+

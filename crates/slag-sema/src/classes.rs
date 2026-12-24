@@ -315,7 +315,7 @@ impl Fx<'_> {
         let f = self.expr_as(ty, Wanted::Type)?;
         let mut given = List::new();
         for a in List::from(self.ast.args(args)) {
-            given.push(self.value(a)?);
+            given.push(self.passed(a)?);
         }
         if self.is_error(f) || given.iter().any(|&n| self.is_error(n)) {
             return Ok(self.error_node(span));

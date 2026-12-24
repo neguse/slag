@@ -2,10 +2,10 @@
 
 use crate::func::Replace;
 use crate::{Entry, Expansion, Instance};
-use slag_base::{Code, Diag, List, Name, Severity, Span, text};
+use slag_base::{Code, Diag, List, Loc, Name, Severity, Span, Text, text};
 use slag_ir::*;
-use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, wrong_thread_count};
-use slag_syntax::{Ast, DeclId, Expr, ModKind, Word};
+use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, names_overlap, wrong_thread_count};
+use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
 
 const WRITTEN: Code = Code::own(801);
 
@@ -114,6 +114,18 @@ pub(crate) fn io_of(w: &World, s: Sym) -> Option<Io> {
     io_of_decl(w, &w.ast_of(s), w.syms[s].decl)
 }
 
+/// The last word of the name with which an attribute or something like `register(t0)` starts.
+fn last_name(w: &World, span: Span) -> Span {
+    let text = w.sources.text(span);
+    let name = text.split('(').next().unwrap_or("");
+    let before = name.rfind("::").map_or(0, |at| {
+        let rest = &name[at + 2..];
+        name.len() - rest.trim_start().len()
+    });
+    w.sources
+        .first_word(Span::new(Loc(span.start.0 + before as u32), span.end))
+}
+
 /// The places that the source chooses for a parameter or member. `s` is the declaration around it, or itself.
 fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
     let mut out = List::new();
@@ -122,7 +134,11 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
     for m in ast.mods(d) {
         let at = match m.kind {
             ModKind::Register => {
-                let word = text!("{}{}", w.name(m.name), m.data);
+                let word = match m.data {
+                    // The checker has reported it. Digits that are made up here would give it a place all the same.
+                    Modifier::NO_NUMBER => Text::from(w.name(m.name)),
+                    n => text!("{}{n}", w.name(m.name)),
+                };
                 let space = match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
                     Some(Expr::Name(n)) => n,
                     _ => Name::NONE,
@@ -154,6 +170,12 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
                     _ => continue,
                 }
             }
+            ModKind::Attribute if w.name(m.name) == "allow" => {
+                match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+                    Some(Expr::Str(t)) if names_overlap(w.name(t)) => At::Shared,
+                    _ => continue,
+                }
+            }
             ModKind::Attribute => {
                 let n = w.numbers(s, ast, m)?;
                 let first = n.first().copied().unwrap_or(0);
@@ -173,12 +195,17 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
             }
             _ => continue,
         };
-        out.push(Place { at, span: m.span });
+        out.push(Place {
+            at,
+            span: m.span,
+            word: last_name(w, m.span),
+        });
     }
     if let Some((index, set, span)) = binding {
         out.push(Place {
             at: At::Binding { index, set },
             span,
+            word: span,
         });
     }
     Ok(out)
@@ -553,17 +580,28 @@ impl Expansion {
                 );
                 is_uniform = true;
             } else if has_no_place {
-                w.diags.push(
-                    Diag::warning(
-                        38040,
-                        p.span,
-                        text!("'{name}' has no semantic, so it is treated as 'uniform'"),
-                    )
-                    .help("write 'uniform' if the host provides the value"),
-                );
+                // A place where the host binds it says the same as `uniform`.
+                let says_uniform = note.is_some_and(|n| {
+                    let places = &self.module.notes[n].places;
+                    let mut places = places.iter().map(|p| p.at);
+                    places.any(|at| matches!(at, At::Register { .. } | At::Offset(_)))
+                });
+                if !says_uniform {
+                    w.diags.push(
+                        Diag::warning(
+                            38040,
+                            p.span,
+                            text!("'{name}' has no semantic, so it is treated as 'uniform'"),
+                        )
+                        .help("write 'uniform' if the host provides the value"),
+                    );
+                }
                 is_uniform = true;
             }
             if !is_uniform {
+                if let Some(note) = note {
+                    crate::ignored::warn(&self.module.notes[note], &name, p.span, &mut w.diags);
+                }
                 params.push(EntryParam::Varying(ios.len() as u32));
                 ios.push((io, note));
                 uniforms.push(None);
@@ -926,14 +964,23 @@ fn is_parameter(w: &World, s: Sym) -> bool {
 pub(crate) fn load_uniforms(
     r: &mut Replace<'_>,
     c: &mut Copier<'_, Generic, Mono>,
+    params: &[slag_lower::GenericParam],
     uniforms: &[Option<GlobalId>],
 ) {
-    for (v, g) in c.src.params().iter().zip(uniforms) {
+    for ((v, p), g) in c.src.params().iter().zip(params).zip(uniforms) {
         if let &Some(g) = g {
             let at = r.x.module.global_addr(g);
-            let ty = r.x.module.globals[g].ty;
+            let Global { name, ty, .. } = r.x.module.globals[g];
             let x = c.out.val(Op::Load, 0, &[at], ty);
-            c.map(v, x);
+            if p.pass == Pass::In {
+                c.map(v, x);
+                continue;
+            }
+            // A borrowed parameter is an address in the body, and most targets cannot hand over one of the memory of the host.
+            let address = r.x.module.types.ptr(ty, Space::Local);
+            let own = c.out.val(Op::Var, name.0, &[], address);
+            c.out.emit(Op::Store, 0, &[own, x], &[]);
+            c.map(v, own);
         }
     }
 }

@@ -55,7 +55,7 @@ error[E30047]: 'change' writes to this argument, so it has to be a variable
   --> calls.slang:17:12
    |
 17 |     change(3);
-   |            ^
+   |            ^ this is a value, and not a variable
    |
 note: candidate: func change(inout int) -> void
  --> calls.slang:4:6

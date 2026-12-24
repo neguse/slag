@@ -72,7 +72,7 @@ error[E30106]: a value is needed here, but 'Light' is a type
    |
 help: 'Light(...)' makes a value of this type
 
-error[E30106]: a value is needed here, but 'Light' is a type
+error[E30019]: a value is needed here, but 'Light' is a type
   --> names.slang:15:15
    |
 15 |     float f = Light;

@@ -30,6 +30,13 @@ impl Size {
     pub fn small(self) -> Option<u32> {
         self.finite().and_then(|n| u32::try_from(n).ok())
     }
+    /// The amount with another one added or taken away. `None` when nothing is left to take away.
+    pub fn moved(self, by: i32) -> Option<Size> {
+        match self.finite() {
+            Some(n) => n.checked_add_signed(by.into()).map(Size::new),
+            None => Some(self),
+        }
+    }
     /// The next multiple of `align`, which is a power of two.
     pub fn round_up(self, align: u64) -> Size {
         match self.finite() {

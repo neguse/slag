@@ -4,6 +4,7 @@
 
 use crate::check::Fx;
 use crate::own_attributes::USAGE;
+use crate::registers::{OVERLAP, names_overlap};
 use crate::world::*;
 use slag_base::{Diag, List, Severity, Span, Text, text};
 use slag_ir::{Sym, TermId};
@@ -253,9 +254,16 @@ impl World {
         let known = Text::from(self.name(m.name));
         match rule(&known) {
             Some(rule) => {
-                if self.check_known(ast, here, rule, m) && rule.0 == USAGE {
-                    let place = self.name_of_attribute(m).1;
-                    Fx::for_attributes(self, unit, scope)?.check_usage(d, m, place)?;
+                if !self.check_known(ast, here, rule, m) {
+                    return Ok(());
+                }
+                match rule.0 {
+                    USAGE => {
+                        let place = self.name_of_attribute(m).1;
+                        Fx::for_attributes(self, unit, scope)?.check_usage(d, m, place)?;
+                    }
+                    "patchconstantfunc" => self.check_patch_function(unit, ast, m)?,
+                    _ => {}
                 }
             }
             None => {
@@ -263,6 +271,27 @@ impl World {
                 Fx::for_attributes(self, unit, scope)?.own_attribute(Some(kind), m, place)?;
             }
         }
+        Ok(())
+    }
+    /// Checks that `[patchconstantfunc("f")]` names one function, also when no program starts the hull shader.
+    fn check_patch_function(&mut self, unit: UnitId, ast: &Ast, m: &Modifier) -> Res<()> {
+        let Some(&e) = ast.args(m.args).first() else {
+            return Ok(());
+        };
+        let Expr::Str(text) = ast.exprs[e] else {
+            return Ok(());
+        };
+        let name = Text::from(self.name(text));
+        // An empty text cannot be read as an expression, which would say something about that instead.
+        if !name.trim().is_empty()
+            && self
+                .function_named(self.units[unit].module, &name)?
+                .is_some()
+        {
+            return Ok(());
+        }
+        let d = self.no_patch_function(self.units[unit].module, name.trim(), ast.expr_spans[e]);
+        self.diags.push(d);
         Ok(())
     }
     /// Does the same for one that the compiler knows, and says whether it is fine.
@@ -333,14 +362,27 @@ impl World {
                 Diag::error(31004, place, text!("'[{name}]' takes one whole number"))
                     .help("write it without quotes")
             }
-            "maxtessfactor" if is_text => Diag::error(31009, place, "'[maxtessfactor]' takes one number")
-                .help("write it without quotes"),
-            "shader" | "deprecated" | "allow" | "vk::image_format" | "COM" | "DllImport"
-                if is_number =>
-            {
+            "instance" | "maxvertexcount" if is_text => {
                 let at = ast.expr_spans[first];
+                Diag::error(30019, at, text!("'[{name}]' takes one whole number"))
+                    .help("write it without quotes")
+            }
+            "maxtessfactor" if !is_number => Diag::error(31009, place, "'[maxtessfactor]' takes one number")
+                .help("write the number itself, as in '[maxtessfactor(64.0)]'"),
+            "shader" | "deprecated" | "allow" | "vk::image_format" | "COM" | "DllImport"
+                if !is_text =>
+            {
+                let at = ast.expr_tokens[first];
                 Diag::error(33071, at, text!("'[{name}]' takes a text"))
                     .help("write it in quotes")
+            }
+            // Without a word nobody would notice that the warning still comes.
+            "allow" if let Expr::Str(t) = ast.exprs[first]
+                && !names_overlap(self.name(t)) =>
+            {
+                let what = text!("'[allow]' has no effect on '{}'", self.name(t));
+                Diag::warning(31111, ast.expr_spans[first], what)
+                    .help(text!("it is only for '{}'; other warnings are turned off with '#pragma warning(disable: ...)'", OVERLAP))
             }
             "vk::spirv_instruction" if !crate::instruction::is_plain_number(ast, first) => {
                 Diag::error(31007, place, "the first argument of '[vk::spirv_instruction]' is the number of an instruction")
@@ -365,21 +407,34 @@ impl World {
         let at = m.span.start.offset(name.len() - word.len());
         (name.into(), Span::at(at, word.len()))
     }
-    /// Checks the number of lanes that a function asks for.
+    /// Checks the numbers that attributes of a function ask for.
     ///
+    /// Only entry points use them, but a mistake in one is a mistake whoever starts the function.
     /// One that depends on generic parameters is checked again when these are known.
     pub(crate) fn check_lanes(&mut self, s: Sym) -> Res<()> {
         let (ast, d) = (self.ast_of(s), self.syms[s].decl);
+        let a = self.attrs;
+        for name in [a.max_vertices, a.instances, a.control_points] {
+            let m = ast.attr(d, name);
+            if let Some(&e) = m.and_then(|m| ast.args(m.args).first())
+                && !matches!(ast.exprs[e], Expr::Str(_))
+            {
+                let i32 = TermId::scalar(slag_ir::Scalar::I32);
+                self.fact(|w| Fx::for_decl(w, s)?.constant(e, i32))?;
+            }
+        }
         let Some(m) = ast.attr(d, self.attrs.lane) else {
             return Ok(());
         };
         for &e in ast.args(m.args) {
             let mut fx = Fx::for_decl(self, s)?;
-            fx.quiet = true;
             let v = fx.constant(e, TermId::scalar(slag_ir::Scalar::I32))?;
             let lanes = self.terms.as_int(v);
             if let Some(n) = lanes.filter(|n| !matches!(n, 4 | 8 | 16 | 32 | 64 | 128)) {
-                self.diags.push(wrong_lanes(n, ast.expr_spans[e]));
+                let word = self.sources.first_word(m.span);
+                let d = wrong_lanes(n, ast.expr_spans[e]);
+                self.diags
+                    .push(d.label(word, "this attribute asks for them"));
             }
         }
         Ok(())

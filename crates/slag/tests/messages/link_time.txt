@@ -3,5 +3,6 @@ error[E20001]: missing `;`
    |
 49 | struct Generic<let N : int> { enum Inside { First = N } }
    |                                                        ^ add `;` here
+   |                                                         - this follows instead
    |
 

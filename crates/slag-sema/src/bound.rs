@@ -140,6 +140,9 @@ impl Fx<'_> {
         };
         if checked != Some(var) {
             if let (Some(l), Some(_)) = (checked, name(own)) {
+                if self.mentions(cond, var) {
+                    return Ok(None);
+                }
                 let l = text!("{}", self.w.name(l));
                 found.push(
                     Diag::warning(
@@ -159,6 +162,7 @@ impl Fx<'_> {
         let (first, end) = (self.constant_number(first)?, self.constant_number(end)?);
         let mut n = None;
         if let (Some((_, first)), Some((end_ty, end)), Some(_)) = (first, end, range(ty)) {
+            let end_ty = common(ty, end_ty);
             if let Some(seen) = converted(end_ty, first)
                 && seen != first
             {
@@ -228,6 +232,12 @@ impl Fx<'_> {
             return Ok(false);
         };
         Ok(self.try_constant(e, TermId::scalar(s))?.is_some())
+    }
+    /// Whether a name stands somewhere in an expression.
+    fn mentions(&self, e: ExprId, name: Name) -> bool {
+        self.ast
+            .parts_of(e)
+            .any(|part| matches!(self.ast.exprs[part], Expr::Name(n) if n == name))
     }
     /// The variable of `int i = 0` or `i = 0` and its first value.
     fn start_of(&self, init: StmtId) -> Option<(Name, ExprId)> {

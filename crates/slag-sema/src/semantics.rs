@@ -238,15 +238,25 @@ impl World {
         };
         let mut all = Text::new();
         for (i, &t) in wanted.iter().enumerate() {
-            if i > 0 {
-                all.push_str(" or ");
-            }
+            all.push_str(match i {
+                0 => "",
+                i if i + 1 == wanted.len() => " or ",
+                _ => ", ",
+            });
             all.push_str(&text!("'{}'", self.show(t)));
         }
-        let (is, first) = (self.show(v.ty), self.show(first));
+        // The type with as many numbers needs the fewest other changes.
+        let size = |t: TermId| self.as_vector(t).map(|v| v.1);
+        let mut same_size = wanted.iter().filter(|&&t| size(t) == size(v.ty));
+        let first = self.show(*same_size.next().unwrap_or(&first));
+        let is = self.show(v.ty);
+        let code = match name.eq_ignore_ascii_case("SV_DispatchThreadID") {
+            true => 38024,
+            false => 30701,
+        };
         self.diags.push(
             Diag::error(
-                30701,
+                code,
                 v.at,
                 text!("'{name}' has the type {all}, and not '{is}'"),
             )
@@ -274,13 +284,13 @@ impl World {
         }
     }
     /// The type that a `Conditional` has when it is there.
-    fn without_condition(&self, t: TermId) -> TermId {
+    pub(crate) fn without_condition(&self, t: TermId) -> TermId {
         match &*self.magic_of(t) {
             "conditional" => self.first_type(t).unwrap_or(t),
             _ => t,
         }
     }
-    fn first_type(&self, t: TermId) -> Option<TermId> {
+    pub(crate) fn first_type(&self, t: TermId) -> Option<TermId> {
         match self.terms.get(t) {
             Term::Ref { args, .. } => self.terms.list(args).first().copied(),
             _ => None,

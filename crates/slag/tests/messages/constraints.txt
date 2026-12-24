@@ -26,7 +26,7 @@ note: 'T' does not conform to 'IDifferentiableArithmetic', which the generic par
 note: candidate: func +<T, A, S, L, TInt>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
 note: 'T' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
 
-error[E39999]: 'first' cannot be called with (Whole, int)
+error[E30440]: 'first' cannot be called with (Whole, int)
   --> constraints.slang:11:5
    |
 11 |     first(w, 1);

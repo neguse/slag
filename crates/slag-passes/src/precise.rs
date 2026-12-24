@@ -9,7 +9,7 @@ use slag_ir::*;
 
 /// Marks all arithmetic of a program with [`flags::PRECISE`].
 pub fn mark_all(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
-    warn(Span::NONE, platform.lang, diags);
+    warn(Span::NONE, || None, platform.lang, diags);
     let (tables, funcs) = split(m);
     for (_, f) in funcs.iter_mut() {
         let body = &mut f.body;
@@ -34,7 +34,12 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
             if inst.op == Op::Store && inst.flags & flags::EXACT != 0 {
                 found.push((f, i));
                 if said.insert(inst.loc) {
-                    warn(Span::at(inst.loc, 1), platform.lang, diags);
+                    let last = || {
+                        let value = func.body.args(i)[1].as_value()?;
+                        let made = func.body.definitions()[value]?;
+                        Some(func.body.insts[made].loc)
+                    };
+                    warn(Span::at(inst.loc, 1), last, platform.lang, diags);
                 }
             }
         }
@@ -59,7 +64,9 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
 }
 
 /// Says what is left to the next compiler, for languages that cannot forbid everything.
-fn warn(at: Span, lang: Lang, diags: &mut Diags) {
+///
+/// `last` is the operation that gives the value.
+fn warn(at: Span, last: impl Fn() -> Option<Loc>, lang: Lang, diags: &mut Diags) {
     let (what, help) = match lang {
         Lang::Metal => (
             "Metal code can only forbid fused arithmetic, so precise values may still be computed in another order",
@@ -71,7 +78,11 @@ fn warn(at: Span, lang: Lang, diags: &mut Diags) {
         ),
         _ => return,
     };
-    diags.push(Diag::warning(56005, at, what).help(help));
+    let mut d = Diag::warning(56005, at, what).help(help);
+    if let Some(last) = last().filter(|&last| last != at.start) {
+        d = d.label(Span::at(last, 1), "this gives the value");
+    }
+    diags.push(d);
 }
 
 fn is_marked(values: &Table<ValueId, TypeId>, types: &Types, i: &Inst) -> bool {

@@ -147,7 +147,6 @@ error[E30015]: the name 'again' is not declared
 49 |     let again = (int n) => again(n - 1);
    |                            ^^^^^
    |
-help: did you mean 'asin'?
 
 error[E30003]: 'break' is only allowed inside a loop or 'switch'
   --> lambdas.slang:50:5

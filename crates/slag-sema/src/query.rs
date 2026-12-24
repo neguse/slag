@@ -1,6 +1,7 @@
 //! Questions about one declaration: its generic parameters, its type, its signature.
 
 use crate::check::Fx;
+use crate::defaults::Says;
 use crate::shared::{is_shared, shared_pass};
 use crate::tree::Cand;
 use crate::world::*;
@@ -479,7 +480,18 @@ impl World {
                 self.generics_table[id].params[at].subject = t;
                 self.end_drafts();
             }
+            // What stands behind the parameter itself is about nothing else.
+            let owner = |w: &World| match w.terms.get(w.generics_table[id].params[at].subject) {
+                Term::Param(n) => n.saturating_sub(start) as usize,
+                _ => 0,
+            };
             let ty = match kind {
+                ParamKind::Conforms { .. }
+                    if left.is_none()
+                        && !self.names_earlier(s, owner(self), Says::Constraint, right)? =>
+                {
+                    TermId::ERROR
+                }
                 ParamKind::Conforms { .. } => {
                     let bound = Fx::for_decl(self, s)?.type_expr(right)?;
                     self.as_constraint(s, bound, ast.expr_spans[right])
@@ -498,10 +510,13 @@ impl World {
         }
         for (i, &p) in ast.members(decl.generics).iter().enumerate() {
             let d = ast.decls[p];
-            if let Some(e) = d.init {
+            if let Some(e) = d.init
+                && self.can_have_default(s, d.name, &ast, e)
+            {
                 let at = start as usize + i;
                 let ty = self.generics_table[id].params[at].ty;
                 let default = match d.kind {
+                    _ if !self.names_earlier(s, i, Says::Default, e)? => TermId::ERROR,
                     DeclKind::TypeParam => Fx::for_decl(self, s)?.value_type(e)?,
                     _ => Fx::for_decl(self, s)?.constant(e, ty)?,
                 };
@@ -968,7 +983,7 @@ impl World {
             _ => None,
         }
     }
-    /// The integer type behind an enum.
+    /// The integer type behind an enum. An error if it names another type, so that nothing is said about values of that one.
     pub fn tag_type(&mut self, e: Sym) -> Res<TermId> {
         let first = self
             .children_of(e)
@@ -979,8 +994,11 @@ impl World {
             .find(|&b| self.kind(b) == Kind::Base && self.syms[b].index == 0);
         if let Some(b) = first {
             let t = self.type_of(b)?;
-            if t.as_scalar().is_some() {
+            if t.as_scalar().is_some_and(|s| !s.is_float()) {
                 return Ok(t);
+            }
+            if self.interface_of(t).is_none() {
+                return Ok(TermId::ERROR);
             }
         }
         Ok(TermId::scalar(Scalar::I32))

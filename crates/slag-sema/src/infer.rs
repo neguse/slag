@@ -44,6 +44,8 @@ pub enum Unsolved {
     NotEqual(TermId, TermId),
     /// `where` asks for a conversion from the second type to the first.
     NoConversion(TermId, TermId),
+    /// The same, and there is one, but it has to be written.
+    OnlyExplicit(TermId, TermId),
     /// `where` asks for a pack with elements, and this one has none.
     Empty,
     /// Nothing says whether it has some.
@@ -557,7 +559,7 @@ impl Infer {
         cost
     }
     /// Finds the proof for a constraint. When `last` is not set, a constraint that cannot be decided yet is left for later.
-    fn prove(
+    pub(crate) fn prove(
         &mut self,
         w: &mut World,
         cx: GenericsId,
@@ -707,7 +709,12 @@ impl Infer {
                 for (to, from) in w.pairs(to, from) {
                     let mut fx = Fx::for_types(w, cx);
                     if fx.conversion_cost(from, to, implicit)?.is_none() {
-                        return Ok(Err(Unsolved::NoConversion(to, from)));
+                        let is_possible =
+                            implicit && fx.conversion_cost(from, to, false)?.is_some();
+                        return Ok(Err(match is_possible {
+                            true => Unsolved::OnlyExplicit(to, from),
+                            false => Unsolved::NoConversion(to, from),
+                        }));
                     }
                 }
                 self.found[i] = Some(Found {

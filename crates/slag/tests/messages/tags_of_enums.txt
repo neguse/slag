@@ -1,0 +1,8 @@
+error[E20001]: missing `;`
+  --> tags_of_enums.slang:10:42
+   |
+10 | struct Holder<T> { enum Inner : T { One } }
+   |                                          ^ add `;` here
+   |                                           - this follows instead
+   |
+

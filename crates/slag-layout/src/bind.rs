@@ -14,6 +14,9 @@ use crate::{Class, LayoutId, Layouts, Offset, Options, Scope, TypeLayout, Use, V
 use slag_base::{Code, Diag, Diags, Id, List, Map, Name, Names, Set, Severity, Span, Text, text};
 use slag_ir::*;
 
+/// A shift that would give something a negative number.
+const BELOW_ZERO: Code = Code::own(702);
+
 /// The numbers of one class in one set that are taken.
 #[derive(Default)]
 pub struct Ranges(List<Range>);
@@ -301,7 +304,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 && let Some((at, set)) = &mut globals
                 && let Some(by) = options.shift(BindClass::ConstantRegister, *set)
             {
-                *at += Size::from(by);
+                *at = at.moved(by).unwrap_or(*at);
             }
             for p in params.iter_mut() {
                 self.shift(p);
@@ -432,6 +435,15 @@ impl<'a, P: Expanded> Binder<'a, P> {
         let note = module.globals[global].note?;
         module.notes[note].place(pick)
     }
+    /// The word that a message about the place of a global with this span points to.
+    fn word_of_place(&self, global: GlobalId, span: Span) -> Span {
+        let module = self.types.module;
+        let places = module.globals[global]
+            .note
+            .map_or(&[][..], |n| &module.notes[n].places);
+        let mut words = places.iter().filter(|p| p.span == span).map(|p| p.word);
+        words.next().unwrap_or(span)
+    }
     fn name(&self, global: GlobalId) -> &'a str {
         let module = self.types.module;
         let g = &module.globals[global];
@@ -440,6 +452,10 @@ impl<'a, P: Expanded> Binder<'a, P> {
     }
     fn span(&self, global: GlobalId) -> Span {
         self.types.module.globals[global].span
+    }
+    fn is_shared(&self, global: GlobalId) -> bool {
+        self.place(global, |at| (at == At::Shared).then_some(()))
+            .is_some()
     }
     fn origin(&self, global: GlobalId) -> Origin {
         let module = self.types.module;
@@ -477,17 +493,11 @@ impl<'a, P: Expanded> Binder<'a, P> {
     }
 
     /// Reads `register(t3, space1)`. The meaning of the letter depends on the target.
-    fn register(&mut self, word: Name, space: Name, span: Span) -> Option<Register> {
+    ///
+    /// The checker has reported everything else that can be written there.
+    fn register(&mut self, word: Name, space: Name) -> Option<Register> {
         let split = |s: &'a str| s.split_at(s.trim_end_matches(|c: char| c.is_ascii_digit()).len());
-        let number = |s: &str| {
-            s.bytes().try_fold(0u32, |n, c| {
-                n.checked_mul(10)?.checked_add((c - b'0') as u32)
-            })
-        };
         let (letters, digits) = split(self.names.get(word));
-        if letters.is_empty() && digits.is_empty() {
-            return None;
-        }
         let is_metal = self.types.options.platform.lang == Lang::Metal;
         let class = match (letters, is_metal) {
             ("b", false) => Some(BindClass::ConstantRegister),
@@ -498,67 +508,13 @@ impl<'a, P: Expanded> Binder<'a, P> {
             ("s", true) => Some(BindClass::MetalSampler),
             ("u", _) => Some(BindClass::UnorderedRegister),
             ("space", _) => None,
-            _ => {
-                self.types.diags.push(
-                    Diag::error(39007, span, text!("'{letters}' is not a class of registers"))
-                        .help("use b for constant buffers, t for textures and other inputs, u for writable resources, or s for samplers"),
-                );
-                return None;
-            }
+            _ => return None,
         };
-        if digits.is_empty() {
-            self.types.diags.push(
-                Diag::error(39008, span, text!("'{letters}' needs a number after it"))
-                    .help(text!("write for example '{letters}0'")),
-            );
-        }
-        let mut index = number(digits);
-        let mut set = 0;
-        let written = self.names.get(space);
-        if !written.is_empty() {
-            let (word, digits) = split(written);
-            let problem = if class.is_none() {
-                Some((
-                    39014,
-                    text!("'{written}' cannot follow a register space"),
-                    "remove it",
-                ))
-            } else if word != "space" {
-                Some((
-                    39009,
-                    text!("expected 'space', found '{word}'"),
-                    "write the register space as 'space' and its number",
-                ))
-            } else if digits.is_empty() {
-                Some((
-                    39010,
-                    text!("'space' needs a number after it"),
-                    "write for example 'space0'",
-                ))
-            } else {
-                match number(digits) {
-                    Some(n) => set = n,
-                    None => index = None,
-                }
-                None
-            };
-            if let Some((code, message, help)) = problem {
-                self.types
-                    .diags
-                    .push(Diag::error(code, span, message).help(help));
-            }
-        }
-        let Some(index) = index else {
-            self.types.diags.push(
-                Diag::new(
-                    Severity::Error,
-                    Code::UNSUPPORTED,
-                    span,
-                    "the number of the register is above 4294967295",
-                )
-                .help("use a smaller number"),
-            );
-            return None;
+        let index = digits.parse().ok()?;
+        let set = match split(self.names.get(space)) {
+            ("", "") => 0,
+            ("space", digits) if class.is_some() => digits.parse().ok()?,
+            _ => return None,
         };
         Some(Register {
             letter: letters.chars().next().unwrap_or(' '),
@@ -613,6 +569,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
         };
         if let Some(other) = other
             && !(self.is_counter(global) && self.is_counter(other))
+            && !(self.is_shared(global) && self.is_shared(other))
         {
             let (a, b) = (self.name(global), self.name(other));
             self.types.diags.push(
@@ -654,7 +611,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
             let At::Register { word, space } = place.at else {
                 continue;
             };
-            let Some(r) = self.register(word, space, place.span) else {
+            let Some(r) = self.register(word, space) else {
                 continue;
             };
             let mut class = r.class.map_or(Class::Set, Class::Bind);
@@ -779,12 +736,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
         if !has_shifts {
             warned |= self.warn_register(global, word, span, is_combined, quiet);
         }
-        // Metal has reported mistakes in the register already.
-        let before = self.types.diags.len();
-        let r = self.register(word, space, span);
-        if is_metal && self.types.diags.len() > before {
-            return;
-        }
+        let r = self.register(word, space);
         let Some(Register {
             class: Some(class),
             index,
@@ -880,6 +832,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
         } else {
             text!(", or shift the registers with -fvk-{letter}-shift")
         };
+        let d = d.token(self.word_of_place(global, span));
         self.types
             .diags
             .push(d.help(text!("add '[[vk::binding(binding, set)]]'{shift}")));
@@ -896,12 +849,14 @@ impl<'a, P: Expanded> Binder<'a, P> {
     ) -> Bound {
         if index != 0 {
             let name = self.name(global);
+            let word = self.word_of_place(global, span);
             self.types.diags.push(
                 Diag::error(
                     39015,
                     span,
                     text!("'{name}' takes a whole descriptor set, so it cannot start at binding {index}"),
                 )
+                .token(word)
                 .help(text!("write '[[vk::binding(0, {set})]]'")),
             );
         }
@@ -1190,8 +1145,22 @@ impl<'a, P: Expanded> Binder<'a, P> {
             let Class::Bind(class) = b.class else {
                 continue;
             };
-            if let Some(by) = self.types.options.shift(class, b.set) {
-                b.index += Size::from(by);
+            let Some(by) = self.types.options.shift(class, b.set) else {
+                continue;
+            };
+            match b.index.moved(by) {
+                Some(index) => b.index = index,
+                None if b.count.is_zero() => {}
+                None => {
+                    let (name, from) = (self.name(p.global), b.index);
+                    let what = text!(
+                        "'{name}' has the register {from}, which a shift by {by} moves below 0"
+                    );
+                    let d = Diag::new(Severity::Error, BELOW_ZERO, self.span(p.global), what);
+                    self.types.diags.push(d.help(
+                        "give it a larger register, or choose a shift that is not smaller than the first register",
+                    ));
+                }
             }
         }
         for b in &p.bound {

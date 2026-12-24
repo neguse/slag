@@ -1,8 +1,9 @@
 //! Messages for declarations that can only be understood when they are understood already.
 
+use crate::conform::MAX_BASES;
 use crate::world::*;
-use slag_base::{Diag, List, Text, text};
-use slag_ir::{ListId, Sym, Term};
+use slag_base::{Diag, List, Map, Span, Text, list, text};
+use slag_ir::{ListId, Sym, Term, TermId};
 
 /// How many steps of a circle are shown. More would hide the message behind them.
 const MOST_STEPS: usize = 4;
@@ -59,7 +60,65 @@ impl World {
         d.help.extend(help);
         self.report_once(self.with_circle(d, &circle, "needs"));
     }
-    /// Reports structs that inherit from each other in a circle.
+    /// Looks for ways from structs and interfaces over their bases back to themselves.
+    ///
+    /// What one call has looked at stays known, because long chains of bases would take the square of their length otherwise.
+    pub(crate) fn check_circle_of_bases(&mut self, s: Sym) -> Res<()> {
+        if !self.followed.insert(s) {
+            return Ok(());
+        }
+        // Where each declaration is on the way. Those that are left stay in here, but something else is at their place then.
+        let mut places: Map<Sym, usize> = Map::new();
+        places.insert(s, 0);
+        let mut way = list![(s, self.bases_of(s)?)];
+        while let Some((_, open)) = way.last_mut() {
+            let next = open.pop();
+            let place = next.and_then(|b| places.get(&b).copied());
+            let start = place.filter(|&i| way.get(i).map(|w| w.0) == next);
+            match next {
+                None => {
+                    way.pop();
+                }
+                Some(_) if let Some(start) = start => {
+                    let mut circle: List<Sym> = way[start..].iter().map(|w| w.0).collect();
+                    // The one that is written first starts the message, wherever the search came from.
+                    let first = (0..circle.len()).min_by_key(|&i| self.syms[circle[i]].span.start);
+                    circle.rotate_left(first.unwrap_or(0));
+                    self.cycle_in_bases(&circle);
+                }
+                Some(b) if self.followed.insert(b) => {
+                    places.insert(b, way.len());
+                    let next = self.bases_of(b)?;
+                    way.push((b, next));
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+    /// The declarations of what a type inherits from, the first one at the end.
+    fn bases_of(&mut self, s: Sym) -> Res<List<Sym>> {
+        let mut out = List::new();
+        let mut bases = List::from(self.children_of(s));
+        bases.retain(|&b| self.kind(b) == Kind::Base);
+        for (i, &b) in bases.iter().enumerate() {
+            let t = self.type_of(b)?;
+            out.extend(self.head(t).map(|(base, _)| base));
+            if i == 0 && bases.len() > 1 && self.kind(s) != Kind::Interface {
+                // A base can ask for something that follows from those in front of it, which only this question allows.
+                // The first one has none in front of it.
+                let (cx, this) = (self.generics(s)?, self.self_ref(s)?);
+                self.facets(cx, this)?;
+            }
+        }
+        out.reverse();
+        Ok(out)
+    }
+    /// Whether a struct inherits from itself, so that everything that follows from it is known to be wrong.
+    pub(crate) fn is_in_circle(&self, s: Sym) -> bool {
+        self.circles.contains(&s)
+    }
+    /// Reports structs and interfaces that inherit from each other in a circle.
     pub(crate) fn cycle_in_bases(&mut self, circle: &[Sym]) {
         if !self.is_new_circle(circle) {
             return;
@@ -67,6 +126,19 @@ impl World {
         let (name, span) = (self.name_in_cycle(circle[0]), self.syms[circle[0]].span);
         let d = Diag::error(39999, span, text!("{name} inherits from itself"));
         self.report_once(self.with_circle(d, circle, "inherits from"));
+    }
+    /// Reports that a struct inherits from more structs than anybody follows. One message about that is enough, however long the chain is.
+    pub(crate) fn report_too_many_bases(&mut self, base: Span) {
+        if !self.has_too_many_bases {
+            self.has_too_many_bases = true;
+            let what = "too many structs inherit from each other";
+            let help = text!("they may do so {MAX_BASES} levels deep");
+            self.report_once(Diag::error(39997, base, what).help(help));
+        }
+    }
+    /// Whether a struct has bases that were not looked at, so that nobody knows what is missing in it.
+    pub(crate) fn has_unknown_bases(&mut self, cx: GenericsId, ty: TermId) -> Res<bool> {
+        Ok(self.has_too_many_bases && self.facets(cx, ty)?.len() > MAX_BASES as usize)
     }
     /// Notes that these declarations need each other. One message about them is enough.
     fn is_new_circle(&mut self, circle: &[Sym]) -> bool {

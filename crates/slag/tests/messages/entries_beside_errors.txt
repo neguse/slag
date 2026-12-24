@@ -1,0 +1,61 @@
+error[E41001]: a value of 'Rec' would contain another one of the same type, and so on without an end
+ --> entries_beside_errors.slang:2:8
+  |
+2 | struct Rec { Rec inner; }
+  |        ^^^
+  |                  ----- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
+error[E30015]: the name 'Unknown' is not declared
+ --> entries_beside_errors.slang:3:16
+  |
+3 | struct Input { Unknown a : COLOR; float4 place : SV_Position; }
+  |                ^^^^^^^
+  |
+
+error[E30702]: a shader of the 'vertex' stage cannot read 'SV_Position'
+ --> entries_beside_errors.slang:3:42
+  |
+3 | struct Input { Unknown a : COLOR; float4 place : SV_Position; }
+  |                                          ^^^^^
+  |
+help: a value that only the program uses needs a name without 'SV_'
+
+error[E30015]: the name 'missing' is not declared
+ --> entries_beside_errors.slang:4:23
+  |
+4 | int helper() { return missing; }
+  |                       ^^^^^^^
+  |
+
+error[E38050]: the result of the type 'Atomic<int>' cannot be in the 'vertex' stage, because it is a place in memory that several threads change
+ --> entries_beside_errors.slang:7:13
+  |
+7 | Atomic<int> a() : COUNT { return {}; }
+  |             ^
+  |
+help: pass the number that it holds
+
+error[E38024]: 'SV_DispatchThreadID' has the type 'uint', 'uint2' or 'uint3', and not 'float3'
+  --> entries_beside_errors.slang:10:15
+   |
+10 | void b(float3 id : SV_DispatchThreadID) { }
+   |               ^^
+   |
+help: write 'uint3' and convert the value
+
+error[E30015]: the name 'Unknown' is not declared
+  --> entries_beside_errors.slang:13:23
+   |
+13 | float4 c(Input input, Unknown x : SV_VertexID) : SV_Position { return 0; }
+   |                       ^^^^^^^
+   |
+
+error[E30015]: the name 'MISSING' is not declared
+  --> entries_beside_errors.slang:15:36
+   |
+15 | [shader("compute")] [numthreads(1, MISSING, 1)]
+   |                                    ^^^^^^^
+   |
+

@@ -52,6 +52,9 @@ impl Parser<'_, '_> {
             } else if self.enter(Nesting::Declaration) {
                 let mods = self.mods.len();
                 self.modifiers(Owner::Other);
+                if self.word() == Key::Case && self.next_kind(1) == Kind::Ident {
+                    self.lost_case();
+                }
                 self.declaration_with(start.at, mods, None);
                 self.leave(Nesting::Declaration);
             }
@@ -66,6 +69,15 @@ impl Parser<'_, '_> {
                 });
             }
         }
+    }
+
+    /// Reports `case A = 1;` where neither an `enum` nor a `switch` is around it.
+    fn lost_case(&mut self) {
+        self.fail(|p| {
+            Diag::error(30015, p.span(), "nothing here can have a `case`").help(
+                "cases belong to a `switch` in a function, and those of an `enum` have no word before them: `enum E { A = 1 }`",
+            )
+        });
     }
 
     /// Reads a declaration after its modifiers, which are `mods[mods..]`. `start` is the first token of them.
@@ -238,6 +250,8 @@ impl Parser<'_, '_> {
                 let id = self.begin(head, DeclKind::Other, Name::NONE, word);
                 let (from, at) = (self.args.len(), self.place.at);
                 let left = self.ty();
+                // It has no name, so messages lead to the sign in its middle.
+                self.ast.decls[id].name_span = self.span();
                 let kind = if self.eat(Kind::EqEq) {
                     WhereKind::Equal
                 } else {
@@ -342,6 +356,7 @@ impl Parser<'_, '_> {
                 let name = self.cx.names.add(SUBSCRIPT);
                 let id = self.begin(head, DeclKind::Subscript, name, word);
                 self.generics(head, id);
+                let open = self.span();
                 self.parameters_of(id, false);
                 if self.eat(Kind::Arrow) {
                     self.ast.decls[id].ty = Some(self.ty());
@@ -352,6 +367,7 @@ impl Parser<'_, '_> {
                             p.after_previous(),
                             "`__subscript` needs a result type",
                         )
+                        .label(open, "it stands behind these parameters")
                         .help("write it after the parameters: `-> float`")
                     });
                     self.ast.decls[id].ty = Some(self.error_expr());

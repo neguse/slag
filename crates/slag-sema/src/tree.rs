@@ -254,11 +254,6 @@ pub enum Step {
         cases: Range<CaseId>,
         hint: u16,
     },
-    /// A statement that `break` with its label can leave.
-    Labeled {
-        id: JumpId,
-        body: StepId,
-    },
     Break(JumpId),
     Continue(JumpId),
     Return(Option<NodeId>),

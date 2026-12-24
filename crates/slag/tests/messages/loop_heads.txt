@@ -1,0 +1,48 @@
+error[E20001]: one of the two `;` between the parts of a `for` is missing
+ --> loop_heads.slang:5:27
+  |
+5 |     for (i = 0, i < 3; i++) { }
+  |                           ^
+  |
+help: write `for (start; condition; step) { ... }`, where each part can be left empty
+
+error[E20001]: one of the two `;` between the parts of a `for` is missing
+ --> loop_heads.slang:6:26
+  |
+6 |     for (int j = 0; j < 3) { }
+  |                          ^
+  |
+help: write `for (start; condition; step) { ... }`, where each part can be left empty
+
+error[E20001]: a `for` starts with a declaration or an expression
+ --> loop_heads.slang:7:10
+  |
+7 |     for ({ int k = 1; }; ; ) { break; }
+  |          ^^^^^^^^^^^^^^
+  |
+help: declare variables of other types before the loop
+
+error[E20001]: a `for` has only two `;` between its parts
+ --> loop_heads.slang:8:31
+  |
+8 |     for (int l = 0; l < 3; l++; l++) { }
+  |                               ^
+  |
+help: write `for (start; condition; step) { ... }`, where each part can be left empty
+
+error[E20002]: expected an expression, found `)`
+ --> loop_heads.slang:9:12
+  |
+9 |     while () { }
+  |            ^
+  |
+
+error[E20001]: missing `;`
+  --> loop_heads.slang:10:30
+   |
+10 |     do { i++; } while (i < 3)
+   |                              ^ add `;` here
+11 |     i = 1;
+   |     - this follows instead
+   |
+

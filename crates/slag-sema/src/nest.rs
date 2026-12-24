@@ -58,6 +58,9 @@ impl World {
         }
         if let Some((path, found)) = self.walk_parts(t, false)?
             && path.iter().all(|l| self.declares_plainly(l.ty))
+            && !path
+                .iter()
+                .any(|l| self.head(l.ty).is_some_and(|h| self.is_in_circle(h.0)))
         {
             self.report_endless(&path, found)?;
         }
@@ -237,9 +240,14 @@ impl World {
                 return Ok(());
             }
         }
+        if self.kind(field) == Kind::Base && matches!(found, Endless::Down(_)) {
+            self.report_too_many_bases(self.syms[field].span);
+            return Ok(());
+        }
         let place = &self.syms[field];
         let owner = &self.syms[place.parent];
         let (name, inside) = (self.name(place.name), self.name(owner.name));
+        let at = self.sources.first_word(self.type_place(field));
         let is_owner = |l: &&Level| matches!(self.terms.get(l.ty), Term::Ref { sym, .. } if sym == place.parent);
         let d = match found {
             Endless::Down(_) if path.iter().filter(is_owner).count() < 2 => {
@@ -258,7 +266,7 @@ impl World {
             .label(place.span, "this leads back to the type that contains it"),
         };
         let d = match found {
-            Endless::Down(_) => d.help(text!(
+            Endless::Down(_) => d.label(at, "this is the type").help(text!(
                 "types may lie in each other {MAX_NESTED} levels deep"
             )),
             _ => d.help(

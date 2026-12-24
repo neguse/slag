@@ -1,0 +1,56 @@
+error[E38050]: the result of the type 'Atomic<int>' cannot be in the 'vertex' stage, because it is a place in memory that several threads change
+ --> values_between_stages.slang:8:13
+  |
+8 | Atomic<int> a() : COUNT { return {}; }
+  |             ^
+  |
+help: pass the number that it holds
+
+error[E38050]: the result with a value of the type 'Atomic<int>' cannot be in the 'vertex' stage, because it is a place in memory that several threads change
+  --> values_between_stages.slang:11:6
+   |
+11 | Wide b() { return {}; }
+   |      ^
+   |
+help: pass the number that it holds
+
+error[E38050]: the parameter 'rate' with a value of the type 'DifferentialPair<float>' cannot be in the 'fragment' stage, because it is a value together with its derivative
+  --> values_between_stages.slang:14:15
+   |
+14 | float4 c(Rate rate) : SV_Target { return 0; }
+   |               ^^^^
+   |
+help: pass the value '.p' and the derivative '.d' on their own
+
+error[E38050]: the parameter 'v' of the type 'CoopVec<float, 4>' cannot be in the 'fragment' stage, because it exists only while a shader runs
+  --> values_between_stages.slang:17:28
+   |
+17 | float4 d(CoopVec<float, 4> v : COLOR, matrix<float, 5, 2> grid : GRID) : SV_Target { return 0; }
+   |                            ^
+   |
+help: pass a vector or an array
+
+error[E38050]: the parameter 'grid' of the type 'float5x2' cannot be in the 'fragment' stage, because it has more than 4 rows or columns, or none
+  --> values_between_stages.slang:17:59
+   |
+17 | float4 d(CoopVec<float, 4> v : COLOR, matrix<float, 5, 2> grid : GRID) : SV_Target { return 0; }
+   |                                                           ^^^^
+   |
+help: pass an array of vectors
+
+error[E38050]: the parameter 'points' of the type 'TriangleStream<Point>' cannot be in the 'vertex' stage
+  --> values_between_stages.slang:20:36
+   |
+20 | void e(inout TriangleStream<Point> points) { }
+   |                                    ^^^^^^
+   |
+help: only the 'geometry' stage makes a stream of vertices
+
+error[E38050]: the parameter 'corners' of the type 'OutputIndices<float3, 1>' cannot be in the 'mesh' stage, because its elements are not the numbers of vertices
+  --> values_between_stages.slang:29:57
+   |
+29 | void h(out vertices Point points[3], out indices float3 corners[1]) { SetMeshOutputCounts(3, 1); }
+   |                                                         ^^^^^^^
+   |
+help: use 'uint' for points, 'uint2' for lines or 'uint3' for triangles
+

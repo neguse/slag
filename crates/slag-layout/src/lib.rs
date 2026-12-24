@@ -190,7 +190,7 @@ pub struct Shift {
     pub class: BindClass,
     /// The descriptor set for which it holds. `None` for all without a shift of their own.
     pub set: Option<u32>,
-    pub by: u32,
+    pub by: i32,
 }
 
 /// What the host decides about layouts.
@@ -226,7 +226,7 @@ impl Options {
     fn has_shift(&self, class: BindClass) -> bool {
         self.has_descriptors() && self.shifts.iter().any(|s| s.class == class)
     }
-    fn shift(&self, class: BindClass, set: u32) -> Option<u32> {
+    fn shift(&self, class: BindClass, set: u32) -> Option<i32> {
         let find = |set| {
             // The last word of the host counts.
             let mut all = self.shifts.iter().rev();

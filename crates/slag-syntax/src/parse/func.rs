@@ -59,7 +59,11 @@ impl Parser<'_, '_> {
         if !modern && is_void && self.next_kind(1) == Kind::RParen {
             self.advance();
         }
-        while !matches!(self.kind, Kind::RParen | Kind::End) {
+        // A body or a `;` says that the list has ended before its first parameter.
+        while !matches!(
+            self.kind,
+            Kind::RParen | Kind::LBrace | Kind::Semi | Kind::End
+        ) {
             let start = self.place;
             let param = self.parameter(modern);
             self.members.push(param);
@@ -170,8 +174,11 @@ impl Parser<'_, '_> {
     }
 
     pub(super) fn check_no_operator(&mut self, name: Declarator) {
-        if name.is_operator && self.stopped.is_none() {
+        if let Some(sign) = name.sign
+            && self.stopped.is_none()
+        {
             let d = Diag::error(20020, name.span, "only a function can be an operator")
+                .token(sign)
                 .help("write its parameters in parentheses after the sign");
             self.push(d);
         }
@@ -199,8 +206,8 @@ impl Parser<'_, '_> {
         } else if self.starts_line() && self.stopped.is_none() {
             self.complain(|p| {
                 let place = p.after_previous();
-                Diag::error(20001, place, "the function has no body")
-                    .here("add `{ ... }`, or `;` if it is defined elsewhere")
+                let d = Diag::error(20001, place, "the function has no body");
+                p.with_next(d.here("add `{ ... }`, or `;` if it is defined elsewhere"))
             });
         } else {
             self.unexpected(20001, "`{` with the body of the function, or `;`");
@@ -301,8 +308,9 @@ impl Parser<'_, '_> {
         if self.cx.diags.iter().any(is_cut) {
             self.stop();
         } else {
-            self.fail(|_| {
-                Diag::error(20001, brace, "this `{` is never closed").help("add the missing `}`")
+            self.fail(|p| {
+                let d = Diag::error(20001, brace, "this `{` is never closed");
+                p.with_end(d).help("add the missing `}`")
             });
         }
         if let Some(at) = next
@@ -376,6 +384,9 @@ impl Parser<'_, '_> {
         }
         let mut wraps = List::new();
         let mut name = self.declarator(&mut wraps, false);
+        if self.kind == Kind::Less {
+            self.skip_annotations();
+        }
         if matches!(self.kind, Kind::LParen | Kind::Less) {
             let ty = self.wrap_type(ty, &mut wraps);
             if let Some(id) = inline {

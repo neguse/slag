@@ -406,7 +406,7 @@ impl Writer<'_> {
                 self.close();
             }
             Stmt::Break(label) => self.jump("break", label),
-            Stmt::Continue(label) => self.jump("continue", label),
+            Stmt::Continue => self.jump("continue", Name::NONE),
             Stmt::Return(value) => self.node("return", value),
             Stmt::Discard => self.node("discard", None),
             Stmt::Defer(s) => {

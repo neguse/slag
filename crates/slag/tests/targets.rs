@@ -2190,3 +2190,36 @@ void look(float x) { if (x > 2) return; float y = x * 2; }
     });
     assert_eq!(texts.map(|t| t.contains("OpFunctionCall")), [false, true]);
 }
+
+/// The host sets these like any other parameter, although the function only borrows them.
+#[test]
+fn parameters_that_an_entry_point_only_reads() {
+    let source = |word: &str| {
+        format!(
+            "struct D {{ int a; float4 b[2]; }}
+RWStructuredBuffer<float4> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)]
+void main(uniform {word} D d, uniform {word} int k, {word} Texture2D t, {word} ConstantBuffer<D> c, uint3 id : SV_DispatchThreadID)
+{{
+    o[0] = d.b[id.x] * k + t.Load(int3(0)) + c.b[1];
+}}"
+        )
+    };
+    let langs = LANGS.map(|(lang, _)| lang);
+    let request = request_for("m.slang", &[("main", Stage::Compute)], &langs);
+    let answers = ["", "__constref"].map(|word| {
+        let answer = session(&[("m.slang", source(word))]).compile(&request);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        answer
+    });
+    for (i, lang) in langs.iter().enumerate() {
+        let [copied, borrowed] = answers.each_ref().map(|a| {
+            let code = code_of(a, i);
+            let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+            let words = code.split(|c| !is_name(c)).map(String::from);
+            let places = words.filter(|w| w.starts_with("entryPointParams") || w == "Binding");
+            places.collect::<std::collections::BTreeSet<_>>()
+        });
+        assert_eq!(copied, borrowed, "{lang:?}");
+    }
+}

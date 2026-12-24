@@ -498,6 +498,10 @@ pub struct World {
     pub(crate) asked: List<Ask>,
     /// Declarations that need themselves. This has been reported, so nothing that follows from it is.
     pub(crate) circles: Set<Sym>,
+    /// Whether a struct with too many bases has been reported.
+    pub(crate) has_too_many_bases: bool,
+    /// Structs and interfaces from which all ways over their bases have been followed.
+    pub(crate) followed: Set<Sym>,
 
     /// Library types that are terms of their own.
     pub(crate) builtin: Map<Sym, TermId>,
@@ -775,6 +779,8 @@ impl World {
             waiting: None,
             asked: List::new(),
             circles: Set::new(),
+            has_too_many_bases: false,
+            followed: Set::new(),
             builtin: Map::new(),
             generics: Map::new(),
             inner: Map::new(),

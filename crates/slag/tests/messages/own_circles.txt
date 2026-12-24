@@ -72,18 +72,27 @@ warning[E30816]: structs that inherit from structs will go away
    |
 help: make a field of type 'Up' instead
 
-error[E39998]: the value of 'value' needs 'value' for other generic arguments
-  --> own_circles.slang:15:50
+error[E39999]: 'INear' inherits from itself
+  --> own_circles.slang:14:11
    |
-15 | struct Factorial<let N : int> { static const int value = N <= 1 ? 1 : N * Factorial<N - 1>::value; }
+14 | interface INear : IFar { int near(); }
+   |           ^^^^^ 'INear' inherits from 'IFar'
+15 | interface IFar : INear { int far(); }
+   |           ---- 'IFar' inherits from 'INear'
+   |
+
+error[E39998]: the value of 'value' needs 'value' for other generic arguments
+  --> own_circles.slang:18:50
+   |
+18 | struct Factorial<let N : int> { static const int value = N <= 1 ? 1 : N * Factorial<N - 1>::value; }
    |                                                  ^^^^^
    |
 help: no constant can be calculated from itself; calculate the value in a loop of a function
 
 error[E40002]: this base asks for something of 'Early' that follows from the bases of 'Early'
-  --> own_circles.slang:20:16
+  --> own_circles.slang:23:16
    |
-20 | struct Early : IPair<Early>, ISum { int sum() { return 1; } }
+23 | struct Early : IPair<Early>, ISum { int sum() { return 1; } }
    |                ^^^^^^^^^^^^
    |
 help: name the bases that it asks for in front of it

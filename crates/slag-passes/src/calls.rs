@@ -9,6 +9,9 @@ pub const DEPTH: usize = 250;
 /// The instructions that a program may have after inlining. A chain of functions that call the next one twice doubles each time.
 const SIZE: usize = 1 << 22;
 
+/// How many calls of a circle are shown with the one that closes it.
+const MOST_CALLS: usize = 8;
+
 /// The functions that entry points reach, each after all that it calls. Reports a function that reaches itself.
 ///
 /// A module without entry points is a part of a program, and all its functions count.
@@ -59,16 +62,22 @@ pub fn callees_first<P: Expanded>(
                 }
                 State::Open => {
                     let name = names.get(m.funcs[g].name);
-                    diags.push(
-                        Diag::error(
-                            55201,
-                            Span::at(i.loc, 1),
-                            text!("`{name}` calls itself, which shaders cannot do"),
-                        )
-                        .here("this call leads back to the function that contains it")
-                        .label(m.funcs[g].span, text!("`{name}` is declared here"))
-                        .help("replace the recursion by a loop, with an array as the stack if it needs one"),
-                    );
+                    let mut d = Diag::error(
+                        55201,
+                        Span::at(i.loc, 1),
+                        text!("`{name}` calls itself, which shaders cannot do"),
+                    )
+                    .here("this call leads back to the function that contains it")
+                    .label(m.funcs[g].span, text!("`{name}` is declared here"));
+                    let from = open.iter().position(|(f, ..)| *f == g).unwrap_or(0);
+                    let on_the_way = &open[from..open.len() - 1];
+                    for (f, order, at) in on_the_way.iter().take(MOST_CALLS) {
+                        let call = &m.funcs[*f].body.insts[order[*at - 1]];
+                        d = d.label(Span::at(call.loc, 1), "and this call is on the way");
+                    }
+                    diags.push(d.help(
+                        "replace the recursion by a loop, with an array as the stack if it needs one",
+                    ));
                     return None;
                 }
                 State::Done => {}

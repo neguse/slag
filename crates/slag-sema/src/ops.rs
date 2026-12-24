@@ -4,7 +4,7 @@
 //! For everything else an operator is a function whose name is its characters.
 
 use crate::check::Fx;
-use crate::convert::{Shape, Site};
+use crate::convert::{EXPLICIT, Shape, Site};
 use crate::infer::number_cost;
 use crate::tree::*;
 use crate::world::*;
@@ -609,7 +609,14 @@ impl Fx<'_> {
             text!("the left side of '{what}' cannot be changed"),
         )
         .token(self.token_of(span));
-        if code == 30047 {
+        if code == 30047 && what.ends_with('=') {
+            // Like for `++`, the variable is an argument of the operator.
+            d = Diag::error(
+                code,
+                node.span,
+                text!("the left side of '{what}' cannot be changed"),
+            );
+        } else if code == 30047 {
             d = Diag::error(code, node.span, text!("'{what}' needs a variable"));
         }
         if let Some((name, at)) = self.read_only_part(n) {
@@ -659,6 +666,9 @@ impl Fx<'_> {
                 }
             }
             _ => {}
+        }
+        if d.notes.is_empty() && d.help.is_empty() {
+            d = self.explain_fixed(d, n);
         }
         self.report(d)
     }
@@ -741,7 +751,20 @@ impl Fx<'_> {
             }
         }
         if node.place != Place::Var {
-            self.not_a_place(l, span, 30011, &text);
+            self.not_a_place(l, span, 30047, &text);
+            return Ok(self.error_node(span));
+        }
+        if plain && f.bool && !matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor) {
+            let what = text!(
+                "'{text}' computes with numbers, but this is '{}'",
+                self.show(node.ty)
+            );
+            let d = match op {
+                BinaryOp::Add | BinaryOp::Sub => Diag::error(30019, node.span, what),
+                _ => Diag::error(39999, span, what).token(self.token_of(span)),
+            }
+            .help("'|=', '&=' and '^=' work with truth values");
+            self.report(d);
             return Ok(self.error_node(span));
         }
         self.check_shared_write(l, None);
@@ -763,6 +786,24 @@ impl Fx<'_> {
                 r
             };
             let v = self.binary(op, current, right, span)?;
+            if !self.is_error(v)
+                && self
+                    .cost_of(v, node.ty, Site::Implicit)?
+                    .is_none_or(|cost| cost >= EXPLICIT)
+            {
+                let (is, holds) = (self.show(self.ty(v)), self.show(node.ty));
+                let d = Diag::error(
+                    30047,
+                    node.span,
+                    text!(
+                        "the result of '{}' is '{is}', which does not fit into this '{holds}'",
+                        op.text()
+                    ),
+                );
+                let d = self.say_how_to_fit(v, node.ty, d)?;
+                self.report(d);
+                return Ok(self.error_node(span));
+            }
             self.convert(v, node.ty, Site::Implicit)?
         };
         if self.is_error(value) {
@@ -811,7 +852,7 @@ impl Fx<'_> {
             }
         }
         let Some(mut ty) = ty else {
-            let (s, t) = (self.show(a), self.show(b));
+            let (s, t) = self.show_two(a, b);
             self.error(
                 39999,
                 span,

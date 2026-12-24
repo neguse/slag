@@ -137,7 +137,7 @@ impl Search<'_> {
                     self.start(body);
                     self.start(handler);
                 }
-                Stmt::Break(_) | Stmt::Continue(_) | Stmt::Return(_) | Stmt::Throw(_) => {
+                Stmt::Break(_) | Stmt::Continue | Stmt::Return(_) | Stmt::Throw(_) => {
                     after = Before::Leaves(self.ast.stmt_spans[s]);
                 }
                 Stmt::Expr(_)

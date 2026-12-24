@@ -571,7 +571,9 @@ impl Preprocessor<'_, '_> {
             return Ok(());
         };
         let Some(source) = self.files.include(&path, quoted, from, self.cx)? else {
+            let first = tokens.first().map_or(span, Token::span);
             let d = Diag::error(15300, span, text!("cannot find the file `{path}`"))
+                .token(first)
                 .help("check the path, and that its folder is one of those that are searched");
             self.report(d);
             return Ok(());

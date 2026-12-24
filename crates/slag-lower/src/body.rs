@@ -2143,21 +2143,6 @@ impl Lower<'_> {
                 }
                 self.b.end_unless_left(i);
             }
-            Step::Labeled { id, body } => {
-                let i = self.b.begin(Op::Block, 0, &[], 1, &[]);
-                self.jumps.insert(
-                    id,
-                    Target {
-                        inst: i,
-                        defers: self.defers.len(),
-                    },
-                );
-                self.open(i, 0);
-                self.step(body)?;
-                self.break_out(i);
-                self.close();
-                self.b.end_unless_left(i);
-            }
             Step::Break(id) => {
                 if let Some(&t) = self.jumps.get(&id) {
                     self.run_defers(t.defers)?;

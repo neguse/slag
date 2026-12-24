@@ -218,7 +218,7 @@ fn check(m: &Module<Mono>, e: &EntryPoint, names: &Names, diags: &mut Diags) {
 }
 
 /// The variables outside of functions that a function uses by itself or through others, each with the first place.
-fn used(m: &Module<Mono>, entry: FuncId) -> List<(GlobalId, Loc)> {
+pub(crate) fn used(m: &Module<Mono>, entry: FuncId) -> List<(GlobalId, Loc)> {
     let (mut funcs, mut globals) = (Set::new(), Set::new());
     let mut out = List::new();
     let mut open = List::from([entry]);

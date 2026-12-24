@@ -336,13 +336,13 @@ records! {
         has_number: slag_bool,
         number: u32,
     }
-    /// Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU.
+    /// Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. A negative one makes them smaller.
     slag_shift {
         /// One of the four kinds of registers.
         space: slag_space,
         /// The descriptor set, or `SLAG_ALL_SETS`.
         set: u32,
-        by: u32,
+        by: i32,
     }
     slag_target_desc {
         size: usize,

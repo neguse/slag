@@ -351,9 +351,12 @@ impl Sources {
         let len = (1..).take_while(|&n| is_word(n)).last();
         Span::at(at, len.unwrap_or(1))
     }
-    /// The first word of a span, or its first character when no word starts there.
+    /// The first word of a span, or its first character when no word starts there. An operator that fills the span stays whole.
     pub fn first_word(&self, span: Span) -> Span {
         let text = self.text(span);
+        if text.chars().all(|c| "+-*/%&|^<>=!".contains(c)) {
+            return span;
+        }
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let len = match text.find(|c| !is_word(c)) {
             Some(0) => text.chars().next().map_or(0, char::len_utf8),

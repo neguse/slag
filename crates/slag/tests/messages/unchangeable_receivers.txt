@@ -1,0 +1,52 @@
+error[E30047]: the left side of '+=' cannot be changed
+ --> unchangeable_receivers.slang:8:18
+  |
+8 |     void add() { count += 1; }
+  |                  ^^^^^
+  |
+note: this belongs to 'this', which the function cannot change
+help: mark the function with [mutating] if it should change its value
+
+error[E30011]: the left side of '=' cannot be changed
+ --> unchangeable_receivers.slang:9:23
+  |
+9 |     void set(int i) { this.list[i] = 0; }
+  |                       ^^^^^^^^^^^^
+  |
+note: this belongs to 'this', which the function cannot change
+help: mark the function with [mutating] if it should change its value
+
+error[E30011]: the left side of '=' cannot be changed
+  --> unchangeable_receivers.slang:10:22
+   |
+10 |     void replace() { this = {}; }
+   |                      ^^^^
+   |
+note: this belongs to 'this', which the function cannot change
+help: mark the function with [mutating] if it should change its value
+
+error[E30050]: 'reset' changes the value it is called on, but this value cannot be changed
+  --> unchangeable_receivers.slang:12:22
+   |
+12 |     void restart() { reset(); }
+   |                      ^^^^^
+   |
+note: candidate: func reset() -> void
+  --> unchangeable_receivers.slang:11:21
+   |
+11 |     [mutating] void reset() { count = 0; }
+   |                     -----
+   |
+
+error[E39999]: no '==' takes arguments of type (some IShape, some IShape)
+  --> unchangeable_receivers.slang:14:40
+   |
+14 | bool same(IShape a, IShape b) { return a == b; }
+   |                                        ^^^^^^
+   |
+note: candidate: func ==<T>(Optional<T>, none) -> bool: nothing says what 'T' is
+note: candidate: func ==<T>(none, Optional<T>) -> bool: nothing says what 'T' is
+note: candidate: func ==<T>(T, T) -> bool: 'T' can only be one type, but two values of the interface 'IShape' can have different types
+note: candidate: func ==<E>(E, E) -> bool: 'E' can only be one type, but two values of the interface 'IShape' can have different types
+note: candidate: func ==<T, A, S, L>(Ptr<T, A, S, L>, Ptr<T, A, S, L>) -> bool: nothing says what 'T' is
+

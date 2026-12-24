@@ -125,6 +125,29 @@ fn a_mistake_in_a_request_does_not_stay() {
     assert_eq!(codes(&s.compile(&wrong)), ["E38000"]);
 }
 
+#[test]
+fn an_entry_point_that_is_not_there_is_told_with_a_similar_name() {
+    let mut s = session(&[("m.slang", "void shadeAll() { }\nvoid other() { }")]);
+    let page = |s: &mut Session, name: &str| {
+        let mut request = request_to_run("m.slang");
+        request.entries[0].name = text(name);
+        pages(&s.compile(&request))
+    };
+    assert_eq!(
+        page(&mut s, "shadeall"),
+        "error[E38000]: there is no function 'shadeall' to start
+ --> m.slang:1:1
+  |
+1 | void shadeAll() { }
+  | ^^^^ the module begins here
+  |
+help: did you mean 'shadeAll'?
+
+"
+    );
+    assert!(!page(&mut s, "main").contains("did you mean"));
+}
+
 /// Sends a request again until it is finished. Gives the last answer, and how many calls it took.
 fn in_pieces(s: &mut Session, request: &slag::Request, work: u64) -> (slag::Answer, usize) {
     let mut request = request.clone();

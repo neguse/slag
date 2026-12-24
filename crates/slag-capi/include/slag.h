@@ -449,13 +449,13 @@ struct slag_conformance_desc {
 	uint32_t number;
 };
 
-/* Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. */
+/* Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. A negative one makes them smaller. */
 struct slag_shift {
 	/* One of the four kinds of registers. */
 	slag_space space;
 	/* The descriptor set, or 'SLAG_ALL_SETS'. */
 	uint32_t set;
-	uint32_t by;
+	int32_t by;
 };
 
 struct slag_target_desc {

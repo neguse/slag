@@ -1,0 +1,111 @@
+error[E30019]: a value is needed here, but 'float' is a type
+ --> types_as_values.slang:4:21
+  |
+4 | int size() { return float; }
+  |                     ^^^^^
+  |
+help: 'float(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'Point' is a type
+ --> types_as_values.slang:7:13
+  |
+7 |     int a = Point;
+  |             ^^^^^
+  |
+help: 'Point(...)' makes a value of this type
+
+error[E30106]: a value is needed here, but 'Point' is a type
+ --> types_as_values.slang:8:9
+  |
+8 |     a = Point + 1;
+  |         ^^^^^
+  |
+help: 'Point(...)' makes a value of this type
+
+error[E30106]: a value is needed here, but 'Point' is a type
+ --> types_as_values.slang:9:10
+  |
+9 |     a = -Point;
+  |          ^^^^^
+  |
+help: 'Point(...)' makes a value of this type
+
+error[E30106]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:10:10
+   |
+10 |     a += Point;
+   |          ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:11:11
+   |
+11 |     whole(Point);
+   |           ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30106]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:12:13
+   |
+12 |     let b = Point;
+   |             ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:13:9
+   |
+13 |     if (Point) { }
+   |         ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'int' is a type
+  --> types_as_values.slang:14:12
+   |
+14 |     while (int) { }
+   |            ^^^
+   |
+help: 'int(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:15:18
+   |
+15 |     int c[2] = { Point, 1 };
+   |                  ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:16:23
+   |
+16 |     float2 d = float2(Point, 1);
+   |                       ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30019]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:17:7
+   |
+17 |     c[Point] = 1;
+   |       ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+
+error[E30100]: 'x' belongs to a value, but there is no value here
+  --> types_as_values.slang:18:5
+   |
+18 |     Point.x = 1;
+   |     ^^^^^^^
+   |
+
+error[E30106]: a value is needed here, but 'Point' is a type
+  --> types_as_values.slang:19:13
+   |
+19 |     switch (Point) { case 1: break; }
+   |             ^^^^^
+   |
+help: 'Point(...)' makes a value of this type
+

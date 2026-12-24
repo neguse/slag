@@ -511,6 +511,7 @@ impl Preprocessor<'_, '_> {
                 self.cx.names.get(name.text)
             ),
         )
+        .token(args.open)
         .note(m.name, "the macro is defined here");
         self.cx.diags.push(d);
         false

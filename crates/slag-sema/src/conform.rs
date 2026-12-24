@@ -5,14 +5,14 @@
 
 use crate::infer::Infer;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Shared, text};
+use slag_base::{List, Name, Shared};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 
 /// How many extensions may justify each other before a type counts as wrong.
 const MAX_NESTED: usize = 64;
 
 /// How many structs may inherit from each other, as many as types may lie in each other.
-const MAX_BASES: u32 = 128;
+pub(crate) const MAX_BASES: u32 = 128;
 
 impl World {
     /// Whether a function was made to compute a default argument.
@@ -1169,11 +1169,7 @@ impl World {
                         continue;
                     }
                     if up == MAX_BASES {
-                        let span = self.syms[b].span;
-                        let d =
-                            Diag::error(39997, span, "too many structs inherit from each other")
-                                .help(text!("they may do so {MAX_BASES} levels deep"));
-                        self.diags.push(d);
+                        self.report_too_many_bases(self.syms[b].span);
                         continue;
                     }
                     self.add_type(cx, at, s, a, base, up + 1)?;

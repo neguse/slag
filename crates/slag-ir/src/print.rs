@@ -467,6 +467,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 At::Byte(n) => item(format_args!("byte({n})")),
                 At::PushConstant => item(format_args!("push")),
                 At::ShaderRecord => item(format_args!("record")),
+                At::Shared => item(format_args!("overlap")),
             }
         }
         for a in &n.attrs {

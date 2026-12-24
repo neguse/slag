@@ -42,7 +42,10 @@ impl Parser<'_, '_> {
             let in_context = container == DeclKind::Scope
                 && matches!(d.kind, DeclKind::Interface | DeclKind::AssocType);
             let code = if in_context { 31400 } else { 30102 };
-            self.push(Diag::error(code, d.name_span, message).help(help));
+            let whole = self.ast.wheres.slice(d.wheres).first();
+            let whole = whole.filter(|_| d.kind == DeclKind::Other);
+            let at = whole.map_or(d.name_span, |w| w.span);
+            self.push(Diag::error(code, at, message).token(d.name_span).help(help));
         }
     }
 }

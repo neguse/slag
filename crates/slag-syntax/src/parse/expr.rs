@@ -365,9 +365,8 @@ impl Parser<'_, '_> {
         }
         self.complain(|p| {
             let place = p.after_previous();
-            Diag::error(20001, place, "missing `,`")
-                .here("add `,` here")
-                .fix(place, ",")
+            let d = Diag::error(20001, place, "missing `,`").here("add `,` here");
+            p.with_next(d.fix(place, ","))
         });
         true
     }
@@ -477,9 +476,8 @@ impl Parser<'_, '_> {
                     Kind::Ident | Kind::LParen | Kind::LBrace | Kind::Semi
                 );
                 let d = if ends || p.starts_line() {
-                    Diag::error(20009, place, "missing `>`")
-                        .here("add `>` here")
-                        .fix(place, ">")
+                    let d = Diag::error(20009, place, "missing `>`").here("add `>` here");
+                    p.with_next(d.fix(place, ">"))
                 } else {
                     Diag::error(
                         20009,
@@ -579,6 +577,7 @@ impl Parser<'_, '_> {
         let start = self.place.at;
         let e = match self.keyword() {
             Key::Unsigned | Key::Signed if self.options.hlsl => return self.simple_type(false),
+            _ if self.is_type_of_c() => return self.simple_type(false),
             Key::Term(term) => {
                 self.advance();
                 match term {
@@ -776,6 +775,7 @@ impl Parser<'_, '_> {
                 self.fail(|p| {
                     let span = p.tokens[start].span().to(p.span());
                     Diag::error(20005, span, "`()` is not a value")
+                        .token(p.tokens[start].span())
                         .help("from language version 2026 on it is the empty tuple")
                 });
                 return self.error_expr();

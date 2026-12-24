@@ -203,7 +203,9 @@ impl Parser<'_, '_> {
                 if optional {
                     self.complain(|p| {
                         let message = "`optional` has no meaning for `__hasDiffTypeInfo`";
-                        Diag::error(30315, p.previous(), message).fix(p.previous(), "")
+                        Diag::error(30315, p.previous(), message)
+                            .label(p.span(), "every type can be asked for this")
+                            .fix(p.previous(), "")
                     });
                 }
                 (WhereKind::HasDiffInfo, self.where_argument(|p| p.ty()))
@@ -213,7 +215,9 @@ impl Parser<'_, '_> {
                 if self.kind != Kind::EqEq {
                     self.complain(|p| {
                         let message = "the size of a pack can only be compared with `==` here";
-                        Diag::error(30436, p.span(), message)
+                        Diag::error(30436, p.span(), message).help(
+                            "write `where countof(T) == countof(U)`, or `where countof(T) == 2`",
+                        )
                     });
                 }
                 self.advance();
@@ -227,6 +231,7 @@ impl Parser<'_, '_> {
                 self.complain(|p| {
                     let message = "`countof(...)` has to stand on the left side here";
                     Diag::error(30437, p.span(), message)
+                        .help("write `where countof(T) == 2`, with the pack in front")
                 });
                 self.shift_expression();
                 (WhereKind::SameCount, left)

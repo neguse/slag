@@ -539,7 +539,7 @@ impl Front {
         self.messages.append(&mut found);
         r?;
         if self.shown(job).has_errors() {
-            return Ok(());
+            return self.check_entries_anyway(job);
         }
         if job.entries.is_none() {
             let conformances = self.conformances(&job.request);
@@ -660,6 +660,18 @@ impl Front {
             self.checked += 1;
         }
         self.world.checking = None;
+        Ok(())
+    }
+    /// Checks the entry points of a program that has other mistakes. What is wrong with them does not come from these, so both are shown at once.
+    fn check_entries_anyway(&mut self, job: &mut Job) -> Result<(), Stop> {
+        // Without the names of an imported module, or behind a mistake in the syntax, nothing is known about them.
+        let broken = self.loaded.order.get(self.checked);
+        let is_known = broken.is_some_and(|m| self.main.contains(m)) && !self.loaded.failed;
+        if is_known && job.entries.is_none() {
+            let entries = self.entries(&job.request, &mut List::new());
+            job.messages.append(&mut self.new_messages());
+            job.entries = Some(entries?);
+        }
         Ok(())
     }
     /// Says at each import that leads to a broken module why the file with the import has not been checked.

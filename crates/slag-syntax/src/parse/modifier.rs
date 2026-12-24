@@ -319,6 +319,31 @@ impl Parser<'_, '_> {
         }
     }
 
+    /// Reports `<string name = "a"; int order = 3;>` after the name of a variable, which looks like generic parameters.
+    pub(super) fn skip_annotations(&mut self) {
+        let mut semi = None;
+        for n in 1.. {
+            match self.next_kind(n) {
+                Kind::Semi => semi = semi.or(Some(n)),
+                Kind::Greater if semi.is_some() => break,
+                Kind::Ident | Kind::Assign | Kind::Str | Kind::Int | Kind::Float | Kind::Minus => {}
+                _ => return,
+            }
+        }
+        let start = self.place.at;
+        let semi = semi.and_then(|n| self.next(n)).map(|t| t.span());
+        while !self.eat(Kind::Greater) {
+            self.advance();
+        }
+        self.complain(|p| {
+            let span = p.span_from(start);
+            Diag::error(20001, span, "no target reads annotations like these")
+                .token(semi.unwrap_or(span))
+                .help("remove them")
+                .fix(span, "")
+        });
+    }
+
     fn semantic(&mut self) {
         let (start, name, args) = (self.place.at, self.name(), self.args.len());
         let call = self.next_kind(1) == Kind::LParen;

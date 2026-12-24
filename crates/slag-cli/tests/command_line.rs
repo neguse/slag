@@ -448,6 +448,34 @@ fn attributes_are_known_by_all_their_names() {
 
 /// Build scripts pass options on to the tools that `slangc` calls. slag calls none of them.
 #[test]
+fn a_shift_can_move_registers_down_but_not_below_zero() {
+    let shader = "cbuffer View : register(b2) { float4x4 view; }
+cbuffer Scene : register(b1) { float4 tint; }
+[shader(\"fragment\")] float4 fs() : SV_Target { return view[0] + tint; }
+";
+    let dir = folder("shifts", &[("a.slang", shader)]);
+    let shifted = |by: &str| {
+        slagc(
+            &dir,
+            &["a.slang", "-target", "glsl", "-fvk-b-shift", by, "0"],
+        )
+    };
+    let done = shifted("-1");
+    assert_eq!(done.code, 0, "{}", done.err);
+    assert!(done.out.contains("binding = 1)") && done.out.contains("binding = 0)"));
+    let done = shifted("-2");
+    assert_eq!(done.code, 2);
+    assert!(
+        done.err.contains(
+            "error[S0702]: 'Scene' has the register 1, which a shift by -2 moves below 0"
+        ),
+        "{}",
+        done.err
+    );
+    assert!(!done.err.contains("'View'"), "{}", done.err);
+}
+
+#[test]
 fn options_for_other_tools_change_nothing() {
     let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void cs() {}";
     let dir = folder("foreign", &[("a.slang", source)]);

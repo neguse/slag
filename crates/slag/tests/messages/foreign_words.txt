@@ -1,0 +1,69 @@
+error[E20001]: Slang writes this type as `int`
+ --> foreign_words.slang:2:1
+  |
+2 | signed int whole;
+  | ^^^^^^^^^^
+  |
+
+error[E20001]: Slang writes this type as `uint8_t`
+ --> foreign_words.slang:5:1
+  |
+5 | unsigned char letter;
+  | ^^^^^^^^^^^^^
+  |
+
+error[E20001]: Slang writes this type as `uint16_t`
+ --> foreign_words.slang:6:1
+  |
+6 | unsigned short small;
+  | ^^^^^^^^^^^^^^
+  |
+
+error[E20001]: Slang writes this type as `int64_t`
+ --> foreign_words.slang:7:1
+  |
+7 | long long large;
+  | ^^^^^^^^^
+  |
+
+error[E20008]: `plus` is not an operator that can be defined
+ --> foreign_words.slang:9:14
+  |
+9 | Sum operator plus(Sum a, Sum b) { return { a.total + b.total }; }
+  |              ^^^^
+  |
+help: write `operator` and one of the signs of the language, such as `operator+`
+
+error[E20008]: `[` is not an operator that can be defined
+  --> foreign_words.slang:10:13
+   |
+10 | int operator[](Sum s, int i) { return s.total; }
+   |             ^
+   |
+help: write `operator` and one of the signs of the language, such as `operator+`
+
+error[E30901]: `__subscript` needs a result type
+  --> foreign_words.slang:11:47
+   |
+11 | struct Row { int values[4]; __subscript(int i) { get { return values[i]; } } }
+   |                                               ^
+   |                                        - it stands behind these parameters
+   |
+help: write it after the parameters: `-> float`
+
+error[E32001]: an `enum class` needs a name
+  --> foreign_words.slang:12:6
+   |
+12 | enum class { Red, Green }
+   |      ^^^^^
+   |
+help: its cases can only be reached through the name
+
+error[E20105]: `__deinit` has no parameters
+  --> foreign_words.slang:13:33
+   |
+13 | class Owner { int held; __deinit(int code) { } }
+   |                                 ^
+   |
+help: write `__deinit { ... }`, because no program can call it
+

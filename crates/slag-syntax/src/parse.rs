@@ -512,6 +512,57 @@ impl<'a, 'b> Parser<'a, 'b> {
         Span::new(end, end)
     }
 
+    /// The empty place where the statement ends that was read last.
+    ///
+    /// `struct A = B` and the attributes on the next line look like an array when the `;` between them is missing.
+    fn end_of_statement(&self) -> Span {
+        let mut at = self.here().at;
+        while let Some(t) = self.tokens.get(at.wrapping_sub(1))
+            && t.kind == Kind::RBracket
+            && let Some(open) = self.opener_of(at - 1)
+            && self.tokens[open].flags & flags::LINE_START != 0
+        {
+            at = open;
+        }
+        match at.checked_sub(1).filter(|_| at < self.here().at) {
+            Some(before) => {
+                let end = self.cx.sources.visible(self.tokens[before].span()).end;
+                Span::new(end, end)
+            }
+            None => self.after_previous(),
+        }
+    }
+    /// The `[` that belongs to the `]` at a token.
+    fn opener_of(&self, closer: usize) -> Option<usize> {
+        let mut depth = 0u32;
+        for at in (0..=closer).rev() {
+            match self.tokens[at].kind {
+                Kind::RBracket => depth += 1,
+                Kind::LBracket if depth == 1 => return Some(at),
+                Kind::LBracket => depth -= 1,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// Shows also what stands where something is missing, because the place to add that can be on a line before.
+    fn with_next(&self, d: Diag) -> Diag {
+        if self.kind == Kind::End {
+            return self.with_end(d);
+        }
+        d.label(self.span(), "this follows instead")
+    }
+    /// Shows also where the file ends, unless that is the place of the message.
+    fn with_end(&self, d: Diag) -> Diag {
+        match self.tokens.get(self.tokens.len().wrapping_sub(1)) {
+            Some(t) if t.kind == Kind::End && t.loc != d.span().start => {
+                d.label(Span::at(t.loc, 0), "the file ends here")
+            }
+            _ => d,
+        }
+    }
+
     /// From the token `start` to the last one that was read.
     fn span_from(&self, start: usize) -> Span {
         if self.here().at <= start {
@@ -751,7 +802,7 @@ impl<'a, 'b> Parser<'a, 'b> {
             let before = p.place.at.checked_sub(1).map(|at| &p.tokens[at]);
             if let Some(t) = before.filter(|t| p.starts_line() && is_unfinished(t.kind)) {
                 let message = text!("expected {expected} after `{}`", t.kind.text());
-                return Diag::error(code, p.after_previous(), message);
+                return p.with_next(Diag::error(code, p.after_previous(), message));
             }
             let message = text!("expected {expected}, found {}", p.found());
             Diag::error(code, p.span(), message)
@@ -793,11 +844,15 @@ impl<'a, 'b> Parser<'a, 'b> {
         let extra = self.kind == Kind::RParen && kind == Kind::Semi;
         let problem = |p: &mut Self| {
             // What is missing at the end of a line is added there, and not at the next token.
-            let place = p.after_previous();
+            let place = match kind {
+                Kind::Semi => p.end_of_statement(),
+                _ => p.after_previous(),
+            };
             let mut d = if left_out {
-                Diag::error(20001, place, text!("missing `{name}`"))
+                let d = Diag::error(20001, place, text!("missing `{name}`"))
                     .here(text!("add `{name}` here"))
-                    .fix(place, name)
+                    .fix(place, name);
+                p.with_next(d)
             } else if extra {
                 Diag::error(20001, p.span(), "this `)` closes nothing").fix(p.span(), "")
             } else {
@@ -807,8 +862,11 @@ impl<'a, 'b> Parser<'a, 'b> {
                     }
                     _ => text!("expected `{name}`"),
                 };
-                let at = if new_line { place } else { p.span() };
-                Diag::error(20001, at, text!("{what}, found {}", p.found()))
+                let message = text!("{what}, found {}", p.found());
+                match new_line {
+                    true => p.with_next(Diag::error(20001, place, message)),
+                    false => Diag::error(20001, p.span(), message),
+                }
             };
             if let Some(open) = open {
                 let span = p.tokens[open].span();

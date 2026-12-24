@@ -72,6 +72,8 @@ pub struct Choice {
 pub struct Place {
     pub at: At,
     pub span: Span,
+    /// The word in the span that says what kind of place this is: `register` or `binding`.
+    pub word: Span,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -94,6 +96,8 @@ pub enum At {
     PushConstant,
     /// `[[vk::shader_record]]`
     ShaderRecord,
+    /// `[allow("overlapping-bindings")]`. Two parameters that both have it can be at the same place.
+    Shared,
 }
 
 /// An attribute that the user declared.

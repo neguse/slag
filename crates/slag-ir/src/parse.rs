@@ -424,6 +424,7 @@ impl<P: Expanded> Parser<'_, P> {
                 }
                 "push" => At::PushConstant,
                 "record" => At::ShaderRecord,
+                "overlap" => At::Shared,
                 "register" => {
                     self.expect('(')?;
                     let word = self.string()?;
@@ -468,6 +469,7 @@ impl<P: Expanded> Parser<'_, P> {
             n.places.push(Place {
                 at,
                 span: Span::NONE,
+                word: Span::NONE,
             });
         }
         Ok(Some(self.m.notes.push(n)))

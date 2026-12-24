@@ -438,7 +438,7 @@ impl Modules {
             m: self,
             open: List::new(),
         };
-        l.module(files, &name, language)
+        l.module(files, &name, language, Span::NONE)
     }
 }
 
@@ -491,8 +491,8 @@ struct Loader<'a> {
     store: &'a Store,
     reading: &'a Reading,
     m: &'a mut Modules,
-    /// The modules whose imports are being followed, from the outside in.
-    open: List<u64>,
+    /// The modules whose imports are being followed, from the outside in, with the import that led to each.
+    open: List<(u64, Span)>,
 }
 
 impl Loader<'_> {
@@ -618,6 +618,7 @@ impl Loader<'_> {
         mut files: List<SourceId>,
         name: &str,
         language: Option<Language>,
+        by: Span,
     ) -> Result<Option<ModuleId>, Stop> {
         let key = self.m.found.identities.get(&files[0]).copied().unwrap_or(0);
         if let Some(&m) = self.m.done.get(&key) {
@@ -676,7 +677,7 @@ impl Loader<'_> {
                 }
             }
         }
-        self.open.push(key);
+        self.open.push((key, by));
         let mut inside: List<(ModuleId, Span, bool)> = List::new();
         if is_broken {
             imports.clear();
@@ -758,12 +759,15 @@ impl Loader<'_> {
         };
         self.follows(from, file);
         let key = self.m.found.identities.get(&file).copied().unwrap_or(0);
-        if self.open.contains(&key) {
-            self.w.error(
-                38200,
-                span,
-                text!("the module '{name}' imports itself, directly or through others"),
-            );
+        if let Some(start) = self.open.iter().position(|&(k, _)| k == key) {
+            let what = text!("the module '{name}' imports itself, directly or through others");
+            let mut d = Diag::error(38200, span, what);
+            for &(_, by) in &self.open[start + 1..] {
+                d = d.label(by, "this is on the way there");
+            }
+            self.w
+                .diags
+                .push(d.help("move what both need to a module of its own"));
             return Ok(None);
         }
         if self.open.len() >= MAX_IMPORTS {
@@ -773,7 +777,7 @@ impl Loader<'_> {
             ));
             return Ok(None);
         }
-        let m = self.module(List::from([file]), name, None)?;
+        let m = self.module(List::from([file]), name, None, span)?;
         if m.is_none() {
             self.w.diags.push(not_checked(name, span));
         }

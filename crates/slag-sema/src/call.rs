@@ -120,7 +120,7 @@ impl Fx<'_> {
         let mut given = List::new();
         let outer = self.expect(None);
         for a in List::from(self.ast.args(args)) {
-            given.push(self.value(a)?);
+            given.push(self.passed(a)?);
         }
         self.expect(outer);
         if is_operator && let Some(n) = self.operate_by_name(func, &given, span)? {
@@ -207,6 +207,9 @@ impl Fx<'_> {
             let t = self.w.array(elem, n);
             let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
             return self.convert(list, t, Site::Explicit);
+        }
+        if let Some(given) = self.fields_before_ctors(t, args)? {
+            return self.set_fields(t, &given, args, span);
         }
         if let &[n] = args {
             // The list has the parts of the value inside, unlike one that an optional variable starts with.
@@ -325,6 +328,25 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<Option<NodeId>> {
+        let Some((tried, i)) = self.fitting_ctor(t, args)? else {
+            return Ok(None);
+        };
+        self.check_count(&tried, i, span)?;
+        self.check_use(tried[i].cand.sym, span);
+        self.finish(&tried[i].clone(), args, span).map(Some)
+    }
+    /// How well the best constructor fits, and whether it finds generic arguments for that.
+    pub(crate) fn cost_of_ctor(&mut self, t: TermId, args: &[NodeId]) -> Res<Option<(u32, bool)>> {
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let found = self.fitting_ctor(t, args);
+        self.quiet = quiet;
+        let Some((tried, i)) = found? else {
+            return Ok(None);
+        };
+        let is_generic = self.has_own_params(tried[i].cand.sym)?;
+        Ok(Some((tried[i].cost, is_generic)))
+    }
+    fn fitting_ctor(&mut self, t: TermId, args: &[NodeId]) -> Res<Option<(List<Attempt>, usize)>> {
         // Only `new` makes an object, so nothing that is made without it can call a constructor of a class.
         if self.w.is_class(t) {
             return Ok(None);
@@ -346,14 +368,8 @@ impl Fx<'_> {
         }
         let mut tried = self.attempt_all(&usable, args)?;
         let best = self.best(&mut tried)?;
-        match best {
-            Some(i) if tried[i].stage == Stage::Fits => {
-                self.check_count(&tried, i, span)?;
-                self.check_use(tried[i].cand.sym, span);
-                self.finish(&tried[i].clone(), args, span).map(Some)
-            }
-            _ => Ok(None),
-        }
+        let fits = best.filter(|&i| tried[i].stage == Stage::Fits);
+        Ok(fits.map(|i| (tried, i)))
     }
     /// `Generic(args)`, where the arguments decide the generic arguments.
     pub(crate) fn construct_generic(
@@ -1014,6 +1030,9 @@ impl Fx<'_> {
         {
             if matches!(this, Some(Pass::Out | Pass::InOut)) {
                 self.check_shared_write(n, Some((c.sym, None)));
+                if c.proof.is_none() {
+                    self.check_lost_change(c.sym, n, span);
+                }
             }
             all.push(n);
         }
@@ -1035,7 +1054,9 @@ impl Fx<'_> {
                         } else {
                             self.convert(n, p.ty, Site::Argument)?
                         };
-                        match self.check_shared_argument(p, n, value) {
+                        let is_fine = self.check_shared_argument(p, n, value)
+                            && self.check_location(c.sym, p, n);
+                        match is_fine {
                             true => value,
                             false => self.error_node(span),
                         }
@@ -1176,6 +1197,12 @@ impl Fx<'_> {
             };
             d = d.note_code(40011, at, text!("candidate: {sig}{each}"));
         }
+        let access = self.access_to(t);
+        if got > fields.len()
+            && let Some(f) = self.hidden_field(t, access, true)?
+        {
+            d = self.name_hidden(t, f, d);
+        }
         let d = self.hint_at_bits(d, t)?;
         self.report(d);
         Ok(())
@@ -1275,6 +1302,8 @@ impl Fx<'_> {
                 self.give_args(&mut Infer::new(self.w, g), g, &given)?;
                 return Ok(());
             }
+            // Where the declaration is, there is a message about a default that never fits.
+            Problem::Unsolved(_) if self.w.wrong_default(s)?.is_some() => return Ok(()),
             Problem::Unsolved(Unsolved::Proof(t, i)) if self.is_box_of(t, i)? => {
                 self.not_static(s, t, span);
                 return Ok(());
@@ -1286,17 +1315,30 @@ impl Fx<'_> {
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;
                 let why = self.explain(g, e);
+                // When the program writes all arguments, these are wrong. Otherwise the call does not lead to any that fit.
+                let own = self.w.generics_table[g].own as usize;
+                let is_written = own > 0 && a.cand.given.len() == own;
                 let number = match e {
                     Unsolved::Missing { asked: false, .. } => 30439,
                     Unsolved::Conflict(..) => 30442,
+                    Unsolved::NotEqual(..) if is_written => 38029,
+                    Unsolved::OnlyExplicit(..) if is_written => 38042,
+                    Unsolved::NoConversion(..) if is_written => 38043,
+                    Unsolved::NotEqual(..)
+                    | Unsolved::OnlyExplicit(..)
+                    | Unsolved::NoConversion(..) => 30440,
                     _ => 39999,
                 };
-                Diag::error(
+                let d = Diag::error(
                     number,
                     name,
                     text!("'{fname}' cannot be called with {}", self.arg_types(args)),
                 )
-                .here(why)
+                .here(why);
+                match number {
+                    38029 | 38042 | 38043 => d.token(self.w.sources.first_word(name)),
+                    _ => d,
+                }
             }
             Problem::NotAPlace(_) => {
                 for (&n, p) in args.iter().zip(&a.params) {
@@ -1326,7 +1368,11 @@ impl Fx<'_> {
                         } else {
                             text!("'{fname}' writes to this argument, so it has to be a variable")
                         };
-                        Diag::error(30047, place, what)
+                        let d = Diag::error(30047, place, what);
+                        match is_var {
+                            true => d,
+                            false => self.explain_fixed(d, n),
+                        }
                     };
                     if !is_boxed && !is_var && from != to {
                         d = d.note_code(30064, place, text!("the '{from}' would also have to become a '{to}' first, and nothing could be written back through that"));
@@ -1335,16 +1381,7 @@ impl Fx<'_> {
                 }
                 return Ok(());
             }
-            Problem::FixedThis => {
-                let at = a.cand.this.map_or(span, |n| self.span(n));
-                Diag::error(
-                    30050,
-                    at,
-                    text!(
-                        "'{fname}' changes the value it is called on, but this value cannot be changed"
-                    ),
-                )
-            }
+            Problem::FixedThis => self.fixed_value(&fname, a.cand.this, span)?,
             Problem::NoThis => Diag::error(
                 30100,
                 name,
@@ -1467,23 +1504,32 @@ impl Fx<'_> {
             .min()
             .unwrap_or(0);
         let types = self.arg_types(args);
+        let is_ctor = |a: &Attempt| self.w.syms[a.cand.sym].name == self.w.attrs.ctor;
+        // A constructor with one argument is a conversion of it.
+        let (code, token) = match args {
+            &[n] if tried.iter().all(is_ctor) => (30080, self.span(n)),
+            _ => (39999, self.token_of(span)),
+        };
+        // Upstream gives the candidates of a call the number of the message. A list has no name in front of it.
+        let candidate = if code == 39999 && name != span {
+            39999
+        } else {
+            40011
+        };
         let mut d = Diag::error(
-            39999,
+            code,
             name,
             text!("more than one function fits arguments of type {types} equally well"),
         )
-        .token(self.token_of(span));
+        .token(token);
         for a in tried
             .iter()
             .filter(|a| a.stage == Stage::Fits && a.cost == least)
             .take(LISTED)
         {
             let sig = self.w.signature(a.cand.sym, a.cand.outer)?;
-            d = d.note_code(
-                40011,
-                self.w.syms[a.cand.sym].span,
-                text!("candidate: {sig}"),
-            );
+            let at = self.w.syms[a.cand.sym].span;
+            d = d.note_code(candidate, at, text!("candidate: {sig}"));
         }
         d = d.help("convert the arguments to the types of the function that is meant");
         self.report(d);

@@ -276,7 +276,7 @@ impl Collector<'_> {
                 };
                 self.add(What::Choice(Shared::new(cases)), c.span);
             }
-            Step::Labeled { body, .. } | Step::Defer(body) => self.step(body),
+            Step::Defer(body) => self.step(body),
             Step::Catch { body, handler, .. } => {
                 self.step(body);
                 self.step(handler);

@@ -26,28 +26,15 @@ impl World {
             if let Some(d) = p.decl {
                 self.check_outlet(sym, &ast, d, p.ty)?;
             }
-            let (stage, what) = match &*word {
-                "outlet vertices" | "outlet indices" | "outlet primitives" => {
-                    vertices |= &*word == "outlet vertices";
-                    indices |= &*word == "outlet indices";
-                    (Stage::Mesh, "a mesh")
+            match &*word {
+                "outlet vertices" => vertices = true,
+                "outlet indices" => indices = true,
+                "outlet points" | "outlet lines" | "outlet triangles" => streams = true,
+                // A type with a mistake in it may be any of them.
+                _ if self.terms.has_error(p.ty) => {
+                    (vertices, indices, streams) = (true, true, true)
                 }
-                "outlet points" | "outlet lines" | "outlet triangles" => {
-                    streams = true;
-                    (Stage::Geometry, "a stream of vertices")
-                }
-                _ => continue,
-            };
-            if e.stage != stage {
-                let (name, shown) = (text!("{}", self.name(p.name)), self.show(p.ty));
-                self.diags.push(
-                    Diag::error(
-                        38050,
-                        p.span,
-                        text!("the parameter '{name}' of the type '{shown}' cannot be in the '{}' stage", e.stage.name()),
-                    )
-                    .help(text!("only the '{}' stage makes {what}", stage.name())),
-                );
+                _ => {}
             }
         }
         let name = Text::from(self.sym_name(sym));

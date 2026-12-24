@@ -153,7 +153,8 @@ impl TargetArgs {
                     b's' => BindClass::SamplerRegister,
                     _ => BindClass::UnorderedRegister,
                 };
-                let by = number(option, &value()?)?;
+                let by = value()?;
+                let by = by.parse().map_err(|_| not_a_number(option, &by))?;
                 let set = match value()?.as_str() {
                     "all" => None,
                     n => Some(number(option, n)?),
@@ -287,8 +288,10 @@ fn two_strides() -> Bad {
 }
 
 fn number(option: &str, text: &str) -> Result<u32, Bad> {
-    let bad = || Bad::Wrong(3, format!("'{option}' needs a number instead of '{text}'"));
-    text.parse().map_err(|_| bad())
+    text.parse().map_err(|_| not_a_number(option, text))
+}
+fn not_a_number(option: &str, text: &str) -> Bad {
+    Bad::Wrong(3, format!("'{option}' needs a number instead of '{text}'"))
 }
 
 #[cfg(test)]

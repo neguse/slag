@@ -281,6 +281,14 @@ impl<'w> Fx<'w> {
         }
         self.w.show_in(t, Some(&self.w.generics_table[self.cx]))
     }
+    /// Shows two types of one message. What is around their declarations is added when they would look alike without it.
+    pub(crate) fn show_two(&self, a: TermId, b: TermId) -> (Text, Text) {
+        let (x, y) = (self.show(a), self.show(b));
+        if x != y || a == b {
+            return (x, y);
+        }
+        (self.w.show_full(self.cx, a), self.w.show_full(self.cx, b))
+    }
     /// Describes a node for a message that expected something else.
     pub(crate) fn describe(&self, n: NodeId) -> Text {
         match self.t.nodes[n].kind {
@@ -682,6 +690,20 @@ impl<'w> Fx<'w> {
             d = d
                 .note(at, text!("'{name}' is only the name that the host sees"))
                 .help(text!("write the members without it, or give the buffer a variable, as in 'cbuffer {name} {{ ... }} {name};'"));
+        } else if let Some(meant) = type_of_c(self.w.name(name)) {
+            d = d
+                .help(text!("Slang writes this type as '{meant}'"))
+                .fix(span, meant);
+        } else if let Some(at) = self.ended(name, span) {
+            let name = text!("{}", self.w.name(name));
+            d = d
+                .note(
+                    at,
+                    text!(
+                        "this '{name}' is only known until the end of the block or loop around it"
+                    ),
+                )
+                .help(text!("declare '{name}' before that block"));
         } else if let Some(near) = self.similar(name) {
             let near = text!("{}", self.w.name(near));
             d = d.help(text!("did you mean '{near}'?")).fix(span, near);
@@ -711,7 +733,7 @@ impl<'w> Fx<'w> {
             }
             let t = self.w.name(n);
             // One mistake in a short name, two in a longer one.
-            let limit = if wanted.len() < 5 { 1 } else { 2 };
+            let limit = if wanted.len().min(t.len()) < 6 { 1 } else { 2 };
             if let Some(d) = distance(wanted, t, limit)
                 && best.is_none_or(|(b, _)| d < b)
             {
@@ -1251,6 +1273,10 @@ impl<'w> Fx<'w> {
             None => Ok(TermId::ERROR),
             Some(Ok(args)) => self.type_ref(c, args),
             Some(Err(e)) => {
+                // Where the declaration is, there is a message about a default that never fits.
+                if given.len() < own && self.w.wrong_default(c.sym)?.is_some() {
+                    return Ok(TermId::ERROR);
+                }
                 let missing = matches!(e, crate::infer::Unsolved::Missing { .. });
                 if missing && written.is_some() && !packs {
                     self.w.wrong_arg_count(c.sym, span, given.len())?;
@@ -1316,7 +1342,11 @@ impl<'w> Fx<'w> {
             let plural = if left == 1 { "" } else { "s" };
             let message =
                 text!("{packs} packs cannot share {left} argument{plural} in equal parts");
-            self.error(30075, span, message);
+            let d = Diag::error(30075, span, message);
+            self.report(match self.name_before(span) {
+                Some(name) => d.token(name),
+                None => d,
+            });
             return Ok(false);
         }
         let share = left.checked_div(packs).unwrap_or(0);
@@ -1387,19 +1417,32 @@ impl<'w> Fx<'w> {
             Empty | MaybeEmpty | OtherCount { .. } | AnyCount => {
                 self.w.size_message(e).map_or(Text::new(), |(_, text)| text)
             }
-            Conflict(i, a, b) => text!(
-                "'{}' would have to be both '{}' and '{}'",
-                name(self, i),
-                self.show(a),
-                self.show(b)
-            ),
+            Conflict(i, a, b) => {
+                if let (Term::Opened { interface: a, .. }, Term::Opened { interface: b, .. }) =
+                    (self.w.terms.get(a), self.w.terms.get(b))
+                    && a == b
+                {
+                    let (name, a) = (name(self, i), self.show(a));
+                    return text!(
+                        "'{name}' can only be one type, but two values of the interface '{a}' can have different types"
+                    );
+                }
+                let (a, b) = self.show_two(a, b);
+                text!("'{}' would have to be both '{a}' and '{b}'", name(self, i))
+            }
             Proof(t, i) => text!("'{}' does not conform to '{}'", self.show(t), self.show(i)),
-            NotEqual(a, b) => text!("'{}' and '{}' have to be equal", self.show(a), self.show(b)),
-            NoConversion(to, from) => text!(
-                "'{}' cannot be converted to '{}'",
-                self.show(from),
-                self.show(to)
-            ),
+            NotEqual(a, b) => {
+                let (a, b) = self.show_two(a, b);
+                text!("'{a}' and '{b}' have to be equal")
+            }
+            NoConversion(to, from) => {
+                let (from, to) = self.show_two(from, to);
+                text!("'{from}' cannot be converted to '{to}'")
+            }
+            OnlyExplicit(to, from) => {
+                let (from, to) = self.show_two(from, to);
+                text!("'{from}' only becomes '{to}' when the program writes the conversion")
+            }
         }
     }
     /// The declaration that a type expression is about, without looking at its arguments.
@@ -1452,16 +1495,25 @@ impl<'w> Fx<'w> {
         let outer = self.expect(Some(ty));
         let n = self.expr_as(e, Wanted::Like(ty))?;
         self.expect(outer);
-        self.need_value(n)
+        self.need_value_or(n, 30019)
+    }
+    /// An expression whose value something takes that knows which types it can have.
+    pub(crate) fn passed(&mut self, e: ExprId) -> Res<NodeId> {
+        let n = self.expr_as(e, Wanted::Value)?;
+        self.need_value_or(n, 30019)
     }
     pub(crate) fn need_value(&mut self, n: NodeId) -> Res<NodeId> {
+        self.need_value_or(n, 30106)
+    }
+    /// The same with the number for a type or a namespace, which is another one where the type of the value is known.
+    fn need_value_or(&mut self, n: NodeId, code: u32) -> Res<NodeId> {
         let node = self.t.nodes[n];
         match node.kind {
             NodeKind::Type(t) => {
                 let t = self.show(t);
                 self.report(
                     Diag::error(
-                        30106,
+                        code,
                         node.span,
                         text!("a value is needed here, but '{t}' is a type"),
                     )
@@ -1472,7 +1524,7 @@ impl<'w> Fx<'w> {
             NodeKind::Scope(s) => {
                 let name = text!("{}", self.w.sym_name(s));
                 self.error(
-                    30106,
+                    code,
                     node.span,
                     text!("a value is needed here, but '{name}' is a namespace"),
                 );
@@ -1481,7 +1533,7 @@ impl<'w> Fx<'w> {
             NodeKind::Overload(set) if self.w.kind(self.t.cands(set)[0].sym).is_type() => {
                 let name = text!("{}", self.w.sym_name(self.t.cands(set)[0].sym));
                 self.error(
-                    30106,
+                    code,
                     node.span,
                     text!("a value is needed here, but '{name}' is a type"),
                 );
@@ -1598,7 +1650,7 @@ impl<'w> Fx<'w> {
                     s = self.w.syms[s].parent;
                 }
                 if s.is_none() {
-                    self.error(38103, span, "'This' only exists inside of a type");
+                    self.error(30015, span, "'This' only exists inside of a type");
                     return Ok(self.error_node(span));
                 }
                 let t = self.w.this_type(s)?;
@@ -1637,7 +1689,7 @@ impl<'w> Fx<'w> {
             Expr::Select { cond, yes, no } => self.select(cond, yes, no, span),
             Expr::Cast { ty, value } => {
                 let t = self.value_type(ty)?;
-                let v = self.value(value)?;
+                let v = self.passed(value)?;
                 self.cast(t, v, span)
             }
             // Parentheses keep a place a place. Only the marked range grows.
@@ -1646,7 +1698,7 @@ impl<'w> Fx<'w> {
             Expr::List { args } => {
                 let mut items = List::new();
                 for &a in List::from(self.ast.args(args)).iter() {
-                    items.push(self.value(a)?);
+                    items.push(self.passed(a)?);
                 }
                 let (items, before) = self.spread_values(&items);
                 if let Some(&n) = before.first() {
@@ -2026,6 +2078,9 @@ impl<'w> Fx<'w> {
             );
             return Ok(());
         }
+        if self.w.has_unknown_bases(self.cx, ty)? {
+            return Ok(());
+        }
         let mut d = Diag::error(
             30027,
             self.token_of(span),
@@ -2168,7 +2223,7 @@ impl<'w> Fx<'w> {
         }
         let mut given = List::new();
         for a in args {
-            given.push(self.value(a)?);
+            given.push(self.passed(a)?);
         }
         let base = match self.w.pointee(node.ty) {
             // A pointer is indexed like an array.
@@ -2425,6 +2480,18 @@ fn matrix_picks(name: &str, rows: u32, cols: u32) -> Option<Picks> {
         n += 1;
     }
     (n > 0).then(|| Picks::new(&out[..n]))
+}
+
+/// What a name of C and C++ is called here.
+fn type_of_c(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "char" => "int8_t",
+        "short" => "int16_t",
+        "long" => "int64_t",
+        "unsigned" => "uint",
+        "signed" => "int",
+        _ => return None,
+    })
 }
 
 /// The number of letters to change, add, drop or swap to turn one name into the other, if it is at most `limit`.

@@ -1,0 +1,106 @@
+error[E33071]: '[shader]' takes a text
+ --> words_of_attributes.slang:7:9
+  |
+7 | [shader(COUNT)] void a() { }
+  |         ^^^^^
+  |
+help: write it in quotes
+
+error[E33071]: '[deprecated]' takes a text
+ --> words_of_attributes.slang:8:13
+  |
+8 | [deprecated(COUNT)] void b() { }
+  |             ^^^^^
+  |
+help: write it in quotes
+
+error[E31009]: '[maxtessfactor]' takes one number
+ --> words_of_attributes.slang:9:2
+  |
+9 | [maxtessfactor(COUNT)] void c() { }
+  |  ^^^^^^^^^^^^^
+  |
+help: write the number itself, as in '[maxtessfactor(64.0)]'
+
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+  --> words_of_attributes.slang:10:17
+   |
+10 | [maxvertexcount(1.5)] void d() { }
+   |                 ^^^
+   |
+help: write 'int(...)' if that is what you want
+
+error[E30019]: '[maxvertexcount]' takes one whole number
+  --> words_of_attributes.slang:11:17
+   |
+11 | [maxvertexcount("3")] void e() { }
+   |                 ^^^
+   |
+help: write it without quotes
+
+error[E30015]: the name 'MISSING' is not declared
+  --> words_of_attributes.slang:13:11
+   |
+13 | [instance(MISSING)] void g() { }
+   |           ^^^^^^^
+   |
+
+error[E31103]: a wave cannot have 3 lanes
+  --> words_of_attributes.slang:14:11
+   |
+14 | [WaveSize(3)] [numthreads(1, 1, 1)] void h() { }
+   |           ^
+   |  -------- this attribute asks for them
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+error[E31006]: there is no function 'missing'
+  --> words_of_attributes.slang:17:20
+   |
+17 | [patchconstantfunc("missing")]
+   |                    ^^^^^^^^^
+   |
+help: name the function that computes the factors of tessellation
+
+error[E31006]: 'Vertex' is not a function
+  --> words_of_attributes.slang:21:20
+   |
+21 | [patchconstantfunc("Vertex")]
+   |                    ^^^^^^^^
+   |
+note: it is declared here
+ --> words_of_attributes.slang:2:8
+  |
+2 | struct Vertex { float4 place : SV_Position; }
+  |        ------
+  |
+help: name the function that computes the factors of tessellation
+
+error[E31006]: there are 2 functions 'twice'
+  --> words_of_attributes.slang:27:20
+   |
+27 | [patchconstantfunc("twice")]
+   |                    ^^^^^^^
+   |
+note: it is declared here
+  --> words_of_attributes.slang:24:6
+   |
+24 | Tess twice(InputPatch<Vertex, 3> patch) { return {}; }
+   |      -----
+   |
+note: it is declared here
+  --> words_of_attributes.slang:25:6
+   |
+25 | Tess twice(OutputPatch<Vertex, 3> patch) { return {}; }
+   |      -----
+   |
+help: give the function that computes the factors of tessellation a name of its own
+
+error[E31006]: there is no function 'tes'
+  --> words_of_attributes.slang:31:20
+   |
+31 | [patchconstantfunc("tes")]
+   |                    ^^^^^
+   |
+help: did you mean 'tess'?
+

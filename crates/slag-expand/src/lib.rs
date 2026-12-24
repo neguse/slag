@@ -19,6 +19,7 @@ mod dynamic;
 mod entry;
 mod func;
 mod functions;
+mod ignored;
 mod instruction;
 mod known;
 mod late;

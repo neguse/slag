@@ -21,6 +21,7 @@ error[E39997]: the type of 'next' contains 'Grown' with other arguments, and so 
   |
 5 | struct Grown<T> { Grown<T[2]> next; T value; }
   |                               ^^^^
+  |                   ----- this is the type
   |
 help: types may lie in each other 128 levels deep
 

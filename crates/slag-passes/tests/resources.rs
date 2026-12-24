@@ -337,6 +337,7 @@ fn main() -> uint {
   %3 = load %2 : uint
   return %3
 }
+entry compute "main" main threads 1 1 1
 "#;
     assert_eq!(
         refused(Lang::Spirv, text),

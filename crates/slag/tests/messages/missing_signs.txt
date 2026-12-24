@@ -1,0 +1,47 @@
+error[E20001]: missing `;`
+ --> missing_signs.slang:2:25
+  |
+2 | typealias Number = float
+  |                         ^ add `;` here
+  ...
+4 | void after() { }
+  | ---- this follows instead
+  |
+
+error[E20001]: missing `)`
+ --> missing_signs.slang:5:11
+  |
+5 | int total(
+  |           ^ add `)` here
+  |          - this `(` is still open
+6 | {
+  | - this follows instead
+  |
+
+error[E30015]: nothing here can have a `case`
+ --> missing_signs.slang:9:1
+  |
+9 | case Lost = 1;
+  | ^^^^
+  |
+help: cases belong to a `switch` in a function, and those of an `enum` have no word before them: `enum E { A = 1 }`
+
+error[E20001]: no target reads annotations like these
+  --> missing_signs.slang:10:19
+   |
+10 | Texture2D picture <string name = "wood"; int order = 3;>;
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: remove them
+
+error[E20001]: this `{` is never closed
+  --> missing_signs.slang:13:1
+   |
+13 | {
+   | ^
+   ...
+28 | 
+   | - the file ends here
+   |
+help: add the missing `}`
+

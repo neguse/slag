@@ -1,0 +1,118 @@
+error[E30019]: a value of type 'T' is needed here, but this is 'U'
+  --> constraints_not_met.slang:10:46
+   |
+10 | T converted<T, U>(U u) where T(U) { return T(u); }
+   |                                              ^
+   |
+
+error[E38029]: 'Name' does not conform to 'INumber', which the generic parameter asks for
+  --> constraints_not_met.slang:16:5
+   |
+16 |     halves(name);
+   |     ^^^^^^
+   |
+note: candidate: func halves<T>(T) -> void
+ --> constraints_not_met.slang:6:6
+  |
+6 | void halves<T : INumber>(T t) where T.Half == int { }
+  |      ------
+  |
+
+error[E30440]: 'halves' cannot be called with (Whole)
+  --> constraints_not_met.slang:17:5
+   |
+17 |     halves(whole);
+   |     ^^^^^^ 'float' and 'int' have to be equal
+   |
+note: candidate: func halves<T>(T) -> void
+ --> constraints_not_met.slang:6:6
+  |
+6 | void halves<T : INumber>(T t) where T.Half == int { }
+  |      ------
+  |
+
+error[E38029]: 'Name' does not conform to 'INumber', which the generic parameter asks for
+  --> constraints_not_met.slang:18:5
+   |
+18 |     halves<Name>(name);
+   |     ^^^^^^^^^^^^
+   |
+note: candidate: func halves<T>(T) -> void
+ --> constraints_not_met.slang:6:6
+  |
+6 | void halves<T : INumber>(T t) where T.Half == int { }
+  |      ------
+  |
+
+error[E30440]: 'equal' cannot be called with (int, float)
+  --> constraints_not_met.slang:19:5
+   |
+19 |     equal(1, 2.0f);
+   |     ^^^^^ 'int' and 'float' have to be equal
+   |
+note: candidate: func equal<T, U>(T, U) -> void
+ --> constraints_not_met.slang:7:6
+  |
+7 | void equal<T, U>(T t, U u) where T == U { }
+  |      -----
+  |
+
+error[E38029]: 'equal' cannot be called with (int, int)
+  --> constraints_not_met.slang:20:5
+   |
+20 |     equal<int, float>(1, 2);
+   |     ^^^^^^^^^^^^^^^^^ 'int' and 'float' have to be equal
+   |
+note: candidate: func equal<T, U>(T, U) -> void
+ --> constraints_not_met.slang:7:6
+  |
+7 | void equal<T, U>(T t, U u) where T == U { }
+  |      -----
+  |
+
+error[E38029]: 'inside' cannot be called with ()
+  --> constraints_not_met.slang:21:5
+   |
+21 |     inside<int>();
+   |     ^^^^^^^^^^^ 'int' and 'Lid' have to be equal
+   |
+note: candidate: func inside<T>() -> void
+ --> constraints_not_met.slang:8:6
+  |
+8 | void inside<T>() where T == Box<T>.Lid { }
+  |      ------
+  |
+
+error[E38029]: 'itself' cannot be called with ()
+  --> constraints_not_met.slang:22:5
+   |
+22 |     itself<int>();
+   |     ^^^^^^^^^^^ 'int' and 'Box<int>' have to be equal
+   |
+note: candidate: func itself<T>() -> void
+ --> constraints_not_met.slang:9:6
+  |
+9 | void itself<T>() where T == Box<T> { }
+  |      ------
+  |
+
+error[E30440]: 'converted' cannot be called with (Name)
+  --> constraints_not_met.slang:23:5
+   |
+23 |     converted<int>(name);
+   |     ^^^^^^^^^^^^^^ 'Name' cannot be converted to 'int'
+   |
+note: candidate: func converted<T, U>(U) -> T
+  --> constraints_not_met.slang:10:3
+   |
+10 | T converted<T, U>(U u) where T(U) { return T(u); }
+   |   ---------
+   |
+
+error[E38029]: 'Sorted' cannot be used with these generic arguments
+  --> constraints_not_met.slang:25:5
+   |
+25 |     Sorted<Name> sorted;
+   |     ^^^^^^^^^^^^ 'Name' does not conform to 'IComparable'
+   |
+

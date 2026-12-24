@@ -1,0 +1,131 @@
+error[E30047]: the left side of '+=' cannot be changed
+ --> compound_assignments.slang:9:5
+  |
+9 |     fixed += 1;
+  |     ^^^^^
+  |
+note: 'fixed' is declared here and cannot be changed
+ --> compound_assignments.slang:8:9
+  |
+8 |     let fixed = 1;
+  |         -----
+  |
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> compound_assignments.slang:10:5
+   |
+10 |     given[0] += 1;
+   |     ^^^^^^^^ a shader can only read a 'StructuredBuffer<int>'
+   |
+help: declare it as a 'RWStructuredBuffer<int>'
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> compound_assignments.slang:11:5
+   |
+11 |     one() += 1;
+   |     ^^^^^ a call gives a value, and nothing keeps what is written to it
+   |
+help: store the result in a variable first
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> compound_assignments.slang:12:5
+   |
+12 |     id.x += 1;
+   |     ^^^^
+   |
+note: 'id' is declared here and cannot be changed
+ --> compound_assignments.slang:6:22
+  |
+6 | void main(const int3 id)
+  |                      --
+  |
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> compound_assignments.slang:14:5
+   |
+14 |     meter.half += 1;
+   |     ^^^^^^^^^^ 'half' can only be read, because it has no 'set'
+   |
+note: add 'set { ... }' here to change it
+ --> compound_assignments.slang:3:40
+  |
+3 | struct Meter { int count; property int half { get { return count / 2; } } }
+  |                                        ----
+  |
+
+error[E30047]: '++' needs a variable
+  --> compound_assignments.slang:15:5
+   |
+15 |     meter.half++;
+   |     ^^^^^^^^^^ 'half' can only be read, because it has no 'set'
+   |
+note: add 'set { ... }' here to change it
+ --> compound_assignments.slang:3:40
+  |
+3 | struct Meter { int count; property int half { get { return count / 2; } } }
+  |                                        ----
+  |
+
+error[E30047]: the left side of '+=' cannot be changed
+  --> compound_assignments.slang:17:5
+   |
+17 |     pair.xx += 1;
+   |     ^^^^^^^ the same component is named twice
+   |
+help: write to each component only once
+
+error[E30047]: the result of '+' is 'int3', which does not fit into this 'int'
+  --> compound_assignments.slang:20:5
+   |
+20 |     whole += wide;
+   |     ^^^^^
+   |
+help: '.x' takes the first component
+
+warning[E30081]: this conversion from 'float3' to 'int3' may lose something
+  --> compound_assignments.slang:20:14
+   |
+20 |     whole += wide;
+   |              ^^^^
+   |
+help: write 'int3(...)' if that is what you want
+
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+  --> compound_assignments.slang:21:14
+   |
+21 |     whole += 2.5;
+   |              ^^^
+   |
+help: write 'int(...)' if that is what you want
+
+error[E30019]: '+=' computes with numbers, but this is 'bool'
+  --> compound_assignments.slang:23:5
+   |
+23 |     set += 1;
+   |     ^^^
+   |
+help: '|=', '&=' and '^=' work with truth values
+
+error[E30047]: the result of '+' is 'int', which does not fit into this 'Marks'
+  --> compound_assignments.slang:25:5
+   |
+25 |     marks += 1;
+   |     ^^^^^
+   |
+help: 'Marks(...)' converts it
+
+error[E30047]: the left side of '|=' cannot be changed
+  --> compound_assignments.slang:26:5
+   |
+26 |     Marks::Bold |= Marks::Thin;
+   |     ^^^^^^^^^^^ this is a constant
+   |
+
+error[E30106]: a value is needed here, but 'Meter' is a type
+  --> compound_assignments.slang:27:14
+   |
+27 |     whole += Meter;
+   |              ^^^^^
+   |
+help: 'Meter(...)' makes a value of this type
+

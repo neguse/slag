@@ -1,0 +1,11 @@
+error[E55201]: `even` calls itself, which shaders cannot do
+ --> circles_of_calls.slang:4:42
+  |
+3 | int even(int n) { return n == 0 ? 1 : odd(n - 1); }
+  |     ---- `even` is declared here
+  |                                          - and this call is on the way
+4 | int odd(int n) { return n == 0 ? 0 : even(n - 1); }
+  |                                          ^ this call leads back to the function that contains it
+  |
+help: replace the recursion by a loop, with an array as the stack if it needs one
+

@@ -1,0 +1,146 @@
+error[E30133]: '__ref_readonly' is for the core library, and it can change
+ --> references.slang:5:10
+  |
+5 | int read(__ref_readonly int x) { return x; }
+  |          ^^^^^^^^^^^^^^
+  |
+help: write '__constref', or allow it with '-experimental-feature'
+
+warning[E30068]: 'add' changes only this function's copy of the parameter 'meter'
+  --> references.slang:10:5
+   |
+ 8 | int uses(Meter meter, Meter meters[2], Lock lock, in Holder holder, const Meter fixed, inout Meter kept)
+   |                ----- nothing comes back through this parameter
+   ...
+10 |     meter.add(1);
+   |     ^^^^^^^^^^^^
+   |
+help: declare 'meter' as 'inout', or copy it to a variable first if the change is only for this function
+
+warning[E30068]: 'add' changes only this function's copy of the parameter 'meters'
+  --> references.slang:11:5
+   |
+ 8 | int uses(Meter meter, Meter meters[2], Lock lock, in Holder holder, const Meter fixed, inout Meter kept)
+   |                             ------ nothing comes back through this parameter
+   ...
+11 |     meters[1].add(1);
+   |     ^^^^^^^^^^^^^^^^
+   |
+help: declare 'meters' as 'inout', or copy it to a variable first if the change is only for this function
+
+error[E30050]: 'add' changes the value it is called on, but this value cannot be changed
+  --> references.slang:13:5
+   |
+13 |     fixed.add(1);
+   |     ^^^^^
+   |
+note: candidate: func add(int) -> void
+ --> references.slang:2:43
+  |
+2 | struct Meter { int count; [mutating] void add(int n) { count += n; } int get() { return count; } }
+  |                                           ---
+  |
+
+error[E30067]: 'open' changes the parameter 'lock', which is only read here
+  --> references.slang:14:5
+   |
+14 |     lock.open();
+   |     ^^^^ a value of this type cannot be copied, so there is no copy to change either
+   |
+note: candidate: func open() -> void
+ --> references.slang:3:62
+  |
+3 | [__NonCopyableType] struct Lock { int state; [mutating] void open() { state = 1; } }
+  |                                                              ----
+  |
+help: declare 'lock' as 'inout'
+
+error[E30047]: 'x' of 'read' refers to a variable, and this argument is none
+  --> references.slang:24:10
+   |
+24 |     read(1);
+   |          ^
+   |
+note: the parameter is declared here
+ --> references.slang:5:29
+  |
+5 | int read(__ref_readonly int x) { return x; }
+  |                             -
+  |
+help: store the value in a variable and pass that
+
+error[E30047]: 'x' of 'read' refers to a variable, and this argument is none
+  --> references.slang:25:10
+   |
+25 |     read(number + 1);
+   |          ^^^^^^^^^^
+   |
+note: the parameter is declared here
+ --> references.slang:5:29
+  |
+5 | int read(__ref_readonly int x) { return x; }
+  |                             -
+  |
+help: store the value in a variable and pass that
+
+warning[E30081]: this conversion from 'float' to 'int' may lose something
+  --> references.slang:26:10
+   |
+26 |     read(other);
+   |          ^^^^^
+   |
+help: write 'int(...)' if that is what you want
+
+error[E30047]: 'x' of 'read' refers to a variable, and this argument is none
+  --> references.slang:26:10
+   |
+26 |     read(other);
+   |          ^^^^^
+   |
+note: the parameter is declared here
+ --> references.slang:5:29
+  |
+5 | int read(__ref_readonly int x) { return x; }
+  |                             -
+  |
+help: store the value in a variable and pass that
+
+error[E30047]: 'write' writes to this argument, so it has to be a variable
+  --> references.slang:29:11
+   |
+29 |     write(1);
+   |           ^ this is a value, and not a variable
+   |
+note: candidate: func write(__ref int) -> void
+ --> references.slang:7:6
+  |
+7 | void write(__ref int x) { x = 1; }
+  |      -----
+  |
+
+error[E30047]: 'write' writes to this argument, so it has to be a variable
+  --> references.slang:30:11
+   |
+30 |     write(fixed);
+   |           ^^^^^ this is a constant
+   |
+note: candidate: func write(__ref int) -> void
+ --> references.slang:7:6
+  |
+7 | void write(__ref int x) { x = 1; }
+  |      -----
+  |
+
+error[E30047]: 'write' writes a value of type 'int', but this variable has the type 'float'
+  --> references.slang:31:11
+   |
+31 |     write(other);
+   |           ^^^^^
+   |
+note: candidate: func write(__ref int) -> void
+ --> references.slang:7:6
+  |
+7 | void write(__ref int x) { x = 1; }
+  |      -----
+  |
+

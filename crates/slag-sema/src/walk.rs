@@ -80,6 +80,7 @@ impl World {
         let cx = self.generics(s)?;
         self.check_lanes(s)?;
         self.check_param_names(s);
+        self.check_defaults(s)?;
         self.check_name(s)?;
         self.check_place_in_type(s)?;
         self.check_exposed(s)?;

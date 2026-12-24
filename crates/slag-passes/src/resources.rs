@@ -79,6 +79,10 @@ pub fn split_resources(
     bindings: &dyn Bindings,
 ) -> Option<Shrunk> {
     let before = diags.errors();
+    crate::elements::check(m, names, diags);
+    if diags.errors() != before {
+        return None;
+    }
     let mut s = Splitter {
         platform,
         names,
@@ -499,15 +503,8 @@ impl Splitter<'_> {
                     Type::ConstantBuffer { elem, rules } => (elem, rules),
                     Type::ParameterBlock { elem, rules } => (elem, rules),
                     Type::StructuredBuffer { elem, .. } if holds_in(m, elem) => {
-                        self.diags.push(
-                            Diag::error(
-                                38204,
-                                m.globals[g].span,
-                                text!("the elements of the structured buffer `{name}` contain a resource"),
-                            )
-                            .here("only data can be in a buffer")
-                            .help("move the resource out of the element, for example into an array of resources"),
-                        );
+                        // This has been reported for those that a shader uses.
+                        self.refuse(g, "resources in the elements of a structured buffer");
                         return;
                     }
                     _ => {

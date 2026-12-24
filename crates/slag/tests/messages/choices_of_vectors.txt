@@ -1,0 +1,16 @@
+warning[E30056]: '?:' with a vector as its condition computes both results
+ --> choices_of_vectors.slang:2:35
+  |
+2 | float3 limited(float3 a) { return a > 1.0 ? float3(1.0) : a; }
+  |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write 'select(...)' to say that this is intended
+
+error[E30055]: '?:' with a vector as its condition computes both results
+ --> choices_of_vectors.slang:3:51
+  |
+3 | [Differentiable] float3 smooth(float3 a) { return a > 1.0 ? float3(1.0) : a; }
+  |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write 'select(...)' to say that this is intended
+

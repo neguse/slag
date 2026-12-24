@@ -9,7 +9,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Span, text};
 use slag_ir::{Calc, Pass, Scalar, Term, TermId};
-use slag_syntax::{ExprId, ModKind, Modifier, Word};
+use slag_syntax::{Expr, ExprId, ModKind, Modifier, Word};
 
 impl World {
     /// Whether a term can be the argument for a pack parameter, as far as its form says.
@@ -168,6 +168,16 @@ impl World {
 }
 
 impl Fx<'_> {
+    /// What the generic arguments are written for, of which the first one is given.
+    pub(crate) fn name_before(&self, argument: Span) -> Option<Span> {
+        let all = self.ast.exprs.iter().rev();
+        all.filter_map(|(_, e)| match *e {
+            Expr::Generic { base, args } => Some((base, *self.ast.args(args).first()?)),
+            _ => None,
+        })
+        .find(|&(_, first)| self.ast.expr_spans[first] == argument)
+        .map(|(base, _)| self.ast.expr_tokens[base])
+    }
     /// `expand pattern`, for types and for values.
     pub(crate) fn expand(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
         self.expansions.push(List::new());

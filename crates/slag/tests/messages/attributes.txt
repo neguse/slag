@@ -190,6 +190,7 @@ error[E31103]: a wave cannot have 5 lanes
    |
 29 | [WaveSize(5)] void five() { }
    |           ^
+   |  -------- this attribute asks for them
    |
 help: write 4, 8, 16, 32, 64 or 128
 
@@ -223,7 +224,7 @@ error[E31009]: '[maxtessfactor]' takes one number
 33 | [domain(3)] [outputcontrolpoints("3")] [maxtessfactor("8")] void patch() { }
    |                                         ^^^^^^^^^^^^^
    |
-help: write it without quotes
+help: write the number itself, as in '[maxtessfactor(64.0)]'
 
 error[E31007]: the first argument of '[vk::spirv_instruction]' is the number of an instruction
   --> attributes.slang:34:7

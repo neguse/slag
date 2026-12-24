@@ -50,7 +50,13 @@ impl Expansion {
             return Ok(None);
         }
         self.at = ast.expr_spans[e];
-        Ok(u32::try_from(self.number(w, Some(v))?).ok())
+        let n = self.number(w, Some(v))?;
+        if n < 0 {
+            let name = w.name(attr);
+            let what = text!("'[{name}]' takes a number that is not negative, but this one is {n}");
+            w.diags.push(Diag::error(39999, self.at, what));
+        }
+        Ok(u32::try_from(n).ok())
     }
     /// Reads the attributes. `types` are those of the parameters.
     pub(crate) fn setup(&mut self, w: &mut World, e: Entry, types: &[TypeId]) -> Res<Setup> {
@@ -250,7 +256,9 @@ impl Expansion {
         }
         let lanes = self.number_of(w, f, attr)?.unwrap_or(0);
         if !(4..=128).contains(&lanes) || !lanes.is_power_of_two() {
-            w.diags.push(attributes::wrong_lanes(lanes.into(), self.at));
+            let word = name_of(w, f.0, attr);
+            let d = attributes::wrong_lanes(lanes.into(), self.at);
+            w.diags.push(d.label(word, "what this asks for"));
             return Ok(0);
         }
         let at = name_of(w, f.0, attr);
@@ -278,19 +286,12 @@ impl Expansion {
     }
     /// Copies the function that a hull shader names for what a patch has only once.
     fn patch_function(&mut self, w: &mut World, s: Sym) -> Res<Option<FuncId>> {
-        let Some((name, at)) = word_of(w, s, w.attrs.patch_constant) else {
+        let Some((name, _)) = word_of(w, s, w.attrs.patch_constant) else {
             return Ok(None);
         };
         let module = w.module_of(s);
+        // A name that means no function has been reported when the attribute was checked.
         let Some(func) = w.function_named(module, &name)? else {
-            w.diags.push(
-                Diag::error(
-                    31003,
-                    at,
-                    text!("there is no function '{name}', or more than one"),
-                )
-                .help("name the function that computes the factors of tessellation"),
-            );
             return Ok(None);
         };
         let Some(mut f) = self.copy(w, &Instance::new(func, slag_base::List::new()), &[])? else {

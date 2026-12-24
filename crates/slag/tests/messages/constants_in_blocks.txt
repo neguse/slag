@@ -24,4 +24,11 @@ error[E30015]: the name 'Gone' is not declared
 13 |     numbers[0] = Gone;
    |                  ^^^^
    |
+note: this 'Gone' is only known until the end of the block or loop around it
+  --> constants_in_blocks.slang:12:24
+   |
+12 |     { static const int Gone = 1; }
+   |                        ----
+   |
+help: declare 'Gone' before that block
 

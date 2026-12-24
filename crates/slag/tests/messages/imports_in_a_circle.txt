@@ -1,0 +1,27 @@
+error[E39999]: this file was not checked, because the module 'first' has mistakes
+ --> imports_in_a_circle.slang:2:8
+  |
+2 | import first;
+  |        ^^^^^
+  |
+
+error[E39999]: this file was not checked, because the module 'second' has mistakes
+ --> first.slang:1:8
+  |
+1 | import second;
+  |        ^^^^^^
+  |
+
+error[E38200]: the module 'first' imports itself, directly or through others
+ --> second.slang:1:8
+  |
+1 | import first;
+  |        ^^^^^
+  |
+ --> first.slang:1:8
+  |
+1 | import second;
+  |        ------ this is on the way there
+  |
+help: move what both need to a module of its own
+

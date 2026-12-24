@@ -1,0 +1,97 @@
+error[E30019]: a value of type 'far.Spot' is needed here, but this is 'near.Spot'
+  --> types_with_one_name.slang:12:18
+   |
+12 |     far.Spot b = a;
+   |                  ^
+   |
+note: this 'Spot' is needed
+ --> types_with_one_name.slang:3:24
+  |
+3 | namespace far { struct Spot { int at; }; }
+  |                        ----
+  |
+note: this 'Spot' is given
+ --> types_with_one_name.slang:2:25
+  |
+2 | namespace near { struct Spot { int at; }; }
+  |                         ----
+  |
+
+error[E30019]: a value of type 'far.Spot' is needed here, but this is 'near.Spot'
+  --> types_with_one_name.slang:13:10
+   |
+13 |     take(a);
+   |          ^
+   |
+note: this 'Spot' is needed
+ --> types_with_one_name.slang:3:24
+  |
+3 | namespace far { struct Spot { int at; }; }
+  |                        ----
+  |
+note: this 'Spot' is given
+ --> types_with_one_name.slang:2:25
+  |
+2 | namespace near { struct Spot { int at; }; }
+  |                         ----
+  |
+
+error[E30019]: a value of type 'far.Spot' is needed here, but this is 'near.Spot'
+  --> types_with_one_name.slang:14:12
+   |
+14 |     change(a);
+   |            ^
+   |
+note: this 'Spot' is needed
+ --> types_with_one_name.slang:3:24
+  |
+3 | namespace far { struct Spot { int at; }; }
+  |                        ----
+  |
+note: this 'Spot' is given
+ --> types_with_one_name.slang:2:25
+  |
+2 | namespace near { struct Spot { int at; }; }
+  |                         ----
+  |
+
+error[E30440]: 'same' cannot be called with (Spot, Spot)
+  --> types_with_one_name.slang:15:5
+   |
+15 |     same(a, b);
+   |     ^^^^ 'near.Spot' and 'far.Spot' have to be equal
+   |
+note: candidate: func same<T, U>(T, U) -> void
+ --> types_with_one_name.slang:7:6
+  |
+7 | void same<T, U>(T t, U u) where T == U { }
+  |      ----
+  |
+
+error[E30442]: 'both' cannot be called with (Spot, Spot)
+  --> types_with_one_name.slang:16:5
+   |
+16 |     both(a, b);
+   |     ^^^^ 'T' would have to be both 'near.Spot' and 'far.Spot'
+   |
+note: candidate: func both<T>(T, T) -> void
+ --> types_with_one_name.slang:8:6
+  |
+8 | void both<T>(T a, T b) { }
+  |      ----
+  |
+
+error[E30019]: a value of type 'Box<float>.Lid' is needed here, but this is 'Box<int>.Lid'
+  --> types_with_one_name.slang:18:24
+   |
+18 |     Box<float>.Lid d = c;
+   |                        ^
+   |
+
+error[E39999]: the two results have the types 'near.Spot' and 'far.Spot', which have no common type
+  --> types_with_one_name.slang:19:13
+   |
+19 |     let e = a.at > 0 ? a : b;
+   |             ^^^^^^^^^^^^^^^^
+   |
+

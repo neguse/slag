@@ -108,14 +108,14 @@ error[E30011]: the left side of '=' cannot be changed
   --> values.slang:19:5
    |
 19 |     fixed = 2;
-   |     ^^^^^
+   |     ^^^^^ this is a constant
    |
 
 error[E30011]: the left side of '=' cannot be changed
   --> values.slang:20:5
    |
 20 |     5 = i;
-   |     ^
+   |     ^ this is a value, and not a variable
    |
 
 error[E30019]: a value of type 'float3' is needed here, but this is 'float4'

@@ -18,7 +18,8 @@ pub(super) enum Wrap {
 pub(super) struct Declarator {
     pub(super) name: Name,
     pub(super) span: Span,
-    pub(super) is_operator: bool,
+    /// The sign after `operator`.
+    pub(super) sign: Option<Span>,
 }
 
 impl Parser<'_, '_> {
@@ -102,7 +103,7 @@ impl Parser<'_, '_> {
         let start = self.place.at;
         match self.word() {
             Key::Unsigned | Key::Signed if self.options.hlsl => return self.signed_type(),
-            Key::Unsigned | Key::Signed if self.is_type_of_c() => return self.type_of_c(),
+            _ if !self.options.hlsl && self.is_type_of_c() => return self.type_of_c(),
             Key::Struct | Key::Class | Key::Enum => return self.declared_type(may_declare),
             // What is repeated is a type here, so `<` starts arguments in it too.
             Key::Expand if self.next_kind(1) == Kind::Ident => {
@@ -210,37 +211,42 @@ impl Parser<'_, '_> {
         self.add_from(start, Expr::FuncType { params, result })
     }
 
-    fn is_type_of_c(&mut self) -> bool {
-        let name = self.name();
-        if self.class_of(name).is_some() {
-            return false;
+    /// Whether a type of several words follows. One word alone can be a name of the program.
+    pub(super) fn is_type_of_c(&mut self) -> bool {
+        let is_first = ["unsigned", "signed", "long", "short"].contains(&self.word_of_c(0));
+        is_first
+            && ["int", "char", "short", "long"].contains(&self.word_of_c(1))
+            && self.class_of(self.name()).is_none()
+    }
+    fn word_of_c(&self, n: usize) -> &str {
+        match self.next(n) {
+            Some(t) if t.kind == Kind::Ident => self.cx.names.get(t.text),
+            _ => "",
         }
-        let next = self.next(1).map_or("", |t| self.cx.names.get(t.text));
-        matches!(next, "int" | "char" | "short" | "long")
     }
 
     /// Reports `unsigned int` outside of HLSL, and reads it as the type that is meant.
     fn type_of_c(&mut self) -> ExprId {
         let start = self.place.at;
-        let signed = self.word() == Key::Signed;
-        self.advance();
-        let meant = match (self.cx.names.get(self.name()), signed) {
-            ("char", true) => "int8_t",
-            ("char", false) => "uint8_t",
-            ("short", true) => "int16_t",
-            ("short", false) => "uint16_t",
-            ("long", true) => "int64_t",
-            ("long", false) => "uint64_t",
-            (_, true) => "int",
-            (_, false) => "uint",
-        };
-        self.complain(|p| {
-            let span = p.tokens[start].span().to(p.span());
+        let (mut size, mut is_unsigned) = ("", false);
+        loop {
+            match self.word_of_c(0) {
+                "unsigned" => is_unsigned = true,
+                "signed" | "int" => {}
+                "char" => size = "8_t",
+                "short" => size = "16_t",
+                "long" => size = "64_t",
+                _ => break,
+            }
+            self.advance();
+        }
+        let meant = text!("{}int{size}", if is_unsigned { "u" } else { "" });
+        let span = self.span_from(start);
+        self.complain(|_| {
             let message = text!("Slang writes this type as `{meant}`");
-            Diag::error(20001, span, message).fix(span, meant)
+            Diag::error(20001, span, message).fix(span, meant.clone())
         });
-        self.advance();
-        let name = self.cx.names.add(meant);
+        let name = self.cx.names.add(&meant);
         self.add_from(start, Expr::Name(name))
     }
 
@@ -255,8 +261,10 @@ impl Parser<'_, '_> {
             self.advance();
         }
         let span = self.span_from(start);
+        let first = self.tokens[start].span();
         if !supported {
             let d = Diag::error(20022, span, "HLSL has no type of this name")
+                .token(first)
                 .help("use a type with a size in its name, such as `uint16_t` or `int64_t`");
             self.push(d);
             return self.add_from(start, Expr::Error);
@@ -267,6 +275,7 @@ impl Parser<'_, '_> {
                 span,
                 "HLSL has no `signed`; integers are signed anyway",
             )
+            .token(first)
             .fix(span, "int");
             self.push(d);
         }
@@ -380,7 +389,7 @@ impl Parser<'_, '_> {
         Declarator {
             name,
             span,
-            is_operator: false,
+            sign: None,
         }
     }
 
@@ -421,7 +430,7 @@ impl Parser<'_, '_> {
         Declarator {
             name: self.cx.names.add(text),
             span: self.span_from(start),
-            is_operator: true,
+            sign: Some(self.span_from(start + 1)),
         }
     }
 

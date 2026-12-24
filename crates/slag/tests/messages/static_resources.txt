@@ -24,6 +24,14 @@ error[E30076]: 'constants' cannot be a 'static' variable, because 'ConstantBuffe
   |
 help: remove 'static' and let the host bind it, or pass it to the functions that need it
 
+error[E30513]: nothing makes a value of 'ConstantBuffer<Material>', because only the host has one
+ --> static_resources.slang:8:45
+  |
+8 | static ConstantBuffer<Material> constants = {};
+  |                                             ^^
+  |
+help: declare it outside of functions without an initial value, and the host binds one to it
+
 error[E30088]: 'block' cannot be a 'static' variable, because 'ParameterBlock<Material>' is only a place where the host binds something
  --> static_resources.slang:9:33
   |

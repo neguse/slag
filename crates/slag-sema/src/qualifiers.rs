@@ -52,6 +52,9 @@ impl World {
         if self.units[unit].options.glsl && !(is_local && is_variable) {
             return;
         }
+        if is_local && is_variable {
+            self.refuse_place_of_local(ast, d);
+        }
         let is_block = matches!(
             kind,
             DeclKind::CBuffer | DeclKind::TBuffer | DeclKind::Block

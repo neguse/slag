@@ -1,0 +1,24 @@
+error[E20001]: a `for` cannot go through a list like this
+ --> loops_over_lists.slang:5:16
+  |
+5 |     for (int x in list) total += x;
+  |                ^^
+  |
+help: count with an ordinary `for`, as in `for (int i = 0; i < n; i++)`
+
+error[E20027]: `for ... in` needs language version 202c
+ --> loops_over_lists.slang:6:12
+  |
+6 |     for (x in count) total += x;
+  |            ^^
+  |
+help: count with an ordinary `for`, as in `for (int i = 0; i < n; i++)`
+
+error[E20027]: `for ... in` needs language version 202c
+ --> loops_over_lists.slang:7:12
+  |
+7 |     for (x in list) x += 1;
+  |            ^^
+  |
+help: count with an ordinary `for`, as in `for (int i = 0; i < n; i++)`
+

@@ -340,7 +340,7 @@ export interface ConformanceDesc {
 	number?: number;
 }
 
-/** Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. */
+/** Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. A negative one makes them smaller. */
 export interface Shift {
 	/** One of the four kinds of registers. */
 	space?: Space;

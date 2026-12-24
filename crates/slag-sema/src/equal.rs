@@ -4,7 +4,7 @@
 //! [`World::canon`] gives the term that stands for all of them. It depends on the declaration around, because the same parameter means something else elsewhere.
 
 use crate::world::*;
-use slag_base::List;
+use slag_base::{List, Set};
 use slag_ir::{ListId, Sym, Term, TermId};
 
 /// How many terms may be equal before the search for more ends.
@@ -276,10 +276,14 @@ impl World {
         let mut given = List::new();
         for i in 0..self.generics_table[cx].params.len() {
             let p = self.generics_table[cx].params[i];
-            if matches!(p.kind, ParamKind::Equal { optional: false }) {
+            // The right side of the constraint that is being read is not known yet, and an error in its place would be equal to everything.
+            let is_read = !p.ty.is_error();
+            if is_read && matches!(p.kind, ParamKind::Equal { optional: false }) {
                 let a = self.canon_parts(cx, p.subject)?;
                 let b = self.canon_parts(cx, p.ty)?;
-                given.push((a, b));
+                if !self.is_never_equal(a, b) {
+                    given.push((a, b));
+                }
             }
         }
         let mut at = 0;
@@ -290,7 +294,9 @@ impl World {
             self.claims_about(cx, m, true, &mut |w, c, _| {
                 let a = w.canon_parts(cx, c.subject)?;
                 let b = w.canon_parts(cx, c.bound)?;
-                pairs.push((a, b));
+                if !w.is_never_equal(a, b) {
+                    pairs.push((a, b));
+                }
                 Ok(())
             })?;
             for (a, b) in pairs {
@@ -302,6 +308,41 @@ impl World {
             }
         }
         Ok(class)
+    }
+    /// Whether no arguments can make two terms mean one type: `Box` and a type inside of it, or `T` and `Box<T>`.
+    ///
+    /// Nobody can use a declaration that asks for this, and each use is reported.
+    /// Inside of the declaration nothing follows from it, because a type that contains itself would have no end.
+    fn is_never_equal(&self, a: TermId, b: TermId) -> bool {
+        let declared = |t| match self.terms.get(t) {
+            Term::Ref { sym, .. } => {
+                (self.kind(sym) == Kind::Struct && !self.has(sym, flag::EXTERN)).then_some(sym)
+            }
+            _ => None,
+        };
+        match (declared(a), declared(b)) {
+            (Some(x), Some(y)) if x != y => true,
+            _ => a != b && (self.is_part(a, b) || self.is_part(b, a)),
+        }
+    }
+    /// Whether a type is somewhere in the arguments of another one.
+    fn is_part(&self, part: TermId, whole: TermId) -> bool {
+        // Arguments can share the same types on every level, so each one is looked at once.
+        let (mut open, mut seen) = (List::from([whole]), Set::default());
+        while let Some(t) = open.pop() {
+            let (Term::Ref { args: inside, .. } | Term::Pack(inside)) = self.terms.get(t) else {
+                continue;
+            };
+            for &t in self.terms.list(inside) {
+                if t == part {
+                    return true;
+                }
+                if seen.insert(t) {
+                    open.push(t);
+                }
+            }
+        }
+        false
     }
     /// The term with the best form of each part, but not of itself.
     fn canon_parts(&mut self, cx: GenericsId, t: TermId) -> Res<TermId> {

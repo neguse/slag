@@ -1007,7 +1007,7 @@ impl Expansion {
             let new = given.map_or_else(|| c.out.param(n), |(_, k)| Val::constant(*k));
             c.map(v, new);
         }
-        crate::entry::load_uniforms(&mut r, &mut c, uniforms);
+        crate::entry::load_uniforms(&mut r, &mut c, &generic.params, uniforms);
         c.region_insts(generic.body.root, &mut r);
         let mut body = c.out.finish();
         for (_, i) in body.insts.iter_mut().filter(|(_, i)| i.op == Op::Loop) {

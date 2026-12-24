@@ -745,7 +745,7 @@ impl Fx<'_> {
             }
             Stmt::Switch { value, cases } => self.switch(value, cases, label, self.hint(mods)),
             Stmt::Break(name) => self.leave(name, false, span),
-            Stmt::Continue(name) => self.leave(name, true, span),
+            Stmt::Continue => self.leave(Name::NONE, true, span),
             Stmt::Return(e) => self.return_(e, span),
             Stmt::Discard => Ok(self.step(Step::Discard)),
             Stmt::Defer(body) => {
@@ -766,7 +766,7 @@ impl Fx<'_> {
                 while let Stmt::Attributed { body, .. } = self.ast.stmts[inner] {
                     inner = body;
                 }
-                // A loop or `switch` takes the label itself, so that `continue` can use it too.
+                // Only a loop or `switch` can be left. Elsewhere the label is kept to tell that from one that nobody wrote.
                 if matches!(
                     self.ast.stmts[inner],
                     Stmt::For { .. }
@@ -776,10 +776,10 @@ impl Fx<'_> {
                 ) {
                     return self.stmt_at(body, mods, name);
                 }
-                let id = self.push_jump(name, false, false);
-                let body = self.scoped(body)?;
+                self.push_jump(name, false, false);
+                let step = self.scoped(body)?;
                 self.jumps.pop();
-                Ok(self.step(Step::Labeled { id, body }))
+                Ok(step)
             }
             Stmt::Attributed { mods: m, body } => {
                 let own = List::from(self.ast.mods.slice(m));
@@ -804,7 +804,10 @@ impl Fx<'_> {
             Stmt::TargetSwitch(cases) => self.choice(cases, false, span),
             Stmt::StageSwitch(cases) => self.choice(cases, true, span),
             Stmt::ForIn { .. } => {
-                self.unsupported(span, "a loop over a sequence");
+                // An older version does not have it, and that has been reported.
+                if self.w.units[self.unit].options.version >= 2027 {
+                    self.unsupported(span, "a loop over a sequence");
+                }
                 Ok(self.nothing())
             }
             Stmt::GpuForeach { .. } => {
@@ -993,13 +996,16 @@ impl Fx<'_> {
             }
             return Ok(self.nothing());
         };
+        if !j.is_loop && !j.is_switch {
+            let l = text!("{}", self.w.name(label));
+            let what = text!("'{l}' is no loop or 'switch', so 'break' cannot leave it");
+            let help = "put the label before the loop, or put the statements into a function and use 'return'";
+            self.report(Diag::error(30054, span, what).help(help));
+            return Ok(self.nothing());
+        }
         if j.blocked {
             let code = if again { 30109 } else { 30108 };
             self.error(code, span, text!("'{word}' cannot leave a 'defer'"));
-            return Ok(self.nothing());
-        }
-        if again && !j.is_loop {
-            self.error(30054, span, "'continue' needs the label of a loop");
             return Ok(self.nothing());
         }
         Ok(self.step(if again {
@@ -1019,7 +1025,7 @@ impl Fx<'_> {
         let result = self.result;
         let value = match e {
             Some(e) => {
-                let mut n = self.value(e)?;
+                let mut n = self.passed(e)?;
                 if self.w.kind(self.scope) == Kind::Ctor && self.ty(n) != TermId::VOID {
                     // A constructor that returns a value makes it the new object.
                     let place = self.this_node(span)?;

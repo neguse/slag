@@ -3,6 +3,7 @@
 //! No other question depends on this. Who uses a member that is missing gets an error term, about which nothing is said, because it is reported here.
 
 use crate::Level;
+use crate::check::Fx;
 use crate::marks::Kept;
 use crate::world::*;
 use slag_base::{Diag, Diags, List, Set, Text, text};
@@ -30,6 +31,10 @@ impl World {
             .copied()
             .filter(|&b| self.kind(b) == Kind::Base)
             .collect();
+        // What an enum names is the type of its numbers, and another message is about that.
+        if !bases.is_empty() && self.kind(s) != Kind::Enum {
+            self.check_circle_of_bases(s)?;
+        }
         let mut seen = Seen::default();
         for b in bases {
             let (t, at) = (self.type_of(b)?, self.syms[b].index);
@@ -134,7 +139,9 @@ impl World {
             return Ok(true);
         }
         let span = self.syms[b].span;
-        let (name, base) = (text!("{}", self.sym_name(s)), self.show(t));
+        let g = self.generics(s)?;
+        let base = self.show_in(t, Some(&self.generics_table[g]));
+        let name = text!("{}", self.sym_name(s));
         let is_struct = matches!(self.terms.get(t), Term::Ref { sym, .. } if self.kind(sym) == Kind::Struct && !self.has(sym, flag::LIBRARY));
         let d = match self.kind(s) {
             Kind::Struct if is_struct && self.version_of(s) < 2026 => {
@@ -142,7 +149,8 @@ impl World {
                     30816,
                     span,
                     "structs that inherit from structs will go away",
-                );
+                )
+                .token(self.base_token(b));
                 self.diags
                     .push(d.help(text!("make a field of type '{base}' instead")));
                 if at == 0 {
@@ -179,7 +187,12 @@ impl World {
                 text!("an extension can add interfaces, but '{base}' is none"),
             ),
             Kind::Enum if !t.as_scalar().is_some_and(|s| !s.is_float()) => Diag::error(
-                32000,
+                match Fx::for_types(self, GenericsId(0)).is_from_host(t)
+                    || self.head(t).is_none() && self.terms.is_open(t)
+                {
+                    true => 30812,
+                    false => 32000,
+                },
                 span,
                 text!("'{base}' is no integer type, so it cannot store an enum"),
             )

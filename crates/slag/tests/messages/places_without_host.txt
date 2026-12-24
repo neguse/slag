@@ -1,0 +1,36 @@
+warning[E39019]: 'tint' is a parameter that the host has to set, not a variable
+ --> places_without_host.slang:2:8
+  |
+2 | float4 tint;
+  |        ^^^^
+  |
+help: add 'static' to make it a variable, or 'uniform' to keep it a parameter
+
+warning[E38010]: 'vk::binding' has no effect on the entry point parameter 'uv'
+ --> places_without_host.slang:5:36
+  |
+5 | float4 a([[vk::binding(1)]] float2 uv : TEXCOORD, float4 color : COLOR : register(t0)) : SV_Target { return color * uv.x; }
+  |                                    ^^
+  |
+note: 'vk::binding' is written here
+ --> places_without_host.slang:5:12
+  |
+5 | float4 a([[vk::binding(1)]] float2 uv : TEXCOORD, float4 color : COLOR : register(t0)) : SV_Target { return color * uv.x; }
+  |            --------------
+  |
+help: remove it, because the host does not set this value
+
+warning[E38010]: 'register' has no effect on the entry point parameter 'color'
+ --> places_without_host.slang:5:58
+  |
+5 | float4 a([[vk::binding(1)]] float2 uv : TEXCOORD, float4 color : COLOR : register(t0)) : SV_Target { return color * uv.x; }
+  |                                                          ^^^^^
+  |
+note: 'register' is written here
+ --> places_without_host.slang:5:74
+  |
+5 | float4 a([[vk::binding(1)]] float2 uv : TEXCOORD, float4 color : COLOR : register(t0)) : SV_Target { return color * uv.x; }
+  |                                                                          ------------
+  |
+help: remove it, because the host does not set this value
+
