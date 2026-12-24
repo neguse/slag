@@ -732,21 +732,6 @@ param @p: block<$All> in handle";
         only(Lang::Metal, &main(block, write)),
         "slag does not support an array without a length in a parameter block on Metal yet"
     );
-    let fragment = "struct Node { value: float }
-struct In { node: ptr<device, $Node> }
-fn main(%0/i: $In) -> float4 sys(SV_Target 0) {
-  %1 = field.0 %0 : ptr<device, $Node>
-  %2 = field_ptr.0 %1 : ptr<device, float>
-  %3 = load %2 : float
-  %4 = splat %3 : float4
-  return %4
-}
-entry fragment \"main\" main
-";
-    assert_eq!(
-        only(Lang::Spirv, fragment),
-        "slag does not support a pointer that is passed from one stage to the next yet"
-    );
 }
 
 /// Generic code has such parameters. They take up no place, and there is nothing in them to read or write.

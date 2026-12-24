@@ -695,6 +695,13 @@ fn lists() {
 }
 
 #[test]
+fn pointers_between_stages() {
+    let entries = [("place", Stage::Vertex), ("shade", Stage::Fragment)];
+    check("pointers_between_stages", &entries);
+    check("long_numbers_between_stages", &entries);
+}
+
+#[test]
 fn material() {
     check("material", &[("fragment_main", Stage::Fragment)]);
 }

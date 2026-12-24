@@ -1,0 +1,115 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 63
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpCapability DrawParameters
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %place "place" %gl_VertexIndex %10 %mark %gl_Position %entryPointParam_place_id %entryPointParam_place_place %entryPointParam_place_marks
+               OpEntryPoint Fragment %shade "shade" %v_id %v_place %v_marks %entryPointParam_shade
+               OpExecutionMode %shade OriginUpperLeft
+               OpSource Slang 1
+               OpName %place "place"
+               OpName %id "id"
+               OpName %mark "mark"
+               OpName %mark_0 "mark"
+               OpName %v "v"
+               OpName %v_0 "v"
+               OpName %entryPointParam_place_id "entryPointParam_place.id"
+               OpName %entryPointParam_place_place "entryPointParam_place.place"
+               OpName %entryPointParam_place_marks "entryPointParam_place.marks"
+               OpName %shade "shade"
+               OpName %v_id "v.id"
+               OpName %v_place "v.place"
+               OpName %v_marks "v.marks"
+               OpName %entryPointParam_shade "entryPointParam_shade"
+               OpDecorate %gl_VertexIndex BuiltIn VertexIndex
+               OpDecorate %10 BuiltIn BaseVertex
+               OpDecorate %mark Location 0
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %entryPointParam_place_id Location 0
+               OpDecorate %entryPointParam_place_id Flat
+               OpDecorate %entryPointParam_place_place Location 1
+               OpDecorate %entryPointParam_place_place Flat
+               OpDecorate %entryPointParam_place_marks Location 2
+               OpDecorate %entryPointParam_place_marks Flat
+               OpDecorate %v_id Location 0
+               OpDecorate %v_id Flat
+               OpDecorate %v_place Location 1
+               OpDecorate %v_place Flat
+               OpDecorate %v_marks Location 2
+               OpDecorate %v_marks Flat
+               OpDecorate %entryPointParam_shade Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_VertexIndex = OpVariable %_ptr_Input_uint Input
+         %10 = OpVariable %_ptr_Input_uint Input
+      %ulong = OpTypeInt 64 0
+%_ptr_Input_ulong = OpTypePointer Input %ulong
+       %mark = OpVariable %_ptr_Input_ulong Input
+       %long = OpTypeInt 64 1
+    %long_n1 = OpConstant %long -1
+     %v2long = OpTypeVector %long 2
+    %ulong_0 = OpConstant %ulong 0
+        %int = OpTypeInt 32 1
+      %int_2 = OpConstant %int 2
+%_arr_ulong_int_2 = OpTypeArray %ulong %int_2
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+         %34 = OpConstantNull %v4float
+%_ptr_Output_ulong = OpTypePointer Output %ulong
+%entryPointParam_place_id = OpVariable %_ptr_Output_ulong Output
+%_ptr_Output_v2long = OpTypePointer Output %v2long
+%entryPointParam_place_place = OpVariable %_ptr_Output_v2long Output
+%_ptr_Output__arr_ulong_int_2 = OpTypePointer Output %_arr_ulong_int_2
+%entryPointParam_place_marks = OpVariable %_ptr_Output__arr_ulong_int_2 Output
+       %v_id = OpVariable %_ptr_Input_ulong Input
+%_ptr_Input_v2long = OpTypePointer Input %v2long
+    %v_place = OpVariable %_ptr_Input_v2long Input
+%_ptr_Input__arr_ulong_int_2 = OpTypePointer Input %_arr_ulong_int_2
+    %v_marks = OpVariable %_ptr_Input__arr_ulong_int_2 Input
+      %int_0 = OpConstant %int 0
+      %int_1 = OpConstant %int 1
+%entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
+      %place = OpFunction %void None %4
+          %5 = OpLabel
+          %9 = OpLoad %uint %gl_VertexIndex
+         %11 = OpLoad %uint %10
+         %id = OpISub %uint %9 %11
+     %mark_0 = OpLoad %ulong %mark
+         %17 = OpUConvert %ulong %id
+          %v = OpIAdd %ulong %mark_0 %17
+         %19 = OpUConvert %ulong %id
+         %21 = OpBitcast %long %19
+        %v_0 = OpCompositeConstruct %v2long %21 %long_n1
+         %29 = OpCompositeConstruct %_arr_ulong_int_2 %ulong_0 %mark_0
+               OpStore %gl_Position %34
+               OpStore %entryPointParam_place_id %v
+               OpStore %entryPointParam_place_place %v_0
+               OpStore %entryPointParam_place_marks %29
+               OpReturn
+               OpFunctionEnd
+      %shade = OpFunction %void None %4
+         %41 = OpLabel
+         %43 = OpLoad %ulong %v_id
+         %46 = OpLoad %v2long %v_place
+         %49 = OpLoad %_arr_ulong_int_2 %v_marks
+         %50 = OpConvertUToF %float %43
+         %51 = OpCompositeExtract %long %46 0
+         %52 = OpConvertSToF %float %51
+         %53 = OpCompositeExtract %long %46 1
+         %54 = OpConvertSToF %float %53
+         %56 = OpCompositeExtract %ulong %49 0
+         %58 = OpCompositeExtract %ulong %49 1
+         %59 = OpIAdd %ulong %56 %58
+         %60 = OpConvertUToF %float %59
+         %61 = OpCompositeConstruct %v4float %50 %52 %54 %60
+               OpStore %entryPointParam_shade %61
+               OpReturn
+               OpFunctionEnd

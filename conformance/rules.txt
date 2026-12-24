@@ -1503,6 +1503,17 @@ tests/spirv/c-layout-buffer-2.slang b4befccf4941
   47-54 SPIRV-DAG: OpMemberDecorate %D_c 1 Offset 24
   47-54 SPIRV-DAG: OpMemberDecorate %B_c 0 Offset 0
   47-54 SPIRV-DAG: OpMemberDecorate %B_c 1 Offset 16
+tests/spirv/c-layout-buffer-3.slang edf3da50f6e4
+  37-46 SPIRV-DAG: OpDecorate %input_i0 Location 0
+  37-46 SPIRV-DAG: OpDecorate %input_i0 Flat
+  37-46 SPIRV-DAG: OpDecorate %input_i1 Location 1
+  37-46 SPIRV-DAG: OpDecorate %input_i1 Flat
+  37-46 SPIRV-DAG: OpDecorate %input_c Location 7
+  37-46 SPIRV-DAG: OpDecorate %input_d Location 8
+  37-46 SPIRV-DAG: OpMemberDecorate %A_c 0 Offset 0
+  37-46 SPIRV-DAG: OpMemberDecorate %A_c 1 Offset 8
+  37-46 SPIRV-DAG: OpMemberDecorate %B_c 0 Offset 0
+  37-46 SPIRV-DAG: OpMemberDecorate %B_c 1 Offset 16
 tests/spirv/capability-uniform-and-storage.slang 5273b9fe04aa
   11 CHECK8: OpCapability {{(UniformAnd)?}}StorageBuffer8BitAccess
   12 CHECK8-NOT: OpCapability {{(UniformAnd)?}}StorageBuffer16BitAccess

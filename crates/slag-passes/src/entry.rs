@@ -985,6 +985,10 @@ impl Context<'_> {
                 self.platform.lang.is_d3d() || self.is_global() && !system && s != Scalar::Bool
             }
             Type::Matrix { .. } => self.platform.lang.is_d3d(),
+            Type::Ptr { .. } => self.is_global() && !system,
+            Type::Array { elem, .. } if self.number_of(elem).is_none() => {
+                self.is_whole_array(elem, system)
+            }
             _ => false,
         }
     }
@@ -1073,14 +1077,24 @@ impl Context<'_> {
             }
             let next = &mut s.next[how.output as usize];
             *next = (*next).max(at.saturating_add(size));
+            if !self.platform.lang.is_khronos()
+                && matches!(self.m.types.get(ty), Type::Vector(Scalar::U64 | Scalar::I64, 3..))
+            {
+                let what = text!(
+                    "vectors of three or four numbers of 64 bits between stages in {}",
+                    self.platform.lang.name()
+                );
+                self.diags.push(Diag::unsupported(s.span, what));
+            }
             // The hardware interpolates floats only.
             let ends = matches!(
                 (s.stage, how.output),
                 (Stage::Vertex, false) | (Stage::Fragment, true)
             );
-            let number = self.number_of(ty);
+            let passed = self.passed(ty);
+            let number = self.number_of(passed);
             if number.is_none() {
-                let what = "a pointer that is passed from one stage to the next";
+                let what = "a value without numbers that is passed from one stage to the next";
                 self.diags.push(Diag::unsupported(s.span, what));
             }
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
@@ -1363,6 +1377,22 @@ impl Context<'_> {
             {
                 self.m.types.with_scalar(ty, Scalar::U32)
             }
+            // No variable between stages can be a pointer, but its number can go there.
+            Type::Ptr { .. } => {
+                let number = self.m.types.scalar(Scalar::U64);
+                self.passed(number)
+            }
+            // Only Khronos has variables with numbers of 64 bits. The halves fit into the registers of the others.
+            Type::Scalar(Scalar::U64 | Scalar::I64) if !self.platform.lang.is_khronos() => {
+                self.m.types.vector(Scalar::U32, 2)
+            }
+            Type::Vector(Scalar::U64 | Scalar::I64, 2) if !self.platform.lang.is_khronos() => {
+                self.m.types.vector(Scalar::U32, 4)
+            }
+            Type::Array { elem, len, .. } => match self.passed(elem) {
+                new if new == elem => ty,
+                new => self.m.types.array(new, len),
+            },
             _ => ty,
         }
     }
@@ -2118,6 +2148,37 @@ pub fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId
         return v;
     }
     let (a, b) = (t.types.get(have), t.types.get(want));
+    match (a, b) {
+        (Type::Ptr { .. }, _) => {
+            let number = t.types.scalar(Scalar::U64);
+            let v = out.val(Op::PtrToInt, 0, &[v], number);
+            return convert(t, out, v, want);
+        }
+        (_, Type::Ptr { .. }) => {
+            let number = t.types.scalar(Scalar::U64);
+            let v = convert(t, out, v, number);
+            return out.val(Op::IntToPtr, 0, &[v], want);
+        }
+        _ if is_halves(a, b) || is_halves(b, a) => {
+            return out.val(Op::BitCast, 0, &[v], want);
+        }
+        (
+            Type::Array {
+                elem: from, len, ..
+            },
+            Type::Array { elem: to, .. },
+        ) if is_carried(t, have, want) => {
+            let elems: List<Val> = (0..len)
+                .map(|k| {
+                    let k = Facts::<Mono>::uint(t, k);
+                    let v = reduce::val(t, out, Op::Elem, 0, &[v, k], from);
+                    convert(t, out, v, to)
+                })
+                .collect();
+            return out.val(Op::Make, 0, &elems, want);
+        }
+        _ => {}
+    }
     if matches!(a, Type::Array { .. }) || matches!(b, Type::Array { .. }) {
         return resize(t, out, v, want);
     }
@@ -2134,6 +2195,24 @@ pub fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId
         v = reduce::val(t, out, Op::Cast, 0, &[v], want);
     }
     v
+}
+
+/// Whether one type has two numbers of 32 bits for each number of 64 bits in the other.
+fn is_halves(halves: Type, whole: Type) -> bool {
+    let is_long = matches!(whole.scalar(), Some(Scalar::U64 | Scalar::I64));
+    let count = |t: Type| t.width().unwrap_or(1);
+    is_long && halves.scalar() == Some(Scalar::U32) && count(halves) == 2 * count(whole)
+}
+
+/// Whether arrays of these types say the same, one of them with other numbers in the place of pointers or long numbers.
+fn is_carried(t: &Tables<'_>, a: TypeId, b: TypeId) -> bool {
+    match (t.types.get(a), t.types.get(b)) {
+        (Type::Array { elem: a, len, .. }, Type::Array { elem: b, len: other, .. }) => {
+            len == other && is_carried(t, a, b)
+        }
+        (Type::Ptr { .. }, _) | (_, Type::Ptr { .. }) => a != b,
+        (a, b) => is_halves(a, b) || is_halves(b, a),
+    }
 }
 
 /// Leaves out the last elements of an array of floats, or adds zeros. One float counts as an array.
