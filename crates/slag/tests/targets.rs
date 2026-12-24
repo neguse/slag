@@ -449,6 +449,11 @@ fn resources_that_the_program_chooses() {
 }
 
 #[test]
+fn arrays_of_resources_can_forget_their_length() {
+    check("open_arrays", &[("run", Stage::Compute)]);
+}
+
+#[test]
 fn resources_never_set() {
     check("resources_never_set", &[("main", Stage::Compute)]);
 }

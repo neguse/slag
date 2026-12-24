@@ -164,6 +164,8 @@ pub enum Kind {
     PointerOffset,
     /// A number of a query. A query without a ray is a value too, so nothing has to be written before it is read.
     Query,
+    /// The address of the first element, which is the value of an array without a length. Memory has the elements in this place.
+    Elements,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -244,6 +246,14 @@ pub fn undefined(kind: Kind) -> u64 {
     }
 }
 
+/// What an array without a length consists of.
+fn elements_of(t: Type) -> Option<TypeId> {
+    match t {
+        Type::RuntimeArray { elem, .. } => Some(elem),
+        _ => None,
+    }
+}
+
 /// The layout of one type, unless the type states its own. `None` while a part of it is not known yet.
 fn type_info(
     t: Type,
@@ -321,7 +331,7 @@ fn type_info(
                 ..e
             })
         }
-        Type::RuntimeArray { elem, .. } => info(0, 0, types[elem]?.align),
+        Type::RuntimeArray { elem, .. } => info(1, 0, types[elem]?.align),
         Type::Struct(s) => {
             let def = &structs[s];
             let mut places = List::new();
@@ -554,7 +564,11 @@ impl<'a, P: Expanded> Program<'a, P> {
                         offset: at,
                     });
                 }
-                Type::Void | Type::RuntimeArray { .. } => {}
+                Type::Void => {}
+                Type::RuntimeArray { .. } => out.push(Leaf {
+                    kind: Kind::Elements,
+                    offset: at,
+                }),
                 Type::RayQuery { .. } => {
                     for i in 0..info.slots {
                         out.push(Leaf {
@@ -800,6 +814,7 @@ impl<'a, P: Expanded> Program<'a, P> {
                 self.need_leaves(ty, f.span)?;
             }
         }
+        let types = &self.module.types;
         for (id, i) in body.insts.iter() {
             info.vars.push(info.var_slots as u32);
             let memory = match i.op {
@@ -809,6 +824,12 @@ impl<'a, P: Expanded> Program<'a, P> {
                     self.pointee_of(body, body.args(id)[0])
                 }
                 Op::ByteStore => self.type_id_of(body, body.args(id)[2]),
+                Op::ElemPtr => {
+                    let to = self.pointee_of(body, body.args(id)[0]);
+                    to.filter(|&t| elements_of(types.get(t)).is_some())
+                }
+                Op::Elem => elements_of(self.type_of(body, body.args(id)[0])),
+                Op::Cast => elements_of(types.get(body.values[i.results.at(0)])),
                 Op::BufAppend => match self.type_of(body, body.args(id)[0]) {
                     Type::StructuredBuffer { elem, .. } => Some(elem),
                     _ => None,

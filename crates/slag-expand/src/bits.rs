@@ -182,8 +182,14 @@ impl Replace<'_> {
     pub(crate) fn cast_array(&mut self, c: &mut Copying<'_>, v: Val, to: TypeId) -> Val {
         let from = self.val_type(c, v);
         let types = &self.x.module.types;
-        let (Type::Array { elem, len, .. }, Type::Array { elem: old, .. }) =
-            (types.get(to), types.get(from))
+        let (
+            Type::Array { elem, len, .. },
+            Type::Array {
+                elem: old,
+                len: had,
+                ..
+            },
+        ) = (types.get(to), types.get(from))
         else {
             if matches!(types.get(to), Type::LateArray { .. }) {
                 let what = "the conversion of an array whose length the host decides";
@@ -192,6 +198,11 @@ impl Replace<'_> {
             }
             return c.out.val(Op::Cast, 0, &[v], to);
         };
+        if len != had {
+            let what = text!("an array of {had} elements in the place of one of {len}");
+            self.x.unsupported(self.w, what);
+            return Val::constant(self.x.module.consts.add(Const::Undef(to)));
+        }
         if len as usize > MAX_LEAVES {
             self.x.unsupported(
                 self.w,

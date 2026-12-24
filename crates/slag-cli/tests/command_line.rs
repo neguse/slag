@@ -239,6 +239,54 @@ fn threads_see_what_others_change_through_a_parameter() {
     assert_eq!(done.out, "output result int32_t 1 2 3 4 4 4\n");
 }
 
+const TABLES_SOURCE: &str = r#"
+interface IRows { float at(uint i); }
+struct Rows : IRows
+{
+    StructuredBuffer<float> rows[];
+    __init(StructuredBuffer<float> rows[]) { this.rows = rows; }
+    float at(uint i) { return rows[NonUniformResourceIndex(i)][i]; }
+}
+float use<T : IRows>(T rows, uint i) { return rows.at(i) + 10 * rows.at(i + 1); }
+float pass(StructuredBuffer<float> rows[], uint i) { return use(Rows(rows), i); }
+
+StructuredBuffer<float> table[LENGTH];
+RWStructuredBuffer<float> result;
+[shader("compute")] [numthreads(2, 1, 1)]
+void cs(uint3 id : SV_DispatchThreadID)
+{
+    let all = table;
+    result[id.x] = pass(all, id.x);
+    result[2 + id.x] = all[id.x * 2][0];
+}
+"#;
+
+const TABLES: &str = "\
+slag-job 1
+entry cs
+dispatch 1 1 1
+buffer table[0] 4 3 - - in 3f800000 0 0
+buffer table[1] 4 3 - - in 40000000 40400000 0
+buffer table[2] 4 3 - - in 40800000 0 40a00000
+buffer result 4 4 - - out 0 0 0 0
+";
+
+#[test]
+fn arrays_of_buffers_can_forget_their_length() {
+    for length in ["3", ""] {
+        let source = TABLES_SOURCE.replace("LENGTH", length);
+        let dir = folder("tables-job", &[("a.slang", &source), ("job.txt", TABLES)]);
+        let args = [
+            "a.slang", "-entry", "cs", "-stage", "compute", "-run", "job.txt",
+        ];
+        let done = slagc(&dir, &args);
+        assert_eq!(done.code, 0, "{}", done.err);
+        // 1 + 10 * 3 and 3 + 10 * 5, then the first numbers of the first and the last buffer.
+        let expected = "output result float 41f80000 42540000 3f800000 40800000\n";
+        assert_eq!(done.out, expected);
+    }
+}
+
 const CONSTANTS_SOURCE: &str = r#"
 [[vk::constant_id(0)]] const int count = 2;
 [[vk::constant_id(1)]] const bool is_doubled = false;

@@ -1004,7 +1004,8 @@ impl Analysis<'_, '_, '_> {
     fn result(&mut self, i: &Inst, args: &[Val], v: ValueId) -> Origin {
         let ty = self.b.values[v];
         match i.op {
-            Op::Load => self.of(args[0]),
+            // An array of resources that forgets its length is still the same one.
+            Op::Load | Op::Cast => self.of(args[0]),
             Op::Field | Op::FieldPtr => match self.of(args[0]) {
                 Origin::Parts(p) => p[i.data as usize].clone(),
                 o => o.then(self.step(i, args)),
@@ -1746,6 +1747,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 }
                 whole
             }
+            Op::Cast if result.is_some() => whole,
             Op::Field | Op::FieldPtr => self.field(&whole, i.data),
             Op::Elem | Op::ElemPtr => {
                 let k = c.val(args[1], self);

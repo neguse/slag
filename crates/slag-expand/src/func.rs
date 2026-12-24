@@ -669,6 +669,15 @@ impl Replace<'_> {
                     self.instead(c, id, v);
                     return true;
                 }
+                // Where resources stand is known without their number, but data needs a place that is large enough.
+                if let Type::RuntimeArray { elem, .. } = self.x.module.types.get(to)
+                    && !self.x.module.has_resource(elem)
+                {
+                    let what = "an array with a length in the place of one without";
+                    self.x.unsupported(self.w, what);
+                    self.give_nothing(c, id);
+                    return true;
+                }
                 self.emit(c, id, &args, to);
             }
             // The constant of an interface may be a variable for one type and a number for another.

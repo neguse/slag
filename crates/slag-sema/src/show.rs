@@ -232,6 +232,18 @@ impl<const FULL: bool> Show<'_, FULL> {
             _ => _ = write!(out, "${i}"),
         }
     }
+    /// The length of an array, which is left out where the program does not write one.
+    fn length(&mut self, n: TermId, out: &mut Text) {
+        let hides = |i: u32| {
+            let param = self.names.and_then(|g| g.params.get(i as usize));
+            param.is_some_and(|p| p.kind == ParamKind::Length)
+        };
+        match self.w.terms.get(n) {
+            _ if n == TermId::UNSIZED => {}
+            Term::Param(i) if hides(i) => {}
+            _ => self.term(n, out),
+        }
+    }
     /// The type that a proof is about.
     fn proven_type(&mut self, proof: TermId, out: &mut Text) {
         let w = self.w;
@@ -367,15 +379,11 @@ impl<const FULL: bool> Show<'_, FULL> {
             // `int[2][3]` has two elements of type `int[3]`.
             let mut elem = elem;
             let mut lens = Text::from("[");
-            if n != TermId::UNSIZED {
-                self.term(n, &mut lens);
-            }
+            self.length(n, &mut lens);
             lens.push(']');
             while let Some((e, n)) = w.as_array(elem) {
                 lens.push('[');
-                if n != TermId::UNSIZED {
-                    self.term(n, &mut lens);
-                }
+                self.length(n, &mut lens);
                 lens.push(']');
                 elem = e;
             }

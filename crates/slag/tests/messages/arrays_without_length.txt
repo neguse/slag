@@ -1,0 +1,21 @@
+error[E30019]: a value of type 'Texture2D<float4>[]' is needed here, but this is 'Texture2D<float4>[4]'
+  --> arrays_without_length.slang:10:29
+   |
+10 | Texture2D[] give() { return few; }
+   |                             ^^^
+   |
+
+error[E30019]: a value of type 'Texture2D<float4>[]' is needed here, but this is 'Texture2D<float4>[4]'
+  --> arrays_without_length.slang:11:39
+   |
+11 | void write(out Texture2D to[]) { to = few; }
+   |                                       ^^^
+   |
+
+error[E30019]: a value of type 'Texture2D<float4>[4]' is needed here, but this is 'Texture2D<float4>[]'
+  --> arrays_without_length.slang:19:35
+   |
+19 | void fix(Texture2D any[]) { fixed(any); }
+   |                                   ^^^
+   |
+

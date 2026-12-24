@@ -11,8 +11,8 @@ use slag_base::{List, Loc, Span};
 use slag_ir::*;
 
 impl<P: Expanded> Program<'_, P> {
-    /// The pointer to a part of a value. `index` is the element, and `None` when it is a field.
-    fn part(&self, p: Pointer, t: Type, index: u64) -> Pointer {
+    /// The pointer to a part of a value.
+    pub(crate) fn part(&self, p: Pointer, t: Type, index: u64) -> Pointer {
         if p.tag == Tag::Null {
             return p;
         }
@@ -147,8 +147,11 @@ impl Strand {
                 defined |= w.regions.is_defined(p, leaves);
                 let found = w.regions.bytes_at(w.host, p);
                 for (k, leaf) in leaves.iter().enumerate() {
-                    let value = found.and_then(|(bytes, at)| {
-                        memory::read(bytes, at.checked_add(leaf_offset(p, *leaf, k))?, leaf.kind)
+                    let value = found.and_then(|(bytes, at)| match leaf.kind {
+                        Kind::Elements => Some(regions::address_of(p.moved(leaf.offset))?.offset),
+                        kind => {
+                            memory::read(bytes, at.checked_add(leaf_offset(p, *leaf, k))?, kind)
+                        }
                     });
                     inside &= value.is_some();
                     put(k, value.unwrap_or(0));
@@ -297,6 +300,11 @@ impl Strand {
             }),
             Op::Store => each!(self, t, {
                 let p = self.pointer(a, t);
+                if leaves.iter().any(|l| l.kind == Kind::Elements)
+                    && !matches!(p.tag, Tag::Local | Tag::Shared)
+                {
+                    return Err(unsupported(i, "an array without a length in this memory"));
+                }
                 self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(b + k, t)));
                 if moves && !core::mem::take(&mut self.moved[t]) {
                     self.leave_undefined(w, p, leaves, t, i.loc, |_| true);
@@ -320,9 +328,32 @@ impl Strand {
                 self.set_pointer(out, t, p);
             }),
             Op::ElemPtr => each!(self, t, {
-                let p = c.program.part(self.pointer(a, t), pointed, self.get(b, t));
+                let mut p = self.pointer(a, t);
+                // A variable has only the address of the elements.
+                if matches!(pointed, Type::RuntimeArray { .. })
+                    && matches!(p.tag, Tag::Local | Tag::Shared | Tag::Table)
+                {
+                    let mut address = 0;
+                    if let Some(e) = self.load(w, p, leaves, t, |_, v| address = v) {
+                        w.event(e, i.loc);
+                    }
+                    p = Pointer::device(address);
+                }
+                let p = c.program.part(p, pointed, self.get(b, t));
                 self.set_pointer(out, t, p);
             }),
+            Op::Elem => {
+                let leaves = match first {
+                    Type::RuntimeArray { elem, .. } => c.program.leaves(elem),
+                    _ => return Err(unsupported(i, "this array")),
+                };
+                each!(self, t, {
+                    let p = Pointer::device(self.get(a, t));
+                    let p = c.program.part(p, first, self.get(b, t));
+                    self.load_into(w, p, leaves, t, i.loc, out);
+                });
+            }
+            Op::Cast => self.keep_elements(w, c, id)?,
 
             Op::Alloc => {
                 let size = match result.map(|t| c.program.module.types.get(t)) {
@@ -462,6 +493,48 @@ impl Strand {
             }
             _ => return Err(unsupported(i, "this instruction")),
         }
+        Ok(())
+    }
+
+    /// Gives an array with a length a place in memory, because the value of one without a length is an address.
+    fn keep_elements<P: Expanded>(
+        &mut self,
+        w: &mut World<P>,
+        c: Code<P>,
+        id: InstId,
+    ) -> Result<(), Fault> {
+        let i = &c.body.insts[id];
+        let from = c.body.args(id)[0];
+        let a = self.slot(c, from);
+        let out = self.value_slot(c, i.results.at(0));
+        let to = c.program.module.types.get(c.body.values[i.results.at(0)]);
+        let Type::RuntimeArray { elem, .. } = to else {
+            return Err(unsupported(i, "this conversion"));
+        };
+        let leaves = c.program.leaves(elem);
+        let all = c.program.slots_of(c.body, from);
+        let size = c.program.own.types[elem].distance(0);
+        let len = all / leaves.len().max(1);
+        // Threads usually have the same resources, and need only one copy together.
+        let mut last: Option<(usize, u64)> = None;
+        each!(self, t, {
+            let same = |s: &Self, l: usize| (0..all).all(|k| s.get(a + k, t) == s.get(a + k, l));
+            let address = match last {
+                Some((l, address)) if same(self, l) => address,
+                _ => {
+                    let p = w.allocate(size.saturating_mul(len as u64), i.loc)?;
+                    for n in 0..len {
+                        let at = c.program.part(p, to, n as u64);
+                        self.store(w, at, leaves, t, i.loc, |s, k| {
+                            Some(s.get(a + n * leaves.len() + k, t))
+                        });
+                    }
+                    last = Some((t, p.offset));
+                    p.offset
+                }
+            };
+            self.set(out, t, address);
+        });
         Ok(())
     }
 

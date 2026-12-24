@@ -1,0 +1,122 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 74
+; Schema: 0
+               OpCapability Shader
+               OpCapability SampledImageArrayDynamicIndexing
+               OpCapability ShaderNonUniform
+               OpCapability SampledImageArrayNonUniformIndexing
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %run "run" %textures %gl_GlobalInvocationID %result %depths
+               OpExecutionMode %run LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %Set_at "Set.at"
+               OpName %i "i"
+               OpName %uv "uv"
+               OpName %textures "textures"
+               OpName %blend "blend"
+               OpName %i_0 "i"
+               OpName %both "both"
+               OpName %i_1 "i"
+               OpName %run "run"
+               OpName %id "id"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %depths "depths"
+               OpDecorate %13 NonUniform
+               OpDecorate %textures Binding 0
+               OpDecorate %textures DescriptorSet 0
+               OpDecorate %22 NonUniform
+               OpDecorate %23 NonUniform
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 2
+               OpDecorate %result DescriptorSet 0
+               OpDecorate %depths Binding 1
+               OpDecorate %depths DescriptorSet 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+       %uint = OpTypeInt 32 0
+    %v2float = OpTypeVector %float 2
+          %9 = OpTypeFunction %v4float %uint %v2float
+         %14 = OpTypeImage %float 2D 2 0 0 1 Unknown
+         %15 = OpTypeSampledImage %14
+        %int = OpTypeInt 32 1
+      %int_4 = OpConstant %int 4
+%_arr_15_int_4 = OpTypeArray %15 %int_4
+%_ptr_UniformConstant__arr_15_int_4 = OpTypePointer UniformConstant %_arr_15_int_4
+   %textures = OpVariable %_ptr_UniformConstant__arr_15_int_4 UniformConstant
+%_ptr_UniformConstant_15 = OpTypePointer UniformConstant %15
+    %float_0 = OpConstant %float 0
+         %26 = OpTypeFunction %v4float %uint
+  %float_0_5 = OpConstant %float 0.5
+         %30 = OpConstantComposite %v2float %float_0_5 %float_0_5
+     %uint_1 = OpConstant %uint 1
+ %float_0_25 = OpConstant %float 0.25
+         %35 = OpConstantComposite %v2float %float_0_25 %float_0_25
+       %void = OpTypeVoid
+         %42 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+      %int_0 = OpConstant %int 0
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %v3int = OpTypeVector %int 3
+      %v2int = OpTypeVector %int 2
+      %int_2 = OpConstant %int 2
+%_arr_14_int_2 = OpTypeArray %14 %int_2
+%_ptr_UniformConstant__arr_14_int_2 = OpTypePointer UniformConstant %_arr_14_int_2
+     %depths = OpVariable %_ptr_UniformConstant__arr_14_int_2 UniformConstant
+%_ptr_UniformConstant_14 = OpTypePointer UniformConstant %14
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+     %Set_at = OpFunction %v4float None %9
+          %i = OpFunctionParameter %uint
+         %uv = OpFunctionParameter %v2float
+         %12 = OpLabel
+         %13 = OpCopyObject %uint %i
+         %22 = OpAccessChain %_ptr_UniformConstant_15 %textures %13
+         %23 = OpLoad %15 %22
+         %25 = OpImageSampleExplicitLod %v4float %23 %uv Lod %float_0
+               OpReturnValue %25
+               OpFunctionEnd
+      %blend = OpFunction %v4float None %26
+        %i_0 = OpFunctionParameter %uint
+         %28 = OpLabel
+         %31 = OpFunctionCall %v4float %Set_at %i_0 %30
+         %33 = OpIAdd %uint %i_0 %uint_1
+         %36 = OpFunctionCall %v4float %Set_at %33 %35
+         %37 = OpFAdd %v4float %31 %36
+               OpReturnValue %37
+               OpFunctionEnd
+       %both = OpFunction %v4float None %26
+        %i_1 = OpFunctionParameter %uint
+         %39 = OpLabel
+         %40 = OpFunctionCall %v4float %blend %i_1
+               OpReturnValue %40
+               OpFunctionEnd
+        %run = OpFunction %void None %42
+         %43 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %53 = OpCompositeExtract %uint %id 0
+         %54 = OpFunctionCall %v4float %both %53
+         %55 = OpCompositeExtract %uint %id 1
+         %57 = OpBitcast %v3int %id
+         %59 = OpVectorShuffle %v2int %57 %57 0 1
+         %60 = OpCompositeExtract %int %57 2
+         %66 = OpAccessChain %_ptr_UniformConstant_14 %depths %55
+         %67 = OpLoad %14 %66
+         %68 = OpImageFetch %v4float %67 %59 Lod %60
+         %69 = OpCompositeExtract %float %68 0
+         %70 = OpCompositeConstruct %v4float %69 %69 %69 %69
+         %71 = OpFMul %v4float %54 %70
+         %73 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_0
+               OpStore %73 %71
+               OpReturn
+               OpFunctionEnd

@@ -133,15 +133,18 @@ pub fn width(kind: Kind) -> usize {
     match kind {
         Kind::Scalar(s) => s.bits().div_ceil(8) as usize,
         Kind::WideBool => 4,
-        Kind::PointerBase => 0,
+        Kind::PointerBase | Kind::Elements => 0,
         Kind::Handle | Kind::PointerOffset | Kind::Query => 8,
     }
 }
 
 /// Reads one component, or nothing when it is not inside.
 pub fn read(bytes: &[u8], at: u64, kind: Kind) -> Option<u64> {
-    if kind == Kind::PointerBase {
-        return Some(Pointer::device(0).words()[0]);
+    match kind {
+        Kind::PointerBase => return Some(Pointer::device(0).words()[0]),
+        // Only who knows the pointer can say where the elements are.
+        Kind::Elements => return None,
+        _ => {}
     }
     let at = usize::try_from(at).ok()?;
     let part = bytes.get(at..at.checked_add(width(kind))?)?;
@@ -157,6 +160,9 @@ pub fn read(bytes: &[u8], at: u64, kind: Kind) -> Option<u64> {
 
 /// Writes one component and says whether it was inside.
 pub fn write(bytes: &mut [u8], at: u64, kind: Kind, value: u64) -> bool {
+    if kind == Kind::Elements {
+        return false;
+    }
     let width = width(kind);
     let place = usize::try_from(at)
         .ok()

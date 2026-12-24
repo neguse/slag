@@ -12,7 +12,7 @@ use slag_ir::{Calc, ListId, Scalar, Term, TermId};
 const UNFULFILLED: u32 = 150;
 
 /// The cost of passing an array whose length is known where any length is accepted.
-const LENGTH: u32 = 30;
+pub(crate) const LENGTH: u32 = 30;
 
 #[derive(Clone, Copy, Debug)]
 struct Found {

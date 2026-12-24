@@ -4,7 +4,7 @@
 //! Conversions do not follow each other on their own: a value either becomes the wanted type in one step or not at all.
 
 use crate::check::Fx;
-use crate::infer::number_cost;
+use crate::infer::{LENGTH, number_cost};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Set, Span, Text, text};
@@ -371,6 +371,32 @@ impl Fx<'_> {
         }
     }
 
+    /// What it costs that an array stands where nobody says how long it has to be, or `None` if it cannot.
+    fn cost_to_forget_length(&mut self, from: TermId, to: TermId, site: Site) -> Res<Option<u32>> {
+        let (Some((elem, have)), Some((wanted, asked))) =
+            (self.w.as_array(from), self.w.as_array(to))
+        else {
+            return Ok(None);
+        };
+        // The program writes `T[]` for the type of a parameter, and does not see that it has a length.
+        let is_hidden = |length: TermId| match self.w.terms.get(length) {
+            Term::Param(i) => {
+                let params = &self.w.generics_table[self.cx].params;
+                params[i as usize].kind == ParamKind::Length
+            }
+            _ => false,
+        };
+        let cost = match (
+            asked == TermId::UNSIZED || is_hidden(asked),
+            is_hidden(have),
+        ) {
+            (true, true) => 0,
+            (true, false) if asked == TermId::UNSIZED && site == Site::Argument => LENGTH,
+            _ => return Ok(None),
+        };
+        Ok(self.w.equal(self.cx, elem, wanted)?.then_some(cost))
+    }
+
     /// Converts an expression in one step. `None` when there is no way, about which nothing has been said.
     pub(crate) fn try_convert(
         &mut self,
@@ -405,6 +431,9 @@ impl Fx<'_> {
         };
         if self.w.same_type(from, to) {
             return retype(self, 0);
+        }
+        if let Some(cost) = self.cost_to_forget_length(from, to, site)? {
+            return retype(self, cost);
         }
         if let NodeKind::Overload(set) = node.kind {
             return self.choose_function(set, to, span);

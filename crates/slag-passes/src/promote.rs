@@ -242,6 +242,11 @@ impl<T: Copy> Analysis<T> {
                 None
             }
             (Step::Index(_), Shape::Vector(..)) => None,
+            // Resources are found by the way to them, for which nobody has to know how many there are.
+            (Step::Index(_), Shape::Open(_)) if facts.has_resource(self.nodes[n].ty) => {
+                self.nodes[n].indexed = true;
+                None
+            }
             _ => {
                 self.nodes[n].pinned = true;
                 None
@@ -573,7 +578,11 @@ impl<T: Copy, F> Promote<'_, T, F> {
             }
             (
                 Step::Index(i),
-                Shape::Array(t, _) | Shape::Vector(t, _) | Shape::Matrix(t, _) | Shape::Coop(t, _),
+                Shape::Array(t, _)
+                | Shape::Open(t)
+                | Shape::Vector(t, _)
+                | Shape::Matrix(t, _)
+                | Shape::Coop(t, _),
             ) => (Op::Elem, 0, List::from([v, i]), t),
             _ => unreachable!("the verifier has checked the steps of a pointer"),
         };

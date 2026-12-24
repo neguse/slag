@@ -190,6 +190,10 @@ impl Strand {
                 self.copy(a, out, slots);
                 self.copy(b, out + at, c.program.slots_of(c.body, args[1]));
             }
+            Op::Elem if matches!(first, Type::RuntimeArray { .. }) => return self.access(w, c, id),
+            Op::Cast if matches!(result, Type::RuntimeArray { .. }) => {
+                return self.access(w, c, id);
+            }
             Op::Elem => {
                 let all = c.program.slots_of(c.body, args[0]);
                 each!(self, t, {

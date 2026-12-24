@@ -192,6 +192,11 @@ impl<P: Expanded> Verifier<'_, P> {
         let one = |n: usize| args.len() == n && results.len() == 1;
         let ty = |v: &Self, k: usize| args.get(k).map(|&t| v.m.ty(t));
         Some(match op {
+            // An array of resources may forget how many there are.
+            Op::Cast if let Type::RuntimeArray { elem, .. } = self.m.ty(*results.first()?) => {
+                let same = |t: Type| matches!(t, Type::Array { elem: e, .. } if e == elem);
+                one(1) && same(ty(self, 0)?)
+            }
             Op::Cast => {
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
                 one(1) && a.size() == r.size()
