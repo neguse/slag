@@ -130,8 +130,11 @@ fn a_target_that_works_is_written_even_when_another_fails() {
 fn main_runs_in_the_interpreter() {
     let source = "int main() { printf(\"%d\\n\", 6 * 7); return 3; }";
     let dir = folder("main", &[("a.slang", source)]);
-    let done = slagc(&dir, &["a.slang", "-run-main"]);
-    assert_eq!((done.code, done.out.as_str()), (0, "42\n"), "{}", done.err);
+    // There is no target that the mode for numbers could belong to, and a run does not need one.
+    for more in [&[][..], &["-fp-mode", "precise"]] {
+        let done = slagc(&dir, &[&["a.slang", "-run-main"], more].concat());
+        assert_eq!((done.code, done.out.as_str()), (0, "42\n"), "{}", done.err);
+    }
 }
 
 const JOB_SOURCE: &str = r#"

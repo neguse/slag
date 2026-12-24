@@ -583,7 +583,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     }
     let has_targets = !out.targets.is_empty();
     outputs::assign(&mut out.targets, &common, paths)?;
-    outputs::check_targets(&out.targets, &common, &mut out.warnings)?;
+    let runs = matches!(out.action, Action::RunMain | Action::RunJob(_));
+    outputs::check_targets(&out.targets, &common, runs, &mut out.warnings)?;
     if has_targets || out.action == Action::Write {
         for t in &out.targets {
             outputs::check_files(t, &entries)?;

@@ -99,9 +99,11 @@ pub fn check_files(t: &TargetArgs, entries: &[EntryRequest]) -> Result<(), Bad> 
 ///
 /// Options stand behind the target to which they belong.
 /// With one target it does not matter, and with none or several `slangc` would lose them.
+/// A program that `runs` needs no target, and it computes as exactly as the mode for numbers can ask for.
 pub fn check_targets(
     targets: &[TargetArgs],
     common: &TargetArgs,
+    runs: bool,
     warnings: &mut Vec<(u32, String)>,
 ) -> Result<(), Bad> {
     for (i, t) in targets.iter().enumerate() {
@@ -128,6 +130,7 @@ pub fn check_targets(
     }
     if common.is_exact() && targets.len() != 1 {
         return match targets.len() {
+            0 if runs => Ok(()),
             0 => wrong(
                 44,
                 "'-fp-mode precise' changes code, but nothing asks for any; add a '-target'".into(),
