@@ -817,6 +817,8 @@ tests/diagnostics/capability-generic-entrypoint-upgrade-warning.slang 416b0f668c
 tests/diagnostics/capability-generic-interface-call.slang 0184238d8736
   13 CONTROL: error[E36107]
   13 CONTROL-NEXT: --> {{.*}}capability-generic-interface-call.slang:39:
+tests/diagnostics/command-line/entry-point-redundant-stage.slang 2ecd98e17f59
+  7 CHECK: warning[E00030]: the {{stage 'vertex' was specified more than once|entry point '[a-zA-Z]+' gets the stage 'vertex' twice}}
 tests/diagnostics/command-line/separate-debug-info-output-without-separate-debug-info.slang b3e5539a4e4d
   5 CHECK: error[E00110]
 tests/diagnostics/command-line/unknown-stage.slang 6c2a69a31874
@@ -1467,6 +1469,7 @@ tests/obfuscate/obfuscate-phi-coalesce.slang 6c1f3921307b
   9 CHECK: %[[T0:[0-9A-Za-z_]+]] = OpPhi %v4float
   10 CHECK: %[[T1:[0-9A-Za-z_]+]] = OpPhi %v4float
 tests/ray-tracing-2/frontend/entry-point/struct-entry-generic.slang 98845f74c28f
+  38 WARNING: warning[E30081]: {{implicit conversion not recommended|.*this conversion from 'float' to 'int'}}
   39 ERROR: error[E30081]: {{implicit conversion not recommended|.*this conversion from 'float' to 'int'}}
 tests/slang-extension/dynamic-resource-gl.slang 03751d1bb341
   33 CHECK: g_TextureHeap_0[{{_S1|resource_0}}]
