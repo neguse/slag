@@ -211,7 +211,7 @@ SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式があ�
 | `-report-perf-benchmark`、`-report-detailed-perf-benchmark` | 上流の工程ごとの時間を表示するものである |
 | `-skip-spirv-validation` | `-validate-with-downstream-compiler` がなければ、出力を外部のツールで確かめない |
 | `-disable-source-map` | ソースマップを書かない |
-| `-validate-ir`、`-validate-ir-detailed`、`-verify-debug-serial-ir` | 上流の内部表現の検査である。slagは自分の中間表現をいつも検査する |
+| `-validate-ir`、`-validate-ir-detailed`、`-verify-debug-serial-ir` | 上流の内部表現の検査である。slagは、コードを書く直前の中間表現をいつも検査する |
 | `-verbose-paths` | 診断は、上流と同じように、見つけたときの経路でファイルを示す |
 | `-enable-experimental-rich-diagnostics` | 診断には、いつもソースの行を付ける |
 | `-help-style <style>` | ヘルプの形は1つである |

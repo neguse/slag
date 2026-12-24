@@ -78,7 +78,8 @@ const NO_REPRO: &str =
     "slag does not record compilations; keep the command line and the sources instead";
 const NO_DUMPS: &str = "it shows the inside of 'slangc', which slag does not have";
 const NO_LLVM: &str = "it is about code for CPUs, which slag does not write";
-const NOTHING_TO_CHECK: &str = "it checks the inside of 'slangc'; slag always checks its own";
+const NOTHING_TO_CHECK: &str =
+    "it checks the inside of 'slangc'; slag always checks what it is going to write";
 
 pub const GROUPS: &[Group] = &[
     Group {

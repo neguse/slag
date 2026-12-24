@@ -1,6 +1,7 @@
 //! Runs `slagc` with the files and the output of this process.
 
 use slag_cli::{BROKEN, System};
+use std::fs::File;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -54,13 +55,17 @@ impl System for Process {
         ending: &str,
         content: &[u8],
     ) -> Option<(bool, String)> {
-        // Two processes can check something at the same time.
-        let name = format!("slagc-{}.{ending}", std::process::id());
-        let file = std::env::temp_dir().join(name);
-        std::fs::write(&file, content).ok()?;
+        // The folder can belong to everybody, so what is already there may be a link to a file of somebody else.
+        let (file, mut open) = (0..100).find_map(|n| {
+            let name = format!("slagc-{}-{n}.{ending}", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            Some((path.clone(), File::create_new(path).ok()?))
+        })?;
+        let is_written = open.write_all(content).is_ok();
+        drop(open);
         let done = Command::new(program).args(args).arg(&file).output();
         let _ = std::fs::remove_file(&file);
-        let done = done.ok()?;
+        let done = done.ok().filter(|_| is_written)?;
         let said = [done.stdout, done.stderr].concat();
         Some((
             done.status.success(),

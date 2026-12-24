@@ -734,7 +734,6 @@ fn a_host_allows_experimental_modules() {
     assert_eq!(allowed.status(), SLAG_OK, "{}", allowed.first_text());
 }
 
-/// Every wrong value is reported by the name that it has in the header.
 /// Changes one field of a target.
 type Choice = fn(&mut slag_target_desc);
 
@@ -937,6 +936,7 @@ fn a_host_can_ask_for_the_preprocessed_files() {
     assert!(none.data.is_null());
 }
 
+/// Every wrong value is reported by the name that it has in the header.
 #[test]
 fn mistakes_of_the_host_are_named() {
     let session = Session::new();
