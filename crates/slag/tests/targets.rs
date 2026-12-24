@@ -861,6 +861,35 @@ struct Holder { int get() { return getStringHash(\"a method\"); } }
     );
 }
 
+/// The value of an interface is a struct, so the text is a member of what the function takes.
+#[test]
+fn a_text_can_be_a_member_on_its_way_to_the_hash() {
+    let source = "interface INamed { int hash(); }
+extension String : INamed { int hash() { return getStringHash(this); } }
+struct Pair { int first; String second; }
+int hashOf(INamed n) { return n.hash(); }
+int secondOf(Pair p) { return getStringHash(p.second); }
+RWStructuredBuffer<int> result;
+[numthreads(1, 1, 1)] void main()
+{
+    result[0] = hashOf(\"a\");
+    Pair p = { 1, \"a\" };
+    result[1] = secondOf(p);
+    result[2] = getStringHash(\"a\");
+}";
+    let entries = [("main", Stage::Compute)];
+    let request = request_for("m.slang", &entries, &[Lang::Metal]);
+    let a = session(&[("m.slang", source)]).compile(&request);
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+    let metal = code_of(&a, 0);
+    let stores = metal
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("result_0["));
+    let values: Vec<&str> = stores.map(|l| l.split_once(" = ").unwrap().1).collect();
+    assert_eq!(values.len(), 3, "{metal}");
+    assert!(values.iter().all(|v| *v == values[0]), "{metal}");
+}
+
 /// The host passes such a variable apart from the others, whether its type says that it is a buffer or not.
 #[test]
 fn push_constants_are_apart_from_other_variables() {

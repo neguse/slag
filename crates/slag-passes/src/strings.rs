@@ -3,13 +3,13 @@
 use slag_base::{Diag, Diags, List, Names, Span};
 use slag_ir::*;
 
-/// Whether a function takes or gives a text. Only the function that calls it can know which one.
+/// Whether a function takes or gives a text, or something with a text in it. Only the function that calls it can know which one.
 pub fn has_text(m: &Module<Mono>, f: FuncId) -> bool {
     let f = &m.funcs[f];
+    let has = |t| contains(&m.types, &m.structs, t, |t| t == Type::String);
     let is = |t: TypeId| match m.types.get(t) {
-        Type::String => true,
-        Type::Ptr { to, .. } => m.types.get(to) == Type::String,
-        _ => false,
+        Type::Ptr { to, .. } => has(to),
+        _ => has(t),
     };
     is(f.result) || f.body.params().iter().any(|v| is(f.body.values[v]))
 }
