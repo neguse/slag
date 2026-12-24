@@ -1123,8 +1123,39 @@ impl Emitter<'_> {
             _ => place.text,
         }
     }
+    /// Reports an entry point with more textures that it reads and writes than MSL allows. Metal would refuse the whole program.
+    pub fn count_textures(&mut self, f: FuncId) {
+        const MOST: u32 = 8;
+        let m = self.m;
+        if self.lang != Lang::Metal {
+            return;
+        }
+        let mut count = 0u32;
+        for h in self.hidden.get(&f).into_iter().flatten() {
+            let Hidden::Global(g) = *h else { continue };
+            let (one, len) = match m.ty(m.globals[g].ty) {
+                Type::Array { elem, len, .. } => (m.ty(elem), len),
+                t => (t, 1),
+            };
+            let traits = self.traits.get(&g).copied().unwrap_or_default();
+            if matches!(one, Type::Texture(t) if t.is_storage()) && traits.reads && traits.writes {
+                count = count.saturating_add(len);
+            }
+        }
+        if count > MOST {
+            self.unsupported(format_args!(
+                "a shader that reads and writes {count} textures in metal, which allows {MOST},"
+            ));
+        }
+    }
     /// Adds what the host provides to the parameters of an entry point in MSL.
-    pub fn host_param_metal(&mut self, g: GlobalId, name: &str, params: &mut List<Text>) {
+    pub fn host_param_metal(
+        &mut self,
+        g: GlobalId,
+        stage: Stage,
+        name: &str,
+        params: &mut List<Text>,
+    ) {
         let m = self.m;
         let (one, len) = match m.ty(m.globals[g].ty) {
             Type::Array { elem, len, .. } => (m.ty(elem), len),
@@ -1149,7 +1180,8 @@ impl Emitter<'_> {
         }
         let t = self.param_type_metal(g);
         let is_array = matches!(m.ty(m.globals[g].ty), Type::Array { .. });
-        let order = if is_ordered(one) {
+        // Only pixels have an order. Metal refuses the word in a kernel.
+        let order = if is_ordered(one) && stage == Stage::Fragment {
             " [[raster_order_group(0)]]"
         } else {
             ""

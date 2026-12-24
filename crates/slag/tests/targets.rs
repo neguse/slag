@@ -465,6 +465,23 @@ fn accesses_in_the_order_of_primitives() {
     check("section", &[("swap", Stage::Fragment)]);
 }
 
+/// Metal refuses the whole program when a kernel asks for the order of pixels.
+#[test]
+fn kernels_have_no_order_of_primitives_in_metal() {
+    let source = "RasterizerOrderedStructuredBuffer<uint> counts;
+[numthreads(4, 1, 1)] void main(uint3 at : SV_DispatchThreadID) { counts[at.x] += 1; }
+[shader(\"fragment\")] void blend(float4 at : SV_Position) { counts[uint(at.x)] += 1; }";
+    for (name, stage, count) in [("main", Stage::Compute, 0), ("blend", Stage::Fragment, 1)] {
+        let request = request_for("m.slang", &[(name, stage)], &[Lang::Metal]);
+        let a = session(&[("m.slang", source)]).compile(&request);
+        assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+        let Code::Text(text) = &a.outputs[0].code[0] else {
+            panic!("MSL is a text");
+        };
+        assert_eq!(text.matches("raster_order_group").count(), count, "{text}");
+    }
+}
+
 #[test]
 fn rays_that_a_shader_follows_itself() {
     check(

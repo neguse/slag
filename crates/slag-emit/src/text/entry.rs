@@ -337,7 +337,7 @@ impl Emitter<'_> {
         self.indent = 1;
         let mut params: List<Text> = List::new();
         self.inputs(f, stage, &mut params);
-        self.hidden_inputs(f, &mut params);
+        self.hidden_inputs(f, stage, &mut params);
         let result = self.result(f, stage);
         let mut t = Text::new();
         match self.lang {
@@ -703,8 +703,9 @@ impl Emitter<'_> {
     }
 
     /// What the functions below need. The entry point gets it from the host or declares it.
-    pub fn hidden_inputs(&mut self, f: FuncId, params: &mut List<Text>) {
+    pub fn hidden_inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
         let m = self.m;
+        self.count_textures(f);
         for h in self.hidden.get(&f).cloned().unwrap_or_default() {
             match h {
                 Hidden::System(s) => {
@@ -751,7 +752,7 @@ impl Emitter<'_> {
                             self.put(line);
                         }
                         _ => {
-                            self.host_param_metal(g, &e.text, params);
+                            self.host_param_metal(g, stage, &e.text, params);
                         }
                     }
                     self.frame.hidden.insert(h, e);

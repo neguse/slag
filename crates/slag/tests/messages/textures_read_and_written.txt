@@ -1,0 +1,7 @@
+error[S0001]: slag does not support a shader that reads and writes 9 textures in metal, which allows 8, yet
+  --> textures_read_and_written.slang:15:6
+   |
+15 | void bad(uint3 at : SV_DispatchThreadID)
+   |      ^^^
+   |
+

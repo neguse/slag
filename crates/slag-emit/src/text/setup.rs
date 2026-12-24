@@ -336,7 +336,7 @@ impl Emitter<'_> {
         self.indent = 1;
         let mut params: List<Text> = List::new();
         self.inputs(f, Stage::Hull, &mut params);
-        self.hidden_inputs(f, &mut params);
+        self.hidden_inputs(f, Stage::Hull, &mut params);
         let result = self.type_name(func.result);
         let semantic = func.result_io.as_ref().map(|io| self.semantic(io));
         let words = self.varying_hlsl(&Interp::default(), func.result);
