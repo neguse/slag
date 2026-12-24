@@ -54,13 +54,14 @@ error[E30600]: a constructor of 'rt::MissInput' cannot be used here, because it 
    |
 note: a constructor of 'rt::MissInput' is declared here
 
-error[E30076]: 'own_table' cannot be a 'static' variable, because 'TraceProgramDescriptor<Shaders>' holds a resource that no variable can keep
+error[E30076]: 'own_table' cannot be a 'static' variable, because 'TraceProgramDescriptor<Shaders>' is not a resource that a shader can choose while it runs
   --> ray_programs.slang:79:44
    |
 79 | static rt::TraceProgramDescriptor<Shaders> own_table;
    |                                            ^^^^^^^^^
    |
 note: without 'static' it is a parameter that the host sets
+help: remove 'static' and let the host bind it, or pass it to the functions that need it
 
 error[E30902]: 'Optional' cannot hold 'TraceProgramDescriptor<Shaders>', because a resource cannot be absent
   --> ray_programs.slang:80:1

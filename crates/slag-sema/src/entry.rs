@@ -516,6 +516,10 @@ impl World {
                 span,
                 text!("an entry point cannot return '{shown}', which holds resources"),
             );
+        } else if self.storage(sig.result)?.is_unsized {
+            let what =
+                text!("an entry point cannot return '{shown}', because its size is not known");
+            self.error(38011, span, what);
         } else if self.as_array(sig.result).is_some() {
             self.diags.push(
                 Diag::error(
@@ -539,57 +543,5 @@ impl World {
         self.check_primitives(e, sym, &sig.params)?;
         self.check_semantics(e, sym, &sig)?;
         Ok(())
-    }
-    /// Whether a value of this type contains a texture, buffer, sampler or something else without a size in bytes.
-    pub fn holds_resources(&mut self, t: TermId) -> Res<bool> {
-        if let Some((elem, _)) = self.as_array(t) {
-            return self.holds_resources(elem);
-        }
-        let Some((s, args)) = self.head(t) else {
-            return Ok(false);
-        };
-        if self.is_given_by_host(t) {
-            return Ok(true);
-        }
-        if let Some(&magic) = self.magic.get(&s) {
-            let word = self.name(magic).split(' ').next().unwrap_or("");
-            return Ok(matches!(
-                word,
-                "cbuffer"
-                    | "tbuffer"
-                    | "block"
-                    | "storage"
-                    | "structured"
-                    | "bytes"
-                    | "sampler"
-                    | "texture"
-                    | "subpass"
-                    | "accel"
-                    | "ray_query"
-                    | "hit_object"
-                    | "counter"
-            ));
-        }
-        if self.kind(s) != Kind::Struct || self.is_endless(t)? {
-            return Ok(false);
-        }
-        // Structs that contain the same ones many times would otherwise be looked at again for each of them.
-        if let Some(&known) = self.opaque.get(&t) {
-            return Ok(known);
-        }
-        let reads = self.partial_reads;
-        let mut found = false;
-        for f in self.fields_of(s)? {
-            let t = self.type_of(f)?;
-            let t = self.fill(t, args)?;
-            if self.holds_resources(t)? {
-                found = true;
-                break;
-            }
-        }
-        if self.partial_reads == reads || self.is_at_rest() {
-            self.opaque.insert(t, found);
-        }
-        Ok(found)
     }
 }

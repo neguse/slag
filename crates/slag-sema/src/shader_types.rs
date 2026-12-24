@@ -3,11 +3,10 @@
 //! A struct that conforms to one of its interfaces is a shader, and gets everything that it can ask from the device in one parameter.
 //! That parameter has no data, so nothing but the device can make one, and no variable can keep it.
 
-use crate::check::Fx;
 use crate::world::*;
-use slag_base::{Diag, List, Span, Text, text};
+use slag_base::{Diag, List, Span, text};
 use slag_ir::{Stage, Sym, Term, TermId};
-use slag_syntax::{Ast, DeclId, Expr, ExprId, Word};
+use slag_syntax::{Ast, DeclId, Expr};
 
 /// What a declaration of the library is for these shaders. `[KnownBuiltin("...")]` says it there.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,9 +114,11 @@ impl World {
         self.kept_role(inner?)
     }
     /// Reports a type that no variable, result or property can have.
-    fn check_kept(&mut self, t: TermId, at: Span, token: Span) {
+    ///
+    /// Gives back whether it is one that they can have.
+    pub(crate) fn check_kept(&mut self, t: TermId, at: Span, token: Span) -> bool {
         let Some(role) = self.kept_role(t) else {
-            return;
+            return true;
         };
         let t = self.show(t);
         let d = match role {
@@ -135,163 +136,7 @@ impl World {
             .help("pass it on as an 'in' parameter, or copy it to a local variable with an initial value"),
         };
         self.diags.push(d.token(token));
-    }
-    /// Reports `Optional` around something that has no value to put there when there is none.
-    ///
-    /// Gives back whether the type can be used.
-    pub(crate) fn check_optional(&mut self, t: TermId, at: Span, token: Span) -> Res<bool> {
-        let Some(inner) = self.optional_content(t) else {
-            return Ok(true);
-        };
-        if !self.holds_resources(inner)? {
-            return Ok(true);
-        }
-        let inner = self.show(inner);
-        let what = text!("'Optional' cannot hold '{inner}', because a resource cannot be absent");
-        self.diags.push(
-            Diag::error(30902, at, what)
-                .token(token)
-                .help("pass a 'bool' next to the resource that says whether to use it"),
-        );
-        Ok(false)
-    }
-    fn check_written(&mut self, ast: &Ast, e: ExprId, t: TermId) -> Res<bool> {
-        self.check_optional(t, ast.expr_spans[e], ast.expr_tokens[e])
-    }
-    /// Checks the types that a declaration gives to variables, parameters and results.
-    pub(crate) fn check_usable_types(&mut self, s: Sym) -> Res<()> {
-        let data = self.syms[s];
-        if data.flags & (flag::LIBRARY | flag::MADE) != 0 {
-            return Ok(());
-        }
-        let ast = self.ast_of(s);
-        let decl = ast.decls[data.decl];
-        match data.kind {
-            Kind::Field | Kind::Global | Kind::Property => {
-                let t = match data.kind {
-                    Kind::Property => {
-                        let sig = self.sig(s)?;
-                        self.sig_table[sig].result
-                    }
-                    _ => self.type_of(s)?,
-                };
-                let Some(e) = decl.ty.filter(|_| !self.terms.has_error(t)) else {
-                    return Ok(());
-                };
-                if !self.check_written(&ast, e, t)? {
-                    return Ok(());
-                }
-                match data.kind {
-                    Kind::Property => self.check_kept(t, ast.expr_spans[e], ast.expr_tokens[e]),
-                    _ => self.check_kept(t, data.span, data.span),
-                }
-                if data.kind == Kind::Global {
-                    self.check_static(s, t)?;
-                }
-            }
-            Kind::Func | Kind::Ctor | Kind::Subscript => {
-                let sig = self.sig(s)?;
-                let sig = self.sig_table[sig].clone();
-                for p in &sig.params {
-                    self.check_param(&ast, p)?;
-                }
-                if let Some(e) = decl.ty.filter(|_| data.kind != Kind::Ctor)
-                    && self.check_written(&ast, e, sig.result)?
-                {
-                    self.check_kept(sig.result, ast.expr_spans[e], ast.expr_tokens[e]);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-    fn check_param(&mut self, ast: &Ast, p: &Param) -> Res<()> {
-        let Some(d) = p.decl else {
-            return Ok(());
-        };
-        if let Some(e) = ast.decls[d].ty
-            && !self.check_written(ast, e, p.ty)?
-        {
-            return Ok(());
-        }
-        let is_input = matches!(self.role_of(p.ty), Some(Role::Input(_)));
-        // The host gives the values of uniform parameters, and it has none of these.
-        if !is_input || p.pass != slag_ir::Pass::In || ast.has(d, Word::Uniform) {
-            self.check_kept(p.ty, p.span, p.span);
-        }
-        Ok(())
-    }
-    /// Checks the type of a local variable. `has_init` says whether something is copied into it.
-    pub(crate) fn check_local(&mut self, t: TermId, at: Span, is_static: bool, has_init: bool) {
-        let is_input = matches!(self.role_of(t), Some(Role::Input(_)));
-        if !is_input || is_static || !has_init {
-            self.check_kept(t, at, at);
-        }
-    }
-    /// Reports a variable that all functions of a shader share, if there is no memory for what it would hold.
-    ///
-    /// Each target has a way to choose between textures or buffers of one kind while the shader runs, but not between other resources.
-    fn check_static(&mut self, s: Sym, t: TermId) -> Res<()> {
-        let is_mutable = self.has(s, flag::STATIC)
-            && !self.has(s, flag::CONST)
-            // This is wrong by itself, which has been reported.
-            && !self.has_attr(s, self.attrs.push_constant)
-            && matches!(
-                self.kind(self.syms[s].parent),
-                Kind::Module | Kind::Namespace
-            );
-        if !is_mutable || !self.holds_resources(t)? {
-            return Ok(());
-        }
-        let mut elem = t;
-        while let Some((inner, n)) = self.as_array(elem) {
-            // An array without a length is reported on its own.
-            if n == TermId::UNSIZED {
-                return Ok(());
-            }
-            elem = inner;
-        }
-        let (code, why) = match &*self.kind_of_resource(elem) {
-            "texture" | "sampler" | "structured" | "bytes" => return Ok(()),
-            "block" => (30088, "is only a place where the host binds something"),
-            _ => (30076, "holds a resource that no variable can keep"),
-        };
-        // The state of a search for hits is memory like any other.
-        let is_state = |w: &World, t| matches!(&*w.magic_of(t), "ray_query" | "hit_object");
-        let found = self.search_type(elem, |w, t| {
-            let is_part = w.head_read(t).is_some_and(|(s, _)| {
-                w.magic.contains_key(&s) || w.kind(s) != Kind::Struct || w.is_given_by_host(t)
-            });
-            let is_found = is_part && !is_state(w, t) && w.holds_resources(t)?;
-            Ok(is_found.then_some(()))
-        })?;
-        if found.is_none() {
-            return Ok(());
-        }
-        let (name, t) = (text!("{}", self.sym_name(s)), self.show(t));
-        let what = text!("'{name}' cannot be a 'static' variable, because '{t}' {why}");
-        let mut d = Diag::error(code, self.syms[s].span, what);
-        if self.decl(s).init.is_none() {
-            let at = self.syms[s].span;
-            d = d.note(at, "without 'static' it is a parameter that the host sets");
-        }
-        self.diags.push(d);
-        Ok(())
-    }
-    /// What the library calls a resource. Buffers whose number of elements changes and textures with a sampler consist of two resources, so they have other names here.
-    fn kind_of_resource(&self, t: TermId) -> Text {
-        let word = self.magic_of(t);
-        let mut parts = word.split(' ');
-        let first = parts.next().unwrap_or("");
-        let is_double = match first {
-            "structured" => parts.any(|p| matches!(p, "append" | "consume")),
-            "texture" => self.is_combined_texture(t),
-            _ => false,
-        };
-        match is_double {
-            true => text!("two"),
-            false => Text::from(first),
-        }
+        false
     }
     /// Checks what a type has to be that conforms to the interface of a shader.
     pub(crate) fn check_shader(&mut self, s: Sym, base: Sym, interface: Sym) -> Res<()> {
@@ -499,16 +344,5 @@ impl World {
                 ));
         }
         is_wrong
-    }
-}
-
-impl Fx<'_> {
-    /// The same for an `Optional` that an expression makes.
-    pub(crate) fn can_be_absent(&mut self, optional: TermId, span: Span) -> Res<bool> {
-        if self.quiet {
-            return Ok(true);
-        }
-        let token = self.token_of(span);
-        self.w.check_optional(optional, span, token)
     }
 }

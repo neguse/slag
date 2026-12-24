@@ -1,0 +1,181 @@
+error[E31215]: 'items' needs a length, because the size of the buffer that it is in has to be known
+ --> sizes_unknown.slang:1:28
+  |
+1 | struct Open { int n; float items[]; }
+  |                            ^^^^^
+  |
+note: this buffer holds an array of 'float' that has no end
+ --> sizes_unknown.slang:7:9
+  |
+7 | cbuffer Constants
+  |         ---------
+  |
+help: give it a length, or put the values into a 'StructuredBuffer'
+
+error[E31215]: 'items' needs a length, because the size of the buffer that it is in has to be known
+ --> sizes_unknown.slang:1:28
+  |
+1 | struct Open { int n; float items[]; }
+  |                            ^^^^^
+  |
+note: this buffer holds an array of 'float' that has no end
+  --> sizes_unknown.slang:12:23
+   |
+12 | ConstantBuffer<Outer> outer;
+   |                       -----
+   |
+help: give it a length, or put the values into a 'StructuredBuffer'
+
+error[E30070]: 'items' has to be the last variable, because its size is not known
+ --> sizes_unknown.slang:3:22
+  |
+3 | struct Early { float items[]; int after; static int free; }
+  |                      ^^^^^
+  |
+help: move it behind 'after', or give the array a length
+
+error[E30070]: 'a' has to be the last variable, because its size is not known
+ --> sizes_unknown.slang:4:24
+  |
+4 | struct TwoOpen { float a[]; Open b; int c; }
+  |                        ^
+  |
+help: move it behind 'c', or give the array a length
+
+error[E30070]: 'b' has to be the last variable, because its size is not known
+ --> sizes_unknown.slang:4:34
+  |
+4 | struct TwoOpen { float a[]; Open b; int c; }
+  |                                  ^
+  |
+help: move it behind 'c', or give the array a length
+
+warning[E30816]: structs that inherit from structs will go away
+ --> sizes_unknown.slang:5:18
+  |
+5 | struct Derived : Open { int more; }
+  |                  ^^^^
+  |
+help: make a field of type 'Open' instead
+
+error[E30070]: 'Derived' cannot have variables of its own, because the size of its base 'Open' is not known
+ --> sizes_unknown.slang:5:18
+  |
+5 | struct Derived : Open { int more; }
+  |                  ^^^^
+  |
+help: make 'Open' the type of the last variable of 'Derived' instead
+
+error[E31215]: 'block' cannot hold 'float[]', because the size of such a buffer has to be known
+  --> sizes_unknown.slang:13:25
+   |
+13 | ParameterBlock<float[]> block;
+   |                         ^^^^^
+   |
+note: this buffer has no end
+help: give it a length, or put the values into a 'StructuredBuffer'
+
+error[E30031]: the buffer 'elements' cannot have elements of the type 'Open', because the size of an element is not known
+  --> sizes_unknown.slang:14:24
+   |
+14 | StructuredBuffer<Open> elements;
+   |                        ^^^^^^^^
+   |
+help: give the array a length, or make a buffer of what is in the array
+
+error[E30031]: the buffer 'lists' cannot have elements of the type 'float[]', because the size of an element is not known
+  --> sizes_unknown.slang:15:27
+   |
+15 | StructuredBuffer<float[]> lists[2];
+   |                           ^^^^^
+   |
+help: give the array a length, or make a buffer of what is in the array
+
+error[E30071]: 'mine' needs memory, but the size of 'Open' is not known
+  --> sizes_unknown.slang:17:13
+   |
+17 | static Open mine;
+   |             ^^^^
+   |
+help: give the array at its end a length, or use a pointer to a value that the host has
+
+error[E30071]: 'shared' needs memory, but the size of 'float[]' is not known
+  --> sizes_unknown.slang:18:19
+   |
+18 | groupshared float shared[];
+   |                   ^^^^^^
+   |
+help: give the array a length
+
+error[E30028]: 'many' cannot be an array of 'Open', because the size of an element is not known
+  --> sizes_unknown.slang:19:6
+   |
+19 | Open many[2];
+   |      ^^^^
+   |
+help: give the array at the end of the elements a length
+
+error[E30028]: 'lengths' cannot be an array of 'float[]', because the size of an element is not known
+  --> sizes_unknown.slang:20:7
+   |
+20 | float lengths[3][];
+   |       ^^^^^^^
+   |
+help: only the first length of an array can be left out, as in 'x[][4]'
+
+error[E30072]: the parameter 'one' cannot have the type 'Open', because its size is not known
+  --> sizes_unknown.slang:29:17
+   |
+29 | float take(Open one, inout Outer two) { return one.n + two.k; }
+   |                 ^^^
+   |
+help: pass a pointer to it, or only the parts that the function needs
+
+error[E30072]: the parameter 'two' cannot have the type 'Outer', because its size is not known
+  --> sizes_unknown.slang:29:34
+   |
+29 | float take(Open one, inout Outer two) { return one.n + two.k; }
+   |                                  ^^^
+   |
+help: pass a pointer to it, or only the parts that the function needs
+
+error[E30071]: 'local' needs memory, but the size of 'Open' is not known
+  --> sizes_unknown.slang:33:10
+   |
+33 |     Open local;
+   |          ^^^^^
+   |
+help: give the array at its end a length, or use a pointer to a value that the host has
+
+error[E30071]: 'list' needs memory, but the size of 'float[]' is not known
+  --> sizes_unknown.slang:34:11
+   |
+34 |     float list[];
+   |           ^^^^
+   |
+help: give the array a length
+
+error[E30071]: 'copy' needs memory, but the size of 'Open' is not known
+  --> sizes_unknown.slang:35:9
+   |
+35 |     let copy = *pointer;
+   |         ^^^^
+   |
+help: give the array at its end a length, or use a pointer to a value that the host has
+
+error[E30071]: 'kept' needs memory, but the size of 'float[]' is not known
+  --> sizes_unknown.slang:36:18
+   |
+36 |     static float kept[];
+   |                  ^^^^
+   |
+help: give the array a length
+
+error[E30028]: 'pair' cannot be an array of 'Open', because the size of an element is not known
+  --> sizes_unknown.slang:37:10
+   |
+37 |     Open pair[2];
+   |          ^^^^
+   |
+help: give the array at the end of the elements a length
+

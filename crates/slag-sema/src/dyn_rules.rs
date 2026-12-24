@@ -3,6 +3,7 @@
 //! The values of a `dyn interface` have to fit into a box of a fixed size, and a COM interface is a table of functions whose form other programs know.
 
 use crate::equal::constraint_at;
+use crate::storage::Kept;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Set, Span, text};
 use slag_ir::{Sym, Term, TermId};
@@ -343,34 +344,16 @@ impl World {
     }
     fn obstacle(&mut self, t: TermId) -> Res<Option<Obstacle>> {
         self.search_type(t, |w, t| {
-            if w.as_array(t).is_some_and(|(_, len)| len == TermId::UNSIZED) {
-                return Ok(Some(Obstacle::Unsized));
-            }
-            let Term::Ref { sym, .. } = w.terms.get(t) else {
-                return Ok(None);
-            };
-            if w.has_attr(sym, w.attrs.unique) {
+            if let Term::Ref { sym, .. } = w.terms.get(t)
+                && w.has_attr(sym, w.attrs.unique)
+            {
                 return Ok(Some(Obstacle::Unique));
             }
-            let Some(&magic) = w.magic.get(&sym) else {
-                return Ok(None);
-            };
-            let word = w.name(magic).split(' ').next().unwrap_or("");
-            let is_opaque = [
-                "texture",
-                "subpass",
-                "sampler",
-                "structured",
-                "storage",
-                "bytes",
-                "cbuffer",
-                "tbuffer",
-                "accel",
-                "ray_query",
-                "hit_object",
-            ]
-            .contains(&word);
-            Ok(is_opaque.then_some(Obstacle::Opaque))
+            Ok(match w.kept(t) {
+                Kept::Array(_, TermId::UNSIZED) => Some(Obstacle::Unsized),
+                Kept::Resource | Kept::Constants(_) | Kept::Search => Some(Obstacle::Opaque),
+                _ => None,
+            })
         })
     }
 }

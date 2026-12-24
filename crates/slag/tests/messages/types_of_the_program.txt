@@ -1,0 +1,42 @@
+error[E30074]: the program makes 'Endless' a type whose size is not known, so 'endless' cannot be 'static'
+  --> types_of_the_program.slang:10:16
+   |
+10 | static Endless endless;
+   |                ^^^^^^^
+   |
+note: this is what the program uses for the type
+ --> definitions.slang:3:15
+  |
+3 | export struct Endless { int n; uint items[]; }
+  |               -------
+  |
+help: remove 'static', so that it is a parameter that the host sets
+
+error[E30089]: the program makes 'Bound' a type which holds a resource that no variable can keep, so 'bound' cannot be 'static'
+  --> types_of_the_program.slang:11:14
+   |
+11 | static Bound bound;
+   |              ^^^^^
+   |
+note: this is what the program uses for the type
+ --> definitions.slang:4:15
+  |
+4 | export struct Bound { AppendStructuredBuffer<uint> list; }
+  |               -----
+  |
+help: remove 'static', so that it is a parameter that the host sets
+
+error[E30089]: the program makes 'Bound[2]' a type which holds a resource that no variable can keep, so 'bounds' cannot be 'static'
+  --> types_of_the_program.slang:13:33
+   |
+13 | namespace Inside { static Bound bounds[2]; }
+   |                                 ^^^^^^
+   |
+note: this is what the program uses for the type
+ --> definitions.slang:4:15
+  |
+4 | export struct Bound { AppendStructuredBuffer<uint> list; }
+  |               -----
+  |
+help: remove 'static', so that it is a parameter that the host sets
+

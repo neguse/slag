@@ -9,7 +9,7 @@ use slag_ir::{Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Modifier, Word};
 
 /// The word of a modifier that says something about memory.
-fn word_of(m: &Modifier) -> Option<Word> {
+pub(crate) fn word_of(m: &Modifier) -> Option<Word> {
     use Word::*;
     match m.kind {
         ModKind::Word(

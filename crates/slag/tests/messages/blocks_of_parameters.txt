@@ -1,0 +1,48 @@
+error[E30028]: 'materials' cannot be an array of 'ParameterBlock<Material>', because the host binds each parameter block by itself
+ --> blocks_of_parameters.slang:4:26
+  |
+4 | ParameterBlock<Material> materials[4];
+  |                          ^^^^^^^^^
+  |
+help: declare one variable for each block, or put the arrays into one block
+
+error[E30028]: 'scenes' cannot be an array of 'Scene', because the host binds each parameter block by itself
+ --> blocks_of_parameters.slang:5:7
+  |
+5 | Scene scenes[2];
+  |       ^^^^^^
+  |
+help: declare one variable for each block, or put the arrays into one block
+
+error[E30031]: the buffer 'listed' cannot have elements of the type 'Scene', because the host binds each parameter block by itself
+ --> blocks_of_parameters.slang:6:25
+  |
+6 | StructuredBuffer<Scene> listed;
+  |                         ^^^^^^
+  |
+help: leave the block out of the elements, and store its data in the buffer
+
+error[E30028]: 'parts' cannot be an array of 'ParameterBlock<float>', because the host binds each parameter block by itself
+ --> blocks_of_parameters.slang:7:39
+  |
+7 | struct Holder { ParameterBlock<float> parts[2]; }
+  |                                       ^^^^^
+  |
+help: declare one variable for each block, or put the arrays into one block
+
+error[E30028]: 'two' cannot be an array of 'Scene', because the host binds each parameter block by itself
+  --> blocks_of_parameters.slang:15:11
+   |
+15 |     Scene two[] = { s, s };
+   |           ^^^
+   |
+help: declare one variable for each block, or put the arrays into one block
+
+error[E30028]: 'same' cannot be an array of 'Scene', because the host binds each parameter block by itself
+  --> blocks_of_parameters.slang:16:9
+   |
+16 |     let same = two;
+   |         ^^^^
+   |
+help: declare one variable for each block, or put the arrays into one block
+

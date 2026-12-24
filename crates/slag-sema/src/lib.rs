@@ -74,6 +74,7 @@ mod specialized;
 mod spirv_asm;
 mod stages;
 mod stmt;
+mod storage;
 mod targets;
 mod textures;
 mod threads;

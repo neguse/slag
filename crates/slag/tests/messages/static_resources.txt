@@ -1,0 +1,71 @@
+error[E30076]: 'material' cannot be a 'static' variable, because 'Material' has a resource in it
+ --> static_resources.slang:6:17
+  |
+6 | static Material material;
+  |                 ^^^^^^^^
+  |
+note: without 'static' it is a parameter that the host sets
+help: pass it to the functions that need it, or make a 'static' variable of each part
+
+error[E30076]: 'list' cannot be a 'static' variable, because 'AppendStructuredBuffer<int>' is not a resource that a shader can choose while it runs
+ --> static_resources.slang:7:36
+  |
+7 | static AppendStructuredBuffer<int> list;
+  |                                    ^^^^
+  |
+note: without 'static' it is a parameter that the host sets
+help: remove 'static' and let the host bind it, or pass it to the functions that need it
+
+error[E30076]: 'constants' cannot be a 'static' variable, because 'ConstantBuffer<Material>' is not a resource that a shader can choose while it runs
+ --> static_resources.slang:8:33
+  |
+8 | static ConstantBuffer<Material> constants = {};
+  |                                 ^^^^^^^^^
+  |
+help: remove 'static' and let the host bind it, or pass it to the functions that need it
+
+error[E30088]: 'block' cannot be a 'static' variable, because 'ParameterBlock<Material>' is only a place where the host binds something
+ --> static_resources.slang:9:33
+  |
+9 | static ParameterBlock<Material> block;
+  |                                 ^^^^^
+  |
+note: without 'static' it is a parameter that the host sets
+help: remove 'static' and let the host bind it, or pass it to the functions that need it
+
+error[E30076]: 'scene' cannot be a 'static' variable, because 'RaytracingAccelerationStructure' is not a resource that a shader can choose while it runs
+  --> static_resources.slang:10:40
+   |
+10 | static RaytracingAccelerationStructure scene;
+   |                                        ^^^^^
+   |
+note: without 'static' it is a parameter that the host sets
+help: remove 'static' and let the host bind it, or pass it to the functions that need it
+
+error[E56017]: 'for_all' cannot be 'groupshared', because each thread has its own copy of a resource in a 'static' variable
+  --> static_resources.slang:12:30
+   |
+12 | groupshared static Texture2D for_all;
+   |                              ^^^^^^^
+   | ----------- this is about memory that threads share
+   |
+help: remove 'groupshared'
+
+error[E56017]: 'image' cannot be 'globallycoherent', because each thread has its own copy of a resource in a 'static' variable
+  --> static_resources.slang:13:45
+   |
+13 | static globallycoherent RWTexture2D<float4> image;
+   |                                             ^^^^^
+   |        ---------------- this is about memory that threads share
+   |
+help: remove 'globallycoherent'
+
+error[E30076]: 'hidden' cannot be a 'static' variable, because 'Material' has a resource in it
+  --> static_resources.slang:14:36
+   |
+14 | namespace Inside { static Material hidden; }
+   |                                    ^^^^^^
+   |
+note: without 'static' it is a parameter that the host sets
+help: pass it to the functions that need it, or make a 'static' variable of each part
+

@@ -5,6 +5,7 @@
 //! Only the finished program knows all modules. [`World::in_program`] answers questions as it sees them, and then [`World::norm`] puts what a name means in its place.
 
 use crate::custom::Custom;
+use crate::storage::Storage;
 use crate::world::*;
 use core::cmp::Reverse;
 use slag_base::{Code, Diag, List, Map, Name, Severity, Shared, Text, list, text};
@@ -27,7 +28,7 @@ pub struct Links {
 
     // The answers about types that the world has in fields with the same names. While one view is in use, the answers of the other one are here.
     nesting: Map<TermId, Option<usize>>,
-    opaque: Map<TermId, bool>,
+    storages: Map<TermId, Storage>,
     facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
     open_facets: List<OpenFacets>,
     norms: Map<TermId, Fact<TermId>>,
@@ -107,7 +108,7 @@ impl World {
         use core::mem::swap;
         let other = &mut self.links;
         swap(&mut self.nesting, &mut other.nesting);
-        swap(&mut self.opaque, &mut other.opaque);
+        swap(&mut self.storages, &mut other.storages);
         swap(&mut self.facets, &mut other.facets);
         swap(&mut self.open_facets, &mut other.open_facets);
         swap(&mut self.norms, &mut other.norms);

@@ -106,18 +106,20 @@ Texture2D stars;
 /// Nothing in the description can say on which constant a length depends, so these arrays are like those without a length.
 #[test]
 fn lengths_that_the_host_sets_are_not_known() {
-    let source = |length: &str| {
+    let source = |elem: &str, length: &str| {
         format!(
             "[SpecializationConstant] const int COUNT = 4;
-struct S {{ int n; float all[{length}]; }};
-ConstantBuffer<S> c;
+struct S {{ int n; {elem} all[{length}]; }};
+ParameterBlock<S> c;
 Texture2D<float4> images[{length}];
 [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {{}}"
         )
     };
     let mut request = request("main.slang");
     request.targets = List::from([described(Lang::Spirv)]);
-    let late = json(&request, &source("COUNT * 2"));
-    assert_eq!(late, json(&request, &source("")));
-    assert!(late.contains("\"unbounded\""), "{late}");
+    let late = json(&request, &source("Texture2D", "COUNT * 2"));
+    assert_eq!(late, json(&request, &source("Texture2D", "")));
+    // Only the host can say how large a block with such an array is.
+    let data = json(&request, &source("float", "COUNT * 2"));
+    assert!(data.contains("\"size\": \"unbounded\""), "{data}");
 }

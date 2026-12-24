@@ -6,6 +6,7 @@
 
 pub use crate::bits::{Bits, Packing};
 use crate::disputed::Disputed;
+use crate::storage::Storage;
 use slag_base::{
     Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id,
 };
@@ -514,8 +515,8 @@ pub struct World {
     pub(crate) elements: Map<Sym, Fact<Option<TermId>>>,
     /// How many types lie in each other in a type. `None` when there are too many or no end, which has been reported.
     pub(crate) nesting: Map<TermId, Option<usize>>,
-    /// Whether a value of a type contains something without a size in bytes.
-    pub(crate) opaque: Map<TermId, bool>,
+    /// What the memory for the values of each struct has to be.
+    pub(crate) storages: Map<TermId, Storage>,
     pub(crate) facets: Map<(GenericsId, TermId), Shared<List<Facet>>>,
     pub(crate) open_facets: List<OpenFacets>,
     pub(crate) drafts: Drafts,
@@ -780,7 +781,7 @@ impl World {
             values: Map::new(),
             elements: Map::new(),
             nesting: Map::new(),
-            opaque: Map::new(),
+            storages: Map::new(),
             facets: Map::new(),
             open_facets: List::new(),
             drafts: Drafts::default(),

@@ -3,6 +3,7 @@
 use crate::check::{Catches, Entry, Fx, Jump};
 use crate::convert::Site;
 use crate::repeat::{Repeat, conflict, infers_type};
+use crate::storage::Variable;
 use crate::tree::*;
 use crate::unreached::unreached;
 use crate::world::*;
@@ -1408,9 +1409,15 @@ impl Fx<'_> {
             None => true,
         };
         if is_usable {
+            let v = Variable {
+                name: self.w.name(decl.name).into(),
+                at: decl.name_span,
+                ty,
+                is_given: false,
+                is_inferred: written.is_none(),
+            };
             let is_static = ast.has(d, Word::Static);
-            self.w
-                .check_local(ty, decl.name_span, is_static, decl.init.is_some());
+            self.w.check_local(&v, is_static, decl.init.is_some())?;
         }
         let twice = self.conflict(d);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);

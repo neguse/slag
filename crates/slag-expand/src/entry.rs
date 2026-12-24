@@ -334,6 +334,7 @@ impl Expansion {
             let ty = w.type_of(sym)?;
             let ty = w.fill(ty, args)?;
             self.check_global(w, ty, data.span);
+            w.check_static_in_program(sym, ty)?;
             let buffer = match w.counter_buffer(sym)? {
                 Some(buffer) => Some(buffer),
                 None => w.pushed_buffer(sym)?,
