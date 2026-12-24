@@ -752,6 +752,7 @@ attr_names! {
     from_library "DllImport",
     known_builtin "KnownBuiltin",
     sealed "sealed",
+    open "open",
 }
 
 impl Default for World {

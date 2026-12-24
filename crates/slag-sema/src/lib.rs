@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod access;
+mod aliases;
 pub mod attributes;
 mod bases;
 mod beside;

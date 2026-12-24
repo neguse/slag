@@ -142,19 +142,20 @@ impl World {
         let g = self.generics(s)?;
         let base = self.show_in(t, Some(&self.generics_table[g]));
         let name = text!("{}", self.sym_name(s));
-        let is_struct = matches!(self.terms.get(t), Term::Ref { sym, .. } if self.kind(sym) == Kind::Struct && !self.has(sym, flag::LIBRARY));
+        let head = self.head(t).map(|(sym, _)| sym);
+        let is_struct = head.is_some_and(|sym| self.kind(sym) == Kind::Struct);
+        let is_built_in = head.is_some_and(|sym| self.has(sym, flag::LIBRARY));
         let d = match self.kind(s) {
             Kind::Struct if is_struct && self.version_of(s) < 2026 => {
-                let d = Diag::warning(
-                    30816,
-                    span,
-                    "structs that inherit from structs will go away",
-                )
-                .token(self.base_token(b));
+                let what = match is_built_in {
+                    true => "structs that inherit from something else than interfaces will go away",
+                    false => "structs that inherit from structs will go away",
+                };
+                let d = Diag::warning(30816, span, what).token(self.base_token(b));
                 self.diags
                     .push(d.help(text!("make a field of type '{base}' instead")));
                 if at == 0 {
-                    return Ok(true);
+                    return Ok(self.check_open(s, b, t));
                 }
                 let d = Diag::error(
                     30820,
@@ -164,7 +165,7 @@ impl World {
                 self.diags.push(d);
                 return Ok(false);
             }
-            Kind::Struct if is_struct => Diag::error(
+            Kind::Struct if is_struct && !is_built_in => Diag::error(
                 30811,
                 span,
                 text!("the struct '{name}' cannot inherit from the struct '{base}'"),

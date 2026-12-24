@@ -1094,6 +1094,9 @@ impl Fx<'_> {
                 all.extend(entries);
             }
         }
+        if !self.w.is_operator(c.sym) {
+            self.check_aliases(c.sym, &a.params, args);
+        }
         if !functions.is_empty() {
             let mut args = List::from(self.w.terms.list(a.args));
             for (k, f) in functions {

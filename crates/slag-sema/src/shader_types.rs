@@ -226,7 +226,34 @@ impl World {
         );
         false
     }
-
+    /// Whether the module of a struct lets other modules inherit from it.
+    pub(crate) fn check_open(&mut self, s: Sym, base: Sym, t: TermId) -> bool {
+        let Some((sym, _)) = self.head_read(t) else {
+            return true;
+        };
+        let other = self.module_of(sym);
+        if self.module_of(s) == other || self.has_attr(sym, self.attrs.open) {
+            return true;
+        }
+        let module = text!("{}", self.name(self.modules[other].name));
+        let t = self.show(t);
+        let instead = text!("make a field of type '{t}' instead");
+        let (what, help) = match self.has(sym, flag::LIBRARY) {
+            true => (
+                text!("no struct can inherit from the built-in type '{t}'"),
+                instead,
+            ),
+            false => (
+                text!(
+                    "only the module '{module}' can have structs that inherit from '{t}', because it is not marked 'open'"
+                ),
+                text!("{instead}, or write '[open]' before the declaration of '{t}'"),
+            ),
+        };
+        let d = Diag::error(30831, self.syms[base].span, what).token(self.base_token(base));
+        self.diags.push(d.help(help));
+        false
+    }
     /// The shader that the host names by its type, as in `Shader` or `Shader.invoke`.
     pub(crate) fn shader_named(
         &mut self,

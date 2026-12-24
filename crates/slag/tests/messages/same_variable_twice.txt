@@ -1,0 +1,45 @@
+warning[E30051]: the parameters 'low' and 'high' get the same variable, so the result depends on whether the target copies it
+  --> same_variable_twice.slang:28:14
+   |
+28 |     split(x, x, x);
+   |              ^ the function writes to this as 'low'
+   |                 - and sees it as 'high'
+   |
+help: copy the value to a variable of its own, and pass that for one of them
+
+warning[E30051]: the parameters 'low' and 'high' get the same variable, so the result depends on whether the target copies it
+  --> same_variable_twice.slang:29:14
+   |
+29 |     split(x, p.first, p.first);
+   |              ^^^^^^^ the function writes to this as 'low'
+   |                       ------- and sees it as 'high'
+   |
+help: copy the value to a variable of its own, and pass that for one of them
+
+warning[E30051]: the parameters 'low' and 'high' get the same variable, so the result depends on whether the target copies it
+  --> same_variable_twice.slang:30:14
+   |
+30 |     split(x, list[1], list[1]);
+   |              ^^^^^^^ the function writes to this as 'low'
+   |                       ------- and sees it as 'high'
+   |
+help: copy the value to a variable of its own, and pass that for one of them
+
+warning[E30051]: the parameters 'low' and 'high' get the same variable, so the result depends on whether the target copies it
+  --> same_variable_twice.slang:31:14
+   |
+31 |     split(x, counter, counter);
+   |              ^^^^^^^ the function writes to this as 'low'
+   |                       ------- and sees it as 'high'
+   |
+help: copy the value to a variable of its own, and pass that for one of them
+
+warning[E30051]: the parameters 'to' and 'from' get the same variable, so the result depends on whether the target copies it
+  --> same_variable_twice.slang:32:12
+   |
+32 |     add(p, p);
+   |            ^ the function writes to this as 'to'
+   |         - and sees it as 'from'
+   |
+help: copy the value to a variable of its own, and pass that for one of them
+

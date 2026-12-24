@@ -683,7 +683,9 @@ impl<'w> Fx<'w> {
             30015,
             span,
             text!("the name '{}' is not declared", self.w.name(name)),
-        );
+        )
+        // An argument that a macro uses twice can have the extent of the expression around it.
+        .token(span);
         if let Some(block) = self.open_block(name) {
             let name = text!("{}", self.w.name(name));
             let at = self.w.syms[block].span;

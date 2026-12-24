@@ -1,0 +1,71 @@
+warning[E30816]: structs that inherit from structs will go away
+ --> bases_of_other_modules.slang:5:15
+  |
+5 | struct Wide : Open { int b; }
+  |               ^^^^
+  |
+help: make a field of type 'Open' instead
+
+warning[E30816]: structs that inherit from structs will go away
+ --> bases_of_other_modules.slang:8:15
+  |
+8 | struct Tall : Closed { int b; }
+  |               ^^^^^^
+  |
+help: make a field of type 'Closed' instead
+
+error[E30831]: only the module 'shapes' can have structs that inherit from 'Closed', because it is not marked 'open'
+ --> bases_of_other_modules.slang:8:15
+  |
+8 | struct Tall : Closed { int b; }
+  |               ^^^^^^
+  |
+help: make a field of type 'Closed' instead, or write '[open]' before the declaration of 'Closed'
+
+warning[E30816]: structs that inherit from something else than interfaces will go away
+ --> bases_of_other_modules.slang:9:17
+  |
+9 | struct Length : float { int b; }
+  |                 ^^^^^
+  |
+help: make a field of type 'float' instead
+
+error[E30831]: no struct can inherit from the built-in type 'float'
+ --> bases_of_other_modules.slang:9:17
+  |
+9 | struct Length : float { int b; }
+  |                 ^^^^^
+  |
+help: make a field of type 'float' instead
+
+warning[E30816]: structs that inherit from something else than interfaces will go away
+  --> bases_of_other_modules.slang:10:17
+   |
+10 | struct Pixels : Texture2D {}
+   |                 ^^^^^^^^^
+   |
+help: make a field of type 'Texture2D<float4>' instead
+
+error[E30831]: no struct can inherit from the built-in type 'Texture2D<float4>'
+  --> bases_of_other_modules.slang:10:17
+   |
+10 | struct Pixels : Texture2D {}
+   |                 ^^^^^^^^^
+   |
+help: make a field of type 'Texture2D<float4>' instead
+
+warning[E30816]: structs that inherit from structs will go away
+  --> bases_of_other_modules.slang:11:25
+   |
+11 | struct Second : IShape, Closed
+   |                         ^^^^^^
+   |
+help: make a field of type 'Closed' instead
+
+error[E30820]: only the first base of a struct can be a struct
+  --> bases_of_other_modules.slang:11:25
+   |
+11 | struct Second : IShape, Closed
+   |                         ^^^^^^
+   |
+
