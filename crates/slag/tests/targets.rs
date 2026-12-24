@@ -194,6 +194,11 @@ fn waves() {
 }
 
 #[test]
+fn buffers_with_a_counter() {
+    check("queues", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn atomics() {
     check("atomics", &[("orders", Stage::Compute)]);
     check(

@@ -16,6 +16,7 @@ pub mod cases;
 pub mod coherence;
 pub mod compact;
 pub mod constants;
+pub mod counters;
 mod denormals;
 pub mod descriptors;
 pub mod draft;

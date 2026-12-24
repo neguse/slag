@@ -1,10 +1,10 @@
 //! The passes in their order.
 
 use crate::{
-    asm, atomics, attributes, calls, clean, coherence, compact, constants, descriptors, entry,
-    exchange, interlock, late, literals, matrices, memory, narrow, neighbours, nodes, objects, ops,
-    orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen, split, statics,
-    strings, structure, subpass, tidy, unroll, values,
+    asm, atomics, attributes, calls, clean, coherence, compact, constants, counters, descriptors,
+    entry, exchange, interlock, late, literals, matrices, memory, narrow, neighbours, nodes,
+    objects, ops, orders, pairs, pieces, pointers, precise, rays, resources, sampling, screen,
+    split, statics, strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -187,6 +187,7 @@ pub fn legalize(
     clean_all(&mut m, &order);
     pairs::check(&m, &shrunk, diags);
     memory::legalize_memory(&mut m, platform.lang, layouts, &shrunk, diags)?;
+    counters::declare(&mut m, platform, names);
     values::legalize_types(&mut m, platform);
     // Some instructions are a problem only with certain constants, so these have to be known.
     clean_all(&mut m, &order);

@@ -505,9 +505,6 @@ impl<'a> Binder<'a> {
         let element = element_type(cursor.layout);
         let shape = cursor.layout.get("baseShape").and_then(Json::text);
         let target = match self.machine {
-            Machine::Metal if buffer.counter.is_some() => {
-                return Err("a counter has no number in the reflection".into());
-            }
             Machine::Metal if shape == Some("textureBuffer") => {
                 let format = buffer.format.clone().or_else(|| texel_format(element?));
                 let format = format.ok_or("the format of the texels is not known")?;
@@ -516,6 +513,19 @@ impl<'a> Binder<'a> {
             _ => Target::Block(block),
         };
         self.link(cursor, target);
+        let access = cursor.layout.get("access").and_then(Json::text);
+        if self.machine == Machine::Metal && matches!(access, Some("append" | "consume")) {
+            // Metal has no counters, so both compilers take a buffer with one number behind that of the elements.
+            let counter = buffer.counter.unwrap_or(0);
+            let counter = self.new_block(counter.to_le_bytes().to_vec());
+            let [first, texture, sampler] = cursor.slots;
+            let behind = Cursor {
+                offset: cursor.offset + 8,
+                slots: [first + 1, texture, sampler],
+                ..cursor
+            };
+            self.link(behind, Target::Block(counter));
+        }
         if kind(cursor.layout) == "resource" && self.machine == Machine::Cpu {
             let stride = match shape {
                 Some("byteAddressBuffer") => 1,
