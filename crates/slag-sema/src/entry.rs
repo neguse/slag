@@ -485,8 +485,8 @@ impl World {
         let (name, span) = (self.syms[sym].name, self.syms[sym].span);
         let name = text!("{}", self.name(name));
         if self.terms.has_params(e.func) {
-            if e.stage == Stage::Node && self.diags.has_errors() {
-                // An attribute of a node that uses the parameter is reported already, and no argument makes it right.
+            // An attribute of a node that uses the parameter gets its own message, and no argument makes it right.
+            if e.stage == Stage::Node && self.has_wrong_node_words(sym)? {
                 return Ok(());
             }
             self.diags.push(

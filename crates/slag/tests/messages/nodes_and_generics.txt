@@ -1,0 +1,7 @@
+error[E39999]: a number that the graph uses cannot depend on generic arguments
+ --> nodes_and_generics.slang:6:33
+  |
+6 | void counted<int N>([MaxRecords(N)] NodeOutput<R> o) {}
+  |                                 ^
+  |
+

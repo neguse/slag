@@ -231,17 +231,31 @@ impl Expansion {
     }
 }
 
-/// Where the program reads what a number is converted from.
+/// Where the program reads the number that `v` is, perhaps converted or by way of a variable that is set once.
 fn read_at(c: &Copying<'_>, mut v: Val) -> Option<Loc> {
-    loop {
-        let def = c.out.def(v)?;
-        let body = c.out.body();
-        match body.insts[def].op {
-            Op::Load => return Some(body.insts[def].loc),
-            Op::Cast => v = body.args(def)[0],
+    /// A variable can be set to what it holds, so there need not be an end.
+    const MOST_STEPS: u32 = 64;
+    let body = c.out.body();
+    for _ in 0..MOST_STEPS {
+        let inst = &body.insts[c.out.def(v)?];
+        let args = body.args(c.out.def(v)?);
+        match inst.op {
+            Op::Cast => v = args[0],
+            Op::Load => {
+                let sets = |i: &InstId| {
+                    body.insts[*i].op == Op::Store && body.args(*i).first() == args.first()
+                };
+                let mut all = body.insts.iter().map(|(i, _)| i).filter(sets);
+                match (all.next(), all.next()) {
+                    (Some(only), None) => v = body.args(only)[1],
+                    _ => return Some(inst.loc),
+                }
+            }
+            op if op.effect() == Effect::Reads => return Some(inst.loc),
             _ => return None,
         }
     }
+    None
 }
 
 impl Replace<'_> {

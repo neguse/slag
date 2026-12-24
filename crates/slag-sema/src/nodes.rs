@@ -377,6 +377,28 @@ impl World {
         }
         Ok(out)
     }
+    /// Whether [`World::check_node_words`] reports an attribute of this function or of a parameter.
+    pub(crate) fn has_wrong_node_words(&mut self, s: Sym) -> Res<bool> {
+        let (ast, d) = (self.ast_of(s), self.syms[s].decl);
+        let params = ast.members(ast.decls[d].params).iter().copied();
+        for d in core::iter::once(d).chain(params) {
+            let marks = ast.mods(d).iter();
+            let marks = marks.filter(|m| m.kind == ModKind::Attribute);
+            let mut known = 0;
+            for m in marks {
+                let is_ours = self.fact(|w| {
+                    let mut fx = Fx::for_decl(w, s)?;
+                    let found = fx.declared_attribute(m.name)?;
+                    Ok(found.is_some_and(|s| fx.about(s).is_some()))
+                })?;
+                known += is_ours as usize;
+            }
+            if self.node_words(s, d, true)?.len() < known {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     /// Checks these attributes before a function and its parameters.
     pub(crate) fn check_node_words(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {
         let params = ast.members(ast.decls[d].params).iter().copied();

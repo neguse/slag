@@ -1,0 +1,16 @@
+error[E40012]: this decides the memory of a barrier, which has to be known when the program is compiled
+ --> nodes_and_texels.slang:8:67
+  |
+8 |     BarrierMemoryTypeFlags memory = (BarrierMemoryTypeFlags)texels[0];
+  |                                                                   ^ only the running program can read this
+  |
+help: write constants, such as 'BarrierMemoryTypeFlags.UAV_MEMORY' and 'BarrierSemanticFlags.GROUP_SYNC'
+
+error[E40012]: this decides what a barrier waits for, which has to be known when the program is compiled
+  --> nodes_and_texels.slang:14:62
+   |
+14 |     BarrierSemanticFlags waits = (BarrierSemanticFlags)texels[1];
+   |                                                              ^ only the running program can read this
+   |
+help: write constants, such as 'BarrierMemoryTypeFlags.UAV_MEMORY' and 'BarrierSemanticFlags.GROUP_SYNC'
+
