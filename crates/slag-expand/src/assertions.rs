@@ -186,10 +186,7 @@ impl Replace<'_> {
         }
         let v = c.vals(src.args(id), self)[0];
         let from = self.val_type(c, v);
-        let Type::Struct(s) = self.x.module.types.get(from) else {
-            return;
-        };
-        let Some(&of) = self.x.optionals.get(&s) else {
+        let Some(&of) = self.x.optionals.get(&from) else {
             return;
         };
         let done = self.x.finish_structs(self.w);
@@ -200,8 +197,8 @@ impl Replace<'_> {
         if self.x.holds_handle(from) && !self.is_from_library(src, id, read) {
             return;
         }
-        let has = match self.optional_pointer(from) {
-            Some(content) => self.has_pointer(c, v, content),
+        let has = match self.has_pointer(c, v) {
+            Some(has) => has,
             None => {
                 let flag = self.x.module.types.scalar(Scalar::Bool);
                 c.out.val(Op::Field, 1, &[v], flag)

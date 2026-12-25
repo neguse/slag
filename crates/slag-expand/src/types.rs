@@ -182,6 +182,15 @@ impl Expansion {
                 return Ok(address);
             }
         }
+        // Null says that there is no value, so an optional of a pointer is the pointer itself, also for the host.
+        // Around another optional there has to be a flag, because null says that the inner one has no value.
+        if kind == "optional" && w.optional_content(arg(0)).is_none() {
+            let value = self.ty(w, arg(0))?;
+            if matches!(self.module.types.get(value), Type::Ptr { .. }) {
+                self.optionals.insert(value, t);
+                return Ok(self.module.types.get(value));
+            }
+        }
         let access = Access::ALL
             .into_iter()
             .find(|x| x.name() == detail)
@@ -572,9 +581,14 @@ impl Expansion {
         };
         let keeps = matches!(w.terms.get(t), Term::Ref { sym, .. }
             if w.magic.get(&sym).is_some_and(|&m| w.name(m) == "context"));
+        let origin = match w.optional_content(t) {
+            Some(_) => Origin::Optional,
+            None => Origin::Same,
+        };
         let note = (shown.is_some() || !attrs.is_empty()).then(|| {
             self.note(Note {
                 name: shown.map(|name| w.names.add(&name)),
+                origin,
                 attrs,
                 ..Note::default()
             })
@@ -589,8 +603,9 @@ impl Expansion {
             span,
         });
         self.structs.insert(key, id);
-        if w.optional_content(t).is_some() {
-            self.optionals.insert(id, t);
+        if origin == Origin::Optional {
+            let ty = self.module.types.add(Type::Struct(id));
+            self.optionals.insert(ty, t);
         }
         let depth = self.struct_depth + 1;
         if depth == MAX_POINTED {
@@ -648,6 +663,18 @@ impl Expansion {
     pub(crate) fn is_open(&self, s: StructId) -> bool {
         self.open_structs.iter().any(|o| o.id == s)
     }
+    /// What the host has to know about a part that no declaration describes.
+    fn note_of_part(&mut self, w: &mut World, t: TermId, name: Option<Name>) -> Option<NoteId> {
+        let origin = self.origin_of(w, t);
+        let is_empty = origin == Origin::Same && name.is_none();
+        (!is_empty).then(|| {
+            self.note(Note {
+                name,
+                origin,
+                ..Note::default()
+            })
+        })
+    }
     fn fields_of(&mut self, w: &mut World, t: TermId) -> Res<List<Field>> {
         let mut out: List<Field> = List::new();
         let Term::Ref { sym, args } = w.terms.get(t) else {
@@ -657,13 +684,12 @@ impl Expansion {
         match magic {
             "optional" => {
                 let value = w.terms.list(args)[0];
-                let value = self.ty(w, value)?;
+                let ty = self.ty(w, value)?;
                 let has = self.module.types.scalar(Scalar::Bool);
-                out.push(Field::new(w.names.add("value"), value));
-                if matches!(self.module.types.get(value), Type::Ptr { .. }) {
-                    // A null pointer says that there is no value.
-                    return Ok(out);
-                }
+                out.push(Field {
+                    note: self.note_of_part(w, value, None),
+                    ..Field::new(w.names.add("value"), ty)
+                });
                 out.push(Field::new(w.names.add("hasValue"), has));
                 return Ok(out);
             }
@@ -686,10 +712,7 @@ impl Expansion {
                     Some(Term::Pack(items)) => List::from(w.terms.list(items)),
                     _ => List::new(),
                 };
-                let unnamed = self.note(Note {
-                    name: Some(w.names.add("")),
-                    ..Note::default()
-                });
+                let unnamed = w.names.add("");
                 for (i, t) in items.into_iter().enumerate() {
                     let ty = match t {
                         // Nothing has no size, but its place among the others counts.
@@ -700,7 +723,7 @@ impl Expansion {
                         _ => self.ty(w, t)?,
                     };
                     out.push(Field {
-                        note: Some(unnamed),
+                        note: self.note_of_part(w, t, Some(unnamed)),
                         ..Field::new(w.names.add(&text!("value{i}")), ty)
                     });
                 }

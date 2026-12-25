@@ -797,24 +797,26 @@ impl Replace<'_> {
             }
             Op::Field if i.data == 0 && self.reads_optional(src, src.args(id)[0]) => {
                 self.check_optional_value(c, id);
-                return false;
-            }
-            Op::Field if i.data == 1 => {
-                let args = c.vals(src.args(id), self);
-                let from = self.val_type(c, args[0]);
-                let Some(content) = self.optional_pointer(from) else {
+                let v = c.vals(src.args(id), self)[0];
+                if !self.is_pointer(c, v) {
                     return false;
-                };
-                let v = self.has_pointer(c, args[0], content);
+                }
                 self.instead(c, id, v);
             }
+            Op::Field if i.data == 1 => {
+                let v = c.vals(src.args(id), self)[0];
+                let Some(has) = self.has_pointer(c, v) else {
+                    return false;
+                };
+                self.instead(c, id, has);
+            }
             Op::Make | Op::Splat => {
-                let mut args = c.vals(src.args(id), self);
+                let args = c.vals(src.args(id), self);
                 let ty = self.result_type(c, id);
-                if args.len() == 2
-                    && let Some(content) = self.optional_pointer(ty)
-                {
-                    args = self.pointer_if(c, args[0], args[1], content);
+                if let (Type::Ptr { .. }, [v, has]) = (self.x.module.types.get(ty), &args[..]) {
+                    let v = self.pointer_if(c, *v, *has, ty);
+                    self.instead(c, id, v);
+                    return true;
                 }
                 // A vector of one element is made from the element, which it is itself.
                 if self.is_scalar(ty) || args.len() == 1 && self.val_type(c, args[0]) == ty {

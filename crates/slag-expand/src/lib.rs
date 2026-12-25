@@ -153,8 +153,8 @@ pub struct Expansion {
     struct_depth: u32,
     /// The struct of the program whose fields are being looked up, also while they lead through structs of the library.
     holder: Option<Sym>,
-    /// The structs that stand for optionals, with the types of the source. One of a pointer has nothing but the pointer.
-    optionals: Map<StructId, TermId>,
+    /// The types that stand for optionals, with those of the source. One of a pointer is the pointer itself.
+    optionals: Map<TypeId, TermId>,
     /// The classes that have been reported because the target has no memory for objects. The struct that has one stands for a class of the library.
     refused: Set<Sym>,
     /// The first call of each copy of a generic function that code of the user asked for.

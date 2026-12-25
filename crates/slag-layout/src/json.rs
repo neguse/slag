@@ -369,8 +369,11 @@ impl Writer<'_> {
     fn member(&mut self, v: &VarLayout, stage: Option<Stage>) -> fmt::Result {
         let r = self.r;
         let d = r.declaration(v.var);
+        // For upstream an optional is a tuple, whose parts have no names.
+        let is_part =
+            matches!(v.var, Var::Field(s, _) if r.structs.get(s).is_some_and(|s| s.is_optional));
         self.object(|w| {
-            if let Some(name) = d.and_then(|d| d.name) {
+            if let Some(name) = d.and_then(|d| d.name).filter(|_| !is_part) {
                 w.name(name)?;
             }
             w.comma()?;
@@ -636,8 +639,13 @@ impl Writer<'_> {
                 }
                 self.seen.insert((ty, Origin::Same));
                 self.kind("struct")?;
-                if let Some(name) = s.name {
-                    self.name(name)?;
+                match s.name {
+                    _ if s.is_optional => {
+                        self.comma()?;
+                        self.write_str("\"name\": \"Tuple\"")?;
+                    }
+                    Some(name) => self.name(name)?,
+                    None => {}
                 }
                 self.comma()?;
                 self.write_str("\"fields\": ")?;

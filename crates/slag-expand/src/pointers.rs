@@ -270,43 +270,27 @@ impl Replace<'_> {
         true
     }
 
-    /// The type of the pointer in an optional that has nothing but a pointer.
-    pub(crate) fn optional_pointer(&mut self, t: TypeId) -> Option<TypeId> {
-        let Type::Struct(s) = self.x.module.types.get(t) else {
-            return None;
-        };
-        if !self.x.optionals.contains_key(&s) {
+    /// Whether an optional has a value. `None` when it is not one of a pointer.
+    pub(crate) fn has_pointer(&mut self, c: &mut Copying<'_>, v: Val) -> Option<Val> {
+        if !self.is_pointer(c, v) {
             return None;
         }
-        let r = self.x.finish_structs(self.w);
-        self.caught(r)?;
-        match &self.x.module.structs[s].fields[..] {
-            [one] => Some(one.ty),
-            _ => None,
-        }
-    }
-    /// Whether such an optional has a value.
-    pub(crate) fn has_pointer(&mut self, c: &mut Copying<'_>, v: Val, content: TypeId) -> Val {
         let types = &mut self.x.module.types;
         let (word, flag) = (types.scalar(Scalar::U64), types.scalar(Scalar::Bool));
         let zero = Val::constant(self.x.module.consts.add(Const::Scalar(Scalar::U64, 0)));
-        let p = c.out.val(Op::Field, 0, &[v], content);
-        let address = c.out.val(Op::PtrToInt, 0, &[p], word);
-        c.out.val(Op::Ne, 0, &[address, zero], flag)
+        let address = c.out.val(Op::PtrToInt, 0, &[v], word);
+        Some(c.out.val(Op::Ne, 0, &[address, zero], flag))
     }
-    /// The only part of such an optional, which is null when it has no value.
-    pub(crate) fn pointer_if(
-        &mut self,
-        c: &mut Copying<'_>,
-        v: Val,
-        has: Val,
-        content: TypeId,
-    ) -> List<Val> {
+    pub(crate) fn is_pointer(&mut self, c: &Copying<'_>, v: Val) -> bool {
+        matches!(self.type_at(c, v), Type::Ptr { .. })
+    }
+    /// An optional of the pointer type `ty`. It is null when it has no value.
+    pub(crate) fn pointer_if(&mut self, c: &mut Copying<'_>, v: Val, has: Val, ty: TypeId) -> Val {
         let known = has.as_const().map(|k| self.x.module.consts.get(k).clone());
         if let Some(Const::Scalar(_, 1)) = known {
-            return List::from([v]);
+            return v;
         }
-        let null = Val::constant(self.x.zero(content));
-        List::from([c.out.val(Op::Select, 0, &[has, v, null], content)])
+        let null = Val::constant(self.x.zero(ty));
+        c.out.val(Op::Select, 0, &[has, v, null], ty)
     }
 }

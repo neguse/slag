@@ -35,6 +35,8 @@ fn descriptions_are_those_of_upstream() {
         ("handles", Lang::Spirv, "spirv_1_5"),
         // Without a profile the handles choose one that has heaps.
         ("handles", Lang::Hlsl, ""),
+        ("optionals", Lang::Spirv, "spirv_1_5"),
+        ("optionals", Lang::Hlsl, "sm_6_0"),
     ];
     for (shader, lang, profile) in cases {
         let source = folder.join(format!("{shader}.slang"));

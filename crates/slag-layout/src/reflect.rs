@@ -47,6 +47,8 @@ pub struct Struct {
     pub attrs: List<Attr>,
     /// The types that can be inside, when this is the struct for values of an interface.
     pub choices: Option<List<Choice>>,
+    /// Whether this is an optional: a value, and whether there is one.
+    pub is_optional: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -129,6 +131,9 @@ impl Reflection {
                     .collect(),
                 attrs: attrs(s.note),
                 choices: s.note.and_then(|n| module.notes[n].choices.clone()),
+                is_optional: s
+                    .note
+                    .is_some_and(|n| module.notes[n].origin == Origin::Optional),
             });
         }
         for g in module.globals.as_slice() {

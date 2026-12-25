@@ -757,6 +757,7 @@ fn pointers() {
     check_for(&[spirv, metal, glsl], "pointers/nothing", &entry);
     check_for(&[spirv, metal, glsl], "pointers/nowhere", &entry);
     check_for(&[spirv, metal, glsl], "pointers/open", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/optional", &entry);
     check_for(&[spirv, metal], "pointers/places", &entry);
     check_for(&[spirv, metal, glsl], "pointers/printed", &entry);
     check_for(&[spirv, glsl], "pointers/references", &entry);
