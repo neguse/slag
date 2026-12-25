@@ -5,6 +5,7 @@
 mod bind;
 mod compare;
 mod compute;
+mod debug;
 mod diagnostics;
 mod directive;
 mod filecheck;
@@ -70,6 +71,8 @@ options
   --ledger-only     let `check` skip the run
   --texts DIR       let `compare` also store both outputs of every line there
   --metal-run FILE  also run the compute tests on the GPU, with the program of tools/metal-run.m (METAL_RUN)
+  --spirv-debug FILE
+                    also judge the tests with a debugger, with the program of tools/upstream/debugger.py (SPIRV_DEBUG)
   --slagc FILE      judge this `slagc`, and `slagd` next to it, instead of upstream (SLAGC)
   --upstream DIR    folder with the released `slangc`, `slangi`, and `slangd` (SLANG_BIN)
   --source DIR      clone of shader-slang/slang                       (SLANG_SOURCE)
@@ -105,6 +108,7 @@ struct Options {
     jobs: usize,
     limit: Duration,
     metal_run: Option<PathBuf>,
+    spirv_debug: Option<PathBuf>,
     slagc: Option<PathBuf>,
     upstream: Option<PathBuf>,
     source: Option<PathBuf>,
@@ -137,6 +141,7 @@ impl Options {
             jobs: 4,
             limit: Duration::from_secs(60),
             metal_run: from_env("METAL_RUN"),
+            spirv_debug: from_env("SPIRV_DEBUG"),
             slagc: from_env("SLAGC"),
             upstream: from_env("SLANG_BIN"),
             source: from_env("SLANG_SOURCE"),
@@ -169,6 +174,7 @@ impl Options {
                 "--ledger-only" => options.is_ledger_only = true,
                 "--texts" => options.texts = Some(value()?.into()),
                 "--metal-run" => options.metal_run = Some(value()?.into()),
+                "--spirv-debug" => options.spirv_debug = Some(value()?.into()),
                 "--slagc" => options.slagc = Some(value()?.into()),
                 "--upstream" => options.upstream = Some(value()?.into()),
                 "--source" => options.source = Some(value()?.into()),
@@ -418,10 +424,14 @@ impl Options {
                 }
             }
         };
-        let absolute = |path: &PathBuf| std::path::absolute(path);
-        let metal_run = self.metal_run.as_ref().map(absolute).transpose();
+        // The programs run in another folder.
+        let absolute = |path: &Option<PathBuf>| {
+            let path = path.as_ref().map(std::path::absolute).transpose();
+            path.map_err(|error| error.to_string())
+        };
         Ok(Lab {
-            metal_run: metal_run.map_err(|error| error.to_string())?,
+            metal_run: absolute(&self.metal_run)?,
+            spirv_debug: absolute(&self.spirv_debug)?,
             subject,
             scratch,
             expectations: self.read_expectations()?,
@@ -747,7 +757,9 @@ impl Options {
             return Err("the expectations come from upstream, so `--slagc` does not fit".into());
         }
         let lab = self.lab()?;
-        let tests = self.tests()?;
+        let mut tests = self.tests()?;
+        // Only the lines that are judged by their diagnostics have any.
+        tests.retain(|test| matches!(test.kind, Kind::Diag | Kind::Other));
         let mut expectations = lab.expectations.clone();
         self.judge(&lab, &tests, |test, outcomes| {
             for outcome in outcomes {

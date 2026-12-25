@@ -145,6 +145,17 @@ pub fn golden(expected: &str, actual: &str) -> Judgement {
     Ok(())
 }
 
+/// Leaves out what a text of the harness says about the standard error.
+pub fn without_errors(text: &str) -> String {
+    const START: &str = "standard error = {\n";
+    const END: &str = "}\nstandard output = {\n";
+    let start = text.find(START).map(|at| at + START.len());
+    match (start, text.rfind(END)) {
+        (Some(from), Some(to)) if from <= to => text[..from].to_string() + &text[to..],
+        _ => text.to_string(),
+    }
+}
+
 /// Judges a dump of compute results against a golden file, with a tolerance for floating point values.
 ///
 /// More values than the golden file lists are fine, as they are for upstream.
@@ -214,7 +225,7 @@ pub fn wording(
     directive: &Directive,
     test: &str,
     output: &Output,
-    is_user_file: impl Fn(&str) -> bool,
+    text_of: impl Fn(&str) -> Option<String>,
 ) -> Result<Vec<Expectation>, String> {
     let prefix = directive.option("diag").unwrap_or_default();
     let annotations = diagnostics::parse_annotations(source, prefix);
@@ -222,7 +233,7 @@ pub fn wording(
     let exhaustive = directive.option("non-exhaustive").is_none();
     let consumed = diagnostics::check_wording(&annotations, &rows, exhaustive)?;
     exit_code(directive, output, 2)?;
-    let translate = |&index: &usize| Expectation::new(&rows[index], test, &is_user_file);
+    let translate = |&index: &usize| Expectation::new(&rows[index], test, &text_of);
     Ok(consumed.iter().map(translate).collect())
 }
 
@@ -283,6 +294,14 @@ mod tests {
             stdout: stdout.into(),
             stderr: stderr.into(),
         }
+    }
+
+    #[test]
+    fn errors_can_be_left_out() {
+        let text = harness_text(&output(2, "0 1\n", "a(1): error 2: }\n}\n"));
+        let rest = "result code = 2\nstandard error = {\n}\nstandard output = {\n0 1\n}\n";
+        assert_eq!(without_errors(&text), rest);
+        assert_eq!(without_errors(rest), rest);
     }
 
     #[test]

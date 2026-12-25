@@ -14792,7 +14792,7 @@ tests/preprocessor/ifdef.slang	0	6032f353cbef	accept	exit=合格	exit=未判定:
 tests/preprocessor/include-angle-bracket.slang	0	ba1302b6bf12	accept	exit=合格	exit=未判定:no-slagc
 tests/preprocessor/include-backslash-path.slang	0	bf52611daa00	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/preprocessor/include-long-dotdot-chain.slang	0	b397fb0cfcda	accept	exit=合格	exit=未判定:no-slagc
-tests/preprocessor/include-multiple.slang	0	6496fa67dea3	other	text=合格	text=未判定:no-slagc
+tests/preprocessor/include-multiple.slang	0	6496fa67dea3	other	text=合格	text=既知の差:repeated
 tests/preprocessor/include-search-path.slang	0	396811c2fcb1	accept	exit=合格	exit=未判定:no-slagc
 tests/preprocessor/include-search-path.slang	1	396811c2fcb1	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/preprocessor/include-search-path.slang	2	396811c2fcb1	accept	exit=合格	exit=未判定:no-slagc
@@ -14803,7 +14803,7 @@ tests/preprocessor/macro-argument-end-location.slang	0	f34e5c38cd89	diag	wording
 tests/preprocessor/macro-define-struct.slang	0	997ce988101a	accept	exit=合格	exit=未判定:no-slagc
 tests/preprocessor/macros/macro-parens-from-expansion.slang	0	4d54ade1666d	other	text=合格	text=未判定:no-slagc
 tests/preprocessor/macros/variadic-macro.slang	0	f691d6af3bbd	other	text=合格	text=未判定:no-slagc
-tests/preprocessor/output-includes.slang	0	3905797e3305	other	text=合格	text=未判定:no-slagc
+tests/preprocessor/output-includes.slang	0	3905797e3305	other	text=合格	text=既知の差:repeated
 tests/preprocessor/paste-non-expansion.slang	0	79e8ab34aecc	other	text=合格	text=未判定:no-slagc
 tests/preprocessor/pragma-once.slang	0	147c1a1cb500	accept	exit=合格	exit=未判定:no-slagc
 tests/preprocessor/pragma-once.slang	1	147c1a1cb500	accept	exit=合格	exit=未判定:no-slagc

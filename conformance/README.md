@@ -14,9 +14,10 @@
 ## 用意するもの
 
 上流のソースと仕様のクローン、上流の配布バイナリの `bin` フォルダを、環境変数で渡す。
+次のコマンドは、`pinned.tsv` にあるリビジョンと版を `target/upstream` に取得し、設定する値を表示する。
 
 ```sh
-export SLANG_SOURCE=... SLANG_SPEC=... SLANG_BIN=...
+python3 tools/upstream/fetch.py target/upstream       # SLANG_SOURCE=... SLANG_SPEC=... SLANG_BIN=...
 ```
 
 テストは、上流のソースから `target/conformance` へ写したものの中で動かす。
@@ -36,6 +37,17 @@ sc check --slagc target/debug/slagc                   # 合格だった行が合
 sc check --ledger-only                                # 件数と理由だけを確かめる
 sc summary                                            # 種類と状態ごとに数える
 ```
+
+次の2つの判定には、別に作るプログラムが要る。
+なければ、その判定だけを飛ばす。
+
+| 判定 | 渡し方 | 作り方 |
+|---|---|---|
+| GPUでの実行 | `--metal-run`、`METAL_RUN` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
+| デバッグ情報 | `--spirv-debug`、`SPIRV_DEBUG` | `python3 tools/upstream/debugger.py --source "$SLANG_SOURCE" --out target/upstream/debugger` |
+
+`debugger.py` は、上流のソースにあるSPIR-Vのデバッガから、テストの指示どおりに動くプログラムを作る。
+クローンには `fetch.py` が取得するサブモジュールが要る。
 
 ## 文字列の規則を書き直す
 

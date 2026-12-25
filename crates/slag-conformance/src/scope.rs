@@ -125,8 +125,7 @@ pub fn not_run(test: &Test) -> Option<(State, &'static str)> {
     let command = test.directive.command.as_str();
     match test.kind {
         Kind::Other => match command {
-            "SIMPLE" | "SIMPLE_LINE" => None,
-            "SPVDB_DEBUGGER" => Some((State::Undecided, "tool-spvdb")),
+            "SIMPLE" | "SIMPLE_LINE" | "SPVDB_DEBUGGER" => None,
             "PERFORMANCE_PROFILE" => Some((State::OutOfScope, "out-performance")),
             "DISPATCHER" => Some((State::OutOfScope, "out-host")),
             "EXECUTABLE" => Some((State::OutOfScope, "out-host")),

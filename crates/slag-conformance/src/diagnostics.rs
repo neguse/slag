@@ -286,13 +286,22 @@ pub struct Expectation {
 impl Expectation {
     /// Translates the row that an annotation consumed.
     ///
-    /// `is_user_file` tells the files of the test from the core library and from text that upstream generates.
-    pub fn new(row: &Row, test: &str, is_user_file: impl Fn(&str) -> bool) -> Self {
-        let has_position = row.start.0 > 0 && (row.file == test || is_user_file(&row.file));
+    /// `text_of` returns the text of the files of the test, and nothing for the core library and for text that upstream generates.
+    pub fn new(row: &Row, test: &str, text_of: impl Fn(&str) -> Option<String>) -> Self {
+        let text = text_of(&row.file);
+        let has_position = row.start.0 > 0 && (row.file == test || text.is_some());
+        let position = has_position.then(|| {
+            let mut position = Position::of(row, test);
+            // Upstream counts the characters before a token, and then looks for its end behind that number of bytes.
+            if text.is_some_and(|text| !is_ascii_until(&text, row.end)) {
+                position.end = position.start;
+            }
+            position
+        });
         Expectation {
             severity: row.severity.clone(),
             code: (row.code != "E").then(|| row.code.clone()),
-            position: has_position.then(|| Position::of(row, test)),
+            position,
         }
     }
 
@@ -318,6 +327,13 @@ impl Expectation {
             },
         })
     }
+}
+
+/// Whether a line has only characters of one byte before a column.
+fn is_ascii_until(text: &str, (line, column): (u32, u32)) -> bool {
+    let line = text.lines().nth(line.saturating_sub(1) as usize);
+    let mut before = line.unwrap_or_default().chars().take(column as usize);
+    before.all(|c| c.is_ascii())
 }
 
 impl Position {
@@ -651,7 +667,8 @@ y;
     fn translates_rows_and_reads_them_back() {
         let text = row("E1", "error", 3, 5, 9, "x") + "E\tnote\tother.slang\t1\t2\t1\t3\ty\n";
         let text = text + "E2\terror\tcore.meta.slang\t1\t2\t1\t3\tz\n";
-        let translate = |row: &Row| Expectation::new(row, "t.slang", |file| file == "other.slang");
+        let text_of = |file: &str| (file == "other.slang").then(|| "abc\n".to_string());
+        let translate = |row: &Row| Expectation::new(row, "t.slang", text_of);
         let expected: Vec<_> = parse_rows(&text).iter().map(translate).collect();
         let printed: Vec<_> = expected.iter().map(Expectation::describe).collect();
         assert_eq!(
@@ -667,5 +684,18 @@ y;
             .filter_map(|text| Expectation::parse(text))
             .collect();
         assert_eq!(read, expected);
+    }
+
+    #[test]
+    fn ends_behind_other_characters_are_unknown() {
+        let text_of = |_: &str| Some("ab /* é */ cd ef\nab é\n".to_string());
+        let place = |line, start, end| {
+            let rows = parse_rows(&row("E1", "error", line, start, end, "x"));
+            Expectation::new(&rows[0], "t.slang", text_of).describe()
+        };
+        assert_eq!(place(1, 1, 3), "error\tE1\t1:1-1:3");
+        assert_eq!(place(1, 12, 13), "error\tE1\t1:12-1:12");
+        assert_eq!(place(2, 1, 3), "error\tE1\t2:1-2:3");
+        assert_eq!(place(2, 4, 6), "error\tE1\t2:4-2:4");
     }
 }

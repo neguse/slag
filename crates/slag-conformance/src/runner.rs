@@ -29,6 +29,8 @@ pub struct Lab {
     pub ledger: Ledger,
     /// The program that runs MSL on the GPU, when the reader wants the compute tests to run there too.
     pub metal_run: Option<PathBuf>,
+    /// The program that follows SPIR-V with a debugger, when the reader wants the tests of debug information to be judged.
+    pub spirv_debug: Option<PathBuf>,
     /// Keeps the full texts of lines that pass, which takes much memory for a full run.
     pub is_verbose: bool,
 }
@@ -109,7 +111,11 @@ impl Lab {
             Kind::Console => self.console(test, &source).map(|outcome| vec![outcome]),
             Kind::Accept | Kind::Compile => self.accept(test).map(|outcome| vec![outcome]),
             Kind::Spec => self.example(test).map(|outcome| vec![outcome]),
-            Kind::Other => self.other(test).map(|outcome| vec![outcome]),
+            Kind::Other => match test.directive.command.as_str() {
+                "SPVDB_DEBUGGER" => self.debug(test, &source),
+                _ => self.other(test),
+            }
+            .map(|outcome| vec![outcome]),
             Kind::ComputeCpu | Kind::ComputeGpu => self.compute(test, &source),
             Kind::Reflection => self.reflection(test, &source).map(|outcome| vec![outcome]),
             Kind::LangServer => self.lang_server(test, &source).map(|outcome| vec![outcome]),
@@ -191,7 +197,7 @@ impl Lab {
     }
 
     /// Compares an output with the rules of a test and with the ones that replace them.
-    fn file_check(
+    pub fn file_check(
         &self,
         test: &Test,
         source: &str,
@@ -241,9 +247,8 @@ impl Lab {
         let mut outcomes = Vec::new();
         let mut translation = None;
         if self.subject.side == Side::Upstream {
-            let is_user_file = |file: &str| self.subject.root.join(file).is_file();
-            let judgement =
-                judge::wording(source, directive, &test.path, &run.output, is_user_file);
+            let text_of = |file: &str| self.text_of(file);
+            let judgement = judge::wording(source, directive, &test.path, &run.output, text_of);
             translation = judgement.as_ref().ok().cloned();
             outcomes.push(Outcome {
                 expected: annotations(source, directive.option("diag").unwrap_or_default()),
@@ -450,19 +455,10 @@ impl Lab {
     }
 
     /// Judges the lines whose golden file holds what upstream prints.
+    ///
+    /// Slag words its diagnostics in its own way, so of them only the numbers and places count.
     fn other(&self, test: &Test) -> Result<Outcome, String> {
-        if self.subject.side == Side::Slag {
-            return Ok(Outcome::new(
-                "text",
-                State::Undecided,
-                Some("golden-wording"),
-            ));
-        }
-        let run = self.subject.slangc(subject::compile_args(test))?;
-        let actual = match test.directive.command.as_str() {
-            "SIMPLE_LINE" => first_line(&run.output),
-            _ => judge::harness_text(&run.output),
-        };
+        let args = subject::compile_args(test);
         let expected = golden(
             &self.subject.root,
             &test.path,
@@ -470,12 +466,65 @@ impl Lab {
             ".expected",
         );
         let expected = expected.ok_or("the golden file is missing")?;
-        let judgement = judge::golden(&expected, &actual);
+        let asks_for_line = test.directive.command == "SIMPLE_LINE";
+        let mut in_rows = args.clone();
+        in_rows.push("-enable-machine-readable-diagnostics".into());
+        if asks_for_line || self.subject.side == Side::Upstream {
+            let run = self.subject.slangc(args)?;
+            let actual = match asks_for_line {
+                true => first_line(&run.output),
+                false => judge::harness_text(&run.output),
+            };
+            let judgement = judge::golden(&expected, &actual);
+            let translation = match asks_for_line {
+                true => None,
+                false => Some(self.all_diagnostics(test, in_rows)?),
+            };
+            return Ok(Outcome {
+                expected,
+                actual,
+                translation,
+                ..self.decide("text", &run, judgement)
+            });
+        }
+        let stored = self
+            .expectations
+            .get(&(test.path.clone(), test.directive.index));
+        let Some(stored) = stored else {
+            return Ok(Outcome::new(
+                "text",
+                State::Undecided,
+                Some("no-expectation"),
+            ));
+        };
+        let run = self.subject.slangc(in_rows)?;
+        let actual = judge::harness_text(&run.output);
+        let rows = diagnostics::parse_rows(&run.output.stderr_text());
+        let judgement = judge::golden(
+            &judge::without_errors(&expected),
+            &judge::without_errors(&actual),
+        );
+        let judgement =
+            judgement.and_then(|()| diagnostics::check_numbers(stored, &rows, &test.path, true));
         Ok(Outcome {
             expected,
             actual,
             ..self.decide("text", &run, judgement)
         })
+    }
+
+    /// Translates everything that upstream reports for a test.
+    fn all_diagnostics(&self, test: &Test, args: Vec<String>) -> Result<Vec<Expectation>, String> {
+        let run = self.subject.slangc(args)?;
+        let rows = diagnostics::upstream_rows(&run.output.stderr_text());
+        let translate = |row| Expectation::new(row, &test.path, |file| self.text_of(file));
+        Ok(rows.iter().map(translate).collect())
+    }
+
+    /// The text of a file of the tests.
+    fn text_of(&self, file: &str) -> Option<String> {
+        let bytes = fs::read(self.subject.root.join(file)).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
 
