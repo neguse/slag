@@ -5,7 +5,7 @@
 
 use crate::entry::type_name;
 use crate::facts::split;
-use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, Span, text};
+use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, Span, list, text};
 use slag_ir::*;
 
 const TWO_TYPES: Code = Code::own(501);
@@ -117,14 +117,20 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
     for f in entries {
         if !done.contains(&f) {
             done.push(f);
-            take_inputs(m, f, &vars);
+            take_inputs(m, f, &vars, names, diags);
             check_outputs(m, f, names, diags);
         }
     }
 }
 
-/// Gives an entry point a parameter for each input that it or something it calls reads.
-fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) {
+/// Gives an entry point a parameter for each attachment that it or something it calls reads.
+fn take_inputs(
+    m: &mut Module<Mono>,
+    f: FuncId,
+    vars: &Map<GlobalId, GlobalId>,
+    names: &Names,
+    diags: &mut Diags,
+) {
     let mut seen: Set<FuncId> = Set::new();
     seen.insert(f);
     let mut used: Set<GlobalId> = Set::new();
@@ -145,14 +151,44 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
     }
     let old = m.funcs[f].body.clone();
     let mut types: List<TypeId> = old.params().iter().map(|v| old.values[v]).collect();
-    let mut given: List<Val> = List::new();
+    // The variables, and which of the new parameters each of them gets.
+    let mut given: List<(Val, usize)> = List::new();
+    let mut taken: List<(u32, GlobalId)> = List::new();
     for (&from, &var) in vars.iter().filter(|(_, v)| used.contains(v)) {
         let g = &m.globals[from];
         let mut bindings = g.bindings.iter();
         let at = bindings.find(|b| b.class == BindClass::InputAttachment);
+        let index = at.map_or(0, |b| b.index);
+        // Several names for one attachment share its value.
+        if let Some(k) = taken.iter().position(|(i, _)| *i == index) {
+            let first = &m.globals[taken[k].1];
+            let types = [first, g].map(|g| m.types.get(g.ty));
+            let elems = types.map(|t| match t {
+                Type::Texture(t) => m.types.get(t.elem),
+                t => t,
+            });
+            if elems[0] != elems[1] {
+                let [one, other] = elems.map(type_name);
+                let what = text!(
+                    "the subpass inputs '{}' and '{}' read attachment {index} as `{one}` and as `{other}`, but metal has one type for it",
+                    names.get(first.name),
+                    names.get(g.name)
+                );
+                diags.push(
+                    Diag::new(Severity::Error, TWO_TYPES, g.span, what)
+                        .note(first.span, "the first input is declared here")
+                        .help(text!("declare it as `{one}`, or read another attachment")),
+                );
+                continue;
+            }
+            let address = m.global_addr(var);
+            given.push((address, k));
+            continue;
+        }
+        taken.push((index, from));
         let io = Io {
             semantic: g.name,
-            index: at.map_or(0, |b| b.index),
+            index,
             system: Some(System::Target),
             ..Io::default()
         };
@@ -164,14 +200,14 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
         };
         m.funcs[f].params.push(param);
         let address = m.global_addr(var);
-        given.push(address);
+        given.push((address, taken.len() - 1));
     }
     if given.is_empty() {
         return;
     }
     let first = old.params().iter().count();
     let mut b = Builder::new(&types);
-    for (k, &address) in given.iter().enumerate() {
+    for &(address, k) in &given {
         let v = b.param(first + k);
         b.emit(Op::Store, 0, &[address, v], &[]);
     }
@@ -191,12 +227,18 @@ fn take_inputs(m: &mut Module<Mono>, f: FuncId, vars: &Map<GlobalId, GlobalId>) 
 fn check_outputs(m: &Module<Mono>, f: FuncId, names: &Names, diags: &mut Diags) {
     let f = &m.funcs[f];
     let target = |io: &Option<Io>| io.filter(|io| io.system == Some(System::Target));
-    let outputs: List<(u32, TypeId)> = match (m.types.get(f.result), target(&f.result_io)) {
-        (_, Some(io)) => [(io.index, f.result)].into_iter().collect(),
+    // An output with a semantic of its own goes to the attachment with the number of its location.
+    let written = |io: &Option<Io>| match io.as_ref()?.system {
+        Some(_) => target(io).map(|io| io.index),
+        None => io.as_ref()?.location,
+    };
+    let outputs: List<(u32, TypeId)> = match (m.types.get(f.result), written(&f.result_io)) {
+        (_, Some(n)) => list![(n, f.result)],
         (Type::Struct(s), None) => {
             let fields = m.structs[s].fields.iter();
-            let fields = fields.filter_map(|p| target(&p.io).map(|io| (io.index, p.ty)));
-            fields.collect()
+            fields
+                .filter_map(|p| Some((written(&p.io)?, p.ty)))
+                .collect()
         }
         _ => List::new(),
     };

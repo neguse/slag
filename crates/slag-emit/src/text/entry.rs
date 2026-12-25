@@ -17,6 +17,9 @@ use super::names;
 use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
 
+/// How many images a fragment shader of Metal can write to.
+const ATTACHMENTS: u32 = 8;
+
 /// How `return` writes the result of the function.
 #[derive(Clone, Default)]
 pub enum Output {
@@ -656,6 +659,7 @@ impl Emitter<'_> {
         if stage == Stage::Fragment && io.system == Some(System::Target) {
             // What the render target holds before this shader writes to it.
             let d = self.declare(ty, &name, Stored::default());
+            self.check_attachment(io.index);
             params.push(text!("{d} [[color({})]]", io.index));
             return Expr::atom(name);
         }
@@ -1048,6 +1052,14 @@ impl Emitter<'_> {
             ..*io
         }
     }
+    fn check_attachment(&mut self, n: u32) {
+        if n >= ATTACHMENTS {
+            let what = text!(
+                "this shader needs the render target {n}, and metal has only {ATTACHMENTS}, whose numbers begin with 0"
+            );
+            self.lacks(55204, what, "choose a smaller number for the output".into());
+        }
+    }
     /// The attribute of something that passes between stages.
     fn varying_attribute(&mut self, stage: Stage, is_input: bool, io: &Io, t: Type) -> Text {
         let io = &if stage == Stage::Fragment && !is_input {
@@ -1065,10 +1077,11 @@ impl Emitter<'_> {
             && !is_input
         {
             if s == System::Target {
-                return match self.lang {
-                    Lang::Metal => text!(" [[color({})]]", io.index),
-                    _ => text!("@location({})", io.index),
-                };
+                if self.lang == Lang::Metal {
+                    self.check_attachment(io.index);
+                    return text!(" [[color({})]]", io.index);
+                }
+                return text!("@location({})", io.index);
             }
             let known = match (output(s), self.lang) {
                 (Some(b), Lang::Metal) => b.metal,

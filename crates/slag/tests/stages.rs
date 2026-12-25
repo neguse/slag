@@ -208,6 +208,28 @@ fn metal_has_one_type_for_an_attachment() {
 float4 run() : SV_Target { return old.SubpassLoad(); }";
     assert_eq!(said(Stage::Fragment, Lang::Metal, source), ["S0501 2"]);
     assert_eq!(said(Stage::Fragment, Lang::Spirv, source), [""; 0]);
+    // An output with a semantic of its own has a location, too, which is the number of an attachment.
+    let located = source.replace("SV_Target", "COLOR");
+    assert_eq!(said(Stage::Fragment, Lang::Metal, &located), ["S0501 2"]);
+    let two = "[[vk::input_attachment_index(1)]] SubpassInput<int4> one;
+[[vk::input_attachment_index(1)]] SubpassInput<TYPE> other;
+float4 run() : SV_Target { return one.SubpassLoad() + other.SubpassLoad(); }";
+    let same = two.replace("TYPE", "int4");
+    // Two names for one attachment are allowed, but seldom meant.
+    assert_eq!(said(Stage::Fragment, Lang::Metal, &same), ["E39001 2"]);
+    let different = two.replace("TYPE", "float4");
+    let both = ["E39001 2", "S0501 2"];
+    assert_eq!(said(Stage::Fragment, Lang::Metal, &different), both);
+    assert_eq!(said(Stage::Fragment, Lang::Spirv, &different), both[..1]);
+}
+
+#[test]
+fn metal_has_eight_attachments() {
+    let last = "float4 run() : SV_Target7 { return 1; }";
+    assert_eq!(said(Stage::Fragment, Lang::Metal, last), [""; 0]);
+    let beyond = last.replace("Target7", "Target8");
+    assert_eq!(said(Stage::Fragment, Lang::Metal, &beyond), ["E55204 1"]);
+    assert_eq!(said(Stage::Fragment, Lang::Spirv, &beyond), [""; 0]);
 }
 
 /// Variables with `in` and `out` outside of functions are parameters of the entry points that use them.

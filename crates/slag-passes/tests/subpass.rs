@@ -74,6 +74,48 @@ entry fragment "other" other
     );
 }
 
+/// Metal refuses two parameters for one attachment.
+#[test]
+fn an_attachment_with_two_names_is_one_parameter() {
+    let (text, said) = made_inputs(
+        r#"
+param @one: tex<subpass, float> in handle bind(texture 0 0) bind(attachment 0 2)
+param @other: tex<subpass, float> in handle bind(texture 0 1) bind(attachment 0 2)
+fn main() -> float {
+  %0 = load @one : tex<subpass, float>
+  %1 = subpass_load %0 : float
+  %2 = load @other : tex<subpass, float>
+  %3 = subpass_load %2 : float
+  %4 = add %1, %3 : float
+  return %4
+}
+entry fragment "main" main
+"#,
+        Lang::Metal,
+    );
+    assert_eq!(said, "");
+    expect(
+        &text,
+        r#"
+param @one#0: tex<subpass, float> in handle bind(texture 0 0) bind(attachment 0 2)
+param @other#1: tex<subpass, float> in handle bind(texture 0 1) bind(attachment 0 2)
+static @one#2: float in private
+static @other#3: float in private
+fn main(%0: float sys(SV_Target 2)) -> float {
+  store @one#2, %0
+  store @other#3, %0
+  %1 = load @one#0 : tex<subpass, float>
+  %2 = load @one#2 : float
+  %3 = load @other#1 : tex<subpass, float>
+  %4 = load @other#3 : float
+  %5 = add %2, %4 : float
+  return %5
+}
+entry fragment "main" main
+"#,
+    );
+}
+
 /// The place in a parameter block says nothing about the attachment, and only one sample arrives.
 #[test]
 fn what_metal_cannot_choose_is_reported() {
