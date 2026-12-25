@@ -2,7 +2,7 @@
 //!
 //! A diagnostic is data, not text: editors and hosts read the fields, and only the last step turns them into a page.
 
-use crate::{List, Set, Sources, Span, Text};
+use crate::{List, Map, Set, Sources, Span, Text};
 use core::fmt::{self, Write};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -176,6 +176,15 @@ impl Diag {
         });
         self
     }
+    /// Says that the place is read again because its file is included more than once, so that what it declares is there twice.
+    pub fn read_again(self, sources: &Sources) -> Diag {
+        let Some(file) = sources.find(self.span().start) else {
+            return self;
+        };
+        self.here("this is read again, because the file is included more than once")
+            .help("begin the file with '#pragma once', so that it is only read once")
+            .fix(Span::at(sources.start_of(file), 0), "#pragma once\n")
+    }
     pub fn span(&self) -> Span {
         self.labels[0].span
     }
@@ -296,9 +305,22 @@ impl Diags {
             })
             .collect();
         keyed.sort_by_key(|(key, _)| *key);
+        // What the same edit solves is one mistake, and the first of the worst messages about it is enough.
+        let mut worst: Map<_, Severity> = Map::new();
+        let solution = |d: &Diag| (d.fixes.clone(), d.targets.clone());
+        for (_, d) in keyed.iter().filter(|(_, d)| !d.fixes.is_empty()) {
+            let severity = worst
+                .get(&solution(d))
+                .map_or(d.severity, |&s| s.max(d.severity));
+            worst.insert(solution(d), severity);
+        }
+        let mut told = Set::new();
         let mut out = Diags::new();
         for (_, d) in keyed {
-            out.push(d);
+            let is_worst = worst.get(&solution(&d)).is_none_or(|&s| s == d.severity);
+            if d.fixes.is_empty() || is_worst && told.insert(solution(&d)) {
+                out.push(d);
+            }
         }
         out
     }
@@ -644,5 +666,29 @@ mod tests {
         two.push(a);
         two.push(b);
         assert_eq!(one.sorted(&s, |_| 0), two.sorted(&s, |_| 0));
+    }
+
+    #[test]
+    fn what_one_edit_solves_is_one_mistake() {
+        let (s, start) = sources();
+        let at = |n: usize| Span::at(start.offset(n), 1);
+        let edit = |d: Diag| d.fix(at(0), "x");
+        let mut all = Diags::new();
+        for d in [
+            edit(Diag::warning(1, at(0), "the same as 2")),
+            edit(Diag::error(2, at(1), "stays")),
+            edit(Diag::error(3, at(2), "the same as 2")),
+            Diag::error(4, at(3), "has no edit"),
+            Diag::error(5, at(4), "has another edit").fix(at(0), "y"),
+        ] {
+            all.push(d);
+        }
+        // What is wrong for another target only has to be said for that one, too.
+        let mut other = Diags::new();
+        other.push(edit(Diag::error(6, at(5), "for one target")));
+        all.add_for_target(other, 1, 2);
+        let codes = all.sorted(&s, |_| 0);
+        let codes: List<_> = codes.iter().map(|d| d.code.0).collect();
+        assert_eq!(&codes[..], [2, 4, 5, 6]);
     }
 }

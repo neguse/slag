@@ -2,7 +2,7 @@
 
 use crate::check::{Catches, Entry, Fx, Jump};
 use crate::convert::Site;
-use crate::repeat::{Repeat, conflict, infers_type};
+use crate::repeat::{Repeat, conflict, infers_type, was_declared};
 use crate::storage::Variable;
 use crate::tree::*;
 use crate::unreached::unreached;
@@ -1607,7 +1607,8 @@ impl Fx<'_> {
         }
         for (name, at, old) in found {
             let shown = text!("{}", self.w.name(name));
-            self.report(conflict(&shown, at, old, Repeat::Warning));
+            let d = conflict(&shown, at, Repeat::Warning);
+            self.report(d.note(old, was_declared(&shown)));
         }
     }
     /// Where something is declared that has one meaning.
@@ -1640,7 +1641,11 @@ impl Fx<'_> {
             _ => (Repeat::Error, None),
         };
         let shown = text!("{}", self.w.name(name));
-        self.report(conflict(&shown, span, at, how));
+        let d = conflict(&shown, span, how);
+        self.report(match at == span {
+            true => d.read_again(&self.w.sources),
+            false => d.note(at, was_declared(&shown)),
+        });
         Some((name, Entry::Twice(places)))
     }
     fn local_var(&mut self, d: DeclId) -> Res<Option<StepId>> {

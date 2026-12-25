@@ -3,7 +3,7 @@
 //! Functions may share a name when their parameters differ. A function may also be announced before it is defined. All declarations with the same parameters are one function then, and the first of them stands for it in calls, so that its default arguments are the ones that count.
 
 use crate::world::*;
-use slag_base::{Diag, List, Span, text};
+use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::{Pass, Sym};
 use slag_syntax::{Ast, DeclId, Expr};
 
@@ -26,13 +26,16 @@ pub(crate) fn infers_type(ast: &Ast, d: DeclId) -> bool {
 }
 
 /// The message about a name that something else in the scope has already.
-pub(crate) fn conflict(name: &str, span: Span, before: Span, how: Repeat) -> Diag {
+pub(crate) fn conflict(name: &str, span: Span, how: Repeat) -> Diag {
     let what = text!("'{name}' is already declared in this scope");
-    let d = match how {
+    match how {
         Repeat::Error => Diag::error(30200, span, what),
         Repeat::Warning => Diag::warning(30204, span, what),
-    };
-    d.note(before, text!("'{name}' was declared here"))
+    }
+}
+
+pub(crate) fn was_declared(name: &str) -> Text {
+    text!("'{name}' was declared here")
 }
 
 impl World {
@@ -174,6 +177,44 @@ impl World {
             && self.needs_own_name(new)
             && self.repeats_as(new) == Repeat::Error
     }
+    /// Whether one scope has two declarations, or what is around them, because a file is included in it more than once.
+    fn is_read_again(&self, old: Sym, new: Sym) -> bool {
+        let (mut old, mut new) = (old, new);
+        while self.place_in_file(old) == self.place_in_file(new) {
+            let around = (self.syms[old].parent, self.syms[new].parent);
+            if around.0 == around.1 {
+                return true;
+            }
+            if around.0.is_none() || around.1.is_none() {
+                break;
+            }
+            (old, new) = around;
+        }
+        false
+    }
+    fn place_in_file(&self, s: Sym) -> Span {
+        match self.kind(s) {
+            Kind::Block => self.decl(s).name_span,
+            _ => self.syms[s].span,
+        }
+    }
+    /// Says what a declaration repeats.
+    fn with_first(&self, d: Diag, old: Sym, new: Sym, note: Text) -> Diag {
+        if self.is_read_again(old, new) {
+            return d.read_again(&self.sources);
+        }
+        let place = self.place_in_file(old);
+        if place != self.place_in_file(new) {
+            return d.note(place, note);
+        }
+        // Both places include the file on purpose, and it is the same line for both.
+        let around = self.syms[old].parent;
+        let around = match self.kind(around) {
+            Kind::Block => text!("{}", self.block_name(around)),
+            _ => text!("{}", self.sym_name(around)),
+        };
+        d.note(place, text!("'{around}' declares it with the same line"))
+    }
     /// Reports a buffer whose own name another buffer in the same scope has already. What else has the name does not matter, because programs cannot use that of a buffer.
     fn check_block_name(&mut self, s: Sym) {
         let (name, decl) = (text!("{}", self.block_name(s)), self.decl(s));
@@ -184,9 +225,9 @@ impl World {
             .filter(|&t| self.kind(t) == Kind::Block && self.block_name(t) == &*name)
             .last();
         if let Some(old) = before {
-            let at = self.decl(old).name_span;
-            self.diags
-                .push(conflict(&name, decl.name_span, at, Repeat::Error));
+            let d = conflict(&name, decl.name_span, Repeat::Error);
+            let d = self.with_first(d, old, s, was_declared(&name));
+            self.diags.push(d);
         }
     }
     /// Reports a declaration whose name another one in the same scope has already.
@@ -259,8 +300,8 @@ impl World {
                 if let (false, Some(&q)) = (p.name.is_none(), old) {
                     let name = text!("{}", self.name(p.name));
                     let before = ast.decls[q].name_span;
-                    self.diags
-                        .push(conflict(&name, p.name_span, before, Repeat::Error));
+                    let d = conflict(&name, p.name_span, Repeat::Error);
+                    self.diags.push(d.note(before, was_declared(&name)));
                 }
             }
         }
@@ -268,9 +309,10 @@ impl World {
     /// Reports what is wrong with two declarations of one name. Returns whether earlier ones do not have to be compared any more.
     fn compare_names(&mut self, old: Sym, new: Sym, how: Repeat) -> Res<bool> {
         let name = text!("{}", self.sym_name(new));
-        let (before, span) = (self.syms[old].span, self.syms[new].span);
+        let span = self.syms[new].span;
         if self.kind(old) != Kind::Func || self.kind(new) != Kind::Func {
-            self.diags.push(conflict(&name, span, before, how));
+            let d = self.with_first(conflict(&name, span, how), old, new, was_declared(&name));
+            self.diags.push(d);
             return Ok(true);
         }
         if !self.is_same_function(old, new)? {
@@ -285,8 +327,8 @@ impl World {
                 span,
                 text!("'{name}' returns '{b}' here, but it was declared with '{a}'"),
             );
-            self.diags
-                .push(d.note(before, text!("'{name}' was declared here")));
+            let d = self.with_first(d, old, new, was_declared(&name));
+            self.diags.push(d);
             return Ok(true);
         }
         let first = self.first_of(new)?;
@@ -300,11 +342,13 @@ impl World {
                 && self.first_of(t)? == first
             {
                 let d = Diag::error(30201, span, text!("'{name}' already has a body"));
-                let at = self.syms[t].span;
-                self.diags.push(
-                    d.note_code(30201, at, text!("the first body is here"))
+                let d = match self.is_read_again(t, new) {
+                    true => d.read_again(&self.sources),
+                    false => d
+                        .note_code(30201, self.syms[t].span, text!("the first body is here"))
                         .help("remove one of them, or give the functions different parameters"),
-                );
+                };
+                self.diags.push(d);
                 break;
             }
         }

@@ -647,8 +647,13 @@ impl Preprocessor<'_, '_> {
                     name.span(),
                     text!("the macro `{word}` is defined again"),
                 )
-                .note_code(15400, old.name, "it was defined here")
-                .help(text!("add `#undef {word}` before this line"))
+            };
+            let d = match old.name {
+                Span::NONE => d,
+                old if old == name.span() => d.read_again(self.cx.sources),
+                old => d
+                    .note_code(15400, old, "it was defined here")
+                    .help(text!("add `#undef {word}` before this line")),
             };
             self.report(d);
         }

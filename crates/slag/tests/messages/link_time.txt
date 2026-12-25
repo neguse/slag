@@ -152,14 +152,6 @@ error[E31223]: modules can share constants and parameters, but 'notStatic' is ne
    |
 help: write 'static const' for a constant, or remove 'const' for a parameter that the host sets
 
-error[E31224]: 'notStatic' is a parameter that the host sets, so it cannot have an initial value
-  --> link_time.slang:60:18
-   |
-60 | extern const int notStatic = 1;
-   |                  ^^^^^^^^^
-   |
-help: write 'static const' for a constant, or remove the value
-
 error[E31223]: modules can share constants and parameters, but 'alsoNotConst' is neither: it has 'static' without 'const'
   --> link_time.slang:61:19
    |
