@@ -213,6 +213,7 @@ cargo run --release -p slag-conformance -- run --slagc target/release/slagc --me
 `--slagc` を付けないと上流のMSLを実行するので、合わない行の原因が、slagにあるのか、実行器やMetalにあるのかを分けられる。
 
 上流がMetalで実行しない行も実行し、期待値と合えば合格にする。
+上流のMetalのデバイスにない機能を `-render-feature` で求める行も、上流では実行されないので、同じ扱いにする。
 合わなければ未判定にする。
 期待値は別のAPIのものであり、メモリの配置や使える機能がMetalと違うからである。
 

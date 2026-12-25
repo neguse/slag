@@ -58,7 +58,9 @@ impl Lab {
                 Obstacle::Defect(error) => Err(error),
             })?;
         let has_failed = outcome.state().is_some_and(|state| state != State::Pass);
-        if has_failed && !test.directive.compute_targets().contains("metal") {
+        let is_for_metal = test.directive.compute_targets().contains("metal")
+            && options.missing_on_metal().is_none();
+        if has_failed && !is_for_metal {
             // The expected text holds for other APIs, whose layouts and features differ from Metal's.
             outcome.verdict = Verdict::Decided(State::Undecided, Some("gpu-other-api".into()));
         }

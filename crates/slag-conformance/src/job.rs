@@ -83,17 +83,41 @@ pub struct Options {
     pub features: Vec<String>,
 }
 
+/// The features that upstream's CPU device has.
+const ON_CPU: [&str; 5] = [
+    "software-device",
+    "parameter-block",
+    "timestamp-query",
+    "timestamp-calibration",
+    "pointer",
+];
+/// The features that upstream's Metal device can have. It names no types, although Metal has some of them.
+const ON_METAL: [&str; 10] = [
+    "hardware-device",
+    "surface",
+    "rasterization",
+    "resource-heaps",
+    "resource-aliasing",
+    "acceleration-structure",
+    "ray-query",
+    "argument-buffer-tier-2",
+    "parameter-block",
+    "residency-set",
+];
+
 impl Options {
     /// Names a feature that upstream's CPU device does not have, for which the upstream harness skips the line.
     pub fn missing_on_cpu(&self) -> Option<&str> {
-        const FEATURES: [&str; 5] = [
-            "software-device",
-            "parameter-block",
-            "timestamp-query",
-            "timestamp-calibration",
-            "pointer",
-        ];
-        let is_missing = |name: &&String| !FEATURES.contains(&name.as_str());
+        self.missing(&ON_CPU)
+    }
+
+    /// Names a feature that upstream's Metal device does not have, for which the upstream harness skips the line.
+    pub fn missing_on_metal(&self) -> Option<&str> {
+        self.missing(&ON_METAL)
+    }
+
+    fn missing(&self, present: &[&str]) -> Option<&str> {
+        let is_missing = |name: &&String| !present.contains(&name.as_str());
         self.features.iter().find(is_missing).map(String::as_str)
     }
 }
@@ -372,6 +396,15 @@ mod tests {
         );
         let options = read("//TEST:COMPARE_COMPUTE:-render-features pointer,half");
         assert_eq!(options.missing_on_cpu(), Some("half"));
+        let on_metal = |line: &str| read(line).missing_on_metal().map(str::to_string);
+        assert_eq!(
+            on_metal("//TEST:COMPARE_COMPUTE:-render-feature ray-query"),
+            None
+        );
+        assert_eq!(
+            on_metal("//TEST:COMPARE_COMPUTE:-render-features ray-query,half").as_deref(),
+            Some("half")
+        );
         let pipeline = |line: &str| read(line).pipeline;
         assert_eq!(
             pipeline("//TEST:COMPARE_RENDER_COMPUTE:-vk"),
