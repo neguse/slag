@@ -454,6 +454,10 @@ fn the_files_of_a_compilation_can_be_listed() {
             "note: include 'm.slang'",
         ]
     );
+    let rows = "a.slang -target hlsl -output-includes -enable-machine-readable-diagnostics";
+    let done = run(&dir, rows);
+    let first = "E\tnote\t\t0\t0\t0\t0\tinclude 'a.slang'";
+    assert_eq!(done.err.lines().next(), Some(first));
     let done = run(&dir, "a.slang -target spirv -o a.spv -depfile a.d");
     assert_eq!(done.code, 0, "{}", done.err);
     let rule = std::fs::read_to_string(dir.join("a.d")).unwrap();

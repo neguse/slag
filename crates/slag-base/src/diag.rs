@@ -361,7 +361,8 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
     };
     let place = d.token.unwrap_or(d.span());
     let first = sources.written(place);
-    row(Some(d.code), d.severity.as_str(), first, &d.message);
+    let code = (d.code != Code::NONE).then_some(d.code);
+    row(code, d.severity.as_str(), first, &d.message);
     for (i, l) in d.labels.iter().enumerate() {
         let text = if l.text.is_empty() {
             &d.message
@@ -373,12 +374,12 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
         } else {
             sources.written(l.span)
         };
-        row(Some(d.code), "span", span, text);
+        row(code, "span", span, text);
     }
     // The first place is in the definition of the macro, which does not say which of its calls is wrong.
     let call = sources.visible(place);
     if call != first {
-        row(Some(d.code), "span", call, "in this macro call");
+        row(code, "span", call, "in this macro call");
     }
     for n in &d.notes {
         row(n.code, "note", sources.written(n.span), &n.message);
@@ -386,7 +387,7 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
     // Upstream has no kind for advice and prints it as a note at the place of the message.
     // Without the place a program that reads the rows could not tell which message the advice belongs to.
     for h in &d.help {
-        row(Some(d.code), "note", first, h);
+        row(code, "note", first, h);
     }
 }
 

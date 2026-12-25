@@ -21,7 +21,7 @@ use args::{Action, Args, Bad};
 use check::{Sample, Verdict};
 use embed::Content;
 use extras::{Ask, Color, Shape};
-use slag::base::diag::render_rows;
+use slag::base::diag::{render_page, render_rows};
 use slag::base::{Code, Diag, Severity, Sources, Span, Text};
 use slag::emit::dxil;
 use slag::emit::spirv::{TextOptions, disassemble};
@@ -112,10 +112,10 @@ impl Look {
     }
     /// Says something about the command line or about files, which has no place in a source.
     fn say(self, severity: Severity, code: Code, what: &str, system: &mut dyn System) {
-        let mut rows = Text::new();
+        let (mut page, mut rows) = (Text::new(), Text::new());
         let d = Diag::new(severity, code, Span::NONE, what);
+        render_page(&d, &Sources::default(), &mut page);
         render_rows(&d, &Sources::default(), &mut rows);
-        let page = format!("{}[{code}]: {what}\n", severity.as_str());
         self.print(&page, &rows, system);
     }
     fn error(self, code: u32, what: &str, system: &mut dyn System) {
@@ -207,7 +207,8 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
     if args.extras.shows_includes {
         for (path, depth) in answer.reads.iter() {
             let gap = "  ".repeat(*depth as usize);
-            system.print_error(&format!("note: include {gap}'{path}'\n"));
+            let what = format!("include {gap}'{path}'");
+            look.say(Severity::Note, Code::NONE, &what, system);
         }
     }
     let is_unsupported = report(look, &answer, system);
