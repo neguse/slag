@@ -580,7 +580,7 @@ impl Fx<'_> {
                 .w
                 .terms
                 .value(node.ty, s.float_bits(-s.float_value(bits)));
-            return self.constant_node(v, node.ty, span);
+            return self.constant_from(n, v, node.ty, span);
         }
         self.op(Op::Neg, &[n], node.ty, span)
     }

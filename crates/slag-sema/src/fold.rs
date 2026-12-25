@@ -6,7 +6,7 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Id, List, Table};
+use slag_base::{Id, List, Table, list};
 use slag_ir::{Calc, Op, Term, TermId};
 
 /// What is known about the value of a node.
@@ -93,10 +93,37 @@ impl Fx<'_> {
         }
         Ok(match self.fold(n)? {
             Some(t) if self.always_has_value(t) => {
-                self.node(NodeKind::Const(t), node.ty, node.span)
+                let named = self.is_from_names(n);
+                let c = self.constant_node(t, node.ty, node.span);
+                self.t.nodes[c].named = named;
+                c
             }
             _ => n,
         })
+    }
+    /// Whether the value of a constant expression needs a constant that is declared outside of functions.
+    fn is_from_names(&self, n: NodeId) -> bool {
+        let truth = |n: NodeId| match self.t.nodes[n].kind {
+            NodeKind::Const(v) => self.w.terms.as_int(v).map(|v| v != 0),
+            _ => None,
+        };
+        let mut open = list![n];
+        while let Some(n) = open.pop() {
+            let node = self.t.nodes[n];
+            if node.named {
+                return true;
+            }
+            match node.kind {
+                // Nobody asks for the second operand when the first one decides.
+                NodeKind::And(a, _) if truth(a) == Some(false) => open.push(a),
+                NodeKind::Or(a, _) if truth(a) == Some(true) => open.push(a),
+                NodeKind::Select { cond, yes, no } if let Some(is_yes) = truth(cond) => {
+                    open.extend([cond, if is_yes { yes } else { no }]);
+                }
+                _ => open.extend(self.t.operands(n)),
+            }
+        }
+        false
     }
     /// Whether a term is a number for all arguments. A division by zero has none, and the size of a type can depend on the target.
     fn always_has_value(&self, t: TermId) -> bool {

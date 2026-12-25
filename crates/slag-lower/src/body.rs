@@ -2166,13 +2166,9 @@ impl Lower<'_> {
     fn branch(&mut self, cond: NodeId, results: &[TermId]) -> Res<InstId> {
         let c = self.value(cond)?;
         let i = self.b.begin(Op::If, 0, &[c], 2, results);
-        if c.is_const() {
-            let text = self.w.sources.text(self.t.nodes[cond].span);
-            let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
-            let is_name = |w: &str| w.starts_with(|c: char| c.is_alphabetic() || c == '_');
-            if words.any(|w| is_name(w) && w != "true" && w != "false") {
-                self.told.named.insert(i);
-            }
+        let node = self.t.nodes[cond];
+        if c.is_const() && (node.named || !matches!(node.kind, NodeKind::Const(_))) {
+            self.told.named.insert(i);
         }
         Ok(i)
     }

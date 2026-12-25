@@ -45,8 +45,8 @@ pub struct Told {
     pub kept: Set<ValueId>,
     /// Handles that lead to nothing yet, as a `HitObject` that has only been declared.
     pub empty: Set<ValueId>,
-    /// The branches whose condition is a constant with a name.
-    /// Such a constant is there to be changed, so both sides count.
+    /// The branches whose condition depends on a constant that is declared outside of functions.
+    /// Such a declaration is there to be changed, so both sides count.
     pub named: Set<InstId>,
     /// The arguments that have to be constants.
     pub demands: List<Demand>,

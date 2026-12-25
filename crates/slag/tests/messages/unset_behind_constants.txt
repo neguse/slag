@@ -1,0 +1,66 @@
+warning[E41016]: 'a' is used here, but nothing has set it before
+  --> unset_behind_constants.slang:26:17
+   |
+15 |     float a, b, c, d, e, f, g, h, i, j;
+   |           - it is declared without a value
+   ...
+26 |     result[0] = a;
+   |                 ^
+   |
+help: set 'a' first, or give it a value where it is declared
+
+warning[E41016]: 'b' is used here, but nothing has set it before
+  --> unset_behind_constants.slang:27:17
+   |
+15 |     float a, b, c, d, e, f, g, h, i, j;
+   |              - it is declared without a value
+   ...
+27 |     result[1] = b;
+   |                 ^
+   |
+help: set 'b' first, or give it a value where it is declared
+
+warning[E41016]: 'd' is used here, but nothing has set it before
+  --> unset_behind_constants.slang:29:17
+   |
+15 |     float a, b, c, d, e, f, g, h, i, j;
+   |                    - it is declared without a value
+   ...
+29 |     result[3] = d;
+   |                 ^
+   |
+help: set 'd' first, or give it a value where it is declared
+
+warning[E41016]: 'e' is used here, but nothing has set it before
+  --> unset_behind_constants.slang:30:17
+   |
+15 |     float a, b, c, d, e, f, g, h, i, j;
+   |                       - it is declared without a value
+   ...
+30 |     result[4] = e;
+   |                 ^
+   |
+help: set 'e' first, or give it a value where it is declared
+
+warning[E41016]: 'f' is used here, but nothing has set it before
+  --> unset_behind_constants.slang:31:17
+   |
+15 |     float a, b, c, d, e, f, g, h, i, j;
+   |                          - it is declared without a value
+   ...
+31 |     result[5] = f;
+   |                 ^
+   |
+help: set 'f' first, or give it a value where it is declared
+
+warning[E41016]: 'g' is used here, but nothing has set it before
+  --> unset_behind_constants.slang:32:17
+   |
+15 |     float a, b, c, d, e, f, g, h, i, j;
+   |                             - it is declared without a value
+   ...
+32 |     result[6] = g;
+   |                 ^
+   |
+help: set 'g' first, or give it a value where it is declared
+

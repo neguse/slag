@@ -35,6 +35,8 @@ pub struct Node {
     pub literal: bool,
     /// It makes a part of a value for which the source shows neither a constructor nor braces. Upstream overlooks what it needs.
     pub hidden: bool,
+    /// A constant whose value comes from one that is declared outside of functions. Such a declaration is there to be changed.
+    pub named: bool,
 }
 
 /// Up to four elements of a matrix, each as row and column.

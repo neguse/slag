@@ -693,7 +693,7 @@ impl Fx<'_> {
             && let Some(bits) = cast_bits(from, s, bits)
         {
             let v = self.w.terms.value(to, bits);
-            return self.constant_node(v, to, node.span);
+            return self.constant_from(n, v, to, node.span);
         }
         // The place stays known, because some conversions are possible for places that are written.
         let cast = self.placed(NodeKind::Cast(n), to, node.span, Place::Value);
@@ -970,7 +970,7 @@ impl Fx<'_> {
         // The result is a new value, even when the type was right before.
         let node = self.t.nodes[n];
         Ok(match node.kind {
-            NodeKind::Const(_) => self.node(node.kind, to, span),
+            NodeKind::Const(v) => self.constant_from(n, v, to, span),
             _ if node.place != Place::Value => self.node(NodeKind::Retype(n), to, span),
             _ => {
                 self.t.nodes[n].span = span;

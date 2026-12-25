@@ -231,6 +231,7 @@ impl<'w> Fx<'w> {
             place,
             literal: false,
             hidden: false,
+            named: false,
         })
     }
     pub(crate) fn error_node(&mut self, span: Span) -> NodeId {
@@ -238,6 +239,19 @@ impl<'w> Fx<'w> {
     }
     pub(crate) fn constant_node(&mut self, value: TermId, ty: TermId, span: Span) -> NodeId {
         self.node(NodeKind::Const(value), ty, span)
+    }
+    /// A constant that has been calculated from another one.
+    pub(crate) fn constant_from(
+        &mut self,
+        n: NodeId,
+        value: TermId,
+        ty: TermId,
+        span: Span,
+    ) -> NodeId {
+        let named = self.t.nodes[n].named;
+        let c = self.constant_node(value, ty, span);
+        self.t.nodes[c].named = named;
+        c
     }
     pub(crate) fn refs(&mut self, nodes: &[NodeId]) -> Range<RefId> {
         self.t.refs.extend(nodes.iter().copied())
@@ -896,7 +910,9 @@ impl<'w> Fx<'w> {
                     if !self.quiet && c.outer != ListId::EMPTY && self.w.has_no_value(v) {
                         self.w.check_value_of(c.sym, c.outer)?;
                     }
-                    return Ok(self.constant_node(v, ty, span));
+                    let n = self.constant_node(v, ty, span);
+                    self.t.nodes[n].named = true;
+                    return Ok(n);
                 }
                 let changes = self.w.has(c.sym, flag::STATIC) && !self.w.is_constant(c.sym)
                     || self.w.has(c.sym, flag::SHARED)

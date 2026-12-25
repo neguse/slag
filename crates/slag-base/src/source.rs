@@ -381,18 +381,29 @@ impl Sources {
         let at = |i: usize| s.lines.get(i).map_or(s.text.len(), |&l| l as usize);
         s.text[at(line as usize - 1)..at(line as usize)].trim_end_matches(['\n', '\r'])
     }
-    /// The characters of a span, when both ends are in the same text.
+    /// The characters of a span, or nothing when its ends are in different texts.
     pub fn text(&self, span: Span) -> &str {
         let Some(id) = self.find(span.start) else {
             return "";
         };
         let s = &self.items[id];
-        if let SourceKind::Macro { body, .. } = s.kind {
-            let start = body.offset((span.start.0 - s.base) as usize);
-            return self.text(Span::at(start, (span.end.0 - span.start.0) as usize));
+        let from = span.start.0 - s.base;
+        // What a macro made can end in the text around it, which is in front, or in the text of a later macro.
+        let Some(len) = span.end.0.checked_sub(span.start.0) else {
+            return "";
+        };
+        if from + len > s.len {
+            return "";
         }
-        let (a, b) = (span.start.0 - s.base, span.end.0.wrapping_sub(s.base));
-        s.text.get(a as usize..b as usize).unwrap_or("")
+        match s.kind {
+            SourceKind::Macro { body, .. } => {
+                self.text(Span::at(body.offset(from as usize), len as usize))
+            }
+            _ => s
+                .text
+                .get(from as usize..(from + len) as usize)
+                .unwrap_or(""),
+        }
     }
     /// The word that starts at a place, or one character.
     pub fn word_at(&self, at: Loc) -> Span {
@@ -462,6 +473,25 @@ mod tests {
     use super::*;
     use crate::text;
 
+    #[test]
+    fn a_text_has_both_ends_in_one_place() {
+        let mut s = Sources::new();
+        let f = s.add_file("a.slang", Text::from("A 6 B 2 A&B;"));
+        let at = |a: usize, b: usize| Span::new(s.start_of(f).offset(a), s.start_of(f).offset(b));
+        let (six, two, uses) = (at(2, 3), at(6, 7), at(8, 12));
+        let call = |k: usize| Span::at(uses.start.offset(k), 1);
+        let (a, b) = (call(0), call(2));
+        let a = s.add_macro(a, six.start, 1);
+        let b = s.add_macro(b, two.start, 1);
+        let both = |x: Loc, y: Loc| Span::new(x, y.offset(1));
+        assert_eq!(s.text(uses), "A&B;");
+        assert_eq!(s.text(both(a, a)), "6");
+        assert_eq!(s.text(both(a, b)), "");
+        // The semicolon stands in the file, in front of what the macros made.
+        assert_eq!(s.text(both(a, uses.start.offset(3))), "");
+        assert_eq!(s.text(both(uses.start, b)), "");
+        assert_eq!(s.text(s.written(both(a, b))), "A&B");
+    }
     #[test]
     fn finds_lines_and_columns() {
         let mut s = Sources::new();
