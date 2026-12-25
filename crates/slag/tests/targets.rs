@@ -654,6 +654,26 @@ fn cooperative_vectors() {
     check("coop_gradients", &entry);
 }
 
+/// Released compilers of HLSL have the products from shader model 6.10 on. Before that a loop calculates the same.
+#[test]
+fn products_in_hlsl_depend_on_the_shader_model() {
+    let compile = |version| {
+        let entries = [("run", Stage::Compute)];
+        let mut r = request_for("m.slang", &entries, &[Lang::Hlsl]);
+        let Target::Code(t) = &mut r.targets[0] else {
+            unreachable!()
+        };
+        t.layout.platform.version = version;
+        let source = include_str!("targets/coop_products.slang");
+        code_of(&session(&[("m.slang", source)]).compile(&r), 0)
+    };
+    let header = "#include <dx/linalg.h>";
+    assert!(!compile((6, 9)).contains(header));
+    assert!(compile((6, 10)).contains(header));
+    // Nobody chose a shader model.
+    assert_eq!(compile((0, 0)), compile((6, 10)));
+}
+
 #[test]
 fn cooperative_matrices() {
     let entry = [("run", Stage::Compute)];

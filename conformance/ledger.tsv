@@ -5446,7 +5446,7 @@ docs/generated/tests/design/target-pipelines/hlsl/cbuffer-many-mixed-fields.slan
 docs/generated/tests/design/target-pipelines/hlsl/cbuffer-shape-struct-then-cbuffer.slang	0	144caefc053a	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/hlsl/cbuffer-single-scalar.slang	0	e06e61832b3f	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/hlsl/cbuffer-vector-field.slang	0	5228ca69c08a	text	text=合格	text=合格
-docs/generated/tests/design/target-pipelines/hlsl/collect-cooperative-metadata-coopvec.slang	0	b116275529d7	text	text=合格	text=合格
+docs/generated/tests/design/target-pipelines/hlsl/collect-cooperative-metadata-coopvec.slang	0	b116275529d7	text	text=合格	text=既知の差:removed-functions
 docs/generated/tests/design/target-pipelines/hlsl/constant-buffer-emits-as-cbuffer.slang	0	b7ac39b500b5	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/hlsl/constant-buffer-scalar-element.slang	0	4e93f6eb601f	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/hlsl/consume-structured-buffer-survives.slang	0	7e8e003d9a34	text	text=合格	text=合格
@@ -8424,7 +8424,7 @@ tests/cooperative-vector/tanh.slang	2	57abe7cc7f3c	compute-cpu	cpu=合格	interp
 tests/cooperative-vector/tanh.slang	3	57abe7cc7f3c	text	text=未判定:tool-dxc	text=合格
 tests/cooperative-vector/tanh.slang	4	57abe7cc7f3c	text	text=未判定:tool-dxc	text=合格
 tests/cooperative-vector/training-cuda-codegen.slang	0	ebf8b6b6228b	text	text=合格	text=対象外:out-cuda
-tests/cooperative-vector/training-hlsl-codegen.slang	0	7a76fb2d73f8	text	text=合格	text=合格
+tests/cooperative-vector/training-hlsl-codegen.slang	0	7a76fb2d73f8	text	text=合格	text=既知の差:removed-functions
 tests/cooperative-vector/training-hlsl-codegen.slang	1	7a76fb2d73f8	text	text=合格	text=合格
 tests/cooperative-vector/training-spirv-codegen.slang	0	2ace2590c80b	text	text=合格	text=合格
 tests/cooperative-vector/unary.slang	0	34d8fa3cdb0e	compute-gpu	gpu=未判定:gpu-other-api	interp=合格 gpu=未判定:gpu-other-api

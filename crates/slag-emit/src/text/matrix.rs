@@ -65,7 +65,7 @@ impl Emitter<'_> {
             return text!("simdgroup_matrix<{scalar}, {cols}, {rows}>");
         }
         self.head("#include <dx/linalg.h>");
-        let kind = self.component(kind_of(scalar).map(|k| k as u64), true);
+        let kind = self.component(kind_of(scalar).map(|k| k as u64));
         let usage = usage_name(usage);
         let scope = match scope {
             Scope::Workgroup => "ThreadGroup",
@@ -113,7 +113,7 @@ impl Emitter<'_> {
                 let Type::CoopMat { scalar, usage, .. } = t else {
                     return args[0].clone();
                 };
-                let kind = self.component(kind_of(scalar).map(|k| k as u64), true);
+                let kind = self.component(kind_of(scalar).map(|k| k as u64));
                 let usage = usage_name(usage);
                 Expr::atom(text!("{}.Cast<{kind}, {usage}>()", args[0].primary()))
             }

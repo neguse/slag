@@ -468,6 +468,7 @@ python3 tools/device.py serve cases.bundle
 | 64ビットの整数や `double` を段の間で受け渡し、HLSLかMetalに出力する | 64ビットのまま宣言する | DXCもAppleのコンパイラも、段をつなぐ変数の64ビットの数を拒否する | 32ビットの整数2つに分けて渡す |
 | `double` を取る `floor`、`sqrt`、`length`、`dot`、`%` などを、HLSLに出力する | そのまま書く | DXCは32ビットに縮め、警告だけを出す。`dot` と `%` は拒否する | 64ビットの加算、乗算、`fma` とビット演算で計算する |
 | `double` を取る `sin`、`log`、`pow` など、どの出力先にもない関数を使う | そのまま書く | SPIR-Vの拡張命令の仕様は32ビットまでと定め、`spirv-val` も拒否する。DXCは32ビットに縮め、警告だけを出す | 未対応と診断し、`float` への変換を勧める |
+| `coopVecMatMul` などの積を、シェーダーモデル6.9を指定してHLSLに出力する | DXCの実験版だけにあった関数を書く | 公開された版のDXCは、その関数を知らない | 同じ計算をするループを書く。6.10からは、DXCのヘッダーの型を使う |
 | ハルシェーダーのパッチ全体の値に `SV_Position` や `SV_ClipDistance` を付ける | HLSLでは普通の値として渡す。SPIR-Vでは、同じ組み込み変数を2つ宣言した不正なコードを書く | SPIR-Vの検証器 | D3Dでは普通の値として渡し、ほかの出力先では拒否する |
 | `RasterizerOrderedBuffer<T>` を使う | HLSLには `RWBuffer` と書くので、ピクセルの順番が守られない。リフレクションは書き込み専用と答える | 上流自身。`RasterizerOrderedTexture2D` では順番を守る | 順番を守るバッファにする |
 | `InputPatch<float4, 4>` や `TriangleStream<float4>` のように、構造体でない点や頂点を受け渡し、HLSLに出力する | そのまま書く | DXCが異常終了するか、検証器が拒否するコードを作る | メンバーが1つの構造体に入れて書く |

@@ -200,16 +200,11 @@ impl Platform {
             Lang::Spirv | Lang::Interp => true,
             // Without a choice of the host, a program gets the lowest shader model that is enough, and loops need no special one.
             Lang::Dxil if self.version < (6, 10) => false,
-            Lang::Dxil => matches!(matrix, MatrixPlace::ReadOnly | MatrixPlace::Training),
-            Lang::Hlsl => match matrix {
-                MatrixPlace::ReadOnly => self.allows((6, 9)),
-                // Shader model 6.10 took these away again.
-                MatrixPlace::Writable | MatrixPlace::AnyWidth => {
-                    self.allows((6, 9)) && self.version < (6, 10)
-                }
-                MatrixPlace::Training => self.allows((6, 9)),
-                MatrixPlace::Ordered => false,
-            },
+            // Compilers from before 6.10 was finished had functions for 6.9, which no later one knows.
+            Lang::Hlsl if !self.allows((6, 10)) => false,
+            Lang::Hlsl | Lang::Dxil => {
+                matches!(matrix, MatrixPlace::ReadOnly | MatrixPlace::Training)
+            }
             _ => false,
         }
     }
