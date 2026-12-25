@@ -1,0 +1,8 @@
+error[E55204]: Direct3D has no work graphs any more from shader model 6.10 on
+ --> nodes_that_are_gone.slang:6:6
+  |
+6 | void later() { o[0] = 1; }
+  |      ^^^^^
+  |
+help: choose shader model 6.8 or 6.9
+

@@ -269,7 +269,7 @@ pub fn legalize(
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
     check_defaults(&m, platform, names, diags);
-    nodes::check(&m, names, diags);
+    nodes::check(&m, platform, names, diags);
     let is_new = diags.errors() == before;
     for (_, g) in m.globals.iter() {
         // Layout has said why when it gives no number, but its caller may have gone on.

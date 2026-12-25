@@ -97,7 +97,18 @@ fn holds_node<P: Expanded>(m: &Module<P>, ty: TypeId) -> bool {
 }
 
 /// Reports what is left in a finished program that D3D cannot do with records, nodes and the memory of a node.
-pub(crate) fn check(m: &Module<Target>, names: &Names, diags: &mut Diags) {
+pub(crate) fn check(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut Diags) {
+    let mut entries = m.entries.iter().map(|(_, e)| e);
+    if let Some(e) = entries.find(|e| e.stage == Stage::Node)
+        && platform.version >= (6, 10)
+    {
+        // Compilers of HLSL and the validator refuse the whole program.
+        let what = "Direct3D has no work graphs any more from shader model 6.10 on";
+        diags.push(
+            Diag::error(55204, m.funcs[e.func].span, what).help("choose shader model 6.8 or 6.9"),
+        );
+        return;
+    }
     if are_there(m) {
         check_chosen(m, names, diags);
     }
