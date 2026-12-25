@@ -356,8 +356,20 @@ fn knows_locations(options: &Options) -> bool {
     options.has_descriptors() || options.platform.lang == Lang::Metal
 }
 
-/// Stores the layout of an entry point whose scope has been bound at `offsets`.
-pub fn finish<P: Expanded>(b: &mut Binder<P>, id: EntryId, e: EntryParams, offsets: List<Offset>) {
+/// Where the parameters of an entry point are.
+pub enum Bound {
+    /// All of them follow the buffer for their data.
+    Together(List<Offset>),
+    /// Each has numbers of its own, and so does the buffer.
+    OneByOne(List<Offset>),
+}
+
+/// Stores the layout of an entry point.
+pub fn finish<P: Expanded>(b: &mut Binder<P>, id: EntryId, e: EntryParams, bound: Bound) {
+    let (offsets, are_together) = match bound {
+        Bound::Together(offsets) => (offsets, true),
+        Bound::OneByOne(offsets) => (offsets, false),
+    };
     let types = &b.types.out.types;
     let buffer = (e.scope != e.fields).then_some(e.scope);
     let params = match &types[e.contents].shape {
@@ -370,7 +382,7 @@ pub fn finish<P: Expanded>(b: &mut Binder<P>, id: EntryId, e: EntryParams, offse
         };
         let mut absolute = p.clone();
         for o in absolute.offsets.iter_mut() {
-            if let Some(base) = offsets.iter().find(|b| b.class == o.class) {
+            if are_together && let Some(base) = offsets.iter().find(|b| b.class == o.class) {
                 o.index += base.index;
                 o.set += base.set;
             }
@@ -684,7 +696,8 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                 .is_some_and(|p| p.eq_ignore_ascii_case("sv_") || p.eq_ignore_ascii_case("nv_"));
             if is_system {
                 let is_fragment = state.stage == Stage::Fragment;
-                let is_instance = lang == Lang::Spirv
+                // Upstream knows this only for SPIR-V, and writes a place in GLSL and WGSL that the hardware has not got.
+                let is_instance = matches!(lang, Lang::Spirv | Lang::Glsl | Lang::Wgsl)
                     && is("sv_instanceid")
                     && (state.input && is_fragment || state.output && state.stage == Stage::Vertex);
                 if state.output && is_fragment && is("sv_target") {

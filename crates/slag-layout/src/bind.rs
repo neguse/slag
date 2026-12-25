@@ -285,8 +285,9 @@ impl<'a, P: Expanded> Binder<'a, P> {
             let explicit = self.has_explicit_fields(e.contents);
             scopes.push(match explicit {
                 true => {
+                    let own = self.place_own_buffer(e.scope);
                     self.complete_fields(e.contents);
-                    List::new()
+                    entry::Bound::OneByOne(own)
                 }
                 false => {
                     let mut bound = List::new();
@@ -294,7 +295,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                     let entry = &module.entries[EntryId::new(i)];
                     let span = module.funcs[entry.func].span;
                     self.check_numbers(span, self.names.get(entry.name), &bound);
-                    offsets_of(bound)
+                    entry::Bound::Together(offsets_of(bound))
                 }
             });
         }
@@ -356,8 +357,8 @@ impl<'a, P: Expanded> Binder<'a, P> {
             buffer: buffer_layout,
             offsets,
         };
-        for (i, (e, offsets)) in entries.into_iter().zip(scopes).enumerate() {
-            entry::finish(self, EntryId::new(i), e, offsets);
+        for (i, (e, bound)) in entries.into_iter().zip(scopes).enumerate() {
+            entry::finish(self, EntryId::new(i), e, bound);
         }
 
         let records = self
@@ -761,13 +762,11 @@ impl<'a, P: Expanded> Binder<'a, P> {
             return;
         }
         let mut t = self.types.out.types[p.layout].clone();
-        let known = t.uses.iter_mut().find(|u| u.class == DESCRIPTOR);
+        let known = t.uses.iter().find(|u| u.class == DESCRIPTOR);
         let class = match known {
-            // The numbers of the register become set and binding. One descriptor is assumed whatever the type needs.
-            Some(u) if warned => {
-                u.count = Size::ONE;
-                DESCRIPTOR
-            }
+            // The numbers of the register become set and binding.
+            // Upstream assumes one descriptor whatever the type needs, so the next parameter gets the place of a counter.
+            Some(_) if warned => DESCRIPTOR,
             None if warned => {
                 t.uses.push(Use {
                     class: DESCRIPTOR,
@@ -992,6 +991,24 @@ impl<'a, P: Expanded> Binder<'a, P> {
             }
         }
     }
+    /// A descriptor for the data of an entry point whose parameters are bound one by one.
+    /// Upstream gives it none, so it lands on the first parameter of the module.
+    fn place_own_buffer(&mut self, scope: LayoutId) -> List<Offset> {
+        let count = self.own_descriptors(scope);
+        let mut offsets = List::new();
+        if !count.is_zero() {
+            offset_mut(&mut offsets, DESCRIPTOR).index =
+                self.ranges(0, DESCRIPTOR).allocate(None, count);
+        }
+        offsets
+    }
+    /// The descriptors of the buffer around the data of an entry point, without those of its parameters.
+    fn own_descriptors(&self, scope: LayoutId) -> Size {
+        match &self.types.out.types[scope].shape {
+            crate::Shape::Container { own, .. } => self.uses(own.layout, DESCRIPTOR),
+            _ => Size::ZERO,
+        }
+    }
     /// Gives each parameter of an entry point its own numbers, because one of them has numbers of its own already.
     fn complete_fields(&mut self, layout: LayoutId) {
         let mut fields = self.fields(layout);
@@ -1074,7 +1091,8 @@ impl<'a, P: Expanded> Binder<'a, P> {
                             users += 1;
                             self.explicit_class(f).is_some_and(|c| c.0 == class)
                         });
-                        !(class == DESCRIPTOR && all_chosen && users > 0)
+                        let has_buffer = !self.own_descriptors(e.scope).is_zero();
+                        class != DESCRIPTOR || has_buffer || !all_chosen || users == 0
                     }
                 })
             })

@@ -348,6 +348,48 @@ struct S { a: float note(byte(16)), b: float, c: float2 note(byte(0)), d: float 
 }
 
 #[test]
+fn a_register_takes_all_descriptors_that_its_type_needs() {
+    let source = format!(
+        "
+struct Mixed {{ t: tex<2d, float4>, data: float4 }}
+param @a: structured<uint, append, target> in handle note(register(\"u0\"))
+param @b: cbuffer<$Mixed, target> in handle note(register(\"b2\"))
+param @c: tex<2d, float4> in handle{MAIN}"
+    );
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Wgsl] {
+        let m = make(target(lang), &source);
+        // The counter of the first one is at 1, and the texture in the second one at 3.
+        assert_eq!(m.bindings(), "a=descriptor0 b=descriptor2 c=descriptor4");
+        assert_eq!(m.member("b", &[0]), "descriptor3");
+        assert_eq!(m.codes(), ["E39029", "E39029"]);
+    }
+}
+
+#[test]
+fn data_beside_parameters_with_descriptors_gets_a_free_one() {
+    let source = "
+param @first: structured<float, rw, target> in handle
+param @data: float4 in uniform entry 0
+param @chosen: tex<2d, float4> in handle entry 0 note(binding(3 0))
+param @free: tex<2d, float4> in handle entry 0
+fn main() -> void { return }
+entry compute \"main\" main threads 1 1 1 params(@data, @chosen, @free)";
+    let m = make(target(Lang::Wgsl), source);
+    assert_eq!(
+        m.bindings(),
+        "first=descriptor0 data= chosen=descriptor3 free=descriptor2"
+    );
+    let place = m.layouts.entries[EntryId(0)].scope.offsets[0];
+    assert_eq!((place.index, place.set), (Size::new(1), 0));
+    // Elsewhere the data are push constants.
+    let m = make(target(Lang::Spirv), source);
+    assert_eq!(
+        m.bindings(),
+        "first=descriptor0 data= chosen=descriptor3 free=descriptor1"
+    );
+}
+
+#[test]
 fn hosts_can_move_registers_and_the_buffer_of_loose_data() {
     let source = format!(
         "
@@ -412,6 +454,33 @@ fn values_between_stages_get_locations() {
     assert_eq!(pixel.params[1].location(), Some(3));
     assert_eq!(pixel.params[2].location(), Some(7));
     assert!(pixel.sample_rate);
+}
+
+#[test]
+fn the_number_of_an_instance_has_a_location_between_stages() {
+    let source = "
+struct Out { position: float4 sys(SV_Position 0), id: uint sys(SV_InstanceID 0 flat), color: float4 io(COLOR 0) }
+fn vertex(%0/id: uint sys(SV_InstanceID 0)) -> $Out { return zero<$Out> }
+fn pixel(%0/i: $Out) -> float4 sys(SV_Target 0) { return zero<float4> }
+entry vertex \"vertex\" vertex params(0)
+entry fragment \"pixel\" pixel params(0)";
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Wgsl] {
+        let m = make(target(lang), source);
+        let vertex = &m.layouts.entries[EntryId(0)];
+        let pixel = &m.layouts.entries[EntryId(1)];
+        // The hardware counts instances only for the vertex shader.
+        assert_eq!(vertex.params[0].location(), None);
+        for layout in [
+            vertex.result.as_ref().unwrap().layout,
+            pixel.params[0].layout,
+        ] {
+            let Shape::Struct(fields) = &m.layouts.types[layout].shape else {
+                panic!("not a struct")
+            };
+            let have: Vec<_> = fields.iter().map(|f| f.location()).collect();
+            assert_eq!(have, [None, Some(0), Some(1)], "{lang:?}");
+        }
+    }
 }
 
 #[test]
