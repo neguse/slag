@@ -105,7 +105,7 @@ impl Emitter<'_> {
         } else {
             ""
         };
-        Some((self.file(path, text), line, place.column))
+        Some((self.file(path, text), line, sources.character(&place)))
     }
     /// The description of the function.
     pub fn program(&mut self) -> MdId {

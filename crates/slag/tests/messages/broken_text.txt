@@ -7,7 +7,7 @@ error[E10006]: the file is not valid UTF-8 here
 help: save the file as UTF-8
 
 error[E20001]: expected `;`, found `2`
- --> broken_text.slang:2:32
+ --> broken_text.slang:2:30
   |
 2 | static const int value = 1 � 2;
   |                              ^

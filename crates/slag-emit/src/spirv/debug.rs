@@ -155,8 +155,8 @@ impl<'a> Emitter<'a> {
         } else {
             ""
         };
-        let width = sources.line_text(place.source, place.line).len() as u32;
-        let column = place.column.min(width.max(1));
+        let width = sources.line_text(place.source, place.line).chars().count() as u32;
+        let column = sources.character(&place).min(width.max(1));
         Some(Told {
             file: self.file(path, text),
             line,

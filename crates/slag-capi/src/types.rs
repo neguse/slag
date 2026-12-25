@@ -560,9 +560,9 @@ records! {
         /// The positions of the targets for which it holds. None if it holds for all.
         targets: *const u32,
         target_count: usize,
-        /// Everything as text for people, with lines of the source.
+        /// Everything as text for people, with lines of the source. Its columns count characters, as those of an editor do.
         page: slag_str,
-        /// Everything as lines for programs, with fields that tabs separate.
+        /// Everything as lines for programs, with fields that tabs separate. Its columns count characters, too.
         rows: slag_str,
     }
     /// How much of a space something takes up. The size is `SLAG_UNBOUNDED` if only the host knows it.

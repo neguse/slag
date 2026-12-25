@@ -46,9 +46,9 @@ pub struct Message {
     /// How to solve the problem.
     pub help: List<Text>,
     pub fixes: List<Fix>,
-    /// For people: the lines of the source with marks.
+    /// For people: the lines of the source with marks. Its columns count characters, as those of an editor do.
     pub page: Text,
-    /// For programs: a line for each place, with fields that tabs separate.
+    /// For programs: a line for each place, with fields that tabs separate. Its columns count characters, too.
     pub rows: Text,
 }
 

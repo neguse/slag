@@ -326,8 +326,8 @@ pub fn render_rows(d: &Diag, sources: &Sources, out: &mut Text) {
                 let _ = write!(
                     out,
                     "{path}\t{line}\t{}\t{end}\t{}\t",
-                    a.column,
-                    b.column.max(a.column)
+                    sources.character(&a),
+                    sources.character(&b).max(sources.character(&a))
                 );
             }
             _ => out.push_str("\t0\t0\t0\t0\t"),
@@ -419,8 +419,8 @@ struct Block<'a> {
 
 struct Mark<'a> {
     line: u32,
-    /// The number to show for the line.
-    shown: u32,
+    /// The numbers to show for the line and the column.
+    shown: (u32, u32),
     column: u32,
     end: Option<u32>,
     text: &'a str,
@@ -449,7 +449,7 @@ fn add_mark<'a>(
     let (path, shown) = sources.shown(&a);
     let mark = Mark {
         line: a.line,
-        shown,
+        shown: (shown, sources.character(&a)),
         column: a.column,
         end,
         text,
@@ -466,17 +466,16 @@ fn add_mark<'a>(
 }
 
 fn draw(block: &Block, sources: &Sources, out: &mut Text) {
-    let width = block.marks.iter().map(|m| digits(m.shown)).max();
+    let width = block.marks.iter().map(|m| digits(m.shown.0)).max();
     let width = width.unwrap_or(1);
-    let (path, first) = (block.path, &block.marks[0]);
-    let (line, column) = (first.shown, first.column);
+    let (path, (line, column)) = (block.path, block.marks[0].shown);
     let _ = writeln!(out, "{:width$}--> {path}:{line}:{column}", "");
     if sources.get(block.source).text.is_empty() {
         // There is nothing to quote from the library, of which only the tokens are kept.
         return;
     }
     let _ = writeln!(out, "{:width$} |", "");
-    let mut lines: List<(u32, u32)> = block.marks.iter().map(|m| (m.line, m.shown)).collect();
+    let mut lines: List<(u32, u32)> = block.marks.iter().map(|m| (m.line, m.shown.0)).collect();
     lines.sort_unstable();
     lines.dedup();
     let mut last = 0;
@@ -497,11 +496,10 @@ fn draw(block: &Block, sources: &Sources, out: &mut Text) {
                     // A tab has to stay a tab, or the marks do not line up with the text above.
                     let _ = match c {
                         '\t' => out.write_char('\t'),
-                        c if is_wide(c) => out.write_str("  "),
-                        _ => out.write_char(' '),
+                        c => write!(out, "{:1$}", "", width_of(c)),
                     };
                 } else if i < end {
-                    under += 1 + is_wide(c) as usize;
+                    under += width_of(c);
                 }
             }
             let c = if m.primary { '^' } else { '-' };
@@ -526,11 +524,18 @@ fn digits(mut n: u32) -> usize {
     d
 }
 
-/// Whether a terminal draws the character two columns wide.
-fn is_wide(c: char) -> bool {
-    matches!(c as u32,
-        0x1100..=0x115f | 0x2e80..=0xa4cf | 0xac00..=0xd7a3 | 0xf900..=0xfaff
-        | 0xfe30..=0xfe6f | 0xff00..=0xff60 | 0xffe0..=0xffe6 | 0x1f300..=0x1faff | 0x20000..=0x3fffd)
+/// The columns of a terminal that the character takes.
+///
+/// Marks that belong to the character before them take none.
+fn width_of(c: char) -> usize {
+    match c as u32 {
+        0x300..=0x36f | 0x3099 | 0x309a | 0x1ab0..=0x1aff | 0x1dc0..=0x1dff => 0,
+        0x200b..=0x200f | 0x20d0..=0x20ff | 0xfe00..=0xfe0f | 0xfe20..=0xfe2f | 0xfeff => 0,
+        0x1100..=0x115f | 0x2e80..=0xa4cf | 0xac00..=0xd7a3 | 0xf900..=0xfaff => 2,
+        0xfe30..=0xfe6f | 0xff00..=0xff60 | 0xffe0..=0xffe6 => 2,
+        0x1f300..=0x1faff | 0x20000..=0x3fffd => 2,
+        _ => 1,
+    }
 }
 
 #[cfg(test)]
@@ -556,10 +561,10 @@ mod tests {
         render_rows(&d, &s, &mut out);
         assert_eq!(
             &*out,
-            "E30015\terror\tmain.slang\t2\t6\t2\t12\tundefined identifier\n\
-             E30015\tspan\tmain.slang\t2\t6\t2\t12\tno 漢字\n\
+            "E30015\terror\tmain.slang\t2\t6\t2\t8\tundefined identifier\n\
+             E30015\tspan\tmain.slang\t2\t6\t2\t8\tno 漢字\n\
              E\tnote\tmain.slang\t1\t1\t1\t2\tsee this\n\
-             E30015\tnote\tmain.slang\t2\t6\t2\t12\tdeclare it\n"
+             E30015\tnote\tmain.slang\t2\t6\t2\t8\tdeclare it\n"
         );
     }
 
@@ -596,7 +601,7 @@ mod tests {
         assert_eq!(
             &*out,
             "error[E30015]: undefined identifier 'cc'\n\
-             \x20--> main.slang:2:15\n\
+             \x20--> main.slang:2:11\n\
              \x20 |\n\
              2 | \tb = 漢字 + cc;\n\
              \x20 | \t           ^^\n\
@@ -604,6 +609,26 @@ mod tests {
              \x20 |\n\
              help: declare it\n"
         );
+    }
+
+    #[test]
+    fn marks_of_letters_take_no_room() {
+        let mut s = Sources::new();
+        let f = s.add_file("main.slang", Text::from("/* e\u{301} */ bb;"));
+        let d = Diag::error(30015, Span::at(s.start_of(f).offset(10), 2), "no 'bb'");
+        let (mut page, mut rows) = (Text::new(), Text::new());
+        render_page(&d, &s, &mut page);
+        render_rows(&d, &s, &mut rows);
+        assert_eq!(
+            &*page,
+            "error[E30015]: no 'bb'\n\
+             \x20--> main.slang:1:10\n\
+             \x20 |\n\
+             1 | /* e\u{301} */ bb;\n\
+             \x20 |         ^^\n\
+             \x20 |\n"
+        );
+        assert!(rows.starts_with("E30015\terror\tmain.slang\t1\t10\t1\t12\t"));
     }
 
     #[test]

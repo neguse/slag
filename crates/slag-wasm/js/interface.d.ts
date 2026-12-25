@@ -573,9 +573,9 @@ export interface Message {
 	fixes: Fix[];
 	/** The positions of the targets for which it holds. None if it holds for all. */
 	targets: number[];
-	/** Everything as text for people, with lines of the source. */
+	/** Everything as text for people, with lines of the source. Its columns count characters, as those of an editor do. */
 	page: string;
-	/** Everything as lines for programs, with fields that tabs separate. */
+	/** Everything as lines for programs, with fields that tabs separate. Its columns count characters, too. */
 	rows: string;
 }
 

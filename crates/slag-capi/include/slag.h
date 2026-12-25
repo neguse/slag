@@ -684,9 +684,9 @@ struct slag_message {
 	/* The positions of the targets for which it holds. None if it holds for all. */
 	const uint32_t* targets;
 	size_t target_count;
-	/* Everything as text for people, with lines of the source. */
+	/* Everything as text for people, with lines of the source. Its columns count characters, as those of an editor do. */
 	slag_str page;
-	/* Everything as lines for programs, with fields that tabs separate. */
+	/* Everything as lines for programs, with fields that tabs separate. Its columns count characters, too. */
 	slag_str rows;
 };
 

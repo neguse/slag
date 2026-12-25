@@ -339,6 +339,13 @@ impl Sources {
             column: if has_columns { offset - start + 1 } else { 1 },
         })
     }
+    /// The column to show, which counts characters as upstream and most editors do. A tab is one character.
+    pub fn character(&self, place: &Place) -> u32 {
+        let start = place.offset + 1 - place.column;
+        let text = &self.items[place.source].text;
+        let before = text.get(start as usize..place.offset as usize);
+        before.map_or(place.column, |t| t.chars().count() as u32 + 1)
+    }
     /// The path and line to show, which `#line` may have changed.
     pub fn shown(&self, place: &Place) -> (&str, u32) {
         let s = &self.items[place.source];
