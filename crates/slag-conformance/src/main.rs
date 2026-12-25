@@ -653,9 +653,12 @@ impl Options {
                     .push(ledger::merge(before, outcome.method, &outcome.verdict));
             }
             // A run without the GPU says nothing about what a run with it has found out.
-            let is_judged = |cell: &ledger::Cell| outcomes.iter().any(|o| o.method == cell.method);
-            let others = old.into_iter().filter(|cell| !is_judged(cell));
-            row.cells_mut(side).extend(others);
+            // A cell that no run has reached only stands for the methods that this one has named.
+            let is_kept = |cell: &ledger::Cell| {
+                cell.reason.as_deref() != Some(ledger::NOT_RUN)
+                    && outcomes.iter().all(|o| o.method != cell.method)
+            };
+            row.cells_mut(side).extend(old.into_iter().filter(is_kept));
         })?;
         self.write("ledger.tsv", &ledger.print())?;
         print!("{}", tally.print());
@@ -679,24 +682,21 @@ impl Options {
                 row.slag = old.slag.clone();
             }
             let source = fs::read(root.join(&test.path)).unwrap_or_default();
+            let cells = |side: Side, state: State, reason: &str| {
+                let methods = runner::methods(test.kind, side).iter();
+                let cell = |name: &&str| ledger::Cell::new(name, state, Some(reason));
+                methods.map(cell).collect()
+            };
             let excluded = scope::out_of_slag(test, &String::from_utf8_lossy(&source));
             let is_unset = row.slag.iter().all(|cell| cell.state == State::OutOfScope);
             // The rules of the scope decide alone what is out of it, so a changed rule also changes old rows.
-            if excluded.is_some() || is_unset {
-                let (state, reason) = match excluded {
-                    Some(reason) => (State::OutOfScope, reason),
-                    None => (State::Undecided, "no-slagc"),
-                };
-                let methods = runner::methods(test.kind, Side::Slag).iter();
-                row.slag = methods
-                    .map(|name| ledger::Cell::new(name, state, Some(reason)))
-                    .collect();
+            if let Some(reason) = excluded {
+                row.slag = cells(Side::Slag, State::OutOfScope, reason);
+            } else if is_unset {
+                row.slag = cells(Side::Slag, State::Undecided, ledger::NOT_RUN);
             }
             if row.upstream.is_empty() {
-                let methods = runner::methods(test.kind, Side::Upstream).iter();
-                let new =
-                    |name: &&str| ledger::Cell::new(name, State::Undecided, Some(ledger::NOT_RUN));
-                row.upstream = methods.map(new).collect();
+                row.upstream = cells(Side::Upstream, State::Undecided, ledger::NOT_RUN);
             }
             ledger.rows.insert(key, row);
         }

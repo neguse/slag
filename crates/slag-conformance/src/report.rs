@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn finds_gaps_in_the_ledger() {
-        let reasons = [("no-slagc".to_string(), String::new())].into();
+        let reasons = [("not-run".to_string(), String::new())].into();
         let problems =
             |cell: Cell, hash: &str| structure(&ledger(cell, hash), &[test()], &reasons).len();
         assert_eq!(problems(Cell::new("number", State::Pass, None), "1"), 0);
@@ -239,7 +239,7 @@ mod tests {
             2
         );
         assert_eq!(
-            problems(Cell::new("number", State::Undecided, Some("no-slagc")), "1"),
+            problems(Cell::new("number", State::Undecided, Some("not-run")), "1"),
             0
         );
         assert_eq!(structure(&Ledger::default(), &[test()], &reasons).len(), 1);

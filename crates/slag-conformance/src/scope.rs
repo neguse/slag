@@ -92,6 +92,8 @@ const OPTIONS: [(&str, &[&str]); 5] = [
             "-get-module-info",
             "-get-supported-module-versions",
             "-load-core-module",
+            "-save-core-module*",
+            "-save-glsl-module*",
             "*.slang-module",
             "*.slang-lib",
             "*.zip",
@@ -248,6 +250,7 @@ mod tests {
             "//TEST:SIMPLE(filecheck=C):-r b.slang-module -target hlsl",
             "//TEST:SIMPLE(diag=C):-target hlsl b.slang-module",
             "//TEST:SIMPLE:-o b.slang-lib",
+            "//TEST:COMPILE: -save-core-module-bin-source b.actual",
             "//TEST:COMPARE_COMPUTE(targets=all):-xslang -r -xslang b.slang-module",
         ] {
             assert_eq!(reason(line, ""), Some("out-module"), "{line}");
