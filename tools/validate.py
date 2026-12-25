@@ -8,6 +8,7 @@ A first line `// targets: spirv metal-3.2 hlsl-6.10` names the targets that have
 A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
 A validator that this machine does not have is left out, and so is a shader with an extension that the validator does not know. The summary says so.
 Upstream's compiler, given with `--slangc`, can take the place of the one for GLSL.
+`tools/upstream/validators.py` gets most of the others.
 Without the Metal toolchain, build `tools/metal-check.m` and put it on the path.
 The exit code is 1 when a shader does not compile or a validator rejects its code.
 """
@@ -31,7 +32,7 @@ TARGETS = {
     "spirv": ("spv", [["spirv-val", "--target-env", "vulkan1.4", "--scalar-block-layout", "--allow-localsizeid"]]),
     "metal": ("metal", [["metal-check"], ["xcrun", "metal", "-fsyntax-only"]]),
     "wgsl": ("wgsl", [["naga"], ["tint", "--format", "none"]]),
-    "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "-o", os.devnull]]),
+    "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "-S", "{ending}", "-o", os.devnull]]),
     "hlsl": ("hlsl", [["dxc", "-T", "{profile}", "-enable-16bit-types", "-Fo", os.devnull]]),
     "dxil": ("dxil", [["dxv"]]),
 }
@@ -46,8 +47,13 @@ ENTRY = re.compile(r'\[shader\("(\w+)"\)\](?:\s*\[[^\]]*\]+)*\s*[\w<>:,.]+\s+(\w
 # A file of GLSL has one entry point, whose stage its ending tells.
 STAGES = {
     ".vert": "vertex",
+    ".tesc": "hull",
+    ".tese": "domain",
+    ".geom": "geometry",
     ".frag": "fragment",
     ".comp": "compute",
+    ".mesh": "mesh",
+    ".task": "amplification",
     ".rgen": "raygeneration",
     ".rchit": "closesthit",
     ".rahit": "anyhit",
@@ -64,7 +70,8 @@ def programs(file, target):
     file = pathlib.Path(file)
     if file.suffix in STAGES:
         return [([], [(STAGES[file.suffix], "main")])]
-    entries = ENTRY.findall(file.read_text())
+    # A stage with two names has only one here.
+    entries = [("fragment" if stage == "pixel" else stage, name) for stage, name in ENTRY.findall(file.read_text())]
     if not entries:
         if re.search(r"^export .*\(", file.read_text(), re.M):
             # Only a library has the functions that others call.
@@ -116,7 +123,8 @@ def judged(command, out, entry="", stage=""):
     if is_new and "dx/linalg.h" in out.read_text():
         version = "_6_10"
     profile = PROFILES.get(stage, "lib") + version
-    command = [w.format(entry=entry, stage=stage, out=out, profile=profile) for w in command]
+    ending = next((e[1:] for e, s in STAGES.items() if s == stage), "")
+    command = [w.format(entry=entry, stage=stage, ending=ending, out=out, profile=profile) for w in command]
     if command[0] == "dxc" and not profile.startswith("lib"):
         command += ["-E", entry]
     # DXC has these only for Vulkan.

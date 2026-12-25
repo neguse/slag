@@ -10,10 +10,8 @@ What is there already is kept, so a second call costs nothing.
 import hashlib
 import pathlib
 import platform
-import shutil
 import subprocess
 import sys
-import urllib.request
 
 import shared
 
@@ -55,20 +53,7 @@ def release(version, digests, target):
         return False
     if (target / "bin" / "slangc").exists():
         return True
-    name = f"slang-{version}-{system}.tar.gz"
-    archive = target.parent / name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(f"{HOST}/slang/releases/download/v{version}/{name}") as source:
-        archive.write_bytes(source.read())
-    found = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if found != digest:
-        sys.exit(f"{archive} has the digest {found}, but {digest} is pinned")
-    partial = target.with_suffix(".partial")
-    shutil.rmtree(partial, ignore_errors=True)
-    partial.mkdir()
-    subprocess.run(["tar", "-xzf", str(archive), "-C", str(partial)], check=True)
-    partial.rename(target)
-    archive.unlink()
+    shared.fetch(f"{HOST}/slang/releases/download/v{version}/slang-{version}-{system}.tar.gz", digest, target)
     return True
 
 

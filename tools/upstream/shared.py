@@ -5,6 +5,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -13,12 +14,14 @@ ROOT = HERE.parent.parent
 SUBMODULES = [
     "cmark",
     "fast_float",
+    "glslang",
     "lua",
     "lz4",
     "mimalloc",
     "miniz",
     "nlohmann-json",
     "spirv-headers",
+    "spirv-tools",
     "unordered_dense",
     "vulkan",
 ]
@@ -35,6 +38,25 @@ def run(*command):
     done = subprocess.run(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if done.returncode != 0:
         sys.exit(done.stdout.decode(errors="replace") + f"failed: {' '.join(words)}")
+
+
+def fetch(address, digest, target):
+    """Fetches an archive and unpacks it into a folder of its own. The digest says that it is the right one."""
+    archive = target.parent / address.rpartition("/")[2]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(address) as source:
+        archive.write_bytes(source.read())
+    found = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if found != digest:
+        sys.exit(f"{archive} has the digest {found}, but {digest} is wanted")
+    partial = target.with_suffix(".partial")
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir()
+    subprocess.run(["tar", "-xzf", str(archive), "-C", str(partial)], check=True)
+    # What is there may be from another version.
+    shutil.rmtree(target, ignore_errors=True)
+    partial.rename(target)
+    archive.unlink()
 
 
 def unpack(repository, revision, folders, target):
@@ -75,7 +97,8 @@ class Build:
     def copy(self, folders, submodules):
         """Copies what the build needs. A folder that is there already may be left from a build that was stopped."""
         self.clean()
-        unpack(self.source, self.revision, folders, self.tree)
+        if folders:
+            unpack(self.source, self.revision, folders, self.tree)
         for name in submodules:
             path = f"external/{name}"
             revision = revision_of(self.source, self.revision, path)
