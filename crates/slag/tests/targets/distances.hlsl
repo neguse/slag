@@ -1,10 +1,10 @@
 struct Clipped_0
 {
-    float4 position_0 : SV_Position;
-    float last_0 : SV_ClipDistance3;
-    float middle_0[2L] : SV_ClipDistance1;
-    float first_0 : SV_ClipDistance;
-    float hidden_0[2L] : SV_CullDistance;
+    float4 position_0;
+    float last_0;
+    float middle_0[2L];
+    float first_0;
+    float hidden_0[2L];
 };
 
 struct Clipped_1

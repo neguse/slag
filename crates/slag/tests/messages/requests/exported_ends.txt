@@ -1,0 +1,7 @@
+error[S0001]: slag does not support 'Discard' of DXIL in an exported function yet
+ --> exported_ends.slang:6:9
+  |
+6 |         discard;
+  |         ^^^^^^^
+  |
+

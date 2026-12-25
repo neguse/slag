@@ -1,0 +1,32 @@
+warning[E40100]: the struct 'technique' of an exported function cannot keep its name in hlsl, and is called 'technique_0'
+ --> exported_names.slang:3:8
+  |
+3 | struct technique { int count; };
+  |        ^^^^^^^^^
+  |
+help: choose another name, or write 'technique_0' in the code that is linked with it
+
+warning[E40100]: the exported function 'deep.inside' cannot keep its name in hlsl, and is called 'deep_inside_0'
+ --> exported_names.slang:8:16
+  |
+8 |     export int inside(int a) { return a; }
+  |                ^^^^^^
+  |
+help: choose another name, or write 'deep_inside_0' in the code that is linked with it
+
+warning[E40100]: the exported function 'compile' cannot keep its name in hlsl, and is called 'compile_0'
+  --> exported_names.slang:10:12
+   |
+10 | export int compile(int a) { return a; }
+   |            ^^^^^^^
+   |
+help: choose another name, or write 'compile_0' in the code that is linked with it
+
+warning[E40100]: the exported function 'compile' cannot keep its name in hlsl, and is called 'compile_1'
+  --> exported_names.slang:11:12
+   |
+11 | export int compile(float a) { return int(a); }
+   |            ^^^^^^^
+   |
+help: choose another name, or write 'compile_1' in the code that is linked with it
+

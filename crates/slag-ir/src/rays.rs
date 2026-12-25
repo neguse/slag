@@ -1,6 +1,7 @@
 //! Rays: what a query does, and what a program can ask about a ray and what it hits.
 
-use crate::op::names;
+use crate::body::Inst;
+use crate::op::{Op, names};
 use crate::types::{Major, Scalar, Type, TypeId, Types};
 use slag_base::List;
 
@@ -218,6 +219,36 @@ impl HitStep {
     }
 }
 
+/// What a value is for that a shader exchanges with the others of a ray.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Role {
+    Payload,
+    Callable,
+    Attributes,
+    /// The attributes in a hit object, which a shader can have of several types.
+    OfObject,
+}
+
+/// The operand that the other shaders of a ray see: what it is for, its number, and whether it is an address.
+pub fn passed(i: &Inst) -> Option<(Role, usize, bool)> {
+    Some(match i.op {
+        Op::TraceRay => (Role::Payload, 10, true),
+        Op::CallShader => (Role::Callable, 1, true),
+        Op::ReportHit => (Role::Attributes, 2, false),
+        Op::HitObject => match HitStep::from_bits(i.data) {
+            HitStep::Trace => (Role::Payload, 11, true),
+            HitStep::Invoke => (Role::Payload, 1, true),
+            HitStep::Make => (Role::OfObject, 12, false),
+            HitStep::MakeAt => (Role::OfObject, 11, false),
+            // The hit of a triangle has no attributes of its own.
+            HitStep::FromQuery if i.args.len() > 3 => (Role::OfObject, 3, false),
+            HitStep::Attributes => (Role::OfObject, 1, true),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
 /// The types of the operands of [`crate::Op::TraceRay`] before the payload.
 pub fn trace_operands(types: &mut Types) -> [TypeId; 10] {
     let scene = types.add(Type::AccelerationStructure);
@@ -240,6 +271,8 @@ impl PayloadAccess {
     /// The shader that starts the ray, and those that the ray runs.
     pub const STAGES: [&'static str; 4] = ["caller", "anyhit", "closesthit", "miss"];
     pub const ALL: u8 = 0xf;
+    /// The bit of the shader that starts the ray.
+    pub const CALLER: u8 = 1;
 
     /// The names of the stages in a set.
     pub fn names(set: u8) -> impl Iterator<Item = &'static str> {

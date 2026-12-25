@@ -1,0 +1,8 @@
+error[S0001]: slag does not support the exported function 'look' in dxil yet
+ --> exported_bits.slang:4:12
+  |
+4 | export int look(Look l) { return l.flips[1][0] ? 1 : 0; }
+  |            ^^^^ a struct or an array that it takes or gives has a matrix of 'bool'
+  |
+help: use a matrix of 'int' there, or pass the matrix by itself
+

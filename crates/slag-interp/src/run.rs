@@ -363,8 +363,8 @@ impl Strand {
 
 fn wrong_stage(stage: Stage, wanted: &str) -> Fault {
     let what = text!(
-        "a {} shader where the host asked for a {wanted} shader",
-        stage.name()
+        "{} where the host asked for a {wanted} shader",
+        stage.title()
     );
     Diag::unsupported(Span::NONE, what).into()
 }

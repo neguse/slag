@@ -102,10 +102,9 @@ impl Emitter<'_> {
         let step = HitStep::from_bits(i.data);
         // What the shader exchanges with others is the operand behind the fixed ones, and the time comes before it.
         let shared = match step {
-            HitStep::Trace | HitStep::MakeAt => Some(11),
-            HitStep::Make => Some(12),
-            HitStep::Invoke | HitStep::Attributes => Some(1),
-            _ => None,
+            // GLSL has no function for this, so there is nothing to exchange either.
+            HitStep::FromQuery => None,
+            _ => slag_ir::rays::passed(i).map(|(_, at, _)| at),
         };
         if let Some(at) = shared {
             texts[at] = self.payload_name(i, at);

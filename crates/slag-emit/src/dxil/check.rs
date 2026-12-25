@@ -76,8 +76,10 @@ fn fits(m: &Module, f: &Function, op: Op, ty: TyId, inner: Option<TyId>, args: &
             is(x, ty) && is(y, ty) && n > 0 && !(only_int && is_float)
         }
         (Op::Cast(c), &[x]) => {
-            let Some(from) = shape(x) else { return false };
-            let ((a, from), (b, to)) = (bits(from), bits(m.ty(ty)));
+            let Some(from_ty) = shape(x) else {
+                return false;
+            };
+            let ((a, from), (b, to)) = (bits(from_ty), bits(m.ty(ty)));
             match c {
                 Cast::Trunc => !from && !to && a > b && b > 0,
                 Cast::ZExt | Cast::SExt => !from && !to && a > 0 && a < b,
@@ -85,7 +87,11 @@ fn fits(m: &Module, f: &Function, op: Op, ty: TyId, inner: Option<TyId>, args: &
                 Cast::UiToFp | Cast::SiToFp => !from && to && a > 0,
                 Cast::FpTrunc => from && to && a > b,
                 Cast::FpExt => from && to && a < b,
-                Cast::Bitcast => a == b,
+                Cast::Bitcast => match (from_ty, m.ty(ty)) {
+                    // The space is a part of the address.
+                    (Ty::Ptr(_, a), Ty::Ptr(_, b)) => a == b,
+                    _ => a == b && a > 0,
+                },
                 // No code for DXIL has these.
                 Cast::PtrToInt | Cast::IntToPtr | Cast::AddrSpaceCast => false,
             }
@@ -158,7 +164,11 @@ fn fits(m: &Module, f: &Function, op: Op, ty: TyId, inner: Option<TyId>, args: &
             let is_case = |p: &[Value]| matches!(*p, [c, b] if of(c) == of(v) && is_block(b));
             is_int(v) && is_block(b) && rest.chunks(2).all(is_case)
         }
-        (Op::Ret, args) => args.is_empty(),
+        (Op::Ret, args) => match (m.ty(f.ty), args) {
+            (Ty::Func { ret, .. }, []) => *m.ty(*ret) == Ty::Void,
+            (Ty::Func { ret, .. }, &[v]) => is(v, *ret),
+            _ => false,
+        },
         (Op::Unreachable, _) => true,
         _ => false,
     }

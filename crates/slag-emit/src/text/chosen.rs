@@ -3,16 +3,9 @@
 use super::Emitter;
 use super::expr::Expr;
 use super::memory::Stored;
-use super::names::is_reserved;
+use super::names::is_usable;
 use slag_base::{List, Map, Set, Text, text};
 use slag_ir::*;
-
-/// Whether a name can stand in the output as it is.
-fn is_usable(lang: Lang, name: &str) -> bool {
-    let starts = name.bytes().next().is_some_and(|b| !b.is_ascii_digit());
-    // Only the generated names of built-in things start like this.
-    starts && !name.starts_with("gl_") && !is_reserved(lang, name)
-}
 
 impl Emitter<'_> {
     /// Finds the parameters that keep their names, before anything else can take these.

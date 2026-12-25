@@ -2,7 +2,7 @@
 
 use super::make::Make;
 use super::{Env, Split};
-use slag_base::{List, Loc, Shared};
+use slag_base::{Diag, List, Loc, Shared};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
 use slag_sema::{Custom, Derived, Res};
@@ -99,9 +99,9 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     };
     let Some(call) = env.w.call_operator(context)? else {
         let name = env.w.show(context);
-        env.unsupported(slag_base::text!(
-            "'{name}' as the context of a derivative, because it has no 'operator()'"
-        ));
+        let what = slag_base::text!("'{name}' as the context of a derivative");
+        let d = Diag::unsupported(env.at, what);
+        env.w.diags.push(d.here("it has no 'operator()'"));
         return Ok(None);
     };
     let back = env.shape(call)?;
@@ -189,9 +189,11 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let wanted = 1 + shape.params.len() + shape.result.dual.is_some() as usize;
     if back.params.len() != wanted {
         let name = env.w.show(context);
-        env.unsupported(slag_base::text!(
-            "'{name}' as the context of a derivative, because its 'operator()' has other parameters"
-        ));
+        let what = slag_base::text!("'{name}' as the context of a derivative");
+        let d = Diag::unsupported(env.at, what);
+        env.w
+            .diags
+            .push(d.here("its 'operator()' has other parameters"));
         return Ok(None);
     }
     let mut m = Make::new(env.again(), &types);

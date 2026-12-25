@@ -333,13 +333,11 @@ export T any<T>(T x) { return x; }";
         &["export\nint twice(int x_", "export\nvoid note(int x_"],
     );
     assert!(!text.contains("unused") && !text.contains("any"), "{text}");
-    // Only an entry point gets a buffer in Metal, and DXIL has shaders only.
-    for (lang, name) in [(Lang::Metal, "'note'"), (Lang::Dxil, "'twice'")] {
-        let answer = of(lang);
-        assert_ne!(answer.status, Status::Ok);
-        let text = pages(&answer);
-        assert!(text.contains("S0001") && text.contains(name), "{text}");
-    }
+    // Only an entry point gets a buffer in Metal.
+    let answer = of(Lang::Metal);
+    assert_ne!(answer.status, Status::Ok);
+    let text = pages(&answer);
+    assert!(text.contains("S0001") && text.contains("'note'"), "{text}");
 }
 
 /// The instructions of DXIL promise that no number is infinite, so an infinite one may only be a constant.

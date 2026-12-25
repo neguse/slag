@@ -268,9 +268,8 @@ impl Emitter<'_> {
                 let name = spirv::enum_row(kind::ExecutionMode, m).map_or("", |r| r.name);
                 let help = "the attributes of an entry point say the same in Slang, and only one of both can count";
                 if !is_for(m, stage) {
-                    let stage = stage.name();
-                    let what =
-                        text!("the execution mode '{name}' does not belong to a {stage} shader");
+                    let shader = stage.title();
+                    let what = text!("the execution mode '{name}' does not belong to {shader}");
                     let d = Diag::new(Severity::Error, MISFIT, self.block_span(), what);
                     self.report(
                         d.help("remove it, or ask for the mode only where that stage runs"),

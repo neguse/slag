@@ -434,8 +434,8 @@ impl Context<'_> {
         let e = self.m.entries[id].clone();
         let span = self.m.funcs[e.func].span;
         if !has_stage(self.platform, e.stage) {
-            let (stage, lang) = (e.stage.name(), self.platform.lang.name());
-            let what = format_args!("a {stage} shader for {lang}");
+            let (shader, lang) = (e.stage.title(), self.platform.lang.name());
+            let what = format_args!("{shader} for {lang}");
             self.diags.push(Diag::unsupported(span, what));
             return;
         }
@@ -1358,9 +1358,9 @@ impl Context<'_> {
     }
     fn no_system(&mut self, s: &Shell, x: System, output: bool, at: Span) {
         let (name, lang) = (x.name(), self.platform.lang.name());
-        let stage = s.stage.name();
+        let shader = s.stage.title();
         let way = if output { "an output" } else { "an input" };
-        let what = text!("`{name}` is not supported as {way} of a {stage} shader for {lang}");
+        let what = text!("`{name}` is not supported as {way} of {shader} for {lang}");
         let here = "this entry point uses it";
         let d = match at.is_none() {
             true => Diag::error(55202, s.span, what).here(here),

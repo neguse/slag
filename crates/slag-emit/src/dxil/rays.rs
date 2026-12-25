@@ -119,8 +119,6 @@ const ATTRIBUTES: u32 = 32;
 pub struct Rays {
     /// The variables that go to other shaders, or a part of which does.
     pub sent: Set<ValueId>,
-    /// The same for variables outside of functions, with their memory once somebody has asked for it.
-    statics: Map<GlobalId, Option<Value>>,
     /// The bytes of the payload and of the attributes that the shader receives.
     pub received: [u32; 2],
     /// The types of the structs that go to other shaders. Each has one of its own, because two with the same fields can have other users.
@@ -129,28 +127,15 @@ pub struct Rays {
     pub filled: Set<ValueId>,
 }
 
-/// The operand of an instruction that is the address of what goes to other shaders.
-fn payload_of(i: &Inst) -> Option<usize> {
-    match i.op {
-        Op::TraceRay => Some(10),
-        Op::CallShader => Some(1),
-        Op::HitObject => match HitStep::from_bits(i.data) {
-            HitStep::Trace => Some(11),
-            HitStep::Invoke | HitStep::Attributes => Some(1),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 impl Emitter<'_> {
     // What the shaders pass to each other.
 
     /// Finds the variables that go to other shaders. All code has to see them as the structs that are sent.
     pub fn find_sent(&mut self) {
         let sends = self.b.insts.iter().filter_map(|(_, i)| {
-            let at = payload_of(i)?;
-            self.b.args.slice(i.args).get(at).copied()
+            let (_, at, is_address) = slag_ir::rays::passed(i)?;
+            let args = self.b.args.slice(i.args);
+            args.get(at).copied().filter(|_| is_address)
         });
         let sends: List<Val> = sends.collect();
         if sends.is_empty() {
@@ -159,18 +144,16 @@ impl Emitter<'_> {
         let definitions = self.b.definitions();
         for mut at in sends {
             // The struct can be a part of a larger variable.
-            while let Some(v) = at.as_value()
-                && let Some(d) = definitions[v]
-            {
-                let i = &self.b.insts[d];
-                if !matches!(i.op, Op::FieldPtr | Op::ElemPtr) {
-                    self.rays.sent.insert(v);
-                    break;
+            while let Some(v) = at.as_value() {
+                let made_by = definitions[v].map(|d| &self.b.insts[d]);
+                match made_by.filter(|i| matches!(i.op, Op::FieldPtr | Op::ElemPtr)) {
+                    Some(i) => at = self.b.args.slice(i.args)[0],
+                    // A variable of the function, or a parameter.
+                    None => {
+                        self.rays.sent.insert(v);
+                        break;
+                    }
                 }
-                at = self.b.args.slice(i.args)[0];
-            }
-            if let Some(g) = self.global_of(at) {
-                self.rays.statics.insert(g, None);
             }
         }
     }
@@ -178,21 +161,6 @@ impl Emitter<'_> {
     pub fn packed_variable(&mut self, t: TypeId, name: Name) -> Packed {
         let ty = self.packed_type(t);
         Packed::new(self.allocate(ty, name))
-    }
-    /// The memory of a variable outside of functions that goes to other shaders.
-    pub fn sent_static(&mut self, id: GlobalId) -> Option<Packed> {
-        if let Some(ptr) = *self.rays.statics.get(&id)? {
-            return Some(Packed::new(ptr));
-        }
-        let g = &self.m.globals[id];
-        let p = self.packed_variable(g.ty, g.name);
-        self.rays.statics.insert(id, Some(p.ptr));
-        if let Some(c) = g.init {
-            let mut leaves = List::new();
-            self.constant(c, super::emit::MAX_LEAVES, &mut leaves);
-            self.in_prologue(|e| e.store_packed(&p, g.ty, &leaves));
-        }
-        Some(p)
     }
     /// The address of attributes that the shader has made.
     pub fn packed_attributes(&mut self, v: Val) -> Value {

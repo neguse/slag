@@ -101,9 +101,9 @@ impl Emitter<'_> {
     }
     /// Stops when the program does not say what starts the node.
     pub fn check_node(&mut self) {
-        if self.stage() == Stage::Node && self.entry.setup.node.is_none() {
+        if self.stage() == Some(Stage::Node) && self.setup().node.is_none() {
             self.loc = self.func.span.start;
-            let name = self.names.get(self.entry.name);
+            let name = self.name;
             let d = Diag::error(
                 31127,
                 self.func.span,
@@ -282,7 +282,8 @@ impl Emitter<'_> {
     }
     /// Collects what the metadata and the runtime get to know.
     pub fn describe_node(&mut self) -> Option<Described> {
-        let node = self.entry.setup.node?;
+        let entry = self.entry?;
+        let node = entry.setup.node?;
         let (mut inputs, mut outputs) = (List::new(), List::new());
         for (v, p) in self.b.params().iter().zip(&self.func.params) {
             if let Some((of, kind)) = self.node_type(self.b.values[v]) {
@@ -295,13 +296,13 @@ impl Emitter<'_> {
         }
         let id = match node.id {
             Some(id) => (self.names.get(id.name).into(), id.index),
-            None => (self.names.get(self.entry.name).into(), 0),
+            None => (self.name.into(), 0),
         };
         Some(Described {
             is_program_entry: node.is_program_entry,
             launch: node.launch,
             id,
-            threads: self.entry.threads.map(|n| n.known().unwrap_or(1)),
+            threads: entry.threads.map(|n| n.known().unwrap_or(1)),
             grid: node.grid,
             shared: 0,
             inputs,

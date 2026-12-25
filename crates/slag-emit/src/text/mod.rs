@@ -49,6 +49,7 @@ mod texture;
 mod threads;
 mod types;
 
+use crate::exported::{self, Exported};
 use crate::hits::Vendor;
 use blocks::{Block, Member, Shape};
 use body::Frame;
@@ -56,7 +57,7 @@ use core::fmt;
 use expr::Expr;
 use globals::{Hidden, Traits};
 use memory::{Abi, Element, Stored, StructForm};
-use names::Namer;
+pub(crate) use names::{Namer, is_usable};
 use references::Reference;
 use slag_base::{
     Code, Diag, Diags, List, Map, Names, Set, Severity, Sources, Span, Table, Text, text,
@@ -201,8 +202,9 @@ struct Emitter<'a> {
     atomic_fields: Set<(StructId, u32)>,
     /// The structs with atomic fields, also those further inside.
     atomic_structs: Set<StructId>,
-    /// The structs inside of records, whose bytes other nodes and the host see.
-    records: Set<StructId>,
+    /// The structs that others see. In HLSL they say how their matrices lie and what their members mean.
+    seen: Set<StructId>,
+    exported: Exported,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
     blocks: List<Block>,
@@ -218,7 +220,7 @@ struct Emitter<'a> {
     waiting: List<TypeId>,
     /// What the rules of storage buffers make of a struct, where they agree with its layout.
     standard: Map<StructId, Option<(u32, u32)>>,
-    /// The warnings about entry points that got another name.
+    /// The warnings about what the host or others look for by a name that it could not keep.
     renamed: List<Diag>,
     /// Types that the language lacks and that have been reported.
     missing: Set<Scalar>,
@@ -288,7 +290,8 @@ impl<'a> Emitter<'a> {
             used: Set::new(),
             atomic_fields: Set::new(),
             atomic_structs: Set::new(),
-            records: nodes::records(m),
+            seen: Set::new(),
+            exported: Exported::default(),
             repeated: Set::new(),
             blocks: List::new(),
             roots: Map::new(),
@@ -340,6 +343,18 @@ impl<'a> Emitter<'a> {
         }
         for (f, stages) in self.exports() {
             self.stages.insert(f, stages);
+        }
+        self.exported = Exported::new(self.m, self.lang, self.names, &mut self.namer);
+        for r in &self.exported.renamed {
+            self.renamed.push(r.warning(self.lang));
+        }
+        if self.lang == Lang::Hlsl {
+            exported::check_matrices(self.m, self.lang, self.names, self.diags);
+            for &t in seen_by_others(self.m).iter() {
+                if let Type::Struct(s) = self.m.ty(t) {
+                    self.seen.insert(s);
+                }
+            }
         }
         self.keep_names();
         self.find_spread(&order);

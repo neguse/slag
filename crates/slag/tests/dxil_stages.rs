@@ -301,10 +301,10 @@ fn a_mesh_gets_what_the_shader_before_it_sent() {
     // Memory of a group has no defined content, and the atomic counts from what is there.
     assert_eq!(e.payload[4], 0xcdcd_cdcd + 6);
     e.payload[4] = 6;
-    // The matrix stands column by column, as in shaders from other compilers.
+    // The matrix stands row by row, which is what a session does when nobody says anything else.
     let real = |n: &u64| f32::from_bits(*n as u32);
     let matrix: Vec<f32> = e.payload[5..11].iter().map(real).collect();
-    assert_eq!(matrix, [1.0, 4.0, 2.0, 50.0, 3.0, 6.0]);
+    assert_eq!(matrix, [1.0, 2.0, 3.0, 4.0, 50.0, 6.0]);
 
     let draw = compile(MESH, "draw", Stage::Mesh, 5);
     run(&draw, false, &mut e, &mut buffers);

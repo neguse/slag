@@ -170,8 +170,7 @@ impl Emitter<'_> {
         self.need(row.minor, row.name);
         self.note_16(of);
         if row.stages != 0 && row.stages & self.stage_bit() == 0 {
-            let stage = self.stage().name();
-            self.unsupported(text!("'{}' of DXIL in a {stage} shader", row.name));
+            self.unsupported(text!("'{}' of DXIL in {}", row.name, self.title()));
         }
         let own = overload(self.out.ty(of));
         // Another operation of the class may have made the function, and that one can take more types.

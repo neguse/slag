@@ -114,10 +114,10 @@ impl Emitter<'_> {
         let types = self.out.md_node(list![None]);
         let ty = self.describe(debug::SUBROUTINE_TYPE, &[0, 0, some(types)]);
         let name = match self.is_fold() {
-            true => self.func.name,
-            false => self.entry.name,
+            true => self.names.get(self.func.name),
+            false => self.name,
         };
-        let name = self.text_of(self.names.get(name));
+        let name = self.text_of(name);
         let mut fields = [0; 19];
         fields[1] = some(file);
         fields[2] = name;

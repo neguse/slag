@@ -314,8 +314,7 @@ impl Emitter<'_> {
         let row = &OPS[op as usize];
         self.need(row.minor, "a product with a cooperative matrix");
         if row.stages != 0 && row.stages & self.stage_bit() == 0 {
-            let stage = self.stage().name();
-            self.unsupported(text!("'{}' of DXIL in a {stage} shader", row.name));
+            self.unsupported(text!("'{}' of DXIL in {}", row.name, self.title()));
         }
         let number = self.int(op as u32);
         let mut all = list![number];

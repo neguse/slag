@@ -79,7 +79,7 @@ impl Emitter<'_> {
                 true
             }
             Type::Array { elem, len, .. }
-                if p.patch.is_some() || self.stage() == Stage::Geometry =>
+                if p.patch.is_some() || self.stage() == Some(Stage::Geometry) =>
             {
                 let made = self.is_fold() && p.patch == Some(Patch::Made);
                 self.receive_points(v, (elem, len), io, made);
@@ -101,7 +101,7 @@ impl Emitter<'_> {
         }
         if len > POINTS {
             // The source chooses the length, so nothing may be done for each of them.
-            if self.stage() == Stage::Geometry {
+            if self.stage() == Some(Stage::Geometry) {
                 self.exceeds(
                     text!("a geometry shader receives {len} vertices, and no primitive has more than 6"),
                     "write as many as the primitive has, such as 3 for `triangle`",
@@ -125,10 +125,8 @@ impl Emitter<'_> {
         }
     }
     fn too_many_points(&self, does: &str, n: u32) -> Text {
-        let stage = self.stage().name();
-        text!(
-            "a {stage} shader {does} {n} points for each patch, and Direct3D allows from 1 to {POINTS}"
-        )
+        let shader = self.title();
+        text!("{shader} {does} {n} points for each patch, and Direct3D allows from 1 to {POINTS}")
     }
     /// Reads the point with a number that is known only when the code runs, if the value is a parameter with points.
     pub fn point(&mut self, points: Val, index: Value) -> Option<List<Value>> {
@@ -227,14 +225,14 @@ impl Emitter<'_> {
     /// The points of a patch that the shader receives. Direct3D has no hull shader without any.
     pub fn points(&self) -> u32 {
         match self.stage() {
-            Stage::Hull => self.points.max(1),
+            Some(Stage::Hull) => self.points.max(1),
             _ => self.points,
         }
     }
 
     /// The numbers that DXIL has for what a stage takes and gives.
     pub fn shape_of_stage(&self) -> Shape {
-        let s = &self.entry.setup;
+        let s = self.setup();
         Shape {
             takes: match s.takes {
                 Some(Primitive::Point) => 1,
@@ -278,13 +276,13 @@ impl Emitter<'_> {
         const DOMAIN: u32 = 2;
         const HULL: u32 = 3;
         let (shape, points) = (self.shape_of_stage(), self.points());
-        let s = self.entry.setup;
+        let (s, stage) = (self.setup(), self.stage());
         let mut numbers = |numbers: &[u32]| -> List<Option<MdId>> {
             let node = numbers.iter().map(|&n| Some(self.out.md_int(32, n)));
             node.collect()
         };
-        let (tag, items) = match self.entry.stage {
-            Stage::Geometry => {
+        let (tag, items) = match stage {
+            Some(Stage::Geometry) => {
                 let streams = (1 << self.streams.len()) - 1;
                 let all = [
                     shape.takes,
@@ -295,8 +293,8 @@ impl Emitter<'_> {
                 ];
                 (GEOMETRY, numbers(&all))
             }
-            Stage::Domain => (DOMAIN, numbers(&[shape.divides, points])),
-            Stage::Hull => {
+            Some(Stage::Domain) => (DOMAIN, numbers(&[shape.divides, points])),
+            Some(Stage::Hull) => {
                 let rest = [
                     points,
                     s.vertices,
@@ -324,10 +322,10 @@ impl Emitter<'_> {
     /// Checks what Direct3D wants from a stage with primitives.
     pub fn check_primitives(&mut self) {
         let mut found: List<(Text, &str)> = List::new();
-        let s = self.entry.setup;
+        let s = self.setup();
         let shape = self.shape_of_stage();
         match self.stage() {
-            Stage::Geometry => {
+            Some(Stage::Geometry) => {
                 let numbers = self.outputs.numbers();
                 let all = numbers.saturating_mul(s.vertices);
                 if shape.takes == 0 {
@@ -373,8 +371,8 @@ impl Emitter<'_> {
                     ));
                 }
             }
-            Stage::Hull | Stage::Domain => self.check_patch(shape, &mut found),
-            Stage::Mesh | Stage::Amplification => self.check_mesh(),
+            Some(Stage::Hull | Stage::Domain) => self.check_patch(shape, &mut found),
+            Some(Stage::Mesh | Stage::Amplification) => self.check_mesh(),
             _ => {}
         }
         for (what, help) in found {
@@ -382,11 +380,11 @@ impl Emitter<'_> {
         }
     }
     fn check_patch(&self, shape: Shape, found: &mut List<(Text, &str)>) {
-        let s = self.entry.setup;
-        let stage = self.stage().name();
-        let is_hull = self.stage() == Stage::Hull;
+        let s = self.setup();
+        let shader = self.title();
+        let is_hull = self.stage() == Some(Stage::Hull);
         let mut missing =
-            |what: &str, help| found.push((text!("a {stage} shader does not say {what}"), help));
+            |what: &str, help| found.push((text!("{shader} does not say {what}"), help));
         if shape.divides == 0 {
             missing(
                 "what it divides",
@@ -446,7 +444,7 @@ impl Emitter<'_> {
                 .map_or(0, Element::numbers);
             if has != rows && (is_hull || has != 0) {
                 found.push((
-                    text!("a {stage} shader has {has} numbers for `{name}`, and its domain needs {rows}"),
+                    text!("{shader} has {has} numbers for `{name}`, and its domain needs {rows}"),
                     "use an array of `float` with this length for the factors, or another domain",
                 ));
             }

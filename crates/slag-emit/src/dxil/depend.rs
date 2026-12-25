@@ -277,7 +277,7 @@ impl Emitter<'_> {
     pub fn dependencies(&self) -> Dependencies {
         let stage = self.stage();
         let streams = match stage {
-            Stage::Geometry => STREAMS as u8,
+            Some(Stage::Geometry) => STREAMS as u8,
             _ => 1,
         };
         let inputs = count(&self.inputs.elements, 0);
@@ -285,10 +285,10 @@ impl Emitter<'_> {
             .map(|n| Reach::new(inputs, count(&self.outputs.elements, n)))
             .collect();
         let values = count(&self.patch.elements, 0);
-        let takes_patch = stage == Stage::Domain;
+        let takes_patch = stage == Some(Stage::Domain);
         let mut patch = match stage {
-            Stage::Hull | Stage::Mesh => Some(Reach::new(inputs, values)),
-            Stage::Domain => Some(Reach::new(values, outputs[0].outputs)),
+            Some(Stage::Hull | Stage::Mesh) => Some(Reach::new(inputs, values)),
+            Some(Stage::Domain) => Some(Reach::new(values, outputs[0].outputs)),
             _ => None,
         };
         let before = self.before.as_ref().map(|b| &b.code);

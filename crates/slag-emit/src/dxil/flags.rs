@@ -127,7 +127,7 @@ impl Emitter<'_> {
         let stage = self.stage();
         for e in &self.inputs.elements {
             match e.kind {
-                4 | 5 if stage == Stage::Geometry => flags |= flag::VIEWPORT_ARRAY,
+                4 | 5 if stage == Some(Stage::Geometry) => flags |= flag::VIEWPORT_ARRAY,
                 28 => flags |= flag::BARYCENTRICS,
                 29 => flags |= flag::SHADING_RATE,
                 _ => {}
@@ -135,13 +135,13 @@ impl Emitter<'_> {
         }
         for e in &self.outputs.elements {
             match e.kind {
-                4 | 5 if stage != Stage::Geometry => flags |= flag::VIEWPORT_ARRAY,
+                4 | 5 if stage != Some(Stage::Geometry) => flags |= flag::VIEWPORT_ARRAY,
                 20 => flags |= flag::STENCIL_REF,
                 29 => flags |= flag::SHADING_RATE,
                 _ => {}
             }
         }
-        if self.entry.early_depth {
+        if self.entry.is_some_and(|e| e.early_depth) {
             flags |= flag::EARLY_DEPTH;
         }
         for r in self.bound.records.iter().filter(|r| r.is_used && r.in_heap) {
@@ -187,7 +187,7 @@ impl Emitter<'_> {
     fn is_early(&self) -> bool {
         let is_early = matches!(
             self.stage(),
-            Stage::Vertex | Stage::Hull | Stage::Domain | Stage::Geometry
+            Some(Stage::Vertex | Stage::Hull | Stage::Domain | Stage::Geometry)
         );
         is_early && !self.options.library
     }
@@ -203,6 +203,10 @@ impl Emitter<'_> {
     }
     fn add_types(&self, f: &Function, i: InstId, flags: &mut u64) {
         let inst = &f.insts[i];
+        // DXC does not count these, and the validator wants the same flags.
+        if matches!(inst.op, Op::ExtractElement | Op::InsertElement) {
+            return;
+        }
         // Calls of anything but operations do not exist here.
         let mut wide_int = false;
         let mut double = false;
@@ -244,7 +248,7 @@ impl Emitter<'_> {
             args.get(r)
                 .is_some_and(|o| o.iter().any(|&v| !self.is_constant(v)))
         };
-        if compares(op) && matches!(self.stage(), Stage::Mesh | Stage::Amplification) {
+        if compares(op) && matches!(self.stage(), Some(Stage::Mesh | Stage::Amplification)) {
             *flags |= flag::COMPARES_IN_MESH;
         }
         let clamps = || args.last().is_some_and(|&v| !self.is_absent(v));

@@ -309,9 +309,9 @@ impl Emitter<'_> {
             Type::Array { .. } if stage == Stage::Geometry => {
                 let semantic = semantic(self);
                 let takes = setup.takes.map_or("triangle", Primitive::name);
-                let words = self.varying_hlsl(&Interp::default(), ty);
+                let order = self.order_of(ty);
                 let d = self.declare(ty, name, Stored::default());
-                Some(text!("{takes} {words}{d}{semantic}"))
+                Some(text!("{takes} {order}{d}{semantic}"))
             }
             Type::Array { elem, len, .. } if let Some(patch) = p.patch => {
                 let semantic = semantic(self);
@@ -339,11 +339,11 @@ impl Emitter<'_> {
         self.hidden_inputs(f, Stage::Hull, &mut params);
         let result = self.type_name(func.result);
         let semantic = func.result_io.as_ref().map(|io| self.semantic(io));
-        let words = self.varying_hlsl(&Interp::default(), func.result);
+        let order = self.order_of(func.result);
         let list = Expr::call(&name, &params).text;
         self.statements(f);
         self.end(text!(
-            "{words}{result} {list}{}\n{{",
+            "{order}{result} {list}{}\n{{",
             semantic.unwrap_or_default()
         ));
         name

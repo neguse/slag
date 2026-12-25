@@ -1,6 +1,7 @@
 //! Runs shaders in DXIL, to see whether they do what they should.
 //!
 //! It knows what a program without textures needs: numbers, control flow, buffers, memory of a group, barriers and waves.
+//! It can also call a function of a library, as the code of another compiler does after linking.
 //! Everything else is an error, so that no test passes because something was left out.
 
 // Each test uses a part of it.
@@ -39,11 +40,15 @@ struct Shape {
 #[derive(Clone, Debug)]
 enum V {
     Bits(u64),
-    /// The fields of a structure.
+    /// The fields of a structure, or the numbers of a vector or a matrix.
     Many(Vec<u64>),
     /// A number in the memory with this number.
     Place(usize, i64),
     Handle(u8, u32, u32, Option<Shape>),
+    /// An output of a node, by its number.
+    Node(u32),
+    /// Records of a node, by their number in the exchange.
+    Records(usize),
 }
 
 struct Thread {
@@ -52,6 +57,8 @@ struct Thread {
     before: BlockId,
     at: usize,
     values: Vec<Option<V>>,
+    args: Vec<V>,
+    result: Option<V>,
 }
 
 /// Why a thread does not go on.
@@ -86,6 +93,8 @@ struct Machine<'a> {
     exchange: stages::Exchange,
     /// The memory that an amplification shader sends to its mesh shaders.
     sent: Option<usize>,
+    /// How many numbers a record has whose address the current operation gives.
+    record: usize,
 }
 
 /// What memory holds before the first write.
@@ -119,6 +128,107 @@ fn bits_of(bits: u32, x: f64) -> u64 {
     }
 }
 
+/// What a caller hands to a function of a library.
+pub enum Passed {
+    /// A number, or the numbers of a vector or a matrix.
+    Value(Vec<u64>),
+    /// The address of these numbers, which the function can change.
+    Memory(Vec<u64>),
+}
+
+/// A shader that calls functions of a library. What they keep in variables of the module lasts from one call to the next.
+pub struct Caller<'a>(Machine<'a>);
+
+impl<'a> Caller<'a> {
+    pub fn new(m: &'a Module, buffers: &'a mut Buffers) -> R<Caller<'a>> {
+        let first = m.funcs.ids().find(|&f| !m.funcs[f].blocks.is_empty());
+        let first = first.ok_or("there is no function")?;
+        let mut machine = Machine::with(m, first, None, buffers);
+        machine.read_metadata()?;
+        machine.reserve_variables()?;
+        Ok(Caller(machine))
+    }
+    /// What the functions hand to other shaders and get back.
+    pub fn exchange(&mut self) -> &mut stages::Exchange {
+        &mut self.0.exchange
+    }
+    /// Calls the function with this name. Gives the numbers of its result.
+    pub fn call(&mut self, name: &str, args: &mut [Passed]) -> R<Vec<u64>> {
+        let m = self.0.m;
+        let f = m.funcs.ids().find(|&f| m.funcs[f].name.as_str() == name);
+        let f = f.ok_or(format!("there is no function {name}"))?;
+        self.0.f = &m.funcs[f];
+        let mut thread = Thread {
+            id: [0; 3],
+            block: BlockId(0),
+            before: BlockId(0),
+            at: 0,
+            values: vec![None; self.0.f.insts.len()],
+            args: Vec::new(),
+            result: None,
+        };
+        for a in args.iter() {
+            thread.args.push(match a {
+                Passed::Value(v) if v.len() == 1 => V::Bits(v[0]),
+                Passed::Value(v) => V::Many(v.clone()),
+                Passed::Memory(numbers) => {
+                    self.0.memory.push(numbers.clone());
+                    V::Place(self.0.memory.len() - 1, 0)
+                }
+            });
+        }
+        loop {
+            match self.0.go_on(&mut thread)? {
+                Stop::Done => break,
+                // The caller is alone in its group, so all of it has arrived.
+                Stop::Barrier => {}
+                Stop::Wave(_) => return Err("the function asks other threads".into()),
+            }
+        }
+        for (a, v) in args.iter_mut().zip(&thread.args) {
+            if let (Passed::Memory(numbers), V::Place(memory, _)) = (a, v) {
+                *numbers = self.0.memory[*memory].clone();
+            }
+        }
+        match thread.result {
+            None => Ok(Vec::new()),
+            Some(v) => many(v),
+        }
+    }
+}
+
+/// The types of all numbers in a type, in the order in which they lie in memory.
+pub fn leaves(m: &Module, t: TyId) -> Vec<TyId> {
+    let times = |n: u64, t| {
+        let one = leaves(m, t);
+        (0..n).flat_map(|_| one.clone()).collect()
+    };
+    match m.ty(t) {
+        Ty::Array(n, t) => times(*n, *t),
+        Ty::Vector(n, t) => times(*n as u64, *t),
+        Ty::Struct { fields, .. } => fields.iter().flat_map(|&t| leaves(m, t)).collect(),
+        Ty::Ptr(t, _) => leaves(m, *t),
+        _ => vec![t],
+    }
+}
+
+/// The numbers of a value.
+fn many(v: V) -> R<Vec<u64>> {
+    match v {
+        V::Bits(n) => Ok(vec![n]),
+        V::Many(all) => Ok(all),
+        v => Err(format!("{v:?} has no numbers")),
+    }
+}
+
+/// The function of the last entry point of a module.
+pub fn entry_of(m: &Module) -> R<FnId> {
+    let mut buffers = Buffers::new();
+    let f = Machine::new(m, &mut buffers)?.f;
+    let mut same = m.funcs.ids().filter(|&k| std::ptr::eq(&m.funcs[k], f));
+    same.next().ok_or("there is no entry point".into())
+}
+
 /// Runs the last entry point of a module for groups of threads.
 pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers) -> R<()> {
     let mut machine = Machine::new(m, buffers)?;
@@ -145,7 +255,10 @@ impl<'a> Machine<'a> {
         let Some(&Md::Value(_, Value::Func(f))) = function else {
             return Err("there is no entry point".into());
         };
-        Ok(Machine {
+        Ok(Machine::with(m, f, entry, buffers))
+    }
+    fn with(m: &'a Module, f: FnId, entry: Option<MdId>, buffers: &'a mut Buffers) -> Machine<'a> {
+        Machine {
             m,
             f: &m.funcs[f],
             entry,
@@ -159,7 +272,8 @@ impl<'a> Machine<'a> {
             left: 1 << 26,
             exchange: Default::default(),
             sent: None,
-        })
+            record: 0,
+        }
     }
     fn bits(&self, t: TyId) -> R<u32> {
         Ok(match self.m.ty(t) {
@@ -202,8 +316,15 @@ impl<'a> Machine<'a> {
         const AMPLIFICATION: u64 = 10;
         const STRIDE: u64 = 1;
         const TYPED: u64 = 10;
-        let entry = self.node(self.entry)?;
-        for pair in self.node(entry[4])?.chunks(2) {
+        let properties = match self.entry {
+            Some(_) => self.node(self.entry)?[4],
+            None => None,
+        };
+        let properties = match properties {
+            Some(_) => self.node(properties)?,
+            None => &[],
+        };
+        for pair in properties.chunks(2) {
             let tag = self.int(pair[0])?;
             let mut size = pair[1];
             if [MESH, AMPLIFICATION].contains(&tag) {
@@ -321,16 +442,20 @@ impl<'a> Machine<'a> {
         self.memory.push(vec![POISON; self.numbers_of(ty)]);
         self.memory.len() - 1
     }
-    fn run_group(&mut self) -> R<()> {
+    fn reserve_variables(&mut self) -> R<()> {
         self.memory.clear();
         self.vars.clear();
         for (_, v) in self.m.vars.iter() {
             let at = self.reserve(v.ty);
-            if let Some(Value::Const(c)) = v.init {
-                self.fill(c, at)?;
+            if let Some(init) = v.init {
+                self.memory[at] = self.constant(init)?;
             }
             self.vars.push(at);
         }
+        Ok(())
+    }
+    fn run_group(&mut self) -> R<()> {
+        self.reserve_variables()?;
         let [x, y, z] = self.size;
         let mut threads: Vec<Thread> = (0..x * y * z)
             .map(|n| Thread {
@@ -339,6 +464,8 @@ impl<'a> Machine<'a> {
                 before: BlockId(0),
                 at: 0,
                 values: vec![None; self.f.insts.len()],
+                args: Vec::new(),
+                result: None,
             })
             .collect();
         let mut stops = Vec::new();
@@ -373,27 +500,35 @@ impl<'a> Machine<'a> {
             }
         }
     }
-    fn fill(&mut self, c: ConstId, at: usize) -> R<()> {
-        match self.m.constant(c) {
-            Const::Null(_) => self.memory[at].fill(0),
-            Const::Undef(_) => {}
-            Const::Aggregate(_, items) => {
-                for (k, &v) in items.iter().enumerate() {
-                    self.memory[at][k] = self.constant(v)?;
-                }
-            }
-            _ => self.memory[at][0] = self.constant(Value::Const(c))?,
-        }
-        Ok(())
-    }
-    fn constant(&self, v: Value) -> R<u64> {
+    /// The numbers of a constant, in the order in which they lie in memory.
+    fn constant(&self, v: Value) -> R<Vec<u64>> {
         let Value::Const(c) = v else {
             return Err("a constant is wanted".into());
         };
         Ok(match *self.m.constant(c) {
-            Const::Int(_, n) | Const::Float(_, n) => n,
-            Const::Null(_) => 0,
-            Const::Undef(t) => wrap(self.bits(t).unwrap_or(64), POISON),
+            Const::Int(_, n) | Const::Float(_, n) => vec![n],
+            Const::Null(t) => vec![0; self.numbers_of(t)],
+            Const::Undef(t) => {
+                let one = match self.m.ty(t) {
+                    Ty::Vector(_, one) => *one,
+                    _ => t,
+                };
+                vec![wrap(self.bits(one).unwrap_or(64), POISON); self.numbers_of(t)]
+            }
+            Const::Aggregate(_, ref items) => {
+                let mut all = Vec::new();
+                for &v in items {
+                    all.extend(self.constant(v)?);
+                }
+                all
+            }
+            Const::Cast(_, Cast::Bitcast, v) => self.constant(v)?,
+            Const::Cast(t, op, v) => {
+                let [n] = self.constant(v)?[..] else {
+                    return Err("one number is converted at a time".into());
+                };
+                vec![convert(op, self.size_of(v)?, self.bits(t)?, n)?]
+            }
             ref c => return Err(format!("the constant {c:?} is no number")),
         })
     }
@@ -437,16 +572,34 @@ impl<'a> Machine<'a> {
             Value::Var(v) => V::Place(self.vars[v.index()], 0),
             Value::Const(c) => match self.m.constant(c) {
                 Const::Gep { source, args, .. } => self.address(t, *source, args)?,
-                Const::Aggregate(_, items) => {
-                    V::Many(items.iter().map(|&v| self.constant(v)).collect::<R<_>>()?)
+                Const::Cast(to, _, v) if matches!(self.m.ty(*to), Ty::Ptr(..)) => {
+                    self.value(t, *v)?
                 }
-                Const::Null(t) if let Ty::Struct { fields, .. } = self.m.ty(*t) => {
-                    V::Many(vec![0; fields.len()])
+                _ => {
+                    let all = self.constant(v)?;
+                    let ty = self.m.type_in(self.f, v).map(|t| self.m.ty(t));
+                    match ty {
+                        Some(Ty::Vector(..) | Ty::Struct { .. } | Ty::Array(..)) => V::Many(all),
+                        _ => V::Bits(all[0]),
+                    }
                 }
-                _ => V::Bits(self.constant(v)?),
             },
+            Value::Arg(n) => {
+                let v = t.args.get(n as usize).cloned();
+                v.ok_or("an argument is missing")?
+            }
             _ => return Err(format!("the operand {v:?}")),
         })
+    }
+    /// How many numbers a vector or a matrix has. A structure that stands for a resource has none.
+    fn width(&self, t: TyId) -> Option<usize> {
+        match self.m.ty(t) {
+            Ty::Vector(n, _) => Some(*n as usize),
+            Ty::Struct { name, .. } if name.starts_with("class.matrix.") => {
+                Some(self.numbers_of(t))
+            }
+            _ => None,
+        }
     }
     fn num(&self, t: &Thread, v: Value) -> R<u64> {
         match self.value(t, v)? {
@@ -492,13 +645,19 @@ impl<'a> Machine<'a> {
         Ok(V::Place(memory, at))
     }
     fn cell(&mut self, t: &Thread, v: Value) -> R<&mut u64> {
+        Ok(&mut self.cells(t, v, 1)?[0])
+    }
+    fn cells(&mut self, t: &Thread, v: Value, count: usize) -> R<&mut [u64]> {
         let V::Place(memory, at) = self.value(t, v)? else {
             return Err("an address is wanted".into());
         };
         let numbers = &mut self.memory[memory];
         let n = numbers.len();
-        let cell = usize::try_from(at).ok().and_then(|at| numbers.get_mut(at));
-        cell.ok_or(format!("{at} is outside of a variable with {n} numbers"))
+        let at = usize::try_from(at).ok();
+        let cells = at.and_then(|at| numbers.get_mut(at..at + count));
+        cells.ok_or(format!(
+            "{count} numbers at {at:?} are outside of a variable with {n} numbers"
+        ))
     }
     fn step(&mut self, t: &mut Thread, i: InstId) -> R<Option<Next>> {
         let inst = &self.f.insts[i];
@@ -524,17 +683,43 @@ impl<'a> Machine<'a> {
                 }
                 return jump(args[1]);
             }
-            Op::Ret => return Ok(Some(Next::Stop(Stop::Done))),
+            Op::Ret => {
+                if let Some(&v) = args.first() {
+                    t.result = Some(self.value(t, v)?);
+                }
+                return Ok(Some(Next::Stop(Stop::Done)));
+            }
             Op::Alloca => V::Place(self.reserve(inst.inner.ok_or("no type")?), 0),
             Op::Gep => self.address(t, inst.inner.ok_or("no type")?, args)?,
+            Op::Load if let Some(n) = self.width(inst.ty) => {
+                V::Many(self.cells(t, args[0], n)?.to_vec())
+            }
             Op::Load if matches!(self.m.ty(inst.ty), Ty::Struct { .. }) => {
                 self.resource(t, args[0], inst.ty)?
             }
             Op::Load => V::Bits(wrap(self.bits(inst.ty)?, *self.cell(t, args[0])?)),
             Op::Store => {
-                let n = self.num(t, args[1])?;
-                *self.cell(t, args[0])? = n;
+                let all = many(self.value(t, args[1])?)?;
+                self.cells(t, args[0], all.len())?.copy_from_slice(&all);
                 return Ok(None);
+            }
+            Op::ExtractElement => {
+                let all = many(self.value(t, args[0])?)?;
+                let k = self.num(t, args[1])? as usize;
+                V::Bits(*all.get(k).ok_or("a vector is shorter")?)
+            }
+            Op::InsertElement => {
+                let mut all = many(self.value(t, args[0])?)?;
+                let (n, k) = (self.num(t, args[1])?, self.num(t, args[2])? as usize);
+                *all.get_mut(k).ok_or("a vector is shorter")? = n;
+                V::Many(all)
+            }
+            Op::ShuffleVector => {
+                let mut all = many(self.value(t, args[0])?)?;
+                all.extend(many(self.value(t, args[1])?)?);
+                let mask = many(self.value(t, args[2])?)?;
+                let one = |k: u64| all.get(k as usize).copied();
+                V::Many(mask.into_iter().map(|k| one(k).unwrap_or(POISON)).collect())
             }
             Op::Rmw(op) => {
                 let bits = self.bits(inst.ty)?;
@@ -570,6 +755,13 @@ impl<'a> Machine<'a> {
                 })
             }
             Op::Cast(_) if matches!(self.m.ty(inst.ty), Ty::Ptr(..)) => self.value(t, args[0])?,
+            // Between a number and a vector that has only this one.
+            Op::Cast(Cast::Bitcast) if self.width(inst.ty) == Some(1) => {
+                V::Many(many(self.value(t, args[0])?)?)
+            }
+            Op::Cast(Cast::Bitcast) if let V::Many(all) = self.value(t, args[0])? => {
+                V::Bits(all[0])
+            }
             Op::Cast(op) => {
                 let (from, n) = (self.size_of(args[0])?, self.num(t, args[0])?);
                 V::Bits(convert(op, from, self.bits(inst.ty)?, n)?)
@@ -579,7 +771,8 @@ impl<'a> Machine<'a> {
                 V::Bits(compare(p, self.size_of(args[0])?, a, b) as u64)
             }
             // Other compilers note where a variable begins and ends.
-            Op::Call(f) if self.m.funcs[f].name.starts_with("llvm.") => return Ok(None),
+            Op::Call(f) if self.m.funcs[f].name.starts_with("llvm.lifetime.") => return Ok(None),
+            Op::Call(f) if self.m.funcs[f].name.starts_with("llvm.dbg.") => return Ok(None),
             Op::Call(_) => match self.call(t, i)? {
                 Done::Value(v) => v,
                 Done::Nothing => return Ok(None),
@@ -628,6 +821,9 @@ impl<'a> Machine<'a> {
         let a = &args[1..];
         if let Some(v) = self.mathematics(t, op, a)? {
             return Ok(Done::Value(V::Bits(v)));
+        }
+        if let Ty::Ptr(record, _) = self.m.ty(inst.ty) {
+            self.record = self.numbers_of(*record);
         }
         if let Some(done) = self.exchange(t, op, a)? {
             return Ok(done);

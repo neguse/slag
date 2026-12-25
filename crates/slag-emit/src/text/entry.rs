@@ -115,6 +115,14 @@ fn output(s: System) -> Option<Builtin> {
 /// The most clip distances, and also cull distances, that every compiler of GLSL accepts.
 const MAX_DISTANCES: u32 = 8;
 
+/// The word of HLSL for the order in which the numbers of a matrix lie.
+pub fn order_hlsl(major: Major) -> &'static str {
+    match major {
+        Major::Row => "row_major ",
+        Major::Column => "column_major ",
+    }
+}
+
 impl Emitter<'_> {
     // Functions.
 
@@ -157,28 +165,23 @@ impl Emitter<'_> {
         let params = func.body.params().iter().map(|v| func.body.values[v]);
         params.chain([func.result]).all(is_plain)
     }
-    /// The name by which others call a function: the one in the source, if the language allows it and nothing else has it.
-    fn exported_name(&mut self, f: FuncId) -> Text {
-        let own = self.names.get(self.m.funcs[f].name);
-        if self.hidden.get(&f).is_some_and(|h| !h.is_empty()) {
-            self.unsupported(format_args!(
-                "the exported function '{own}' in the code of a library in {}, because it uses what only an entry point gets",
-                self.lang.name()
-            ));
-        }
-        match !names::is_reserved(self.lang, own) && self.namer.take(own) {
-            true => own.into(),
-            false => self.namer.fresh(own),
-        }
-    }
     /// Writes a function that is not an entry point.
     pub fn function(&mut self, f: FuncId) {
         let m = self.m;
         let func = &m.funcs[f];
         self.begin(f);
-        let name = match func.inline {
-            Inline::Exported(_) => self.exported_name(f),
-            _ => self.namer.fresh(self.names.get(func.name)),
+        let is_exported = func.inline.is_exported();
+        let own = self.names.get(func.name);
+        if is_exported && self.hidden.get(&f).is_some_and(|h| !h.is_empty()) {
+            let lang = self.lang.name();
+            let what = text!("the exported function '{own}' in the code of a library in {lang}");
+            let d = Diag::unsupported(self.span, what);
+            self.diags
+                .push(d.here("it uses what only an entry point gets"));
+        }
+        let name = match self.exported.functions.get(&f) {
+            Some(name) => name.clone(),
+            None => self.namer.fresh(own),
         };
         self.functions.insert(f, name.clone());
         let mut params: List<Text> = List::new();
@@ -192,7 +195,12 @@ impl Emitter<'_> {
             let ty = func.body.values[v];
             let writes = self.lent.get(&(f, k as u32)).copied().unwrap_or(true);
             let (text, e) = self.parameter(p.mode, ty, &name, writes);
-            params.push(text);
+            let order = match m.ty(ty) {
+                // A matrix that is passed by value has no address, so nobody sees how it lies.
+                Type::Ptr { to, .. } if is_exported && self.lang == Lang::Hlsl => self.order_of(to),
+                _ => "",
+            };
+            params.push(text!("{order}{text}"));
             self.frame.values.insert(v, e);
         }
         for h in self.hidden.get(&f).cloned().unwrap_or_default() {
@@ -300,6 +308,22 @@ impl Emitter<'_> {
                 let word = if mode == Mode::Out { "out" } else { "inout" };
                 let d = self.declare(to, name, Stored::default());
                 (text!("{word} {d}"), place)
+            }
+        }
+    }
+
+    /// The word for the order in which the numbers of a matrix lie, before the type of what others see.
+    ///
+    /// It decides which of them share a register or where they are in memory, and without a word an option of the compiler does.
+    pub fn order_of(&self, mut t: TypeId) -> &'static str {
+        loop {
+            match self.m.ty(t) {
+                Type::Matrix { major, .. } => return order_hlsl(major),
+                // The type itself says it for an array with a distance between its elements.
+                Type::Array {
+                    elem, stride: 0, ..
+                } => t = elem,
+                _ => return "",
             }
         }
     }
@@ -431,10 +455,7 @@ impl Emitter<'_> {
                 let result = if result.is_empty() {
                     "void".into()
                 } else {
-                    text!(
-                        "{}{result}",
-                        self.varying_hlsl(&Interp::default(), func.result)
-                    )
+                    text!("{}{result}", self.order_of(func.result))
                 };
                 t.push_str(&text!(
                     "{result} {}{semantic}",
@@ -981,10 +1002,7 @@ impl Emitter<'_> {
         match self.lang {
             Lang::Hlsl if self.returned.get(&s) == Some(&Stage::Fragment) => {
                 let io = self.render_target(io);
-                (
-                    self.varying_hlsl(&Interp::default(), ty),
-                    self.semantic(&io),
-                )
+                (self.order_of(ty).into(), self.semantic(&io))
             }
             Lang::Hlsl => (self.varying_hlsl(&io.interp, ty), self.semantic(io)),
             Lang::Metal | Lang::Wgsl => {
@@ -1004,29 +1022,19 @@ impl Emitter<'_> {
         }
     }
     /// The words of HLSL before the type of a value that goes from one stage to the next.
-    ///
-    /// The orientation of a matrix decides which of its numbers share a register, and without a word an option of the compiler does.
-    pub fn varying_hlsl(&self, i: &Interp, mut ty: TypeId) -> Text {
-        while let Type::Array { elem, .. } = self.m.ty(ty) {
-            ty = elem;
-        }
-        let major = match self.m.ty(ty) {
-            Type::Matrix { major, .. } => Some(major),
-            _ => None,
-        };
+    fn varying_hlsl(&self, i: &Interp, ty: TypeId) -> Text {
         let mut t = Text::new();
         for (wanted, word) in [
             (i.flat || i.per_vertex, "nointerpolation "),
             (i.centroid, "centroid "),
             (i.no_perspective, "noperspective "),
             (i.sample, "sample "),
-            (major == Some(Major::Row), "row_major "),
-            (major == Some(Major::Column), "column_major "),
         ] {
             if wanted {
                 t.push_str(word);
             }
         }
+        t.push_str(self.order_of(ty));
         t
     }
     /// An output of a fragment shader. One with a semantic of its own goes to the render target of its location, because nothing else receives it.

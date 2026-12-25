@@ -80,12 +80,19 @@ fn scrub(hint: &str) -> Text {
     out
 }
 
+/// Whether a name can stand in the output as it is.
+pub fn is_usable(lang: Lang, name: &str) -> bool {
+    let starts = name.bytes().next().is_some_and(|b| !b.is_ascii_digit());
+    // Only the generated names of built-in things start like this.
+    starts && !name.starts_with("gl_") && !is_reserved(lang, name)
+}
+
 /// Whether an entry point cannot keep this name.
 pub fn is_reserved(lang: Lang, name: &str) -> bool {
     let words = match lang {
         Lang::Metal => METAL,
         Lang::Wgsl => WGSL,
-        Lang::Hlsl => HLSL,
+        Lang::Hlsl | Lang::Dxil => HLSL,
         _ => GLSL,
     };
     words.split_ascii_whitespace().any(|w| w == name)

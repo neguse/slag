@@ -207,6 +207,16 @@ fn exports() {
 }
 
 #[test]
+fn exported_types() {
+    check("exported_types", &[]);
+}
+
+#[test]
+fn exported_state() {
+    check("exported_state", &[]);
+}
+
+#[test]
 fn first_values() {
     check("first_values", &[("fill", Stage::Compute)]);
 }
@@ -1437,6 +1447,36 @@ fn matrices_in_both_orders() {
 #[test]
 fn inputs_of_one_type() {
     check("inputs_of_one_type", &[("mixes", Stage::Vertex)]);
+}
+
+/// What `tests/dxc.rs` also runs, where there is a compiler for the HLSL.
+#[test]
+fn matrices_that_others_see() {
+    let stages = [
+        ("vertices", Stage::Vertex),
+        ("copies", Stage::Geometry),
+        ("colors", Stage::Fragment),
+        ("points", Stage::Hull),
+        ("surface", Stage::Domain),
+    ];
+    check("borders_of_stages", &stages);
+    let meshes = [
+        ("sendsOwn", Stage::Amplification),
+        ("sendsShared", Stage::Amplification),
+        ("draws", Stage::Mesh),
+    ];
+    check("borders_of_meshes", &meshes);
+    let rays = [
+        ("start", Stage::RayGeneration),
+        ("hits", Stage::ClosestHit),
+        ("mayEnd", Stage::AnyHit),
+        ("misses", Stage::Miss),
+        ("answers", Stage::Callable),
+        ("cuts", Stage::Intersection),
+    ];
+    check("borders_of_rays", &rays);
+    check("borders_of_nodes", &[("takes", Stage::Node)]);
+    check("borders_of_functions", &[]);
 }
 
 #[test]

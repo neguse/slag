@@ -1,4 +1,4 @@
-//! What the stages around tessellation, geometry and mesh shaders give each other, by the semantics of their values.
+//! What shaders give each other: stages by the semantics of their values, and rays and nodes in memory.
 
 use super::*;
 
@@ -30,6 +30,56 @@ pub struct Exchange {
     /// The vertices and primitives of a mesh, and the vertices of each primitive.
     pub parts: [BTreeMap<u32, Values>; 2],
     pub indices: BTreeMap<u32, [u32; 3]>,
+    /// The numbers that go to the other shaders of a ray, or into the records of other nodes.
+    pub handed: Vec<Vec<u64>>,
+    /// The numbers that come back with a ray or from a shader that is called. Without them nothing changes.
+    pub answer: Vec<u64>,
+    /// The operation that ended the shader of a hit.
+    pub end: Option<u32>,
+    pub records: Vec<Records>,
+}
+
+/// Records that come into a node or go out of it.
+#[derive(Clone, Debug)]
+pub struct Records {
+    count: usize,
+    /// It is there from the first use of the records on, because only that says how large they are.
+    memory: Option<usize>,
+}
+
+/// A value that a stage gets or gives.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Element {
+    /// The semantic with its number.
+    pub name: String,
+    pub components: u32,
+    pub is_float: bool,
+}
+
+/// What comes into the entry point of a module (0), goes out of it (1), or is there once for a patch or for each primitive (2).
+pub fn elements(m: &Module, side: usize) -> R<Vec<Element>> {
+    const FLOATS: [u64; 3] = [8, 9, 10];
+    let mut buffers = Buffers::new();
+    let machine = Machine::new(m, &mut buffers)?;
+    let signature = machine.node(machine.entry)?[2];
+    let Some(list) = signature.and_then(|s| machine.node(Some(s)).ok()?[side]) else {
+        return Ok(Vec::new());
+    };
+    let mut all = Vec::new();
+    for &e in machine.node(Some(list))? {
+        let e = machine.node(e)?;
+        let Some(Md::Text(name)) = e[1].map(|n| &m.metadata[n]) else {
+            return Err("an element has no name".into());
+        };
+        for &index in machine.node(e[4])? {
+            all.push(Element {
+                name: format!("{name}{}", machine.int(index)?),
+                components: machine.int(e[7])? as u32,
+                is_float: FLOATS.contains(&machine.int(e[2])?),
+            });
+        }
+    }
+    Ok(all)
 }
 
 /// Runs a function of a stage with primitives once: the one for the patch of a hull shader, or else the entry point.
@@ -84,10 +134,15 @@ impl Machine<'_> {
         };
         let x = &self.exchange;
         match op {
-            4 => read(
-                x.inputs.get(self.num(t, a[3])? as usize),
-                self.spot(t, 0, a)?,
-            ),
+            4 => {
+                // A stage without primitives does not say which vertex it means.
+                let which = if self.is_undef(a[3]) {
+                    0
+                } else {
+                    self.num(t, a[3])?
+                };
+                read(x.inputs.get(which as usize), self.spot(t, 0, a)?)
+            }
             5 => {
                 let v = self.num(t, a[3])?;
                 let spot = self.spot(t, 1, a)?;
@@ -157,7 +212,91 @@ impl Machine<'_> {
                 Ok(Some(Done::Nothing))
             }
             108 => Ok(Some(Done::Value(V::Bits(x.primitive as u64)))),
-            _ => Ok(None),
+            155 | 156 => {
+                self.exchange.end = Some(op);
+                Ok(Some(Done::Stop(Stop::Done)))
+            }
+            157..=159 => {
+                let sent = *a.last().ok_or("nothing is handed on")?;
+                let count = self.pointee(sent)?;
+                let answer = x.answer.clone();
+                let cells = self.cells(t, sent, count)?;
+                let before = cells.to_vec();
+                // A hit takes its attributes and gives nothing back.
+                if op != 158 {
+                    cells.iter_mut().zip(answer).for_each(|(to, n)| *to = n);
+                }
+                self.exchange.handed.push(before);
+                Ok(Some(match op {
+                    158 => Done::Value(V::Bits(1)),
+                    _ => Done::Nothing,
+                }))
+            }
+            _ => self.node_records(t, op, a),
         }
+    }
+    /// How many numbers there are behind an address.
+    fn pointee(&self, ptr: Value) -> R<usize> {
+        match self.m.type_in(self.f, ptr).map(|t| self.m.ty(t)) {
+            Some(&Ty::Ptr(t, _)) => Ok(self.numbers_of(t)),
+            _ => Err("an address is wanted".into()),
+        }
+    }
+    /// Does an operation of a node.
+    fn node_records(&mut self, t: &Thread, op: u32, a: &[Value]) -> R<Option<Done>> {
+        let new = |x: &mut Exchange, count| {
+            x.records.push(Records {
+                count,
+                memory: None,
+            });
+            V::Records(x.records.len() - 1)
+        };
+        Ok(Some(Done::Value(match op {
+            238 => {
+                let count = self.num(t, a[1])? as usize;
+                new(&mut self.exchange, count)
+            }
+            // The first records are those that come in.
+            250 => match self.exchange.records.is_empty() {
+                true => new(&mut self.exchange, 1),
+                false => V::Records(0),
+            },
+            247 => V::Node(self.num(t, a[0])? as u32),
+            249 | 251 => self.value(t, a[0])?,
+            239 => {
+                let V::Records(k) = self.value(t, a[0])? else {
+                    return Err("records are wanted".into());
+                };
+                let Records { count, memory } = self.exchange.records[k];
+                let index = self.num(t, a[1])? as usize;
+                if index >= count {
+                    return Err(format!("there is no record {index}"));
+                }
+                let size = self.record;
+                let memory = memory.unwrap_or_else(|| {
+                    let given = self.exchange.payload.clone();
+                    let is_input = k == 0 && !given.is_empty();
+                    let all = if is_input {
+                        given
+                    } else {
+                        vec![POISON; count * size]
+                    };
+                    self.memory.push(all);
+                    self.memory.len() - 1
+                });
+                self.exchange.records[k].memory = Some(memory);
+                V::Place(memory, (index * size) as i64)
+            }
+            241 => {
+                let V::Records(k) = self.value(t, a[0])? else {
+                    return Err("records are wanted".into());
+                };
+                let memory = self.exchange.records[k].memory;
+                let all = memory.map(|m| self.memory[m].clone());
+                self.exchange.handed.push(all.unwrap_or_default());
+                return Ok(Some(Done::Nothing));
+            }
+            _ => return Ok(None),
+        })))
     }
 }

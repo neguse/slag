@@ -329,8 +329,7 @@ impl Checker<'_> {
         let mut open = List::new();
         for f in self.m.funcs.ids() {
             if callers[f] == 0 {
-                let is_exported = matches!(self.m.funcs[f].inline, Inline::Exported(_));
-                unused |= !self.is_entry[f] && !is_exported;
+                unused |= !self.is_entry[f] && !self.m.funcs[f].inline.is_exported();
                 open.push(f);
             } else {
                 called |= self.is_entry[f];

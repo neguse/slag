@@ -23,15 +23,21 @@ struct Part_0
     float2x3 turn_0;
 };
 
+struct Part_1
+{
+    bool hit_1;
+    row_major float2x3 turn_1;
+};
+
 struct Said_0
 {
     float seen_0;
     float left_0;
 };
 
-static const float _S9[3L] = { 1.0f, 2.0f, 3.0f };
+static const float _S10[3L] = { 1.0f, 2.0f, 3.0f };
 
-static const Part_0 _S10 = { false, (float2x3)0.0f };
+static const Part_0 _S11 = { false, (float2x3)0.0f };
 
 struct ForceVarIntoStructTemporarily_t_0
 {
@@ -64,7 +70,7 @@ struct DummyHitAttributes_0
     uint _slang_dummy_2;
 };
 
-static const DummyHitAttributes_0 _S15 = { 0U };
+static const DummyHitAttributes_0 _S18 = { 0U };
 
 void trace_0(inout float4 payload_0, uint miss_0)
 {
@@ -93,14 +99,19 @@ void trace_2(uint miss_2)
 
 void trace_3(inout Part_0 payload_2, uint miss_3)
 {
-    RayDesc _S7 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
-    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_3, _S7, payload_2);
+    Part_1 _S7;
+    _S7.hit_1 = payload_2.hit_0;
+    _S7.turn_1 = payload_2.turn_0;
+    RayDesc _S8 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_3, _S8, _S7);
+    payload_2.hit_0 = _S7.hit_1;
+    payload_2.turn_0 = _S7.turn_1;
 }
 
 void trace_4(inout Said_0 payload_3, uint miss_4)
 {
-    RayDesc _S8 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
-    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_4, _S8, payload_3);
+    RayDesc _S9 = { (float3)0.0f, 0.0f, (float3)1.0f, 1.0f };
+    TraceRay(scene_0, 0U, 255U, 0U, 1U, miss_4, _S9, payload_3);
 }
 
 [shader("raygeneration")]
@@ -108,21 +119,21 @@ void every()
 {
     float4 color_0 = (float4)1.0f;
     trace_0(color_0, 0U);
-    float list_0[3L] = _S9;
+    float list_0[3L] = _S10;
     trace_1(list_0, 1U);
     trace_2(2U);
-    Part_0 _S11 = _S10;
-    trace_3(_S11, 3U);
     Part_0 _S12 = _S11;
+    trace_3(_S12, 3U);
+    Part_0 _S13 = _S12;
     Said_0 said_0 = (Said_0)0;
     trace_4(said_0, 4U);
-    ForceVarIntoStructTemporarily_t_0 _S13;
-    _S13.data_2 = color_0.y;
-    CallShader(0U, _S13);
-    color_0.y = _S13.data_2;
-    DummyCallablePayload_0 _S14;
-    CallShader(1U, _S14);
-    results_0[int(0)] = color_0 * list_0[2L] + _S12.turn_0[1L].xyzz * said_0.seen_0;
+    ForceVarIntoStructTemporarily_t_0 _S14;
+    _S14.data_2 = color_0.y;
+    CallShader(0U, _S14);
+    color_0.y = _S14.data_2;
+    DummyCallablePayload_0 _S15;
+    CallShader(1U, _S15);
+    results_0[int(0)] = color_0 * list_0[2L] + _S13.turn_0[1L].xyzz * said_0.seen_0;
 }
 
 [shader("miss")]
@@ -150,10 +161,13 @@ void without(inout DummyRayPayload_0 payload_4)
 }
 
 [shader("closesthit")]
-void part(inout Part_0 p_0, HitAttributes_t_0 attributes_0)
+void part(inout Part_1 p_0, HitAttributes_t_0 attributes_0)
 {
-    p_0.hit_0 = !p_0.hit_0;
-    p_0.turn_0[1L] = WorldRayOrigin();
+    p_0.hit_1 = !p_0.hit_1;
+    float3 _S16 = WorldRayOrigin();
+    float2x3 _S17 = p_0.turn_1;
+    _S17[1L] = _S16;
+    p_0.turn_1 = _S17;
 }
 
 [shader("closesthit")]
@@ -178,6 +192,6 @@ void change(inout ForceVarIntoStructTemporarily_t_0 x_0)
 [shader("intersection")]
 void empty()
 {
-    ReportHit(1.0f, 0U, _S15);
-    ReportHit(2.0f, 0U, _S15);
+    ReportHit(1.0f, 0U, _S18);
+    ReportHit(2.0f, 0U, _S18);
 }

@@ -266,11 +266,17 @@ pub enum Attribute {
 /// The numbers of the attributes that DXIL uses.
 pub mod attribute {
     pub const ARG_MEM_ONLY: u32 = 45;
+    pub const DEREFERENCEABLE: u32 = 41;
+    pub const NO_ALIAS: u32 = 9;
+    pub const NO_CAPTURE: u32 = 11;
     pub const NO_DUPLICATE: u32 = 12;
     pub const NO_RETURN: u32 = 17;
     pub const NO_UNWIND: u32 = 18;
     pub const READ_NONE: u32 = 20;
     pub const READ_ONLY: u32 = 21;
+    pub const S_EXT: u32 = 24;
+    pub const STRUCT_RET: u32 = 29;
+    pub const Z_EXT: u32 = 34;
 }
 
 /// The attributes of a function (index `0xffff_ffff`), its result (0) and its parameters (from 1).

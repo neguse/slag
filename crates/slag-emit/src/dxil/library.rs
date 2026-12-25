@@ -1,9 +1,9 @@
-//! Libraries: one program with several entry points, which the host picks by their names.
+//! Libraries: one program with several functions, which the host or a linker picks by their names.
 //!
 //! A library has no registers in its handles: each resource is a variable of the module, and code loads it from there.
 
 use super::algebra::Matrices;
-use super::emit::Emitter;
+use super::emit::{Emitter, bit_of};
 use super::flags::{compares, feature_bits, flag};
 use super::ir::{
     self as ll, Attribute, FnId, Function, InstId as LlInst, MdId, SHARED, Value, Var, attribute,
@@ -11,9 +11,10 @@ use super::ir::{
 use super::memory::Object;
 use super::module::Finished;
 use super::nodes::{Described, barrier_needs};
-use super::table::{OPS, op};
+use super::table::{OPS, op, stage};
 use super::{parts, runtime, tidy};
 use slag_base::*;
+use slag_ir::nodes::memory;
 use slag_ir::*;
 
 /// The flags of the module that say nothing about one function.
@@ -28,6 +29,9 @@ const WORD: u8 = 3;
 const COMPARES: u64 = 1 << 40;
 const IN_GROUP: u64 = 1 << 41;
 
+/// The barrier that no other thread of the group has to take part in.
+const BETWEEN_GROUPS: u32 = 2;
+
 /// What the variables of the module that functions share are, by what the program calls them.
 pub type Shared = (List<Object>, Map<GlobalId, u32>, Map<List<Value>, u32>);
 
@@ -40,7 +44,8 @@ pub struct Made {
     used: Set<u32>,
     flags: u64,
     signatures: Option<MdId>,
-    properties: MdId,
+    /// What the host has to know about an entry point.
+    properties: Option<MdId>,
     /// The description for tools.
     told: Option<MdId>,
     pub about: About,
@@ -49,9 +54,14 @@ pub struct Made {
 
 /// What the runtime wants to know about a function before it has the state of a pipeline.
 pub struct About {
+    /// What the source calls it.
     pub name: Text,
+    /// The name by which others find it.
+    pub linked: Text,
     pub span: Span,
     pub kind: u32,
+    /// The kinds of shaders in which it can run, as the bits of their numbers.
+    pub kinds: u32,
     /// The features of the hardware.
     pub features: u64,
     /// The lowest shader model that has everything the function uses, as 6.x.
@@ -91,20 +101,27 @@ impl Emitter<'_> {
         self.place_signatures()?;
         let flags = self.function_needs(&self.build.f);
         let signatures = self.signatures();
-        const KIND: u32 = 8;
-        let kind = parts::shader_kind(self.stage());
-        // Only this flag is one of the function's own properties.
-        let mut properties = self.flag_property(flags & flag::EARLY_DEPTH);
-        properties.extend([KIND, kind].map(|n| Some(self.out.md_int(32, n))));
+        let kind = self.shader_kind();
         let node = self.describe_node();
-        if let Some(node) = &node {
-            self.node_properties(node, &mut properties);
-        }
-        self.add_properties(None, &mut properties);
+        let properties = self.entry.map(|_| {
+            const KIND: u32 = 8;
+            // Only this flag is one of the function's own properties.
+            let mut all = self.flag_property(flags & flag::EARLY_DEPTH);
+            all.extend([KIND, kind].map(|n| Some(self.out.md_int(32, n))));
+            if let Some(node) = &node {
+                self.node_properties(node, &mut all);
+            }
+            self.add_properties(None, &mut all);
+            self.out.md_node(all)
+        });
         let lines = self.options.lines;
         let empty = self.empty_function();
         let code = core::mem::replace(&mut self.build.f, empty);
         let (minor, more) = self.least_model(&code, flags);
+        let kinds = match self.entry {
+            Some(_) => 1 << kind,
+            None => self.callers(&code),
+        };
         let node = node.map(|mut node| {
             let used = tidy::used_variables(&code, &self.out);
             node.shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));
@@ -119,15 +136,17 @@ impl Emitter<'_> {
             handles: core::mem::take(&mut self.bound.made),
             flags: flags & !flag::EARLY_DEPTH,
             signatures,
-            properties: self.out.md_node(properties),
+            properties,
             told: lines.is_some().then(|| self.program()),
             about: About {
-                name: self.names.get(self.entry.name).into(),
+                name: self.name.into(),
+                linked: code.name.clone(),
                 span: self.func.span,
                 kind,
+                kinds,
                 features: feature_bits(flags & !OF_MODULE) | more,
                 minor,
-                lanes: self.entry.setup.lanes as u8,
+                lanes: self.setup().lanes as u8,
                 passed: self.rays.received,
                 node,
             },
@@ -163,12 +182,10 @@ impl Emitter<'_> {
             ),
             (7, flag::ADVANCED_TEXTURES | flag::WRITABLE_MULTISAMPLED),
         ];
-        /// The barrier that no other thread of the group has to take part in.
-        const BETWEEN_GROUPS: u64 = 2;
         let mut more = 0;
-        let mut minor = match self.entry.setup.lanes {
-            0 if self.stage().is_of_rays() => 3,
-            _ if self.stage() == Stage::Node => 8,
+        let mut minor = match self.setup().lanes {
+            0 if self.stage().is_some_and(Stage::is_of_rays) => 3,
+            _ if self.stage() == Some(Stage::Node) => 8,
             0 => 0,
             _ => 6,
         };
@@ -187,7 +204,7 @@ impl Emitter<'_> {
                 }
                 match op {
                     op if compares(op) => more |= COMPARES,
-                    op::BARRIER if self.out.as_int(args[0]) != Some(BETWEEN_GROUPS) => {
+                    op::BARRIER if self.out.as_int(args[0]) != Some(BETWEEN_GROUPS as u64) => {
                         more |= IN_GROUP;
                     }
                     op::BARRIER_BY_MEMORY_TYPE => {
@@ -209,10 +226,47 @@ impl Emitter<'_> {
         if tidy::used_variables(f, &self.out).iter().any(is_shared) {
             more |= IN_GROUP;
         }
-        if more & COMPARES != 0 && self.stage() == Stage::Compute {
+        if more & COMPARES != 0 && self.stage() == Some(Stage::Compute) {
             minor = minor.max(6);
         }
         (minor, more)
+    }
+    /// The kinds of shaders that can call an exported function, as the bits of their numbers. The validator finds out the same.
+    fn callers(&self, f: &Function) -> u32 {
+        const OF_NODES: u16 = stage::LIBRARY | stage::NODE;
+        const OF_GROUPS: u16 = OF_NODES | stage::COMPUTE | stage::MESH | stage::AMPLIFICATION;
+        let mut all = u16::MAX;
+        for &i in f.blocks.iter().flat_map(|b| b.1) {
+            let Some((op, args)) = self.operation(f, i) else {
+                continue;
+            };
+            // Nothing stands for every stage.
+            all &= match OPS[op as usize].stages {
+                0 => u16::MAX,
+                stages => stages,
+            };
+            let number = |k: usize| self.out.as_int(args[k]).unwrap_or(0) as u32;
+            let (is_of_nodes, has_group) = match op {
+                op::BARRIER => (false, number(0) != BETWEEN_GROUPS),
+                op::BARRIER_BY_MEMORY_TYPE => {
+                    let own = memory::INPUT | memory::OUTPUT;
+                    let is_of_nodes = number(0) != memory::ALL && number(0) & own != 0;
+                    (is_of_nodes, barrier_needs([number(0), number(1)]).1)
+                }
+                _ => continue,
+            };
+            all &= match has_group {
+                _ if is_of_nodes => OF_NODES,
+                true => OF_GROUPS,
+                false => u16::MAX,
+            };
+        }
+        let kinds = Stage::ALL
+            .iter()
+            .map(|&s| (bit_of(s), parts::shader_kind(s)));
+        let kinds = kinds.chain([(stage::LIBRARY, parts::LIBRARY)]);
+        let kinds = kinds.filter(|(bit, _)| all & bit != 0);
+        kinds.fold(0, |all, (_, kind)| all | 1 << kind)
     }
 
     // Resources.
@@ -324,8 +378,8 @@ impl Emitter<'_> {
 /// Puts the functions of a library together.
 pub fn finish(mut e: Emitter, mut all: List<Made>) -> Option<Finished> {
     for (k, made) in all.iter().enumerate() {
-        let name = &made.about.name;
-        if all[..k].iter().any(|o| o.about.name == *name) {
+        let name = &made.about.linked;
+        if all[..k].iter().any(|o| o.about.linked == *name) {
             e.loc = made.about.span.start;
             e.exceeds(
                 text!("two entry points of a library have the name `{name}`"),
@@ -372,16 +426,20 @@ pub fn finish(mut e: Emitter, mut all: List<Made>) -> Option<Finished> {
     for (made, f) in all.iter().zip(code) {
         let ptr = f.ptr;
         let f = e.out.funcs.push(f);
+        told.extend(made.told.map(|t| (t, f)));
+        // What other code calls is no entry point.
+        if made.properties.is_none() {
+            continue;
+        }
         let items = list![
             Some(e.out.md_value(ptr, Value::Func(f))),
             Some(e.out.md_text(&made.about.name)),
             made.signatures,
             None,
-            Some(made.properties),
+            made.properties,
         ];
         let node = e.out.md_node(items);
         e.out.add_named("dx.entryPoints", node);
-        told.extend(made.told.map(|t| (t, f)));
     }
     if !told.is_empty() {
         e.finish_debug(&told);

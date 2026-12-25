@@ -1,12 +1,13 @@
 //! The passes in their order.
 
 use crate::{
-    asm, atomics, attributes, calls, clean, coherence, compact, constants, counters, descriptors,
-    elements, entry, exchange, interlock, late, literals, matrices, memory, narrow, neighbours,
-    nodes, objects, once, ops, orders, pairs, pieces, pointers, precise, printed, rays, resources,
-    sampling, screen, shown, split, statics, strings, structure, subpass, tidy, unroll, values,
+    asm, atomics, attributes, borders, calls, clean, coherence, compact, constants, counters,
+    descriptors, elements, entry, exchange, interlock, late, literals, lone, matrices, memory,
+    narrow, neighbours, nodes, objects, once, ops, orders, pairs, pieces, pointers, precise,
+    printed, rays, resources, sampling, screen, shown, split, statics, strings, structure, subpass,
+    tidy, unroll, values,
 };
-use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
+use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
 use slag_layout::Layouts;
 
@@ -147,6 +148,10 @@ pub fn legalize(
     }
     // A debugger shows whole values and steps into every function.
     let is_free = wishes.calls == Calls::Needed;
+    let receivers = match platform.lang {
+        Lang::Hlsl => borders::receivers(&m),
+        _ => Set::new(),
+    };
     let reading = narrow::readers(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         // A program in DXIL is one function.
@@ -154,6 +159,7 @@ pub fn legalize(
             || m.funcs[f].inline == Inline::Always
             || m.funcs[f].inline == Inline::Small && calls::is_short(&m.funcs[f].body)
             || is_free && reading[f]
+            || receivers.contains(&f)
             || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;
@@ -231,6 +237,11 @@ pub fn legalize(
     values::index_memory(&mut m, platform, names);
     assert_valid(&m, names, "computing once");
     coherence::mark(&mut m, platform, diags);
+    if platform.lang == Lang::Hlsl {
+        borders::settle(&mut m);
+        lone::unwrap_arrays(&mut m);
+        assert_valid(&m, names, "the borders");
+    }
 
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {

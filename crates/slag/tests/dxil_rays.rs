@@ -73,7 +73,7 @@ fn what_a_ray_carries_is_a_struct_in_memory() {
         &code,
         "define void @run(%struct.Pay_0* %0, %struct.Around_0* %1)",
     );
-    // The number in the second row and the third column is the last one of its column.
+    // The number in the second row and the third column is the last one in either order.
     has(
         &code,
         "getelementptr %struct.Pay_0, %struct.Pay_0* %0, i32 0, i32 0, i32 3, i32 5",

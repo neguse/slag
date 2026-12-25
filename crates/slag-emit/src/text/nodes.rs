@@ -34,26 +34,6 @@ fn flags(bits: u32, all: Option<&str>, names: &[(u32, &str)]) -> Text {
     if t.is_empty() { "0U".into() } else { t }
 }
 
-/// The structs that are records or parts of them.
-pub fn records(m: &Module<Target>) -> Set<StructId> {
-    let mut found = Set::new();
-    let of = m.types.iter().filter_map(|(_, t)| match t {
-        Type::Node { of, .. } => Some(of),
-        _ => None,
-    });
-    let mut open: List<TypeId> = of.collect();
-    while let Some(t) = open.pop() {
-        match m.ty(t) {
-            Type::Struct(s) if found.insert(s) => {
-                open.extend(m.structs[s].fields.iter().map(|f| f.ty));
-            }
-            Type::Array { elem, .. } => open.push(elem),
-            _ => {}
-        }
-    }
-    found
-}
-
 impl Emitter<'_> {
     fn node_id(&self, id: NodeId) -> Text {
         text!("NodeID({}, {})", quoted(self.names.get(id.name)), id.index)

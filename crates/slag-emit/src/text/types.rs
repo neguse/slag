@@ -286,7 +286,16 @@ impl Emitter<'_> {
                         // The size of the outer array comes first: `T[2][3]` has two elements.
                         let at = e.name.find('[').unwrap_or(e.name.len());
                         let (base, dims) = e.name.split_at(at);
-                        text!("{base}[{}]{dims}", self.array_len(len))
+                        // What others see says how its matrices lie.
+                        let order = match self.m.ty(elem) {
+                            Type::Matrix { major, .. }
+                                if stride != 0 && self.lang == Lang::Hlsl =>
+                            {
+                                super::entry::order_hlsl(major)
+                            }
+                            _ => "",
+                        };
+                        text!("{order}{base}[{}]{dims}", self.array_len(len))
                     }
                 }
             }

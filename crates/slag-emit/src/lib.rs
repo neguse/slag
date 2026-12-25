@@ -7,6 +7,7 @@ pub mod dxil;
 pub mod spirv;
 pub mod text;
 
+mod exported;
 mod flags;
 mod formats;
 mod hits;

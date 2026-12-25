@@ -54,11 +54,12 @@ pub struct Among {
 }
 
 impl Emitter<'_> {
-    /// Gives the parameters of the entry point their values.
+    /// Gives the parameters of the function their values.
     pub fn receive(&mut self) {
-        if self.stage().is_of_rays() {
-            self.receive_from_ray();
-            return;
+        match self.stage() {
+            None => return self.receive_arguments(),
+            Some(stage) if stage.is_of_rays() => return self.receive_from_ray(),
+            _ => {}
         }
         for (v, p) in self.b.params().iter().zip(&self.func.params) {
             if self.receive_node(v) || self.receive_primitive(v, p) {
@@ -94,7 +95,7 @@ impl Emitter<'_> {
         };
         if let Type::Array { elem, len, .. } = ty
             && io.interp.per_vertex
-            && self.stage() == Stage::Fragment
+            && self.stage() == Some(Stage::Fragment)
         {
             self.receive_corners(elem, len, &io, out);
             return;
@@ -107,7 +108,7 @@ impl Emitter<'_> {
         }
         // What a domain shader has besides the points belongs to the whole patch.
         let (side, op) = match self.stage() {
-            Stage::Domain => (Side::Patch, op::LOAD_PATCH_CONSTANT),
+            Some(Stage::Domain) => (Side::Patch, op::LOAD_PATCH_CONSTANT),
             _ => (Side::Input, op::LOAD_INPUT),
         };
         let mut spots = List::new();
@@ -115,7 +116,8 @@ impl Emitter<'_> {
         if let Some(s) = io.system
             && matches!(
                 (self.stage(), s),
-                (Stage::Fragment, System::SampleIndex) | (Stage::Geometry, System::PrimitiveId)
+                (Some(Stage::Fragment), System::SampleIndex)
+                    | (Some(Stage::Geometry), System::PrimitiveId)
             )
         {
             // The element only says that the shader asks for the value.
@@ -331,7 +333,7 @@ impl Emitter<'_> {
     /// Whether a parameter is listed in a signature. The others have operations of their own.
     fn is_element(&self, s: System) -> bool {
         match self.stage() {
-            Stage::Vertex => !matches!(
+            Some(Stage::Vertex) => !matches!(
                 s,
                 System::ViewId
                     | System::StartVertex
@@ -340,7 +342,7 @@ impl Emitter<'_> {
                     | System::WaveLaneIndex
                     | System::QuadLaneIndex
             ),
-            Stage::Fragment => !matches!(
+            Some(Stage::Fragment) => !matches!(
                 s,
                 System::ViewId
                     | System::Coverage
@@ -349,8 +351,8 @@ impl Emitter<'_> {
                     | System::WaveLaneIndex
                     | System::QuadLaneIndex
             ),
-            Stage::Geometry => s == System::PrimitiveId,
-            Stage::Domain => !matches!(
+            Some(Stage::Geometry) => s == System::PrimitiveId,
+            Some(Stage::Domain) => !matches!(
                 s,
                 System::DomainLocation
                     | System::PrimitiveId
@@ -363,10 +365,9 @@ impl Emitter<'_> {
         }
     }
     fn placing(&mut self, io: &Io, side: Side) -> Placing {
-        let Some(s) = io.system else {
+        let (Some(s), Some(stage)) = (io.system, self.stage()) else {
             return Placing::Free;
         };
-        let stage = self.stage();
         let is_input = side == Side::Input;
         // Where the hardware makes a triangle, it knows things that no vertex has.
         let of_triangle = match stage {
@@ -443,10 +444,10 @@ impl Emitter<'_> {
         };
         known.unwrap_or_else(|| {
             let what = if is_input { "input" } else { "output" };
-            let stage = stage.name();
             self.unsupported(text!(
-                "`{}` as an {what} of a {stage} shader in DXIL",
-                s.name()
+                "`{}` as an {what} of {} in DXIL",
+                s.name(),
+                stage.title()
             ));
             Placing::Free
         })
@@ -465,12 +466,12 @@ impl Emitter<'_> {
         };
         let mode = match (self.stage(), side) {
             // Nothing is between these and the memory, the patch or the program that reads them.
-            (Stage::Vertex, Side::Input)
-            | (Stage::Fragment, Side::Output)
-            | (Stage::Hull | Stage::Domain, Side::Patch) => mode::UNDEFINED,
-            (Stage::Geometry, Side::Input) if placing == Placing::None => mode::UNDEFINED,
+            (Some(Stage::Vertex), Side::Input)
+            | (Some(Stage::Fragment), Side::Output)
+            | (Some(Stage::Hull | Stage::Domain), Side::Patch) => mode::UNDEFINED,
+            (Some(Stage::Geometry), Side::Input) if placing == Placing::None => mode::UNDEFINED,
             // All of a primitive has the same.
-            (Stage::Mesh, Side::Patch) => mode::CONSTANT,
+            (Some(Stage::Mesh), Side::Patch) => mode::CONSTANT,
             _ => interpolation(io.interp, scalar, system),
         };
         let scalar = match system {
@@ -517,7 +518,9 @@ impl Emitter<'_> {
                 if !self.can_pass(t) {
                     return;
                 }
-                if io.system.is_none() && (self.stage(), side) == (Stage::Fragment, Side::Output) {
+                if io.system.is_none()
+                    && (self.stage(), side) == (Some(Stage::Fragment), Side::Output)
+                {
                     // Nothing else receives it, so it goes to the render target of its location, as in the other languages.
                     io.index = io.location.unwrap_or(io.index);
                     io.system = Some(System::Target);
@@ -641,8 +644,7 @@ impl Emitter<'_> {
                 return list![self.convert(Scalar::U32, to, v)];
             }
             _ => {
-                let stage = self.stage().name();
-                self.unsupported(text!("`{}` in a {stage} shader in DXIL", s.name()));
+                self.unsupported(text!("`{}` in {} in DXIL", s.name(), self.title()));
                 return List::new();
             }
         };

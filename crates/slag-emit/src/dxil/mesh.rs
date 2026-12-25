@@ -1,7 +1,7 @@
 //! Mesh shaders, which give vertices and primitives by their numbers, and amplification shaders, which start them.
 //!
 //! One passes the other a payload. It is the only thing here that is a struct in memory, because both shaders have to lay it out in the same way.
-//! They can come from different compilers, so the struct is the one that DXC makes: a vector is an array, and so is a matrix, column by column.
+//! They can come from different compilers, so the struct is the one that DXC makes: a vector is an array, and so is a matrix, in the order that its type names.
 
 use super::depend::deciders;
 use super::emit::{Emitter, Known};
@@ -62,6 +62,21 @@ struct Shape {
     by_rows: bool,
 }
 
+/// The numbers of a matrix lie as its type says, because other shaders look for them there.
+fn shape_of(ty: Type) -> Option<Shape> {
+    let Type::Matrix {
+        rows, cols, major, ..
+    } = ty
+    else {
+        return None;
+    };
+    Some(Shape {
+        rows: rows as u32,
+        cols: cols as u32,
+        by_rows: major == Major::Row,
+    })
+}
+
 /// The parts of a mesh, or what starts one.
 #[derive(Default, Debug)]
 pub struct Mesh {
@@ -78,14 +93,18 @@ impl Emitter<'_> {
     /// Whether the threads of the shader run in groups that share memory.
     pub fn has_groups(&self) -> bool {
         match self.stage() {
-            Stage::Compute | Stage::Mesh | Stage::Amplification => true,
+            Some(Stage::Compute | Stage::Mesh | Stage::Amplification) => true,
             // Each record of such a node starts one thread, which is in no group.
-            Stage::Node => {
-                let node = self.entry.setup.node;
+            Some(Stage::Node) => {
+                let node = self.setup().node;
                 node.is_none_or(|n| n.launch != Launch::Thread)
             }
             _ => false,
         }
+    }
+    /// Whether the code may use what the threads of a group share. For an exported function its callers have to know this.
+    pub fn can_share(&self) -> bool {
+        self.has_groups() || self.stage().is_none()
     }
 
     // What a mesh shader gives.
@@ -237,7 +256,9 @@ impl Emitter<'_> {
     /// The type of a payload, a record or a part of them.
     pub fn packed_type(&mut self, t: TypeId) -> TyId {
         let m = self.m;
-        let is_record = self.stage() == Stage::Node;
+        let is_record = self.stage() == Some(Stage::Node);
+        // Outside of libraries the validator refuses vectors in memory, and in records DXC has none either.
+        let has_vectors = self.stage().is_none_or(Stage::is_of_rays);
         let (scalar, len) = match m.ty(t) {
             Type::Struct(id) => {
                 let known = match is_record {
@@ -262,7 +283,7 @@ impl Emitter<'_> {
                 let elem = self.packed_type(elem);
                 return self.out.add_type(Ty::Array(len as u64, elem));
             }
-            Type::Vector(s, n) if !is_record => {
+            Type::Vector(s, n) if has_vectors => {
                 let one = self.t.scalar(super::build::stored(s));
                 self.note_16(one);
                 return self.out.add_type(Ty::Vector(n as u32, one));
@@ -285,7 +306,10 @@ impl Emitter<'_> {
     fn free_struct(&mut self, name: &str, fields: List<TyId>) -> TyId {
         let is_taken = |whole: &Text| {
             let mut all = self.out.types.iter();
+            let own = whole.strip_prefix("struct.").unwrap_or_default();
+            // The types in the signatures of exported functions have to keep their names.
             all.any(|t| matches!(t, Ty::Struct { name, .. } if name == whole))
+                || self.exported.structs.iter().any(|(_, name)| &**name == own)
         };
         let mut all = (0..).map(|n: u32| text!("{name}_{n}"));
         let free = all.find(|whole| !is_taken(whole)).unwrap_or_default();
@@ -336,24 +360,9 @@ impl Emitter<'_> {
             _ => None,
         }
     }
-    /// Only the shader itself and the ones that it starts see a payload, so there every matrix lies as DXC puts it.
-    /// The host sees records, so there it lies as the program says.
-    fn shape_of(&self, ty: Type) -> Option<Shape> {
-        let Type::Matrix {
-            rows, cols, major, ..
-        } = ty
-        else {
-            return None;
-        };
-        Some(Shape {
-            rows: rows as u32,
-            cols: cols as u32,
-            by_rows: major == Major::Row && self.stage() == Stage::Node,
-        })
-    }
     /// Goes to an element of an array, a vector or a matrix.
     pub fn step_packed(&mut self, p: &mut Packed, whole: Type, index: Value) {
-        if let Some(shape) = self.shape_of(whole) {
+        if let Some(shape) = shape_of(whole) {
             p.row = Some((index, shape));
             return;
         }
@@ -386,7 +395,7 @@ impl Emitter<'_> {
             }
             Type::Array { len, .. } => len,
             Type::Matrix { rows, cols, .. } => {
-                let by_rows = self.shape_of(ty).is_some_and(|s| s.by_rows);
+                let by_rows = shape_of(ty).is_some_and(|s| s.by_rows);
                 for k in 0..rows as u32 * cols as u32 {
                     let (row, col) = (k / cols as u32, k % cols as u32);
                     let place = self.int(if by_rows { k } else { col * rows as u32 + row });
@@ -412,18 +421,18 @@ impl Emitter<'_> {
     }
     /// The address of a part that is a struct, as operations take it.
     pub fn packed_struct(&mut self, p: &Packed, t: TypeId) -> Value {
-        if p.path.is_empty() {
-            return p.ptr;
-        }
         let to = self.packed_type(t);
-        self.step_into(p, to)
+        self.packed_part(p, to)
     }
     pub fn packed_address(&mut self, p: &Packed, s: Scalar) -> Value {
         let to = self.t.scalar(super::build::stored(s));
-        self.step_into(p, to)
+        self.packed_part(p, to)
     }
     /// The address of a part, which has this type.
-    fn step_into(&mut self, p: &Packed, to: TyId) -> Value {
+    pub fn packed_part(&mut self, p: &Packed, to: TyId) -> Value {
+        if p.path.is_empty() {
+            return p.ptr;
+        }
         let Some(Ty::Ptr(whole, space)) = Some(self.out.ty(self.type_of(p.ptr)).clone()) else {
             return p.ptr;
         };
@@ -499,7 +508,7 @@ impl Emitter<'_> {
 
     /// The number of DXIL for what the vertices of a mesh make together.
     pub fn topology(&self) -> u32 {
-        match self.entry.setup.gives {
+        match self.setup().gives {
             Some(Primitive::Line) => 1,
             Some(Primitive::Triangle | Primitive::TriangleCw | Primitive::TriangleCcw) => 2,
             _ => 0,
@@ -509,16 +518,16 @@ impl Emitter<'_> {
     pub fn mesh_properties(&mut self) -> Option<(u32, MdId)> {
         const MESH: u32 = 9;
         const AMPLIFICATION: u32 = 10;
-        let s = self.entry.setup;
+        let s = self.setup();
         let (tag, rest): (u32, List<u32>) = match self.stage() {
-            Stage::Mesh => {
+            Some(Stage::Mesh) => {
                 let topology = self.topology();
                 (
                     MESH,
                     list![s.vertices, s.primitives, topology, self.mesh.payload],
                 )
             }
-            Stage::Amplification => (AMPLIFICATION, list![self.mesh.payload]),
+            Some(Stage::Amplification) => (AMPLIFICATION, list![self.mesh.payload]),
             _ => return None,
         };
         let size = self.group_size();
@@ -534,7 +543,10 @@ impl Emitter<'_> {
     pub fn check_written(&mut self) {
         let missing = |e: &&Element| e.used.count_ones() < e.cols as u32;
         let mut all = self.outputs.elements.iter().chain(&self.patch.elements);
-        let Some(e) = all.find(missing).filter(|_| self.stage() == Stage::Mesh) else {
+        let Some(e) = all
+            .find(missing)
+            .filter(|_| self.stage() == Some(Stage::Mesh))
+        else {
             return;
         };
         let what = text!(
@@ -557,7 +569,7 @@ impl Emitter<'_> {
                 "pass less, or put it into a buffer",
             );
         }
-        if self.stage() == Stage::Mesh {
+        if self.stage() == Some(Stage::Mesh) {
             self.check_parts();
         }
         let f = &self.build.f;
@@ -572,7 +584,7 @@ impl Emitter<'_> {
             }
             found
         };
-        let found: Option<(Loc, Text, &str)> = if self.stage() == Stage::Mesh {
+        let found: Option<(Loc, Text, &str)> = if self.stage() == Some(Stage::Mesh) {
             let counts = calls(&[op::SET_MESH_OUTPUT_COUNTS]);
             let gives = calls(&[
                 op::EMIT_INDICES,
@@ -641,7 +653,7 @@ impl Emitter<'_> {
     }
     /// Checks how much a mesh shader gives.
     fn check_parts(&mut self) {
-        let s = self.entry.setup;
+        let s = self.setup();
         if self.topology() == 0 {
             self.exceeds(
                 "a mesh shader makes something that is neither lines nor triangles".into(),

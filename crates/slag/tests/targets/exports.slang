@@ -1,4 +1,4 @@
-// targets: wgsl glsl hlsl-6.6
+// targets: wgsl glsl hlsl-6.6 dxil-6.6
 // Other code calls the functions with `export`, and nothing in the program does.
 
 struct Sample { float3 place; bool is_hit; }

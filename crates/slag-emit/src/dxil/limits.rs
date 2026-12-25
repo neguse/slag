@@ -49,7 +49,7 @@ impl Emitter<'_> {
         }
         let is_central =
             |e: &Element| e.kind == meaning::POSITION && e.mode == mode::NO_PERSPECTIVE;
-        if self.stage() == Stage::Fragment
+        if self.stage() == Some(Stage::Fragment)
             && self
                 .outputs
                 .has(&[meaning::DEPTH_LESS_EQUAL, meaning::DEPTH_GREATER_EQUAL])
@@ -72,12 +72,12 @@ impl Emitter<'_> {
             if !r.is_used {
                 continue;
             }
-            if r.ordered && self.stage() != Stage::Fragment {
+            if r.ordered && self.stage() != Some(Stage::Fragment) {
                 let g = &self.m.globals[r.global];
                 let what = text!(
-                    "`{}` orders the accesses of pixels, and a {} shader has none",
+                    "`{}` orders the accesses of pixels, and {} has none",
                     self.names.get(g.name),
-                    self.stage().name()
+                    self.title()
                 );
                 self.loc = g.span.start;
                 self.exceeds(what, "use the type that starts with `RW` instead");
@@ -108,14 +108,14 @@ impl Emitter<'_> {
             if !self.sent.is_empty() {
                 self.exceeds(
                     text!(
-                        "the function of a {} shader returns a value, which goes nowhere in Direct3D",
-                        self.stage().name()
+                        "the function of {} returns a value, which goes nowhere in Direct3D",
+                        self.title()
                     ),
                     "let it return `void`, and write the value to a buffer",
                 );
             }
         }
-        if self.stage() == Stage::Node
+        if self.stage() == Some(Stage::Node)
             && !self.has_groups()
             && let Some(at) = self.neighbours
         {
@@ -126,14 +126,14 @@ impl Emitter<'_> {
         let used = used_variables(&self.build.f, &self.out);
         let shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));
         let most = match self.stage() {
-            Stage::Mesh => SHARED_MEMORY_OF_MESH,
+            Some(Stage::Mesh) => SHARED_MEMORY_OF_MESH,
             _ => SHARED_MEMORY,
         };
-        if shared > 0 && !self.has_groups() {
+        if shared > 0 && !self.can_share() {
             self.exceeds(
                 text!(
-                    "a {} shader uses `groupshared` variables, but its threads are in no group",
-                    self.stage().name()
+                    "{} uses `groupshared` variables, but its threads are in no group",
+                    self.title()
                 ),
                 "use a `static` variable or a buffer",
             );
@@ -179,7 +179,7 @@ impl Emitter<'_> {
         let size = self.group_size();
         let [x, y, z] = size;
         let (most, most_together) = match self.stage() {
-            Stage::Compute | Stage::Node => (THREADS, ALL_THREADS),
+            Some(Stage::Compute | Stage::Node) => (THREADS, ALL_THREADS),
             _ => ([mesh::THREADS; 3], mesh::THREADS as u64),
         };
         let all = size.iter().map(|&n| n as u64).product::<u64>();
@@ -199,14 +199,9 @@ impl Emitter<'_> {
             _ => x % 2 == 0 && y % 2 == 0,
         };
         if let Some(at) = self.neighbours.filter(|_| !has_quads) {
-            let stage = match self.stage() {
-                Stage::Amplification => "an amplification",
-                Stage::Mesh => "a mesh",
-                Stage::Node => "a node",
-                _ => "a compute",
-            };
             let what = text!(
-                "{stage} shader with groups of this size has no neighbours to compare for a derivative"
+                "{} with groups of this size has no neighbours to compare for a derivative",
+                self.title()
             );
             let d = Diag::error(36107, Span::at(at, 1), what).help(
                 "make the first number of `[numthreads]` a multiple of 4 and the others 1, or the first two multiples of 2",

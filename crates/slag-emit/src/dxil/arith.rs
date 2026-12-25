@@ -331,9 +331,12 @@ impl Emitter<'_> {
         self.math(op, &[a])
     }
     /// Says that the code compares neighbouring threads, which only pixels have in the first shader models.
+    /// Whether the callers of an exported function have them is up to the callers.
     pub fn need_neighbours(&mut self, what: &str) {
-        if self.stage() != Stage::Fragment {
-            self.need(6, &text!("{what} in a {} shader", self.stage().name()));
+        if let Some(stage) = self.stage()
+            && stage != Stage::Fragment
+        {
+            self.need(6, &text!("{what} in {}", stage.title()));
             self.neighbours.get_or_insert(self.loc);
         }
     }

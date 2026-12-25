@@ -52,7 +52,7 @@ impl Expanded for Mono {}
 impl Expanded for Target {}
 
 macro_rules! stages {
-    ($($(#[$m:meta])* $id:ident $name:literal),* $(,)?) => {
+    ($($(#[$m:meta])* $id:ident $article:literal $name:literal),* $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
         #[repr(u8)]
         pub enum Stage { $($(#[$m])* $id),* }
@@ -61,27 +61,31 @@ macro_rules! stages {
             pub fn name(self) -> &'static str {
                 match self { $(Stage::$id => $name),* }
             }
+            /// What messages call a shader of the stage.
+            pub fn title(self) -> &'static str {
+                match self { $(Stage::$id => concat!($article, " ", $name, " shader")),* }
+            }
         }
     };
 }
 
 stages! {
-    Vertex "vertex",
-    Hull "hull",
-    Domain "domain",
-    Geometry "geometry",
-    Fragment "fragment",
-    Compute "compute",
-    RayGeneration "raygeneration",
-    Intersection "intersection",
-    AnyHit "anyhit",
-    ClosestHit "closesthit",
-    Miss "miss",
-    Callable "callable",
-    Mesh "mesh",
-    Amplification "amplification",
+    Vertex "a" "vertex",
+    Hull "a" "hull",
+    Domain "a" "domain",
+    Geometry "a" "geometry",
+    Fragment "a" "fragment",
+    Compute "a" "compute",
+    RayGeneration "a" "raygeneration",
+    Intersection "an" "intersection",
+    AnyHit "an" "anyhit",
+    ClosestHit "a" "closesthit",
+    Miss "a" "miss",
+    Callable "a" "callable",
+    Mesh "a" "mesh",
+    Amplification "an" "amplification",
     /// A part of a work graph, which runs when other nodes or the program send records to it.
-    Node "node",
+    Node "a" "node",
 }
 
 impl Stage {
@@ -286,6 +290,12 @@ pub enum Inline {
     Exported(u32),
 }
 
+impl Inline {
+    pub fn is_exported(self) -> bool {
+        matches!(self, Inline::Exported(_))
+    }
+}
+
 /// How many threads a group has in one direction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Count {
@@ -482,7 +492,7 @@ impl<P: Expanded> Module<P> {
             out.push(e.func);
             out.extend(e.setup.patch);
         }
-        let is_exported = |f: &FuncId| matches!(self.funcs[*f].inline, Inline::Exported(_));
+        let is_exported = |f: &FuncId| self.funcs[*f].inline.is_exported();
         out.extend(self.funcs.ids().filter(is_exported));
         out
     }

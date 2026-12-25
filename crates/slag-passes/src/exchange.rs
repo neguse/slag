@@ -183,9 +183,9 @@ fn check(m: &Module<Mono>, e: &EntryPoint, names: &Names, diags: &mut Diags) {
         let error = |what: slag_base::Text| Diag::new(Severity::Error, MISPLACED, at, what);
         if !stages.contains(&e.stage) {
             let what = text!(
-                "'{name}' holds {}, which a {} shader cannot use",
+                "'{name}' holds {}, which {} cannot use",
                 content(own.space),
-                e.stage.name()
+                e.stage.title()
             );
             let of = Text::joined(stages.iter().map(|s| s.name()), ", ");
             diags.push(

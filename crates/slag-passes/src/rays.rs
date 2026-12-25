@@ -7,6 +7,7 @@
 use crate::calls::step_in_other_memory;
 use crate::facts::{Facts, Tables, split};
 use slag_base::{Code, Diag, Diags, List, Map, Name, Names, Set, Severity, Span};
+use slag_ir::rays::{Role, passed};
 use slag_ir::*;
 
 const TWO_ATTRIBUTES: Code = Code::own(504);
@@ -36,6 +37,7 @@ pub fn legalize_stages(
     }
     let mut places = Places {
         khronos: platform.lang.is_khronos(),
+        wants_own: platform.lang == Lang::Dxil,
         globals: Map::new(),
         wraps: Map::new(),
         payloads: Set::new(),
@@ -190,6 +192,9 @@ impl Form {
 
 struct Places {
     khronos: bool,
+    /// Whether an instruction can only work on a variable of the function itself.
+    /// The compiler for HLSL copies any other variable there and back, and in DXIL nobody else does it.
+    wants_own: bool,
     /// The variables through which values go, one for each type and memory.
     globals: Map<(TypeId, Space), GlobalId>,
     /// The structs around values of other types. The one for `None` holds nothing that anybody reads.
@@ -198,51 +203,21 @@ struct Places {
     payloads: Set<TypeId>,
 }
 
-/// What passes an operand of an instruction to or from other shaders: its role, its number, and whether it is an address.
-fn passed(i: &Inst) -> Option<(Role, usize, bool)> {
-    Some(match i.op {
-        Op::TraceRay => (Role::Payload, 10, true),
-        Op::CallShader => (Role::Callable, 1, true),
-        Op::ReportHit => (Role::Attributes, 2, false),
-        Op::HitObject => match HitStep::from_bits(i.data) {
-            HitStep::Trace => (Role::Payload, 11, true),
-            HitStep::Invoke => (Role::Payload, 1, true),
-            HitStep::Make => (Role::OfObject, 12, false),
-            HitStep::MakeAt => (Role::OfObject, 11, false),
-            HitStep::FromQuery => (Role::OfObject, 3, false),
-            HitStep::Attributes => (Role::OfObject, 1, true),
-            HitStep::Miss | HitStep::Empty | HitStep::SetRecord => return None,
-        },
-        _ => return None,
-    })
-}
-
-/// What a value is for.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum Role {
-    Payload,
-    Callable,
-    Attributes,
-    /// The attributes in a hit object, which a shader can have of several types.
-    OfObject,
-}
-
-impl Role {
-    /// The names that upstream gives to the structs around values without and with content.
-    fn names(self) -> [&'static str; 2] {
-        match self {
-            Role::Payload => ["DummyRayPayload", "RayPayload_t"],
-            Role::Callable => ["DummyCallablePayload", "ForceVarIntoStructTemporarily_t"],
-            Role::Attributes | Role::OfObject => ["DummyHitAttributes", "HitAttributes_t"],
-        }
+/// The names that upstream gives to the structs around values without and with content.
+fn struct_names(role: Role) -> [&'static str; 2] {
+    match role {
+        Role::Payload => ["DummyRayPayload", "RayPayload_t"],
+        Role::Callable => ["DummyCallablePayload", "ForceVarIntoStructTemporarily_t"],
+        Role::Attributes | Role::OfObject => ["DummyHitAttributes", "HitAttributes_t"],
     }
-    /// The name of a variable or parameter that has none in the source.
-    fn word(self) -> &'static str {
-        match self {
-            Role::Payload => "payload",
-            Role::Callable => "data",
-            Role::Attributes | Role::OfObject => "attributes",
-        }
+}
+
+/// The name of a variable or parameter that has none in the source.
+fn word(role: Role) -> &'static str {
+    match role {
+        Role::Payload => "payload",
+        Role::Callable => "data",
+        Role::Attributes | Role::OfObject => "attributes",
     }
 }
 
@@ -269,7 +244,7 @@ impl Places {
         if let Some(&t) = self.wraps.get(&(role, of)) {
             return t;
         }
-        let name = role.names()[of.is_some() as usize];
+        let name = struct_names(role)[of.is_some() as usize];
         let member = match of {
             None => "_slang_dummy",
             Some(_) => "data",
@@ -328,7 +303,7 @@ impl Places {
         let g = match self.globals.get(&(ty, space)) {
             Some(&g) => g,
             None => {
-                let g = self.global(m, names.add(role.word()), ty, space);
+                let g = self.global(m, names.add(word(role)), ty, space);
                 self.globals.insert((ty, space), g);
                 g
             }
@@ -383,6 +358,7 @@ impl Places {
             &mut Move {
                 t: &mut t,
                 plans: &plans,
+                wants_own: self.wants_own,
             },
         );
         funcs[f].body = new;
@@ -395,7 +371,7 @@ impl Places {
         if m.types.get(f.result) != Type::Void {
             diags.push(Diag::unsupported(
                 f.span,
-                format_args!("a result of a {} shader", stage.name()),
+                format_args!("a result of {}", stage.title()),
             ));
             return;
         }
@@ -523,7 +499,7 @@ impl Places {
                     _ => self.wrap(m, names, role, None),
                 };
                 let own = mine.clone().next().map(|i| i.name);
-                (own.unwrap_or_else(|| names.add(role.word())), ty)
+                (own.unwrap_or_else(|| names.add(word(role))), ty)
             }
             [one] => {
                 let form = self.form(m, names, role, one.ty);
@@ -534,7 +510,7 @@ impl Places {
                 is_group = true;
                 let fields = many.iter().map(|i| Field::new(i.name, i.ty)).collect();
                 let s = m.structs.push(StructDef {
-                    name: names.add(role.names()[1]),
+                    name: names.add(struct_names(role)[1]),
                     fields,
                     memory: None,
                     outside: None,
@@ -542,7 +518,7 @@ impl Places {
                     span: Span::NONE,
                     note: None,
                 });
-                (names.add(role.word()), m.types.add(Type::Struct(s)))
+                (names.add(word(role)), m.types.add(Type::Struct(s)))
             }
         };
         if role == Role::Payload {
@@ -643,6 +619,7 @@ struct Plan {
 struct Move<'a, 'b> {
     t: &'a mut Tables<'b>,
     plans: &'a Map<InstId, Plan>,
+    wants_own: bool,
 }
 
 impl Edit<Mono, Mono> for Move<'_, '_> {
@@ -710,7 +687,9 @@ impl Move<'_, '_> {
     fn is_variable(&mut self, c: &Copier<'_, Mono, Mono>, v: Val) -> bool {
         let ty = Facts::<Mono>::ty_of(self.t, &c.out, v);
         match self.t.types.get(ty) {
-            Type::Ptr { space, .. } => matches!(space, Space::Local | Space::Private),
+            Type::Ptr { space, .. } => {
+                space == Space::Local || space == Space::Private && !self.wants_own
+            }
             _ => false,
         }
     }

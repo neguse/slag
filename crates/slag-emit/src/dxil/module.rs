@@ -7,7 +7,7 @@ use super::signature::Side;
 use super::table::op;
 use super::{container, hash, parts, tidy, write};
 use slag_base::{List, list};
-use slag_ir::{Count, Stage};
+use slag_ir::Stage;
 
 /// The version of the rules that the program follows, by shader model.
 ///
@@ -47,16 +47,16 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
     all.push(core::mem::replace(&mut e.build.f, empty));
     tidy::drop_globals(&mut all, &mut e.out);
     let resources = e.describe_module(match e.stage() {
-        Stage::Vertex => "vs",
-        Stage::Fragment => "ps",
-        Stage::Geometry => "gs",
-        Stage::Hull => "hs",
-        Stage::Domain => "ds",
-        Stage::Mesh => "ms",
-        Stage::Amplification => "as",
+        Some(Stage::Vertex) => "vs",
+        Some(Stage::Fragment) => "ps",
+        Some(Stage::Geometry) => "gs",
+        Some(Stage::Hull) => "hs",
+        Some(Stage::Domain) => "ds",
+        Some(Stage::Mesh) => "ms",
+        Some(Stage::Amplification) => "as",
         _ => "cs",
     });
-    if e.stage() != Stage::Compute {
+    if e.stage() != Some(Stage::Compute) {
         let words = depends.words(uses_view);
         if words.iter().any(|&w| w != 0) {
             let node = e.words_node(&words);
@@ -77,15 +77,15 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
         e.finish_debug(&programs);
     }
 
-    let (code, hash) = e.code_parts(parts::shader_kind(e.stage()));
-    let domain = e.entry.setup.domain;
+    let (code, hash) = e.code_parts(e.shader_kind());
+    let domain = e.setup().domain;
     let mut parts = list![
         (*b"SFI0", needs.features.to_le_bytes()[..].into()),
         (*b"ISG1", parts::signature(&e.inputs, false, domain)),
         (*b"OSG1", parts::signature(&e.outputs, true, domain)),
     ];
     if !e.patch.elements.is_empty() {
-        let is_output = matches!(e.stage(), Stage::Hull | Stage::Mesh);
+        let is_output = matches!(e.stage(), Some(Stage::Hull | Stage::Mesh));
         parts.push((*b"PSG1", parts::signature(&e.patch, is_output, domain)));
     }
     parts.push((*b"PSV0", e.validation_part(&functions, &depends, uses_view)));
@@ -117,13 +117,13 @@ pub fn side_of(op: u16) -> Option<Side> {
 impl Emitter<'_> {
     /// Gives the inputs and outputs of the finished function their registers.
     pub fn place_signatures(&mut self) -> Option<()> {
-        let from_buffers = self.stage() == Stage::Vertex;
+        let from_buffers = self.stage() == Some(Stage::Vertex);
         let placed = self.inputs.place(from_buffers);
         let placed = placed.and_then(|()| self.outputs.place(false));
         let placed = placed.and_then(|()| self.patch.place(false));
         let of_mesh = self.outputs.rows[0] + self.patch.rows[0];
         let placed = match self.stage() {
-            Stage::Mesh if of_mesh > super::mesh::ROWS => placed.and(Err(
+            Some(Stage::Mesh) if of_mesh > super::mesh::ROWS => placed.and(Err(
                 "more values of vertices and primitives than 32 registers can hold",
             )),
             _ => placed,
@@ -195,13 +195,10 @@ impl Emitter<'_> {
     }
     /// The threads of a group, for the stages that have groups.
     pub fn group_size(&self) -> [u32; 3] {
-        if !self.has_groups() {
-            return [0; 3];
+        match self.entry {
+            Some(entry) if self.has_groups() => entry.threads.map(|n| n.known().unwrap_or(1)),
+            _ => [0; 3],
         }
-        self.entry.threads.map(|n| match n {
-            Count::Known(n) => n,
-            _ => 1,
-        })
     }
     /// Notes which components the shader reads and writes.
     fn count_used(&mut self) {
@@ -262,7 +259,7 @@ impl Emitter<'_> {
             true => None,
             false => Some(self.out.md_node(more)),
         };
-        let name = self.names.get(self.entry.name);
+        let name = self.name;
         let ty = self.out.type_in(&self.build.f, f).unwrap_or(self.t.void);
         let items = list![
             Some(self.out.md_value(ty, f)),
@@ -281,7 +278,7 @@ impl Emitter<'_> {
         }
         self.ray_properties(more);
         const THREADS: u32 = 4;
-        if matches!(self.stage(), Stage::Compute | Stage::Node) {
+        if matches!(self.stage(), Some(Stage::Compute | Stage::Node)) {
             more.push(Some(self.out.md_int(32, THREADS)));
             let size = match self.has_groups() {
                 true => self.group_size(),
@@ -290,7 +287,7 @@ impl Emitter<'_> {
             let size = size.iter().map(|&n| Some(self.out.md_int(32, n))).collect();
             more.push(Some(self.out.md_node(size)));
         }
-        if self.stage() == Stage::Compute {
+        if self.stage() == Some(Stage::Compute) {
             self.lanes_property(more);
         }
     }
@@ -298,7 +295,7 @@ impl Emitter<'_> {
     pub fn lanes_property(&mut self, more: &mut List<Option<MdId>>) {
         const LANES: u32 = 11;
         const LANES_FROM_TO: u32 = 23;
-        let lanes = self.entry.setup.lanes;
+        let lanes = self.setup().lanes;
         if lanes == 0 {
             return;
         }

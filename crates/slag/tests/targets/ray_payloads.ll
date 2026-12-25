@@ -83,13 +83,13 @@ define void @every() {
   store i32 0, i32* %24, align 4
   %25 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 0
   store float 0.000000e+00, float* %25, align 4
-  %26 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 2
+  %26 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 1
   store float 0.000000e+00, float* %26, align 4
-  %27 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 4
+  %27 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 2
   store float 0.000000e+00, float* %27, align 4
-  %28 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 1
+  %28 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 3
   store float 0.000000e+00, float* %28, align 4
-  %29 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 3
+  %29 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 4
   store float 0.000000e+00, float* %29, align 4
   %30 = getelementptr %struct.Part_0, %struct.Part_0* %6, i32 0, i32 1, i32 5
   store float 0.000000e+00, float* %30, align 4
@@ -312,9 +312,9 @@ define void @part(%struct.Part_0* %0, %struct.HitAttributes_t_0* %1) {
   %8 = call float @dx.op.worldRayOrigin.f32(i32 147, i8 0)  ; WorldRayOrigin(col)
   %9 = call float @dx.op.worldRayOrigin.f32(i32 147, i8 1)  ; WorldRayOrigin(col)
   %10 = call float @dx.op.worldRayOrigin.f32(i32 147, i8 2)  ; WorldRayOrigin(col)
-  %11 = getelementptr %struct.Part_0, %struct.Part_0* %0, i32 0, i32 1, i32 1
+  %11 = getelementptr %struct.Part_0, %struct.Part_0* %0, i32 0, i32 1, i32 3
   store float %8, float* %11, align 4
-  %12 = getelementptr %struct.Part_0, %struct.Part_0* %0, i32 0, i32 1, i32 3
+  %12 = getelementptr %struct.Part_0, %struct.Part_0* %0, i32 0, i32 1, i32 4
   store float %9, float* %12, align 4
   %13 = getelementptr %struct.Part_0, %struct.Part_0* %0, i32 0, i32 1, i32 5
   store float %10, float* %13, align 4

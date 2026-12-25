@@ -6,6 +6,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod body;
+pub mod borders;
 pub mod caps;
 mod caps_table;
 pub mod coop;
@@ -29,6 +30,7 @@ pub mod verify;
 pub mod verify_target;
 
 pub use body::*;
+pub use borders::seen_by_others;
 pub use caps::{Cap, Lack, Need, Offer, Rule, listed};
 pub use coop::{
     Component, MatrixOrder, MatrixPlace, MatrixUse, TENSOR_DIMS, TensorClamp, TensorPart,

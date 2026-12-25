@@ -106,6 +106,8 @@ struct Place<'a> {
     index: Val,
     /// Only this row of a matrix that is passed by columns.
     row: Option<Val>,
+    /// The address and the type of an element of an array that is passed as it is.
+    element: Option<(Val, TypeId)>,
     depth: Depth,
 }
 
@@ -342,6 +344,10 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             self.refuse_inside(c);
             return;
         }
+        if let Some((to, _)) = p.element {
+            c.out.emit(Op::Store, 0, &[to, v], &[]);
+            return;
+        }
         if let Some(row) = p.row {
             for k in 0..p.tree.count() {
                 let ty = Facts::<Mono>::ty_of(self.inner.t, &c.out, v);
@@ -386,6 +392,21 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             c.out.emit(Op::Store, 0, &[to, v], &[]);
         }
     }
+    /// The type of the elements when a place is an array of matrices. The compiler of DirectX takes them one by one, but no parts of them.
+    fn array_of_matrices(&self, p: Place<'a>) -> Option<TypeId> {
+        let t = &self.inner.t.types;
+        let Tree::Leaf(leaf) = p.tree else {
+            return None;
+        };
+        let slot = Self::slot(p, p.first)?;
+        let is_whole = slot.ty == leaf.ty && !matches!(slot.at, At::Part(..));
+        let ty = p.element.map_or(leaf.ty, |e| e.1);
+        let Type::Array { elem, .. } = t.get(ty) else {
+            return None;
+        };
+        let is_direct3d = self.inner.platform.lang == Lang::Hlsl;
+        (is_direct3d && is_whole && is_in_one_piece(self.inner.t, Lang::Hlsl, elem)).then_some(elem)
+    }
     /// Follows an address to a field or an element.
     fn step(&mut self, c: &mut C<'_>, id: InstId, p: Place<'a>) {
         let i = c.src.insts[id];
@@ -400,6 +421,18 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             ..p
         };
         let lang = self.inner.platform.lang;
+        if let Some(ty) = self.array_of_matrices(p) {
+            let all = match p.element {
+                Some((all, _)) => all,
+                None => self.address(c, p, p.first),
+            };
+            let k = c.val(c.src.args(id)[1], self);
+            let ptr = self.inner.t.types.ptr(ty, Space::Output);
+            let one = c.out.val(Op::ElemPtr, 0, &[all, k], ptr);
+            let element = Some((one, ty));
+            self.places.insert(old, Place { element, ..part });
+            return;
+        }
         let is_closed = match p.tree {
             Tree::Leaf(Leaf { ty, .. }) | Tree::Columns(ty, ..) => {
                 is_in_one_piece(self.inner.t, lang, *ty)
@@ -568,6 +601,7 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                     first: 0,
                     index: c.val(args[1], self),
                     row: None,
+                    element: None,
                     depth: Depth::Whole,
                 };
                 match i.results.first() {

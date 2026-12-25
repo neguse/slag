@@ -1,7 +1,7 @@
 //! The functions with `export` that a library has besides its entry points.
 
 use crate::{CodeTarget, Front, load};
-use slag_base::{Diag, Diags, List, Stop, text};
+use slag_base::{Diags, List, Stop};
 use slag_expand::Export;
 use slag_ir::{Lang, Offer, Stage, TermId};
 use slag_sema::EntryPoint;
@@ -32,13 +32,6 @@ impl Front {
                 let func = w.run(|w| w.entry_ref(s))?;
                 // Such a function has no code until somebody calls it with arguments.
                 if w.terms.has_params(func) {
-                    continue;
-                }
-                if lang == Lang::Dxil {
-                    let what = text!("the exported function '{}' in DXIL", w.sym_name(s));
-                    let help = "compile the library to HLSL, or let a function with '[shader(...)]' call this one";
-                    w.diags
-                        .push(Diag::unsupported(w.syms[s].span, what).help(help));
                     continue;
                 }
                 let stages = self.stages_of(func, offer)?;

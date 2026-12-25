@@ -8,7 +8,7 @@ use super::emit::{Emitter, Known};
 use super::ir::{self as ll, Binary, Cast, Const as LlConst, Pred, Ty, TyId, Value};
 use super::mesh::{Given, Packed};
 use super::resource::{Handle, one_of};
-use slag_base::{List, Map, Name, Text, text};
+use slag_base::{Diag, List, Map, Name, Text, text};
 use slag_ir::*;
 
 /// The most scalars in one variable.
@@ -115,6 +115,17 @@ pub enum Place {
     Given(Given),
     /// What an amplification shader sends to a mesh shader.
     Packed(Packed),
+}
+
+impl Place {
+    /// All of a variable, given by its object.
+    pub fn of_variable(object: u32) -> Place {
+        Place::Memory {
+            object,
+            part: 0,
+            at: Index::START,
+        }
+    }
 }
 
 impl Emitter<'_> {
@@ -279,8 +290,10 @@ impl Emitter<'_> {
                     self.constant(c, MAX_NUMBERS, &mut leaves);
                 }
                 let name = self.name_of(g.name);
-                self.table(g.ty, &leaves, &name)
+                self.table(g.ty, &leaves, &name, true)
             }
+            // Its value lasts from one call of the function to the next.
+            GlobalKind::Static if self.entry.is_none() => self.lasting(g),
             GlobalKind::Const | GlobalKind::Static => {
                 let object = self.make_variable(g.ty, g.name);
                 if self.hits_in(g.ty).is_some() {
@@ -304,6 +317,20 @@ impl Emitter<'_> {
         };
         self.globals.insert(id, object);
         object
+    }
+    /// A variable of the module, which all exported functions share. The linker gives one to each shader that calls them.
+    fn lasting(&mut self, g: &Global) -> u32 {
+        let name = self.name_of(g.name);
+        if self.has_matrices(g.ty) || self.hits_in(g.ty).is_some() {
+            let what = text!("the 'static' variable '{name}' in an exported function in DXIL");
+            let d = Diag::unsupported(self.span(), what);
+            self.report(d.here(text!("'{name}' holds more than numbers")));
+        }
+        let mut leaves = List::new();
+        if let Some(c) = g.init {
+            self.constant(c, MAX_NUMBERS, &mut leaves);
+        }
+        self.table(g.ty, &leaves, &name, false)
     }
     fn shared(&mut self, g: &Global) -> u32 {
         let mut parts = List::new();
@@ -352,11 +379,11 @@ impl Emitter<'_> {
             init: Some(init),
             linkage,
             align,
-            unnamed_addr: constant,
+            unnamed_addr: linkage == ll::INTERNAL,
         }))
     }
-    /// Constants in memory, where a value can index them.
-    fn table(&mut self, t: TypeId, leaves: &[Value], name: &str) -> u32 {
+    /// Memory that holds these numbers when the program starts. Constants are there because a value can index them.
+    fn table(&mut self, t: TypeId, leaves: &[Value], name: &str, constant: bool) -> u32 {
         let layout = self.layout(t);
         let mut contents: List<List<Value>> = List::new();
         for &(cell, len) in &layout {
@@ -387,7 +414,7 @@ impl Emitter<'_> {
             if many {
                 name.push_str(&text!(".{n}"));
             }
-            let v = self.variable(name, ty, cell, 0, true, init, ll::INTERNAL);
+            let v = self.variable(name, ty, cell, 0, constant, init, ll::INTERNAL);
             parts.push(Part {
                 cell,
                 len,
@@ -442,14 +469,10 @@ impl Emitter<'_> {
                     nonuniform: false,
                 });
             }
-            if let Some(p) = self.sent_payload(g).or_else(|| self.sent_static(g)) {
+            if let Some(p) = self.sent_payload(g) {
                 return Some(Place::Packed(p));
             }
-            return Some(Place::Memory {
-                object: self.global_memory(g),
-                part: 0,
-                at: Index::START,
-            });
+            return Some(Place::of_variable(self.global_memory(g)));
         }
         if let Some(Known::Place(p)) = self.known(v) {
             return Some(p.clone());
@@ -476,14 +499,7 @@ impl Emitter<'_> {
         if self.hits_in(to).is_some() && !self.rays.filled.contains(&r) {
             self.empty_hits(object);
         }
-        self.set_place(
-            i,
-            Place::Memory {
-                object,
-                part: 0,
-                at: Index::START,
-            },
-        );
+        self.set_place(i, Place::of_variable(object));
     }
     pub fn field_ptr(&mut self, i: &Inst, args: &[Val]) {
         let Some(mut p) = self.place(args[0]) else {
@@ -677,7 +693,7 @@ impl Emitter<'_> {
             _ => v,
         }
     }
-    fn narrow(&mut self, cell: Cell, v: Value) -> Value {
+    pub fn narrow(&mut self, cell: Cell, v: Value) -> Value {
         match cell {
             Cell::Number(Scalar::Bool) => {
                 let zero = self.int(0);
@@ -686,7 +702,20 @@ impl Emitter<'_> {
             _ => v,
         }
     }
-    fn store_memory(&mut self, object: u32, part: u32, at: Index, t: TypeId, leaves: &[Value]) {
+    pub fn load_memory(&mut self, object: u32, part: u32, at: Index, t: TypeId) -> List<Value> {
+        let mut leaves = List::new();
+        if self.leaf_count(t) > super::emit::MAX_LEAVES {
+            self.unsupported("values with so many numbers in DXIL");
+            return leaves;
+        }
+        let mut places = List::new();
+        self.visit(t, part, at, &mut places);
+        for (part, at) in places {
+            leaves.push(self.load_scalar(object, part, at));
+        }
+        leaves
+    }
+    pub fn store_memory(&mut self, object: u32, part: u32, at: Index, t: TypeId, leaves: &[Value]) {
         let mut places = List::new();
         self.visit(t, part, at, &mut places);
         for (&(part, at), &v) in places.iter().zip(leaves) {
@@ -717,16 +746,7 @@ impl Emitter<'_> {
                 }
             }
             Place::Memory { object, part, at } => {
-                if self.leaf_count(t) > super::emit::MAX_LEAVES {
-                    self.unsupported("values with so many numbers in DXIL");
-                    return;
-                }
-                let mut places = List::new();
-                self.visit(t, part, at, &mut places);
-                let mut leaves = List::new();
-                for (part, at) in places {
-                    leaves.push(self.load_scalar(object, part, at));
-                }
+                let leaves = self.load_memory(object, part, at, t);
                 self.set_leaves(r, &leaves);
             }
             Place::Given(_) => {

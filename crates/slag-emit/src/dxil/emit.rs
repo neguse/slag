@@ -17,7 +17,9 @@ use super::resource::{Bound, Handle};
 use super::signature::Signature;
 use super::source::{Described, Told};
 use super::table::stage;
-use super::{check, container, library, module, tidy};
+use super::{check, container, library, module, parts, tidy};
+use crate::exported::{self, Exported};
+use crate::text::Namer;
 use slag_base::*;
 use slag_ir::*;
 
@@ -57,10 +59,19 @@ pub enum Known {
     Variable(Option<Described>),
 }
 
+/// A function that something outside of the module starts or calls.
+#[derive(Clone, Copy)]
+struct Root<'a> {
+    entry: Option<&'a EntryPoint>,
+    func: FuncId,
+    name: &'a str,
+}
+
 pub struct Emitter<'a> {
     pub m: &'a Module<Target>,
     pub names: &'a Names,
     pub options: &'a Options<'a>,
+    pub exported: &'a Exported,
     diags: &'a mut Diags,
     /// The second number of the shader model that the output has: 6.`minor`.
     pub minor: u8,
@@ -75,7 +86,10 @@ pub struct Emitter<'a> {
     pub matrices: Map<TyId, Shape>,
     /// Those that give the same value wherever they are called.
     pub repeatable: Set<FnId>,
-    pub entry: &'a EntryPoint,
+    /// What the host starts. An exported function has none, because other code calls it.
+    pub entry: Option<&'a EntryPoint>,
+    /// What the host or the other code calls the function.
+    pub name: &'a str,
     pub func: &'a Func<Target>,
     pub b: &'a Body<Target>,
     pub build: Build,
@@ -129,7 +143,7 @@ pub struct Emitter<'a> {
     failed: bool,
 }
 
-/// Writes a module with the given entry points.
+/// Writes a module with the given entry points and with the functions that the module exports.
 ///
 /// The version of the platform is a limit. Without one the program gets the lowest shader model that has everything it uses.
 /// Reports what cannot be expressed and gives nothing then.
@@ -141,13 +155,14 @@ pub fn emit(
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Program> {
-    // Nodes and the shaders that a ray runs exist only in libraries.
+    let has_exported = m.funcs.iter().any(|(_, f)| f.inline.is_exported());
+    // Nodes, the shaders that a ray runs and functions that other code calls exist only in libraries.
     let is_of_library = |e: &EntryId| m.entries[*e].stage.is_of_library();
     let options = &Options {
-        library: options.library || entries.iter().any(is_of_library),
+        library: options.library || has_exported || entries.iter().any(is_of_library),
         ..*options
     };
-    if entries.is_empty() {
+    if entries.is_empty() && !has_exported {
         let what = "Direct3D has no programs without an entry point";
         diags.push(Diag::error(55204, Span::NONE, what).help(
             "mark a function with its stage, such as `[shader(\"compute\")]`, or name one with `-entry`",
@@ -171,6 +186,30 @@ pub fn emit(
         }
     }
     let m = whole.as_ref().unwrap_or(m);
+    let before = diags.errors();
+    exported::check_matrices(m, Lang::Dxil, names, diags);
+    if diags.errors() != before {
+        return None;
+    }
+    let mut namer = Namer::default();
+    for &e in entries {
+        namer.reserve(names.get(m.entries[e].name));
+    }
+    let exported = Exported::new(m, Lang::Dxil, names, &mut namer);
+    let mut roots: List<Root> = List::new();
+    for &e in entries {
+        let entry = &m.entries[e];
+        roots.push(Root {
+            entry: Some(entry),
+            func: entry.func,
+            name: names.get(entry.name),
+        });
+    }
+    roots.extend(exported.functions.iter().map(|(&func, name)| Root {
+        entry: None,
+        func,
+        name,
+    }));
     let (mut minor, limit) = models(platform);
     // Some things are written in another way in later shader models, so a program that needs one is written again.
     // The number only grows, so this ends.
@@ -179,18 +218,22 @@ pub fn emit(
         ..*options
     };
     let mut program = loop {
-        match emit_for(m, entries, (minor, limit), &plain, names, diags)? {
+        let models = (minor, limit);
+        match emit_for(m, &roots, models, &plain, &exported, names, diags)? {
             Ok(program) => break program,
             Err(more) => minor = more,
         }
     };
     if options.lines.is_some() {
         // What is told about the source must not change what runs, so it is in a second copy that only tools read.
-        let told = emit_for(m, entries, (minor, limit), options, names, diags)?.ok()?;
+        let models = (minor, limit);
+        let told = emit_for(m, &roots, models, options, &exported, names, diags)?.ok()?;
         let bitcode = told.parts.into_iter().find(|p| p.0 == container::CODE)?;
         program.parts.push((container::TOLD, bitcode.1));
         program.module = told.module;
     }
+    let renamed = exported.renamed.iter();
+    renamed.for_each(|r| diags.push(r.warning(Lang::Dxil)));
     Some(Program {
         module: program.module,
         container: container::pack(&program.parts),
@@ -200,17 +243,17 @@ pub fn emit(
 /// Writes a module for one shader model, or tells which later one it needs.
 fn emit_for(
     m: &Module<Target>,
-    entries: &[EntryId],
+    roots: &[Root],
     models: (u8, u8),
     options: &Options,
+    exported: &Exported,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Result<Finished, u8>> {
-    let (&first, others) = entries.split_first()?;
-    let mut others = others.iter();
+    let mut roots = roots.iter();
     let mut made = List::new();
-    let entry = &m.entries[first];
-    let mut e = Emitter::new(m, (entry, entry.func), models, options, names, diags);
+    let first = *roots.next()?;
+    let mut e = Emitter::new(m, first, models, options, exported, names, diags);
     loop {
         e.run();
         if e.failed {
@@ -219,7 +262,7 @@ fn emit_for(
         if e.wants != models.0 {
             return Some(Err(e.wants));
         }
-        if let (Stage::Hull, false, Some(fold)) = (e.stage(), e.is_fold(), e.entry.setup.patch) {
+        if let (Some(Stage::Hull), false, Some(fold)) = (e.stage(), e.is_fold(), e.setup().patch) {
             e = e.start_fold(fold);
             continue;
         }
@@ -227,11 +270,8 @@ fn emit_for(
             return module::finish(e).map(Ok);
         }
         made.push(e.finish_function()?);
-        match others.next() {
-            Some(&entry) => {
-                let entry = &m.entries[entry];
-                e = e.next(entry, entry.func);
-            }
+        match roots.next() {
+            Some(&root) => e = e.next(root),
             None => return library::finish(e, made).map(Ok),
         }
     }
@@ -267,9 +307,10 @@ fn missing_types(m: &Module<Target>) -> List<Scalar> {
 impl<'a> Emitter<'a> {
     fn new(
         m: &'a Module<Target>,
-        (entry, func): (&'a EntryPoint, FuncId),
+        Root { entry, func, name }: Root<'a>,
         (minor, limit): (u8, u8),
         options: &'a Options<'a>,
+        exported: &'a Exported,
         names: &'a Names,
         diags: &'a mut Diags,
     ) -> Emitter<'a> {
@@ -280,11 +321,12 @@ impl<'a> Emitter<'a> {
         }
         let t = Common::new(&mut out);
         let func = &m.funcs[func];
-        let f = new_function(&mut out, names.get(entry.name), options.denormals);
+        let f = new_function(&mut out, name, options.denormals);
         Emitter {
             m,
             names,
             options,
+            exported,
             diags,
             minor,
             wants: minor,
@@ -295,6 +337,7 @@ impl<'a> Emitter<'a> {
             matrices: Map::new(),
             repeatable: Set::new(),
             entry,
+            name,
             func,
             b: &func.body,
             build: Build::new(f),
@@ -331,12 +374,12 @@ impl<'a> Emitter<'a> {
         }
     }
     /// Goes on with the next function of the same module.
-    fn next(mut self, entry: &'a EntryPoint, func: FuncId) -> Emitter<'a> {
+    fn next(mut self, root: Root<'a>) -> Emitter<'a> {
         let models = (self.minor, self.limit);
         let shared = self.leave_function();
-        let (m, options, names) = (self.m, self.options, self.names);
-        let mut e = Emitter::new(m, (entry, func), models, options, names, self.diags);
-        let f = new_function(&mut self.out, names.get(entry.name), options.denormals);
+        let (m, options, exported, names) = (self.m, self.options, self.exported, self.names);
+        let mut e = Emitter::new(m, root, models, options, exported, names, self.diags);
+        let f = new_function(&mut self.out, root.name, options.denormals);
         e.build = Build::new(f);
         (e.out, e.t, e.ops, e.repeatable) = (self.out, self.t, self.ops, self.repeatable);
         e.matrices = self.matrices;
@@ -354,8 +397,8 @@ impl<'a> Emitter<'a> {
             core::mem::take(&mut self.outputs),
         );
         let points = self.points;
-        let entry = self.entry;
-        let mut e = self.next(entry, func);
+        let (entry, name) = (self.entry, self.name);
+        let mut e = self.next(Root { entry, func, name });
         e.build.f.name = e.free_name(e.name_of(e.func.name));
         (e.inputs, e.outputs, e.points) = (inputs, outputs, points);
         e.before = Some(before);
@@ -368,40 +411,38 @@ impl<'a> Emitter<'a> {
         }
         if self.options.library {
             self.loc = self.func.span.start;
-            match self.stage().is_of_rays() {
-                true => self.need(3, "a shader that a ray runs"),
-                false => self.need(3, "a program with several entry points"),
+            match self.stage() {
+                None => self.need(3, "a function that other code calls"),
+                Some(stage) if stage.is_of_rays() => self.need(3, "a shader that a ray runs"),
+                _ => self.need(3, "a program with several entry points"),
             }
         }
-        if matches!(
-            self.stage(),
-            Stage::Hull | Stage::Mesh | Stage::Amplification
-        ) && self.options.library
+        if let Some(stage @ (Stage::Hull | Stage::Mesh | Stage::Amplification)) = self.stage()
+            && self.options.library
         {
             self.loc = self.func.span.start;
-            let stage = self.stage().name();
-            self.unsupported(format_args!("a {stage} shader in a library of DXIL"));
+            self.unsupported(format_args!("{} in a library of DXIL", stage.title()));
             return;
         }
-        if matches!(self.stage(), Stage::Mesh | Stage::Amplification) {
+        if matches!(self.stage(), Some(Stage::Mesh | Stage::Amplification)) {
             self.loc = self.func.span.start;
             self.need(5, "a mesh or amplification shader");
         }
-        if self.stage() == Stage::Node {
+        if self.stage() == Some(Stage::Node) {
             self.loc = self.func.span.start;
             self.need(8, "a node of a work graph");
             self.check_node();
         }
         let is_open = |n: &Count| !matches!(n, Count::Known(_));
-        if self.has_groups() && self.entry.threads.iter().any(is_open) {
+        if self.has_groups() && self.entry.is_some_and(|e| e.threads.iter().any(is_open)) {
             self.loc = self.func.span.start;
             self.unsupported("groups of threads whose size is a specialization constant in DXIL");
             return;
         }
-        if self.entry.setup.lanes != 0 {
+        if self.setup().lanes != 0 {
             self.loc = self.func.span.start;
             self.need(6, "a number of lanes for each wave");
-            if !matches!(self.stage(), Stage::Compute | Stage::Node) {
+            if !matches!(self.stage(), Some(Stage::Compute | Stage::Node)) {
                 self.unsupported("a number of lanes outside of compute shaders in DXIL");
                 return;
             }
@@ -414,9 +455,13 @@ impl<'a> Emitter<'a> {
         let result = self.whole_body();
         self.loc = Loc::NONE;
         if self.build.block.is_some() {
-            self.send(&result);
-            self.close_streams();
-            self.inst(ll::Op::Ret, self.t.void, &[], 0);
+            if self.entry.is_none() {
+                self.give_back(&result);
+            } else {
+                self.send(&result);
+                self.close_streams();
+                self.inst(ll::Op::Ret, self.t.void, &[], 0);
+            }
         }
         if !self.failed {
             let empty = self.empty_function();
@@ -478,28 +523,25 @@ impl<'a> Emitter<'a> {
         }
         self.wants = self.wants.max(minor);
     }
-    pub fn stage(&self) -> Stage {
-        self.entry.stage
+    /// The stage of the shader. An exported function has none.
+    pub fn stage(&self) -> Option<Stage> {
+        self.entry.map(|e| e.stage)
     }
-    /// The bit of the stage in the table of operations.
+    /// What the shader says about itself.
+    pub fn setup(&self) -> Setup {
+        self.entry.map(|e| e.setup).unwrap_or_default()
+    }
+    /// What the function is, as messages call it.
+    pub fn title(&self) -> &'static str {
+        self.stage().map_or("an exported function", Stage::title)
+    }
+    /// The bit of the stage in the table of operations. What an exported function may use exists in all libraries.
     pub fn stage_bit(&self) -> u16 {
-        match self.entry.stage {
-            Stage::Vertex => stage::VERTEX,
-            Stage::Fragment => stage::PIXEL,
-            Stage::Compute => stage::COMPUTE,
-            Stage::Geometry => stage::GEOMETRY,
-            Stage::Hull => stage::HULL,
-            Stage::Domain => stage::DOMAIN,
-            Stage::Mesh => stage::MESH,
-            Stage::Amplification => stage::AMPLIFICATION,
-            Stage::RayGeneration => stage::RAYGENERATION,
-            Stage::Intersection => stage::INTERSECTION,
-            Stage::AnyHit => stage::ANYHIT,
-            Stage::ClosestHit => stage::CLOSESTHIT,
-            Stage::Miss => stage::MISS,
-            Stage::Callable => stage::CALLABLE,
-            Stage::Node => stage::NODE,
-        }
+        self.stage().map_or(stage::LIBRARY, bit_of)
+    }
+    /// The kind of the function, as the headers and the runtime know it.
+    pub fn shader_kind(&self) -> u32 {
+        self.stage().map_or(parts::LIBRARY, parts::shader_kind)
     }
 
     // Types.
@@ -742,6 +784,38 @@ impl<'a> Emitter<'a> {
     }
 }
 
+/// The bit of a stage in the table of operations.
+pub fn bit_of(stage: Stage) -> u16 {
+    match stage {
+        Stage::Vertex => stage::VERTEX,
+        Stage::Fragment => stage::PIXEL,
+        Stage::Compute => stage::COMPUTE,
+        Stage::Geometry => stage::GEOMETRY,
+        Stage::Hull => stage::HULL,
+        Stage::Domain => stage::DOMAIN,
+        Stage::Mesh => stage::MESH,
+        Stage::Amplification => stage::AMPLIFICATION,
+        Stage::RayGeneration => stage::RAYGENERATION,
+        Stage::Intersection => stage::INTERSECTION,
+        Stage::AnyHit => stage::ANYHIT,
+        Stage::ClosestHit => stage::CLOSESTHIT,
+        Stage::Miss => stage::MISS,
+        Stage::Callable => stage::CALLABLE,
+        Stage::Node => stage::NODE,
+    }
+}
+
+/// How a function treats denormal numbers of 32 bits, if the host has chosen that.
+pub fn mode_for(denormals: Denormal) -> Option<ll::Attribute> {
+    let mode = match denormals {
+        Denormal::Any => return None,
+        Denormal::Preserve => "preserve",
+        Denormal::Flush => "ftz",
+    };
+    let name = "fp32-denorm-mode".into();
+    Some(ll::Attribute::Text(name, mode.into()))
+}
+
 /// A function that takes nothing and gives nothing, as all entry points of DXIL.
 fn new_function(m: &mut ll::Module, name: &str, denormals: Denormal) -> ll::Function {
     let ret = m.add_type(ll::Ty::Void);
@@ -752,13 +826,9 @@ fn new_function(m: &mut ll::Module, name: &str, denormals: Denormal) -> ll::Func
     });
     let ptr = m.ptr(ty, 0);
     let mut f = ll::Function::new(name.into(), ty, ptr);
-    let mode = match denormals {
-        Denormal::Any => return f,
-        Denormal::Preserve => "preserve",
-        Denormal::Flush => "ftz",
-    };
-    let mode = ll::Attribute::Text("fp32-denorm-mode".into(), mode.into());
-    f.attributes = m.attribute_set(list![(u32::MAX, list![mode])]);
+    if let Some(mode) = mode_for(denormals) {
+        f.attributes = m.attribute_set(list![(u32::MAX, list![mode])]);
+    }
     f
 }
 

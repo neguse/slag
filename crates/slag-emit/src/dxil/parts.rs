@@ -210,7 +210,6 @@ impl Emitter<'_> {
         const INFO: u32 = 52;
         const RESOURCE: u32 = 24;
         const ELEMENT: u32 = 16;
-        let stage = self.stage();
         let mut texts: List<u8> = list![0];
         let mut indices: List<u32> = List::new();
         let mut elements: List<u8> = List::new();
@@ -219,7 +218,7 @@ impl Emitter<'_> {
             describe(e, &mut texts, &mut indices, &mut elements);
         }
         let entry_name = texts.len() as u32;
-        texts.extend_from_slice(self.names.get(self.entry.name).as_bytes());
+        texts.extend_from_slice(self.name.as_bytes());
         texts.push(0);
         align(&mut texts);
 
@@ -233,7 +232,7 @@ impl Emitter<'_> {
         let mut own = [0u8; 16];
         let has_position = self.outputs.has(&[meaning::POSITION]) as u8;
         let shape = self.shape_of_stage();
-        let setup = &self.entry.setup;
+        let setup = self.setup();
         let mut put = |numbers: &[u32]| {
             for (to, n) in own.as_chunks_mut().0.iter_mut().zip(numbers) {
                 *to = n.to_le_bytes();
@@ -241,22 +240,22 @@ impl Emitter<'_> {
         };
         // One more number behind these is about vertices in a geometry shader, and about the patch or the primitives in the others.
         let mut more = [0u8; 2];
-        match stage {
-            Stage::Vertex => own[0] = has_position,
-            Stage::Geometry => {
+        match self.stage() {
+            Some(Stage::Vertex) => own[0] = has_position,
+            Some(Stage::Geometry) => {
                 let streams = (1 << self.streams.len()) - 1;
                 put(&[shape.takes, shape.streams, streams, has_position as u32]);
                 more = (setup.vertices as u16).to_le_bytes();
             }
-            Stage::Hull => {
+            Some(Stage::Hull) => {
                 put(&[self.points(), setup.vertices, shape.divides, shape.divided]);
                 more[0] = self.patch.rows[0] as u8;
             }
-            Stage::Domain => {
+            Some(Stage::Domain) => {
                 put(&[self.points(), has_position as u32, shape.divides]);
                 more[0] = self.patch.rows[0] as u8;
             }
-            Stage::Mesh => {
+            Some(Stage::Mesh) => {
                 let numbers = setup.vertices | setup.primitives << 16;
                 put(&[
                     self.shared_bytes(self.out.vars.iter().map(|v| v.1)),
@@ -266,8 +265,8 @@ impl Emitter<'_> {
                 ]);
                 more = [self.patch.rows[0] as u8, self.topology() as u8];
             }
-            Stage::Amplification => put(&[self.mesh.payload]),
-            Stage::Fragment => {
+            Some(Stage::Amplification) => put(&[self.mesh.payload]),
+            Some(Stage::Fragment) => {
                 own[0] = self.outputs.has(&[
                     meaning::DEPTH,
                     meaning::DEPTH_LESS_EQUAL,
@@ -279,13 +278,13 @@ impl Emitter<'_> {
         }
         out.extend_from_slice(&own);
         // The fewest and the most lanes that a wave may have.
-        let (fewest, most) = match self.entry.setup.lanes {
+        let (fewest, most) = match setup.lanes {
             0 => (0, u32::MAX),
             n => (n, n),
         };
         word(&mut out, fewest);
         word(&mut out, most);
-        out.extend_from_slice(&[shader_kind(stage) as u8, uses_view as u8]);
+        out.extend_from_slice(&[self.shader_kind() as u8, uses_view as u8]);
         out.extend_from_slice(&more);
         out.extend(sides.map(|s| s.elements.len() as u8));
         out.push(self.inputs.rows[0] as u8);
@@ -327,7 +326,7 @@ impl Emitter<'_> {
             word(&mut out, ELEMENT);
             out.append(&mut elements);
         }
-        let to_patch = matches!(stage, Stage::Hull | Stage::Mesh);
+        let to_patch = matches!(self.stage(), Some(Stage::Hull | Stage::Mesh));
         let (inputs, outputs, patch) = (self.inputs.rows[0], self.outputs.rows, self.patch.rows[0]);
         if uses_view {
             for (r, &rows) in d.outputs.iter().zip(&outputs) {

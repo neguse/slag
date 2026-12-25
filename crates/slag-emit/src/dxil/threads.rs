@@ -79,7 +79,7 @@ impl Emitter<'_> {
             // Threads that wait need some memory to wait for.
             bits |= mode::SHARED;
         }
-        if !self.has_groups() {
+        if !self.can_share() {
             if bits & (mode::SYNC | mode::SHARED) != 0 {
                 self.unsupported(
                     "a barrier between the threads of a group in a shader that has none in DXIL",
@@ -111,7 +111,7 @@ impl Emitter<'_> {
                 | Wave::QuadAny
                 | Wave::QuadAll
         );
-        if quad && self.stage() == Stage::Vertex {
+        if quad && self.stage() == Some(Stage::Vertex) {
             self.unsupported("a square of four threads in a vertex shader in DXIL");
         }
         let kind_of_number = (!s.is_float() && !s.is_signed()) as u32;

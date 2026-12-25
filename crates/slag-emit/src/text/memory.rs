@@ -386,8 +386,14 @@ impl Emitter<'_> {
             Lang::Metal if self.differs_in_memory(s) => "_natural",
             _ => "",
         };
-        let hint = text!("{}{suffix}", self.names.get(def.name));
-        let name = self.namer.fresh(&hint);
+        let name = match self.exported.structs.get(&s) {
+            // The form of its values, which is the only one that goes in and out of functions.
+            Some(name) if abi == self.struct_abi(s, Abi::Value) => name.clone(),
+            _ => {
+                let hint = text!("{}{suffix}", self.names.get(def.name));
+                self.namer.fresh(&hint)
+            }
+        };
         // Registered first, so that a struct that contains itself ends here and not in an endless recursion.
         let form = StructForm {
             name: name.clone(),
@@ -463,10 +469,10 @@ impl Emitter<'_> {
             let name = self.field_name(s, i as u32);
             let d = self.declare(f.ty, &name, how);
             let (before, mut after) = match f.io {
+                // Inside of a program nothing looks for a meaning or an order.
+                _ if self.lang == Lang::Hlsl && !self.seen.contains(&s) => Default::default(),
                 Some(io) => self.field_io(s, i as u32, &io),
-                None if self.records.contains(&s) => {
-                    (self.varying_hlsl(&Interp::default(), f.ty), Text::new())
-                }
+                None if self.lang == Lang::Hlsl => (self.order_of(f.ty).into(), Text::new()),
                 None => Default::default(),
             };
             // HLSL refuses this for a payload inside of a payload, whose fields speak for themselves.

@@ -187,6 +187,7 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
     let mut nodes = NodeTables::default();
     for made in functions {
         let about = &made.about;
+        let linked = texts.add(&about.linked);
         let name = texts.add(&about.name);
         let places = (0u32..).zip(&order).filter(|(_, k)| made.uses(**k));
         let places: List<u32> = places.map(|(n, _)| n).collect();
@@ -201,8 +202,7 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
         let is_program_entry = about.node.as_ref().is_some_and(|n| n.is_program_entry);
         let properties = algebra.add(&made.matrices, &mut lists);
         let mut row = list![
-            name,
-            // The name before the types of the parameters were added to it, which are not in these names.
+            linked,
             name,
             used,
             // Functions of other libraries.
@@ -212,7 +212,7 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             about.passed[1],
             about.features as u32,
             (about.features >> 32) as u32,
-            1 << about.kind,
+            about.kinds,
             about.kind << 16 | 6 << 4 | about.minor as u32,
             // The fewest and the most lanes of a wave.
             about.lanes as u32 | (about.lanes as u32) << 8 | (is_program_entry as u32) << 16,
