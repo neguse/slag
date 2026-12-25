@@ -1,16 +1,17 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 118
+; Bound: 137
 ; Schema: 0
                OpCapability Shader
                OpCapability UniformBufferArrayDynamicIndexing
                OpCapability SampledImageArrayDynamicIndexing
+               OpCapability StorageBufferArrayDynamicIndexing
                OpCapability ShaderNonUniform
                OpCapability RuntimeDescriptorArray
                OpCapability StorageBufferArrayNonUniformIndexing
                OpMemoryModel Logical GLSL450
-               OpEntryPoint GLCompute %gather "gather" %__slang_resource_heap %__slang_resource_heap_0 %gl_GlobalInvocationID %gl_LocalInvocationIndex %objects %__slang_resource_heap_1 %__slang_resource_heap_2 %colors %__slang_resource_heap_3
+               OpEntryPoint GLCompute %gather "gather" %__slang_resource_heap %__slang_resource_heap_0 %gl_GlobalInvocationID %gl_LocalInvocationIndex %objects %__slang_resource_heap_1 %__slang_resource_heap_2 %__slang_resource_heap_3 %colors %__slang_resource_heap_4
                OpExecutionMode %gather LocalSize 4 1 1
                OpSource Slang 1
                OpName %pick "pick"
@@ -24,11 +25,13 @@
                OpName %Object_std430 "Object_std430"
                OpMemberName %Object_std430 0 "values"
                OpMemberName %Object_std430 1 "light"
-               OpMemberName %Object_std430 2 "texture"
+               OpMemberName %Object_std430 2 "turns"
+               OpMemberName %Object_std430 3 "texture"
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %objects "objects"
                OpName %value "value"
+               OpName %bindless "bindless"
                OpName %index "index"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -37,14 +40,17 @@
                OpMemberName %Light_std140 0 "color"
                OpMemberName %Light_std140 1 "power"
                OpName %__slang_resource_heap_2 "__slang_resource_heap"
-               OpName %c "c"
-               OpName %index_0 "index"
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %__slang_resource_heap_3 "__slang_resource_heap"
+               OpName %c "c"
+               OpName %index_0 "index"
+               OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %colors "colors"
                OpName %StructuredBuffer_0 "StructuredBuffer"
                OpMemberName %StructuredBuffer_0 0 "__member0"
-               OpName %__slang_resource_heap_3 "__slang_resource_heap"
+               OpName %__slang_resource_heap_4 "__slang_resource_heap"
                OpDecorate %__slang_resource_heap Binding 2
                OpDecorate %__slang_resource_heap DescriptorSet 1
                OpDecorate %__slang_resource_heap_0 Binding 0
@@ -54,38 +60,46 @@
                OpMemberDecorate %Object_std430 0 Offset 0
                OpMemberDecorate %Object_std430 1 Offset 8
                OpMemberDecorate %Object_std430 2 Offset 16
-               OpDecorate %_runtimearr_Object_std430 ArrayStride 24
+               OpMemberDecorate %Object_std430 3 Offset 24
+               OpDecorate %_runtimearr_Object_std430 ArrayStride 32
                OpMemberDecorate %StructuredBuffer 0 Offset 0
                OpDecorate %StructuredBuffer Block
                OpDecorate %objects Binding 0
                OpDecorate %objects DescriptorSet 0
                OpDecorate %objects NonWritable
-               OpDecorate %63 NonUniform
+               OpDecorate %66 NonUniform
                OpDecorate %_runtimearr_float ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block
                OpDecorate %__slang_resource_heap_1 Binding 2
                OpDecorate %__slang_resource_heap_1 DescriptorSet 1
-               OpDecorate %70 NonUniform
+               OpDecorate %73 NonUniform
                OpMemberDecorate %Light_std140 0 Offset 0
                OpMemberDecorate %Light_std140 1 Offset 12
                OpDecorate %Light_std140 Block
                OpDecorate %__slang_resource_heap_2 Binding 2
                OpDecorate %__slang_resource_heap_2 DescriptorSet 1
-               OpDecorate %index_0 NonUniform
-               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpDecorate %_arr_v2float_int_2 ArrayStride 8
+               OpDecorate %_runtimearr__arr_v2float_int_2 ArrayStride 16
                OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
                OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %__slang_resource_heap_3 Binding 2
+               OpDecorate %__slang_resource_heap_3 DescriptorSet 1
+               OpDecorate %94 NonUniform
+               OpDecorate %index_0 NonUniform
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
+               OpDecorate %RWStructuredBuffer_1 Block
                OpDecorate %colors Binding 1
                OpDecorate %colors DescriptorSet 0
                OpDecorate %_runtimearr_uint ArrayStride 4
                OpMemberDecorate %StructuredBuffer_0 0 Offset 0
                OpDecorate %StructuredBuffer_0 Block
-               OpDecorate %__slang_resource_heap_3 Binding 2
-               OpDecorate %__slang_resource_heap_3 DescriptorSet 1
-               OpDecorate %__slang_resource_heap_3 NonWritable
-               OpDecorate %101 NonUniform
-               OpDecorate %102 NonUniform
+               OpDecorate %__slang_resource_heap_4 Binding 2
+               OpDecorate %__slang_resource_heap_4 DescriptorSet 1
+               OpDecorate %__slang_resource_heap_4 NonWritable
+               OpDecorate %120 NonUniform
+               OpDecorate %121 NonUniform
       %float = OpTypeFloat 32
     %v4float = OpTypeVector %float 4
        %uint = OpTypeInt 32 0
@@ -115,7 +129,7 @@
         %int = OpTypeInt 32 1
       %int_0 = OpConstant %int 0
      %v2uint = OpTypeVector %uint 2
-%Object_std430 = OpTypeStruct %v2uint %v2uint %uint
+%Object_std430 = OpTypeStruct %v2uint %v2uint %v2uint %uint
 %_runtimearr_Object_std430 = OpTypeRuntimeArray %Object_std430
 %StructuredBuffer = OpTypeStruct %_runtimearr_Object_std430
 %_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
@@ -124,6 +138,7 @@
 %_ptr_StorageBuffer_v2uint = OpTypePointer StorageBuffer %v2uint
       %int_1 = OpConstant %int 1
       %int_2 = OpConstant %int 2
+      %int_3 = OpConstant %int 3
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
 %_runtimearr_float = OpTypeRuntimeArray %float
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_float
@@ -137,23 +152,31 @@
 %_ptr_Uniform__runtimearr_Light_std140 = OpTypePointer Uniform %_runtimearr_Light_std140
 %__slang_resource_heap_2 = OpVariable %_ptr_Uniform__runtimearr_Light_std140 Uniform
 %_ptr_Uniform_float = OpTypePointer Uniform %float
+%_arr_v2float_int_2 = OpTypeArray %v2float %int_2
+%_runtimearr__arr_v2float_int_2 = OpTypeRuntimeArray %_arr_v2float_int_2
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr__arr_v2float_int_2
+%_runtimearr_RWStructuredBuffer_0 = OpTypeRuntimeArray %RWStructuredBuffer_0
+%_ptr_StorageBuffer__runtimearr_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %_runtimearr_RWStructuredBuffer_0
+%__slang_resource_heap_3 = OpVariable %_ptr_StorageBuffer__runtimearr_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer__arr_v2float_int_2 = OpTypePointer StorageBuffer %_arr_v2float_int_2
      %uint_0 = OpConstant %uint 0
-%_runtimearr_v4float = OpTypeRuntimeArray %v4float
-%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_v4float
-%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
-     %colors = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
-%_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
+%_ptr_StorageBuffer_v2float = OpTypePointer StorageBuffer %v2float
      %uint_1 = OpConstant %uint 1
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer_1 = OpTypePointer StorageBuffer %RWStructuredBuffer_1
+     %colors = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
+%_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
 %_runtimearr_uint = OpTypeRuntimeArray %uint
 %StructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
 %_runtimearr_StructuredBuffer_0 = OpTypeRuntimeArray %StructuredBuffer_0
 %_ptr_StorageBuffer__runtimearr_StructuredBuffer_0 = OpTypePointer StorageBuffer %_runtimearr_StructuredBuffer_0
-%__slang_resource_heap_3 = OpVariable %_ptr_StorageBuffer__runtimearr_StructuredBuffer_0 StorageBuffer
+%__slang_resource_heap_4 = OpVariable %_ptr_StorageBuffer__runtimearr_StructuredBuffer_0 StorageBuffer
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
-        %108 = OpConstantComposite %v2uint %uint_0 %uint_0
+        %127 = OpConstantComposite %v2uint %uint_0 %uint_0
        %bool = OpTypeBool
      %v2bool = OpTypeVector %bool 2
-        %116 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+        %135 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
        %pick = OpFunction %v4float None %6
           %t = OpFunctionParameter %uint
           %s = OpFunctionParameter %uint
@@ -176,40 +199,52 @@
          %54 = OpLoad %v2uint %53
          %56 = OpAccessChain %_ptr_StorageBuffer_v2uint %51 %int_1
       %value = OpLoad %v2uint %56
-         %60 = OpAccessChain %_ptr_StorageBuffer_uint %51 %int_2
-      %index = OpLoad %uint %60
-         %62 = OpCompositeExtract %uint %54 0
-         %63 = OpCopyObject %uint %62
-         %70 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap_1 %63 %int_0 %group
-         %71 = OpLoad %float %70
-         %72 = OpCompositeExtract %uint %value 0
-         %79 = OpAccessChain %_ptr_Uniform_float %__slang_resource_heap_2 %72 %int_1
-         %80 = OpLoad %float %79
-         %81 = OpFAdd %float %71 %80
-               OpStore %70 %81
+         %59 = OpAccessChain %_ptr_StorageBuffer_v2uint %51 %int_2
+   %bindless = OpLoad %v2uint %59
+         %63 = OpAccessChain %_ptr_StorageBuffer_uint %51 %int_3
+      %index = OpLoad %uint %63
+         %65 = OpCompositeExtract %uint %54 0
+         %66 = OpCopyObject %uint %65
+         %73 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap_1 %66 %int_0 %group
+         %74 = OpLoad %float %73
+         %75 = OpCompositeExtract %uint %value 0
+         %82 = OpAccessChain %_ptr_Uniform_float %__slang_resource_heap_2 %75 %int_1
+         %83 = OpLoad %float %82
+         %84 = OpFAdd %float %74 %83
+               OpStore %73 %84
+         %85 = OpCompositeExtract %uint %bindless 0
+         %93 = OpAccessChain %_ptr_StorageBuffer__arr_v2float_int_2 %__slang_resource_heap_3 %85 %int_0 %group
+         %94 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap_1 %66 %int_0 %int_0
+         %95 = OpLoad %float %94
+         %96 = OpCompositeConstruct %v2float %95 %95
+         %99 = OpAccessChain %_ptr_StorageBuffer_v2float %93 %uint_0
+               OpStore %99 %96
+        %100 = OpCompositeConstruct %v2float %95 %95
+        %102 = OpAccessChain %_ptr_StorageBuffer_v2float %93 %uint_1
+               OpStore %102 %100
           %c = OpFunctionCall %v4float %pick %index %uint_0
-         %84 = OpCompositeExtract %uint %id 1
-    %index_0 = OpCopyObject %uint %84
-         %86 = OpCompositeExtract %uint %id 0
-         %91 = OpCompositeExtract %uint %value 0
-         %93 = OpAccessChain %_ptr_Uniform_v3float %__slang_resource_heap_2 %91 %int_0
-         %94 = OpLoad %v3float %93
-        %101 = OpAccessChain %_ptr_StorageBuffer_uint %__slang_resource_heap_3 %index_0 %int_0 %uint_1
-        %102 = OpLoad %uint %101
-        %103 = OpBitcast %float %102
-        %104 = OpCompositeConstruct %v4float %94 %103
-        %105 = OpFMul %v4float %c %104
-        %107 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %86
-               OpStore %107 %105
-        %111 = OpIEqual %v2bool %54 %108
-        %112 = OpAll %bool %111
-               OpSelectionMerge %113 None
-               OpBranchConditional %112 %114 %113
-        %114 = OpLabel
-        %115 = OpCompositeExtract %uint %id 0
-        %117 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %115
-               OpStore %117 %116
-               OpBranch %113
-        %113 = OpLabel
+        %104 = OpCompositeExtract %uint %id 1
+    %index_0 = OpCopyObject %uint %104
+        %106 = OpCompositeExtract %uint %id 0
+        %111 = OpCompositeExtract %uint %value 0
+        %113 = OpAccessChain %_ptr_Uniform_v3float %__slang_resource_heap_2 %111 %int_0
+        %114 = OpLoad %v3float %113
+        %120 = OpAccessChain %_ptr_StorageBuffer_uint %__slang_resource_heap_4 %index_0 %int_0 %uint_1
+        %121 = OpLoad %uint %120
+        %122 = OpBitcast %float %121
+        %123 = OpCompositeConstruct %v4float %114 %122
+        %124 = OpFMul %v4float %c %123
+        %126 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %106
+               OpStore %126 %124
+        %130 = OpIEqual %v2bool %54 %127
+        %131 = OpAll %bool %130
+               OpSelectionMerge %132 None
+               OpBranchConditional %131 %133 %132
+        %133 = OpLabel
+        %134 = OpCompositeExtract %uint %id 0
+        %136 = OpAccessChain %_ptr_StorageBuffer_v4float %colors %int_0 %134
+               OpStore %136 %135
+               OpBranch %132
+        %132 = OpLabel
                OpReturn
                OpFunctionEnd

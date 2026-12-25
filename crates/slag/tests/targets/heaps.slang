@@ -5,6 +5,7 @@ struct Object
 {
     RWStructuredBuffer<float>.Handle values;
     ConstantBuffer<Light>.Handle light;
+    RWStructuredBuffer<float2x2>.Handle turns;
     uint texture;
 }
 struct Light
@@ -25,6 +26,8 @@ void gather(uint3 id : SV_DispatchThreadID, uint group : SV_GroupIndex)
     Object o = objects[id.x];
     RWStructuredBuffer<float> values = nonuniform(o.values);
     values[group] += o.light->power;
+    RWStructuredBuffer<float2x2> turns = o.turns;
+    turns[group] = float2x2(values[0]);
     Texture2D<float4> t = ResourceDescriptorHeap[o.texture];
     float4 c = pick(t, SamplerDescriptorHeap[0]);
     ByteAddressBuffer raw = ResourceDescriptorHeap[NonUniformResourceIndex(id.y)];

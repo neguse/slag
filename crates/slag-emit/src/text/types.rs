@@ -368,10 +368,14 @@ impl Emitter<'_> {
         match self.lang {
             Lang::Wgsl => text!("{name} : {ty}"),
             Lang::Metal => text!("{ty} {name}"),
-            _ => match ty.find('[') {
-                Some(at) => text!("{} {name}{}", &ty[..at], &ty[at..]),
-                None => text!("{ty} {name}"),
-            },
+            _ => {
+                // An argument of a generic type can be an array itself.
+                let own = ty.rfind('>').map_or(0, |at| at + 1);
+                match ty[own..].find('[') {
+                    Some(at) => text!("{} {name}{}", &ty[..own + at], &ty[own + at..]),
+                    None => text!("{ty} {name}"),
+                }
+            }
         }
     }
     /// How the target of a 64-bit pointer is laid out.

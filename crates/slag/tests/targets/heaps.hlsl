@@ -2,6 +2,7 @@ struct Object_0
 {
     uint2 values_0;
     uint2 light_0;
+    uint2 turns_0;
     uint texture_0;
 };
 
@@ -29,13 +30,20 @@ void gather(uint3 id_0 : SV_DispatchThreadID, uint group_0 : SV_GroupIndex)
     uint _S3 = id_0.x;
     uint2 _S4 = objects_0[_S3].values_0;
     uint2 value_0 = objects_0[_S3].light_0;
+    uint2 bindless_0 = objects_0[_S3].turns_0;
     uint index_0 = objects_0[_S3].texture_0;
-    RWStructuredBuffer<float> _S5 = RWStructuredBuffer<float>(ResourceDescriptorHeap[NonUniformResourceIndex(_S4.x)]);
-    ConstantBuffer<Light_0> _S6 = ConstantBuffer<Light_0>(ResourceDescriptorHeap[value_0.x]);
-    _S5[group_0] = _S5[group_0] + _S6.power_0;
+    uint _S5 = NonUniformResourceIndex(_S4.x);
+    RWStructuredBuffer<float> _S6 = RWStructuredBuffer<float>(ResourceDescriptorHeap[_S5]);
     ConstantBuffer<Light_0> _S7 = ConstantBuffer<Light_0>(ResourceDescriptorHeap[value_0.x]);
-    ByteAddressBuffer _S8 = ByteAddressBuffer(ResourceDescriptorHeap[NonUniformResourceIndex(id_0.y)]);
-    colors_0[id_0.x] = pick_0(index_0, 0U) * float4(_S7.color_0, asfloat(_S8.Load(4U)));
+    _S6[group_0] = _S6[group_0] + _S7.power_0;
+    RWStructuredBuffer<float2[2L]> _S8 = RWStructuredBuffer<float2[2L]>(ResourceDescriptorHeap[bindless_0.x]);
+    RWStructuredBuffer<float> _S9 = RWStructuredBuffer<float>(ResourceDescriptorHeap[_S5]);
+    float _S10 = _S9[int(0)];
+    _S8[group_0][0U] = (float2)_S10;
+    _S8[group_0][1U] = (float2)_S10;
+    ConstantBuffer<Light_0> _S11 = ConstantBuffer<Light_0>(ResourceDescriptorHeap[value_0.x]);
+    ByteAddressBuffer _S12 = ByteAddressBuffer(ResourceDescriptorHeap[NonUniformResourceIndex(id_0.y)]);
+    colors_0[id_0.x] = pick_0(index_0, 0U) * float4(_S11.color_0, asfloat(_S12.Load(4U)));
     if(all(_S4 == 0U))
     {
         colors_0[id_0.x] = (float4)0.0f;
