@@ -23,7 +23,7 @@ const MOST_TRIES: usize = 16;
 impl Fx<'_> {
     /// Reports a name that nothing declares.
     pub(crate) fn undefined(&mut self, name: Name, span: Span, wanted: Wanted) -> Res<()> {
-        if self.quiet {
+        if self.quiet || self.needs_values && self.is_in_unknown_type()? {
             return Ok(());
         }
         let what = text!("the name '{}' is not declared", self.w.name(name));
@@ -32,6 +32,23 @@ impl Fx<'_> {
         let d = self.say_what_is_meant(name, span, wanted, d)?;
         self.report(d);
         Ok(())
+    }
+    /// Whether the name could be a member of a type around the code of which something could not be found, which has been reported there.
+    ///
+    /// Only code that runs may ask this. For what a declaration consists of, the types around it may still be open.
+    fn is_in_unknown_type(&mut self) -> Res<bool> {
+        let mut scope = self.scope;
+        while !scope.is_none() {
+            let kind = self.w.kind(scope);
+            if kind.has_members() && kind != Kind::Block {
+                let ty = self.w.this_type(scope)?;
+                if ty.is_error() || self.w.has_unknown_bases(self.cx, ty)? {
+                    return Ok(true);
+                }
+            }
+            scope = self.w.syms[scope].parent;
+        }
+        Ok(false)
     }
     fn say_what_is_meant(&mut self, name: Name, span: Span, wanted: Wanted, d: Diag) -> Res<Diag> {
         let word = text!("{}", self.w.name(name));

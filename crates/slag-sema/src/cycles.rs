@@ -174,9 +174,26 @@ impl World {
         let d = Diag::error(39999, span, text!("{name} inherits from itself"));
         self.report_once(self.with_circle(d, circle, "inherits from"));
     }
-    /// Whether a type has bases that were not looked at, so that nobody knows what is missing in it.
+    /// Whether a type has bases or constraints that nobody could find or that were not looked at, so that nobody knows what is missing in it.
     pub(crate) fn has_unknown_bases(&mut self, cx: GenericsId, ty: TermId) -> Res<bool> {
-        Ok(self.has_too_many_bases && self.facets(cx, ty)?.len() >= MAX_INHERITED as usize)
+        let facets = self.facets(cx, ty)?;
+        if self.has_too_many_bases && facets.len() >= MAX_INHERITED as usize {
+            return Ok(true);
+        }
+        for f in facets.iter() {
+            for s in List::from(self.children_of(f.scope)) {
+                if self.kind(s) != Kind::Base {
+                    continue;
+                }
+                // A base that is only being looked up now asks for itself here, which has been reported.
+                let is_open = matches!(self.types.get(&s), Some(Fact::Busy));
+                if is_open || self.type_of(s)?.is_error() {
+                    return Ok(true);
+                }
+            }
+        }
+        let mut limits = self.generics_table[cx].params.iter();
+        Ok(limits.any(|p| p.subject == ty && p.ty.is_error()))
     }
     /// Notes that these declarations need each other. One message about them is enough.
     fn is_new_circle(&mut self, circle: &[Sym]) -> bool {

@@ -1,0 +1,57 @@
+error[E30015]: the name 'Missing' is not declared
+ --> unknown_bases.slang:2:16
+  |
+2 | struct Child : Missing
+  |                ^^^^^^^
+  |
+
+error[E30015]: the name 'AlsoMissing' is not declared
+  --> unknown_bases.slang:13:11
+   |
+13 | extension AlsoMissing
+   |           ^^^^^^^^^^^
+   |
+
+error[E30015]: the name 'IMissing' is not declared
+  --> unknown_bases.slang:19:22
+   |
+19 | interface IDerived : IMissing
+   |                      ^^^^^^^^
+   |
+
+error[E40002]: this base asks for something of 'Itself' that follows from the bases of 'Itself'
+  --> unknown_bases.slang:24:17
+   |
+24 | struct Itself : Itself.Part
+   |                 ^^^^^^^^^^^
+   |
+help: name the bases that it asks for in front of it
+
+error[E30015]: the name 'IMissing' is not declared
+  --> unknown_bases.slang:38:36
+   |
+38 | float of_missing<T>(T x) where T : IMissing
+   |                                    ^^^^^^^^
+   |
+
+error[E30015]: the name 'size' is not declared
+  --> unknown_bases.slang:47:24
+   |
+47 |     float f() { return size; }
+   |                        ^^^^
+   |
+
+error[E30027]: 'length' is not a member of 'Whole'
+  --> unknown_bases.slang:52:16
+   |
+52 |     return one.length + x.nothing();
+   |                ^^^^^^
+   |
+
+error[E30027]: 'nothing' is not a member of 'T'
+  --> unknown_bases.slang:52:27
+   |
+52 |     return one.length + x.nothing();
+   |                           ^^^^^^^
+   |
+
