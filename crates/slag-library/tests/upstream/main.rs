@@ -3,16 +3,18 @@
 //! What is not the same has to stand in `differences.txt` with a reason.
 //!
 //! Upstream generates the text of its library, so it is not in its sources as it is.
-//! It is what `Session::getCoreLibraryCode`, `getHLSLLibraryCode` and `getAutodiffLibraryCode` return.
-//! With these texts as `core.slang`, `hlsl.slang` and `diff.slang` in a folder, run
+//! The second of these commands makes it, from the sources that the first one fetches.
 //!
 //! ```sh
-//! SLAG_UPSTREAM_LIBRARY=<folder> SLAG_UPSTREAM_MODULES=<upstream>/source/standard-modules \
+//! python3 tools/upstream/fetch.py target/upstream
+//! python3 tools/upstream/library.py --source target/upstream/slang --out target/upstream/library
+//! SLAG_UPSTREAM_LIBRARY=$PWD/target/upstream/library \
+//! SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 //!     cargo test -p slag-library -- --ignored --nocapture
 //! ```
 //!
 //! The modules that a program imports are in upstream's sources, and `modules.txt` has the reasons for what is not the same in them.
-//! `glsl.txt` has those for the module `glsl`, whose text `Session::getGLSLLibraryCode` returns. It has to be in the first folder as `glsl.slang`.
+//! `glsl.txt` has those for the module `glsl`.
 
 mod compare;
 mod read;
