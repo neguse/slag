@@ -1,89 +1,89 @@
 error[E38105]: 'one' asks for more of a generic parameter than the interface promises
-  --> requirements_generic.slang:17:9
+  --> generic_requirements.slang:17:9
    |
 17 |     int one<T : ICount>(T x) { return x.count(); }
    |         ^^^
    |
 note: 'IBox' asks for 'func one<T>(T) -> int'
- --> requirements_generic.slang:6:9
+ --> generic_requirements.slang:6:9
   |
 6 |     int one<T : ISize>(T x);
   |         ---
   |
 
 error[E38105]: 'second' asks for more of a generic parameter than the interface promises
-  --> requirements_generic.slang:18:9
+  --> generic_requirements.slang:18:9
    |
 18 |     int second<T : ISize, U : ICount>(T x, U y) { return y.count(); }
    |         ^^^^^^
    |
 note: 'IBox' asks for 'func second<T, U>(T, U) -> int'
- --> requirements_generic.slang:7:9
+ --> generic_requirements.slang:7:9
   |
 7 |     int second<T : ISize, U : ISize>(T x, U y);
   |         ------
   |
 
 error[E38105]: 'with_number' has other generic parameters than are asked for
-  --> requirements_generic.slang:19:9
+  --> generic_requirements.slang:19:9
    |
 19 |     int with_number<T : ISize, let N : int>(T x) { return N; }
    |         ^^^^^^^^^^^
    |
 note: 'IBox' asks for 'func with_number<T>(T) -> int'
- --> requirements_generic.slang:8:9
+ --> generic_requirements.slang:8:9
   |
 8 |     int with_number<T : ISize>(T x);
   |         -----------
   |
 
 error[E38105]: 'without_type' has other generic parameters than are asked for
-  --> requirements_generic.slang:20:9
+  --> generic_requirements.slang:20:9
    |
 20 |     int without_type<let N : int>(int x) { return N; }
    |         ^^^^^^^^^^^^
    |
 note: 'IBox' asks for 'func without_type<T>(T) -> int'
- --> requirements_generic.slang:9:9
+ --> generic_requirements.slang:9:9
   |
 9 |     int without_type<T : ISize>(T x);
   |         ------------
   |
 
 error[E38105]: 'free' asks for more of a generic parameter than the interface promises
-  --> requirements_generic.slang:21:9
+  --> generic_requirements.slang:21:9
    |
 21 |     int free<T : ISize>(T x) { return x.size(); }
    |         ^^^^
    |
 note: 'IBox' asks for 'func free<T>(T) -> int'
-  --> requirements_generic.slang:10:9
+  --> generic_requirements.slang:10:9
    |
 10 |     int free<T>(T x);
    |         ----
    |
 
 error[E38105]: 'plain' has other generic parameters than are asked for
-  --> requirements_generic.slang:22:9
+  --> generic_requirements.slang:22:9
    |
 22 |     int plain<T : ISize>(T x) { return x.size(); }
    |         ^^^^^
    |
 note: 'IBox' asks for 'func plain(int) -> int'
-  --> requirements_generic.slang:11:9
+  --> generic_requirements.slang:11:9
    |
 11 |     int plain(int x);
    |         -----
    |
 
 error[E38105]: the parameter 'n' of 'same' has the type 'T' instead of 'int'
-  --> requirements_generic.slang:23:7
+  --> generic_requirements.slang:23:7
    |
 23 |     T same<T : ISize>(T x, T n) { return x; }
    |       ^^^^
    |
 note: 'IBox' asks for 'func same<T>(T, int) -> T'
-  --> requirements_generic.slang:12:7
+  --> generic_requirements.slang:12:7
    |
 12 |     T same<T : ISize>(T x, int n);
    |       ----
