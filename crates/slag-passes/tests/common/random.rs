@@ -41,6 +41,8 @@ pub struct Options {
     pub shader: bool,
     /// Pointers to memory of the device, in the parameters of a shader and as values.
     pub pointers: bool,
+    /// Push constants for a shader.
+    pub push: bool,
 }
 
 impl Default for Options {
@@ -54,6 +56,7 @@ impl Default for Options {
             resources: false,
             shader: false,
             pointers: false,
+            push: false,
         }
     }
 }
@@ -272,6 +275,19 @@ impl Gen<'_> {
         );
         let riches = m.types.array(rich, 2);
         let long = define(m, "Long", &[("k", uint), ("fs", floats), ("fl", flags)]);
+        let several = m.types.array(by_columns, 2);
+        let pushed = self.o.push.then(|| {
+            let fields = [
+                ("m", by_columns),
+                ("n", square),
+                ("i", numbers),
+                ("k", uint),
+                ("r", riches),
+                ("ms", several),
+                ("b", bools),
+            ];
+            define(m, "Push", &fields)
+        });
         self.pool.extend([
             by_columns, square, numbers, flags, line, bool3, bools, empty, hollow, rich, long,
         ]);
@@ -363,6 +379,19 @@ impl Gen<'_> {
             access: Access::ReadWrite,
         };
         add(m, "raw", raw);
+        if let Some(elem) = pushed {
+            let rules = Rules::Target;
+            let ty = m.types.add(Type::ConstantBuffer { elem, rules });
+            let name = self.names.add("cbPush");
+            let mut g = global(name, ty, GlobalKind::Param, Space::Handle);
+            let at = At::PushConstant;
+            let (span, word) = (slag_base::Span::NONE, slag_base::Span::NONE);
+            g.note = Some(m.notes.push(Note {
+                places: [Place { at, span, word }].into(),
+                ..Note::default()
+            }));
+            m.globals.push(g);
+        }
         let g = global(
             self.names.add("shared"),
             riches,
@@ -384,6 +413,9 @@ impl Gen<'_> {
         ];
         if self.o.pointers {
             all.extend(["cbRoot", "nodes"]);
+        }
+        if self.o.push {
+            all.push("cbPush");
         }
         if self.o.resources {
             all.extend(["cbLarge", "blockLarge", "blockOuter", "blockDeep"]);

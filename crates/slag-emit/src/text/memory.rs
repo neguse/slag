@@ -164,6 +164,13 @@ impl Emitter<'_> {
         match self.m.ty(t) {
             Type::Scalar(s) => (s.bits().max(8) / 8, s.bits().max(8) / 8),
             Type::Vector(s, n) => how.abi.vector(s.bits().max(8) / 8, n as u32, how.packed),
+            // Only the immediate data of WGSL has matrices, because it has no arrays of their lines.
+            Type::Matrix {
+                scalar, rows, cols, ..
+            } => {
+                let (size, align) = how.abi.vector(scalar.bits() / 8, cols as u32, false);
+                (how.abi.stride(size, align) * rows as u32, align)
+            }
             Type::Array { elem, len, stride } => {
                 let e = self.element(elem, stride, how);
                 let stride = how.abi.stride(e.size, e.align);

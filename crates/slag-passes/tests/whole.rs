@@ -7,6 +7,7 @@ use common::*;
 use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Host, Options, Program, Report, dispatch};
 use slag_ir::*;
+use slag_layout::Layouts;
 use slag_passes::{Wishes, legalize};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -66,7 +67,7 @@ fn legal(
     m: &Module<Mono>,
     names: &mut Names,
     platform: &Platform,
-) -> Result<Module<Target>, String> {
+) -> Result<(Module<Target>, Layouts), String> {
     let mut m = m.clone();
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, platform, names, &mut diags);
@@ -91,7 +92,7 @@ fn legal(
         )
         .unwrap();
     }
-    Ok(new)
+    Ok((new, layouts))
 }
 
 /// `forever` keeps `main` from going on, and `set` writes to a variable of `main`.
@@ -120,7 +121,7 @@ fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {
 entry compute "main" main threads 1 1 1
 "#;
     let (m, mut names) = read(source);
-    let new = legal(&m, &mut names, &Platform::new(Lang::Wgsl)).unwrap();
+    let (new, _) = legal(&m, &mut names, &Platform::new(Lang::Wgsl)).unwrap();
     let text = print(&new, &names).to_string();
     let kept: Vec<_> = text.lines().filter(|l| l.contains("call ")).collect();
     assert_eq!(kept, ["  call set(%1)", "  call forever()"], "{text}");
@@ -143,6 +144,7 @@ fn random_shaders_compute_the_same_on_every_target() {
             undefined,
             // No target takes an address that was never set.
             pointers: has_pointers && seed % 4 < 3 && !undefined,
+            push: seed % 3 != 1,
             ..Default::default()
         };
         let mut names = Names::new();
@@ -172,22 +174,27 @@ fn random_shaders_compute_the_same_on_every_target() {
                 print(&before, &names)
             );
         };
-        let new = match changed {
-            Ok(new) => new,
+        let (new, layouts) = match changed {
+            Ok(done) => done,
             Err(why) => {
                 assert!(is_known(&why), "seed {seed} {lang:?}: {why}");
                 refused += 1;
                 continue;
             }
         };
+        let there = Source {
+            m: source.m,
+            names: &names,
+            layouts,
+        };
+        there.check_places(&new);
         if is_open {
             open += 1;
             continue;
         }
         let source = Source {
-            m: source.m,
-            names: &names,
             layouts: source.layouts,
+            ..there
         };
         let mut bound = source.bind_target(&new);
         let ran = run(&new, &names, &mut bound.host).is_some();

@@ -193,7 +193,10 @@ impl Checker<'_> {
             Type::Scalar(Scalar::Bool) | Type::Vector(Scalar::Bool, _) => {
                 self.check(false, || text!("memory contains a bool"));
             }
-            Type::Matrix { .. } => self.check(false, || text!("memory contains a matrix")),
+            Type::Matrix { .. } => {
+                let ok = self.platform.lang == Lang::Wgsl;
+                self.check(ok, || text!("memory contains a matrix"));
+            }
             Type::CoopVec { .. } => {
                 self.check(false, || text!("memory contains a cooperative vector"));
             }
@@ -255,6 +258,15 @@ impl Checker<'_> {
                     self.check(ok, || {
                         text!("it is neither a resource nor an array of resources")
                     });
+                    let is_push = |b: &Binding| b.class == BindClass::PushConstant;
+                    if self.platform.lang == Lang::Wgsl
+                        && g.bindings.iter().any(is_push)
+                        && let Type::ConstantBuffer { elem, .. } = ty
+                    {
+                        let is_array = |t: Type| matches!(t, Type::Array { .. });
+                        let ok = !crate::contains(&self.m.types, &self.m.structs, elem, is_array);
+                        self.check(ok, || text!("push constants contain an array"));
+                    }
                 }
                 GlobalKind::Heap => {
                     let elem = match self.m.ty(g.ty) {

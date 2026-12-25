@@ -48,6 +48,7 @@
 //!   With `std140` the alignment is at least 16.
 //! - The hidden counter of a structured buffer is at the second descriptor of the global. If there is only one, the counter has the number after it.
 //! - A constant buffer with a binding of the class `push` is the push constants.
+//!   On WGSL there are no arrays in it. What was a matrix is one there, whose rows are its lines in memory.
 //! - `byte_load` and `byte_store` move one scalar or vector that is not a `bool`, and no struct, array or matrix.
 //! - A specialization constant is one scalar and is only loaded. D3D has none, so there they are members of a constant buffer.
 //!   A [`crate::Const::Calc`] is only found in the default value of such a constant, and only on MSL and WGSL.

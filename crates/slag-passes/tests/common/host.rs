@@ -8,7 +8,7 @@ use super::eval::float_bits;
 use slag_base::{Diags, Names};
 use slag_interp::{Handle, Host};
 use slag_ir::*;
-use slag_layout::{LayoutId, Layouts, Shape};
+use slag_layout::{LayoutId, Layouts, Shape, TypeLayout};
 use std::collections::BTreeMap;
 
 /// Elements of a structured buffer.
@@ -270,8 +270,12 @@ impl<'a> Source<'a> {
         at: usize,
         out: &mut Vec<Leaf>,
     ) {
-        let shape = &self.layouts.types[layout].shape;
-        let width = |s: Scalar| s.bits().div_ceil(8) as usize;
+        let TypeLayout { shape, rules, .. } = &self.layouts.types[layout];
+        let width = |s: Scalar| match (s, rules) {
+            (Scalar::Bool, Rules::C | Rules::Metal) => 1,
+            (Scalar::Bool, _) => 4,
+            _ => s.bits() as usize / 8,
+        };
         let mut put = |s: Scalar, index, offset| {
             out.push(Leaf {
                 name: name.to_string(),
@@ -369,6 +373,41 @@ impl<'a> Source<'a> {
         }
         b
     }
+    /// Compares where the new program looks for the content of buffers with where the layouts of its target say that it is.
+    /// The host only has the layouts, so `bind_target` would not notice a difference.
+    pub fn check_places(&self, new: &Module<Target>) {
+        for g in new.globals.as_slice() {
+            let name = self.names.get(g.name);
+            let mut all = self.m.globals.iter();
+            let Some((id, old)) = all.find(|(_, g)| self.names.get(g.name) == name) else {
+                continue;
+            };
+            let layout = &self.layouts.types[self.layouts.globals[id].layout].shape;
+            let (from, layout) = match (self.m.ty(old.ty), layout) {
+                (Type::ConstantBuffer { elem, .. }, Shape::Container { contents, .. }) => {
+                    (elem, contents.layout)
+                }
+                (Type::StructuredBuffer { elem, .. }, Shape::Buffer { elem: l }) => (elem, *l),
+                _ => continue,
+            };
+            let (Type::ConstantBuffer { elem, .. } | Type::StructuredBuffer { elem, .. }) =
+                new.ty(g.ty)
+            else {
+                panic!("{name} is no buffer any more");
+            };
+            let (mut said, mut used) = (Vec::new(), Vec::new());
+            self.leaves(from, layout, name, 0, 0, &mut said);
+            self.stored(new, new.ty(elem), from, name, 0, 0, &mut used);
+            let said: BTreeMap<_, _> = said
+                .iter()
+                .map(|l| ((&*l.name, l.index), l.offset))
+                .collect();
+            for l in &used {
+                let there = said[&(&*l.name, l.index)];
+                assert_eq!(l.offset, there, "{}[{}]", l.name, l.index);
+            }
+        }
+    }
     #[allow(clippy::type_complexity)]
     fn target_buffer(
         &self,
@@ -388,10 +427,26 @@ impl<'a> Source<'a> {
                     for f in &new.structs[s].fields {
                         let name = self.names.get(f.name);
                         let at = f.offset.unwrap() as usize;
-                        self.stored(new, f.ty, self.global(name), name, 0, at, &mut leaves);
+                        self.stored(
+                            new,
+                            new.ty(f.ty),
+                            self.global(name),
+                            name,
+                            0,
+                            at,
+                            &mut leaves,
+                        );
                     }
                 } else {
-                    self.stored(new, elem, self.type_at(name), name, index, 0, &mut leaves);
+                    self.stored(
+                        new,
+                        new.ty(elem),
+                        self.type_at(name),
+                        name,
+                        index,
+                        0,
+                        &mut leaves,
+                    );
                 }
                 let mut bytes = vec![0; size_of(new, elem).max(16)];
                 fill(b, &mut bytes, &leaves, &|b, to| self.new_target(b, new, to));
@@ -407,7 +462,15 @@ impl<'a> Source<'a> {
                 let old = self.type_at(name);
                 let mut leaves = Vec::new();
                 for k in 0..ELEMENTS {
-                    self.stored(new, elem, old, name, k as u64, k * stride, &mut leaves);
+                    self.stored(
+                        new,
+                        new.ty(elem),
+                        old,
+                        name,
+                        k as u64,
+                        k * stride,
+                        &mut leaves,
+                    );
                 }
                 let mut bytes = vec![0; stride * ELEMENTS];
                 fill(b, &mut bytes, &leaves, &|b, to| self.new_target(b, new, to));
@@ -436,7 +499,7 @@ impl<'a> Source<'a> {
         if self.has_data(old) {
             for k in 0..HEAP {
                 let name = heap_name(old);
-                self.stored(new, to, old, &name, k as u64, k * step, &mut leaves);
+                self.stored(new, new.ty(to), old, &name, k as u64, k * step, &mut leaves);
             }
         }
         self.new_heap(b, old, step, leaves, &|b, to| self.new_target(b, new, to))
@@ -489,7 +552,7 @@ impl<'a> Source<'a> {
     fn stored(
         &self,
         new: &Module<Target>,
-        ty: TypeId,
+        ty: Type,
         old: TypeId,
         name: &str,
         index: u64,
@@ -511,7 +574,7 @@ impl<'a> Source<'a> {
                 to: None,
             })
         };
-        match (self.m.ty(old), new.ty(ty)) {
+        match (self.m.ty(old), ty) {
             (Type::Ptr { to: from, .. }, Type::Ptr { to, .. }) => {
                 put(Scalar::U64, Scalar::U64, index, at);
                 out.last_mut().unwrap().to = Some((from, to));
@@ -529,12 +592,13 @@ impl<'a> Source<'a> {
                     cols,
                     major,
                 },
-                Type::Array { len, stride, elem },
+                _,
             ) => {
-                let t = new.ty(elem).scalar().unwrap();
-                assert!(fits(scalar, t));
+                let at_lines = elements(new, ty);
                 let lines = if major == Major::Row { rows } else { cols };
-                assert_eq!(len, lines as u32);
+                assert_eq!(at_lines.len(), lines as usize, "{name}");
+                let t = at_lines[0].0.scalar().unwrap();
+                assert!(fits(scalar, t));
                 for r in 0..rows as usize {
                     for c in 0..cols as usize {
                         let (line, k) = match major {
@@ -542,19 +606,16 @@ impl<'a> Source<'a> {
                             Major::Column => (c, r),
                         };
                         let n = (index * rows as u64 + r as u64) * cols as u64 + c as u64;
-                        put(scalar, t, n, at + line * stride as usize + k * width(t));
+                        put(scalar, t, n, at + at_lines[line].1 + k * width(t));
                     }
                 }
             }
-            (
-                Type::Array { elem: old, .. },
-                Type::Array {
-                    elem, len, stride, ..
-                },
-            ) => {
-                for k in 0..len as u64 {
-                    let at = at + k as usize * stride as usize;
-                    self.stored(new, elem, old, name, index * len as u64 + k, at, out);
+            (Type::Array { elem: old, len, .. }, _) => {
+                let all = elements(new, ty);
+                assert_eq!(all.len(), len as usize, "{name}");
+                for (k, (elem, offset)) in all.into_iter().enumerate() {
+                    let index = index * len as u64 + k as u64;
+                    self.stored(new, elem, old, name, index, at + offset, out);
                 }
             }
             (Type::Struct(o), Type::Struct(s)) => {
@@ -563,11 +624,36 @@ impl<'a> Source<'a> {
                     let old = old.into_iter().find(|x| x.name == f.name).unwrap();
                     let at = at + f.offset.unwrap() as usize;
                     let name = format!("{name}.{}", self.names.get(f.name));
-                    self.stored(new, f.ty, old.ty, &name, index, at, out);
+                    self.stored(new, new.ty(f.ty), old.ty, &name, index, at, out);
                 }
             }
             (a, b) => panic!("{name}: {a:?} is stored as {b:?}"),
         }
+    }
+}
+
+/// The elements of an array and where they are.
+/// The immediate data of WGSL has a matrix or a struct in its place.
+fn elements(m: &Module<Target>, ty: Type) -> Vec<(Type, usize)> {
+    match ty {
+        Type::Array { elem, len, stride } => {
+            let all = 0..len as usize;
+            all.map(|k| (m.ty(elem), k * stride as usize)).collect()
+        }
+        Type::Matrix {
+            scalar, rows, cols, ..
+        } => {
+            let line = Type::Vector(scalar, cols);
+            let stride = (cols as usize).next_power_of_two() * scalar.bits() as usize / 8;
+            (0..rows as usize).map(|k| (line, k * stride)).collect()
+        }
+        Type::Struct(s) => {
+            let fields = m.structs[s].fields.iter();
+            fields
+                .map(|f| (m.ty(f.ty), f.offset.unwrap() as usize))
+                .collect()
+        }
+        t => panic!("{t:?} has no elements"),
     }
 }
 

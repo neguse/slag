@@ -2,10 +2,10 @@
 
 use crate::{
     asm, atomics, attributes, borders, calls, clean, coherence, compact, constants, counters,
-    descriptors, elements, entry, exchange, interlock, late, literals, lone, matrices, memory,
-    narrow, neighbours, nodes, objects, once, ops, orders, pairs, pieces, pointers, precise,
-    printed, rays, resources, sampling, screen, shown, split, statics, strings, structure, subpass,
-    tidy, unroll, values,
+    descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone, matrices,
+    memory, narrow, neighbours, nodes, objects, once, ops, orders, pairs, pieces, pointers,
+    precise, printed, rays, resources, sampling, screen, shown, split, statics, strings, structure,
+    subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -224,6 +224,9 @@ pub fn legalize(
     }
     memory::legalize_memory(&mut m, platform.lang, layouts, &shrunk, diags)?;
     counters::declare(&mut m, platform, names);
+    if platform.lang == Lang::Wgsl {
+        immediate::settle(&mut m, names, diags);
+    }
     assert_valid(&m, names, "the memory");
     values::legalize_types(&mut m, platform);
     assert_valid(&m, names, "the types");

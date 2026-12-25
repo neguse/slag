@@ -1,0 +1,203 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 143
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %run "run" %gl_GlobalInvocationID
+               OpExecutionMode %run LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %run "run"
+               OpName %id "id"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %Light_std430 "Light_std430"
+               OpMemberName %Light_std430 0 "color"
+               OpMemberName %Light_std430 1 "falloff"
+               OpName %Push_std430 "Push_std430"
+               OpMemberName %Push_std430 0 "view"
+               OpMemberName %Push_std430 1 "rows"
+               OpMemberName %Push_std430 2 "columns"
+               OpMemberName %Push_std430 3 "turn"
+               OpMemberName %Push_std430 4 "steps"
+               OpMemberName %Push_std430 5 "weights"
+               OpMemberName %Push_std430 6 "planes"
+               OpMemberName %Push_std430 7 "lights"
+               OpName %push "push"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 0
+               OpDecorate %result DescriptorSet 0
+               OpDecorate %_arr_v4float_int_4 ArrayStride 16
+               OpDecorate %_arr_v4float_int_3 ArrayStride 16
+               OpDecorate %_arr_v3float_int_4 ArrayStride 16
+               OpDecorate %_arr_v2float_int_2 ArrayStride 8
+               OpDecorate %_arr_v2int_int_2 ArrayStride 8
+               OpDecorate %_arr_float_int_3 ArrayStride 4
+               OpDecorate %_arr_float_int_2 ArrayStride 4
+               OpMemberDecorate %Light_std430 0 Offset 0
+               OpMemberDecorate %Light_std430 1 Offset 12
+               OpDecorate %_arr_Light_std430_int_2 ArrayStride 32
+               OpMemberDecorate %Push_std430 0 Offset 0
+               OpMemberDecorate %Push_std430 1 Offset 64
+               OpMemberDecorate %Push_std430 2 Offset 112
+               OpMemberDecorate %Push_std430 3 Offset 176
+               OpMemberDecorate %Push_std430 4 Offset 192
+               OpMemberDecorate %Push_std430 5 Offset 208
+               OpMemberDecorate %Push_std430 6 Offset 224
+               OpMemberDecorate %Push_std430 7 Offset 288
+               OpDecorate %Push_std430 Block
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %int_4 = OpConstant %int 4
+%_arr_v4float_int_4 = OpTypeArray %v4float %int_4
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+    %v3float = OpTypeVector %float 3
+%_arr_v3float_int_4 = OpTypeArray %v3float %int_4
+    %v2float = OpTypeVector %float 2
+      %int_2 = OpConstant %int 2
+%_arr_v2float_int_2 = OpTypeArray %v2float %int_2
+      %v2int = OpTypeVector %int 2
+%_arr_v2int_int_2 = OpTypeArray %v2int %int_2
+%_arr_float_int_3 = OpTypeArray %float %int_3
+%_arr_float_int_2 = OpTypeArray %float %int_2
+%Light_std430 = OpTypeStruct %v3float %_arr_float_int_2
+%_arr_Light_std430_int_2 = OpTypeArray %Light_std430 %int_2
+%Push_std430 = OpTypeStruct %_arr_v4float_int_4 %_arr_v4float_int_3 %_arr_v3float_int_4 %_arr_v2float_int_2 %_arr_v2int_int_2 %_arr_float_int_3 %_arr_v4float_int_4 %_arr_Light_std430_int_2
+%_ptr_PushConstant_Push_std430 = OpTypePointer PushConstant %Push_std430
+       %push = OpVariable %_ptr_PushConstant_Push_std430 PushConstant
+%_ptr_PushConstant__arr_v4float_int_4 = OpTypePointer PushConstant %_arr_v4float_int_4
+     %uint_0 = OpConstant %uint 0
+%_ptr_PushConstant_v4float = OpTypePointer PushConstant %v4float
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+%mat4v4float = OpTypeMatrix %v4float 4
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+    %float_3 = OpConstant %float 3
+    %float_4 = OpConstant %float 4
+         %57 = OpConstantComposite %v4float %float_1 %float_2 %float_3 %float_4
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+      %int_1 = OpConstant %int 1
+%_ptr_PushConstant__arr_v4float_int_3 = OpTypePointer PushConstant %_arr_v4float_int_3
+%mat3v4float = OpTypeMatrix %v4float 3
+%_ptr_PushConstant_float = OpTypePointer PushConstant %float
+%_ptr_PushConstant__arr_v3float_int_4 = OpTypePointer PushConstant %_arr_v3float_int_4
+%_ptr_PushConstant_v3float = OpTypePointer PushConstant %v3float
+%mat4v3float = OpTypeMatrix %v3float 4
+%_ptr_PushConstant__arr_v2float_int_2 = OpTypePointer PushConstant %_arr_v2float_int_2
+%_ptr_PushConstant_v2float = OpTypePointer PushConstant %v2float
+%mat2v2float = OpTypeMatrix %v2float 2
+        %112 = OpConstantComposite %v2float %float_1 %float_2
+%_ptr_PushConstant_v2int = OpTypePointer PushConstant %v2int
+      %int_5 = OpConstant %int 5
+      %int_6 = OpConstant %int 6
+      %int_7 = OpConstant %int 7
+        %run = OpFunction %void None %3
+          %4 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %37 = OpAccessChain %_ptr_PushConstant__arr_v4float_int_4 %push %int_0
+         %40 = OpAccessChain %_ptr_PushConstant_v4float %37 %uint_0
+         %41 = OpLoad %v4float %40
+         %43 = OpAccessChain %_ptr_PushConstant_v4float %37 %uint_1
+         %44 = OpLoad %v4float %43
+         %46 = OpAccessChain %_ptr_PushConstant_v4float %37 %uint_2
+         %47 = OpLoad %v4float %46
+         %49 = OpAccessChain %_ptr_PushConstant_v4float %37 %uint_3
+         %50 = OpLoad %v4float %49
+         %52 = OpCompositeConstruct %mat4v4float %41 %44 %47 %50
+         %58 = OpVectorTimesMatrix %v4float %57 %52
+         %59 = OpCompositeExtract %uint %id 0
+         %60 = OpAccessChain %_ptr_PushConstant_v4float %push %int_0 %59
+         %61 = OpLoad %v4float %60
+         %62 = OpFAdd %v4float %58 %61
+         %64 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_0
+               OpStore %64 %62
+         %67 = OpAccessChain %_ptr_PushConstant__arr_v4float_int_3 %push %int_1
+         %68 = OpAccessChain %_ptr_PushConstant_v4float %67 %uint_0
+         %69 = OpLoad %v4float %68
+         %70 = OpAccessChain %_ptr_PushConstant_v4float %67 %uint_1
+         %71 = OpLoad %v4float %70
+         %72 = OpAccessChain %_ptr_PushConstant_v4float %67 %uint_2
+         %73 = OpLoad %v4float %72
+         %75 = OpCompositeConstruct %mat3v4float %69 %71 %73
+         %76 = OpVectorTimesMatrix %v3float %57 %75
+         %77 = OpCompositeExtract %uint %id 1
+         %79 = OpAccessChain %_ptr_PushConstant_float %push %int_1 %int_1 %77
+         %80 = OpLoad %float %79
+         %81 = OpCompositeConstruct %v4float %76 %80
+         %82 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_1
+               OpStore %82 %81
+         %84 = OpAccessChain %_ptr_PushConstant__arr_v3float_int_4 %push %int_2
+         %86 = OpAccessChain %_ptr_PushConstant_v3float %84 %uint_0
+         %87 = OpLoad %v3float %86
+         %88 = OpAccessChain %_ptr_PushConstant_v3float %84 %uint_1
+         %89 = OpLoad %v3float %88
+         %90 = OpAccessChain %_ptr_PushConstant_v3float %84 %uint_2
+         %91 = OpLoad %v3float %90
+         %92 = OpAccessChain %_ptr_PushConstant_v3float %84 %uint_3
+         %93 = OpLoad %v3float %92
+         %95 = OpCompositeConstruct %mat4v3float %87 %89 %91 %93
+         %96 = OpTranspose %mat3v4float %95
+         %97 = OpVectorTimesMatrix %v3float %57 %96
+         %98 = OpCompositeExtract %uint %id 1
+         %99 = OpAccessChain %_ptr_PushConstant_float %push %int_2 %98 %int_1
+        %100 = OpLoad %float %99
+        %101 = OpCompositeConstruct %v4float %97 %100
+        %102 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_2
+               OpStore %102 %101
+        %104 = OpAccessChain %_ptr_PushConstant__arr_v2float_int_2 %push %int_3
+        %106 = OpAccessChain %_ptr_PushConstant_v2float %104 %uint_0
+        %107 = OpLoad %v2float %106
+        %108 = OpAccessChain %_ptr_PushConstant_v2float %104 %uint_1
+        %109 = OpLoad %v2float %108
+        %111 = OpCompositeConstruct %mat2v2float %107 %109
+        %113 = OpVectorTimesMatrix %v2float %112 %111
+        %115 = OpAccessChain %_ptr_PushConstant_v2int %push %int_4 %int_1
+        %116 = OpLoad %v2int %115
+        %117 = OpConvertSToF %v2float %116
+        %118 = OpCompositeConstruct %v4float %113 %117
+        %119 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_3
+               OpStore %119 %118
+        %121 = OpAccessChain %_ptr_PushConstant_float %push %int_5 %int_1
+        %122 = OpLoad %float %121
+        %123 = OpCompositeExtract %uint %id 0
+        %124 = OpAccessChain %_ptr_PushConstant_float %push %int_5 %123
+        %125 = OpLoad %float %124
+        %126 = OpFAdd %float %122 %125
+        %127 = OpCompositeConstruct %v4float %126 %126 %126 %126
+        %128 = OpCompositeExtract %uint %id 1
+        %130 = OpAccessChain %_ptr_PushConstant_v4float %push %int_6 %128
+        %131 = OpLoad %v4float %130
+        %132 = OpFAdd %v4float %127 %131
+        %133 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_4
+               OpStore %133 %132
+        %135 = OpAccessChain %_ptr_PushConstant_v3float %push %int_7 %int_1 %int_0
+        %136 = OpLoad %v3float %135
+        %137 = OpCompositeExtract %uint %id 0
+        %138 = OpCompositeExtract %uint %id 1
+        %139 = OpAccessChain %_ptr_PushConstant_float %push %int_7 %137 %int_1 %138
+        %140 = OpLoad %float %139
+        %141 = OpCompositeConstruct %v4float %136 %140
+        %142 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_5
+               OpStore %142 %141
+               OpReturn
+               OpFunctionEnd
