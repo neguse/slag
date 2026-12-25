@@ -887,15 +887,6 @@ impl Context<'_> {
     ) -> Tree {
         let hlsl = self.platform.lang.is_d3d();
         let system = w.inherited.or(io).and_then(|io| io.system);
-        let whole = matches!(
-            system,
-            Some(
-                System::ClipDistance
-                    | System::CullDistance
-                    | System::TessFactor
-                    | System::InsideTessFactor
-            )
-        );
         let mut turned = None;
         let parts: List<(Text, TypeId, Option<Io>, Span)> = match self.m.types.get(ty) {
             Type::Struct(d) => {
@@ -910,9 +901,7 @@ impl Context<'_> {
                 };
                 fields.into_iter().map(part).collect()
             }
-            Type::Array { elem, len, .. }
-                if !whole && !self.is_whole_array(elem, system.is_some()) =>
-            {
+            Type::Array { elem, len, .. } if !self.is_whole_array(ty, system) => {
                 let part = |k| (text!("{name}.{k}"), elem, None, Span::NONE);
                 // The number of values is limited below, so more parts than that need not be listed.
                 (0..len.min(MAX_VALUES as u32 + 1)).map(part).collect()
@@ -990,16 +979,27 @@ impl Context<'_> {
     fn has_halves(&self, t: Type) -> bool {
         t.is_long_vector() && !self.platform.lang.is_khronos()
     }
-    /// Whether an array of such elements is passed in one piece.
-    fn is_whole_array(&self, elem: TypeId, system: bool) -> bool {
+    /// Whether an array is passed in one piece.
+    fn is_whole_array(&self, ty: TypeId, system: Option<System>) -> bool {
+        let Type::Array { elem, .. } = self.m.types.get(ty) else {
+            return false;
+        };
+        let is_d3d = self.platform.lang.is_d3d();
+        match system {
+            Some(System::TessFactor | System::InsideTessFactor) => return true,
+            // Direct3D has two registers for all distances, and each element of an array takes one. DXC crashes for more.
+            Some(System::ClipDistance | System::CullDistance) => {
+                return !is_d3d || elements(&self.m.types, ty) <= 2;
+            }
+            _ => {}
+        }
+        let is_plain = self.is_global() && system.is_none();
         match self.m.types.get(elem) {
             t if self.has_halves(t) => false,
-            Type::Scalar(s) | Type::Vector(s, _) => {
-                self.platform.lang.is_d3d() || self.is_global() && !system && s != Scalar::Bool
-            }
-            Type::Matrix { scalar, .. } => self.platform.lang.is_d3d() && scalar.bits() != 64,
-            Type::Ptr { .. } => self.is_global() && !system,
-            Type::Array { elem, .. } if self.number_of(elem).is_none() => {
+            Type::Scalar(s) | Type::Vector(s, _) => is_d3d || is_plain && s != Scalar::Bool,
+            Type::Matrix { scalar, .. } => is_d3d && scalar.bits() != 64,
+            Type::Ptr { .. } => is_plain,
+            Type::Array { elem: inner, .. } if self.number_of(inner).is_none() => {
                 self.is_whole_array(elem, system)
             }
             _ => false,
@@ -1282,7 +1282,7 @@ impl Context<'_> {
                 let named = (all.len() == 1).then_some((l, declared));
                 self.add_system(s, h, named, group, l.each);
             }
-            match factors(self.platform, x) {
+            match most_factors(self.platform, x) {
                 Some(n) => self.check_factors(s, x, l.ty, n),
                 None => {
                     let have = system_type(self.platform, x, declared);
@@ -1323,13 +1323,12 @@ impl Context<'_> {
             return;
         }
         let own = declared.map_or(Type::Scalar(Scalar::U32), |d| d.1);
-        let ty = system_type(self.platform, x, own);
-        let ty = match factors(self.platform, x) {
-            Some(n) => {
-                let float = self.m.types.scalar(Scalar::F32);
-                self.m.types.array(float, n)
+        let ty = match self.factors(x, own) {
+            Some(ty) => ty,
+            None => {
+                let ty = system_type(self.platform, x, own);
+                self.m.types.add(ty)
             }
-            None => self.m.types.add(ty),
         };
         let mut io = declared.map_or_else(|| system_io(self.names, x), |d| d.0.io);
         io.system = Some(x);
@@ -1411,9 +1410,11 @@ impl Context<'_> {
     }
     /// Reports more factors of tessellation than any patch has.
     fn check_factors(&mut self, s: &Shell, x: System, ty: TypeId, most: u32) {
-        if let Type::Array { len, .. } = self.m.types.get(ty)
-            && len > most
-        {
+        let len = match self.m.types.get(ty) {
+            Type::Array { len, .. } => len,
+            t => t.width().unwrap_or(1) as u32,
+        };
+        if len > most {
             let name = x.name();
             self.diags.push(
                 Diag::error(
@@ -1425,6 +1426,17 @@ impl Context<'_> {
             );
         }
     }
+    /// The type in which the target has factors of tessellation, where it is not the one of the program.
+    fn factors(&mut self, x: System, declared: Type) -> Option<TypeId> {
+        let (s, len) = match (most_factors(self.platform, x), declared) {
+            (Some(n), _) => (Scalar::F32, n),
+            // DXC takes only a function that gives an array of them for the one that runs for a patch.
+            (None, Type::Vector(s, n)) if is_factor(x) => (s, n as u32),
+            _ => return None,
+        };
+        let elem = self.m.types.scalar(s);
+        Some(self.m.types.array(elem, len))
+    }
     /// Gives the number of the output that passes the value.
     fn add_output(&mut self, s: &mut Shell, l: &Leaf) -> usize {
         let mut ty = self.passed(l.ty);
@@ -1434,7 +1446,7 @@ impl Context<'_> {
                 return 0;
             }
             let of_patch = s.stage == Stage::Hull && l.each == 0;
-            if self.is_global() && of_patch && factors(self.platform, x).is_none() {
+            if self.is_global() && of_patch && !is_factor(x) {
                 // Direct3D passes it on like a value of the program, but here only vertices have it.
                 let (name, lang) = (x.name(), self.platform.lang.name());
                 let what =
@@ -1446,12 +1458,13 @@ impl Context<'_> {
                 );
                 return 0;
             }
-            if let Some(n) = factors(self.platform, x) {
+            if let Some(n) = most_factors(self.platform, x) {
                 self.check_factors(s, x, l.ty, n);
-                let float = self.m.types.scalar(Scalar::F32);
-                ty = self.m.types.array(float, n);
+            }
+            let declared = self.m.types.get(l.ty);
+            if let Some(array) = self.factors(x, declared) {
+                ty = array;
             } else {
-                let declared = self.m.types.get(l.ty);
                 let have = system_type(self.platform, x, declared);
                 self.check_type(s, x, have, declared, true);
                 ty = self.m.types.add(have);
@@ -2024,8 +2037,12 @@ fn key(x: System, io: &Io, each: u32) -> Key {
     (x, number, linear, each != 0)
 }
 
+fn is_factor(x: System) -> bool {
+    matches!(x, System::TessFactor | System::InsideTessFactor)
+}
+
 /// The length of the array in which the target has factors of tessellation, whatever the domain needs.
-fn factors(p: &Platform, x: System) -> Option<u32> {
+fn most_factors(p: &Platform, x: System) -> Option<u32> {
     match x {
         System::TessFactor if p.lang.is_khronos() => Some(4),
         System::InsideTessFactor if p.lang.is_khronos() => Some(2),
@@ -2057,14 +2074,23 @@ fn hardware(p: &Platform, s: System) -> List<System> {
     }
 }
 
-/// The number of floats in a scalar, a vector or an array of them, however deep.
-fn distances(types: &Types, mut ty: TypeId) -> u32 {
+/// The number of scalars or vectors in an array, however deep.
+fn elements(types: &Types, mut ty: TypeId) -> u32 {
     let mut n = 1u32;
     while let Type::Array { elem, len, .. } = types.get(ty) {
         n = n.saturating_mul(len);
         ty = elem;
     }
-    n.saturating_mul(types.get(ty).width().unwrap_or(1))
+    n
+}
+
+/// The number of floats in a scalar, a vector or an array of them, however deep.
+fn distances(types: &Types, ty: TypeId) -> u32 {
+    let mut elem = ty;
+    while let Type::Array { elem: inner, .. } = types.get(elem) {
+        elem = inner;
+    }
+    elements(types, ty).saturating_mul(types.get(elem).width().unwrap_or(1))
 }
 
 /// Whether a value that the hardware has as `have` can stand for one of type `declared`.
@@ -2224,13 +2250,13 @@ fn is_carried(t: &Tables<'_>, a: TypeId, b: TypeId) -> bool {
     }
 }
 
-/// Leaves out the last elements of an array of floats, or adds zeros. One float counts as an array.
+/// Leaves out the last elements of an array of floats, or adds zeros. One float or a vector counts as an array.
 fn resize(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) -> Val {
     let have = Facts::<Mono>::ty_of(t, out, v);
     let float = t.types.scalar(Scalar::F32);
     let zero = Val::constant(t.consts.add(Const::Scalar(Scalar::F32, 0)));
     let mut elems: List<Val> = match Facts::<Mono>::shape(t, have) {
-        Shape::Array(e, n) => (0..n)
+        Shape::Array(e, n) | Shape::Vector(e, n) => (0..n)
             .map(|k| {
                 let k = Facts::<Mono>::uint(t, k);
                 let v = reduce::val(t, out, Op::Elem, 0, &[v, k], e);
@@ -2239,9 +2265,9 @@ fn resize(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) -> 
             .collect(),
         _ => List::from([convert(t, out, v, float)]),
     };
-    match t.types.get(want) {
-        Type::Array { elem, len, .. } => {
-            elems.resize(len as usize, zero);
+    match Facts::<Mono>::shape(t, want) {
+        Shape::Array(elem, n) | Shape::Vector(elem, n) => {
+            elems.resize(n as usize, zero);
             let elems: List<Val> = elems.iter().map(|&v| convert(t, out, v, elem)).collect();
             out.val(Op::Make, 0, &elems, want)
         }
@@ -2556,10 +2582,7 @@ impl Inner<'_, '_> {
             _ => return,
         };
         let to = self.place(g, o.ty);
-        let by_element = self.platform.lang == Lang::Glsl
-            && o.io
-                .system
-                .is_some_and(|x| factors(self.platform, x).is_some());
+        let by_element = self.platform.lang == Lang::Glsl && o.io.system.is_some_and(is_factor);
         if by_element && let Shape::Array(elem, n) = Facts::<Mono>::shape(self.t, o.ty) {
             // Some compilers of GLSL take these arrays only element by element.
             let ptr = self.t.types.ptr(elem, Space::Output);

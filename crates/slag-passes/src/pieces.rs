@@ -94,6 +94,8 @@ enum Depth {
     Part,
     /// It leads into something that the target has in one piece, so that only an error can come of it.
     Inside,
+    /// It leads to something that has been reported.
+    Refused,
 }
 
 /// The part of a vertex or primitive that an address of the source leads to.
@@ -109,6 +111,15 @@ struct Place<'a> {
     /// The address and the type of an element of an array that is passed as it is.
     element: Option<(Val, TypeId)>,
     depth: Depth,
+}
+
+/// An address behind an element of an array whose number is only known when the shader runs, where the target has no such array.
+#[derive(Clone)]
+struct Chosen<'a> {
+    /// The array.
+    place: Place<'a>,
+    /// The step to the element, and those behind it.
+    steps: List<InstId>,
 }
 
 /// Whether the target cannot write a part of a value of a vertex.
@@ -135,6 +146,8 @@ pub struct Pieces<'a, 'b, 'c, 'd> {
     /// The arrays of vertices whose elements are read one at a time.
     each: Map<ValueId, usize>,
     places: Map<ValueId, Place<'a>>,
+    /// The addresses behind such an element. While a branch writes to one that it knows, there is nothing to choose.
+    chosen: Map<ValueId, Option<Chosen<'a>>>,
     /// The parameter for the place where vertices go, by the values that hold it.
     handles: Map<ValueId, usize>,
     /// Said once for the function.
@@ -174,6 +187,7 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             piles,
             each: Map::new(),
             places: Map::new(),
+            chosen: Map::new(),
             handles: Map::new(),
             refused: false,
         };
@@ -334,12 +348,15 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
                 );
                 self.piles.diags.push(d);
             }
-            // The step that led inside has been reported.
+            // Nothing is in one piece there.
             _ => {}
         }
     }
     fn write(&mut self, c: &mut C<'_>, p: Place<'a>, v: Val) {
         let whole = p.depth == Depth::Whole;
+        if p.depth == Depth::Refused {
+            return;
+        }
         if p.depth == Depth::Inside || self.inner.platform.lang == Lang::Metal && !whole {
             self.refuse_inside(c);
             return;
@@ -411,11 +428,6 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
     fn step(&mut self, c: &mut C<'_>, id: InstId, p: Place<'a>) {
         let i = c.src.insts[id];
         let old = i.results.at(0);
-        // Whoever writes there gets an answer, unless this has given one.
-        let inside = Place {
-            depth: Depth::Inside,
-            ..p
-        };
         let part = Place {
             depth: Depth::Part,
             ..p
@@ -440,8 +452,13 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             Tree::Halves(..) => true,
             Tree::Parts(..) => false,
         };
-        if p.depth == Depth::Inside || is_closed {
-            self.places.insert(old, inside);
+        if is_closed || matches!(p.depth, Depth::Inside | Depth::Refused) {
+            // Whoever writes there gets an answer, unless there has been one.
+            let depth = match p.depth {
+                Depth::Refused => Depth::Refused,
+                _ => Depth::Inside,
+            };
+            self.places.insert(old, Place { depth, ..p });
             return;
         }
         let parts = match p.tree {
@@ -457,7 +474,8 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
                     self.refuse(
                         "the address of a part of a value that the target has in another type",
                     );
-                    self.places.insert(old, inside);
+                    let depth = Depth::Refused;
+                    self.places.insert(old, Place { depth, ..p });
                     return;
                 };
                 let k = c.val(c.src.args(id)[1], self);
@@ -479,11 +497,17 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
                 k.map(|k| k as usize)
             }
         };
-        let Some((k, tree)) = k.and_then(|k| parts.get(k).map(|t| (k, t))) else {
-            self.refuse("an element of an array in a vertex that is chosen while the shader runs");
-            self.places.insert(old, inside);
-            return;
-        };
+        match k.filter(|&k| k < parts.len()) {
+            Some(k) => self.enter(c, id, p, parts, k),
+            None => {
+                let steps = List::from([id]);
+                self.chosen.insert(old, Some(Chosen { place: p, steps }));
+            }
+        }
+    }
+    /// Follows an address to one of the parts that a place consists of.
+    fn enter(&mut self, c: &mut C<'_>, id: InstId, p: Place<'a>, parts: &'a [Tree], k: usize) {
+        let old = c.src.insts[id].results.at(0);
         let first = p.first + parts[..k].iter().map(Tree::count).sum::<usize>();
         if let Some(row) = p.row {
             let to = self.address(c, p, first);
@@ -492,15 +516,63 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             c.map(old, new);
             return;
         }
-        self.lead(
-            c,
-            old,
-            Place {
-                tree,
-                first,
-                ..part
-            },
-        );
+        let place = Place {
+            tree: &parts[k],
+            first,
+            depth: Depth::Part,
+            ..p
+        };
+        self.lead(c, old, place);
+    }
+    fn chosen(&self, v: Option<ValueId>) -> Option<Chosen<'a>> {
+        self.chosen.get(&v?)?.clone()
+    }
+    /// Writes to an element whose number is only known when the shader runs, in a branch for each that there is.
+    ///
+    /// A number that no element has writes nothing.
+    fn choose(&mut self, c: &mut C<'_>, chosen: &Chosen<'a>, write: InstId) {
+        let Some((&step, behind)) = chosen.steps.split_first() else {
+            return;
+        };
+        let (Tree::Parts(_, parts) | Tree::Columns(_, _, parts) | Tree::Halves(_, parts)) =
+            chosen.place.tree
+        else {
+            return;
+        };
+        let uint = Facts::<Mono>::uint_ty(self.inner.t);
+        let k = c.val(c.src.args(step)[1], self);
+        let k = convert(self.inner.t, &mut c.out, k, uint);
+        let mut arms: List<List<Val>> = (0..parts.len() as u32)
+            .map(|n| List::from([Facts::<Mono>::uint(self.inner.t, n)]))
+            .collect();
+        arms.push(List::new());
+        let last = parts.len();
+        let arms = arms.iter().enumerate();
+        let arms: List<(&[Val], bool)> = arms.map(|(n, v)| (&v[..], n == last)).collect();
+        let new = c.out.begin_switch(k, &arms, &[]);
+        let addresses = chosen.steps.iter().map(|&i| c.src.insts[i].results.at(0));
+        let marks: List<_> = addresses.map(|v| (v, self.chosen(Some(v)))).collect();
+        let before = self.piles.diags.errors();
+        for n in 0..=last {
+            c.out.open(new, n, &[]);
+            // What is wrong with one element is wrong with all.
+            if n < last && self.piles.diags.errors() == before {
+                for &(v, _) in &marks {
+                    self.chosen.insert(v, None);
+                }
+                self.enter(c, step, chosen.place, parts, n);
+                for &id in behind.iter().chain([&write]) {
+                    if !self.inst(c, id) {
+                        c.copy(id, self);
+                    }
+                }
+            }
+            c.out.jump(Op::Break, new, &[]);
+            c.out.close();
+        }
+        for (v, mark) in marks {
+            self.chosen.insert(v, mark);
+        }
     }
     /// Starts mesh shaders, which ends the program.
     fn dispatch(&mut self, c: &mut C<'_>, args: List<Val>) {
@@ -618,10 +690,19 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                 self.dispatch(c, args);
                 true
             }
+            Op::FieldPtr | Op::ElemPtr if let Some(mut chosen) = self.chosen(first) => {
+                chosen.steps.push(id);
+                self.chosen.insert(i.results.at(0), Some(chosen));
+                true
+            }
+            Op::Store | Op::StoreSwizzle if let Some(chosen) = self.chosen(first) => {
+                self.choose(c, &chosen, id);
+                true
+            }
             _ => {
                 let Some(&place) = first.and_then(|v| self.places.get(&v)) else {
                     let mut all = args.iter().filter_map(|a| a.as_value());
-                    if all.any(|v| self.places.contains_key(&v)) {
+                    if all.any(|v| self.places.contains_key(&v) || self.chosen(Some(v)).is_some()) {
                         self.refuse("an address in a vertex that is a value");
                         return true;
                     }
@@ -633,6 +714,7 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
                         let v = c.val(args[1], self);
                         self.write(c, place, v);
                     }
+                    Op::StoreSwizzle if place.depth == Depth::Refused => {}
                     Op::StoreSwizzle
                         if place.depth == Depth::Inside
                             || self.inner.platform.lang == Lang::Metal =>

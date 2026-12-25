@@ -19,21 +19,6 @@ struct Shape {
     places: List<(u32, u32)>,
 }
 
-impl Shape {
-    /// Puts the numbers of a vector into registers one after the other.
-    fn upright(self) -> Shape {
-        match self.rows {
-            1 => Shape {
-                rows: self.cols as u32,
-                cols: 1,
-                places: self.places.iter().map(|&(_, col)| (col, 0)).collect(),
-                ..self
-            },
-            _ => self,
-        }
-    }
-}
-
 /// Where one number of an input or output is.
 #[derive(Clone, Copy, Debug)]
 pub struct Spot {
@@ -529,17 +514,8 @@ impl Emitter<'_> {
                     self.unsupported("an input or output with this type in DXIL");
                     return;
                 };
-                if let Some(System::TessFactor | System::InsideTessFactor) = io.system {
-                    // The hardware reads one factor from each register, also where the source has a vector.
-                    shape = shape.upright();
-                }
                 // Each render target is an element of its own.
-                // Distances are if there are many, because the hardware has two registers for them, and an array takes one for each number.
-                let is_split = match io.system {
-                    Some(System::Target) => true,
-                    Some(System::ClipDistance | System::CullDistance) => shape.rows > 2,
-                    _ => false,
-                };
+                let is_split = io.system == Some(System::Target);
                 let parts = if is_split { shape.rows } else { 1 };
                 shape.rows /= parts;
                 let mut ids = List::new();

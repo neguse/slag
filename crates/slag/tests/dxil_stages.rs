@@ -326,3 +326,77 @@ fn a_mesh_gets_what_the_shader_before_it_sent() {
     assert_eq!(primitive[&("SV_PrimitiveID0".into(), 0)], 5);
     assert_eq!(primitive[&("SV_CullPrimitive0".into(), 0)], 1);
 }
+
+#[test]
+fn a_mesh_writes_to_elements_that_it_chooses() {
+    let source = include_str!("targets/chosen_in_vertices.slang");
+    let builds = compile(source, "builds", Stage::Mesh, 5);
+    for which in 0..2usize {
+        let mut buffers = Buffers::new();
+        let settings = words(&[f32::from_bits(which as u32)]);
+        buffers.insert((CONSTANT, 0, 0), settings);
+        let mut e = Exchange::default();
+        run(&builds, false, &mut e, &mut buffers);
+        let [vertices, primitives] = &e.parts;
+
+        // A blob is a vector with three numbers and two with two.
+        let blob = |name: &str, k: usize, b: &[f32; 7]| {
+            let one = |n: usize, numbers| value(&format!("{name}{}", 3 * k + n), numbers);
+            let all = [one(0, &b[..3]), one(1, &b[3..5]), one(2, &b[5..])];
+            all.into_iter().flatten().collect::<Values>()
+        };
+        for i in 0..3usize {
+            let x = i as f32;
+            let mut blobs = [[[0.0; 7]; 2]; 2];
+            blobs[i & 1][which][1..3].copy_from_slice(&[10.0, x]);
+            let from = 3 + 2 * (i & 1);
+            blobs[which][1][from..from + 2].copy_from_slice(&[20.0, x]);
+            blobs[1][which] = [30.0, 31.0, 32.0, 33.0, 34.0, 35.0, x];
+            let mut expected = value("SV_Position0", &[x, 0.0, 0.0, 1.0]);
+            for (k, b) in blobs.as_flattened().iter().enumerate() {
+                expected.extend(blob("BLOBS", k, b));
+            }
+            assert_eq!(vertices[&(i as u32)], expected, "vertex {i} for {which}");
+        }
+
+        let mut marks = [[1, 2], [3, 4]];
+        marks[which][1] = 5;
+        let mut middle = [6.0, 60.0].map(|x: f32| {
+            let (y, z) = (x / 6.0 * 7.0, x / 6.0 * 8.0);
+            [x, x, x, y, y, z, z]
+        });
+        middle[1 - which][5..].copy_from_slice(&[9.0; 2]);
+        let mut expected = Values::new();
+        for k in 0..2 {
+            let marks = marks[k].map(f32::from_bits);
+            expected.extend(value(&format!("MARKS{k}"), &marks));
+            expected.extend(blob("MIDDLE", k, &middle[k]));
+        }
+        assert_eq!(primitives[&0], expected, "primitive for {which}");
+    }
+}
+
+#[test]
+fn factors_in_vectors_keep_all_their_numbers() {
+    let source = include_str!("targets/factors_in_vectors.slang");
+    let corners = compile(source, "corners", Stage::Hull, 0);
+    let mut buffers = Buffers::new();
+    buffers.insert((CONSTANT, 0, 0), words(&[1.0, 2.0, 3.0, 4.0]));
+    let point = value("SV_Position0", &[0.0, 0.0, 0.0, 0.5]);
+    let mut e = Exchange {
+        inputs: vec![point; 4],
+        ..Exchange::default()
+    };
+    run(&corners, true, &mut e, &mut buffers);
+    let all = [
+        ("SV_TessFactor", vec![1.0, 2.0, 3.0, 4.0]),
+        ("SV_InsideTessFactor", vec![0.5, 2.0]),
+    ];
+    let mut expected = Values::new();
+    for (name, numbers) in &all {
+        for (k, &x) in numbers.iter().enumerate() {
+            expected.extend(value(&format!("{name}{k}"), &[x]));
+        }
+    }
+    assert_eq!(e.patch, expected);
+}

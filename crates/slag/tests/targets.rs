@@ -1449,6 +1449,26 @@ fn inputs_of_one_type() {
     check("inputs_of_one_type", &[("mixes", Stage::Vertex)]);
 }
 
+#[test]
+fn factors_in_vectors() {
+    check("factors_in_vectors", &[("corners", Stage::Hull)]);
+}
+
+#[test]
+fn chosen_in_vertices() {
+    check("chosen_in_vertices", &[("builds", Stage::Mesh)]);
+}
+
+#[test]
+fn many_distances() {
+    let entries = [
+        ("cuts", Stage::Vertex),
+        ("builds", Stage::Mesh),
+        ("colors", Stage::Fragment),
+    ];
+    check("many_distances", &entries);
+}
+
 /// What `tests/dxc.rs` also runs, where there is a compiler for the HLSL.
 #[test]
 fn matrices_that_others_see() {
