@@ -55,6 +55,9 @@ pub fn legalize_memory(
     for (_, f) in funcs.iter_mut() {
         f.body = c.body(&mut t, &f.body);
     }
+    for (_, g) in m.globals.iter_mut() {
+        g.init = g.init.map(|k| constant(&c.values, &mut m.consts, k));
+    }
     (diags.errors() == before).then_some(())
 }
 
@@ -679,6 +682,22 @@ impl Context<'_> {
             },
         )
     }
+}
+
+/// A constant in the types that values have after this pass, of which `values` lists those that change.
+fn constant(values: &Map<TypeId, TypeId>, consts: &mut Consts, k: ConstId) -> ConstId {
+    let ty = |t: TypeId| values.get(&t).copied().unwrap_or(t);
+    let new = match consts.get(k).clone() {
+        Const::Undef(t) => Const::Undef(ty(t)),
+        Const::Zero(t) => Const::Zero(ty(t)),
+        // A pointer can be inside of a struct, whose type changes with it.
+        Const::Composite(t, parts) if ty(t) != t => {
+            let new = parts.iter().map(|&p| constant(values, consts, p)).collect();
+            Const::Composite(ty(t), new)
+        }
+        _ => return k,
+    };
+    consts.add(new)
 }
 
 /// What a buffer holds, if that has a type.
@@ -1816,18 +1835,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         self.c.values.get(&ty).copied().unwrap_or(ty)
     }
     fn constant(&mut self, k: ConstId) -> Val {
-        let new = match self.t.consts.get(k).clone() {
-            Const::Undef(t) => Const::Undef(self.ty(t)),
-            Const::Zero(t) => Const::Zero(self.ty(t)),
-            // A pointer can be inside of a struct, whose type changes with it.
-            Const::Composite(t, parts) if self.ty(t) != t => {
-                let new = parts.iter().filter_map(|&p| self.constant(p).as_const());
-                let new = new.collect();
-                Const::Composite(self.ty(t), new)
-            }
-            _ => return Val::constant(k),
-        };
-        Val::constant(self.t.consts.add(new))
+        Val::constant(constant(&self.c.values, self.t.consts, k))
     }
     fn callee(&mut self, f: FuncId) -> FuncId {
         f

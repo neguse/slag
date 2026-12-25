@@ -762,6 +762,7 @@ fn pointers() {
     check_for(&[spirv, metal, glsl], "pointers/printed", &entry);
     check_for(&[spirv, glsl], "pointers/references", &entry);
     check_for(&[spirv, metal], "pointers/shared", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/starts", &entry);
     check_for(&[spirv, glsl], "pointers/tail", &entry);
     check_for(&[spirv, metal], "pointers/untyped", &entry);
 }
