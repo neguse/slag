@@ -6,6 +6,7 @@ use crate::diff::Derived;
 use crate::fold::Answers;
 use crate::meaning::Wanted;
 use crate::modifiers::written_number;
+use crate::near::distance;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Name, Range, Shared, Span, Text, text};
@@ -102,6 +103,8 @@ pub struct Fx<'w> {
     pub(crate) needs_values: bool,
     /// A comma is usual here, as in the step of a `for`. Anywhere else it may be a mistake.
     pub(crate) wants_commas: bool,
+    /// For how many wrong names the right ones have been searched.
+    pub(crate) searches: u32,
 }
 
 impl<'w> Fx<'w> {
@@ -147,6 +150,7 @@ impl<'w> Fx<'w> {
             itself: is_beside.then_some(s),
             needs_values: false,
             wants_commas: false,
+            searches: 0,
         })
     }
     /// For the type of a declaration, as in `struct S { Light Light; }`, where the first name does not mean the member.
@@ -198,6 +202,7 @@ impl<'w> Fx<'w> {
             itself: None,
             needs_values: false,
             wants_commas: false,
+            searches: 0,
         }
     }
 
@@ -676,7 +681,7 @@ impl<'w> Fx<'w> {
             }
             Err(cands) if !cands.is_empty() => self.entity(cands, span),
             Err(_) => {
-                self.undefined(name, span);
+                self.undefined(name, span, wanted)?;
                 Ok(self.error_node(span))
             }
         }
@@ -700,94 +705,6 @@ impl<'w> Fx<'w> {
         }
         self.placed(NodeKind::Local(l), v.ty, span, v.place)
     }
-    fn undefined(&mut self, name: Name, span: Span) {
-        let mut d = Diag::error(
-            30015,
-            span,
-            text!("the name '{}' is not declared", self.w.name(name)),
-        )
-        // An argument that a macro uses twice can have the extent of the expression around it.
-        .token(span);
-        if let Some(block) = self.open_block(name) {
-            let name = text!("{}", self.w.name(name));
-            let at = self.w.syms[block].span;
-            d = d
-                .note(at, text!("'{name}' is only the name that the host sees"))
-                .help(text!("write the members without it, or give the buffer a variable, as in 'cbuffer {name} {{ ... }} {name};'"));
-        } else if let Some(meant) = type_of_c(self.w.name(name)) {
-            d = d
-                .help(text!("Slang writes this type as '{meant}'"))
-                .fix(span, meant);
-        } else if let Some(at) = self.ended(name, span) {
-            let name = text!("{}", self.w.name(name));
-            d = d
-                .note(
-                    at,
-                    text!(
-                        "this '{name}' is only known until the end of the block or loop around it"
-                    ),
-                )
-                .help(text!("declare '{name}' before that block"));
-        } else if let Some(near) = self.similar(name) {
-            let near = text!("{}", self.w.name(near));
-            d = d.help(text!("did you mean '{near}'?")).fix(span, near);
-        }
-        self.report(d);
-    }
-    /// A visible `cbuffer` or `tbuffer` that has a name and no variable.
-    fn open_block(&self, name: Name) -> Option<Sym> {
-        let mut scope = self.scope;
-        while !scope.is_none() {
-            let inside = self.w.children_of(scope).iter().copied();
-            let is_it = |s: &Sym| self.w.syms[*s].name == name && self.w.is_open_block(*s);
-            if let Some(s) = { inside }.find(is_it) {
-                return Some(s);
-            }
-            scope = self.w.syms[scope].parent;
-        }
-        None
-    }
-    /// A visible name that differs by a typing mistake.
-    fn similar(&self, name: Name) -> Option<Name> {
-        let wanted = self.w.name(name);
-        let mut best: Option<(usize, Name)> = None;
-        let mut look = |n: Name| {
-            if n.is_none() {
-                return;
-            }
-            let t = self.w.name(n);
-            // One mistake in a short name, two in a longer one.
-            let limit = if wanted.len().min(t.len()) < 6 { 1 } else { 2 };
-            let has_other_case = wanted != t && wanted.eq_ignore_ascii_case(t);
-            let d = distance(wanted, t, limit).or(has_other_case.then_some(limit));
-            if let Some(d) = d
-                && best.is_none_or(|(b, _)| d < b)
-            {
-                best = Some((d, n));
-            }
-        };
-        self.names.iter().rev().for_each(|&(n, _)| look(n));
-        let mut s = self.scope;
-        while !s.is_none() {
-            for n in self.w.names_in(s) {
-                look(n);
-            }
-            s = self.w.syms[s].parent;
-        }
-        let from = self.w.units[self.unit].module;
-        for m in self
-            .w
-            .imported(from)
-            .into_iter()
-            .chain(self.w.libraries(from))
-        {
-            for n in self.w.names_in(self.w.modules[m].root) {
-                look(n);
-            }
-        }
-        best.map(|(_, n)| n)
-    }
-
     /// Leaves out what may not be used here, and says so when nothing is left.
     pub(crate) fn visible(&mut self, cands: List<Cand>, span: Span) -> Res<List<Cand>> {
         let mut out = List::new();
@@ -1659,7 +1576,11 @@ impl<'w> Fx<'w> {
             chain.push((op, right, first));
             first = left;
         }
-        let mut l = self.expr(first)?;
+        // Only `&` can stand between two types.
+        let mut l = match chain.last() {
+            Some((BinaryOp::BitAnd, ..)) => self.expr(first)?,
+            _ => self.value(first)?,
+        };
         for (op, right, e) in chain.into_iter().rev() {
             let span = self.ast.expr_spans[e];
             if let (BinaryOp::BitAnd, NodeKind::Type(t)) = (op, self.t.nodes[l].kind) {
@@ -1688,7 +1609,7 @@ impl<'w> Fx<'w> {
                 self.named(root, name, ListId::EMPTY, &mut out)?;
                 self.named_in_library(name, &mut out);
                 if out.is_empty() {
-                    self.undefined(name, span);
+                    self.undefined(name, span, wanted)?;
                     return Ok(self.error_node(span));
                 }
                 self.entity(out, span)
@@ -2203,7 +2124,9 @@ impl<'w> Fx<'w> {
             }
         }
         if let Some((_, n)) = best {
-            d = d.help(text!("did you mean '{}'?", self.w.name(n)));
+            let near = text!("{}", self.w.name(n));
+            let help = text!("did you mean '{near}'?");
+            d = d.help(help).fix(self.token_of(span), near);
         }
         let d = match self.w.terms.get(ty) {
             Term::Param(_) => self.suggest_constraints(d, name, ty, span, is_static)?,
@@ -2723,42 +2646,6 @@ fn matrix_picks(name: &str, rows: u32, cols: u32) -> Option<Picks> {
     (n > 0).then(|| Picks::new(&out[..n]))
 }
 
-/// What a name of C and C++ is called here.
-fn type_of_c(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "char" => "int8_t",
-        "short" => "int16_t",
-        "long" => "int64_t",
-        "unsigned" => "uint",
-        "signed" => "int",
-        _ => return None,
-    })
-}
-
-/// The number of letters to change, add, drop or swap to turn one name into the other, if it is at most `limit`.
-pub(crate) fn distance(a: &str, b: &str, limit: usize) -> Option<usize> {
-    if a == b || a.is_empty() || b.is_empty() || a.len().abs_diff(b.len()) > limit {
-        return None;
-    }
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let mut before: List<usize> = List::new();
-    let mut last: List<usize> = (0..=b.len()).collect();
-    for i in 1..=a.len() {
-        let mut row: List<usize> = List::from([i]);
-        for j in 1..=b.len() {
-            let same = (a[i - 1] != b[j - 1]) as usize;
-            let mut d = (last[j] + 1).min(row[j - 1] + 1).min(last[j - 1] + same);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                d = d.min(before[j - 2] + 1);
-            }
-            row.push(d);
-        }
-        before = core::mem::replace(&mut last, row);
-    }
-    let d = last[b.len()];
-    (d <= limit && d < a.len()).then_some(d)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2778,13 +2665,5 @@ mod tests {
         assert_eq!(matrix_picks("_12", 2, 2), Some(Picks::new(&[(0, 1)])));
         assert_eq!(matrix_picks("_m22", 2, 2), None);
         assert_eq!(matrix_picks("_11_m00", 2, 2), None);
-    }
-
-    #[test]
-    fn names_with_one_mistake_are_near() {
-        assert_eq!(distance("lenght", "length", 2), Some(1));
-        assert_eq!(distance("colour", "color", 2), Some(1));
-        assert_eq!(distance("a", "b", 2), None);
-        assert_eq!(distance("position", "normal", 2), None);
     }
 }

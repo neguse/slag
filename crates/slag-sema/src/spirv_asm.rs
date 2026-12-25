@@ -4,7 +4,8 @@
 //! Everything that the grammar of SPIR-V says about an instruction is checked here, where the source is at hand.
 //! What upstream looks at is reported first and under its numbers. It writes the rest into the module as it is, where only the validator finds it.
 
-use crate::check::{Fx, distance};
+use crate::check::Fx;
+use crate::near::distance;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Code, Diag, List, Map, Name, Set, Severity, Span, Text, text};
@@ -425,7 +426,10 @@ impl Fx<'_> {
                 d.message = text!("SPIR-V has no instruction '{word}'");
                 let all = grammar::OPS.iter().map(|r| spirv::name(r.1));
                 if let Some(near) = nearest(word.strip_prefix("Op").unwrap_or(word), all) {
-                    d = d.help(text!("did you mean 'Op{near}'?"));
+                    let near = text!("Op{near}");
+                    d = d
+                        .help(text!("did you mean '{near}'?"))
+                        .fix(i.opcode.span, near);
                 }
             }
             K::Int(n) => d.message = text!("SPIR-V has no instruction with the number {n}"),

@@ -255,14 +255,8 @@ impl Fx<'_> {
         self.write(at, Meant::Decl(u, 0));
         Ok(())
     }
-    /// The variable with this place among the names, which can belong to the code around a lambda.
     fn variable_at(&self, at: usize) -> Option<Variable> {
-        let Entry::Local(l) = self.names.get(at)?.1 else {
-            return None;
-        };
-        let around = self.lambdas.iter().find(|a| a.starts_after(at));
-        let tree = around.map_or(&self.t, |a| a.tree());
-        Some(Variable::of(tree.locals.get(l)?))
+        self.local_at(at).map(Variable::of)
     }
     pub(crate) fn note_variable(&mut self, at: usize, span: Span) {
         match self.names[at].1 {

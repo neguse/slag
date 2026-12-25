@@ -18,7 +18,7 @@ error[E30015]: the name 'power' is not declared
 14 |     float b = power + hidden + light.power + later(1);
    |               ^^^^^
    |
-help: did you mean 'powr'?
+help: did you mean 'light.power'?
 
 error[E30600]: 'hidden' cannot be used here, because it is private
   --> buffers.slang:14:23

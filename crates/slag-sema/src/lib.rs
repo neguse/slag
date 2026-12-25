@@ -64,6 +64,7 @@ mod meaning;
 mod missing;
 mod modifiers;
 mod named;
+mod near;
 mod need;
 mod nest;
 mod nodes;

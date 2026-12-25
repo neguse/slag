@@ -101,7 +101,7 @@ impl Fx<'_> {
         })
     }
     /// The variable with this place among the names. It can belong to the code around a lambda.
-    fn local_at(&self, at: usize) -> Option<&Local> {
+    pub(crate) fn local_at(&self, at: usize) -> Option<&Local> {
         let Entry::Local(l) = self.names[at].1 else {
             return None;
         };

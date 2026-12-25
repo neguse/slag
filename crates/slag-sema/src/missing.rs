@@ -1,6 +1,6 @@
 //! What a request names, but a module does not have.
 
-use crate::check::distance;
+use crate::near::distance;
 use crate::world::*;
 use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::Sym;
@@ -40,7 +40,9 @@ impl World {
         }
         let near = self.function_like(m, name);
         match near.filter(|_| with_name.is_empty()) {
-            Some(near) => d.help(text!("did you mean '{near}'?")),
+            Some(near) => d
+                .help(text!("did you mean '{near}'?"))
+                .fix(at, text!("\"{near}\"")),
             None if functions > 1 => d.help(
                 "give the function that computes the factors of tessellation a name of its own",
             ),

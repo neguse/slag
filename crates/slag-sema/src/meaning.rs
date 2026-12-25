@@ -30,7 +30,7 @@ pub(crate) enum Wanted {
 
 /// How a declaration can be used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Use {
+pub(crate) enum Use {
     Type,
     Value,
     Function,
@@ -38,7 +38,7 @@ enum Use {
 }
 
 impl Use {
-    fn of(kind: Kind) -> Use {
+    pub(crate) fn of(kind: Kind) -> Use {
         match kind {
             k if k.is_type() => Use::Type,
             k if k.is_overloadable() => Use::Function,

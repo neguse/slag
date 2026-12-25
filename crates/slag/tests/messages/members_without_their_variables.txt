@@ -1,0 +1,130 @@
+error[E30015]: the name 'rougth' is not declared
+ --> members_without_their_variables.slang:9:28
+  |
+9 |     float shade() { return rougth * time; }
+  |                            ^^^^^^
+  |
+help: did you mean 'rough'?
+
+error[E30015]: the name 'time' is not declared
+ --> members_without_their_variables.slang:9:37
+  |
+9 |     float shade() { return rougth * time; }
+  |                                     ^^^^
+  |
+help: did you mean 'frame.time'?
+
+error[E30015]: the name 'normal' is not declared
+  --> members_without_their_variables.slang:17:33
+   |
+17 | float one(Input input) { return normal.x + uv.y; }
+   |                                 ^^^^^^
+   |
+help: did you mean 'input.normal'?
+
+error[E30015]: the name 'uv' is not declared
+  --> members_without_their_variables.slang:17:44
+   |
+17 | float one(Input input) { return normal.x + uv.y; }
+   |                                            ^^
+   |
+help: did you mean 'input.uv'?
+
+error[E30015]: the name 'uv' is not declared
+  --> members_without_their_variables.slang:18:59
+   |
+18 | float4 two(Input input) { Output output = {}; output.uv = uv; return output.color; }
+   |                                                           ^^
+   |
+help: 'uv' is a member of 'output' and also of 'input'
+
+error[E30015]: the name 'time' is not declared
+  --> members_without_their_variables.slang:19:24
+   |
+19 | float three() { return time + power + rough; }
+   |                        ^^^^
+   |
+help: did you mean 'frame.time'?
+
+error[E30015]: the name 'power' is not declared
+  --> members_without_their_variables.slang:19:31
+   |
+19 | float three() { return time + power + rough; }
+   |                               ^^^^^
+   |
+help: did you mean 'light.power'?
+
+error[E30015]: the name 'rough' is not declared
+  --> members_without_their_variables.slang:19:39
+   |
+19 | float three() { return time + power + rough; }
+   |                                       ^^^^^
+   |
+help: did you mean 'material.rough'?
+
+error[E30015]: the name 'shade' is not declared
+  --> members_without_their_variables.slang:20:23
+   |
+20 | float four() { return shade(); }
+   |                       ^^^^^
+   |
+help: did you mean 'material.shade'?
+
+error[E30015]: the name 'Sample' is not declared
+  --> members_without_their_variables.slang:21:24
+   |
+21 | float4 five() { return Sample(smp, float2(0)); }
+   |                        ^^^^^^
+   |
+
+error[E30015]: the name 'powr1' is not declared
+  --> members_without_their_variables.slang:25:34
+   |
+25 | float six(float light1) { return powr1 + light2(1) + powerz; }
+   |                                  ^^^^^
+   |
+
+error[E30015]: the name 'light2' is not declared
+  --> members_without_their_variables.slang:25:42
+   |
+25 | float six(float light1) { return powr1 + light2(1) + powerz; }
+   |                                          ^^^^^^
+   |
+
+error[E30015]: the name 'powerz' is not declared
+  --> members_without_their_variables.slang:25:54
+   |
+25 | float six(float light1) { return powr1 + light2(1) + powerz; }
+   |                                                      ^^^^^^
+   |
+help: did you mean 'powers'?
+
+error[E30015]: the name 'color' is not declared
+  --> members_without_their_variables.slang:26:37
+   |
+26 | float seven(float colour) { return (color)1 + Colour(2); }
+   |                                     ^^^^^
+   |
+
+error[E30015]: the name 'Colour' is not declared
+  --> members_without_their_variables.slang:26:47
+   |
+26 | float seven(float colour) { return (color)1 + Colour(2); }
+   |                                               ^^^^^^
+   |
+
+error[E30015]: the name 'rough' is not declared
+  --> members_without_their_variables.slang:29:38
+   |
+29 | float eight(Frame material) { return rough; }
+   |                                      ^^^^^
+   |
+
+error[E30027]: 'siez' is not a member of 'Point'
+  --> members_without_their_variables.slang:32:32
+   |
+32 | float nine(Point p) { return p.siez.x; }
+   |                                ^^^^
+   |
+help: did you mean 'size'?
+

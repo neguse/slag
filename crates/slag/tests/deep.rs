@@ -391,6 +391,16 @@ fn too_deep_nesting_is_an_error() {
     });
 }
 
+/// Each wrong name is an error, but only the first ones of a body are compared with everything that has a name.
+#[test]
+fn thousands_of_wrong_names_are_answered_quickly() {
+    let names = |of: &str| repeat(4000, |i| of.replace('#', &i.to_string()));
+    let right = names("int value# = 0;\n");
+    let answer = compile(&program("", &(right + &names("x = valve#;\n"))));
+    let helped = answer.messages.iter().filter(|m| !m.help.is_empty());
+    assert_eq!((codes(&answer).len(), helped.count()), (4000, 100));
+}
+
 /// Nobody knows which members the bases have that were not looked at, so a missing one is no second mistake.
 #[test]
 fn too_many_levels_are_one_error() {
