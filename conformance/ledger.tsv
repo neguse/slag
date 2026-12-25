@@ -7470,7 +7470,7 @@ tests/bugs/modf-int.slang	18	e5faa9b095f8	text	text=合格	text=合格
 tests/bugs/modf-int.slang	19	e5faa9b095f8	text	text=合格	text=対象外:out-cuda
 tests/bugs/modf-int.slang	20	e5faa9b095f8	text	text=合格	text=対象外:out-cpp
 tests/bugs/modf-int.slang	21	e5faa9b095f8	text	text=合格	text=合格
-tests/bugs/modf-int.slang	22	e5faa9b095f8	text	text=合格	text=既知の差:missing-functions
+tests/bugs/modf-int.slang	22	e5faa9b095f8	text	text=合格	text=合格
 tests/bugs/modf-int.slang	23	e5faa9b095f8	text	text=合格	text=合格
 tests/bugs/modf-int.slang	24	e5faa9b095f8	text	text=合格	text=対象外:out-cuda
 tests/bugs/modf-int.slang	25	e5faa9b095f8	text	text=合格	text=対象外:out-cpp
@@ -10525,13 +10525,13 @@ tests/glsl-intrinsic/image/uimageDim.slang	2	e1926c554d1a	compute-gpu	gpu=未判
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	0	92066781db7b	text	text=合格	text=既知の差:folded
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	1	92066781db7b	text	text=合格	text=合格
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	2	92066781db7b	text	text=合格	text=既知の差:glsl-functions
-tests/glsl-intrinsic/intrinsic-basic-scalar.slang	3	92066781db7b	text	text=合格	text=既知の差:missing-functions
+tests/glsl-intrinsic/intrinsic-basic-scalar.slang	3	92066781db7b	text	text=合格	text=合格
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	4	92066781db7b	compute-gpu	gpu=未判定:gpu-other-api	interp=合格 gpu=未判定:gpu-other-api
 tests/glsl-intrinsic/intrinsic-basic-scalar.slang	5	92066781db7b	compute-gpu	gpu=未判定:gpu-other-api	interp=対象外:out-llvm gpu=対象外:out-llvm
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	0	8cfa340c3f2a	text	text=合格	text=既知の差:folded
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	1	8cfa340c3f2a	text	text=合格	text=合格
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	2	8cfa340c3f2a	text	text=合格	text=既知の差:glsl-functions
-tests/glsl-intrinsic/intrinsic-basic-vector.slang	3	8cfa340c3f2a	text	text=合格	text=既知の差:missing-functions
+tests/glsl-intrinsic/intrinsic-basic-vector.slang	3	8cfa340c3f2a	text	text=合格	text=合格
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	4	8cfa340c3f2a	compute-gpu	gpu=未判定:gpu-other-api	interp=合格 gpu=未判定:gpu-other-api
 tests/glsl-intrinsic/intrinsic-basic-vector.slang	5	8cfa340c3f2a	compute-gpu	gpu=未判定:gpu-other-api	interp=対象外:out-llvm gpu=対象外:out-llvm
 tests/glsl-intrinsic/intrinsic-texture.slang	2	74820ee47832	text	text=合格	text=既知の差:projected-sampling
