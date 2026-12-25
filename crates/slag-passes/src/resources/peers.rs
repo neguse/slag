@@ -5,7 +5,6 @@
 //! All is well when every thread chooses the same, but that is not known here, so this is only a warning.
 
 use super::*;
-use crate::neighbours;
 use slag_base::Name;
 use slag_ir::spirv::{Block, Opcode, op_row};
 
@@ -61,7 +60,7 @@ fn of_functions(old: &Table<FuncId, Func<Mono>>, names: &Names) -> Table<FuncId,
 /// What an instruction needs that is no call.
 fn of_inst(i: &Inst, names: &Names) -> Peers {
     match i.op {
-        _ if neighbours::compares(i) => Peers::Neighbours,
+        _ if i.has_slopes() => Peers::Neighbours,
         Op::TexFootprint => match Sample::from_bits(i.data).level {
             Level::Implicit | Level::Bias => Peers::Neighbours,
             _ => Peers::None,

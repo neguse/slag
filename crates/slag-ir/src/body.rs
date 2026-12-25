@@ -6,7 +6,7 @@
 //!
 //! A finished body is not changed. A pass reads one body and builds another, so there are no use lists to keep up to date.
 
-use crate::op::Op;
+use crate::op::{Level, Op, Sample};
 use core::fmt::Debug;
 use core::hash::Hash;
 use slag_base::{Id, List, Loc, Map, Name, Range, Table, id};
@@ -120,6 +120,17 @@ impl Inst {
     /// Whether no compiler may fuse or reorder this arithmetic.
     pub fn is_precise(&self) -> bool {
         self.op.is_arithmetic() && self.flags & flags::PRECISE != 0
+    }
+    /// Whether it computes derivatives, for which the hardware compares neighbouring threads.
+    pub fn has_slopes(&self) -> bool {
+        match self.op {
+            Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => true,
+            Op::TexSample => matches!(
+                Sample::from_bits(self.data).level,
+                Level::Implicit | Level::Bias
+            ),
+            _ => false,
+        }
     }
 }
 

@@ -1,24 +1,14 @@
-//! What Direct3D 12 does not allow in any shader model.
+//! What Direct3D 12 does not allow, as far as only the finished code shows it. The rest is in [`crate::limits`].
 
 use super::emit::Emitter;
 use super::ir::{SHARED, Var};
-use super::mesh;
 use super::resource::{Detail, Record};
 use super::signature::{Element, Placing, meaning, mode};
 use super::tidy::used_variables;
+use crate::limits;
 use slag_base::{Diag, List, Loc, Span, Text, text};
 use slag_ir::*;
 
-/// Bytes of one element of a structured buffer.
-const ELEMENT: u32 = 2048;
-/// Bytes of a constant buffer.
-const CONSTANTS: u32 = 1 << 16;
-/// Bytes of all `groupshared` variables.
-const SHARED_MEMORY: u32 = 1 << 15;
-const SHARED_MEMORY_OF_MESH: u32 = 28 << 10;
-/// Threads of a group in each direction, and all together.
-const THREADS: [u32; 3] = [1024, 1024, 64];
-const ALL_THREADS: u64 = 1024;
 /// Characters of a semantic.
 const SEMANTIC: usize = 64;
 /// Textures that a fragment shader can write its results to.
@@ -26,7 +16,7 @@ const TARGETS: u32 = 8;
 
 impl Emitter<'_> {
     pub fn exceeds(&mut self, what: Text, help: &str) {
-        self.report(Diag::error(55204, self.span(), what).help(help));
+        self.report(limits::exceeds(self.span(), what, help));
     }
     fn check_semantics(&mut self) {
         let mut found: List<(Text, &str)> = List::new();
@@ -56,10 +46,7 @@ impl Emitter<'_> {
             && !self.inputs.runs_by_sample()
             && self.inputs.elements.iter().any(is_central)
         {
-            found.push((
-                text!("a fragment shader that promises on which side of the triangle its depth is needs its position at the centroid in Direct3D"),
-                "write `centroid` before the input with `SV_Position`",
-            ));
+            self.report(limits::sided_depth(self.span()));
         }
         for (what, help) in found {
             self.exceeds(what, help);
@@ -74,29 +61,20 @@ impl Emitter<'_> {
             }
             if r.ordered && self.stage() != Some(Stage::Fragment) {
                 let g = &self.m.globals[r.global];
-                let what = text!(
-                    "`{}` orders the accesses of pixels, and {} has none",
-                    self.names.get(g.name),
-                    self.title()
-                );
-                self.loc = g.span.start;
-                self.exceeds(what, "use the type that starts with `RW` instead");
+                let name = self.names.get(g.name);
+                self.report(limits::ordered(name, self.title(), g.span));
                 continue;
             }
             let detail = r.detail;
             let g = &self.m.globals[r.global];
             let name = self.names.get(g.name);
-            self.loc = g.span.start;
-            match detail {
-                Detail::Structured { stride, .. } if stride > ELEMENT => self.exceeds(
-                    text!("an element of the structured buffer `{name}` has {stride} bytes, and Direct3D allows {ELEMENT}"),
-                    "split the element into several, or use a ByteAddressBuffer",
-                ),
-                Detail::Constant { size } if size > CONSTANTS => self.exceeds(
-                    text!("the constant buffer `{name}` has {size} bytes, and Direct3D allows {CONSTANTS}"),
-                    "move the large arrays into a structured buffer",
-                ),
-                _ => {}
+            let too_large = match detail {
+                Detail::Structured { stride, .. } => limits::element(name, stride, g.span),
+                Detail::Constant { size } => limits::constants(name, size, g.span),
+                _ => None,
+            };
+            if let Some(d) = too_large {
+                self.report(d);
             }
         }
         self.check_registers();
@@ -125,10 +103,6 @@ impl Emitter<'_> {
         }
         let used = used_variables(&self.build.f, &self.out);
         let shared = self.shared_bytes(used.iter().map(|&v| &self.out.vars[v]));
-        let most = match self.stage() {
-            Some(Stage::Mesh) => SHARED_MEMORY_OF_MESH,
-            _ => SHARED_MEMORY,
-        };
         if shared > 0 && !self.can_share() {
             self.exceeds(
                 text!(
@@ -137,13 +111,8 @@ impl Emitter<'_> {
                 ),
                 "use a `static` variable or a buffer",
             );
-        } else if shared > most {
-            self.exceeds(
-                text!(
-                    "the `groupshared` variables have {shared} bytes, and Direct3D allows {most}"
-                ),
-                "use smaller types or a buffer",
-            );
+        } else if let Some(d) = limits::shared(self.stage(), shared as u64, self.span()) {
+            self.report(d);
         }
         self.loc = Loc::NONE;
     }
@@ -178,21 +147,8 @@ impl Emitter<'_> {
     fn check_threads(&mut self) {
         let size = self.group_size();
         let [x, y, z] = size;
-        let (most, most_together) = match self.stage() {
-            Some(Stage::Compute | Stage::Node) => (THREADS, ALL_THREADS),
-            _ => ([mesh::THREADS; 3], mesh::THREADS as u64),
-        };
-        let all = size.iter().map(|&n| n as u64).product::<u64>();
-        let fits = size
-            .iter()
-            .zip(most)
-            .all(|(&n, most)| (1..=most).contains(&n));
-        if !fits || all > most_together {
-            let [a, b, c] = most;
-            self.exceeds(
-                text!("a group has {x} * {y} * {z} threads, and Direct3D allows {most_together}"),
-                &text!("choose at most {a}, {b} and {c} for the directions, and at most {most_together} for their product"),
-            );
+        if let Some(d) = limits::threads(self.stage(), size, self.span()) {
+            self.report(d);
         }
         let has_quads = match (y, z) {
             (1, 1) => x % 4 == 0,

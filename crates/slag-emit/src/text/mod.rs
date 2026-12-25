@@ -115,6 +115,9 @@ pub fn emit(
     let renamed = core::mem::take(&mut e.renamed);
     let text = e.finish();
     let is_written = diags.errors() == before;
+    if is_written && platform.lang == Lang::Hlsl {
+        crate::limits::warn(module, entries, names, diags);
+    }
     // Nobody can meet the new name of a function that is not written.
     if is_written {
         for d in renamed {

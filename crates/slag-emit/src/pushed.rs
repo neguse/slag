@@ -1,6 +1,7 @@
 //! Push constants. An entry point can use one block of them.
 
-use slag_base::{Diag, Diags, List, Names, Set, Text, text};
+use crate::reached;
+use slag_base::{Diag, Diags, List, Names, Text, text};
 use slag_ir::*;
 
 /// Reports entry points whose code names more than one block.
@@ -12,7 +13,9 @@ pub(crate) fn check(
     diags: &mut Diags,
 ) {
     for &e in entries {
-        let used = blocks_of(m, m.entries[e].func);
+        let (_, globals) = reached(m, [m.entries[e].func]);
+        let used = globals.iter().copied();
+        let used = used.filter(|&g| is_block(&m.globals[g])).collect();
         if let Some(d) = too_many(m, e, used, limit, names) {
             diags.push(d);
         }
@@ -61,32 +64,6 @@ pub(crate) fn too_many(
 fn is_block(g: &Global) -> bool {
     let mut bindings = g.bindings.iter();
     bindings.any(|b| b.class == BindClass::PushConstant)
-}
-
-/// The blocks that a function names, itself or through the functions that it calls.
-fn blocks_of(m: &Module<Target>, f: FuncId) -> List<GlobalId> {
-    let mut seen = Set::new();
-    seen.insert(f);
-    let (mut funcs, mut out) = (List::from([f]), Set::new());
-    let mut at = 0;
-    while at < funcs.len() {
-        let body = &m.funcs[funcs[at]].body;
-        at += 1;
-        for i in body.walk() {
-            for a in body.args(i) {
-                if let Some(Const::Global(g)) = a.as_const().map(|c| m.consts.get(c))
-                    && is_block(&m.globals[*g])
-                {
-                    out.insert(*g);
-                }
-            }
-            let inst = &body.insts[i];
-            if inst.op.names_function() && seen.insert(FuncId(inst.data)) {
-                funcs.push(FuncId(inst.data));
-            }
-        }
-    }
-    out.iter().copied().collect()
 }
 
 fn members(m: &Module<Target>, names: &Names, ty: TypeId) -> Text {

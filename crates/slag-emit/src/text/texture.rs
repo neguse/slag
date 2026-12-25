@@ -450,15 +450,23 @@ impl Emitter<'_> {
                         method(&args[0], f, &[args[1].text.clone(), c.text.clone()])
                     }
                     Lang::Hlsl => {
-                        if let Type::Sampler { compare: true } = types[1] {
-                            let what = "the level of a texture for a sampler that compares";
-                            self.need_version((6, 8), what);
-                        }
                         let f = if clamped {
                             "CalculateLevelOfDetail"
                         } else {
                             "CalculateLevelOfDetailUnclamped"
                         };
+                        if let Type::Sampler { compare: true } = types[1] {
+                            let what = "the level of a texture for a sampler that compares";
+                            self.need_version((6, 8), what);
+                            if t.shape == TexShape::D3 {
+                                let what = text!(
+                                    "HLSL has no '{f}' of a three-dimensional texture for a sampler that compares"
+                                );
+                                let help = "use a 'SamplerState', which gives the same level";
+                                self.diags
+                                    .push(Diag::warning(55204, self.span, what).help(help));
+                            }
+                        }
                         method(&args[0], f, &[args[1].text.clone(), c.text.clone()])
                     }
                     Lang::Glsl => {

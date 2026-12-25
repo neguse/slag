@@ -16,23 +16,11 @@ struct Looks {
     at_votes: bool,
 }
 
-/// Whether an instruction computes derivatives.
-pub(crate) fn compares(i: &Inst) -> bool {
-    match i.op {
-        Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => true,
-        Op::TexSample => matches!(
-            Sample::from_bits(i.data).level,
-            Level::Implicit | Level::Bias
-        ),
-        _ => false,
-    }
-}
-
 fn looks(i: &Inst) -> Looks {
     let at_votes =
         i.op == Op::Wave && matches!(Wave::from_bits(i.data), Wave::QuadAny | Wave::QuadAll);
     Looks {
-        at_slopes: compares(i),
+        at_slopes: i.has_slopes(),
         slope: i.loc,
         at_votes,
     }
@@ -76,8 +64,10 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
             continue;
         }
         // What only the host knows counts as more than one, because a constant for one thread would be of no use.
-        let natural = match e.threads[1] {
-            Count::Known(1) => Fours::Rows,
+        // Direct3D wants quads as soon as the threads have a second direction, whichever it is.
+        let natural = match e.threads {
+            [_, Count::Known(1), Count::Known(1)] => Fours::Rows,
+            [_, Count::Known(1), _] if !platform.lang.is_d3d() => Fours::Rows,
             _ => Fours::Quads,
         };
         let [x, y, z] = e.threads.map(|t| match t {
@@ -97,7 +87,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 continue;
             }
         }
-        // What HLSL says goes to a compiler that checks the numbers itself.
+        // The emitter only warns about the numbers, because the compiler that gets the text checks them itself.
         if platform.lang == Lang::Hlsl {
             continue;
         }

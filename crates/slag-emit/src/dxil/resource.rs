@@ -3,6 +3,7 @@
 use super::emit::Emitter;
 use super::ir::{Cast, Const as LlConst, Function, InstId as LlInst, MdId, Ty, TyId, Value, VarId};
 use super::table::op;
+use crate::sizes::{size_of, stride_of};
 use slag_base::{List, Loc, Map, Text, list, text};
 use slag_ir::*;
 
@@ -199,41 +200,6 @@ pub fn one_of(m: &Module<Target>, t: TypeId) -> (Type, u32) {
     }
 }
 
-/// Bytes of a type that describes memory.
-pub fn size_of(m: &Module<Target>, t: TypeId) -> u32 {
-    match m.ty(t) {
-        Type::Array { elem, len, stride } => {
-            // The last element does not need the space behind it.
-            len.saturating_sub(1)
-                .saturating_mul(stride)
-                .saturating_add(size_of(m, elem))
-        }
-        Type::Struct(s) => m.structs[s].memory.map_or(0, |m| m.size),
-        t => t.scalar().map_or(0, Scalar::bits) / 8 * t.width().unwrap_or(0),
-    }
-}
-
-/// The size and the alignment of a type that describes memory.
-fn size_align(m: &Module<Target>, t: TypeId, rules: Rules) -> (u32, u32) {
-    match m.ty(t) {
-        Type::Vector(s, n) => {
-            let (base, n) = (s.bits() / 8, n as u32);
-            // Only the rules of GLSL round the alignment of a vector up to its size.
-            let parts = match rules {
-                Rules::Std140 | Rules::Std430 if n == 3 => 4,
-                Rules::Std140 | Rules::Std430 => n,
-                _ => 1,
-            };
-            (base * n, base * parts)
-        }
-        Type::Struct(s) => m.structs[s].memory.map_or((0, 1), |m| (m.size, m.align)),
-        Type::Array { elem, len, stride } => {
-            (stride.saturating_mul(len), size_align(m, elem, rules).1)
-        }
-        t => t.scalar().map_or((4, 4), |s| (s.bits() / 8, s.bits() / 8)),
-    }
-}
-
 impl Emitter<'_> {
     /// Finds the resources that the code names and gives them their numbers.
     pub fn find_resources(&mut self) {
@@ -297,13 +263,7 @@ impl Emitter<'_> {
         match t {
             Type::Texture(t) => self.describe_texture(&mut r, &t, prefix),
             Type::StructuredBuffer { elem, rules, .. } => {
-                let (size, align) = size_align(self.m, elem, rules);
-                let step = if rules == Rules::Std140 {
-                    align.max(16)
-                } else {
-                    align.max(1)
-                };
-                let stride = size.max(1).div_ceil(step).saturating_mul(step);
+                let (stride, align) = stride_of(self.m, elem, rules);
                 r.kind = kind::STRUCTURED_BUFFER;
                 r.detail = Detail::Structured { stride, align };
                 let (name, inner) = self.element(elem);

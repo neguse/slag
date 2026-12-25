@@ -10,11 +10,10 @@ use super::ir::{self as ll, Binary, BlockId, Function, InstId as LlInst, MdId, T
 use super::memory::{Cell, Place};
 use super::signature::{Element, Side};
 use super::table::op;
-use slag_base::{Id, List, Loc, Map, Set, Text, list, text};
+use crate::limits::{self, exceeds};
+use slag_base::{Diag, Id, List, Loc, Map, Set, Span, Text, list, text};
 use slag_ir::*;
 
-/// Threads of a group in each direction, and all together.
-pub const THREADS: u32 = 128;
 /// The most vertices, and the most primitives.
 const PARTS: u32 = 256;
 const PAYLOAD: u32 = 1 << 14;
@@ -584,7 +583,13 @@ impl Emitter<'_> {
             }
             found
         };
-        let found: Option<(Loc, Text, &str)> = if self.stage() == Some(Stage::Mesh) {
+        // Without a place of its own, a message is about the whole shader.
+        let whole = self.span();
+        let place = |at: Loc| match at.is_none() {
+            true => whole,
+            false => Span::at(at, 1),
+        };
+        let found: Option<Diag> = if self.stage() == Some(Stage::Mesh) {
             let counts = calls(&[op::SET_MESH_OUTPUT_COUNTS]);
             let gives = calls(&[
                 op::EMIT_INDICES,
@@ -593,9 +598,9 @@ impl Emitter<'_> {
             ]);
             match counts[..] {
                 [] if gives.is_empty() => None,
-                [] => Some((
-                    gives[0].2,
-                    "a mesh shader gives something without saying how much".into(),
+                [] => Some(exceeds(
+                    place(gives[0].2),
+                    text!("a mesh shader gives something without saying how much"),
                     "call `SetMeshOutputCounts` before the first vertex or primitive",
                 )),
                 [(b, k, _)] => {
@@ -603,46 +608,39 @@ impl Emitter<'_> {
                     let mut early = gives.iter();
                     let early = early.find(|g| open.contains(&g.0) || g.0 == b && g.1 < k);
                     early.map(|g| {
-                        (
-                            g.2,
-                            "a mesh shader can come to this output without having said how many there are".into(),
+                        exceeds(
+                            place(g.2),
+                            text!("a mesh shader can come to this output without having said how many there are"),
                             "call `SetMeshOutputCounts` before it, where every thread passes",
                         )
                     })
                 }
-                [_, (.., at), ..] => Some((
-                    at,
-                    "a mesh shader calls `SetMeshOutputCounts` in several places, and Direct3D allows one".into(),
+                [_, (.., at), ..] => Some(exceeds(
+                    place(at),
+                    text!(
+                        "a mesh shader calls `SetMeshOutputCounts` in several places, and Direct3D allows one"
+                    ),
                     "compute both numbers first, and call it once with them",
                 )),
             }
         } else {
-            match calls(&[op::DISPATCH_MESH])[..] {
-                [(b, ..)] if deciders(f)[b].is_empty() => None,
-                [(.., at)] => Some((
-                    at,
-                    "an amplification shader calls `DispatchMesh` only sometimes, and Direct3D wants it always".into(),
+            let starts = calls(&[op::DISPATCH_MESH]);
+            match starts[..] {
+                [(b, _, at)] if !deciders(f)[b].is_empty() => Some(exceeds(
+                    place(at),
+                    text!(
+                        "an amplification shader calls `DispatchMesh` only sometimes, and Direct3D wants it always"
+                    ),
                     "call it once at the end, with zeros where nothing should be drawn",
                 )),
-                [] => Some((
-                    Loc::NONE,
-                    "an amplification shader never calls `DispatchMesh`".into(),
-                    "call it once at the end",
-                )),
-                [_, (.., at), ..] => Some((
-                    at,
-                    "an amplification shader calls `DispatchMesh` in several places, and Direct3D allows one".into(),
-                    "compute the numbers first, and call it once with them",
-                )),
+                _ => {
+                    let places: List<Loc> = starts.iter().map(|s| s.2).collect();
+                    limits::dispatches(&places, whole)
+                }
             }
         };
-        if let Some((at, what, help)) = found {
-            let own = self.loc;
-            if at != Loc::NONE {
-                self.loc = at;
-            }
-            self.exceeds(what, help);
-            self.loc = own;
+        if let Some(d) = found {
+            self.report(d);
         }
     }
     /// Where in the source an instruction that belongs to a mesh comes from.

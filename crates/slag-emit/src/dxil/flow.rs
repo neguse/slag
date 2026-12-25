@@ -2,7 +2,8 @@
 
 use super::emit::Emitter;
 use super::ir::{self as ll, BlockId, Cast, InstId as LlInst, Md, MdId, TyId, Value};
-use slag_base::{List, Name, Range, Text, list, text};
+use crate::limits;
+use slag_base::{List, Name, Range, Span, Text, list, text};
 use slag_ir::*;
 
 /// Deeper code than this would need more stack than every machine has.
@@ -346,11 +347,7 @@ impl<'a> Emitter<'a> {
                 self.repetition_hint(jump, i.flags);
                 let f = &self.frames[at];
                 if f.exits.is_empty() && !f.is_left {
-                    self.loc = i.loc;
-                    self.exceeds(
-                        text!("this loop never ends, which Direct3D does not allow"),
-                        "give the loop a condition or a `break`",
-                    );
+                    self.report(limits::endless(Span::at(i.loc, 1)));
                 }
             }
         }
