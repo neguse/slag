@@ -187,7 +187,8 @@ enum {
 	SLAG_SPACE_BYTES = 0,
 	/* Vulkan and WebGPU: bindings of a descriptor set or bind group. */
 	SLAG_SPACE_DESCRIPTOR = 1,
-	/* D3D: registers 'b', 't', 'u' and 's'. The set is the register space. */
+	/* D3D: registers 'b', 't', 'u' and 's'. The set is the register space.
+	   With 'shifts' they also occur on Vulkan and WebGPU, where each one is the descriptor with the same set and number. */
 	SLAG_SPACE_B_REGISTER = 2,
 	SLAG_SPACE_T_REGISTER = 3,
 	SLAG_SPACE_U_REGISTER = 4,

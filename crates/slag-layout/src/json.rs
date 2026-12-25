@@ -463,8 +463,7 @@ impl Writer<'_> {
                         let (index, set) = buffer.of(u.class);
                         let index = index.small().filter(|_| takes(own.layout, u.class));
                         matches!(u.class, Class::Bind(_))
-                            && index.and_then(|i| r.entries[entry].uses(u.class, set, i))
-                                == Some(true)
+                            && index.and_then(|i| r.uses(entry, u.class, set, i)) == Some(true)
                     });
                     if is_used || takes(own.layout, class) {
                         return is_used;
@@ -527,7 +526,7 @@ impl Writer<'_> {
             if let Some(entry) = entry
                 && let Some(set) = set.small()
                 && let Some(index) = index.small()
-                && let Some(used) = r.entries[entry].uses(u.class, set, index)
+                && let Some(used) = r.uses(entry, u.class, set, index)
             {
                 let known = match u.class {
                     // Upstream only knows about the data of a block. When there are resources beside the data, it looks for the block in the wrong set, and finds only the first one.

@@ -600,9 +600,9 @@ entry compute \"main\" main threads 1 1 1";
     let mut r = Reflection::new(&m.module, m.layouts, &m.names);
     let entry = EntryId(0);
     let class = Class::Bind(BindClass::ResourceRegister);
-    assert_eq!(r.entries[entry].uses(class, 0, 1), None);
+    assert_eq!(r.uses(entry, class, 0, 1), None);
     r.record_uses(entry, &m.module, m.module.entries[entry].func);
-    assert_eq!(r.entries[entry].uses(class, 0, 0), Some(false));
-    assert_eq!(r.entries[entry].uses(class, 0, 1), Some(true));
-    assert_eq!(r.entries[entry].uses(class, 1, 5), Some(false));
+    assert_eq!(r.uses(entry, class, 0, 0), Some(false));
+    assert_eq!(r.uses(entry, class, 0, 1), Some(true));
+    assert_eq!(r.uses(entry, class, 1, 5), Some(false));
 }

@@ -254,12 +254,14 @@ impl Reflection {
         used.sort_by_key(|u| (u.class, u.set, u.index));
         self.entries[entry].used = Some(used);
     }
-}
-
-impl Entry {
-    /// Whether the code uses the binding with this number, or anything in a whole set. `None` when nobody looked.
-    pub fn uses(&self, class: Class, set: u32, index: u32) -> Option<bool> {
-        let used = self.used.as_ref()?;
+    /// Whether the code of an entry point uses the binding with this number, or anything in a whole set. `None` when nobody looked.
+    pub fn uses(&self, entry: EntryId, class: Class, set: u32, index: u32) -> Option<bool> {
+        let used = self.entries[entry].used.as_ref()?;
+        // The code only knows the descriptor that a shifted register has become.
+        let class = match class {
+            Class::Bind(b) => Class::Bind(self.layouts.bound(b)),
+            c => c,
+        };
         Some(used.iter().any(|u| match class {
             Class::Set => matches!(u.class, Class::Bind(_)) && u.set == index,
             _ => {

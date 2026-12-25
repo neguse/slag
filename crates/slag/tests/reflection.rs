@@ -4,8 +4,8 @@ mod common;
 
 use common::*;
 use slag::base::List;
-use slag::ir::{Lang, Platform, Stage};
-use slag::layout::{Class, Size};
+use slag::ir::{BindClass, Lang, Platform, Stage};
+use slag::layout::{Class, Shift, Size};
 use slag::{CodeTarget, EntryRequest, Request, Status, Target};
 use std::path::{Path, PathBuf};
 use std::{env, fs, process::Command};
@@ -144,5 +144,46 @@ float4 main(double3x2 turn, double3 at, uint64_t2 pair, float4 last) : SV_Positi
         });
         let expected = [(0, 3), (3, 2), (5, 1), (6, 1)].map(|(at, n)| (at, Size::from(n)));
         assert_eq!(places.collect::<Vec<_>>(), expected);
+    }
+}
+
+/// Vulkan has no registers, so a shifted one is used when the code uses the descriptor that it has become.
+#[test]
+fn shifted_registers_are_used_as_descriptors() {
+    let source = r#"Texture2D seen : register(t1);
+Texture2D spare : register(t2);
+ConstantBuffer<float4> tint : register(b0);
+RWStructuredBuffer<float4> output : register(u0);
+[shader("compute")] [numthreads(1, 1, 1)] void main() { output[0] = seen[uint2(0)] * tint; }"#;
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Wgsl] {
+        let mut target = CodeTarget::new(Platform::new(lang));
+        for (class, by) in [
+            (BindClass::ConstantRegister, 10),
+            (BindClass::ResourceRegister, 20),
+            (BindClass::UnorderedRegister, 30),
+        ] {
+            target.layout.shifts.push(Shift {
+                class,
+                set: None,
+                by,
+            });
+        }
+        let mut request = request("main.slang");
+        request.targets = List::from([Target::Code(target)]);
+        let json = json(&request, source);
+        let (_, uses) = json.rsplit_once("\"entryPoints\"").unwrap();
+        for (name, kind, index, used) in [
+            ("seen", "shaderResource", 21, 1),
+            ("spare", "shaderResource", 22, 0),
+            ("tint", "constantBuffer", 10, 1),
+            ("output", "unorderedAccess", 30, 1),
+        ] {
+            let binding = format!("{{\"kind\": \"{kind}\", \"index\": {index}, \"used\": {used}}}");
+            let (_, said) = uses.split_once(&format!("\"name\": \"{name}\"")).unwrap();
+            assert!(
+                said.split('\n').take(2).any(|l| l.contains(&binding)),
+                "{name}: {uses}"
+            );
+        }
     }
 }
