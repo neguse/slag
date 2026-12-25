@@ -4,8 +4,8 @@
 //! HLSL goes to a compiler that finds the same later, and that can also write code for devices that allow more.
 //! So [`warn`] only warns there, but with the place in the source, which the other compiler does not know.
 
+use crate::Length;
 use crate::sizes::{size_of, stride_of};
-use crate::{Length, reached};
 use slag_base::{Diag, Diags, List, Loc, Names, Set, Severity, Span, Text, text};
 use slag_ir::*;
 
@@ -159,7 +159,7 @@ pub(crate) fn warn(m: &Module<Target>, entries: &[EntryId], names: &Names, diags
 fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<Diag>) {
     let (stage, at) = (Some(e.stage), m.funcs[e.func].span);
     let starts = [Some(e.func), e.setup.patch].into_iter().flatten();
-    let (funcs, globals) = reached(m, starts);
+    let (funcs, globals) = m.reached(starts);
     let has_group = matches!(
         e.stage,
         Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node

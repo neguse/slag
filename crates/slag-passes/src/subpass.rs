@@ -5,7 +5,7 @@
 
 use crate::entry::type_name;
 use crate::facts::split;
-use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, Span, list, text};
+use slag_base::{Code, Diag, Diags, List, Map, Names, Severity, Span, list, text};
 use slag_ir::*;
 
 const TWO_TYPES: Code = Code::own(501);
@@ -131,24 +131,7 @@ fn take_inputs(
     names: &Names,
     diags: &mut Diags,
 ) {
-    let mut seen: Set<FuncId> = Set::new();
-    seen.insert(f);
-    let mut used: Set<GlobalId> = Set::new();
-    let mut next = 0;
-    while next < seen.len() {
-        let b = &m.funcs[*seen.at(next)].body;
-        next += 1;
-        for &i in b.order.as_slice() {
-            if b.insts[i].op.names_function() {
-                seen.insert(FuncId(b.insts[i].data));
-            }
-            for c in b.args(i).iter().filter_map(|a| a.as_const()) {
-                if let Const::Global(g) = m.consts.get(c) {
-                    used.insert(*g);
-                }
-            }
-        }
-    }
+    let (_, used) = m.reached([f]);
     let old = m.funcs[f].body.clone();
     let mut types: List<TypeId> = old.params().iter().map(|v| old.values[v]).collect();
     // The variables, and which of the new parameters each of them gets.

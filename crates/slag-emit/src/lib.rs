@@ -15,7 +15,6 @@ mod limits;
 mod pushed;
 mod sizes;
 
-use slag_base::Set;
 use slag_ir::*;
 
 /// How many elements an array has.
@@ -38,31 +37,6 @@ impl Length {
             _ => return None,
         })
     }
-}
-
-/// The functions that code comes to from these, which belong to them, and the globals that all of them name.
-pub(crate) fn reached(
-    m: &Module<Target>,
-    starts: impl IntoIterator<Item = FuncId>,
-) -> (Set<FuncId>, Set<GlobalId>) {
-    let mut funcs: Set<FuncId> = starts.into_iter().collect();
-    let mut globals = Set::new();
-    let mut next = 0;
-    while next < funcs.len() {
-        let body = &m.funcs[*funcs.at(next)].body;
-        next += 1;
-        for &i in body.order.as_slice() {
-            for c in body.args(i).iter().filter_map(|a| a.as_const()) {
-                if let Const::Global(g) = m.consts.get(c) {
-                    globals.insert(*g);
-                }
-            }
-            if body.insts[i].op.names_function() {
-                funcs.insert(FuncId(body.insts[i].data));
-            }
-        }
-    }
-    (funcs, globals)
 }
 
 /// Whether the size of the clusters is a constant, as every language wants it, or there are no clusters.

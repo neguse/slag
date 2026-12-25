@@ -496,6 +496,30 @@ impl<P: Expanded> Module<P> {
         out.extend(self.funcs.ids().filter(is_exported));
         out
     }
+    /// The functions that code comes to from these, which belong to them, and the globals that all of them name.
+    pub fn reached(
+        &self,
+        starts: impl IntoIterator<Item = FuncId>,
+    ) -> (Set<FuncId>, Set<GlobalId>) {
+        let mut funcs: Set<FuncId> = starts.into_iter().collect();
+        let mut globals = Set::new();
+        let mut next = 0;
+        while next < funcs.len() {
+            let body = &self.funcs[*funcs.at(next)].body;
+            next += 1;
+            for &i in body.order.as_slice() {
+                for c in body.args(i).iter().filter_map(|a| a.as_const()) {
+                    if let Const::Global(g) = self.consts.get(c) {
+                        globals.insert(*g);
+                    }
+                }
+                if body.insts[i].op.names_function() {
+                    funcs.insert(FuncId(body.insts[i].data));
+                }
+            }
+        }
+        (funcs, globals)
+    }
     /// Whether a value of the type contains something that the host binds.
     pub fn has_resource(&self, t: TypeId) -> bool {
         contains(&self.types, &self.structs, t, |t| {

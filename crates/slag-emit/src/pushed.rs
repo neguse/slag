@@ -1,6 +1,5 @@
 //! Push constants. An entry point can use one block of them.
 
-use crate::reached;
 use slag_base::{Diag, Diags, List, Names, Text, text};
 use slag_ir::*;
 
@@ -13,7 +12,7 @@ pub(crate) fn check(
     diags: &mut Diags,
 ) {
     for &e in entries {
-        let (_, globals) = reached(m, [m.entries[e].func]);
+        let (_, globals) = m.reached([m.entries[e].func]);
         let used = globals.iter().copied();
         let used = used.filter(|&g| is_block(&m.globals[g])).collect();
         if let Some(d) = too_many(m, e, used, limit, names) {

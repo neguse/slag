@@ -234,7 +234,7 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
 pub fn check(m: &Module<Mono>, shrunk: &Shrunk, diags: &mut Diags) {
     let mut reported = Set::new();
     for (_, e) in m.entries.iter() {
-        let used = used_from(m, e.func);
+        let (_, used) = m.reached([e.func]);
         for (&g, (old, path)) in shrunk.globals.iter() {
             let Some((&SAMPLER, outer)) = path.split_last() else {
                 continue;
@@ -254,28 +254,4 @@ pub fn check(m: &Module<Mono>, shrunk: &Shrunk, diags: &mut Diags) {
             }
         }
     }
-}
-
-/// The globals that a function and those that it calls mention.
-fn used_from(m: &Module<Mono>, f: FuncId) -> Set<GlobalId> {
-    let mut used = Set::new();
-    let mut seen = Set::new();
-    let mut open = list![f];
-    while let Some(f) = open.pop() {
-        if !seen.insert(f) {
-            continue;
-        }
-        let b = &m.funcs[f].body;
-        for &i in b.order.as_slice() {
-            if b.insts[i].op.names_function() {
-                open.push(FuncId(b.insts[i].data));
-            }
-            for c in b.args(i).iter().filter_map(|v| v.as_const()) {
-                if let Const::Global(g) = m.consts.get(c) {
-                    used.insert(*g);
-                }
-            }
-        }
-    }
-    used
 }
