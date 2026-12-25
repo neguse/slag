@@ -29,8 +29,17 @@
 
 ## 確かめ方
 
+変えるたびに、次の3つを確かめる。
+
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets
 cargo fmt --all --check
+```
+
+`main` に入れる前には、[すべてを確かめる](docs/conformance.md#手元ですべてを確かめる)。
+ほかに確かめる場所はない。
+
+```sh
+python3 tools/check.py
 ```

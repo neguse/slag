@@ -140,10 +140,10 @@ def judged(command, out, entry="", stage=""):
 
 
 def available(command):
-    """`xcrun` exists without the compiler that it would start."""
+    """`xcrun` exists, and even finds the compiler of Metal, where only a stand-in for it is installed."""
     if not shutil.which(command[0]):
         return False
-    return command[0] != "xcrun" or run(["xcrun", "--find", command[1]])[0] == 0
+    return command[0] != "xcrun" or run([*command[:2], "--version"])[0] == 0
 
 
 def main():

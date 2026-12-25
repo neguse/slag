@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Checks everything that this machine can check, from the format of the code to upstream's tests on the GPU.
+
+    python3 tools/check.py [--no-fetch] [<step> ...]
+
+Nothing is checked anywhere else, so every step has to pass before a change goes to `main`.
+Without names it takes all steps:
+
+{steps}
+
+Before them, `get …` fetches upstream at the pinned revision and builds the validators, which takes some minutes the first time.
+All of it stays in `target/upstream`, and later calls use it again.
+The variables in the table `PARTS` name parts that lie elsewhere, and what cannot be fetched is looked for on the path.
+What the machine lacks is listed at the end with what nobody has checked because of it, and is no failure.
+The output of each step is in `target/check`.
+The exit code is 1 when a step fails.
+"""
+
+import argparse
+import dataclasses
+import json
+import os
+import pathlib
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
+NAGA = "31.0.1"
+IS_MAC = platform.system() == "Darwin"
+# Microsoft publishes the compiler of DirectX for this one, but not for macOS.
+HAS_DXC = (platform.system(), platform.machine()) == ("Linux", "x86_64")
+
+
+@dataclasses.dataclass(frozen=True)
+class Part:
+    """Something from outside. The tests and the judge find it by its variable."""
+
+    # Where it lies in the folder for upstream.
+    place: str
+    # What nobody checks without it.
+    lost: str
+    # What it is called on the path, if it is a program.
+    program: str = ""
+    # The options that belong to the command.
+    options: str = ""
+
+
+PARTS = {
+    "SLANG_SOURCE": Part("slang", "upstream's tests"),
+    "SLANG_SPEC": Part("spec", "the examples of the specification"),
+    "SLANG_BIN": Part("release/bin", "whether our reading of upstream's tests also holds for upstream itself"),
+    "SLAG_UPSTREAM_LIBRARY": Part("library", "whether the library declares what upstream's does"),
+    "SLAG_UPSTREAM_MODULES": Part("slang/source/standard-modules", "whether upstream's standard modules can be read"),
+    "SPIRV_DEBUG": Part("debugger/spirv-debug", "what a debugger shows of SPIR-V", "spirv-debug"),
+    "SLAG_SPIRV_VAL": Part("validators/bin/spirv-val", "whether SPIR-V is valid", "spirv-val"),
+    "SLAG_CHECK_GLSL": Part(
+        "validators/bin/glslangValidator",
+        "whether GLSL is valid",
+        "glslangValidator",
+        f"-V --target-env vulkan1.3 -o {os.devnull}",
+    ),
+    "SLAG_CHECK_WGSL": Part(f"naga-{NAGA}/bin/naga", "whether WGSL is valid", "naga"),
+    "SLAG_DXC": Part(
+        "validators/bin/dxc",
+        "whether HLSL and DXIL are valid. Where no release of `dxc` runs, it has to be built, with `dxv` beside it",
+        "dxc",
+    ),
+    "SLAG_CHECK_METAL": Part("metal/metal-check", "whether MSL is valid. Only macOS can tell", "metal-check"),
+    "METAL_RUN": Part("metal/metal-run", "what shaders compute on a GPU. Only macOS can run them so far", "metal-run"),
+    "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
+    "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
+    "node": Part("", "whether the library runs in WebAssembly", "node"),
+}
+VALIDATORS = ("SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", "SLAG_CHECK_WGSL", "SLAG_DXC", "SLAG_CHECK_METAL")
+
+
+@dataclasses.dataclass(frozen=True)
+class Step:
+    name: str
+    what: str
+    # Their words are split at spaces before `{target}` becomes the folder that cargo writes to, and `{python}` this Python.
+    commands: list
+    # It cannot run without these.
+    needs: tuple = ()
+    # It checks less without these.
+    uses: tuple = ()
+
+
+JUDGE = "--slagc {target}/release/slagc --work {target}/conformance --jobs " + str(os.cpu_count())
+STEPS = [
+    Step("format", "the format of the code", ["cargo fmt --all --check"]),
+    Step("clippy", "the rules of the repository and of Clippy", ["cargo clippy --workspace --all-targets -- -D warnings"]),
+    Step(
+        "tests",
+        "all tests, with the validators and with upstream's own answers",
+        ["cargo test --workspace --no-fail-fast"],
+        uses=(*VALIDATORS, "SLANG_BIN"),
+    ),
+    Step(
+        "library",
+        "the declarations of the library against upstream's",
+        ["cargo test -p slag-library -- --ignored --nocapture"],
+        needs=("SLAG_UPSTREAM_LIBRARY", "SLAG_UPSTREAM_MODULES"),
+    ),
+    Step(
+        "modules",
+        "upstream's standard modules, read from their sources",
+        ["cargo test -p slag --test session -- --ignored"],
+        needs=("SLAG_UPSTREAM_MODULES",),
+    ),
+    Step(
+        "bare",
+        "a build for a machine without a standard library",
+        ["cargo build --release --target thumbv7em-none-eabi -p slag"],
+        needs=("thumbv7em-none-eabi",),
+    ),
+    Step(
+        "wasm",
+        "the library in WebAssembly",
+        [
+            "cargo build --profile embed --target wasm32-unknown-unknown -p slag-wasm --features editor",
+            "node crates/slag-wasm/js/test.mjs {target}/wasm32-unknown-unknown/embed/slag_wasm.wasm",
+        ],
+        needs=("wasm32-unknown-unknown", "node"),
+    ),
+    Step(
+        "conformance",
+        "upstream's tests against the ledger, on a GPU too",
+        [
+            # Together with `slag-lsp`, `slagc` would get what only an editor needs.
+            "cargo build --release -p slag-lsp -p slag-conformance",
+            "cargo build --release -p slag-cli",
+            "{target}/release/slag-conformance check " + JUDGE,
+        ],
+        needs=("SLANG_SOURCE", "SLANG_SPEC"),
+        uses=("SPIRV_DEBUG", "METAL_RUN", "SLAG_SPIRV_VAL"),
+    ),
+    Step(
+        "rules",
+        "the expectations that were written anew, against upstream too",
+        ["cargo build --release -p slag-cli -p slag-conformance", "{target}/release/slag-conformance rules " + JUDGE],
+        needs=("SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN"),
+    ),
+    Step(
+        "validate",
+        "the code for all targets, by the validators",
+        ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
+        uses=VALIDATORS,
+    ),
+]
+
+
+def run(words, log, environment):
+    """Runs a command and appends what it says to a file. Gives whether it went well."""
+    log.write(f"$ {' '.join(words)}\n")
+    log.flush()
+    done = subprocess.run(words, cwd=ROOT, env=environment, stdout=log, stderr=subprocess.STDOUT)
+    return done.returncode == 0
+
+
+def ways(out):
+    """What gets the parts: a name, the parts, and a command that is quick when they are there already."""
+
+    def python(tool, *words):
+        return [sys.executable, str(TOOLS / "upstream" / tool), *map(str, words)]
+
+    def build(tool, folder):
+        return python(tool, "--source", out / "slang", "--out", out / folder, "--jobs", os.cpu_count())
+
+    validators = ["SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", *(["SLAG_DXC"] if HAS_DXC else [])]
+    built = ["SLAG_UPSTREAM_LIBRARY", "SPIRV_DEBUG", *validators]
+    # What is built comes from the clone.
+    clone = ["SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN", "SLAG_UPSTREAM_MODULES", *built]
+    yield "upstream", clone, python("fetch.py", out)
+    yield "library", ["SLAG_UPSTREAM_LIBRARY"], build("library.py", "library")
+    yield "debugger", ["SPIRV_DEBUG"], build("debugger.py", "debugger")
+    yield "validators", validators, build("validators.py", "validators")
+    naga = out / f"naga-{NAGA}"
+    if not (naga / "bin/naga").exists():
+        words = ["cargo", "install", "naga-cli", "--version", NAGA, "--locked", "--root", str(naga)]
+        yield "naga", ["SLAG_CHECK_WGSL"], words
+    if IS_MAC:
+        for part, name in [("SLAG_CHECK_METAL", "metal-check"), ("METAL_RUN", "metal-run")]:
+            source, program = TOOLS / f"{name}.m", out / "metal" / name
+            if not program.exists() or program.stat().st_mtime < source.stat().st_mtime:
+                program.parent.mkdir(parents=True, exist_ok=True)
+                words = "clang -O2 -fobjc-arc -framework Foundation -framework Metal".split()
+                yield name, [part], [*words, str(source), "-o", str(program)]
+
+
+def find(name, out):
+    """Where a part is, or nothing."""
+    part = PARTS[name]
+    if name in os.environ:
+        return os.environ[name]
+    if part.place and (out / part.place).exists():
+        return str(out / part.place)
+    if part.program:
+        return shutil.which(part.program)
+    system = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True).stdout.strip()
+    return name if system and (pathlib.Path(system) / "lib/rustlib" / name / "lib").exists() else None
+
+
+def environment(found):
+    """The variables of the parts. Their programs are on the path too, because the tools look there."""
+    env = dict(os.environ)
+    folders = []
+    for name, value in found.items():
+        part = PARTS[name]
+        if name in os.environ:
+            # Options may follow the program.
+            value = value.split()[0]
+        elif part.options:
+            # The words are split at spaces, which the way to the program may have.
+            env[name] = f"{part.program} {part.options}"
+        elif part.place:
+            env[name] = value
+        if part.program:
+            folders.append(str(pathlib.Path(value).parent))
+    env["PATH"] = os.pathsep.join([*dict.fromkeys(folders), env["PATH"]])
+    return env
+
+
+def check_rust():
+    wanted = re.search(r'^rust-version = "(.*)"', (ROOT / "Cargo.toml").read_text(), re.M)[1]
+    if not shutil.which("cargo"):
+        sys.exit(f"cargo is not on the path. Rust {wanted} or newer is needed")
+    have = subprocess.run(["cargo", "--version"], capture_output=True, text=True, check=True).stdout.split()[1]
+    if [int(n) for n in have.split(".")[:2]] < [int(n) for n in wanted.split(".")[:2]]:
+        sys.exit(f"cargo is version {have}, but Rust {wanted} or newer is needed")
+
+
+def attempt(name, log, commands, env):
+    """Runs commands one after the other until one fails, and tells how it went. Gives whether all went well."""
+    print(f"{name:15} ", end="", flush=True)
+    start = time.monotonic()
+    with log.open("w") as file:
+        is_good = all(run(words, file, env) for words in commands)
+    print(f"{'ok' if is_good else 'FAILED':6} {time.monotonic() - start:5.0f} s", flush=True)
+    if not is_good:
+        lines = log.read_text(errors="replace").splitlines()[-30:]
+        print("".join(f"    {line}\n" for line in lines), f"    all of it: {log}", sep="", flush=True)
+    return is_good
+
+
+def main():
+    about = __doc__.format(steps="\n".join(f"    {s.name:12} {s.what}" for s in STEPS))
+    parser = argparse.ArgumentParser(description=about, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--no-fetch", action="store_true", help="take only the parts that are there")
+    parser.add_argument("steps", nargs="*", metavar="step", help="only these")
+    options = parser.parse_args()
+    unknown = [name for name in options.steps if name not in [s.name for s in STEPS]]
+    if unknown:
+        parser.error(f"there is no step '{unknown[0]}'")
+    check_rust()
+    words = ["cargo", "metadata", "--no-deps", "--format-version", "1"]
+    target = pathlib.Path(json.loads(subprocess.check_output(words, cwd=ROOT))["target_directory"])
+    out, logs = target / "upstream", target / "check"
+    logs.mkdir(parents=True, exist_ok=True)
+
+    steps = [s for s in STEPS if not options.steps or s.name in options.steps]
+    parts = dict.fromkeys(name for s in steps for name in (*s.needs, *s.uses))
+    failed = []
+    # Cargo would put what other programs are made of beside our own.
+    outside = {name: value for name, value in os.environ.items() if name != "CARGO_TARGET_DIR"}
+    for name, got, words in [] if options.no_fetch else ways(out):
+        is_wanted = any(part in parts and part not in os.environ for part in got)
+        if is_wanted and not attempt(f"get {name}", logs / f"get-{name}.txt", [words], outside):
+            failed.append(f"get {name}")
+    found = {name: place for name in parts if (place := find(name, out))}
+    env = environment(found)
+    for step in steps:
+        if any(name not in found for name in step.needs):
+            print(f"{step.name:15} cannot run here", flush=True)
+            continue
+        commands = [[w.format(target=target, python=sys.executable) for w in c.split()] for c in step.commands]
+        if not attempt(step.name, logs / f"{step.name}.txt", commands, env):
+            failed.append(step.name)
+
+    lacks = [name for name in parts if name not in found]
+    if lacks:
+        print("\nNobody has checked")
+        for name in lacks:
+            print(f"- {PARTS[name].lost} ({name})")
+    if failed:
+        sys.exit(f"\nfailed: {', '.join(failed)}")
+
+
+if __name__ == "__main__":
+    main()

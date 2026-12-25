@@ -3,7 +3,7 @@
 slagは、シェーダー言語[Slang](https://shader-slang.org/)の処理系を1から作り直すプロジェクトである。
 アプリケーションに組み込める1つのライブラリが、デスクトップ、WASM、iOS、Androidで同じ結果を返すことを目指す。
 
-作っている途中で、動くのはまだ一部である。
+作っている途中である。
 対応していない書き方には「未対応」という診断を出して止まる。
 
 ## 約束
@@ -27,6 +27,19 @@ cargo build --release -p slag-lsp
 `slang.additionalSearchPaths` や `slang.predefinedMacros` などの設定は、`slangd` と同じ名前で読む。
 書式には[clang-format](https://clang.llvm.org/docs/ClangFormat.html)を使う。
 `PATH` にないときは、`slang.format.clangFormatLocation` で場所を指す。
+
+## 確かめる
+
+1つのコマンドが、手元の機械で確かめられることを、すべて確かめる。
+
+```sh
+python3 tools/check.py
+```
+
+Rust 1.100以降、Python 3、Git、CMake、Ninja、C++のコンパイラが要る。
+上流のソースと検証器は、最初の1回に取ってきて `target/upstream` に置く。
+道具がなくて確かめられなかったことは、最後に一覧で出る。
+それぞれの段の中身は、[docs/conformance.md](docs/conformance.md#手元ですべてを確かめる)に書いた。
 
 ## 文書
 
