@@ -207,6 +207,11 @@ fn exports() {
 }
 
 #[test]
+fn first_values() {
+    check("first_values", &[("fill", Stage::Compute)]);
+}
+
+#[test]
 fn numbered_descriptors() {
     check("numbered_descriptors", &[("fill", Stage::Compute)]);
 }

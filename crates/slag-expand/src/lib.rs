@@ -21,6 +21,7 @@ mod disputed;
 mod dynamic;
 mod entry;
 mod exports;
+mod follow;
 mod func;
 mod functions;
 mod ignored;

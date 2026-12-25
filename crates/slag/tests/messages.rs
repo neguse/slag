@@ -161,7 +161,18 @@ fn requests_can_be_wrong() {
         r.targets = slag::base::List::from([code(Platform::new(Lang::Spirv))]);
     }
     type Change = fn(&mut Request);
-    let cases: [(&str, Change); 16] = [
+    fn library(r: &mut Request, lang: Lang) {
+        let version = (6, 6);
+        let mut t = slag::CodeTarget::new(Platform {
+            version,
+            ..Platform::new(lang)
+        });
+        t.profile = slag::Profile::of_version(lang, version);
+        t.library = true;
+        t.separate = false;
+        r.targets = slag::base::List::from([slag::Target::Code(t)]);
+    }
+    let cases: [(&str, Change); 17] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("unknown_argument", |r| {
             start(r, "fill", None);
@@ -217,6 +228,7 @@ fn requests_can_be_wrong() {
         ("functions_with_inputs_of_shaders", |r| {
             start(r, "sky", Some(Stage::Miss));
         }),
+        ("exported_functions", |r| library(r, Lang::Hlsl)),
     ];
     for (name, change) in cases {
         let file = format!("{name}.slang");

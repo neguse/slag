@@ -111,9 +111,9 @@ pub fn constant(t: &mut Tables, ty: TypeId, bits: &[u64]) -> ConstId {
     t.consts.add(Const::Composite(ty, parts))
 }
 
-/// A field, element, component or row.
-pub fn part(t: &mut Tables, c: ConstId, index: u32) -> Option<ConstId> {
-    let of = |t: &mut Tables, ty: TypeId| match t.types.get(ty) {
+/// The type of a field, element, component or row.
+pub fn part_type(t: &mut Tables, ty: TypeId, index: u32) -> Option<TypeId> {
+    match t.types.get(ty) {
         Type::Struct(s) => t.structs[s].fields.get(index as usize).map(|f| f.ty),
         Type::Array { elem, len, .. } => (index < len).then_some(elem),
         Type::Vector(s, n) => (index < n as u32).then(|| t.types.scalar(s)),
@@ -122,18 +122,22 @@ pub fn part(t: &mut Tables, c: ConstId, index: u32) -> Option<ConstId> {
             scalar, rows, cols, ..
         } => (index < rows as u32).then(|| t.types.vector(scalar, cols as u32)),
         _ => None,
-    };
+    }
+}
+
+/// A field, element, component or row.
+pub fn part(t: &mut Tables, c: ConstId, index: u32) -> Option<ConstId> {
     match *t.consts.get(c) {
         Const::Composite(_, ref parts) => parts.get(index as usize).copied(),
         Const::Zero(ty) => {
-            let ty = of(t, ty)?;
+            let ty = part_type(t, ty, index)?;
             Some(match t.types.get(ty) {
                 Type::Scalar(s) => t.consts.add(Const::Scalar(s, 0)),
                 _ => t.consts.add(Const::Zero(ty)),
             })
         }
         Const::Undef(ty) => {
-            let ty = of(t, ty)?;
+            let ty = part_type(t, ty, index)?;
             Some(t.consts.add(Const::Undef(ty)))
         }
         _ => None,

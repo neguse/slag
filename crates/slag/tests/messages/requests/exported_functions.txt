@@ -1,0 +1,24 @@
+error[S0001]: slag does not support the exported function 'first' in the code of a library yet
+ --> exported_functions.slang:9:12
+  |
+9 | export int first() { return late; }
+  |            ^^^^^ only an entry point computes the first value of 'late'
+  |
+help: give 'late' a value that is known before the program runs
+
+error[S0001]: slag does not support the exported function 'turns' in the code of a library yet
+  --> exported_functions.slang:10:14
+   |
+10 | export float turns(float3 v)
+   |              ^^^^^ only an entry point computes the first value of 'turned'
+   |
+help: give 'turned' a value that is known before the program runs
+
+error[S0001]: slag does not support the exported function 'reads' in the code of a library yet
+  --> exported_functions.slang:17:14
+   |
+17 | export float reads(Texture2D<float> t) { return t[int2(0)]; }
+   |              ^^^^^ it takes or gives a resource
+   |
+help: let a shader of this program call it instead
+
