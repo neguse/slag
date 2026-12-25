@@ -274,13 +274,9 @@ impl Options {
     fn root(&self) -> Result<PathBuf, String> {
         let work = std::path::absolute(&self.work).map_err(|error| error.to_string())?;
         let revision = self.pinned()?.slang;
-        let name = if self.side() == Side::Slag {
-            "slag"
-        } else {
-            "upstream"
-        };
         let root = work.join(format!(
-            "{name}-{}",
+            "{}-{}",
+            self.side().name(),
             revision.get(..12).unwrap_or(&revision)
         ));
         if !root.exists() {
@@ -291,6 +287,13 @@ impl Options {
             work::unpack(source, &revision, &["tests", "docs/generated/tests"], &root)?;
         }
         Ok(root)
+    }
+
+    /// The folder for the files that a compiler writes.
+    ///
+    /// Both sides give them the same names, and a stored answer of upstream only counts with upstream's own files.
+    fn scratch(&self) -> PathBuf {
+        self.work.join("scratch").join(self.side().name())
     }
 
     /// Lists every test line and every example of the specification.
@@ -391,7 +394,7 @@ impl Options {
     fn lab(&self) -> Result<Lab, String> {
         let root = self.root()?;
         let work = std::path::absolute(&self.work).map_err(|error| error.to_string())?;
-        let scratch = work.join("scratch");
+        let scratch = std::path::absolute(self.scratch()).map_err(|error| error.to_string())?;
         fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
         let subject = match &self.slagc {
             Some(slagc) => Subject {
@@ -853,5 +856,8 @@ mod tests {
         assert!(options.is_verbose);
         assert!(parse("run --kind nothing").is_err());
         assert!(parse("run a b").is_err());
+        // One side must never judge the files of the other one.
+        let scratch = |text: &str| parse(text).ok().map(|options| options.scratch());
+        assert_ne!(scratch("run --upstream x"), scratch("run --slagc x"));
     }
 }

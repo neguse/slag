@@ -29,6 +29,16 @@ pub enum Side {
     Slag,
 }
 
+impl Side {
+    /// The name in the folders that belong to one side only.
+    pub fn name(self) -> &'static str {
+        match self {
+            Side::Upstream => "upstream",
+            Side::Slag => "slag",
+        }
+    }
+}
+
 pub struct Subject {
     pub side: Side,
     pub slangc: PathBuf,
