@@ -263,7 +263,7 @@ pub struct Shell {
     values: usize,
     /// The structs that take the place of those of the source, where values are passed in structs.
     /// The functions of a hull shader have to agree on them.
-    structs: Map<TypeId, TypeId>,
+    structs: Map<TypeId, List<TypeId>>,
 }
 
 /// A function of the source that an entry point runs, and what it exchanges.
@@ -1713,17 +1713,24 @@ impl Context<'_> {
         name: Name,
         fields: List<(Text, TypeId, Io)>,
     ) -> TypeId {
-        // Only the functions of a hull shader and streams of the same vertices use a struct twice.
-        let twice = source.filter(|&t| {
+        let ty = self.struct_of(name, fields, s.span);
+        let source = source.filter(|&t| {
             self.platform.lang.is_d3d() && matches!(self.m.types.get(t), Type::Struct(_))
         });
-        if let Some(&ty) = twice.and_then(|t| s.structs.get(&t)) {
+        let Some(source) = source else {
             return ty;
+        };
+        // The functions of a hull shader and streams of the same vertices have to share one.
+        // Two parameters of one function cannot, because each of their values has a number of its own.
+        let fields = |t: TypeId| match self.m.types.get(t) {
+            Type::Struct(d) => &self.m.structs[d].fields[..],
+            _ => &[],
+        };
+        let all = s.structs.get_or_insert_with(source, List::new);
+        if let Some(&same) = all.iter().find(|&&t| fields(t) == fields(ty)) {
+            return same;
         }
-        let ty = self.struct_of(name, fields, s.span);
-        if let Some(t) = twice {
-            s.structs.insert(t, ty);
-        }
+        all.push(ty);
         ty
     }
     fn struct_of(&mut self, name: Name, fields: List<(Text, TypeId, Io)>, span: Span) -> TypeId {

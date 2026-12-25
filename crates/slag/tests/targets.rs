@@ -1435,6 +1435,11 @@ fn matrices_in_both_orders() {
     check("matrices_in_both_orders", &[("calculate", Stage::Compute)]);
 }
 #[test]
+fn inputs_of_one_type() {
+    check("inputs_of_one_type", &[("mixes", Stage::Vertex)]);
+}
+
+#[test]
 fn matrices_between_stages() {
     check(
         "turned",
