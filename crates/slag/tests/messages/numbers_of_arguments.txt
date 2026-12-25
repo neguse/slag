@@ -1,0 +1,118 @@
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:13:13
+   |
+13 |     let a = Holder<int>(1, 2);
+   |             ^^^^^^^^^^^^^^^^^
+   |
+note: candidate: Holder<int>(int)
+ --> numbers_of_arguments.slang:2:25
+  |
+2 | struct Holder<T> { T v; __init(T x) { v = x; } }
+  |                         ------
+  |
+
+error[E30438]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:14:13
+   |
+14 |     let b = same(1, 2);
+   |             ^^^^
+   |
+note: candidate: func same<T>(T) -> T
+ --> numbers_of_arguments.slang:3:3
+  |
+3 | T same<T>(T a) { return a; }
+  |   ----
+  |
+
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:15:13
+   |
+15 |     let c = same<int>(1, 2);
+   |             ^^^^^^^^^
+   |
+note: candidate: func same<T>(T) -> T
+ --> numbers_of_arguments.slang:3:3
+  |
+3 | T same<T>(T a) { return a; }
+  |   ----
+  |
+
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:16:13
+   |
+16 |     int d = T.make(1, 2);
+   |             ^^^^^^
+   |
+note: candidate: func make(int) -> int
+ --> numbers_of_arguments.slang:7:16
+  |
+7 |     static int make(int x);
+  |                ----
+  |
+
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:17:13
+   |
+17 |     int e = t.get(1, 2);
+   |             ^^^^^
+   |
+note: candidate: func get(int) -> int
+ --> numbers_of_arguments.slang:8:9
+  |
+8 |     int get(int i);
+  |         ---
+  |
+
+error[E30438]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:18:13
+   |
+18 |     int f = t.turn(1, 2);
+   |             ^^^^^^
+   |
+note: candidate: func turn<U>(U) -> int
+ --> numbers_of_arguments.slang:9:9
+  |
+9 |     int turn<U>(U u);
+  |         ----
+  |
+
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:19:13
+   |
+19 |     int g = t.turn<int>(1, 2);
+   |             ^^^^^^^^^^^
+   |
+note: candidate: func turn<U>(U) -> int
+ --> numbers_of_arguments.slang:9:9
+  |
+9 |     int turn<U>(U u);
+  |         ----
+  |
+
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> numbers_of_arguments.slang:20:11
+   |
+20 |     T h = T(1, 2);
+   |           ^^^^^^^
+   |
+note: candidate: This(int)
+ --> numbers_of_arguments.slang:6:5
+  |
+6 |     __init(int x);
+  |     ------
+  |
+
+error[E39999]: too few arguments: 0 are given, and 1 is needed
+  --> numbers_of_arguments.slang:21:12
+   |
+21 |     return t.get();
+   |            ^^^^^
+   |
+note: candidate: func get(int) -> int
+ --> numbers_of_arguments.slang:8:9
+  |
+8 |     int get(int i);
+  |         ---
+  |
+
+numbers of notes: E40011

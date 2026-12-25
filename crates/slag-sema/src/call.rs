@@ -1250,8 +1250,7 @@ impl Fx<'_> {
             }
             Problem::Count { least, most } => {
                 // The generic arguments come from the others, so with too many of those there is no function yet.
-                let g = self.w.generics(s)?;
-                let is_open = self.w.generics_table[g].own > 0 && a.cand.given.is_empty();
+                let is_open = self.w.has(s, flag::HAS_GENERICS) && a.cand.given.is_empty();
                 let number = match args.len() > most && is_open {
                     true => 30438,
                     false => 39999,
