@@ -3,9 +3,8 @@
 //! The source names the input by a value, because functions can take it as a parameter.
 //! Targets need the input itself, so this pass looks for the input from which the value was read.
 
-use crate::calls;
-use crate::clean;
 use crate::facts::{Facts, Tables, split};
+use crate::{calls, clean, shown};
 use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, text};
 use slag_ir::*;
 
@@ -78,35 +77,93 @@ pub fn name_inputs(
             };
         }
     }
-    for f in with {
-        check_vertices(m, f, &vertices, platform, diags);
+    // The source can also say it of an input, whether or not something reads it in this way.
+    let is_told = |g: &Global| g.io.is_some_and(|io| io.interp.per_vertex);
+    let inputs = m
+        .globals
+        .iter()
+        .filter(|(_, g)| g.kind == GlobalKind::Input);
+    let vertices: Set<GlobalId> = inputs.filter(|(_, g)| is_told(g)).map(|g| g.0).collect();
+    if !vertices.is_empty() {
+        for &f in order {
+            check_vertices(m, f, &vertices, platform, diags);
+        }
     }
     (diags.errors() == before).then_some(())
 }
 
-/// Reports the inputs that are read as one value although they have become arrays.
+/// Reports the inputs that are read as one value although they have one for each vertex.
 fn check_vertices(
-    m: &Module<Mono>,
+    m: &mut Module<Mono>,
     f: FuncId,
     vertices: &Set<GlobalId>,
     platform: &Platform,
     diags: &mut Diags,
 ) {
     let b = &m.funcs[f].body;
-    for &i in b.order.as_slice() {
-        let is_whole = b.insts[i].op == Op::Load
-            && b.args(i)[0].as_const().is_some_and(
+    let is_whole = |i: &&InstId| {
+        let place = b.args(**i).first().and_then(|a| a.as_const());
+        b.insts[**i].op == Op::Load
+            && place.is_some_and(
                 |c| matches!(m.consts.get(c), Const::Global(g) if vertices.contains(g)),
-            );
-        if is_whole {
-            let what = text!(
-                "an input that is read both at a vertex and as one value for {}",
-                platform.lang.name()
-            );
-            let at = Span::at(b.insts[i].loc, 1);
-            let help = "read it with GetAttributeAtVertex everywhere";
-            diags.push(Diag::unsupported(at, what).help(help));
+            )
+    };
+    let whole: List<InstId> = b
+        .order
+        .as_slice()
+        .iter()
+        .filter(is_whole)
+        .copied()
+        .collect();
+    if whole.is_empty() {
+        return;
+    }
+    let needed = shown::needed(b);
+    let mut told = List::new();
+    for i in whole {
+        let v = b.insts[i].results.at(0);
+        if !needed[v] {
+            told.push(v);
+            continue;
         }
+        let what = text!(
+            "reading an input that has a value for each vertex as one value for {}",
+            platform.lang.name()
+        );
+        let at = Span::at(b.insts[i].loc, 1);
+        let help = "read it with GetAttributeAtVertex everywhere";
+        diags.push(Diag::unsupported(at, what).help(help));
+    }
+    let (mut t, funcs) = split(m);
+    let body = &funcs[f].body;
+    let new = Copier::run(body, &mut Forget { t: &mut t, told });
+    funcs[f].body = new;
+}
+
+/// Copies a function without the values that only a debugger would show.
+struct Forget<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    told: List<ValueId>,
+}
+
+impl Edit<Mono, Mono> for Forget<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let result = c.src.insts[id].results.first();
+        let Some(v) = result.filter(|v| self.told.contains(v)) else {
+            return false;
+        };
+        let none = Facts::<Mono>::undef(self.t, c.src.values[v]);
+        c.map(v, none);
+        true
     }
 }
 

@@ -130,7 +130,7 @@ fn only_inputs_have_other_places() {
     expect(
         &legal(Lang::Glsl, &of("%1", "vertex %2, uint(1)", "%2")),
         r#"
-        S0001: slag does not support an input that is read both at a vertex and as one value for glsl yet
+        S0001: slag does not support reading an input that has a value for each vertex as one value for glsl yet
         "#,
     );
     expect(
