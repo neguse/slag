@@ -394,6 +394,9 @@ impl Emitter<'_> {
                     if matches!(op, Atomic::Min | Atomic::Max) || s == Scalar::F16 {
                         self.extension("GL_EXT_shader_atomic_float2");
                     }
+                    if let Type::Vector(..) = t {
+                        self.extension("GL_NV_shader_atomic_fp16_vector");
+                    }
                 }
                 if s.bits() == 64 && s.is_int() {
                     self.extension("GL_EXT_shader_atomic_int64");
@@ -403,10 +406,13 @@ impl Emitter<'_> {
                 match (op, args.get(1)) {
                     (Atomic::Load, _) => {
                         // Changing nothing gives the old value, without an extension for loads.
-                        if s.is_float() {
+                        list.push(if s.is_float() {
                             f = "Add";
-                        }
-                        list.push(literal::scalar(lang, s, 0).text);
+                            // The sum of the two different zeros is the positive one, so that one would change memory.
+                            literal::float(lang, s, -0.0).text
+                        } else {
+                            literal::scalar(lang, s, 0).text
+                        });
                     }
                     (Atomic::CompareExchange, Some(v)) => {
                         list.push(args[2].text.clone());

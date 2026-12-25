@@ -371,11 +371,15 @@ impl Body<'_, '_> {
     /// An atomic instruction on a pointer to a scalar of the type `t`. `memory` names the kind of memory in it, for the order of accesses.
     pub fn atomic_op(&mut self, i: &Inst, ptr: u32, t: Type, memory: u32, values: &[u32]) -> u32 {
         let what = slag_ir::Atomic::from_bits(i.data);
-        let sums = matches!(what, slag_ir::Atomic::Add | slag_ir::Atomic::Sub);
+        let is_scalar = matches!(t, Type::Scalar(_));
+        let is_for_vectors = !matches!(
+            what,
+            slag_ir::Atomic::Load | slag_ir::Atomic::CompareExchange
+        );
         let s = match t {
             Type::Scalar(s) => s,
-            // The extension of NVIDIA has only sums for these.
-            Type::Vector(Scalar::F16, 2 | 4) if sums => {
+            // The extension of NVIDIA can neither load these nor compare them.
+            Type::Vector(Scalar::F16, 2 | 4) if is_for_vectors => {
                 self.e.capability(capability::AtomicFloat16VectorNV);
                 Scalar::F16
             }
@@ -420,7 +424,7 @@ impl Body<'_, '_> {
         };
         let op = match what {
             slag_ir::Atomic::Load => op::AtomicLoad,
-            slag_ir::Atomic::Store if !self.is_used(i) => {
+            slag_ir::Atomic::Store if is_scalar && !self.is_used(i) => {
                 self.stmt(op::AtomicStore, &[ptr, scope, order, values[0]]);
                 return 0;
             }
@@ -437,7 +441,7 @@ impl Body<'_, '_> {
                 return self.op(op::AtomicCompareExchange, t, &words);
             }
             slag_ir::Atomic::Add | slag_ir::Atomic::Sub if float => {
-                if matches!(t, Type::Scalar(_)) {
+                if is_scalar {
                     self.e.capability(by_width(
                         capability::AtomicFloat16AddEXT,
                         capability::AtomicFloat32AddEXT,
@@ -450,11 +454,13 @@ impl Body<'_, '_> {
                 op::AtomicFAddEXT
             }
             slag_ir::Atomic::Min | slag_ir::Atomic::Max if float => {
-                self.e.capability(by_width(
-                    capability::AtomicFloat16MinMaxEXT,
-                    capability::AtomicFloat32MinMaxEXT,
-                    capability::AtomicFloat64MinMaxEXT,
-                ));
+                if is_scalar {
+                    self.e.capability(by_width(
+                        capability::AtomicFloat16MinMaxEXT,
+                        capability::AtomicFloat32MinMaxEXT,
+                        capability::AtomicFloat64MinMaxEXT,
+                    ));
+                }
                 if what == slag_ir::Atomic::Min {
                     op::AtomicFMinEXT
                 } else {

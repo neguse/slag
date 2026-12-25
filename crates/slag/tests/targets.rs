@@ -512,6 +512,7 @@ fn arrays_in_push_constants() {
 #[test]
 fn numbers_that_are_smaller_than_those_of_the_language() {
     let entry = [("run", Stage::Compute)];
+    check("small_atomics", &entry);
     check("small_textures", &entry);
 }
 
