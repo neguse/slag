@@ -1085,6 +1085,7 @@ impl Front {
         });
         if let Some(written) = written {
             out.code = written.code;
+            out.is_blank = written.is_blank;
             out.descriptions = written.descriptions;
             out.reflection = Some(Reflected {
                 reflection: written.reflection,

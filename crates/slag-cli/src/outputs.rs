@@ -1,9 +1,9 @@
 //! Which target and which entry points a file of the command line gets, and options about targets that contradict each other.
 
-use crate::args::Bad;
+use crate::args::{Args, Bad};
 use crate::target::{TargetArgs, form_of};
-use slag::EntryRequest;
 use slag::ir::Lang;
+use slag::{Answer, EntryRequest, Output};
 
 fn wrong<T>(code: u32, what: String) -> Result<T, Bad> {
     Err(Bad::Wrong(code, what))
@@ -73,13 +73,9 @@ pub fn check_files(t: &TargetArgs, entries: &[EntryRequest]) -> Result<(), Bad> 
             let what = format!("the code of '{}' for the target '{name}'", entries[0].name);
             wrong(80, format!("{}; remove one of them", both(&what)))
         }
-        (1, _) if t.has_one_entry_per_file() => wrong(
-            70,
-            format!(
-                "'{}' cannot hold '{}' and '{}', because a file for the target '{name}' has one entry point; write one '-o' behind each '-entry'",
-                t.outputs[0], entries[0].name, entries[1].name
-            ),
-        ),
+        (1, _) if t.has_one_entry_per_file() => {
+            wrong(70, too_many(t, &entries[0].name, &entries[1].name))
+        }
         _ if files == 1 || files == wanted => Ok(()),
         (_, 0) => {
             let what = both(&format!("the whole code for the target '{name}'"));
@@ -93,6 +89,55 @@ pub fn check_files(t: &TargetArgs, entries: &[EntryRequest]) -> Result<(), Bad> 
             ),
         ),
     }
+}
+
+fn too_many(t: &TargetArgs, one: &str, other: &str) -> String {
+    format!(
+        "'{}' cannot hold '{one}' and '{other}', because a file for the target '{}' has one entry point; write one '-o' behind each '-entry'",
+        t.outputs[0], t.name
+    )
+}
+
+/// Every target with what came out for it.
+fn made<'a>(
+    args: &'a Args,
+    answer: &'a Answer,
+) -> impl Iterator<Item = (&'a TargetArgs, &'a Output)> {
+    args.targets.iter().zip(&answer.outputs)
+}
+
+const NO_ENTRY: &str = "because no function of this program is an entry point; mark one with its stage, such as '[shader(\"compute\")]', or name one with '-entry'";
+
+/// Says why a file cannot hold the program, when only the source says which entry points there are.
+pub fn misfit(args: &Args, answer: &Answer) -> Option<String> {
+    let mut ones = made(args, answer).filter(|(t, _)| t.has_one_entry_per_file());
+    ones.find_map(|(t, o)| {
+        let [path] = &t.outputs[..] else {
+            return None;
+        };
+        if o.is_blank {
+            return Some(format!("nothing can be written to '{path}', {NO_ENTRY}"));
+        }
+        if o.code.len() < 2 {
+            return None;
+        }
+        let r = o.reflection.as_ref()?;
+        let mut names = r
+            .reflection
+            .entries
+            .iter()
+            .map(|(_, e)| r.names.get(e.name));
+        Some(too_many(t, names.next()?, names.next()?))
+    })
+}
+
+/// Files that hold no code. `slangc` writes them without a word, but nobody asks for one on purpose.
+pub fn blank(args: &Args, answer: &Answer) -> Vec<String> {
+    let blank = made(args, answer).filter(|(_, o)| o.is_blank);
+    let paths = blank.flat_map(|(t, _)| &t.outputs);
+    paths
+        .map(|path| format!("there is no code in '{path}', {NO_ENTRY}"))
+        .collect()
 }
 
 /// Finds targets that are named twice, and options whose target nobody can tell.

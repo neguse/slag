@@ -133,7 +133,12 @@ fn options_that_do_not_agree_have_the_numbers_of_upstream() {
     let two = "[shader(\"compute\")] [numthreads(1, 1, 1)] void a() {}
 [shader(\"compute\")] [numthreads(1, 1, 1)] void b() {}
 ";
-    let dir = folder("disagree", &[("a.slang", SHADER), ("two.slang", two)]);
+    let files = [
+        ("a.slang", SHADER),
+        ("two.slang", two),
+        ("none.slang", "void f() {}\n"),
+    ];
+    let dir = folder("disagree", &files);
     for (line, number) in [
         ("a.car", "E00012"),
         ("a", "E00012"),
@@ -163,6 +168,9 @@ fn options_that_do_not_agree_have_the_numbers_of_upstream() {
         ("a.slang -target dxbc -target spirv -o a.hlsl", "E00061"),
         ("two.slang -entry a -entry b -o a.dxbc", "E00070"),
         ("two.slang -entry a -entry b -o a.glsl", "E00070"),
+        // Only the source tells how many entry points these have.
+        ("two.slang -o a.glsl", "E00070"),
+        ("none.slang -o a.glsl", "E00070"),
         ("two.slang -entry a -o a.spv -o a.spv", "E00080"),
         ("two.slang -target cuda -o a.cu -o b.cu", "E00081"),
         (
@@ -185,6 +193,7 @@ fn options_that_do_not_agree_have_the_numbers_of_upstream() {
             "a.slang -target hlsl -profile sm_6_0 -profile sm_6_0",
             "warning[E00040]",
         ),
+        ("none.slang -target metal -o a.metal", "warning[E57004]"),
     ] {
         let done = run(&dir, line);
         assert!(done.err.starts_with(number), "{line}: {}", done.err);

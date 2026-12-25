@@ -215,6 +215,15 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         }
     }
     let is_unsupported = report(look, &answer, system);
+    if args.action == Action::Write {
+        if let Some(what) = outputs::misfit(args, &answer) {
+            look.error(70, &what, system);
+            return FAILED;
+        }
+        for what in outputs::blank(args, &answer) {
+            look.say(Severity::Warning, Code::upstream(57004), &what, system);
+        }
+    }
     if args.extras.reflection.is_some() && args.targets.is_empty() && answer.status == Status::Ok {
         let what = "'-reflection-json' tells where a target puts the parameters, but nothing says for which; add a '-target'";
         look.error(52009, what, system);

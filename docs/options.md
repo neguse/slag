@@ -62,7 +62,7 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-restrictive-capability-check` | プロファイルが別の出力先のものでも、足りない機能を誤りにする | `restricts_capabilities` |
 | `-ignore-capabilities` | 足りない機能について何も言わない | `ignores_capabilities` |
 | `-whole-program` | すべてのエントリポイントを1つの出力にする。DXILではライブラリになる | `library` |
-| `-o <path>` | 出力するファイルを決める。`-` は標準出力を表す | なし |
+| `-o <path>` | 出力するファイルを決める。`-` は標準出力を表す。エントリポイントがなくてファイルが空になるときは、警告する | なし |
 | `-no-codegen`、`-skip-codegen` | 検査と配置だけを行い、コードを出力しない | `only_reflection` |
 | `-E`、`-output-preprocessor` | プリプロセッサを通した字句だけを出力する | `SLAG_PREPROCESSED` |
 

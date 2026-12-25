@@ -168,6 +168,8 @@ pub struct Output {
     pub program: Option<Runnable>,
     /// One code for all entry points, or one for each in the order of the request.
     pub code: List<Code>,
+    /// Whether there is nothing in the code, because the program has neither an entry point nor a function for others.
+    pub is_blank: bool,
     /// For each code the same one with what it tells about its source, if [`CodeTarget::separates_debug`] asks for it.
     pub descriptions: List<Code>,
     pub reflection: Option<Reflected>,
@@ -179,6 +181,7 @@ impl Output {
             status,
             program: None,
             code: List::new(),
+            is_blank: false,
             descriptions: List::new(),
             reflection: None,
         }
@@ -200,6 +203,7 @@ pub(crate) fn describe(
 /// What there is for a target when everything went well.
 pub(crate) struct Written {
     pub code: List<Code>,
+    pub is_blank: bool,
     pub descriptions: List<Code>,
     pub reflection: Reflection,
 }
@@ -234,6 +238,7 @@ pub(crate) fn write(
     if target.only_layout {
         return Some(Written {
             code: List::new(),
+            is_blank: false,
             descriptions: List::new(),
             reflection,
         });
@@ -337,6 +342,7 @@ pub(crate) fn write(
     }
     (diags.errors() == before).then_some(Written {
         code: out,
+        is_blank: all.is_empty() && !has_only_exports,
         descriptions,
         reflection,
     })
