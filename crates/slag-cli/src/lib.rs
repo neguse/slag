@@ -81,6 +81,8 @@ const NOT_ACCEPTED: Code = Code::own(900);
 const TAKEN_BACK: Code = Code::own(901);
 /// Options for a program that slag does not call.
 const NOT_HEARD: Code = Code::own(902);
+/// A command line names no file.
+const NOTHING_TO_DO: Code = Code::own(903);
 
 /// How messages look.
 #[derive(Clone, Copy)]
@@ -167,6 +169,7 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         let code = match *code {
             args::OURS => TAKEN_BACK,
             args::UNHEARD => NOT_HEARD,
+            args::IDLE => NOTHING_TO_DO,
             n => Code::upstream(n),
         };
         look.say(Severity::Warning, code, what, system);

@@ -84,6 +84,19 @@ fn a_program_with_mistakes_ends_with_2_and_a_wrong_command_line_with_1() {
     assert_eq!(slagc(&dir, &["a.slang", "-target", "ptx"]).code, 77);
 }
 
+/// `slangc` says nothing at all, so scripts may rely on the exit code.
+#[test]
+fn nothing_is_compiled_without_a_file() {
+    let dir = folder("no_file", &[]);
+    let asked = ["-target", "hlsl", "-stage", "compute", "-entry", "main"];
+    for words in [&asked[..], &[]] {
+        let done = slagc(&dir, words);
+        assert_eq!((done.code, done.out.as_str()), (0, ""));
+        assert!(done.err.contains("warning[S0903]"), "{}", done.err);
+    }
+    assert!(!slagc(&dir, &["-v"]).err.contains("S0903"));
+}
+
 /// A build that looks only at the exit code must not go on with an old file.
 #[test]
 fn code_that_cannot_be_written_ends_with_2() {

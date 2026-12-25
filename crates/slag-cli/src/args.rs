@@ -40,6 +40,8 @@ pub struct Args {
 pub const OURS: u32 = 0;
 /// The same for options of programs that slag does not call.
 pub const UNHEARD: u32 = u32::MAX;
+/// The same for a command line without a file.
+pub const IDLE: u32 = u32::MAX - 1;
 
 /// Why the command line cannot be followed.
 #[derive(Clone, Debug, PartialEq)]
@@ -494,11 +496,13 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         return Err(bad);
     }
     if out.request.modules.is_empty() {
-        if !out.extras.asks.is_empty() {
-            out.action = Action::Answer;
-            return Ok(out);
+        // For `slangc` this is no mistake, so a script whose list of files is empty goes on.
+        if out.extras.asks.is_empty() {
+            let what = "there is no input file, so nothing is compiled";
+            out.warnings.push((IDLE, what.into()));
         }
-        return Err(Bad::Wrong(5, "there is no input file".into()));
+        out.action = Action::Answer;
+        return Ok(out);
     }
     out.request.packing = match (packing, old_packing) {
         (Some(_), true) => {
