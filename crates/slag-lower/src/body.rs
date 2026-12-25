@@ -1643,9 +1643,10 @@ impl Lower<'_> {
         let func = self.accessor_term(member, accessor)?;
         let mut args = List::from(args);
         let sig = self.w.sig(accessor)?;
-        let this = self.w.sig_table[sig].this;
+        let instruction = self.w.ops.get(&accessor).copied();
+        let wants_value = instruction.is_some() || self.w.sig_table[sig].this == Some(Pass::In);
         // The other accessor may have asked for the address.
-        if this == Some(Pass::In)
+        if wants_value
             && let Some(a) = args.first_mut()
             && let Some(t) = self.behind_address(*a, self.w.sig_table[sig].this_type)?
         {
@@ -1653,7 +1654,7 @@ impl Lower<'_> {
         }
         args.extend(value);
         let results: &[TermId] = if kind == Kind::Set { &[] } else { &[ty] };
-        let i = match self.w.ops.get(&accessor).copied() {
+        let i = match instruction {
             Some((op, data)) => self.b.emit(op, data, &args, results),
             None => self.b.emit(Op::Call, func.0, &args, results),
         };

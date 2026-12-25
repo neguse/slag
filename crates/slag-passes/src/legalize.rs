@@ -83,6 +83,7 @@ pub fn legalize(
     check_types(&m, diags)?;
     let shown = wishes.shows_variables.then_some(platform);
     shown::settle(&mut m, shown);
+    assert_valid(&m, names, "settling what a debugger is shown");
     late::check(&m, platform, names, diags)?;
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
@@ -109,7 +110,9 @@ pub fn legalize(
     if has_no_pairs {
         pairs::separate(&mut m, platform.lang, names);
     }
+    // Until here a call can pass on the address of something that is not in the memory of the parameter, such as a payload.
     calls::copy_arguments(&mut m);
+    assert_valid(&m, names, "copying arguments");
     // No function gets the address of a position now, so each access says what it is.
     screen::change_positions(&mut m, platform, wishes);
     // Small bodies first, because they are copied for each call.
@@ -154,8 +157,10 @@ pub fn legalize(
             || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;
+    assert_valid(&m, names, "putting functions in the place of their calls");
     statics::make_local(&mut m, &order, shown);
     clean_all(&mut m, &order);
+    assert_valid(&m, names, "cleaning");
     if is_free && narrow::narrow_all(&mut m, &order) {
         clean_all(&mut m, &order);
     }
@@ -191,6 +196,7 @@ pub fn legalize(
     let set = layouts.bindless_set;
     descriptors::declare_heaps(&mut m, &order, platform, set, names, diags)?;
     clean_all(&mut m, &order);
+    assert_valid(&m, names, "declaring the heaps");
 
     elements::check_pointers(&m, &order, diags);
     if diags.errors() != sound {
@@ -206,19 +212,24 @@ pub fn legalize(
     // Splitting has left out what nobody calls.
     let order: List<FuncId> = m.funcs.ids().collect();
     clean_all(&mut m, &order);
+    assert_valid(&m, names, "splitting resources");
     if has_no_pairs {
         pairs::check(&m, &shrunk, diags);
     }
     memory::legalize_memory(&mut m, platform.lang, layouts, &shrunk, diags)?;
     counters::declare(&mut m, platform, names);
+    assert_valid(&m, names, "the memory");
     values::legalize_types(&mut m, platform);
+    assert_valid(&m, names, "the types");
     // Some instructions are a problem only with certain constants, so these have to be known.
     clean_all(&mut m, &order);
     interlock::keep_order(&mut m, platform);
     ops::legalize_ops(&mut m, platform);
     clean_all(&mut m, &order);
+    assert_valid(&m, names, "the instructions");
     once::compute_once(&mut m);
     values::index_memory(&mut m, platform, names);
+    assert_valid(&m, names, "computing once");
     coherence::mark(&mut m, platform, diags);
 
     let (mut t, funcs) = split(&mut m);

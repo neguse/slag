@@ -126,6 +126,7 @@ ops! {
     /// Floats become integers by dropping the fraction. A number becomes `bool` by comparing with zero, and `bool` becomes 0 or 1.
     /// Between matrices that differ only in their order in memory it does nothing. Between cooperative matrices it can also change what they are for.
     /// In generic functions a vector can become a longer or shorter one. Expansion cuts it or fills it with zeros.
+    /// A sampler can stand for one of the other kind until it is known which kind the program uses.
     Cast "cast" Pure;
     /// The same bits as another type of equal total size: scalars and vectors only.
     BitCast "bitcast" Pure;
@@ -359,6 +360,7 @@ ops! {
     ResourceAs "resource_as" Pure;
 
     /// `[uint2] -> resource` that a number of the host names. The second component is that of the sampler if the resource has one of its own.
+    /// Such a resource can already be a struct of its parts.
     Descriptor "descriptor" Reads;
     /// `[constant uint] -> array of resources without a length`, all descriptors of a type that have this binding.
     DescriptorHeap "descriptor_heap" Pure;

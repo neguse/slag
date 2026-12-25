@@ -632,12 +632,13 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         if matches!(i.op, Op::Field | Op::WithField | Op::FieldPtr) {
             let from = self.type_of(src, args[0]);
             let global = args[0].as_const().map(|c| self.t.consts.get(c));
-            let of = match (global, self.t.types.get(from)) {
-                (Some(Const::Global(g)), _) => self.c.globals[*g],
-                (_, Type::Ptr { to, .. }) => to,
-                _ => from,
+            let k = match (global, self.t.types.get(from)) {
+                (Some(Const::Global(g)), _) => self.field_index(self.c.globals[*g], i.data),
+                // What lies in memory keeps its fields.
+                (_, Type::Ptr { space, .. }) if is_memory(space) => i.data,
+                (_, Type::Ptr { to, .. }) => self.field_index(to, i.data),
+                _ => self.field_index(from, i.data),
             };
-            let k = self.field_index(of, i.data);
             let args = c.vals(args, self);
             let v = result.expect("a part is a result");
             let to = self.ty(src.values[v]);

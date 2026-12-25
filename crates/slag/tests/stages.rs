@@ -80,19 +80,20 @@ void run(out vertices V v[3], out indices uint n[1]) {{}}"
 /// The hardware keeps what a mesh shader has written to itself.
 #[test]
 fn what_a_mesh_has_given_cannot_be_read() {
-    let source = format!(
-        "{MESH}[outputtopology(\"triangle\")]
+    let source = "struct V { float4 place : SV_Position; float2 uv : UV; [mutating] void reset() { uv = 0; } }
+[outputtopology(\"triangle\")]
 [numthreads(1, 1, 1)]
 void run(out vertices V v[3], out indices uint3 n[1])
-{{
+{
     v[0].uv = 1;
     v[1].uv = v[0].uv;
     v[2].uv += 1;
-}}"
-    );
-    let expected = ["E54005 7", "E54005 8"];
+    v[2].reset();
+}";
+    // A method gets a copy of the whole vertex, which it changes.
+    let expected = ["E54005 7", "E54005 8", "E54005 9"];
     for lang in [Lang::Spirv, Lang::Hlsl, Lang::Metal, Lang::Glsl] {
-        assert_eq!(said(Stage::Mesh, lang, &source), expected, "{lang:?}");
+        assert_eq!(said(Stage::Mesh, lang, source), expected, "{lang:?}");
     }
 }
 

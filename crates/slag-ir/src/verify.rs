@@ -12,7 +12,7 @@ use crate::nodes::NodeKind;
 use crate::op::*;
 use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
 use crate::types::*;
-use slag_base::{Id, List, Names, Table, Text, text};
+use slag_base::{Id, List, Names, Set, Table, Text, text};
 
 /// Says what is wrong with a module, or nothing.
 pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
@@ -38,8 +38,8 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
         v.tensor_type(t);
     }
     v.place = text!("a calculation with constants");
-    for (_, c) in m.consts.iter() {
-        if let Const::Calc { op, ty, args } = c {
+    for &c in used_constants(m).iter() {
+        if let Const::Calc { op, ty, args } = m.consts.get(c) {
             let ok = v.calc(*op, *ty, args);
             v.check(ok, || text!("wrong operands: {}", op.name()));
         }
@@ -84,6 +84,32 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
         );
     }
     v.problems
+}
+
+/// The constants that the program uses, and those that they are made of.
+///
+/// A constant that a pass has replaced stays in the table, so it may calculate with something that is no constant any more.
+fn used_constants<P: Expanded>(m: &Module<P>) -> Set<ConstId> {
+    let mut open: List<ConstId> = m.globals.iter().filter_map(|(_, g)| g.init).collect();
+    open.extend(m.types.iter().filter_map(|(_, t)| match t {
+        Type::LateArray { len, .. } => Some(len),
+        _ => None,
+    }));
+    for (_, f) in m.funcs.iter() {
+        for &i in f.body.order.as_slice() {
+            open.extend(f.body.args(i).iter().filter_map(|a| a.as_const()));
+        }
+    }
+    let mut used = Set::new();
+    while let Some(c) = open.pop() {
+        if c.index() < m.consts.len()
+            && used.insert(c)
+            && let Const::Composite(_, parts) | Const::Calc { args: parts, .. } = m.consts.get(c)
+        {
+            open.extend_from_slice(parts);
+        }
+    }
+    used
 }
 
 /// Verifies in debug builds and stops with the module's text when it is wrong.
@@ -196,6 +222,9 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::Cast if let Type::RuntimeArray { elem, .. } = self.m.ty(*results.first()?) => {
                 let same = |t: Type| matches!(t, Type::Array { elem: e, .. } if e == elem);
                 one(1) && same(ty(self, 0)?)
+            }
+            Op::Cast if let Type::Sampler { .. } = self.m.ty(*results.first()?) => {
+                one(1) && matches!(ty(self, 0)?, Type::Sampler { .. })
             }
             Op::Cast => {
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
@@ -917,9 +946,14 @@ impl<P: Expanded> Verifier<'_, P> {
                 _ => false,
             },
             Op::Descriptor => {
-                one(1)
-                    && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
-                    && self.m.ty(results[0]).is_resource()
+                let is_resource = match self.m.ty(*results.first()?) {
+                    Type::Struct(s) => {
+                        let mut parts = self.m.structs[s].fields.iter();
+                        parts.all(|f| self.m.ty(f.ty).is_resource())
+                    }
+                    t => t.is_resource(),
+                };
+                one(1) && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2)) && is_resource
             }
             Op::ConstPtr => match (ty(self, 0)?, self.m.ty(*results.first()?)) {
                 (

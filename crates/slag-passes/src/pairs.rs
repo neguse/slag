@@ -107,12 +107,20 @@ fn part_of(t: Type) -> u32 {
 }
 
 impl Separate<'_, '_> {
-    /// Fills both fields with the sampler that there is, although it has the type of only one of them.
+    /// Fills both fields with the sampler that there is, although it is of only one of the two kinds.
     ///
     /// The pass for resources reports a use of the other one, and otherwise removes it.
     /// An undefined value there would make it leave out what reads with this sampler, without a word.
     fn combine(&mut self, c: &mut Copier<'_, Mono, Mono>, args: &[Val], ty: TypeId) -> Val {
-        c.out.val(Op::Make, 0, &[args[0], args[1], args[1]], ty)
+        let from = Facts::<Mono>::ty_of(self.t, &c.out, args[1]);
+        let [ordinary, comparing] = [false, true].map(|compare| {
+            let to = self.t.types.add(Type::Sampler { compare });
+            match to == from {
+                true => args[1],
+                false => c.out.val(Op::Cast, 0, &[args[1]], to),
+            }
+        });
+        c.out.val(Op::Make, 0, &[args[0], ordinary, comparing], ty)
     }
     /// Text of the target gets the texture and the sampler as two arguments, so all that follow have other numbers.
     fn native(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
