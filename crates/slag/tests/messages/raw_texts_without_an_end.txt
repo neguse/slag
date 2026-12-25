@@ -1,0 +1,7 @@
+error[E10004]: the raw string literal is not closed before the end of the file
+ --> raw_texts_without_an_end.slang:4:16
+  |
+4 |     String a = R"word(never closed;
+  |                ^^ it ends only at `)word"`
+  |
+

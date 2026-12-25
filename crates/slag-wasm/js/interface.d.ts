@@ -549,7 +549,10 @@ export interface Label {
 	text: string;
 }
 
-/** Replacing the text at the place removes the problem. */
+/**
+ * Replacing the text at the place removes the problem.
+ * The path and the lines are those of the file itself, whatever '#line' calls them.
+ */
 export interface Fix {
 	place: Place;
 	replacement: string;

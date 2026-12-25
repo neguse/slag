@@ -535,6 +535,11 @@ impl<'a, 'b> Parser<'a, 'b> {
         }
     }
 
+    /// Whether the previous token comes from the call of a macro that is never closed.
+    fn is_cut_off(&self) -> bool {
+        let last = self.tokens.get(self.here().at.wrapping_sub(1));
+        last.is_some_and(|t| t.flags & flags::CUT_OFF != 0)
+    }
     /// The empty place after the previous token. After a macro call, that is the end of the call.
     fn after_previous(&self) -> Span {
         let end = self.cx.sources.visible(self.previous()).end;
@@ -879,9 +884,11 @@ impl<'a, 'b> Parser<'a, 'b> {
             };
             let mut d = if left_out {
                 let d = Diag::error(20001, place, text!("missing `{name}`"))
-                    .here(text!("add `{name}` here"))
-                    .fix(place, name);
-                p.with_next(d)
+                    .here(text!("add `{name}` here"));
+                p.with_next(match p.is_cut_off() {
+                    true => d,
+                    false => d.fix(place, name),
+                })
             } else if extra {
                 Diag::error(20001, p.span(), "this `)` closes nothing").fix(p.span(), "")
             } else {

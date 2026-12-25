@@ -149,20 +149,20 @@ error[E30019]: a value of type 'int' is needed here, but this is 'Disc'
    |                  ^^^^^^^
    |
 
-error[E30019]: a value of type 'float' is needed here, but this is 'float2'
+error[E30019]: a list fills 'float4' number by number, but this is a 'float2'
   --> impossible_values.slang:29:19
    |
 29 |     Wide wide = { half, half, 1 };
    |                   ^^^^
    |
-help: '.x' takes the first component
+help: 'float4(...)' joins vectors and numbers
 
-error[E30019]: a value of type 'float' is needed here, but this is 'float2'
+error[E30019]: a list fills 'float4' number by number, but this is a 'float2'
   --> impossible_values.slang:30:24
    |
 30 |     float4 rows[2] = { half, half, 1, 2, 3, 4 };
    |                        ^^^^
    |
-help: '.x' takes the first component
+help: 'float4(...)' joins vectors and numbers
 
 numbers of notes: E30516 E40011

@@ -592,6 +592,12 @@ impl Fx<'_> {
                     if self.is_too_much(rest, span) {
                         return Ok(self.error_node(span));
                     }
+                    if let Some(value) = rest.next()
+                        && self.is_vector_in_vector(value, ty)
+                    {
+                        rest.at += 1;
+                        return Ok(self.report_vector_in_vector(value, ty));
+                    }
                     let part = self.read_value(elem, rest, span)?;
                     out.push(part);
                     if self.is_error(part) && self.is_shifted(rest) {
@@ -631,6 +637,18 @@ impl Fx<'_> {
         }
         let parts = self.refs(&out);
         Ok(self.node(NodeKind::Make(parts), ty, span))
+    }
+    fn is_vector_in_vector(&self, value: NodeId, ty: TermId) -> bool {
+        self.w.as_vector(ty).is_some() && self.w.as_vector(self.ty(value)).is_some()
+    }
+    /// Other languages join the vectors and numbers of a list, so it helps most to say how that is written here.
+    fn report_vector_in_vector(&mut self, value: NodeId, ty: TermId) -> NodeId {
+        let (given, ty) = (self.show(self.ty(value)), self.show(ty));
+        let what = text!("a list fills '{ty}' number by number, but this is a '{given}'");
+        let help = text!("'{ty}(...)' joins vectors and numbers");
+        let span = self.span(value);
+        self.report(Diag::error(30019, span, what).help(help));
+        self.error_node(span)
     }
     /// Whether a wrong value makes it unclear what those behind it are for, so that messages about them would only repeat the first one.
     /// Braces of its own keep a value apart from the others.

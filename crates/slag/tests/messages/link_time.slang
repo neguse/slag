@@ -46,7 +46,7 @@ int labels(int x)
         default: return 3;
     }
 }
-struct Generic<let N : int> { enum Inside { First = N } }
+struct Generic<let N : int> { enum Inside { First = N }; }
 int ownLabels<let N : int>(int x)
 {
     switch (x)

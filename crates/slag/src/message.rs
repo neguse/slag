@@ -68,6 +68,28 @@ pub(crate) fn place(sources: &Sources, span: Span) -> Place {
     }
 }
 
+/// The edits that a message offers, with the paths and lines of the files themselves: whoever makes them does not know what `#line` calls a line.
+///
+/// Half of the edits would be worse than none.
+fn fixes(d: &Diag, sources: &Sources) -> List<Fix> {
+    let fix = |f: &slag_base::diag::Fix| {
+        let span = sources.editable(f.span)?;
+        let (a, b) = (sources.place(span.start)?, sources.place(span.end)?);
+        Some(Fix {
+            place: Place {
+                path: sources.get(a.source).path.clone(),
+                line: a.line,
+                column: a.column,
+                end_line: b.line,
+                end_column: b.column,
+            },
+            replacement: f.replacement.clone(),
+        })
+    };
+    let all = d.fixes.iter().map(fix);
+    all.collect::<Option<List<_>>>().unwrap_or_default()
+}
+
 fn message(d: &Diag, sources: &Sources, targets: &[Target]) -> Message {
     let (mut rows, mut page) = (Text::new(), Text::new());
     slag_base::diag::render_rows(d, sources, &mut rows);
@@ -103,14 +125,7 @@ fn message(d: &Diag, sources: &Sources, targets: &[Target]) -> Message {
             })
             .collect(),
         help: d.help.clone(),
-        fixes: d
-            .fixes
-            .iter()
-            .map(|f| Fix {
-                place: place(sources, f.span),
-                replacement: f.replacement.clone(),
-            })
-            .collect(),
+        fixes: fixes(d, sources),
         page,
         rows,
     }

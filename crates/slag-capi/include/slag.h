@@ -656,7 +656,8 @@ struct slag_label {
 	slag_str text;
 };
 
-/* Replacing the text at the place removes the problem. */
+/* Replacing the text at the place removes the problem.
+   The path and the lines are those of the file itself, whatever '#line' calls them. */
 struct slag_fix {
 	slag_place place;
 	slag_str replacement;

@@ -161,7 +161,7 @@ impl Fx<'_> {
         self.mismatch(n, to)?;
         Ok(self.error_node(span))
     }
-    fn mismatch(&mut self, n: NodeId, to: TermId) -> Res<()> {
+    pub(crate) fn mismatch(&mut self, n: NodeId, to: TermId) -> Res<()> {
         // Problems inside a list have been reported where they are.
         if matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.settled(n)? != n {
             return Ok(());
@@ -279,7 +279,10 @@ impl Fx<'_> {
         let (Some((has, from)), Some((needs, elem))) = shapes else {
             return Ok(d);
         };
-        if has > 4 || needs > 4 || self.conversion_cost(from, elem, false)?.is_none() {
+        let Some(cost) = self.conversion_cost(from, elem, false)? else {
+            return Ok(d);
+        };
+        if has > 4 || needs > 4 {
             return Ok(d);
         }
         if has < needs {
@@ -299,7 +302,9 @@ impl Fx<'_> {
         let d = d.help(text!("'{taken}' takes the first {first}"));
         // Nothing can be put behind an operation without parentheses, or behind the call of a macro.
         let is_written = self.w.sources.visible(span) == span;
-        Ok(match is_written && is_postfix(self.w.sources.text(span)) {
+        // An edit after which the next message comes is none that solves the problem.
+        let is_clean = is_written && cost < DOUBTFUL;
+        Ok(match is_clean && is_postfix(self.w.sources.text(span)) {
             true => d.fix(Span::new(span.end, span.end), taken),
             false => d,
         })

@@ -604,16 +604,21 @@ impl Lexer<'_> {
             let c = self.peek();
             match (c, delimiter) {
                 (END, _) => {
-                    let here = self.span(self.at, self.at);
                     let end = &self.text[open..delimiter.unwrap_or(open)];
                     let end = text!("){end}\"");
-                    let d = Diag::error(
+                    let mut d = Diag::error(
                         10004,
                         self.span(start, open),
                         "the raw string literal is not closed before the end of the file",
                     )
-                    .here(text!("it ends only at `{end}`"))
-                    .fix(here, end);
+                    .here(text!("it ends only at `{end}`"));
+                    // Nobody knows where the text should end when nothing in it looks like an end.
+                    if let Some((from, to)) = delimiter.and_then(|at| self.other_end(at)) {
+                        let there = self.span(from, to);
+                        d = d
+                            .label(there, "this has another word than the start")
+                            .fix(there, end);
+                    }
                     self.problem(d);
                     return Kind::Str;
                 }
@@ -637,6 +642,18 @@ impl Lexer<'_> {
             }
             self.bump();
         }
+    }
+    /// The first `)word"` after a place.
+    fn other_end(&self, from: usize) -> Option<(usize, usize)> {
+        let text = &self.text[from..];
+        let quotes = text.match_indices('"').map(|q| q.0);
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let mut ends = quotes.filter_map(|at| {
+            let before = text[..at].trim_end_matches(is_word);
+            before.ends_with(')').then_some((before.len() - 1, at + 1))
+        });
+        let (start, end) = ends.next()?;
+        Some((from + start, from + end))
     }
     /// Reports a quote between `R"` and `(`, and takes the literal to its likely end so that nothing in it is read as code.
     ///

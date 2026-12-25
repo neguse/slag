@@ -534,6 +534,7 @@ records! {
         text: slag_str,
     }
     /// Replacing the text at the place removes the problem.
+    /// The path and the lines are those of the file itself, whatever '#line' calls them.
     slag_fix {
         place: slag_place,
         replacement: slag_str,

@@ -7,5 +7,5 @@ enum Picture : Texture2D { Front }
 enum Shape : IShape { Disc }
 enum Several : int, uint { One }
 enum Pair : int2 { Both }
-struct Holder<T> { enum Inner : T { One } }
+struct Holder<T> { enum Inner : T { One }; }
 int main() { return int(Part::Whole) + int(Named::Second); }

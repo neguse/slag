@@ -1,8 +1,187 @@
-error[E20001]: missing `;`
-  --> link_time.slang:49:56
+error[E38029]: 'Wrong' stands for 'Other', which does not conform to 'IShape'
+  --> link_time.slang:14:16
    |
-49 | struct Generic<let N : int> { enum Inside { First = N } }
-   |                                                        ^ add `;` here
-   |                                                         - this follows instead
+14 | struct Wrong : IShape = Other;
+   |                ^^^^^^
+   |
+help: add an extension that makes 'Other' conform: 'extension Other : IShape { ... }'
+
+warning[E30816]: structs that inherit from structs will go away
+  --> link_time.slang:15:18
+   |
+15 | struct Derived : Box = Box;
+   |                  ^^^
+   |
+help: make a field of type 'Box' instead
+
+error[S0001]: slag does not support a struct that stands for another type and inherits from a struct yet
+  --> link_time.slang:15:18
+   |
+15 | struct Derived : Box = Box;
+   |                  ^^^
+   |
+help: name an interface that has what is needed
+
+error[E30027]: 'w' is not a member of 'Shape'
+  --> link_time.slang:19:42
+   |
+19 | int members(Shape s) { return s.id() + s.w; }
+   |                                          ^
    |
 
+error[E30019]: a value of type 'Shape' is needed here, but this is 'Box'
+  --> link_time.slang:20:34
+   |
+20 | Shape conversion(Box b) { return b; }
+   |                                  ^
+   |
+
+error[E30019]: a value of type 'Box' is needed here, but this is 'Shape'
+  --> link_time.slang:21:38
+   |
+21 | Box conversionBack(Shape s) { return s; }
+   |                                      ^
+   |
+
+error[E30523]: 'Shape' stands for another type, so nothing is known here about the values that it takes
+  --> link_time.slang:25:15
+   |
+25 |     Shape b = {1};
+   |               ^^^
+   |
+help: give an interface of 'Shape' a constructor, or make the value in a function of the interface
+
+error[E30523]: 'Shape' stands for another type, so nothing is known here about the values that it takes
+  --> link_time.slang:26:15
+   |
+26 |     Shape c = Shape(1);
+   |               ^^^^^^^^
+   |
+help: give an interface of 'Shape' a constructor, or make the value in a function of the interface
+
+error[E30523]: 'Made' stands for another type, so nothing is known here about the values that it takes
+  --> link_time.slang:28:14
+   |
+28 |     Made e = {1};
+   |              ^^^
+   |
+help: 'Made(...)' calls the constructor of its interface
+
+error[E39999]: too many arguments: 2 are given, and 1 is needed
+  --> link_time.slang:29:14
+   |
+29 |     Made f = Made(1, 2);
+   |              ^^^^^^^^^^
+   |
+note: candidate: Made(int)
+ --> link_time.slang:3:19
+  |
+3 | interface IMade { __init(int x); }
+  |                   ------
+  |
+
+error[E30523]: a list cannot fill 'int[count]', because it is not known here how many values it takes
+  --> link_time.slang:33:20
+   |
+33 |     int a[count] = {1, 2};
+   |                    ^^^^^^
+   |
+
+error[E30523]: a list cannot fill 'int[Shape.parts]', because it is not known here how many values it takes
+  --> link_time.slang:35:26
+   |
+35 |     int c[Shape.parts] = {1};
+   |                          ^^^
+   |
+
+error[E30523]: a list cannot fill 'vector<int, count>', because it is not known here how many values it takes
+  --> link_time.slang:36:28
+   |
+36 |     vector<int, count> d = {1, 2};
+   |                            ^^^^^^
+   |
+
+error[E39999]: the value of a 'case' cannot depend on a constant of another module
+  --> link_time.slang:44:14
+   |
+44 |         case count: return 1;
+   |              ^^^^^
+   |
+
+error[E39999]: the value of a 'case' cannot depend on a constant of another module
+  --> link_time.slang:45:14
+   |
+45 |         case copy: return 2;
+   |              ^^^^
+   |
+
+error[E32003]: the value of an enum's case cannot depend on generic arguments
+  --> link_time.slang:49:53
+   |
+49 | struct Generic<let N : int> { enum Inside { First = N }; }
+   |                                                     ^
+   |
+
+error[E39999]: the value of a 'case' cannot depend on generic arguments
+  --> link_time.slang:54:14
+   |
+54 |         case N: return 1;
+   |              ^
+   |
+
+error[E39999]: the value of an enum's case cannot depend on a constant of another module
+  --> link_time.slang:58:24
+   |
+58 | enum Numbers { First = count }
+   |                        ^^^^^
+   |
+
+error[E31223]: modules can share constants and parameters, but 'notConst' is neither: it has 'static' without 'const'
+  --> link_time.slang:59:19
+   |
+59 | extern static int notConst;
+   |                   ^^^^^^^^
+   |
+help: write 'static const' for a constant, or remove 'static' for a parameter that the host sets
+
+error[E31223]: modules can share constants and parameters, but 'notStatic' is neither: it has 'const' without 'static'
+  --> link_time.slang:60:18
+   |
+60 | extern const int notStatic = 1;
+   |                  ^^^^^^^^^
+   |
+help: write 'static const' for a constant, or remove 'const' for a parameter that the host sets
+
+error[E31224]: 'notStatic' is a parameter that the host sets, so it cannot have an initial value
+  --> link_time.slang:60:18
+   |
+60 | extern const int notStatic = 1;
+   |                  ^^^^^^^^^
+   |
+help: write 'static const' for a constant, or remove the value
+
+error[E31223]: modules can share constants and parameters, but 'alsoNotConst' is neither: it has 'static' without 'const'
+  --> link_time.slang:61:19
+   |
+61 | export static int alsoNotConst = 1;
+   |                   ^^^^^^^^^^^^
+   |
+help: write 'static const' for a constant, or remove 'static' for a parameter that the host sets
+
+error[E31224]: 'uniformValue' is a parameter that the host sets, so it cannot have an initial value
+  --> link_time.slang:62:11
+   |
+62 | const int uniformValue = 1;
+   |           ^^^^^^^^^^^^
+   |
+help: write 'static const' for a constant, or remove the value
+
+error[E31225]: the constant 'noValue' has no value
+  --> link_time.slang:63:18
+   |
+63 | static const int noValue;
+   |                  ^^^^^^^
+   |
+help: write one after '=', or write 'extern' if another module gives it
+
+numbers of notes: E40011

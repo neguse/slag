@@ -11,5 +11,6 @@ error[E10004]: the raw string literal is not closed before the end of the file
   |
 7 |     String d = R"word(never closed)other";
   |                ^^ it ends only at `)word"`
+  |                                   ------- this has another word than the start
   |
 

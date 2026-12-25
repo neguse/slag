@@ -368,10 +368,10 @@ impl Preprocessor<'_, '_> {
             }
             // The rest of the call may stand outside of the expansion that the name came from, and then that expansion is over.
             around = s.busy;
-            if let Some(close) = args.close {
+            if let Some(last) = args.close.or(args.tokens.last().copied()) {
                 let sources = &self.cx.sources;
-                if close.loc > t.loc && sources.find(close.loc) == sources.find(t.loc) {
-                    span = span.to(close.span());
+                if last.loc > t.loc && sources.find(last.loc) == sources.find(t.loc) {
+                    span = span.to(last.span());
                 }
             }
             arguments = Some(args);
@@ -431,6 +431,11 @@ impl Preprocessor<'_, '_> {
         };
         if let Some(first) = tokens.first_mut() {
             first.flags |= t.flags & (flags::LINE_START | flags::SPACE);
+        }
+        if let Some(last) = tokens.last_mut()
+            && arguments.is_some_and(|a| a.close.is_none())
+        {
+            last.flags |= flags::CUT_OFF;
         }
         self.made += tokens.len();
         self.cx.meter.work(tokens.len() + 1);

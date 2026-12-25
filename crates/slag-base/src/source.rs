@@ -252,6 +252,15 @@ impl Sources {
             self.outermost(span.end, true),
         )
     }
+    /// The same span when its text can be changed there, because all of it is in one file.
+    ///
+    /// What a macro made has no such place: its definition is also the text of its other calls, and a call is more than what came out of it.
+    pub fn editable(&self, span: Span) -> Option<Span> {
+        let id = self.find(span.start)?;
+        let s = &self.items[id];
+        let is_file = matches!(s.kind, SourceKind::File) && !s.is_library;
+        (is_file && self.find(self.last(span.start, span.end)) == Some(id)).then_some(span)
+    }
     /// The place where the text of a span was written, which for macro text is in the definition.
     ///
     /// A span whose ends come from different expansions grows until both are in the same text.
@@ -473,6 +482,8 @@ mod tests {
         assert_eq!(s.visible(y), call);
         assert_eq!(s.spelling(y.start), start.offset(12));
         assert_eq!(s.written(y), Span::at(start.offset(12), 1));
+        assert_eq!((s.editable(y), s.editable(call)), (None, Some(call)));
+        assert_eq!(s.editable(Span::new(call.start, y.end)), None);
         // From the text of the macro to what follows the call.
         let more = Span::new(y.start, start.offset(20));
         assert_eq!(s.written(more), Span::new(call.start, start.offset(20)));

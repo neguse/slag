@@ -45,10 +45,10 @@ warning[E15500]: the call of the macro `TWICE` is never closed
 help: add `)` at the end of the arguments
 
 error[E20001]: missing `;`
-  --> macro_calls.slang:10:17
+  --> macro_calls.slang:10:19
    |
 10 | int last = TWICE(3
-   |                 ^ add `;` here
+   |                   ^ add `;` here
 11 | 
    | - the file ends here
    |

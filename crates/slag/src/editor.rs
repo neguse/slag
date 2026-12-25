@@ -327,7 +327,10 @@ fn report(sources: &slag_base::Sources, d: &Diag) -> Report {
     }
     out.help.extend(d.help.iter().cloned());
     let fixes = d.fixes.iter();
-    let fixes = fixes.map(|f| Some((spot(sources, f.span)?, f.replacement.clone())));
+    let fixes = fixes.map(|f| {
+        let at = spot(sources, sources.editable(f.span)?)?;
+        Some((at, f.replacement.clone()))
+    });
     // Half of an edit would be worse than none.
     out.fixes = fixes.collect::<Option<List<_>>>().unwrap_or_default();
     out

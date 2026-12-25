@@ -1,8 +1,47 @@
-error[E20001]: missing `;`
-  --> tags_of_enums.slang:10:42
+error[E32000]: 'float' is no integer type, so it cannot store an enum
+ --> tags_of_enums.slang:4:13
+  |
+4 | enum Part : float { Half, Whole = 2 }
+  |             ^^^^^
+  |
+help: name the integer type that stores the enum, for example 'uint'
+
+error[E32000]: 'Name' is no integer type, so it cannot store an enum
+ --> tags_of_enums.slang:5:14
+  |
+5 | enum Named : Name { First, Second = 2 }
+  |              ^^^^
+  |
+help: name the integer type that stores the enum, for example 'uint'
+
+error[E30812]: 'Texture2D<float4>' is no integer type, so it cannot store an enum
+ --> tags_of_enums.slang:6:16
+  |
+6 | enum Picture : Texture2D { Front }
+  |                ^^^^^^^^^
+  |
+help: name the integer type that stores the enum, for example 'uint'
+
+error[E30821]: the integer type of an enum has to be the first in the list
+ --> tags_of_enums.slang:8:21
+  |
+8 | enum Several : int, uint { One }
+  |                     ^^^^
+  |
+
+error[E32000]: 'int2' is no integer type, so it cannot store an enum
+ --> tags_of_enums.slang:9:13
+  |
+9 | enum Pair : int2 { Both }
+  |             ^^^^
+  |
+help: name the integer type that stores the enum, for example 'uint'
+
+error[E30812]: 'T' is no integer type, so it cannot store an enum
+  --> tags_of_enums.slang:10:33
    |
-10 | struct Holder<T> { enum Inner : T { One } }
-   |                                          ^ add `;` here
-   |                                           - this follows instead
+10 | struct Holder<T> { enum Inner : T { One }; }
+   |                                 ^
    |
+help: name the integer type that stores the enum, for example 'uint'
 

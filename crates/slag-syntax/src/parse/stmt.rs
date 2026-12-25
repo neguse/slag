@@ -6,7 +6,7 @@ use super::words::{Key, Start, Term};
 use super::{Guess, NameClass, Nesting, Parser, Place, Until};
 use crate::ast::*;
 use crate::token::Kind;
-use slag_base::{Diag, List, Name, Range, Text, text};
+use slag_base::{Diag, List, Name, Range, Span, Text, text};
 
 /// How many tokens in the head of a `for` are looked at for its parts. Without an end, loops that are never closed would each read the rest of the file.
 const LONGEST_HEAD: usize = 1000;
@@ -645,9 +645,10 @@ impl Parser<'_, '_> {
             if p.next_kind(1) == Kind::Ident && p.next_word(1) != Key::Modifier(Word::In) {
                 p.complain(|p| {
                     let message = text!("the variable of `for ... in` takes no {}", p.found());
+                    let name = p.next(1).map_or(p.span().end, |t| t.span().start);
                     Diag::error(20028, p.span(), message)
                         .help("it cannot be changed, and its type is that of the elements")
-                        .fix(p.span().to(p.next(1).map_or(p.span(), |t| t.span())), "")
+                        .fix(Span::new(p.span().start, name), "")
                 });
                 p.advance();
             }

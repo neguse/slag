@@ -353,6 +353,42 @@ fn a_broken_import_is_reported_at_the_import() {
     assert!(a.messages[0].text.contains("'part'"));
 }
 
+/// Whoever makes an edit opens the file by the name that the host gave, and knows nothing of `#line`.
+/// The text of a macro also belongs to its other calls, so nobody should change it because of one of them.
+#[test]
+fn edits_are_for_the_files_as_they_are() {
+    let source = "#line 100 \"other.slang\"
+float plain(float colour) { return color; }
+#define WRONG(x) lenght(x)
+#define SAME(x) x
+float inside(float2 v) { return WRONG(v); }
+float given(float2 v) { return SAME(lenght(v)); }
+";
+    let a = session(&[("main.slang", source)]).compile(&request("main.slang"));
+    let found: Vec<(&str, u32, String)> = a
+        .messages
+        .iter()
+        .map(|m| {
+            let edits = m.fixes.iter().map(|f| {
+                let p = &f.place;
+                let (path, new) = (&p.path, &f.replacement);
+                format!("{path}:{}:{}-{} {new}", p.line, p.column, p.end_column)
+            });
+            (m.place.path.as_str(), m.place.line, edits.collect())
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("other.slang", 100, "main.slang:2:36-41 colour".into()),
+            ("other.slang", 103, String::new()),
+            ("other.slang", 104, "main.slang:6:37-43 length".into()),
+        ]
+    );
+    let help = a.messages.iter().map(|m| m.help.len());
+    assert!(help.eq([1, 1, 1]));
+}
+
 #[test]
 fn warnings_can_be_turned_off_and_raised() {
     let source = "void f(float x)\n{\n    int a = x;\n#pragma warning(disable : 30081)\n    int b = x;\n#pragma warning(default : 30081)\n    int c = x;\n}";

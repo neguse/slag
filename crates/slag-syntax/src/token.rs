@@ -96,6 +96,8 @@ pub mod flags {
     pub const SPACE: u8 = 2;
     /// A macro of this name was already being expanded, so the identifier is not expanded again.
     pub const NO_EXPAND: u8 = 4;
+    /// The call of the macro that made the token is never closed, so text behind the call would only become a part of it.
+    pub const CUT_OFF: u8 = 8;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
