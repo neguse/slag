@@ -505,6 +505,11 @@ fn resources_that_the_program_chooses() {
 }
 
 #[test]
+fn arrays_of_resources_can_be_empty() {
+    check("arrays_without_elements", &[("run", Stage::Compute)]);
+}
+
+#[test]
 fn arrays_in_push_constants() {
     check("pushed_arrays", &[("run", Stage::Compute)]);
 }

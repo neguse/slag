@@ -1,0 +1,48 @@
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:20:49
+   |
+20 | float4 read(Texture2D<float4> t) { return t.Load(int3(0)); }
+   |                                                 ^
+   |
+help: give the array at least one element, or leave this out
+
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:26:34
+   |
+26 |     colors[0] = images[id.x].Load(int3(0));
+   |                                  ^
+   |
+help: give the array at least one element, or leave this out
+
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:27:34
+   |
+27 |     colors[1] = image.SampleLevel(samplers[id.x], float2(0), 0);
+   |                                  ^
+   |
+help: give the array at least one element, or leave this out
+
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:28:22
+   |
+28 |     outputs[id.x][0] = 1;
+   |                      ^
+   |
+help: give the array at least one element, or leave this out
+
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:29:23
+   |
+29 |     colors[2] = blocks[id.x];
+   |                       ^
+   |
+help: give the array at least one element, or leave this out
+
+warning[E41016]: the resource that is used here comes from an array without elements, so this does nothing
+  --> arrays_without_elements.slang:30:44
+   |
+30 |     colors[3] = material.details[id.x].Load(int3(0)) + material.color;
+   |                                            ^
+   |
+help: give the array at least one element, or leave this out
+

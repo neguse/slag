@@ -104,6 +104,7 @@ pub fn split_resources(
         scopes: Map::new(),
         copies: Map::new(),
         waiting: List::new(),
+        hollow: Set::new(),
         size: 0,
         needs: peers::Needs::default(),
         warned: Set::new(),
@@ -266,6 +267,8 @@ struct Splitter<'a> {
     scopes: Map<GlobalId, (GlobalId, u32)>,
     copies: Map<(FuncId, List<Origin>), FuncId>,
     waiting: List<(FuncId, List<Origin>)>,
+    /// The copies for calls that pass an element of an array without elements. Only messages differ for them.
+    hollow: Set<FuncId>,
     size: usize,
     needs: peers::Needs,
     /// The places and numbers of the warnings so far.
@@ -482,8 +485,10 @@ impl Splitter<'_> {
             return;
         }
         match m.types.get(ty) {
+            // The layout gives it no place, so a declaration would take the place of the next resource.
+            Type::Array { len: 0, .. } => {}
             Type::Array { elem, len, .. } => {
-                w.lengths.push(len.max(1));
+                w.lengths.push(len);
                 self.leaves(m, w, name, elem, out, g);
                 w.lengths.pop();
             }
@@ -624,6 +629,7 @@ impl Splitter<'_> {
         from: &List<Origin>,
     ) -> Func<Mono> {
         let f = &old[id];
+        let copy = m.funcs.next_id();
         self.describe(m, &f.body);
         // The functions are elsewhere, so this splits off an empty table.
         let (mut t, _) = split(m);
@@ -649,6 +655,8 @@ impl Splitter<'_> {
             s: self,
             t: &mut t,
             old,
+            copy,
+            defs: None,
             origins,
             meetings,
             parts,
@@ -1004,6 +1012,7 @@ impl Analysis<'_, '_, '_> {
                 Origin::Parts(p) => p[i.data as usize].clone(),
                 o => o.then(self.step(i, args)),
             },
+            Op::Elem | Op::ElemPtr if is_empty_array(self.t, self.b, args[0]) => Origin::Nothing,
             Op::Elem | Op::ElemPtr => match self.of(args[0]) {
                 Origin::Parts(p) => match Facts::<Mono>::number(self.t, args[1]) {
                     Some(k) => p.get(k as usize).cloned().unwrap_or(Origin::Nothing),
@@ -1157,6 +1166,10 @@ struct Rewrite<'a, 'b, 'c> {
     s: &'a mut Splitter<'b>,
     t: &'a mut Tables<'c>,
     old: &'a Table<FuncId, Func<Mono>>,
+    /// The copy that is made.
+    copy: FuncId,
+    /// Where each value of the old body is made, once a message needs it.
+    defs: Option<Table<ValueId, Option<InstId>>>,
     origins: Table<ValueId, Origin>,
     meetings: Meetings,
     parts: Table<ValueId, Option<Part>>,
@@ -1595,6 +1608,7 @@ impl Rewrite<'_, '_, '_> {
         let mut given = List::new();
         let mut from = List::new();
         let mut tys = List::new();
+        let mut lacks_one = false;
         for (&a, p) in src.args(id).iter().zip(params.iter()) {
             let ty = self.old[callee].body.values[p];
             let part = self.part(c, a);
@@ -1608,6 +1622,7 @@ impl Rewrite<'_, '_, '_> {
                 if part == Part::Nothing && self.needs_all() {
                     self.report_none(i.loc, a);
                 }
+                lacks_one |= part == Part::Nothing;
                 from.push(asm::passed(origin.clone()));
             }
             given.push((part, origin));
@@ -1615,6 +1630,9 @@ impl Rewrite<'_, '_, '_> {
         }
         let args = self.numbers_for_call(c, &given, &tys);
         let new = self.s.copy_of(self.old, callee, renumbered(&from));
+        if lacks_one && self.uses_empty_array(src, id) {
+            self.s.hollow.insert(new);
+        }
         let results: List<TypeId> = i.results.iter().map(|v| src.values[v]).collect();
         let call = c.out.emit(Op::Call, new.0, &args, &results);
         c.out.set_flags(call, i.flags);
@@ -1648,6 +1666,16 @@ fn whole_type(t: T, b: &Body<Mono>, v: Val) -> TypeId {
         Some(v) => b.values[v],
         None => Facts::<Mono>::const_ty(t, v),
     }
+}
+
+/// Whether a value is an array without elements, or the address of one.
+fn is_empty_array(t: T, b: &Body<Mono>, v: Val) -> bool {
+    let ty = whole_type(t, b, v);
+    let ty = match t.types.get(ty) {
+        Type::Ptr { to, .. } => t.types.get(to),
+        ty => ty,
+    };
+    matches!(ty, Type::Array { len: 0, .. })
 }
 
 impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
@@ -1740,8 +1768,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let whole = self.part(c, *first);
         let part = match i.op {
             Op::Load if matches!(whole, Part::Data(_)) => return false,
-            // How a buffer is read belongs to the instruction.
-            Op::Load if self.is_stored(src, *first) => {
+            // How a buffer is read belongs to the instruction, and data that is nowhere cannot be read at all.
+            Op::Load
+                if self.is_stored(src, *first) || whole == Part::Nothing && result.is_none() =>
+            {
                 self.resource_op(c, id);
                 return true;
             }
@@ -1754,6 +1784,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             }
             Op::Cast if result.is_some() => whole,
             Op::Field | Op::FieldPtr => self.field(&whole, i.data),
+            Op::Elem | Op::ElemPtr if is_empty_array(self.t, src, *first) => Part::Nothing,
             Op::Elem | Op::ElemPtr => {
                 let k = c.val(args[1], self);
                 match &whole {
@@ -1771,7 +1802,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             }
             // The address in a storage block is data like that of an element of a list.
             Op::ConstPtr if result.is_some() => whole.then(Step::Contents),
-            Op::BufPtr | Op::BytePtr if whole == Part::Nothing => whole,
+            Op::BufPtr | Op::BytePtr | Op::ConstPtr if whole == Part::Nothing => whole,
             Op::BufPtr | Op::BytePtr if matches!(whole, Part::Choice(..)) => {
                 let k = c.val(args[1], self);
                 let k = self.unsigned(c, k);

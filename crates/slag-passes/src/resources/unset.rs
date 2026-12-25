@@ -1,4 +1,4 @@
-//! Resources that nothing has ever set.
+//! Resources that nothing has ever set, and elements of arrays that have none.
 //!
 //! There is no declaration that such a resource could name.
 //! What it would do is undefined, so an instruction that uses it is left out, and its results can be any values.
@@ -93,17 +93,45 @@ impl Rewrite<'_, '_, '_> {
     pub(super) fn is_place(&self, ty: TypeId) -> bool {
         matches!(self.t.types.get(ty), Type::Ptr { space, .. } if !space.is_device())
     }
+    /// Whether an operand of an instruction is an element of an array that has none, also when a call has passed it.
+    pub(super) fn uses_empty_array(&mut self, b: &Body<Mono>, id: InstId) -> bool {
+        let defs = self.defs.get_or_insert_with(|| b.definitions());
+        b.args(id).iter().any(|&a| {
+            let mut at = a;
+            while let Some(v) = at.as_value() {
+                let Some(i) = defs[v] else {
+                    return b.params().contains(v) && self.s.hollow.contains(&self.copy);
+                };
+                let (op, args) = (b.insts[i].op, b.args(i));
+                let is_step = matches!(op, Op::Load | Op::Cast | Op::Field | Op::FieldPtr);
+                match op {
+                    Op::Elem | Op::ElemPtr if is_empty_array(self.t, b, args[0]) => return true,
+                    Op::Elem | Op::ElemPtr | Op::BufPtr | Op::ConstPtr | Op::TexPart => {}
+                    _ if is_step => {}
+                    _ => return false,
+                }
+                at = args[0];
+            }
+            false
+        })
+    }
     /// Leaves out an instruction that uses a resource which has never been set.
     pub(super) fn leave_out(&mut self, c: C, id: InstId) {
         let loc = c.src.insts[id].loc;
         // Often there has been a warning about the variable, and then nobody shows this one.
         if !self.failed && self.s.warned.insert((loc, NEVER_SET)) {
-            let what = "nothing has set the resource that is used here, so this does nothing";
-            self.s
-                .diags
-                .push(Diag::warning(NEVER_SET, Span::at(loc, 1), what).help(
+            let (what, help) = match self.uses_empty_array(c.src, id) {
+                true => (
+                    "the resource that is used here comes from an array without elements, so this does nothing",
+                    "give the array at least one element, or leave this out",
+                ),
+                false => (
+                    "nothing has set the resource that is used here, so this does nothing",
                     "give the variable, or the field that holds the resource, a value first",
-                ));
+                ),
+            };
+            let d = Diag::warning(NEVER_SET, Span::at(loc, 1), what);
+            self.s.diags.push(d.help(help));
         }
         for v in c.src.insts[id].results.iter() {
             let ty = self.ty(c.src.values[v]);
