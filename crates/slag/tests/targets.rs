@@ -661,6 +661,7 @@ fn cooperative_matrices() {
     check("coop_matrices_kept", &entry);
     check("coop_matrices_wide", &entry);
     check("coop_matrices_at", &entry);
+    check("coop_matrix_length", &[("measure", Stage::Compute)]);
 }
 
 #[test]

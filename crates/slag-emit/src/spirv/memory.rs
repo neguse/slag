@@ -60,7 +60,10 @@ impl Emitter<'_> {
                 let mut insts = b.order.as_slice().iter().map(|&i| &b.insts[i]);
                 insts.any(|i| {
                     let mut results = i.results.iter();
-                    names_threads(i) || results.any(|v| self.is_cooperative(b.values[v]))
+                    // The length is that of a type, of which there may be no value.
+                    i.op == Op::CoopMatLength
+                        || names_threads(i)
+                        || results.any(|v| self.is_cooperative(b.values[v]))
                 })
             });
         if used || self.options.has_vulkan_memory || self.blocks_want_vulkan_memory() {
