@@ -71,7 +71,8 @@ impl<'a, 'b> Once<'a, 'b> {
     /// Whether an instruction gives the same wherever it runs with the same operands.
     fn is_fixed(&mut self, b: &Body<Mono>, i: &Inst, args: &[Val]) -> bool {
         if i.op != Op::Load {
-            return i.op.effect() == Effect::Pure;
+            // Two variables can have the same name and type. Only their places tell them apart.
+            return i.op.effect() == Effect::Pure && i.op != Op::Shown;
         }
         let place = match args[0].as_value() {
             Some(v) => b.values[v],

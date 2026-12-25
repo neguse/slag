@@ -1034,6 +1034,7 @@ impl<P: Expanded> Parser<'_, P> {
             tys.push(self.ty()?);
             params.push(Param {
                 name: d.1,
+                loc: Loc::NONE,
                 mode,
                 patch: self.patch()?,
                 port: self.port()?,
@@ -1144,7 +1145,7 @@ impl<P: Expanded> Parser<'_, P> {
                         None => return Err(text!("unknown function {f}")),
                     }
                 }
-                Op::Var | Op::Asm | Op::Native | Op::NativeRead => {
+                Op::Var | Op::Shown | Op::Asm | Op::Native | Op::NativeRead => {
                     if let Tok::Str(s) = self.peek().clone() {
                         self.next();
                         data = self.names.add(&s).0;

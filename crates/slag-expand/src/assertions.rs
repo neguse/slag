@@ -100,13 +100,8 @@ impl Expansion {
         let func = self.module.funcs.push(Func {
             name,
             params: List::from([Param {
-                variable: None,
                 name,
-                mode: Mode::In,
-                io: None,
-                note: None,
-                patch: None,
-                port: None,
+                ..Param::default()
             }]),
             result,
             result_io: None,

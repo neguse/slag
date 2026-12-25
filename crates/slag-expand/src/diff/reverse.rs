@@ -15,7 +15,7 @@ use super::rules::{self, Values};
 use super::straight::{Places, straighten};
 use super::walk::Old;
 use super::{Env, Shape, Split, WRITTEN_OUT, given};
-use slag_base::{Diag, List, Map, Shared, Table, text};
+use slag_base::{Diag, List, Loc, Map, Shared, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
 use slag_sema::{Custom, Derived, Res, World};
@@ -142,6 +142,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     };
     let mut params = List::from([GenericParam {
         name: env.w.names.add("context"),
+        loc: Loc::NONE,
         pass: Pass::ConstRef,
         ty: TermId::ERROR,
     }]);
@@ -152,6 +153,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         };
         params.push(GenericParam {
             name: p.name,
+            loc: p.loc,
             pass: Pass::InOut,
             ty: d.ty,
         });
@@ -163,6 +165,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     if let Some(d) = shape.result.dual {
         params.push(GenericParam {
             name: env.w.attrs.result_gradient,
+            loc: Loc::NONE,
             pass: Pass::In,
             ty: d.ty,
         });
@@ -1062,6 +1065,7 @@ impl Apply<'_> {
         let mut params = f.params.clone();
         params.push(GenericParam {
             name: env.w.names.add("context"),
+            loc: Loc::NONE,
             pass: Pass::Out,
             ty: self.context,
         });

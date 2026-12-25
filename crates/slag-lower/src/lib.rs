@@ -54,16 +54,26 @@ pub struct Bodies {
     assigned: Set<Sym>,
     /// What [`Bodies::check_writes`] still has to judge, with the function that does it.
     writes: List<(Sym, Write)>,
+    /// Every variable of the program is a `var` with [`slag_ir::flags::SHOWN`], for outputs that describe variables.
+    shows_variables: bool,
 }
 
 impl Bodies {
+    pub fn new(shows_variables: bool) -> Bodies {
+        Bodies {
+            shows_variables,
+            ..Bodies::default()
+        }
+    }
     /// `None` for a function without a body, and for one with mistakes in it.
     pub fn get(&mut self, w: &mut World, s: Sym) -> Res<Option<Shared<GenericFunc>>> {
         if let Some(f) = self.known.get(&s) {
             return Ok(f.clone());
         }
+        // Nobody looks for the variables of the library.
+        let shows = self.shows_variables && !w.has(s, slag_sema::flag::LIBRARY);
         let f = w
-            .fact(|w| lower_function(w, s, &mut self.globals, &mut self.writes))?
+            .fact(|w| lower_function(w, s, shows, &mut self.globals, &mut self.writes))?
             .map(Shared::new);
         if let Some(f) = &f {
             assigned::find(w, f, &mut self.assigned)?;

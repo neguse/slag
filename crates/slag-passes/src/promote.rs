@@ -6,10 +6,13 @@
 //! Structs and short arrays that are used part by part become one variable for each part first.
 //! What stays in memory is an array whose index is not known, and everything whose address goes elsewhere.
 
+mod watch;
+
 use crate::facts::{Facts, Shape};
 use crate::reduce;
-use slag_base::{Id, List, Name, Range, Table, id};
+use slag_base::{List, Name, Range, Table, id};
 use slag_ir::*;
+use watch::Watched;
 
 id!(NodeId, SlotId);
 
@@ -21,8 +24,8 @@ struct Node<T> {
     ty: T,
     shape: Shape<T>,
     kids: Range<NodeId>,
-    /// The array that this is an element of.
-    array: Option<NodeId>,
+    /// The node that this is a part of, and which part.
+    around: Option<(NodeId, u32)>,
     /// The address is needed, so this and everything in it stays in memory.
     pinned: bool,
     /// An element is read whose number is not known.
@@ -61,9 +64,11 @@ struct Analysis<T> {
     nodes: Table<NodeId, Node<T>>,
     /// The node of a pointer, or the innermost one that contains what it points to.
     place: Table<ValueId, Option<Place>>,
-    slots: usize,
+    slots: Table<SlotId, NodeId>,
     /// The parts that each construct may change and that exist outside it.
     changed: Table<InstId, List<SlotId>>,
+    /// Some variable is shown by a debugger.
+    is_shown: bool,
 }
 
 /// Promotes what it can. Returns whether anything changed.
@@ -80,14 +85,14 @@ pub fn promote<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F) -> bool
         a = Analysis::new(body, facts, &order, true);
     }
     a.decide();
-    if a.slots == 0 {
+    if a.slots.is_empty() {
         return false;
     }
     a.find_changes(body, &order);
     let mut now = Table::new();
-    now.resize(a.slots, None);
+    now.resize(a.slots.len(), None);
     let mut names = Table::new();
-    names.resize(a.slots, Name::NONE);
+    names.resize(a.slots.len(), Name::NONE);
     let new = Copier::run(
         body,
         &mut Promote {
@@ -100,6 +105,7 @@ pub fn promote<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F) -> bool
                 t.resize(a.nodes.len(), None);
                 t
             },
+            watched: Watched::new(if a.is_shown { a.nodes.len() } else { 0 }),
         },
     );
     *body = new;
@@ -117,8 +123,9 @@ impl<T: Copy> Analysis<T> {
             whole,
             nodes: Table::new(),
             place: Table::new(),
-            slots: 0,
+            slots: Table::new(),
             changed: Table::new(),
+            is_shown: false,
         };
         a.place.resize(body.values.len(), None);
         for &id in order {
@@ -131,12 +138,15 @@ impl<T: Copy> Analysis<T> {
                     && matches!(
                         i.op,
                         Op::Load | Op::Store | Op::StoreSwizzle | Op::FieldPtr | Op::ElemPtr
-                    );
+                    )
+                    // Showing a variable must not decide where it is.
+                    || i.op == Op::Tell;
                 if !address && let Some(Place::Node(n) | Place::Inside(n, _)) = of(&a, v) {
                     a.nodes[n].pinned = true;
                     // A pointer to an element can go on to those beside it, so they have to stay beside it.
                     if matches!(i.op, Op::PtrCast | Op::PtrOffset)
-                        && let Some(array) = a.nodes[n].array
+                        && let Some((array, _)) = a.nodes[n].around
+                        && matches!(a.nodes[array].shape, Shape::Array(..))
                     {
                         a.nodes[array].pinned = true;
                     }
@@ -151,7 +161,9 @@ impl<T: Copy> Analysis<T> {
                     if facts.has_place(ty) {
                         a.take_apart(facts, n);
                     }
+                    a.is_shown |= i.flags & flags::SHOWN != 0;
                 }
+                Op::Tell => a.is_shown = true,
                 Op::FieldPtr | Op::ElemPtr => {
                     let Some(from) = of(&a, args[0]) else {
                         continue;
@@ -196,7 +208,7 @@ impl<T: Copy> Analysis<T> {
             ty,
             shape,
             kids: Range::EMPTY,
-            array: None,
+            around: None,
             pinned: false,
             indexed: false,
             dropped: false,
@@ -215,10 +227,9 @@ impl<T: Copy> Analysis<T> {
             _ => List::new(),
         };
         let start = self.nodes.len() as u32;
-        let is_array = matches!(self.nodes[n].shape, Shape::Array(..));
-        for &t in &tys {
+        for (k, &t) in tys.iter().enumerate() {
             let kid = self.node(facts, t);
-            self.nodes[kid].array = is_array.then_some(n);
+            self.nodes[kid].around = Some((n, k as u32));
         }
         let kids = Range::new(start, start + tys.len() as u32);
         self.nodes[n].kids = kids;
@@ -297,8 +308,7 @@ impl<T: Copy> Analysis<T> {
             }
             let node = &mut self.nodes[n];
             if node.kids.is_empty() && !node.pinned && !node.dropped {
-                node.slot = Some(SlotId::new(self.slots));
-                self.slots += 1;
+                node.slot = Some(self.slots.push(n));
             }
         }
     }
@@ -309,7 +319,7 @@ impl<T: Copy> Analysis<T> {
         let mut parent: Table<InstId, Option<InstId>> = Table::new();
         parent.resize(body.insts.len(), None);
         let mut home: Table<SlotId, Option<InstId>> = Table::new();
-        home.resize(self.slots, None);
+        home.resize(self.slots.len(), None);
         // The last construct for which a slot was noted, so that it is noted once.
         for &id in order {
             let i = &body.insts[id];
@@ -327,7 +337,7 @@ impl<T: Copy> Analysis<T> {
             }
         }
         let mut noted: Table<SlotId, Option<InstId>> = Table::new();
-        noted.resize(self.slots, None);
+        noted.resize(self.slots.len(), None);
         // Backwards, a construct comes after everything in it.
         // Stores have to be collected per construct first, because the constructs in it come between them.
         for &id in order.iter().rev() {
@@ -379,6 +389,8 @@ struct Promote<'a, T, F> {
     memory: Table<NodeId, Option<Val>>,
     /// The name of the variable of each slot.
     names: Table<SlotId, Name>,
+    /// The variables that a debugger shows.
+    watched: Watched,
 }
 
 impl<P: Phase, F: Facts<P>> Edit<P, P> for Promote<'_, P::Ty, F> {
@@ -394,7 +406,7 @@ impl<P: Phase, F: Facts<P>> Edit<P, P> for Promote<'_, P::Ty, F> {
     fn inst(&mut self, c: &mut Copier<'_, P, P>, id: InstId) -> bool {
         let i = c.src.insts[id];
         if i.op.has_regions() {
-            if self.a.changed[id].is_empty() {
+            if self.a.changed[id].is_empty() && !self.a.is_shown {
                 return false;
             }
             self.construct(c, id);
@@ -418,9 +430,14 @@ impl<P: Phase, F: Facts<P>> Edit<P, P> for Promote<'_, P::Ty, F> {
                 let Some(Place::Node(n)) = self.a.place[v] else {
                     return false;
                 };
-                self.declare(c, n, i.data, v);
+                self.declare(c, n, id);
                 true
             }
+            Op::Shown => {
+                self.watched.note(i.results.at(0), &i);
+                false
+            }
+            Op::Tell => self.follow(c, id),
             Op::FieldPtr | Op::ElemPtr => {
                 let v = i.results.at(0);
                 match &self.a.place[v] {
@@ -448,14 +465,13 @@ impl<P: Phase, F: Facts<P>> Edit<P, P> for Promote<'_, P::Ty, F> {
                 let Some((n, steps)) = self.promoted(c, id) else {
                     return false;
                 };
-                let v = c.val(c.src.args(id)[1], self);
-                if steps.is_empty() {
-                    self.scatter(c, n, v);
-                } else {
+                let mut v = c.val(c.src.args(id)[1], self);
+                if !steps.is_empty() {
                     let whole = self.gather(c, n);
-                    let new = self.write(c, whole, &steps, |_, _, _| v);
-                    self.scatter(c, n, new);
+                    v = self.write(c, whole, &steps, |_, _, _| v);
                 }
+                self.scatter(c, n, v);
+                self.tell(c, n, v);
                 true
             }
             Op::StoreSwizzle => {
@@ -476,6 +492,7 @@ impl<P: Phase, F: Facts<P>> Edit<P, P> for Promote<'_, P::Ty, F> {
                     )
                 });
                 self.scatter(c, n, new);
+                self.tell(c, n, new);
                 true
             }
             _ => false,
@@ -521,24 +538,35 @@ impl<T: Copy, F> Promote<'_, T, F> {
     }
 
     /// Makes the variables that remain, and starts the values as undefined.
-    fn declare<P: Phase<Ty = T>>(
-        &mut self,
-        c: &mut Copier<'_, P, P>,
-        n: NodeId,
-        name: u32,
-        old: ValueId,
-    ) where
+    fn declare<P: Phase<Ty = T>>(&mut self, c: &mut Copier<'_, P, P>, n: NodeId, id: InstId)
+    where
         F: Facts<P>,
     {
+        let old = c.src.insts[id];
+        let name = old.data;
+        // One that is memory as a whole is shown where it is.
+        let is_apart = old.flags & flags::SHOWN != 0 && !self.a.nodes[n].pinned;
+        let shown = is_apart.then(|| {
+            let ty = self.a.nodes[n].ty;
+            let shown = c.out.val(Op::Shown, name, &[], ty);
+            self.watched
+                .add(n, shown, (name, old.loc), List::new(), List::new());
+            shown
+        });
         let mut open = List::from([n]);
         while let Some(k) = open.pop() {
             let node = &self.a.nodes[k];
             if node.pinned {
                 let ty = self.facts.local(node.ty);
-                let address = c.out.val(Op::Var, name, &[], ty);
+                let var = c.out.emit(Op::Var, name, &[], &[ty]);
+                let address = c.out.result(var, 0);
                 self.memory[k] = Some(address);
                 if k == n {
-                    c.map(old, address);
+                    c.out.set_flags(var, old.flags);
+                    c.map(old.results.at(0), address);
+                } else if let Some(shown) = shown {
+                    let way = self.way(n, k);
+                    watch::emit(c, shown, address, &way);
                 }
             } else if let Some(s) = node.slot {
                 self.now[s] = Some(self.facts.undef(node.ty));
@@ -721,6 +749,7 @@ impl<T: Copy, F> Promote<'_, T, F> {
                 tys.extend_from_slice(&extra);
             }
             let opened = c.out.open(new, k, &tys);
+            self.watched.enter();
             for (o, n) in params.iter().zip(opened.iter()) {
                 c.map(o, Val::value(n));
             }
@@ -731,9 +760,14 @@ impl<T: Copy, F> Promote<'_, T, F> {
                 };
                 self.now[*s] = Some(v);
                 self.name(c, *s, v);
+                // A debugger may read a branch right after the other one, whose values hold no longer.
+                if i.op == Op::Loop || k > 0 {
+                    self.tell_again(c, self.a.slots[*s], v);
+                }
             }
             c.region_insts(r, self);
             c.out.close();
+            self.watched.leave();
         }
         let made = c.out.results(new);
         for (o, n) in i.results.iter().zip(made.iter()) {
@@ -743,6 +777,7 @@ impl<T: Copy, F> Promote<'_, T, F> {
             let v = Val::value(made.at(i.results.len() + n));
             self.now[*s] = Some(v);
             self.name(c, *s, v);
+            self.tell_again(c, self.a.slots[*s], v);
         }
     }
 }

@@ -427,6 +427,13 @@ impl<P: Expanded> Verifier<'_, P> {
                     )
             }
             Op::Alloc => args.is_empty() && self.is_pointer(*results.first()?),
+            Op::Shown => args.is_empty() && results.len() == 1,
+            Op::Tell => {
+                let steps = b.args.slice(i.args).get(2..)?;
+                results.is_empty()
+                    && steps.iter().all(|s| s.is_const())
+                    && args[2..].iter().all(|&t| t == uint)
+            }
             Op::Load => match ty(self, 0)? {
                 Type::Ptr { to, .. } => one(1) && results[0] == to,
                 _ => false,

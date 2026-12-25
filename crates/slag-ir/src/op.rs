@@ -89,6 +89,15 @@ ops! {
     /// `[ptr to vector, value]`. Writes only the components of the mask in `data`, in its order.
     StoreSwizzle "store_swizzle" Writes;
 
+    // What a debugger shows. Only outputs that describe variables get these, from passes that turn a `var` with [`crate::flags::SHOWN`] into values.
+
+    /// A variable of the source that has no memory of its own. The result stands for it in [`Op::Tell`] and has its type.
+    /// `data` is the name, and the place of the instruction is that of the declaration.
+    Shown "shown" Pure;
+    /// `[shown, value or ptr, indices…]`. From here on the variable has this value, or lies in this local memory.
+    /// The indices are constants that lead to the part that is meant, through fields, elements and rows.
+    Tell "tell" Writes;
+
     // Building and taking apart.
 
     /// Struct: the fields. Array or cooperative vector: the elements. Matrix: the rows.
@@ -1080,6 +1089,8 @@ impl Op {
                 | WithField
                 | Load
                 | Store
+                | Shown
+                | Tell
                 | Call
                 | Return
                 | Printf

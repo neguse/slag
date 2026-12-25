@@ -9,6 +9,7 @@
 //! The function that takes an address and the one that follows it have to be the same, so [`wants_inlining`] says which calls have to go before.
 
 use crate::facts::{Facts, Tables, split};
+use crate::shown;
 use slag_base::{Diag, Diags, List, Loc, Range, Set, Span, Table};
 use slag_ir::*;
 
@@ -125,6 +126,7 @@ pub fn follow(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) {
             joins,
             homes,
             around,
+            needed: shown::needed(b),
             has_mixed: false,
         };
         let new = Copier::run(b, &mut edit);
@@ -325,6 +327,8 @@ struct Follow<'a, 'b> {
     homes: Table<ValueId, Option<RegionId>>,
     /// The region that an instruction of the old body is in, and the instruction with that region.
     around: Table<InstId, Option<(RegionId, Option<InstId>)>>,
+    /// The values that the program needs. A debugger may show others, too.
+    needed: Table<ValueId, bool>,
     /// The function has a pointer to several kinds of memory, which has been reported.
     has_mixed: bool,
 }
@@ -679,7 +683,7 @@ impl Follow<'_, '_> {
         }
         for v in own {
             let is_shared = !is_device(self.t.types.get(b.values[v]));
-            if !is_source(self.t.types.get(b.values[v])) {
+            if !is_source(self.t.types.get(b.values[v])) || !self.needed[v] {
                 continue;
             }
             match self.origins[v] {
@@ -833,6 +837,16 @@ impl Edit<Mono, Mono> for Follow<'_, '_> {
             _ => {
                 let has_number =
                     |x: &Self, a: &Val| a.as_value().is_some_and(|v| x.numbers[v].is_some());
+                let has_place = |a: &Val| self.place(*a).is_some() || has_number(self, a);
+                let is_told = i.op == Op::Tell || result.is_some_and(|v| !self.needed[v]);
+                if is_told && args.iter().any(has_place) {
+                    // Such an address is no number that a debugger could show.
+                    for v in i.results.iter() {
+                        let none = self.undef(src.values[v]);
+                        c.map(v, none);
+                    }
+                    return true;
+                }
                 if args.iter().any(|a| has_number(self, a)) {
                     let v = result.expect("a comparison has a result");
                     let new = self.compared(c, i.op, args);

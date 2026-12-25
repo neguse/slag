@@ -2,8 +2,8 @@
 
 use super::asm::push_string;
 use super::emit::{Emitter, buffer_name, scope_number};
-use super::func::{Body, Value};
-use super::names::{debug, op};
+use super::func::Body;
+use super::names::{debug, op, storage_class};
 use super::separate::NOTHING;
 use slag_base::*;
 use slag_ir::*;
@@ -71,8 +71,8 @@ pub struct Scope {
     entered: bool,
     /// What the module has told last. It holds only up to the end of a block.
     at: Told,
-    /// The variables by name and type. After the optimizer, one variable of the source is several values.
-    variables: Map<(Name, TypeId), u32>,
+    /// The addresses of whole variables. Any other one can only lead to a part, which a description cannot name.
+    pub whole: Set<ValueId>,
 }
 
 impl<'a> Emitter<'a> {
@@ -448,7 +448,7 @@ impl Body<'_, '_> {
         all.extend_from_slice(&self.e.words_of(what, words));
         self.stmt(op::ExtInst, &all);
     }
-    /// Tells which function this is and what its parameters are called. Its first block has just begun.
+    /// Tells which function this is. Its first block has just begun.
     pub fn introduce(&mut self) {
         let func = self.e.described_function(self.f);
         if func == 0 {
@@ -458,14 +458,9 @@ impl Body<'_, '_> {
         let id = self.e.funcs[self.f].id;
         self.debug(debug::DebugFunctionDefinition, &[func, id]);
         self.enter_scope();
-        let params = &self.e.m.funcs[self.f].params;
-        if !params.is_empty() {
+        if !self.e.m.funcs[self.f].params.is_empty() {
             // Without a line, a debugger shows the parameters at the last line of the function before.
             self.tell_line();
-        }
-        for (n, v) in self.b.params().iter().enumerate() {
-            let name = params.get(n).map_or(Name::NONE, |p| p.name);
-            self.describe_variable(v, name, n as u32 + 1);
         }
     }
     fn enter_scope(&mut self) {
@@ -498,49 +493,78 @@ impl Body<'_, '_> {
             &[at.file, words[0], words[1], words[2], words[3]],
         );
     }
-    /// Tells which of the values are what variables of the source hold from now on.
-    pub fn describe_values(&mut self, values: Range<ValueId>) {
-        for v in values.iter() {
-            if let (Some(&name), Value::Id(_)) = (self.b.names.get(&v), &self.values[v]) {
-                self.describe_variable(v, name, 0);
-            }
+    /// Describes the variable of the source that `i` makes or stands for. Gives 0 when only lines are told.
+    ///
+    /// Equal descriptions are one, so a function that stands in several places has its variables once.
+    pub fn described_variable(&mut self, i: &Inst, ty: TypeId) -> u32 {
+        if self.scope.func == 0 {
+            return 0;
+        }
+        let name = Name(i.data);
+        let params = &self.e.m.funcs[self.f].params;
+        let is_it = |p: &Param| !p.loc.is_none() && (p.loc, p.name) == (i.loc, name);
+        let argument = params.iter().position(is_it);
+        let described = self.e.described(ty).0;
+        let string = self.e.w.string(self.e.names.get(name));
+        let [file, line, column] = self.e.place_words(i.loc);
+        let func = self.scope.func;
+        let mut words = List::from([string, described, file, line, column, func]);
+        words.push(self.e.uint(0));
+        if let Some(n) = argument {
+            words.push(self.e.uint(n as u32 + 1));
+        }
+        self.e.describe(debug::DebugLocalVariable, &words)
+    }
+    /// Says that a variable lies in memory that `var` has made.
+    pub fn declare_variable(&mut self, i: &Inst, ty: TypeId, base: u32) {
+        let variable = self.described_variable(i, ty);
+        if variable != 0 {
+            self.tell_variable(debug::DebugDeclare, variable, base, &[]);
         }
     }
-    /// Describes a variable of the source, given its memory or its value. `argument` counts parameters from 1.
-    pub fn describe_variable(&mut self, v: ValueId, name: Name, argument: u32) {
-        if self.scope.func == 0 || self.block == 0 || name == Name::NONE {
+    /// Says what a variable, or the part of it to which constants lead, is from now on, or where it lies.
+    pub fn tell(&mut self, args: &[Val]) {
+        let variable = self.id(args[0]);
+        if variable == 0 {
             return;
         }
-        let (what, id) = match &self.values[v] {
-            Value::Id(id) => (debug::DebugValue, *id),
-            Value::Place(p) => (debug::DebugDeclare, p.base),
-            _ => return,
-        };
-        let ty = match self.e.m.ty(self.b.values[v]) {
-            Type::Ptr { to, space } if space != Space::Device => to,
-            _ => self.b.values[v],
-        };
-        let variable = match self.scope.variables.get(&(name, ty)) {
-            Some(&id) => id,
-            None => {
-                let described = self.e.described(ty).0;
-                let string = self.e.w.string(self.e.names.get(name));
-                let [file, line, column] = self.e.place_words(self.e.loc);
-                let func = self.scope.func;
-                let mut words = List::from([string, described, file, line, column, func]);
-                words.push(self.e.uint(0));
-                if argument != 0 {
-                    words.push(self.e.uint(argument));
-                }
-                let id = self.e.describe(debug::DebugLocalVariable, &words);
-                self.scope.variables.insert((name, ty), id);
-                id
+        let mut way = List::new();
+        for &a in &args[2..] {
+            // Any integer is allowed here. Signed ones are what readers know from other compilers.
+            let k = self.const_int(a).unwrap_or(0);
+            way.push(self.e.int(k as i32));
+        }
+        let is_place =
+            matches!(self.type_of(args[1]), Type::Ptr { space, .. } if space != Space::Device);
+        if is_place {
+            let is_whole = args[1]
+                .as_value()
+                .is_none_or(|v| self.scope.whole.contains(&v) || self.b.params().contains(v));
+            let p = self.place(args[1]);
+            // Where a variable is a part of another one, a debugger shows only the other one.
+            if is_whole && p.path.is_empty() && is_own_memory(p.class) {
+                self.tell_variable(debug::DebugDeclare, variable, p.base, &way);
             }
-        };
+        } else {
+            let v = self.id(args[1]);
+            self.tell_variable(debug::DebugValue, variable, v, &way);
+        }
+    }
+    fn tell_variable(&mut self, what: u32, variable: u32, id: u32, way: &[u32]) {
         let whole = self.e.describe(debug::DebugExpression, &[]);
         self.enter_scope();
-        self.debug(what, &[variable, id, whole]);
+        let mut words = List::from([variable, id, whole]);
+        words.extend_from_slice(way);
+        self.debug(what, &words);
     }
+}
+
+/// Whether variables of this class hold what the program says, without a struct around it.
+fn is_own_memory(class: u32) -> bool {
+    matches!(
+        class,
+        storage_class::Function | storage_class::Private | storage_class::Workgroup
+    )
 }
 
 /// The text in parts that fit in one instruction each. An empty text has no parts.

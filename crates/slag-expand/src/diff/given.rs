@@ -2,7 +2,7 @@
 
 use super::make::Make;
 use super::{Env, Split};
-use slag_base::{List, Shared};
+use slag_base::{List, Loc, Shared};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
 use slag_sema::{Custom, Derived, Res};
@@ -122,6 +122,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     for p in env.w.passed_params(sym)?.iter().zip(&shape.params) {
         params.push(GenericParam {
             name: p.0.name,
+            loc: p.0.span.start,
             pass: p.1.pass,
             ty: p.1.ty,
         });
@@ -132,6 +133,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     }
     params.push(GenericParam {
         name,
+        loc: Loc::NONE,
         pass: Pass::Out,
         ty: context,
     });
@@ -158,6 +160,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
 
     let mut params = List::from([GenericParam {
         name,
+        loc: Loc::NONE,
         pass: Pass::ConstRef,
         ty: context,
     }]);
@@ -166,6 +169,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         if let Some(d) = p.dual {
             params.push(GenericParam {
                 name: Default::default(),
+                loc: Loc::NONE,
                 pass: Pass::InOut,
                 ty: d.ty,
             });
@@ -175,6 +179,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     if let Some(d) = shape.result.dual {
         params.push(GenericParam {
             name: env.w.attrs.result_gradient,
+            loc: Loc::NONE,
             pass: Pass::In,
             ty: d.ty,
         });

@@ -410,6 +410,17 @@ impl Emitter<'_> {
             Operand::Value(_) => None,
         }
     }
+    /// The arrays of a variable of the shader. Nothing if the address leads to a part of one.
+    pub fn whole_memory(&mut self, v: Val) -> Option<List<Part>> {
+        let Some(Place::Memory { object, part, at }) = self.place(v) else {
+            return None;
+        };
+        let parts = self.objects[object as usize].parts.clone();
+        let all = parts.iter().fold(0, |n: u64, p| n + p.len as u64);
+        let is_start = part == 0 && at.base.is_none() && at.add == 0;
+        // The first element begins at the same place as the whole array.
+        (is_start && all == self.leaf_count(self.target_of(v))).then_some(parts)
+    }
     /// The type that an address points to.
     pub fn target_of(&self, v: Val) -> TypeId {
         if let Some(g) = self.global_of(v) {

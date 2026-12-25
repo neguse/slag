@@ -3,7 +3,7 @@
 //! `SLAG_SPIRV_VAL` names the program `spirv-val`, which then checks every module.
 //! `SLAG_UPDATE` writes the expected texts anew.
 
-use slag_base::{Diags, Loc, Names, Sources, Span, Text};
+use slag_base::{Diags, Loc, Name, Names, Sources, Span, Text};
 use slag_emit::spirv::{Debug, Options, TextOptions, assemble, disassemble, emit};
 use slag_ir::{EntryId, Lang, Module, Op, Platform, Target, parse, verify};
 use std::ffi::OsStr;
@@ -296,13 +296,19 @@ fn placed(sources: &mut Sources, text: &str) -> (Module<Target>, Names) {
         param @dst: bytes<rw> in handle bind(descriptor 0 0)
         input @id: uint3 in input sys(SV_DispatchThreadID 0)
         fn twice(%0/x: float, %1/p: inout ptr<local, $P>) -> float {
-          %2/y = mul %0, float(2) : float
-          %3 = gt %2, float(3) : bool
-          if^1 %3 { %4 = field_ptr.0 %1 : ptr<local, float> store %4, %2 break^1 } else { break^1 }
-          return %2
+          %2 = shown \"x\" : float
+          tell %2, %0
+          %3 = shown \"p\" : $P
+          tell %3, %1
+          %4 = shown \"y\" : float
+          %5/y = mul %0, float(2) : float
+          tell %4, %5
+          %6 = gt %5, float(3) : bool
+          if^1 %6 { %7 = field_ptr.0 %1 : ptr<local, float> store %7, %5 break^1 } else { break^1 }
+          return %5
         }
         fn main() -> void {
-          %0 = var \"p\" : ptr<local, $P>
+          %0 = var \"p\"!1 : ptr<local, $P>
           %1 = load @id : uint3
           %2 = swizzle.x %1 : uint
           %3 = cast %2 : float
@@ -319,8 +325,12 @@ fn placed(sources: &mut Sources, text: &str) -> (Module<Target>, Names) {
     for (_, f) in m.funcs.iter_mut() {
         let name = names.get(f.name);
         f.span = Span::at(at(&format!("{name}(")), name.len());
+        for p in f.params.iter_mut() {
+            p.loc = at(&format!(" {}", names.get(p.name))).offset(1);
+        }
         for (_, i) in f.body.insts.iter_mut() {
             i.loc = match i.op {
+                Op::Shown => at(&format!(" {}", names.get(Name(i.data)))).offset(1),
                 Op::Mul => at("y = x * 2"),
                 Op::Gt | Op::If => at("if"),
                 Op::FieldPtr | Op::Store => at("p.a = y"),

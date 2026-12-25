@@ -8820,7 +8820,7 @@ tests/debuginfo/debug-generic-inlined.slang	0	410142d0fb51	other	text=未判定:
 tests/debuginfo/debug-import-location.slang	0	080f6975d0c6	other	text=未判定:tool-spvdb	text=未判定:no-slagc
 tests/debuginfo/debug-matrix-layout.slang	0	13a679cdaa62	other	text=未判定:tool-spvdb	text=未判定:no-slagc
 tests/debuginfo/debug-no-else-if.slang	0	eaa65f6d7b8f	other	text=未判定:tool-spvdb	text=未判定:no-slagc
-tests/debuginfo/debug-step-into-ctor.slang	0	1492f78504fb	other	text=未判定:tool-spvdb	text=未判定:no-slagc
+tests/debuginfo/debug-step-into-ctor.slang	0	1492f78504fb	other	text=未判定:tool-spvdb	text=既知の差:debug-constructors
 tests/debuginfo/debug-struct-opt.slang	0	ba0c1f5bb65e	other	text=未判定:tool-spvdb	text=未判定:no-slagc
 tests/debuginfo/debug-this-in-init.slang	0	13b0c258b968	other	text=未判定:tool-spvdb	text=未判定:no-slagc
 tests/debuginfo/debug-void-return.slang	0	0521cc85ab9c	other	text=未判定:tool-spvdb	text=未判定:no-slagc

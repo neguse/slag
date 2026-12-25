@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 129
+; Bound: 131
 ; Schema: 0
                OpCapability Shader
                OpExtension "SPV_KHR_non_semantic_info"
@@ -28,16 +28,16 @@ void main(uint3 id : SV_DispatchThreadID) { P p; dst.Store(0, twice(id.x, p)); }
          %35 = OpString "P"
          %44 = OpString "twice"
          %50 = OpString "x"
-         %54 = OpString "p"
-         %62 = OpString "y"
-         %84 = OpString "main"
-         %97 = OpString "uint"
-        %100 = OpString "id"
-        %117 = OpString "__member0"
-        %119 = OpString "RWStructuredBuffer"
-        %121 = OpString "dst"
-        %126 = OpString "slag"
-        %127 = OpString ""
+         %55 = OpString "p"
+         %59 = OpString "y"
+         %86 = OpString "main"
+         %99 = OpString "uint"
+        %102 = OpString "id"
+        %119 = OpString "__member0"
+        %121 = OpString "RWStructuredBuffer"
+        %123 = OpString "dst"
+        %128 = OpString "slag"
+        %129 = OpString ""
                OpName %P "P"
                OpMemberName %P 0 "a"
                OpMemberName %P 1 "b"
@@ -88,13 +88,15 @@ void main(uint3 id : SV_DispatchThreadID) { P p; dst.Store(0, twice(id.x, p)); }
          %43 = OpExtInst %void %18 DebugTypeFunction %uint_0 %20 %20 %42
      %uint_7 = OpConstant %uint 7
          %46 = OpExtInst %void %18 DebugFunction %44 %43 %23 %uint_3 %uint_7 %40 %44 %uint_0 %uint_3
-         %51 = OpExtInst %void %18 DebugLocalVariable %50 %20 %23 %uint_3 %uint_7 %46 %uint_0 %uint_1
-         %52 = OpExtInst %void %18 DebugExpression
-         %55 = OpExtInst %void %18 DebugLocalVariable %54 %42 %23 %uint_3 %uint_7 %46 %uint_0 %uint_2
+    %uint_19 = OpConstant %uint 19
+         %52 = OpExtInst %void %18 DebugLocalVariable %50 %20 %23 %uint_3 %uint_19 %46 %uint_0 %uint_1
+         %53 = OpExtInst %void %18 DebugExpression
+    %uint_30 = OpConstant %uint 30
+         %57 = OpExtInst %void %18 DebugLocalVariable %55 %42 %23 %uint_3 %uint_30 %46 %uint_0 %uint_2
      %uint_9 = OpConstant %uint 9
+         %61 = OpExtInst %void %18 DebugLocalVariable %59 %20 %23 %uint_4 %uint_9 %46 %uint_0
     %uint_10 = OpConstant %uint 10
     %float_2 = OpConstant %float 2
-         %63 = OpExtInst %void %18 DebugLocalVariable %62 %20 %23 %uint_4 %uint_9 %46 %uint_0
     %float_3 = OpConstant %float 3
        %bool = OpTypeBool
     %uint_14 = OpConstant %uint 14
@@ -102,18 +104,18 @@ void main(uint3 id : SV_DispatchThreadID) { P p; dst.Store(0, twice(id.x, p)); }
       %int_0 = OpConstant %int 0
 %_ptr_Function_float = OpTypePointer Function %float
      %uint_6 = OpConstant %uint 6
-         %81 = OpTypeFunction %void
-         %83 = OpExtInst %void %18 DebugTypeFunction %uint_0 %void
-         %85 = OpExtInst %void %18 DebugFunction %84 %83 %23 %uint_9 %uint_6 %40 %84 %uint_0 %uint_9
+         %83 = OpTypeFunction %void
+         %85 = OpExtInst %void %18 DebugTypeFunction %uint_0 %void
+         %87 = OpExtInst %void %18 DebugFunction %86 %85 %23 %uint_9 %uint_6 %40 %86 %uint_0 %uint_9
     %uint_47 = OpConstant %uint 47
     %uint_48 = OpConstant %uint 48
-         %92 = OpExtInst %void %18 DebugLocalVariable %54 %42 %23 %uint_9 %uint_47 %85 %uint_0
+         %94 = OpExtInst %void %18 DebugLocalVariable %55 %42 %23 %uint_9 %uint_47 %87 %uint_0
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
-         %98 = OpExtInst %void %18 DebugTypeBasic %97 %uint_32 %uint_6 %uint_131072
-         %99 = OpExtInst %void %18 DebugTypeVector %98 %uint_3
-        %101 = OpExtInst %void %18 DebugGlobalVariable %100 %99 %23 %uint_9 %uint_3 %40 %100 %gl_GlobalInvocationID %uint_0
+        %100 = OpExtInst %void %18 DebugTypeBasic %99 %uint_32 %uint_6 %uint_131072
+        %101 = OpExtInst %void %18 DebugTypeVector %100 %uint_3
+        %103 = OpExtInst %void %18 DebugGlobalVariable %102 %101 %23 %uint_9 %uint_3 %40 %102 %gl_GlobalInvocationID %uint_0
     %uint_63 = OpConstant %uint 63
     %uint_50 = OpConstant %uint 50
     %uint_51 = OpConstant %uint 51
@@ -121,13 +123,13 @@ void main(uint3 id : SV_DispatchThreadID) { P p; dst.Store(0, twice(id.x, p)); }
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
         %dst = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
-        %116 = OpExtInst %void %18 DebugTypeArray %98 %uint_0
-        %118 = OpExtInst %void %18 DebugTypeMember %117 %116 %23 %uint_0 %uint_0 %uint_0 %uint_0 %uint_0
-        %120 = OpExtInst %void %18 DebugTypeComposite %119 %uint_1 %23 %uint_0 %uint_0 %40 %119 %uint_0 %uint_131072 %118
+        %118 = OpExtInst %void %18 DebugTypeArray %100 %uint_0
+        %120 = OpExtInst %void %18 DebugTypeMember %119 %118 %23 %uint_0 %uint_0 %uint_0 %uint_0 %uint_0
+        %122 = OpExtInst %void %18 DebugTypeComposite %121 %uint_1 %23 %uint_0 %uint_0 %40 %121 %uint_0 %uint_131072 %120
     %uint_21 = OpConstant %uint 21
-        %123 = OpExtInst %void %18 DebugGlobalVariable %121 %120 %23 %uint_1 %uint_21 %40 %121 %dst %uint_0
+        %125 = OpExtInst %void %18 DebugGlobalVariable %123 %122 %23 %uint_1 %uint_21 %40 %123 %dst %uint_0
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
-        %128 = OpExtInst %void %18 DebugEntryPoint %85 %40 %126 %127
+        %130 = OpExtInst %void %18 DebugEntryPoint %87 %40 %128 %129
       %twice = OpFunction %float None %8
           %x = OpFunctionParameter %float
           %p = OpFunctionParameter %_ptr_Function_P
@@ -135,41 +137,41 @@ void main(uint3 id : SV_DispatchThreadID) { P p; dst.Store(0, twice(id.x, p)); }
          %47 = OpExtInst %void %18 DebugFunctionDefinition %46 %twice
          %48 = OpExtInst %void %18 DebugScope %46
          %49 = OpExtInst %void %18 DebugLine %23 %uint_3 %uint_3 %uint_7 %uint_8
-         %53 = OpExtInst %void %18 DebugValue %51 %x %52
-         %56 = OpExtInst %void %18 DebugDeclare %55 %p %52
-         %59 = OpExtInst %void %18 DebugLine %23 %uint_4 %uint_4 %uint_9 %uint_10
+         %54 = OpExtInst %void %18 DebugValue %52 %x %53
+         %58 = OpExtInst %void %18 DebugDeclare %57 %p %53
+         %63 = OpExtInst %void %18 DebugLine %23 %uint_4 %uint_4 %uint_9 %uint_10
           %y = OpFMul %float %x %float_2
-         %64 = OpExtInst %void %18 DebugValue %63 %y %52
-         %65 = OpExtInst %void %18 DebugLine %23 %uint_5 %uint_5 %uint_3 %uint_4
-         %68 = OpFOrdGreaterThan %bool %y %float_3
-               OpSelectionMerge %69 None
-               OpBranchConditional %68 %70 %69
-         %70 = OpLabel
-         %71 = OpExtInst %void %18 DebugScope %46
-         %74 = OpExtInst %void %18 DebugLine %23 %uint_5 %uint_5 %uint_14 %uint_15
-         %77 = OpAccessChain %_ptr_Function_float %p %int_0
-               OpStore %77 %y
-               OpBranch %69
-         %69 = OpLabel
-         %78 = OpExtInst %void %18 DebugScope %46
-         %80 = OpExtInst %void %18 DebugLine %23 %uint_6 %uint_6 %uint_3 %uint_4
+         %66 = OpExtInst %void %18 DebugValue %61 %y %53
+         %67 = OpExtInst %void %18 DebugLine %23 %uint_5 %uint_5 %uint_3 %uint_4
+         %70 = OpFOrdGreaterThan %bool %y %float_3
+               OpSelectionMerge %71 None
+               OpBranchConditional %70 %72 %71
+         %72 = OpLabel
+         %73 = OpExtInst %void %18 DebugScope %46
+         %76 = OpExtInst %void %18 DebugLine %23 %uint_5 %uint_5 %uint_14 %uint_15
+         %79 = OpAccessChain %_ptr_Function_float %p %int_0
+               OpStore %79 %y
+               OpBranch %71
+         %71 = OpLabel
+         %80 = OpExtInst %void %18 DebugScope %46
+         %82 = OpExtInst %void %18 DebugLine %23 %uint_6 %uint_6 %uint_3 %uint_4
                OpReturnValue %y
                OpFunctionEnd
-       %main = OpFunction %void None %81
-         %82 = OpLabel
+       %main = OpFunction %void None %83
+         %84 = OpLabel
         %p_0 = OpVariable %_ptr_Function_P Function
-         %86 = OpExtInst %void %18 DebugFunctionDefinition %85 %main
-         %87 = OpExtInst %void %18 DebugScope %85
-         %90 = OpExtInst %void %18 DebugLine %23 %uint_9 %uint_9 %uint_47 %uint_48
-         %93 = OpExtInst %void %18 DebugDeclare %92 %p_0 %52
-        %102 = OpLoad %v3uint %gl_GlobalInvocationID
-        %104 = OpExtInst %void %18 DebugLine %23 %uint_9 %uint_9 %uint_63 %uint_64
-        %105 = OpCompositeExtract %uint %102 0
-        %106 = OpConvertUToF %float %105
-        %107 = OpFunctionCall %float %twice %106 %p_0
-        %110 = OpExtInst %void %18 DebugLine %23 %uint_9 %uint_9 %uint_50 %uint_51
-        %111 = OpBitcast %uint %107
-        %125 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
-               OpStore %125 %111
+         %88 = OpExtInst %void %18 DebugFunctionDefinition %87 %main
+         %89 = OpExtInst %void %18 DebugScope %87
+         %92 = OpExtInst %void %18 DebugLine %23 %uint_9 %uint_9 %uint_47 %uint_48
+         %95 = OpExtInst %void %18 DebugDeclare %94 %p_0 %53
+        %104 = OpLoad %v3uint %gl_GlobalInvocationID
+        %106 = OpExtInst %void %18 DebugLine %23 %uint_9 %uint_9 %uint_63 %uint_64
+        %107 = OpCompositeExtract %uint %104 0
+        %108 = OpConvertUToF %float %107
+        %109 = OpFunctionCall %float %twice %108 %p_0
+        %112 = OpExtInst %void %18 DebugLine %23 %uint_9 %uint_9 %uint_50 %uint_51
+        %113 = OpBitcast %uint %109
+        %127 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
+               OpStore %127 %113
                OpReturn
                OpFunctionEnd

@@ -341,6 +341,8 @@ impl Plan {
             if inst.op == Op::Var {
                 let v = inst.results.at(0);
                 variable[v] = Some(v);
+                // A debugger reads it.
+                read[v] = inst.flags & flags::SHOWN != 0;
             }
             for (k, &a) in args.iter().enumerate() {
                 let Some(root) = var_of(&variable, a) else {

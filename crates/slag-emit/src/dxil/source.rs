@@ -6,7 +6,6 @@ use super::build::stored;
 use super::debug;
 use super::emit::{Emitter, Known};
 use super::ir::{self as ll, FnId, InstId as LlInst, Md, MdId, Ty, Value};
-use super::memory::Place;
 use slag_base::*;
 use slag_ir::*;
 
@@ -20,8 +19,8 @@ const PROTOTYPED: u64 = 256;
 /// `DW_OP_bit_piece`
 const BIT_PIECE: u64 = 0x9d;
 
-/// A variable of the source: its description and its bits.
-type Described = (MdId, u32);
+/// The description of a type or of a variable, and the bits that its scalars have together.
+pub type Described = (MdId, u32);
 
 #[derive(Default)]
 pub struct Told {
@@ -32,11 +31,8 @@ pub struct Told {
     /// The place that was asked for last, because neighbours usually have the same.
     last: Option<(Loc, Option<ll::Loc>)>,
     types: Map<TypeId, Option<Described>>,
-    variables: Map<(Name, TypeId), MdId>,
     /// Names that values have. Two values cannot have the same.
     taken: Set<Text>,
-    /// Values whose variables are not described yet, because a phi may still follow.
-    waiting: List<ValueId>,
 }
 
 impl Told {
@@ -204,47 +200,127 @@ impl Emitter<'_> {
                 self.name_value(leaf, name);
             }
         }
-        self.told.waiting.push(v);
     }
-    /// Tells which values the variables hold from now on.
-    pub fn describe_waiting(&mut self) {
-        for v in core::mem::take(&mut self.told.waiting) {
-            let ty = self.b.values[v];
-            let ty = match self.m.ty(ty) {
-                Type::Ptr { to, .. } => to,
-                _ => ty,
-            };
-            let name = self.b.names.get(&v).copied();
-            let Some((variable, bits)) = name.and_then(|n| self.described_variable(n, ty)) else {
-                continue;
-            };
-            match self.known.get(&v) {
-                Some(Known::Leaves(_)) => {
-                    let mut at = 0;
-                    for leaf in self.leaves(Val::value(v)) {
-                        let Some(t) = self.out.type_in(&self.build.f, leaf) else {
-                            continue;
-                        };
-                        let size = width(self.out.ty(t));
-                        let zero = self.out.int_const(64, 0);
-                        self.note("llvm.dbg.value", &[leaf, zero], variable, (at, size), bits);
-                        at += size;
-                    }
-                }
-                Some(&Known::Place(Place::Memory { object, .. })) if self.is_plain(ty) => {
-                    let mut at = 0;
-                    for p in self.objects[object as usize].parts.clone() {
-                        let t = self.cell_type(p.cell);
-                        let size = width(self.out.ty(t)) * p.len;
-                        if matches!(p.ptr, Value::Inst(_)) {
-                            self.note("llvm.dbg.declare", &[p.ptr], variable, (at, size), bits);
-                        }
-                        at += size;
-                    }
-                }
-                _ => {}
-            }
+    /// Describes the variable that `i` makes or stands for, and how many bits its scalars have.
+    ///
+    /// Equal descriptions are one, so a function that stands in several places has its variables once.
+    fn described_variable(&mut self, i: &Inst, ty: TypeId) -> Option<Described> {
+        const LOCAL: u64 = 0x100;
+        self.options.lines?;
+        let (ty, bits) = self.described(ty)?;
+        let program = self.program();
+        let main = self.main_file();
+        let (file, line, _) = self.shown(i.loc).unwrap_or((main, 0, 0));
+        let name = self.text_of(self.names.get(Name(i.data)));
+        let fields = [
+            0,
+            LOCAL,
+            some(program),
+            name,
+            some(file),
+            line.into(),
+            some(ty),
+            0,
+            0,
+        ];
+        Some((self.describe(debug::LOCAL_VARIABLE, &fields), bits))
+    }
+    /// Takes note of a variable that `tell` names.
+    pub fn note_variable(&mut self, i: &Inst) {
+        let Some(v) = i.results.first() else { return };
+        let described = self.described_variable(i, self.b.values[v]);
+        self.known.insert(v, Known::Variable(described));
+    }
+    /// Says where a variable lies that is memory as a whole.
+    pub fn declare_variable(&mut self, i: &Inst) {
+        let Some(v) = i.results.first().filter(|_| i.flags & flags::SHOWN != 0) else {
+            return;
+        };
+        let ty = self.target_of(Val::value(v));
+        if let Some(described) = self.described_variable(i, ty) {
+            self.tell_memory(described, 0, Val::value(v));
         }
+    }
+    /// Says what a variable, or the part of it to which constants lead, is from now on, or where it lies.
+    pub fn tell(&mut self, args: &[Val]) {
+        let Some(&Known::Variable(Some(described))) = self.known(args[0]) else {
+            return;
+        };
+        let Some(way) = args[2..].iter().map(|&a| self.step_of(a)).collect() else {
+            return;
+        };
+        let whole = args[0].as_value().map_or(TypeId(0), |v| self.b.values[v]);
+        let Some(start) = self.first_bit(whole, way) else {
+            return;
+        };
+        if let Some(v) = args[1].as_value()
+            && matches!(self.m.ty(self.b.values[v]), Type::Ptr { .. })
+        {
+            self.tell_memory(described, start, args[1]);
+            return;
+        }
+        let zero = self.out.int_const(64, 0);
+        let (variable, bits) = described;
+        let mut at = start;
+        for leaf in self.leaves(args[1]) {
+            let Some(t) = self.out.type_in(&self.build.f, leaf) else {
+                return;
+            };
+            let size = width(self.out.ty(t));
+            self.note("llvm.dbg.value", &[leaf, zero], variable, (at, size), bits);
+            at += size;
+        }
+    }
+    fn tell_memory(&mut self, (variable, bits): Described, start: u32, v: Val) {
+        // Where a variable is a part of another one, a debugger shows only the other one.
+        let is_plain = self.is_plain(self.target_of(v));
+        let Some(parts) = self.whole_memory(v).filter(|_| is_plain) else {
+            return;
+        };
+        let mut at = start;
+        for p in parts {
+            let t = self.cell_type(p.cell);
+            let size = width(self.out.ty(t)) * p.len;
+            if matches!(p.ptr, Value::Inst(_)) {
+                self.note("llvm.dbg.declare", &[p.ptr], variable, (at, size), bits);
+            }
+            at += size;
+        }
+    }
+    /// The number of a field, an element or a row, which is a constant.
+    fn step_of(&mut self, v: Val) -> Option<u32> {
+        let leaf = *self.leaves(v).first()?;
+        self.out.as_int(leaf).map(|n| n as u32)
+    }
+    /// Where a part of a type begins if its scalars follow each other.
+    fn first_bit(&mut self, t: TypeId, way: List<u32>) -> Option<u32> {
+        let mut at = 0;
+        let mut ty = self.m.ty(t);
+        for k in way {
+            ty = match ty {
+                Type::Struct(s) => {
+                    let fields = &self.m.structs[s].fields;
+                    for f in fields.iter().take(k as usize) {
+                        at += self.described(f.ty)?.1;
+                    }
+                    self.m.ty(fields.get(k as usize)?.ty)
+                }
+                Type::Array { elem, .. } => {
+                    at += k * self.described(elem)?.1;
+                    self.m.ty(elem)
+                }
+                Type::Matrix { scalar, cols, .. } => {
+                    at += k * cols as u32 * self.basic(scalar).1;
+                    Type::Vector(scalar, cols)
+                }
+                Type::Vector(s, _) => {
+                    at += k * self.basic(s).1;
+                    Type::Scalar(s)
+                }
+                _ => return None,
+            };
+        }
+        Some(at)
     }
     /// Whether the scalars of a variable lie in memory in the order in which the type lists them.
     fn is_plain(&self, t: TypeId) -> bool {
@@ -287,7 +363,16 @@ impl Emitter<'_> {
         all.extend_from_slice(&args[1..]);
         all.extend([Value::Md(variable), Value::Md(expression)]);
         let callee = self.note_function(function, args.len() == 2);
-        self.raw(ll::Op::Call(callee), self.t.void, &all, 0);
+        let i = self.raw(ll::Op::Call(callee), self.t.void, &all, 0);
+        if self.build.f.insts[i].loc.is_none() {
+            // Even a note that belongs to no line has to say in which function it is.
+            self.build.f.insts[i].loc = Some(ll::Loc {
+                line: 0,
+                column: 0,
+                scope: Some(self.program()),
+                inlined_at: None,
+            });
+        }
     }
     fn note_function(&mut self, name: &str, has_offset: bool) -> FnId {
         let is_it = |f: (FnId, &ll::Function)| (f.1.name.as_str() == name).then_some(f.0);
@@ -303,31 +388,6 @@ impl Emitter<'_> {
         let attributes = [ll::attribute::NO_UNWIND, ll::attribute::READ_NONE];
         let attributes = attributes.map(ll::Attribute::Kind).into();
         self.declare(name.into(), self.t.void, params, attributes)
-    }
-    fn described_variable(&mut self, name: Name, ty: TypeId) -> Option<Described> {
-        let (described, bits) = self.described(ty)?;
-        if let Some(&id) = self.told.variables.get(&(name, ty)) {
-            return Some((id, bits));
-        }
-        const LOCAL: u64 = 0x100;
-        let program = self.program();
-        let main = self.main_file();
-        let (file, line, _) = self.shown(self.loc).unwrap_or((main, 0, 0));
-        let name_text = self.text_of(self.names.get(name));
-        let fields = [
-            0,
-            LOCAL,
-            some(program),
-            name_text,
-            some(file),
-            line.into(),
-            some(described),
-            0,
-            0,
-        ];
-        let id = self.describe(debug::LOCAL_VARIABLE, &fields);
-        self.told.variables.insert((name, ty), id);
-        Some((id, bits))
     }
 
     // Types.

@@ -108,6 +108,11 @@ impl CodeTarget {
             capabilities: List::new(),
         }
     }
+    /// Whether the code describes the variables of the program for a debugger.
+    pub(crate) fn shows_variables(&self) -> bool {
+        let lang = self.layout.platform.lang;
+        self.lines == Lines::Full && !self.hides_names && matches!(lang, Lang::Spirv | Lang::Dxil)
+    }
 }
 
 /// How much the code tells about its source.
@@ -202,9 +207,11 @@ pub(crate) struct Written {
 /// Writes the program for one target. The size of what was done is that of the module, which the caller counts.
 ///
 /// Gives `None` when the diagnostics say why there is no code.
+/// With `shows_variables` one reason may be that the code cannot hold something that only a debugger would show.
 pub(crate) fn write(
     mut module: Module<Mono>,
     target: &CodeTarget,
+    shows_variables: bool,
     request: &Request,
     names: &mut Names,
     sources: &Sources,
@@ -245,6 +252,7 @@ pub(crate) fn write(
         keeps_params: target.keeps_params,
         turns_y: target.turns_y,
         inverts_w: target.inverts_w,
+        shows_variables,
     };
     let mut module = slag_passes::legalize(module, &layouts, platform, &wishes, names, diags)?;
     if request.reports_kept {

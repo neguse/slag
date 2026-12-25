@@ -58,6 +58,7 @@ pub fn written(w: &mut World, s: Sym, by: Sym) -> Res<Option<Written>> {
     add_headers(w, by, &mut b);
     let params = params.iter().map(|p| GenericParam {
         name: p.name,
+        loc: p.span.start,
         pass: p.pass,
         ty: p.ty,
     });

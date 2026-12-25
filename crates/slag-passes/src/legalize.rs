@@ -4,7 +4,7 @@ use crate::{
     asm, atomics, attributes, calls, clean, coherence, compact, constants, counters, descriptors,
     elements, entry, exchange, interlock, late, literals, matrices, memory, narrow, neighbours,
     nodes, objects, once, ops, orders, pairs, pieces, pointers, precise, printed, rays, resources,
-    sampling, screen, split, statics, strings, structure, subpass, tidy, unroll, values,
+    sampling, screen, shown, split, statics, strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Severity, Span, Table, text};
 use slag_ir::*;
@@ -39,6 +39,8 @@ pub struct Wishes {
     pub turns_y: bool,
     /// The fragment shader gets `w` of the position as Direct3D gives it, and not `1/w`. Only Vulkan and OpenGL need it.
     pub inverts_w: bool,
+    /// The program tells which values the variables of the source have, for a debugger.
+    pub shows_variables: bool,
 }
 
 impl Wishes {
@@ -48,6 +50,7 @@ impl Wishes {
         keeps_params: false,
         turns_y: false,
         inverts_w: false,
+        shows_variables: false,
     };
 }
 
@@ -78,11 +81,13 @@ pub fn legalize(
     let clean_all = |m: &mut Module<Mono>, order: &[FuncId]| clean_all(m, order, wishes.calls);
     let before = diags.errors();
     check_types(&m, diags)?;
+    let shown = wishes.shows_variables.then_some(platform);
+    shown::settle(&mut m, shown);
     late::check(&m, platform, names, diags)?;
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
         name_bases(&mut m, names);
-        exchange::settle(&mut m, platform, names, diags)?;
+        exchange::settle(&mut m, platform, shown, names, diags)?;
         precise::mark(&mut m, platform, diags);
         objects::settle(&mut m, names, diags)?;
         rays::legalize_stages(&mut m, platform, names, diags)?;
@@ -149,7 +154,7 @@ pub fn legalize(
             || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;
-    statics::make_local(&mut m, &order);
+    statics::make_local(&mut m, &order, shown);
     clean_all(&mut m, &order);
     if is_free && narrow::narrow_all(&mut m, &order) {
         clean_all(&mut m, &order);
@@ -329,6 +334,7 @@ fn check_result(m: &Module<Target>, platform: &Platform, names: &Names, diags: &
 ///
 /// A program that runs on the CPU may have functions that reach themselves. Such a program stays as it is.
 pub fn drop_unused(m: &mut Module<Mono>, names: &Names) -> List<FuncId> {
+    shown::settle(m, None);
     let mut circles = Diags::new();
     let Some(order) = calls::callees_first(m, names, &mut circles) else {
         return m.funcs.ids().collect();

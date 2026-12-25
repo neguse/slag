@@ -490,6 +490,7 @@ impl Session {
     }
     /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
     fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
+        let shows_variables = |t: &Target| matches!(t, Target::Code(t) if t.shows_variables());
         let reading = Reading {
             search: request.search.clone(),
             defines: request.defines.clone(),
@@ -500,6 +501,7 @@ impl Session {
             packing: request.packing,
             experimental: request.experimental,
             dialect: request.dialect,
+            shows_variables: request.targets.iter().any(shows_variables),
             only_tokens: request.targets.contains(&Target::Preprocessed),
             tolerant: false,
             typed: None,
@@ -517,12 +519,12 @@ impl Session {
             world.evaluates_both = request.evaluate_both;
             world.packing = request.packing;
             self.front = Some(Front {
+                bodies: Bodies::new(reading.shows_variables),
                 reading,
                 modules: request.modules.clone(),
                 world,
                 loaded: Modules::default(),
                 main: List::new(),
-                bodies: Bodies::default(),
                 checked: 0,
                 texts: List::new(),
                 messages: Diags::new(),
@@ -1044,15 +1046,30 @@ impl Front {
         let refused = &job.programs[program].refused;
         let written = match has_handles || !refused.has_errors() {
             true => {
-                let (module, sources) = (module.clone(), &job.sources);
-                output::write(
-                    module,
-                    target,
-                    &job.request,
-                    &mut names,
-                    sources,
-                    &mut found,
-                )
+                let write = |shows_variables, names: &mut Names, found: &mut Diags| {
+                    let (module, sources) = (module.clone(), &job.sources);
+                    let request = &job.request;
+                    output::write(
+                        module,
+                        target,
+                        shows_variables,
+                        request,
+                        names,
+                        sources,
+                        found,
+                    )
+                };
+                let shows_variables = target.shows_variables();
+                let before = found.len();
+                let mut written = write(shows_variables, &mut names, &mut found);
+                if written.is_none() && shows_variables {
+                    // What a debugger would show is no reason to refuse a program.
+                    self.world.meter.work(size);
+                    names = Names::clone(&job.names);
+                    found.truncate(before);
+                    written = write(false, &mut names, &mut found);
+                }
+                written
             }
             false => {
                 found = refused.clone();

@@ -979,7 +979,12 @@ impl Expansion {
             } in &mine
             {
                 let Global {
-                    ty, name, io, note, ..
+                    ty,
+                    name,
+                    io,
+                    note,
+                    span,
+                    ..
                 } = self.module.globals[g].clone();
                 // With this, passes find the input again when a function asks for it at another place.
                 _ = self.module.globals[g].io.get_or_insert_default();
@@ -994,6 +999,7 @@ impl Expansion {
                 entry.setup.takes = entry.setup.takes.or(primitive);
                 self.module.funcs[f].params.push(Param {
                     name,
+                    loc: span.start,
                     mode,
                     io,
                     note,

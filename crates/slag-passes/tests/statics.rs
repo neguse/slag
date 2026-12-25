@@ -16,7 +16,7 @@ fn made_local(text: &str) -> String {
     let users = statics::users(&mut m, &order);
     calls::inline(&mut m, &order, &mut diags, |_, f| users[f]).unwrap();
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
-    statics::make_local(&mut m, &order);
+    statics::make_local(&mut m, &order, None);
     let m: Module<Mono> = compact::compact(&m, &order);
     let problems = verify(&m, &names);
     let text = print(&m, &names).to_string();

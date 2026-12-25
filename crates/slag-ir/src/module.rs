@@ -6,7 +6,7 @@ use crate::note::{Note, NoteId};
 use crate::op::Op;
 use crate::setup::{Patch, Setup};
 use crate::types::*;
-use slag_base::{List, Name, Set, Span, Table, id};
+use slag_base::{List, Loc, Name, Set, Span, Table, id};
 
 id!(FuncId, EntryId);
 
@@ -248,6 +248,8 @@ pub enum Mode {
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Param {
     pub name: Name,
+    /// Where the source declares it.
+    pub loc: Loc,
     pub mode: Mode,
     pub io: Option<Io>,
     pub note: Option<NoteId>,

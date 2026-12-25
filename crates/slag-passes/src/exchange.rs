@@ -5,16 +5,19 @@
 
 use crate::facts::{Facts, split};
 use crate::statics::{Locals, users_of};
-use crate::{calls, clean, literals};
+use crate::{calls, clean, literals, shown};
 use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Text, text};
 use slag_ir::*;
 
 const MISPLACED: Code = Code::own(507);
 
 /// Finds out which variables the program means, and reports those that a stage cannot have.
+///
+/// If `shown` has the platform, a debugger shows those that become variables of an entry point.
 pub fn settle(
     m: &mut Module<Mono>,
     platform: &Platform,
+    shown: Option<&Platform>,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<()> {
@@ -30,7 +33,7 @@ pub fn settle(
         return None;
     }
     if platform.lang.is_d3d() {
-        make_params(m, names, diags)?;
+        make_params(m, shown, names, diags)?;
     }
     Some(())
 }
@@ -244,7 +247,12 @@ pub(crate) fn used(m: &Module<Mono>, entry: FuncId) -> List<(GlobalId, Loc)> {
 }
 
 /// Gives the entry points parameters for what they receive, and variables of their own for what they send.
-fn make_params(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
+fn make_params(
+    m: &mut Module<Mono>,
+    shown: Option<&Platform>,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<()> {
     let order = calls::callees_first(m, names, diags)?;
     // Only the entry point has its parameters, so it has to contain everything that works on them.
     let users = users_of(m, &order, |t, g| is_exchanged(&t.globals[g]));
@@ -279,6 +287,7 @@ fn make_params(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option
             let ty = own.ty;
             params.push(Param {
                 name: own.name,
+                loc: own.span.start,
                 mode,
                 ..Param::default()
             });
@@ -299,10 +308,9 @@ fn make_params(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option
             let var = match given {
                 Some((v, Mode::InOut)) => v,
                 _ => {
-                    let own = &t.globals[g];
-                    let (name, init, ty) = (own.name, own.init, own.ty);
+                    let Global { ty, init, .. } = t.globals[g];
                     let ty = Facts::<Mono>::local(&mut t, ty);
-                    let var = c.out.val(Op::Var, name.0, &[], ty);
+                    let var = shown::variable(&mut c, &t, g, ty, shown);
                     let start = given.map(|(v, _)| v).or(init.map(Val::constant));
                     if let Some(v) = start {
                         c.out.emit(Op::Store, 0, &[var, v], &[]);

@@ -15,7 +15,7 @@ use super::primitives::{Before, Points, Stream};
 use super::rays::Rays;
 use super::resource::{Bound, Handle};
 use super::signature::Signature;
-use super::source::Told;
+use super::source::{Described, Told};
 use super::table::stage;
 use super::{check, container, library, module, tidy};
 use slag_base::*;
@@ -53,6 +53,8 @@ pub enum Known {
     Handle(Handle),
     /// The handle of records or a node.
     Node(Value),
+    /// A variable of the source for a debugger. Nothing if its type has no description.
+    Variable(Option<Described>),
 }
 
 pub struct Emitter<'a> {

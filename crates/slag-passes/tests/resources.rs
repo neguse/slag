@@ -213,6 +213,74 @@ fn structs_with_resources_are_separated() {
     );
 }
 
+/// A texture has no bits that a debugger could read, so a variable with one is described by the data beside it.
+/// Each part is told by itself, and the numbers of the members are those that the type has now.
+#[test]
+fn a_debugger_learns_the_data_beside_resources() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Layer { map: tex<2d, float4>, scale: float2 }
+struct Material { s: sampler, color: float4, layers: $Layer[2], rough: float }
+param @one: cbuffer<$Material, target> in handle
+param @other: tex<2d, float4> in handle
+fn main(%0/at: int2) -> float4 {
+  %1 = shown "m" : $Material
+  %2 = load @one : cbuffer<$Material, target>
+  %3 = const_ptr %2 : ptr<uniform, $Material>
+  %4 = load %3 : $Material
+  tell %1, %4
+  %5 = load @other : tex<2d, float4>
+  tell %1, %5, uint(2), uint(1), uint(0)
+  tell %1, const<float2>{float(1), float(2)}, uint(2), uint(1), uint(1)
+  tell %1, float(4), uint(3)
+  %6 = shown "t" : tex<2d, float4>
+  tell %6, %5
+  %7 = tex_load %5, %0, int(0) : float4
+  return %7
+}
+"#,
+        r#"
+struct Material { color: float4, layers: $Layer[2], rough: float }
+struct Layer { scale: float2 }
+param @one: cbuffer<$Material, target> in handle bind(descriptor 0 0)
+param @other: tex<2d, float4> in handle bind(descriptor 0 3)
+fn main(%0/at: int2) -> float4 {
+  %1 = shown "m" : $Material
+  %2 = load @one : cbuffer<$Material, target>
+  %3 = const_ptr %2 : ptr<uniform, $Material>
+  %4 = field_ptr.0 %3 : ptr<uniform, float4>
+  %5 = load %4 : float4
+  %6 = load @one : cbuffer<$Material, target>
+  %7 = const_ptr %6 : ptr<uniform, $Material>
+  %8 = field_ptr.2 %7 : ptr<uniform, float>
+  %9 = load %8 : float
+  tell %1, %5, uint(0)
+  %10 = load @one : cbuffer<$Material, target>
+  %11 = const_ptr %10 : ptr<uniform, $Material>
+  %12 = field_ptr.1 %11 : ptr<uniform, $Layer[2]>
+  %13 = elem_ptr %12, uint(0) : ptr<uniform, $Layer>
+  %14 = field_ptr.0 %13 : ptr<uniform, float2>
+  %15 = load %14 : float2
+  tell %1, %15, uint(1), uint(0), uint(0)
+  %16 = load @one : cbuffer<$Material, target>
+  %17 = const_ptr %16 : ptr<uniform, $Material>
+  %18 = field_ptr.1 %17 : ptr<uniform, $Layer[2]>
+  %19 = elem_ptr %18, uint(1) : ptr<uniform, $Layer>
+  %20 = field_ptr.0 %19 : ptr<uniform, float2>
+  %21 = load %20 : float2
+  tell %1, %21, uint(1), uint(1), uint(0)
+  tell %1, %9, uint(2)
+  tell %1, const<float2>{float(1.0), float(2.0)}, uint(1), uint(1), uint(0)
+  tell %1, float(4.0), uint(2)
+  %22 = load @other : tex<2d, float4>
+  %23 = tex_load %22, %0, int(0) : float4
+  return %23
+}
+"#,
+    );
+}
+
 #[test]
 fn bindings_are_those_of_the_target() {
     let (m, mut names) = read(MATERIALS);

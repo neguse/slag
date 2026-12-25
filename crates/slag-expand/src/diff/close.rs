@@ -140,6 +140,7 @@ fn calling(w: &mut World, sym: Sym, func: TermId) -> Res<GenericFunc> {
         });
         params.push(GenericParam {
             name: p.name,
+            loc: p.span.start,
             pass,
             ty,
         });

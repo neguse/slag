@@ -506,7 +506,10 @@ impl<'a> Body<'_, 'a> {
         let i = &b.insts[id];
         self.e.loc = i.loc;
         self.precise = i.is_precise();
-        self.tell_line();
+        // It has the place of a declaration, where nothing happens now.
+        if i.op != Op::Shown {
+            self.tell_line();
+        }
         let args = b.args(id);
         match i.op {
             Op::Block => self.plain_block(id),
@@ -561,15 +564,24 @@ impl<'a> Body<'_, 'a> {
                 let base = self.temporary(ty);
                 self.e.note_address(base, to);
                 self.e.w.name(base, self.e.names.get(Name(i.data)));
-                self.values[v] = Value::Place(Place {
+                let place = Place {
                     base,
                     class: storage_class::Function,
                     to,
                     path: List::new(),
                     nonuniform: false,
-                });
-                self.describe_variable(v, Name(i.data), 0);
+                };
+                self.scope.whole.insert(v);
+                if i.flags & flags::SHOWN != 0 {
+                    self.declare_variable(i, to, base);
+                }
+                self.values[v] = Value::Place(place);
             }
+            Op::Shown => {
+                let Some(v) = i.results.first() else { return };
+                self.values[v] = Value::Id(self.described_variable(i, b.values[v]));
+            }
+            Op::Tell => self.tell(args),
             Op::Load => self.load_value(i, args[0]),
             Op::Store => {
                 let p = self.place(args[0]);
@@ -619,7 +631,6 @@ impl<'a> Body<'_, 'a> {
                 self.e.w.name(r, self.e.names.get(n));
             }
         }
-        self.describe_values(i.results);
     }
     /// Instructions without regions, jumps and pointers.
     fn compute(&mut self, id: InstId) {
@@ -1044,7 +1055,6 @@ impl<'a> Body<'_, 'a> {
             holes.push(self.code.len() - 2);
             self.values[v] = Value::Id(phi);
         }
-        self.describe_values(params);
         let control = if i.flags & (flags::UNROLL | flags::FORCE_UNROLL) != 0 {
             loop_control::Unroll
         } else if i.flags & flags::KEEP_LOOP != 0 {

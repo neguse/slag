@@ -90,6 +90,8 @@ pub(crate) struct Reading {
     pub packing: slag_sema::Packing,
     pub experimental: bool,
     pub dialect: slag_syntax::Dialect,
+    /// Some output describes the variables of the program, so its functions keep all of them.
+    pub shows_variables: bool,
     /// Only the tokens are wanted, so nothing is parsed or imported.
     pub only_tokens: bool,
     /// Goes on with what is there when a file is missing or has mistakes. Only an editor wants that.

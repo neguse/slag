@@ -15,7 +15,12 @@ impl Emitter<'_> {
         self.build.precise = i.is_precise();
         // Every instruction stands here by name, so that a new one cannot be forgotten.
         match i.op {
-            Op::Var => self.var(i),
+            Op::Var => {
+                self.var(i);
+                self.declare_variable(i);
+            }
+            Op::Shown => self.note_variable(i),
+            Op::Tell => self.tell(args),
             Op::Load => {
                 self.note_coherence(i, args[0]);
                 self.load(i, args[0]);

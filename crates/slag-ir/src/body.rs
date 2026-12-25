@@ -99,6 +99,8 @@ pub mod flags {
     pub const EXACT: u16 = 2;
     /// `unreachable`, in generic code: the source ends the function here without the value that it has to return.
     pub const NO_RETURN: u16 = 1;
+    /// `var`: a debugger shows it as the variable of the source that has its name. The place of the instruction is that of the declaration.
+    pub const SHOWN: u16 = 1;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

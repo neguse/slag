@@ -18,6 +18,7 @@ mod choice;
 mod meeting;
 mod moved;
 mod peers;
+mod told;
 mod unset;
 
 pub use self::unset::check_calls;
@@ -623,6 +624,7 @@ impl Splitter<'_> {
         from: &List<Origin>,
     ) -> Func<Mono> {
         let f = &old[id];
+        self.describe(m, &f.body);
         // The functions are elsewhere, so this splits off an empty table.
         let (mut t, _) = split(m);
         let (origins, meetings) = Analysis::run(&mut t, &f.body, from);
@@ -1011,6 +1013,8 @@ impl Analysis<'_, '_, '_> {
             },
             Op::ConstPtr => self.of(args[0]).then(Step::Contents),
             Op::ResourceAt => Origin::Address,
+            // It has no value, and nothing but `tell` mentions it.
+            Op::Shown => Origin::Nothing,
             Op::Asm | Op::Native | Op::NativeRead => Origin::Made(i.results.at(0)),
             Op::Make | Op::TexCombine => Origin::Parts(args.iter().map(|a| self.of(*a)).collect()),
             Op::TexPart => {
@@ -1698,9 +1702,17 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             c.out.jump(i.op, t, &args);
             return true;
         }
+        if i.op == Op::Tell {
+            self.tell_data(c, id);
+            return true;
+        }
         let special = result.is_some() || args.iter().any(|a| self.is_special(*a));
         if !special {
             return false;
+        }
+        if i.op == Op::Shown {
+            self.show_data(c, id);
+            return true;
         }
         if result.is_none() && self.dispatch(c, id) {
             return true;

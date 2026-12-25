@@ -28,10 +28,26 @@ enum End {
 struct Frame {
     body: Body<Mono>,
     known: Map<ValueId, ConstId>,
+    /// The places of variables, whose contents nobody follows.
+    variables: Set<ValueId>,
     calls: u32,
 }
 
 impl Frame {
+    /// Whether an instruction only fills a variable. It matters when somebody reads the variable, and then the value is not known.
+    fn only_fills(&mut self, i: InstId) -> bool {
+        match self.body.insts[i].op {
+            Op::Var => {
+                self.variables.insert(self.body.insts[i].results.at(0));
+                true
+            }
+            Op::Store => {
+                let to = self.body.args(i)[0].as_value();
+                to.is_some_and(|to| self.variables.contains(&to))
+            }
+            _ => false,
+        }
+    }
     fn args(&self, i: InstId) -> Option<List<ConstId>> {
         let args = self.body.args(i).iter();
         args.map(|a| match a.operand() {
@@ -153,7 +169,12 @@ impl Expansion {
         let body = self.module.funcs[f].body.clone();
         let known = body.params().iter().zip(args.iter().copied()).collect();
         let root = body.root;
-        let mut frame = Frame { body, known, calls };
+        let mut frame = Frame {
+            body,
+            known,
+            variables: Set::new(),
+            calls,
+        };
         Ok(match self.region(w, &mut frame, root, steps)? {
             Some(End::Return(c)) => Some(c),
             _ => None,
@@ -167,8 +188,12 @@ impl Expansion {
         steps: &mut u32,
     ) -> Res<Option<End>> {
         for i in List::from(frame.body.insts_of(r)) {
-            *steps += 1;
             w.meter.work(1);
+            // A parameter that a debugger shows has such a variable, and must not change what is known.
+            if frame.only_fills(i) {
+                continue;
+            }
+            *steps += 1;
             let inst = frame.body.insts[i];
             let Some(args) = frame.args(i).filter(|_| *steps <= MAX_STEPS) else {
                 return Ok(None);

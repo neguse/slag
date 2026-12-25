@@ -279,6 +279,7 @@ fn reading_of(request: &Request, typed: Option<Typed>) -> Reading {
         // The compiler says what may change. Here it only has to be found.
         experimental: true,
         dialect: request.dialect,
+        shows_variables: false,
         only_tokens: false,
         tolerant: true,
         typed,

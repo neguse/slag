@@ -514,6 +514,22 @@ impl Rewrite<'_, '_, '_> {
         let before = &self.t.structs[s].fields[..k as usize];
         before.iter().filter(|f| self.c.of(f.ty).is_some()).count() as u32
     }
+    /// The constants that lead to a part of a type, when the fields without data are gone.
+    fn way(&mut self, mut ty: TypeId, way: &[Val]) -> List<Val> {
+        let mut out = List::new();
+        for &step in way {
+            let k = Facts::<Mono>::number(self.t, step).unwrap_or(0) as u32;
+            let new = self.field_index(ty, k);
+            out.push(self.uint(new));
+            ty = match self.t.types.get(ty) {
+                Type::Struct(s) => self.t.structs[s].fields[k as usize].ty,
+                Type::Array { elem, .. } | Type::LateArray { elem, .. } => elem,
+                // Rows and components have no fields.
+                _ => ty,
+            };
+        }
+        out
+    }
 }
 
 impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
@@ -538,6 +554,15 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         let ty = result.map(|v| src.values[v]);
         let gone = ty.is_some_and(|t| self.c.of(t).is_none());
         let some_gone = args.iter().any(|a| self.vanishes(src, *a));
+        if i.op == Op::Tell {
+            if !some_gone {
+                let mut new = c.vals(&args[..2], self);
+                let variable = self.type_of(src, args[0]);
+                new.append(&mut self.way(variable, &args[2..]));
+                c.out.emit(i.op, i.data, &new, &[]);
+            }
+            return true;
+        }
         if i.op.is_foreign() {
             // The code counts the arguments, so none of them may go.
             let void = self.t.types.add(Type::Void);

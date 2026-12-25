@@ -100,6 +100,7 @@ pub(crate) fn body(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     body.insts[around].flags |= flags::UNROLL | flags::FORCE_UNROLL;
     let params = values.iter().map(|p| GenericParam {
         name: p.name,
+        loc: p.span.start,
         pass: p.pass,
         ty: p.ty,
     });

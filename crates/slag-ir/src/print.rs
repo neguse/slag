@@ -767,7 +767,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 let f = self.func_names[d as usize].clone();
                 self.put(format_args!(" {f}"));
             }
-            Op::Var | Op::Asm | Op::Native | Op::NativeRead => {
+            Op::Var | Op::Shown | Op::Asm | Op::Native | Op::NativeRead => {
                 let n = self.names.get(Name(d));
                 if !n.is_empty() {
                     self.put(format_args!(" {n:?}"));

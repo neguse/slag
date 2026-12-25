@@ -10,7 +10,7 @@ use slag_passes::{calls, compact, exchange};
 fn settled(lang: Lang, text: &str) -> (String, String) {
     let (mut m, names) = read(text);
     let mut diags = Diags::new();
-    let done = exchange::settle(&mut m, &Platform::new(lang), &names, &mut diags);
+    let done = exchange::settle(&mut m, &Platform::new(lang), None, &names, &mut diags);
     let said: String = diags
         .iter()
         .map(|d| format!("{} {}\n", d.code, d.message))

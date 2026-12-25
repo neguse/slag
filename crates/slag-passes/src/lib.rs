@@ -54,6 +54,7 @@ pub mod reduce;
 pub mod resources;
 pub mod sampling;
 mod screen;
+pub mod shown;
 pub mod statics;
 pub mod strings;
 pub mod structure;

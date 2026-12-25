@@ -4,8 +4,8 @@
 //! but only inside one function, so the functions that use such a variable have to be put in the place of their calls first.
 //! Every run of an entry point has its own `static` variables, so a variable at its start lives exactly as long.
 
-use crate::calls;
 use crate::facts::{Facts, Tables, has_resource, split};
+use crate::{calls, shown};
 use slag_base::{List, Map, Range, Set, Table};
 use slag_ir::*;
 
@@ -57,7 +57,8 @@ pub(crate) fn reaching(
 ///
 /// Values between stages that GLSL has in variables follow, unless some other function still uses them.
 /// The code after this sees through a local variable, and then no copy of the value is left.
-pub fn make_local(m: &mut Module<Mono>, order: &[FuncId]) {
+/// If `shown` has the platform, a debugger goes on showing them.
+pub fn make_local(m: &mut Module<Mono>, order: &[FuncId], shown: Option<&Platform>) {
     let mut entries: List<FuncId> = m.roots();
     entries.sort_unstable();
     entries.dedup();
@@ -93,6 +94,7 @@ pub fn make_local(m: &mut Module<Mono>, order: &[FuncId]) {
             t: &mut t,
             kept,
             vars: Map::new(),
+            shown,
         };
         funcs[f].body = Copier::run(b, &mut edit);
     }
@@ -170,13 +172,18 @@ pub struct Locals<'a, 'b> {
     /// The variables that have not been made yet.
     kept: List<GlobalId>,
     vars: Map<GlobalId, Val>,
+    shown: Option<&'a Platform>,
 }
 
 impl<'a, 'b> Locals<'a, 'b> {
     /// The new variables exist already.
     pub fn with(t: &'a mut Tables<'b>, vars: Map<GlobalId, Val>) -> Self {
-        let kept = List::new();
-        Locals { t, kept, vars }
+        Locals {
+            t,
+            kept: List::new(),
+            vars,
+            shown: None,
+        }
     }
 }
 
@@ -197,12 +204,9 @@ impl Edit<Mono, Mono> for Locals<'_, '_> {
     /// The first call is for the parameters of the function, so this is its start.
     fn made(&mut self, c: &mut Copier<'_, Mono, Mono>, _: Range<ValueId>) {
         for g in core::mem::take(&mut self.kept) {
-            let (name, ty, init) = {
-                let g = &self.t.globals[g];
-                (g.name, g.ty, g.init)
-            };
+            let Global { ty, init, .. } = self.t.globals[g];
             let ptr = Facts::<Mono>::local(self.t, ty);
-            let var = c.out.val(Op::Var, name.0, &[], ptr);
+            let var = shown::variable(c, self.t, g, ptr, self.shown);
             if let Some(v) = init {
                 c.out.emit(Op::Store, 0, &[var, Val::constant(v)], &[]);
             }

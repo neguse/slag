@@ -34,6 +34,8 @@ pub struct GenericFunc {
 #[derive(Clone, Copy, Debug)]
 pub struct GenericParam {
     pub name: Name,
+    /// Where the source declares it.
+    pub loc: Loc,
     pub pass: Pass,
     /// The type of the value, also when the parameter is an address.
     pub ty: TermId,
@@ -209,12 +211,16 @@ pub(crate) struct Lower<'a> {
     told: Told,
     /// A constructor of a class gives another object than the one that it has made.
     replaces_object: bool,
+    /// Every variable of the source gets memory, also one that never changes, so that a debugger can show it.
+    /// The code reads the values as if there were no such memory.
+    shows: bool,
 }
 
 /// Turns the body of a function into generic IR. `None` when it has none.
 pub(crate) fn lower_function(
     w: &mut World,
     s: Sym,
+    shows: bool,
     globals: &mut Globals,
     writes: &mut List<(Sym, Write)>,
 ) -> Res<Option<GenericFunc>> {
@@ -240,7 +246,7 @@ pub(crate) fn lower_function(
     let mut escaping = Set::new();
     loop {
         let known = escaping.len();
-        let f = lower_checked(w, s, &checked, &mut escaping)?;
+        let f = lower_checked(w, s, &checked, shows, &mut escaping)?;
         if escaping.len() == known {
             for u in &checked.unreached {
                 let d = u.message(w);
@@ -272,11 +278,13 @@ fn instruction(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     // The value of a method is the first operand.
     let this = sig.this.map(|pass| GenericParam {
         name: w.names.add("this"),
+        loc: Loc::NONE,
         pass,
         ty: sig.this_type,
     });
     let given = sig.params.iter().map(|p| GenericParam {
         name: p.name,
+        loc: p.span.start,
         pass: p.pass,
         ty: p.ty,
     });
@@ -303,6 +311,7 @@ fn lower_checked(
     w: &mut World,
     s: Sym,
     checked: &Checked,
+    shows: bool,
     escaping: &mut Set<LocalId>,
 ) -> Res<Option<(GenericFunc, Outline)>> {
     let Checked {
@@ -320,6 +329,7 @@ fn lower_checked(
     if let Some(pass) = sig.this {
         list.push(GenericParam {
             name: w.names.add("this"),
+            loc: w.syms[s].span.start,
             pass,
             ty: sig.this_type,
         });
@@ -329,6 +339,7 @@ fn lower_checked(
     for p in sig.params.iter().filter(|p| takes_value(w, p)) {
         list.push(GenericParam {
             name: p.name,
+            loc: p.span.start,
             pass: p.pass,
             ty: p.ty,
         });
@@ -377,6 +388,7 @@ fn lower_checked(
         exits: List::new(),
         told: Told::default(),
         replaces_object: false,
+        shows,
     };
     let span = l.w.syms[s].span;
     l.b.loc = span.start;
@@ -385,9 +397,10 @@ fn lower_checked(
     let first = sig.this.is_some() as usize;
     if let Some(pass) = sig.this {
         let v = l.b.param(0);
-        let name = list[0].name;
+        let GenericParam { name, loc, ty, .. } = list[0];
         l.b.name(v, name);
         l.this = Some(if pass == Pass::In {
+            l.show(name, ty, loc, v);
             Slot::Value(v)
         } else {
             Slot::Var(v)
@@ -411,12 +424,16 @@ fn lower_checked(
         l.b.name(v, p.name);
         let slot = match p.pass {
             Pass::In if l.written[local] => {
-                let a = l.variable(p.name, p.ty);
+                let a = l.own_variable(p.name, p.ty, p.loc);
                 let v = l.kept(local, v);
                 l.b.emit(Op::Store, 0, &[a, v], &[]);
                 Slot::Var(a)
             }
-            Pass::In => Slot::Value(l.kept(local, v)),
+            Pass::In => {
+                let v = l.kept(local, v);
+                l.show(p.name, p.ty, p.loc, v);
+                Slot::Value(v)
+            }
             _ => Slot::Var(v),
         };
         l.locals[local] = Some(slot);
@@ -425,7 +442,7 @@ fn lower_checked(
     l.told.has_outs = list.iter().any(|p| p.pass == Pass::Out);
     for local in early {
         let v = l.t.locals[local];
-        let a = l.variable(v.name, v.ty);
+        let a = l.own_variable(v.name, v.ty, v.span.start);
         l.told.begin(a, v.span, true);
         l.locals[local] = Some(Slot::Var(a));
     }
@@ -522,6 +539,27 @@ impl Lower<'_> {
         let v = self.b.val(Op::Var, name.0, &[], t);
         self.b.name(v, name);
         v
+    }
+    /// A variable of the source.
+    fn own_variable(&mut self, name: Name, ty: TermId, declared: Loc) -> Val {
+        if !self.shows {
+            return self.variable(name, ty);
+        }
+        let around = core::mem::replace(&mut self.b.loc, declared);
+        let t = self.address_type(ty);
+        let var = self.b.emit(Op::Var, name.0, &[], &[t]);
+        self.b.set_flags(var, flags::SHOWN);
+        let v = self.b.result(var, 0);
+        self.b.name(v, name);
+        self.b.loc = around;
+        v
+    }
+    /// Lets a debugger show a variable that is only a value, because nothing changes it.
+    fn show(&mut self, name: Name, ty: TermId, declared: Loc, v: Val) {
+        if self.shows {
+            let a = self.own_variable(name, ty, declared);
+            self.b.emit(Op::Store, 0, &[a, v], &[]);
+        }
     }
     /// Reports what a `ref` accessor cannot return although it can be written to.
     fn no_address(&mut self, n: NodeId, p: &Place) -> Val {
@@ -1939,11 +1977,13 @@ impl Lower<'_> {
                 self.b.name(v, local.name);
                 if is_empty {
                     self.told.begin(v, local.span, false);
+                } else {
+                    self.show(local.name, local.ty, local.span.start, v);
                 }
                 Slot::Value(v)
             }
             _ => {
-                let a = self.variable(local.name, local.ty);
+                let a = self.own_variable(local.name, local.ty, local.span.start);
                 if let Some(v) = init {
                     self.b.emit(Op::Store, 0, &[a, v], &[]);
                 }
@@ -2001,14 +2041,14 @@ impl Lower<'_> {
             self.this = Some(Slot::Value(object));
             if self.replaces_object {
                 let name = self.w.names.add("this");
-                let a = self.variable(name, ty);
+                let a = self.own_variable(name, ty, self.b.loc);
                 self.b.emit(Op::Store, 0, &[a, object], &[]);
                 self.this = Some(Slot::Var(a));
             }
             object
         } else {
             let name = self.w.names.add("this");
-            let a = self.variable(name, ty);
+            let a = self.own_variable(name, ty, self.b.loc);
             self.this = Some(Slot::Var(a));
             a
         };

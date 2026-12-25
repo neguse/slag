@@ -68,6 +68,7 @@ fn follow(
         };
         params.push(GenericParam {
             name: p.name,
+            loc: p.loc,
             pass,
             ty,
         });

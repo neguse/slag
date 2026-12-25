@@ -574,6 +574,15 @@ impl Checker<'_> {
                     let ok = fixed || vector || !(spirv || self.platform.lang == Lang::Wgsl);
                     self.check(ok, || text!("{} has a variable index", i.op.name()));
                 }
+                Op::Shown => {
+                    let ok = matches!(self.platform.lang, Lang::Spirv | Lang::Dxil);
+                    self.check(ok, || text!("the target describes no variables"));
+                }
+                Op::Tell => {
+                    let first = b.args(id)[0].as_value().and_then(|v| defs[v]);
+                    let ok = first.is_some_and(|d| b.insts[d].op == Op::Shown);
+                    self.check(ok, || text!("tell names no variable"));
+                }
                 Op::SystemValue => {
                     self.check(false, || text!("a system value is not a varying"));
                 }

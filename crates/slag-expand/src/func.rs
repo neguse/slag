@@ -611,7 +611,9 @@ impl Replace<'_> {
             Op::Var => {
                 let to = self.pointee(src.values[i.results.at(0)]);
                 let ty = self.x.module.types.ptr(to, Space::Local);
-                let v = c.out.val(Op::Var, i.data, &[], ty);
+                let var = c.out.emit(Op::Var, i.data, &[], &[ty]);
+                c.out.set_flags(var, i.flags);
+                let v = c.out.result(var, 0);
                 c.map(i.results.at(0), v);
             }
             Op::FieldPtr | Op::ElemPtr => {
@@ -1117,6 +1119,7 @@ impl Expansion {
             types.push(ty);
             params.push(Param {
                 name: p.name,
+                loc: p.loc,
                 mode: match p.pass {
                     Pass::In => Mode::In,
                     Pass::Out if !has_to_stay(r.x.module.types.get(ty)) => Mode::Out,

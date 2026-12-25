@@ -28,6 +28,7 @@ pub(crate) fn whole(env: &mut Env<'_>, func: TermId) -> Res<Option<GenericFunc>>
         let ty = env.w.as_tuple(p.ty);
         params.push(GenericParam {
             name: p.name,
+            loc: p.span.start,
             pass: p.pass,
             ty,
         });
