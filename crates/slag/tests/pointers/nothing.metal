@@ -64,7 +64,6 @@ struct Node_natural_0
             float3 _S6 = float3(((Node_natural_0 device*)0)->turn_0[0U]);
             float3 _S7 = float3(((Node_natural_0 device*)0)->turn_0[1U]);
             float3 _S8 = float3(((Node_natural_0 device*)0)->turn_0[2U]);
-            ((Node_natural_0 device*)0)->value_0 = ((Node_natural_0 device*)0)->value_0;
             ((Node_natural_0 device*)0)->at_0 = _S2;
             ((Node_natural_0 device*)0)->list_0[0U] = _S3;
             ((Node_natural_0 device*)0)->list_0[1U] = _S4;

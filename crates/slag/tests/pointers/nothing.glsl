@@ -107,7 +107,6 @@ void main()
             vec3 _S10 = _S1._data.turn_0[0U];
             vec3 _S11 = _S1._data.turn_0[1U];
             vec3 _S12 = _S1._data.turn_0[2U];
-            _S1._data.value_0 = _S1._data.value_0;
             _S1._data.at_0 = _S6;
             _S1._data.list_0[0U] = _S7;
             _S1._data.list_0[1U] = _S8;

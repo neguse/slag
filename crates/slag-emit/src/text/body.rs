@@ -594,6 +594,10 @@ impl<'a> Emitter<'a> {
             Type::Ptr { .. } => self.address(value),
             _ => value.text.clone(),
         };
+        // A copy onto itself changes nothing. DXC never ends when it is the only thing that happens to a variable.
+        if value == place.text {
+            return;
+        }
         let ty = self.type_id_of(body, v);
         self.put_value(ty, None, &place.text, &value);
     }
