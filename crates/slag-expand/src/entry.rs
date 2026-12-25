@@ -224,7 +224,7 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
 
 impl Expansion {
     /// What a type was before expansion, looking through arrays and buffers.
-    fn origin_of(&mut self, w: &mut World, t: TermId) -> Origin {
+    pub(crate) fn origin_of(&mut self, w: &mut World, t: TermId) -> Origin {
         let mut t = t;
         loop {
             if let Some((elem, _)) = w.as_array(t) {
@@ -241,6 +241,9 @@ impl Expansion {
             if w.is_enum(t).is_some() {
                 let name = w.show(t);
                 return Origin::Enum(w.names.add(&name));
+            }
+            if w.named_resource(t).is_some() {
+                return Origin::Handle;
             }
             let Term::Ref { sym, args } = w.terms.get(t) else {
                 return Origin::Same;

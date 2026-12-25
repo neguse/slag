@@ -32,6 +32,9 @@ fn descriptions_are_those_of_upstream() {
     let cases = [
         ("rays", Lang::Spirv, "spirv_1_5"),
         ("rays", Lang::Hlsl, "sm_6_0"),
+        ("handles", Lang::Spirv, "spirv_1_5"),
+        // Without a profile the handles choose one that has heaps.
+        ("handles", Lang::Hlsl, ""),
     ];
     for (shader, lang, profile) in cases {
         let source = folder.join(format!("{shader}.slang"));
@@ -40,7 +43,8 @@ fn descriptions_are_those_of_upstream() {
             let out = env::temp_dir().join(format!("slag-{}-{shader}.json", std::process::id()));
             Command::new(PathBuf::from(bin).join("slangc"))
                 .arg(&source)
-                .args(["-target", lang.name(), "-profile", profile])
+                .args(["-target", lang.name()])
+                .args(["-profile", profile].iter().filter(|_| !profile.is_empty()))
                 .args(["-no-codegen", "-reflection-json"])
                 .arg(&out)
                 .output()
@@ -52,8 +56,15 @@ fn descriptions_are_those_of_upstream() {
                 None => assert_eq!(fs::read_to_string(&stored).unwrap(), said),
             }
         }
+        let mut target = described(lang);
+        if let Target::Code(t) = &mut target
+            && profile.is_empty()
+        {
+            // This is how a host says that it chose none.
+            t.layout.platform.version = (0, 0);
+        }
         let mut request = request("main.slang");
-        request.targets = List::from([described(lang)]);
+        request.targets = List::from([target]);
         let ours = json(&request, &fs::read_to_string(source).unwrap());
         let theirs = fs::read_to_string(stored).unwrap();
         let mut lines = ours.lines().zip(theirs.lines()).enumerate();

@@ -394,10 +394,12 @@ impl<'a, P: Expanded> Binder<'a, P> {
     fn bindless(&mut self) {
         let options = self.types.options;
         let p = options.platform;
-        if !(options.has_descriptors()
-            || matches!(p.lang, Lang::Metal | Lang::Interp)
-            || p.lang.is_d3d() && p.version >= (6, 6))
-        {
+        let has_heaps = match p.lang.is_d3d() {
+            // Without a chosen shader model a handle in the parameters asks for one that has heaps.
+            true => p.version >= (6, 6) || p.version == (0, 0) && self.types.out.has_handles,
+            false => options.has_descriptors() || matches!(p.lang, Lang::Metal | Lang::Interp),
+        };
+        if !has_heaps {
             return;
         }
         let wanted = options.bindless_set.unwrap_or(0);

@@ -414,6 +414,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         uses: List<crate::Use>,
         shape: Shape,
     ) -> LayoutId {
+        self.b.types.out.has_handles |= origin == Origin::Handle;
         self.b.types.out.types.push(TypeLayout {
             ty: Some(ty),
             origin,

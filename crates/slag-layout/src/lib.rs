@@ -285,6 +285,8 @@ pub struct Layouts {
     pub named: Map<GlobalId, VarLayout>,
     /// The descriptor set that is left for bindless descriptors.
     pub bindless_set: Option<u32>,
+    /// Whether a handle is in something that the host or another stage fills.
+    has_handles: bool,
     /// The parameters whose places the output does not name.
     open: Set<GlobalId>,
     cache: Map<Key, Made>,
@@ -362,6 +364,7 @@ impl Layouts {
             entries: Table::new(),
             named: Map::new(),
             bindless_set: None,
+            has_handles: false,
             open: Set::new(),
             cache: Map::new(),
             later: List::new(),
@@ -418,7 +421,7 @@ impl Layouts {
     /// The layout of what a pointer points to, which is the same wherever the pointer is.
     pub fn pointee(&self, to: TypeId, space: Space, origin: Origin) -> Option<LayoutId> {
         let set = Family::of(self.options.platform.lang).pointee(space, &self.options);
-        self.cache.get(&(to, origin, set)).map(|m| m.id)
+        self.cache.get(&(to, origin.in_memory(), set)).map(|m| m.id)
     }
     /// The bytes of something inside a Metal argument buffer, for hosts that write such buffers without an encoder.
     pub fn argument_bytes(&self, ty: TypeId, origin: Origin) -> Option<LayoutId> {

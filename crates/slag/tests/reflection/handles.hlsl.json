@@ -1,0 +1,949 @@
+{
+    "version": "1.1",
+    "parameters": [
+        {
+            "name": "settings",
+            "binding": {"kind": "constantBuffer", "index": 0},
+            "type": {
+                "kind": "constantBuffer",
+                "elementType": {
+                    "kind": "struct",
+                    "name": "Settings",
+                    "fields": [
+                        {
+                            "name": "paint",
+                            "type": {
+                                "kind": "struct",
+                                "name": "Paint",
+                                "fields": [
+                                    {
+                                        "name": "picture",
+                                        "type": {
+                                            "kind": "vector",
+                                            "elementCount": 2,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "uint32"
+                                            },
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 8, "alignment": 4}
+                                            ]
+                                        },
+                                        "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 4}
+                                    },
+                                    {
+                                        "name": "uv",
+                                        "type": {
+                                            "kind": "vector",
+                                            "elementCount": 2,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "float32"
+                                            },
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 8, "alignment": 4}
+                                            ]
+                                        },
+                                        "binding": {"kind": "uniform", "offset": 8, "size": 8, "elementStride": 4}
+                                    }
+                                ],
+                                "sizes": [
+                                    {"kind": "uniform", "value": 16, "alignment": 16}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                        },
+                        {
+                            "name": "others",
+                            "type": {
+                                "kind": "array",
+                                "elementCount": 3,
+                                "elementType": {
+                                    "kind": "vector",
+                                    "elementCount": 2,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "uint32"
+                                    },
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 4}
+                                    ]
+                                },
+                                "uniformStride": 16,
+                                "sizes": [
+                                    {"kind": "uniform", "value": 40, "alignment": 16}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 16, "size": 40, "elementStride": 16}
+                        }
+                    ],
+                    "sizes": [
+                        {"kind": "uniform", "value": 56, "alignment": 16}
+                    ]
+                },
+                "containerVarLayout": {
+                    "binding": {"kind": "constantBuffer", "index": 0}
+                },
+                "elementVarLayout": {
+                    "type": {
+                        "kind": "struct",
+                        "name": "Settings",
+                        "fields": [
+                            {
+                                "name": "paint",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Paint",
+                                    "fields": [
+                                        {
+                                            "name": "picture",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 2,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "uint32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 8, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 4}
+                                        },
+                                        {
+                                            "name": "uv",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 2,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "float32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 8, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 8, "size": 8, "elementStride": 4}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 16}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                            },
+                            {
+                                "name": "others",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 3,
+                                    "elementType": {
+                                        "kind": "vector",
+                                        "elementCount": 2,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "uint32"
+                                        },
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 4}
+                                        ]
+                                    },
+                                    "uniformStride": 16,
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 40, "alignment": 16}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 16, "size": 40, "elementStride": 16}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "uniform", "value": 56, "alignment": 16}
+                        ]
+                    },
+                    "binding": {"kind": "uniform", "offset": 0, "size": 56, "elementStride": 0}
+                },
+                "sizes": [
+                    {"kind": "constantBuffer", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "pictures",
+            "binding": {"kind": "shaderResource", "index": 0},
+            "type": {
+                "kind": "resource",
+                "baseShape": "structuredBuffer",
+                "resultType": {
+                    "kind": "vector",
+                    "elementCount": 2,
+                    "elementType": {
+                        "kind": "scalar",
+                        "scalarType": "uint32"
+                    },
+                    "sizes": [
+                        {"kind": "uniform", "value": 8, "alignment": 4}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "shaderResource", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "first",
+            "type": {
+                "kind": "pointer",
+                "valueType": "vector",
+                "sizes": [
+
+                ]
+            }
+        }
+    ],
+    "globalScope": {
+        "kind": "none",
+        "parameters": [
+            {
+                "name": "settings",
+                "binding": {"kind": "constantBuffer", "index": 0},
+                "type": {
+                    "kind": "constantBuffer",
+                    "elementType": {
+                        "kind": "struct",
+                        "name": "Settings",
+                        "fields": [
+                            {
+                                "name": "paint",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Paint",
+                                    "fields": [
+                                        {
+                                            "name": "picture",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 2,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "uint32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 8, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 4}
+                                        },
+                                        {
+                                            "name": "uv",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 2,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "float32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 8, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 8, "size": 8, "elementStride": 4}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 16, "alignment": 16}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                            },
+                            {
+                                "name": "others",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 3,
+                                    "elementType": {
+                                        "kind": "vector",
+                                        "elementCount": 2,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "uint32"
+                                        },
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 4}
+                                        ]
+                                    },
+                                    "uniformStride": 16,
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 40, "alignment": 16}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 16, "size": 40, "elementStride": 16}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "uniform", "value": 56, "alignment": 16}
+                        ]
+                    },
+                    "containerVarLayout": {
+                        "binding": {"kind": "constantBuffer", "index": 0}
+                    },
+                    "elementVarLayout": {
+                        "type": {
+                            "kind": "struct",
+                            "name": "Settings",
+                            "fields": [
+                                {
+                                    "name": "paint",
+                                    "type": {
+                                        "kind": "struct",
+                                        "name": "Paint",
+                                        "fields": [
+                                            {
+                                                "name": "picture",
+                                                "type": {
+                                                    "kind": "vector",
+                                                    "elementCount": 2,
+                                                    "elementType": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "uint32"
+                                                    },
+                                                    "sizes": [
+                                                        {"kind": "uniform", "value": 8, "alignment": 4}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 4}
+                                            },
+                                            {
+                                                "name": "uv",
+                                                "type": {
+                                                    "kind": "vector",
+                                                    "elementCount": 2,
+                                                    "elementType": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "float32"
+                                                    },
+                                                    "sizes": [
+                                                        {"kind": "uniform", "value": 8, "alignment": 4}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "uniform", "offset": 8, "size": 8, "elementStride": 4}
+                                            }
+                                        ],
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 16, "alignment": 16}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 0, "size": 16, "elementStride": 0}
+                                },
+                                {
+                                    "name": "others",
+                                    "type": {
+                                        "kind": "array",
+                                        "elementCount": 3,
+                                        "elementType": {
+                                            "kind": "vector",
+                                            "elementCount": 2,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "uint32"
+                                            },
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 8, "alignment": 4}
+                                            ]
+                                        },
+                                        "uniformStride": 16,
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 40, "alignment": 16}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 16, "size": 40, "elementStride": 16}
+                                }
+                            ],
+                            "sizes": [
+                                {"kind": "uniform", "value": 56, "alignment": 16}
+                            ]
+                        },
+                        "binding": {"kind": "uniform", "offset": 0, "size": 56, "elementStride": 0}
+                    },
+                    "sizes": [
+                        {"kind": "constantBuffer", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "pictures",
+                "binding": {"kind": "shaderResource", "index": 0},
+                "type": {
+                    "kind": "resource",
+                    "baseShape": "structuredBuffer",
+                    "resultType": {
+                        "kind": "vector",
+                        "elementCount": 2,
+                        "elementType": {
+                            "kind": "scalar",
+                            "scalarType": "uint32"
+                        },
+                        "sizes": [
+                            {"kind": "uniform", "value": 8, "alignment": 4}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "shaderResource", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "first",
+                "type": {
+                    "kind": "pointer",
+                    "valueType": "vector",
+                    "sizes": [
+
+                    ]
+                }
+            }
+        ]
+    },
+    "entryPoints": [
+        {
+            "name": "fill",
+            "stage": "vertex",
+            "scope": {
+                "kind": "none",
+                "parameters": [
+                    {
+                        "name": "position",
+                        "stage": "vertex",
+                        "binding": {"kind": "varyingInput", "index": 0},
+                        "semanticName": "POSITION",
+                        "type": {
+                            "kind": "vector",
+                            "elementCount": 4,
+                            "elementType": {
+                                "kind": "scalar",
+                                "scalarType": "float32"
+                            },
+                            "sizes": [
+                                {"kind": "varyingInput", "value": 1}
+                            ]
+                        }
+                    },
+                    {
+                        "name": "picture",
+                        "stage": "vertex",
+                        "binding": {"kind": "varyingInput", "index": 1},
+                        "semanticName": "TEXCOORD",
+                        "type": {
+                            "kind": "struct",
+                            "name": "DescriptorHandle",
+                            "fields": [
+
+                            ],
+                            "sizes": [
+                                {"kind": "varyingInput", "value": 1}
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sampler",
+                        "stage": "vertex",
+                        "binding": {"kind": "varyingInput", "index": 2},
+                        "semanticName": "TEXCOORD",
+                        "semanticIndex": 1,
+                        "type": {
+                            "kind": "struct",
+                            "name": "DescriptorHandle",
+                            "fields": [
+
+                            ],
+                            "sizes": [
+                                {"kind": "varyingInput", "value": 1}
+                            ]
+                        }
+                    },
+                    {
+                        "name": "list",
+                        "stage": "vertex",
+                        "binding": {"kind": "varyingInput", "index": 3},
+                        "semanticName": "TEXCOORD",
+                        "semanticIndex": 2,
+                        "type": {
+                            "kind": "struct",
+                            "name": "DescriptorHandle",
+                            "fields": [
+
+                            ],
+                            "sizes": [
+                                {"kind": "varyingInput", "value": 1}
+                            ]
+                        }
+                    }
+                ]
+            },
+            "parameters": [
+                {
+                    "name": "position",
+                    "stage": "vertex",
+                    "binding": {"kind": "varyingInput", "index": 0},
+                    "semanticName": "POSITION",
+                    "type": {
+                        "kind": "vector",
+                        "elementCount": 4,
+                        "elementType": {
+                            "kind": "scalar",
+                            "scalarType": "float32"
+                        },
+                        "sizes": [
+                            {"kind": "varyingInput", "value": 1}
+                        ]
+                    }
+                },
+                {
+                    "name": "picture",
+                    "stage": "vertex",
+                    "binding": {"kind": "varyingInput", "index": 1},
+                    "semanticName": "TEXCOORD",
+                    "type": {
+                        "kind": "struct",
+                        "name": "DescriptorHandle",
+                        "fields": [
+
+                        ],
+                        "sizes": [
+                            {"kind": "varyingInput", "value": 1}
+                        ]
+                    }
+                },
+                {
+                    "name": "sampler",
+                    "stage": "vertex",
+                    "binding": {"kind": "varyingInput", "index": 2},
+                    "semanticName": "TEXCOORD",
+                    "semanticIndex": 1,
+                    "type": {
+                        "kind": "struct",
+                        "name": "DescriptorHandle",
+                        "fields": [
+
+                        ],
+                        "sizes": [
+                            {"kind": "varyingInput", "value": 1}
+                        ]
+                    }
+                },
+                {
+                    "name": "list",
+                    "stage": "vertex",
+                    "binding": {"kind": "varyingInput", "index": 3},
+                    "semanticName": "TEXCOORD",
+                    "semanticIndex": 2,
+                    "type": {
+                        "kind": "struct",
+                        "name": "DescriptorHandle",
+                        "fields": [
+
+                        ],
+                        "sizes": [
+                            {"kind": "varyingInput", "value": 1}
+                        ]
+                    }
+                }
+            ],
+            "result": {
+                "stage": "vertex",
+                "binding": {"kind": "varyingOutput", "index": 0, "count": 6},
+                "type": {
+                    "kind": "struct",
+                    "name": "Passed",
+                    "fields": [
+                        {
+                            "name": "position",
+                            "type": {
+                                "kind": "vector",
+                                "elementCount": 4,
+                                "elementType": {
+                                    "kind": "scalar",
+                                    "scalarType": "float32"
+                                },
+                                "sizes": [
+
+                                ]
+                            },
+                            "semanticName": "SV_POSITION"
+                        },
+                        {
+                            "name": "paint",
+                            "type": {
+                                "kind": "struct",
+                                "name": "Paint",
+                                "fields": [
+                                    {
+                                        "name": "picture",
+                                        "type": {
+                                            "kind": "struct",
+                                            "name": "DescriptorHandle",
+                                            "fields": [
+
+                                            ],
+                                            "sizes": [
+                                                {"kind": "varyingOutput", "value": 1}
+                                            ]
+                                        },
+                                        "stage": "vertex",
+                                        "binding": {"kind": "varyingOutput", "index": 0}
+                                    },
+                                    {
+                                        "name": "uv",
+                                        "type": {
+                                            "kind": "vector",
+                                            "elementCount": 2,
+                                            "elementType": {
+                                                "kind": "scalar",
+                                                "scalarType": "float32"
+                                            },
+                                            "sizes": [
+                                                {"kind": "varyingOutput", "value": 1}
+                                            ]
+                                        },
+                                        "stage": "vertex",
+                                        "binding": {"kind": "varyingOutput", "index": 1}
+                                    }
+                                ],
+                                "sizes": [
+                                    {"kind": "varyingOutput", "value": 2}
+                                ]
+                            },
+                            "stage": "vertex",
+                            "binding": {"kind": "varyingOutput", "index": 0, "count": 2}
+                        },
+                        {
+                            "name": "sampler",
+                            "type": {
+                                "kind": "struct",
+                                "name": "DescriptorHandle",
+                                "fields": [
+
+                                ],
+                                "sizes": [
+                                    {"kind": "varyingOutput", "value": 1}
+                                ]
+                            },
+                            "stage": "vertex",
+                            "binding": {"kind": "varyingOutput", "index": 2}
+                        },
+                        {
+                            "name": "lists",
+                            "type": {
+                                "kind": "array",
+                                "elementCount": 2,
+                                "elementType": {
+                                    "kind": "struct",
+                                    "name": "DescriptorHandle",
+                                    "fields": [
+
+                                    ],
+                                    "sizes": [
+                                        {"kind": "varyingOutput", "value": 1}
+                                    ]
+                                },
+                                "sizes": [
+                                    {"kind": "varyingOutput", "value": 2}
+                                ]
+                            },
+                            "stage": "vertex",
+                            "binding": {"kind": "varyingOutput", "index": 3, "count": 2}
+                        },
+                        {
+                            "name": "last",
+                            "type": {
+                                "kind": "scalar",
+                                "scalarType": "float32",
+                                "sizes": [
+                                    {"kind": "varyingOutput", "value": 1}
+                                ]
+                            },
+                            "stage": "vertex",
+                            "binding": {"kind": "varyingOutput", "index": 5}
+                        }
+                    ],
+                    "sizes": [
+                        {"kind": "varyingOutput", "value": 6}
+                    ]
+                }
+            }
+        },
+        {
+            "name": "shade",
+            "stage": "fragment",
+            "scope": {
+                "kind": "none",
+                "parameters": [
+                    {
+                        "name": "p",
+                        "stage": "fragment",
+                        "binding": {"kind": "varyingInput", "index": 0, "count": 6},
+                        "type": {
+                            "kind": "struct",
+                            "name": "Passed",
+                            "fields": [
+                                {
+                                    "name": "position",
+                                    "type": {
+                                        "kind": "vector",
+                                        "elementCount": 4,
+                                        "elementType": {
+                                            "kind": "scalar",
+                                            "scalarType": "float32"
+                                        },
+                                        "sizes": [
+
+                                        ]
+                                    },
+                                    "semanticName": "SV_POSITION"
+                                },
+                                {
+                                    "name": "paint",
+                                    "type": {
+                                        "kind": "struct",
+                                        "name": "Paint",
+                                        "fields": [
+                                            {
+                                                "name": "picture",
+                                                "type": {
+                                                    "kind": "struct",
+                                                    "name": "DescriptorHandle",
+                                                    "fields": [
+
+                                                    ],
+                                                    "sizes": [
+                                                        {"kind": "varyingInput", "value": 1}
+                                                    ]
+                                                },
+                                                "stage": "fragment",
+                                                "binding": {"kind": "varyingInput", "index": 0}
+                                            },
+                                            {
+                                                "name": "uv",
+                                                "type": {
+                                                    "kind": "vector",
+                                                    "elementCount": 2,
+                                                    "elementType": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "float32"
+                                                    },
+                                                    "sizes": [
+                                                        {"kind": "varyingInput", "value": 1}
+                                                    ]
+                                                },
+                                                "stage": "fragment",
+                                                "binding": {"kind": "varyingInput", "index": 1}
+                                            }
+                                        ],
+                                        "sizes": [
+                                            {"kind": "varyingInput", "value": 2}
+                                        ]
+                                    },
+                                    "stage": "fragment",
+                                    "binding": {"kind": "varyingInput", "index": 0, "count": 2}
+                                },
+                                {
+                                    "name": "sampler",
+                                    "type": {
+                                        "kind": "struct",
+                                        "name": "DescriptorHandle",
+                                        "fields": [
+
+                                        ],
+                                        "sizes": [
+                                            {"kind": "varyingInput", "value": 1}
+                                        ]
+                                    },
+                                    "stage": "fragment",
+                                    "binding": {"kind": "varyingInput", "index": 2}
+                                },
+                                {
+                                    "name": "lists",
+                                    "type": {
+                                        "kind": "array",
+                                        "elementCount": 2,
+                                        "elementType": {
+                                            "kind": "struct",
+                                            "name": "DescriptorHandle",
+                                            "fields": [
+
+                                            ],
+                                            "sizes": [
+                                                {"kind": "varyingInput", "value": 1}
+                                            ]
+                                        },
+                                        "sizes": [
+                                            {"kind": "varyingInput", "value": 2}
+                                        ]
+                                    },
+                                    "stage": "fragment",
+                                    "binding": {"kind": "varyingInput", "index": 3, "count": 2}
+                                },
+                                {
+                                    "name": "last",
+                                    "type": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32",
+                                        "sizes": [
+                                            {"kind": "varyingInput", "value": 1}
+                                        ]
+                                    },
+                                    "stage": "fragment",
+                                    "binding": {"kind": "varyingInput", "index": 5}
+                                }
+                            ],
+                            "sizes": [
+                                {"kind": "varyingInput", "value": 6}
+                            ]
+                        }
+                    }
+                ]
+            },
+            "parameters": [
+                {
+                    "name": "p",
+                    "stage": "fragment",
+                    "binding": {"kind": "varyingInput", "index": 0, "count": 6},
+                    "type": {
+                        "kind": "struct",
+                        "name": "Passed",
+                        "fields": [
+                            {
+                                "name": "position",
+                                "type": {
+                                    "kind": "vector",
+                                    "elementCount": 4,
+                                    "elementType": {
+                                        "kind": "scalar",
+                                        "scalarType": "float32"
+                                    },
+                                    "sizes": [
+
+                                    ]
+                                },
+                                "semanticName": "SV_POSITION"
+                            },
+                            {
+                                "name": "paint",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Paint",
+                                    "fields": [
+                                        {
+                                            "name": "picture",
+                                            "type": {
+                                                "kind": "struct",
+                                                "name": "DescriptorHandle",
+                                                "fields": [
+
+                                                ],
+                                                "sizes": [
+                                                    {"kind": "varyingInput", "value": 1}
+                                                ]
+                                            },
+                                            "stage": "fragment",
+                                            "binding": {"kind": "varyingInput", "index": 0}
+                                        },
+                                        {
+                                            "name": "uv",
+                                            "type": {
+                                                "kind": "vector",
+                                                "elementCount": 2,
+                                                "elementType": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "float32"
+                                                },
+                                                "sizes": [
+                                                    {"kind": "varyingInput", "value": 1}
+                                                ]
+                                            },
+                                            "stage": "fragment",
+                                            "binding": {"kind": "varyingInput", "index": 1}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "varyingInput", "value": 2}
+                                    ]
+                                },
+                                "stage": "fragment",
+                                "binding": {"kind": "varyingInput", "index": 0, "count": 2}
+                            },
+                            {
+                                "name": "sampler",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "DescriptorHandle",
+                                    "fields": [
+
+                                    ],
+                                    "sizes": [
+                                        {"kind": "varyingInput", "value": 1}
+                                    ]
+                                },
+                                "stage": "fragment",
+                                "binding": {"kind": "varyingInput", "index": 2}
+                            },
+                            {
+                                "name": "lists",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 2,
+                                    "elementType": {
+                                        "kind": "struct",
+                                        "name": "DescriptorHandle",
+                                        "fields": [
+
+                                        ],
+                                        "sizes": [
+                                            {"kind": "varyingInput", "value": 1}
+                                        ]
+                                    },
+                                    "sizes": [
+                                        {"kind": "varyingInput", "value": 2}
+                                    ]
+                                },
+                                "stage": "fragment",
+                                "binding": {"kind": "varyingInput", "index": 3, "count": 2}
+                            },
+                            {
+                                "name": "last",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "float32",
+                                    "sizes": [
+                                        {"kind": "varyingInput", "value": 1}
+                                    ]
+                                },
+                                "stage": "fragment",
+                                "binding": {"kind": "varyingInput", "index": 5}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "varyingInput", "value": 6}
+                        ]
+                    }
+                }
+            ],
+            "result": {
+                "stage": "fragment",
+                "binding": {"kind": "varyingOutput", "index": 0},
+                "semanticName": "SV_TARGET",
+                "type": {
+                    "kind": "vector",
+                    "elementCount": 4,
+                    "elementType": {
+                        "kind": "scalar",
+                        "scalarType": "float32"
+                    },
+                    "sizes": [
+                        {"kind": "varyingOutput", "value": 1}
+                    ]
+                }
+            }
+        }
+    ],
+    "bindlessSpaceIndex": 1
+}

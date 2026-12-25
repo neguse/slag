@@ -56,6 +56,10 @@ pub enum Origin {
     Vertices,
     /// `OutputIndices<T, N>`, which is an array here.
     Indices,
+    /// `DescriptorHandle<T>`, which is a number or two here.
+    Handle,
+    /// `Optional<T>`, which is a struct here. This is in the note of the struct, and not of what has the type.
+    Optional,
 }
 
 /// A type that can be inside of a value of an interface.
@@ -118,7 +122,7 @@ pub enum AttrArg {
 
 impl Origin {
     /// The origins without a name of their own, as the text form writes them.
-    pub const WORDS: [(&'static str, Origin); 9] = [
+    pub const WORDS: [(&'static str, Origin); 11] = [
         ("vector1", Origin::Vector1),
         ("texture_buffer", Origin::TextureBuffer),
         ("storage_block", Origin::StorageBlock),
@@ -128,12 +132,21 @@ impl Origin {
         ("stream", Origin::Stream),
         ("vertices", Origin::Vertices),
         ("indices", Origin::Indices),
+        ("handle", Origin::Handle),
+        ("optional", Origin::Optional),
     ];
     pub fn word(self) -> &'static str {
         Origin::WORDS
             .iter()
             .find(|w| w.1 == self)
             .map_or("", |w| w.0)
+    }
+    /// What counts in memory, where a handle is like any other number.
+    pub fn in_memory(self) -> Origin {
+        match self {
+            Origin::Handle => Origin::Same,
+            o => o,
+        }
     }
 }
 

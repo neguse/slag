@@ -232,6 +232,8 @@ impl<P: Expanded> Builder<'_, P> {
         made
     }
     fn make(&mut self, ty: TypeId, origin: Origin, set: RuleSet) -> Made {
+        self.out.has_handles |= origin == Origin::Handle;
+        let origin = origin.in_memory();
         let key = (ty, origin, set);
         if let Some(made) = self.out.cache.get(&key) {
             return *made;

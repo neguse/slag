@@ -645,20 +645,8 @@ impl Writer<'_> {
                 self.attributes(&s.attrs)
             }
             Shape::Array { elem, stride } => match origin {
-                Origin::InputPatch | Origin::OutputPatch => {
-                    // For upstream these are structs without members that anybody may see.
-                    self.kind("struct")?;
-                    self.comma()?;
-                    let name = if origin == Origin::InputPatch {
-                        "InputPatch"
-                    } else {
-                        "OutputPatch"
-                    };
-                    write!(self, "\"name\": \"{name}\"")?;
-                    self.comma()?;
-                    self.write_str("\"fields\": ")?;
-                    self.list([(); 0], |_, _| Ok(()))
-                }
+                Origin::InputPatch => self.hidden_struct("InputPatch"),
+                Origin::OutputPatch => self.hidden_struct("OutputPatch"),
                 Origin::Vertices | Origin::Indices => self.kind("MeshOutput"),
                 _ => {
                     self.kind("array")?;
@@ -776,8 +764,21 @@ impl Writer<'_> {
                     _ => self.type_name(*to, origin),
                 }
             }
+            // Between stages upstream says that it is a handle, but not of how many numbers it consists.
+            Shape::Leaf | Shape::Vector { .. } if origin == Origin::Handle => {
+                self.hidden_struct("DescriptorHandle")
+            }
             Shape::Leaf | Shape::Vector { .. } | Shape::Matrix { .. } => self.plain(ty, origin),
         }
+    }
+    /// A type that upstream describes as a struct without members that anybody may see.
+    fn hidden_struct(&mut self, name: &str) -> fmt::Result {
+        self.kind("struct")?;
+        self.comma()?;
+        write!(self, "\"name\": \"{name}\"")?;
+        self.comma()?;
+        self.write_str("\"fields\": ")?;
+        self.list([(); 0], |_, _| Ok(()))
     }
     fn is_new_struct(&self, ty: TypeId) -> bool {
         matches!(self.r.types.get(ty), Type::Struct(_)) && !self.seen.contains(&(ty, Origin::Same))
