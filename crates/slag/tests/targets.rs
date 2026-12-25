@@ -510,6 +510,12 @@ fn arrays_in_push_constants() {
 }
 
 #[test]
+fn numbers_that_are_smaller_than_those_of_the_language() {
+    let entry = [("run", Stage::Compute)];
+    check("small_textures", &entry);
+}
+
+#[test]
 fn arrays_of_resources_can_forget_their_length() {
     check("open_arrays", &[("run", Stage::Compute)]);
 }

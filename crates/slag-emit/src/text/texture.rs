@@ -187,6 +187,13 @@ impl Emitter<'_> {
                 } else {
                     "texture"
                 };
+                if s.bits() == 64 && !t.is_storage() {
+                    self.lacks(
+                        41400,
+                        text!("glsl has no textures of '{}' that are sampled or only read", s.name()),
+                        "use a 'RWTexture', which becomes a storage image that the host binds as one".into(),
+                    );
+                }
                 let shadow = if t.combined && depth { "Shadow" } else { "" };
                 text!("{}{kind}{}{shadow}", self.prefix_glsl(s), shape_glsl(t))
             }
@@ -377,12 +384,7 @@ impl Emitter<'_> {
                 let p = self.parts(i, args);
                 self.check_comparison(&t, s);
                 let e = self.gather(&t, s, &p, traits);
-                let elem = self.m.ty(t.elem).scalar();
-                if self.lang == Lang::Wgsl && elem == Some(Scalar::F16) {
-                    let name = self.shape_name(result);
-                    return Expr::call(&name, &[e.text]);
-                }
-                e
+                self.narrowed(e, &t, result)
             }
             Op::TexLoad => {
                 let s = Sample::from_bits(inst.data);
@@ -501,7 +503,6 @@ impl Emitter<'_> {
     /// The components that the source asked for, of the four that every texture gives.
     fn texel(&mut self, e: Expr, t: &Texture, single: bool, result: Type) -> Expr {
         let n = result.width().unwrap_or(1);
-        let elem = self.m.ty(t.elem);
         let e = if self.lang == Lang::Hlsl || n == 4 && !single {
             e
         } else if single {
@@ -518,8 +519,12 @@ impl Emitter<'_> {
             let part = swizzle_text(Swizzle::new(&all[..n as usize]));
             Expr::new(text!("{}.{part}", e.text), Prec::Postfix)
         };
-        // These languages have no textures of small floats.
-        if matches!(self.lang, Lang::Wgsl | Lang::Glsl) && elem.scalar() == Some(Scalar::F16) {
+        self.narrowed(e, t, result)
+    }
+    /// The number that the program asked for. WGSL and GLSL have no textures of small numbers, so there every texel has 32 bits.
+    fn narrowed(&mut self, e: Expr, t: &Texture, result: Type) -> Expr {
+        let is_small = self.m.ty(t.elem).scalar().is_some_and(|s| s.bits() < 32);
+        if is_small && matches!(self.lang, Lang::Wgsl | Lang::Glsl) {
             let name = self.shape_name(result);
             return Expr::call(&name, &[e.text]);
         }
@@ -1187,8 +1192,12 @@ impl Emitter<'_> {
         }
         let elem = types[given];
         let mut s = elem.scalar().unwrap_or(Scalar::F32);
-        if s == Scalar::F16 && lang != Lang::Metal {
-            s = Scalar::F32;
+        if s.bits() < 32 && lang != Lang::Metal {
+            s = match s {
+                s if s.is_float() => Scalar::F32,
+                s if s.is_unsigned() => Scalar::U32,
+                _ => Scalar::I32,
+            };
         }
         let four = vector_name(lang, s, 4);
         let value = match elem.width().unwrap_or(1) {
