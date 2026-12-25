@@ -363,6 +363,7 @@ ops! {
     /// Such a resource can already be a struct of its parts.
     Descriptor "descriptor" Reads;
     /// `[constant uint] -> array of resources without a length`, all descriptors of a type that have this binding.
+    /// Here, too, a resource can already be a struct of its parts.
     DescriptorHeap "descriptor_heap" Pure;
 
     // Buffers.

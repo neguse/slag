@@ -465,6 +465,7 @@ fn descriptors() {
     check("handles", &[("shade", Stage::Compute)]);
     check("handles_with_bindings", &[("shade", Stage::Compute)]);
     check("heaps", &[("gather", Stage::Compute)]);
+    check("handles_to_pairs", &[("gather", Stage::Compute)]);
     check("native_heaps", &[("gather", Stage::Compute)]);
 }
 

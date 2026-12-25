@@ -941,19 +941,14 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::DescriptorHeap => match self.m.ty(*results.first()?) {
                 Type::RuntimeArray { elem, .. } => {
-                    one(1) && self.is_index(args[0]) && self.m.ty(elem).is_resource()
+                    one(1) && self.is_index(args[0]) && self.is_named(elem)
                 }
                 _ => false,
             },
             Op::Descriptor => {
-                let is_resource = match self.m.ty(*results.first()?) {
-                    Type::Struct(s) => {
-                        let mut parts = self.m.structs[s].fields.iter();
-                        parts.all(|f| self.m.ty(f.ty).is_resource())
-                    }
-                    t => t.is_resource(),
-                };
-                one(1) && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2)) && is_resource
+                one(1)
+                    && matches!(ty(self, 0)?, Type::Vector(Scalar::U32, 2))
+                    && self.is_named(*results.first()?)
             }
             Op::ConstPtr => match (ty(self, 0)?, self.m.ty(*results.first()?)) {
                 (
@@ -1416,6 +1411,17 @@ impl<P: Expanded> Verifier<'_, P> {
     }
     fn is_index(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Scalar(s) if s.is_int())
+    }
+    /// Whether a number of the host can name a value of this type: a resource, or a struct of its parts.
+    fn is_named(&self, t: TypeId) -> bool {
+        let is_resource = |t: TypeId| self.m.ty(t).is_resource();
+        match self.m.ty(t) {
+            Type::Struct(s) => {
+                let mut parts = self.m.structs[s].fields.iter();
+                parts.all(|f| is_resource(f.ty))
+            }
+            _ => is_resource(t),
+        }
     }
     /// Whether a value is an address, which a number can hold. A text is that of its bytes, but only for a CPU.
     fn has_address(&self, t: TypeId) -> bool {

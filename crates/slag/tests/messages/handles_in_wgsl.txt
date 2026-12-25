@@ -1,0 +1,7 @@
+error[S0001]: slag does not support a texture with its own sampler that a number names in wgsl yet
+ --> handles_in_wgsl.slang:9:20
+  |
+9 |     colors[id.x] = pictures[id.x].SampleLevel(float2(0.5), 0);
+  |                    ^^^^^^^^
+  |
+
