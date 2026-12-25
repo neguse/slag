@@ -739,7 +739,7 @@ impl Fx<'_> {
         }
     }
     /// Whether two types are the same matrix, or arrays of it with the same length, stored in another order.
-    fn differs_in_layout(&self, a: TermId, b: TermId) -> bool {
+    pub(crate) fn differs_in_layout(&self, a: TermId, b: TermId) -> bool {
         if let (Some((a, n)), Some((b, m))) = (self.w.as_array(a), self.w.as_array(b)) {
             return n == m && self.w.terms.as_int(n).is_some() && self.differs_in_layout(a, b);
         }

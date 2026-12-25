@@ -1424,6 +1424,10 @@ void give(out float r, float a) { r = a * a; }
 }
 
 #[test]
+fn matrices_in_both_orders() {
+    check("matrices_in_both_orders", &[("calculate", Stage::Compute)]);
+}
+#[test]
 fn matrices_between_stages() {
     check(
         "turned",

@@ -165,9 +165,12 @@ impl Fx<'_> {
         let to = self.w.with_element(self.ty(n), elem);
         self.cast_node(n, to)
     }
-    /// Repeats a scalar so that it has the shape of the other operand.
+    /// Repeats a scalar so that it has the shape of the other operand, and gives a matrix the order in memory of the other one.
     fn shaped_like(&mut self, n: NodeId, ty: TermId) -> NodeId {
         let from = self.ty(n);
+        if self.differs_in_layout(from, ty) {
+            return self.cast_node(n, ty);
+        }
         let shape = self.w.shape(from).map(|(s, _)| s);
         if (shape == Some(Shape::Scalar) || self.is_abstract(from))
             && self.w.shape(ty).is_some_and(|(s, _)| s != Shape::Scalar)
