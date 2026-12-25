@@ -9527,7 +9527,7 @@ tests/diagnostics/invalid-tuple.slang	0	c0361b9d521c	diag	wording=合格 number=
 tests/diagnostics/invalid-vector-element-count.slang	0	15ac4bcd1410	diag	wording=合格 number=合格	number=既知の差:better-place
 tests/diagnostics/is-as-parametric-exclusions.slang	0	e0b9fc75fdad	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/diagnostics/is-uniquely-referenced-non-reference.slang	0	c66b66af17a7	diag	wording=合格 number=合格	number=対象外:out-cpp
-tests/diagnostics/is-uniquely-referenced-non-reference.slang	1	c66b66af17a7	diag	wording=合格 number=合格	number=未判定:no-slagc
+tests/diagnostics/is-uniquely-referenced-non-reference.slang	1	c66b66af17a7	diag	wording=合格 number=合格	number=既知の差:single-note
 tests/diagnostics/keyword-used-as-name-non-fatal.slang	0	e5237a8bd438	console	run=合格	interp=未判定:no-slagc
 tests/diagnostics/keyword-used-as-name.slang	0	c93fcbc9908d	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/diagnostics/known-builtin-name.slang	0	bbede48aea6b	diag	wording=合格 number=合格	number=未判定:no-slagc
@@ -9791,9 +9791,9 @@ tests/diagnostics/rich-diag-test.slang	0	1bd7d8f3840b	diag	wording=合格 number
 tests/diagnostics/root-signature-attribute-placement.slang	0	63e21c277969	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/diagnostics/root-signature-attribute.slang	0	2f0f03a1cf86	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=未判定:no-slagc
 tests/diagnostics/rtas-cbuff-leak.slang	0	6cb4ab278eba	text	text=合格	text=未判定:no-slagc
-tests/diagnostics/runtime-array-object-unsupported-target.slang	0	0aa12fb5f406	diag	wording=合格 number=合格	number=未判定:no-slagc
+tests/diagnostics/runtime-array-object-unsupported-target.slang	0	0aa12fb5f406	diag	wording=合格 number=合格	number=既知の差:single-note
 tests/diagnostics/runtime-array-object-unsupported-target.slang	1	0aa12fb5f406	diag	wording=合格 number=合格	number=対象外:out-cpp
-tests/diagnostics/runtime-array-object-unsupported-target.slang	2	0aa12fb5f406	diag	wording=合格 number=合格	number=未判定:no-slagc
+tests/diagnostics/runtime-array-object-unsupported-target.slang	2	0aa12fb5f406	diag	wording=合格 number=合格	number=既知の差:better-place
 tests/diagnostics/runtime-array-object-unsupported-target.slang	3	0aa12fb5f406	diag	wording=合格 number=合格	number=未判定:no-slagc
 tests/diagnostics/runtime-array-object.slang	0	397d02c3809d	diag	wording=合格 number=合格	number=対象外:out-cpp
 tests/diagnostics/runtime-array-object.slang	1	397d02c3809d	diag	wording=合格 number=合格	number=対象外:out-cpp
@@ -14128,7 +14128,7 @@ tests/metal/ray-query-procedural-non-opaque.slang	1	6d33bba2e7b2	text	text=不�
 tests/metal/read-write-texture-fence-1.slang	0	c8e54d64daa2	text	text=合格	text=既知の差:texture-fences
 tests/metal/read-write-texture-fence-2.slang	0	0bf829cd6f95	text	text=合格	text=既知の差:texture-fences
 tests/metal/read-write-texture-fence-3.slang	0	4c233abc6ece	text	text=合格	text=既知の差:texture-fences
-tests/metal/read-write-texture-fence-array.slang	0	5ce8e542df7f	text	text=合格	text=未判定:no-slagc
+tests/metal/read-write-texture-fence-array.slang	0	5ce8e542df7f	text	text=合格	text=既知の差:missing-types
 tests/metal/readonly-buffer-const-entry-point.slang	0	4d2ed506f843	text	text=合格	text=未判定:no-slagc
 tests/metal/readonly-buffer-const-entry-point.slang	1	4d2ed506f843	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/metal/readonly-buffer-const-vertex.slang	0	3683c3841a6c	text	text=合格	text=未判定:no-slagc
@@ -14205,7 +14205,7 @@ tests/metal/threadgroup-size.slang	0	12ddfa66dede	text	text=合格	text=既知�
 tests/metal/threadgroup-size.slang	1	12ddfa66dede	text	text=合格	text=未判定:no-slagc
 tests/metal/uniform-combined-sampler-array-binding.slang	0	73e673259b83	text	text=合格	text=未判定:no-slagc
 tests/metal/uniform-resource-array-binding.slang	0	0f055de19369	text	text=合格	text=未判定:no-slagc
-tests/metal/uniform-unsized-resource-array-unbound.slang	0	cdb22dc25bb8	text	text=合格	text=未判定:no-slagc
+tests/metal/uniform-unsized-resource-array-unbound.slang	0	cdb22dc25bb8	text	text=合格	text=既知の差:missing-types
 tests/metal/vector-argument-buffer-layout.slang	0	85c01f53926f	reflection	json=合格	json=未判定:no-slagc
 tests/metal/vector-argument-buffer-layout.slang	1	85c01f53926f	compute-cpu	cpu=合格	interp=未判定:no-slagc
 tests/metal/vector-get-element-ptr.slang	0	ee7533ad7234	text	text=合格	text=既知の差:temporaries

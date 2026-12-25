@@ -1468,6 +1468,8 @@ tests/numerics/differentiable-matrix-extrema.slang 705b171628fb
 tests/obfuscate/obfuscate-phi-coalesce.slang 6c1f3921307b
   9 CHECK: %[[T0:[0-9A-Za-z_]+]] = OpPhi %v4float
   10 CHECK: %[[T1:[0-9A-Za-z_]+]] = OpPhi %v4float
+tests/ray-tracing-2/frontend/diagnostics/stage-intrinsic-capability.slang a94b57fb3256
+  9 ENTRY: error[E36107]
 tests/ray-tracing-2/frontend/entry-point/struct-entry-generic.slang 98845f74c28f
   38 WARNING: warning[E30081]: {{implicit conversion not recommended|.*this conversion from 'float' to 'int'}}
   39 ERROR: error[E30081]: {{implicit conversion not recommended|.*this conversion from 'float' to 'int'}}
