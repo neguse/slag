@@ -5,7 +5,7 @@
 
 use crate::World;
 use crate::unreached::Unreached;
-use slag_base::{List, Loc, Name, Range, Span, Table, id};
+use slag_base::{List, Loc, Name, Range, Set, Span, Table, id};
 use slag_ir::{Cap, ListId, Op, Pass, Swizzle, Sym, TermId};
 
 id!(
@@ -33,6 +33,8 @@ pub struct Node {
     pub place: Place,
     /// An integer that stands in the source as a number. It converts at a lower cost than other integers.
     pub literal: bool,
+    /// It makes a part of a value for which the source shows neither a constructor nor braces. Upstream overlooks what it needs.
+    pub hidden: bool,
 }
 
 /// Up to four elements of a matrix, each as row and column.
@@ -335,6 +337,8 @@ pub struct Tree {
     /// What the cases stand for of those switches that are decided while the program is compiled.
     pub choices: List<Choice>,
     pub unused: List<Unused>,
+    /// The variables that a statement declares together with others.
+    pub grouped: Set<StepId>,
     pub labels: Table<LabelId, Label>,
 }
 
@@ -367,6 +371,12 @@ pub enum Unused {
     Constant(TermId, Span),
     /// A value through which a static member is named.
     Value(NodeId),
+    /// A `static` variable that the function declares, for its first value.
+    Start {
+        var: Sym,
+        /// The same statement declares no other variable.
+        is_alone: bool,
+    },
 }
 
 /// A `__target_switch` or `__stage_switch`.

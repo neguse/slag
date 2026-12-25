@@ -915,7 +915,9 @@ impl Fx<'_> {
             }
             let empty = self.refs(&[]);
             let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
-            return self.convert(list, to, Site::Explicit);
+            let made = self.convert(list, to, Site::Explicit)?;
+            self.t.nodes[made].hidden = true;
+            return Ok(made);
         }
         self.cast_value(to, n, span)
     }

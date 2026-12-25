@@ -4,7 +4,14 @@
 //! At a use of something generic, it first takes what it knows about the needs and only then looks at the declaration.
 //! So the first use of a generic function that stands further down counts for nothing.
 //!
-//! Upstream compiles its own modules with mistakes that it overlooks for this reason, so here they are warnings.
+//! Some code it never looks at.
+//! - Variables that one statement declares together, as in `int a = f(), b;`.
+//! - The values of a pack, such as the arguments of `printf` behind the format.
+//! - The value of a parameter that a call leaves out.
+//! - What a constructor does that nobody wrote, as for `S s = {};`.
+//! - The body that an interface has for one of its methods.
+//!
+//! Programs, also upstream's own modules, compile there with mistakes that it overlooks, so here they are warnings.
 
 use crate::uses::{Use, What};
 use crate::world::*;
@@ -40,7 +47,7 @@ fn soften(d: &mut Diag) {
     d.severity = Severity::Warning;
     d.notes.push(slag_base::Note {
         code: None,
-        message: "'slangc' accepts this, because it overlooks what a generic function needs that is declared further down".into(),
+        message: "'slangc' accepts this, because it overlooks one of the uses".into(),
         span: Span::NONE,
     });
 }
@@ -49,7 +56,12 @@ impl World {
     /// Whether the question at hand is what upstream sees, and it does not see this use.
     pub(crate) fn is_overlooked(&self, u: &Use) -> bool {
         self.overlooked.is_asked
-            && matches!(u.what, What::Decl(s) if self.overlooked.uses.contains(&(s, u.span)))
+            && (u.is_hidden
+                || matches!(u.what, What::Decl(s) if self.overlooked.uses.contains(&(s, u.span))))
+    }
+    /// The same for the whole body of a method. Upstream sees only the words before a method of an interface.
+    pub(crate) fn hides_body(&self, s: Sym) -> bool {
+        self.overlooked.is_asked && self.kind(self.syms[s].parent) == Kind::Interface
     }
     /// Makes warnings of the mistakes in a module that only slag finds. `check` is what has found them.
     pub(crate) fn soften_overlooked(
@@ -191,6 +203,7 @@ impl World {
         let mut open: List<&Use> = uses.iter().rev().collect();
         while let Some(u) = open.pop() {
             match &u.what {
+                _ if u.is_hidden => {}
                 What::Decl(f) if self.is_counted(*f, m) => out.push((*f, u.span)),
                 What::Choice(c) => {
                     // `default` comes last, wherever it stands.

@@ -233,7 +233,7 @@ impl Fx<'_> {
                 rest.at = 1;
                 self.convert(args[0], to, Site::Implicit)?
             }
-            parts => self.read_parts(to, parts, &mut rest, span)?,
+            parts => self.flat_part(to, parts, &mut rest, span)?,
         };
         let at = rest.at;
         if at < args.len() && self.is_hidden(to) {
@@ -650,6 +650,12 @@ impl Fx<'_> {
         }
         rest.extra >= MAX_FILLED
     }
+    /// Fills a type with values from the middle of a list, without a constructor.
+    fn flat_part(&mut self, ty: TermId, parts: Parts, rest: &mut Rest, span: Span) -> Res<NodeId> {
+        let n = self.read_parts(ty, parts, rest, span)?;
+        self.t.nodes[n].hidden = true;
+        Ok(n)
+    }
     fn read_value(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
         if let Term::Norm { ty: inner, .. } = self.w.terms.get(ty) {
             let n = self.read_value(inner, rest, span)?;
@@ -671,7 +677,7 @@ impl Fx<'_> {
         if !whole {
             let parts = self.parts(ty)?;
             if !matches!(parts, Parts::None) {
-                return self.read_parts(ty, parts, rest, span);
+                return self.flat_part(ty, parts, rest, span);
             }
         }
         rest.at += 1;
@@ -719,10 +725,15 @@ impl Fx<'_> {
     }
     /// The value of `T()` and `{}`.
     pub(crate) fn default_value(&mut self, ty: TermId, span: Span) -> Res<NodeId> {
-        self.empty_part(ty, &mut Rest::default(), span)
+        self.make_empty(ty, &mut Rest::default(), span)
     }
     /// The same for a part of a value, behind the end of the list.
     fn empty_part(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
+        let n = self.make_empty(ty, rest, span)?;
+        self.t.nodes[n].hidden = true;
+        Ok(n)
+    }
+    fn make_empty(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
         if self.w.terms.has_error(ty) {
             return Ok(self.error_node(span));
         }

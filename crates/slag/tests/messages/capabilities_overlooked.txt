@@ -1,0 +1,259 @@
+warning[E36108]: 'declaredTogether' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:29:12
+   |
+29 | public int declaredTogether() { int a = onlyHlsl(), b = 2; return a + b; }
+   |            ^^^^^^^^^^^^^^^^
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:29:41
+   |
+29 | public int declaredTogether() { int a = onlyHlsl(), b = 2; return a + b; }
+   |                                         --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'declaredTogether', or use a '__target_switch' with a case for 'spirv'
+
+warning[E36108]: 'inATuple' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:31:12
+   |
+31 | public int inATuple() { return makeTuple(onlyHlsl(), 2)._0; }
+   |            ^^^^^^^^
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:31:42
+   |
+31 | public int inATuple() { return makeTuple(onlyHlsl(), 2)._0; }
+   |                                          --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'inATuple', or use a '__target_switch' with a case for 'spirv'
+
+warning[E36108]: 'leftOut' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:33:12
+   |
+33 | public int leftOut() { return sum(1); }
+   |            ^^^^^^^
+   |
+note: the value for what is left out here needs it
+  --> capabilities_overlooked.slang:33:31
+   |
+33 | public int leftOut() { return sum(1); }
+   |                               ---
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:26:33
+   |
+26 | internal int sum(int a, int b = onlyHlsl()) { return a + b; }
+   |                                 --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'leftOut', or use a '__target_switch' with a case for 'spirv'
+
+warning[E36108]: 'implied' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:35:12
+   |
+35 | public int implied() { Whole w = {}; return w.more; }
+   |            ^^^^^^^
+   |
+note: 'Part.__init' is used here
+  --> capabilities_overlooked.slang:35:34
+   |
+35 | public int implied() { Whole w = {}; return w.more; }
+   |                                  -
+   |
+note: 'Part.__init' is declared here
+  --> capabilities_overlooked.slang:11:14
+   |
+11 |     internal __init() { v = 1; }
+   |              ------
+   |
+note: this says what 'Part.__init' needs
+  --> capabilities_overlooked.slang:10:6
+   |
+10 |     [require(hlsl)]
+   |      -------
+   |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'implied', or use a '__target_switch' with a case for 'spirv'
+
+warning[E36108]: 'startOfAField' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:37:12
+   |
+37 | public int startOfAField() { Value v = {}; return v.v; }
+   |            ^^^^^^^^^^^^^
+   |
+note: the value for what is left out here needs it
+  --> capabilities_overlooked.slang:37:40
+   |
+37 | public int startOfAField() { Value v = {}; return v.v; }
+   |                                        -
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:14:42
+   |
+14 | internal struct Value { internal int v = onlyHlsl(); }
+   |                                          --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'startOfAField', or use a '__target_switch' with a case for 'spirv'
+
+warning[E36108]: 'withoutBraces' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:39:12
+   |
+39 | public int withoutBraces() { Holder h = { 1, 2 }; return h.more; }
+   |            ^^^^^^^^^^^^^
+   |
+note: 'Special' is used here
+  --> capabilities_overlooked.slang:39:41
+   |
+39 | public int withoutBraces() { Holder h = { 1, 2 }; return h.more; }
+   |                                         -
+   |
+note: 'Special' is declared here
+  --> capabilities_overlooked.slang:17:17
+   |
+17 | internal struct Special { internal int v; }
+   |                 -------
+   |
+note: this says what 'Special' needs
+  --> capabilities_overlooked.slang:16:2
+   |
+16 | [require(hlsl)]
+   |  -------
+   |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'withoutBraces', or use a '__target_switch' with a case for 'spirv'
+
+warning[E36108]: 'fromTheInterface' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:41:12
+   |
+41 | public int fromTheInterface() { Thing t = {}; return t.size(); }
+   |            ^^^^^^^^^^^^^^^^
+   |
+note: 'size' is used here
+  --> capabilities_overlooked.slang:41:56
+   |
+41 | public int fromTheInterface() { Thing t = {}; return t.size(); }
+   |                                                        ----
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:22:25
+   |
+22 |     int size() { return onlyHlsl(); }
+   |                         --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+note: 'slangc' accepts this, because it overlooks one of the uses
+help: take 'spirv' out of the '[require]' of 'fromTheInterface', or use a '__target_switch' with a case for 'spirv'
+
+error[E36108]: 'hiddenFirst' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:45:12
+   |
+45 | public int hiddenFirst() { int a = onlyHlsl(), b = 2; return a + b + onlyHlsl(); }
+   |            ^^^^^^^^^^^
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:45:36
+   |
+45 | public int hiddenFirst() { int a = onlyHlsl(), b = 2; return a + b + onlyHlsl(); }
+   |                                    --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+help: take 'spirv' out of the '[require]' of 'hiddenFirst', or use a '__target_switch' with a case for 'spirv'
+
+error[E36108]: 'hiddenLast' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_overlooked.slang:47:12
+   |
+47 | public int hiddenLast() { int c = onlyHlsl(); int a = onlyHlsl(), b = 2; return a + b + c; }
+   |            ^^^^^^^^^^
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_overlooked.slang:47:35
+   |
+47 | public int hiddenLast() { int c = onlyHlsl(); int a = onlyHlsl(), b = 2; return a + b + c; }
+   |                                   --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_overlooked.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_overlooked.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+help: take 'spirv' out of the '[require]' of 'hiddenLast', or use a '__target_switch' with a case for 'spirv'
+

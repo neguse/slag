@@ -17,7 +17,7 @@ note: 'WaveActiveAllTrue' is used here
    |                                            -----------------
    |
 note: 'WaveActiveAllTrue' of the core library has '[require(cuda_glsl_hlsl_metal_spirv_wgsl, subgroup_vote)]'
-note: 'slangc' accepts this, because it overlooks what a generic function needs that is declared further down
+note: 'slangc' accepts this, because it overlooks one of the uses
 help: add 'spvGroupNonUniformVote' to the '[require]' of 'first'
 
 error[E36104]: 'second' needs 'spvGroupNonUniformVote', which its '[require]' does not name
@@ -76,7 +76,7 @@ note: 'choose' is declared here
 11 | public int choose()
    |            ------
    |
-note: 'slangc' accepts this, because it overlooks what a generic function needs that is declared further down
+note: 'slangc' accepts this, because it overlooks one of the uses
 help: move the code into a case for a target that has what it needs
 
 error[E36104]: 'plain' needs 'spvGroupNonUniformVote', which its '[require]' does not name

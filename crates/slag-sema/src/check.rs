@@ -225,6 +225,7 @@ impl<'w> Fx<'w> {
             span,
             place,
             literal: false,
+            hidden: false,
         })
     }
     pub(crate) fn error_node(&mut self, span: Span) -> NodeId {

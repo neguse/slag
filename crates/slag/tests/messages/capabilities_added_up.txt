@@ -1,0 +1,284 @@
+error[E36100]: 'inALambda' is only for 'spirv', which the rest of the lambda excludes
+  --> capabilities_added_up.slang:20:21
+   |
+20 |     let f = (int x) => x + onlyHlsl();
+   |                     ^^ the rest is only for 'hlsl'
+   |
+note: 'inALambda' is declared here
+  --> capabilities_added_up.slang:18:12
+   |
+18 | public int inALambda()
+   |            ---------
+   |
+note: this says what 'inALambda' needs
+  --> capabilities_added_up.slang:17:2
+   |
+17 | [require(spirv)]
+   |  -------
+   |
+help: move code for different targets into the cases of a '__target_switch'
+
+error[E36100]: 'inAnInnerLambda' is only for 'spirv', which the rest of the lambda excludes
+  --> capabilities_added_up.slang:26:42
+   |
+26 |     let f = (int x) => { let g = (int y) => y + onlyHlsl(); return g(x); };
+   |                                          ^^ the rest is only for 'hlsl'
+   |
+note: 'inAnInnerLambda' is declared here
+  --> capabilities_added_up.slang:24:12
+   |
+24 | public int inAnInnerLambda()
+   |            ---------------
+   |
+note: this says what 'inAnInnerLambda' needs
+  --> capabilities_added_up.slang:23:2
+   |
+23 | [require(spirv)]
+   |  -------
+   |
+help: move code for different targets into the cases of a '__target_switch'
+
+error[E36100]: 'notCalled' is only for 'spirv', which the rest of the lambda excludes
+  --> capabilities_added_up.slang:33:21
+   |
+33 |     let f = (int x) => x + onlyHlsl();
+   |                     ^^ the rest is only for 'hlsl'
+   |
+note: 'notCalled' is declared here
+  --> capabilities_added_up.slang:31:12
+   |
+31 | public int notCalled()
+   |            ---------
+   |
+note: this says what 'notCalled' needs
+  --> capabilities_added_up.slang:30:2
+   |
+30 | [require(spirv)]
+   |  -------
+   |
+help: move code for different targets into the cases of a '__target_switch'
+
+error[E36108]: 'fixedValue' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_added_up.slang:37:12
+   |
+37 | public int fixedValue()
+   |            ^^^^^^^^^^
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_added_up.slang:39:26
+   |
+39 |     static const int v = onlyHlsl();
+   |                          --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_added_up.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_added_up.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+help: take 'spirv' out of the '[require]' of 'fixedValue', or use a '__target_switch' with a case for 'spirv'
+
+error[E36108]: 'typeOfAField' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_added_up.slang:43:12
+   |
+43 | public int typeOfAField() { Holder h = {}; return h.more; }
+   |            ^^^^^^^^^^^^
+   |
+note: 'Special' is used here
+  --> capabilities_added_up.slang:43:40
+   |
+43 | public int typeOfAField() { Holder h = {}; return h.more; }
+   |                                        -
+   |
+note: 'Special' is declared here
+  --> capabilities_added_up.slang:14:17
+   |
+14 | internal struct Special { internal int v; }
+   |                 -------
+   |
+note: this says what 'Special' needs
+  --> capabilities_added_up.slang:13:2
+   |
+13 | [require(hlsl)]
+   |  -------
+   |
+help: take 'spirv' out of the '[require]' of 'typeOfAField', or use a '__target_switch' with a case for 'spirv'
+
+error[E36108]: 'WithValue.__init' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_added_up.slang:50:12
+   |
+50 |     public __init() { w = 1; }
+   |            ^^^^^^
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_added_up.slang:47:22
+   |
+47 |     internal int v = onlyHlsl();
+   |                      --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_added_up.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_added_up.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+help: take 'spirv' out of the '[require]' of 'WithValue.__init', or use a '__target_switch' with a case for 'spirv'
+
+error[E36108]: 'WithPart.__init' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_added_up.slang:57:12
+   |
+57 |     public __init(int x) { w = x; }
+   |            ^^^^^^
+   |
+note: 'Part.__init' is used here
+  --> capabilities_added_up.slang:54:19
+   |
+54 |     internal Part part;
+   |                   ----
+   |
+note: 'Part.__init' is declared here
+  --> capabilities_added_up.slang:11:14
+   |
+11 |     internal __init() { v = 1; }
+   |              ------
+   |
+note: this says what 'Part.__init' needs
+  --> capabilities_added_up.slang:10:6
+   |
+10 |     [require(hlsl)]
+   |      -------
+   |
+help: take 'spirv' out of the '[require]' of 'WithPart.__init', or use a '__target_switch' with a case for 'spirv'
+
+error[E36108]: 'ask' is declared for the target 'spirv', but uses something that is not available there
+  --> capabilities_added_up.slang:70:12
+   |
+70 | public int ask<T : IThing>(T t) { return t.special(); }
+   |            ^^^
+   |
+note: 'special' is used here
+  --> capabilities_added_up.slang:70:44
+   |
+70 | public int ask<T : IThing>(T t) { return t.special(); }
+   |                                            -------
+   |
+note: 'special' is declared here
+  --> capabilities_added_up.slang:65:9
+   |
+65 |     int special();
+   |         -------
+   |
+note: this says what 'special' needs
+  --> capabilities_added_up.slang:64:6
+   |
+64 |     [require(hlsl)]
+   |      -------
+   |
+help: take 'spirv' out of the '[require]' of 'ask', or use a '__target_switch' with a case for 'spirv'
+
+error[E36104]: 'usesTorn' uses 'torn', whose '[require]' excludes what its body needs
+  --> capabilities_added_up.slang:77:12
+   |
+77 | public int usesTorn() { return between(); }
+   |            ^^^^^^^^
+   |
+note: 'between' is used here
+  --> capabilities_added_up.slang:77:32
+   |
+77 | public int usesTorn() { return between(); }
+   |                                -------
+   |
+note: 'torn' is used here
+  --> capabilities_added_up.slang:75:33
+   |
+75 | internal int between() { return torn(); }
+   |                                 ----
+   |
+note: 'torn' is declared here
+  --> capabilities_added_up.slang:74:14
+   |
+74 | internal int torn() { return onlyHlsl(); }
+   |              ----
+   |
+note: this says what 'torn' needs
+  --> capabilities_added_up.slang:73:2
+   |
+73 | [require(spirv)]
+   |  -------
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_added_up.slang:74:30
+   |
+74 | internal int torn() { return onlyHlsl(); }
+   |                              --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_added_up.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_added_up.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+help: name in the '[require]' of 'torn' only targets on which its body can run
+
+error[E36104]: 'makesTorn' uses 'Marked.__init', whose '[require]' excludes what its body needs
+  --> capabilities_added_up.slang:85:12
+   |
+85 | public int makesTorn() { Marked m = {}; return m.v; }
+   |            ^^^^^^^^^
+   |
+note: 'Marked.__init' is used here
+  --> capabilities_added_up.slang:85:37
+   |
+85 | public int makesTorn() { Marked m = {}; return m.v; }
+   |                                     -
+   |
+note: 'Marked.__init' is declared here
+  --> capabilities_added_up.slang:82:14
+   |
+82 |     internal __init() {}
+   |              ------
+   |
+note: this says what 'Marked.__init' needs
+  --> capabilities_added_up.slang:78:2
+   |
+78 | [require(spirv)]
+   |  -------
+   |
+note: 'onlyHlsl' is used here
+  --> capabilities_added_up.slang:81:22
+   |
+81 |     internal int v = onlyHlsl();
+   |                      --------
+   |
+note: 'onlyHlsl' is declared here
+ --> capabilities_added_up.slang:5:14
+  |
+5 | internal int onlyHlsl() { return 1; }
+  |              --------
+  |
+note: this says what 'onlyHlsl' needs
+ --> capabilities_added_up.slang:4:2
+  |
+4 | [require(hlsl)]
+  |  -------
+  |
+help: name in the '[require]' of 'Marked.__init' only targets on which its body can run
+

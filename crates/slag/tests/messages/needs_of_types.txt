@@ -5,10 +5,10 @@ error[E36107]: 'make' cannot run in the 'compute' stage for the target 'spirv'
    |      ^^^^
    |
 note: 'Few.__init' is used here
-  --> needs_of_types.slang:32:5
+  --> needs_of_types.slang:32:14
    |
 32 |     Few<int> few;
-   |     ---
+   |              ---
    |
 note: 'Few.__init' is declared here
  --> needs_of_types.slang:6:5
@@ -123,10 +123,10 @@ error[E36107]: 'makeObject' cannot run in the 'compute' stage for the target 'sp
    |      ^^^^^^^^^^
    |
 note: 'Thing.__init' is used here
-  --> needs_of_types.slang:62:19
+  --> needs_of_types.slang:62:23
    |
 62 |     results[0] = (new Thing(3)).value;
-   |                   ---
+   |                       -----
    |
 note: 'Thing.__init' is declared here
   --> needs_of_types.slang:23:5

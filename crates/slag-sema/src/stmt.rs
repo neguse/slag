@@ -169,12 +169,12 @@ impl World {
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
         if let Some(checked) = self.lambda_bodies.get(&s).cloned() {
-            self.record_uses(s, &checked);
+            self.record_uses(s, &checked)?;
             return Ok(Some(checked));
         }
         if let Some(&made) = self.made.get(&s) {
             let checked = self.check_made(s, made)?;
-            self.record_uses(s, &checked);
+            self.record_uses(s, &checked)?;
             return Ok(Some(checked));
         }
         let Some(range) = self.decl(s).body else {
@@ -202,7 +202,7 @@ impl World {
             self.reading = reading;
             if found.is_empty() {
                 let checked = checked?;
-                self.record_uses(s, &checked);
+                self.record_uses(s, &checked)?;
                 return Ok(Some(checked));
             }
             checked?;
@@ -242,9 +242,10 @@ impl World {
         let ty = self.type_of(s)?;
         self.check_value(s, e, ty).map(Some)
     }
-    /// The function that gives what a field or the base of a struct starts with in a constructor. `None` leaves it undefined.
+    /// The function that gives what a `static` variable starts with, or a field or the base of a struct in a constructor. `None` leaves it undefined.
     pub fn start_function(&mut self, part: Sym) -> Res<Option<Sym>> {
-        let made = if self.decl(part).init.is_some() && self.kind(part) == Kind::Field {
+        let has_value = matches!(self.kind(part), Kind::Field | Kind::Global);
+        let made = if has_value && self.decl(part).init.is_some() {
             Made::Init(part)
         } else if self.check_start(part)?.is_some() {
             Made::Start(part)
@@ -816,12 +817,17 @@ impl Fx<'_> {
             Stmt::Decl(decls) => {
                 let starts_loop = core::mem::take(&mut self.starts_loop);
                 let mut out = List::new();
-                for d in List::from(self.ast.members(decls)) {
+                let all = List::from(self.ast.members(decls));
+                let is_alone = all.len() == 1;
+                for d in all {
                     // In HLSL every variable of a loop hides those before it, even one of the same statement.
                     if starts_loop && self.is_hlsl() {
                         self.block_start = self.names.len();
                     }
-                    if let Some(s) = self.local_decl(d)? {
+                    if let Some(s) = self.local_decl(d, is_alone)? {
+                        if !is_alone {
+                            self.t.grouped.insert(s);
+                        }
                         out.push(s);
                     }
                 }
@@ -1088,7 +1094,7 @@ impl Fx<'_> {
     fn tested_variable(&mut self, d: DeclId, span: Span) -> Res<NodeId> {
         self.block_start = self.names.len();
         let decl = self.ast.decls[d];
-        let step = self.local_decl(d)?;
+        let step = self.local_decl(d, true)?;
         let read = self.name(decl.name, decl.name_span)?;
         let Some(Step::Var { local, init }) = step.map(|s| self.t.steps[s]) else {
             // A `static` variable got its value before the program started.
@@ -1465,7 +1471,8 @@ impl Fx<'_> {
         )
     }
 
-    fn local_decl(&mut self, d: DeclId) -> Res<Option<StepId>> {
+    /// `is_alone` says that the statement declares nothing else.
+    fn local_decl(&mut self, d: DeclId, is_alone: bool) -> Res<Option<StepId>> {
         let decl = self.ast.decls[d];
         let is_var = matches!(decl.kind, DeclKind::Var | DeclKind::Let);
         if is_var && !self.ast.has(d, Word::Static) {
@@ -1495,6 +1502,9 @@ impl Fx<'_> {
                 && let Some(start) = self.start_inside(s)?
             {
                 return Ok(Some(start));
+            }
+            if decl.init.is_some() {
+                self.t.unused.push(Unused::Start { var: s, is_alone });
             }
             // The value of a constant takes the place of its name, so nothing else looks at how it is written.
             if !self.quiet {

@@ -19,10 +19,10 @@ error[E36107]: 'grow' cannot run in the 'compute' stage for the target 'spirv'
    |      ^^^^
    |
 note: 'ArrayList.__init' is used here
-  --> containers.slang:18:5
+  --> containers.slang:18:20
    |
 18 |     ArrayList<int> list;
-   |     ---------
+   |                    ----
    |
 note: 'ArrayList.__init' of the module 'slang/collections' has '[require(cpu_host_cpp)]'
 
@@ -47,10 +47,10 @@ error[E36107]: 'allocate' cannot run in the 'compute' stage for the target 'spir
    |      ^^^^^^^^
    |
 note: 'RuntimeArrayObject.__init' is used here
-  --> containers.slang:34:15
+  --> containers.slang:34:19
    |
 34 |     var few = new RuntimeArrayObject<int>(4);
-   |               ---
+   |                   ------------------
    |
 note: 'RuntimeArrayObject.__init' of the module 'slang/collections' needs the memory of a CPU, because 'RuntimeArrayObject' is a class
 

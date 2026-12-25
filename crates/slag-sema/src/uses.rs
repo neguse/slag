@@ -11,14 +11,30 @@ pub(crate) struct Use {
     pub what: What,
     /// The expression or statement.
     pub span: Span,
+    /// Upstream does not look at this code when it adds up needs. See `overlooked.rs`.
+    pub is_hidden: bool,
+}
+
+impl Use {
+    pub fn new(what: What, span: Span) -> Use {
+        Use {
+            what,
+            span,
+            is_hidden: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum What {
     /// A function, type, variable or interface.
     Decl(Sym),
+    /// A requirement for which the interface has a body. Which body runs is known only for a type.
+    Asked(Sym),
     /// The value that a function declares for one of its parameters, or a struct for a field.
     Default(Sym, u32),
+    /// What a constructor gives a field or the base of its struct before its body runs, or the first value of a `static` variable in a function.
+    Start(Sym),
     /// Something of the language itself, with its name for messages.
     Word(&'static str, Cap),
     Choice(Shared<Cases>),
@@ -38,15 +54,19 @@ pub(crate) fn uses_of(w: &World, checked: &Checked) -> List<Use> {
     let mut c = Collector {
         w,
         t: &checked.tree,
-        seen: Set::new(),
-        again: Set::new(),
-        made: Set::new(),
+        seen: Seen::default(),
+        is_hidden: false,
         out: List::new(),
     };
     for &u in checked.tree.unused.iter() {
         match u {
             Unused::Constant(t, span) => c.member(t, span),
             Unused::Value(n) => c.node(n),
+            Unused::Start { var, is_alone } => {
+                c.is_hidden = !is_alone;
+                c.add(What::Start(var), w.syms[var].span);
+                c.is_hidden = false;
+            }
         }
     }
     if let Some(s) = checked.root {
@@ -63,9 +83,8 @@ pub(crate) fn uses_of_type(w: &World, t: TermId, span: Span) -> List<Use> {
     let mut c = Collector {
         w,
         t: &Tree::default(),
-        seen: Set::new(),
-        again: Set::new(),
-        made: Set::new(),
+        seen: Seen::default(),
+        is_hidden: false,
         out: List::new(),
     };
     c.term(t, span);
@@ -75,17 +94,31 @@ pub(crate) fn uses_of_type(w: &World, t: TermId, span: Span) -> List<Use> {
 /// Something that a walk over an expression has not looked at yet.
 enum Todo {
     Node(NodeId),
+    /// An expression that upstream does not look at.
+    Hidden(NodeId),
+    /// Behind this it looks again.
+    Shown,
     Type(TermId, Span),
+}
+
+/// What has been used before.
+#[derive(Default)]
+struct Seen {
+    all: Set<TermId>,
+    /// What only hidden code has used.
+    hidden: Set<TermId>,
+    /// The generic functions of the program that have been used twice. See `overlooked.rs` for why this matters.
+    again: Set<TermId>,
+    /// The structs whose values are made, and whether hidden code does that.
+    made: Set<(Sym, bool)>,
 }
 
 struct Collector<'a> {
     w: &'a World,
     t: &'a Tree,
-    seen: Set<TermId>,
-    /// The generic functions of the program that have been used twice. See `overlooked.rs` for why this matters.
-    again: Set<TermId>,
-    /// The structs with arguments of their own whose values are made.
-    made: Set<Sym>,
+    seen: Seen,
+    /// Upstream does not look at the code that is being read.
+    is_hidden: bool,
     out: List<Use>,
 }
 
@@ -97,6 +130,7 @@ impl Collector<'_> {
             self.out.push(Use {
                 what: What::Decl(by),
                 span,
+                is_hidden: self.is_hidden,
             });
         }
         // A derivative does what its function does.
@@ -105,7 +139,18 @@ impl Collector<'_> {
         {
             what = What::Decl(f);
         }
-        self.out.push(Use { what, span });
+        self.out.push(Use {
+            what,
+            span,
+            is_hidden: self.is_hidden,
+        });
+    }
+    /// Whether something is used for the first time. What only hidden code has used counts once more where upstream looks.
+    fn is_new(&mut self, t: TermId) -> bool {
+        match self.is_hidden {
+            true => !self.seen.all.contains(&t) && self.seen.hidden.insert(t),
+            false => self.seen.all.insert(t),
+        }
     }
     fn word(&mut self, word: &'static str, cap: &str, span: Span) {
         if let Some(cap) = Cap::find(cap) {
@@ -119,7 +164,7 @@ impl Collector<'_> {
     fn term(&mut self, t: TermId, span: Span) {
         let mut open = List::from([t]);
         while let Some(t) = open.pop() {
-            if t.0 < TermId::SCALARS || !self.seen.insert(t) {
+            if t.0 < TermId::SCALARS || !self.is_new(t) {
                 continue;
             }
             let term = self.w.terms.get(t);
@@ -151,25 +196,41 @@ impl Collector<'_> {
         let (Term::Ref { sym, args } | Term::Proj { req: sym, args, .. }) = term else {
             return self.term(t, span);
         };
-        if self.seen.insert(t) {
-            self.add(What::Decl(sym), span);
+        let is_asked = matches!(term, Term::Proj { .. }) && self.w.has_default_body(sym);
+        if self.is_new(t) {
+            self.add(
+                match is_asked {
+                    true => What::Asked(sym),
+                    false => What::Decl(sym),
+                },
+                span,
+            );
             for part in self.w.terms.parts(term).collect::<List<_>>() {
                 self.term(part, span);
             }
         } else if !self.w.has(sym, flag::LIBRARY)
             && !self.w.terms.list(args).is_empty()
-            && self.again.insert(t)
+            && !is_asked
+            && self.seen.again.insert(t)
         {
             self.add(What::Decl(sym), span);
         }
     }
-    /// A value that is made without a constructor. Its type counts even with arguments of its own, as a constructor of it would.
+    /// A value that is made without a constructor. It counts like a call of the constructor that takes a value for each field.
+    ///
+    /// So the type counts even with arguments of its own, and the types of its fields count, but not those of their fields.
     fn made(&mut self, ty: TermId, span: Span) {
         if let Some((s, _)) = self.w.head_read(ty)
-            && self.w.has(s, flag::HAS_GENERICS)
-            && self.made.insert(s)
+            && self.seen.made.insert((s, self.is_hidden))
         {
-            self.add(What::Decl(s), span);
+            if self.w.has(s, flag::HAS_GENERICS) {
+                self.add(What::Decl(s), span);
+            }
+            if self.w.kind(s) == Kind::Struct && !self.w.has(s, flag::LIBRARY) {
+                for t in self.w.types_of_parts(s) {
+                    self.term(t, span);
+                }
+            }
         }
         self.term(ty, span);
     }
@@ -179,18 +240,40 @@ impl Collector<'_> {
         while let Some(todo) = open.pop() {
             match todo {
                 Todo::Node(n) => self.one(n, &mut open),
+                Todo::Hidden(n) => {
+                    if !self.is_hidden {
+                        self.is_hidden = true;
+                        open.push(Todo::Shown);
+                    }
+                    self.one(n, &mut open);
+                }
+                Todo::Shown => self.is_hidden = false,
                 Todo::Type(ty, span) => self.term(ty, span),
             }
         }
     }
     /// An expression without its operands, which are added to `open`, the last one first.
     fn one(&mut self, n: NodeId, open: &mut List<Todo>) {
-        let Node { kind, ty, span, .. } = self.t.nodes[n];
         let t = self.t;
+        let Node {
+            kind,
+            ty,
+            span,
+            hidden,
+            ..
+        } = t.nodes[n];
+        let around = self.is_hidden;
+        self.is_hidden |= hidden;
         if let NodeKind::Field { .. } = kind {
             open.push(Todo::Type(ty, span));
         }
-        open.extend(t.operands(n).rev().map(Todo::Node));
+        // Upstream has no code that goes through the values of a pack.
+        let is_pack = matches!(kind, NodeKind::Expand(_))
+            || matches!(kind, NodeKind::Make(_)) && self.w.terms.is_pack_type(ty);
+        open.extend(t.operands(n).rev().map(|part| match is_pack {
+            true => Todo::Hidden(part),
+            false => Todo::Node(part),
+        }));
         match kind {
             NodeKind::Local(_) => self.term(ty, span),
             NodeKind::Global(t) | NodeKind::Func(t) => {
@@ -217,6 +300,7 @@ impl Collector<'_> {
             NodeKind::DefaultArg { func, index } => {
                 if let Term::Ref { sym, .. } | Term::Proj { req: sym, .. } = self.w.terms.get(func)
                 {
+                    self.is_hidden = true;
                     self.add(What::Default(sym, index), span);
                 }
             }
@@ -227,9 +311,16 @@ impl Collector<'_> {
             NodeKind::Zero | NodeKind::Make(_) | NodeKind::Fill(_) => self.made(ty, span),
             _ => {}
         }
+        self.is_hidden = around;
     }
     fn step(&mut self, s: StepId) {
         let t = self.t;
+        if !self.is_hidden && t.grouped.contains(&s) {
+            self.is_hidden = true;
+            self.step(s);
+            self.is_hidden = false;
+            return;
+        }
         match t.steps[s] {
             Step::Expr(n) | Step::Return(Some(n)) | Step::Throw { value: n, .. } => self.node(n),
             Step::Var { local, init } => {
@@ -274,11 +365,9 @@ impl Collector<'_> {
                 for case in t.cases.slice(cases) {
                     // Another case may use the same for the first time in another way.
                     let seen = core::mem::take(&mut self.seen);
-                    let again = core::mem::take(&mut self.again);
                     let out = core::mem::take(&mut self.out);
                     self.step(case.body);
                     self.seen = seen;
-                    self.again = again;
                     let own = core::mem::replace(&mut self.out, out);
                     bodies.push((t.step_locs[case.body], own));
                 }
