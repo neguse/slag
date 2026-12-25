@@ -1,0 +1,51 @@
+error[E31222]: 'u3' is no register for 'Texture2D<float4>'
+  --> registers_in_macros.slang:18:22
+   |
+18 | Texture2D d REGISTER(u3);
+   |                      ^^
+   |
+help: write 't3', because this type needs one of the 't' registers
+
+error[E39008]: 't' needs a number after it
+  --> registers_in_macros.slang:19:22
+   |
+19 | Texture2D e REGISTER(t);
+   |                      ^
+   |
+help: write for example 't0'
+
+error[E39009]: expected 'space', found 'spice1'
+  --> registers_in_macros.slang:20:26
+   |
+20 | Texture2D f IN_SPACE(t4, spice1);
+   |                          ^^^^^^
+   |
+help: write the register space as 'space' and its number, such as 'space1'
+
+error[E39010]: 'space' needs a number after it
+  --> registers_in_macros.slang:21:26
+   |
+21 | Texture2D g IN_SPACE(t5, space);
+   |                          ^^^^^
+   |
+help: write for example 'space0'
+
+error[E31222]: 'q1' is no register for 'Texture2D<float4>'
+  --> registers_in_macros.slang:22:13
+   |
+ 7 | #define WRONG : register(q1)
+   |                          -- in the macro defined here
+   ...
+22 | Texture2D h WRONG;
+   |             ^^^^^
+   |
+help: write 't1', because this type needs one of the 't' registers
+
+error[S0001]: the number of the register is above 4294967295
+  --> registers_in_macros.slang:23:22
+   |
+23 | Texture2D i REGISTER(t99999999999);
+   |                      ^^^^^^^^^^^^
+   |
+help: use a smaller number
+

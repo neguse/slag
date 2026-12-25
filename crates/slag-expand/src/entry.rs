@@ -150,7 +150,7 @@ fn places_of(w: &mut World, s: Sym, ast: &Ast, d: DeclId) -> Res<List<Place>> {
                     Modifier::NO_NUMBER => Text::from(w.name(m.name)),
                     n => text!("{}{n}", w.name(m.name)),
                 };
-                let space = match ast.args(m.args).first().map(|&e| ast.exprs[e]) {
+                let space = match ast.args(m.args).get(1).map(|&e| ast.exprs[e]) {
                     Some(Expr::Name(n)) => n,
                     _ => Name::NONE,
                 };

@@ -64,11 +64,10 @@ impl World {
                     text!("'{}'", self.show_there(cx, elem)),
                 ),
             };
-            // The span has `register` and the parenthesis, too.
-            let inside = self.sources.text(m.span).find('(');
-            let inside = inside.map(|n| Span::at(m.span.start, n + 1));
-            let name = inside.and_then(|s| self.sources.token_after(s));
-            let name = name.unwrap_or(m.span);
+            let name = ast.args(m.args).first();
+            let name = self
+                .sources
+                .first_word(name.map_or(m.span, |&e| ast.expr_spans[e]));
             let letter = text!("{}", self.name(m.name));
             let Some(best) = all
                 .first()
@@ -110,7 +109,8 @@ impl World {
         } else if m.data == Modifier::NO_NUMBER {
             self.too_large_register(name);
         }
-        let spaces = ast.args(m.args).iter().filter_map(|&e| match ast.exprs[e] {
+        let after = ast.args(m.args).iter().skip(1);
+        let spaces = after.filter_map(|&e| match ast.exprs[e] {
             Expr::Name(_) => Some(ast.expr_spans[e]),
             _ => None,
         });

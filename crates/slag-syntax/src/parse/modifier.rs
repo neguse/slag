@@ -461,6 +461,8 @@ impl Parser<'_, '_> {
             return;
         };
         let register = self.span_from(at);
+        let base = self.add(Expr::Name(name), register, register);
+        self.args.push(base);
         if self.eat(Kind::Comma) {
             let (at, space) = (self.place.at, self.name());
             if !self.expect_name("a register space, such as `space1`") {
@@ -470,13 +472,11 @@ impl Parser<'_, '_> {
             self.args.push(space);
         }
         if let Some((mask, _)) = mask {
-            let base = self.add(Expr::Name(name), register, register);
-            let via = Via::Dot;
             let member = self.add(
                 Expr::Member {
                     base,
                     name: mask,
-                    via,
+                    via: Via::Dot,
                 },
                 register,
                 register,
@@ -507,16 +507,18 @@ impl Parser<'_, '_> {
                 _ => None,
             },
         };
-        let number = number
-            .filter(|_| self.cx.names.get(letter) == "c")
-            .and_then(|n| n.checked_mul(4));
+        // `c` alone is the first register, for the compiler of HLSL too.
+        let number = match self.cx.names.get(letter) {
+            "c" => number.unwrap_or(0).checked_mul(4),
+            _ => None,
+        };
         let (Some(number), Some(component)) = (number, component) else {
             let d = match number {
                 Some(_) => {
                     Diag::error(39011, register, "a constant register has no such component")
                         .token(word)
                 }
-                None => Diag::error(39007, register, "this is not a constant register"),
+                None => Diag::error(39007, register, "this is not a constant register").token(word),
             };
             return self.push(
                 d.help("write `c` and a number, and optionally a component: `packoffset(c1.y)`"),

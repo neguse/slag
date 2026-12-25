@@ -691,8 +691,8 @@ pub enum ModKind {
     Attribute,
     /// `: NAME`. `data` is the number at the end of the name, which `name` does not contain.
     Semantic,
-    /// `: register(t3, space1)`. `name` is the letter, `data` the number or [`Modifier::NO_NUMBER`], and the arguments are the spaces.
-    /// A component mask, as in `register(c3.x)`, follows as an [`Expr::Member`].
+    /// `: register(t3, space1)`. `name` is the letter, and `data` the number or [`Modifier::NO_NUMBER`].
+    /// The arguments are the register as it is written and the space, if there is one. A component mask, as in `register(c3.x)`, follows as an [`Expr::Member`].
     Register,
     /// `: packoffset(c1.y)`. `data` is the offset in units of four bytes.
     PackOffset,

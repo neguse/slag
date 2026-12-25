@@ -40,7 +40,7 @@ fn variables_are_declared_in_two_styles() {
         ("var y = 3;", "(var y auto = 3)"),
         (
             "RWStructuredBuffer<float4> b : register(u3, space1);",
-            "(var b [(register u 3 space1)] (<> RWStructuredBuffer float4))",
+            "(var b [(register u 3 u3 space1)] (<> RWStructuredBuffer float4))",
         ),
         (
             "[vk::binding(0, 1)] Texture2D<unorm float4> t;",
@@ -239,7 +239,11 @@ fn the_module_has_parts_with_names() {
         ),
         (
             "cbuffer C : register(b1) { float4 x : packoffset(c1.z); }",
-            "(cbuffer C [(register b 1)] {(var x [(packoffset packoffset 6)] float4)})",
+            "(cbuffer C [(register b 1 b1)] {(var x [(packoffset packoffset 6)] float4)})",
+        ),
+        (
+            "cbuffer C { float4 x : packoffset(c); }",
+            "(cbuffer C {(var x [(packoffset packoffset 0)] float4)})",
         ),
         (
             "struct S { uint a : 3; uint b : 5; }",
