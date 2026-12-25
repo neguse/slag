@@ -13890,10 +13890,10 @@ tests/legalization/resource-legalize-in-struct.slang	0	058d87966bf0	text	text=�
 tests/legalization/vec1.slang	0	f4181a19d943	compute-cpu	cpu=合格	interp=合格 gpu=合格
 tests/library/ambiguous-extern-export-entry.slang	0	74012476ddbd	compute-cpu	cpu=合格	interp=合格 gpu=合格
 tests/library/export-library-generics.slang	0	78e761062e60	text	text=合格	text=対象外:out-ir
-tests/library/export-test.slang	0	b1d64705c85f	compile	exit=未判定:tool-dxc	exit=未対応
+tests/library/export-test.slang	0	b1d64705c85f	compile	exit=未判定:tool-dxc	exit=合格
 tests/library/export-test.slang	1	b1d64705c85f	compile	exit=未判定:tool-dxc	exit=対象外:out-module
 tests/library/export-test.slang	2	b1d64705c85f	compute-gpu	gpu=未判定:gpu-other-api	interp=対象外:out-module gpu=対象外:out-module
-tests/library/library-test.slang	0	51c022deb8d7	compile	exit=未判定:tool-dxc	exit=未対応
+tests/library/library-test.slang	0	51c022deb8d7	compile	exit=未判定:tool-dxc	exit=合格
 tests/library/library-test.slang	1	51c022deb8d7	compile	exit=未判定:tool-dxc	exit=対象外:out-module
 tests/library/library-test.slang	2	51c022deb8d7	compute-gpu	gpu=未判定:gpu-other-api	interp=対象外:out-module gpu=対象外:out-module
 tests/library/precompiled-dxil-generics.slang	0	591f5a608d62	compile	exit=未判定:tool-dxc	exit=対象外:out-module
