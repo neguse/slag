@@ -119,6 +119,87 @@ fn parameters_without_a_place_for_a_copy_stay_as_they_are() {
     assert_eq!((&before[..], &after[..]), (&["E30011".into()][..], &[][..]));
 }
 
+fn named(r: &mut Request) {
+    r.dialect.named_blocks = true;
+}
+
+#[test]
+fn a_buffer_without_a_variable_can_be_used_by_its_own_name() {
+    let source = "cbuffer Mixed { float4 a; float4 b; };
+tbuffer Other { float4 c; };
+RWStructuredBuffer<float4> output;
+float4 twice(float4 Mixed) { return Mixed * 2; }
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { output[0] = twice(Mixed.b) + a + Other.c; }
+";
+    let [before, after] = both("a.slang", source, named);
+    assert_eq!(
+        (&before[..], &after[..]),
+        (&["E30015".into(), "E30015".into()][..], &[][..])
+    );
+    // It is the buffer and not what it holds, so both of these functions fit.
+    let source = "cbuffer Mixed { float4 a; };
+T first<T>(T value) { return value; }
+uint first<T>(ConstantBuffer<T> value) { return 7; }
+void f() { first(Mixed); }
+";
+    let [_, after] = both("a.slang", source, named);
+    assert_eq!(after, ["E39999"]);
+}
+
+/// The older compiler has a variable for the numbers of each `cbuffer`. All of them can be copied and assigned at once.
+#[test]
+fn all_numbers_of_a_buffer_can_be_assigned_at_once() {
+    let source = "cbuffer Mixed { uint a; uint b; };
+uint kind<T>(T value) { return 1; }
+uint kind<T>(ConstantBuffer<T> value) { return 2; }
+T same<T>(T value) { return value; }
+[shader(\"compute\")] [numthreads(2, 1, 1)] void main()
+{
+    Mixed.a += b;
+    Mixed = same(Mixed);
+    printf(\"%u %u %u;\", Mixed.a, b, kind(Mixed));
+}
+";
+    let mut r = request_to_run("a.hlsl");
+    named(&mut r);
+    assignable(&mut r);
+    let answer = session(&[("a.hlsl", source)]).compile(&r);
+    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+    let program = answer.outputs[0]
+        .program
+        .as_ref()
+        .unwrap()
+        .prepare()
+        .unwrap();
+    let mut host = Host::new();
+    let bytes: Vec<u8> = [5u32, 7].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let buffer = host.add_buffer(&bytes);
+    host.bind(program.param("Mixed").unwrap(), 0, buffer);
+    let (entry, options) = (EntryId(0), Options::default());
+    let mut meter = Meter::unlimited();
+    let ran = slag::interp::dispatch(&program, entry, [1, 1, 1], &mut host, &options, &mut meter);
+    assert_eq!(ran.unwrap().text.as_str(), "12 7 1;12 7 1;");
+}
+
+#[test]
+fn a_buffer_with_a_texture_stays_what_the_host_has_set() {
+    let source = "cbuffer Held { float c; Texture2D t; };
+T copy<T>(T value) { return value; }
+RWStructuredBuffer<float> output;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { output[0] = copy(Held).c + Held.t[uint2(0)].x; }
+";
+    let ask = |r: &mut Request| {
+        named(r);
+        assignable(r);
+        hlsl(r);
+        r.warnings.hidden.push(31106);
+        r.warnings.hidden.push(31107);
+    };
+    assert_eq!(codes(&answer("a.hlsl", source, ask)), [""; 0]);
+    let source = source.replace("main() { ", "main() { Held.c = 1; ");
+    assert_eq!(codes(&answer("a.hlsl", &source, ask)), ["E30011"]);
+}
+
 #[test]
 fn cases_can_be_seen_without_the_name_of_their_enum() {
     let source = "enum Color { Red, Green = 4 };

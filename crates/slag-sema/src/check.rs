@@ -923,6 +923,10 @@ impl<'w> Fx<'w> {
                 }
                 Ok(self.placed(NodeKind::Global(t), ty, span, place))
             }
+            // An older compiler of HLSL gives the numbers and not the buffer, so that all of them can be assigned at once.
+            Kind::Block if self.w.has_block_name(c.sym) && self.w.is_copied_block(c.sym) => {
+                self.content_of_block(c.sym, span)
+            }
             Kind::Block => self.block(c.sym, span),
             Kind::Field | Kind::Bits => match c.this {
                 Some(base) => self.field(base, c.sym, c.outer, span),
@@ -996,12 +1000,16 @@ impl<'w> Fx<'w> {
         if !belongs || self.w.has(s, flag::STATIC) || !self.w.is_open_block(block) {
             return Ok(None);
         }
+        self.content_of_block(block, span).map(Some)
+    }
+    /// What is in a block, which a shader may be able to change.
+    fn content_of_block(&mut self, block: Sym, span: Span) -> Res<NodeId> {
         let g = self.block(block, span)?;
         let content = self.opened(g, span).unwrap_or(g);
         if self.w.is_mutable_parameter(block)? {
             self.t.nodes[content].place = Place::Var;
         }
-        Ok(Some(content))
+        Ok(content)
     }
     pub(crate) fn field(
         &mut self,

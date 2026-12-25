@@ -61,6 +61,8 @@ pub struct Dialect {
     pub annotations: bool,
     /// Every interface and type can be used with `dyn`, whatever the version of the language says.
     pub free_dyn: bool,
+    /// A block such as a `cbuffer` that names no variable is a variable with its own name. Its members are still visible beside it.
+    pub named_blocks: bool,
 }
 
 impl Dialect {
@@ -70,6 +72,7 @@ impl Dialect {
         mutating_methods: false,
         annotations: false,
         free_dyn: false,
+        named_blocks: false,
     };
 }
 

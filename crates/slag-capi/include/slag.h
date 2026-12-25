@@ -625,6 +625,8 @@ struct slag_request {
 	/* Images for which the source names no format have none, so SPIR-V and GLSL need a device that can use such images.
 	   Otherwise they get the only one that fits their texels, and GLSL also gets the usual one for texels of 32-bit floating-point numbers. */
 	slag_bool leaves_formats_open;
+	/* A block such as a 'cbuffer' that names no variable is a variable with its own name. Its members are still visible beside it. */
+	slag_bool has_named_blocks;
 };
 
 /* A source that the host has to look for.

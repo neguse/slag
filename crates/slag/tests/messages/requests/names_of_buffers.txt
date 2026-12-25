@@ -1,0 +1,60 @@
+error[E30200]: 'Light' is already declared in this scope
+ --> names_of_buffers.slang:7:9
+  |
+7 | cbuffer Light
+  |         ^^^^^
+  |
+note: 'Light' was declared here
+ --> names_of_buffers.slang:2:8
+  |
+2 | struct Light
+  |        -----
+  |
+
+warning[E30204]: 'shade' is already declared in this scope
+  --> names_of_buffers.slang:14:12
+   |
+14 |     float4 shade;
+   |            ^^^^^
+   |
+note: 'shade' was declared here
+  --> names_of_buffers.slang:12:9
+   |
+12 | cbuffer shade
+   |         -----
+   |
+
+error[E30200]: 'Camera' is already declared in this scope
+  --> names_of_buffers.slang:23:9
+   |
+23 | cbuffer Camera
+   |         ^^^^^^
+   |
+note: 'Camera' was declared here
+  --> names_of_buffers.slang:18:9
+   |
+18 | cbuffer Camera
+   |         ------
+   |
+
+error[E39999]: 'shade' can mean 2 different things here
+  --> names_of_buffers.slang:30:34
+   |
+30 |     return mul(Camera.view, v) * shade * tint;
+   |                                  ^^^^^
+   |
+note: candidate: the variable 'shade'
+  --> names_of_buffers.slang:12:9
+   |
+12 | cbuffer shade
+   |         -----
+   |
+note: candidate: the member 'shade' of 'shade'
+  --> names_of_buffers.slang:14:12
+   |
+14 |     float4 shade;
+   |            -----
+   |
+help: give them different names
+
+numbers of notes: E40011

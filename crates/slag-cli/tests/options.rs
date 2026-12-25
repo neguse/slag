@@ -327,10 +327,11 @@ enum Color { Red, Green };
 struct S { int x; void set() { x = Green; } };
 Texture2D picture < string name = \"wood\"; >;
 RWStructuredBuffer<float> o;
-[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { S s; s.set(); level += 1; o[0] = level + s.x; }
+cbuffer Data { float more; };
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { S s; s.set(); level += Data.more; o[0] = level + s.x; }
 ";
     let dir = folder("dialect", &[("a.hlsl", source)]);
-    let all = "-Gec -unscoped-enum -fhlsl-methods-mutating-by-default -enable-effect-annotations";
+    let all = "-Gec -unscoped-enum -fhlsl-methods-mutating-by-default -enable-effect-annotations -no-mangle";
     let done = run(&dir, &format!("a.hlsl -target hlsl {all}"));
     assert_eq!(done.code, 0, "{}", done.err);
     for option in all.split(' ') {

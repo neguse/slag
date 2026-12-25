@@ -157,7 +157,7 @@ impl World {
         let d = &self.syms[s];
         let is_named = d.kind.is_type()
             || matches!(d.kind, Kind::Func | Kind::Case | Kind::Global | Kind::Field)
-            || d.kind == Kind::Block && !self.is_open_block(s);
+            || d.kind == Kind::Block && (!self.is_open_block(s) || self.has_block_name(s));
         is_named && !d.name.is_none() && d.flags & (flag::LIBRARY | flag::MADE | flag::LOCAL) == 0
     }
     /// What it means that a declaration has the name of an earlier one.
@@ -215,8 +215,8 @@ impl World {
         };
         d.note(place, text!("'{around}' declares it with the same line"))
     }
-    /// Reports a buffer whose own name another buffer in the same scope has already. What else has the name does not matter, because programs cannot use that of a buffer.
-    fn check_block_name(&mut self, s: Sym) {
+    /// Reports a buffer whose own name another buffer in the same scope has already. Tells whether there is one.
+    fn check_block_name(&mut self, s: Sym) -> bool {
         let (name, decl) = (text!("{}", self.block_name(s)), self.decl(s));
         let mut beside = self.children_of(self.syms[s].parent).iter().copied();
         let before = beside
@@ -229,14 +229,13 @@ impl World {
             let d = self.with_first(d, old, s, was_declared(&name));
             self.diags.push(d);
         }
+        before.is_some()
     }
     /// Reports a declaration whose name another one in the same scope has already.
     pub(crate) fn check_name(&mut self, s: Sym) -> Res<()> {
         let d = self.syms[s];
-        if d.kind == Kind::Block {
-            self.check_block_name(s);
-        }
-        if !self.needs_own_name(s) {
+        let is_known = d.kind == Kind::Block && self.check_block_name(s);
+        if is_known && self.has_block_name(s) || !self.needs_own_name(s) {
             return Ok(());
         }
         let own = List::from(self.named_in(d.parent, d.name));
@@ -268,7 +267,7 @@ impl World {
             let beside = |&&t: &&Sym| self.syms[t].parent == around || self.kind(t) == Kind::Case;
             let near = all[..at].iter().rev().find(beside).filter(|_| is_case);
             if let Some(&t) = near.or(all[..at].last()) {
-                if t == d.parent {
+                if is_case && t == d.parent {
                     let name = text!("{}", self.name(d.name));
                     let what = text!("the case '{name}' has the name of its enum");
                     self.diags.push(Diag::warning(30203, d.span, what).help(

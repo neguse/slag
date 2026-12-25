@@ -291,6 +291,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 Use::Refused(why) => return Err(Bad::Refused(a.clone(), why.into())),
             }
         }
+        // It also says something about the source, which all targets have in common.
+        out.request.dialect.named_blocks |= !are_files && a == "-no-mangle";
         let target = out.targets.last_mut().unwrap_or(&mut common);
         if !are_files && target.follow(a, &mut value)? {
             continue;

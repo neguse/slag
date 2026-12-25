@@ -161,7 +161,8 @@ fn requests_can_be_wrong() {
         r.targets = slag::base::List::from([code(Platform::new(Lang::Spirv))]);
     }
     type Change = fn(&mut Request);
-    let cases: [(&str, Change); 15] = [
+    let cases: [(&str, Change); 16] = [
+        ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("unknown_argument", |r| {
             start(r, "fill", None);
             r.entries[0].arguments.push(common::text("Missing"));

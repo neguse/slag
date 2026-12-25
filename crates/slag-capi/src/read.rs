@@ -191,6 +191,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             mutating_methods: flag(r.has_mutating_methods, "request->has_mutating_methods")?,
             annotations: flag(r.skips_annotations, "request->skips_annotations")?,
             free_dyn: flag(r.allows_any_dyn, "request->allows_any_dyn")?,
+            named_blocks: flag(r.has_named_blocks, "request->has_named_blocks")?,
         },
         ..Request::default()
     };

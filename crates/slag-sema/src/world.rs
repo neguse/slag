@@ -1087,19 +1087,23 @@ impl World {
         self.children
             .get_or_insert_with(data.parent, List::new)
             .push(s);
-        if !self.is_open_block(s) {
+        if !self.is_open_block(s) || self.has_block_name(s) {
             self.named
                 .get_or_insert_with((data.parent, data.name), List::new)
                 .push(s);
         }
         s
     }
-    /// Whether this is a block without a name for its variable.
+    /// Whether this is a block without a name for its variable. Its members are found like declarations beside it.
     ///
-    /// Its members are found like declarations beside it. Its name is only for the host, so programs cannot use it, and only other buffers may not have it too.
+    /// Its name is only for the host, unless [`World::has_block_name`] says otherwise. So only other buffers may not have it too.
     pub fn is_open_block(&self, s: Sym) -> bool {
         let d = &self.syms[s];
         d.kind == Kind::Block && self.units[d.unit].ast.decls[d.decl].init.is_none()
+    }
+    /// Whether programs can use the name of a block that names no variable as if it were the variable.
+    pub(crate) fn has_block_name(&self, s: Sym) -> bool {
+        self.is_open_block(s) && self.dialect_of(s).named_blocks
     }
 
     /// Enters all declarations of a unit, so that they can be found by name.

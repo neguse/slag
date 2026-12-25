@@ -516,6 +516,8 @@ export interface Request {
 	 * Otherwise they get the only one that fits their texels, and GLSL also gets the usual one for texels of 32-bit floating-point numbers.
 	 */
 	leavesFormatsOpen?: boolean;
+	/** A block such as a `cbuffer` that names no variable is a variable with its own name. Its members are still visible beside it. */
+	hasNamedBlocks?: boolean;
 }
 
 /**

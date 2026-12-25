@@ -186,12 +186,12 @@ test("a page chooses what the code is like and what is checked", async () => {
 enum Color { Red, Green };
 cbuffer Data { float shade; };
 RWStructuredBuffer<float> output;
-[shader("compute")] [numthreads(1, 1, 1)] void main() { shade += Green; output[0] = shade; }
+[shader("compute")] [numthreads(1, 1, 1)] void main() { shade += Green; output[0] = Data.shade; }
 `);
 	const modules = [{ files: ["a.hlsl"] }];
 	const target = { format: "hlsl", keepsNames: true };
 	assert.equal(session.compile({ modules, targets: [target] }).status, "failed");
-	const dialect = { allowsAssignedParameters: true, hasUnscopedEnums: true, denormals32: "flush" };
+	const dialect = { allowsAssignedParameters: true, hasUnscopedEnums: true, hasNamedBlocks: true, denormals32: "flush" };
 	const result = session.compile({ modules, targets: [target, { format: "spirv", separatesDebug: true, lines: "full" }], ...dialect });
 	assert.equal(result.status, "ok", result.messages[0]?.page);
 	assert.match(result.source(0), /cbuffer Data /);

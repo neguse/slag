@@ -907,6 +907,13 @@ int green() { level = 2; return int(Green); }
     assert_eq!(codes(&r), ["E38052"]);
     (r.shown_count, r.shows_pedantic_warnings) = (0, SLAG_TRUE);
     assert_eq!(codes(&r), ["E38052"]);
+    let source = "cbuffer Data { float4 a; }; float4 f() { return Data.a; }";
+    session.provide("data.slang", source);
+    let asked = Asked::new("data.slang", &[SLAG_CHECK_ONLY]);
+    let mut r = asked.request();
+    assert_eq!(codes(&r), ["E30015"]);
+    r.has_named_blocks = SLAG_TRUE;
+    assert_eq!(codes(&r), [""; 0]);
 }
 
 #[test]

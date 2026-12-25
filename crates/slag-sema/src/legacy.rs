@@ -19,11 +19,19 @@ const ABOUT_MEMORY: [Word; 6] = [
 ];
 
 impl World {
+    /// Whether the host asks for parameters that a shader can assign to, and the declaration is in a source of HLSL.
+    fn has_mutable_parameters(&self, s: Sym) -> bool {
+        let options = self.units[self.syms[s].unit].options;
+        options.dialect.mutable_parameters && options.hlsl
+    }
+    /// Whether the variable of this block is a copy of what is in the buffer. It is none when a variable cannot hold it, but it has the same type.
+    pub(crate) fn is_copied_block(&self, s: Sym) -> bool {
+        self.has_mutable_parameters(s) && self.block_kind(s) == BlockKind::Constants
+    }
     /// Whether a shader can assign to this parameter, because the host asks for it and a variable can hold a copy.
     pub fn is_mutable_parameter(&mut self, s: Sym) -> Res<bool> {
         let d = self.syms[s];
-        let options = self.units[d.unit].options;
-        if !options.dialect.mutable_parameters || !options.hlsl {
+        if !self.has_mutable_parameters(s) {
             return Ok(false);
         }
         let ast = self.ast_of(s);

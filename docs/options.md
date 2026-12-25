@@ -109,13 +109,19 @@ DXILには、使われないパラメータを書く場所がないからであ�
 | `-default-image-format-unknown` | ソースに形式のない画像の形式を、テクセルの型から決めない | `leaves_formats_open` |
 | `-fp-mode`、`-floating-point-mode` | `precise` は、次のコンパイラに計算の書き換えを禁じる | `exact_arithmetic` |
 | `-denorm-mode-fp16`、`-denorm-mode-fp32`、`-denorm-mode-fp64` | 非正規化数の扱いを決める | `denormals_16`、`denormals_32`、`denormals_64` |
-| `-no-mangle` | パラメータと定数バッファのメンバーを、言語が許す限りソースの名前で出力する | `keeps_names` |
+| `-no-mangle` | パラメータと定数バッファのメンバーを、言語が許す限りソースの名前で出力する | `keeps_names`、`has_named_blocks` |
 | `-no-hlsl-pack-constant-buffer-elements` | HLSLの定数バッファのメンバーを、構造体に包まずに書く | `spreads_buffers` |
 
 `#line` があるのは、HLSL、GLSL、MSLである。
 WGSLにはこの命令がないので、`-line-directive-mode` は何も変えない。
 `source-map` を指定すると `#line` を書かない。
 slagはソースマップを書かない。
+
+`-no-mangle` を付けると、変数名のない `cbuffer X { … }` を `X` という名前の変数としても使える。
+メンバーは、`X` を付けても付けなくても使える。
+`-Gec` も付けたHLSLでは、`X` はバッファの中身の写しになり、まとめて代入できる。
+これは上流と同じである。
+C言語のインターフェースでは、`keeps_names` が出力の名前だけを決め、`has_named_blocks` がこの書き方を許す。
 
 `-fvk-invert-y` は、フラグメントシェーダーより前のすべてのステージで符号を反転する。
 複数のステージをつなぐときは、最後のステージだけに指定する。
