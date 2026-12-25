@@ -421,10 +421,10 @@ impl<'a> Emitter<'a> {
     pub fn val(&mut self, v: Val) -> Expr {
         match v.operand::<ConstId>() {
             Operand::Const(c) => {
-                // Compilers of GLSL crash on a constant struct with an address in every function but `main`.
+                // Compilers of GLSL crash on a constant struct or array with an address in every function but `main`.
                 let is_fragile = |t| {
-                    let is_struct = matches!(self.m.ty(t), Type::Struct(_));
-                    self.lang == Lang::Glsl && is_struct && self.extents[t].has_address
+                    let has_parts = matches!(self.m.ty(t), Type::Struct(_) | Type::Array { .. });
+                    self.lang == Lang::Glsl && has_parts && self.extents[t].has_address
                 };
                 // Lists of values are long, and HLSL has them only in declarations.
                 let is_list = |t| match self.m.ty(t) {
