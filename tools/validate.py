@@ -6,7 +6,7 @@ Without files it takes the shaders of `crates/slag/tests/targets` and `crates/sl
 The entry points are those with `[shader("...")]`.
 A first line `// targets: spirv metal-3.2 hlsl-6.10` names the targets that have what a shader uses, some with a version.
 A second line `// capabilities: spvDescriptorHeapEXT` names what the targets have besides their versions.
-A validator that this machine does not have is left out, which the summary says.
+A validator that this machine does not have is left out, and so is a shader with an extension that the validator does not know. The summary says so.
 Upstream's compiler, given with `--slangc`, can take the place of the one for GLSL.
 Without the Metal toolchain, build `tools/metal-check.m` and put it on the path.
 The exit code is 1 when a shader does not compile or a validator rejects its code.
@@ -119,6 +119,9 @@ def judged(command, out, entry="", stage=""):
     command = [w.format(entry=entry, stage=stage, out=out, profile=profile) for w in command]
     if command[0] == "dxc" and not profile.startswith("lib"):
         command += ["-E", entry]
+    # DXC has these only for Vulkan.
+    if command[0] == "dxc" and re.search(r"\bSubpassInput|\bprintf\(", out.read_text()):
+        command += ["-spirv"]
     # naga wants shaders to switch arrays of resources on. The other compilers of WGSL do not know that word, so the code does not have it.
     if command[0] == "naga":
         text = out.read_text()
@@ -174,6 +177,9 @@ def main():
             return target, "not judged", file, ""
         for stage, entry in entries or [("", "")]:
             code, text = judged(judges[target], out, entry, stage)
+            unknown = re.search(r"extension not supported: \w+", text)
+            if code != 0 and unknown:
+                return target, "not judged", f"{file} {entry}", unknown[0]
             if code != 0:
                 return target, "rejected", f"{file} {entry}", text
         return target, "accepted", file, ""
@@ -182,8 +188,9 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(check, jobs))
     bad = [r for r in results if r[1] in ("not compiled", "rejected")]
-    for target, state, file, text in bad:
-        print(f"{file}: {state} for {target}\n{text}")
+    for target, state, file, text in results:
+        if text:
+            print(f"{file}: {state} for {target}\n{text}")
     for target, judge in judges.items():
         states = [r[1] for r in results if r[0] == target]
         counts = ", ".join(f"{states.count(s)} {s}" for s in sorted(set(states)))

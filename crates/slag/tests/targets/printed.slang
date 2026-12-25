@@ -1,4 +1,4 @@
-// targets: spirv metal-3.2 glsl
+// targets: spirv metal-3.2 glsl hlsl
 // Each target has its own words for the sizes of printed values.
 RWStructuredBuffer<int64_t> large;
 RWStructuredBuffer<uint64_t2> pairs;
