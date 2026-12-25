@@ -1430,6 +1430,15 @@ fn matrices_between_stages() {
     );
 }
 
+/// A location has room for 128 bits, so longer vectors take two and what follows them moves on.
+/// Only Khronos lets one variable have both.
+#[test]
+fn long_vectors_between_stages() {
+    let entries = [("vertices", Stage::Vertex), ("pixels", Stage::Fragment)];
+    check("wide_values", &entries);
+    check("wide_integers", &entries);
+}
+
 /// The array of all distances has them in the order of their numbers, for each vertex where there are several.
 #[test]
 fn distances() {

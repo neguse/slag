@@ -46,6 +46,8 @@ fn walk(all: &Layouts, var: &VarLayout, path: &[u32]) -> Option<Found> {
     let second = |v: &VarLayout| v.is_placed.then(|| v.offset(class).map_or(0, |o| o.set));
     let mut placed = second(var);
     let mut layout = var.layout;
+    // The layout of a matrix has none for its rows, so this says that one of them is chosen.
+    let mut in_line = false;
     for &step in path {
         // Each vertex of a stream has the same places.
         while let Shape::Stream { vertex } = all.types[layout].shape {
@@ -64,8 +66,14 @@ fn walk(all: &Layouts, var: &VarLayout, path: &[u32]) -> Option<Found> {
                 at = at.checked_add(each.checked_mul(step)?)?;
                 layout = *elem;
             }
-            // Each row or column has a location of its own.
-            Shape::Matrix { .. } => at = at.checked_add(step)?,
+            // Each row or column has locations of its own.
+            Shape::Matrix { lines, .. } if !in_line => {
+                let each = t.count(class).small()?.checked_div(*lines)?;
+                at = at.checked_add(each.checked_mul(step)?)?;
+                in_line = true;
+            }
+            // The second half of a long vector is at the next location.
+            Shape::Vector { .. } | Shape::Matrix { .. } => at = at.checked_add(step)?,
             _ => return None,
         }
     }

@@ -308,16 +308,11 @@ fn note_locations<P: Expanded>(
     let Some(index) = io.and_then(|io| io.location) else {
         return;
     };
-    let count = match code.types.get(ty) {
-        Type::Array { len, .. } => len,
-        Type::Matrix { rows, .. } => rows as u32,
-        _ => 1,
-    };
     used.push(Used {
         class,
         set: 0,
         index,
-        count: Size::from(count),
+        count: Size::from(code.types.locations(ty)),
     });
 }
 

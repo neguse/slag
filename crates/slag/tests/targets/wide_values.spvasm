@@ -1,0 +1,138 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 75
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float64
+               OpCapability Int64
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %vertices "vertices" %turn_0 %turn_1 %turn_2 %pair %many %at %gl_Position %entryPointParam_vertices_many %entryPointParam_vertices_lines %entryPointParam_vertices_after
+               OpEntryPoint Fragment %pixels "pixels" %p_many %p_lines %p_after %entryPointParam_pixels
+               OpExecutionMode %pixels OriginUpperLeft
+               OpSource Slang 1
+               OpName %vertices "vertices"
+               OpName %turn_0 "turn.0"
+               OpName %p "p"
+               OpName %turn_1 "turn.1"
+               OpName %p_0 "p"
+               OpName %turn_2 "turn.2"
+               OpName %turn "turn"
+               OpName %pair "pair"
+               OpName %pair_0 "pair"
+               OpName %many "many"
+               OpName %many_0 "many"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %p_1 "p"
+               OpName %p_2 "p"
+               OpName %p_3 "p"
+               OpName %entryPointParam_vertices_many "entryPointParam_vertices.many"
+               OpName %entryPointParam_vertices_lines "entryPointParam_vertices.lines"
+               OpName %entryPointParam_vertices_after "entryPointParam_vertices.after"
+               OpName %pixels "pixels"
+               OpName %p_many "p.many"
+               OpName %p_lines "p.lines"
+               OpName %p_after "p.after"
+               OpName %entryPointParam_pixels "entryPointParam_pixels"
+               OpDecorate %turn_0 Location 0
+               OpDecorate %turn_1 Location 2
+               OpDecorate %turn_2 Location 4
+               OpDecorate %pair Location 6
+               OpDecorate %many Location 7
+               OpDecorate %at Location 9
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %entryPointParam_vertices_many Location 0
+               OpDecorate %entryPointParam_vertices_many Flat
+               OpDecorate %entryPointParam_vertices_lines Location 2
+               OpDecorate %entryPointParam_vertices_lines Flat
+               OpDecorate %entryPointParam_vertices_after Location 6
+               OpDecorate %p_many Location 0
+               OpDecorate %p_many Flat
+               OpDecorate %p_lines Location 2
+               OpDecorate %p_lines Flat
+               OpDecorate %p_after Location 6
+               OpDecorate %entryPointParam_pixels Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+     %double = OpTypeFloat 64
+   %v3double = OpTypeVector %double 3
+%_ptr_Input_v3double = OpTypePointer Input %v3double
+     %turn_0 = OpVariable %_ptr_Input_v3double Input
+     %turn_1 = OpVariable %_ptr_Input_v3double Input
+     %turn_2 = OpVariable %_ptr_Input_v3double Input
+%mat3v3double = OpTypeMatrix %v3double 3
+      %ulong = OpTypeInt 64 0
+    %v2ulong = OpTypeVector %ulong 2
+%_ptr_Input_v2ulong = OpTypePointer Input %v2ulong
+       %pair = OpVariable %_ptr_Input_v2ulong Input
+    %v3ulong = OpTypeVector %ulong 3
+%_ptr_Input_v3ulong = OpTypePointer Input %v3ulong
+       %many = OpVariable %_ptr_Input_v3ulong Input
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+         %at = OpVariable %_ptr_Input_v4float Input
+    %v3float = OpTypeVector %float 3
+    %v4ulong = OpTypeVector %ulong 4
+    %v2float = OpTypeVector %float 2
+        %int = OpTypeInt 32 1
+      %int_2 = OpConstant %int 2
+%_arr_v3double_int_2 = OpTypeArray %v3double %int_2
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output_v4ulong = OpTypePointer Output %v4ulong
+%entryPointParam_vertices_many = OpVariable %_ptr_Output_v4ulong Output
+%_ptr_Output__arr_v3double_int_2 = OpTypePointer Output %_arr_v3double_int_2
+%entryPointParam_vertices_lines = OpVariable %_ptr_Output__arr_v3double_int_2 Output
+%_ptr_Output_v2float = OpTypePointer Output %v2float
+%entryPointParam_vertices_after = OpVariable %_ptr_Output_v2float Output
+%_ptr_Input_v4ulong = OpTypePointer Input %v4ulong
+     %p_many = OpVariable %_ptr_Input_v4ulong Input
+      %int_1 = OpConstant %int 1
+%_ptr_Input__arr_v3double_int_2 = OpTypePointer Input %_arr_v3double_int_2
+    %p_lines = OpVariable %_ptr_Input__arr_v3double_int_2 Input
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+    %p_after = OpVariable %_ptr_Input_v2float Input
+%entryPointParam_pixels = OpVariable %_ptr_Output_v4float Output
+   %vertices = OpFunction %void None %4
+          %5 = OpLabel
+          %p = OpLoad %v3double %turn_0
+        %p_0 = OpLoad %v3double %turn_1
+         %14 = OpLoad %v3double %turn_2
+       %turn = OpCompositeConstruct %mat3v3double %p %p_0 %14
+     %pair_0 = OpLoad %v2ulong %pair
+     %many_0 = OpLoad %v3ulong %many
+       %at_0 = OpLoad %v4float %at
+         %32 = OpVectorShuffle %v3float %at_0 %at_0 0 1 2
+         %33 = OpFConvert %v3double %32
+         %34 = OpVectorTimesMatrix %v3double %33 %turn
+         %35 = OpFConvert %v3float %34
+         %36 = OpCompositeExtract %float %at_0 3
+        %p_1 = OpCompositeConstruct %v4float %35 %36
+         %38 = OpCompositeExtract %ulong %pair_0 0
+        %p_2 = OpCompositeConstruct %v4ulong %many_0 %38
+        %p_3 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %46 = OpCompositeConstruct %_arr_v3double_int_2 %p %p_0
+               OpStore %gl_Position %p_1
+               OpStore %entryPointParam_vertices_many %p_2
+               OpStore %entryPointParam_vertices_lines %46
+               OpStore %entryPointParam_vertices_after %p_3
+               OpReturn
+               OpFunctionEnd
+     %pixels = OpFunction %void None %4
+         %55 = OpLabel
+         %58 = OpLoad %v4ulong %p_many
+         %62 = OpAccessChain %_ptr_Input_v3double %p_lines %int_1
+         %63 = OpLoad %v3double %62
+         %66 = OpLoad %v2float %p_after
+         %67 = OpCompositeExtract %ulong %58 3
+         %68 = OpCompositeExtract %ulong %58 0
+         %69 = OpIAdd %ulong %67 %68
+         %70 = OpConvertUToF %float %69
+         %71 = OpCompositeExtract %double %63 2
+         %72 = OpFConvert %float %71
+         %73 = OpCompositeConstruct %v4float %66 %70 %72
+               OpStore %entryPointParam_pixels %73
+               OpReturn
+               OpFunctionEnd

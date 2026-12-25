@@ -385,7 +385,7 @@ impl Context<'_> {
             Type::Matrix { .. } => {
                 let (line, n) = lines(&mut m.types, ty);
                 let line = self.stored(m, line, at, span)?;
-                let layout::Shape::Matrix { stride } = self.layouts.types[at].shape else {
+                let layout::Shape::Matrix { stride, .. } = self.layouts.types[at].shape else {
                     return self.misplaced(span);
                 };
                 Some(m.types.add(Type::Array {
@@ -1549,7 +1549,7 @@ impl Rewrite<'_, '_, '_> {
             }
             Shape::Matrix(..) => {
                 let (line, n) = lines(self.t.types, ty);
-                let layout::Shape::Matrix { stride } = self.c.layouts.types[at].shape else {
+                let layout::Shape::Matrix { stride, .. } = self.c.layouts.types[at].shape else {
                     return self.undef(ty);
                 };
                 let value = value.map(|v| self.as_lines(c, v, ty));

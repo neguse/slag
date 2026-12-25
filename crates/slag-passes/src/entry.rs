@@ -142,6 +142,8 @@ pub enum Tree {
     Parts(TypeId, List<Tree>),
     /// A matrix with its columns, and the type of the matrix that has them as rows.
     Columns(TypeId, TypeId, List<Tree>),
+    /// A vector of more than 128 bits, with its first two components and the rest of them.
+    Halves(TypeId, List<Tree>),
 }
 
 /// What the target passes in one piece.
@@ -162,13 +164,13 @@ impl Tree {
     pub fn ty(&self) -> TypeId {
         match self {
             Tree::Leaf(l) => l.ty,
-            Tree::Parts(ty, _) | Tree::Columns(ty, ..) => *ty,
+            Tree::Parts(ty, _) | Tree::Columns(ty, ..) | Tree::Halves(ty, _) => *ty,
         }
     }
     pub fn count(&self) -> usize {
         match self {
             Tree::Leaf(_) => 1,
-            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) => {
+            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) | Tree::Halves(_, parts) => {
                 parts.iter().map(Tree::count).sum()
             }
         }
@@ -176,7 +178,7 @@ impl Tree {
     fn leaves<'a>(&'a self, out: &mut List<&'a Leaf>) {
         match self {
             Tree::Leaf(l) => out.push(l),
-            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) => {
+            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) | Tree::Halves(_, parts) => {
                 parts.iter().for_each(|p| p.leaves(out));
             }
         }
@@ -921,7 +923,7 @@ impl Context<'_> {
                 rows,
                 cols,
                 major,
-            } if !hlsl => {
+            } if !hlsl || scalar.bits() == 64 => {
                 let (lines, width) = match major {
                     Major::Row => (rows, cols),
                     Major::Column => (cols, rows),
@@ -937,6 +939,11 @@ impl Context<'_> {
                 let line = self.m.types.vector(scalar, width as u32);
                 let part = |k| (text!("{name}.{k}"), line, None, Span::NONE);
                 (0..lines as u32).map(part).collect()
+            }
+            t @ Type::Vector(scalar, n) if self.has_halves(t) => {
+                let part = |at: &str, ty| (text!("{name}.{at}"), ty, None, Span::NONE);
+                let [first, rest] = [2, n as u32 - 2].map(|n| self.m.types.vector(scalar, n));
+                List::from([part("0", first), part("1", rest)])
             }
             _ => return Tree::Leaf(self.leaf(s, w, name, ty, io)),
         };
@@ -975,16 +982,22 @@ impl Context<'_> {
         }
         match turned {
             Some(turned) => Tree::Columns(ty, turned, trees),
+            None if self.has_halves(self.m.types.get(ty)) => Tree::Halves(ty, trees),
             None => Tree::Parts(ty, trees),
         }
+    }
+    /// Whether a vector needs two variables. Only in Khronos can one variable have two locations.
+    fn has_halves(&self, t: Type) -> bool {
+        t.is_long_vector() && !self.platform.lang.is_khronos()
     }
     /// Whether an array of such elements is passed in one piece.
     fn is_whole_array(&self, elem: TypeId, system: bool) -> bool {
         match self.m.types.get(elem) {
+            t if self.has_halves(t) => false,
             Type::Scalar(s) | Type::Vector(s, _) => {
                 self.platform.lang.is_d3d() || self.is_global() && !system && s != Scalar::Bool
             }
-            Type::Matrix { .. } => self.platform.lang.is_d3d(),
+            Type::Matrix { scalar, .. } => self.platform.lang.is_d3d() && scalar.bits() != 64,
             Type::Ptr { .. } => self.is_global() && !system,
             Type::Array { elem, .. } if self.number_of(elem).is_none() => {
                 self.is_whole_array(elem, system)
@@ -1017,7 +1030,7 @@ impl Context<'_> {
         };
         self.count(s, distances);
         let is_written = w.is_written;
-        let size = self.registers(ty);
+        let size = self.m.types.locations(ty);
         if let Some(next) = &mut w.inherited {
             next.index = next.index.saturating_add(size);
             next.location = next.location.map(|l| l.saturating_add(size));
@@ -1077,18 +1090,6 @@ impl Context<'_> {
             }
             let next = &mut s.next[how.output as usize];
             *next = (*next).max(at.saturating_add(size));
-            if !self.platform.lang.is_khronos()
-                && matches!(
-                    self.m.types.get(ty),
-                    Type::Vector(Scalar::U64 | Scalar::I64, 3..)
-                )
-            {
-                let what = text!(
-                    "vectors of three or four numbers of 64 bits between stages in {}",
-                    self.platform.lang.name()
-                );
-                self.diags.push(Diag::unsupported(s.span, what));
-            }
             // The hardware interpolates floats only.
             let ends = matches!(
                 (s.stage, how.output),
@@ -1126,19 +1127,6 @@ impl Context<'_> {
             io,
             each,
             at,
-        }
-    }
-    /// How many registers or locations a value takes that is passed in one piece. Its semantic has as many numbers.
-    fn registers(&self, ty: TypeId) -> u32 {
-        match self.m.types.get(ty) {
-            Type::Array { elem, len, .. } => len.saturating_mul(self.registers(elem)),
-            Type::Matrix {
-                rows, cols, major, ..
-            } => match major {
-                Major::Row => rows as u32,
-                Major::Column => cols as u32,
-            },
-            _ => 1,
         }
     }
     /// Whether the number in the semantic of a value says which one it is.
@@ -1226,10 +1214,19 @@ impl Context<'_> {
             );
             // Upstream refuses every result beside such outputs, but only one at the same location is a mistake.
             let is_result = |t: &Taken| t.name.starts_with(RESULT);
-            let d = match output && is_result(other) != is_result(&new) {
+            let mut d = match output && is_result(other) != is_result(&new) {
                 true => Diag::error(58001, s.span, what),
                 false => Diag::new(Severity::Error, SHARED_PLACE, s.span, what),
             };
+            for t in [other, &new].into_iter().filter(|t| t.to - t.from > 1) {
+                let why = "each has room for one vector of at most 128 bits";
+                let (name, last) = (called(&t.name), t.to - 1);
+                let what = text!(
+                    "{name} takes the locations {} to {last}, because {why}",
+                    t.from
+                );
+                d = d.note(Span::NONE, what);
+            }
             let help = match output && s.stage == Stage::Fragment {
                 true => {
                     "choose another '[[vk::location(...)]]', or give one of them '[[vk::index(1)]]' to blend with both"
@@ -1386,11 +1383,8 @@ impl Context<'_> {
                 self.passed(number)
             }
             // Only Khronos has variables with numbers of 64 bits. The halves fit into the registers of the others.
-            Type::Scalar(Scalar::U64 | Scalar::I64) if !self.platform.lang.is_khronos() => {
-                self.m.types.vector(Scalar::U32, 2)
-            }
-            Type::Vector(Scalar::U64 | Scalar::I64, 2) if !self.platform.lang.is_khronos() => {
-                self.m.types.vector(Scalar::U32, 4)
+            t if t.scalar().is_some_and(|s| s.bits() == 64) && !self.platform.lang.is_khronos() => {
+                self.m.types.vector(Scalar::U32, 2 * t.width().unwrap_or(1))
             }
             Type::Array { elem, len, .. } => match self.passed(elem) {
                 new if new == elem => ty,
@@ -2202,7 +2196,7 @@ pub fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId
 
 /// Whether one type has two numbers of 32 bits for each number of 64 bits in the other.
 fn is_halves(halves: Type, whole: Type) -> bool {
-    let is_long = matches!(whole.scalar(), Some(Scalar::U64 | Scalar::I64));
+    let is_long = whole.scalar().is_some_and(|s| s.bits() == 64);
     let count = |t: Type| t.width().unwrap_or(1);
     is_long && halves.scalar() == Some(Scalar::U32) && count(halves) == 2 * count(whole)
 }
@@ -2409,7 +2403,7 @@ impl Inner<'_, '_> {
     /// Builds a value of the source from the inputs.
     pub fn join(&mut self, tree: &Tree) -> Val {
         match tree {
-            Tree::Parts(ty, parts) => {
+            Tree::Parts(ty, parts) | Tree::Halves(ty, parts) => {
                 let args: List<Val> = parts.iter().map(|p| self.join(p)).collect();
                 self.out.val(Op::Make, 0, &args, *ty)
             }
@@ -2479,6 +2473,14 @@ impl Inner<'_, '_> {
             Tree::Columns(_, turned, parts) => {
                 let v = self.out.val(Op::Transpose, 0, &[v], *turned);
                 self.take_parts(*turned, parts, v, given);
+            }
+            Tree::Halves(_, halves) => {
+                for (half, components) in halves.iter().zip([&[0, 1][..], &[2, 3]]) {
+                    let n = self.t.types.get(half.ty()).width().unwrap_or(1) as usize;
+                    let which = Swizzle::new(&components[..n]).0;
+                    let v = reduce::val(self.t, &mut self.out, Op::Swizzle, which, &[v], half.ty());
+                    self.take(half, v, given);
+                }
             }
         }
     }

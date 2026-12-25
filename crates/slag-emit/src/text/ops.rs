@@ -1249,6 +1249,14 @@ impl Emitter<'_> {
         if !f.is_empty() {
             return Expr::call(f, &[x]);
         }
+        if lang == Lang::Hlsl
+            && matches!(
+                (a, b),
+                (Scalar::U32, Scalar::F64) | (Scalar::F64, Scalar::U32)
+            )
+        {
+            return self.halves_of_doubles(e, from, to);
+        }
         // Unsigned integers are joined or split by shifts. The rest is a conversion between types of one size.
         let part = |k: u32| match from {
             Type::Vector(..) => e.member(lang, LETTERS[k as usize]),
@@ -1335,6 +1343,36 @@ impl Emitter<'_> {
         Expr::call(f, &[x])
     }
 
+    /// Makes doubles from the halves of their bits in HLSL, or takes them apart.
+    fn halves_of_doubles(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
+        let lang = self.lang;
+        let part = |k: usize| match from {
+            Type::Vector(..) => e.member(lang, LETTERS[k]).text,
+            _ => e.text.clone(),
+        };
+        let mut parts: List<Text> = List::new();
+        if to.scalar() == Some(Scalar::F64) {
+            for k in 0..to.width().unwrap_or(1) as usize {
+                parts.push(Expr::call("asdouble", &[part(2 * k), part(2 * k + 1)]).text);
+            }
+        } else {
+            let split = self.helper("split_double", |name| {
+                text!(
+                    "uint2 {name}(double x)\n{{\n    uint low;\n    uint high;\n    asuint(x, low, high);\n    return uint2(low, high);\n}}\n"
+                )
+            });
+            for k in 0..from.width().unwrap_or(1) as usize {
+                parts.push(Expr::call(&split, &[part(k)]).text);
+            }
+        }
+        match &parts[..] {
+            [one] => Expr::atom(one.clone()),
+            _ => {
+                let name = self.shape_name(to);
+                Expr::call(&name, &parts)
+            }
+        }
+    }
     /// HLSL gives the bits of a `double` only as two halves, and only for one number at a time.
     fn bitcast_double(&mut self, e: &Expr, from: Type, to: Type) -> Expr {
         let f = if from.scalar() == Some(Scalar::F64) {

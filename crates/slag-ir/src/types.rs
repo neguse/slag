@@ -801,6 +801,10 @@ impl Type {
     pub fn is_float(self) -> bool {
         self.scalar().is_some_and(Scalar::is_float)
     }
+    /// Whether this is a vector of more than 128 bits, which does not fit into one location or register.
+    pub fn is_long_vector(self) -> bool {
+        matches!(self, Type::Vector(s, 3..) if s.bits() == 64)
+    }
 }
 
 /// A value the stage exchanges with its neighbours or with the hardware.
@@ -1111,6 +1115,26 @@ impl Types {
     }
     pub fn find(&self, t: &Type) -> Option<TypeId> {
         self.0.index_of(t).map(TypeId::new)
+    }
+    /// How many locations or registers a value takes that goes from one stage to the next in one piece.
+    ///
+    /// One has room for 128 bits. If a longer vector counted as one, its second half would be where the next value is.
+    pub fn locations(&self, t: TypeId) -> u32 {
+        let line = |s, n| 1 + Type::Vector(s, n).is_long_vector() as u32;
+        match self.get(t) {
+            Type::Array { elem, len, .. } => len.saturating_mul(self.locations(elem)),
+            Type::Vector(s, n) => line(s, n),
+            Type::Matrix {
+                scalar,
+                rows,
+                cols,
+                major,
+            } => match major {
+                Major::Row => rows as u32 * line(scalar, cols),
+                Major::Column => cols as u32 * line(scalar, rows),
+            },
+            _ => 1,
+        }
     }
     /// The texture that a type is, or that the elements of an array are.
     pub fn texture(&self, mut t: TypeId) -> Option<Texture> {

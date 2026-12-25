@@ -128,8 +128,8 @@ pub enum Shape {
     Leaf,
     /// `stride` is the distance between the components in bytes.
     Vector { stride: u64 },
-    /// `stride` is the distance between rows or columns, whichever are stored whole.
-    Matrix { stride: u64 },
+    /// `stride` is the distance in bytes between rows or columns, whichever are stored whole, and `lines` how many of them there are.
+    Matrix { stride: u64, lines: u32 },
     /// The fields in the order in which they were placed. [`Layouts::field`] finds one by its position in the source.
     Struct(List<VarLayout>),
     /// `stride` counts bytes. For registers of D3D and Metal the element has the places of the first element,

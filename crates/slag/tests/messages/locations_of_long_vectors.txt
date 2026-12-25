@@ -1,0 +1,9 @@
+error[S0502]: 'v.offset' and 'v.place' are both at location 2
+ --> locations_of_long_vectors.slang:8:8
+  |
+8 | float4 overlapping(Vertex v) : SV_Position { return v.place + float(v.offset.z); }
+  |        ^^^^^^^^^^^
+  |
+note: 'v.offset' takes the locations 1 to 2, because each has room for one vector of at most 128 bits
+help: choose another '[[vk::location(...)]]'
+

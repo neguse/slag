@@ -434,7 +434,10 @@ impl<P: Expanded> Builder<'_, P> {
                 let line = self.vector(scalar, inner as u32, set);
                 let (info, stride) = self.array(line, Some(outer as u32), set);
                 let made = self.leaf(ty, origin, set, info, None);
-                self.out.types[made.id].shape = Shape::Matrix { stride };
+                self.out.types[made.id].shape = Shape::Matrix {
+                    stride,
+                    lines: outer as u32,
+                };
                 made
             }
             Type::Array { elem, len, .. } => self.array_type(ty, elem, Some(len), origin, set),

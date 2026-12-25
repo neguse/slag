@@ -588,7 +588,8 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                 Some(self.simple(ty, origin, state, 1, shape))
             }
             Type::Vector(..) => {
-                Some(self.simple(ty, origin, state, 1, Shape::Vector { stride: 0 }))
+                let locations = module.types.locations(ty);
+                Some(self.simple(ty, origin, state, locations, Shape::Vector { stride: 0 }))
             }
             Type::Matrix {
                 rows, cols, major, ..
@@ -596,10 +597,9 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                 let lines = match major {
                     Major::Row => rows,
                     Major::Column => cols,
-                };
-                let layout =
-                    self.simple(ty, origin, state, lines as u32, Shape::Matrix { stride: 0 });
-                Some(layout)
+                } as u32;
+                let shape = Shape::Matrix { stride: 0, lines };
+                Some(self.simple(ty, origin, state, module.types.locations(ty), shape))
             }
             Type::Ptr { to, space } => {
                 let layout = self.simple(ty, origin, state, 1, Shape::Pointer(to, space));

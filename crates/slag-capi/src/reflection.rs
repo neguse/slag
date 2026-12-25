@@ -192,7 +192,7 @@ impl Maker<'_> {
         }
         match &t.shape {
             Shape::Leaf => {}
-            Shape::Vector { stride } | Shape::Matrix { stride } => out.stride = *stride,
+            Shape::Vector { stride } | Shape::Matrix { stride, .. } => out.stride = *stride,
             // The words that hold the value have no meaning for a host.
             Shape::Struct(_) if out.kind == SLAG_TYPE_INTERFACE => {}
             Shape::Struct(fields) => {

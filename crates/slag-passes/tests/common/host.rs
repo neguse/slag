@@ -299,7 +299,7 @@ impl<'a> Source<'a> {
                 cols,
                 major,
             } => {
-                let Shape::Matrix { stride } = shape else {
+                let Shape::Matrix { stride, .. } = shape else {
                     panic!("{shape:?}")
                 };
                 for r in 0..rows as usize {

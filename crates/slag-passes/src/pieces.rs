@@ -5,7 +5,7 @@
 //! So a function of the source is changed before the entry point runs it: each access finds the parts of its vertex.
 
 use crate::calls;
-use crate::entry::{Arg, At, Inner, Part, Payload, Pile, Piles, Slot, Tree, convert};
+use crate::entry::{Arg, At, Inner, Leaf, Part, Payload, Pile, Piles, Slot, Tree, convert};
 use crate::facts::{Facts, Tables, split};
 use slag_base::{Diag, Diags, List, Map, Names, Set, Span};
 use slag_ir::*;
@@ -400,12 +400,13 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             ..p
         };
         let lang = self.inner.platform.lang;
-        let ty = match p.tree {
-            Tree::Leaf(l) => Some(l.ty),
-            Tree::Columns(ty, ..) => Some(*ty),
-            Tree::Parts(..) => None,
+        let is_closed = match p.tree {
+            Tree::Leaf(Leaf { ty, .. }) | Tree::Columns(ty, ..) => {
+                is_in_one_piece(self.inner.t, lang, *ty)
+            }
+            Tree::Halves(..) => true,
+            Tree::Parts(..) => false,
         };
-        let is_closed = ty.is_some_and(|ty| is_in_one_piece(self.inner.t, lang, ty));
         if p.depth == Depth::Inside || is_closed {
             self.places.insert(old, inside);
             return;
@@ -417,7 +418,7 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
                 self.places.insert(old, Place { row, ..part });
                 return;
             }
-            Tree::Columns(_, _, parts) => parts,
+            Tree::Columns(_, _, parts) | Tree::Halves(_, parts) => parts,
             Tree::Leaf(_) => {
                 let Some(At::Part(g, first)) = Self::slot(p, p.first).map(|o| o.at) else {
                     self.refuse(

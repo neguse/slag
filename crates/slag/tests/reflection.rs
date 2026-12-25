@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use slag::base::List;
 use slag::ir::{Lang, Platform, Stage};
+use slag::layout::{Class, Size};
 use slag::{CodeTarget, EntryRequest, Request, Status, Target};
 use std::path::{Path, PathBuf};
 use std::{env, fs, process::Command};
@@ -122,4 +123,26 @@ Texture2D<float4> images[{length}];
     // Only the host can say how large a block with such an array is.
     let data = json(&request, &source("float", "COUNT * 2"));
     assert!(data.contains("\"size\": \"unbounded\""), "{data}");
+}
+
+/// A host that fills vertex buffers has to know that a long vector takes two locations.
+#[test]
+fn long_vectors_take_two_locations() {
+    let source = r#"[shader("vertex")]
+float4 main(double3x2 turn, double3 at, uint64_t2 pair, float4 last) : SV_Position
+{ return last + float4(mul(at, turn), pair.x, 1); }"#;
+    for lang in [Lang::Spirv, Lang::Hlsl] {
+        let mut request = request("main.slang");
+        request.targets = List::from([described(lang)]);
+        let answer = session(&[("main.slang", source)]).compile(&request);
+        let found = answer.outputs[0].reflection.as_ref().unwrap();
+        let layouts = &found.reflection.layouts;
+        let (_, entry) = layouts.entries.iter().next().unwrap();
+        let places = entry.params.iter().map(|p| {
+            let count = layouts.types[p.layout].count(Class::Input);
+            (p.location().unwrap(), count)
+        });
+        let expected = [(0, 3), (3, 2), (5, 1), (6, 1)].map(|(at, n)| (at, Size::from(n)));
+        assert_eq!(places.collect::<Vec<_>>(), expected);
+    }
 }
