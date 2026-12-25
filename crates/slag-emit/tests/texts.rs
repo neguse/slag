@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{LANGS, accepts, print};
+use common::{TEXTS, accepts, print};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -25,7 +25,7 @@ fn modules_are_printed_as_expected() {
         let source = std::fs::read_to_string(&path).unwrap();
         let langs = source.lines().next().unwrap().trim_start_matches("//");
         for word in langs.split_whitespace() {
-            let lang = LANGS.into_iter().find(|l| l.name() == word).unwrap();
+            let lang = TEXTS.into_iter().find(|l| l.name() == word).unwrap();
             let text = match print(&source, lang) {
                 Ok(text) => text,
                 Err(e) => {
@@ -33,7 +33,7 @@ fn modules_are_printed_as_expected() {
                     continue;
                 }
             };
-            if let Err(e) = accepts(lang, name, &source, &text) {
+            if let Err(e) = accepts(lang, name, &source, text.as_bytes()) {
                 wrong.push_str(&e);
             }
             let expected = path.with_extension(word);
@@ -325,7 +325,7 @@ fn what_a_language_lacks_is_reported() {
         let source = format!(
             "static @sink: uint in private\n{globals}\nfn f() -> void {{\n{body}\nreturn\n}}\nentry compute \"main_cs\" f threads 1 1 1\n"
         );
-        for lang in LANGS {
+        for lang in TEXTS {
             let is_missing = missing.split(' ').any(|l| l == lang.name());
             match print(&source, lang) {
                 Err(e) => {
@@ -360,7 +360,7 @@ fn nested(blocks: usize, arrays: usize) -> String {
 
 #[test]
 fn nesting_that_would_exhaust_the_stack_is_reported() {
-    for lang in LANGS {
+    for lang in TEXTS {
         // What the passes let through at most, all at once.
         if let Err(e) = print(&nested(180, 100), lang) {
             panic!("{}: {e}", lang.name());

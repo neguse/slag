@@ -45,7 +45,7 @@ struct Targets_0
 @vertex
 fn vs_main(_S1 : vertexInput_0, @builtin(vertex_index) vid_0 : u32, @builtin(instance_index) iid_0 : u32) -> Varyings_0
 {
-    var _S2 : Varyings_0 = Varyings_0(vec4<f32>(_S1.position_0, 1.0f) * mat4x4<f32>(camera_0.matrix_0[i32(0)], camera_0.matrix_0[i32(1)], camera_0.matrix_0[i32(2)], camera_0.matrix_0[i32(3)]), _S1.uv_0, saturate(dot(_S1.normal_0, normalize(camera_0.eye_0 - _S1.position_0))), vid_0 + u32(i32(iid_0)));
+    var _S2 : Varyings_0 = Varyings_0(vec4<f32>(_S1.position_0, 1.0f) * mat4x4<f32>(camera_0.matrix_0[i32(0)], camera_0.matrix_0[i32(1)], camera_0.matrix_0[i32(2)], camera_0.matrix_0[i32(3)]), _S1.uv_0, saturate(dot(_S1.normal_0, normalize(camera_0.eye_0 - _S1.position_0))), vid_0 + iid_0);
     return _S2;
 }
 

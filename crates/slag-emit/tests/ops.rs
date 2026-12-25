@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{LANGS, accepts, print};
+use common::{LANGS, accepts, compile};
 use slag_ir::{Lang, Platform, Scalar};
 use std::fmt::Write;
 
@@ -94,7 +94,7 @@ const ROWS: &[Row] = &[
     row("rsqrt", "T", "T", FLOAT, ANY),
     row("rcp", "T", "T", FLOAT, ANY),
     row("exp", "T", "T", &[FLOATS], ANY),
-    row("exp2", "T", "T", &[FLOATS], ANY),
+    row("exp2", "T", "T", FLOAT, ANY),
     row("exp10", "T", "T", &[FLOATS], ANY),
     row("log", "T", "T", &[FLOATS], ANY),
     row("log2", "T", "T", &[FLOATS], ANY),
@@ -111,8 +111,8 @@ const ROWS: &[Row] = &[
     row("asinh", "T", "T", &[FLOATS], ANY),
     row("acosh", "T", "T", &[FLOATS], ANY),
     row("atanh", "T", "T", &[FLOATS], ANY),
-    row("degrees", "T", "T", &[FLOATS], ANY),
-    row("radians", "T", "T", &[FLOATS], ANY),
+    row("degrees", "T", "T", FLOAT, ANY),
+    row("radians", "T", "T", FLOAT, ANY),
     row("saturate", "T", "T", FLOAT, WITH_MATRICES),
     row("isnan", "T", "B", FLOAT, ANY),
     row("isinf", "T", "B", FLOAT, ANY),
@@ -122,8 +122,9 @@ const ROWS: &[Row] = &[
     row("min", "TT", "T", NUMBER, ANY),
     row("max", "TT", "T", NUMBER, WITH_MATRICES),
     row("step", "TT", "T", FLOAT, ANY),
-    row("ldexp", "TT", "T", &[FLOATS], ANY),
-    row("ldexp", "TI", "T", &[FLOATS], ANY),
+    row("ldexp", "TT", "T", FLOAT, ANY),
+    row("ldexp", "TI", "T", FLOAT, ANY),
+    row("ldexp", "TU", "T", FLOAT, ANY),
     row("clamp", "TTT", "T", NUMBER, WITH_MATRICES),
     row("mad", "TTT", "T", NUMBER, ANY),
     row("fma", "TTT", "T", FLOAT, ANY),
@@ -173,47 +174,7 @@ const ROWS: &[Row] = &[
     row("unpack.int4x8", "u", "T", &[&["int"]], &["4"]),
 ];
 
-/// What a language cannot express. These get a message instead of a text.
-fn is_missing(lang: Lang, op: &str, kind: &str, shape: &str) -> bool {
-    let platform = Platform::new(lang);
-    let scalar = Scalar::ALL.into_iter().find(|s| s.name() == kind).unwrap();
-    let bits = scalar.bits();
-    let matrix = shape
-        .split_once('x')
-        .is_some_and(|(r, c)| !platform.has_matrix(scalar, r.parse().unwrap(), c.parse().unwrap()));
-    if matrix || !platform.has_scalar(scalar) {
-        return true;
-    }
-    match (lang, op) {
-        (Lang::Metal | Lang::Wgsl | Lang::Hlsl, "inverse") => true,
-        (Lang::Hlsl, "bitfield_insert") => bits != 32,
-        (Lang::Hlsl, "rem" | "round" | "floor" | "ceil" | "trunc" | "frac" | "sqrt" | "rsqrt") => {
-            bits == 64 && scalar.is_float()
-        }
-        (
-            Lang::Hlsl,
-            "isnan" | "isinf" | "isfinite" | "step" | "lerp" | "smoothstep" | "modf" | "frexp"
-            | "cross" | "length" | "distance" | "normalize" | "reflect" | "refract" | "faceforward"
-            | "determinant",
-        ) => bits == 64,
-        (
-            Lang::Glsl,
-            "countbits" | "reversebits" | "firstbithigh" | "firstbitlow" | "bitfield_extract"
-            | "bitfield_insert",
-        ) => bits != 32,
-        _ => false,
-    }
-}
-
-/// What is right in HLSL but unknown to glslang, the only free compiler of HLSL that runs everywhere.
-fn is_unknown_to_glslang(op: &str, kind: &str, shape: &str) -> bool {
-    kind == "double" && op == "saturate"
-        || kind != "float" && shape.contains('x')
-        || op == "mul" && shape.contains('x')
-        || shape == EVERYWHERE
-}
-
-/// A matrix that is tried with everything that works element by element, which only D3D gets. glslang knows few of these functions.
+/// A matrix that is tried with everything that works element by element, which only D3D gets.
 const EVERYWHERE: &str = "2x3";
 
 /// The shapes to try.
@@ -237,6 +198,7 @@ fn shapes(lang: Lang, r: &Row) -> Vec<&'static str> {
         "bitfield_insert",
         "f32tof16",
         "f16tof32",
+        "frexp",
     ];
     let mut shapes = r.shapes.to_vec();
     if lang == Lang::Hlsl && shapes == ANY && !vectors.contains(&r.op) {
@@ -382,6 +344,8 @@ fn every_operation_is_written_or_reported() {
     for lang in LANGS {
         let kinds = [FLOATS, DOUBLES, SIGNED, UNSIGNED].concat();
         for kind in kinds {
+            let scalar = Scalar::ALL.into_iter().find(|s| s.name() == kind);
+            let missing = !Platform::new(lang).has_scalar(scalar.unwrap());
             let mut all = Writer::start();
             for r in ROWS {
                 if !r.kinds.iter().any(|k| k.contains(&kind)) {
@@ -391,14 +355,8 @@ fn every_operation_is_written_or_reported() {
                     let mut one = Writer::start();
                     one.row(r, kind, shape);
                     let source = one.module();
-                    let op = r.op.split(['!', ' ']).next().unwrap();
-                    let missing = is_missing(lang, op, kind, shape);
-                    match print(&source, lang) {
-                        Ok(_) if !missing => {
-                            if lang != Lang::Hlsl || !is_unknown_to_glslang(op, kind, shape) {
-                                all.row(r, kind, shape);
-                            }
-                        }
+                    match compile(&source, lang) {
+                        Ok(_) if !missing => all.row(r, kind, shape),
                         Err(e) if missing && (e.starts_with("S0001") || e.starts_with("E5")) => {}
                         other => {
                             let what = other.map_or_else(|e| e, |_| "expected a message\n".into());
@@ -410,8 +368,8 @@ fn every_operation_is_written_or_reported() {
             }
             if all.stores > 0 {
                 let source = all.module();
-                let text = print(&source, lang).unwrap();
-                if let Err(e) = accepts(lang, &format!("ops-{kind}"), &source, &text) {
+                let code = compile(&source, lang).unwrap();
+                if let Err(e) = accepts(lang, &format!("ops-{kind}"), &source, &code) {
                     wrong.push_str(&e);
                 }
             }

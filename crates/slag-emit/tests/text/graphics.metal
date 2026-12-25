@@ -41,7 +41,7 @@ struct Targets_0
 
 [[vertex]] Varyings_0 vs_main(vertexInput_0 _S1 [[stage_in]], uint vid_0 [[vertex_id]], uint iid_0 [[instance_id]], Camera_natural_0 constant* camera_0 [[buffer(1)]])
 {
-    Varyings_0 _S2 = Varyings_0{ float4(_S1.position_0, 1.0f) * matrix<float,int(4),int(4)>(camera_0->matrix_0[int(0)], camera_0->matrix_0[int(1)], camera_0->matrix_0[int(2)], camera_0->matrix_0[int(3)]), _S1.uv_0, saturate(dot(_S1.normal_0, normalize(float3(camera_0->eye_0) - _S1.position_0))), vid_0 + uint(int(iid_0)) };
+    Varyings_0 _S2 = Varyings_0{ float4(_S1.position_0, 1.0f) * matrix<float,int(4),int(4)>(camera_0->matrix_0[int(0)], camera_0->matrix_0[int(1)], camera_0->matrix_0[int(2)], camera_0->matrix_0[int(3)]), _S1.uv_0, saturate(dot(_S1.normal_0, normalize(float3(camera_0->eye_0) - _S1.position_0))), vid_0 + iid_0 };
     return _S2;
 }
 

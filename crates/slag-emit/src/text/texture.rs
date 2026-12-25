@@ -1423,7 +1423,7 @@ impl Emitter<'_> {
             }
             _ => {
                 self.lacks_atomic(op, "a texture");
-                args[2].clone()
+                Expr::atom("0")
             }
         }
     }

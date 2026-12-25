@@ -36,9 +36,9 @@ struct Targets_0
     float depth_0 : SV_Depth;
 };
 
-Varyings_0 vs_main(VertexIn_0 input_0, uint vid_0 : SV_VertexID, int iid_0 : SV_InstanceID)
+Varyings_0 vs_main(VertexIn_0 input_0, uint vid_0 : SV_VertexID, uint iid_0 : SV_InstanceID)
 {
-    Varyings_0 _S1 = { mul(float4x4(camera_0.matrix_0[int(0)], camera_0.matrix_0[1L], camera_0.matrix_0[2L], camera_0.matrix_0[3L]), float4(input_0.position_0, 1.0f)), input_0.uv_0, saturate(dot(input_0.normal_0, normalize(camera_0.eye_0 - input_0.position_0))), vid_0 + uint(iid_0) };
+    Varyings_0 _S1 = { mul(float4x4(camera_0.matrix_0[int(0)], camera_0.matrix_0[1L], camera_0.matrix_0[2L], camera_0.matrix_0[3L]), float4(input_0.position_0, 1.0f)), input_0.uv_0, saturate(dot(input_0.normal_0, normalize(camera_0.eye_0 - input_0.position_0))), vid_0 + iid_0 };
     return _S1;
 }
 

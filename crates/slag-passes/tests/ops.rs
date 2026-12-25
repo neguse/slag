@@ -168,6 +168,237 @@ fn integers_of_all_sizes_give_the_same_bits() {
     }
 }
 
+/// Doubles with which something can go wrong: the limits of the format, halves, and any bits.
+fn doubles() -> Vec<f64> {
+    let limit = (1u64 << 52) as f64;
+    let mut all = vec![
+        0.0,
+        f64::from_bits(1),
+        2.5e-310,
+        f64::MIN_POSITIVE,
+        0.25,
+        0.5,
+        0.75,
+        1.0 - f64::EPSILON / 2.0,
+        1.0,
+        1.5,
+        2.0,
+        2.5,
+        3.5,
+        2147483648.5,
+        4294967295.5,
+        4294967296.5,
+        limit / 2.0 + 0.5,
+        limit - 0.5,
+        limit,
+        limit + 1.0,
+        limit * 2.0 - 1.0,
+        1e300,
+        f64::MAX,
+        f64::INFINITY,
+    ];
+    let mut seed = 1u64;
+    for k in 0..200 {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        // Any number, or one with a few bits before the point.
+        all.push(match k % 2 {
+            0 => f64::from_bits(seed >> 1),
+            _ => (seed >> 12) as f64 / (1u64 << (k % 53)) as f64,
+        });
+    }
+    all.retain(|x| !x.is_nan());
+    let negative: Vec<f64> = all.iter().map(|x| -x).collect();
+    all.extend(negative);
+    all.push(f64::NAN);
+    all
+}
+
+/// Runs an instruction on three numbers at a time, before and after a pass for a target.
+/// A word behind its name is the type that the last operand is converted to.
+fn on_doubles(lang: Lang, op: &str, args: &[Vec<f64>], results: &[&str]) -> [Vec<Vec<f64>>; 2] {
+    let (op, last) = op.split_once(' ').unwrap_or((op, ""));
+    let n = args[0].len().next_multiple_of(3);
+    let mut body = String::new();
+    let mut next = 2;
+    for k in 0..n / 3 {
+        let mut line = |text: String| {
+            body += &format!("  %{next} = {text}\n");
+            next += 1;
+            format!("%{}", next - 1)
+        };
+        let mut values: Vec<String> = (0..args.len())
+            .map(|a| {
+                line(format!(
+                    "byte_load %0, uint({}) : double3",
+                    (a * n + k * 3) * 8
+                ))
+            })
+            .collect();
+        if !last.is_empty() {
+            let v = values.pop().unwrap();
+            values.push(line(format!("cast {v} : {last}")));
+        }
+        let first: usize = next;
+        let made: Vec<String> = (0..results.len())
+            .map(|r| format!("%{}", first + r))
+            .collect();
+        next += made.len();
+        body += &format!(
+            "  {} = {op} {} : {}\n",
+            made.join(", "),
+            values.join(", "),
+            results.join(", ")
+        );
+        for (r, (v, ty)) in made.iter().zip(results).enumerate() {
+            let mut v = v.clone();
+            if !ty.starts_with("double") {
+                body += &format!("  %{next} = cast {v} : double3\n");
+                v = format!("%{next}");
+                next += 1;
+            }
+            body += &format!("  byte_store %1, uint({}), {v}\n", (r * n + k * 3) * 8);
+        }
+    }
+    let (m, names) = shader(&body);
+    let mut input = Vec::new();
+    for a in args {
+        let mut a = a.clone();
+        a.resize(n, 1.0);
+        input.extend(a.iter().flat_map(|x| x.to_le_bytes()));
+    }
+    let mut new = m.clone();
+    ops::legalize_ops(&mut new, &Platform::new(lang));
+    assert!(verify(&new, &names).is_empty());
+    let text = print(&new, &names);
+    // The root begins with that of a `float`.
+    let is_left = |l: &str| l.contains(&format!("= {op} ")) && !l.ends_with(": float");
+    assert!(!text.lines().any(is_left), "{op} is left for {lang:?}");
+    [&m, &new].map(|m| {
+        let bytes = run(m, &names, &input, results.len() * n * 8);
+        let all: Vec<f64> = bytes
+            .chunks(8)
+            .map(|b| f64::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+        all.chunks(n).map(<[f64]>::to_vec).collect()
+    })
+}
+
+/// How many numbers of the format lie between two of them.
+fn distance(a: f64, b: f64) -> u64 {
+    if a == b || a.is_nan() && b.is_nan() {
+        return 0;
+    }
+    match a.is_finite() && b.is_finite() && (a < 0.0) == (b < 0.0) {
+        true => a.to_bits().abs_diff(b.to_bits()),
+        false => u64::MAX,
+    }
+}
+
+#[test]
+fn doubles_lose_nothing_on_direct3d() {
+    let one = doubles();
+    let turned = |by: usize| -> Vec<f64> {
+        let mut v = one.clone();
+        v.rotate_left(by);
+        v
+    };
+    // Each has a small partner here, because a quotient has to fit into a double to have a rest.
+    let divisors: Vec<f64> = one
+        .iter()
+        .zip(turned(7))
+        .map(|(a, b)| a / (b.abs() % 1e9 + 0.3))
+        .collect();
+    // Products of these stay inside of the format.
+    let tame = |by: usize| -> Vec<f64> {
+        turned(by)
+            .iter()
+            .map(|x| x % 1024.0)
+            .map(|x| if x.is_nan() { 0.5 } else { x })
+            .collect()
+    };
+    let exponents: Vec<f64> = (0..one.len())
+        .map(|k| (k as f64 * 37.0) % 2300.0 - 1150.0)
+        .collect();
+    let single = vec![one.clone()];
+    let two = vec![tame(0), tame(5)];
+    let three = vec![tame(0), tame(5), tame(11)];
+    let ways = ["double3"];
+    // An instruction, its operands, the types of its results, and how far these may be from the right ones.
+    type Case<'a> = (&'a str, Vec<Vec<f64>>, &'a [&'a str], u64);
+    let cases: Vec<Case> = vec![
+        ("trunc", single.clone(), &ways, 0),
+        ("floor", single.clone(), &ways, 0),
+        ("ceil", single.clone(), &ways, 0),
+        ("round", single.clone(), &ways, 0),
+        ("frac", single.clone(), &ways, 0),
+        ("modf", single.clone(), &["double3", "double3"], 0),
+        ("frexp", single.clone(), &["double3", "int3"], 0),
+        ("sqrt", single.clone(), &ways, 0),
+        ("rsqrt", single.clone(), &ways, 1),
+        ("exp2", single.clone(), &ways, 2),
+        ("degrees", single.clone(), &ways, 1),
+        ("radians", single.clone(), &ways, 1),
+        ("ldexp", vec![one.clone(), turned(3)], &ways, 2),
+        ("ldexp int3", vec![one.clone(), exponents.clone()], &ways, 0),
+        (
+            "ldexp uint3",
+            vec![one.clone(), exponents.clone()],
+            &ways,
+            0,
+        ),
+        (
+            "ldexp int64_t3",
+            vec![one.clone(), exponents.clone()],
+            &ways,
+            0,
+        ),
+        ("ldexp", vec![one.clone(), exponents], &ways, 0),
+        ("isnan", single.clone(), &["bool3"], 0),
+        ("isinf", single.clone(), &["bool3"], 0),
+        ("isfinite", single, &["bool3"], 0),
+        ("rem", vec![one.clone(), divisors], &ways, 0),
+        ("length", vec![tame(0)], &["double"], 0),
+        ("distance", two.clone(), &["double"], 0),
+        ("normalize", vec![tame(0)], &ways, 0),
+        ("dot", two.clone(), &["double"], 0),
+        ("cross", two.clone(), &ways, 0),
+        ("reflect", two.clone(), &ways, 0),
+        ("step", two, &ways, 0),
+        ("faceforward", three.clone(), &ways, 0),
+        ("lerp", three.clone(), &ways, 0),
+        ("smoothstep", three, &ways, 0),
+    ];
+    for (op, args, results, room) in cases {
+        for lang in [Lang::Hlsl, Lang::Dxil] {
+            // The emitter of DXIL writes these with simpler instructions itself.
+            let own = [
+                "dot",
+                "cross",
+                "reflect",
+                "step",
+                "faceforward",
+                "lerp",
+                "smoothstep",
+            ];
+            if lang == Lang::Dxil && own.contains(&op) {
+                continue;
+            }
+            let [wanted, got] = on_doubles(lang, op, &args, results);
+            for (r, (wanted, got)) in wanted.iter().zip(&got).enumerate() {
+                for (k, (&a, &b)) in wanted.iter().zip(got).enumerate() {
+                    let of: Vec<f64> = args.iter().filter_map(|a| a.get(k).copied()).collect();
+                    assert!(
+                        distance(a, b) <= room,
+                        "{op} {of:?} on {lang:?}: {b:e} instead of {a:e}, result {r}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_matrix_times_its_inverse_is_one() {
     for n in 2..=4usize {

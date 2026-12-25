@@ -21,6 +21,7 @@ pub mod constants;
 pub mod counters;
 mod denormals;
 pub mod descriptors;
+mod doubles;
 pub mod draft;
 mod elements;
 pub mod entry;

@@ -1412,7 +1412,7 @@ impl Context<'_> {
     fn check_factors(&mut self, s: &Shell, x: System, ty: TypeId, most: u32) {
         let len = match self.m.types.get(ty) {
             Type::Array { len, .. } => len,
-            t => t.width().unwrap_or(1) as u32,
+            t => t.width().unwrap_or(1),
         };
         if len > most {
             let name = x.name();

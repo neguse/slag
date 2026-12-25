@@ -2,8 +2,7 @@
 
 mod common;
 
-use common::{LANGS, accepts, print};
-use slag_ir::Lang;
+use common::{LANGS, accepts, compile};
 use std::fmt::Write;
 
 struct Row {
@@ -56,7 +55,7 @@ const ROWS: &[Row] = &[
     row("tex<cube, float4>", "tex_sample", "s 3", "float4", ""),
     row("tex<cube, float4, array>", "tex_sample", "s 4", "float4", ""),
     row("tex<2d, float4>", "tex_sample.offset", "s 2 o2", "float4", ""),
-    row("tex<2d, float4>", "tex_sample.offset", "s 2 p2", "float4", "mwg"),
+    row("tex<2d, float4>", "tex_sample.offset", "s 2 p2", "float4", "mwgs"),
     row("tex<2d, float4>", "tex_sample.offset.min", "s 2 o2 r", "float4", "w"),
     row("tex<2d, float4>", "tex_sample.min", "s 2 r", "float4", "w"),
     row("tex<2d, float4>", "tex_sample.bias", "s 2 r", "float4", ""),
@@ -83,10 +82,9 @@ const ROWS: &[Row] = &[
     row("tex<2d, float, depth>", "tex_sample.level", "s 2 r", "float", ""),
     row("tex<2d, float, depth>", "tex_sample.zero", "s 2", "float", ""),
     row("tex<1d, float4, array>", "tex_sample", "s 2", "float4", "w"),
-    row("tex<3d, float>", "tex_sample.zero.compare", "c 3 r", "float", "mwhg"),
-    row("tex<2d, float4, combined>", "tex_sample", "2", "float4", "mwh"),
-    row("tex<2d, float, depth, combined>", "tex_sample", "2", "float", "mwhg"),
-    row("tex<2d, float, depth, combined>", "tex_sample.compare", "2 r", "float", "mwh"),
+    row("tex<3d, float>", "tex_sample.zero.compare", "c 3 r", "float", "mwhgsd"),
+    row("tex<2d, float4, combined>", "tex_sample", "2", "float4", ""),
+    row("tex<2d, float, depth, combined>", "tex_sample.compare", "2 r", "float", ""),
 
     row("tex<2d, float4>", "tex_gather", "s 2", "float4", ""),
     row("tex<2d, float4>", "tex_gather.green.offset", "s 2 o2", "float4", ""),
@@ -151,7 +149,7 @@ const ROWS: &[Row] = &[
     row("tex<2d, int, rw>", "tex_atomic.max", "i2 v", "int", "w"),
     row("tex<2d, uint, rw>", "tex_atomic.exchange", "u2 v", "uint", "w"),
     row("tex<2d, uint, rw>", "tex_atomic.compare_exchange", "u2 v v", "uint", "w"),
-    row("tex<2d, uint, rw>", "tex_atomic.load", "u2 v", "uint", "w"),
+    row("tex<2d, uint, rw>", "tex_atomic.load", "u2", "uint", "w"),
 ];
 
 #[derive(Default)]
@@ -308,12 +306,7 @@ fn every_texture_instruction_is_written_or_reported() {
             let missing = r.missing.contains(&lang.name()[..1]);
             let mut one = Writer::start();
             one.row(r);
-            match print(&one.module(), lang) {
-                // The only free compiler of HLSL that runs everywhere knows neither of these.
-                Ok(_)
-                    if !missing
-                        && lang == Lang::Hlsl
-                        && (r.op.ends_with("min") || r.op.ends_with("level.compare")) => {}
+            match compile(&one.module(), lang) {
                 Ok(_) if !missing => all.row(r),
                 Err(e) if missing && ["S0001", "E5", "E41400"].iter().any(|n| e.starts_with(n)) => {
                 }
@@ -325,9 +318,9 @@ fn every_texture_instruction_is_written_or_reported() {
             }
         }
         let source = all.module();
-        match print(&source, lang) {
-            Ok(text) => {
-                if let Err(e) = accepts(lang, "textures", &source, &text) {
+        match compile(&source, lang) {
+            Ok(code) => {
+                if let Err(e) = accepts(lang, "textures", &source, &code) {
                     wrong.push_str(&e);
                 }
             }

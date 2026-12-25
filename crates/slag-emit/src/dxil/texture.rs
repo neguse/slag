@@ -334,8 +334,9 @@ impl Emitter<'_> {
         let mut offset = args.last().filter(|_| s.offset);
         if let Some(o) = offset {
             let given = self.leaves(*o);
-            if !given.iter().all(|&v| self.is_small_offset(v)) {
-                // A texel has whole coordinates, so the sum names the same one. Every shader model can do this.
+            if t.is_storage() || !given.iter().all(|&v| self.is_small_offset(v)) {
+                // A texel has whole coordinates, so the sum names the same one.
+                // Every shader model can do this, and none takes an offset for a writable texture.
                 for (c, o) in coord.iter_mut().zip(given) {
                     *c = self.bin(Binary::Add, *c, o);
                 }

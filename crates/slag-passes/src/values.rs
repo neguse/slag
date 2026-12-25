@@ -10,7 +10,9 @@
 //!
 //! Types that cannot be made from others are reported.
 
+use crate::doubles;
 use crate::facts::{Facts, Shape, Tables, split};
+use crate::ops;
 use crate::reduce;
 use slag_base::{Diag, Diags, List, Map, Names, Set, Span, Table, text};
 use slag_ir::*;
@@ -694,20 +696,12 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             op if coop && native && self.c.platform.computes_coop_vec(op) => return false,
             Op::MatMul if !native => self.product(c, &i, args),
             Op::Transpose if !native => self.transposed(c, &i, args),
-            Op::Determinant | Op::Inverse if !native && rows == 1 => {
+            Op::Determinant | Op::Inverse if !native => {
                 let v = result.expect("it has a result");
                 let m = c.val(args[0], self);
                 let from = self.type_of(src, args[0]);
-                let (scalar, _) = self.matrix(from).expect("the operand is a matrix");
-                let x = self.elem(c, m, 0, scalar);
-                let new = match i.op {
-                    Op::Determinant => x,
-                    _ => {
-                        let r = self.emit(c, Op::Rcp, 0, &[x], scalar);
-                        let to = self.ty(src.values[v]);
-                        self.emit(c, Op::Make, 0, &[r], to)
-                    }
-                };
+                let (from, to) = (self.ty(from), self.ty(src.values[v]));
+                let new = ops::by_minors(self.t, &mut c.out, i.op, m, from, to);
                 c.map(v, new);
             }
             Op::Splat if !native => {
@@ -989,6 +983,9 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             true => d.help("choose shader model 6.10, which is the first one that has them"),
             false => d,
         });
+    }
+    if platform.has_scalar(Scalar::F64) {
+        doubles::report_missing(m, diags);
     }
     let mut seen: Set<Scalar> = Set::new();
     for (id, t) in m.types.iter() {

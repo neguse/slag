@@ -1,47 +1,103 @@
-//! What the tests share: printing a module, and asking compilers whether they accept the text.
+//! What the tests share: writing a module, and asking other programs whether they accept the result.
 
 use slag_base::{Diags, Names};
-use slag_emit::text::{Options, emit};
+use slag_emit::{dxil, spirv, text};
 use slag_ir::*;
+use slag_passes::{Wishes, legalize};
 use std::path::PathBuf;
 use std::process::Command;
 
+/// The languages whose programs are texts.
 #[allow(dead_code, reason = "each test uses a part of this module")]
-pub const LANGS: [Lang; 4] = [Lang::Metal, Lang::Wgsl, Lang::Hlsl, Lang::Glsl];
+pub const TEXTS: [Lang; 4] = [Lang::Metal, Lang::Wgsl, Lang::Hlsl, Lang::Glsl];
 
-/// Prints all entry points of a module, or gives the messages.
+#[allow(dead_code, reason = "each test uses a part of this module")]
+pub const LANGS: [Lang; 6] = [
+    Lang::Metal,
+    Lang::Wgsl,
+    Lang::Hlsl,
+    Lang::Glsl,
+    Lang::Spirv,
+    Lang::Dxil,
+];
+
+/// The text of all entry points of a module, or the messages.
 #[allow(dead_code, reason = "each test uses a part of this module")]
 pub fn print(source: &str, lang: Lang) -> Result<String, String> {
+    write(source, lang).map(|text| String::from_utf8(text).unwrap())
+}
+
+/// The newest versions, so that everything a language has can be tested.
+fn newest(lang: Lang) -> Platform {
+    let mut platform = Platform::new(lang);
+    match lang {
+        Lang::Metal => platform.version = (3, 1),
+        Lang::Hlsl | Lang::Dxil => platform.version = (6, 8),
+        Lang::Spirv => platform.version = (1, 6),
+        _ => {}
+    }
+    platform
+}
+
+fn messages(diags: &Diags) -> String {
+    let line = |d: &slag_base::Diag| format!("{}: {}\n", d.code, d.message);
+    diags.iter().map(line).collect()
+}
+
+/// The file for all entry points of a module that is written as it stands, or the messages.
+#[allow(dead_code, reason = "each test uses a part of this module")]
+pub fn write(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     let mut names = Names::new();
     let m: Module<Target> = parse_ok(source, &mut names);
     let problems = verify(&m, &names);
     assert!(problems.is_empty(), "{problems:#?}\n{source}");
-    let entries: Vec<EntryId> = m.entries.ids().collect();
-    let mut platform = Platform::new(lang);
-    // The newest versions, so that everything a language has can be tested.
-    match lang {
-        Lang::Metal => platform.version = (3, 1),
-        Lang::Hlsl => platform.version = (6, 8),
-        _ => {}
-    }
+    emit(&m, &names, &newest(lang))
+}
+
+/// The file for a program that goes through all passes, or the messages.
+#[allow(dead_code, reason = "each test uses a part of this module")]
+pub fn compile(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
+    let mut names = Names::new();
+    let mut m: Module<Mono> = parse_ok(source, &mut names);
+    let problems = verify(&m, &names);
+    assert!(problems.is_empty(), "{problems:#?}\n{source}");
+    let platform = newest(lang);
     let mut diags = Diags::new();
-    match emit(
-        &m,
-        &platform,
-        &entries,
-        &Options::default(),
-        &names,
-        &mut diags,
-    ) {
-        Some(t) => Ok(t.to_string()),
-        None => Err(diags
-            .iter()
-            .map(|d| format!("{}: {}\n", d.code, d.message))
-            .collect()),
+    let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
+    if diags.has_errors() {
+        return Err(messages(&diags));
+    }
+    let wishes = &Wishes::NONE;
+    match legalize(m, &layouts, &platform, wishes, &mut names, &mut diags) {
+        Some(m) => emit(&m, &names, &platform),
+        None => Err(messages(&diags)),
     }
 }
 
-/// Asks the compiler of the language, if the environment names one, and gives its messages.
+fn emit(m: &Module<Target>, names: &Names, platform: &Platform) -> Result<Vec<u8>, String> {
+    let entries: Vec<EntryId> = m.entries.ids().collect();
+    let mut diags = Diags::new();
+    let made = match platform.lang {
+        Lang::Spirv => {
+            let options = spirv::Options::default();
+            let words = spirv::emit(m, platform, &entries, &options, names, &mut diags);
+            words.map(|w| w.iter().flat_map(|w| w.to_le_bytes()).collect())
+        }
+        Lang::Dxil => {
+            let options = dxil::Options::default();
+            let program = dxil::emit(m, platform, &entries, &options, names, &mut diags);
+            program.map(|p| p.container.to_vec())
+        }
+        _ => {
+            let options = text::Options::default();
+            let text = text::emit(m, platform, &entries, &options, names, &mut diags);
+            text.map(|t| t.as_bytes().to_vec())
+        }
+    };
+    made.ok_or_else(|| messages(&diags))
+}
+
+/// Asks a compiler or validator of the language, if the environment names one, and gives its messages.
 ///
 /// The variable holds a command. It gets the file as its last argument and fails when it does not accept the file.
 ///
@@ -49,17 +105,39 @@ pub fn print(source: &str, lang: Lang) -> Result<String, String> {
 /// |---|---|
 /// | `SLAG_CHECK_METAL` | A compiler of MSL |
 /// | `SLAG_CHECK_WGSL` | A validator of WGSL |
-/// | `SLAG_CHECK_HLSL` | A compiler of HLSL. The stage and the name of the entry point come before the file |
-/// | `SLAG_CHECK_GLSL` | A compiler of GLSL that knows the stage by the ending of the file: `.vert`, `.frag`, `.comp` |
-pub fn accepts(lang: Lang, name: &str, source: &str, text: &str) -> Result<(), String> {
-    let variable = format!("SLAG_CHECK_{}", lang.name().to_uppercase());
-    let Ok(command) = std::env::var(&variable) else {
+/// | `SLAG_DXC` | The compiler of DirectX, for HLSL. `dxv` has to lie beside it, for DXIL |
+/// | `SLAG_SPIRV_VAL` | `spirv-val` |
+/// | `SLAG_CHECK_GLSL` | A compiler of GLSL that knows the stage by the ending of the file, such as `.vert` |
+pub fn accepts(lang: Lang, name: &str, source: &str, code: &[u8]) -> Result<(), String> {
+    let variable = match lang {
+        Lang::Hlsl | Lang::Dxil => "SLAG_DXC".into(),
+        Lang::Spirv => "SLAG_SPIRV_VAL".into(),
+        _ => format!("SLAG_CHECK_{}", lang.name().to_uppercase()),
+    };
+    let Ok(mut command) = std::env::var(&variable) else {
         eprintln!(
             "{name}: not compiled as {}, because {variable} is not set",
             lang.name()
         );
         return Ok(());
     };
+    let mut code = code.to_vec();
+    match lang {
+        // naga does not know these yet.
+        Lang::Wgsl if code.starts_with(b"enable subgroups;") => return Ok(()),
+        // It wants to be asked for arrays of textures, which no other compiler knows.
+        Lang::Wgsl if code.windows(14).any(|w| w == b"binding_array<") => {
+            code.splice(..0, *b"enable wgpu_binding_array;\n");
+        }
+        Lang::Dxil => {
+            command = PathBuf::from(command)
+                .with_file_name("dxv")
+                .display()
+                .to_string()
+        }
+        Lang::Spirv => command += " --target-env vulkan1.3 --scalar-block-layout",
+        _ => {}
+    }
     let mut names = Names::new();
     let m: Module<Target> = parse_ok(source, &mut names);
     let dir = std::env::temp_dir().join(format!("slag-text-{}", std::process::id()));
@@ -69,6 +147,9 @@ pub fn accepts(lang: Lang, name: &str, source: &str, text: &str) -> Result<(), S
         let stage = match e.stage {
             Stage::Vertex => "vert",
             Stage::Fragment => "frag",
+            Stage::Hull => "tesc",
+            Stage::Domain => "tese",
+            Stage::Geometry => "geom",
             _ => "comp",
         };
         let ending = if lang == Lang::Glsl {
@@ -77,12 +158,18 @@ pub fn accepts(lang: Lang, name: &str, source: &str, text: &str) -> Result<(), S
             lang.name()
         };
         let file: PathBuf = dir.join(format!("{name}.{ending}"));
-        std::fs::write(&file, text).unwrap();
+        std::fs::write(&file, &code).unwrap();
         let mut words = command.split_whitespace();
         let mut c = Command::new(words.next().expect("the variable holds a command"));
         c.args(words);
         if lang == Lang::Hlsl {
-            c.arg(stage).arg(names.get(e.name));
+            let profile = match e.stage {
+                Stage::Vertex => "vs_6_8",
+                Stage::Fragment => "ps_6_8",
+                _ => "cs_6_8",
+            };
+            c.args(["-nologo", "-enable-16bit-types", "-T", profile, "-E"]);
+            c.arg(names.get(e.name));
         }
         let out = c.arg(&file).output().unwrap();
         if !out.status.success() {

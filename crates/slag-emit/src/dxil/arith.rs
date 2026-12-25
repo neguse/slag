@@ -174,17 +174,6 @@ impl Emitter<'_> {
                 let one = self.real(s, 1.0);
                 self.div(s, one, a)
             }
-            Op::IsNan if s == Scalar::F64 => self.cmp(Pred::Uno, a, a),
-            Op::IsInf | Op::IsFinite if s == Scalar::F64 => {
-                let size = self.math(op::F_ABS, &[a]);
-                let end = self.real(s, f64::INFINITY);
-                let p = if i.op == Op::IsInf {
-                    Pred::Oeq
-                } else {
-                    Pred::Olt
-                };
-                self.cmp(p, size, end)
-            }
             // The logarithms and powers of DXIL have the base two.
             Op::Exp => {
                 let x = self.times(s, a, LOG2_E);
@@ -473,30 +462,19 @@ impl Emitter<'_> {
             let (m, e) = self.take_exponent(Scalar::F32, a);
             return (self.convert(Scalar::F32, s, m), e);
         }
-        let int = self.t.int;
-        let (low, high) = if s == Scalar::F64 {
-            let [low, high] = self.split(s, a);
-            (Some(low), high)
-        } else {
-            (None, self.cast(Cast::Bitcast, a, int))
-        };
-        // How many bits of the word belong to the fraction, and the exponent of numbers from a half to one.
-        let (shift, bias) = if low.is_some() { (20, 1022) } else { (23, 126) };
-        let field = if low.is_some() { 0x7ff } else { 0xff };
-        let [shift, field, bias] = [shift, field, bias].map(|n: u32| self.int(n));
-        let e = self.bin(Binary::LShr, high, shift);
+        let word = self.cast(Cast::Bitcast, a, self.t.int);
+        // How many bits of the word belong to the fraction, those of the exponent, and the exponent of numbers from a half to one.
+        let [shift, field, bias] = [23, 0xff, 126].map(|n: u32| self.int(n));
+        let e = self.bin(Binary::LShr, word, shift);
         let e = self.bin(Binary::And, e, field);
         let e = self.sub(e, bias);
         let outside = self.bin(Binary::Shl, field, shift);
         let half = self.bin(Binary::Shl, bias, shift);
         let ones = self.int(u32::MAX);
         let outside = self.bin(Binary::Xor, outside, ones);
-        let m = self.bin(Binary::And, high, outside);
+        let m = self.bin(Binary::And, word, outside);
         let m = self.bin(Binary::Or, m, half);
-        let m = match low {
-            Some(low) => self.join(s, low, m),
-            None => self.cast(Cast::Bitcast, m, self.t.float),
-        };
+        let m = self.cast(Cast::Bitcast, m, self.t.float);
         // Zero has no such number, and neither has what is not finite.
         let zero = self.real(s, 0.0);
         let end = self.real(s, f64::INFINITY);

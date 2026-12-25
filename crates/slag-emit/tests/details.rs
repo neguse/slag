@@ -48,7 +48,13 @@ fn line_directives_name_the_source() {
     // Nothing is written for line 4, because the addition on it is a part of the statement on line 5.
     let line = |lang| -> Vec<String> {
         let text = print_with_lines(lang);
-        accepts(lang, "lines", &SOURCE.replace("NAME", "cs"), &text).unwrap();
+        accepts(
+            lang,
+            "lines",
+            &SOURCE.replace("NAME", "cs"),
+            text.as_bytes(),
+        )
+        .unwrap();
         let lines = text.lines().filter(|l| l.starts_with("#line"));
         lines.map(String::from).collect()
     };
@@ -91,7 +97,7 @@ fn an_entry_point_with_a_reserved_name_gets_another() {
         let renamed = new != name && lang != Lang::Glsl;
         assert_eq!(codes, if renamed { &["E40100"][..] } else { &[] }, "{name}");
         let source = SOURCE.replace("NAME", new);
-        accepts(lang, name, &source, &text).unwrap();
+        accepts(lang, name, &source, text.as_bytes()).unwrap();
     }
 }
 

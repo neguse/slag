@@ -1,5 +1,5 @@
-// metal wgsl hlsl glsl
-// GLSL wants a result from a function even if it never comes to its end.
+// metal wgsl glsl
+// GLSL wants a result from a function even if it never comes to its end. Direct3D refuses such a function.
 param @out: structured<float, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)
 fn spin() -> float noinline {
   loop^4 () {

@@ -1,0 +1,16 @@
+error[S0001]: slag does not support 'pow' for 'double' yet
+ --> functions_of_doubles.slang:8:21
+  |
+8 |     numbers[1] = pow(x, 2.5L) + sin(x);
+  |                     ^
+  |
+help: convert the operands to 'float', for which every target has this function
+
+error[S0001]: slag does not support 'sin' for 'double' yet
+ --> functions_of_doubles.slang:8:36
+  |
+8 |     numbers[1] = pow(x, 2.5L) + sin(x);
+  |                                    ^
+  |
+help: convert the operands to 'float', for which every target has this function
+

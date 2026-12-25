@@ -129,7 +129,7 @@ void run(uint i : SV_GroupIndex, out vertices V v[3], out indices uint3 n[1])
     );
     assert_eq!(said(Stage::Mesh, Lang::Spirv, source), [""; 0]);
     let chosen = source.replace("m[1]", "m[i]");
-    assert_eq!(said(Stage::Mesh, Lang::Glsl, &chosen), ["S0001 4"]);
+    assert_eq!(said(Stage::Mesh, Lang::Glsl, &chosen), [""; 0]);
 }
 
 #[test]

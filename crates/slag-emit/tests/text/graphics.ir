@@ -7,7 +7,7 @@ struct Targets { color: float4 sys(SV_Target 0), glow: float2 sys(SV_Target 1), 
 param @camera: cbuffer<$Camera, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 1)
 param @albedo: tex<2d, float4> in handle bind(descriptor 1 0) bind(t 0 0) bind(texture 0 0)
 param @linear: sampler in handle bind(descriptor 2 0) bind(s 0 0) bind(sampler 0 0)
-fn vs(%0/input: $VertexIn, %1/vid: uint sys(SV_VertexID 0), %2/iid: int sys(SV_InstanceID 0)) -> $Varyings {
+fn vs(%0/input: $VertexIn, %1/vid: uint sys(SV_VertexID 0), %2/iid: uint sys(SV_InstanceID 0)) -> $Varyings {
   %3 = load @camera : cbuffer<$Camera, std140>
   %4 = const_ptr %3 : ptr<uniform, $Camera>
   %5 = field_ptr.0 %4 : ptr<uniform, float4[4 by 16]>

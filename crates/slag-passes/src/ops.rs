@@ -3,9 +3,10 @@
 //! [`RULES`] says which target lacks what. An emitter that cannot write some instruction gets a row here, and a function for it if there is none yet.
 //! A replacement gives the same bits as the instruction, except where it computes with rounded numbers.
 
+use crate::doubles;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::reduce;
-use slag_base::{List, list};
+use slag_base::{List, float, list};
 use slag_ir::*;
 
 /// The operands that a rule is about, by the scalar type of the first one.
@@ -18,6 +19,12 @@ pub enum On {
     Narrow,
     /// Integers of 64 bits.
     Wide,
+    /// Floating-point numbers of 64 bits.
+    Double,
+    /// The same for the second operand, too.
+    Doubles,
+    /// Numbers, with an integer that is no `int` as the second operand.
+    ByOther,
     /// Integers, with a constant as the second operand that is zero in some component.
     ByZero,
     /// Integers, with a constant as the second operand that is not smaller than the width in some component.
@@ -25,7 +32,7 @@ pub enum On {
 }
 
 /// Computes the results of an instruction from its operands.
-type Write = fn(&mut Writer, &[Val]) -> List<Val>;
+pub(crate) type Write = fn(&mut Writer, &[Val]) -> List<Val>;
 
 pub struct Rule {
     pub op: Op,
@@ -44,8 +51,12 @@ const fn rule(op: Op, on: On, langs: &'static [Lang], write: Write) -> Rule {
 }
 
 const D3D: &[Lang] = &[Lang::Hlsl, Lang::Dxil];
+const HLSL: &[Lang] = &[Lang::Hlsl];
 const TEXT: &[Lang] = &[Lang::Hlsl, Lang::Dxil, Lang::Metal, Lang::Wgsl];
 const GLSL: &[Lang] = &[Lang::Glsl];
+const KHRONOS: &[Lang] = &[Lang::Spirv, Lang::Glsl];
+/// All that have numbers of 64 bits with a fraction.
+const DOUBLES: &[Lang] = &[Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Dxil];
 const WGSL: &[Lang] = &[Lang::Wgsl];
 const ALL: &[Lang] = &[
     Lang::Spirv,
@@ -78,6 +89,40 @@ pub const RULES: &[Rule] = &[
     rule(Op::FirstBitLow, On::Wide, GLSL, first_low_64),
     rule(Op::FirstBitHigh, On::Narrow, GLSL, widened),
     rule(Op::FirstBitHigh, On::Wide, GLSL, first_high_64),
+    rule(Op::Ldexp, On::ByOther, ALL, by_int),
+    // DXC takes a `double` for these, and rounds it to a `float` first.
+    rule(Op::Floor, On::Double, D3D, doubles::floor),
+    rule(Op::Ceil, On::Double, D3D, doubles::ceil),
+    rule(Op::Round, On::Double, D3D, doubles::round),
+    rule(Op::Trunc, On::Double, D3D, doubles::trunc),
+    rule(Op::Frac, On::Double, D3D, doubles::frac),
+    rule(Op::Rem, On::Double, D3D, doubles::rem),
+    rule(Op::Modf, On::Double, D3D, doubles::modf),
+    rule(Op::Frexp, On::Double, D3D, doubles::frexp),
+    rule(Op::Sqrt, On::Double, D3D, doubles::sqrt),
+    rule(Op::RSqrt, On::Double, D3D, doubles::rsqrt),
+    rule(Op::Length, On::Double, D3D, doubles::length),
+    rule(Op::Distance, On::Double, D3D, doubles::distance),
+    rule(Op::Normalize, On::Double, D3D, doubles::normalize),
+    rule(Op::Refract, On::Double, D3D, doubles::refract),
+    rule(Op::IsNan, On::Double, D3D, doubles::is_special),
+    rule(Op::IsInf, On::Double, D3D, doubles::is_special),
+    rule(Op::IsFinite, On::Double, D3D, doubles::is_special),
+    rule(Op::Ldexp, On::Double, D3D, doubles::ldexp),
+    // An exponent with a fraction is a function that nobody has for doubles, like the ones after it.
+    rule(Op::Ldexp, On::Doubles, KHRONOS, doubles::ldexp),
+    rule(Op::Exp2, On::Double, DOUBLES, doubles::exp2),
+    rule(Op::Degrees, On::Double, DOUBLES, doubles::turned),
+    rule(Op::Radians, On::Double, DOUBLES, doubles::turned),
+    // The emitter of DXIL computes these from simpler ones for all numbers.
+    rule(Op::Dot, On::Double, HLSL, doubles::dot),
+    rule(Op::Cross, On::Double, HLSL, doubles::cross),
+    rule(Op::Reflect, On::Double, HLSL, doubles::reflect),
+    rule(Op::FaceForward, On::Double, HLSL, doubles::face_forward),
+    rule(Op::Lerp, On::Double, HLSL, doubles::lerp),
+    rule(Op::Step, On::Double, HLSL, doubles::step),
+    rule(Op::SmoothStep, On::Double, HLSL, doubles::smooth_step),
+    rule(Op::Determinant, On::Double, HLSL, whole_determinant),
 ];
 
 /// Replaces the instructions of a body that the target lacks.
@@ -120,6 +165,12 @@ fn find<'a>(t: &mut Tables, rules: &[&'a Rule], b: &Body<Mono>, id: InstId) -> O
     };
     let scalar = t.types.get(ty).scalar()?;
     let bits = scalar.bits();
+    let second = |t: &mut Tables| {
+        let v = b.args(id)[1];
+        let ty = v.as_value().map(|v| b.values[v]);
+        let ty = ty.unwrap_or_else(|| Facts::<Mono>::const_ty(t, v));
+        t.types.get(ty).scalar()
+    };
     fitting.copied().find(|r| match r.on {
         On::All => true,
         On::ByZero => scalar.is_int() && has_zero(t, b.args(id)[1]),
@@ -130,7 +181,29 @@ fn find<'a>(t: &mut Tables, rules: &[&'a Rule], b: &Body<Mono>, id: InstId) -> O
         On::Unusual => bits != 32,
         On::Narrow => bits < 32,
         On::Wide => bits > 32,
+        On::Double => scalar == Scalar::F64,
+        On::Doubles => scalar == Scalar::F64 && second(t) == Some(scalar),
+        On::ByOther => second(t).is_some_and(|s| s.is_int() && s != Scalar::I32),
     })
+}
+
+/// An exponent as an `int`, which is all that every language takes.
+fn by_int(w: &mut Writer, args: &[Val]) -> List<Val> {
+    let from = Facts::<Mono>::ty_of(w.t, w.out, args[1]);
+    let s = w.scalar(from);
+    let mut e = args[1];
+    if s.bits() > 16 {
+        // A larger one has the same result as this one.
+        let most = w.number(1 << 16, from);
+        e = w.op(Op::Min, &[e, most], from);
+        if s.is_signed() {
+            let least = w.number(-(1i64 << 16) as u64, from);
+            e = w.op(Op::Max, &[e, least], from);
+        }
+    }
+    let int = w.like(from, Scalar::I32);
+    let e = w.op(Op::Cast, &[e], int);
+    list![w.op(Op::Ldexp, &[args[0], e], w.to)]
 }
 
 /// Whether some component of a constant is zero, or open and therefore written as zero.
@@ -191,20 +264,20 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
 }
 
 /// Appends instructions. Numbers in the shape of the operands are made from single ones.
-struct Writer<'a, 'b> {
-    op: Op,
-    t: &'a mut Tables<'b>,
-    out: &'a mut Builder<Mono>,
+pub(crate) struct Writer<'a, 'b> {
+    pub op: Op,
+    pub t: &'a mut Tables<'b>,
+    pub out: &'a mut Builder<Mono>,
     /// The type of the first operand and that of the first result.
-    from: TypeId,
-    to: TypeId,
+    pub from: TypeId,
+    pub to: TypeId,
 }
 
 impl Writer<'_, '_> {
-    fn op(&mut self, op: Op, args: &[Val], ty: TypeId) -> Val {
+    pub fn op(&mut self, op: Op, args: &[Val], ty: TypeId) -> Val {
         reduce::val(self.t, self.out, op, 0, args, ty)
     }
-    fn scalar(&self, ty: TypeId) -> Scalar {
+    pub fn scalar(&self, ty: TypeId) -> Scalar {
         self.t
             .types
             .get(ty)
@@ -215,17 +288,40 @@ impl Writer<'_, '_> {
         self.scalar(self.from).bits()
     }
     /// The type with other numbers in the same shape.
-    fn like(&mut self, ty: TypeId, s: Scalar) -> TypeId {
-        let n = self.t.types.get(ty).width().unwrap_or(1);
-        self.t.types.vector(s, n)
+    pub fn like(&mut self, ty: TypeId, s: Scalar) -> TypeId {
+        self.t.types.with_scalar(ty, s)
+    }
+    /// A number with a fraction, repeated for each component of the type.
+    pub fn real(&mut self, x: f64, ty: TypeId) -> Val {
+        let s = self.scalar(ty);
+        let bits = match s {
+            Scalar::F16 => float::to_f16_bits(x) as u64,
+            Scalar::F32 => (x as f32).to_bits() as u64,
+            _ => x.to_bits(),
+        };
+        let one = Val::constant(self.t.consts.add(Const::Scalar(s, bits)));
+        self.repeated(one, ty)
+    }
+    /// The components of a vector, or the rows of a matrix, or the number itself.
+    pub fn parts(&mut self, v: Val, ty: TypeId) -> List<Val> {
+        let (part, n) = match Facts::<Mono>::shape(self.t, ty) {
+            Shape::Vector(part, n) | Shape::Matrix(part, n) | Shape::Array(part, n) => (part, n),
+            _ => return list![v],
+        };
+        let mut all = List::new();
+        for k in 0..n {
+            let k = Facts::<Mono>::uint(self.t, k);
+            all.push(self.op(Op::Elem, &[v, k], part));
+        }
+        all
     }
     /// An integer, repeated for each component of the type.
-    fn number(&mut self, n: u64, ty: TypeId) -> Val {
+    pub fn number(&mut self, n: u64, ty: TypeId) -> Val {
         let s = self.scalar(ty);
         let one = Val::constant(self.t.consts.add(Const::Scalar(s, s.wrap(n))));
         self.repeated(one, ty)
     }
-    fn repeated(&mut self, v: Val, ty: TypeId) -> Val {
+    pub fn repeated(&mut self, v: Val, ty: TypeId) -> Val {
         match self.t.types.get(ty).width() {
             Some(1) => v,
             _ => self.op(Op::Splat, &[v], ty),
@@ -252,7 +348,7 @@ impl Writer<'_, '_> {
         };
         self.like(ty, s)
     }
-    fn test(&mut self, op: Op, a: Val, b: Val, ty: TypeId) -> Val {
+    pub fn test(&mut self, op: Op, a: Val, b: Val, ty: TypeId) -> Val {
         let to = self.like(ty, Scalar::Bool);
         self.op(op, &[a, b], to)
     }
@@ -303,34 +399,60 @@ fn shift_less(w: &mut Writer, args: &[Val]) -> List<Val> {
     list![w.op(w.op, &[args[0], by], w.to)]
 }
 
+/// The determinant or the inverse of a matrix, which may be an array of its rows.
+pub fn by_minors(
+    t: &mut Tables<'_>,
+    out: &mut Builder<Mono>,
+    op: Op,
+    m: Val,
+    from: TypeId,
+    to: TypeId,
+) -> Val {
+    let mut w = Writer {
+        op,
+        t,
+        out,
+        from,
+        to,
+    };
+    match op {
+        Op::Determinant => whole_determinant(&mut w, &[m])[0],
+        _ => inverse(&mut w, &[m])[0],
+    }
+}
+
+/// The numbers of a matrix, and the type of a row.
+fn entries(w: &mut Writer, m: Val) -> (List<List<Val>>, TypeId) {
+    let (Shape::Matrix(row, _) | Shape::Array(row, _)) = Facts::<Mono>::shape(w.t, w.from) else {
+        unreachable!("the instruction takes only matrices");
+    };
+    let rows = w.parts(m, w.from);
+    let mut all = List::new();
+    for line in rows {
+        all.push(w.parts(line, row));
+    }
+    (all, row)
+}
+
+fn whole_determinant(w: &mut Writer, args: &[Val]) -> List<Val> {
+    let (a, _) = entries(w, args[0]);
+    let all: List<usize> = (0..a.len()).collect();
+    list![determinant(w, &a, &all, &all, w.to)]
+}
+
 /// The inverse of a matrix from its minors.
 fn inverse(w: &mut Writer, args: &[Val]) -> List<Val> {
-    let Shape::Matrix(row, n) = Facts::<Mono>::shape(w.t, w.from) else {
-        unreachable!("only matrices have an inverse");
-    };
+    let (a, row) = entries(w, args[0]);
+    let n = a.len();
     let s = w.scalar(row);
     let scalar = w.t.types.scalar(s);
-    let mut a: List<List<Val>> = List::new();
-    for r in 0..n {
-        let k = Facts::<Mono>::uint(w.t, r);
-        let line = w.op(Op::Elem, &[args[0], k], row);
-        let mut parts = List::new();
-        for c in 0..n {
-            let k = Facts::<Mono>::uint(w.t, c);
-            parts.push(match n {
-                1 => line,
-                _ => w.op(Op::Elem, &[line, k], scalar),
-            });
-        }
-        a.push(parts);
-    }
-    let all: List<usize> = (0..n as usize).collect();
+    let all: List<usize> = (0..n).collect();
     let without = |k: usize| -> List<usize> { all.iter().copied().filter(|x| *x != k).collect() };
     // The entry at (r, c) is the minor without row c and column r.
     let mut lines: List<List<Val>> = List::new();
-    for r in 0..n as usize {
+    for r in 0..n {
         let mut line = List::new();
-        for c in 0..n as usize {
+        for c in 0..n {
             let m = determinant(w, &a, &without(c), &without(r), scalar);
             line.push(match (r + c) % 2 {
                 0 => m,
@@ -340,7 +462,7 @@ fn inverse(w: &mut Writer, args: &[Val]) -> List<Val> {
         lines.push(line);
     }
     let mut det = w.op(Op::Mul, &[a[0][0], lines[0][0]], scalar);
-    for k in 1..n as usize {
+    for k in 1..n {
         let p = w.op(Op::Mul, &[a[0][k], lines[k][0]], scalar);
         det = w.op(Op::Add, &[det, p], scalar);
     }
@@ -359,18 +481,10 @@ fn inverse(w: &mut Writer, args: &[Val]) -> List<Val> {
     list![w.op(Op::Make, &rows, w.to)]
 }
 
-/// The determinant of a part of a matrix, of at most three rows.
+/// The determinant of a part of a matrix, or of all of it.
 fn determinant(w: &mut Writer, a: &[List<Val>], rows: &[usize], cols: &[usize], s: TypeId) -> Val {
     match rows {
-        [] => {
-            let k = w.scalar(s);
-            let one = match k {
-                Scalar::F16 => 0x3c00,
-                Scalar::F32 => 0x3f80_0000,
-                _ => 0x3ff0_0000_0000_0000,
-            };
-            Val::constant(w.t.consts.add(Const::Scalar(k, one)))
-        }
+        [] => w.real(1.0, s),
         [r] => a[*r][cols[0]],
         [first, rest @ ..] => {
             let mut sum = None;
