@@ -173,6 +173,7 @@ impl Parser<'_, '_> {
                 Kind::Dot => Via::Dot,
                 _ => return ty,
             };
+            let at = self.span().start;
             self.advance();
             let (name, token) = (self.name(), self.span());
             if !self.expect_name("the name of a type") {
@@ -182,6 +183,7 @@ impl Parser<'_, '_> {
                 base: ty,
                 name,
                 via,
+                at,
             };
             ty = self.add_with(start, token, member);
         }

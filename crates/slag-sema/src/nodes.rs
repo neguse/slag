@@ -126,9 +126,12 @@ fn class_of(ast: &Ast, d: DeclId) -> Name {
 
 impl Fx<'_> {
     /// Checks an attribute that is not built into the language: one that a module declares, or a struct of the program.
+    ///
+    /// `here` says what it stands at in the terms of the attributes that are built in, in case one of them is meant.
     pub(crate) fn other_attribute(
         &mut self,
         kind: Option<DeclKind>,
+        here: u16,
         m: &Modifier,
         place: Span,
     ) -> Res<()> {
@@ -139,7 +142,7 @@ impl Fx<'_> {
                 }
                 self.check_declared_attribute(s, kind, m, place);
             }
-            None => _ = self.own_attribute(kind, m, place)?,
+            None => _ = self.own_attribute(kind, here, m, place)?,
         }
         Ok(())
     }

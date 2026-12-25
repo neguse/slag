@@ -254,7 +254,9 @@ impl Writer<'_> {
             Expr::This => self.word("this"),
             Expr::ThisType => self.word("This"),
             Expr::ReturnVal => self.word("__return_val"),
-            Expr::Member { base, name, via } => {
+            Expr::Member {
+                base, name, via, ..
+            } => {
                 self.open(match via {
                     Via::Dot => ".",
                     Via::Arrow => "->",

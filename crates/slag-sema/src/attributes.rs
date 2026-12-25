@@ -191,6 +191,26 @@ pub(crate) fn is_built_in(name: &str) -> bool {
     rule(name).is_some()
 }
 
+/// The attribute that is probably meant by a name that nobody knows, among those that can stand at a place.
+///
+/// The result replaces the last word of the name, which is `written`.
+pub(crate) fn meant_by(name: &str, written: &str, here: u16) -> Option<Text> {
+    let fits = RULES
+        .iter()
+        .filter(|r| r.3 & here != 0 && !r.0.starts_with('_'));
+    let names = fits.map(|r| r.0);
+    if let Some(near) = nearest(name, names.clone()) {
+        let word = near.strip_prefix("vk::").unwrap_or(near);
+        return Some(match written.starts_with("vk_") {
+            true => text!("vk_{word}"),
+            false => word.into(),
+        });
+    }
+    // Others write `[[binding(0)]]`.
+    let bare = names.filter_map(|n| n.strip_prefix("vk::"));
+    nearest(name, bare).map(|n| text!("vk::{n}"))
+}
+
 fn places_of(kind: DeclKind) -> u16 {
     ANY | match kind {
         DeclKind::Func => FUNCTION | CALLABLE,
@@ -287,7 +307,12 @@ impl World {
             }
             None => {
                 let place = self.name_of_attribute(m).1;
-                Fx::for_attributes(self, unit, scope)?.other_attribute(Some(kind), m, place)?;
+                Fx::for_attributes(self, unit, scope)?.other_attribute(
+                    Some(kind),
+                    here,
+                    m,
+                    place,
+                )?;
             }
         }
         Ok(())
@@ -435,11 +460,13 @@ impl World {
     }
     /// The name of an attribute as it is written, without the arguments, and the place of its last word.
     fn name_of_attribute(&self, m: &Modifier) -> (Text, Span) {
-        let text = self.sources.text(m.span);
-        let name = text.split('(').next().unwrap_or(text).trim_end();
-        let word = name.rsplit(':').next().unwrap_or(name).trim_start();
-        let at = m.span.start.offset(name.len() - word.len());
-        (name.into(), Span::at(at, word.len()))
+        let word = self.mark_span(m);
+        let name = match self.sources.text(Span::new(m.span.start, word.end)) {
+            // A macro has put it together.
+            "" => self.name(m.name),
+            written => written,
+        };
+        (name.into(), word)
     }
     /// Checks the numbers that attributes of a function ask for.
     ///
@@ -510,7 +537,7 @@ impl Fx<'_> {
                 }
                 None => {
                     let place = self.w.name_of_attribute(m).1;
-                    self.other_attribute(None, m, place)?;
+                    self.other_attribute(None, here, m, place)?;
                 }
             }
         }

@@ -1683,7 +1683,12 @@ impl<'w> Fx<'w> {
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
             Expr::ReturnVal => self.result_place(span),
-            Expr::Member { base, name, via } => {
+            Expr::Member {
+                base,
+                name,
+                via,
+                at,
+            } => {
                 let of_type = match self.ast.exprs[base] {
                     Expr::This => self.type_of_this(name, span)?,
                     _ => None,
@@ -1697,7 +1702,10 @@ impl<'w> Fx<'w> {
                 }
                 match self.is_function(b) {
                     true => self.member_of_function(b, name, span),
-                    false => self.member(b, name, via, span),
+                    false => {
+                        let arrow = (via == Via::Arrow).then_some(at);
+                        self.member(b, name, arrow, span)
+                    }
                 }
             }
             Expr::Index { base, args } => {
@@ -1933,7 +1941,8 @@ impl<'w> Fx<'w> {
             }
         }
     }
-    pub(crate) fn member(&mut self, base: NodeId, name: Name, via: Via, span: Span) -> Res<NodeId> {
+    /// Selects a member. `arrow` is the place of `->` if that stands before the name.
+    fn member(&mut self, base: NodeId, name: Name, arrow: Option<Loc>, span: Span) -> Res<NodeId> {
         if self.notes() {
             self.offer_members(base, span)?;
         }
@@ -1989,23 +1998,19 @@ impl<'w> Fx<'w> {
         // A `ConstantBuffer` is followed like a pointer.
         let points = self.w.pointee(node.ty).or(self.w.buffer_content(node.ty));
         let points = points.or(self.w.named_resource(node.ty));
-        if via == Via::Arrow && points.is_none() {
+        if let Some(at) = arrow
+            && points.is_none()
+        {
             let t = self.show(node.ty);
-            let gap = Span::new(node.span.end, span.end.max(node.span.end));
-            let between = self.w.sources.text(gap);
-            let arrow = between
-                .find("->")
-                .map(|at| Span::at(Loc(gap.start.0 + at as u32), 2));
-            let at = arrow.unwrap_or(span);
-            self.report(
-                Diag::error(
-                    30101,
-                    at,
-                    text!("'->' needs a pointer, but this is a value of type '{t}'"),
-                )
+            let at = self.w.sources.token(at);
+            let what = text!("'->' needs a pointer, but this is a value of type '{t}'");
+            let mut d = Diag::error(30101, at, what)
                 .token(at)
-                .help("use '.' to select a member of a value"),
-            );
+                .help("use '.' to select a member of a value");
+            if !self.members(node.ty, Some(base), name)?.is_empty() {
+                d = d.fix(at, ".");
+            }
+            self.report(d);
             return Ok(self.error_node(span));
         }
         let mut base = self.auto_deref(base)?;

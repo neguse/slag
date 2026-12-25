@@ -1,0 +1,90 @@
+warning[E31000]: there is no attribute 'mutatin', so it is ignored
+ --> names_of_attributes.slang:6:6
+  |
+6 |     [mutatin] void grow() { size *= 2; }
+  |      ^^^^^^^
+  |
+help: did you mean 'mutating'?
+
+error[E30047]: the left side of '*=' cannot be changed
+ --> names_of_attributes.slang:6:29
+  |
+6 |     [mutatin] void grow() { size *= 2; }
+  |                             ^^^^
+  |
+note: this belongs to 'this', which the function cannot change
+help: mark the function with [mutating] if it should change its value
+
+warning[E31000]: there is no attribute 'forceinline', so it is ignored
+ --> names_of_attributes.slang:7:6
+  |
+7 |     [forceinline] float half() { return size / 2; }
+  |      ^^^^^^^^^^^
+  |
+help: did you mean 'ForceInline'?
+
+warning[E31000]: there is no attribute 'binding', so it is ignored
+  --> names_of_attributes.slang:10:3
+   |
+10 | [[binding(0, 1)]] Texture2D first;
+   |   ^^^^^^^
+   |
+help: did you mean 'vk::binding'?
+
+warning[E31000]: there is no attribute 'vk::bindin', so it is ignored
+  --> names_of_attributes.slang:11:7
+   |
+11 | [[vk::bindin(1, 1)]] Texture2D second;
+   |       ^^^^^^
+   |
+help: did you mean 'binding'?
+
+warning[E31000]: there is no attribute 'vk::Binding', so it is ignored
+  --> names_of_attributes.slang:12:2
+   |
+12 | [vk_Binding(2, 1)] Texture2D third;
+   |  ^^^^^^^^^^
+   |
+help: did you mean 'vk_binding'?
+
+warning[E31000]: there is no attribute 'Shadr', so it is ignored
+  --> names_of_attributes.slang:16:2
+   |
+16 | [Shadr("compute")]
+   |  ^^^^^
+   |
+help: did you mean 'shader'?
+
+warning[E31000]: there is no attribute 'NumThread', so it is ignored
+  --> names_of_attributes.slang:17:2
+   |
+17 | [NumThread(4)]
+   |  ^^^^^^^^^
+   |
+help: did you mean 'numthreads'?
+
+warning[E31000]: there is no attribute 'lop', so it is ignored
+  --> names_of_attributes.slang:21:6
+   |
+21 |     [lop] while (h.half() < 4) h.grow();
+   |      ^^^
+   |
+help: did you mean 'loop'?
+
+warning[E31000]: there is no attribute 'branhc', so it is ignored
+  --> names_of_attributes.slang:22:6
+   |
+22 |     [branhc] if (h.size > 8) h.size = 8;
+   |      ^^^^^^
+   |
+help: did you mean 'branch'?
+
+warning[E31000]: there is no attribute 'numthread', so it is ignored
+  --> names_of_attributes.slang:24:6
+   |
+24 |     [numthread(4)] if (h.size > 6) h.size = 6;
+   |      ^^^^^^^^^
+   |
+help: remove it, or declare it as '[__AttributeUsage(...)] struct numthreadAttribute'
+
+numbers of notes: E30049

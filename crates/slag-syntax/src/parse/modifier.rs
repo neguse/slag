@@ -224,11 +224,12 @@ impl Parser<'_, '_> {
             let Some(name) = self.path_name("::", "the name of an attribute") else {
                 break;
             };
+            let word = self.previous().start;
             if self.kind == Kind::LParen {
                 self.arguments();
             }
             let name = self.attribute_name(name);
-            self.add_modifier(ModKind::Attribute, name, 0, args, start);
+            self.add_modifier(ModKind::Attribute, name, word.0, args, start);
             self.eat(Kind::Comma);
             if matches!(self.kind, Kind::RBracket | Kind::End) {
                 break;
@@ -477,6 +478,7 @@ impl Parser<'_, '_> {
                     base,
                     name: mask,
                     via: Via::Dot,
+                    at: register.start,
                 },
                 register,
                 register,

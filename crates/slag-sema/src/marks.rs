@@ -5,7 +5,7 @@ use crate::custom::Custom;
 use crate::diff::{Derived, Level, Role};
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, Text, text};
+use slag_base::{Diag, List, Loc, Name, Span, Text, text};
 use slag_ir::{ListId, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier, Word};
 
@@ -141,14 +141,8 @@ impl World {
     /// The name of an attribute, which is what the messages about it point to.
     pub(crate) fn mark_span(&self, m: &Modifier) -> Span {
         match m.kind {
-            // Some attributes have several names, so the length of the name says nothing.
-            ModKind::Attribute => {
-                let path = self.sources.text(m.span);
-                let end = path.find(['(', ' ']).unwrap_or(path.len());
-                // `vk::` in front says only where the name comes from.
-                let from = path[..end].rfind(':').map_or(0, |n| n + 1);
-                self.sources.token(m.span.start.offset(from))
-            }
+            // `vk::` in front says only where the name comes from.
+            ModKind::Attribute => self.sources.token(Loc(m.data)),
             _ => m.span,
         }
     }

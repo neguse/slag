@@ -2,7 +2,7 @@
 //!
 //! They change nothing in the code. The host gets them with the reflection.
 
-use crate::attributes::is_built_in;
+use crate::attributes::{is_built_in, meant_by};
 use crate::check::Fx;
 use crate::convert::Site;
 use crate::tree::*;
@@ -68,7 +68,8 @@ impl World {
             let attr = self.fact(|w| {
                 let mut fx = Fx::for_attributes(w, data.unit, scope)?;
                 fx.quiet = true;
-                fx.own_attribute(Some(ast.decls[d].kind), m, Span::NONE)
+                let kind = Some(ast.decls[d].kind);
+                fx.own_attribute(kind, 0, m, Span::NONE)
             })?;
             out.extend(attr);
         }
@@ -125,10 +126,11 @@ impl Fx<'_> {
     }
     /// Reads an attribute that the compiler does not know, at a declaration of this kind or before a statement.
     ///
-    /// `place` is that of its name.
+    /// `place` is that of its name, and `here` is as for [`Fx::other_attribute`].
     pub(crate) fn own_attribute(
         &mut self,
         kind: Option<DeclKind>,
+        here: u16,
         m: &Modifier,
         place: Span,
     ) -> Res<Option<Attr>> {
@@ -139,6 +141,11 @@ impl Fx<'_> {
                 place,
                 text!("there is no attribute '{name}', so it is ignored"),
             );
+            if let Some(meant) = meant_by(&name, self.w.sources.text(place), here) {
+                let help = text!("did you mean '{meant}'?");
+                self.report(d.help(help).fix(place, meant));
+                return Ok(None);
+            }
             let help = match name.contains("::") {
                 true => crate::instruction::instead_of(&name)
                     .unwrap_or("remove it")

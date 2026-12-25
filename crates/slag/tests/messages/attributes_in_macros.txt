@@ -1,0 +1,35 @@
+warning[E31000]: there is no attribute 'shadr', so it is ignored
+ --> attributes_in_macros.slang:8:6
+  |
+8 | MARK(shadr("compute"))
+  |      ^^^^^
+  |
+help: did you mean 'shader'?
+
+warning[E31000]: there is no attribute 'numthread', so it is ignored
+ --> attributes_in_macros.slang:9:7
+  |
+9 | TIMES(numthread, 4)
+  |       ^^^^^^^^^
+  |
+help: did you mean 'numthreads'?
+
+warning[E31000]: there is no attribute 'Unrol', so it is ignored
+  --> attributes_in_macros.slang:13:11
+   |
+13 |     TIMES(Unrol, 2) for (int i = 0; i < 2; i++) PART(p, x) *= 2;
+   |           ^^^^^
+   |
+help: did you mean 'unroll'?
+
+error[E30101]: '->' needs a pointer, but this is a value of type 'Point'
+  --> attributes_in_macros.slang:13:49
+   |
+ 3 | #define PART(object, member) object->member
+   |                                    -- in the macro defined here
+   ...
+13 |     TIMES(Unrol, 2) for (int i = 0; i < 2; i++) PART(p, x) *= 2;
+   |                                                 ^^^^^^^^^^
+   |
+help: use '.' to select a member of a value
+

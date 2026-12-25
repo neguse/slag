@@ -879,6 +879,7 @@ fn nth(operands: &[AsmOperand], n: usize) -> Option<usize> {
     { firsts }.nth(n).map(|(at, _)| at)
 }
 
+/// The name that differs least from one that nobody knows.
 pub(crate) fn nearest(
     wanted: &str,
     all: impl Iterator<Item = &'static str>,

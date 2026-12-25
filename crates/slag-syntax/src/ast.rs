@@ -13,7 +13,7 @@
 
 use crate::asm::{AsmId, AsmTables};
 use crate::token::TokenRange;
-use slag_base::{List, Name, Range, Span, Table, Text, id, text};
+use slag_base::{List, Loc, Name, Range, Span, Table, Text, id, text};
 
 id!(
     ExprId, StmtId, DeclId, ArgId, MemberId, ItemId, CaseId, ModId, WhereId
@@ -252,6 +252,8 @@ pub enum Expr {
         base: ExprId,
         name: Name,
         via: Via,
+        /// The place of the sign in front of the name.
+        at: Loc,
     },
     /// `base[args]`. As a type this is an array, and without arguments an array of unknown length.
     Index {
@@ -687,7 +689,7 @@ pub struct Where {
 pub enum ModKind {
     /// Only `__implicit_conversion(cost, kind)` has arguments.
     Word(Word),
-    /// `[name(args)]`. A name with a scope is stored as `scope::name`.
+    /// `[name(args)]`. A name with a scope is stored as `scope::name`, and `data` is the [`Loc`] of its last word.
     Attribute,
     /// `: NAME`. `data` is the number at the end of the name, which `name` does not contain.
     Semantic,

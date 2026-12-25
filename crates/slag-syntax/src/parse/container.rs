@@ -107,7 +107,7 @@ impl Parser<'_, '_> {
         self.mods.push(Modifier {
             kind: ModKind::Attribute,
             name,
-            data: 0,
+            data: span.start.0,
             args: Range::EMPTY,
             span,
         });

@@ -174,9 +174,7 @@ impl Fx<'_> {
             let t = self.w.name(n);
             // One mistake in a short name, two in a longer one.
             let limit = if wanted.len().min(t.len()) < 6 { 1 } else { 2 };
-            let has_other_case = wanted != t && wanted.eq_ignore_ascii_case(t);
-            let d = distance(wanted, t, limit).or(has_other_case.then_some(limit));
-            found.extend(d.map(|d| (d, n)));
+            found.extend(distance(wanted, t, limit).map(|d| (d, n)));
         };
         self.names.iter().rev().for_each(|&(n, _)| look(n));
         let mut s = self.scope;
@@ -264,28 +262,35 @@ fn type_of_c(name: &str) -> Option<&'static str> {
 }
 
 /// The number of letters to change, add, drop or swap to turn one name into the other, if it is at most `limit`.
+/// Capital letters in the wrong places are one mistake, however many there are.
 ///
 /// The limit has to be small, because each mistake can be one of four kinds, and all of them are tried.
 pub(crate) fn distance(a: &str, b: &str, limit: usize) -> Option<usize> {
     if a == b || a.is_empty() || b.is_empty() {
         return None;
     }
-    steps(a.as_bytes(), b.as_bytes(), limit).filter(|&n| n < a.len())
+    // When every letter is another one, the names have nothing in common.
+    let count =
+        |limit, is_same| steps(a.as_bytes(), b.as_bytes(), limit, is_same).filter(|&n| n < a.len());
+    count(limit, |x, y| x == y).or_else(|| {
+        let letters = count(limit.checked_sub(1)?, u8::eq_ignore_ascii_case)?;
+        Some(letters + 1)
+    })
 }
 
-fn steps(a: &[u8], b: &[u8], limit: usize) -> Option<usize> {
+fn steps(a: &[u8], b: &[u8], limit: usize, is_same: fn(&u8, &u8) -> bool) -> Option<usize> {
     if a.len().abs_diff(b.len()) > limit {
         return None;
     }
     // Nothing is gained by a mistake at a letter that is right.
-    let same = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let same = a.iter().zip(b).take_while(|(x, y)| is_same(x, y)).count();
     let (a, b) = (&a[same..], &b[same..]);
     if a.is_empty() && b.is_empty() {
         return Some(0);
     }
     let limit = limit.checked_sub(1)?;
-    let behind = |i: usize, k: usize| steps(a.get(i..)?, b.get(k..)?, limit);
-    let is_swap = matches!((a, b), ([p, q, ..], [r, s, ..]) if p == s && q == r);
+    let behind = |i: usize, k: usize| steps(a.get(i..)?, b.get(k..)?, limit, is_same);
+    let is_swap = matches!((a, b), ([p, q, ..], [r, s, ..]) if is_same(p, s) && is_same(q, r));
     let swap = if is_swap { behind(2, 2) } else { None };
     let ways = [behind(1, 1), behind(1, 0), behind(0, 1), swap];
     ways.into_iter().flatten().min().map(|n| n + 1)
@@ -306,5 +311,13 @@ mod tests {
         assert_eq!(distance("abc", "bca", 2), Some(2));
         assert_eq!(distance("abc", "abcde", 2), Some(2));
         assert_eq!(distance("ab", "", 2), None);
+    }
+
+    #[test]
+    fn wrong_capitals_are_one_mistake() {
+        assert_eq!(distance("T", "t", 1), Some(1));
+        assert_eq!(distance("NumThreads", "numthreads", 1), Some(1));
+        assert_eq!(distance("NumThread", "numthreads", 2), Some(2));
+        assert_eq!(distance("NumThread", "numthreads", 1), None);
     }
 }

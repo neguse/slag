@@ -286,6 +286,7 @@ impl Parser<'_, '_> {
                 Kind::Arrow => Via::Arrow,
                 _ => return e,
             };
+            let at = self.span().start;
             self.advance();
             let token = self.span();
             let name = match via {
@@ -304,7 +305,14 @@ impl Parser<'_, '_> {
                 }
                 _ => self.declared_name_of_member(),
             };
-            e = self.add_with(start, token, Expr::Member { base: e, name, via });
+            let base = e;
+            let member = Expr::Member {
+                base,
+                name,
+                via,
+                at,
+            };
+            e = self.add_with(start, token, member);
             e = self.maybe_generic(start, e);
         }
     }
@@ -519,6 +527,7 @@ impl Parser<'_, '_> {
                     base,
                     name,
                     via: Via::Scope,
+                    ..
                 } => {
                     path.push(name);
                     e = base;
