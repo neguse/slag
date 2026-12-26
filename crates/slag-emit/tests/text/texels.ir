@@ -1,0 +1,28 @@
+// metal hlsl glsl
+// A thread sees its own changes of a texel in their order. Metal needs fences for that, but not where it only writes, and no fence orders atomic instructions.
+param @both: tex<2d, float, rw> in handle bind(descriptor 0 0) bind(u 0 0) bind(texture 0 0) format(r32f)
+param @written: tex<2d, float, wo> in handle bind(descriptor 0 1) bind(u 0 1) bind(texture 0 1) format(r32f)
+param @counts: tex<2d, uint, rw> in handle bind(descriptor 0 2) bind(u 0 2) bind(texture 0 2) format(r32ui)
+param @layers: tex<2d, int, rw, array> in handle bind(descriptor 0 3) bind(u 0 3) bind(texture 0 3) format(r32i)
+fn main() -> void {
+  %0 = system_value.SV_DispatchThreadID  : uint3
+  %1 = swizzle.xy %0 : uint2
+  %2 = load @both : tex<2d, float, rw>
+  %3 = tex_load %2, %1 : float
+  tex_store %2, %1, float(1)
+  %4 = tex_load %2, %1 : float
+  %5 = add %3, %4 : float
+  %6 = load @written : tex<2d, float, wo>
+  tex_store %6, %1, %5
+  %7 = load @counts : tex<2d, uint, rw>
+  %8 = tex_atomic.store.device %7, %1, uint(3) : uint
+  %9 = tex_atomic.load.device %7, %1 : uint
+  %10 = tex_atomic.add.device %7, %1, %9 : uint
+  %11 = load @layers : tex<2d, int, rw, array>
+  %12 = cast %9 : int
+  %13 = tex_atomic.store.device %11, %0, %12 : int
+  %14 = tex_atomic.load.device %11, %0 : int
+  %15 = tex_atomic.max.device %11, %0, %14 : int
+  return
+}
+entry compute "main_cs" main threads 1 1 1

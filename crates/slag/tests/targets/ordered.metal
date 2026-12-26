@@ -27,9 +27,11 @@ struct pixelOutput_0
         counts_0[_S3] = counts_0[_S3] + 1U;
         *(uint device*)((uchar device*)bytes_0 + 4U * p_0.y) = counts_0[p_0.x];
         uint _S4 = p_0.x;
+        totals_0.fence();
         totals_0.write(totals_0.read(_S4) + _S1.color_0, _S4);
         totals_0.fence();
         float4 all_0 = layers_0.read(p_0) * float4(1.0f - _S1.color_0.w) + _S1.color_0;
+        layers_0.fence();
         layers_0.write(all_0, p_0);
         layers_0.fence();
         _S2 = all_0;

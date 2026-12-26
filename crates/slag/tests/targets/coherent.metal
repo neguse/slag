@@ -32,6 +32,7 @@ void add_1(uint i_1, float x_1, float device* others_0)
     add_0(id_0.x, fixed_0[id_0.x], values_0);
     add_1(id_0.x, 1.0f, others_0);
     *(uint coherent(device) device*)((uchar coherent(device) device*)raw_0 + 4U * id_0.x) = *(uint coherent(device) device*)((uchar coherent(device) device*)raw_0 + 0U) + 1U;
+    images_0->depth_0.fence();
     images_0->depth_0.write(float4(images_0->depth_0.read(id_0.yx).x + images_0->plain_0.read(id_0.xy).x, 0.0f, 0.0f, 0.0f), id_0.xy);
     images_0->depth_0.fence();
     atomic_thread_fence(mem_flags::mem_device | mem_flags::mem_threadgroup | mem_flags::mem_texture, memory_order_seq_cst, thread_scope_device);

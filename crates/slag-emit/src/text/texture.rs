@@ -1218,9 +1218,12 @@ impl Emitter<'_> {
                 list.insert(0, value);
                 let e = method(&args[0], "write", &list);
                 if traits.reads {
-                    // Without this the thread itself might not see what it wrote.
+                    // Without the first fence the thread might see the new value where it has read before.
+                    // Without the second one it might not see it afterwards.
+                    let fence = method(&args[0], "fence", &[]);
+                    self.put(text!("{};", fence.text));
                     self.put(text!("{};", e.text));
-                    return method(&args[0], "fence", &[]);
+                    return fence;
                 }
                 e
             }
@@ -1372,8 +1375,12 @@ impl Emitter<'_> {
                     Atomic::Max => "atomic_fetch_max",
                     Atomic::CompareExchange => "",
                 };
-                if op != Atomic::Load {
-                    list.push(text!("{}({})", vector_name(lang, s, 4), args[2].text));
+                let value = args.get(2);
+                let value = value.map(|v| text!("{}({})", vector_name(lang, s, 4), v.text));
+                match op {
+                    // Only this method takes the value first, like `write`.
+                    Atomic::Store => list.insert(0, value.unwrap_or_default()),
+                    _ => list.extend(value),
                 }
                 let e = method(&args[0], f, &list);
                 if op == Atomic::Store {
