@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 100
+; Bound: 102
 ; Schema: 0
                OpCapability Shader
                OpCapability PhysicalStorageBufferAddresses
@@ -92,6 +92,8 @@
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_Item_natural = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Item_natural
 %_ptr_PhysicalStorageBuffer_int = OpTypePointer PhysicalStorageBuffer %int
+       %bool = OpTypeBool
+       %true = OpConstantTrue %bool
 %Item_std430 = OpTypeStruct %int %v3float %_arr_int_int_4
 %_runtimearr_Item_std430 = OpTypeRuntimeArray %Item_std430
 %RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_Item_std430
@@ -106,7 +108,6 @@
 %_ptr_Workgroup__arr_int_int_16 = OpTypePointer Workgroup %_arr_int_int_16
      %shared = OpVariable %_ptr_Workgroup__arr_int_int_16 Workgroup
      %uint_8 = OpConstant %uint 8
-       %bool = OpTypeBool
       %int_3 = OpConstant %int 3
 %_ptr_Workgroup_int = OpTypePointer Workgroup %int
      %uint_1 = OpConstant %uint 1
@@ -143,35 +144,36 @@
          %59 = OpLoad %_ptr_PhysicalStorageBuffer_Item_natural %58
          %60 = OpCompositeExtract %uint %id 1
          %62 = OpAccessChain %_ptr_PhysicalStorageBuffer_int %59 %int_2 %int_1
-         %63 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %62 %60
-               OpStore %63 %int_4 Aligned 4
-         %64 = OpCompositeExtract %uint %id 0
-         %73 = OpAccessChain %_ptr_StorageBuffer_int %buffer %int_0 %64 %int_2 %uint_3
-               OpStore %73 %int_5
-               OpBranch %75
-         %75 = OpLabel
-         %78 = OpPhi %uint %uint_0 %4 %92 %77
-               OpLoopMerge %76 %77 None
-               OpBranch %79
+         %65 = OpSelect %_ptr_PhysicalStorageBuffer_int %true %62 %62
+         %66 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %65 %60
+               OpStore %66 %int_4 Aligned 4
+         %67 = OpCompositeExtract %uint %id 0
+         %76 = OpAccessChain %_ptr_StorageBuffer_int %buffer %int_0 %67 %int_2 %uint_3
+               OpStore %76 %int_5
+               OpBranch %78
+         %78 = OpLabel
+         %81 = OpPhi %uint %uint_0 %4 %94 %80
+               OpLoopMerge %79 %80 None
+               OpBranch %82
+         %82 = OpLabel
+         %88 = OpULessThan %bool %81 %uint_8
+               OpSelectionMerge %89 None
+               OpBranchConditional %88 %89 %79
+         %89 = OpLabel
+         %92 = OpAccessChain %_ptr_Workgroup_int %shared %81
+               OpStore %92 %int_3
+               OpBranch %80
+         %80 = OpLabel
+         %94 = OpIAdd %uint %81 %uint_1
+               OpBranch %78
          %79 = OpLabel
-         %86 = OpULessThan %bool %78 %uint_8
-               OpSelectionMerge %87 None
-               OpBranchConditional %86 %87 %76
-         %87 = OpLabel
-         %90 = OpAccessChain %_ptr_Workgroup_int %shared %78
-               OpStore %90 %int_3
-               OpBranch %77
-         %77 = OpLabel
-         %92 = OpIAdd %uint %78 %uint_1
-               OpBranch %75
-         %76 = OpLabel
-         %93 = OpCompositeExtract %uint %id 0
-         %94 = OpIEqual %bool %93 %uint_0
-         %95 = OpSelect %uint %94 %uint_0 %uint_8
-         %96 = OpAccessChain %_ptr_Workgroup_int %shared %95
-         %97 = OpLoad %int %96
-         %98 = OpConvertSToF %float %97
-         %99 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
-               OpStore %99 %98
+         %95 = OpCompositeExtract %uint %id 0
+         %96 = OpIEqual %bool %95 %uint_0
+         %97 = OpSelect %uint %96 %uint_0 %uint_8
+         %98 = OpAccessChain %_ptr_Workgroup_int %shared %97
+         %99 = OpLoad %int %98
+        %100 = OpConvertSToF %float %99
+        %101 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
+               OpStore %101 %100
                OpReturn
                OpFunctionEnd

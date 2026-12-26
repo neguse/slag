@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 82
+; Bound: 85
 ; Schema: 0
                OpCapability Shader
                OpCapability PhysicalStorageBufferAddresses
@@ -88,6 +88,8 @@
       %int_3 = OpConstant %int 3
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_Third_natural = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Third_natural
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_int = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_int
+       %bool = OpTypeBool
+       %true = OpConstantTrue %bool
       %build = OpFunction %void None %18
           %a = OpFunctionParameter %_ptr_PhysicalStorageBuffer_First_natural
           %b = OpFunctionParameter %_ptr_PhysicalStorageBuffer_Second_natural
@@ -150,8 +152,9 @@
                OpStore %72 %77 Aligned 4
          %78 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Second_natural %globalParams %int_2
          %79 = OpLoad %_ptr_PhysicalStorageBuffer_Second_natural %78
-         %80 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %69 %int_1
-         %81 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %79 %int_0
-               OpStore %81 %80 Aligned 8
+         %82 = OpSelect %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %true %69 %69
+         %83 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %82 %int_1
+         %84 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %79 %int_0
+               OpStore %84 %83 Aligned 8
                OpReturn
                OpFunctionEnd

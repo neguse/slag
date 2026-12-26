@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 96
+; Bound: 98
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -83,6 +83,7 @@
      %int_n2 = OpConstant %int -2
       %int_3 = OpConstant %int 3
 %_ptr_PhysicalStorageBuffer_v4float = OpTypePointer PhysicalStorageBuffer %v4float
+       %true = OpConstantTrue %bool
    %ulong_64 = OpConstant %ulong 64
 %_ptr_PhysicalStorageBuffer_v3float = OpTypePointer PhysicalStorageBuffer %v3float
      %uint_2 = OpConstant %uint 2
@@ -134,35 +135,36 @@
          %70 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Node_std430 %53 %int_3
          %72 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %70 %int_3 %46
          %73 = OpLoad %v4float %72 Aligned 4
-         %74 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %72
-               OpStore %74 %68 Aligned 4
-         %75 = OpConvertPtrToU %ulong %53
-         %77 = OpIAdd %ulong %75 %ulong_64
-         %78 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Node_std430 %77
-         %79 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Node_std430 %78 %int_2
-               OpStore %79 %53 Aligned 8
-         %80 = OpVectorShuffle %v3float %73 %73 0 1 2
-         %82 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %78 %int_0
-               OpStore %82 %80 Aligned 4
-         %84 = OpIEqual %bool %46 %uint_2
-               OpSelectionMerge %86 None
-               OpBranchConditional %84 %85 %86
-         %85 = OpLabel
-               OpBranch %86
-         %86 = OpLabel
-         %87 = OpPhi %_ptr_PhysicalStorageBuffer_Node_std430 %53 %85 %78 %43
-         %88 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %87 %int_1
-         %89 = OpLoad %uint %88 Aligned 4
-         %90 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
-               OpStore %90 %89
-               OpSelectionMerge %92 None
-               OpBranchConditional %84 %91 %92
-         %91 = OpLabel
-               OpBranch %92
-         %92 = OpLabel
-         %93 = OpPhi %_ptr_PhysicalStorageBuffer_uint %88 %91 %64 %86
-         %94 = OpLoad %uint %93 Aligned 4
-         %95 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
-               OpStore %95 %94
+         %75 = OpSelect %_ptr_PhysicalStorageBuffer_v4float %true %72 %72
+         %76 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %75
+               OpStore %76 %68 Aligned 4
+         %77 = OpConvertPtrToU %ulong %53
+         %79 = OpIAdd %ulong %77 %ulong_64
+         %80 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Node_std430 %79
+         %81 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Node_std430 %80 %int_2
+               OpStore %81 %53 Aligned 8
+         %82 = OpVectorShuffle %v3float %73 %73 0 1 2
+         %84 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %80 %int_0
+               OpStore %84 %82 Aligned 4
+         %86 = OpIEqual %bool %46 %uint_2
+               OpSelectionMerge %88 None
+               OpBranchConditional %86 %87 %88
+         %87 = OpLabel
+               OpBranch %88
+         %88 = OpLabel
+         %89 = OpPhi %_ptr_PhysicalStorageBuffer_Node_std430 %53 %87 %80 %43
+         %90 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %89 %int_1
+         %91 = OpLoad %uint %90 Aligned 4
+         %92 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
+               OpStore %92 %91
+               OpSelectionMerge %94 None
+               OpBranchConditional %86 %93 %94
+         %93 = OpLabel
+               OpBranch %94
+         %94 = OpLabel
+         %95 = OpPhi %_ptr_PhysicalStorageBuffer_uint %90 %93 %64 %88
+         %96 = OpLoad %uint %95 Aligned 4
+         %97 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
+               OpStore %97 %96
                OpReturn
                OpFunctionEnd

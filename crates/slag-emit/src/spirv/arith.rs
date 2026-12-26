@@ -133,9 +133,15 @@ impl Body<'_, '_> {
                 }
                 _ => self.splat(ids[0], t),
             },
-            Op::Field => self.op(op::CompositeExtract, t, &[ids[0], i.data]),
+            Op::Field => {
+                let id = self.op(op::CompositeExtract, t, &[ids[0], i.data]);
+                self.taken_out(id, t)
+            }
             Op::WithField => self.op(op::CompositeInsert, t, &[ids[1], ids[0], i.data]),
-            Op::Elem => self.elem(t, first, args, &ids),
+            Op::Elem => {
+                let id = self.elem(t, first, args, &ids);
+                self.taken_out(id, t)
+            }
             Op::WithElem => self.with_elem(t, args, &ids),
             Op::Swizzle => {
                 let s = Swizzle(i.data);
@@ -165,14 +171,20 @@ impl Body<'_, '_> {
                 }
             }
             Op::BitCast => self.bit_cast(ids[0], first, t),
-            Op::PtrToInt => self.op(op::ConvertPtrToU, t, &ids),
+            Op::PtrToInt => {
+                let at = self.whole_address(ids[0], first);
+                self.op(op::ConvertPtrToU, t, &[at])
+            }
             Op::IntToPtr => self.op(op::ConvertUToPtr, t, &ids),
             // A pointer to `void` has the type of a pointer to `uint` here.
             Op::PtrCast if self.e.ty(t) == self.e.ty(first) => ids[0],
-            Op::PtrCast => self.op(op::Bitcast, t, &ids),
+            Op::PtrCast => {
+                let at = self.whole_address(ids[0], first);
+                self.op(op::Bitcast, t, &[at])
+            }
             Op::PtrOffset => {
                 let index = self.index(args[1]);
-                self.op(op::PtrAccessChain, t, &[ids[0], index])
+                self.step(t, ids[0], index)
             }
             Op::Select => self.select(t, first, &ids),
             Op::Any | Op::All => match first {

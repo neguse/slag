@@ -90,6 +90,14 @@ pub struct Body<'e, 'a> {
     joint: List<(u32, u32)>,
     /// These results and all that has been computed from them.
     from_joint: Set<u32>,
+    /// Addresses in the memory of the device that lead from another address to a part of what is there.
+    parts: Set<u32>,
+    /// Addresses that were found behind an index.
+    ///
+    /// SPIRV-Cross adds a step from such an address to that index, although the index says where the address lies and not where it leads.
+    nested: Set<u32>,
+    /// Addresses that a parameter holds or that were found by way of it, with the type of the parameter.
+    handed: Map<u32, u32>,
     /// Resources loaded in the current block.
     pub loaded: List<(Handle, u32)>,
     pub scope: Scope,
@@ -136,6 +144,9 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         nonuniform: Set::new(),
         joint: List::new(),
         from_joint: Set::new(),
+        parts: Set::new(),
+        nested: Set::new(),
+        handed: Map::new(),
         loaded: List::new(),
         scope: Scope::default(),
     };
@@ -159,6 +170,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
             }),
             Type::Ptr { .. } => {
                 body.e.w.decorate(id, decoration::Aliased, &[]);
+                body.handed.insert(id, ty);
                 Value::Id(id)
             }
             _ => Value::Id(id),
@@ -508,10 +520,75 @@ impl<'a> Body<'_, 'a> {
             let ty = self.e.device_pointer(p.to);
             let mut words = List::from([p.base]);
             words.extend_from_slice(&p.path);
-            return self.op_as(op::AccessChain, ty, &words);
+            let id = self.op_as(op::AccessChain, ty, &words);
+            self.lead(p.base, id);
+            self.nested.insert(id);
+            return id;
         }
         let to = self.e.type_id(p.to);
         self.chain(p.base, p.class, to, &p.path, p.nonuniform)
+    }
+    /// Moves an address in the memory of the device by some elements.
+    pub fn step(&mut self, t: Type, base: u32, index: u32) -> u32 {
+        let from = match self.nested.contains(&base) {
+            true => self.chosen(base, t),
+            // SPIRV-Cross may count the bytes itself, and for that it makes a number of the address.
+            false => self.whole_address(base, t),
+        };
+        let id = self.op(op::PtrAccessChain, t, &[from, index]);
+        self.lead(base, id);
+        id
+    }
+    /// Notes that an address leads to a part of what is at another one.
+    fn lead(&mut self, base: u32, id: u32) {
+        self.parts.insert(id);
+        if let Some(&own) = self.handed.get(&base) {
+            self.handed.insert(id, own);
+        }
+    }
+    /// An address that can become a number or an address of something else.
+    ///
+    /// SPIRV-Cross converts what is stored there when the address leads to a part of something. It takes the address itself when that has been chosen like a value.
+    pub fn whole_address(&mut self, id: u32, t: Type) -> u32 {
+        if self.parts.contains(&id) {
+            self.chosen(id, t)
+        } else {
+            id
+        }
+    }
+    /// An address that was read from a place.
+    ///
+    /// SPIRV-Cross forgets that it is one when a parameter of the same type led there, as it does to the next node of a list.
+    /// It takes what the address leads to for shared memory when it was read from there.
+    fn found_address(&mut self, p: &Place, id: u32, t: Type) -> u32 {
+        let own = self.handed.get(&p.base).copied();
+        if own == Some(self.e.ty(t)) || p.class == storage_class::Workgroup {
+            return self.chosen(id, t);
+        }
+        if let Some(own) = own {
+            self.handed.insert(id, own);
+        }
+        // The first index into a block of constants is the number of a field.
+        let is_block = matches!(
+            p.class,
+            storage_class::Uniform | storage_class::PushConstant
+        );
+        if p.path.len() > usize::from(is_block) {
+            self.nested.insert(id);
+        }
+        id
+    }
+    /// Notes that an address was taken out of a value, which may come from behind an index.
+    pub fn taken_out(&mut self, id: u32, t: Type) -> u32 {
+        if matches!(t, Type::Ptr { .. }) {
+            self.nested.insert(id);
+        }
+        id
+    }
+    /// The same address as the result of a choice, about which a converter assumes nothing.
+    fn chosen(&mut self, id: u32, t: Type) -> u32 {
+        let yes = self.e.number(Scalar::Bool, 1);
+        self.op(op::Select, t, &[yes, id, id])
     }
     pub fn chain(&mut self, base: u32, class: u32, to: u32, path: &[u32], nonuniform: bool) -> u32 {
         if path.is_empty() {
@@ -1186,7 +1263,11 @@ impl<'a> Body<'_, 'a> {
             Some(slot) => self.load_slot(slot, t),
             None => {
                 let p = self.place(from);
-                self.load(&p, Access::of(i))
+                let id = self.load(&p, Access::of(i));
+                match t {
+                    Type::Ptr { .. } => self.found_address(&p, id, t),
+                    _ => id,
+                }
             }
         };
         self.values[r] = Value::Id(id);

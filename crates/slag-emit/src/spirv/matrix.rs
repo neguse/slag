@@ -280,8 +280,7 @@ impl Body<'_, '_> {
                 let class = storage_class::PhysicalStorageBuffer;
                 let base = self.place(v);
                 let base = self.pointer(&base);
-                let ty = self.e.device_pointer(to);
-                let p = self.op_as(op::PtrAccessChain, ty, &[base, index]);
+                let p = self.step(self.type_of(v), base, index);
                 return Some((p, class));
             }
             Type::Ptr { to, .. } => {

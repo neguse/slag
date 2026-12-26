@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 73
+; Bound: 78
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -71,17 +71,19 @@
 %globalParams = OpVariable %_ptr_Uniform_GlobalParams_std140 Uniform
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_Item_natural = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Item_natural
       %int_1 = OpConstant %int 1
+       %bool = OpTypeBool
+       %true = OpConstantTrue %bool
       %ulong = OpTypeInt 64 0
     %ulong_0 = OpConstant %ulong 0
       %int_3 = OpConstant %int 3
 %_arr_ulong_int_3 = OpTypeArray %ulong %int_3
-         %36 = OpConstantComposite %_arr_ulong_int_3 %ulong_0 %ulong_0 %ulong_0
+         %41 = OpConstantComposite %_arr_ulong_int_3 %ulong_0 %ulong_0 %ulong_0
       %int_2 = OpConstant %int 2
 %_arr__arr_ulong_int_3_int_2 = OpTypeArray %_arr_ulong_int_3 %int_2
     %v4float = OpTypeVector %float 4
 %_ptr_Output_v4float = OpTypePointer Output %v4float
 %gl_Position = OpVariable %_ptr_Output_v4float Output
-         %43 = OpConstantNull %v4float
+         %48 = OpConstantNull %v4float
 %_ptr_Output_ulong = OpTypePointer Output %ulong
 %entryPointParam_place_item = OpVariable %_ptr_Output_ulong Output
 %_ptr_Output__arr__arr_ulong_int_3_int_2 = OpTypePointer Output %_arr__arr_ulong_int_3_int_2
@@ -106,32 +108,35 @@
          %23 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Item_natural %globalParams %int_0
          %24 = OpLoad %_ptr_PhysicalStorageBuffer_Item_natural %23
           %v = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Item_natural %24 %id
-        %v_0 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Item_natural %v %int_1
+         %29 = OpSelect %_ptr_PhysicalStorageBuffer_Item_natural %true %v %v
+        %v_0 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Item_natural %29 %int_1
         %v_1 = OpConvertUToF %float %id
-         %30 = OpConvertPtrToU %ulong %v
-         %31 = OpConvertPtrToU %ulong %v_0
-         %35 = OpCompositeConstruct %_arr_ulong_int_3 %ulong_0 %ulong_0 %31
-         %39 = OpCompositeConstruct %_arr__arr_ulong_int_3_int_2 %36 %35
-               OpStore %gl_Position %43
-               OpStore %entryPointParam_place_item %30
-               OpStore %entryPointParam_place_others %39
+         %32 = OpSelect %_ptr_PhysicalStorageBuffer_Item_natural %true %v %v
+         %34 = OpConvertPtrToU %ulong %32
+         %35 = OpSelect %_ptr_PhysicalStorageBuffer_Item_natural %true %v_0 %v_0
+         %36 = OpConvertPtrToU %ulong %35
+         %40 = OpCompositeConstruct %_arr_ulong_int_3 %ulong_0 %ulong_0 %36
+         %44 = OpCompositeConstruct %_arr__arr_ulong_int_3_int_2 %41 %40
+               OpStore %gl_Position %48
+               OpStore %entryPointParam_place_item %34
+               OpStore %entryPointParam_place_others %44
                OpStore %entryPointParam_place_weight %v_1
                OpReturn
                OpFunctionEnd
       %shade = OpFunction %void None %4
-         %50 = OpLabel
-         %53 = OpLoad %ulong %v_item
-         %54 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Item_natural %53
-         %59 = OpAccessChain %_ptr_Input_ulong %v_others %uint_1 %uint_2
-         %60 = OpLoad %ulong %59
-         %61 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Item_natural %60
-         %64 = OpLoad %float %v_weight
-         %66 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %54 %int_0
-         %67 = OpLoad %v3float %66 Aligned 4
-         %68 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %61 %int_0
-         %69 = OpLoad %v3float %68 Aligned 4
-         %70 = OpFAdd %v3float %67 %69
-         %71 = OpCompositeConstruct %v4float %70 %64
-               OpStore %entryPointParam_shade %71
+         %55 = OpLabel
+         %58 = OpLoad %ulong %v_item
+         %59 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Item_natural %58
+         %64 = OpAccessChain %_ptr_Input_ulong %v_others %uint_1 %uint_2
+         %65 = OpLoad %ulong %64
+         %66 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Item_natural %65
+         %69 = OpLoad %float %v_weight
+         %71 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %59 %int_0
+         %72 = OpLoad %v3float %71 Aligned 4
+         %73 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %66 %int_0
+         %74 = OpLoad %v3float %73 Aligned 4
+         %75 = OpFAdd %v3float %72 %74
+         %76 = OpCompositeConstruct %v4float %75 %69
+               OpStore %entryPointParam_shade %76
                OpReturn
                OpFunctionEnd
