@@ -5,7 +5,7 @@
 
 use crate::check::Fx;
 use crate::convert::{EXPLICIT, Shape, Site};
-use crate::infer::number_cost;
+use crate::infer::{LOSSY, number_cost};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, text};
@@ -169,6 +169,14 @@ impl Fx<'_> {
     fn elements_as(&mut self, n: NodeId, elem: TermId) -> NodeId {
         let to = self.w.with_element(self.ty(n), elem);
         self.cast_node(n, to)
+    }
+    /// Asks every element whether it is true, and warns like for every conversion that nobody wrote.
+    fn truths(&mut self, n: NodeId) -> Res<NodeId> {
+        let to = self.w.with_element(self.ty(n), TermId::BOOL);
+        if self.ty(n) != to {
+            self.warn_about_loss(n, to, LOSSY)?;
+        }
+        Ok(self.cast_node(n, to))
     }
     /// Repeats a scalar so that it has the shape of the other operand, and gives a matrix the order in memory of the other one.
     fn shaped_like(&mut self, n: NodeId, ty: TermId) -> NodeId {
@@ -442,10 +450,7 @@ impl Fx<'_> {
             && let Some(shape) = self.common_shape(a, b)
         {
             let ty = self.w.with_element(shape, TermId::BOOL);
-            let (l, r) = (
-                self.elements_as(l, TermId::BOOL),
-                self.elements_as(r, TermId::BOOL),
-            );
+            let (l, r) = (self.truths(l)?, self.truths(r)?);
             let (l, r) = (self.shaped_like(l, ty), self.shaped_like(r, ty));
             let code = if op == BinaryOp::And { Op::And } else { Op::Or };
             return Ok(self.op(code, &[l, r], ty, span));
@@ -539,7 +544,7 @@ impl Fx<'_> {
                 }
                 UnaryOp::Neg if f.arithmetic => return Ok(self.negate(n, span)),
                 UnaryOp::Not if elem.as_scalar().is_some() => {
-                    let n = self.elements_as(n, TermId::BOOL);
+                    let n = self.truths(n)?;
                     let ty = self.ty(n);
                     return Ok(self.op(Op::Not, &[n], ty, span));
                 }
@@ -876,7 +881,6 @@ impl Fx<'_> {
         }
         let (a, b) = (self.ty(y), self.ty(n));
         let ct = self.ty(c);
-        let vector = self.w.as_vector(ct).is_some() || self.w.as_matrix(ct).is_some();
         let mut ty = if self.w.same_type(a, b) {
             Some(a)
         } else {
@@ -899,11 +903,20 @@ impl Fx<'_> {
             );
             return Ok(self.error_node(span));
         };
-        if vector {
+        if let Some(shape) = self.chooses_parts(ct, ty) {
             let bools = self.w.with_element(ct, TermId::BOOL);
             let c = self.convert(c, bools, Site::Argument)?;
-            if self.w.shape(ty).is_some_and(|(s, _)| s == Shape::Scalar) {
-                ty = self.w.with_element(ct, ty);
+            match self.w.shape(ty) {
+                Some((Shape::Scalar, _)) if matches!(shape, Shape::Vector(_)) => {
+                    ty = self.w.with_element(ct, ty);
+                }
+                Some((s, _)) if s == shape => {}
+                _ => {
+                    let is_none = [a, b].contains(&TermId::NONE);
+                    let d = self.no_choice(self.span(c), span, [ct, ty], is_none);
+                    self.report(d);
+                    return Ok(self.error_node(span));
+                }
             }
             let y = self.convert(y, ty, Site::Argument)?;
             let n = self.convert(n, ty, Site::Argument)?;
@@ -914,6 +927,18 @@ impl Fx<'_> {
             };
             self.report(d.help("write 'select(...)' to say that this is intended"));
             return Ok(self.op(Op::Select, &[c, y, n], ty, span));
+        }
+        if self.w.shape(ty).is_some() && !self.fits(c, TermId::BOOL)? {
+            // There is one such operator for each type of numbers, so `slangc` cannot say which one was meant.
+            let what = match self.ty(c) {
+                TermId::NONE | TermId::NULL | TermId::OVERLOAD => self.describe(c),
+                t => text!("'{}'", self.show(t)),
+            };
+            let what = text!("a value of type 'bool' has to choose, but this is {what}");
+            let d = Diag::error(39999, span, what).token(self.token_of(span));
+            let d = self.say_how_to_fit(c, TermId::BOOL, d)?;
+            self.report(d);
+            return Ok(self.error_node(span));
         }
         let c = self.convert(c, TermId::BOOL, Site::Argument)?;
         let c = self.decided(c)?;
@@ -931,6 +956,31 @@ impl Fx<'_> {
             ty,
             span,
         ))
+    }
+    /// The shape of a condition that chooses each component of values of the type `ty` by itself.
+    fn chooses_parts(&self, cond: TermId, ty: TermId) -> Option<Shape> {
+        let (shape, elem) = self.w.shape(cond)?;
+        // One component is one `bool` for everything but values with one component.
+        let is_one = |n| self.w.terms.as_int(n) == Some(1) && elem == TermId::BOOL;
+        match shape {
+            Shape::Scalar => None,
+            Shape::Vector(n) if is_one(n) => (self.w.shape(ty)?.0 == shape).then_some(shape),
+            _ => Some(shape),
+        }
+    }
+    /// Says that a condition with several components, which stands at `at`, cannot choose between such values.
+    fn no_choice(&self, at: Span, span: Span, types: [TermId; 2], is_none: bool) -> Diag {
+        let [c, t] = types.map(|t| self.show(t));
+        let what = text!(
+            "a condition of type '{c}' chooses each component by itself, but the results have the type '{t}'"
+        );
+        let [cond, ty] = types.map(|t| self.w.as_matrix(t).is_some());
+        // For these `slangc` finds no operator at all. For everything else it wants one 'bool'.
+        let d = match is_none || self.w.shape(types[1]).is_some() && cond != ty {
+            true => Diag::error(39999, span, what),
+            false => Diag::error(30019, at, what),
+        };
+        d.help("write 'any(...)' or 'all(...)' around the condition to get one 'bool'")
     }
 }
 

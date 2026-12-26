@@ -1,0 +1,120 @@
+error[E30019]: a value of type 'bool' is needed here, but this is 'Meter'
+ --> values_as_conditions.slang:9:9
+  |
+9 |     if (m) return 1;
+  |         ^
+  |
+help: compare one of its fields, as in 'm.v != 0'
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'Texture2D<float4>'
+  --> values_as_conditions.slang:10:12
+   |
+10 |     while (t) {}
+   |            ^
+   |
+help: compare a value that is read from it
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'int2[2]'
+  --> values_as_conditions.slang:11:12
+   |
+11 |     for (; list;) {}
+   |            ^^^^
+   |
+help: compare one of its elements with something
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'Meter'
+  --> values_as_conditions.slang:12:18
+   |
+12 |     do {} while (m);
+   |                  ^
+   |
+help: compare one of its fields, as in 'm.v != 0'
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'Meter'
+  --> values_as_conditions.slang:13:15
+   |
+13 |     bool a = !m;
+   |               ^
+   |
+help: compare one of its fields, as in 'm.v != 0'
+
+error[E39999]: '&&' is not defined for 'Meter' and 'Texture2D<float4>'
+  --> values_as_conditions.slang:14:14
+   |
+14 |     bool b = m && t;
+   |              ^^^^^^
+   |
+help: compare one of its fields, as in 'm.v != 0'
+
+error[E39999]: '||' is not defined for 'Meter' and 'float'
+  --> values_as_conditions.slang:15:14
+   |
+15 |     bool c = m || x;
+   |              ^^^^^^
+   |
+help: compare one of its fields, as in 'm.v != 0'
+
+error[E39999]: a value of type 'bool' has to choose, but this is 'Meter'
+  --> values_as_conditions.slang:16:13
+   |
+16 |     let d = m ? 1 : 2;
+   |             ^^^^^^^^^
+   |
+help: compare one of its fields, as in 'm.v != 0'
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'Meter'
+  --> values_as_conditions.slang:17:13
+   |
+17 |     let e = m ? t : t;
+   |             ^
+   |
+help: compare one of its fields, as in 'm.v != 0'
+
+warning[E30081]: this conversion from 'float' to 'bool' may lose something
+  --> values_as_conditions.slang:20:15
+   |
+20 |     bool f = !x;
+   |               ^
+   |
+help: write 'bool(...)' if that is what you want
+
+warning[E30081]: this conversion from 'float2' to 'bool2' may lose something
+  --> values_as_conditions.slang:21:15
+   |
+21 |     bool2 g = pair && pair;
+   |               ^^^^
+   |
+help: write 'bool2(...)' if that is what you want
+
+warning[E30081]: this conversion from 'float2' to 'bool2' may lose something
+  --> values_as_conditions.slang:21:23
+   |
+21 |     bool2 g = pair && pair;
+   |                       ^^^^
+   |
+help: write 'bool2(...)' if that is what you want
+
+warning[E30081]: this conversion from 'float' to 'bool' may lose something
+  --> values_as_conditions.slang:22:12
+   |
+22 |     return x ? 3 : 4;
+   |            ^
+   |
+help: write 'bool(...)' if that is what you want
+
+error[E39999]: '&&' is not defined for 'Flag' and 'Meter'
+  --> values_as_conditions.slang:27:12
+   |
+27 |     return a && b;
+   |            ^^^^^^
+   |
+note: candidate: func operator&&(Flag, Flag) -> Flag
+ --> values_as_conditions.slang:4:14
+  |
+4 | Flag operator&&(Flag a, Flag b) { return a; }
+  |              --
+  |
+note: argument 2 is 'Meter' instead of 'Flag'
+help: compare one of its fields, as in 'a.v != 0'
+
+numbers of notes: E40011 E40018

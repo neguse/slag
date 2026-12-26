@@ -1,0 +1,35 @@
+error[E30019]: a value of type 'float3' is needed here, but this is 'int0'
+ --> vectors_without_components.slang:4:21
+  |
+4 |     float3 longer = nothing;
+  |                     ^^^^^^^
+  |
+
+error[E30019]: a value of type 'int' is needed here, but this is 'int0'
+ --> vectors_without_components.slang:5:18
+  |
+5 |     int number = nothing;
+  |                  ^^^^^^^
+  |
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'int0'
+ --> vectors_without_components.slang:6:16
+  |
+6 |     bool set = nothing;
+  |                ^^^^^^^
+  |
+
+error[E30019]: a value of type 'bool' is needed here, but this is 'int0'
+ --> vectors_without_components.slang:7:9
+  |
+7 |     if (nothing) {}
+  |         ^^^^^^^
+  |
+
+error[E30019]: a value of type 'int0' is needed here, but this is 'float3'
+ --> vectors_without_components.slang:8:27
+  |
+8 |     vector<int, 0> back = some;
+  |                           ^^^^
+  |
+

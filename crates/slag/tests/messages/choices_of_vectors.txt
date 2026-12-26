@@ -14,3 +14,43 @@ error[E30055]: '?:' with a vector as its condition computes both results
   |
 help: write 'select(...)' to say that this is intended
 
+error[E30019]: a condition of type 'bool3' chooses each component by itself, but the results have the type 'float2'
+ --> choices_of_vectors.slang:6:34
+  |
+6 | float2 shorter(bool3 c) { return c ? float2(1) : float2(2); }
+  |                                  ^
+  |
+help: write 'any(...)' or 'all(...)' around the condition to get one 'bool'
+
+error[E30019]: a condition of type 'bool3' chooses each component by itself, but the results have the type 'Light'
+ --> choices_of_vectors.slang:7:49
+  |
+7 | Light whole(bool3 c, Light a, Light b) { return (c) ? a : b; }
+  |                                                 ^^^
+  |
+help: write 'any(...)' or 'all(...)' around the condition to get one 'bool'
+
+error[E39999]: a condition of type 'bool2' chooses each component by itself, but the results have the type 'float2x2'
+ --> choices_of_vectors.slang:8:61
+  |
+8 | float2x2 matrices(bool2 c, float2x2 a, float2x2 b) { return c ? a : b; }
+  |                                                             ^^^^^^^^^
+  |
+help: write 'any(...)' or 'all(...)' around the condition to get one 'bool'
+
+error[E39999]: a condition of type 'bool2x2' chooses each component by itself, but the results have the type 'float'
+ --> choices_of_vectors.slang:9:39
+  |
+9 | float2x2 numbers(float2x2 a) { return a > 1.0 ? 1.0 : 2.0; }
+  |                                       ^^^^^^^^^^^^^^^^^^^
+  |
+help: write 'any(...)' or 'all(...)' around the condition to get one 'bool'
+
+warning[E30056]: '?:' with a vector as its condition computes both results
+  --> choices_of_vectors.slang:10:39
+   |
+10 | float2x2 fitting(float2x2 a) { return a > 1.0 ? a : 1.0; }
+   |                                       ^^^^^^^^^^^^^^^^^
+   |
+help: write 'select(...)' to say that this is intended
+

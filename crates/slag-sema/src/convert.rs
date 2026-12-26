@@ -270,6 +270,11 @@ impl Fx<'_> {
         if self.cost_of(n, to, Site::Explicit)?.is_some() {
             return Ok(d.help(text!("'{wanted}(...)' converts it")));
         }
+        if to == TermId::BOOL
+            && let Some(help) = self.how_to_ask(n)?
+        {
+            return Ok(d.help(help));
+        }
         let count = |w: &World, t| match w.shape(t)? {
             (Shape::Scalar, elem) => Some((1, elem)),
             (Shape::Vector(n), elem) => Some((usize::try_from(w.terms.as_int(n)?).ok()?, elem)),
@@ -282,7 +287,8 @@ impl Fx<'_> {
         let Some(cost) = self.conversion_cost(from, elem, false)? else {
             return Ok(d);
         };
-        if has > 4 || needs > 4 {
+        // Nothing can be added to a vector without components, and no letters reach behind the fourth one.
+        if !(1..=4).contains(&has) || !(1..=4).contains(&needs) {
             return Ok(d);
         }
         if has < needs {
