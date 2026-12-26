@@ -888,6 +888,17 @@ impl World {
             uses.extend(uses_of_type(self, t, place));
         }
         uses.extend(self.uses_of_signature(sym, args)?);
+        // The device runs the function for a whole patch as a part of the hull shader.
+        let mut patch = None;
+        if e.stage == Stage::Hull
+            && let Some((_, at)) = self.patch_function_name(sym)
+            && let Some(func) = self.patch_function(sym)?
+            && let Term::Ref { sym: f, args } = self.terms.get(func)
+        {
+            uses.push(Use::new(What::Decl(f), at));
+            uses.extend(self.uses_of_signature(f, args)?);
+            patch = Some(f);
+        }
         let mut need = Need::default();
         for u in &uses {
             let one = self.need_of_use(u, Place::Decl(sym))?;
@@ -919,7 +930,10 @@ impl World {
                 }
                 What::Decl(s) => {
                     let d = d.note(u.span, text!("'{}' is used here", self.title(s)));
-                    self.note_needs(d, s)
+                    match Some(s) == patch {
+                        true => self.explain(d, s, &|n| offer.is_lacking(e.stage, n, &missing))?,
+                        false => self.note_needs(d, s),
+                    }
                 }
                 What::Word(w, _) => d.note(u.span, text!("'{w}' is used here")),
                 _ => d,

@@ -102,18 +102,6 @@ impl Emitter<'_> {
             .first()
             .and_then(|&v| self.scalar_of(v))
             .unwrap_or(Scalar::U32);
-        let quad = matches!(
-            w,
-            Wave::QuadReadX
-                | Wave::QuadReadY
-                | Wave::QuadReadDiagonal
-                | Wave::QuadReadLane
-                | Wave::QuadAny
-                | Wave::QuadAll
-        );
-        if quad && self.stage() == Some(Stage::Vertex) {
-            self.unsupported("a square of four threads in a vertex shader in DXIL");
-        }
         let kind_of_number = (!s.is_float() && !s.is_signed()) as u32;
         if w.combination().is_some() || w == Wave::PrefixCountTrue {
             // A second operand names the threads that take part: a mask, or the size of clusters.

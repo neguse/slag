@@ -503,6 +503,10 @@ impl Body<'_, '_> {
             scope::Workgroup
         });
         if b.wave {
+            // Before this version only groups and patches could wait.
+            if !self.e.need((1, 3), "a barrier for the threads of a wave") {
+                return;
+            }
             let wave = self.e.scope(Scope::Subgroup);
             let order = self.e.uint(order);
             self.stmt(op::ControlBarrier, &[wave, wave, order]);

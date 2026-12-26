@@ -428,7 +428,9 @@ impl Emitter<'_> {
 
     fn barrier(&mut self, b: Barrier) -> Expr {
         let memory = b.shared || b.buffers || b.images;
-        if !b.sync && !memory {
+        // The threads of a wave run together in Direct3D, so there they never have to wait for each other.
+        let waits = b.sync && !(b.wave && self.lang == Lang::Hlsl);
+        if !waits && !memory {
             return Expr::atom("");
         }
         match self.lang {
@@ -482,8 +484,7 @@ impl Emitter<'_> {
                     (false, true) => "Device",
                     _ => "Group",
                 };
-                // The threads of a wave run together there, so nothing has to wait.
-                let sync = match b.sync && !b.wave {
+                let sync = match waits {
                     true => "WithGroupSync",
                     false => "",
                 };

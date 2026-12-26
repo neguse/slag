@@ -1,11 +1,11 @@
 //! The passes in their order.
 
 use crate::{
-    asm, atomics, attributes, borders, calls, clean, coherence, compact, constants, counters,
-    descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone, matrices,
-    memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, pieces,
-    pointers, precise, printed, rays, resources, sampling, screen, shown, split, statics, strings,
-    structure, subpass, tidy, unroll, values,
+    abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
+    counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
+    matrices, memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs,
+    pieces, pointers, precise, printed, rays, resources, sampling, screen, shown, split, statics,
+    strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -129,6 +129,7 @@ pub fn legalize(
     let knowing = literals::users(&m, &order);
     let computing = attributes::users(&m, &order);
     let ordering = interlock::users(&m, &order);
+    let waiting = abilities::users(&m, &order);
     let has_made = asm::makes_resources(&m, &order);
     let has_nodes = nodes::are_there(&m);
     let needs_copy = |m: &Module<Mono>, f: FuncId| {
@@ -141,6 +142,7 @@ pub fn legalize(
             || knowing[f]
             || computing[f]
             || ordering[f]
+            || waiting[f]
     };
     calls::refuse_callbacks(&m, &order, diags, needs_copy);
     if diags.errors() != before {
@@ -202,6 +204,7 @@ pub fn legalize(
         return None;
     }
     // By now the branches for other stages are gone, and what they ask for with them.
+    abilities::settle(&mut m, &order, platform, diags);
     neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;
     printed::settle(&mut m, &order, platform.lang, names, diags)?;

@@ -1600,6 +1600,12 @@ fn vertices_of_a_mesh_written_in_parts() {
     check("mesh_parts", &[("build", Stage::Mesh)]);
 }
 
+#[test]
+fn barriers_without_a_group() {
+    let entries = [("fragment", Stage::Fragment), ("compute", Stage::Compute)];
+    check("barriers_without_groups", &entries);
+}
+
 /// What the source writes keeps its number, and what follows from a semantic around it moves.
 #[test]
 fn values_with_one_semantic_get_numbers_of_their_own() {

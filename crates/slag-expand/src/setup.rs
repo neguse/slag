@@ -194,7 +194,6 @@ impl Expansion {
                 }
             }
             Stage::Compute => {
-                out.lanes = self.lanes(w, (sym, args))?;
                 // In GLSL the words stand beside the function.
                 let ways = [
                     (a.slope_quads, "derivative_group_quadsNV", Fours::Quads),
@@ -216,6 +215,11 @@ impl Expansion {
                 }
             }
             _ => {}
+        }
+        if matches!(e.stage, Stage::Compute | Stage::Node) {
+            out.lanes = self.lanes(w, (sym, args))?;
+        } else {
+            self.check_no_lanes(w, sym, e.stage);
         }
         if self.is_for(&["spirv", "glsl"]) {
             out.quad_slopes = has(w, sym, a.quad_slopes);
@@ -310,6 +314,23 @@ impl Expansion {
         self.uses_target = true;
         let target = self.program.target.has.only_target();
         names.iter().any(|n| target == Cap::find(n))
+    }
+    /// Warns that only compute shaders can ask for a number of lanes on the target.
+    ///
+    /// On Vulkan the host asks for it when it makes the pipeline, whatever the stage is.
+    fn check_no_lanes(&mut self, w: &mut World, s: Sym, stage: Stage) {
+        let attr = w.attrs.lane;
+        if !has(w, s, attr) || !self.is_for(&["metal", "hlsl", "wgsl"]) {
+            return;
+        }
+        let what = text!(
+            "'WaveSize' has no effect in {} on this target",
+            stage.title()
+        );
+        let d = Diag::warning(56113, name_of(w, s, attr), what)
+            .here("the device chooses the number of lanes, and WaveGetLaneCount() tells it")
+            .help("write the shader so that it works with any number of lanes");
+        w.diags.push(d);
     }
     /// How many lanes each wave has to have. Zero lets the device decide.
     fn lanes(&mut self, w: &mut World, f: (Sym, ListId)) -> Res<u32> {

@@ -204,7 +204,7 @@ fn what_direct3d_does_not_allow_is_reported() {
         "groupshared float g; [shader(\"miss\")] void run(inout float4 p : payload) { p = g; }";
     has(
         &refused(alone, Stage::Miss, 6),
-        "a miss shader uses `groupshared` variables, but its threads are in no group",
+        "error[E36107]: a miss shader cannot use the 'groupshared' variables of a group",
     );
 }
 

@@ -48,19 +48,17 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
     for e in m.entries.ids() {
         let e = &mut m.entries[e];
         let looks = all[e.func];
-        if looks.at_votes && platform.lang.is_khronos() {
+        // Only these stages have derivatives that a condition could protect.
+        let has_slopes = matches!(e.stage, Stage::Fragment | Stage::Compute);
+        if looks.at_votes && has_slopes && platform.lang.is_khronos() {
             // Without them a derivative behind the condition is undefined, and that is what the condition is for.
             e.setup.quad_slopes = true;
             e.setup.reconverges = true;
         }
         let mut place = m.funcs[e.func].span;
-        if platform.lang == Lang::Wgsl && looks.at_slopes && e.stage != Stage::Fragment {
-            let what = "this samples a texture with a level that comes from derivatives, which WGSL has only in fragment shaders";
-            let help = "use 'SampleLevel' or 'SampleGrad'";
-            diags.push(Diag::error(36107, place, what).help(help));
-            continue;
-        }
-        if e.stage != Stage::Compute {
+        // WGSL has no derivatives there, and that is reported already.
+        let is_refused = platform.lang == Lang::Wgsl && looks.at_slopes;
+        if e.stage != Stage::Compute || is_refused {
             continue;
         }
         // What only the host knows counts as more than one, because a constant for one thread would be of no use.

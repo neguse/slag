@@ -956,6 +956,14 @@ pub enum Part {
 }
 
 impl Wave {
+    /// Whether it is about the four threads of a quad, and not about the whole wave.
+    pub fn is_of_quad(self) -> bool {
+        use Wave::*;
+        matches!(
+            self,
+            QuadReadX | QuadReadY | QuadReadDiagonal | QuadReadLane | QuadAny | QuadAll
+        )
+    }
     /// How the operation combines the values of threads, if that is what it does.
     pub fn combination(self) -> Option<Combination> {
         let (with, part) = match self {

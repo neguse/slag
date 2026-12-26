@@ -1,0 +1,27 @@
+warning[E56113]: 'WaveSize' has no effect on the target 'metal'
+ --> sizes_of_waves.slang:8:2
+  |
+8 | [WaveSize(4)]
+  |  ^^^^^^^^ the device chooses the number of lanes, and WaveGetLaneCount() tells it
+  |
+help: write the shader so that it works with any number of lanes
+note: only for metal
+
+warning[E56113]: 'WaveSize' has no effect in a fragment shader on this target
+  --> sizes_of_waves.slang:15:2
+   |
+15 | [WaveSize(8)]
+   |  ^^^^^^^^ the device chooses the number of lanes, and WaveGetLaneCount() tells it
+   |
+help: write the shader so that it works with any number of lanes
+note: only for metal, wgsl, hlsl
+
+warning[E56113]: 'WaveSize' has no effect in a vertex shader on this target
+  --> sizes_of_waves.slang:22:2
+   |
+22 | [WaveSize(16)]
+   |  ^^^^^^^^ the device chooses the number of lanes, and WaveGetLaneCount() tells it
+   |
+help: write the shader so that it works with any number of lanes
+note: only for metal, wgsl, hlsl
+

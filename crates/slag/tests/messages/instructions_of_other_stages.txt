@@ -1,0 +1,143 @@
+error[E36107]: a fragment shader cannot wait for the other threads of a group in Vulkan
+  --> instructions_of_other_stages.slang:13:36
+   |
+13 |     GroupMemoryBarrierWithGroupSync();
+   |                                    ^
+   ...
+26 | float4 alone(float2 at : AT) : SV_Target
+   |        ----- this is the fragment shader
+   |
+help: use 'DeviceMemoryBarrier' to order the accesses to buffers and textures
+note: only for spirv
+
+error[E36107]: a fragment shader cannot wait for the other threads of a group in Direct3D
+  --> instructions_of_other_stages.slang:13:36
+   |
+13 |     GroupMemoryBarrierWithGroupSync();
+   |                                    ^
+   ...
+26 | float4 alone(float2 at : AT) : SV_Target
+   |        ----- this is the fragment shader
+   |
+help: use 'DeviceMemoryBarrier' to order the accesses to buffers and textures
+note: only for hlsl
+
+error[E36107]: a fragment shader cannot wait for the other threads of a group in WebGPU
+  --> instructions_of_other_stages.slang:13:36
+   |
+13 |     GroupMemoryBarrierWithGroupSync();
+   |                                    ^
+   ...
+26 | float4 alone(float2 at : AT) : SV_Target
+   |        ----- this is the fragment shader
+   |
+help: leave it out, or do this work in a compute shader
+note: only for wgsl
+
+error[E36107]: a vertex shader cannot use the 'groupshared' variables of a group
+  --> instructions_of_other_stages.slang:35:20
+   |
+33 | float4 sharing(uint i : SV_VertexID) : SV_Position
+   |        ------- this is the vertex shader
+   ...
+35 |     return together[i];
+   |                    ^
+   |
+help: use a 'static' variable or a buffer
+
+error[E36107]: a vertex shader cannot read from its neighbours in a quad in Metal
+  --> instructions_of_other_stages.slang:41:27
+   |
+39 | float4 squares(float4 at : AT) : SV_Position
+   |        ------- this is the vertex shader
+   ...
+41 |     return QuadReadAcrossX(at);
+   |                           ^
+   |
+help: use a function for all threads of a wave, such as 'WaveReadLaneAt'
+note: only for metal
+
+error[E36107]: a vertex shader cannot read from its neighbours in a quad in Direct3D
+  --> instructions_of_other_stages.slang:41:27
+   |
+39 | float4 squares(float4 at : AT) : SV_Position
+   |        ------- this is the vertex shader
+   ...
+41 |     return QuadReadAcrossX(at);
+   |                           ^
+   |
+help: use a function for all threads of a wave, such as 'WaveReadLaneAt'
+note: only for hlsl
+
+error[E36107]: a vertex shader cannot read from its neighbours in a quad in WebGPU
+  --> instructions_of_other_stages.slang:41:27
+   |
+39 | float4 squares(float4 at : AT) : SV_Position
+   |        ------- this is the vertex shader
+   ...
+41 |     return QuadReadAcrossX(at);
+   |                           ^
+   |
+help: do this work in a fragment or compute shader
+note: only for wgsl
+
+error[E36107]: a vertex shader cannot work with the other threads of its wave in WebGPU
+  --> instructions_of_other_stages.slang:47:25
+   |
+45 | float4 waves(float4 at : AT) : SV_Position
+   |        ----- this is the vertex shader
+   ...
+47 |     return WaveActiveSum(at) + WaveGetLaneIndex();
+   |                         ^
+   |
+help: do this work in a fragment or compute shader
+note: only for wgsl
+
+error[E36107]: a vertex shader cannot ask for its place in a wave or for the size of the wave in Metal
+  --> instructions_of_other_stages.slang:47:48
+   |
+45 | float4 waves(float4 at : AT) : SV_Position
+   |        ----- this is the vertex shader
+   ...
+47 |     return WaveActiveSum(at) + WaveGetLaneIndex();
+   |                                                ^
+   |
+help: do this work in a fragment or compute shader
+note: only for metal
+
+error[E36107]: a vertex shader cannot ask for its place in a wave or for the size of the wave in WebGPU
+  --> instructions_of_other_stages.slang:47:48
+   |
+45 | float4 waves(float4 at : AT) : SV_Position
+   |        ----- this is the vertex shader
+   ...
+47 |     return WaveActiveSum(at) + WaveGetLaneIndex();
+   |                                                ^
+   |
+help: do this work in a fragment or compute shader
+note: only for wgsl
+
+error[E36107]: a vertex shader cannot use atomic operations in WebGPU
+  --> instructions_of_other_stages.slang:53:32
+   |
+51 | float4 numbered(float4 at : AT) : SV_Position
+   |        -------- this is the vertex shader
+   ...
+53 |     return at * numbers[0].load();
+   |                                ^
+   |
+help: do this work in a fragment or compute shader
+note: only for wgsl
+
+error[E36107]: a compute shader cannot compare neighbours for the level of a texture in WebGPU
+  --> instructions_of_other_stages.slang:60:34
+   |
+58 | void sampling(uint i : SV_GroupIndex)
+   |      -------- this is the compute shader
+   ...
+60 |     counts[i] = uint(image.Sample(smooth, float2(i)).x);
+   |                                  ^
+   |
+help: name the level, for example with 'SampleLevel' or 'SampleGrad'
+note: only for wgsl
+

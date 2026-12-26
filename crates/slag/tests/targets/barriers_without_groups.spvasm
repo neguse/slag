@@ -1,0 +1,94 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 51
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageWriteWithoutFormat
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %fragment "fragment" %gl_FragCoord %entryPointParam_fragment
+               OpEntryPoint GLCompute %compute "compute" %gl_LocalInvocationIndex
+               OpExecutionMode %fragment OriginUpperLeft
+               OpExecutionMode %compute LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %fragment "fragment"
+               OpName %at "at"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %counts "counts"
+               OpName %painted "painted"
+               OpName %entryPointParam_fragment "entryPointParam_fragment"
+               OpName %compute "compute"
+               OpName %i "i"
+               OpDecorate %gl_FragCoord BuiltIn FragCoord
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %counts Binding 0
+               OpDecorate %counts DescriptorSet 0
+               OpDecorate %painted Binding 1
+               OpDecorate %painted DescriptorSet 0
+               OpDecorate %entryPointParam_fragment Location 0
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+%gl_FragCoord = OpVariable %_ptr_Input_v4float Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+       %uint = OpTypeInt 32 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %counts = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %uint_1 = OpConstant %uint 1
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+    %v2float = OpTypeVector %float 2
+     %v2uint = OpTypeVector %uint 2
+         %25 = OpTypeImage %float 2D 2 0 0 2 Unknown
+%_ptr_UniformConstant_25 = OpTypePointer UniformConstant %25
+    %painted = OpVariable %_ptr_UniformConstant_25 UniformConstant
+    %float_1 = OpConstant %float 1
+         %30 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+  %uint_2120 = OpConstant %uint 2120
+      %int_1 = OpConstant %int 1
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_fragment = OpVariable %_ptr_Output_v4float Output
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+  %uint_2376 = OpConstant %uint 2376
+     %uint_4 = OpConstant %uint 4
+   %fragment = OpFunction %void None %4
+          %5 = OpLabel
+         %at = OpLoad %v4float %gl_FragCoord
+         %20 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_0
+               OpStore %20 %uint_1
+         %22 = OpVectorShuffle %v2float %at %at 0 1
+         %24 = OpConvertFToU %v2uint %22
+         %28 = OpLoad %25 %painted
+               OpImageWrite %28 %24 %30
+               OpMemoryBarrier %uint_1 %uint_2120
+               OpMemoryBarrier %uint_1 %uint_2120
+         %33 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_1
+         %34 = OpLoad %uint %33
+         %35 = OpConvertUToF %float %34
+         %36 = OpCompositeConstruct %v4float %35 %35 %35 %35
+               OpStore %entryPointParam_fragment %36
+               OpReturn
+               OpFunctionEnd
+    %compute = OpFunction %void None %4
+         %39 = OpLabel
+          %i = OpLoad %uint %gl_LocalInvocationIndex
+         %43 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %i
+               OpStore %43 %uint_1
+               OpMemoryBarrier %uint_1 %uint_2376
+         %46 = OpIAdd %uint %i %uint_4
+         %47 = OpBitwiseXor %uint %i %uint_1
+         %48 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %47
+         %49 = OpLoad %uint %48
+         %50 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %46
+               OpStore %50 %49
+               OpReturn
+               OpFunctionEnd
