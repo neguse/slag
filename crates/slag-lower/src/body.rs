@@ -2138,8 +2138,13 @@ impl Lower<'_> {
         let int = TermId::scalar(Scalar::I32);
         let [zero, one] = [0, 1].map(|n| Val::constant(self.w.terms.int(n)));
         let all = self.variable(Name::NONE, ty);
-        let l = self.b.begin(Op::Loop, 0, &[zero], 2, &[]);
-        let k = Val::value(self.open_with(l, 0, &[int]).at(0));
+        // As in every other loop, what changes from round to round is a variable. Derivatives depend on that.
+        let count = self.variable(Name::NONE, int);
+        self.b.emit(Op::Store, 0, &[count, zero], &[]);
+        // Nobody wrote this loop, so nobody could tell a derivative how often it runs.
+        let l = self.b.begin(Op::Loop, len.0, &[], 2, &[]);
+        self.open(l, 0);
+        let k = self.b.val(Op::Load, 0, &[count], int);
         let more = self
             .b
             .val(Op::Lt, 0, &[k, Val::constant(len)], TermId::BOOL);
@@ -2157,8 +2162,10 @@ impl Lower<'_> {
         self.b.jump(Op::Continue, l, &[]);
         self.close();
         self.open(l, 1);
+        let k = self.b.val(Op::Load, 0, &[count], int);
         let next = self.b.val(Op::Add, 0, &[k, one], int);
-        self.b.jump(Op::Next, l, &[next]);
+        self.b.emit(Op::Store, 0, &[count, next], &[]);
+        self.b.jump(Op::Next, l, &[]);
         self.close();
         Ok(self.b.val(Op::Load, 0, &[all], ty))
     }

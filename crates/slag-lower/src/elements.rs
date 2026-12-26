@@ -61,12 +61,16 @@ pub(crate) fn body(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
             ty,
         })
     };
-    let (whole, part) = (address(sig.result), address(elem));
+    let (whole, part, number) = (address(sig.result), address(elem), address(int));
     let [zero, one] = [0, 1].map(|n| Val::constant(w.terms.int(n)));
     let mut b = Builder::<Generic>::new(&types);
     let all = b.val(Op::Var, Name::NONE.0, &[], whole);
-    let around = b.begin(Op::Loop, 0, &[zero], 2, &[]);
-    let k = Val::value(b.open(around, 0, &[int]).at(0));
+    // As in every other loop, what changes from round to round is a variable. Derivatives depend on that.
+    let count = b.val(Op::Var, Name::NONE.0, &[], number);
+    b.emit(Op::Store, 0, &[count, zero], &[]);
+    let around = b.begin(Op::Loop, len.0, &[], 2, &[]);
+    b.open(around, 0, &[]);
+    let k = b.val(Op::Load, 0, &[count], int);
     let more = b.val(Op::Lt, 0, &[k, Val::constant(len)], TermId::BOOL);
     let test = b.begin(Op::If, 0, &[more], 2, &[]);
     b.open(test, 0, &[]);
@@ -90,8 +94,10 @@ pub(crate) fn body(w: &mut World, s: Sym) -> Res<Option<GenericFunc>> {
     b.jump(Op::Continue, around, &[]);
     b.close();
     b.open(around, 1, &[]);
+    let k = b.val(Op::Load, 0, &[count], int);
     let next = b.val(Op::Add, 0, &[k, one], int);
-    b.jump(Op::Next, around, &[next]);
+    b.emit(Op::Store, 0, &[count, next], &[]);
+    b.jump(Op::Next, around, &[]);
     b.close();
     let made = b.val(Op::Load, 0, &[all], sig.result);
     b.emit(Op::Return, 0, &[made], &[]);

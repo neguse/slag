@@ -38,6 +38,11 @@ struct Seven : IStart {
 [Differentiable] float last<let N : uint>(Array<float, N> x) { return x[N - 1] * x[0]; }
 [Differentiable] float outer<let N : uint>(Array<float, N> x) { return last(x) * 2; }
 
+// The compiler fills arrays of unknown length and type one element after the other.
+struct Many<T : IDifferentiable, let N : int> : IDifferentiable { T data[N]; }
+[Differentiable] T filled<T : __BuiltinFloatingPointType, let N : int>(T x) { T m[N] = {}; m[1] = x; return m[0] + m[1] * x; }
+[Differentiable] T made<T : __BuiltinFloatingPointType, let N : int>(T x) { Many<T, N> m = Many<T, N>(); m.data[1] = x; return m.data[0] + m.data[1] * x; }
+
 void main()
 {
     {
@@ -57,5 +62,13 @@ void main()
     printf("%f\n", fwd_diff(started<Seven>)(diffPair(3.0, 1.0)).d);
     float a[3] = { 1, 2, 3 };
     var p = diffPair(a); bwd_diff(outer<3>)(p, 1.0); printf("%f %f %f\n", p.d[0], p.d[1], p.d[2]);
+    }
+    {
+        var p = diffPair(3.0);
+        bwd_diff(filled<float, 2>)(p, 1.0);
+        printf("%f %f\n", p.d, fwd_diff(filled<float, 3>)(diffPair(3.0, 1.0)).d);
+        p = diffPair(3.0);
+        bwd_diff(made<float, 2>)(p, 1.0);
+        printf("%f %f\n", p.d, fwd_diff(made<float, 3>)(diffPair(3.0, 1.0)).d);
     }
 }
