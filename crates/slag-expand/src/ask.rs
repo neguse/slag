@@ -56,8 +56,11 @@ impl Replace<'_> {
             }
             "coop_products" => {
                 self.x.uses_target = true;
-                let platform = self.x.program.target.platform;
-                let yes = platform.has_coop_products(MatrixPlace::from_name(detail)?);
+                let program = &self.x.program;
+                // No shader model has both nodes and these instructions.
+                let has_nodes = program.entries.iter().any(|e| e.stage == Stage::Node);
+                let matrix = MatrixPlace::from_name(detail)?;
+                let yes = !has_nodes && program.target.platform.has_coop_products(matrix);
                 self.x
                     .module
                     .consts

@@ -509,6 +509,30 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = WaveActiveSum(id.x); 
     assert_eq!(old.messages[0].code.to_string(), "E41013");
 }
 
+/// The hardware adds no more than this, and Direct3D refuses a constant beyond it.
+#[test]
+fn a_constant_bias_stays_in_its_range() {
+    let source = "
+Texture2D image;
+SamplerState smooth;
+float4 main(float2 at : AT) : SV_Target
+{
+    return image.SampleBias(smooth, at, 40) + image.SampleBias(smooth, at, -40)
+        + image.SampleBias(smooth, at, 2) + image.SampleBias(smooth, at, at.x);
+}
+";
+    let (text, _) = accepted(source, Stage::Fragment, None);
+    let calls = text
+        .lines()
+        .filter(|l| l.contains("call") && l.contains("@dx.op.sampleBias"));
+    let bias = |l: &str| l.split(", float ").nth(5).unwrap().to_string();
+    let all: Vec<String> = calls.map(bias).collect();
+    assert_eq!(
+        all,
+        ["0x402FFAE140000000", "-1.600000e+01", "2.000000e+00", "%3"]
+    );
+}
+
 #[test]
 fn a_second_program_tells_about_the_source_without_changing_the_first() {
     let source = "

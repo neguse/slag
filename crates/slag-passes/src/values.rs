@@ -977,11 +977,13 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             _ => "layouts and views of tensors",
         };
         let place = place_of(m, &missing).unwrap_or(Span::NONE);
-        let what = text!("{what} on {}", platform.lang.name());
-        let d = Diag::unsupported(place, what);
-        diags.push(match platform.lang.is_d3d() {
-            true => d.help("choose shader model 6.10, which is the first one that has them"),
-            false => d,
+        let is_too_old = platform.lang.is_d3d() && matches!(m.types.get(t), Type::CoopMat { .. });
+        diags.push(match is_too_old {
+            true => {
+                let what = text!("Direct3D has {what} only from shader model 6.10 on");
+                Diag::error(55204, place, what).help("choose shader model 6.10 or a later one")
+            }
+            false => Diag::unsupported(place, text!("{what} on {}", platform.lang.name())),
         });
     }
     if platform.has_scalar(Scalar::F64) {

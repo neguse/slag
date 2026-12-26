@@ -1,0 +1,8 @@
+warning[E55204]: a geometry shader never gives a vertex, which the compilers of HLSL do not allow
+  --> geometry_without_vertices.slang:10:6
+   |
+10 | void run(triangle Corner corners[3], inout TriangleStream<Corner> made)
+   |      ^^^
+   |
+help: call 'Append' for each vertex, or leave the geometry shader out
+

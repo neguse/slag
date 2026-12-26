@@ -34,6 +34,7 @@ float Pair_sum_0(Pair_0 this_0)
 [NodeMaxDispatchGrid(16, 8, 1)]
 [NodeID("start", 2)]
 [NodeIsProgramEntry]
+[WaveSize(16)]
 [numthreads(4, 2, 1)]
 void spread(DispatchNodeInputRecord<Work_0> input_0, [NodeID("tiles", 0)] [MaxRecords(8)] NodeOutput<Tile_0> tiles_1, [NodeID("sum", 1)] [MaxRecords(1)] NodeOutput<Pair_0> sums_0, uint3 thread_0 : SV_DispatchThreadID, uint3 group_0 : SV_GroupID, uint index_0 : SV_GroupIndex)
 {

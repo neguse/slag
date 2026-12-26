@@ -180,6 +180,11 @@ fn nodes_of_a_work_graph() {
 }
 
 #[test]
+fn nodes_multiply_with_loops() {
+    check("products_in_nodes", &[("run", Stage::Node)]);
+}
+
+#[test]
 fn accessors_that_give_a_place() {
     check("ref_accessors", &[("main", Stage::Compute)]);
 }
@@ -1619,13 +1624,30 @@ fn far_offsets_are_added() {
 
 #[test]
 fn inputs_are_evaluated_for_another_place() {
-    check("evaluated_inputs", &[("fragment", Stage::Fragment)]);
+    let entries = [("fragment", Stage::Fragment), ("small", Stage::Fragment)];
+    check("evaluated_inputs", &entries);
 }
 
 #[test]
 fn barriers_without_a_group() {
     let entries = [("fragment", Stage::Fragment), ("compute", Stage::Compute)];
     check("barriers_without_groups", &entries);
+}
+
+#[test]
+fn threads_of_a_wave_can_wait() {
+    let entries = [("fragment", Stage::Fragment), ("compute", Stage::Compute)];
+    check("barriers_of_waves", &entries);
+}
+
+#[test]
+fn points_of_a_patch_can_wait() {
+    check("waiting_in_patches", &[("hull", Stage::Hull)]);
+}
+
+#[test]
+fn debuggers_can_be_stopped() {
+    check("debug_breaks", &[("compute", Stage::Compute)]);
 }
 
 /// Direct3D refuses other numbers than 0, and the other targets have no place for them.

@@ -514,11 +514,9 @@ impl Emitter<'_> {
             Atomic::Load | Atomic::Store | Atomic::Exchange | Atomic::CompareExchange
         );
         if !is_move || s != Scalar::F32 {
-            self.unsupported(text!(
-                "the atomic operation `{}` on `{}` in DXIL",
-                kind.name(),
-                s.name()
-            ));
+            let (name, s) = (kind.name(), s.name());
+            let what = text!("dxil has no atomic instruction '{name}' on {s}");
+            self.exceeds(what, "give hlsl other code with '__target_switch'");
         }
         let int = self.t.int;
         (self.cast(Cast::Bitcast, v, int), Scalar::U32)

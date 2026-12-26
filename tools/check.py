@@ -152,6 +152,12 @@ STEPS = [
         ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
         uses=VALIDATORS,
     ),
+    Step(
+        "stages",
+        "what works in one stage only, in all stages for all targets, by the validators",
+        ["cargo build --release -p slag-cli", "{python} tools/stages.py --slagc {target}/release/slagc"],
+        uses=VALIDATORS,
+    ),
 ]
 
 

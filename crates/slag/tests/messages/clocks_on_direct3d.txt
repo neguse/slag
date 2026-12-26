@@ -1,0 +1,8 @@
+error[E55204]: Direct3D 12 has no clock that a shader can read
+  --> clocks_on_direct3d.slang:10:37
+   |
+10 |     results[i] = getRealtimeClockLow();
+   |                                     ^
+   |
+help: measure the time outside of the shader, with a query for timestamps
+

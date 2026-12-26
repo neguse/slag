@@ -17,6 +17,19 @@ Painted paint(float2 at : TEXCOORD, float2 light : texcoord, float2 dust : TexCo
     return { { at.xyxy, light.xyxy }, dust.xyxy };
 }
 
+struct Loose
+{
+    float4 glow : GLOW;
+    float4 color : SV_Target0;
+    float4 more : MORE;
+}
+
+[shader("fragment")]
+Loose spread(float2 at : TEXCOORD)
+{
+    return { at.xyxy, at.yxyx, at.xxyy };
+}
+
 struct Placed
 {
     float4 position : SV_Position;

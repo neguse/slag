@@ -1,0 +1,85 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 43
+; Schema: 0
+               OpCapability Shader
+               OpCapability GroupNonUniform
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %fragment "fragment" %i %SubgroupLocalInvocationId %entryPointParam_fragment
+               OpEntryPoint GLCompute %compute "compute" %gl_LocalInvocationIndex
+               OpExecutionMode %fragment OriginUpperLeft
+               OpExecutionMode %compute LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %fragment "fragment"
+               OpName %i "i"
+               OpName %i_0 "i"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %counts "counts"
+               OpName %entryPointParam_fragment "entryPointParam_fragment"
+               OpName %compute "compute"
+               OpName %i_1 "i"
+               OpDecorate %i Location 0
+               OpDecorate %i Flat
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %counts Binding 0
+               OpDecorate %counts DescriptorSet 0
+               OpDecorate %SubgroupLocalInvocationId BuiltIn SubgroupLocalInvocationId
+               OpDecorate %SubgroupLocalInvocationId Flat
+               OpDecorate %entryPointParam_fragment Location 0
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+          %i = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %counts = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %uint_3 = OpConstant %uint 3
+%SubgroupLocalInvocationId = OpVariable %_ptr_Input_uint Input
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_1 = OpConstant %uint 1
+  %uint_2120 = OpConstant %uint 2120
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_fragment = OpVariable %_ptr_Output_v4float Output
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+  %uint_2376 = OpConstant %uint 2376
+     %uint_4 = OpConstant %uint 4
+   %fragment = OpFunction %void None %4
+          %5 = OpLabel
+        %i_0 = OpLoad %uint %i
+         %18 = OpLoad %uint %SubgroupLocalInvocationId
+         %20 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %i_0
+               OpStore %20 %18
+               OpControlBarrier %uint_3 %uint_3 %uint_2120
+         %23 = OpBitwiseXor %uint %i_0 %uint_1
+         %24 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %23
+         %25 = OpLoad %uint %24
+         %27 = OpConvertUToF %float %25
+         %29 = OpCompositeConstruct %v4float %27 %27 %27 %27
+               OpStore %entryPointParam_fragment %29
+               OpReturn
+               OpFunctionEnd
+    %compute = OpFunction %void None %4
+         %32 = OpLabel
+        %i_1 = OpLoad %uint %gl_LocalInvocationIndex
+         %35 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %i_1
+               OpStore %35 %i_1
+               OpControlBarrier %uint_3 %uint_3 %uint_2376
+         %38 = OpIAdd %uint %i_1 %uint_4
+         %39 = OpBitwiseXor %uint %i_1 %uint_1
+         %40 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %39
+         %41 = OpLoad %uint %40
+         %42 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %38
+               OpStore %42 %41
+               OpReturn
+               OpFunctionEnd

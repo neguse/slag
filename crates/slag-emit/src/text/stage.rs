@@ -1,11 +1,12 @@
 //! What only a stage or a device has: inputs computed for another place, clocks, and the end of a program.
 
 use super::*;
+use crate::limits::{BEYOND, refusal};
 
 impl Emitter<'_> {
     /// Instructions with a result.
     pub fn stage_value(&mut self, i: &Inst, args: &[Expr], t: Type) -> Expr {
-        let texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
+        let mut texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
         let name = match (i.op, self.lang) {
             (Op::Attribute, Lang::Hlsl) => match Attribute::from_bits(i.data) {
                 // Unlike the other two, it has no `At` in the compiler, although descriptions of the language write one.
@@ -17,7 +18,13 @@ impl Emitter<'_> {
             (Op::Attribute, Lang::Glsl) => match Attribute::from_bits(i.data) {
                 Attribute::Centroid => "interpolateAtCentroid",
                 Attribute::Sample => "interpolateAtSample",
-                Attribute::Snapped => "interpolateAtOffset",
+                Attribute::Snapped => {
+                    if t.scalar() == Some(Scalar::F16) {
+                        // For small numbers it takes the offset in small ones too, and any other is ambiguous.
+                        texts[1] = text!("f16vec2({})", texts[1]);
+                    }
+                    "interpolateAtOffset"
+                }
                 // Passes read it from an array.
                 Attribute::Vertex => "",
             },
@@ -59,7 +66,10 @@ impl Emitter<'_> {
             _ => "",
         };
         if name.is_empty() {
-            self.lacks_operation(i.op.name());
+            match refusal(i.op).filter(|_| self.lang.is_d3d()) {
+                Some((what, help)) => self.lacks(BEYOND, what.into(), help.into()),
+                None => self.lacks_operation(i.op.name()),
+            }
             return Expr::atom("0");
         }
         Expr::call(name, &texts)

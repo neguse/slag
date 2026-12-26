@@ -114,13 +114,13 @@ def judged(command, out, entry="", stage=""):
         whole = out.with_suffix(".whole.glsl")
         whole.write_text(out.read_text() + "\nlayout(local_size_x = 1) in;\nvoid main() {}\n")
         out, entry, stage = whole, "main", "compute"
-    # Every device of today has the older version. Hit objects, micromaps, long vectors and writes to single samples are only in the newer one.
-    new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>"
+    # Every device of today has the older version. Hit objects, micromaps, long vectors, writes to single samples and some comparisons are only in the newer one.
+    new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>|SampleCmp(?:Bias|Grad|Level)\("
     is_new = command[0] == "dxc" and re.search(new, out.read_text())
     version = "_6_9" if is_new else "_6_6"
     if "[NodeLaunch(" in out.read_text(errors="replace"):
         version = "_6_8"
-    if is_new and "dx/linalg.h" in out.read_text():
+    if (is_new and "dx/linalg.h" in out.read_text()) or "DebugBreak()" in out.read_text(errors="replace"):
         version = "_6_10"
     profile = PROFILES.get(stage, "lib") + version
     ending = next((e[1:] for e, s in STAGES.items() if s == stage), "")
@@ -137,6 +137,12 @@ def judged(command, out, entry="", stage=""):
             out = out.with_suffix(".naga.wgsl")
             out.write_text("enable wgpu_binding_array;\n" + text)
     return run(command + [str(out)])
+
+
+def unknown_extension(text):
+    """What a validator lacks to judge a shader, if it says so."""
+    found = re.search(r"extension not supported: \w+|the `\w+` enable.extension is not .*supported", text)
+    return found[0] if found else ""
 
 
 def available(command):
@@ -185,9 +191,8 @@ def main():
             return target, "not judged", file, ""
         for stage, entry in entries or [("", "")]:
             code, text = judged(judges[target], out, entry, stage)
-            unknown = re.search(r"extension not supported: \w+", text)
-            if code != 0 and unknown:
-                return target, "not judged", f"{file} {entry}", unknown[0]
+            if code != 0 and unknown_extension(text):
+                return target, "not judged", f"{file} {entry}", unknown_extension(text)
             if code != 0:
                 return target, "rejected", f"{file} {entry}", text
         return target, "accepted", file, ""

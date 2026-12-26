@@ -59,8 +59,7 @@ impl Ability {
     /// Whether a stage has it on a target.
     fn is_there(self, lang: Lang, stage: Stage) -> bool {
         use Stage::*;
-        // Only the emitters know which nodes start groups.
-        if stage == Node || lang == Lang::Interp {
+        if lang == Lang::Interp {
             return true;
         }
         let has_groups = has_groups(stage);
@@ -101,7 +100,7 @@ impl Ability {
     }
     /// What a shader cannot do without it, and what to write instead.
     fn said(self, lang: Lang) -> (&'static str, &'static str) {
-        // There even an order for buffers needs a group.
+        // In WGSL also a barrier for buffers alone waits for the threads of a group.
         let order = match lang {
             Lang::Wgsl => "leave it out, or do this work in a compute shader",
             _ => "use 'DeviceMemoryBarrier' to order the accesses to buffers and textures",
@@ -116,8 +115,8 @@ impl Ability {
                 "name the level, for example with 'SampleLevel' or 'SampleGrad'",
             ),
             Ability::NotedLevel => (
-                "compare neighbours for the level of a texture",
-                "use 'WriteSamplerFeedbackLevel' or 'WriteSamplerFeedbackGrad'",
+                "find the level of a texture for sampler feedback",
+                "name the level with 'WriteSamplerFeedbackLevel', or give the slopes to 'WriteSamplerFeedbackGrad'",
             ),
             Ability::Quads => (
                 "read from its neighbours in a quad",
@@ -177,7 +176,7 @@ impl Ability {
     }
 }
 
-/// Whether the threads of a stage run in groups.
+/// Whether the threads of a stage run in groups. Some nodes have none, which is found out where the ways to start a node are known.
 fn has_groups(stage: Stage) -> bool {
     use Stage::*;
     matches!(stage, Compute | Mesh | Amplification | Node)

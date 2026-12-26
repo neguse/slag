@@ -1,0 +1,11 @@
+error[E36107]: a mesh shader cannot use cooperative matrices in Direct3D
+  --> coop_matrices_in_meshes.slang:10:81
+   |
+ 8 | void run(out vertices float4 places[3] : SV_Position, out indices uint3 corners[1])
+   |      --- this is the mesh shader
+   ...
+10 |     let m = CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixA>(1);
+   |                                                                                 ^
+   |
+help: do this work in a compute shader
+

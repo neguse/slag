@@ -223,6 +223,15 @@ float4 run() : SV_Target { return one.SubpassLoad() + other.SubpassLoad(); }";
     assert_eq!(said(Stage::Fragment, Lang::Spirv, &different), both[..1]);
 }
 
+/// The compiler of GLSL evaluates only what the program itself hands on.
+#[test]
+fn glsl_has_one_position_for_a_pixel() {
+    let source = "float4 run(float4 at : SV_Position) : SV_Target
+{ return EvaluateAttributeAtSample(at, 0); }";
+    assert_eq!(said(Stage::Fragment, Lang::Glsl, source), ["S0001 2"]);
+    assert!(said(Stage::Fragment, Lang::Spirv, source).is_empty());
+}
+
 #[test]
 fn metal_has_eight_attachments() {
     let last = "float4 run() : SV_Target7 { return 1; }";

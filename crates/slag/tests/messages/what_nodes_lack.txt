@@ -1,0 +1,41 @@
+error[E36107]: a node shader cannot ask for the samples of the render target
+  --> what_nodes_lack.slang:14:57
+   |
+12 | void samples(ThreadNodeInputRecord<Record> i)
+   |      ------- this is the node shader
+   ...
+14 |     results[i.Get().number] = GetRenderTargetSampleCount();
+   |                                                         ^
+   |
+help: hand the numbers over in a constant buffer
+
+error[E36107]: a node shader cannot use cooperative matrices in Direct3D
+  --> what_nodes_lack.slang:20:81
+   |
+18 | void matrices(ThreadNodeInputRecord<Record> i)
+   |      -------- this is the node shader
+   ...
+20 |     let m = CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixA>(1);
+   |                                                                                 ^
+   |
+help: do this work in a compute shader
+
+error[E55204]: Direct3D has cooperative matrices only from shader model 6.10 on
+  --> what_nodes_lack.slang:20:81
+   |
+20 |     let m = CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixA>(1);
+   |                                                                                 ^
+   |
+help: choose shader model 6.10 or a later one
+
+warning[E36107]: a node shader cannot find the level of a texture for sampler feedback in Direct3D
+  --> what_nodes_lack.slang:27:34
+   |
+25 | void levels(DispatchNodeInputRecord<Record> i, uint2 at : SV_DispatchThreadID)
+   |      ------ this is the node shader
+   ...
+27 |     feedback.WriteSamplerFeedback(image, smooth, float2(at));
+   |                                  ^
+   |
+help: name the level with 'WriteSamplerFeedbackLevel', or give the slopes to 'WriteSamplerFeedbackGrad'
+

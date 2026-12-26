@@ -29,6 +29,7 @@ void send(NodeOutput<Tile> to, uint2 at, bool isWanted)
 [NodeIsProgramEntry]
 [NodeID("start", 2)]
 [NodeMaxDispatchGrid(16, 8, 1)]
+[WaveSize(16)]
 [numthreads(4, 2, 1)]
 void spread(
     DispatchNodeInputRecord<Work> input,

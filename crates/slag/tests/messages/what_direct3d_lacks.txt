@@ -40,7 +40,7 @@ warning[E55204]: the counter of `counted` goes up and down in one shader, and Di
    |
 help: use another buffer for the other direction
 
-warning[E36107]: a compute shader cannot compare neighbours for the level of a texture in Direct3D
+warning[E36107]: a compute shader cannot find the level of a texture for sampler feedback in Direct3D
   --> what_direct3d_lacks.slang:55:34
    |
 53 | void notes(uint i : SV_GroupIndex)
@@ -49,5 +49,5 @@ warning[E36107]: a compute shader cannot compare neighbours for the level of a t
 55 |     feedback.WriteSamplerFeedback(image, smooth, float2(i));
    |                                  ^
    |
-help: use 'WriteSamplerFeedbackLevel' or 'WriteSamplerFeedbackGrad'
+help: name the level with 'WriteSamplerFeedbackLevel', or give the slopes to 'WriteSamplerFeedbackGrad'
 

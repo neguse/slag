@@ -394,6 +394,21 @@ fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<D
     found.extend(shared(stage, together, at));
     let bodies = funcs.iter().map(|&f| &m.funcs[f].body);
     found.append(&mut counters(m, bodies, names));
+    let gives = |f: &FuncId| {
+        m.funcs[*f]
+            .body
+            .walk()
+            .iter()
+            .any(|&i| m.funcs[*f].body.insts[i].op == Op::EmitVertex)
+    };
+    if e.stage == Stage::Geometry && !funcs.iter().any(gives) {
+        found.push(exceeds(
+            at,
+            "a geometry shader never gives a vertex, which the compilers of HLSL do not allow"
+                .into(),
+            "call 'Append' for each vertex, or leave the geometry shader out",
+        ));
+    }
     let mut slope: Option<Loc> = None;
     // What a subpass gives is told where it is declared.
     let mut only_other = List::from([Op::SubpassLoad]);

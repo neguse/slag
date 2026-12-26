@@ -39,6 +39,8 @@ fn descriptions_are_those_of_upstream() {
         ("optionals", Lang::Hlsl, "sm_6_0"),
         ("types_without_values", Lang::Spirv, "spirv_1_5"),
         ("types_without_values", Lang::Metal, "metallib_2_4"),
+        ("numbers_of_systems", Lang::Spirv, "spirv_1_5"),
+        ("numbers_of_systems", Lang::Hlsl, "sm_6_0"),
     ];
     for (shader, lang, profile) in cases {
         let source = folder.join(format!("{shader}.slang"));

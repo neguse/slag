@@ -34,63 +34,71 @@ error[E55204]: 'debug' and 'material.glow' both have the semantic 'SV_Target1', 
 help: a semantic at a struct, array or matrix gives a number to each part, so let the next semantic start behind them
 note: only for hlsl
 
-warning[S0505]: 'placed.position' and 'screen' both have the semantic 'SV_Position'
-  --> shared_semantics.slang:34:7
+warning[S0505]: 'color' has render target 0, so 'glow' goes to render target 1
+  --> shared_semantics.slang:22:12
    |
-34 | Shown show(float4 at : POSITION)
+22 |     float4 glow : GLOW;
+   |            ^^^^ the semantic 'GLOW' names no render target
+   |
+help: choose the render target with a semantic such as 'SV_Target1'
+
+warning[S0505]: 'placed.position' and 'screen' both have the semantic 'SV_Position'
+  --> shared_semantics.slang:47:7
+   |
+47 | Shown show(float4 at : POSITION)
    |       ^^^^ only 'screen' counts, because it is written last
    |
 help: remove the other one
 
 warning[S0505]: 'tint' and 'turn[2]' both have the semantic 'TURN2'
-  --> shared_semantics.slang:34:7
+  --> shared_semantics.slang:47:7
    |
-34 | Shown show(float4 at : POSITION)
+47 | Shown show(float4 at : POSITION)
    |       ^^^^ 'turn[2]' becomes 'TURN3'
    |
 help: a semantic at a struct, array or matrix gives a number to each part, so let the next semantic start behind them
 note: only for metal
 
 error[E55204]: 'tint' and 'turn' both have the semantic 'TURN2', and Direct3D knows them only by it
-  --> shared_semantics.slang:34:7
+  --> shared_semantics.slang:47:7
    |
-34 | Shown show(float4 at : POSITION)
+47 | Shown show(float4 at : POSITION)
    |       ^^^^ this entry point passes both
    |
 help: 'turn' takes 3 numbers from 'TURN0' on, so let the next semantic start behind them
 note: only for hlsl
 
 warning[S0505]: 'near' and 'far' both have the semantic 'SV_ClipDistance0'
-  --> shared_semantics.slang:47:9
+  --> shared_semantics.slang:60:9
    |
-47 | Clipped clip(float4 at : POSITION)
+60 | Clipped clip(float4 at : POSITION)
    |         ^^^^ 'far' becomes 'SV_ClipDistance2'
    |
 help: 'near' takes 2 numbers from 'SV_ClipDistance0' on, so let the next semantic start behind them
 note: only for spirv, metal
 
 error[E55204]: 'near' and 'far' both have the semantic 'SV_ClipDistance0', and Direct3D knows them only by it
-  --> shared_semantics.slang:47:9
+  --> shared_semantics.slang:60:9
    |
-47 | Clipped clip(float4 at : POSITION)
+60 | Clipped clip(float4 at : POSITION)
    |         ^^^^ this entry point passes both
    |
 help: 'near' takes 2 numbers from 'SV_ClipDistance0' on, so let the next semantic start behind them
 note: only for hlsl
 
 warning[S0505]: 'passed' and 'again' both have the semantic 'COLOR0'
-  --> shared_semantics.slang:53:8
+  --> shared_semantics.slang:66:8
    |
-53 | float4 twice(float3 color : COLOR, out float3 passed : COLOR, out float3 again : COLOR) : SV_Position
+66 | float4 twice(float3 color : COLOR, out float3 passed : COLOR, out float3 again : COLOR) : SV_Position
    |        ^^^^^ 'again' becomes 'COLOR1'
    |
 help: give each value a number of its own, as in 'COLOR0' and 'COLOR1'
 note: only for metal
 
 error[E55204]: 'passed' and 'again' both have the semantic 'COLOR0', and Direct3D knows them only by it
-  --> shared_semantics.slang:53:8
+  --> shared_semantics.slang:66:8
    |
-53 | float4 twice(float3 color : COLOR, out float3 passed : COLOR, out float3 again : COLOR) : SV_Position
+66 | float4 twice(float3 color : COLOR, out float3 passed : COLOR, out float3 again : COLOR) : SV_Position
    |        ^^^^^ this entry point passes both
    |
 help: give each value a number of its own, as in 'COLOR0' and 'COLOR1'
