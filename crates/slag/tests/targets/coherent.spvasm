@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 92
+; Bound: 93
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageImageReadWithoutFormat
@@ -170,6 +170,7 @@
          %87 = OpCompositeExtract %float %86 0
          %88 = OpFAdd %float %82 %87
          %90 = OpCompositeConstruct %v4float %88 %float_0 %float_0 %float_0
+         %91 = OpImageRead %v4float %79 %74
                OpImageWrite %79 %74 %90
                OpMemoryBarrier %uint_1 %uint_2376
                OpReturn

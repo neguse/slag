@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 128
+; Bound: 127
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageImageArrayDynamicIndexing
@@ -58,135 +58,130 @@
      %uint_0 = OpConstant %uint 0
 %_ptr_Image_uint = OpTypePointer Image %uint
      %uint_1 = OpConstant %uint 1
-     %v4uint = OpTypeVector %uint 4
        %void = OpTypeVoid
-         %23 = OpTypeFunction %void
+         %21 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
      %uint_2 = OpConstant %uint 2
   %uint_2376 = OpConstant %uint 2376
         %int = OpTypeInt 32 1
-         %45 = OpTypeImage %int 2D 2 1 0 2 R32i
+         %42 = OpTypeImage %int 2D 2 1 0 2 R32i
       %int_2 = OpConstant %int 2
-%_arr_45_int_2 = OpTypeArray %45 %int_2
-%_ptr_UniformConstant__arr_45_int_2 = OpTypePointer UniformConstant %_arr_45_int_2
-%images_layers = OpVariable %_ptr_UniformConstant__arr_45_int_2 UniformConstant
-%_ptr_UniformConstant_45 = OpTypePointer UniformConstant %45
+%_arr_42_int_2 = OpTypeArray %42 %int_2
+%_ptr_UniformConstant__arr_42_int_2 = OpTypePointer UniformConstant %_arr_42_int_2
+%images_layers = OpVariable %_ptr_UniformConstant__arr_42_int_2 UniformConstant
+%_ptr_UniformConstant_42 = OpTypePointer UniformConstant %42
 %_ptr_Image_int = OpTypePointer Image %int
       %int_7 = OpConstant %int 7
-      %v4int = OpTypeVector %int 4
-      %int_0 = OpConstant %int 0
-         %64 = OpTypeImage %uint 3D 2 0 0 2 R32ui
-%_ptr_UniformConstant_64 = OpTypePointer UniformConstant %64
-       %room = OpVariable %_ptr_UniformConstant_64 UniformConstant
+         %60 = OpTypeImage %uint 3D 2 0 0 2 R32ui
+%_ptr_UniformConstant_60 = OpTypePointer UniformConstant %60
+       %room = OpVariable %_ptr_UniformConstant_60 UniformConstant
      %uint_4 = OpConstant %uint 4
-         %76 = OpTypeImage %uint Buffer 2 0 0 2 R32ui
-%_ptr_UniformConstant_76 = OpTypePointer UniformConstant %76
-       %list = OpVariable %_ptr_UniformConstant_76 UniformConstant
+         %72 = OpTypeImage %uint Buffer 2 0 0 2 R32ui
+%_ptr_UniformConstant_72 = OpTypePointer UniformConstant %72
+       %list = OpVariable %_ptr_UniformConstant_72 UniformConstant
      %uint_3 = OpConstant %uint 3
       %float = OpTypeFloat 32
-         %91 = OpTypeImage %float 2D 2 0 0 2 Unknown
-%_ptr_UniformConstant_91 = OpTypePointer UniformConstant %91
-      %shade = OpVariable %_ptr_UniformConstant_91 UniformConstant
+         %87 = OpTypeImage %float 2D 2 0 0 2 Unknown
+%_ptr_UniformConstant_87 = OpTypePointer UniformConstant %87
+      %shade = OpVariable %_ptr_UniformConstant_87 UniformConstant
     %v4float = OpTypeVector %float 4
     %float_0 = OpConstant %float 0
+      %int_0 = OpConstant %int 0
 %_runtimearr_uint = OpTypeRuntimeArray %uint
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
           %o = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %v4uint = OpTypeVector %uint 4
         %add = OpFunction %uint None %6
          %at = OpFunctionParameter %v2uint
           %n = OpFunctionParameter %uint
           %9 = OpLabel
          %15 = OpImageTexelPointer %_ptr_Image_uint %images_count %at %uint_0
          %17 = OpAtomicIAdd %uint %15 %uint_1 %uint_0 %n
-         %18 = OpLoad %10 %images_count
-         %20 = OpImageRead %v4uint %18 %at
-         %21 = OpCompositeExtract %uint %20 0
-               OpReturnValue %21
+         %18 = OpImageTexelPointer %_ptr_Image_uint %images_count %at %uint_0
+         %19 = OpAtomicLoad %uint %18 %uint_1 %uint_0
+               OpReturnValue %19
                OpFunctionEnd
-      %count = OpFunction %void None %23
-         %24 = OpLabel
+      %count = OpFunction %void None %21
+         %22 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-         %29 = OpVectorShuffle %v2uint %id %id 0 1
-         %30 = OpLoad %10 %images_count
-         %31 = OpCompositeConstruct %v4uint %uint_1 %uint_0 %uint_0 %uint_0
-               OpImageWrite %30 %29 %31
-         %32 = OpVectorShuffle %v2uint %id %id 0 1
-         %33 = OpCompositeExtract %uint %id 0
-        %sum = OpFunctionCall %uint %add %32 %33
+         %27 = OpVectorShuffle %v2uint %id %id 0 1
+         %28 = OpImageTexelPointer %_ptr_Image_uint %images_count %27 %uint_0
+         %29 = OpAtomicExchange %uint %28 %uint_1 %uint_0 %uint_1
+         %30 = OpVectorShuffle %v2uint %id %id 0 1
+         %31 = OpCompositeExtract %uint %id 0
+        %sum = OpFunctionCall %uint %add %30 %31
                OpControlBarrier %uint_2 %uint_1 %uint_2376
-         %37 = OpVectorShuffle %v2uint %id %id 1 0
-         %38 = OpImageRead %v4uint %30 %37
-         %39 = OpCompositeExtract %uint %38 0
-         %40 = OpIAdd %uint %sum %39
-      %sum_0 = OpCopyObject %uint %40
-         %42 = OpCompositeExtract %uint %id 0
-         %43 = OpBitwiseAnd %uint %42 %uint_1
-         %51 = OpAccessChain %_ptr_UniformConstant_45 %images_layers %43
-         %53 = OpImageTexelPointer %_ptr_Image_int %51 %id %uint_0
-         %55 = OpAtomicSMax %int %53 %uint_1 %uint_0 %int_7
-         %56 = OpAccessChain %_ptr_UniformConstant_45 %images_layers %uint_1
-         %57 = OpLoad %45 %56
-         %59 = OpImageRead %v4int %57 %id
-         %60 = OpCompositeExtract %int %59 0
-         %61 = OpIAdd %int %60 %int_2
-         %63 = OpCompositeConstruct %v4int %61 %int_0 %int_0 %int_0
-               OpImageWrite %57 %id %63
-         %67 = OpImageTexelPointer %_ptr_Image_uint %room %id %uint_0
-         %69 = OpAtomicOr %uint %67 %uint_1 %uint_0 %uint_4
-         %70 = OpLoad %64 %room
-         %71 = OpImageRead %v4uint %70 %id
-         %72 = OpCompositeExtract %uint %71 0
-         %73 = OpBitwiseXor %uint %72 %uint_1
-         %74 = OpCompositeConstruct %v4uint %73 %uint_0 %uint_0 %uint_0
-               OpImageWrite %70 %id %74
-         %75 = OpCompositeExtract %uint %id 0
-         %79 = OpImageTexelPointer %_ptr_Image_uint %list %75 %uint_0
-        %old = OpAtomicCompareExchange %uint %79 %uint_1 %uint_0 %uint_0 %uint_4 %uint_3
-         %82 = OpCompositeExtract %uint %id 0
-         %83 = OpCompositeExtract %uint %id 1
-         %84 = OpLoad %76 %list
-         %85 = OpImageRead %v4uint %84 %83
-         %86 = OpCompositeExtract %uint %85 0
-         %87 = OpIAdd %uint %old %86
-         %88 = OpCompositeConstruct %v4uint %87 %uint_0 %uint_0 %uint_0
-               OpImageWrite %84 %82 %88
-         %89 = OpVectorShuffle %v2uint %id %id 0 1
-         %94 = OpLoad %91 %shade
-         %96 = OpImageRead %v4float %94 %89
-         %97 = OpCompositeExtract %float %96 0
-     %before = OpCopyObject %float %97
-         %99 = OpVectorShuffle %v2uint %id %id 0 1
-        %100 = OpConvertUToF %float %sum_0
-        %102 = OpCompositeConstruct %v4float %100 %float_0 %float_0 %float_0
-               OpImageWrite %94 %99 %102
-        %103 = OpCompositeExtract %uint %id 0
-        %108 = OpVectorShuffle %v2uint %id %id 0 1
-        %109 = OpImageRead %v4float %94 %108
-        %110 = OpCompositeExtract %float %109 0
-        %111 = OpFAdd %float %before %110
-        %112 = OpBitcast %uint %111
-        %114 = OpAccessChain %_ptr_StorageBuffer_uint %o %int_0 %103
-               OpStore %114 %112
+         %35 = OpVectorShuffle %v2uint %id %id 1 0
+         %36 = OpImageTexelPointer %_ptr_Image_uint %images_count %35 %uint_0
+         %37 = OpAtomicLoad %uint %36 %uint_1 %uint_0
+      %sum_0 = OpIAdd %uint %sum %37
+         %39 = OpCompositeExtract %uint %id 0
+         %40 = OpBitwiseAnd %uint %39 %uint_1
+         %48 = OpAccessChain %_ptr_UniformConstant_42 %images_layers %40
+         %50 = OpImageTexelPointer %_ptr_Image_int %48 %id %uint_0
+         %52 = OpAtomicSMax %int %50 %uint_1 %uint_0 %int_7
+         %53 = OpAccessChain %_ptr_UniformConstant_42 %images_layers %uint_1
+         %54 = OpImageTexelPointer %_ptr_Image_int %53 %id %uint_0
+         %55 = OpAtomicLoad %int %54 %uint_1 %uint_0
+         %56 = OpIAdd %int %55 %int_2
+         %57 = OpAccessChain %_ptr_UniformConstant_42 %images_layers %uint_1
+         %58 = OpImageTexelPointer %_ptr_Image_int %57 %id %uint_0
+         %59 = OpAtomicExchange %int %58 %uint_1 %uint_0 %56
+         %63 = OpImageTexelPointer %_ptr_Image_uint %room %id %uint_0
+         %65 = OpAtomicOr %uint %63 %uint_1 %uint_0 %uint_4
+         %66 = OpImageTexelPointer %_ptr_Image_uint %room %id %uint_0
+         %67 = OpAtomicLoad %uint %66 %uint_1 %uint_0
+         %68 = OpBitwiseXor %uint %67 %uint_1
+         %69 = OpImageTexelPointer %_ptr_Image_uint %room %id %uint_0
+         %70 = OpAtomicExchange %uint %69 %uint_1 %uint_0 %68
+         %71 = OpCompositeExtract %uint %id 0
+         %75 = OpImageTexelPointer %_ptr_Image_uint %list %71 %uint_0
+        %old = OpAtomicCompareExchange %uint %75 %uint_1 %uint_0 %uint_0 %uint_4 %uint_3
+         %78 = OpCompositeExtract %uint %id 0
+         %79 = OpCompositeExtract %uint %id 1
+         %80 = OpImageTexelPointer %_ptr_Image_uint %list %79 %uint_0
+         %81 = OpAtomicLoad %uint %80 %uint_1 %uint_0
+         %82 = OpIAdd %uint %old %81
+         %83 = OpImageTexelPointer %_ptr_Image_uint %list %78 %uint_0
+         %84 = OpAtomicExchange %uint %83 %uint_1 %uint_0 %82
+         %85 = OpVectorShuffle %v2uint %id %id 0 1
+         %90 = OpLoad %87 %shade
+         %92 = OpImageRead %v4float %90 %85
+         %93 = OpCompositeExtract %float %92 0
+     %before = OpCopyObject %float %93
+         %95 = OpVectorShuffle %v2uint %id %id 0 1
+         %96 = OpConvertUToF %float %sum_0
+         %98 = OpCompositeConstruct %v4float %96 %float_0 %float_0 %float_0
+         %99 = OpImageRead %v4float %90 %95
+               OpImageWrite %90 %95 %98
+        %100 = OpCompositeExtract %uint %id 0
+        %106 = OpVectorShuffle %v2uint %id %id 0 1
+        %107 = OpImageRead %v4float %90 %106
+        %108 = OpCompositeExtract %float %107 0
+        %109 = OpFAdd %float %before %108
+        %110 = OpBitcast %uint %109
+        %112 = OpAccessChain %_ptr_StorageBuffer_uint %o %int_0 %100
+               OpStore %112 %110
                OpReturn
                OpFunctionEnd
-       %show = OpFunction %void None %23
-        %115 = OpLabel
+       %show = OpFunction %void None %21
+        %113 = OpLabel
        %id_0 = OpLoad %v3uint %gl_GlobalInvocationID
-        %117 = OpCompositeExtract %uint %id_0 0
-        %118 = OpVectorShuffle %v2uint %id_0 %id_0 0 1
-        %119 = OpLoad %10 %images_count
-        %120 = OpImageRead %v4uint %119 %118
-        %121 = OpCompositeExtract %uint %120 0
-        %122 = OpCompositeExtract %uint %id_0 0
-        %123 = OpLoad %76 %list
-        %124 = OpImageRead %v4uint %123 %122
-        %125 = OpCompositeExtract %uint %124 0
-        %126 = OpIAdd %uint %121 %125
-        %127 = OpAccessChain %_ptr_StorageBuffer_uint %o %int_0 %117
-               OpStore %127 %126
+        %115 = OpCompositeExtract %uint %id_0 0
+        %116 = OpVectorShuffle %v2uint %id_0 %id_0 0 1
+        %117 = OpLoad %10 %images_count
+        %119 = OpImageRead %v4uint %117 %116
+        %120 = OpCompositeExtract %uint %119 0
+        %121 = OpCompositeExtract %uint %id_0 0
+        %122 = OpLoad %72 %list
+        %123 = OpImageRead %v4uint %122 %121
+        %124 = OpCompositeExtract %uint %123 0
+        %125 = OpIAdd %uint %120 %124
+        %126 = OpAccessChain %_ptr_StorageBuffer_uint %o %int_0 %115
+               OpStore %126 %125
                OpReturn
                OpFunctionEnd

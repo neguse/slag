@@ -7,7 +7,11 @@ use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::*;
 
+/// SPIR-V gets the same instructions as Metal, because it becomes Metal's language on Apple's devices.
 fn check(lang: Lang, text: &str, expected: &str) {
+    if lang == Lang::Metal {
+        check(Lang::Spirv, text, expected);
+    }
     let (mut m, names) = read(text);
     let order = calls::callees_first(&m, &names, &mut Diags::new()).unwrap();
     texels::settle(&mut m, &order, &Platform::new(lang));
@@ -84,6 +88,7 @@ fn everything_that_runs_with_an_atomic_instruction_is_atomic() {
     );
     // The others keep the order themselves.
     check(Lang::Hlsl, PROGRAM, PROGRAM);
+    check(Lang::Glsl, PROGRAM, PROGRAM);
 }
 
 #[test]

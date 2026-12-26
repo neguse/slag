@@ -4,6 +4,8 @@
 //! Metal keeps this promise among atomic instructions, but not between them and ordinary ones, and neither its fences nor its barriers help.
 //! So whatever runs together with an atomic instruction on a texture reads and writes this texture only with such instructions.
 //! They are slower than ordinary reads, so shaders that never change the texture atomically keep those.
+//!
+//! SPIR-V promises the order itself, but on Apple's devices a converter makes Metal's language of it, instruction by instruction.
 
 use crate::facts::{Facts, Tables, split};
 use crate::reduce;
@@ -35,7 +37,7 @@ fn origin(t: &Tables, b: &Body<Mono>, defs: &Definitions, texture: Val) -> Optio
 ///
 /// `order` has callees first.
 pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform) {
-    if platform.lang != Lang::Metal {
+    if !matches!(platform.lang, Lang::Metal | Lang::Spirv) {
         return;
     }
     let (mut t, funcs) = split(m);

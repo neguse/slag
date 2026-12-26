@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 61
+; Bound: 62
 ; Schema: 0
                OpCapability Shader
                OpCapability FragmentShaderPixelInterlockEXT
@@ -54,9 +54,9 @@
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
           %b = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
-         %33 = OpTypeImage %uint 2D 2 0 0 2 R32ui
-%_ptr_UniformConstant_33 = OpTypePointer UniformConstant %33
-          %c = OpVariable %_ptr_UniformConstant_33 UniformConstant
+         %34 = OpTypeImage %uint 2D 2 0 0 2 R32ui
+%_ptr_UniformConstant_34 = OpTypePointer UniformConstant %34
+          %c = OpVariable %_ptr_UniformConstant_34 UniformConstant
      %v4uint = OpTypeVector %uint 4
      %uint_2 = OpConstant %uint 2
           %d = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
@@ -77,32 +77,33 @@
          %19 = OpImageRead %v4float %18 %14
          %20 = OpFAdd %v4float %19 %9
          %21 = OpCopyObject %v4float %20
+         %22 = OpImageRead %v4float %18 %14
                OpImageWrite %18 %14 %21
-         %30 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %uint_1
-         %31 = OpLoad %uint %30
-         %32 = OpIAdd %uint %31 %uint_1
-               OpStore %30 %32
-         %36 = OpLoad %33 %c
-         %38 = OpImageRead %v4uint %36 %14
-         %39 = OpCompositeExtract %uint %38 0
-         %42 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_2
-         %43 = OpLoad %uint %42
-         %45 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_3
-         %46 = OpLoad %uint %45
-         %48 = OpCompositeConstruct %v2uint %43 %46
-         %50 = OpCompositeExtract %uint %48 0
-         %51 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_4
-               OpStore %51 %50
-         %52 = OpCompositeExtract %uint %48 1
-         %54 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_5
-               OpStore %54 %52
-         %56 = OpUGreaterThan %bool %39 %uint_4
-               OpSelectionMerge %57 None
-               OpBranchConditional %56 %58 %57
-         %58 = OpLabel
+         %31 = OpAccessChain %_ptr_StorageBuffer_uint %b %int_0 %uint_1
+         %32 = OpLoad %uint %31
+         %33 = OpIAdd %uint %32 %uint_1
+               OpStore %31 %33
+         %37 = OpLoad %34 %c
+         %39 = OpImageRead %v4uint %37 %14
+         %40 = OpCompositeExtract %uint %39 0
+         %43 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_2
+         %44 = OpLoad %uint %43
+         %46 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_3
+         %47 = OpLoad %uint %46
+         %49 = OpCompositeConstruct %v2uint %44 %47
+         %51 = OpCompositeExtract %uint %49 0
+         %52 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_4
+               OpStore %52 %51
+         %53 = OpCompositeExtract %uint %49 1
+         %55 = OpAccessChain %_ptr_StorageBuffer_uint %d %int_0 %uint_5
+               OpStore %55 %53
+         %57 = OpUGreaterThan %bool %40 %uint_4
+               OpSelectionMerge %58 None
+               OpBranchConditional %57 %59 %58
+         %59 = OpLabel
                OpEndInvocationInterlockEXT
                OpReturn
-         %57 = OpLabel
+         %58 = OpLabel
                OpStore %color %21
                OpEndInvocationInterlockEXT
                OpReturn

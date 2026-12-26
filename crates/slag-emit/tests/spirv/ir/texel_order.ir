@@ -1,0 +1,25 @@
+// The order in which a thread reads and writes a texel, which Metal keeps only behind a fence. SPIRV-Cross puts one in front of each read, so a write gets a read for which nobody asks.
+param @both: tex<2d, float, rw, format r32f> in handle bind(descriptor 0 0)
+param @samples: tex<2d, float4, rw, ms, format rgba8> in handle bind(descriptor 0 1)
+// Nobody reads this one.
+param @written: tex<2d, float, rw> in handle bind(descriptor 0 2)
+param @counts: tex<2d, uint, rw> in handle bind(descriptor 0 3)
+param @dst: bytes<rw> in handle bind(descriptor 0 4)
+fn main() -> void {
+  %0 = load @both : tex<2d, float, rw, format r32f>
+  %1 = tex_load %0, const<int2>{ int(0), int(0) } : float
+  tex_store %0, const<int2>{ int(0), int(0) }, float(1)
+  %2 = load @samples : tex<2d, float4, rw, ms, format rgba8>
+  %3 = tex_load %2, const<int2>{ int(0), int(0) }, int(1) : float4
+  tex_store %2, const<int2>{ int(0), int(0) }, int(1), %3
+  %4 = load @written : tex<2d, float, rw>
+  tex_store %4, const<int2>{ int(0), int(0) }, %1
+  // It gives the arguments of an atomic store in the wrong order, but not those of an exchange.
+  %5 = load @counts : tex<2d, uint, rw>
+  %6 = tex_atomic.store %5, const<int2>{ int(0), int(0) }, uint(3) : uint
+  %7 = tex_atomic.load %5, const<int2>{ int(0), int(0) } : uint
+  %8 = load @dst : bytes<rw>
+  byte_store.0 %8, uint(0), %7
+  return
+}
+entry compute "main" main threads 1 1 1

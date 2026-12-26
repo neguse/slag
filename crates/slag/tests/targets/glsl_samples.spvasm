@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 60
+; Bound: 62
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageImageMultisample
@@ -44,9 +44,9 @@
          %26 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
       %int_2 = OpConstant %int 2
       %v3int = OpTypeVector %int 3
-         %31 = OpTypeImage %uint 2D 2 1 1 2 R32ui
-%_ptr_UniformConstant_31 = OpTypePointer UniformConstant %31
-    %numbers = OpVariable %_ptr_UniformConstant_31 UniformConstant
+         %32 = OpTypeImage %uint 2D 2 1 1 2 R32ui
+%_ptr_UniformConstant_32 = OpTypePointer UniformConstant %32
+    %numbers = OpVariable %_ptr_UniformConstant_32 UniformConstant
 %_ptr_Image_uint = OpTypePointer Image %uint
      %uint_5 = OpConstant %uint 5
      %uint_1 = OpConstant %uint 1
@@ -56,9 +56,9 @@
      %uint_7 = OpConstant %uint 7
       %int_0 = OpConstant %int 0
      %v4uint = OpTypeVector %uint 4
-         %51 = OpTypeImage %int 2D 2 0 1 2 R32i
-%_ptr_UniformConstant_51 = OpTypePointer UniformConstant %51
-      %signs = OpVariable %_ptr_UniformConstant_51 UniformConstant
+         %53 = OpTypeImage %int 2D 2 0 1 2 R32i
+%_ptr_UniformConstant_53 = OpTypePointer UniformConstant %53
+      %signs = OpVariable %_ptr_UniformConstant_53 UniformConstant
 %_ptr_Image_int = OpTypePointer Image %int
      %int_n3 = OpConstant %int -3
        %main = OpFunction %void None %3
@@ -71,20 +71,21 @@
          %21 = OpLoad %18 %image
          %24 = OpImageRead %v4float %21 %at Sample %int_1
          %27 = OpFAdd %v4float %24 %26
+         %28 = OpImageRead %v4float %21 %at Sample %s
                OpImageWrite %21 %at %27 Sample %s
-         %30 = OpCompositeConstruct %v3int %at %int_2
-         %35 = OpImageTexelPointer %_ptr_Image_uint %numbers %30 %s
-         %39 = OpAtomicIAdd %uint %35 %uint_1 %uint_0 %uint_5
-         %40 = OpCompositeConstruct %v3int %at %int_2
-         %42 = OpImageTexelPointer %_ptr_Image_uint %numbers %40 %int_3
-        %old = OpAtomicCompareExchange %uint %42 %uint_1 %uint_0 %uint_0 %uint_9 %uint_7
-         %47 = OpCompositeConstruct %v3int %at %int_0
-         %49 = OpCompositeConstruct %v4uint %old %old %old %old
-         %50 = OpLoad %31 %numbers
-               OpImageWrite %50 %47 %49 Sample %int_0
-         %55 = OpImageTexelPointer %_ptr_Image_int %signs %at %s
-         %57 = OpAtomicXor %int %55 %uint_1 %uint_0 %int_n3
-         %58 = OpImageTexelPointer %_ptr_Image_int %signs %at %int_1
-         %59 = OpAtomicSMin %int %58 %uint_1 %uint_0 %57
+         %31 = OpCompositeConstruct %v3int %at %int_2
+         %36 = OpImageTexelPointer %_ptr_Image_uint %numbers %31 %s
+         %40 = OpAtomicIAdd %uint %36 %uint_1 %uint_0 %uint_5
+         %41 = OpCompositeConstruct %v3int %at %int_2
+         %43 = OpImageTexelPointer %_ptr_Image_uint %numbers %41 %int_3
+        %old = OpAtomicCompareExchange %uint %43 %uint_1 %uint_0 %uint_0 %uint_9 %uint_7
+         %48 = OpCompositeConstruct %v3int %at %int_0
+         %50 = OpCompositeConstruct %v4uint %old %old %old %old
+         %51 = OpImageTexelPointer %_ptr_Image_uint %numbers %48 %int_0
+         %52 = OpAtomicExchange %uint %51 %uint_1 %uint_0 %old
+         %57 = OpImageTexelPointer %_ptr_Image_int %signs %at %s
+         %59 = OpAtomicXor %int %57 %uint_1 %uint_0 %int_n3
+         %60 = OpImageTexelPointer %_ptr_Image_int %signs %at %int_1
+         %61 = OpAtomicSMin %int %60 %uint_1 %uint_0 %59
                OpReturn
                OpFunctionEnd

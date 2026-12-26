@@ -1,0 +1,90 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 52
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageMultisample
+               OpCapability StorageImageWriteWithoutFormat
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %both "both"
+               OpName %samples "samples"
+               OpName %written "written"
+               OpName %counts "counts"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %dst "dst"
+               OpDecorate %both Binding 0
+               OpDecorate %both DescriptorSet 0
+               OpDecorate %samples Binding 1
+               OpDecorate %samples DescriptorSet 0
+               OpDecorate %written Binding 2
+               OpDecorate %written DescriptorSet 0
+               OpDecorate %counts Binding 3
+               OpDecorate %counts DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %dst Binding 4
+               OpDecorate %dst DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+          %6 = OpTypeImage %float 2D 2 0 0 2 R32f
+%_ptr_UniformConstant_6 = OpTypePointer UniformConstant %6
+       %both = OpVariable %_ptr_UniformConstant_6 UniformConstant
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+      %int_0 = OpConstant %int 0
+         %13 = OpConstantComposite %v2int %int_0 %int_0
+    %v4float = OpTypeVector %float 4
+    %float_1 = OpConstant %float 1
+    %float_0 = OpConstant %float 0
+         %22 = OpTypeImage %float 2D 2 0 1 2 Rgba8
+%_ptr_UniformConstant_22 = OpTypePointer UniformConstant %22
+    %samples = OpVariable %_ptr_UniformConstant_22 UniformConstant
+      %int_1 = OpConstant %int 1
+         %29 = OpTypeImage %float 2D 2 0 0 2 Unknown
+%_ptr_UniformConstant_29 = OpTypePointer UniformConstant %29
+    %written = OpVariable %_ptr_UniformConstant_29 UniformConstant
+       %uint = OpTypeInt 32 0
+         %35 = OpTypeImage %uint 2D 2 0 0 2 R32ui
+%_ptr_UniformConstant_35 = OpTypePointer UniformConstant %35
+     %counts = OpVariable %_ptr_UniformConstant_35 UniformConstant
+     %uint_0 = OpConstant %uint 0
+%_ptr_Image_uint = OpTypePointer Image %uint
+     %uint_3 = OpConstant %uint 3
+     %uint_1 = OpConstant %uint 1
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+        %dst = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %9 = OpLoad %6 %both
+         %15 = OpImageRead %v4float %9 %13
+         %16 = OpCompositeExtract %float %15 0
+         %17 = OpCopyObject %float %16
+         %20 = OpCompositeConstruct %v4float %float_1 %float_0 %float_0 %float_0
+         %21 = OpImageRead %v4float %9 %13
+               OpImageWrite %9 %13 %20
+         %25 = OpLoad %22 %samples
+         %27 = OpImageRead %v4float %25 %13 Sample %int_1
+         %28 = OpImageRead %v4float %25 %13 Sample %int_1
+               OpImageWrite %25 %13 %27 Sample %int_1
+         %32 = OpLoad %29 %written
+         %33 = OpCompositeConstruct %v4float %17 %float_0 %float_0 %float_0
+               OpImageWrite %32 %13 %33
+         %40 = OpImageTexelPointer %_ptr_Image_uint %counts %13 %uint_0
+         %43 = OpAtomicExchange %uint %40 %uint_1 %uint_0 %uint_3
+         %44 = OpImageTexelPointer %_ptr_Image_uint %counts %13 %uint_0
+         %45 = OpAtomicLoad %uint %44 %uint_1 %uint_0
+         %51 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
+               OpStore %51 %45
+               OpReturn
+               OpFunctionEnd

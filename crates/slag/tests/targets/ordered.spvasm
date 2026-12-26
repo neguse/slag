@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 70
+; Bound: 72
 ; Schema: 0
                OpCapability Shader
                OpCapability ImageBuffer
@@ -106,20 +106,22 @@
          %55 = OpLoad %52 %totals
          %56 = OpImageRead %v4float %55 %51
          %57 = OpFAdd %v4float %56 %color_0
+         %58 = OpImageRead %v4float %55 %51
                OpImageWrite %55 %51 %57
-         %58 = OpLoad %24 %layers
-         %59 = OpImageRead %v4float %58 %p
-         %60 = OpCompositeExtract %float %color_0 3
-         %62 = OpFSub %float %float_1 %60
-         %63 = OpCompositeConstruct %v4float %62 %62 %62 %62
-         %64 = OpFMul %v4float %59 %63
-         %65 = OpFAdd %v4float %64 %color_0
-      %all_0 = OpCopyObject %v4float %65
-               OpImageWrite %58 %p %all_0
+         %59 = OpLoad %24 %layers
+         %60 = OpImageRead %v4float %59 %p
+         %61 = OpCompositeExtract %float %color_0 3
+         %63 = OpFSub %float %float_1 %61
+         %64 = OpCompositeConstruct %v4float %63 %63 %63 %63
+         %65 = OpFMul %v4float %60 %64
+         %66 = OpFAdd %v4float %65 %color_0
+      %all_0 = OpCopyObject %v4float %66
+         %68 = OpImageRead %v4float %59 %p
+               OpImageWrite %59 %p %all_0
                OpBranch %21
          %21 = OpLabel
-         %67 = OpPhi %v4float %28 %22 %all_0 %23
-               OpStore %entryPointParam_blend %67
+         %69 = OpPhi %v4float %28 %22 %all_0 %23
+               OpStore %entryPointParam_blend %69
                OpEndInvocationInterlockEXT
                OpReturn
                OpFunctionEnd

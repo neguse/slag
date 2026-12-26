@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 27
+; Bound: 28
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageImageReadWithoutFormat
@@ -54,6 +54,7 @@
          %22 = OpLoad %19 %layers
          %23 = OpImageRead %v4float %22 %p
         %old = OpCopyObject %v4float %23
+         %25 = OpImageRead %v4float %22 %p
                OpImageWrite %22 %p %color_1
                OpEndInvocationInterlockEXT
                OpStore %entryPointParam_swap %old

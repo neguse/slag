@@ -1724,6 +1724,8 @@ tests/spirv/tessellation-patch-constant-matrix-user-output-location.slang 0887e5
   56 DOMAIN_ROW: OpDecorate %patchConstants_shear{{(_1)?}} Patch
   57 DOMAIN_ROW: {{(OpDecorate +%patchConstants_tangent +Location +7)|(OpDecorate +%patchConstants_tangent_3 +Location +10)}}{{$}}
   58 DOMAIN_ROW: OpDecorate %patchConstants_tangent{{(_3)?}} Patch
+tests/spirv/texture-array-texel-write.slang 1f4e765a8334
+  16 CHECK-NEXT: {{(%[0-9]+ = OpImageRead %v4float %[0-9]+ %p[[:space:]]+)?}}OpImageWrite [[COLOR]] %p
 tests/spirv/texture-sample-internal-opname.slang 85e840452bd9
   34-39 CHECK: {{%([0-9]+|__sampled) = OpImageSampleExplicitLod}}
 tests/spirv/unbounded-acceleration-structure-array.slang 361edb874fc6

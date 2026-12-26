@@ -494,6 +494,13 @@ impl Body<'_, '_> {
         has_word(self.e.m, t)
             || self.made(v).is_none() && self.handle(v).is_some_and(|h| self.e.has_format(h.global))
     }
+    /// Whether the entry points also read from the image that they write.
+    fn is_read(&mut self, v: Val) -> bool {
+        self.made(v).is_none()
+            && self
+                .handle(v)
+                .is_some_and(|h| self.e.read_images.contains(&h.global))
+    }
     fn write_texel(&mut self, i: &Inst, args: &[Val]) {
         let Some((image, tex)) = self.image(args[0]) else {
             return;
@@ -514,6 +521,14 @@ impl Body<'_, '_> {
         let mut x = Extras::default();
         if tex.multisample {
             x.add(image_operands::Sample, &[self.id(args[2])]);
+        }
+        if self.is_read(args[0]) {
+            // Metal lets a write overtake an earlier read unless there is a fence between them.
+            // SPIRV-Cross puts a fence in front of each read and nowhere else.
+            // Drivers of Vulkan drop a read whose result nobody needs.
+            let mut read = List::from([image, at]);
+            x.append_to(&mut read);
+            self.op(op::ImageRead, vector(scalar, 4), &read);
         }
         self.shared_texel(i, &mut x, false);
         x.append_to(&mut words);
@@ -585,7 +600,12 @@ impl Body<'_, '_> {
             self.mark_nonuniform(texel);
         }
         let values = self.ids(&args[first..]);
-        self.atomic_op(i, texel, t, memory_semantics::ImageMemory, &values)
+        let mut i = *i;
+        if Atomic::from_bits(i.data) == Atomic::Store {
+            // SPIRV-Cross mixes up the arguments of Metal's instruction for a store, but not those for an exchange.
+            i.data = i.data & !0xff | Atomic::Exchange as u32;
+        }
+        self.atomic_op(&i, texel, t, memory_semantics::ImageMemory, &values)
     }
 }
 

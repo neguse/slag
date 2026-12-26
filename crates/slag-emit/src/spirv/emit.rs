@@ -80,6 +80,8 @@ pub struct FuncInfo {
     /// The stages of the entry points that reach the function, as bits.
     pub stages: u32,
     globals: Set<GlobalId>,
+    /// The storage images from which it reads in the ordinary way.
+    reads: Set<GlobalId>,
     calls: List<FuncId>,
     /// Computes differences between neighbouring threads.
     pub crosses: Option<Loc>,
@@ -120,6 +122,8 @@ pub struct Emitter<'a> {
     tables: Map<u32, u32>,
     /// Storage images without a format that atomic instructions use.
     atomic_images: Set<GlobalId>,
+    /// The storage images from which the entry points read in the ordinary way.
+    pub read_images: Set<GlobalId>,
     /// The pixel goes on as a helper after a `discard`, whatever the version.
     pub demotes: bool,
     /// The module has the memory model of Vulkan.
@@ -185,6 +189,7 @@ pub fn emit(
         heaps: Heaps::default(),
         tables: Map::new(),
         atomic_images: Set::new(),
+        read_images: Set::new(),
         demotes: options.can_demote || module.uses(Op::IsHelper),
         has_vulkan_memory: false,
         hits_of: None,
@@ -362,6 +367,11 @@ impl<'a> Emitter<'a> {
                             self.atomic_images.insert(g);
                         }
                     }
+                    Op::TexLoad => {
+                        if let Some(&g) = from.and_then(|v| handles.get(&v)) {
+                            info.reads.insert(g);
+                        }
+                    }
                     Op::Asm => self.survey_block(inst, &mut info),
                     Op::Header => self.wish_version(inst, b.args(i)),
                     Op::Wave => info.is_joint = true,
@@ -382,8 +392,12 @@ impl<'a> Emitter<'a> {
             }
         }
         for f in m.funcs.ids() {
-            if self.funcs[f].stages != 0 {
-                self.funcs[f].id = self.w.id();
+            let info = &mut self.funcs[f];
+            if info.stages != 0 {
+                info.id = self.w.id();
+                for &g in info.reads.iter() {
+                    self.read_images.insert(g);
+                }
             }
         }
         for &e in entries {
