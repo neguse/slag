@@ -378,6 +378,15 @@ impl<'a> Body<'_, 'a> {
     }
     /// The id of an operand that is a value.
     pub fn id(&mut self, v: Val) -> u32 {
+        let id = self.id_of(v);
+        // SPIRV-Cross takes what is stored there when such an address becomes a part of a value, a result or an argument.
+        match self.parts.contains(&id) {
+            true => self.chosen(id, self.type_of(v)),
+            false => id,
+        }
+    }
+    /// The same for an instruction that finds another address from this one.
+    pub fn id_of(&mut self, v: Val) -> u32 {
         let Some(v) = v.as_value() else {
             return v.as_const().map_or(0, |c| self.constant(c));
         };

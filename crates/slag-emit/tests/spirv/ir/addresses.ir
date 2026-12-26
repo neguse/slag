@@ -8,6 +8,11 @@ param @push: cbuffer<$Push, std430> in handle bind(push 0 0)
 param @dst: bytes<rw> in handle bind(descriptor 0 0)
 shared @kept: $Kept in shared
 input @id: uint in input sys(SV_GroupIndex 0)
+// The address of a part as a result. Without the choice, it would be what is stored there.
+fn after(%0/at: ptr<device, $Pair>, %1/steps: uint) -> ptr<device, $Pair> noinline {
+  %2 = ptr_offset %0, %1 : ptr<device, $Pair>
+  return %2
+}
 fn main() -> void {
   %0 = load @id : uint
   %1 = load @dst : bytes<rw>
@@ -45,7 +50,20 @@ fn main() -> void {
   %28 = field_ptr.0 %27 : ptr<device, float>
   %29 = load %28 : float
   %30 = add %25, %29 : float
-  byte_store.0 %1, uint(0), %30
+  // Such an address as an argument and as a field.
+  %31 = ptr_offset %5, %0 : ptr<device, $Pair>
+  %32 = call after(%31, uint(2)) : ptr<device, $Pair>
+  %33 = make %31, %0 : $Kept
+  %34/found = var : ptr<local, $Kept>
+  store %34, %33
+  %35 = field_ptr.0 %32 : ptr<device, float>
+  %36 = load %35 : float
+  %37 = add %30, %36 : float
+  byte_store.0 %1, uint(0), %37
+  %38 = field_ptr.0 %34 : ptr<local, ptr<device, $Pair>>
+  %39 = load %38 : ptr<device, $Pair>
+  %40 = field_ptr.1 %39 : ptr<device, float>
+  store %40, %37
   return
 }
 entry compute "main" main threads 4 1 1

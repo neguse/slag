@@ -113,7 +113,12 @@ impl Body<'_, '_> {
         };
         let t = self.e.m.ty(self.b.values[result]);
         let first = args.first().map_or(Type::Void, |&a| self.type_of(a));
-        let ids = self.ids(args);
+        let ids = match i.op {
+            Op::PtrOffset | Op::PtrCast | Op::PtrToInt => {
+                args.iter().map(|&a| self.id_of(a)).collect()
+            }
+            _ => self.ids(args),
+        };
         let id = match i.op {
             Op::Make => self.make(t, &ids),
             Op::Splat => match t {

@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 116
+; Bound: 118
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -174,22 +174,24 @@
         %101 = OpLoad %uint %100 Aligned 4
         %102 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
                OpStore %102 %101
-               OpSelectionMerge %104 None
-               OpBranchConditional %96 %103 %104
-        %103 = OpLabel
-               OpBranch %104
-        %104 = OpLabel
-        %105 = OpPhi %_ptr_PhysicalStorageBuffer_uint %100 %103 %74 %98
-        %106 = OpLoad %uint %105 Aligned 4
-        %107 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
-               OpStore %107 %106
-        %108 = OpSelect %_ptr_PhysicalStorageBuffer_uint %true %74 %74
-        %109 = OpConvertPtrToU %ulong %108
-        %110 = OpUConvert %uint %109
-        %112 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
-               OpStore %112 %110
-        %113 = OpFunctionCall %uint %second %63
-        %115 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
-               OpStore %115 %113
+        %103 = OpSelect %_ptr_PhysicalStorageBuffer_uint %true %100 %100
+        %104 = OpSelect %_ptr_PhysicalStorageBuffer_uint %true %74 %74
+               OpSelectionMerge %106 None
+               OpBranchConditional %96 %105 %106
+        %105 = OpLabel
+               OpBranch %106
+        %106 = OpLabel
+        %107 = OpPhi %_ptr_PhysicalStorageBuffer_uint %103 %105 %104 %98
+        %108 = OpLoad %uint %107 Aligned 4
+        %109 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
+               OpStore %109 %108
+        %110 = OpSelect %_ptr_PhysicalStorageBuffer_uint %true %74 %74
+        %111 = OpConvertPtrToU %ulong %110
+        %112 = OpUConvert %uint %111
+        %114 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
+               OpStore %114 %112
+        %115 = OpFunctionCall %uint %second %63
+        %117 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
+               OpStore %117 %115
                OpReturn
                OpFunctionEnd

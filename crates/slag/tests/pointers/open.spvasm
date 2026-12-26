@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 106
+; Bound: 107
 ; Schema: 0
                OpCapability Shader
                OpCapability PhysicalStorageBufferAddresses
@@ -182,6 +182,7 @@
         %101 = OpSelect %_ptr_PhysicalStorageBuffer_int %true %100 %100
         %102 = OpCompositeExtract %uint %id 1
         %103 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_int %101 %102
-        %105 = OpFunctionCall %void %put %103 %int_4
+        %104 = OpSelect %_ptr_PhysicalStorageBuffer_int %true %103 %103
+        %106 = OpFunctionCall %void %put %104 %int_4
                OpReturn
                OpFunctionEnd
