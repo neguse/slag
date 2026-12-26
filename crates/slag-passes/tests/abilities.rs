@@ -42,6 +42,8 @@ fn stages_with(instruction: &str, lang: Lang) -> String {
         let text = format!(
             r#"
 shared @few: uint in shared
+param @image: tex<2d, float4> in handle bind(descriptor 0 0)
+param @smooth: sampler in handle bind(descriptor 0 1)
 fn f() -> void {{
   {instruction}
   return
@@ -63,6 +65,19 @@ fn each_target_has_its_own_stages_for_an_instruction() {
     for (instruction, stages) in [
         (
             "%0 = ddx float(1.0) : float",
+            [
+                (Spirv, "fragment compute"),
+                (Glsl, "fragment compute"),
+                (Hlsl, "fragment compute mesh amplification"),
+                (Dxil, "fragment compute mesh amplification"),
+                (Wgsl, "fragment"),
+                (Metal, "fragment"),
+            ],
+        ),
+        (
+            "%0 = load @image : tex<2d, float4>
+  %1 = load @smooth : sampler
+  %2 = tex_lod %0, %1, zero<float2> : float",
             [
                 (Spirv, "fragment compute"),
                 (Glsl, "fragment compute"),
@@ -183,7 +198,7 @@ fn f() -> void {{
     );
     assert_eq!(
         settled(&text, Lang::Spirv).0,
-        ["E36107 a vertex shader cannot compare neighbours for a derivative in Vulkan"]
+        ["E36107 a vertex shader cannot compare neighbours for a derivative"]
     );
 }
 

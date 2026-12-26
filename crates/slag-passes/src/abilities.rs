@@ -19,6 +19,8 @@ enum Ability {
     ShiftedLevel,
     /// Such a level for a note about what a sample reads.
     NotedLevel,
+    /// The number of such a level.
+    AskedLevel,
     /// The values of the other threads in a square of four.
     Quads,
     /// The size of a wave, and the own place in it.
@@ -69,7 +71,10 @@ impl Ability {
     /// Whether it needs threads that run beside each other in a square.
     fn is_of_neighbours(self) -> bool {
         use Ability::*;
-        matches!(self, Slopes | Level | ShiftedLevel | NotedLevel)
+        matches!(
+            self,
+            Slopes | Level | ShiftedLevel | NotedLevel | AskedLevel
+        )
     }
     /// Whether a stage has it on a target.
     fn is_there(self, lang: Lang, stage: Stage) -> bool {
@@ -85,14 +90,17 @@ impl Ability {
             // Outside of these stages, GLSL and Metal read the largest level.
             Ability::Level if lang == Lang::Glsl => true,
             Ability::NotedLevel if is_d3d => stage == Fragment,
-            Ability::Slopes | Ability::Level | Ability::ShiftedLevel | Ability::NotedLevel => {
-                match lang {
-                    Lang::Metal => true,
-                    Lang::Wgsl => stage == Fragment,
-                    _ if is_d3d => has_groups || stage == Fragment,
-                    _ => is_shading,
-                }
-            }
+            Ability::Slopes if is_metal => stage == Fragment,
+            Ability::Slopes
+            | Ability::Level
+            | Ability::ShiftedLevel
+            | Ability::NotedLevel
+            | Ability::AskedLevel => match lang {
+                Lang::Metal => true,
+                Lang::Wgsl => stage == Fragment,
+                _ if is_d3d => has_groups || stage == Fragment,
+                _ => is_shading,
+            },
             Ability::Samples => stage == Fragment,
             Ability::Quads if is_d3d => has_groups || stage == Fragment,
             Ability::Quads | Ability::Lanes if is_metal => stage != Vertex,
@@ -128,6 +136,10 @@ impl Ability {
             Ability::Level | Ability::ShiftedLevel => (
                 "compare neighbours for the level of a texture",
                 "name the level, for example with 'SampleLevel' or 'SampleGrad'",
+            ),
+            Ability::AskedLevel => (
+                "compare neighbours for the level of a texture",
+                "compute it from the numbers themselves, or in a fragment shader",
             ),
             Ability::NotedLevel => (
                 "find the level of a texture for sampler feedback",
@@ -343,6 +355,7 @@ fn needed(m: &Module<Mono>, b: &Body<Mono>, id: InstId) -> Option<Ability> {
                 _ => return None,
             }
         }
+        Op::TexLod => Ability::AskedLevel,
         _ if i.has_slopes() => Ability::Slopes,
         Op::Wave => match Wave::from_bits(i.data) {
             w if w.is_of_quad() => Ability::Quads,
