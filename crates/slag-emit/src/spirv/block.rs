@@ -4,7 +4,7 @@
 
 use super::emit::{Emitter, FuncInfo, Slot};
 use super::fit::{self, Kit, Shape, declared, shape_of, spell};
-use super::func::{Body, Place, Value};
+use super::func::{Body, Place, Value, is_joint};
 use super::handed::Handed;
 use super::names::{capability, memory_access, op, storage_class};
 use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode, OWN_MEMORY, OWN_MEMORY_HELP};
@@ -23,6 +23,11 @@ fn crosses(o: Opcode) -> bool {
         || name.starts_with("DPd")
         || name.starts_with("Fwidth")
         || name == "ImageQueryLod"
+}
+
+/// Whether several threads compute the result of an instruction together.
+fn joins(l: &Line) -> bool {
+    matches!(l.op, Opcode::Op(n) if is_joint(n))
 }
 
 /// The class of the memory in a space, where it does not depend on the variable.
@@ -112,6 +117,7 @@ impl Emitter<'_> {
             if crosses(l.op) {
                 info.crosses.get_or_insert(i.loc);
             }
+            info.is_joint |= joins(l);
             self.survey_line(i.loc, l);
         }
     }
@@ -249,7 +255,10 @@ impl Body<'_, '_> {
                 continue;
             };
             match &l.target {
-                Some(Target::Result) => self.set_made(i, id),
+                Some(Target::Result) => {
+                    self.set_made(i, id);
+                    self.note_joint(i, args, id, block.lines.iter().any(joins));
+                }
                 Some(Target::Id(name)) => {
                     self.e.w.name_code(id, name);
                     if !matches!(home, Home::Code | Home::Annotation) {
@@ -258,6 +267,22 @@ impl Body<'_, '_> {
                     a.ids.insert(name.clone(), id);
                 }
                 None => {}
+            }
+        }
+    }
+    /// Notes whether the value of the block depends on what several threads compute together.
+    fn note_joint(&mut self, i: &Inst, args: &[Val], id: u32, joins: bool) {
+        let Some(ty) = i.results.first().map(|v| self.b.values[v]) else {
+            return;
+        };
+        if joins && self.e.m.ty(ty).scalar().is_some() {
+            let ty = self.e.type_id(ty);
+            self.join(ty, id);
+            return;
+        }
+        for v in args.iter().filter_map(|a| a.as_value()) {
+            if let &Value::Id(from) = &self.values[v] {
+                self.follow_joint(&[from], id);
             }
         }
     }

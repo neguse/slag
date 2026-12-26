@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 34
+; Bound: 36
 ; Schema: 0
                OpCapability Shader
                OpCapability SampleMaskPostDepthCoverage
@@ -60,12 +60,14 @@
          %24 = OpGroupNonUniformQuadAnyKHR %bool %22
          %25 = OpGroupNonUniformQuadAllKHR %bool %22
          %27 = OpSelect %uint %24 %19 %uint_0
-         %29 = OpSelect %uint %25 %uint_1 %27
-         %30 = OpConvertUToF %float %29
-               OpStore %color %30
+         %29 = OpCopyObject %bool %24
+         %30 = OpCopyObject %bool %25
+         %31 = OpSelect %uint %25 %uint_1 %27
+         %32 = OpConvertUToF %float %31
+               OpStore %color %32
                OpReturn
                OpFunctionEnd
         %row = OpFunction %void None %4
-         %33 = OpLabel
+         %35 = OpLabel
                OpReturn
                OpFunctionEnd

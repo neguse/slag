@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 71
+; Bound: 75
 ; Schema: 0
                OpCapability Shader
                OpCapability GroupNonUniformQuad
@@ -110,16 +110,20 @@
          %56 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %44 %uint_1
          %57 = OpIEqual %bool %52 %uint_1
          %59 = OpCompositeConstruct %v2bool %57 %57
-         %60 = OpSelect %v2float %59 %56 %54
-         %62 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %44 %uint_2
-         %63 = OpIEqual %bool %52 %uint_2
-         %64 = OpCompositeConstruct %v2bool %63 %63
-         %65 = OpSelect %v2float %64 %62 %60
-         %66 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %44 %uint_3
-         %67 = OpIEqual %bool %52 %uint_3
-         %68 = OpCompositeConstruct %v2bool %67 %67
-         %69 = OpSelect %v2float %68 %66 %65
-         %70 = OpAccessChain %_ptr_StorageBuffer_v2float %results %int_0 %thread_0
-               OpStore %70 %69
+         %60 = OpCopyObject %v2float %54
+         %61 = OpCopyObject %v2float %56
+         %62 = OpSelect %v2float %59 %56 %54
+         %64 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %44 %uint_2
+         %65 = OpIEqual %bool %52 %uint_2
+         %66 = OpCompositeConstruct %v2bool %65 %65
+         %67 = OpCopyObject %v2float %64
+         %68 = OpSelect %v2float %66 %64 %62
+         %69 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %44 %uint_3
+         %70 = OpIEqual %bool %52 %uint_3
+         %71 = OpCompositeConstruct %v2bool %70 %70
+         %72 = OpCopyObject %v2float %69
+         %73 = OpSelect %v2float %71 %69 %68
+         %74 = OpAccessChain %_ptr_StorageBuffer_v2float %results %int_0 %thread_0
+               OpStore %74 %73
                OpReturn
                OpFunctionEnd

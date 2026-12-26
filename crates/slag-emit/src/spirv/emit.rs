@@ -82,6 +82,8 @@ pub struct FuncInfo {
     calls: List<FuncId>,
     /// Computes differences between neighbouring threads.
     pub crosses: Option<Loc>,
+    /// Its result can depend on which threads run it together.
+    pub is_joint: bool,
     /// The variables that the written function refers to, with their storage classes.
     pub variables: List<(u32, u32)>,
     /// What blocks in the function say about the entry points that reach it: `OpExecutionMode` or its relative, and the words.
@@ -357,20 +359,17 @@ impl<'a> Emitter<'a> {
                     }
                     Op::Asm => self.survey_block(inst, &mut info),
                     Op::Header => self.wish_version(inst, b.args(i)),
-                    Op::Ddx | Op::Ddy | Op::Fwidth | Op::TexLod => {
+                    Op::Wave => info.is_joint = true,
+                    _ if inst.has_slopes() => {
                         info.crosses.get_or_insert(inst.loc);
-                    }
-                    Op::TexSample => {
-                        let level = Sample::from_bits(inst.data).level;
-                        if matches!(level, Level::Implicit | Level::Bias) {
-                            info.crosses.get_or_insert(inst.loc);
-                        }
+                        info.is_joint = true;
                     }
                     _ => {}
                 }
             }
             self.funcs.push(info);
         }
+        self.tell_callers();
         for &e in entries {
             let e = &m.entries[e];
             for f in self.reached(e.func) {
@@ -388,6 +387,26 @@ impl<'a> Emitter<'a> {
             if called(e.func) {
                 let name = self.names.get(e.name);
                 self.internal(text!("the entry point '{name}' is also called"));
+            }
+        }
+    }
+    /// Lets the callers of a function know what they do through it.
+    fn tell_callers(&mut self) {
+        let mut callers: Map<FuncId, List<FuncId>> = Map::new();
+        for (f, info) in self.funcs.iter() {
+            for &c in &info.calls {
+                callers.get_or_insert_with(c, List::new).push(f);
+            }
+        }
+        let mut open: List<FuncId> = callers.keys().copied().collect();
+        while let Some(f) = open.pop() {
+            if !self.funcs[f].is_joint {
+                continue;
+            }
+            for &c in callers.get(&f).into_iter().flatten() {
+                if !core::mem::replace(&mut self.funcs[c].is_joint, true) {
+                    open.push(c);
+                }
             }
         }
     }

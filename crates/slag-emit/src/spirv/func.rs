@@ -86,6 +86,10 @@ pub struct Body<'e, 'a> {
     pub precise: bool,
     /// Values that may differ between threads although they select a resource.
     pub nonuniform: Set<u32>,
+    /// What several threads have computed together since the last branch: the types and ids.
+    joint: List<(u32, u32)>,
+    /// These results and all that has been computed from them.
+    from_joint: Set<u32>,
     /// Resources loaded in the current block.
     pub loaded: List<(Handle, u32)>,
     pub scope: Scope,
@@ -130,6 +134,8 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         depth: 0,
         precise: false,
         nonuniform: Set::new(),
+        joint: List::new(),
+        from_joint: Set::new(),
         loaded: List::new(),
         scope: Scope::default(),
     };
@@ -197,6 +203,10 @@ impl<'a> Body<'_, 'a> {
     }
     /// Appends an instruction whose result has the type with the id `ty`.
     pub fn op_as(&mut self, op: u16, ty: u32, words: &[u32]) -> u32 {
+        // The first operand is always needed. It decides about the others.
+        if matches!(op, op::Select | op::LogicalAnd | op::LogicalOr) {
+            self.hold(&words[1..]);
+        }
         let id = self.e.w.id();
         let mut all = List::with_capacity(words.len() + 2);
         all.push(ty);
@@ -204,7 +214,38 @@ impl<'a> Body<'_, 'a> {
         all.extend_from_slice(words);
         self.stmt(op, &all);
         self.newest = id;
+        if is_joint(op) {
+            self.join(ty, id);
+        } else {
+            self.follow_joint(words, id);
+        }
         id
+    }
+    /// Notes a result that several threads compute together.
+    pub fn join(&mut self, ty: u32, id: u32) {
+        self.joint.push((ty, id));
+        self.from_joint.insert(id);
+    }
+    /// Notes a result that may be computed from such a one.
+    pub fn follow_joint(&mut self, from: &[u32], id: u32) {
+        if !self.joint.is_empty() && from.iter().any(|w| self.from_joint.contains(w)) {
+            self.from_joint.insert(id);
+        }
+    }
+    /// Lets the threads compute what they compute together before a choice that needs these values only on one side.
+    ///
+    /// SPIRV-Cross, with which Apple's devices run shaders for Vulkan, writes a value that is used once at the place of its use.
+    /// Fewer threads would take part there, and get another result without a word.
+    /// It computes a value that is used twice where the module does, so this is a second use.
+    fn hold(&mut self, used: &[u32]) {
+        if !used.iter().any(|v| self.from_joint.contains(v)) {
+            return;
+        }
+        for (ty, id) in core::mem::take(&mut self.joint) {
+            let copy = self.e.w.id();
+            self.stmt(op::CopyObject, &[ty, copy, id]);
+        }
+        self.from_joint.clear();
     }
     pub fn op(&mut self, op: u16, ty: Type, words: &[u32]) -> u32 {
         let t = self.e.ty(ty);
@@ -228,6 +269,8 @@ impl<'a> Body<'_, 'a> {
     fn label(&mut self, id: u32) {
         self.stmt(op::Label, &[id]);
         self.block = id;
+        self.joint.clear();
+        self.from_joint.clear();
         self.loaded.clear();
         self.leave_scope();
     }
@@ -624,6 +667,9 @@ impl<'a> Body<'_, 'a> {
                     None => self.e.ty(Type::Void),
                 };
                 let id = self.op_as(op::FunctionCall, ty, &words);
+                if self.e.funcs[FuncId(i.data)].is_joint && !i.results.is_empty() {
+                    self.join(ty, id);
+                }
                 self.set(i, 0, id);
             }
             _ => self.compute(id),
@@ -890,6 +936,7 @@ impl<'a> Body<'_, 'a> {
     }
     /// Chooses between two structs or arrays, for which `OpSelect` exists only in later versions. `ids` starts with the condition.
     pub fn choose(&mut self, t: Type, ids: &[u32]) -> u32 {
+        self.hold(&ids[1..]);
         let before = self.block;
         let [then, merge] = [0; 2].map(|_| self.e.w.id());
         self.stmt(op::SelectionMerge, &[merge, selection_control::None]);
@@ -931,6 +978,7 @@ impl<'a> Body<'_, 'a> {
         }
         let from = self.block;
         let values = self.ids(self.b.args(jump));
+        self.hold(&values);
         let f = &mut self.frames[at];
         let exits = if i.op == Op::Break {
             &mut f.exits
@@ -1309,6 +1357,32 @@ impl<'a> Body<'_, 'a> {
             self.stmt(op::Store, &words);
         }
     }
+}
+
+/// Whether several threads compute the result together, so that it matters which of them get there.
+pub fn is_joint(op: u16) -> bool {
+    matches!(
+        op,
+        op::DPdx..=op::FwidthCoarse
+            | op::ImageSampleImplicitLod
+            | op::ImageSampleDrefImplicitLod
+            | op::ImageSampleProjImplicitLod
+            | op::ImageSampleProjDrefImplicitLod
+            | op::ImageSparseSampleImplicitLod
+            | op::ImageSparseSampleDrefImplicitLod
+            | op::ImageSparseSampleProjImplicitLod
+            | op::ImageSparseSampleProjDrefImplicitLod
+            | op::ImageQueryLod
+            | op::GroupNonUniformElect..=op::GroupNonUniformQuadSwap
+            | op::GroupNonUniformRotateKHR
+            | op::GroupNonUniformQuadAllKHR
+            | op::GroupNonUniformQuadAnyKHR
+            | op::GroupNonUniformPartitionEXT
+            | op::SubgroupBallotKHR
+            | op::SubgroupFirstInvocationKHR
+            | op::SubgroupAllKHR..=op::SubgroupAllEqualKHR
+            | op::SubgroupReadInvocationKHR
+    )
 }
 
 /// Whether the compiler of the driver may otherwise join the instruction with its neighbours.
