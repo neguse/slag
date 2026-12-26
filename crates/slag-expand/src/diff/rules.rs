@@ -108,6 +108,31 @@ pub(crate) fn is_elementwise(op: Op) -> bool {
     )
 }
 
+/// Whether an operand gives the result something, and does not only choose what the result is.
+fn is_source(op: Op, i: usize) -> bool {
+    !matches!((op, i), (Op::Elem | Op::WithElem, 1) | (Op::Select, 0))
+}
+/// Whether a derivative says how much a number of this type changes.
+///
+/// Whole numbers, truth values and enums jump from one value to the next.
+/// An extension can make their types differentiable, but such a derivative can only be handed on together with the whole value.
+fn is_smooth(m: &Make<'_>, elem: TermId) -> bool {
+    elem.as_scalar().is_none_or(|s| s.is_float()) && m.w.is_enum(elem).is_none()
+}
+/// Whether the derivative of a value of this type is made of those of its parts.
+///
+/// The derivative of a vector of whole numbers is such a vector again, while that of one of its numbers can have any type.
+pub(crate) fn has_parts(m: &Make<'_>, ty: TermId) -> bool {
+    let elem = m.w.element(ty);
+    elem == ty || is_smooth(m, elem)
+}
+/// Whether the derivatives of values of this type can go through an instruction.
+fn goes_through(m: &Make<'_>, op: Op, ty: TermId) -> bool {
+    let calculates =
+        is_elementwise(op) || matches!(op, Op::Cast | Op::Dot | Op::Cross | Op::MatMul);
+    has_parts(m, ty) && (!calculates || is_smooth(m, m.w.element(ty)))
+}
+
 /// The factor of operand `i` of an elementwise instruction whose result has type `ty`. `None` is zero.
 pub(crate) fn factor<'a>(
     v: &mut impl Values<'a>,
@@ -358,13 +383,17 @@ pub(crate) fn forward<'a>(
     arg_types: &[TermId],
     duals: &[Option<Val>],
 ) -> Res<Option<Val>> {
-    if duals.iter().all(|d| d.is_none()) {
+    let op = inst.op;
+    let mut duals = List::from(duals);
+    for (i, (d, &t)) in duals.iter_mut().zip(arg_types).enumerate() {
+        *d = d.filter(|_| is_source(op, i) && goes_through(v.make(), op, t));
+    }
+    if duals.iter().all(|d| d.is_none()) || !goes_through(v.make(), op, ty) {
         return Ok(None);
     }
     let Some(to) = v.make().differential(ty)? else {
         return Ok(None);
     };
-    let op = inst.op;
     if is_elementwise(op) {
         let mut sum: Option<Val> = None;
         for (i, d) in duals.iter().enumerate() {
@@ -519,12 +548,15 @@ pub(crate) fn backward<'a>(
         return Ok(out);
     };
     let op = inst.op;
+    if !goes_through(v.make(), op, ty) {
+        return Ok(out);
+    }
     // The component of a vector at which the next operand of `make` starts.
     let mut at = 0;
     for (i, &t) in arg_types.iter().enumerate() {
         let first = at;
         at += v.make().components(t);
-        if !wanted[i] {
+        if !wanted[i] || !is_source(op, i) || !goes_through(v.make(), op, t) {
             continue;
         }
         let Some(to) = v.make().differential(t)? else {

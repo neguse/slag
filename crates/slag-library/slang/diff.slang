@@ -160,20 +160,18 @@ void updatePair<T : IDifferentiable>(inout DifferentialPair<T> p, T newPrimal, T
 // Types that are made of others.
 
 [__op("add")] T __internal_add<T>(T a, T b);
-[__op("splat")] vector<T, N> __splat<T, let N : int>(T value);
-[__op("splat")] matrix<T, N, M, L> __splat<T, let N : int, let M : int, let L : MatrixLayoutMode>(T value);
 
 extension<T : IDifferentiable, let N : int> vector<T, N> : IDifferentiable
 {
     typealias Differential = vector<T, N>;
-    [Differentiable] static Differential dzero() { return __splat<T, N>(__cast<T>(T.dzero())); }
+    [Differentiable] static Differential dzero() { return {}; }
     [Differentiable] static Differential dadd(Differential a, Differential b) { return __internal_add(a, b); }
 }
 
 extension<T : IDifferentiable, let N : int, let M : int, let L : MatrixLayoutMode> matrix<T, N, M, L> : IDifferentiable
 {
     typealias Differential = matrix<T, N, M, L>;
-    [Differentiable] static Differential dzero() { return __splat<T, N, M, L>(__cast<T>(T.dzero())); }
+    [Differentiable] static Differential dzero() { return {}; }
     [Differentiable] static Differential dadd(Differential a, Differential b) { return __internal_add(a, b); }
 }
 

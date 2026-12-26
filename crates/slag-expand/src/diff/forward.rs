@@ -253,7 +253,11 @@ impl Forward<'_, '_> {
             Op::Store | Op::StoreSwizzle => {
                 self.old.copy(&mut self.m, id);
                 let (to, v) = (self.old.body.args(id)[0], self.old.body.args(id)[1]);
-                if let Some(a) = self.dual(to) {
+                let whole = self.type_of(to)?;
+                let whole = self.m.pointee(whole);
+                if let Some(a) = self.dual(to)
+                    && (i.op == Op::Store || rules::has_parts(&self.m, whole))
+                {
                     let ty = self.type_of(v)?;
                     let d = self.m.differential(ty)?.unwrap_or(ty);
                     let d = self.full(v, d)?;
@@ -277,7 +281,10 @@ impl Forward<'_, '_> {
                 self.old.copy(&mut self.m, id);
                 let (r, base) = (i.results.at(0), self.old.body.args(id)[0]);
                 let at = self.old.val(self.old.body.args(id)[1]);
+                let whole = self.type_of(base)?;
+                let whole = self.m.pointee(whole);
                 if let Some(a) = self.dual(base)
+                    && rules::has_parts(&self.m, whole)
                     && let Some(ty) = self.m.differential(self.old.body.values[r])?
                 {
                     self.duals[r] = Some(self.m.op(Op::ElemPtr, &[a, at], ty));

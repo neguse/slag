@@ -460,14 +460,17 @@ impl Reverse<'_, '_> {
         let Some(ty) = self.m.differential(self.body.values[v])? else {
             return Ok(None);
         };
-        if i.op == Op::ElemPtr {
-            let at = self.value(self.body.args(id)[1])?;
-            return Ok(Some(self.m.op(Op::ElemPtr, &[s, at], ty)));
-        }
         let from = match base.as_value() {
             Some(b) => self.m.pointee(self.body.values[b]),
             None => return Ok(None),
         };
+        if i.op == Op::ElemPtr {
+            if !rules::has_parts(&self.m, from) {
+                return Ok(None);
+            }
+            let at = self.value(self.body.args(id)[1])?;
+            return Ok(Some(self.m.op(Op::ElemPtr, &[s, at], ty)));
+        }
         Ok(match self.m.field_dual(from, i.data)? {
             FieldDual::Field(at) => Some(self.m.b.val(Op::FieldPtr, at, &[s], ty)),
             _ => None,
@@ -689,6 +692,13 @@ impl Reverse<'_, '_> {
                 let Some(s) = self.shadow(args[0])? else {
                     return Ok(());
                 };
+                let whole = match args[0].as_value() {
+                    Some(v) => self.m.pointee(self.body.values[v]),
+                    None => return Ok(()),
+                };
+                if !rules::has_parts(&self.m, whole) {
+                    return Ok(());
+                }
                 let ty = match args[1].as_value() {
                     Some(v) => self.body.values[v],
                     None => self.m.ty(args[1])?,

@@ -1,0 +1,64 @@
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivatives_without_room.slang:11:12
+   |
+11 |     r.kept = x;
+   |            ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivatives_without_room.slang:14:13
+   |
+14 |     p.label = x;
+   |             ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivatives_without_room.slang:15:19
+   |
+15 |     p.record.kept = x;
+   |                   ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41025]: the derivative gets lost, because there is no room for it in the variable that this call writes
+  --> derivatives_without_room.slang:16:12
+   |
+16 |     give(r.kept, x);
+   |            ^^^^
+   |
+help: pass a local variable, and copy it afterwards
+
+warning[E30816]: structs that inherit from structs will go away
+  --> derivatives_without_room.slang:25:18
+   |
+25 | struct Derived : Base, IDifferentiable { float b; }
+   |                  ^^^^
+   |
+help: make a field of type 'Base' instead
+
+warning[E30816]: structs that inherit from structs will go away
+  --> derivatives_without_room.slang:27:15
+   |
+27 | struct Heir : Known { float b; }
+   |               ^^^^^
+   |
+help: make a field of type 'Known' instead
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivatives_without_room.slang:32:9
+   |
+32 |     h.a = x;
+   |         ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+
+error[E41031]: the derivative gets lost, because there is no room for it where this value goes
+  --> derivatives_without_room.slang:33:9
+   |
+33 |     h.b = x;
+   |         ^
+   |
+help: write 'detach(...)' around the value if no derivative is wanted
+

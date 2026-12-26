@@ -695,7 +695,12 @@ impl Flow<'_> {
             self.rooms[r] = match i.op {
                 Op::Var => !self.muted.contains(&r) && self.can(self.types[r])?,
                 Op::ElemPtr => has_room(self),
-                Op::FieldPtr => has_room(self) && self.field_has_room(base, i.data)?,
+                // The derivative of a struct leaves out the fields whose types have none.
+                Op::FieldPtr => {
+                    has_room(self)
+                        && self.field_has_room(base, i.data)?
+                        && self.can(self.types[r])?
+                }
                 _ => false,
             };
         }
