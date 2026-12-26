@@ -4,6 +4,7 @@ use super::emit::Emitter;
 use super::ir::{Binary, Value};
 use super::resource::{Handle, kind};
 use super::table::op;
+use super::tidy::as_float;
 use slag_base::{List, list, text};
 use slag_ir::*;
 
@@ -11,6 +12,8 @@ use slag_ir::*;
 const STATUS: u32 = 4;
 /// Offsets in the first shader models have so many values on each side of zero.
 const OFFSETS: core::ops::RangeInclusive<i32> = -8..=7;
+const LEAST_BIAS: f64 = -16.0;
+const MOST_BIAS: f64 = 15.99;
 
 /// The operands of a sample, by meaning.
 struct Parts<'v> {
@@ -214,7 +217,12 @@ impl Emitter<'_> {
                 op::SAMPLE_CMP
             }
             (compare, Level::Bias) => {
-                list.push(plain_level(self));
+                let bias = plain_level(self);
+                list.push(match as_float(&self.out, bias) {
+                    // The hardware has no more, and the validator refuses such a constant.
+                    Some(x) => self.real(float, x.clamp(LEAST_BIAS, MOST_BIAS)),
+                    None => bias,
+                });
                 list.push(clamp);
                 if compare {
                     op::SAMPLE_CMP_BIAS

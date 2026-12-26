@@ -119,7 +119,7 @@ fn scalar_of(m: &Module, t: TyId) -> Option<Scalar> {
     })
 }
 
-fn as_float(m: &Module, v: Value) -> Option<f64> {
+pub fn as_float(m: &Module, v: Value) -> Option<f64> {
     let Value::Const(c) = v else { return None };
     match *m.constant(c) {
         Const::Float(t, bits) => Some(scalar_of(m, t)?.float_value(bits)),

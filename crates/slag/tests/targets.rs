@@ -1611,6 +1611,12 @@ fn what_goes_to_meshes() {
     check("mesh_payloads", &entries);
 }
 
+/// The coordinate of a texel can take what its offset has too much. That of a sample cannot, see the page of the same name.
+#[test]
+fn far_offsets_are_added() {
+    check("far_offsets", &[("compute", Stage::Compute)]);
+}
+
 #[test]
 fn barriers_without_a_group() {
     let entries = [("fragment", Stage::Fragment), ("compute", Stage::Compute)];

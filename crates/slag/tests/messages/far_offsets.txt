@@ -1,0 +1,207 @@
+warning[E55204]: only offsets from -8 to 7 work on every Vulkan device, but this one is 8
+  --> far_offsets.slang:19:24
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for spirv
+
+error[E55204]: only offsets from -8 to 7 work in Metal, but this one is 8
+  --> far_offsets.slang:19:24
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for metal
+
+warning[E55204]: only offsets from -8 to 7 work in Direct3D, but this one is 8
+  --> far_offsets.slang:19:24
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for hlsl
+
+error[E55204]: only offsets from -8 to 7 work in Direct3D, but this one is 8
+  --> far_offsets.slang:19:24
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for dxil
+
+error[E55204]: only offsets from -8 to 7 work in WebGPU, but this one is 8
+  --> far_offsets.slang:19:24
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for wgsl
+
+warning[E55204]: only offsets from -8 to 7 work on every Vulkan device, but this one is -9
+  --> far_offsets.slang:19:69
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                                                                     ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for spirv
+
+error[E55204]: only offsets from -8 to 7 work in Metal, but this one is -9
+  --> far_offsets.slang:19:69
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                                                                     ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for metal
+
+warning[E55204]: only offsets from -8 to 7 work in Direct3D, but this one is -9
+  --> far_offsets.slang:19:69
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                                                                     ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for hlsl
+
+error[E55204]: only offsets from -8 to 7 work in Direct3D, but this one is -9
+  --> far_offsets.slang:19:69
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                                                                     ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for dxil
+
+error[E55204]: only offsets from -8 to 7 work in WebGPU, but this one is -9
+  --> far_offsets.slang:19:69
+   |
+19 |     return image.Sample(smooth, at, int2(0, 8)) + images.SampleLevel(smooth, float3(at, 1), 0, int2(-9, 3));
+   |                                                                     ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for wgsl
+
+warning[E55204]: only offsets from -8 to 7 work on every Vulkan device, but this one is 20
+  --> far_offsets.slang:25:36
+   |
+25 |     return depth.SampleCmpLevelZero(compares, at, 0.5, int2(20, 20));
+   |                                    ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for spirv
+
+error[E55204]: only offsets from -8 to 7 work in Metal, but this one is 20
+  --> far_offsets.slang:25:36
+   |
+25 |     return depth.SampleCmpLevelZero(compares, at, 0.5, int2(20, 20));
+   |                                    ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for metal
+
+warning[E55204]: only offsets from -8 to 7 work in Direct3D, but this one is 20
+  --> far_offsets.slang:25:36
+   |
+25 |     return depth.SampleCmpLevelZero(compares, at, 0.5, int2(20, 20));
+   |                                    ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for hlsl
+
+error[E55204]: only offsets from -8 to 7 work in Direct3D, but this one is 20
+  --> far_offsets.slang:25:36
+   |
+25 |     return depth.SampleCmpLevelZero(compares, at, 0.5, int2(20, 20));
+   |                                    ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for dxil
+
+error[E55204]: only offsets from -8 to 7 work in WebGPU, but this one is 20
+  --> far_offsets.slang:25:36
+   |
+25 |     return depth.SampleCmpLevelZero(compares, at, 0.5, int2(20, 20));
+   |                                    ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for wgsl
+
+warning[E55204]: only offsets from -8 to 7 work on every Vulkan device, but this one is 31
+  --> far_offsets.slang:31:24
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for spirv
+
+error[E55204]: only offsets from -8 to 7 work in Metal, but this one is 31
+  --> far_offsets.slang:31:24
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for metal
+
+error[E55204]: only offsets from -8 to 7 work in WebGPU, but this one is 31
+  --> far_offsets.slang:31:24
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                        ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for wgsl
+
+warning[E55204]: only offsets from -8 to 7 work on every Vulkan device, but this one is 32
+  --> far_offsets.slang:31:66
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                                                                  ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for spirv
+
+error[E55204]: only offsets from -8 to 7 work in Metal, but this one is 32
+  --> far_offsets.slang:31:66
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                                                                  ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for metal
+
+warning[E55204]: only offsets from -32 to 31 work in Direct3D, but this one is 32
+  --> far_offsets.slang:31:66
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                                                                  ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for hlsl
+
+error[E55204]: only offsets from -32 to 31 work in Direct3D, but this one is 32
+  --> far_offsets.slang:31:66
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                                                                  ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for dxil
+
+error[E55204]: only offsets from -8 to 7 work in WebGPU, but this one is 32
+  --> far_offsets.slang:31:66
+   |
+31 |     return image.Gather(smooth, at, int2(31, -32)) + image.Gather(smooth, at, int2(32, 0));
+   |                                                                  ^
+   |
+help: add the offset to the coordinate, divided by the size of the texture
+note: only for wgsl
+

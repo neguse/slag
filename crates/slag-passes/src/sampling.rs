@@ -3,9 +3,14 @@
 //! The library declares a function once for all textures, so a mistake shows only when the type is known.
 //! Without this check, an emitter would write a call that the compiler of the target rejects.
 
-use crate::facts::{Facts, split};
-use slag_base::{Diag, Diags, Range, Span, text};
+use crate::facts::{Facts, Shape, Tables, split};
+use slag_base::{Diag, Diags, List, Range, Set, Span, Text, text};
 use slag_ir::*;
+
+/// How far every device can move the place at which it reads a texture.
+const OFFSETS: core::ops::RangeInclusive<i32> = -8..=7;
+/// How far Direct3D can move the place of four texels, whose offset need not be a constant.
+const OFFSETS_OF_FOUR: core::ops::RangeInclusive<i32> = -32..=31;
 
 /// Reports calls that the target cannot make, and leaves out offsets of nothing where there can be no offset.
 ///
@@ -13,6 +18,7 @@ use slag_ir::*;
 pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: &mut Diags) {
     let (mut tables, funcs) = split(m);
     for &f in used {
+        let mut far = Set::new();
         let b = &mut funcs[f].body;
         for k in 0..b.order.len() {
             let id = b.order.as_slice()[k];
@@ -53,8 +59,148 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
                     && s.compare;
                 let code = if is_absent { 55204 } else { 41400 };
                 diags.push(Diag::error(code, place, what).help(help));
+                continue;
+            }
+            if platform.lang == Lang::Interp || i.op == Op::TexLod {
+                continue;
+            }
+            let Some(offset) = offset_too_far(&mut tables, b, id, platform.lang) else {
+                continue;
+            };
+            if i.op == Op::TexLoad {
+                far.insert(id);
+            } else {
+                diags.push(too_far(offset, i, platform.lang));
             }
         }
+        if !far.is_empty() {
+            let edit = &mut Moved {
+                t: &mut tables,
+                far,
+            };
+            funcs[f].body = Copier::run(&funcs[f].body, edit);
+        }
+    }
+}
+
+/// The offsets of an instruction, which stand behind its other operands.
+fn offsets(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
+    let s = Sample::from_bits(i.data);
+    let n = if s.offsets { 4 } else { s.offset as usize };
+    let end = args.len() - s.min_level as usize;
+    end - n..end
+}
+
+/// The first part of a constant offset that some device cannot have.
+fn offset_too_far(t: &mut Tables<'_>, b: &Body<Mono>, id: InstId, lang: Lang) -> Option<i32> {
+    let i = &b.insts[id];
+    let args = b.args(id);
+    let range = match i.op {
+        Op::TexGather if lang.is_d3d() => OFFSETS_OF_FOUR,
+        _ => OFFSETS,
+    };
+    args[offsets(i, args)].iter().find_map(|&v| {
+        let parts = numbers(t, v);
+        parts.into_iter().flatten().find(|o| !range.contains(o))
+    })
+}
+
+/// The parts of a constant number or vector.
+fn numbers(t: &mut Tables<'_>, v: Val) -> List<Option<i32>> {
+    if v.as_const::<ConstId>().is_none() {
+        return List::new();
+    }
+    let ty = Facts::<Mono>::const_ty(t, v);
+    let parts = match Facts::<Mono>::shape(t, ty) {
+        Shape::Vector(_, n) => (0..n).map(|k| Facts::<Mono>::part(t, v, k)).collect(),
+        _ => List::from([Some(v)]),
+    };
+    let number = |p: Option<Val>| Facts::<Mono>::number(t, p?).map(|n| n as u32 as i32);
+    parts.into_iter().map(number).collect()
+}
+
+/// The place in a texture has fractions, and moving it by texels needs the size of the level that is read.
+/// So nothing can stand for an offset that the device does not have.
+fn too_far(offset: i32, i: Inst, lang: Lang) -> Diag {
+    let range = match i.op {
+        Op::TexGather if lang.is_d3d() => OFFSETS_OF_FOUR,
+        _ => OFFSETS,
+    };
+    let (place, is_error) = match lang {
+        Lang::Spirv | Lang::Glsl => ("on every Vulkan device", false),
+        // The compiler of the text reports it, too.
+        Lang::Hlsl => ("in Direct3D", false),
+        Lang::Dxil => ("in Direct3D", true),
+        Lang::Metal => ("in Metal", true),
+        Lang::Wgsl | Lang::Interp => ("in WebGPU", true),
+    };
+    let what = text!(
+        "only offsets from {} to {} work {place}, but this one is {offset}",
+        range.start(),
+        range.end()
+    );
+    let at = Span::at(i.loc, 1);
+    let d = match is_error {
+        true => Diag::error(55204, at, what),
+        false => Diag::warning(55204, at, what),
+    };
+    d.help("add the offset to the coordinate, divided by the size of the texture")
+}
+
+/// Adds the offsets of loads to the places that they read.
+struct Moved<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    far: Set<InstId>,
+}
+
+impl Edit<Mono, Mono> for Moved<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        if !self.far.contains(&id) {
+            return false;
+        }
+        let i = c.src.insts[id];
+        let mut args = c.vals(c.src.args(id), self);
+        let at = offsets(&i, &args).start;
+        let offset = args.remove(at);
+        // The number of a layer stands behind the coordinates, and it stays.
+        let ty = Facts::<Mono>::ty_of(self.t, &c.out, args[1]);
+        let given = numbers(self.t, offset);
+        let steps = given.into_iter().map(|n| n.unwrap_or(0));
+        let mut steps = steps.chain(core::iter::repeat(0));
+        let by = match self.t.types.get(ty) {
+            Type::Vector(s, n) => {
+                let step = |o: i32| self.t.consts.add(Const::Scalar(s, o as u32 as u64));
+                let parts = steps.by_ref().take(n as usize).map(step).collect();
+                self.t.consts.add(Const::Composite(ty, parts))
+            }
+            t => {
+                let s = t.scalar().unwrap_or(Scalar::I32);
+                let o = steps.next().unwrap_or(0);
+                self.t.consts.add(Const::Scalar(s, o as u32 as u64))
+            }
+        };
+        args[1] = c.out.val(Op::Add, 0, &[args[1], Val::constant(by)], ty);
+        let how = Sample {
+            offset: false,
+            ..Sample::from_bits(i.data)
+        };
+        let results: List<TypeId> = i.results.iter().map(|v| c.src.values[v]).collect();
+        let new = c.out.emit(i.op, how.to_bits(), &args, &results);
+        c.out.set_flags(new, i.flags);
+        let made: List<Val> = c.out.results(new).iter().map(Val::value).collect();
+        for (old, new) in i.results.iter().zip(made) {
+            c.map(old, new);
+        }
+        true
     }
 }
 
@@ -65,7 +211,7 @@ fn mistake(
     op: Op,
     s: Sample,
     lang: Lang,
-) -> Option<(slag_base::Text, &'static str)> {
+) -> Option<(Text, &'static str)> {
     let flat = matches!(t.shape, TexShape::D2 | TexShape::Cube);
     if op == Op::TexGather && !flat {
         return Some((
