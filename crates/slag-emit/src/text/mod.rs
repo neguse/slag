@@ -202,8 +202,8 @@ struct Emitter<'a> {
     hidden: Map<FuncId, List<Hidden>>,
     effects: Map<FuncId, Effect>,
     traits: Map<GlobalId, Traits>,
-    /// The names under which GLSL has a raw buffer once more, with elements of another type.
-    views: Map<(GlobalId, Scalar), Text>,
+    /// The names under which GLSL has a raw buffer once more, with elements of another type, by its scalar and the number of them.
+    views: Map<(GlobalId, Scalar, u32), Text>,
     /// For the parameters that point into buffers, whether the buffers can be written.
     lent: Map<(FuncId, u32), bool>,
     /// The globals that the entry points reach.

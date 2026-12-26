@@ -754,24 +754,27 @@ impl Emitter<'_> {
         self.decls.push_str(&text!("{line}\n\n"));
     }
 
-    /// A raw buffer of GLSL as an array of some scalar.
+    /// A raw buffer of GLSL as an array of vectors with `n` components, or of scalars for one.
     ///
     /// GLSL has no casts of memory. The buffer is declared once more, at the same place and with other elements.
-    pub fn view_glsl(&mut self, g: GlobalId, buffer: &Expr, s: Scalar) -> Expr {
+    pub fn view_glsl(&mut self, g: GlobalId, buffer: &Expr, s: Scalar, n: u32) -> Expr {
         let own = self.global(g).text;
-        if !self.views.contains_key(&(g, s)) {
+        if !self.views.contains_key(&(g, s, n)) {
             let global = &self.m.globals[g];
             let name = self.namer.fresh(self.names.get(global.name));
-            self.views.insert((g, s), name.clone());
+            self.views.insert((g, s, n), name.clone());
             let (t, len) = self.resource_array(global.ty);
-            let elem = self.shape_name(Type::Scalar(s));
+            let elem = self.shape_name(match n {
+                1 => Type::Scalar(s),
+                n => Type::Vector(s, n as u8),
+            });
             match t {
                 Type::ByteBuffer { access } => self.raw_glsl(g, access, len, &elem, &name),
                 _ => self.counter_glsl(g, len, &name),
             }
         }
         let index = buffer.text.strip_prefix(&*own).unwrap_or_default();
-        Expr::new(text!("{}{index}", self.views[&(g, s)]), buffer.prec)
+        Expr::new(text!("{}{index}", self.views[&(g, s, n)]), buffer.prec)
     }
     fn raw_glsl(
         &mut self,

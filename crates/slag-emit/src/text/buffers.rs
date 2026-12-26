@@ -126,7 +126,7 @@ impl Emitter<'_> {
                 Expr::atom(text!("{}.Consume()", buffer.primary()))
             }
             Op::BufCount if let (Lang::Glsl, Some(g)) = (lang, global) => {
-                let counter = self.view_glsl(g, buffer, Scalar::U32);
+                let counter = self.view_glsl(g, buffer, Scalar::U32, 1);
                 let place = counter.member(lang, "_data").index("0").text;
                 let by = inst.data as i32;
                 let step = super::literal::scalar(lang, Scalar::U32, inst.data as u64).text;
@@ -160,15 +160,19 @@ impl Emitter<'_> {
                     // Atomic instructions on raw buffers are methods of the buffer. `threads` writes them.
                     Lang::Hlsl => buffer.clone(),
                     _ => {
-                        let s = match t {
-                            Type::Ptr { to, .. } => self.m.ty(to).scalar(),
-                            _ => None,
+                        let to = match t {
+                            Type::Ptr { to, .. } => self.m.ty(to),
+                            t => t,
                         };
-                        if s == Some(Scalar::U32) {
+                        if to == Type::Scalar(Scalar::U32) {
                             return self.word(buffer, &args[1], 0).stored(how);
                         }
-                        if let (Lang::Glsl, Some(s), Some(g)) = (lang, s, global) {
-                            return self.viewed(g, buffer, s, &args[1], 0);
+                        if let (Lang::Glsl, Some(s), Some(n), Some(g)) =
+                            (lang, to.scalar(), to.width(), global)
+                        {
+                            // The address of a vector is that of an element that is one, because GLSL has no other for the whole.
+                            let view = self.view_glsl(g, buffer, s, n).member(lang, "_data");
+                            return view.index(&self.element_at(&args[1], s.bits() / 8 * n, 0));
                         }
                         self.unsupported(format_args!(
                             "atomic instructions on a raw buffer that are not on uint in {}",
@@ -231,7 +235,7 @@ impl Emitter<'_> {
     }
     /// An element of a raw buffer of GLSL that is seen as an array of another type.
     fn viewed(&mut self, g: GlobalId, buffer: &Expr, s: Scalar, offset: &Expr, k: u32) -> Expr {
-        let view = self.view_glsl(g, buffer, s).member(self.lang, "_data");
+        let view = self.view_glsl(g, buffer, s, 1).member(self.lang, "_data");
         view.index(&self.element_at(offset, s.bits() / 8, k))
     }
     /// The index of the element of some size that is `k` elements behind an offset.
