@@ -455,7 +455,11 @@ impl Emitter<'_> {
         let t = match (self.lang, s) {
             (Lang::Metal, Scalar::F16) => text!("as_type<half>(ushort({bits}))"),
             (Lang::Metal, _) => text!("as_type<float>({bits}U)"),
-            (Lang::Hlsl, Scalar::F16) => text!("asfloat16(uint16_t({bits}))"),
+            // Older shader models know no bits of small numbers, and what is no number stays none when it is rounded.
+            (Lang::Hlsl, Scalar::F16) => {
+                let wide = (bits & 0x8000) << 16 | 0x7f80_0000 | (bits & 0x3ff) << 13;
+                text!("half(asfloat({wide}U))")
+            }
             (Lang::Hlsl, Scalar::F64) => {
                 text!("asdouble({}U, {}U)", bits as u32, bits >> 32)
             }

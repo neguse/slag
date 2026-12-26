@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use slag_base::{Meter, Names};
+use slag_base::{Meter, Names, float};
 use slag_interp::{Host, Options, Program, dispatch};
 use slag_ir::*;
 use slag_passes::constants;
@@ -421,6 +421,27 @@ fn a_matrix_times_its_inverse_is_one() {
                 assert!((x - one).abs() < 1e-5, "{t} {k}: {x}");
             }
         }
+    }
+}
+
+/// DXC ends with an internal error for the whole matrix when its types of 16 bits are turned off.
+#[test]
+fn a_matrix_of_half_is_split_row_by_row_for_hlsl() {
+    let (m, names) = shader(
+        "  %2 = byte_load %0, uint(0) : half2x3\n  %3, %4 = modf %2 : half2x3, half2x3\n  byte_store %1, uint(0), %3\n  byte_store %1, uint(12), %4\n",
+    );
+    let input: Vec<u8> = [1.5, -2.25, 0.0, 7.0, -0.5, 100.125]
+        .iter()
+        .flat_map(|x| float::to_f16_bits(*x).to_le_bytes())
+        .collect();
+    let wanted = run(&m, &names, &input, 24);
+    for lang in LANGS {
+        let mut new = m.clone();
+        ops::legalize_ops(&mut new, &Platform::new(lang));
+        let text = print(&new, &names).to_string();
+        let has_whole = text.contains("modf %2 : half2x3, half2x3");
+        assert_eq!(has_whole, lang != Lang::Hlsl, "{text}");
+        assert_eq!(run(&new, &names, &input, 24), wanted);
     }
 }
 

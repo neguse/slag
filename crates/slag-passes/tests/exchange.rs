@@ -54,6 +54,68 @@ fn a_number_becomes_the_variable_in_the_place_of_the_call() {
     assert!(!text.contains("exchanged"), "{text}");
 }
 
+/// GLSL reports a hit without naming its attributes, and Direct3D takes them as an operand.
+#[test]
+fn a_report_gets_the_attributes_for_direct3d() {
+    let shader = r#"
+static @at: float2 in hit_attribute
+fn found(%0/t: float) -> bool {
+  %1 = report_hit %0, uint(1) : bool
+  return %1
+}
+fn hit() -> void {
+  store @at, const<float2>{float(1.0), float(2.0)}
+  %0 = call found(float(0.5)) : bool
+  return
+}
+fn miss() -> void {
+  %0 = call found(float(4.0)) : bool
+  return
+}
+entry intersection "hit" hit
+entry intersection "miss" miss
+"#;
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        let (text, _) = settled(lang, shader);
+        expect(
+            &text,
+            r#"
+            fn hit() -> void {
+              %0 = var "at" : ptr<local, float2>
+              store %0, const<float2>{float(1.0), float(2.0)}
+              %1 = load %0 : float2
+              %2 = report_hit float(0.5), uint(1), %1 : bool
+              return
+            }
+            fn miss() -> void {
+              %0 = report_hit float(4.0), uint(1), uint(0) : bool
+              return
+            }
+            entry intersection "hit" hit
+            entry intersection "miss" miss
+            "#,
+        );
+    }
+    assert!(
+        settled(Lang::Spirv, shader)
+            .0
+            .contains("report_hit %0, uint(1) : bool")
+    );
+    // A shader can do without any variable that stages exchange.
+    let alone = r#"
+fn main() -> void {
+  %0 = report_hit float(4.0), uint(1) : bool
+  return
+}
+entry intersection "main" main
+"#;
+    let (text, _) = settled(Lang::Hlsl, alone);
+    assert!(
+        text.contains("report_hit float(4.0), uint(1), uint(0) : bool"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_number_without_a_variable_is_reported() {
     let (_, said) = settled(Lang::Spirv, &NUMBERS.replace("loc 4", "loc 5"));

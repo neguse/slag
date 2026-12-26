@@ -156,6 +156,50 @@ fn main(%0/i: uint, %1/m: float2x3, %2/v: float3) -> void {
     );
 }
 
+/// By columns, a matrix with one row has columns of a single number, which are no vectors.
+#[test]
+fn a_row_of_a_matrix_with_one_row_is_found_by_columns() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { one: float1x1c, row: float1x2c }
+param @list: structured<$Item, rw> in handle
+fn main(%0/i: uint) -> float {
+  %1 = load @list : structured<$Item, rw>
+  %2 = buf_ptr %1, %0 : ptr<storage, $Item>
+  %3 = field_ptr.0 %2 : ptr<storage, float1x1c>
+  %4 = elem_ptr %3, %0 : ptr<storage, float>
+  %5 = load %4 : float
+  store %4, float(2.0)
+  %6 = field_ptr.1 %2 : ptr<storage, float1x2c>
+  %7 = elem_ptr %6, %0 : ptr<storage, float2>
+  %8 = load %7 : float2
+  %9 = swizzle.y %8 : float
+  %10 = add %5, %9 : float
+  return %10
+}
+"#,
+        r#"
+        struct Item [std430 size 12 align 4] { one: float[1 by 4] @0, row: float[2 by 4] @4 }
+        param @list: structured<$Item, rw, std430> in handle bind(descriptor 0 0)
+        fn main(%0/i: uint) -> float {
+          %1 = load @list : structured<$Item, rw, std430>
+          %2 = buf_ptr %1, %0 : ptr<storage, $Item>
+          %3 = field_ptr.0 %2 : ptr<storage, float[1 by 4]>
+          %4 = elem_ptr %3, uint(0) : ptr<storage, float>
+          %5 = load %4 : float
+          %6 = elem_ptr %3, uint(0) : ptr<storage, float>
+          store %6, float(2.0)
+          %7 = field_ptr.1 %2 : ptr<storage, float[2 by 4]>
+          %8 = elem_ptr %7, uint(1) : ptr<storage, float>
+          %9 = load %8 : float
+          %10 = add %5, %9 : float
+          return %10
+        }
+        "#,
+    );
+}
+
 #[test]
 fn the_distance_between_elements_is_a_constant_of_the_target() {
     let text = r#"

@@ -19,6 +19,8 @@ pub enum On {
     Narrow,
     /// Integers of 64 bits.
     Wide,
+    /// Matrices of floating-point numbers of 16 bits.
+    HalfMatrix,
     /// Floating-point numbers of 64 bits.
     Double,
     /// The same for the second operand, too.
@@ -90,6 +92,8 @@ pub const RULES: &[Rule] = &[
     rule(Op::FirstBitHigh, On::Narrow, GLSL, widened),
     rule(Op::FirstBitHigh, On::Wide, GLSL, first_high_64),
     rule(Op::Ldexp, On::ByOther, ALL, by_int),
+    // DXC ends with an internal error for the whole matrix, unless its types of 16 bits are turned on.
+    rule(Op::Modf, On::HalfMatrix, HLSL, modf_by_rows),
     // DXC takes a `double` for these, and rounds it to a `float` first.
     rule(Op::Floor, On::Double, D3D, doubles::floor),
     rule(Op::Ceil, On::Double, D3D, doubles::ceil),
@@ -181,6 +185,7 @@ fn find<'a>(t: &mut Tables, rules: &[&'a Rule], b: &Body<Mono>, id: InstId) -> O
         On::Unusual => bits != 32,
         On::Narrow => bits < 32,
         On::Wide => bits > 32,
+        On::HalfMatrix => scalar == Scalar::F16 && matches!(t.types.get(ty), Type::Matrix { .. }),
         On::Double => scalar == Scalar::F64,
         On::Doubles => scalar == Scalar::F64 && second(t) == Some(scalar),
         On::ByOther => second(t).is_some_and(|s| s.is_int() && s != Scalar::I32),
@@ -432,6 +437,22 @@ fn entries(w: &mut Writer, m: Val) -> (List<List<Val>>, TypeId) {
         all.push(w.parts(line, row));
     }
     (all, row)
+}
+
+fn modf_by_rows(w: &mut Writer, args: &[Val]) -> List<Val> {
+    let (mut fractions, mut wholes) = (List::new(), List::new());
+    for row in w.parts(args[0], w.from) {
+        let ty = Facts::<Mono>::ty_of(w.t, w.out, row);
+        let i = w.out.emit(Op::Modf, 0, &[row], &[ty, ty]);
+        let both = w.out.body().insts[i].results;
+        fractions.push(Val::value(both.at(0)));
+        wholes.push(Val::value(both.at(1)));
+    }
+    let matrix = w.to;
+    list![
+        w.op(Op::Make, &fractions, matrix),
+        w.op(Op::Make, &wholes, matrix)
+    ]
 }
 
 fn whole_determinant(w: &mut Writer, args: &[Val]) -> List<Val> {

@@ -955,20 +955,21 @@ impl Rewrite<'_, '_, '_> {
             ..p
         }
     }
+    /// One number of a matrix that is stored by columns. A column of a single number is the number itself.
+    fn cell(&mut self, c: C, p: Place, ty: TypeId, column: Val, row: Val) -> Place {
+        let column = self.step(c, p, column);
+        let number = match self.shape(column.stored) {
+            Shape::Vector(..) => self.step(c, column, row),
+            _ => column,
+        };
+        Place { ty, ..number }
+    }
     fn elem(&mut self, c: C, p: Place, index: Val) -> Place {
         if let Some(row) = p.row {
-            let column = self.step(c, p, index);
             let Shape::Vector(scalar, _) = self.shape(p.ty) else {
                 unreachable!("a row that is a scalar has no elements");
             };
-            let ty = scalar;
-            return match self.shape(column.stored) {
-                Shape::Vector(..) => Place {
-                    ty,
-                    ..self.step(c, column, row)
-                },
-                _ => Place { ty, ..column },
-            };
+            return self.cell(c, p, scalar, index, row);
         }
         match (self.t.types.get(p.ty), self.shape(p.ty)) {
             (Type::Matrix { major, .. }, Shape::Matrix(ty, _)) => match major {
@@ -1125,11 +1126,7 @@ impl Rewrite<'_, '_, '_> {
         if let Some(row) = p.row {
             let Shape::Vector(scalar, n) = self.shape(p.ty) else {
                 let zero = self.uint(0);
-                let line = self.step(c, p, zero);
-                let part = Place {
-                    ty: p.ty,
-                    ..self.step(c, line, row)
-                };
+                let part = self.cell(c, p, p.ty, zero, row);
                 return self.load(c, part, need);
             };
             let mut parts = List::new();
@@ -1326,11 +1323,7 @@ impl Rewrite<'_, '_, '_> {
         if let Some(row) = p.row {
             let Shape::Vector(scalar, n) = self.shape(p.ty) else {
                 let zero = self.uint(0);
-                let line = self.step(c, p, zero);
-                let part = Place {
-                    ty: p.ty,
-                    ..self.step(c, line, row)
-                };
+                let part = self.cell(c, p, p.ty, zero, row);
                 return self.store(c, part, v);
             };
             for k in 0..n {

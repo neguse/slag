@@ -22,7 +22,10 @@ pub fn settle(
     diags: &mut Diags,
 ) -> Option<()> {
     find(m, names, diags)?;
-    if !m.globals.iter().any(|(_, g)| is_exchanged(g)) {
+    let is_d3d = platform.lang.is_d3d();
+    let is_bare = |(_, f): (FuncId, &Func<Mono>)| names_no_attributes(&f.body);
+    let has_reports = is_d3d && m.funcs.iter().any(is_bare);
+    if !has_reports && !m.globals.iter().any(|(_, g)| is_exchanged(g)) {
         return Some(());
     }
     let before = diags.errors();
@@ -32,10 +35,16 @@ pub fn settle(
     if diags.errors() != before {
         return None;
     }
-    if platform.lang.is_d3d() {
+    if is_d3d {
         make_params(m, shown, names, diags)?;
     }
     Some(())
+}
+
+/// Whether a function reports hits as GLSL does. The attributes are in a variable then, which the instruction does not name.
+fn names_no_attributes(b: &Body<Mono>) -> bool {
+    let mut all = b.order.as_slice().iter().map(|&i| &b.insts[i]);
+    all.any(|i| i.op == Op::ReportHit && i.args.len() == 2)
 }
 
 /// Whether the source has declared a variable for what stages exchange.
@@ -256,13 +265,28 @@ fn make_params(
     let order = calls::callees_first(m, names, diags)?;
     // Only the entry point has its parameters, so it has to contain everything that works on them.
     let users = users_of(m, &order, |t, g| is_exchanged(&t.globals[g]));
+    let reports = calls::reaching(&m.funcs, &order, |f| names_no_attributes(&f.body));
     calls::copy_arguments(m);
-    calls::inline(m, &order, diags, |_, f| users[f])?;
+    calls::inline(m, &order, diags, |_, f| users[f] || reports[f])?;
     let entries: List<EntryId> = m.entries.ids().collect();
     for e in entries {
         let (func, stage) = (m.entries[e].func, m.entries[e].stage);
         let mut mine: List<GlobalId> = used(m, func).iter().map(|(g, _)| *g).collect();
         mine.retain(|g| is_exchanged(&m.globals[*g]));
+        if names_no_attributes(&m.funcs[func].body) {
+            let of = |g: &&GlobalId| m.globals[**g].space == Space::HitAttribute;
+            let from = mine.iter().find(of).copied();
+            let (mut t, funcs) = split(m);
+            let mut edit = Reports { t: &mut t, from };
+            // Another entry point can have the same function with another variable.
+            let f = Func {
+                body: Copier::run(&funcs[func].body, &mut edit),
+                ..funcs[func].clone()
+            };
+            let f = funcs.push(f);
+            m.entries[e].func = f;
+        }
+        let func = m.entries[e].func;
         if mine.is_empty() {
             continue;
         }
@@ -355,6 +379,45 @@ fn make_params(
         }
     }
     Some(())
+}
+
+/// Copies a shader whose reports of hits do not name the attributes, and names them.
+struct Reports<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    /// The variable that has them. A shader that never writes to one has none, and nobody can read them then.
+    from: Option<GlobalId>,
+}
+
+impl Edit<Mono, Mono> for Reports<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let i = &c.src.insts[id];
+        if i.op != Op::ReportHit || i.args.len() != 2 {
+            return false;
+        }
+        let mut args = c.vals(c.src.args(id), self);
+        args.push(match self.from {
+            Some(g) => {
+                let place = Val::constant(self.t.consts.add(Const::Global(g)));
+                let ty = self.t.globals[g].ty;
+                c.out.val(Op::Load, 0, &[place], ty)
+            }
+            None => Facts::<Mono>::uint(self.t, 0),
+        });
+        let result = i.results.at(0);
+        let ty = c.src.values[result];
+        let is_taken = c.out.val(Op::ReportHit, i.data, &args, ty);
+        c.map(result, is_taken);
+        true
+    }
 }
 
 /// Whether a type is an address in memory that Direct3D does not have.
