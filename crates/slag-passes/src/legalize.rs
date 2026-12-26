@@ -338,6 +338,7 @@ fn check_defaults(m: &Module<Target>, platform: &Platform, names: &Names, diags:
 
 /// Stops a mistake of the passes here, because an emitter would turn it into wrong output.
 fn check_result(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut Diags) {
+    slag_ir::check(m, names, "the passes", diags);
     let problems = verify_target(m, platform, names);
     let Some(first) = problems.first() else {
         return;

@@ -52,7 +52,7 @@ impl<P: Expanded> Verifier<'_, P> {
     }
     /// The types of the parameters and of the result of a function.
     fn signature(&self, func: u32) -> Option<(List<TypeId>, TypeId)> {
-        let f = self.m.funcs.get(FuncId(func))?;
+        let f = self.funcs.get(FuncId(func))?;
         let params = f.body.params().iter().map(|v| f.body.values[v]);
         Some((params.collect(), f.result))
     }

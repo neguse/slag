@@ -1,0 +1,40 @@
+error[S0001]: slag does not support this operation for the types of its arguments yet
+  --> calls_without_a_meaning.slang:10:31
+   |
+10 |     result[0] = bitfieldInsert(small, small, 1, 2);
+   |                               ^
+   |
+help: convert the arguments to types that the operation is made for
+
+error[S0001]: slag does not support this operation for the types of its arguments yet
+  --> calls_without_a_meaning.slang:11:32
+   |
+11 |     result[1] = bitfieldExtract(number, 1, 2);
+   |                                ^
+   |
+help: convert the arguments to types that the operation is made for
+
+error[S0001]: slag does not support this operation for the types of its arguments yet
+  --> calls_without_a_meaning.slang:12:44
+   |
+12 |     let both = __makeCombinedTextureSampler(image, 1);
+   |                                            ^
+   |
+help: convert the arguments to types that the operation is made for
+
+error[S0001]: slag does not support an operation on a vector without components yet
+  --> calls_without_a_meaning.slang:14:20
+   |
+14 |     result[2] = dot(none, none);
+   |                    ^
+   |
+help: give the vector at least one component
+
+error[S0001]: slag does not support an operation on a vector without components yet
+  --> calls_without_a_meaning.slang:15:35
+   |
+15 |     result[3] = WaveActiveAllEqual(none) ? 1 : 0;
+   |                                   ^
+   |
+help: give the vector at least one component
+

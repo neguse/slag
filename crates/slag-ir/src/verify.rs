@@ -1,7 +1,8 @@
 //! Checks that a module keeps the rules of the IR.
 //!
 //! Every pass may rely on these rules, so a broken module is an error of slag and never of the user.
-//! Debug builds and tests check after every pass. Release builds check nothing here.
+//! Debug builds and tests check after every pass.
+//! Release builds check twice, so that such an error never becomes wrong output: when all types are known, and when all passes are done.
 
 mod matrix;
 
@@ -12,28 +13,125 @@ use crate::nodes::NodeKind;
 use crate::op::*;
 use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
 use crate::types::*;
-use slag_base::{Id, List, Names, Set, Table, Text, text};
+use slag_base::{Code, Diag, Diags, Id, List, Names, Set, Severity, Span, Table, Text, text};
+
+/// A rule that a module breaks.
+struct Problem {
+    what: Text,
+    /// The place in the source from which the broken part comes, unless that is the library.
+    span: Span,
+    func: Option<FuncId>,
+    unfit: Option<Unfit>,
+}
+
+/// Why an operation of the program has no meaning.
+#[derive(Clone, Copy)]
+enum Unfit {
+    /// An operand is a vector without components.
+    Empty,
+    /// The operands have other types than those that the operation is made for.
+    Types,
+}
 
 /// Says what is wrong with a module, or nothing.
 pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
-    // Types that the checks need may be missing from the table, so work on a copy of the module's tables.
+    problems(m, names).into_iter().map(|p| p.what).collect()
+}
+
+/// Reports the first thing that is wrong with a module as a mistake of slag.
+pub fn check<P: Expanded>(m: &Module<P>, names: &Names, after: &str, diags: &mut Diags) {
+    if let Some(p) = problems(m, names).first() {
+        diags.push(p.mistake(after));
+    }
+}
+
+/// Reports operations of the program that have no meaning for the types of their operands.
+///
+/// The library accepts more types for some functions than there are instructions for, as upstream does.
+/// This is known when no type is open any more, and everything after it relies on it.
+pub fn check_operands<P: Expanded>(m: &Module<P>, names: &Names, diags: &mut Diags) {
+    for p in problems(m, names).iter() {
+        let (what, help) = match p.unfit {
+            None => {
+                diags.push(p.mistake("the expansion"));
+                continue;
+            }
+            Some(Unfit::Empty) => (
+                "an operation on a vector without components",
+                "give the vector at least one component",
+            ),
+            Some(Unfit::Types) => (
+                "this operation for the types of its arguments",
+                "convert the arguments to types that the operation is made for",
+            ),
+        };
+        diags.push(Diag::unsupported(place_of(m, p), what).help(help));
+    }
+}
+
+impl Problem {
+    fn mistake(&self, after: &str) -> Diag {
+        let what = text!("slag made a mistake in {after}: {}", self.what);
+        Diag::new(Severity::Error, Code::INTERNAL, self.span, what)
+    }
+}
+
+/// The place of a problem in the source of the program. What is wrong in a function of the library is wrong at its call.
+fn place_of<P: Expanded>(m: &Module<P>, p: &Problem) -> Span {
+    let mut span = p.span;
+    let mut open: List<FuncId> = p.func.into_iter().collect();
+    let mut seen = Set::from_iter(open.iter().copied());
+    while span.is_none()
+        && let Some(wanted) = open.pop()
+    {
+        for (id, f) in m.funcs.iter() {
+            let b = &f.body;
+            let mut calls = b.order.as_slice().iter().map(|&i| b.insts[i]);
+            let found = calls.find(|i| i.op == Op::Call && i.data == wanted.0);
+            if let Some(call) = found {
+                span = Span::at(call.loc, 1);
+                if !span.is_none() {
+                    break;
+                }
+                if seen.insert(id) {
+                    open.push(id);
+                }
+            }
+        }
+    }
+    span
+}
+
+fn problems<P: Expanded>(m: &Module<P>, names: &Names) -> List<Problem> {
     let mut v = Verifier {
-        m: m.clone(),
+        // Types that the checks need may be missing from the tables, so work on a copy of these.
+        m: Module {
+            types: m.types.clone(),
+            consts: m.consts.clone(),
+            structs: m.structs.clone(),
+            globals: m.globals.clone(),
+            ..Module::default()
+        },
+        funcs: &m.funcs,
         names,
         problems: List::new(),
         place: Text::new(),
+        span: Span::NONE,
+        func: None,
         visible: Table::new(),
         parents: Table::new(),
     };
     for id in m.globals.ids() {
         let g = &m.globals[id];
         v.place = text!("global {}", names.get(g.name));
+        v.span = g.span;
         if let Some(c) = g.init {
             let t = v.m.const_type(c);
             v.check(t == g.ty, || text!("the initial value has another type"));
         }
     }
     v.place = text!("a type");
+    v.span = Span::NONE;
     for (_, t) in m.types.iter() {
         v.tensor_type(t);
     }
@@ -54,10 +152,13 @@ pub fn verify<P: Expanded>(m: &Module<P>, names: &Names) -> List<Text> {
     }
     for id in m.funcs.ids() {
         v.place = text!("function {}", names.get(m.funcs[id].name));
+        v.func = Some(id);
         v.func(&m.funcs[id]);
     }
+    v.func = None;
     for (_, e) in m.entries.iter() {
         v.place = text!("entry point {}", names.get(e.name));
+        v.span = m.funcs.get(e.func).map_or(Span::NONE, |f| f.span);
         v.check(e.func.index() < m.funcs.len(), || {
             text!("the function does not exist")
         });
@@ -183,10 +284,14 @@ impl Shape {
 }
 
 struct Verifier<'a, P: Expanded> {
+    /// The module without its functions.
     m: Module<P>,
+    funcs: &'a Table<FuncId, Func<P>>,
     names: &'a Names,
-    problems: List<Text>,
+    problems: List<Problem>,
     place: Text,
+    span: Span,
+    func: Option<FuncId>,
     visible: Table<ValueId, bool>,
     /// The instruction and the region number that contain each region being visited.
     parents: Table<InstId, Option<usize>>,
@@ -196,7 +301,12 @@ impl<P: Expanded> Verifier<'_, P> {
     fn check(&mut self, ok: bool, what: impl FnOnce() -> Text) {
         if !ok {
             let what = what();
-            self.problems.push(text!("{}: {what}", self.place));
+            self.problems.push(Problem {
+                what: text!("{}: {what}", self.place),
+                span: self.span,
+                func: self.func,
+                unfit: None,
+            });
         }
     }
     /// Whether an instruction can take these constants, of which the host may set some.
@@ -268,6 +378,7 @@ impl<P: Expanded> Verifier<'_, P> {
     }
     fn func(&mut self, f: &Func<P>) {
         let b = &f.body;
+        self.span = f.span;
         self.visible = Table::new();
         self.visible.resize(b.values.len(), false);
         self.parents = Table::new();
@@ -301,6 +412,7 @@ impl<P: Expanded> Verifier<'_, P> {
         self.check(!insts.is_empty(), || text!("a region has no instructions"));
         for (k, &i) in insts.iter().enumerate() {
             let inst = &b.insts[i];
+            self.span = Span::at(inst.loc, 1);
             let last = k + 1 == insts.len();
             self.check(last == inst.op.is_terminator(), || {
                 text!(
@@ -388,6 +500,18 @@ impl<P: Expanded> Verifier<'_, P> {
                     i.data
                 )
             });
+            // Only these come from functions that the program calls. Everything else is made by slag itself.
+            let computes = i.op.effect() != Effect::Control && !i.op.names_function();
+            if computes {
+                let is_empty = |t: &TypeId| matches!(self.m.ty(*t), Type::Array { len: 0, .. });
+                let unfit = match args.iter().any(is_empty) {
+                    true => Unfit::Empty,
+                    false => Unfit::Types,
+                };
+                if let Some(p) = self.problems.last_mut() {
+                    p.unfit = Some(unfit);
+                }
+            }
         }
     }
     fn target(&self, b: &Body<P>, data: u32) -> Option<(InstId, usize)> {
@@ -778,9 +902,17 @@ impl<P: Expanded> Verifier<'_, P> {
                 one(1) && a.scalar.is_int() && r.scalar.is_int() && a.cols == r.cols
             }
             Op::ReverseBits => self.same(args, results, 1) && shape(ty(self, 0)?)?.scalar.is_int(),
-            Op::BitFieldExtract => one(3) && args[0] == results[0] && args[1..] == [uint, uint],
+            Op::BitFieldExtract => {
+                one(3)
+                    && args[0] == results[0]
+                    && args[1..] == [uint, uint]
+                    && shape(ty(self, 0)?)?.scalar.is_int()
+            }
             Op::BitFieldInsert => {
-                one(4) && args[..2] == [results[0], results[0]] && args[2..] == [uint, uint]
+                one(4)
+                    && args[..2] == [results[0], results[0]]
+                    && args[2..] == [uint, uint]
+                    && shape(ty(self, 0)?)?.scalar.is_int()
             }
             Op::F32ToF16 => {
                 let a = shape(ty(self, 0)?)?;
@@ -879,6 +1011,7 @@ impl<P: Expanded> Verifier<'_, P> {
                 one(1 + t.multisample as usize)
                     && t.shape == TexShape::Subpass
                     && results[0] == t.elem
+                    && matches!(self.m.ty(t.elem), Type::Scalar(_) | Type::Vector(..))
             }
             Op::TexLod => {
                 let Type::Texture(t) = ty(self, 0)? else {
@@ -1300,7 +1433,7 @@ impl<P: Expanded> Verifier<'_, P> {
                         .is_none_or(|&a| matches!(self.m.ty(a), Type::String))
             }
             Op::Call => {
-                let g = self.m.funcs.get(FuncId(i.data))?;
+                let g = self.funcs.get(FuncId(i.data))?;
                 let params: List<TypeId> =
                     g.body.params().iter().map(|v| g.body.values[v]).collect();
                 let result = g.result;
@@ -1369,6 +1502,11 @@ impl<P: Expanded> Verifier<'_, P> {
         args.len() == n && results.len() == 1 && args.iter().all(|&a| a == results[0])
     }
     fn is_wave(&self, w: Wave, args: &[TypeId]) -> bool {
+        // Threads have nothing to say about a value without parts.
+        let is_empty = |t: &TypeId| matches!(self.m.ty(*t), Type::Array { len: 0, .. });
+        if args.first().is_some_and(is_empty) {
+            return false;
+        }
         let is_mask = |t: &TypeId| {
             matches!(
                 self.m.ty(*t),

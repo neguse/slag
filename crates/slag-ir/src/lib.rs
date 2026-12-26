@@ -51,5 +51,5 @@ pub use setup::*;
 pub use target::{Lang, Platform};
 pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};
 pub use types::*;
-pub use verify::{assert_valid, verify};
+pub use verify::{assert_valid, check, check_operands, verify};
 pub use verify_target::{unstructured_jump, verify_target};

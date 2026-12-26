@@ -959,7 +959,7 @@ impl Front {
         self.bodies = bodies;
         let mut messages = core::mem::take(&mut job.found);
         if !messages.has_errors() {
-            slag_ir::assert_valid(&module, &self.world.names, "the expansion");
+            slag_ir::check_operands(&module, &self.world.names, &mut messages);
         }
         if !assertions.is_empty() && !messages.has_errors() {
             asserted::judge(&mut module, &assertions, &self.world.names, &mut messages);

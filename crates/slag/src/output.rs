@@ -263,7 +263,6 @@ pub(crate) fn write(
     if request.reports_kept {
         slag_passes::kept::report(&module, names, sources, diags);
     }
-    debug_assert_eq!(slag_ir::verify(&module, names), List::new());
     for (id, e) in module.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             reflection.record_uses(id, &module, f);

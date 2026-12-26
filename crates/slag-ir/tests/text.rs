@@ -1,6 +1,6 @@
 //! The text form and the verifier, seen from outside the crate.
 
-use slag_base::{Names, Text};
+use slag_base::{Diags, Loc, Names, Text};
 use slag_ir::*;
 
 const PROGRAM: &str = r#"
@@ -307,6 +307,41 @@ fn the_verifier_finds_wrong_types() {
     assert_eq!(
         p,
         "function f: wrong operands: add (float, int) -> (float), data 0\n"
+    );
+}
+
+/// The first message about a module after the expansion: the number, the text and the place.
+fn first_message(source: &str) -> String {
+    let mut names = Names::new();
+    let mut m: Module<Mono> = parse(source, &mut names).unwrap();
+    for (n, (_, i)) in m.funcs[FuncId(0)].body.insts.iter_mut().enumerate() {
+        i.loc = Loc(n as u32 + 1);
+    }
+    let mut diags = Diags::new();
+    check_operands(&m, &names, &mut diags);
+    let d = diags.iter().next().expect("a message");
+    format!("{} {} at {}", d.code, d.message, d.span().start.0)
+}
+
+#[test]
+fn operands_that_no_instruction_takes_are_a_mistake_of_the_program_only_in_calculations() {
+    let said = first_message("fn f(%0: float) -> int { %1 = countbits %0 : int return %1 }");
+    assert_eq!(
+        said,
+        "S0001 slag does not support this operation for the types of its arguments yet at 1"
+    );
+    let said = first_message("fn f(%0: float[0]) -> float { %1 = dot %0, %0 : float return %1 }");
+    assert_eq!(
+        said,
+        "S0001 slag does not support an operation on a vector without components yet at 1"
+    );
+    // The compiler itself writes calls and jumps, so they are never the fault of a program.
+    let said = first_message(
+        "fn f(%0: float) -> void { call g(%0) return } fn g(%0: int) -> void { return }",
+    );
+    assert!(
+        said.starts_with("S0002 slag made a mistake in the expansion: function f"),
+        "{said}"
     );
 }
 
