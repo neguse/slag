@@ -2,13 +2,14 @@
 //!
 //! Upstream compiles the shader into a CPU library that the host process runs.
 //! `slagc` runs the shader itself from a job file.
-//! The module `gpu` runs the MSL of either of them.
+//! The module `gpu` runs the MSL and the SPIR-V of either of them.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 
 use crate::bind::{self, Binder, Machine};
+use crate::gpu;
 use crate::host::{self, Kernel};
 use crate::job::{self, Options, Pipeline};
 use crate::json::Json;
@@ -67,18 +68,20 @@ impl Lab {
     pub fn compute(&self, test: &Test, source: &str) -> Result<Vec<Outcome>, String> {
         let methods = methods(test.kind, self.subject.side);
         let mut outcomes = Vec::new();
-        if methods[0] != "gpu" {
+        if !gpu::METHODS.contains(&methods[0]) {
             let options = job::options(&test.directive, &test.path)?;
             outcomes.push(self.run_shader(test, source, &options, methods[0])?);
         }
-        if let Some(runner) = &self.metal_run {
-            outcomes.push(self.run_on_gpu(runner, test, source)?);
-        } else if methods.contains(&"gpu") {
-            // The ledger keeps what a machine with a GPU has found out.
-            outcomes.push(Outcome {
-                verdict: Verdict::Skipped("gpu-run".into()),
-                ..undecided("gpu", "gpu-run", String::new())
-            });
+        for method in gpu::METHODS {
+            if let Some(runner) = self.runners.iter().find(|one| one.method == method) {
+                outcomes.push(self.run_on_gpu(runner, test, source)?);
+            } else if methods.contains(&method) {
+                // The ledger keeps what a machine with a GPU has found out.
+                outcomes.push(Outcome {
+                    verdict: Verdict::Skipped("gpu-run".into()),
+                    ..undecided(method, "gpu-run", String::new())
+                });
+            }
         }
         Ok(outcomes)
     }

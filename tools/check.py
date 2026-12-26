@@ -32,6 +32,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 NAGA = "31.0.1"
 IS_MAC = platform.system() == "Darwin"
+LIBRARY = ".dylib" if IS_MAC else ".so"
 # Microsoft publishes the compiler of DirectX for this one, but not for macOS.
 HAS_DXC = (platform.system(), platform.machine()) == ("Linux", "x86_64")
 
@@ -71,11 +72,20 @@ PARTS = {
         "dxc",
     ),
     "SLAG_CHECK_METAL": Part("metal/metal-check", "whether MSL is valid. Only macOS can tell", "metal-check"),
-    "METAL_RUN": Part("metal/metal-run", "what shaders compute on a GPU. Only macOS can run them so far", "metal-run"),
+    "METAL_RUN": Part("metal/metal-run", "what MSL computes on a GPU. Only macOS can run it", "metal-run"),
+    "VULKAN_RUN": Part("drivers/vulkan-run", "what SPIR-V computes", "vulkan-run"),
+    "VULKAN_DRIVER": Part(
+        f"drivers/swiftshader{LIBRARY}", "what SPIR-V computes on a driver that reads it as it is. Any driver can be named"
+    ),
+    "MOLTENVK": Part(
+        "drivers/moltenvk.dylib", "what SPIR-V computes on Apple's devices, which translate it. Only macOS can run it"
+    ),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
     "node": Part("", "whether the library runs in WebAssembly", "node"),
 }
+# The judge takes these together as one list in the first variable.
+DRIVERS = ("VULKAN_DRIVER", "MOLTENVK")
 VALIDATORS = ("SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", "SLAG_CHECK_WGSL", "SLAG_DXC", "SLAG_CHECK_METAL")
 
 
@@ -138,7 +148,7 @@ STEPS = [
             "{target}/release/slag-conformance check " + JUDGE,
         ],
         needs=("SLANG_SOURCE", "SLANG_SPEC"),
-        uses=("SPIRV_DEBUG", "METAL_RUN", "SLAG_SPIRV_VAL"),
+        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "SLAG_SPIRV_VAL"),
     ),
     Step(
         "rules",
@@ -179,24 +189,28 @@ def ways(out):
         return python(tool, "--source", out / "slang", "--out", out / folder, "--jobs", os.cpu_count())
 
     validators = ["SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", *(["SLAG_DXC"] if HAS_DXC else [])]
-    built = ["SLAG_UPSTREAM_LIBRARY", "SPIRV_DEBUG", *validators]
+    built = ["SLAG_UPSTREAM_LIBRARY", "SPIRV_DEBUG", "VULKAN_RUN", *validators]
     # What is built comes from the clone.
     clone = ["SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN", "SLAG_UPSTREAM_MODULES", *built]
     yield "upstream", clone, python("fetch.py", out)
     yield "library", ["SLAG_UPSTREAM_LIBRARY"], build("library.py", "library")
     yield "debugger", ["SPIRV_DEBUG"], build("debugger.py", "debugger")
     yield "validators", validators, build("validators.py", "validators")
+    yield "drivers", DRIVERS, python("drivers.py", out / "drivers")
     naga = out / f"naga-{NAGA}"
     if not (naga / "bin/naga").exists():
         words = ["cargo", "install", "naga-cli", "--version", NAGA, "--locked", "--root", str(naga)]
         yield "naga", ["SLAG_CHECK_WGSL"], words
+    vulkan = ["cc", "-O2", "-I", str(out / "slang/external/vulkan/include"), *([] if IS_MAC else ["-ldl"])]
+    own = [("VULKAN_RUN", "vulkan-run.c", vulkan)]
     if IS_MAC:
-        for part, name in [("SLAG_CHECK_METAL", "metal-check"), ("METAL_RUN", "metal-run")]:
-            source, program = TOOLS / f"{name}.m", out / "metal" / name
-            if not program.exists() or program.stat().st_mtime < source.stat().st_mtime:
-                program.parent.mkdir(parents=True, exist_ok=True)
-                words = "clang -O2 -fobjc-arc -framework Foundation -framework Metal".split()
-                yield name, [part], [*words, str(source), "-o", str(program)]
+        metal = "clang -O2 -fobjc-arc -framework Foundation -framework Metal".split()
+        own += [("SLAG_CHECK_METAL", "metal-check.m", metal), ("METAL_RUN", "metal-run.m", metal)]
+    for part, file, words in own:
+        source, program = TOOLS / file, out / PARTS[part].place
+        if not program.exists() or program.stat().st_mtime < source.stat().st_mtime:
+            program.parent.mkdir(parents=True, exist_ok=True)
+            yield source.stem, [part], [words[0], str(source), *words[1:], "-o", str(program)]
 
 
 def find(name, out):
@@ -228,6 +242,12 @@ def environment(found):
             env[name] = value
         if part.program:
             folders.append(str(pathlib.Path(value).parent))
+    drivers = [env.pop(name) for name in DRIVERS if name in env]
+    if drivers:
+        env[DRIVERS[0]] = os.pathsep.join(drivers)
+    else:
+        # Without a driver, the judge would ask for the one of the system and stop when there is none.
+        env.pop("VULKAN_RUN", None)
     env["PATH"] = os.pathsep.join([*dict.fromkeys(folders), env["PATH"]])
     return env
 

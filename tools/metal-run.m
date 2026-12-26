@@ -41,7 +41,7 @@
 // - `bindings` prints what the functions of a job ask for.
 //
 // A job that asks for something that no line sets does not run.
-// The exit code is 1 for a mistake in the plan or in a program, 2 on a machine without a Metal device, and 3 when the GPU reports an error or needs more than a few seconds.
+// The exit code is 1 for a mistake in the plan, 2 on a machine without a Metal device, and 3 when Metal does not take a program, when a job lacks something, and when the GPU reports an error or needs more than a few seconds.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
@@ -104,7 +104,7 @@ static id<MTLLibrary> compile(NSString *source, NSString *what, BOOL isSafe) {
     }
     NSError *error = nil;
     id<MTLLibrary> library = [device newLibraryWithSource:source options:options error:&error];
-    if (!library) fail(1, @"%@: %@", what, error.localizedDescription);
+    if (!library) fail(3, @"%@: %@", what, error.localizedDescription);
     return library;
 }
 
@@ -284,7 +284,7 @@ static int table(MTLBindingType type) {
     if (self.kernel) {
         MTLComputePipelineReflection *r = nil;
         self.compute = [device newComputePipelineStateWithFunction:self.kernel options:wanted reflection:&r error:&error];
-        if (!self.compute) fail(1, @"%@: %@", self.name, error.localizedDescription);
+        if (!self.compute) fail(3, @"%@: %@", self.name, error.localizedDescription);
         [self ask:r.bindings stage:COMPUTE];
         return;
     }
@@ -306,7 +306,7 @@ static int table(MTLBindingType type) {
         d.vertexDescriptor = self.attributes;
         self.render = [device newRenderPipelineStateWithDescriptor:d options:wanted reflection:&r error:&error];
     }
-    if (!self.render) fail(1, @"%@: %@", self.name, error.localizedDescription);
+    if (!self.render) fail(3, @"%@: %@", self.name, error.localizedDescription);
     [self ask:self.mesh ? r.meshBindings : r.vertexBindings stage:VERTEX];
     [self ask:r.fragmentBindings stage:FRAGMENT];
 }
@@ -335,12 +335,12 @@ static int table(MTLBindingType type) {
         for (NSUInteger i = 0; i < count; i++) {
             Resource *r = bound[stage][kind][@(b.index + i)];
             // The buffers of vertex attributes carry a name of their own.
-            if (!r) fail(1, @"%@: nothing is set for '%@' (%s %lu)", self.name, b.name, kind == 0 ? "buffer" : kind == 1 ? "texture" : "sampler", (unsigned long)(b.index + i));
+            if (!r) fail(3, @"%@: nothing is set for '%@' (%s %lu)", self.name, b.name, kind == 0 ? "buffer" : kind == 1 ? "texture" : "sampler", (unsigned long)(b.index + i));
             if (kind == 1 && ((id<MTLTextureBinding>)b).textureType != r.texture.textureType)
-                fail(1, @"%@: '%@' is a texture of type %lu, and %@ has type %lu", self.name, b.name,
+                fail(3, @"%@: '%@' is a texture of type %lu, and %@ has type %lu", self.name, b.name,
                     (unsigned long)((id<MTLTextureBinding>)b).textureType, r.name, (unsigned long)r.texture.textureType);
             if (b.type == MTLBindingTypeBuffer && r.buffer && ((id<MTLBufferBinding>)b).bufferDataSize > r.buffer.length)
-                fail(1, @"%@: '%@' needs %lu bytes, and %@ has %lu", self.name, b.name,
+                fail(3, @"%@: '%@' needs %lu bytes, and %@ has %lu", self.name, b.name,
                     (unsigned long)((id<MTLBufferBinding>)b).bufferDataSize, r.name, (unsigned long)r.buffer.length);
         }
     }
@@ -545,7 +545,7 @@ static id<MTLAccelerationStructure> build(MTLAccelerationStructureDescriptor *d)
 }
 
 static Resource *newScene(Words *w) {
-    if (!device.supportsRaytracing) fail(1, @"the device cannot trace rays");
+    if (!device.supportsRaytracing) fail(3, @"the device cannot trace rays");
     NSData *corners = data(w[2]);
     MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
     g.vertexBuffer = [device newBufferWithBytes:corners.bytes length:corners.length options:MTLResourceStorageModeShared];
@@ -571,11 +571,11 @@ static Resource *newScene(Words *w) {
 }
 
 static id<MTLFunction> function(id<MTLLibrary> library, NSString *name, NSString *job) {
-    if (![library.functionNames containsObject:name]) fail(1, @"%@: no function '%@' among %@", job, name, [library.functionNames componentsJoinedByString:@", "]);
+    if (![library.functionNames containsObject:name]) fail(3, @"%@: no function '%@' among %@", job, name, [library.functionNames componentsJoinedByString:@", "]);
     // The constants that a host could set keep the values that the program gives them.
     NSError *error = nil;
     id<MTLFunction> f = [library newFunctionWithName:name constantValues:[MTLFunctionConstantValues new] error:&error];
-    if (!f) fail(1, @"%@: %@", job, error.localizedDescription);
+    if (!f) fail(3, @"%@: %@", job, error.localizedDescription);
     return f;
 }
 

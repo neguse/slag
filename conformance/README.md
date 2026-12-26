@@ -5,7 +5,7 @@
 
 | ファイル | 内容 | 書き方 |
 |---|---|---|
-| `pinned.tsv` | 基準リビジョンと、その件数 | 手で書く |
+| `pinned.tsv` | 基準リビジョンと、その件数。取得するものの版とハッシュ | 手で書く |
 | `ledger.tsv` | 台帳。テスト行と仕様の例を1件1行で持つ | `update` が書く。既知の差と理由は手で書く |
 | `diagnostics.tsv` | 診断の注釈を、重さ、番号、位置に直した期待値 | `expect` が書く |
 | `rules.txt` | 出力した文字列のテストの規則のうち、同じ事実を別の書き方で調べるもの | 手で書き、`rules` で確かめる |
@@ -38,12 +38,13 @@ sc check --ledger-only                                # 件数と理由だけを
 sc summary                                            # 種類と状態ごとに数える
 ```
 
-次の2つの判定には、別に作るプログラムが要る。
+次の判定には、別に作るプログラムが要る。
 なければ、その判定だけを飛ばす。
 
 | 判定 | 渡し方 | 作り方 |
 |---|---|---|
-| GPUでの実行 | `--metal-run`、`METAL_RUN` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
+| MSLの実行 | `--metal-run`、`METAL_RUN` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
+| SPIR-Vの実行 | `--vulkan-run`、`VULKAN_RUN`。ドライバーは `--vulkan-driver`、`VULKAN_DRIVER` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
 | デバッグ情報 | `--spirv-debug`、`SPIRV_DEBUG` | `python3 tools/upstream/debugger.py --source "$SLANG_SOURCE" --out target/upstream/debugger` |
 
 `debugger.py` は、上流のソースにあるSPIR-Vのデバッガから、テストの指示どおりに動くプログラムを作る。

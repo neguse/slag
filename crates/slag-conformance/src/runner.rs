@@ -9,6 +9,7 @@ use std::thread;
 
 use crate::diagnostics::{self, Expectation};
 use crate::directive::Kind;
+use crate::gpu::{self, Runner};
 use crate::json::Json;
 use crate::judge::{self, Judgement};
 use crate::lang_server;
@@ -27,8 +28,8 @@ pub struct Lab {
     pub expectations: BTreeMap<Key, Vec<Expectation>>,
     pub rewrites: Rewrites,
     pub ledger: Ledger,
-    /// The program that runs MSL on the GPU, when the reader wants the compute tests to run there too.
-    pub metal_run: Option<PathBuf>,
+    /// The programs that run shaders on a GPU, when the reader wants the compute tests to run there too.
+    pub runners: Vec<Runner>,
     /// The program that follows SPIR-V with a debugger, when the reader wants the tests of debug information to be judged.
     pub spirv_debug: Option<PathBuf>,
     /// Keeps the full texts of lines that pass, which takes much memory for a full run.
@@ -540,9 +541,9 @@ pub fn methods(kind: Kind, side: Side) -> &'static [&'static str] {
         (Kind::Diag, Side::Upstream) => &["wording", "number"],
         (Kind::Diag, Side::Slag) => &["number"],
         (Kind::ComputeCpu, Side::Upstream) => &["cpu"],
-        (Kind::ComputeGpu, Side::Upstream) => &["gpu"],
+        (Kind::ComputeGpu, Side::Upstream) => &gpu::METHODS,
         (Kind::ComputeCpu | Kind::Console, Side::Slag) => &["interp"],
-        (Kind::ComputeGpu, Side::Slag) => &["interp", "gpu"],
+        (Kind::ComputeGpu, Side::Slag) => &["interp", "gpu", "vulkan", "moltenvk"],
         (Kind::Console, Side::Upstream) => &["run"],
         (Kind::Accept | Kind::Compile, _) => &["exit"],
         (Kind::Reflection, _) => &["json"],

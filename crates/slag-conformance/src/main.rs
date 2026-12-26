@@ -37,6 +37,7 @@ use std::time::Duration;
 
 use diagnostics::Expectation;
 use directive::{Directive, Kind};
+use gpu::Runner;
 use ledger::{Key, Ledger, Row, State, Verdict};
 use rewrite::Rewrites;
 use runner::{Lab, Outcome};
@@ -71,6 +72,10 @@ options
   --ledger-only     let `check` skip the run
   --texts DIR       let `compare` also store both outputs of every line there
   --metal-run FILE  also run the compute tests on the GPU, with the program of tools/metal-run.m (METAL_RUN)
+  --vulkan-run FILE also run them with Vulkan, with the program of tools/vulkan-run.c (VULKAN_RUN)
+  --vulkan-driver FILE
+                    the library of a driver for it, instead of the one that the system chooses (VULKAN_DRIVER);
+                    given twice, both run, when one of them is MoltenVK
   --spirv-debug FILE
                     also judge the tests with a debugger, with the program of tools/upstream/debugger.py (SPIRV_DEBUG)
   --slagc FILE      judge this `slagc`, and `slagd` next to it, instead of upstream (SLAGC)
@@ -108,6 +113,8 @@ struct Options {
     jobs: usize,
     limit: Duration,
     metal_run: Option<PathBuf>,
+    vulkan_run: Option<PathBuf>,
+    vulkan_drivers: Vec<PathBuf>,
     spirv_debug: Option<PathBuf>,
     slagc: Option<PathBuf>,
     upstream: Option<PathBuf>,
@@ -123,6 +130,11 @@ struct Pinned {
     spec: String,
     tests: usize,
     examples: usize,
+}
+
+/// The programs run in another folder than this one.
+fn absolute(path: impl AsRef<Path>) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|error| error.to_string())
 }
 
 impl Options {
@@ -141,6 +153,10 @@ impl Options {
             jobs: 4,
             limit: Duration::from_secs(60),
             metal_run: from_env("METAL_RUN"),
+            vulkan_run: from_env("VULKAN_RUN"),
+            vulkan_drivers: std::env::var_os("VULKAN_DRIVER")
+                .map(|all| std::env::split_paths(&all).collect())
+                .unwrap_or_default(),
             spirv_debug: from_env("SPIRV_DEBUG"),
             slagc: from_env("SLAGC"),
             upstream: from_env("SLANG_BIN"),
@@ -174,6 +190,8 @@ impl Options {
                 "--ledger-only" => options.is_ledger_only = true,
                 "--texts" => options.texts = Some(value()?.into()),
                 "--metal-run" => options.metal_run = Some(value()?.into()),
+                "--vulkan-run" => options.vulkan_run = Some(value()?.into()),
+                "--vulkan-driver" => options.vulkan_drivers.push(value()?.into()),
                 "--spirv-debug" => options.spirv_debug = Some(value()?.into()),
                 "--slagc" => options.slagc = Some(value()?.into()),
                 "--upstream" => options.upstream = Some(value()?.into()),
@@ -272,7 +290,7 @@ impl Options {
     ///
     /// Each subject has its own copy, because both write modules with the same names.
     fn root(&self) -> Result<PathBuf, String> {
-        let work = std::path::absolute(&self.work).map_err(|error| error.to_string())?;
+        let work = absolute(&self.work)?;
         let revision = self.pinned()?.slang;
         let root = work.join(format!(
             "{}-{}",
@@ -393,13 +411,13 @@ impl Options {
 
     fn lab(&self) -> Result<Lab, String> {
         let root = self.root()?;
-        let work = std::path::absolute(&self.work).map_err(|error| error.to_string())?;
-        let scratch = std::path::absolute(self.scratch()).map_err(|error| error.to_string())?;
+        let work = absolute(&self.work)?;
+        let scratch = absolute(self.scratch())?;
         fs::create_dir_all(&scratch).map_err(|error| error.to_string())?;
         let subject = match &self.slagc {
             Some(slagc) => Subject {
                 side: Side::Slag,
-                slangc: std::path::absolute(slagc).map_err(|error| error.to_string())?,
+                slangc: absolute(slagc)?,
                 root,
                 limit: self.limit,
                 cache: None,
@@ -411,7 +429,7 @@ impl Options {
                     .as_ref()
                     .ok_or("`--upstream`, SLANG_BIN, or `--slagc` is needed")?;
                 let slangc = folder.join("slangc");
-                let slangc = std::path::absolute(slangc).map_err(|error| error.to_string())?;
+                let slangc = absolute(slangc)?;
                 let version = process::run(&slangc, &["-v".into()], &root, self.limit)
                     .map_err(|error| format!("{}: {error}", slangc.display()))?;
                 let version = version.stdout_text() + &version.stderr_text();
@@ -427,14 +445,9 @@ impl Options {
                 }
             }
         };
-        // The programs run in another folder.
-        let absolute = |path: &Option<PathBuf>| {
-            let path = path.as_ref().map(std::path::absolute).transpose();
-            path.map_err(|error| error.to_string())
-        };
         Ok(Lab {
-            metal_run: absolute(&self.metal_run)?,
-            spirv_debug: absolute(&self.spirv_debug)?,
+            runners: self.runners()?,
+            spirv_debug: self.spirv_debug.as_deref().map(absolute).transpose()?,
             subject,
             scratch,
             expectations: self.read_expectations()?,
@@ -442,6 +455,36 @@ impl Options {
             ledger: self.read_ledger()?,
             is_verbose: self.is_verbose,
         })
+    }
+
+    /// Finds out which GPUs can run shaders.
+    fn runners(&self) -> Result<Vec<Runner>, String> {
+        let mut runners = Vec::new();
+        if let Some(program) = &self.metal_run {
+            runners.push(Runner::metal(absolute(program)?));
+        }
+        if let Some(program) = &self.vulkan_run {
+            let program = absolute(program)?;
+            let drivers: Vec<_> = self.vulkan_drivers.iter().map(Some).collect();
+            for driver in if drivers.is_empty() {
+                vec![None]
+            } else {
+                drivers
+            } {
+                // The name of a library without a folder is one that the system finds.
+                let driver = match driver {
+                    Some(path) if path.components().count() > 1 => Some(absolute(path)?),
+                    other => other.cloned(),
+                };
+                let runner = Runner::vulkan(program.clone(), driver.as_deref())?;
+                if runners.iter().any(|one| one.method == runner.method) {
+                    let error = "two Vulkan drivers would give results for the same column";
+                    return Err(format!("{error}, `{}`", runner.method));
+                }
+                runners.push(runner);
+            }
+        }
+        Ok(runners)
     }
 
     /// Judges the selected lines, after the lines that write modules for them.

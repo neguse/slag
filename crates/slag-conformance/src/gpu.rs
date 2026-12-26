@@ -1,12 +1,14 @@
-//! Runs compute tests on the GPU, with the MSL that the subject writes.
+//! Runs compute tests on a GPU, with the MSL or the SPIR-V that the subject writes.
 //!
-//! `tools/metal-run.m` does the part that needs Metal, and it describes the plan that this module writes.
+//! `tools/metal-run.m` does the part that needs Metal, and `tools/vulkan-run.c` the part that needs Vulkan.
+//! Both describe the plan that this module writes for them.
 
 use std::fmt::Write;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use crate::bind::{self, Binder, Class, Machine, Memory, Target};
+use crate::bind::{self, Binder, Class, Machine, Memory, Place, Target};
 use crate::compute::{Known, Obstacle, Results, conformance_args, entry_args, undecided};
 use crate::job::{self, Options, Pipeline};
 use crate::json::Json;
@@ -19,9 +21,12 @@ use crate::test_input::{self, Data, Field, Input, Inputs, Texture, Value};
 use crate::texture::Image;
 use crate::work::{Test, digest};
 
-const METHOD: &str = "gpu";
-/// The exit code of the runner on a machine without a GPU for Metal.
+/// The exit code of a runner that does not understand its plan.
+const BAD_PLAN: i32 = 1;
+/// The exit code of a runner on a machine without a device for it.
 const NO_DEVICE: i32 = 2;
+/// The exit code of the runner for Vulkan when the device cannot do what the shader or a resource needs.
+const LACKING: i32 = 4;
 /// The size of the picture that upstream's harness draws.
 const WINDOW: [usize; 2] = [1024, 768];
 /// The last number that Metal has for a buffer, which no parameter of a test gets.
@@ -38,38 +43,136 @@ const VERTICES: [f32; 72] = [
 /// Metal rounds the sizes of structures up, so a buffer gets more than the values of the test need.
 const SPARE: usize = 256;
 
+/// The ways to judge a test on a GPU, by their names in the ledger. Metal was the first one.
+pub const METHODS: [&str; 3] = [METAL, VULKAN, MOLTENVK];
+const METAL: &str = "gpu";
+const VULKAN: &str = "vulkan";
+const MOLTENVK: &str = "moltenvk";
+
+/// A program that runs plans, and what it runs them on.
+pub struct Runner {
+    pub method: &'static str,
+    machine: Machine,
+    program: PathBuf,
+    /// What the program gets besides the plan.
+    args: Vec<String>,
+}
+
+impl Runner {
+    pub fn metal(program: PathBuf) -> Runner {
+        Runner {
+            method: METAL,
+            machine: Machine::Metal,
+            program,
+            args: Vec::new(),
+        }
+    }
+
+    /// `driver` is the library of a driver. Without one the loader of the system chooses.
+    ///
+    /// MoltenVK turns SPIR-V into MSL and can take valid code for something else.
+    /// Many programs rely on it, so what it makes of a shader is a result of its own that no other driver can hide.
+    pub fn vulkan(program: PathBuf, driver: Option<&Path>) -> Result<Runner, String> {
+        let args: Vec<String> = driver
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        let ask = [vec!["--name".to_string()], args.clone()].concat();
+        let limit = Duration::from_secs(60);
+        let output = process::run(&program, &ask, Path::new("."), limit)
+            .map_err(|error| format!("{}: {error}", program.display()))?;
+        if output.exit != Exit::Code(0) {
+            return Err(judge::harness_text(&output));
+        }
+        Ok(Runner {
+            method: method_of(&output.stdout_text()),
+            machine: Machine::Vulkan,
+            program,
+            args,
+        })
+    }
+}
+
+/// The method for a driver of Vulkan with this name.
+fn method_of(driver: &str) -> &'static str {
+    if driver.starts_with("MoltenVK") {
+        MOLTENVK
+    } else {
+        VULKAN
+    }
+}
+
+/// How the run of a plan ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum End {
+    /// The program shows the buffers.
+    Done,
+    /// The shader, what is bound to it, the device or its compiler stopped the run.
+    Failed,
+    /// This machine cannot tell, for the reason with this name. Another one may.
+    Missing(&'static str),
+    /// The judge has written a wrong plan. The shader has no part in it, so no kind of test excuses it.
+    BadPlan,
+}
+
+fn end(exit: Exit, machine: Machine) -> End {
+    match (exit, machine) {
+        (Exit::Code(0), _) => End::Done,
+        (Exit::Code(BAD_PLAN), _) => End::BadPlan,
+        (Exit::Code(NO_DEVICE), Machine::Metal) => End::Missing("tool-metal"),
+        (Exit::Code(LACKING), Machine::Vulkan) => End::Missing("vulkan-feature"),
+        _ => End::Failed,
+    }
+}
+
+/// How upstream's harness calls the target, and how the compilers do.
+fn target(machine: Machine) -> (&'static str, &'static str) {
+    match machine {
+        Machine::Cpu => ("cpu", "shader-sharedlib"),
+        Machine::Metal => ("metal", "metal"),
+        Machine::Vulkan => ("vk", "spirv"),
+    }
+}
+
 impl Lab {
-    pub fn run_on_gpu(&self, runner: &Path, test: &Test, source: &str) -> Result<Outcome, String> {
+    pub fn run_on_gpu(
+        &self,
+        runner: &Runner,
+        test: &Test,
+        source: &str,
+    ) -> Result<Outcome, String> {
+        let method = runner.method;
         let options = job::options(&test.directive, &test.path)?;
         let stages: &[_] = match options.pipeline {
             Pipeline::Compute => &[(options.entry.as_str(), "compute")],
             Pipeline::Draw => &[("vertexMain", "vertex"), ("fragmentMain", "fragment")],
             Pipeline::Mesh => &[("meshMain", "mesh"), ("fragmentMain", "fragment")],
-            Pipeline::Other => return Ok(undecided(METHOD, "graphics-pipeline", String::new())),
+            Pipeline::Other => return Ok(undecided(method, "graphics-pipeline", String::new())),
         };
         let inputs = match test_input::parse(source) {
             Ok(inputs) => inputs,
-            Err(error) => return Ok(undecided(METHOD, "bad-input", error)),
+            Err(error) => return Ok(undecided(method, "bad-input", error)),
         };
         let mut outcome = self
-            .run_metal(runner, test, source, &options, stages, inputs)
+            .run_stages(runner, test, source, &options, stages, inputs)
             .or_else(|obstacle| match obstacle {
-                Obstacle::Input(error) => Ok(undecided(METHOD, "gpu-input", error)),
+                Obstacle::Input(error) => Ok(undecided(method, "gpu-input", error)),
                 Obstacle::Defect(error) => Err(error),
             })?;
         let has_failed = outcome.state().is_some_and(|state| state != State::Pass);
-        let is_for_metal = test.directive.compute_targets().contains("metal")
-            && options.missing_on_metal().is_none();
-        if has_failed && !is_for_metal {
-            // The expected text holds for other APIs, whose layouts and features differ from Metal's.
+        let is_named = (test.directive.compute_targets()).contains(target(runner.machine).0);
+        // The runner for Vulkan asks the device itself for what the shader needs.
+        let is_able = runner.machine != Machine::Metal || options.missing_on_metal().is_none();
+        if has_failed && !(is_named && is_able) {
+            // The expected text holds for other APIs, whose layouts and features differ.
             outcome.verdict = Verdict::Decided(State::Undecided, Some("gpu-other-api".into()));
         }
         Ok(outcome)
     }
 
-    fn run_metal(
+    fn run_stages(
         &self,
-        runner: &Path,
+        runner: &Runner,
         test: &Test,
         source: &str,
         options: &Options,
@@ -80,6 +183,13 @@ impl Lab {
             let error = "the command line takes no arguments for global parameters";
             return Err(Obstacle::Input(error.into()));
         }
+        let (machine, method) = (runner.machine, runner.method);
+        let (define, format) = target(machine);
+        let ending = if machine == Machine::Metal {
+            ".metal"
+        } else {
+            ".spv"
+        };
         let mut commands = Vec::new();
         let mut functions = Vec::new();
         let mut reflection = Json::Null;
@@ -92,77 +202,82 @@ impl Lab {
             self.scratch_file(&format!("{name}-{stamp:08x}{ending}"))
         };
         for &(entry, stage) in stages {
-            let mut args = entry_args(test, options, "metal", &inputs.entry_types, (entry, stage));
-            args.extend(["-target", "metal"].map(str::to_string));
-            known = self.known_types(Machine::Metal, test, &args, &inputs, &mut commands)?;
+            let mut args = entry_args(test, options, define, &inputs.entry_types, (entry, stage));
+            args.extend(["-target", format].map(str::to_string));
+            known = self.known_types(machine, test, &args, &inputs, &mut commands)?;
             args.extend(conformance_args(&known.conformances));
             stamp = digest(args.join("\n").as_bytes()) as u32;
-            let (program, layout) = (file(stamp, ".metal"), file(stamp, ".metal.json"));
-            args.extend(["-o", &program, "-reflection-json", &layout].map(str::to_string));
+            let (code, layout) = (file(stamp, ending), file(stamp, &format!("{ending}.json")));
+            args.extend(["-o", &code, "-reflection-json", &layout].map(str::to_string));
             let run = self.subject.slangc(args)?;
             commands.push(run.command.clone());
             if run.output.exit != Exit::Code(0) {
                 let error = judge::harness_text(&run.output);
                 return Ok(Outcome {
                     commands,
-                    ..self.decide(METHOD, &run, Err(error))
+                    ..self.decide(method, &run, Err(error))
                 });
             }
             reflection = read_json(&layout)?;
             if stage != "fragment" {
                 group = threads(&reflection);
             }
-            let text = fs::read_to_string(&program)?;
-            let name = function_name(&text, stage, entry)
-                .ok_or(format!("{program} has no function for `{entry}`"))?;
-            functions.push((program, name.to_string()));
+            let name = if machine == Machine::Metal {
+                let text = fs::read_to_string(&code)?;
+                function_name(&text, stage, entry)
+                    .ok_or(format!("{code} has no function for `{entry}`"))?
+                    .to_string()
+            } else {
+                String::new()
+            };
+            functions.push((code, name));
             last = Some(run);
         }
         if options.pipeline != Pipeline::Compute {
             inputs.fields.extend(transform(&reflection));
         }
         // The global parameters have the same places in every stage, and here only the last stage has more of them.
-        let binder = Binder::new(
-            Machine::Metal,
-            &reflection,
-            &known.types,
-            known.conformances,
-        );
+        let binder = Binder::new(machine, &reflection, &known.types, known.conformances);
         let (memory, _) = binder.bind(&inputs).map_err(Obstacle::Input)?;
         let head = Head {
+            machine,
             pipeline: options.pipeline,
             functions: &functions,
             groups: options.dispatch,
             threads: group,
         };
         let text = print(&head, &memory).map_err(Obstacle::Input)?;
-        let plan = file(stamp, ".plan");
+        let plan = file(stamp, &format!("{ending}.plan"));
         fs::write(&plan, text)?;
-        let output = process::run(
-            runner,
-            std::slice::from_ref(&plan),
-            &self.scratch,
-            self.subject.limit,
-        )?;
-        commands.push(format!("{} {plan}", runner.display()));
-        if output.exit == Exit::Code(NO_DEVICE) {
-            return Ok(Outcome {
-                verdict: Verdict::Skipped("tool-metal".into()),
-                commands,
-                ..Outcome::new(METHOD, State::Undecided, None)
-            });
-        }
-        if output.exit != Exit::Code(0) {
-            let error = judge::harness_text(&output);
-            let command = String::new();
-            return Ok(Outcome {
-                commands,
-                ..self.decide(METHOD, &Run { command, output }, Err(error))
-            });
+        let args = [vec![plan.clone()], runner.args.clone()].concat();
+        let output = process::run(&runner.program, &args, &self.scratch, self.subject.limit)?;
+        commands.push(format!("{} {}", runner.program.display(), args.join(" ")));
+        match end(output.exit, machine) {
+            End::Done => {}
+            End::BadPlan => {
+                let error = judge::harness_text(&output);
+                return Err(Obstacle::Defect(format!("{plan}: {error}")));
+            }
+            End::Missing(reason) => {
+                return Ok(Outcome {
+                    verdict: Verdict::Skipped(reason.into()),
+                    commands,
+                    detail: judge::harness_text(&output),
+                    ..Outcome::new(method, State::Undecided, None)
+                });
+            }
+            End::Failed => {
+                let error = judge::harness_text(&output);
+                let command = String::new();
+                return Ok(Outcome {
+                    commands,
+                    ..self.decide(method, &Run { command, output }, Err(error))
+                });
+            }
         }
         let compiled = last.ok_or("a pipeline without a stage".to_string())?.output;
         let results = Results {
-            method: METHOD,
+            method,
             buffers: read_buffers(&output.stdout_text(), &memory)?,
             console: process::Output {
                 stdout: Vec::new(),
@@ -230,10 +345,12 @@ fn threads(reflection: &Json) -> [usize; 3] {
 }
 
 struct Head<'a> {
+    machine: Machine,
     pipeline: Pipeline,
-    /// The file and the name of each function, in the order of the stages.
+    /// The file and the name of each function, in the order of the stages. A module of SPIR-V knows the name itself.
     functions: &'a [(String, String)],
     groups: [u32; 3],
+    /// How many threads a group has, which only Metal wants to know.
     threads: [usize; 3],
 }
 
@@ -242,15 +359,27 @@ impl Head<'_> {
         for (index, (program, _)) in self.functions.iter().enumerate() {
             let _ = writeln!(text, "program p{index} {program}");
         }
+        let is_metal = self.machine == Machine::Metal;
         let functions = self.functions.iter().enumerate();
-        let functions = functions.map(|(index, (_, name))| format!(" p{index} {name}"));
+        let functions = functions.map(|(index, (_, name))| {
+            if is_metal {
+                format!(" p{index} {name}")
+            } else {
+                format!(" p{index}")
+            }
+        });
         let functions: String = functions.collect();
         let [x, y, z] = self.groups;
         let [tx, ty, tz] = self.threads;
+        let threads = if is_metal {
+            format!(" {tx} {ty} {tz}")
+        } else {
+            String::new()
+        };
         let _ = match self.pipeline {
             Pipeline::Draw => writeln!(text, "draw j{functions} 3 1 triangle"),
-            Pipeline::Mesh => writeln!(text, "mesh j{functions} {x} {y} {z} {tx} {ty} {tz}"),
-            _ => writeln!(text, "compute j{functions} {x} {y} {z} {tx} {ty} {tz}"),
+            Pipeline::Mesh => writeln!(text, "mesh j{functions} {x} {y} {z}{threads}"),
+            _ => writeln!(text, "compute j{functions} {x} {y} {z}{threads}"),
         };
         if self.pipeline == Pipeline::Compute {
             return;
@@ -262,13 +391,17 @@ impl Head<'_> {
         if self.pipeline == Pipeline::Draw {
             let bytes: Vec<u8> = VERTICES.iter().flat_map(|x| x.to_le_bytes()).collect();
             let _ = writeln!(text, "buffer vertices {} {}", bytes.len(), hex(&bytes));
-            let _ = writeln!(text, "set j v {VERTEX_BUFFER} vertices");
+            let mut buffer = "vertices".to_string();
+            if is_metal {
+                let _ = writeln!(text, "set j v {VERTEX_BUFFER} vertices");
+                buffer = VERTEX_BUFFER.to_string();
+            }
             let mut offset = 0;
             for (index, size) in ATTRIBUTES.iter().enumerate() {
                 let stride = bytes.len() / 3;
                 let _ = writeln!(
                     text,
-                    "attribute j {index} float{size} {VERTEX_BUFFER} {offset} {stride}"
+                    "attribute j {index} float{size} {buffer} {offset} {stride}"
                 );
                 offset += size * 4;
             }
@@ -278,10 +411,19 @@ impl Head<'_> {
 
 /// Writes the plan of one dispatch that shows the outputs in the end.
 fn print(head: &Head, memory: &Memory) -> Result<String, String> {
-    let mut plan = Printer::default();
+    let mut plan = Printer {
+        machine: head.machine,
+        text: String::new(),
+        count: 0,
+    };
     for (index, block) in memory.blocks.iter().enumerate() {
+        // The device limits the size of the push constants, and they have exactly the size that the reflection says.
         let is_uniform = index <= bind::PARAMETERS;
-        let spare = if is_uniform { SPARE } else { 0 };
+        let spare = if is_uniform && head.machine == Machine::Metal {
+            SPARE
+        } else {
+            0
+        };
         let size = block.len().next_multiple_of(4).max(4) + spare;
         let _ = writeln!(plan.text, "buffer b{index} {size} {}", hex(block));
     }
@@ -295,11 +437,25 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
         _ => &['v', 'f'],
     };
     for slot in &memory.slots {
-        // The runner knows the class of a resource, so the number alone says where it goes.
-        debug_assert_eq!(slot.class == Class::Sampler, is_sampler(&slot.target));
         let name = plan.name(&slot.target)?;
-        for stage in stages {
-            let _ = writeln!(plan.text, "set j {stage} {} {name}", slot.index);
+        match slot.place {
+            Place::Argument(class, index) => {
+                // The runner knows the class of a resource, so the number alone says where it goes.
+                debug_assert_eq!(class == Class::Sampler, is_sampler(&slot.target));
+                for stage in stages {
+                    let _ = writeln!(plan.text, "set j {stage} {index} {name}");
+                }
+            }
+            Place::Descriptor {
+                set,
+                binding,
+                element,
+            } => {
+                let _ = writeln!(plan.text, "set j {set} {binding} {element} {name}");
+            }
+            Place::Constants => {
+                let _ = writeln!(plan.text, "push j {name}");
+            }
         }
     }
     plan.text += "run j\n";
@@ -314,8 +470,8 @@ fn is_sampler(target: &Target) -> bool {
 }
 
 /// Writes the lines that make the resources, each before its first use.
-#[derive(Default)]
 struct Printer {
+    machine: Machine,
     text: String,
     count: usize,
 }
@@ -331,13 +487,17 @@ impl Printer {
         match target {
             Target::Block(_) => {}
             Target::Texels(block, format) => {
-                let _ = writeln!(self.text, "view {name} b{block} {}", metal_format(format)?);
+                let format = self.format(format)?;
+                let _ = writeln!(self.text, "view {name} b{block} {format}");
             }
             Target::Texture(texture) => self.texture(&name, texture)?,
             Target::Sampler(sampler) => {
                 let filter = if sampler.is_point { "point" } else { "linear" };
                 let compare = if sampler.compares { "less" } else { "never" };
                 let _ = writeln!(self.text, "sampler {name} {filter} repeat {compare}");
+            }
+            Target::Scene if self.machine == Machine::Vulkan => {
+                return Err("the runner for Vulkan makes no acceleration structures".into());
             }
             Target::Scene => {
                 let corners = job::SCENE.as_flattened().iter();
@@ -349,16 +509,17 @@ impl Printer {
     }
 
     fn texture(&mut self, name: &str, texture: &Texture) -> Result<(), String> {
+        let is_metal = self.machine == Machine::Metal;
         let image = Image::new(texture)?;
-        let format = metal_format(&texture.format)?;
+        let format = self.format(&texture.format)?;
         let shape = match image.dimension {
             _ if image.is_cube => "cube",
             1 => "1d",
             2 => "2d",
             _ => "3d",
         };
-        // Metal has no smaller levels of a texture with one dimension, or of one with several samples.
-        let is_single = image.dimension == 1 || texture.sample_count > 1;
+        // Nothing has smaller levels of a texture with several samples, and Metal none of one with one dimension.
+        let is_single = image.dimension == 1 && is_metal || texture.sample_count > 1;
         let mips = if is_single { 1 } else { image.mips };
         let layers = match texture.array_length {
             0 => "-".to_string(),
@@ -371,10 +532,9 @@ impl Printer {
                 1
             }
         });
+        let is_whole = ["rg32uint", "r32uint", "r32sint"].contains(&format.as_str());
         let usage = match texture.is_writable {
-            true if format == "rg32uint" || format == "r32uint" || format == "r32sint" => {
-                "read+write+atomic"
-            }
+            true if is_metal && is_whole => "read+write+atomic",
             true => "read+write",
             false => "read",
         };
@@ -399,17 +559,20 @@ impl Printer {
         }
         Ok(())
     }
-}
 
-/// Turns a name such as `RGBA32Float` into the one that the runner knows.
-fn metal_format(name: &str) -> Result<String, String> {
-    match name {
-        "D32Float" => Ok("depth32float".into()),
-        "D16Unorm" => Ok("depth16unorm".into()),
-        // Metal reaches the 64 bits of a texel as two channels.
-        "R64Uint" | "R64Sint" => Ok("rg32uint".into()),
-        _ if name.starts_with("RGB3") => Err(format!("Metal has no format `{name}`")),
-        _ => Ok(name.to_ascii_lowercase()),
+    /// Turns a name such as `RGBA32Float` into the one that the runner knows.
+    fn format(&self, name: &str) -> Result<String, String> {
+        let is_metal = self.machine == Machine::Metal;
+        match name {
+            "D32Float" => Ok("depth32float".into()),
+            "D16Unorm" => Ok("depth16unorm".into()),
+            // Metal reaches the 64 bits of a texel as two channels.
+            "R64Uint" | "R64Sint" if is_metal => Ok("rg32uint".into()),
+            _ if is_metal && name.starts_with("RGB3") => {
+                Err(format!("Metal has no format `{name}`"))
+            }
+            _ => Ok(name.to_ascii_lowercase()),
+        }
     }
 }
 
@@ -447,12 +610,13 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn plan(reflection: &str, lines: &str) -> String {
+    fn plan(machine: Machine, reflection: &str, lines: &str) -> String {
         let reflection = Json::parse(reflection).unwrap();
         let types = BTreeMap::new();
-        let binder = Binder::new(Machine::Metal, &reflection, &types, Vec::new());
+        let binder = Binder::new(machine, &reflection, &types, Vec::new());
         let (memory, _) = binder.bind(&test_input::parse(lines).unwrap()).unwrap();
         let head = Head {
+            machine,
             pipeline: Pipeline::Compute,
             functions: &[("a.metal".into(), "main_0".into())],
             groups: [1; 3],
@@ -474,7 +638,7 @@ mod tests {
                 {{"name": "b", "binding": {{"kind": "constantBuffer", "index": 1}}, "type": {buffer}}}]}}]}}"#
         );
         let lines = "//TEST_INPUT:ubuffer(data=[1], stride=4):out,name=a\n//TEST_INPUT:set k = 7\n//TEST_INPUT:set b = ubuffer(data=[2], stride=4)";
-        let text = plan(&reflection, lines);
+        let text = plan(Machine::Metal, &reflection, lines);
         assert!(text.contains("buffer b1 264 0000000007000000\n"), "{text}");
         assert!(text.contains("compute j p0 main_0 1 1 1 4 1 1\n"), "{text}");
         for line in ["1 b2", "3 b3", "0 b0", "2 b1"] {
@@ -493,7 +657,74 @@ mod tests {
             {{"name": "u", "binding": {{"kind": "shaderResource", "index": 3}}, "type": {texture}}}]}}}}}}]}}"#
         );
         let line = "//TEST_INPUT:set a[2].u = Texture2D(size=1, content=one)";
-        assert!(plan(&reflection, line).contains("set j c 6 r1\n"));
+        assert!(plan(Machine::Metal, &reflection, line).contains("set j c 6 r1\n"));
+    }
+
+    #[test]
+    fn vulkan_gets_descriptors_and_push_constants() {
+        let number = r#"{"kind": "scalar", "scalarType": "int32", "sizes": [{"kind": "uniform", "value": 4}]}"#;
+        let buffer = r#"{"kind": "resource", "baseShape": "structuredBuffer", "resultType": {"kind": "scalar", "scalarType": "int32"},
+            "sizes": [{"kind": "descriptorTableSlot", "value": 1}]}"#;
+        let reflection = format!(
+            r#"{{"parameters": [{{"name": "a", "binding": {{"kind": "descriptorTableSlot", "index": 3, "space": 1}}, "type": {buffer}}}],
+            "entryPoints": [{{"threadGroupSize": [4, 1, 1], "scope": {{"kind": "constantBuffer", "binding": {{"kind": "pushConstantBuffer", "index": 0}}}},
+            "parameters": [{{"name": "k", "binding": {{"kind": "uniform", "offset": 4}}, "type": {number}}}]}}]}}"#
+        );
+        let lines = "//TEST_INPUT:ubuffer(data=[1], stride=4):out,name=a\n//TEST_INPUT:set k = 7";
+        let text = plan(Machine::Vulkan, &reflection, lines);
+        for line in [
+            // The device limits their size, so there is nothing to spare behind them.
+            "buffer b1 8 0000000007000000",
+            "program p0 a.metal",
+            "compute j p0 1 1 1",
+            "set j 1 3 0 b2",
+            "push j b1",
+        ] {
+            assert!(text.contains(&format!("{line}\n")), "{text}");
+        }
+    }
+
+    #[test]
+    fn all_samples_of_a_texel_are_the_same() {
+        let texture = r#"{"kind": "resource", "baseShape": "texture2D", "multisample": true, "sizes": [{"kind": "descriptorTableSlot", "value": 1}]}"#;
+        let reflection = format!(
+            r#"{{"parameters": [{{"name": "t", "binding": {{"kind": "descriptorTableSlot", "index": 0}}, "type": {texture}}}]}}"#
+        );
+        let line =
+            "//TEST_INPUT:Texture2D(size=1, content=one, format=R32Float, sampleCount=four):name=t";
+        let text = plan(Machine::Vulkan, &reflection, line);
+        let made = "texture r1 2d r32float 1 1 1 - 1 4 read\n";
+        let filled = format!("texels r1 0 0 {}\n", "0000803f".repeat(4));
+        assert!(text.contains(&(made.to_string() + &filled)), "{text}");
+    }
+
+    #[test]
+    fn what_moltenvk_makes_of_a_shader_is_a_result_of_its_own() {
+        assert_eq!(method_of("MoltenVK 1.4.2 on Apple M4\n"), "moltenvk");
+        assert_eq!(
+            method_of("SwiftShader driver  on SwiftShader Device\n"),
+            "vulkan"
+        );
+    }
+
+    #[test]
+    fn a_wrong_plan_never_looks_like_a_result() {
+        for machine in [Machine::Metal, Machine::Vulkan] {
+            assert_eq!(end(Exit::Code(0), machine), End::Done);
+            assert_eq!(end(Exit::Code(1), machine), End::BadPlan);
+            assert_eq!(end(Exit::Code(3), machine), End::Failed);
+            assert_eq!(end(Exit::Signal(11), machine), End::Failed);
+        }
+        assert_eq!(
+            end(Exit::Code(2), Machine::Metal),
+            End::Missing("tool-metal")
+        );
+        assert_eq!(
+            end(Exit::Code(4), Machine::Vulkan),
+            End::Missing("vulkan-feature")
+        );
+        // Without a device for Vulkan there is no runner in the first place.
+        assert_eq!(end(Exit::Code(2), Machine::Vulkan), End::Failed);
     }
 
     #[test]
@@ -514,6 +745,7 @@ mod tests {
         assert_eq!(transform(&Json::parse("{}").unwrap()), None);
         let functions = ["v", "f"].map(|name| (format!("{name}.metal"), name.to_string()));
         let head = Head {
+            machine: Machine::Metal,
             pipeline: Pipeline::Draw,
             functions: &functions,
             groups: [1; 3],
@@ -522,6 +754,16 @@ mod tests {
         let text = print(&head, &Memory::default()).unwrap();
         assert!(text.contains("draw j p0 v p1 f 3 1 triangle\n"), "{text}");
         assert!(text.contains("attribute j 2 float2 30 24 96\n"), "{text}");
+        let head = Head {
+            machine: Machine::Vulkan,
+            ..head
+        };
+        let text = print(&head, &Memory::default()).unwrap();
+        assert!(text.contains("draw j p0 p1 3 1 triangle\n"), "{text}");
+        assert!(
+            text.contains("attribute j 2 float2 vertices 24 96\n"),
+            "{text}"
+        );
     }
 
     #[test]
