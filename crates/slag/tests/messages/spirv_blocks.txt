@@ -146,10 +146,10 @@ error[E29112]: OpStore needs more operands
 help: the specification of SPIR-V lists them; 'result' or a '%name' counts as one
 
 note[E29103]: this has no address that SPIR-V could use
-  --> spirv_blocks.slang:22:27
+  --> spirv_blocks.slang:22:26
    |
 22 |     spirv_asm { OpStore &(x + 1) $x };
-   |                           ^^^^^
+   |                          ^^^^^^^
    |
 help: write '$' for the value, or store it in a variable first
 

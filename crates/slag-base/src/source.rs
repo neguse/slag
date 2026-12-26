@@ -355,7 +355,8 @@ impl Sources {
         };
         let from = s.lines.partition_point(|&l| l <= m.offset) as u32;
         let path = s.marks[..i].iter().rev().find_map(|m| m.path.as_deref());
-        (path.unwrap_or(&s.path), m.line + (place.line - from))
+        let line = m.line.saturating_add(place.line - from);
+        (path.unwrap_or(&s.path), line)
     }
     /// Records that the line starting after `loc` is called `line`, and optionally that the file is called `path`.
     pub fn set_line(&mut self, loc: Loc, line: u32, path: Option<Text>) {

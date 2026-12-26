@@ -151,10 +151,10 @@ error[E30019]: a value of type 'float4' is needed here, but this is 'float2'
 help: add the 2 missing components, as in 'float4(..., 0, 0)'
 
 error[E30019]: a value of type 'float3' is needed here, but this is 'float4'
-  --> values.slang:28:13
+  --> values.slang:28:12
    |
 28 |     return (v);
-   |             ^
+   |            ^^^
    |
 help: '.xyz' takes the first 3 components
 

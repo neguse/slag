@@ -54,13 +54,13 @@ impl Fx<'_> {
                 NodeKind::And(_, b) | NodeKind::Or(_, b) => dropped.push(b),
                 // Upstream asks nothing of calls for a value of an interface.
                 NodeKind::Call { func, .. } if !self.w.terms.has_opened(func) => {
-                    self.check_dropped_call(func, self.span(n));
+                    self.check_dropped_call(func, n);
                 }
                 _ => {}
             }
         }
     }
-    fn check_dropped_call(&mut self, func: TermId, span: Span) {
+    fn check_dropped_call(&mut self, func: TermId, n: NodeId) {
         let (Term::Ref { sym, .. } | Term::Proj { req: sym, .. }) = self.w.terms.get(func) else {
             return;
         };
@@ -77,13 +77,13 @@ impl Fx<'_> {
         let name = text!("{}", self.w.sym_name(sym));
         let d = Diag::error(
             30059,
-            span,
+            self.span(n),
             text!(
                 "the result of '{name}' is dropped, but the function says that it has to be used"
             ),
         );
         self.report(
-            d.token(self.token_of(span)).help(
+            d.token(self.w.sources.word_at(self.t.nodes[n].at)).help(
                 "use the value, or write '(void)' before the call to say that nobody needs it",
             ),
         );

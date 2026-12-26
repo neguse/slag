@@ -87,10 +87,10 @@ error[E39999]: '<<' works on integers
 help: convert it with 'int(...)', or take its bits with 'asint(...)'
 
 warning[E30081]: this conversion from 'int64_t' to 'intptr_t' may lose something
-  --> numbers.slang:20:13
+  --> numbers.slang:20:12
    |
 20 |     return (address + wide) * (wide + address);
-   |             ^^^^^^^^^^^^^^
+   |            ^^^^^^^^^^^^^^^^
    |
 help: write 'intptr_t(...)' if that is what you want
 

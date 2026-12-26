@@ -1724,7 +1724,11 @@ impl<'w> Fx<'w> {
                 self.cast(t, v, span)
             }
             // Parentheses keep a place a place. Only the marked range grows.
-            Expr::Paren(e) => self.expr_in(e, wanted),
+            Expr::Paren(e) => {
+                let n = self.expr_in(e, wanted)?;
+                self.t.nodes[n].span = span;
+                Ok(n)
+            }
             Expr::Tuple { args } => self.tuple(args, span),
             Expr::List { args } => {
                 let mut items = List::new();

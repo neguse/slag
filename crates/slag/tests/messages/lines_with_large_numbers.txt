@@ -1,0 +1,21 @@
+error[E30015]: the name 'two' is not declared
+          --> far.slang:4294967294:11
+           |
+4294967294 | int one = two;
+           |           ^^^
+           |
+
+error[E30015]: the name 'four' is not declared
+          --> far.slang:4294967295:13
+           |
+4294967295 | int three = four;
+           |             ^^^^
+           |
+
+error[E30015]: the name 'six' is not declared
+          --> far.slang:4294967295:12
+           |
+4294967295 | int five = six;
+           |            ^^^
+           |
+

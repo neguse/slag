@@ -31,10 +31,10 @@ error[E30059]: the result of 'count' is dropped, but the function says that it h
 help: use the value, or write '(void)' before the call to say that nobody needs it
 
 error[E30059]: the result of 'count' is dropped, but the function says that it has to be used
-  --> results.slang:23:7
+  --> results.slang:23:5
    |
 23 |     ((count()));
-   |       ^^^^^^^
+   |     ^^^^^^^^^^^
    |
 help: use the value, or write '(void)' before the call to say that nobody needs it
 
@@ -71,10 +71,10 @@ error[E30059]: the result of 'count' is dropped, but the function says that it h
 help: use the value, or write '(void)' before the call to say that nobody needs it
 
 error[E30059]: the result of 'same' is dropped, but the function says that it has to be used
-  --> results.slang:27:14
+  --> results.slang:27:13
    |
 27 |     some && (same(true));
-   |              ^^^^^^^^^^
+   |             ^^^^^^^^^^^^
    |
 help: use the value, or write '(void)' before the call to say that nobody needs it
 
