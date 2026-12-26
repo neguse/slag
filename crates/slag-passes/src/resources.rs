@@ -1469,7 +1469,8 @@ impl Rewrite<'_, '_, '_> {
                 Step::Index(i) => {
                     at = match (self.t.types.get(at), Facts::<Mono>::shape(self.t, at)) {
                         (Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. }, _) => elem,
-                        (_, Shape::Array(e, _) | Shape::Vector(e, _) | Shape::Matrix(e, _)) => e,
+                        (_, Shape::Array(e, _) | Shape::Vector(e, _)) => e,
+                        (_, Shape::Matrix(e, _) | Shape::Coop(e, _)) => e,
                         (t, _) => unreachable!("{t:?} has no elements"),
                     };
                     (Op::ElemPtr, 0, Some(i))

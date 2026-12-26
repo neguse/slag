@@ -1509,6 +1509,11 @@ fn empty_data() {
 }
 
 #[test]
+fn given_vectors() {
+    check("given_vectors", &[("compute", Stage::Compute)]);
+}
+
+#[test]
 fn chosen_in_vertices() {
     check("chosen_in_vertices", &[("builds", Stage::Mesh)]);
 }
