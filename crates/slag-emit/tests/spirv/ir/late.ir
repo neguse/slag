@@ -1,0 +1,81 @@
+// Values from memory that are used after the memory may have changed. SPIRV-Cross would read it again there, so each of them gets a copy where it is read.
+struct Cell [std430 size 16 align 8] { next: ptr<device, uint> @0, count: uint @8 }
+struct Push [std430 size 24 align 8] { numbers: ptr<device, uint> @0, cells: ptr<device, $Cell> @8, weight: ptr<device, float> @16 }
+param @push: cbuffer<$Push, std430> in handle bind(push 0 0)
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+param @list: structured<uint, rw, std430> in handle bind(descriptor 1 0)
+param @image: tex<2d, uint, rw> in handle bind(descriptor 2 0)
+shared @total: uint in shared
+static @state: uint in private
+input @id: uint in input sys(SV_GroupIndex 0)
+// Nobody sees at a call that a variable changes.
+fn change(%0/x: uint) -> uint noinline {
+  store @state, %0
+  return %0
+}
+// SPIRV-Cross believes that such an instruction only computes something, so it would leave out a call whose result nobody needs.
+fn add_weight(%0/at: ptr<device, float>) -> float noinline {
+  %1 = atomic.add.device %0, float(0.5) : float
+  return %1
+}
+fn main() -> void {
+  %0 = load @id : uint
+  %1 = load @push : cbuffer<$Push, std430>
+  %2 = const_ptr %1 : ptr<uniform, $Push>
+  %3 = load @dst : bytes<rw>
+  // A `groupshared` variable that an atomic instruction changes.
+  %4 = load @total : uint
+  %5 = atomic.add @total, uint(1) : uint
+  byte_store.0 %3, uint(0), %4
+  byte_store.0 %3, uint(4), %5
+  // Memory behind an address. What is computed from the number is late, not the number.
+  %6 = field_ptr.0 %2 : ptr<uniform, ptr<device, uint>>
+  %7 = load %6 : ptr<device, uint>
+  %8 = load %7 : uint
+  %9 = add %8, uint(1) : uint
+  store %7, uint(7)
+  byte_store.0 %3, uint(8), %9
+  // A variable of the thread that a function changes.
+  store @state, uint(3)
+  %10 = load @state : uint
+  %11 = call change(%0) : uint
+  byte_store.0 %3, uint(12), %10
+  // A texel.
+  %12 = load @image : tex<2d, uint, rw>
+  %13 = tex_load %12, const<int2>{ int(0), int(0) } : uint
+  %14 = tex_atomic.add %12, const<int2>{ int(0), int(0) }, uint(1) : uint
+  byte_store.0 %3, uint(16), %13
+  // An address. A copy of it would only be another name for the memory, so it goes through a variable.
+  %15 = field_ptr.1 %2 : ptr<uniform, ptr<device, $Cell>>
+  %16 = load %15 : ptr<device, $Cell>
+  %17 = field_ptr.0 %16 : ptr<device, ptr<device, uint>>
+  %18 = load %17 : ptr<device, uint>
+  store %17, %7
+  %19 = load %18 : uint
+  byte_store.0 %3, uint(20), %19
+  // What a loop changes is new in each of its rounds.
+  %20 = load @list : structured<uint, rw, std430>
+  %21 = buf_ptr %20, uint(0) : ptr<storage, uint>
+  %22 = load %21 : uint
+  loop^1 (%23: uint = uint(0)) {
+    %24 = lt %23, %0 : bool
+    if^2 %24 { break^2 } else { break^1 }
+    %25 = buf_ptr %20, %23 : ptr<storage, uint>
+    store %25, %22
+    continue^1
+  } step () {
+    %26 = add %23, uint(1) : uint
+    next^1 %26
+  }
+  // Nobody needs the result, but the call has to stay.
+  %27 = field_ptr.2 %2 : ptr<uniform, ptr<device, float>>
+  %28 = load %27 : ptr<device, float>
+  %29 = call add_weight(%28) : float
+  // Nothing changes between this load and its use.
+  %30 = field_ptr.1 %16 : ptr<device, uint>
+  %31 = load %30 : uint
+  byte_store.0 %3, uint(24), %31
+  store %30, uint(1)
+  return
+}
+entry compute "main" main threads 4 1 1

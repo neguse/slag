@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 53
+; Bound: 57
 ; Schema: 0
                OpCapability Shader
                OpCapability SubgroupVoteKHR
@@ -20,10 +20,12 @@
                OpName %uv_0 "uv"
                OpName %whole "whole"
                OpName %a_0 "a"
+               OpName %rest "rest"
                OpName %a_1 "a"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %counts "counts"
+               OpName %before "before"
                OpName %entryPointParam_pixel "entryPointParam_pixel"
                OpDecorate %uv Location 0
                OpDecorate %_runtimearr_uint ArrayStride 4
@@ -69,26 +71,30 @@
        %uv_0 = OpLoad %v2float %uv
         %a_0 = OpCompositeExtract %float %uv_0 0
          %19 = OpExtInst %float %7 Modf %a_0 %whole
-        %a_1 = OpFOrdGreaterThan %bool %19 %float_0_5
-         %23 = OpSubgroupAllKHR %bool %a_1
-               OpSelectionMerge %24 None
-               OpBranchConditional %23 %25 %24
-         %25 = OpLabel
+       %rest = OpCopyObject %float %19
+        %a_1 = OpFOrdGreaterThan %bool %rest %float_0_5
+         %24 = OpSubgroupAllKHR %bool %a_1
+               OpSelectionMerge %25 None
+               OpBranchConditional %24 %26 %25
+         %26 = OpLabel
                OpDemoteToHelperInvocation
-               OpBranch %24
-         %24 = OpLabel
-         %35 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_1
-         %39 = OpAtomicIAdd %uint %35 %uint_1 %uint_0 %uint_2
-         %40 = OpExtInst %v2float %7 Degrees %uv_0
-         %41 = OpLoad %float %whole
-         %42 = OpFAdd %float %19 %41
-         %43 = OpCompositeExtract %float %uv_0 1
-         %44 = OpFAdd %float %42 %43
-         %45 = OpCompositeExtract %float %uv_0 1
-         %46 = OpFunctionCall %float %down %45
-         %47 = OpConvertUToF %float %39
+               OpBranch %25
+         %25 = OpLabel
+         %36 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_1
+         %40 = OpAtomicIAdd %uint %36 %uint_1 %uint_0 %uint_2
+     %before = OpCopyObject %uint %40
+         %42 = OpExtInst %v2float %7 Degrees %uv_0
+         %43 = OpCopyObject %v2float %42
+         %44 = OpLoad %float %whole
+         %45 = OpFAdd %float %rest %44
+         %46 = OpCopyObject %float %45
+         %47 = OpCompositeExtract %float %uv_0 1
          %48 = OpFAdd %float %46 %47
-         %50 = OpCompositeConstruct %v4float %40 %44 %48
-               OpStore %entryPointParam_pixel %50
+         %49 = OpCompositeExtract %float %uv_0 1
+         %50 = OpFunctionCall %float %down %49
+         %51 = OpConvertUToF %float %before
+         %52 = OpFAdd %float %50 %51
+         %54 = OpCompositeConstruct %v4float %43 %48 %52
+               OpStore %entryPointParam_pixel %54
                OpReturn
                OpFunctionEnd

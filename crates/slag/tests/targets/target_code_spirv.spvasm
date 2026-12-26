@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 75
+; Bound: 79
 ; Schema: 0
                OpCapability Shader
          %11 = OpExtInstImport "GLSL.std.450"
@@ -100,22 +100,26 @@
          %49 = OpLoad %46 %pair
          %50 = OpImage %45 %49
          %54 = OpImageFetch %v4float %50 %51 Lod %int_0
-         %55 = OpCompositeExtract %int %k_0 0
-         %56 = OpCompositeExtract %int %k_0 1
-         %57 = OpFunctionCall %int %larger %55 %56
-         %58 = OpConvertSToF %float %57
-         %59 = OpCompositeConstruct %v4float %58 %58 %58 %58
-         %60 = OpFAdd %v4float %54 %59
-         %61 = OpVectorShuffle %v2float %at_0 %at_0 1 0
-         %62 = OpFunctionCall %v2float %middle %at_0 %61
-         %63 = OpCompositeExtract %float %at_0 0
-         %65 = OpFunctionCall %float %larger_0 %63 %float_0_25
-         %66 = OpCompositeExtract %int %k_0 0
-         %67 = OpBitcast %uint %66
-         %69 = OpFunctionCall %uint %larger_1 %67 %uint_3
-         %70 = OpConvertUToF %float %69
-         %71 = OpCompositeConstruct %v4float %62 %65 %70
-         %72 = OpFAdd %v4float %60 %71
-               OpStore %entryPointParam_pixel %72
+         %55 = OpCopyObject %v4float %54
+         %56 = OpCompositeExtract %int %k_0 0
+         %57 = OpCompositeExtract %int %k_0 1
+         %58 = OpFunctionCall %int %larger %56 %57
+         %59 = OpConvertSToF %float %58
+         %60 = OpCompositeConstruct %v4float %59 %59 %59 %59
+         %61 = OpFAdd %v4float %55 %60
+         %62 = OpCopyObject %v4float %61
+         %63 = OpVectorShuffle %v2float %at_0 %at_0 1 0
+         %64 = OpFunctionCall %v2float %middle %at_0 %63
+         %65 = OpCopyObject %v2float %64
+         %66 = OpCompositeExtract %float %at_0 0
+         %68 = OpFunctionCall %float %larger_0 %66 %float_0_25
+         %69 = OpCopyObject %float %68
+         %70 = OpCompositeExtract %int %k_0 0
+         %71 = OpBitcast %uint %70
+         %73 = OpFunctionCall %uint %larger_1 %71 %uint_3
+         %74 = OpConvertUToF %float %73
+         %75 = OpCompositeConstruct %v4float %65 %69 %74
+         %76 = OpFAdd %v4float %62 %75
+               OpStore %entryPointParam_pixel %76
                OpReturn
                OpFunctionEnd

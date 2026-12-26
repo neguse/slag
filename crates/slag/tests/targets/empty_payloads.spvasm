@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 61
+; Bound: 62
 ; Schema: 0
                OpCapability Shader
                OpCapability RayTracingKHR
@@ -106,15 +106,16 @@
                OpStore %payload_0 %40
                OpTraceRayKHR %34 %uint_0 %uint_255 %uint_3 %uint_0 %uint_3 %28 %float_0 %30 %float_100 %payload_0
          %42 = OpLoad %Hit %payload_0
-        %hit = OpCompositeExtract %float %42 0
+         %43 = OpCompositeExtract %float %42 0
+        %hit = OpCopyObject %float %43
                OpExecuteCallableKHR %uint_4 %data
-         %55 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_0
-               OpStore %55 %hit
+         %56 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_0
+               OpStore %56 %hit
                OpReturn
                OpFunctionEnd
         %sky = OpFunction %void None %25
-         %56 = OpLabel
-         %58 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
-               OpStore %58 %float_1
+         %57 = OpLabel
+         %59 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
+               OpStore %59 %float_1
                OpReturn
                OpFunctionEnd

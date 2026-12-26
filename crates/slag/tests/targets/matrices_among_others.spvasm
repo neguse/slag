@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 81
+; Bound: 84
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -99,6 +99,7 @@
      %uint_8 = OpConstant %uint 8
      %uint_2 = OpConstant %uint 2
          %28 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_8 %uint_8 %uint_2
+%_ptr_Function_28 = OpTypePointer Function %28
     %uint_32 = OpConstant %uint 32
     %int_256 = OpConstant %int 256
 %_arr_uint_int_256 = OpTypeArray %uint %int_256
@@ -119,7 +120,7 @@
     %given_1 = OpVariable %_ptr_StorageBuffer_StructuredBuffer_1 StorageBuffer
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
       %int_1 = OpConstant %int 1
-         %57 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_8 %uint_8 %uint_2
+         %60 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_8 %uint_8 %uint_2
    %uint_128 = OpConstant %uint 128
  %uint_24840 = OpConstant %uint 24840
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_half
@@ -134,34 +135,37 @@
     %found_1 = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
         %run = OpFunction %void None %3
           %4 = OpLabel
+         %31 = OpVariable %_ptr_Function_28 Function
       %group = OpLoad %v3uint %gl_WorkGroupID
          %23 = OpAccessChain %_ptr_StorageBuffer_half %given %int_0 %uint_0
-      %small = OpCooperativeMatrixLoadKHR %28 %23 %int_0 %uint_16 Aligned|NonPrivatePointer 16
-         %36 = OpAccessChain %_ptr_Workgroup_uint %words %uint_32
-               OpCooperativeMatrixStoreKHR %36 %small %int_0 %uint_4 Aligned|NonPrivatePointer 16
-         %38 = OpCompositeExtract %uint %group 0
-    %element = OpIMul %uint %38 %uint_32
+         %29 = OpCooperativeMatrixLoadKHR %28 %23 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+               OpStore %31 %29
+      %small = OpLoad %28 %31
+         %39 = OpAccessChain %_ptr_Workgroup_uint %words %uint_32
+               OpCooperativeMatrixStoreKHR %39 %small %int_0 %uint_4 Aligned|NonPrivatePointer 16
+         %41 = OpCompositeExtract %uint %group 0
+    %element = OpIMul %uint %41 %uint_32
      %stride = OpCompositeExtract %uint %group 1
-         %41 = OpAccessChain %_ptr_Workgroup_uint %words %element
-               OpCooperativeMatrixStoreKHR %41 %small %int_0 %stride Aligned|NonPrivatePointer 16
-         %47 = OpAccessChain %_ptr_Workgroup_half %halves %uint_64
-               OpCooperativeMatrixStoreKHR %47 %small %int_0 %uint_8 Aligned|NonPrivatePointer 16
-         %55 = OpAccessChain %_ptr_StorageBuffer_float %given_1 %int_0 %uint_256
-      %whole = OpCooperativeMatrixLoadKHR %57 %55 %int_1 %uint_32 Aligned|NonPrivatePointer 16
-         %60 = OpAccessChain %_ptr_Workgroup_uint %words %uint_128
-               OpCooperativeMatrixStoreKHR %60 %whole %int_1 %uint_8 Aligned|NonPrivatePointer 16
+         %44 = OpAccessChain %_ptr_Workgroup_uint %words %element
+               OpCooperativeMatrixStoreKHR %44 %small %int_0 %stride Aligned|NonPrivatePointer 16
+         %50 = OpAccessChain %_ptr_Workgroup_half %halves %uint_64
+               OpCooperativeMatrixStoreKHR %50 %small %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %58 = OpAccessChain %_ptr_StorageBuffer_float %given_1 %int_0 %uint_256
+      %whole = OpCooperativeMatrixLoadKHR %60 %58 %int_1 %uint_32 Aligned|NonPrivatePointer 16
+         %63 = OpAccessChain %_ptr_Workgroup_uint %words %uint_128
+               OpCooperativeMatrixStoreKHR %63 %whole %int_1 %uint_8 Aligned|NonPrivatePointer 16
                OpControlBarrier %uint_2 %uint_2 %uint_24840
-         %62 = OpAccessChain %_ptr_Workgroup_uint %words %uint_32
-         %63 = OpCooperativeMatrixLoadKHR %28 %62 %int_0 %uint_4 Aligned|NonPrivatePointer 16
-         %70 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_0
-               OpCooperativeMatrixStoreKHR %70 %63 %int_0 %uint_16 Aligned|NonPrivatePointer 16
-         %71 = OpAccessChain %_ptr_Workgroup_half %halves %uint_64
-         %72 = OpCooperativeMatrixLoadKHR %28 %71 %int_0 %uint_8 Aligned|NonPrivatePointer 16
-         %73 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_256
-               OpCooperativeMatrixStoreKHR %73 %72 %int_0 %uint_16 Aligned|NonPrivatePointer 16
-         %74 = OpAccessChain %_ptr_Workgroup_uint %words %uint_128
-         %75 = OpCooperativeMatrixLoadKHR %57 %74 %int_1 %uint_8 Aligned|NonPrivatePointer 16
-         %80 = OpAccessChain %_ptr_StorageBuffer_float %found_1 %int_0 %uint_512
-               OpCooperativeMatrixStoreKHR %80 %75 %int_1 %uint_32 Aligned|NonPrivatePointer 16
+         %65 = OpAccessChain %_ptr_Workgroup_uint %words %uint_32
+         %66 = OpCooperativeMatrixLoadKHR %28 %65 %int_0 %uint_4 Aligned|NonPrivatePointer 16
+         %73 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_0
+               OpCooperativeMatrixStoreKHR %73 %66 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+         %74 = OpAccessChain %_ptr_Workgroup_half %halves %uint_64
+         %75 = OpCooperativeMatrixLoadKHR %28 %74 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %76 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_256
+               OpCooperativeMatrixStoreKHR %76 %75 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+         %77 = OpAccessChain %_ptr_Workgroup_uint %words %uint_128
+         %78 = OpCooperativeMatrixLoadKHR %60 %77 %int_1 %uint_8 Aligned|NonPrivatePointer 16
+         %83 = OpAccessChain %_ptr_StorageBuffer_float %found_1 %int_0 %uint_512
+               OpCooperativeMatrixStoreKHR %83 %78 %int_1 %uint_32 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

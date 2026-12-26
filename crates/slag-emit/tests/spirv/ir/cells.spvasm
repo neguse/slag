@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 106
+; Bound: 111
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -150,21 +150,26 @@
          %85 = OpConvertPtrToU %ulong %84
          %86 = OpUConvert %uint %85
          %87 = OpLoad %uint %54 Aligned 4
-         %88 = OpLoad %uint %60 Aligned 4
-         %89 = OpLoad %uint %66 Aligned 4
-         %90 = OpLoad %uint %68 Aligned 4
-         %91 = OpLoad %uint %75 Aligned 4
-         %97 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
-               OpStore %97 %86
-         %98 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
-               OpStore %98 %87
-         %99 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
-               OpStore %99 %88
-        %101 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
-               OpStore %101 %89
-        %103 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
-               OpStore %103 %90
-        %105 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_5
-               OpStore %105 %91
+         %88 = OpCopyObject %uint %87
+         %89 = OpLoad %uint %60 Aligned 4
+         %90 = OpCopyObject %uint %89
+         %91 = OpLoad %uint %66 Aligned 4
+         %92 = OpCopyObject %uint %91
+         %93 = OpLoad %uint %68 Aligned 4
+         %94 = OpCopyObject %uint %93
+         %95 = OpLoad %uint %75 Aligned 4
+         %96 = OpCopyObject %uint %95
+        %102 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
+               OpStore %102 %86
+        %103 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
+               OpStore %103 %88
+        %104 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
+               OpStore %104 %90
+        %106 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
+               OpStore %106 %92
+        %108 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
+               OpStore %108 %94
+        %110 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_5
+               OpStore %110 %96
                OpReturn
                OpFunctionEnd

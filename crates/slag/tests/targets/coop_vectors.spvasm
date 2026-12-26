@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 230
+; Bound: 231
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -137,7 +137,7 @@
 %_ptr_StorageBuffer__runtimearr_uint = OpTypePointer StorageBuffer %_runtimearr_uint
      %int_32 = OpConstant %int 32
     %float_2 = OpConstant %float 2
-        %125 = OpConstantComposite %10 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2
+        %126 = OpConstantComposite %10 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2
 %half_0x1p_0 = OpConstant %half 0x1p+0
 %half_0x1p_1 = OpConstant %half 0x1p+1
 %half_0x1_8p_1 = OpConstant %half 0x1.8p+1
@@ -164,7 +164,7 @@
      %uint_3 = OpConstant %uint 3
      %uint_4 = OpConstant %uint 4
     %int_256 = OpConstant %int 256
-        %192 = OpConstantComposite %62 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3
+        %193 = OpConstantComposite %62 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3 %int_3
       %int_2 = OpConstant %int 2
 %_ptr_Function_half = OpTypePointer Function %half
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
@@ -178,7 +178,7 @@
    %float_32 = OpConstant %float 32
    %float_64 = OpConstant %float 64
   %float_128 = OpConstant %float 128
-        %225 = OpConstantComposite %Tuple_0 %float_1 %float_2 %float_4 %float_8 %float_16 %float_32 %float_64 %float_128
+        %226 = OpConstantComposite %Tuple_0 %float_1 %float_2 %float_4 %float_8 %float_16 %float_32 %float_64 %float_128
    %activate = OpFunction %10 None %11
           %x = OpFunctionParameter %10
          %13 = OpLabel
@@ -277,90 +277,91 @@
     %layer_0 = OpVariable %_ptr_Function_Layer Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
         %119 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
-        %x_0 = OpCooperativeVectorLoadNV %10 %119 %int_32 NonPrivatePointer
-        %123 = OpFunctionCall %10 %activate %x_0
-        %126 = OpFDiv %10 %123 %125
-        %127 = OpFSub %10 %126 %x_0
-        %128 = OpAccessChain %_ptr_Function_10 %layer_0 %int_0
-               OpStore %128 %127
-        %129 = OpCompositeExtract %uint %id 0
-        %130 = OpConvertUToF %half %129
-        %136 = OpCompositeConstruct %Tuple %half_0x1p_0 %half_0x1p_1 %half_0x1_8p_1 %half_0x1p_2 %half_0x1_4p_2 %130
-        %137 = OpFunctionCall %26 %CoopVec__init %136
-        %138 = OpAccessChain %_ptr_Function_26 %layer_0 %int_1
-               OpStore %138 %137
-        %139 = OpCompositeExtract %uint %id 0
-        %141 = OpBitwiseAnd %uint %139 %uint_7
-        %142 = OpFunctionCall %void %change %layer_0 %141
-        %143 = OpAccessChain %_ptr_Function_10 %layer_0 %int_0
-        %144 = OpLoad %10 %143
-        %148 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
-               OpCooperativeVectorStoreNV %148 %int_64 %144 NonPrivatePointer
-        %150 = OpAccessChain %_ptr_Function_26 %layer_0 %int_1
-        %151 = OpLoad %26 %150
-        %152 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
-               OpCooperativeVectorStoreNV %152 %int_128 %151 NonPrivatePointer
-        %154 = OpFNegate %10 %x_0
-        %156 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %seen %int_0
-               OpCooperativeVectorStoreNV %156 %int_0 %154 MakePointerAvailable|NonPrivatePointer %uint_5
-        %158 = OpExtInst %10 %17 Exp %x_0
-        %164 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %list %int_0
-               OpCooperativeVectorStoreNV %164 %int_16 %158 NonPrivatePointer
+        %121 = OpCooperativeVectorLoadNV %10 %119 %int_32 NonPrivatePointer
+        %x_0 = OpCopyObject %10 %121
+        %124 = OpFunctionCall %10 %activate %x_0
+        %127 = OpFDiv %10 %124 %126
+        %128 = OpFSub %10 %127 %x_0
+        %129 = OpAccessChain %_ptr_Function_10 %layer_0 %int_0
+               OpStore %129 %128
+        %130 = OpCompositeExtract %uint %id 0
+        %131 = OpConvertUToF %half %130
+        %137 = OpCompositeConstruct %Tuple %half_0x1p_0 %half_0x1p_1 %half_0x1_8p_1 %half_0x1p_2 %half_0x1_4p_2 %131
+        %138 = OpFunctionCall %26 %CoopVec__init %137
+        %139 = OpAccessChain %_ptr_Function_26 %layer_0 %int_1
+               OpStore %139 %138
+        %140 = OpCompositeExtract %uint %id 0
+        %142 = OpBitwiseAnd %uint %140 %uint_7
+        %143 = OpFunctionCall %void %change %layer_0 %142
+        %144 = OpAccessChain %_ptr_Function_10 %layer_0 %int_0
+        %145 = OpLoad %10 %144
+        %149 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
+               OpCooperativeVectorStoreNV %149 %int_64 %145 NonPrivatePointer
+        %151 = OpAccessChain %_ptr_Function_26 %layer_0 %int_1
+        %152 = OpLoad %26 %151
+        %153 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
+               OpCooperativeVectorStoreNV %153 %int_128 %152 NonPrivatePointer
+        %155 = OpFNegate %10 %x_0
+        %157 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %seen %int_0
+               OpCooperativeVectorStoreNV %157 %int_0 %155 MakePointerAvailable|NonPrivatePointer %uint_5
+        %159 = OpExtInst %10 %17 Exp %x_0
+        %165 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %list %int_0
+               OpCooperativeVectorStoreNV %165 %int_16 %159 NonPrivatePointer
       %whole = OpConvertFToS %62 %x_0
-        %168 = OpCompositeExtract %int %whole 0
-        %170 = OpSRem %int %168 %int_3
-        %172 = OpCompositeExtract %int %whole 1
-        %173 = OpSRem %int %172 %int_3
-        %175 = OpCompositeExtract %int %whole 2
-        %176 = OpSRem %int %175 %int_3
-        %178 = OpCompositeExtract %int %whole 3
-        %179 = OpSRem %int %178 %int_3
-        %181 = OpCompositeExtract %int %whole 4
-        %182 = OpSRem %int %181 %int_3
-        %183 = OpCompositeExtract %int %whole 5
-        %184 = OpSRem %int %183 %int_3
-        %185 = OpCompositeExtract %int %whole 6
-        %186 = OpSRem %int %185 %int_3
-        %187 = OpCompositeExtract %int %whole 7
-        %188 = OpSRem %int %187 %int_3
-        %189 = OpCompositeConstruct %62 %170 %173 %176 %179 %182 %184 %186 %188
-        %190 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
-               OpCooperativeVectorStoreNV %190 %int_256 %189 NonPrivatePointer
-        %193 = OpFunctionCall %bool %CoopVec___before %whole %192 %false
-               OpSelectionMerge %194 None
-               OpBranchConditional %193 %195 %196
-        %195 = OpLabel
-        %197 = OpAccessChain %_ptr_Function_float %layer_0 %int_0 %141
-        %198 = OpLoad %float %197
-               OpBranch %194
+        %169 = OpCompositeExtract %int %whole 0
+        %171 = OpSRem %int %169 %int_3
+        %173 = OpCompositeExtract %int %whole 1
+        %174 = OpSRem %int %173 %int_3
+        %176 = OpCompositeExtract %int %whole 2
+        %177 = OpSRem %int %176 %int_3
+        %179 = OpCompositeExtract %int %whole 3
+        %180 = OpSRem %int %179 %int_3
+        %182 = OpCompositeExtract %int %whole 4
+        %183 = OpSRem %int %182 %int_3
+        %184 = OpCompositeExtract %int %whole 5
+        %185 = OpSRem %int %184 %int_3
+        %186 = OpCompositeExtract %int %whole 6
+        %187 = OpSRem %int %186 %int_3
+        %188 = OpCompositeExtract %int %whole 7
+        %189 = OpSRem %int %188 %int_3
+        %190 = OpCompositeConstruct %62 %171 %174 %177 %180 %183 %185 %187 %189
+        %191 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %bytes %int_0
+               OpCooperativeVectorStoreNV %191 %int_256 %190 NonPrivatePointer
+        %194 = OpFunctionCall %bool %CoopVec___before %whole %193 %false
+               OpSelectionMerge %195 None
+               OpBranchConditional %194 %196 %197
         %196 = OpLabel
-        %201 = OpAccessChain %_ptr_Function_half %layer_0 %int_1 %int_2
-        %202 = OpLoad %half %201
-        %203 = OpFConvert %float %202
-               OpBranch %194
-        %194 = OpLabel
-        %204 = OpPhi %float %198 %195 %203 %196
-        %206 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_0
-               OpStore %206 %204 NonPrivatePointer
-        %207 = OpCompositeExtract %uint %id 0
-        %208 = OpIEqual %bool %207 %uint_0
-               OpSelectionMerge %209 None
-               OpBranchConditional %208 %210 %209
-        %210 = OpLabel
+        %198 = OpAccessChain %_ptr_Function_float %layer_0 %int_0 %142
+        %199 = OpLoad %float %198
+               OpBranch %195
+        %197 = OpLabel
+        %202 = OpAccessChain %_ptr_Function_half %layer_0 %int_1 %int_2
+        %203 = OpLoad %half %202
+        %204 = OpFConvert %float %203
+               OpBranch %195
+        %195 = OpLabel
+        %205 = OpPhi %float %199 %196 %204 %197
+        %207 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_0
+               OpStore %207 %205 NonPrivatePointer
+        %208 = OpCompositeExtract %uint %id 0
+        %209 = OpIEqual %bool %208 %uint_0
+               OpSelectionMerge %210 None
+               OpBranchConditional %209 %211 %210
+        %211 = OpLabel
    %this_0_2 = OpExtInst %10 %17 Tanh %x_0
                OpCooperativeVectorStoreNV %shared_list %int_64 %this_0_2 NonPrivatePointer
-               OpBranch %209
-        %209 = OpLabel
+               OpBranch %210
+        %210 = OpLabel
                OpControlBarrier %uint_2 %uint_2 %uint_24840
        %back = OpCooperativeVectorLoadNV %10 %shared_list %int_64 NonPrivatePointer
-        %217 = OpCompositeExtract %float %back 3
-        %218 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_1
-               OpStore %218 %217 NonPrivatePointer
-      %table = OpFunctionCall %10 %CoopVec__init_0 %225
+        %218 = OpCompositeExtract %float %back 3
+        %219 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_1
+               OpStore %219 %218 NonPrivatePointer
+      %table = OpFunctionCall %10 %CoopVec__init_0 %226
                OpStore %109 %table
-        %227 = OpAccessChain %_ptr_Function_float %109 %141
-        %228 = OpLoad %float %227
-        %229 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_2
-               OpStore %229 %228 NonPrivatePointer
+        %228 = OpAccessChain %_ptr_Function_float %109 %142
+        %229 = OpLoad %float %228
+        %230 = OpAccessChain %_ptr_StorageBuffer_float %list %int_0 %int_2
+               OpStore %230 %229 NonPrivatePointer
                OpReturn
                OpFunctionEnd

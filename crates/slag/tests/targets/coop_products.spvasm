@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 78
+; Bound: 82
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -75,10 +75,10 @@
        %bool = OpTypeBool
       %false = OpConstantFalse %bool
      %uint_0 = OpConstant %uint 0
-         %37 = OpTypeVectorIdEXT %half %uint_6
+         %38 = OpTypeVectorIdEXT %half %uint_6
      %int_16 = OpConstant %int 16
      %uint_2 = OpConstant %uint 2
-         %42 = OpTypeVectorIdEXT %uint %uint_2
+         %44 = OpTypeVectorIdEXT %uint %uint_2
 %int_1000491000 = OpConstant %int 1000491000
       %int_3 = OpConstant %int 3
       %int_7 = OpConstant %int 7
@@ -103,31 +103,35 @@
          %10 = OpVariable %_ptr_Function_8 Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
          %22 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
-      %input = OpCooperativeVectorLoadNV %25 %22 %int_0 NonPrivatePointer
-         %27 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
-         %31 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
-     %hidden = OpCooperativeVectorMatrixMulAddNV %37 %input %int_0 %27 %int_128 %int_0 %31 %int_1024 %int_1 %uint_6 %int_8 %int_2 %false %uint_0
-         %39 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
-      %bytes = OpCooperativeVectorLoadNV %42 %39 %int_16 NonPrivatePointer
-         %44 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
-     %packed = OpCooperativeVectorMatrixMulNV %8 %bytes %int_1000491000 %44 %int_256 %int_3 %uint_6 %int_7 %int_0 %true %uint_8
-         %54 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
-        %own = OpCooperativeVectorMatrixMulNV %8 %hidden %int_0 %54 %int_0 %int_1 %uint_6 %int_6 %int_1 %false %uint_24
-         %58 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
-               OpCooperativeVectorOuterProductAccumulateNV %58 %int_256 %hidden %input %int_3 %int_0 %uint_0
-         %59 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
-               OpCooperativeVectorOuterProductAccumulateNV %59 %int_512 %hidden %input %int_0 %int_0 %uint_16
+         %26 = OpCooperativeVectorLoadNV %25 %22 %int_0 NonPrivatePointer
+      %input = OpCopyObject %25 %26
+         %28 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %32 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %39 = OpCooperativeVectorMatrixMulAddNV %38 %input %int_0 %28 %int_128 %int_0 %32 %int_1024 %int_1 %uint_6 %int_8 %int_2 %false %uint_0
+     %hidden = OpCopyObject %38 %39
+         %41 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+      %bytes = OpCooperativeVectorLoadNV %44 %41 %int_16 NonPrivatePointer
+         %46 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %weights %int_0
+         %52 = OpCooperativeVectorMatrixMulNV %8 %bytes %int_1000491000 %46 %int_256 %int_3 %uint_6 %int_7 %int_0 %true %uint_8
+     %packed = OpCopyObject %8 %52
+         %57 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+         %60 = OpCooperativeVectorMatrixMulNV %8 %hidden %int_0 %57 %int_0 %int_1 %uint_6 %int_6 %int_1 %false %uint_24
+        %own = OpCopyObject %8 %60
          %62 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
-               OpCooperativeVectorReduceSumAccumulateNV %62 %int_1024 %hidden
+               OpCooperativeVectorOuterProductAccumulateNV %62 %int_256 %hidden %input %int_3 %int_0 %uint_0
+         %63 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+               OpCooperativeVectorOuterProductAccumulateNV %63 %int_512 %hidden %input %int_0 %int_0 %uint_16
+         %66 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %gradients %int_0
+               OpCooperativeVectorReduceSumAccumulateNV %66 %int_1024 %hidden
         %sum = OpFAdd %8 %packed %own
                OpStore %10 %sum
-         %64 = OpCompositeExtract %uint %id 0
-         %69 = OpCompositeExtract %uint %id 0
-         %71 = OpAccessChain %_ptr_Function_float %10 %69
-         %72 = OpLoad %float %71
-         %74 = OpCompositeExtract %float %sum 5
-         %75 = OpFAdd %float %72 %74
-         %77 = OpAccessChain %_ptr_StorageBuffer_float %results %int_0 %64
-               OpStore %77 %75 NonPrivatePointer
+         %68 = OpCompositeExtract %uint %id 0
+         %73 = OpCompositeExtract %uint %id 0
+         %75 = OpAccessChain %_ptr_Function_float %10 %73
+         %76 = OpLoad %float %75
+         %78 = OpCompositeExtract %float %sum 5
+         %79 = OpFAdd %float %76 %78
+         %81 = OpAccessChain %_ptr_StorageBuffer_float %results %int_0 %68
+               OpStore %81 %79 NonPrivatePointer
                OpReturn
                OpFunctionEnd

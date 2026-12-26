@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 171
+; Bound: 172
 ; Schema: 0
                OpCapability Shader
                OpCapability RayTracingKHR
@@ -65,7 +65,7 @@
 %_ptr_StorageBuffer_SLANG_ParameterGroup_B_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_B_std430
           %B = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_B_std430 StorageBuffer
 %mat4v3float = OpTypeMatrix %v3float 4
-         %42 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+         %43 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
      %v2uint = OpTypeVector %uint 2
       %int_1 = OpConstant %int 1
@@ -74,7 +74,7 @@
      %uint_2 = OpConstant %uint 2
 %_ptr_RayPayloadKHR_float = OpTypePointer RayPayloadKHR %float
         %far = OpVariable %_ptr_RayPayloadKHR_float RayPayloadKHR
-        %104 = OpConstantComposite %v3float %float_1 %float_1 %float_1
+        %105 = OpConstantComposite %v3float %float_1 %float_1 %float_1
     %float_2 = OpConstant %float 2
       %int_2 = OpConstant %int 2
       %int_3 = OpConstant %int 3
@@ -85,165 +85,166 @@
          %11 = OpLoad %8 %scene
                OpHitObjectTraceRayEXT %h %11 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %18 %float_0_100000001 %21 %float_10 %near
                OpHitObjectGetAttributesEXT %h %attributes
-%attributes_0 = OpLoad %v2float %attributes
-         %31 = OpHitObjectIsHitEXT %bool %h
-               OpSelectionMerge %32 None
-               OpBranchConditional %31 %33 %32
-         %33 = OpLabel
+         %29 = OpLoad %v2float %attributes
+%attributes_0 = OpCopyObject %v2float %29
+         %32 = OpHitObjectIsHitEXT %bool %h
+               OpSelectionMerge %33 None
+               OpBranchConditional %32 %34 %33
+         %34 = OpLabel
        %left = OpHitObjectGetObjectToWorldEXT %mat4v3float %h
-         %43 = OpMatrixTimesVector %v3float %left %42
-         %44 = OpHitObjectGetInstanceIdEXT %uint %h
-         %45 = OpBitcast %int %44
-         %46 = OpConvertSToF %float %45
-         %47 = OpCompositeConstruct %v4float %43 %46
-         %49 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_0
-               OpStore %49 %47
-               OpBranch %32
-         %32 = OpLabel
-         %50 = OpHitObjectIsMissEXT %bool %h
-               OpSelectionMerge %51 None
-               OpBranchConditional %50 %52 %51
+         %44 = OpMatrixTimesVector %v3float %left %43
+         %45 = OpHitObjectGetInstanceIdEXT %uint %h
+         %46 = OpBitcast %int %45
+         %47 = OpConvertSToF %float %46
+         %48 = OpCompositeConstruct %v4float %44 %47
+         %50 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_0
+               OpStore %50 %48
+               OpBranch %33
+         %33 = OpLabel
+         %51 = OpHitObjectIsMissEXT %bool %h
+               OpSelectionMerge %52 None
+               OpBranchConditional %51 %53 %52
+         %53 = OpLabel
+         %54 = OpHitObjectGetWorldRayOriginEXT %v3float %h
+         %55 = OpHitObjectGetWorldRayDirectionEXT %v3float %h
+         %56 = OpHitObjectGetRayTMaxEXT %float %h
+         %57 = OpCompositeConstruct %v3float %56 %56 %56
+         %58 = OpFMul %v3float %55 %57
+         %59 = OpFAdd %v3float %54 %58
+         %60 = OpHitObjectGetRayTMinEXT %float %h
+         %61 = OpCompositeConstruct %v4float %59 %60
+         %62 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_0
+               OpStore %62 %61
+               OpBranch %52
          %52 = OpLabel
-         %53 = OpHitObjectGetWorldRayOriginEXT %v3float %h
-         %54 = OpHitObjectGetWorldRayDirectionEXT %v3float %h
-         %55 = OpHitObjectGetRayTMaxEXT %float %h
-         %56 = OpCompositeConstruct %v3float %55 %55 %55
-         %57 = OpFMul %v3float %54 %56
-         %58 = OpFAdd %v3float %53 %57
-         %59 = OpHitObjectGetRayTMinEXT %float %h
-         %60 = OpCompositeConstruct %v4float %58 %59
-         %61 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_0
-               OpStore %61 %60
-               OpBranch %51
-         %51 = OpLabel
-         %62 = OpHitObjectIsEmptyEXT %bool %h
-               OpSelectionMerge %63 None
-               OpBranchConditional %62 %64 %63
+         %63 = OpHitObjectIsEmptyEXT %bool %h
+               OpSelectionMerge %64 None
+               OpBranchConditional %63 %65 %64
+         %65 = OpLabel
+         %66 = OpHitObjectGetHitKindEXT %uint %h
+         %67 = OpConvertUToF %float %66
+         %68 = OpHitObjectGetPrimitiveIndexEXT %uint %h
+         %69 = OpBitcast %int %68
+         %70 = OpConvertSToF %float %69
+         %71 = OpHitObjectGetGeometryIndexEXT %uint %h
+         %72 = OpBitcast %int %71
+         %73 = OpConvertSToF %float %72
+         %74 = OpHitObjectGetInstanceCustomIndexEXT %uint %h
+         %75 = OpBitcast %int %74
+         %76 = OpConvertSToF %float %75
+         %77 = OpCompositeConstruct %v4float %67 %70 %73 %76
+         %78 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_0
+               OpStore %78 %77
+               OpBranch %64
          %64 = OpLabel
-         %65 = OpHitObjectGetHitKindEXT %uint %h
-         %66 = OpConvertUToF %float %65
-         %67 = OpHitObjectGetPrimitiveIndexEXT %uint %h
-         %68 = OpBitcast %int %67
-         %69 = OpConvertSToF %float %68
-         %70 = OpHitObjectGetGeometryIndexEXT %uint %h
-         %71 = OpBitcast %int %70
-         %72 = OpConvertSToF %float %71
-         %73 = OpHitObjectGetInstanceCustomIndexEXT %uint %h
-         %74 = OpBitcast %int %73
-         %75 = OpConvertSToF %float %74
-         %76 = OpCompositeConstruct %v4float %66 %69 %72 %75
-         %77 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_0
-               OpStore %77 %76
-               OpBranch %63
-         %63 = OpLabel
-         %78 = OpHitObjectGetObjectRayOriginEXT %v3float %h
-         %79 = OpHitObjectGetObjectRayDirectionEXT %v3float %h
-         %80 = OpFAdd %v3float %78 %79
-         %81 = OpCompositeConstruct %v4float %80 %float_1
-         %82 = OpHitObjectGetWorldToObjectEXT %mat4v3float %h
-         %83 = OpCompositeExtract %v3float %82 0
-         %84 = OpCompositeExtract %float %83 0
-         %85 = OpCompositeConstruct %v4float %84 %84 %84 %84
-         %86 = OpFMul %v4float %81 %85
-         %88 = OpHitObjectGetShaderRecordBufferHandleEXT %v2uint %h
-         %89 = OpConvertUToF %v2float %88
-         %90 = OpHitObjectGetShaderBindingTableRecordIndexEXT %uint %h
-         %91 = OpConvertUToF %float %90
-         %92 = OpHitObjectGetRayFlagsEXT %uint %h
-         %93 = OpConvertUToF %float %92
-         %94 = OpCompositeConstruct %v4float %89 %91 %93
-         %95 = OpFAdd %v4float %86 %94
-         %97 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_1
-               OpStore %97 %95
+         %79 = OpHitObjectGetObjectRayOriginEXT %v3float %h
+         %80 = OpHitObjectGetObjectRayDirectionEXT %v3float %h
+         %81 = OpFAdd %v3float %79 %80
+         %82 = OpCompositeConstruct %v4float %81 %float_1
+         %83 = OpHitObjectGetWorldToObjectEXT %mat4v3float %h
+         %84 = OpCompositeExtract %v3float %83 0
+         %85 = OpCompositeExtract %float %84 0
+         %86 = OpCompositeConstruct %v4float %85 %85 %85 %85
+         %87 = OpFMul %v4float %82 %86
+         %89 = OpHitObjectGetShaderRecordBufferHandleEXT %v2uint %h
+         %90 = OpConvertUToF %v2float %89
+         %91 = OpHitObjectGetShaderBindingTableRecordIndexEXT %uint %h
+         %92 = OpConvertUToF %float %91
+         %93 = OpHitObjectGetRayFlagsEXT %uint %h
+         %94 = OpConvertUToF %float %93
+         %95 = OpCompositeConstruct %v4float %90 %92 %94
+         %96 = OpFAdd %v4float %87 %95
+         %98 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_1
+               OpStore %98 %96
                OpHitObjectSetShaderBindingTableRecordIndexEXT %h %uint_3
                OpReorderThreadWithHitObjectEXT %h %uint_1 %uint_2
-        %101 = OpCompositeExtract %float %attributes_0 0
-               OpStore %far %101
+        %102 = OpCompositeExtract %float %attributes_0 0
+               OpStore %far %102
                OpHitObjectExecuteShaderEXT %h %far
-               OpHitObjectRecordMissEXT %h %uint_0 %uint_1 %18 %float_0_100000001 %104 %float_2
+               OpHitObjectRecordMissEXT %h %uint_0 %uint_1 %18 %float_0_100000001 %105 %float_2
                OpReorderThreadWithHitObjectEXT %h
                OpHitObjectExecuteShaderEXT %h %near
                OpHitObjectRecordEmptyEXT %h
                OpReorderThreadWithHitObjectEXT %h
                OpReorderThreadWithHintEXT %uint_1 %uint_2
-        %106 = OpLoad %8 %scene
-               OpHitObjectTraceRayEXT %h %106 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %18 %float_0_100000001 %21 %float_10 %far
+        %107 = OpLoad %8 %scene
+               OpHitObjectTraceRayEXT %h %107 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %18 %float_0_100000001 %21 %float_10 %far
                OpReorderThreadWithHitObjectEXT %h %uint_2 %uint_3
                OpHitObjectExecuteShaderEXT %h %far
-        %107 = OpHitObjectIsHitEXT %bool %h
-               OpSelectionMerge %108 None
-               OpBranchConditional %107 %109 %108
-        %109 = OpLabel
+        %108 = OpHitObjectIsHitEXT %bool %h
+               OpSelectionMerge %109 None
+               OpBranchConditional %108 %110 %109
+        %110 = OpLabel
      %left_0 = OpHitObjectGetObjectToWorldEXT %mat4v3float %h
-        %111 = OpMatrixTimesVector %v3float %left_0 %42
-        %112 = OpHitObjectGetInstanceIdEXT %uint %h
-        %113 = OpBitcast %int %112
-        %114 = OpConvertSToF %float %113
-        %115 = OpCompositeConstruct %v4float %111 %114
-        %117 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_2
-               OpStore %117 %115
-               OpBranch %108
-        %108 = OpLabel
-        %118 = OpHitObjectIsMissEXT %bool %h
-               OpSelectionMerge %119 None
-               OpBranchConditional %118 %120 %119
+        %112 = OpMatrixTimesVector %v3float %left_0 %43
+        %113 = OpHitObjectGetInstanceIdEXT %uint %h
+        %114 = OpBitcast %int %113
+        %115 = OpConvertSToF %float %114
+        %116 = OpCompositeConstruct %v4float %112 %115
+        %118 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_2
+               OpStore %118 %116
+               OpBranch %109
+        %109 = OpLabel
+        %119 = OpHitObjectIsMissEXT %bool %h
+               OpSelectionMerge %120 None
+               OpBranchConditional %119 %121 %120
+        %121 = OpLabel
+        %122 = OpHitObjectGetWorldRayOriginEXT %v3float %h
+        %123 = OpHitObjectGetWorldRayDirectionEXT %v3float %h
+        %124 = OpHitObjectGetRayTMaxEXT %float %h
+        %125 = OpCompositeConstruct %v3float %124 %124 %124
+        %126 = OpFMul %v3float %123 %125
+        %127 = OpFAdd %v3float %122 %126
+        %128 = OpHitObjectGetRayTMinEXT %float %h
+        %129 = OpCompositeConstruct %v4float %127 %128
+        %130 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_2
+               OpStore %130 %129
+               OpBranch %120
         %120 = OpLabel
-        %121 = OpHitObjectGetWorldRayOriginEXT %v3float %h
-        %122 = OpHitObjectGetWorldRayDirectionEXT %v3float %h
-        %123 = OpHitObjectGetRayTMaxEXT %float %h
-        %124 = OpCompositeConstruct %v3float %123 %123 %123
-        %125 = OpFMul %v3float %122 %124
-        %126 = OpFAdd %v3float %121 %125
-        %127 = OpHitObjectGetRayTMinEXT %float %h
-        %128 = OpCompositeConstruct %v4float %126 %127
-        %129 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_2
-               OpStore %129 %128
-               OpBranch %119
-        %119 = OpLabel
-        %130 = OpHitObjectIsEmptyEXT %bool %h
-               OpSelectionMerge %131 None
-               OpBranchConditional %130 %132 %131
+        %131 = OpHitObjectIsEmptyEXT %bool %h
+               OpSelectionMerge %132 None
+               OpBranchConditional %131 %133 %132
+        %133 = OpLabel
+        %134 = OpHitObjectGetHitKindEXT %uint %h
+        %135 = OpConvertUToF %float %134
+        %136 = OpHitObjectGetPrimitiveIndexEXT %uint %h
+        %137 = OpBitcast %int %136
+        %138 = OpConvertSToF %float %137
+        %139 = OpHitObjectGetGeometryIndexEXT %uint %h
+        %140 = OpBitcast %int %139
+        %141 = OpConvertSToF %float %140
+        %142 = OpHitObjectGetInstanceCustomIndexEXT %uint %h
+        %143 = OpBitcast %int %142
+        %144 = OpConvertSToF %float %143
+        %145 = OpCompositeConstruct %v4float %135 %138 %141 %144
+        %146 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_2
+               OpStore %146 %145
+               OpBranch %132
         %132 = OpLabel
-        %133 = OpHitObjectGetHitKindEXT %uint %h
-        %134 = OpConvertUToF %float %133
-        %135 = OpHitObjectGetPrimitiveIndexEXT %uint %h
-        %136 = OpBitcast %int %135
-        %137 = OpConvertSToF %float %136
-        %138 = OpHitObjectGetGeometryIndexEXT %uint %h
-        %139 = OpBitcast %int %138
-        %140 = OpConvertSToF %float %139
-        %141 = OpHitObjectGetInstanceCustomIndexEXT %uint %h
-        %142 = OpBitcast %int %141
-        %143 = OpConvertSToF %float %142
-        %144 = OpCompositeConstruct %v4float %134 %137 %140 %143
-        %145 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_2
-               OpStore %145 %144
-               OpBranch %131
-        %131 = OpLabel
-        %146 = OpHitObjectGetObjectRayOriginEXT %v3float %h
-        %147 = OpHitObjectGetObjectRayDirectionEXT %v3float %h
-        %148 = OpFAdd %v3float %146 %147
-        %149 = OpCompositeConstruct %v4float %148 %float_1
-        %150 = OpHitObjectGetWorldToObjectEXT %mat4v3float %h
-        %151 = OpCompositeExtract %v3float %150 0
-        %152 = OpCompositeExtract %float %151 0
-        %153 = OpCompositeConstruct %v4float %152 %152 %152 %152
-        %154 = OpFMul %v4float %149 %153
-        %155 = OpHitObjectGetShaderRecordBufferHandleEXT %v2uint %h
-        %156 = OpConvertUToF %v2float %155
-        %157 = OpHitObjectGetShaderBindingTableRecordIndexEXT %uint %h
-        %158 = OpConvertUToF %float %157
-        %159 = OpHitObjectGetRayFlagsEXT %uint %h
-        %160 = OpConvertUToF %float %159
-        %161 = OpCompositeConstruct %v4float %156 %158 %160
-        %162 = OpFAdd %v4float %154 %161
-        %164 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_3
-               OpStore %164 %162
-        %165 = OpLoad %v4float %near
-        %166 = OpLoad %float %far
-        %167 = OpCompositeConstruct %v4float %166 %166 %166 %166
-        %168 = OpFMul %v4float %165 %167
-        %170 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_4
-               OpStore %170 %168
+        %147 = OpHitObjectGetObjectRayOriginEXT %v3float %h
+        %148 = OpHitObjectGetObjectRayDirectionEXT %v3float %h
+        %149 = OpFAdd %v3float %147 %148
+        %150 = OpCompositeConstruct %v4float %149 %float_1
+        %151 = OpHitObjectGetWorldToObjectEXT %mat4v3float %h
+        %152 = OpCompositeExtract %v3float %151 0
+        %153 = OpCompositeExtract %float %152 0
+        %154 = OpCompositeConstruct %v4float %153 %153 %153 %153
+        %155 = OpFMul %v4float %150 %154
+        %156 = OpHitObjectGetShaderRecordBufferHandleEXT %v2uint %h
+        %157 = OpConvertUToF %v2float %156
+        %158 = OpHitObjectGetShaderBindingTableRecordIndexEXT %uint %h
+        %159 = OpConvertUToF %float %158
+        %160 = OpHitObjectGetRayFlagsEXT %uint %h
+        %161 = OpConvertUToF %float %160
+        %162 = OpCompositeConstruct %v4float %157 %159 %161
+        %163 = OpFAdd %v4float %155 %162
+        %165 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_3
+               OpStore %165 %163
+        %166 = OpLoad %v4float %near
+        %167 = OpLoad %float %far
+        %168 = OpCompositeConstruct %v4float %167 %167 %167 %167
+        %169 = OpFMul %v4float %166 %168
+        %171 = OpAccessChain %_ptr_StorageBuffer_v4float %B %int_0 %int_4
+               OpStore %171 %169
                OpReturn
                OpFunctionEnd

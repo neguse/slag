@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 75
+; Bound: 80
 ; Schema: 0
                OpCapability Shader
                OpCapability PhysicalStorageBufferAddresses
@@ -92,37 +92,42 @@
          %43 = OpAccessChain %_ptr_PhysicalStorageBuffer__arr_v3float_int_3 %35 %int_2
          %45 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %43 %uint_0
          %46 = OpLoad %v3float %45 Aligned 16
-         %48 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %43 %uint_1
-         %49 = OpLoad %v3float %48 Aligned 4
-         %51 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %43 %uint_2
-         %52 = OpLoad %v3float %51 Aligned 8
-         %53 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
-         %54 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %53
-         %55 = OpFunctionCall %float %weight %54
-        %p_1 = OpFAdd %float %p_0 %55
-         %57 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
-         %58 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %57
-         %59 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %58 %int_0
-               OpStore %59 %p Aligned 32
-         %60 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %58 %int_1
-               OpStore %60 %p_1 Aligned 4
-         %61 = OpAccessChain %_ptr_PhysicalStorageBuffer__arr_v3float_int_3 %58 %int_2
-         %62 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %61 %uint_0
-               OpStore %62 %46 Aligned 16
-         %63 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %61 %uint_1
-               OpStore %63 %49 Aligned 4
-         %64 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %61 %uint_2
-               OpStore %64 %52 Aligned 8
-         %66 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float %roots %int_1
-         %67 = OpLoad %_ptr_PhysicalStorageBuffer_v4float %66
-      %color = OpLoad %v4float %67 Aligned 16
-         %69 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float %roots %int_1
-         %70 = OpLoad %_ptr_PhysicalStorageBuffer_v4float %69
-         %71 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_v4float %70 %int_1
-               OpStore %71 %color Aligned 8
-         %72 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float %roots %int_1
-         %73 = OpLoad %_ptr_PhysicalStorageBuffer_v4float %72
-         %74 = OpVectorShuffle %v4float %color %color 3 2 1 0
-               OpStore %73 %74 Aligned 4
+         %47 = OpCopyObject %v3float %46
+         %49 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %43 %uint_1
+         %50 = OpLoad %v3float %49 Aligned 4
+         %51 = OpCopyObject %v3float %50
+         %53 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %43 %uint_2
+         %54 = OpLoad %v3float %53 Aligned 8
+         %55 = OpCopyObject %v3float %54
+         %56 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
+         %57 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %56
+         %58 = OpFunctionCall %float %weight %57
+         %59 = OpFAdd %float %p_0 %58
+        %p_1 = OpCopyObject %float %59
+         %61 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Point_natural %roots %int_0
+         %62 = OpLoad %_ptr_PhysicalStorageBuffer_Point_natural %61
+         %63 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %62 %int_0
+               OpStore %63 %p Aligned 32
+         %64 = OpAccessChain %_ptr_PhysicalStorageBuffer_float %62 %int_1
+               OpStore %64 %p_1 Aligned 4
+         %65 = OpAccessChain %_ptr_PhysicalStorageBuffer__arr_v3float_int_3 %62 %int_2
+         %66 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %65 %uint_0
+               OpStore %66 %47 Aligned 16
+         %67 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %65 %uint_1
+               OpStore %67 %51 Aligned 4
+         %68 = OpAccessChain %_ptr_PhysicalStorageBuffer_v3float %65 %uint_2
+               OpStore %68 %55 Aligned 8
+         %70 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float %roots %int_1
+         %71 = OpLoad %_ptr_PhysicalStorageBuffer_v4float %70
+         %72 = OpLoad %v4float %71 Aligned 16
+      %color = OpCopyObject %v4float %72
+         %74 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float %roots %int_1
+         %75 = OpLoad %_ptr_PhysicalStorageBuffer_v4float %74
+         %76 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_v4float %75 %int_1
+               OpStore %76 %color Aligned 8
+         %77 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_v4float %roots %int_1
+         %78 = OpLoad %_ptr_PhysicalStorageBuffer_v4float %77
+         %79 = OpVectorShuffle %v4float %color %color 3 2 1 0
+               OpStore %78 %79 Aligned 4
                OpReturn
                OpFunctionEnd

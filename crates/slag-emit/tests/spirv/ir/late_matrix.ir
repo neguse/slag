@@ -1,0 +1,22 @@
+// A cooperative matrix that is used after a function has changed its variable. SPIRV-Cross cannot copy one, so it goes through another variable.
+// needs 1.3
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+static @kept: coopmat<float, 8, 8, sum, subgroup> in private
+fn turn() -> void noinline {
+  %0 = load @kept : coopmat<float, 8, 8, sum, subgroup>
+  %1 = neg %0 : coopmat<float, 8, 8, sum, subgroup>
+  store @kept, %1
+  return
+}
+fn main() -> void {
+  store @kept, zero<coopmat<float, 8, 8, sum, subgroup>>
+  %0 = load @kept : coopmat<float, 8, 8, sum, subgroup>
+  call turn()
+  %1 = load @kept : coopmat<float, 8, 8, sum, subgroup>
+  %2 = add %0, %1 : coopmat<float, 8, 8, sum, subgroup>
+  %3 = elem %2, uint(0) : float
+  %4 = load @dst : bytes<rw>
+  byte_store.0 %4, uint(0), %3
+  return
+}
+entry compute "main" main threads 8 8 1

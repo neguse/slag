@@ -4,6 +4,7 @@ use super::block::Asked;
 use super::debug::{Debug, Descriptions};
 use super::func;
 use super::heap::{HeapStrides, Heaps};
+use super::late::Touch;
 use super::module::{Lacking, Writer};
 use super::names::{
     built_in, capability, decoration, execution_mode, execution_model, op, scope, storage_class,
@@ -84,6 +85,7 @@ pub struct FuncInfo {
     pub crosses: Option<Loc>,
     /// Its result can depend on which threads run it together.
     pub is_joint: bool,
+    pub touch: Touch,
     /// The variables that the written function refers to, with their storage classes.
     pub variables: List<(u32, u32)>,
     /// What blocks in the function say about the entry points that reach it: `OpExecutionMode` or its relative, and the words.
@@ -329,8 +331,11 @@ impl<'a> Emitter<'a> {
     fn survey(&mut self, entries: &[EntryId]) {
         let m = self.m;
         for (_, f) in m.funcs.iter() {
-            let mut info = FuncInfo::default();
             let b = &f.body;
+            let mut info = FuncInfo {
+                touch: Touch::of(m, b),
+                ..FuncInfo::default()
+            };
             let mut handles: Map<ValueId, GlobalId> = Map::new();
             for &i in b.order.as_slice() {
                 let inst = &b.insts[i];
@@ -400,11 +405,12 @@ impl<'a> Emitter<'a> {
         }
         let mut open: List<FuncId> = callers.keys().copied().collect();
         while let Some(f) = open.pop() {
-            if !self.funcs[f].is_joint {
-                continue;
-            }
+            let (is_joint, touch) = (self.funcs[f].is_joint, self.funcs[f].touch);
             for &c in callers.get(&f).into_iter().flatten() {
-                if !core::mem::replace(&mut self.funcs[c].is_joint, true) {
+                let info = &mut self.funcs[c];
+                let is_new = info.touch.add(touch) | (is_joint && !info.is_joint);
+                info.is_joint |= is_joint;
+                if is_new {
                     open.push(c);
                 }
             }

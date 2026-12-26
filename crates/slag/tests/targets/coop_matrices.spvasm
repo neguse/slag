@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 124
+; Bound: 127
 ; Schema: 0
                OpCapability Shader
                OpCapability VulkanMemoryModel
@@ -117,6 +117,7 @@
 %_ptr_Workgroup__arr_float_int_256 = OpTypePointer Workgroup %_arr_float_int_256
        %tile = OpVariable %_ptr_Workgroup__arr_float_int_256 Workgroup
 %_ptr_Workgroup_float = OpTypePointer Workgroup %float
+%_ptr_Function_9 = OpTypePointer Function %9
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_float
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
       %found = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
@@ -174,6 +175,7 @@
         %run = OpFunction %void None %65
          %66 = OpLabel
          %67 = OpVariable %_ptr_Function__arr_11_int_2 Function
+        %116 = OpVariable %_ptr_Function_9 Function
       %group = OpLoad %v3uint %gl_WorkGroupID
          %72 = OpCompositeExtract %uint %group 0
          %73 = OpConvertUToF %float %72
@@ -217,11 +219,13 @@
         %112 = OpAccessChain %_ptr_Workgroup_float %tile %element
                OpCooperativeMatrixStoreKHR %112 %sum_1 %int_0 %uint_8 Aligned|NonPrivatePointer 16
         %113 = OpAccessChain %_ptr_Workgroup_float %tile %uint_64
-      %again = OpCooperativeMatrixLoadKHR %9 %113 %int_0 %uint_8 Aligned|NonPrivatePointer 16
-        %121 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %uint_64
-               OpCooperativeMatrixStoreKHR %121 %again %int_1 %uint_8 Aligned|NonPrivatePointer 16
-        %122 = OpCompositeExtract %uint %group 0
-        %123 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %122
-               OpCooperativeMatrixStoreKHR %123 %again %int_1 %uint_8 Aligned|NonPrivatePointer 16
+        %114 = OpCooperativeMatrixLoadKHR %9 %113 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+               OpStore %116 %114
+      %again = OpLoad %9 %116
+        %124 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %uint_64
+               OpCooperativeMatrixStoreKHR %124 %again %int_1 %uint_8 Aligned|NonPrivatePointer 16
+        %125 = OpCompositeExtract %uint %group 0
+        %126 = OpAccessChain %_ptr_StorageBuffer_float %found %int_0 %125
+               OpCooperativeMatrixStoreKHR %126 %again %int_1 %uint_8 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

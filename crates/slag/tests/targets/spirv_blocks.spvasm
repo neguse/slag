@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 262
+; Bound: 284
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -14,8 +14,8 @@
                OpCapability PhysicalStorageBufferAddresses
                OpExtension "SPV_KHR_non_semantic_info"
                OpExtension "SPV_KHR_terminate_invocation"
-        %162 = OpExtInstImport "GLSL.std.450"
-        %181 = OpExtInstImport "NonSemantic.DebugPrintf"
+        %174 = OpExtInstImport "GLSL.std.450"
+        %197 = OpExtInstImport "NonSemantic.DebugPrintf"
                OpMemoryModel PhysicalStorageBuffer64 GLSL450
                OpEntryPoint GLCompute %places "places" %gl_GlobalInvocationID %pairs %own %counts %shared %pushed
                OpEntryPoint GLCompute %numbers_of_all_kinds "numbers_of_all_kinds" %gl_GlobalInvocationID %counts %variable %SubgroupLocalInvocationId %results
@@ -25,7 +25,7 @@
                OpExecutionMode %texels OriginUpperLeft
                OpExecutionMode %texels EarlyFragmentTests
                OpSource Slang 1
-        %180 = OpString "x=%f"
+        %196 = OpString "x=%f"
                OpName %places "places"
                OpName %id "id"
                OpName %single "single"
@@ -41,8 +41,10 @@
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %counts "counts"
-               OpName %shared "shared"
                OpName %old "old"
+               OpName %shared "shared"
+               OpName %old_0 "old"
+               OpName %read "read"
                OpName %Pushed_std430 "Pushed_std430"
                OpMemberName %Pushed_std430 0 "records"
                OpMemberName %Pushed_std430 1 "address"
@@ -51,8 +53,9 @@
                OpMemberName %Record_natural 1 "color"
                OpName %pushed "pushed"
                OpName %records "records"
-               OpName %z "z"
                OpName %count "count"
+               OpName %z "z"
+               OpName %count_0 "count"
                OpName %declared "declared"
                OpName %x "x"
                OpName %x "given"
@@ -81,14 +84,21 @@
                OpName %n_0 "n"
                OpName %f_0 "f"
                OpName %numbers_of_all_kinds "numbers_of_all_kinds"
+               OpName %id_0 "id"
+               OpName %lane "lane"
+               OpName %isFirst "isFirst"
+               OpName %sum_0 "sum"
                OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer_1 0 "__member0"
                OpName %results "results"
                OpName %v "v"
                OpName %x_4 "x"
-               OpName %162 "set"
+               OpName %length_0 "length_0"
+               OpName %174 "set"
+               OpName %larger "larger"
                OpName %m "m"
-               OpName %180 "text"
+               OpName %product "product"
+               OpName %196 "text"
                OpName %r "r"
                OpName %texels "texels"
                OpName %at "at"
@@ -99,20 +109,22 @@
                OpName %texture "texture"
                OpName %sampler "sampler"
                OpName %both "both"
-               OpName %both_0 "both"
                OpName %a "a"
+               OpName %both_0 "both"
+               OpName %a_0 "a"
                OpName %image "image"
                OpName %small "small"
                OpName %numbers "numbers"
                OpName %r_0 "r"
                OpName %n_1 "n"
                OpName %part "part"
-               OpName %a_0 "a"
+               OpName %a_1 "a"
                OpName %same "same"
                OpName %r_1 "r"
-               OpName %read "read"
+               OpName %read_0 "read"
                OpName %x_5 "x"
-               OpName %a_1 "a"
+               OpName %change "change"
+               OpName %a_2 "a"
                OpName %i "i"
                OpName %entryPointParam_texels "entryPointParam_texels"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
@@ -208,7 +220,7 @@
      %pushed = OpVariable %_ptr_PushConstant_Pushed_std430 PushConstant
 %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record_natural = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_Record_natural
 %_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
-        %100 = OpTypeFunction %uint %uint
+        %104 = OpTypeFunction %uint %uint
     %short_0 = OpTypeInt 16 1
        %last = OpConstant %short_0 -1
      %v2uint = OpTypeVector %uint 2
@@ -219,9 +231,9 @@
         %sum = OpSpecConstantOp %uint IAdd %number %two
        %bool = OpTypeBool
     %place_0 = OpTypePointer Function %uint
-        %124 = OpTypeFunction %float %float
+        %128 = OpTypeFunction %float %float
        %half = OpTypeFloat 16
-        %130 = OpTypeFunction %half %half
+        %134 = OpTypeFunction %half %half
 %_ptr_Input_uint = OpTypePointer Input %uint
 %SubgroupLocalInvocationId = OpVariable %_ptr_Input_uint Input
      %uint_3 = OpConstant %uint 3
@@ -232,35 +244,35 @@
     %results = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
 %_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
     %float_1 = OpConstant %float 1
-        %168 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+        %182 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
 %mat4v4float = OpTypeMatrix %v4float 4
 %_ptr_Input_v4float = OpTypePointer Input %v4float
 %gl_FragCoord = OpVariable %_ptr_Input_v4float Input
     %v2float = OpTypeVector %float 2
       %v2int = OpTypeVector %int 2
      %v2half = OpTypeVector %half 2
-        %193 = OpTypeImage %float 2D 2 0 0 1 Unknown
-     %pair_1 = OpTypeSampledImage %193
-%_ptr_UniformConstant_193 = OpTypePointer UniformConstant %193
-    %texture = OpVariable %_ptr_UniformConstant_193 UniformConstant
-        %198 = OpTypeSampler
-%_ptr_UniformConstant_198 = OpTypePointer UniformConstant %198
-    %sampler = OpVariable %_ptr_UniformConstant_198 UniformConstant
+        %209 = OpTypeImage %float 2D 2 0 0 1 Unknown
+     %pair_1 = OpTypeSampledImage %209
+%_ptr_UniformConstant_209 = OpTypePointer UniformConstant %209
+    %texture = OpVariable %_ptr_UniformConstant_209 UniformConstant
+        %214 = OpTypeSampler
+%_ptr_UniformConstant_214 = OpTypePointer UniformConstant %214
+    %sampler = OpVariable %_ptr_UniformConstant_214 UniformConstant
     %float_0 = OpConstant %float 0
 %_ptr_UniformConstant_pair_1 = OpTypePointer UniformConstant %pair_1
      %both_0 = OpVariable %_ptr_UniformConstant_pair_1 UniformConstant
-        %210 = OpTypeImage %float 2D 2 0 0 2 Rgba8
-%_ptr_UniformConstant_210 = OpTypePointer UniformConstant %210
-      %image = OpVariable %_ptr_UniformConstant_210 UniformConstant
-        %214 = OpTypeImage %float 2D 2 0 0 2 Rg16f
-%_ptr_UniformConstant_214 = OpTypePointer UniformConstant %214
-      %small = OpVariable %_ptr_UniformConstant_214 UniformConstant
+        %228 = OpTypeImage %float 2D 2 0 0 2 Rgba8
+%_ptr_UniformConstant_228 = OpTypePointer UniformConstant %228
+      %image = OpVariable %_ptr_UniformConstant_228 UniformConstant
+        %232 = OpTypeImage %float 2D 2 0 0 2 Rg16f
+%_ptr_UniformConstant_232 = OpTypePointer UniformConstant %232
+      %small = OpVariable %_ptr_UniformConstant_232 UniformConstant
 %half_0x0p_0 = OpConstant %half 0x0p+0
      %v4half = OpTypeVector %half 4
      %v4uint = OpTypeVector %uint 4
-        %223 = OpTypeImage %uint 2D 2 0 0 1 Unknown
-%_ptr_UniformConstant_223 = OpTypePointer UniformConstant %223
-    %numbers = OpVariable %_ptr_UniformConstant_223 UniformConstant
+        %241 = OpTypeImage %uint 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_241 = OpTypePointer UniformConstant %241
+    %numbers = OpVariable %_ptr_UniformConstant_241 UniformConstant
 %_ptr_Output_v4float = OpTypePointer Output %v4float
 %entryPointParam_texels = OpVariable %_ptr_Output_v4float Output
      %places = OpFunction %void None %9
@@ -283,182 +295,204 @@
          %43 = OpCompositeExtract %uint %id 1
          %49 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %43
          %52 = OpAtomicIAdd %uint %49 %uint_1 %uint_72 %uint_1
-         %58 = OpAccessChain %_ptr_Workgroup_uint %shared %int_1
-         %61 = OpAtomicIAdd %uint %58 %two %uint_0 %uint_1
-        %old = OpIAdd %uint %52 %61
-         %64 = OpAccessChain %_ptr_StorageBuffer_v3float %pairs %int_0 %int_0 %int_1
-         %65 = OpLoad %v3float %64
-         %74 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record_natural %pushed %int_0
-    %records = OpLoad %_ptr_PhysicalStorageBuffer_Record_natural %74
-         %77 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %records %int_0
-         %78 = OpLoad %uint %77 Aligned 4
-         %79 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Record_natural %records %int_2
-         %80 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %79 %int_0
-          %z = OpLoad %uint %80 Aligned 4
-         %82 = OpCopyObject %uint %z
-      %count = OpIAdd %uint %78 %82
-         %84 = OpLoad %int %single
-         %85 = OpAccessChain %_ptr_Function_int %list %int_1
-         %86 = OpLoad %int %85
-         %87 = OpIAdd %int %84 %86
-         %88 = OpLoad %int %pair
-         %89 = OpIAdd %int %87 %88
-         %90 = OpBitcast %uint %89
-         %91 = OpIAdd %uint %90 %old
-         %92 = OpLoad %float %own
-         %93 = OpConvertFToU %uint %92
-         %94 = OpIAdd %uint %91 %93
-         %95 = OpCompositeExtract %float %65 1
-         %96 = OpConvertFToU %uint %95
-         %97 = OpIAdd %uint %94 %96
-         %98 = OpIAdd %uint %97 %count
-         %99 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_0
-               OpStore %99 %98
+        %old = OpCopyObject %uint %52
+         %59 = OpAccessChain %_ptr_Workgroup_uint %shared %int_1
+         %62 = OpAtomicIAdd %uint %59 %two %uint_0 %uint_1
+         %63 = OpIAdd %uint %old %62
+      %old_0 = OpCopyObject %uint %63
+         %66 = OpAccessChain %_ptr_StorageBuffer_v3float %pairs %int_0 %int_0 %int_1
+         %67 = OpLoad %v3float %66
+       %read = OpCopyObject %v3float %67
+         %77 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record_natural %pushed %int_0
+    %records = OpLoad %_ptr_PhysicalStorageBuffer_Record_natural %77
+         %80 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %records %int_0
+         %81 = OpLoad %uint %80 Aligned 4
+      %count = OpCopyObject %uint %81
+         %83 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Record_natural %records %int_2
+         %84 = OpAccessChain %_ptr_PhysicalStorageBuffer_uint %83 %int_0
+          %z = OpLoad %uint %84 Aligned 4
+         %86 = OpCopyObject %uint %z
+    %count_0 = OpIAdd %uint %count %86
+         %88 = OpLoad %int %single
+         %89 = OpAccessChain %_ptr_Function_int %list %int_1
+         %90 = OpLoad %int %89
+         %91 = OpIAdd %int %88 %90
+         %92 = OpLoad %int %pair
+         %93 = OpIAdd %int %91 %92
+         %94 = OpBitcast %uint %93
+         %95 = OpIAdd %uint %94 %old_0
+         %96 = OpLoad %float %own
+         %97 = OpConvertFToU %uint %96
+         %98 = OpIAdd %uint %95 %97
+         %99 = OpCompositeExtract %float %read 1
+        %100 = OpConvertFToU %uint %99
+        %101 = OpIAdd %uint %98 %100
+        %102 = OpIAdd %uint %101 %count_0
+        %103 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %int_0
+               OpStore %103 %102
                OpReturn
                OpFunctionEnd
-   %declared = OpFunction %uint DontInline %100
+   %declared = OpFunction %uint DontInline %104
           %x = OpFunctionParameter %uint
-        %102 = OpLabel
+        %106 = OpLabel
        %wide = OpSConvert %uint %last
                OpStore %variable %wide
      %loaded = OpLoad %uint %variable
-        %113 = OpIMul %uint %loaded %sum
-               OpReturnValue %113
+        %117 = OpIMul %uint %loaded %sum
+               OpReturnValue %117
                OpFunctionEnd
-      %local = OpFunction %uint DontInline %100
+      %local = OpFunction %uint DontInline %104
         %x_0 = OpFunctionParameter %uint
-        %115 = OpLabel
- %variable_0 = OpVariable %place_0 Function
-        %117 = OpUGreaterThan %bool %x_0 %two
-               OpSelectionMerge %118 None
-               OpBranchConditional %117 %119 %118
         %119 = OpLabel
+ %variable_0 = OpVariable %place_0 Function
+        %121 = OpUGreaterThan %bool %x_0 %two
+               OpSelectionMerge %122 None
+               OpBranchConditional %121 %123 %122
+        %123 = OpLabel
                OpStore %variable_0 %x_0
-        %122 = OpLoad %uint %variable_0
-               OpBranch %118
-        %118 = OpLabel
-        %x_1 = OpPhi %uint %x_0 %115 %122 %119
+        %126 = OpLoad %uint %variable_0
+               OpBranch %122
+        %122 = OpLabel
+        %x_1 = OpPhi %uint %x_0 %119 %126 %123
                OpReturnValue %x_1
                OpFunctionEnd
-     %scaled = OpFunction %float None %124
+     %scaled = OpFunction %float None %128
         %x_2 = OpFunctionParameter %float
-        %126 = OpLabel
+        %130 = OpLabel
           %f = OpConvertSToF %float %n
-        %128 = OpFMul %float %x_2 %f
-               OpReturnValue %128
+        %132 = OpFMul %float %x_2 %f
+               OpReturnValue %132
                OpFunctionEnd
-   %scaled_0 = OpFunction %half None %130
+   %scaled_0 = OpFunction %half None %134
         %x_3 = OpFunctionParameter %half
-        %132 = OpLabel
+        %136 = OpLabel
         %f_0 = OpConvertSToF %half %n_0
-        %134 = OpFMul %half %x_3 %f_0
-               OpReturnValue %134
+        %138 = OpFMul %half %x_3 %f_0
+               OpReturnValue %138
                OpFunctionEnd
 %numbers_of_all_kinds = OpFunction %void None %9
-        %135 = OpLabel
-        %136 = OpLoad %v3uint %gl_GlobalInvocationID
-        %139 = OpLoad %uint %SubgroupLocalInvocationId
-        %141 = OpGroupNonUniformElect %bool %uint_3
-        %142 = OpGroupNonUniformIAdd %uint %uint_3 Reduce %139
+        %139 = OpLabel
+        %140 = OpLoad %v3uint %gl_GlobalInvocationID
+       %id_0 = OpCopyObject %v3uint %140
+        %144 = OpLoad %uint %SubgroupLocalInvocationId
+       %lane = OpCopyObject %uint %144
+        %147 = OpGroupNonUniformElect %bool %uint_3
+    %isFirst = OpCopyObject %bool %147
+        %149 = OpGroupNonUniformIAdd %uint %uint_3 Reduce %lane
+      %sum_0 = OpCopyObject %uint %149
                OpControlBarrier %two %two %uint_264
-        %144 = OpCompositeExtract %uint %136 0
-        %145 = OpCopyObject %bool %141
-        %146 = OpCopyObject %uint %142
-        %147 = OpSelect %uint %141 %142 %139
-        %148 = OpFunctionCall %uint %declared %147
-        %149 = OpFunctionCall %uint %local %139
-        %150 = OpIAdd %uint %148 %149
-        %151 = OpFunctionCall %uint %declared %uint_1
-        %152 = OpIAdd %uint %150 %151
-        %153 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %144
-               OpStore %153 %152
-        %159 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
-          %v = OpLoad %v4float %159
-        %x_4 = OpCompositeExtract %float %v 0
-        %163 = OpExtInst %float %162 Length %v
-        %164 = OpExtInst %float %162 FMax %x_4 %163
-        %165 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_2
-        %166 = OpLoad %v4float %165
-          %m = OpCompositeConstruct %mat4v4float %168 %166 %168 %168
-        %171 = OpMatrixTimesVector %v4float %m %v
-        %172 = OpFunctionCall %float %scaled %x_4
-        %173 = OpCompositeExtract %float %v 1
-        %174 = OpFConvert %half %173
-        %175 = OpFunctionCall %half %scaled_0 %174
-        %176 = OpFConvert %float %175
-        %177 = OpCompositeConstruct %v4float %163 %164 %172 %176
-        %178 = OpFAdd %v4float %171 %177
-        %179 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
-               OpStore %179 %178
-          %r = OpExtInst %void %181 DebugPrintf %180 %x_4
+        %152 = OpCompositeExtract %uint %id_0 0
+        %153 = OpCopyObject %bool %147
+        %154 = OpCopyObject %uint %149
+        %155 = OpSelect %uint %isFirst %sum_0 %lane
+        %156 = OpFunctionCall %uint %declared %155
+        %157 = OpCopyObject %uint %156
+        %158 = OpFunctionCall %uint %local %lane
+        %159 = OpIAdd %uint %157 %158
+        %160 = OpCopyObject %uint %159
+        %161 = OpFunctionCall %uint %declared %uint_1
+        %162 = OpIAdd %uint %160 %161
+        %163 = OpAccessChain %_ptr_StorageBuffer_uint %counts %int_0 %152
+               OpStore %163 %162
+        %169 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
+        %170 = OpLoad %v4float %169
+          %v = OpCopyObject %v4float %170
+        %172 = OpCompositeExtract %float %v 0
+        %x_4 = OpCopyObject %float %172
+        %175 = OpExtInst %float %174 Length %v
+   %length_0 = OpCopyObject %float %175
+        %177 = OpExtInst %float %174 FMax %x_4 %length_0
+     %larger = OpCopyObject %float %177
+        %179 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_2
+        %180 = OpLoad %v4float %179
+          %m = OpCompositeConstruct %mat4v4float %182 %180 %182 %182
+        %185 = OpMatrixTimesVector %v4float %m %v
+    %product = OpCopyObject %v4float %185
+        %187 = OpFunctionCall %float %scaled %x_4
+        %188 = OpCopyObject %float %187
+        %189 = OpCompositeExtract %float %v 1
+        %190 = OpFConvert %half %189
+        %191 = OpFunctionCall %half %scaled_0 %190
+        %192 = OpFConvert %float %191
+        %193 = OpCompositeConstruct %v4float %length_0 %larger %188 %192
+        %194 = OpFAdd %v4float %product %193
+        %195 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
+               OpStore %195 %194
+          %r = OpExtInst %void %197 DebugPrintf %196 %x_4
                OpReturn
                OpFunctionEnd
      %texels = OpFunction %void None %9
-        %183 = OpLabel
+        %199 = OpLabel
          %at = OpLoad %v4float %gl_FragCoord
          %uv = OpVectorShuffle %v2float %at %at 0 1
           %p = OpConvertFToS %v2int %uv
       %two_0 = OpFConvert %v2half %uv
-        %197 = OpLoad %193 %texture
-        %201 = OpLoad %198 %sampler
-       %both = OpSampledImage %pair_1 %197 %201
-        %204 = OpImageSampleExplicitLod %v4float %both %uv Lod %float_0
-        %207 = OpLoad %pair_1 %both_0
-        %208 = OpImageSampleImplicitLod %v4float %207 %uv
-          %a = OpFAdd %v4float %204 %208
-        %213 = OpLoad %210 %image
-               OpImageWrite %213 %p %a
-        %217 = OpLoad %214 %small
-        %220 = OpCompositeConstruct %v4half %two_0 %half_0x0p_0 %half_0x0p_0
-        %221 = OpFConvert %v4float %220
-               OpImageWrite %217 %p %221
-        %226 = OpLoad %223 %numbers
-        %r_0 = OpImageFetch %v4uint %226 %p Lod %int_0
-        %n_1 = OpCompositeExtract %uint %r_0 0
-       %part = OpImage %193 %207
-        %230 = OpImageFetch %v4float %part %p Lod %int_0
-        %a_0 = OpFAdd %v4float %a %230
-       %same = OpCopyObject %214 %217
+        %213 = OpLoad %209 %texture
+        %217 = OpLoad %214 %sampler
+       %both = OpSampledImage %pair_1 %213 %217
+        %220 = OpImageSampleExplicitLod %v4float %both %uv Lod %float_0
+          %a = OpCopyObject %v4float %220
+        %224 = OpLoad %pair_1 %both_0
+        %225 = OpImageSampleImplicitLod %v4float %224 %uv
+        %226 = OpFAdd %v4float %a %225
+        %a_0 = OpCopyObject %v4float %226
+        %231 = OpLoad %228 %image
+               OpImageWrite %231 %p %a_0
+        %235 = OpLoad %232 %small
+        %238 = OpCompositeConstruct %v4half %two_0 %half_0x0p_0 %half_0x0p_0
+        %239 = OpFConvert %v4float %238
+               OpImageWrite %235 %p %239
+        %244 = OpLoad %241 %numbers
+        %r_0 = OpImageFetch %v4uint %244 %p Lod %int_0
+        %246 = OpCompositeExtract %uint %r_0 0
+        %n_1 = OpCopyObject %uint %246
+       %part = OpImage %209 %224
+        %249 = OpImageFetch %v4float %part %p Lod %int_0
+        %250 = OpFAdd %v4float %a_0 %249
+        %a_1 = OpCopyObject %v4float %250
+       %same = OpCopyObject %232 %235
         %r_1 = OpImageRead %v4float %same %p
-        %234 = OpVectorShuffle %v2float %r_1 %r_1 0 1
-       %read = OpFConvert %v2half %234
+        %254 = OpVectorShuffle %v2float %r_1 %r_1 0 1
+        %255 = OpFConvert %v2half %254
+     %read_0 = OpCopyObject %v2half %255
         %x_5 = OpCompositeExtract %float %uv 0
-        %237 = OpDPdxFine %float %x_5
-               OpBranch %238
-        %238 = OpLabel
-        %241 = OpPhi %v4float %a_0 %183 %a_1 %240
-        %242 = OpPhi %int %int_0 %183 %i %240
-               OpLoopMerge %239 %240 None
-               OpBranch %243
-        %243 = OpLabel
-        %244 = OpSLessThan %bool %242 %n_0
-               OpSelectionMerge %245 None
-               OpBranchConditional %244 %245 %239
-        %245 = OpLabel
-        %246 = OpCompositeExtract %float %at 0
-        %247 = OpConvertSToF %float %242
-        %248 = OpFOrdGreaterThan %bool %246 %247
-               OpSelectionMerge %249 None
-               OpBranchConditional %248 %250 %249
-        %250 = OpLabel
+        %258 = OpDPdxFine %float %x_5
+     %change = OpCopyObject %float %258
+               OpBranch %260
+        %260 = OpLabel
+        %263 = OpPhi %v4float %a_1 %199 %a_2 %262
+        %264 = OpPhi %int %int_0 %199 %i %262
+               OpLoopMerge %261 %262 None
+               OpBranch %265
+        %265 = OpLabel
+        %266 = OpSLessThan %bool %264 %n_0
+               OpSelectionMerge %267 None
+               OpBranchConditional %266 %267 %261
+        %267 = OpLabel
+        %268 = OpCompositeExtract %float %at 0
+        %269 = OpConvertSToF %float %264
+        %270 = OpFOrdGreaterThan %bool %268 %269
+               OpSelectionMerge %271 None
+               OpBranchConditional %270 %272 %271
+        %272 = OpLabel
                OpTerminateInvocation
-        %249 = OpLabel
-        %251 = OpCompositeConstruct %v4float %237 %237 %237 %237
-        %a_1 = OpFAdd %v4float %241 %251
-               OpBranch %240
-        %240 = OpLabel
-          %i = OpIAdd %int %242 %int_1
-               OpBranch %238
-        %239 = OpLabel
-        %254 = OpUGreaterThan %bool %n_1 %uint_3
-               OpSelectionMerge %255 None
-               OpBranchConditional %254 %256 %255
-        %256 = OpLabel
+        %271 = OpLabel
+        %273 = OpCompositeConstruct %v4float %change %change %change %change
+        %a_2 = OpFAdd %v4float %263 %273
+               OpBranch %262
+        %262 = OpLabel
+          %i = OpIAdd %int %264 %int_1
+               OpBranch %260
+        %261 = OpLabel
+        %276 = OpUGreaterThan %bool %n_1 %uint_3
+               OpSelectionMerge %277 None
+               OpBranchConditional %276 %278 %277
+        %278 = OpLabel
                OpKill
-        %255 = OpLabel
-        %257 = OpVectorShuffle %v4half %read %read 0 1 0 1
-        %258 = OpFConvert %v4float %257
-        %259 = OpFAdd %v4float %241 %258
-               OpStore %entryPointParam_texels %259
+        %277 = OpLabel
+        %279 = OpVectorShuffle %v4half %read_0 %read_0 0 1 0 1
+        %280 = OpFConvert %v4float %279
+        %281 = OpFAdd %v4float %263 %280
+               OpStore %entryPointParam_texels %281
                OpReturn
                OpFunctionEnd

@@ -13,6 +13,7 @@ mod func;
 mod handed;
 mod heap;
 mod hits;
+mod late;
 mod matrix;
 mod memory;
 mod module;

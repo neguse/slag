@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 54
+; Bound: 56
 ; Schema: 0
                OpCapability Shader
                OpCapability RayTracingKHR
@@ -49,17 +49,17 @@
       %Color = OpTypeStruct %v4float
 %_ptr_RayPayloadKHR_Color = OpTypePointer RayPayloadKHR %Color
     %payload = OpVariable %_ptr_RayPayloadKHR_Color RayPayloadKHR
-         %21 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
-         %22 = OpConstantComposite %Color %21
-         %23 = OpTypeAccelerationStructureKHR
-%_ptr_UniformConstant_23 = OpTypePointer UniformConstant %23
-      %scene = OpVariable %_ptr_UniformConstant_23 UniformConstant
+         %22 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+         %23 = OpConstantComposite %Color %22
+         %24 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_24 = OpTypePointer UniformConstant %24
+      %scene = OpVariable %_ptr_UniformConstant_24 UniformConstant
      %uint_1 = OpConstant %uint 1
    %uint_255 = OpConstant %uint 255
      %uint_0 = OpConstant %uint 0
 %float_0_00999999978 = OpConstant %float 0.00999999978
     %float_1 = OpConstant %float 1
-         %32 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+         %33 = OpConstantComposite %v3float %float_0 %float_0 %float_1
   %float_100 = OpConstant %float 100
        %Lamp = OpTypeStruct %v3float %float
 %_ptr_CallableDataKHR_Lamp = OpTypePointer CallableDataKHR %Lamp
@@ -75,23 +75,25 @@
       %start = OpFunction %void None %3
           %4 = OpLabel
           %9 = OpLoad %v3uint %8
-         %at = OpCompositeExtract %uint %9 0
-         %12 = OpConvertUToF %float %at
-         %16 = OpCompositeConstruct %v3float %12 %float_0 %float_n1
-               OpStore %payload %22
-         %26 = OpLoad %23 %scene
-               OpTraceRayKHR %26 %uint_1 %uint_255 %uint_0 %uint_0 %uint_0 %16 %float_0_00999999978 %32 %float_100 %payload
-         %34 = OpLoad %Color %payload
-      %color = OpCompositeExtract %v4float %34 0
+         %10 = OpCompositeExtract %uint %9 0
+         %at = OpCopyObject %uint %10
+         %13 = OpConvertUToF %float %at
+         %17 = OpCompositeConstruct %v3float %13 %float_0 %float_n1
+               OpStore %payload %23
+         %27 = OpLoad %24 %scene
+               OpTraceRayKHR %27 %uint_1 %uint_255 %uint_0 %uint_0 %uint_0 %17 %float_0_00999999978 %33 %float_100 %payload
+         %35 = OpLoad %Color %payload
+         %36 = OpCompositeExtract %v4float %35 0
+      %color = OpCopyObject %v4float %36
        %lamp = OpVectorShuffle %v3float %color %color 0 1 2
-         %38 = OpCompositeConstruct %Lamp %lamp %float_1
-               OpStore %data %38
+         %40 = OpCompositeConstruct %Lamp %lamp %float_1
+               OpStore %data %40
                OpExecuteCallableKHR %uint_2 %data
-         %42 = OpLoad %Lamp %data
-     %lamp_0 = OpCompositeExtract %float %42 1
-         %50 = OpCompositeConstruct %v4float %lamp_0 %lamp_0 %lamp_0 %lamp_0
-         %51 = OpFMul %v4float %color %50
-         %53 = OpAccessChain %_ptr_StorageBuffer_v4float %image %int_0 %at
-               OpStore %53 %51
+         %44 = OpLoad %Lamp %data
+     %lamp_0 = OpCompositeExtract %float %44 1
+         %52 = OpCompositeConstruct %v4float %lamp_0 %lamp_0 %lamp_0 %lamp_0
+         %53 = OpFMul %v4float %color %52
+         %55 = OpAccessChain %_ptr_StorageBuffer_v4float %image %int_0 %at
+               OpStore %55 %53
                OpReturn
                OpFunctionEnd

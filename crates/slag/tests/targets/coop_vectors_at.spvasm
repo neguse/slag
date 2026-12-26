@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 91
+; Bound: 92
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -72,11 +72,11 @@
      %uint_8 = OpConstant %uint 8
          %30 = OpTypeVectorIdEXT %float %uint_8
     %float_2 = OpConstant %float 2
-         %33 = OpConstantComposite %30 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2
+         %34 = OpConstantComposite %30 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2 %float_2
      %int_64 = OpConstant %int 64
      %uint_6 = OpConstant %uint 6
-         %43 = OpTypeVectorIdEXT %float %uint_6
-         %45 = OpTypeVectorIdEXT %half %uint_6
+         %44 = OpTypeVectorIdEXT %float %uint_6
+         %46 = OpTypeVectorIdEXT %half %uint_6
       %int_1 = OpConstant %int 1
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_half = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_half
 %_runtimearr_half = OpTypeRuntimeArray %half
@@ -97,7 +97,7 @@
 %_ptr_Workgroup__arr_uint_int_16 = OpTypePointer Workgroup %_arr_uint_int_16
       %words = OpVariable %_ptr_Workgroup__arr_uint_int_16 Workgroup
  %uint_24840 = OpConstant %uint 24840
-         %84 = OpTypeVectorIdEXT %half %uint_8
+         %85 = OpTypeVectorIdEXT %half %uint_8
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_half
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
      %halves = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
@@ -111,44 +111,45 @@
          %23 = OpBitcast %int %22
 %byteOffset16ByteAligned = OpIMul %int %23 %int_32
          %28 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer
-          %x = OpCooperativeVectorLoadNV %30 %28 %byteOffset16ByteAligned Aligned|NonPrivatePointer 16
-     %this_0 = OpFMul %30 %x %33
-         %35 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_0 = OpLoad %_ptr_PhysicalStorageBuffer_float %35 NonPrivatePointer
-         %37 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_0
-               OpCooperativeVectorStoreNV %37 %int_64 %this_0 Aligned|NonPrivatePointer 16
-         %39 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-   %buffer_1 = OpLoad %_ptr_PhysicalStorageBuffer_float %39 NonPrivatePointer
-         %41 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_1
-         %44 = OpCooperativeVectorLoadNV %43 %41 %int_0 Aligned|NonPrivatePointer 16
-   %this_0_0 = OpFConvert %45 %44
-         %49 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_half %places %int_1
-   %buffer_2 = OpLoad %_ptr_PhysicalStorageBuffer_half %49 NonPrivatePointer
-         %53 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_2
-               OpCooperativeVectorStoreNV %53 %int_0 %this_0_0 Aligned|NonPrivatePointer 16
-         %54 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-         %55 = OpLoad %_ptr_PhysicalStorageBuffer_float %54 NonPrivatePointer
-         %56 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %55
-       %seen = OpCooperativeVectorLoadNV %30 %56 %int_128 Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_1
-         %60 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
-         %61 = OpLoad %_ptr_PhysicalStorageBuffer_float %60 NonPrivatePointer
-         %62 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %61
-               OpCooperativeVectorStoreNV %62 %int_256 %seen Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_2
-         %65 = OpCompositeExtract %uint %id 0
-         %68 = OpIEqual %bool %65 %uint_0
-               OpSelectionMerge %69 None
-               OpBranchConditional %68 %70 %69
-         %70 = OpLabel
+         %31 = OpCooperativeVectorLoadNV %30 %28 %byteOffset16ByteAligned Aligned|NonPrivatePointer 16
+          %x = OpCopyObject %30 %31
+     %this_0 = OpFMul %30 %x %34
+         %36 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+   %buffer_0 = OpLoad %_ptr_PhysicalStorageBuffer_float %36 NonPrivatePointer
+         %38 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_0
+               OpCooperativeVectorStoreNV %38 %int_64 %this_0 Aligned|NonPrivatePointer 16
+         %40 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+   %buffer_1 = OpLoad %_ptr_PhysicalStorageBuffer_float %40 NonPrivatePointer
+         %42 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_1
+         %45 = OpCooperativeVectorLoadNV %44 %42 %int_0 Aligned|NonPrivatePointer 16
+   %this_0_0 = OpFConvert %46 %45
+         %50 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_half %places %int_1
+   %buffer_2 = OpLoad %_ptr_PhysicalStorageBuffer_half %50 NonPrivatePointer
+         %54 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_2
+               OpCooperativeVectorStoreNV %54 %int_0 %this_0_0 Aligned|NonPrivatePointer 16
+         %55 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+         %56 = OpLoad %_ptr_PhysicalStorageBuffer_float %55 NonPrivatePointer
+         %57 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %56
+       %seen = OpCooperativeVectorLoadNV %30 %57 %int_128 Aligned|MakePointerVisible|NonPrivatePointer 16 %uint_1
+         %61 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
+         %62 = OpLoad %_ptr_PhysicalStorageBuffer_float %61 NonPrivatePointer
+         %63 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %62
+               OpCooperativeVectorStoreNV %63 %int_256 %seen Aligned|MakePointerAvailable|NonPrivatePointer 16 %uint_2
+         %66 = OpCompositeExtract %uint %id 0
+         %69 = OpIEqual %bool %66 %uint_0
+               OpSelectionMerge %70 None
+               OpBranchConditional %69 %71 %70
+         %71 = OpLabel
                OpCooperativeVectorStoreNV %rows %int_32 %x NonPrivatePointer
                OpCooperativeVectorStoreNV %words %int_0 %x NonPrivatePointer
-               OpBranch %69
-         %69 = OpLabel
+               OpBranch %70
+         %70 = OpLabel
                OpControlBarrier %uint_2 %uint_2 %uint_24840
-         %81 = OpCooperativeVectorLoadNV %30 %rows %int_32 NonPrivatePointer
-         %82 = OpCooperativeVectorLoadNV %30 %words %int_0 NonPrivatePointer
-       %back = OpFAdd %30 %81 %82
-         %85 = OpFConvert %84 %back
-         %90 = OpAccessChain %_ptr_StorageBuffer__runtimearr_half %halves %int_0
-               OpCooperativeVectorStoreNV %90 %int_16 %85 NonPrivatePointer
+         %82 = OpCooperativeVectorLoadNV %30 %rows %int_32 NonPrivatePointer
+         %83 = OpCooperativeVectorLoadNV %30 %words %int_0 NonPrivatePointer
+       %back = OpFAdd %30 %82 %83
+         %86 = OpFConvert %85 %back
+         %91 = OpAccessChain %_ptr_StorageBuffer__runtimearr_half %halves %int_0
+               OpCooperativeVectorStoreNV %91 %int_16 %86 NonPrivatePointer
                OpReturn
                OpFunctionEnd

@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 81
+; Bound: 83
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -84,7 +84,7 @@
        %bool = OpTypeBool
       %false = OpConstantFalse %bool
      %uint_8 = OpConstant %uint 8
-         %45 = OpTypeVectorIdEXT %int %uint_4
+         %46 = OpTypeVectorIdEXT %int %uint_4
        %char = OpTypeInt 8 1
 %_runtimearr_char = OpTypeRuntimeArray %char
 %StructuredBuffer = OpTypeStruct %_runtimearr_char
@@ -94,7 +94,7 @@
       %int_3 = OpConstant %int 3
      %int_64 = OpConstant %int 64
        %true = OpConstantTrue %bool
-         %58 = OpTypeVectorIdEXT %float %uint_4
+         %59 = OpTypeVectorIdEXT %float %uint_4
       %int_2 = OpConstant %int 2
 %_ptr_PushConstant__ptr_PhysicalStorageBuffer_float = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_float
 %_runtimearr_float = OpTypeRuntimeArray %float
@@ -113,34 +113,36 @@
          %16 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_half %data %int_0
      %buffer = OpLoad %_ptr_PhysicalStorageBuffer_half %16
          %20 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer
-      %input = OpCooperativeVectorLoadNV %23 %20 %int_0 Aligned|NonPrivatePointer 16
-         %25 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_half %data %int_0
-         %26 = OpLoad %_ptr_PhysicalStorageBuffer_half %25
-         %28 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %26
-         %31 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_int %data %int_1
-         %32 = OpLoad %_ptr_PhysicalStorageBuffer_int %31
-         %33 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %32
-         %34 = OpBitcast %_ptr_PhysicalStorageBuffer_int %28
-         %35 = OpBitcast %_ptr_PhysicalStorageBuffer_int %33
-         %38 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_int %34
-         %40 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_int %35
-      %first = OpCooperativeVectorMatrixMulAddNV %45 %input %int_0 %38 %int_0 %int_0 %40 %int_0 %int_5 %uint_4 %int_4 %int_0 %false %uint_8 MatrixResultSignedComponentsKHR
-         %53 = OpAccessChain %_ptr_StorageBuffer__runtimearr_char %bytes %int_0
-     %second = OpCooperativeVectorMatrixMulNV %45 %first %int_5 %53 %int_64 %int_3 %uint_4 %int_4 %int_1 %true %uint_4 MatrixBSignedComponentsKHR|MatrixResultSignedComponentsKHR
-        %sum = OpConvertSToF %58 %second
-         %62 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_float %data %int_2
-         %63 = OpLoad %_ptr_PhysicalStorageBuffer_float %62
-         %64 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %63
-         %65 = OpBitcast %_ptr_PhysicalStorageBuffer_float %64
-         %68 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %65
-               OpCooperativeVectorOuterProductAccumulateNV %68 %int_0 %sum %sum %int_3 %int_1 %uint_0
-         %74 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
-               OpCooperativeVectorOuterProductAccumulateNV %74 %int_64 %sum %sum %int_3 %int_1 %uint_0
+         %24 = OpCooperativeVectorLoadNV %23 %20 %int_0 Aligned|NonPrivatePointer 16
+      %input = OpCopyObject %23 %24
+         %26 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_half %data %int_0
+         %27 = OpLoad %_ptr_PhysicalStorageBuffer_half %26
+         %29 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %27
+         %32 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_int %data %int_1
+         %33 = OpLoad %_ptr_PhysicalStorageBuffer_int %32
+         %34 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %33
+         %35 = OpBitcast %_ptr_PhysicalStorageBuffer_int %29
+         %36 = OpBitcast %_ptr_PhysicalStorageBuffer_int %34
+         %39 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_int %35
+         %41 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_int %36
+      %first = OpCooperativeVectorMatrixMulAddNV %46 %input %int_0 %39 %int_0 %int_0 %41 %int_0 %int_5 %uint_4 %int_4 %int_0 %false %uint_8 MatrixResultSignedComponentsKHR
+         %54 = OpAccessChain %_ptr_StorageBuffer__runtimearr_char %bytes %int_0
+     %second = OpCooperativeVectorMatrixMulNV %46 %first %int_5 %54 %int_64 %int_3 %uint_4 %int_4 %int_1 %true %uint_4 MatrixBSignedComponentsKHR|MatrixResultSignedComponentsKHR
+         %60 = OpConvertSToF %59 %second
+        %sum = OpCopyObject %59 %60
+         %64 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_float %data %int_2
+         %65 = OpLoad %_ptr_PhysicalStorageBuffer_float %64
+         %66 = OpBitcast %_ptr_PhysicalStorageBuffer_uint %65
+         %67 = OpBitcast %_ptr_PhysicalStorageBuffer_float %66
+         %70 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %67
+               OpCooperativeVectorOuterProductAccumulateNV %70 %int_0 %sum %sum %int_3 %int_1 %uint_0
+         %76 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
+               OpCooperativeVectorOuterProductAccumulateNV %76 %int_64 %sum %sum %int_3 %int_1 %uint_0
                OpCooperativeVectorOuterProductAccumulateNV %gradients %int_64 %input %input %int_3 %int_0 %uint_0
-         %79 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %65
-               OpCooperativeVectorReduceSumAccumulateNV %79 %int_0 %sum
-         %80 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
-               OpCooperativeVectorReduceSumAccumulateNV %80 %int_256 %sum
+         %81 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %67
+               OpCooperativeVectorReduceSumAccumulateNV %81 %int_0 %sum
+         %82 = OpAccessChain %_ptr_StorageBuffer__runtimearr_float %sums %int_0
+               OpCooperativeVectorReduceSumAccumulateNV %82 %int_256 %sum
                OpCooperativeVectorReduceSumAccumulateNV %gradients %int_256 %input
                OpReturn
                OpFunctionEnd

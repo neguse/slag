@@ -2,6 +2,7 @@
 
 use super::debug::Scope;
 use super::emit::{Emitter, Slot};
+use super::late;
 use super::memory::Access;
 use super::names::{
     capability, decoration, function_control, loop_control, op, selection_control, storage_class,
@@ -98,6 +99,8 @@ pub struct Body<'e, 'a> {
     nested: Set<u32>,
     /// Addresses that a parameter holds or that were found by way of it, with the type of the parameter.
     handed: Map<u32, u32>,
+    /// Values that are used after the memory that they come from may have changed.
+    late: Set<ValueId>,
     /// Resources loaded in the current block.
     pub loaded: List<(Handle, u32)>,
     pub scope: Scope,
@@ -126,6 +129,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         Inline::Never => function_control::DontInline,
         Inline::Always => function_control::Inline,
     };
+    let late = late::find(e.m, b, |f| e.funcs[f].touch);
     let mut values = Table::new();
     values.resize(b.values.len(), Value::Missing);
     let mut body = Body {
@@ -147,6 +151,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         parts: Set::new(),
         nested: Set::new(),
         handed: Map::new(),
+        late,
         loaded: List::new(),
         scope: Scope::default(),
     };
@@ -752,6 +757,9 @@ impl<'a> Body<'_, 'a> {
             _ => self.compute(id),
         }
         for v in i.results.iter() {
+            if self.late.contains(&v) {
+                self.keep(v);
+            }
             // An id that is not new belongs to something else, which has its own name.
             if let (Some(&n), &Value::Id(r)) = (b.names.get(&v), &self.values[v])
                 && r == self.newest
@@ -759,6 +767,25 @@ impl<'a> Body<'_, 'a> {
                 self.e.w.name_code(r, self.e.names.get(n));
             }
         }
+    }
+    /// Lets a value stay what it is here, whatever happens to the memory that it comes from.
+    fn keep(&mut self, v: ValueId) {
+        let Value::Id(id) = self.values[v] else {
+            return;
+        };
+        let to = self.b.values[v];
+        let t = self.e.m.ty(to);
+        let copy = if matches!(t, Type::Ptr { .. } | Type::CoopMat { .. }) {
+            // SPIRV-Cross takes a copy of an address for the same expression and has none of a matrix, but it keeps what a variable holds.
+            let ty = self.e.type_id(to);
+            let variable = self.temporary(ty);
+            self.e.note_address(variable, to);
+            self.stmt(op::Store, &[variable, id]);
+            self.op(op::Load, t, &[variable])
+        } else {
+            self.op(op::CopyObject, t, &[id])
+        };
+        self.values[v] = Value::Id(copy);
     }
     /// Instructions without regions, jumps and pointers.
     fn compute(&mut self, id: InstId) {
