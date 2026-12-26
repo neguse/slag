@@ -578,15 +578,34 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
     fn dispatch(&mut self, c: &mut C<'_>, args: List<Val>) {
         let mut args = args;
         let from = args[3];
+        let t = &mut *self.inner.t;
         let to = match self.piles.payload {
-            Some(Payload::Global(g)) => Val::constant(self.inner.t.consts.add(Const::Global(g))),
+            Some(Payload::Global(g)) => Val::constant(t.consts.add(Const::Global(g))),
             Some(Payload::Param(k)) => c.out.param(self.inner.first + k),
             Some(Payload::Own) | None => from,
         };
         if to != from {
-            let ptr = Facts::<Mono>::ty_of(self.inner.t, &c.out, from);
-            let ty = Facts::<Mono>::pointee(self.inner.t, ptr);
-            let v = c.out.val(Op::Load, 0, &[from], ty);
+            let ptr = Facts::<Mono>::ty_of(t, &c.out, from);
+            let ty = Facts::<Mono>::pointee(t, ptr);
+            if let Type::Ptr { space, .. } = t.types.get(ptr)
+                && space == Space::Shared
+                && !self.piles.is_alone
+            {
+                // Starting the meshes waits for the other threads, but this copy comes before.
+                let all = Barrier {
+                    sync: true,
+                    shared: true,
+                    ..Barrier::from_bits(0)
+                };
+                c.out.emit(Op::Barrier, all.to_bits(), &[], &[]);
+            }
+            let mut v = c.out.val(Op::Load, 0, &[from], ty);
+            let have = Facts::<Mono>::ty_of(t, &c.out, to);
+            let around = Facts::<Mono>::pointee(t, have);
+            if around != ty {
+                // Direct3D has it inside of a struct.
+                v = c.out.val(Op::Make, 0, &[v], around);
+            }
             c.out.emit(Op::Store, 0, &[to, v], &[]);
             args[3] = to;
         }

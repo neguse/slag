@@ -159,7 +159,7 @@ impl Around {
         let mut barrier = Barrier::from_bits(0);
         if i.op == Op::TexAtomic {
             barrier.images = true;
-        } else if space_of(m, b, b.args(id)[0]) == Some(Space::Shared) {
+        } else if let Some(Space::Shared | Space::Payload) = space_of(m, b, b.args(id)[0]) {
             barrier.shared = true;
         } else {
             barrier.buffers = true;

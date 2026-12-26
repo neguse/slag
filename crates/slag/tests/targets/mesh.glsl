@@ -7,9 +7,7 @@ struct Task_0
     float size_0;
 };
 
-shared Task_0 task_0;
-
-taskPayloadSharedEXT Task_0 task_1;
+taskPayloadSharedEXT Task_0 task_0;
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()
@@ -25,7 +23,6 @@ void main()
         i_0 = i_0 + 1U;
     }
     task_0.size_0 = 1.0;
-    task_1 = task_0;
     EmitMeshTasksEXT(4U, 1U, 1U);
 }
 

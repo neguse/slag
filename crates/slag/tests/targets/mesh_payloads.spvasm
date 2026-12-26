@@ -1,0 +1,180 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 108
+; Schema: 0
+               OpCapability Shader
+               OpCapability MeshShadingEXT
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint TaskEXT %sends "sends" %visible %gl_GlobalInvocationID %visible_0
+               OpEntryPoint GLCompute %counts "counts" %visible %gl_GlobalInvocationID
+               OpEntryPoint TaskEXT %turning "turning" %gl_LocalInvocationIndex %turns
+               OpEntryPoint MeshEXT %takes "takes" %from %gl_Position %104
+               OpExecutionMode %sends LocalSize 32 1 1
+               OpExecutionMode %counts LocalSize 32 1 1
+               OpExecutionMode %turning LocalSize 2 1 1
+               OpExecutionMode %takes OutputVertices 3
+               OpExecutionMode %takes OutputPrimitivesEXT 1
+               OpExecutionMode %takes OutputTrianglesEXT
+               OpExecutionMode %takes LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %add "add"
+               OpName %id "id"
+               OpName %Visible "Visible"
+               OpMemberName %Visible 0 "count"
+               OpMemberName %Visible 1 "ids"
+               OpMemberName %Visible 2 "full"
+               OpName %visible "visible"
+               OpName %at "at"
+               OpName %sends "sends"
+               OpName %id_0 "id"
+               OpName %visible_0 "visible"
+               OpName %counts "counts"
+               OpName %id_1 "id"
+               OpName %turning "turning"
+               OpName %i "i"
+               OpName %turns "turns"
+               OpName %takes "takes"
+               OpName %from "from"
+               OpName %from_0 "from"
+               OpName %k "k"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %104 BuiltIn PrimitiveTriangleIndicesEXT
+       %void = OpTypeVoid
+       %uint = OpTypeInt 32 0
+          %8 = OpTypeFunction %void %uint
+        %int = OpTypeInt 32 1
+     %int_32 = OpConstant %int 32
+%_arr_uint_int_32 = OpTypeArray %uint %int_32
+       %bool = OpTypeBool
+    %Visible = OpTypeStruct %uint %_arr_uint_int_32 %bool
+%_ptr_Workgroup_Visible = OpTypePointer Workgroup %Visible
+    %visible = OpVariable %_ptr_Workgroup_Visible Workgroup
+      %int_0 = OpConstant %int 0
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+      %int_1 = OpConstant %int 1
+         %26 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+      %int_2 = OpConstant %int 2
+      %false = OpConstantFalse %bool
+%_ptr_Workgroup_bool = OpTypePointer Workgroup %bool
+     %uint_2 = OpConstant %uint 2
+   %uint_264 = OpConstant %uint 264
+%_ptr_TaskPayloadWorkgroupEXT_Visible = OpTypePointer TaskPayloadWorkgroupEXT %Visible
+  %visible_0 = OpVariable %_ptr_TaskPayloadWorkgroupEXT_Visible TaskPayloadWorkgroupEXT
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+    %float_3 = OpConstant %float 3
+         %62 = OpConstantComposite %v3float %float_1 %float_2 %float_3
+    %float_4 = OpConstant %float 4
+    %float_5 = OpConstant %float 5
+    %float_6 = OpConstant %float 6
+         %68 = OpConstantComposite %v3float %float_4 %float_5 %float_6
+%mat2v3float = OpTypeMatrix %v3float 2
+%_arr_mat2v3float_int_2 = OpTypeArray %mat2v3float %int_2
+%_ptr_TaskPayloadWorkgroupEXT__arr_mat2v3float_int_2 = OpTypePointer TaskPayloadWorkgroupEXT %_arr_mat2v3float_int_2
+      %turns = OpVariable %_ptr_TaskPayloadWorkgroupEXT__arr_mat2v3float_int_2 TaskPayloadWorkgroupEXT
+%_ptr_TaskPayloadWorkgroupEXT_mat2v3float = OpTypePointer TaskPayloadWorkgroupEXT %mat2v3float
+       %from = OpVariable %_ptr_TaskPayloadWorkgroupEXT__arr_mat2v3float_int_2 TaskPayloadWorkgroupEXT
+     %uint_3 = OpConstant %uint 3
+    %v4float = OpTypeVector %float 4
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%gl_Position = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
+%_ptr_Output__arr_v3uint_int_1 = OpTypePointer Output %_arr_v3uint_int_1
+        %104 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
+        %105 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+        %add = OpFunction %void None %8
+         %id = OpFunctionParameter %uint
+         %10 = OpLabel
+         %20 = OpAccessChain %_ptr_Workgroup_uint %visible %int_0
+         %at = OpAtomicIAdd %uint %20 %uint_1 %uint_0 %uint_1
+         %25 = OpAccessChain %_ptr_Workgroup_uint %visible %int_1 %at
+               OpStore %25 %id
+               OpReturn
+               OpFunctionEnd
+      %sends = OpFunction %void None %26
+         %27 = OpLabel
+         %31 = OpLoad %v3uint %gl_GlobalInvocationID
+       %id_0 = OpCompositeExtract %uint %31 0
+         %33 = OpBitwiseAnd %uint %id_0 %uint_1
+         %34 = OpINotEqual %bool %33 %uint_0
+               OpSelectionMerge %35 None
+               OpBranchConditional %34 %36 %35
+         %36 = OpLabel
+         %37 = OpFunctionCall %void %add %id_0
+               OpBranch %35
+         %35 = OpLabel
+         %41 = OpAccessChain %_ptr_Workgroup_bool %visible %int_2
+               OpStore %41 %false
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+         %44 = OpLoad %Visible %visible
+               OpStore %visible_0 %44
+               OpEmitMeshTasksEXT %uint_1 %uint_1 %uint_1 %visible_0
+               OpFunctionEnd
+     %counts = OpFunction %void None %26
+         %47 = OpLabel
+         %48 = OpLoad %v3uint %gl_GlobalInvocationID
+       %id_1 = OpCompositeExtract %uint %48 0
+         %50 = OpFunctionCall %void %add %id_1
+               OpReturn
+               OpFunctionEnd
+    %turning = OpFunction %void None %26
+         %51 = OpLabel
+          %i = OpLoad %uint %gl_LocalInvocationIndex
+         %56 = OpConvertUToF %float %i
+         %58 = OpCompositeConstruct %v3float %56 %56 %56
+         %63 = OpFMul %v3float %62 %58
+         %64 = OpCompositeConstruct %v3float %56 %56 %56
+         %69 = OpFMul %v3float %68 %64
+         %71 = OpCompositeConstruct %mat2v3float %63 %69
+         %76 = OpAccessChain %_ptr_TaskPayloadWorkgroupEXT_mat2v3float %turns %i
+               OpStore %76 %71
+               OpEmitMeshTasksEXT %uint_1 %uint_1 %uint_1 %turns
+               OpFunctionEnd
+      %takes = OpFunction %void None %26
+         %77 = OpLabel
+     %from_0 = OpLoad %_arr_mat2v3float_int_2 %from
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+               OpBranch %81
+         %81 = OpLabel
+         %84 = OpPhi %uint %uint_0 %77 %k %83
+               OpLoopMerge %82 %83 None
+               OpBranch %85
+         %85 = OpLabel
+         %86 = OpULessThan %bool %84 %uint_3
+               OpSelectionMerge %87 None
+               OpBranchConditional %86 %87 %82
+         %87 = OpLabel
+         %88 = OpCompositeExtract %mat2v3float %from_0 1
+         %89 = OpCompositeExtract %v3float %88 0
+         %90 = OpVectorExtractDynamic %float %89 %84
+         %91 = OpCompositeExtract %mat2v3float %from_0 0
+         %92 = OpCompositeExtract %v3float %91 1
+         %94 = OpCompositeConstruct %v4float %90 %92
+        %100 = OpAccessChain %_ptr_Output_v4float %gl_Position %84
+               OpStore %100 %94
+               OpBranch %83
+         %83 = OpLabel
+          %k = OpIAdd %uint %84 %uint_1
+               OpBranch %81
+         %82 = OpLabel
+        %107 = OpAccessChain %_ptr_Output_v3uint %104 %uint_0
+               OpStore %107 %105
+               OpReturn
+               OpFunctionEnd

@@ -1601,6 +1601,17 @@ fn vertices_of_a_mesh_written_in_parts() {
 }
 
 #[test]
+fn what_goes_to_meshes() {
+    let entries = [
+        ("sends", Stage::Amplification),
+        ("counts", Stage::Compute),
+        ("turning", Stage::Amplification),
+        ("takes", Stage::Mesh),
+    ];
+    check("mesh_payloads", &entries);
+}
+
+#[test]
 fn barriers_without_a_group() {
     let entries = [("fragment", Stage::Fragment), ("compute", Stage::Compute)];
     check("barriers_without_groups", &entries);

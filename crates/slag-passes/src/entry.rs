@@ -7,6 +7,7 @@
 use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::numbers::{Clash, Numbers, common};
+use crate::payload::struct_for;
 use crate::pieces::Pieces;
 use crate::reduce;
 use crate::systems::{Source, has_stage, has_system, source_of, system_type};
@@ -818,6 +819,7 @@ impl Context<'_> {
             names: self.names,
             diags: self.diags,
             payload,
+            is_alone: e.threads.iter().all(|n| n.known() == Some(1)),
         };
         let given = b.run(funcs, &main, &mut piles);
         let (first, second) = s.outputs.split_at(main.outputs_so_far);
@@ -1908,10 +1910,11 @@ impl Context<'_> {
                 continue;
             };
             *at = At::Param(params.len());
-            // Metal gives the address of it.
-            tys.push(match metal {
-                true => self.m.types.ptr(part.tys[k], Space::Payload),
-                false => part.tys[k],
+            tys.push(match self.platform.lang {
+                // It gives the address.
+                Lang::Metal => self.m.types.ptr(part.tys[k], Space::Payload),
+                Lang::Hlsl | Lang::Dxil => self.payload_struct(part.tys[k]),
+                _ => part.tys[k],
             });
             params.push(Param {
                 name: part.params[k].name,
@@ -1945,14 +1948,14 @@ impl Context<'_> {
         let name = own.map(|g| self.m.globals[g].name);
         let name = name.unwrap_or_else(|| self.names.add("payload"));
         Some(match self.platform.lang {
-            // It has to be a variable of the group there.
-            Lang::Hlsl | Lang::Dxil
-                if own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared) =>
-            {
-                Payload::Own
-            }
+            // It has to be a variable of the group there, and a struct.
             Lang::Hlsl | Lang::Dxil => {
-                let g = self.payload_global(name, to);
+                let ty = self.payload_struct(to);
+                let is_shared = own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared);
+                if is_shared && ty == to {
+                    return Some(Payload::Own);
+                }
+                let g = self.payload_global(name, ty);
                 self.m.globals[g].space = Space::Shared;
                 Payload::Global(g)
             }
@@ -1967,8 +1970,16 @@ impl Context<'_> {
                 });
                 Payload::Param(k)
             }
+            _ if own.is_some_and(|g| self.m.globals[g].space == Space::Payload) => Payload::Own,
             _ => Payload::Global(self.payload_global(name, to)),
         })
+    }
+    /// What Direct3D passes to meshes, which has to be a struct.
+    fn payload_struct(&mut self, of: TypeId) -> TypeId {
+        match self.m.types.get(of) {
+            Type::Struct(_) => of,
+            _ => struct_for(self.m, self.names, of),
+        }
     }
 }
 
@@ -1987,6 +1998,8 @@ pub struct Piles<'a> {
     pub names: &'a mut Names,
     pub diags: &'a mut Diags,
     pub payload: Option<Payload>,
+    /// Whether a group has one thread, which never waits for others.
+    pub is_alone: bool,
 }
 
 /// The place in a type during [`Context::walk`].
@@ -2438,6 +2451,7 @@ impl Inner<'_, '_> {
         let have = Facts::<Mono>::ty_of(self.t, &self.out, from);
         match self.t.types.get(have) {
             Type::Ptr { .. } if have != ty => self.out.val(Op::Load, 0, &[from], ty),
+            Type::Struct(_) if have != ty => self.out.val(Op::Field, 0, &[from], ty),
             _ => from,
         }
     }

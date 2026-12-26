@@ -4,8 +4,8 @@ use crate::{
     abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
     counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
     matrices, memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs,
-    pieces, pointers, precise, printed, rays, resources, sampling, screen, shown, split, statics,
-    strings, structure, subpass, tidy, unroll, values,
+    payload, pieces, pointers, precise, printed, rays, resources, sampling, screen, shown, split,
+    statics, strings, structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -97,6 +97,11 @@ pub fn legalize(
             crate::carriers::give_carriers(&mut m, names);
         }
         pieces::inline_users(&mut m, names, diags)?;
+        if platform.lang.is_khronos() {
+            payload::move_payloads(&mut m);
+        } else if platform.lang.is_d3d() {
+            payload::wrap_payloads(&mut m, names);
+        }
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }
     let order = calls::callees_first(&m, names, diags)?;

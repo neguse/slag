@@ -626,7 +626,7 @@ impl Context<'_> {
             Type::Ptr { to, space } if space.is_device() => self.pointer(m, to, space, Span::NONE),
             Type::Ptr {
                 to,
-                space: space @ (Space::Local | Space::Private | Space::Shared),
+                space: space @ (Space::Local | Space::Private | Space::Shared | Space::Payload),
             } => {
                 let to = self.value(m, to);
                 m.types.ptr(to, space)
