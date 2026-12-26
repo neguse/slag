@@ -122,8 +122,10 @@ pub struct Emitter<'a> {
     pub has_vulkan_memory: bool,
     /// Where the module has its hit objects from, once it needs them.
     pub hits_of: Option<Vendor>,
-    /// There is one entry point, so what holds for the module holds for it.
-    is_alone: bool,
+    /// The one entry point of the module, for which all holds that holds for the module.
+    alone: Option<EntryId>,
+    /// The specialization constants in the vector with the size of a group.
+    sizes: Map<GlobalId, u32>,
     pub told: Descriptions,
     /// The blocks of `spirv_asm`, by their code.
     pub blocks: Map<Name, Shared<Block>>,
@@ -182,7 +184,11 @@ pub fn emit(
         demotes: options.can_demote || module.uses(Op::IsHelper),
         has_vulkan_memory: false,
         hits_of: None,
-        is_alone: entries.len() == 1,
+        alone: match entries {
+            &[only] => Some(only),
+            _ => None,
+        },
+        sizes: Map::new(),
         told: Descriptions::default(),
         blocks: Map::new(),
         asked: List::new(),
@@ -561,30 +567,18 @@ impl<'a> Emitter<'a> {
         if threads.iter().all(|t| t.known().is_some()) {
             return self.mode(func, execution_mode::LocalSize, &sizes);
         }
-        // Vulkan before 1.3 has `LocalSizeId` only with an extension, and a host that allows only old versions may have devices without it.
-        // The form that every device knows speaks for all entry points of the module.
-        let is_old = !self.w.prefers((1, 6)) && self.is_alone;
-        // The vector of that form has numbers of one type.
-        // Who sets the constants looks for them in it, so they stand there without a conversion where they can.
-        let type_of = |t: &Count| match t {
-            Count::Known(_) => None,
-            Count::Constant(g, _) => m.ty(m.globals[*g].ty).scalar(),
-        };
-        let common = threads.iter().find_map(type_of).unwrap_or(Scalar::U32);
+        let is_old = self.has_old_sizes();
         let ids = threads.map(|t| match t {
-            Count::Known(n) if is_old => self.number(common, n as u64),
+            Count::Known(n) if is_old => self.number(Scalar::U32, n as u64),
             Count::Known(n) => self.number(Scalar::I32, n as u64),
+            Count::Constant(g, _) if is_old => self.size_constant(g),
             Count::Constant(g, _) => match self.slot(g, 0) {
-                Slot::Constant(id) if is_old => {
-                    let from = type_of(&t).unwrap_or(common);
-                    self.special_cast(id, from, Type::Scalar(common))
-                }
                 Slot::Constant(id) => id,
                 _ => self.internal(text!("a number of threads is a variable")),
             },
         });
         if is_old {
-            let ty = self.ty(Type::Vector(common, 3));
+            let ty = self.ty(Type::Vector(Scalar::U32, 3));
             let size = self
                 .w
                 .declare_new(op::SpecConstantComposite, Some(ty), &ids);
@@ -596,6 +590,36 @@ impl<'a> Emitter<'a> {
             words.extend_from_slice(&ids);
             self.w.put(|s| &mut s.modes, op::ExecutionModeId, &words);
         }
+    }
+    /// Whether a vector gives the size of a group that specialization constants choose.
+    ///
+    /// Vulkan before 1.3 has `LocalSizeId` only with an extension, and a host that allows only old versions may have devices without it.
+    /// The form that every device knows speaks for all entry points of the module.
+    fn has_old_sizes(&self) -> bool {
+        !self.w.prefers((1, 6)) && self.alone.is_some()
+    }
+    /// Whether this vector has the specialization constant.
+    fn is_size(&self, id: GlobalId) -> bool {
+        let is_same = |t: &Count| matches!(t, Count::Constant(g, _) if *g == id);
+        self.has_old_sizes()
+            && self
+                .alone
+                .is_some_and(|e| self.m.entries[e].threads.iter().any(is_same))
+    }
+    /// A specialization constant that stands in this vector.
+    ///
+    /// Who sets the constants looks for them there, so they need the type of its numbers. Metal, to which MoltenVK hands it on, allows only numbers without a sign.
+    fn size_constant(&mut self, id: GlobalId) -> u32 {
+        if let Some(&size) = self.sizes.get(&id) {
+            return size;
+        }
+        let g = &self.m.globals[id];
+        let size = match g.kind {
+            GlobalKind::Specialization(n) => self.specialization(g, Type::Scalar(Scalar::U32), n),
+            _ => self.internal(text!("a number of threads is a variable")),
+        };
+        self.sizes.insert(id, size);
+        size
     }
     fn modes(&mut self, e: &EntryPoint, func: u32, reached: &[FuncId]) {
         use execution_mode::*;
@@ -811,7 +835,16 @@ impl<'a> Emitter<'a> {
                 Some(c) => Slot::Constant(self.constant(c)),
                 None => Slot::Constant(self.internal(text!("a constant has no value"))),
             },
-            GlobalKind::Specialization(n) => Slot::Constant(self.specialization(g, n)),
+            GlobalKind::Specialization(n) => {
+                let t = self.m.ty(g.ty);
+                Slot::Constant(match t.scalar() {
+                    Some(from) if self.is_size(id) => {
+                        let size = self.size_constant(id);
+                        self.special_cast(size, Scalar::U32, Type::Scalar(from))
+                    }
+                    _ => self.specialization(g, t, n),
+                })
+            }
             GlobalKind::Input | GlobalKind::Output => self.varying(id, stages),
         };
         if let Slot::Variable { id: variable, .. } = slot {
@@ -863,14 +896,15 @@ impl<'a> Emitter<'a> {
         self.tables.insert(c, id);
         id
     }
-    fn specialization(&mut self, g: &Global, number: u32) -> u32 {
-        let ty = Some(self.type_id(g.ty));
+    /// Declares a specialization constant with the type `t`, which can differ from its own only in the sign.
+    fn specialization(&mut self, g: &Global, t: Type, number: u32) -> u32 {
+        let ty = Some(self.ty(t));
         let bits = match g.init.map(|c| self.m.consts.get(c)) {
             Some(Const::Scalar(_, bits)) => *bits,
             None | Some(Const::Zero(_)) => 0,
             _ => return self.internal(text!("a specialization constant is not a scalar")),
         };
-        let id = match self.m.ty(g.ty) {
+        let id = match t {
             Type::Scalar(Scalar::Bool) if bits != 0 => {
                 self.w.declare_new(op::SpecConstantTrue, ty, &[])
             }

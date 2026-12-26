@@ -920,7 +920,7 @@ tests/glsl-intrinsic/atomic/invalidDest.slang 7a1c1143f1a5
   9-23 CHECK: error[E41403]
   9-23 CHECK-NEXT: --> {{.*}}invalidDest.slang:10:
 tests/glsl-intrinsic/compute-derivative/derivative-mode-spec-constant-numthreads.slang d50f119e04f6
-  4 VALID-DAG: {{(OpExecutionModeId %computeMain LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3int)}}
+  4 VALID-DAG: {{(OpExecutionModeId %computeMain LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3uint)}}
 tests/glsl-intrinsic/raytracing/ser-nv-wrapper-requires-nv.slang 260029a0a9b4
   5-6 CHECK: error[E41013]
   5-6 CHECK-NEXT: --> {{.*}}ser-nv-wrapper-requires-nv.slang:10:
@@ -928,7 +928,7 @@ tests/glsl/byte-address-buffer-preserve-params-unused.slang 04b089a431b4
   10 CHECK-DAG: {{(layout\(std430, +binding += +(int\(0\)|0L?)\) +readonly +buffer +StructuredBuffer_uint_t_([0-9]+) +\{)|(layout\(std430, +binding += +(int\(0\)|0L?)\) +readonly +buffer +ByteAddressBuffer_([0-9]+))}}
   12 CHECK-DAG: {{(coherent +layout\(std430, +binding += +(int\(1\)|1L?)\) +buffer +StructuredBuffer_uint_t_([0-9]+) +\{)|(coherent +layout\(std430, +binding += +(int\(1\)|1L?)\) +buffer +ByteAddressBuffer_([0-9]+))}}
 tests/glsl/compute-shader-layout-id.slang f17e9b8a2e2f
-  10 CHECK-DAG: {{(OpExecutionModeId %main LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3int)}} %[[C0:[0-9A-Za-z_]+]] %[[C1:[0-9A-Za-z_]+]] %[[C2:[0-9A-Za-z_]+]]
+  10 CHECK-DAG: {{(OpExecutionModeId %main LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3uint)}} %[[C0:[0-9A-Za-z_]+]] %[[C1:[0-9A-Za-z_]+]] %[[C2:[0-9A-Za-z_]+]]
 tests/glsl/float16_types.slang d6e07c68b2f0
   75 CHECK_HLSL: {{(vector<half,4>\(|\(half4\))}}
   76 CHECK_HLSL: {{(matrix<half,4L,4L>|half4x4)}}
@@ -1668,9 +1668,15 @@ tests/spirv/resource-selection-joint-derivatives.slang e8e1d19d16f8
 tests/spirv/scalar-buffer-packing.slang 7312b1349d84
   54 SPIRV-DAG: %[[STRUCTNAME:[A-Za-z0-9_]+]] = OpTypeStruct %{{u?int}} %{{(_Array_natural_vector_int_3_2|_arr_v3int_int_2)}}
 tests/spirv/spec-constant-enum-glsl-local-size.slang 44aee9566341
-  18 SPIRV-DAG: {{(OpExecutionModeId %main LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3int)}} %[[SX:[0-9A-Za-z_]+]] %[[SY:[0-9A-Za-z_]+]] %[[SZ:[0-9A-Za-z_]+]]
+  18 SPIRV-DAG: {{(OpExecutionModeId %main LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3uint)}} %[[SX:[0-9A-Za-z_]+]] %[[SY:[0-9A-Za-z_]+]] %[[SZ:[0-9A-Za-z_]+]]
+  21 SPIRV-DAG: %[[SX]] = OpSpecConstant %{{u?int}} 8
+  22 SPIRV-DAG: %[[SY]] = OpSpecConstant %{{u?int}} 4
+  23 SPIRV-DAG: %[[SZ]] = OpConstant %{{u?int}} 1
 tests/spirv/spec-constant-enum-numthreads.slang 6c12d6b18bc2
-  6 SPIRV-DAG: {{(OpExecutionModeId %[0-9A-Za-z_]+ LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3int)}} %[[SX:[0-9A-Za-z_]+]] %[[SY:[0-9A-Za-z_]+]] %[[SZ:[0-9A-Za-z_]+]]
+  6 SPIRV-DAG: {{(OpExecutionModeId %[0-9A-Za-z_]+ LocalSizeId)|(%gl_WorkGroupSize = OpSpecConstantComposite %v3uint)}} %[[SX:[0-9A-Za-z_]+]] %[[SY:[0-9A-Za-z_]+]] %[[SZ:[0-9A-Za-z_]+]]
+  9 SPIRV-DAG: %[[SX]] = OpSpecConstant %{{u?int}} 8
+  10 SPIRV-DAG: %[[SY]] = OpSpecConstant %{{u?int}} 4
+  11 SPIRV-DAG: %[[SZ]] = OpConstant %{{u?int}} 1
 tests/spirv/sv-vertex-id.slang e534da29a14e
   6 CHECK-DAG: %[[REG1:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %[[BASE_VERTEX]]
   7 CHECK-DAG: %[[REG2:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %gl_VertexIndex
