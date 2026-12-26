@@ -1242,6 +1242,12 @@ impl<'w> Fx<'w> {
             return Ok(ty);
         }
         let n = self.settled(n)?;
+        // What is wrong in a list has been said.
+        if let NodeKind::List(items) = self.t.nodes[n].kind
+            && self.t.args(items).iter().any(|&i| self.is_error(i))
+        {
+            return Ok(TermId::ERROR);
+        }
         Ok(match self.ty(n) {
             TermId::INIT_LIST | TermId::NONE | TermId::NULL | TermId::OVERLOAD => {
                 let what = self.describe(n);

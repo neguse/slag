@@ -4,7 +4,7 @@
 //! Conversions do not follow each other on their own: a value either becomes the wanted type in one step or not at all.
 
 use crate::check::Fx;
-use crate::infer::{LENGTH, number_cost};
+use crate::infer::{Infer, LENGTH, number_cost};
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Set, Span, Text, text};
@@ -773,6 +773,9 @@ impl Fx<'_> {
                     .construct_from_fields(to, args, span)?
                     .filter(|&n| !self.is_error(n));
             }
+            if made.is_none() {
+                made = self.construct_from_converted(to, n, span)?;
+            }
             return Ok(made.map(|n| (n, EXPLICIT)));
         }
         let from = self.ty(n);
@@ -784,31 +787,14 @@ impl Fx<'_> {
                 continue;
             };
             let sig = self.w.sig(c.sym)?;
-            let [p] = &self.w.sig_table[sig].params[..] else {
-                continue;
-            };
-            let p = p.ty;
-            let g = self.w.generics(c.sym)?;
-            let mut infer = crate::infer::Infer::new(self.w, g);
-            infer.exact = true;
-            for (i, &t) in slag_base::List::from(self.w.terms.list(c.outer))
-                .iter()
-                .enumerate()
+            if self.w.sig_table[sig].params.len() == 1
+                && let Some(args) = self.takes_exactly(&c, from)?
             {
-                infer.give(i, t);
-            }
-            if !infer.unify(self.w, self.cx, p, from)? {
-                continue;
-            }
-            let Ok(s) = infer.solve(self.w, self.cx)? else {
-                continue;
-            };
-            if self.w.fill(p, s.args)? == from {
                 if cost < best {
                     fitting.clear();
                 }
                 best = cost;
-                fitting.push((c, s.args));
+                fitting.push((c, args));
             }
         }
         let Some((c, args)) = self.one_of(n, to, &fitting)? else {
@@ -821,6 +807,132 @@ impl Fx<'_> {
             self.node(NodeKind::Call { func, args }, to, span),
             best,
         )))
+    }
+    /// The generic arguments with which a constructor makes its value from one of exactly this type.
+    fn takes_exactly(&mut self, c: &Cand, from: TermId) -> Res<Option<ListId>> {
+        let sig = self.w.sig(c.sym)?;
+        let params = &self.w.sig_table[sig].params;
+        let is_needed = |p: &Param| !p.has_default && !self.w.terms.is_pack_type(p.ty);
+        let Some(first) = params
+            .first()
+            .filter(|_| !params.iter().skip(1).any(is_needed))
+        else {
+            return Ok(None);
+        };
+        let first = first.ty;
+        let mut args = c.outer;
+        if self.has_own_params(c.sym)? {
+            let g = self.w.generics(c.sym)?;
+            let mut infer = Infer::new(self.w, g);
+            infer.exact = true;
+            for (i, &t) in List::from(self.w.terms.list(c.outer)).iter().enumerate() {
+                infer.give(i, t);
+            }
+            if !infer.unify(self.w, self.cx, first, from)? {
+                return Ok(None);
+            }
+            let Ok(s) = infer.solve(self.w, self.cx)? else {
+                return Ok(None);
+            };
+            args = s.args;
+        }
+        let first = self.w.fill(first, args)?;
+        let fits = match self.w.terms.is_pack_type(first) {
+            true => self.w.terms.entries(first)[..] == [from],
+            false => first == from,
+        };
+        Ok(fits.then_some(args))
+    }
+    /// `A(x)` for an `A` that is made from a `B`, when exactly such an `x` makes a `B`. A cast may leave out one conversion in this way.
+    fn construct_from_converted(
+        &mut self,
+        to: TermId,
+        n: NodeId,
+        span: Span,
+    ) -> Res<Option<NodeId>> {
+        // What becomes a number does so in its own way. A pointer goes through `bool`, although it could also become its address.
+        if self.w.shape(to).is_some() {
+            return Ok(None);
+        }
+        let mut between = List::new();
+        for c in self.members(to, None, self.w.attrs.ctor)? {
+            let sig = self.w.sig(c.sym)?;
+            let mut params = self.w.sig_table[sig].params.iter();
+            if let Some(&first) = params.next()
+                && params.all(|p| p.has_default)
+                && c.proof.is_none()
+                && !self.is_unsolved(c)?
+                && self.w.is_visible(c.sym, self.scope, self.unit)?
+            {
+                between.push(self.w.fill(first.ty, c.outer)?);
+            }
+        }
+        if let Some(given) = self.given(to)?.filter(|g| g.least <= 1) {
+            between.extend(given.types.first().copied());
+        }
+        let mut found = None;
+        for t in between {
+            // Through the type itself it would be the same question again.
+            if self.w.same_type(t, to) {
+                continue;
+            }
+            if self.cost_of(n, t, Site::Argument)?.is_some() {
+                return Ok(None);
+            }
+            // With two of them, nothing says which one was meant.
+            if self.could_be_made_from(t, n)? && found.replace(t).is_some() {
+                return Ok(None);
+            }
+        }
+        let Some(t) = found else {
+            return Ok(None);
+        };
+        // Only one conversion may be left out, so nothing here looks for another one.
+        let inner = match self.construct_directly(t, n, span)? {
+            Some(inner) => inner,
+            // An address has no constructor, and an enum has two that take its number. Anything else would ask here again, and that could go on forever.
+            None if self.w.pointee(t).is_some()
+                || self.w.shape(t).is_some()
+                || self.w.is_enum(t).is_some() =>
+            {
+                self.convert(n, t, Site::Explicit)?
+            }
+            None => return Ok(None),
+        };
+        self.construct_directly(to, inner, span)
+    }
+    /// `ty(value)` by a constructor or through the first field, without another conversion in it.
+    fn construct_directly(&mut self, to: TermId, n: NodeId, span: Span) -> Res<Option<NodeId>> {
+        match self.try_construct(to, &[n], span)? {
+            None => self.construct_from_fields(to, &[n], span),
+            made => Ok(made),
+        }
+    }
+    /// Whether the program could write this conversion without another one in it.
+    ///
+    /// `slangc` prefers a function whose arguments could be converted in this way to those that they cannot reach at all.
+    pub(crate) fn could_be_made_from(&mut self, to: TermId, n: NodeId) -> Res<bool> {
+        let from = self.ty(n);
+        let is_address = |t: TermId| matches!(t.as_scalar(), Some(Scalar::I64 | Scalar::U64));
+        let is_pointer = |w: &World, t| w.pointee(t).is_some();
+        if is_pointer(self.w, from) && (is_address(to) || is_pointer(self.w, to))
+            || is_address(from) && is_pointer(self.w, to)
+        {
+            return Ok(true);
+        }
+        if self.w.shape(to).is_some() || self.w.is_class(to) || self.w.head(to).is_none() {
+            return Ok(false);
+        }
+        for c in self.members(to, None, self.w.attrs.ctor)? {
+            if c.proof.is_none()
+                && self.w.is_visible(c.sym, self.scope, self.unit)?
+                && self.takes_exactly(&c, from)?.is_some()
+            {
+                return Ok(true);
+            }
+        }
+        let given = self.given(to)?;
+        Ok(given.is_some_and(|g| g.least <= 1 && g.types.first() == Some(&from)))
     }
     /// The conversion that is meant when several of them cost the same.
     fn one_of(
@@ -950,6 +1062,28 @@ impl Fx<'_> {
         if !any && self.cost_of(n, to, Site::Implicit)?.is_none() {
             if self.has_base_with_ctor(to)? {
                 return self.report_base_with_ctor(to, span);
+            }
+            if let Some(n) = self.construct_from_converted(to, n, span)? {
+                return Ok(n);
+            }
+            if let Some(given) = self.given(to)? {
+                if self.takes(&given, &[n])? {
+                    // The program asks for the conversion, so nothing has to be said about what it loses.
+                    let first = given.types[0];
+                    let site = match self.cost_of(n, first, Site::Explicit)? {
+                        Some(_) => Site::Explicit,
+                        // Only an argument can forget its length.
+                        None => Site::Argument,
+                    };
+                    let first = self.convert(n, first, site)?;
+                    return self.set_fields(to, &given, &[first], span);
+                }
+                // Where no field takes the value as it is, `slangc` reads it as the list `{x}`.
+                let items = self.refs(&[n]);
+                let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
+                if self.fits(list, to)? {
+                    return self.convert(list, to, Site::Explicit);
+                }
             }
             if let Some(n) = self.construct_from_fields(to, &[n], span)? {
                 return Ok(n);

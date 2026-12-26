@@ -1,0 +1,120 @@
+error[E39999]: no 'show' takes arguments of type (float)
+  --> arguments_to_convert.slang:22:5
+   |
+22 |     show(x);
+   |     ^^^^
+   |
+note: candidate: func show(Meter) -> void
+ --> arguments_to_convert.slang:7:6
+  |
+7 | void show(Meter a) {}
+  |      ----
+  |
+note: argument 1 is 'float' instead of 'Meter'
+note: candidate: func show(Fixed) -> void
+ --> arguments_to_convert.slang:8:6
+  |
+8 | void show(Fixed a) {}
+  |      ----
+  |
+note: argument 1 is 'float' instead of 'Fixed'
+
+error[E39999]: no 'show' takes arguments of type (int)
+  --> arguments_to_convert.slang:23:5
+   |
+23 |     show(i);
+   |     ^^^^
+   |
+note: candidate: func show(Meter) -> void
+ --> arguments_to_convert.slang:7:6
+  |
+7 | void show(Meter a) {}
+  |      ----
+  |
+note: argument 1 is 'int' instead of 'Meter'
+note: candidate: func show(Fixed) -> void
+ --> arguments_to_convert.slang:8:6
+  |
+8 | void show(Fixed a) {}
+  |      ----
+  |
+note: argument 1 is 'int' instead of 'Fixed'
+
+error[E39999]: no 'place' takes arguments of type (float, float)
+  --> arguments_to_convert.slang:24:5
+   |
+24 |     place(x, 2.5);
+   |     ^^^^^
+   |
+note: candidate: func place(Second, int) -> void
+ --> arguments_to_convert.slang:9:6
+  |
+9 | void place(Second at, int row) {}
+  |      -----
+  |
+note: argument 1 is 'float' instead of 'Second'
+note: candidate: func place(Fixed, int) -> void
+  --> arguments_to_convert.slang:10:6
+   |
+10 | void place(Fixed at, int row) {}
+   |      -----
+   |
+note: argument 1 is 'float' instead of 'Fixed'
+
+error[E30019]: a value of type 'Kind' is needed here, but this is 'int'
+  --> arguments_to_convert.slang:25:10
+   |
+25 |     pick(1, x);
+   |          ^
+   |
+help: 'Kind(...)' converts it
+
+error[E30019]: a value of type 'Meter' is needed here, but this is 'float'
+  --> arguments_to_convert.slang:26:10
+   |
+26 |     both(x, i);
+   |          ^
+   |
+help: 'Meter(...)' converts it
+
+error[E30019]: a value of type 'Meter' is needed here, but this is 'int'
+  --> arguments_to_convert.slang:26:13
+   |
+26 |     both(x, i);
+   |             ^
+   |
+help: 'Meter(...)' converts it
+
+error[E30019]: a value of type 'Meter' is needed here, but this is 'float'
+  --> arguments_to_convert.slang:27:19
+   |
+27 |     let sum = m + x;
+   |                   ^
+   |
+help: 'Meter(...)' converts it
+
+error[E39999]: '<<' works on integers
+  --> arguments_to_convert.slang:28:19
+   |
+28 |     let moved = x << 1.5;
+   |                   ^^
+   |                 - this is 'float'
+   |
+help: convert it with 'int(...)', or take its bits with 'asint(...)'
+
+error[E30019]: a value of type 'int' is needed here, but this is 'Meter'
+  --> arguments_to_convert.slang:29:24
+   |
+29 |     let shifted = m << m;
+   |                        ^
+   |
+
+error[E39999]: '+=' is not defined for 'Meter' and 'float'
+  --> arguments_to_convert.slang:30:5
+   |
+30 |     m += x;
+   |     ^^^^^^
+   |
+help: declare 'Meter operator+=(inout Meter a, float b)' to give it a meaning
+
+numbers of notes: E40011 E40018

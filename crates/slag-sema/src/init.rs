@@ -373,7 +373,7 @@ impl Fx<'_> {
         Ok(true)
     }
     /// Whether each value of a list can become the field at its place, as in a call.
-    fn takes(&mut self, given: &Given, args: &[NodeId]) -> Res<bool> {
+    pub(crate) fn takes(&mut self, given: &Given, args: &[NodeId]) -> Res<bool> {
         if args.len() < given.least || args.len() > given.types.len() {
             return Ok(false);
         }

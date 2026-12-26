@@ -25,6 +25,8 @@ enum Stage {
     Generics,
     Types,
     Places,
+    /// It could be called if the program wrote some conversions.
+    Asked,
     Fits,
 }
 
@@ -510,6 +512,7 @@ impl Fx<'_> {
             _ if self.quiet => Ok(self.error_node(span)),
             Some(i)
                 if match tried[i].stage {
+                    Stage::Asked => true,
                     // The types say which one was meant, and only the values are wrong.
                     Stage::Places => {
                         let s = tried[i].cand.sym;
@@ -724,16 +727,22 @@ impl Fx<'_> {
             a.stage = Stage::Arity;
             return Ok(a);
         }
-        let mut place_problem = None;
+        let (mut place_problem, mut asked) = (None, None);
         for (i, &n) in args.iter().enumerate() {
             let Some(p) = a.params.get(i).copied() else {
                 break;
             };
             let Some(cost) = self.cost_of(n, p.ty, Site::Argument)? else {
-                a.problem = Problem::Argument {
+                let problem = Problem::Argument {
                     index: i,
                     wanted: p.ty,
                 };
+                if self.could_be_made_from(p.ty, n)? {
+                    a.cost = a.cost.saturating_add(EXPLICIT);
+                    asked.get_or_insert(problem);
+                    continue;
+                }
+                a.problem = problem;
                 return Ok(a);
             };
             a.cost = a.cost.saturating_add(cost);
@@ -765,6 +774,10 @@ impl Fx<'_> {
             return Ok(a);
         }
         a.stage = Stage::Fits;
+        if let Some(p) = asked {
+            a.problem = p;
+            a.stage = Stage::Asked;
+        }
         Ok(a)
     }
     /// Whether a function can write a value of this type to an argument.
@@ -874,7 +887,7 @@ impl Fx<'_> {
         if tie && let Some(b) = best {
             for i in 0..tried.len() {
                 if i != b && self.compare(&tried[b], &tried[i])? != Ordering::Less {
-                    if tried[b].stage != Stage::Fits {
+                    if tried[b].stage < Stage::Asked {
                         return Ok(Some(b));
                     }
                     return Ok(None);
@@ -886,7 +899,7 @@ impl Fx<'_> {
     /// `Less` when `a` is better.
     fn compare(&mut self, a: &Attempt, b: &Attempt) -> Res<Ordering> {
         let o = self.compare_fit(a, b)?;
-        if o != Ordering::Equal || a.stage != Stage::Fits {
+        if o != Ordering::Equal || a.stage < Stage::Asked {
             return Ok(o);
         }
         // Without another difference the declaration that asks for fewer generic arguments wins.
@@ -901,7 +914,7 @@ impl Fx<'_> {
         if a.stage != b.stage {
             return Ok(b.stage.cmp(&a.stage));
         }
-        if a.stage != Stage::Fits {
+        if a.stage < Stage::Asked {
             return Ok(Ordering::Equal);
         }
         if a.cost != b.cost {
@@ -1264,10 +1277,11 @@ impl Fx<'_> {
         let at = self.w.syms[s].span;
         let who = self.w.called(s);
         let d = match a.problem {
-            Problem::Argument { index, wanted } => {
-                let n = args[index];
+            Problem::Argument { .. } => {
                 // The conversion itself says best what is wrong, including the parts of a list.
-                self.convert(n, wanted, Site::Argument)?;
+                for (&n, p) in args.iter().zip(&a.params) {
+                    self.convert(n, p.ty, Site::Argument)?;
+                }
                 return Ok(());
             }
             Problem::Count { least, most } => {
