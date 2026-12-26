@@ -103,6 +103,33 @@ entry anyhit "hit" hit
     );
 }
 
+/// Nobody can write to an empty value, so its address does not keep a function from being one of its own.
+#[test]
+fn direct3d_has_the_empty_variables_of_functions_in_the_entry_point() {
+    const EMPTY: &str = r#"
+struct Empty { }
+static @held: $Empty[2] in callable_data io(_ 0)
+fn take(%0/p: ref ptr<callable_data, $Empty[2]>, %1: uint) -> void noinline {
+  %2 = elem_ptr %0, %1 : ptr<callable_data, $Empty>
+  call one(%2)
+  return
+}
+fn one(%0/p: ref ptr<callable_data, $Empty>) -> void noinline {
+  return
+}
+fn start() -> void {
+  call take(@held, uint(1))
+  return
+}
+entry raygeneration "start" start
+"#;
+    let (text, _) = settled(Lang::Hlsl, EMPTY);
+    assert!(!text.contains("callable_data"), "{text}");
+    assert!(text.contains("call take("), "{text}");
+    let (text, _) = settled(Lang::Spirv, EMPTY);
+    assert!(text.contains("call take(@held"), "{text}");
+}
+
 #[test]
 fn vulkan_keeps_the_variables() {
     let (text, _) = settled(Lang::Spirv, RECEIVES);

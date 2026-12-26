@@ -3,7 +3,7 @@
 //! The source names them by a number, which it can also hand to a function. Every target has to know the variable itself.
 //! Direct3D has no such variables, so there they become parameters of the entry point.
 
-use crate::facts::{Facts, split};
+use crate::facts::{Facts, Tables, split};
 use crate::statics::{Locals, users_of};
 use crate::{calls, clean, literals, shown};
 use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Text, text};
@@ -325,5 +325,65 @@ fn make_params(
         let body = c.out.finish();
         m.entries[e].func = funcs.push(Func { params, body, ..f });
     }
+    // What still has its own code gets no more than the addresses of empty values, now those of an entry point.
+    let far = |(f, func): (FuncId, &Func<Mono>)| {
+        let b = &func.body;
+        let mut given = b.params().iter();
+        given.any(|v| is_far(&m.types, b.values[v])).then_some(f)
+    };
+    let far: List<FuncId> = m.funcs.iter().filter_map(far).collect();
+    let copies = m.funcs.len()..;
+    let near: Map<FuncId, FuncId> = far
+        .iter()
+        .zip(copies)
+        .map(|(&f, k)| (f, FuncId(k as u32)))
+        .collect();
+    let starts: List<FuncId> = m.entries.iter().map(|(_, e)| e.func).collect();
+    let (mut t, funcs) = split(m);
+    let mut edit = Near { t: &mut t, near };
+    for &f in &far {
+        let body = Copier::run(&funcs[f].body, &mut edit);
+        let copy = Func {
+            body,
+            ..funcs[f].clone()
+        };
+        funcs.push(copy);
+    }
+    if !far.is_empty() {
+        for &f in &starts {
+            funcs[f].body = Copier::run(&funcs[f].body, &mut edit);
+        }
+    }
     Some(())
+}
+
+/// Whether a type is an address in memory that Direct3D does not have.
+fn is_far(types: &Types, ty: TypeId) -> bool {
+    matches!(types.get(ty), Type::Ptr { space, .. } if stages(space).is_some())
+}
+
+/// Copies a function that gets the address of a variable which an entry point has now, or calls such a one.
+struct Near<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    /// The copies of the functions that get such an address.
+    near: Map<FuncId, FuncId>,
+}
+
+impl Edit<Mono, Mono> for Near<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        if !is_far(self.t.types, ty) {
+            return ty;
+        }
+        let to = Facts::<Mono>::pointee(self.t, ty);
+        Facts::<Mono>::local(self.t, to)
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        self.near.get(&f).copied().unwrap_or(f)
+    }
+    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
+        false
+    }
 }
