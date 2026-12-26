@@ -149,6 +149,17 @@ impl World {
             _ => None,
         }
     }
+    /// The type of something that holds a value, which `void` does not have.
+    pub(crate) fn not_void(&mut self, t: TermId, at: Span) -> TermId {
+        if t != TermId::VOID {
+            return t;
+        }
+        let what = "'void' has no values, so nothing can be declared to hold one";
+        let d = Diag::error(30009, at, what);
+        self.diags
+            .push(d.help("remove this declaration, or give it the type of its value"));
+        TermId::ERROR
+    }
     /// A pack can only be the type of a parameter or a result. Everything else needs a tuple.
     pub(crate) fn no_pack(&mut self, cx: GenericsId, t: TermId, at: Span) -> TermId {
         if !self.terms.is_pack_type(t) {

@@ -1494,6 +1494,11 @@ fn factors_in_vectors() {
 }
 
 #[test]
+fn types_without_values() {
+    check("types_without_values", &[("compute", Stage::Compute)]);
+}
+
+#[test]
 fn chosen_in_vertices() {
     check("chosen_in_vertices", &[("builds", Stage::Mesh)]);
 }

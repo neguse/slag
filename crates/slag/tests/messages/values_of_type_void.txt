@@ -1,0 +1,127 @@
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+ --> values_of_type_void.slang:5:5
+  |
+5 |     void part;
+  |     ^^^^
+  |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+ --> values_of_type_void.slang:6:5
+  |
+6 |     Nothing named;
+  |     ^^^^^^^
+  |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+ --> values_of_type_void.slang:7:14
+  |
+7 |     property void both { get { return; } }
+  |              ^^^^
+  |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+ --> values_of_type_void.slang:8:27
+  |
+8 |     __subscript(int i) -> void { get { return; } }
+  |                           ^^^^
+  |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:10:17
+   |
+10 | cbuffer Loose { void first; float second; }
+   |                 ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:11:8
+   |
+11 | static void kept;
+   |        ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:12:13
+   |
+12 | groupshared void shared;
+   |             ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:13:21
+   |
+13 | void several(int a, void b) {}
+   |                     ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:14:21
+   |
+14 | void unnamed(int a, void) {}
+   |                     ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:15:12
+   |
+15 | void later(void a = void()) {}
+   |            ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30439]: 'void' has no values, so nothing makes one
+  --> values_of_type_void.slang:15:21
+   |
+15 | void later(void a = void()) {}
+   |                     ^^^^^^
+   |
+help: leave it out, as in 'return;'
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:16:30
+   |
+16 | interface IShape { void area(void a, int b); }
+   |                              ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30009]: 'void' has no values, so there is no array of it
+  --> values_of_type_void.slang:17:11
+   |
+17 | void list(void a[2]) {}
+   |           ^^^^
+   |
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:21:5
+   |
+21 |     void local;
+   |     ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+
+error[E30439]: 'void' has no values, so nothing makes one
+  --> values_of_type_void.slang:22:16
+   |
+22 |     let made = void();
+   |                ^^^^^^
+   |
+help: leave it out, as in 'return;'
+
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
+  --> values_of_type_void.slang:23:17
+   |
+23 |     let call = (void a) => 1;
+   |                 ^^^^
+   |
+help: remove this declaration, or give it the type of its value
+

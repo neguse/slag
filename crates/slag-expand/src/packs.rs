@@ -75,33 +75,21 @@ impl Replace<'_> {
         {
             return Val::constant(parts[i]);
         }
-        if types[i] == TermId::VOID {
-            return Val::constant(self.x.nothing(self.w));
-        }
         let r = self.x.ty(self.w, types[i]);
         let ty = self.caught(r).unwrap_or(TypeId(0));
         c.out.val(Op::Field, i as u32, &[v], ty)
     }
     /// A struct from the values of the elements.
     fn make(&mut self, c: &mut Copying<'_>, parts: List<Val>, ty: TypeId) -> Val {
-        let mut all = List::new();
-        for v in parts {
-            // What has no value still has its place among the others.
-            let t = self.val_type(c, v);
-            all.push(match self.x.module.types.get(t) {
-                Type::Void => Val::constant(self.x.nothing(self.w)),
-                _ => v,
-            });
-        }
-        if all.is_empty() {
+        if parts.is_empty() {
             return Val::constant(self.x.zero(ty));
         }
-        if let Some(parts) = self.consts(&all)
+        if let Some(parts) = self.consts(&parts)
             && let Some(v) = self.x.make_constant(Op::Make, ty, parts)
         {
             return Val::constant(v);
         }
-        c.out.val(Op::Make, 0, &all, ty)
+        c.out.val(Op::Make, 0, &parts, ty)
     }
 
     /// The operands of a call with each element of a pack by itself, for a function that was given as a value.
@@ -156,7 +144,7 @@ impl Replace<'_> {
                 types.push(self.x.ty(self.w, t)?);
             }
         }
-        let result = self.x.ty(self.w, sig.result)?;
+        let result = self.x.ty_or_void(self.w, sig.result)?;
         let mut out = Builder::new(&types);
         let mut first = 0;
         let mut args = List::new();

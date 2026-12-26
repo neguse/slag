@@ -770,6 +770,7 @@ impl World {
                 let ty = match decl.ty {
                     Some(e) => {
                         let cx = self.generics(s)?;
+                        let ty = self.not_void(ty, ast.expr_spans[e]);
                         self.no_pack(cx, ty, ast.expr_spans[e])
                     }
                     None => ty,
@@ -1337,12 +1338,18 @@ impl World {
         let decl = ast.decls[data.decl];
         let mut sig = Sig::unknown();
         sig.variadic = decl.variadic;
-        for &p in ast.members(decl.params) {
+        // `f(void)` has no parameters.
+        let params = match ast.members(decl.params) {
+            [p] if self.is_no_param(&ast, *p) => &[],
+            all => all,
+        };
+        for &p in params {
             let d = &ast.decls[p];
             let mut pass = pass_of(ast.mods(p));
             let ty = match d.ty {
                 Some(e) => {
                     let t = Fx::for_decl(self, s)?.value_type(e)?;
+                    let t = self.not_void(t, ast.expr_spans[e]);
                     let t = self.with_modifiers(t, &ast, p);
                     let t = self.name_length(s, t, d.name_span)?;
                     let t = self.outside(t, d.name_span)?;
@@ -1371,12 +1378,6 @@ impl World {
                 decl: Some(p),
             });
         }
-        // `f(void)` has no parameters.
-        if let [p] = &sig.params[..]
-            && p.ty == TermId::VOID
-        {
-            sig.params.clear();
-        }
         if let Some(owner) = self.owner(s) {
             sig.this_type = self.this_type(owner)?;
         }
@@ -1392,6 +1393,10 @@ impl World {
             _ if data.kind == Kind::Ctor => sig.this_type,
             Some(e) => {
                 let t = Fx::for_decl(self, s)?.value_type(e)?;
+                let t = match data.kind {
+                    Kind::Property | Kind::Subscript => self.not_void(t, ast.expr_spans[e]),
+                    _ => t,
+                };
                 let t = self.with_modifiers(t, &ast, data.decl);
                 let t = self.outside(t, data.span)?;
                 self.spread(s, t)?
@@ -1410,6 +1415,12 @@ impl World {
         Ok(sig)
     }
 
+    /// Whether a parameter is only the word `void`, which says that there are none.
+    fn is_no_param(&self, ast: &Ast, p: DeclId) -> bool {
+        let d = &ast.decls[p];
+        let is_word = |e| matches!(ast.exprs[e], Expr::Name(n) if self.names.get(n) == "void");
+        d.name.is_none() && d.init.is_none() && ast.mods(p).is_empty() && d.ty.is_some_and(is_word)
+    }
     /// The type of a parameter that is an array without a length, with the generic parameter that stands for the length.
     fn name_length(&mut self, s: Sym, ty: TermId, at: Span) -> Res<TermId> {
         let Some((elem, TermId::UNSIZED)) = self.as_array(ty) else {

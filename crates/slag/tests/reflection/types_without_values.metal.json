@@ -1,0 +1,682 @@
+{
+    "version": "1.1",
+    "parameters": [
+        {
+            "name": "Params",
+            "binding": {"kind": "constantBuffer", "index": 0},
+            "type": {
+                "kind": "constantBuffer",
+                "elementType": {
+                    "kind": "struct",
+                    "fields": [
+                        {
+                            "name": "first",
+                            "type": {
+                                "kind": "pointer",
+                                "valueType": "void",
+                                "sizes": [
+                                    {"kind": "uniform", "value": 8, "alignment": 8}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 0}
+                        },
+                        {
+                            "name": "choice",
+                            "type": {
+                                "kind": "scalar",
+                                "scalarType": "uint32",
+                                "sizes": [
+                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 8, "size": 4, "elementStride": 0}
+                        },
+                        {
+                            "name": "none",
+                            "type": {
+                                "kind": "struct",
+                                "name": "Box",
+                                "fields": [
+                                    {
+                                        "name": "held",
+                                        "type": {
+                                            "kind": "scalar",
+                                            "scalarType": "void",
+                                            "sizes": [
+
+                                            ]
+                                        }
+                                    },
+                                    {
+                                        "name": "more",
+                                        "type": {
+                                            "kind": "scalar",
+                                            "scalarType": "int32",
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 4, "alignment": 4}
+                                            ]
+                                        },
+                                        "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                    }
+                                ],
+                                "sizes": [
+                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 12, "size": 4, "elementStride": 0}
+                        },
+                        {
+                            "name": "list",
+                            "type": {
+                                "kind": "array",
+                                "elementCount": 3,
+                                "elementType": {
+                                    "kind": "pointer",
+                                    "valueType": "void",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 8}
+                                    ]
+                                },
+                                "uniformStride": 8,
+                                "sizes": [
+                                    {"kind": "uniform", "value": 24, "alignment": 8}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 16, "size": 24, "elementStride": 8}
+                        },
+                        {
+                            "name": "many",
+                            "type": {
+                                "kind": "array",
+                                "elementCount": 2,
+                                "elementType": {
+                                    "kind": "struct",
+                                    "name": "Box",
+                                    "fields": [
+                                        {
+                                            "name": "held",
+                                            "type": {
+                                                "kind": "scalar",
+                                                "scalarType": "void",
+                                                "sizes": [
+
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "name": "more",
+                                            "type": {
+                                                "kind": "scalar",
+                                                "scalarType": "int32",
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "uniformStride": 4,
+                                "sizes": [
+                                    {"kind": "uniform", "value": 8, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 40, "size": 8, "elementStride": 4}
+                        },
+                        {
+                            "name": "far",
+                            "type": {
+                                "kind": "pointer",
+                                "valueType": "Box",
+                                "sizes": [
+                                    {"kind": "uniform", "value": 8, "alignment": 8}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 48, "size": 8, "elementStride": 0}
+                        },
+                        {
+                            "name": "last",
+                            "type": {
+                                "kind": "scalar",
+                                "scalarType": "uint32",
+                                "sizes": [
+                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                ]
+                            },
+                            "binding": {"kind": "uniform", "offset": 56, "size": 4, "elementStride": 0}
+                        }
+                    ],
+                    "sizes": [
+                        {"kind": "uniform", "value": 64, "alignment": 8}
+                    ]
+                },
+                "containerVarLayout": {
+                    "binding": {"kind": "constantBuffer", "index": 0}
+                },
+                "elementVarLayout": {
+                    "type": {
+                        "kind": "struct",
+                        "fields": [
+                            {
+                                "name": "first",
+                                "type": {
+                                    "kind": "pointer",
+                                    "valueType": "void",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 8}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 0}
+                            },
+                            {
+                                "name": "choice",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "uint32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 8, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "none",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Box",
+                                    "fields": [
+                                        {
+                                            "name": "held",
+                                            "type": {
+                                                "kind": "scalar",
+                                                "scalarType": "void",
+                                                "sizes": [
+
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "name": "more",
+                                            "type": {
+                                                "kind": "scalar",
+                                                "scalarType": "int32",
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 12, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "list",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 3,
+                                    "elementType": {
+                                        "kind": "pointer",
+                                        "valueType": "void",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 8}
+                                        ]
+                                    },
+                                    "uniformStride": 8,
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 24, "alignment": 8}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 16, "size": 24, "elementStride": 8}
+                            },
+                            {
+                                "name": "many",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 2,
+                                    "elementType": {
+                                        "kind": "struct",
+                                        "name": "Box",
+                                        "fields": [
+                                            {
+                                                "name": "held",
+                                                "type": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "void",
+                                                    "sizes": [
+
+                                                    ]
+                                                }
+                                            },
+                                            {
+                                                "name": "more",
+                                                "type": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "int32",
+                                                    "sizes": [
+                                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                            }
+                                        ],
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "uniformStride": 4,
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 40, "size": 8, "elementStride": 4}
+                            },
+                            {
+                                "name": "far",
+                                "type": {
+                                    "kind": "pointer",
+                                    "valueType": "Box",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 8}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 48, "size": 8, "elementStride": 0}
+                            },
+                            {
+                                "name": "last",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "uint32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 56, "size": 4, "elementStride": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "uniform", "value": 64, "alignment": 8}
+                        ]
+                    },
+                    "binding": {"kind": "uniform", "offset": 0, "size": 64, "elementStride": 0}
+                },
+                "sizes": [
+                    {"kind": "constantBuffer", "value": 1}
+                ]
+            }
+        },
+        {
+            "name": "result",
+            "binding": {"kind": "constantBuffer", "index": 1},
+            "type": {
+                "kind": "resource",
+                "baseShape": "structuredBuffer",
+                "access": "readWrite",
+                "resultType": {
+                    "kind": "scalar",
+                    "scalarType": "float32",
+                    "sizes": [
+                        {"kind": "uniform", "value": 4, "alignment": 4}
+                    ]
+                },
+                "sizes": [
+                    {"kind": "constantBuffer", "value": 1}
+                ]
+            }
+        }
+    ],
+    "globalScope": {
+        "kind": "none",
+        "parameters": [
+            {
+                "name": "Params",
+                "binding": {"kind": "constantBuffer", "index": 0},
+                "type": {
+                    "kind": "constantBuffer",
+                    "elementType": {
+                        "kind": "struct",
+                        "fields": [
+                            {
+                                "name": "first",
+                                "type": {
+                                    "kind": "pointer",
+                                    "valueType": "void",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 8}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 0}
+                            },
+                            {
+                                "name": "choice",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "uint32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 8, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "none",
+                                "type": {
+                                    "kind": "struct",
+                                    "name": "Box",
+                                    "fields": [
+                                        {
+                                            "name": "held",
+                                            "type": {
+                                                "kind": "scalar",
+                                                "scalarType": "void",
+                                                "sizes": [
+
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "name": "more",
+                                            "type": {
+                                                "kind": "scalar",
+                                                "scalarType": "int32",
+                                                "sizes": [
+                                                    {"kind": "uniform", "value": 4, "alignment": 4}
+                                                ]
+                                            },
+                                            "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                        }
+                                    ],
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 12, "size": 4, "elementStride": 0}
+                            },
+                            {
+                                "name": "list",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 3,
+                                    "elementType": {
+                                        "kind": "pointer",
+                                        "valueType": "void",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 8}
+                                        ]
+                                    },
+                                    "uniformStride": 8,
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 24, "alignment": 8}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 16, "size": 24, "elementStride": 8}
+                            },
+                            {
+                                "name": "many",
+                                "type": {
+                                    "kind": "array",
+                                    "elementCount": 2,
+                                    "elementType": {
+                                        "kind": "struct",
+                                        "name": "Box",
+                                        "fields": [
+                                            {
+                                                "name": "held",
+                                                "type": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "void",
+                                                    "sizes": [
+
+                                                    ]
+                                                }
+                                            },
+                                            {
+                                                "name": "more",
+                                                "type": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "int32",
+                                                    "sizes": [
+                                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                            }
+                                        ],
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "uniformStride": 4,
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 40, "size": 8, "elementStride": 4}
+                            },
+                            {
+                                "name": "far",
+                                "type": {
+                                    "kind": "pointer",
+                                    "valueType": "Box",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 8, "alignment": 8}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 48, "size": 8, "elementStride": 0}
+                            },
+                            {
+                                "name": "last",
+                                "type": {
+                                    "kind": "scalar",
+                                    "scalarType": "uint32",
+                                    "sizes": [
+                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                    ]
+                                },
+                                "binding": {"kind": "uniform", "offset": 56, "size": 4, "elementStride": 0}
+                            }
+                        ],
+                        "sizes": [
+                            {"kind": "uniform", "value": 64, "alignment": 8}
+                        ]
+                    },
+                    "containerVarLayout": {
+                        "binding": {"kind": "constantBuffer", "index": 0}
+                    },
+                    "elementVarLayout": {
+                        "type": {
+                            "kind": "struct",
+                            "fields": [
+                                {
+                                    "name": "first",
+                                    "type": {
+                                        "kind": "pointer",
+                                        "valueType": "void",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 8}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 0, "size": 8, "elementStride": 0}
+                                },
+                                {
+                                    "name": "choice",
+                                    "type": {
+                                        "kind": "scalar",
+                                        "scalarType": "uint32",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 8, "size": 4, "elementStride": 0}
+                                },
+                                {
+                                    "name": "none",
+                                    "type": {
+                                        "kind": "struct",
+                                        "name": "Box",
+                                        "fields": [
+                                            {
+                                                "name": "held",
+                                                "type": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "void",
+                                                    "sizes": [
+
+                                                    ]
+                                                }
+                                            },
+                                            {
+                                                "name": "more",
+                                                "type": {
+                                                    "kind": "scalar",
+                                                    "scalarType": "int32",
+                                                    "sizes": [
+                                                        {"kind": "uniform", "value": 4, "alignment": 4}
+                                                    ]
+                                                },
+                                                "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                            }
+                                        ],
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 12, "size": 4, "elementStride": 0}
+                                },
+                                {
+                                    "name": "list",
+                                    "type": {
+                                        "kind": "array",
+                                        "elementCount": 3,
+                                        "elementType": {
+                                            "kind": "pointer",
+                                            "valueType": "void",
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 8, "alignment": 8}
+                                            ]
+                                        },
+                                        "uniformStride": 8,
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 24, "alignment": 8}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 16, "size": 24, "elementStride": 8}
+                                },
+                                {
+                                    "name": "many",
+                                    "type": {
+                                        "kind": "array",
+                                        "elementCount": 2,
+                                        "elementType": {
+                                            "kind": "struct",
+                                            "name": "Box",
+                                            "fields": [
+                                                {
+                                                    "name": "held",
+                                                    "type": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "void",
+                                                        "sizes": [
+
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "name": "more",
+                                                    "type": {
+                                                        "kind": "scalar",
+                                                        "scalarType": "int32",
+                                                        "sizes": [
+                                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                                        ]
+                                                    },
+                                                    "binding": {"kind": "uniform", "offset": 0, "size": 4, "elementStride": 0}
+                                                }
+                                            ],
+                                            "sizes": [
+                                                {"kind": "uniform", "value": 4, "alignment": 4}
+                                            ]
+                                        },
+                                        "uniformStride": 4,
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 40, "size": 8, "elementStride": 4}
+                                },
+                                {
+                                    "name": "far",
+                                    "type": {
+                                        "kind": "pointer",
+                                        "valueType": "Box",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 8, "alignment": 8}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 48, "size": 8, "elementStride": 0}
+                                },
+                                {
+                                    "name": "last",
+                                    "type": {
+                                        "kind": "scalar",
+                                        "scalarType": "uint32",
+                                        "sizes": [
+                                            {"kind": "uniform", "value": 4, "alignment": 4}
+                                        ]
+                                    },
+                                    "binding": {"kind": "uniform", "offset": 56, "size": 4, "elementStride": 0}
+                                }
+                            ],
+                            "sizes": [
+                                {"kind": "uniform", "value": 64, "alignment": 8}
+                            ]
+                        },
+                        "binding": {"kind": "uniform", "offset": 0, "size": 64, "elementStride": 0}
+                    },
+                    "sizes": [
+                        {"kind": "constantBuffer", "value": 1}
+                    ]
+                }
+            },
+            {
+                "name": "result",
+                "binding": {"kind": "constantBuffer", "index": 1},
+                "type": {
+                    "kind": "resource",
+                    "baseShape": "structuredBuffer",
+                    "access": "readWrite",
+                    "resultType": {
+                        "kind": "scalar",
+                        "scalarType": "float32",
+                        "sizes": [
+                            {"kind": "uniform", "value": 4, "alignment": 4}
+                        ]
+                    },
+                    "sizes": [
+                        {"kind": "constantBuffer", "value": 1}
+                    ]
+                }
+            }
+        ]
+    },
+    "entryPoints": [
+        {
+            "name": "compute",
+            "stage": "compute",
+            "scope": {
+                "kind": "none",
+                "parameters": [
+
+                ]
+            },
+            "threadGroupSize": [1, 1, 1]
+        }
+    ],
+    "bindlessSpaceIndex": 1
+}

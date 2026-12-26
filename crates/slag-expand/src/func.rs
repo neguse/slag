@@ -126,11 +126,11 @@ impl Replace<'_> {
     /// The type behind an address.
     pub(crate) fn pointee(&mut self, t: TermId) -> TypeId {
         let t = self.fill(t);
-        let t = match self.w.terms.get(t) {
-            Term::Mode { ty, .. } => ty,
-            _ => self.w.pointee(t).unwrap_or(t),
+        let r = match (self.w.terms.get(t), self.w.pointee(t)) {
+            (Term::Mode { ty, .. }, _) => self.x.ty(self.w, ty),
+            (_, Some(to)) => self.x.ty_or_void(self.w, to),
+            _ => self.x.ty(self.w, t),
         };
-        let r = self.x.ty(self.w, t);
         self.caught(r).unwrap_or(TypeId(0))
     }
     /// Appends an instruction that gives an address in a known kind of memory.
@@ -289,7 +289,9 @@ impl Replace<'_> {
             }
         }
         // A generic result can turn out to be nothing.
-        if results.first() == Some(&self.x.void()) {
+        if let Some(r) = inst.results.first()
+            && self.fill(c.src.values[r]) == TermId::VOID
+        {
             c.out.emit(Op::Call, f.0, &args, &[]);
             let nothing = Val::constant(self.x.nothing(self.w));
             self.instead(c, id, nothing);
@@ -354,6 +356,20 @@ impl Replace<'_> {
                 Type::Ptr { space, .. } => space != Space::Local,
                 _ => true,
             }
+    }
+    /// Leaves out a load or store of the type `void`, which even a pointer without a type can lead to.
+    fn moves_nothing(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let i = c.src.insts[id];
+        let moved = match i.results.first() {
+            Some(r) => Val::value(r),
+            None => c.src.args(id)[1],
+        };
+        if !self.gives_nothing(c, moved) {
+            return false;
+        }
+        let nothing = Val::constant(self.x.nothing(self.w));
+        self.instead(c, id, nothing);
+        true
     }
     /// Whether a value of a generic type is of the type `void` here.
     fn gives_nothing(&mut self, c: &Copying<'_>, v: Val) -> bool {
@@ -669,6 +685,7 @@ impl Replace<'_> {
             Op::PtrOffset => {
                 return self.step(c, id);
             }
+            Op::Load | Op::Store if self.moves_nothing(c, id) => {}
             Op::Load | Op::Store if self.copies_lent_place(c, id) => {}
             Op::Load if i.args.len() > 1 => self.access(c, id),
             Op::Store if i.args.len() > 2 => self.access(c, id),
@@ -1131,7 +1148,9 @@ impl Expansion {
                 ..Param::default()
             });
         }
-        let result = Edit::<Generic, Mono>::ty(&mut r, generic.result);
+        let result = r.fill(generic.result);
+        let result = r.x.ty_or_void(r.w, result);
+        let result = r.caught(result).unwrap_or(TypeId(0));
         let mut c = Copier::new(&generic.body, Builder::new(&types));
         r.find_known(&c);
         let own = generic.body.params().iter().enumerate();

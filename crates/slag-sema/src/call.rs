@@ -197,6 +197,11 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         let t = self.w.as_value_type(t);
+        if t == TermId::VOID && args.is_empty() {
+            let d = Diag::error(30439, span, "'void' has no values, so nothing makes one");
+            self.report(d.help("leave it out, as in 'return;'"));
+            return Ok(self.error_node(span));
+        }
         if let Some(n) = self.construct_object(t, args, span)? {
             return Ok(n);
         }

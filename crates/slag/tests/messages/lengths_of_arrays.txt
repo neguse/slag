@@ -35,12 +35,13 @@ error[E30009]: 'void' has no values, so there is no array of it
   | ^^^^
   |
 
-error[E30009]: 'void' has no values, so there is no variable of it
+error[E30009]: 'void' has no values, so nothing can be declared to hold one
  --> lengths_of_arrays.slang:9:5
   |
 9 |     void empty;
   |     ^^^^
   |
+help: remove this declaration, or give it the type of its value
 
 error[E30013]: a value of type 'int' cannot be indexed
   --> lengths_of_arrays.slang:11:12

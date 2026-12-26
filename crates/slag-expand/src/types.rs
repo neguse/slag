@@ -112,6 +112,13 @@ impl Expansion {
         self.refuse_elements(w, whole, t)?;
         Ok(Scalar::I32)
     }
+    /// The type of what a function gives, or of what a pointer leads to. Only these can be nothing at all.
+    pub(crate) fn ty_or_void(&mut self, w: &mut World, t: TermId) -> Res<TypeId> {
+        match w.norm(t)? {
+            TermId::VOID => Ok(self.void()),
+            t => self.ty(w, t),
+        }
+    }
     /// The type for a term without parameters. Pointers to places of an unknown kind point to local variables.
     pub(crate) fn ty(&mut self, w: &mut World, t: TermId) -> Res<TypeId> {
         if let Some(&id) = self.types.get(&t) {
@@ -125,7 +132,6 @@ impl Expansion {
             return Ok(id);
         }
         let ty = match w.terms.get(n) {
-            Term::Void => Type::Void,
             Term::Scalar(s) => Type::Scalar(s),
             // An address has 64 bits on every target.
             Term::AddressNumber { is_signed: true } => Type::Scalar(Scalar::I64),
@@ -135,7 +141,9 @@ impl Expansion {
                 Type::String
             }
             // Which function a value stands for is known without the value.
-            Term::NoneType | Term::NullType | Term::Func { .. } => Type::Struct(self.absent(w)),
+            Term::Void | Term::NoneType | Term::NullType | Term::Func { .. } => {
+                Type::Struct(self.absent(w))
+            }
             Term::Norm { ty, .. } => {
                 let id = self.ty(w, ty)?;
                 self.module.types.get(id)
@@ -274,7 +282,7 @@ impl Expansion {
                 }
             }
             "ptr" => Type::Ptr {
-                to: self.ty(w, arg(0))?,
+                to: self.ty_or_void(w, arg(0))?,
                 // The number is that of `AddressSpace.GroupShared`.
                 space: match self.number(w, a.get(2).copied())? {
                     3 => Space::Shared,
@@ -697,10 +705,6 @@ impl Expansion {
             "result" => {
                 let [value, error] = [0, 1].map(|i| w.terms.list(args)[i]);
                 let failed = self.module.types.scalar(Scalar::Bool);
-                let value = match w.norm(value)? {
-                    TermId::VOID => TermId::NONE,
-                    t => t,
-                };
                 let (value, error) = (self.ty(w, value)?, self.ty(w, error)?);
                 out.push(Field::new(w.names.add("tag"), failed));
                 out.push(Field::new(w.names.add("value"), value));
@@ -714,14 +718,8 @@ impl Expansion {
                 };
                 let unnamed = w.names.add("");
                 for (i, t) in items.into_iter().enumerate() {
-                    let ty = match t {
-                        // Nothing has no size, but its place among the others counts.
-                        TermId::VOID => {
-                            let s = self.absent(w);
-                            self.module.types.add(Type::Struct(s))
-                        }
-                        _ => self.ty(w, t)?,
-                    };
+                    // `void` has no size, but its place among the others counts.
+                    let ty = self.ty(w, t)?;
                     out.push(Field {
                         note: self.note_of_part(w, t, Some(unnamed)),
                         ..Field::new(w.names.add(&text!("value{i}")), ty)
@@ -838,10 +836,7 @@ impl Expansion {
                 let ty = self.ty(w, ty)?;
                 self.composite(ty, parts)
             }
-            Term::Void => {
-                let v = self.void();
-                self.module.consts.add(Const::Undef(v))
-            }
+            Term::Void => self.nothing(w),
             Term::Composite { ty, items } => {
                 let ty = self.ty(w, ty)?;
                 let items = List::from(w.terms.list(items));

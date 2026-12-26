@@ -227,6 +227,9 @@ impl Expansion {
     pub(crate) fn origin_of(&mut self, w: &mut World, t: TermId) -> Origin {
         let mut t = t;
         loop {
+            if t == TermId::VOID {
+                return Origin::Void;
+            }
             if let Some((elem, _)) = w.as_array(t) {
                 t = elem;
                 continue;

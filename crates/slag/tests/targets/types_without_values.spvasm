@@ -1,0 +1,137 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 73
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %compute "compute" %gl_GlobalInvocationID
+               OpExecutionMode %compute LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %take "take"
+               OpName %y "y"
+               OpName %change "change"
+               OpName %y_0 "y"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %compute "compute"
+               OpName %id "id"
+               OpName %Box_std140 "Box_std140"
+               OpMemberName %Box_std140 0 "after"
+               OpName %SLANG_ParameterGroup_Given_std140 "SLANG_ParameterGroup_Given_std140"
+               OpMemberName %SLANG_ParameterGroup_Given_std140 0 "given"
+               OpMemberName %SLANG_ParameterGroup_Given_std140 1 "factor"
+               OpName %Given "Given"
+               OpName %sum "sum"
+               OpName %pair "pair"
+               OpName %Box "Box"
+               OpMemberName %Box 0 "after"
+               OpName %shared "shared"
+               OpName %Box_std430 "Box_std430"
+               OpMemberName %Box_std430 0 "after"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %boxes "boxes"
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 1
+               OpDecorate %result DescriptorSet 0
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpMemberDecorate %Box_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Given_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Given_std140 1 Offset 16
+               OpDecorate %SLANG_ParameterGroup_Given_std140 Block
+               OpDecorate %Given Binding 0
+               OpDecorate %Given DescriptorSet 0
+               OpMemberDecorate %Box_std430 0 Offset 0
+               OpDecorate %_runtimearr_Box_std430 ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %boxes Binding 2
+               OpDecorate %boxes DescriptorSet 0
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+%_ptr_Function_float = OpTypePointer Function %float
+          %7 = OpTypeFunction %void %_ptr_Function_float
+    %float_1 = OpConstant %float 1
+         %13 = OpTypeFunction %void %float
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %int_1 = OpConstant %int 1
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+         %25 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+ %Box_std140 = OpTypeStruct %float
+%SLANG_ParameterGroup_Given_std140 = OpTypeStruct %Box_std140 %float
+%_ptr_Uniform_SLANG_ParameterGroup_Given_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Given_std140
+      %Given = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Given_std140 Uniform
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+     %uint_3 = OpConstant %uint 3
+        %Box = OpTypeStruct %float
+      %int_3 = OpConstant %int 3
+%_arr_Box_int_3 = OpTypeArray %Box %int_3
+%_ptr_Workgroup__arr_Box_int_3 = OpTypePointer Workgroup %_arr_Box_int_3
+     %shared = OpVariable %_ptr_Workgroup__arr_Box_int_3 Workgroup
+    %float_2 = OpConstant %float 2
+%_ptr_Workgroup_float = OpTypePointer Workgroup %float
+ %Box_std430 = OpTypeStruct %float
+%_runtimearr_Box_std430 = OpTypeRuntimeArray %Box_std430
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_Box_std430
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+      %boxes = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_Workgroup_Box = OpTypePointer Workgroup %Box
+    %float_0 = OpConstant %float 0
+       %take = OpFunction %void None %7
+          %y = OpFunctionParameter %_ptr_Function_float
+          %9 = OpLabel
+         %10 = OpLoad %float %y
+         %12 = OpFAdd %float %10 %float_1
+               OpStore %y %12
+               OpReturn
+               OpFunctionEnd
+     %change = OpFunction %void None %13
+        %y_0 = OpFunctionParameter %float
+         %15 = OpLabel
+         %24 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
+               OpStore %24 %y_0
+               OpReturn
+               OpFunctionEnd
+    %compute = OpFunction %void None %25
+         %26 = OpLabel
+        %sum = OpVariable %_ptr_Function_float Function
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %37 = OpAccessChain %_ptr_Uniform_float %Given %int_0 %int_0
+         %38 = OpLoad %float %37
+         %39 = OpAccessChain %_ptr_Uniform_float %Given %int_1
+         %40 = OpLoad %float %39
+         %41 = OpFMul %float %38 %40
+               OpStore %sum %41
+         %43 = OpFunctionCall %void %take %sum
+       %pair = OpLoad %float %sum
+         %45 = OpFunctionCall %void %change %pair
+         %46 = OpCompositeExtract %uint %id 0
+         %48 = OpUMod %uint %46 %uint_3
+         %56 = OpAccessChain %_ptr_Workgroup_float %shared %48 %int_0
+               OpStore %56 %float_2
+         %57 = OpCompositeExtract %uint %id 0
+         %64 = OpAccessChain %_ptr_Workgroup_Box %shared %int_0
+         %65 = OpLoad %Box %64
+         %66 = OpCompositeExtract %float %65 0
+         %67 = OpAccessChain %_ptr_StorageBuffer_float %boxes %int_0 %57 %int_0
+               OpStore %67 %66
+         %68 = OpAccessChain %_ptr_StorageBuffer_float %boxes %int_0 %int_1 %int_0
+         %69 = OpLoad %float %68
+         %71 = OpFAdd %float %69 %float_0
+         %72 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_0
+               OpStore %72 %71
+               OpReturn
+               OpFunctionEnd

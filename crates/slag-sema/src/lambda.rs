@@ -208,6 +208,7 @@ impl Fx<'_> {
             let ty = match decl.ty {
                 Some(e) => {
                     let t = self.value_type(e)?;
+                    let t = self.w.not_void(t, ast.expr_spans[e]);
                     let t = self.w.with_modifiers(t, &ast, d);
                     let t = self.w.outside(t, decl.name_span)?;
                     self.w.spread(call, t)?

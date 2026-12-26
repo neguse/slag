@@ -60,6 +60,8 @@ pub enum Origin {
     Handle,
     /// `Optional<T>`, which is a struct here. This is in the note of the struct, and not of what has the type.
     Optional,
+    /// `void`, which is a struct without fields here. A generic type can have members of it.
+    Void,
 }
 
 /// A type that can be inside of a value of an interface.
@@ -122,7 +124,7 @@ pub enum AttrArg {
 
 impl Origin {
     /// The origins without a name of their own, as the text form writes them.
-    pub const WORDS: [(&'static str, Origin); 11] = [
+    pub const WORDS: [(&'static str, Origin); 12] = [
         ("vector1", Origin::Vector1),
         ("texture_buffer", Origin::TextureBuffer),
         ("storage_block", Origin::StorageBlock),
@@ -134,6 +136,7 @@ impl Origin {
         ("indices", Origin::Indices),
         ("handle", Origin::Handle),
         ("optional", Origin::Optional),
+        ("void", Origin::Void),
     ];
     pub fn word(self) -> &'static str {
         Origin::WORDS

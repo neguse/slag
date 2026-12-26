@@ -1660,19 +1660,11 @@ impl Fx<'_> {
                 let t = self.value_type(e)?;
                 self.w.check_matrix_words(self.cx, &ast, d, t);
                 let t = self.w.with_modifiers(t, &ast, d);
+                let t = self.w.not_void(t, ast.expr_spans[e]);
                 self.w.no_pack(self.cx, t, ast.expr_spans[e])
             }
             None => TermId::ERROR,
         };
-        if ty == TermId::VOID {
-            let at = written.map_or(decl.name_span, |e| ast.expr_spans[e]);
-            self.error(
-                30009,
-                at,
-                "'void' has no values, so there is no variable of it",
-            );
-            ty = TermId::ERROR;
-        }
         let mut init = None;
         if let Some(e) = decl.init {
             let n = match written {

@@ -396,6 +396,10 @@ impl<P: Expanded> Builder<'_, P> {
             b.leaf(ty, origin, set, first, second)
         };
         match self.module.types.get(ty) {
+            // The note is about the elements of an array and about what a pointer leads to.
+            Type::Struct(_) if origin == Origin::Void => {
+                self.leaf(ty, origin, set, Info::NONE, None)
+            }
             Type::Void
             | Type::String
             | Type::RayQuery { .. }

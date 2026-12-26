@@ -791,9 +791,16 @@ impl Writer<'_> {
     fn is_new_struct(&self, ty: TypeId) -> bool {
         matches!(self.r.types.get(ty), Type::Struct(_)) && !self.seen.contains(&(ty, Origin::Same))
     }
+    /// A type, with `void` where the source has it.
+    fn written(&self, ty: TypeId, origin: Origin) -> Type {
+        match (self.r.types.get(ty), origin) {
+            (Type::Struct(_), Origin::Void) => Type::Void,
+            (t, _) => t,
+        }
+    }
     /// The name of a type without its arguments, as upstream shows what a pointer leads to.
     fn type_name(&mut self, ty: TypeId, origin: Origin) -> fmt::Result {
-        let name = match self.r.types.get(ty) {
+        let name = match self.written(ty, origin) {
             Type::Struct(s) => match self.r.structs[s].name {
                 Some(n) => self.names.get(n),
                 None => "",
@@ -887,7 +894,7 @@ impl Writer<'_> {
             // Such a type has been reported, and nobody should read this.
             return self.kind("None");
         }
-        match r.types.get(ty) {
+        match self.written(ty, origin) {
             Type::Void => {
                 self.kind("scalar")?;
                 self.comma()?;
