@@ -26,7 +26,7 @@ warning[E30856]: only a constraint says what the generic parameter 'U' of this e
 11 | extension<T, U : IPair> List<T> where T == U.First { int y() { return 2; } }
    |              ^
    |
-help: other compilers may not find it, so use it in the type 'List<T>' if you can
+help: other compilers may not find it, so use it in 'List<T>' if you can
 
 error[E30404]: no type can be equal to 'IPair', because it is an interface
   --> generic_parameters.slang:13:43

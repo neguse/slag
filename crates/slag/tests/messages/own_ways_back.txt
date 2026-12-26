@@ -1,0 +1,72 @@
+error[E38100]: 'Empty' has no 'operator()' for the reverse derivative of 'plain'
+  --> own_ways_back.slang:13:18
+   |
+13 | __func_extension __apply(plain)(float x) -> Tuple<float, Empty> { return makeTuple(x * x, Empty(x * 2)); }
+   |                  ^^^^^^^
+   |
+help: declare 'void operator()(out float d_x, float resultGradient)' in 'Empty'
+
+error[E38105]: 'operator()' of 'TakesTwo' does not take what the reverse derivative of 'other' passes
+  --> own_ways_back.slang:15:41
+   |
+15 | struct TakesTwo { float a; void operator()(out float dx, float2 d) { dx = a * d.x; } }
+   |                                         ^^
+   |
+help: declare it as 'void operator()(out float d_x, float resultGradient)'
+
+error[E38108]: the parameter 'dx' of 'operator()' is 'in', but the reverse derivative of 'third' needs 'out'
+  --> own_ways_back.slang:18:54
+   |
+18 | struct GivesNothing { float a; void operator()(float dx, float d) { } }
+   |                                                      ^^
+   |
+help: declare it as 'out float dx'
+
+error[E38106]: 'operator()' of 'Answers' returns 'float', but the reverse derivative of 'fourth' returns nothing
+  --> own_ways_back.slang:21:41
+   |
+21 | struct Answers { float a; float operator()(out float dx, float d) { dx = a * d; return dx; } }
+   |                                         ^^
+   |
+help: declare the result as 'void'
+
+error[E38105]: 'operator()' of 'Right' does not take what the reverse derivative of 'whole' passes
+  --> own_ways_back.slang:24:38
+   |
+24 | struct Right { float a; void operator()(out float dx, float d) { dx = a * d; } }
+   |                                      ^^
+   |
+help: declare it as 'void operator()(out float d_x, __none_t k, float resultGradient)'
+
+error[E30127]: the first value of this extension has the type 'int', but 'fifth' returns 'float'
+  --> own_ways_back.slang:25:18
+   |
+25 | __func_extension __apply(fifth)(float x) -> Tuple<int, Right> { return makeTuple(1, Right(x * 2)); }
+   |                  ^^^^^^^
+   |
+help: return a 'Tuple<float, Right>'
+
+error[E31149]: the parameter 'x' of the derivative is passed as 'in', but has to be passed as 'inout'
+  --> own_ways_back.slang:28:18
+   |
+28 | __func_extension bwd_diff(sixth)(DifferentialPair<float> x, float d) -> void { }
+   |                  ^^^^^^^^
+   |
+help: declare it as 'inout DifferentialPair<float>'
+
+error[E38106]: this derivative returns 'float', but has to return 'DifferentialPair<float>'
+  --> own_ways_back.slang:29:35
+   |
+29 | __func_extension fwd_diff(seventh)(DifferentialPair<float> x) -> float { return 1; }
+   |                                   ^
+   |
+help: declare the result as 'DifferentialPair<float>'
+
+error[E30855]: nothing says what the generic parameter 'U' of this extension is
+  --> own_ways_back.slang:32:30
+   |
+32 | __func_extension<T : IFloat, U : IFloat> __apply(cube<T>)(T x) -> Tuple<T, Left> { return makeTuple(x, Left(1)); }
+   |                              ^
+   |
+help: 'cube<T>' does not name it, so remove it
+

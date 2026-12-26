@@ -4,7 +4,7 @@ use super::{Diff, Dual, Env};
 use slag_base::{List, Map, Span, text};
 use slag_ir::*;
 use slag_lower::Bodies;
-use slag_sema::{GenericsId, Res, Role, World};
+use slag_sema::{GenericsId, Kind, Res, Role, World};
 
 /// Which derivatives a pass follows.
 ///
@@ -126,6 +126,49 @@ impl<'a> Make<'a> {
 
     pub fn op(&mut self, op: Op, args: &[Val], ty: TermId) -> Val {
         self.b.val(op, 0, args, ty)
+    }
+    /// The value that a function declares for one of its parameters. `this` is the value that the function belongs to, if it belongs to one.
+    pub fn default_value(&mut self, func: TermId, index: usize, this: Option<Val>) -> Res<Val> {
+        let Term::Ref { sym, args } = self.w.terms.get(func) else {
+            return Ok(self.zero(TermId::ERROR));
+        };
+        let sym = self.w.default_function(sym, index as u32)?;
+        let func = self.w.terms.add(Term::Ref { sym, args });
+        let shape = self.env().shape(func)?;
+        let this: List<Val> = this.filter(|_| shape.has_this).into_iter().collect();
+        Ok(self.b.val(Op::Call, func.0, &this, shape.result.ty))
+    }
+    /// The part of a struct behind an address that a method belongs to: the struct itself, or one that it inherits from.
+    pub fn part_for(&mut self, place: Val, ty: TermId, method: TermId) -> Res<Val> {
+        let facets = self.w.facets(GenericsId(0), ty)?;
+        let owner = match self.w.terms.get(method) {
+            Term::Ref { sym, .. } => self.w.syms[sym].parent,
+            _ => Sym::NONE,
+        };
+        let up = facets.iter().find(|f| f.scope == owner).map_or(0, |f| f.up);
+        let mut place = place;
+        for f in facets.iter() {
+            // The base of a struct is its first field.
+            if f.proof.is_none()
+                && (1..=up).contains(&f.up)
+                && self.w.kind(f.scope) != Kind::Extension
+            {
+                place = self.field_ptr(place, 0, f.term);
+            }
+        }
+        Ok(place)
+    }
+    /// Calls a function without looking at what it returns.
+    pub fn run(&mut self, func: TermId, args: &[Val]) -> Res<()> {
+        match self.env().shape(func)?.result.ty {
+            TermId::VOID => {
+                self.b.emit(Op::Call, func.0, args, &[]);
+            }
+            ty => {
+                self.b.val(Op::Call, func.0, args, ty);
+            }
+        }
+        Ok(())
     }
     /// The value with zeros in all parts.
     pub fn zero(&mut self, ty: TermId) -> Val {

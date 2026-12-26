@@ -644,7 +644,12 @@ impl Fx<'_> {
         Ok((self.pass_on(call)?, None))
     }
     /// The members with a name that a type has without an interface. What an interface has under this name can be the requirement itself.
-    fn own_members(&mut self, ty: TermId, this: Option<NodeId>, name: Name) -> Res<List<Cand>> {
+    pub(crate) fn own_members(
+        &mut self,
+        ty: TermId,
+        this: Option<NodeId>,
+        name: Name,
+    ) -> Res<List<Cand>> {
         let mut cands = self.members(ty, this, name)?;
         cands.retain(|c| c.proof.is_none());
         Ok(cands)

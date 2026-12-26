@@ -102,13 +102,27 @@ pub struct View {
 }
 
 impl View {
-    fn fill(&mut self, w: &mut World, args: ListId) -> Res<()> {
+    pub(crate) fn fill(&mut self, w: &mut World, args: ListId) -> Res<()> {
         for p in self.params.iter_mut() {
             p.ty = w.fill(p.ty, args)?;
         }
         self.result = w.fill(self.result, args)?;
         self.throws = w.fill(self.throws, args)?;
         Ok(())
+    }
+    /// The parameter of a reverse derivative for the derivative of the result.
+    fn gradient(&self, w: &World, ty: TermId) -> Param {
+        Param {
+            name: w.attrs.result_gradient,
+            ty,
+            pass: Pass::In,
+            is_shared: false,
+            is_constant: false,
+            has_default: false,
+            no_diff: false,
+            span: self.span,
+            decl: None,
+        }
     }
 }
 
@@ -511,17 +525,6 @@ impl World {
         let types = self.tuple_pack(ty).and_then(|p| self.elements(p));
         types.map(List::from).unwrap_or_default()
     }
-    /// The function that runs when a value of a type is called.
-    pub fn call_operator(&mut self, ty: TermId) -> Res<Option<TermId>> {
-        for f in self.facets(GenericsId(0), ty)?.iter() {
-            if let Some(&sym) = self.named_in(f.scope, self.attrs.call).first()
-                && f.proof.is_none()
-            {
-                return Ok(Some(self.terms.add(Term::Ref { sym, args: f.args })));
-            }
-        }
-        Ok(None)
-    }
     pub(crate) fn interface(&mut self, s: Sym) -> TermId {
         self.terms.reference(s, &[])
     }
@@ -761,7 +764,7 @@ impl World {
         Ok(sig)
     }
     /// A function as its derivatives see it, with its own parameters.
-    fn own_view(&mut self, f: Sym, cx: GenericsId) -> Res<View> {
+    pub(crate) fn own_view(&mut self, f: Sym, cx: GenericsId) -> Res<View> {
         let mut params = self.params_with_this(f)?;
         // A `ref` gets the address of `this` also when it only reads it, and a derivative only copies what is read.
         if self.syms[f].kind == Kind::RefGet
@@ -868,22 +871,40 @@ impl World {
         let role = self.role(cx, f.result, f.no_diff_result)?;
         if back {
             if let Role::Value { differential, .. } = role {
-                out.params.push(Param {
-                    name: self.attrs.result_gradient,
-                    ty: differential,
-                    pass: Pass::In,
-                    is_shared: false,
-                    is_constant: false,
-                    has_default: false,
-                    no_diff: false,
-                    span: f.span,
-                    decl: None,
-                });
+                out.params.push(f.gradient(self, differential));
             }
         } else {
             let pair = self.pair_type(f.result, role);
             out.result = pair.unwrap_or(f.result);
             out.no_diff_result = pair.is_none();
+        }
+        Ok(out)
+    }
+
+    /// What the function gets that goes the way back from a call of `f`: the derivative of what the call has written, and places for the derivatives of what it has read.
+    ///
+    /// A parameter without a derivative still takes its place, with a value that says nothing.
+    pub fn params_back(&mut self, f: &View) -> Res<List<Param>> {
+        let mut out = List::new();
+        for p in &f.params {
+            let (ty, pass) = match self.role(f.cx, p.ty, p.no_diff)? {
+                Role::Value { differential, .. } => match p.pass {
+                    Pass::Out => (differential, Pass::In),
+                    Pass::In | Pass::ConstRef => (differential, Pass::Out),
+                    _ => (differential, Pass::InOut),
+                },
+                _ => (TermId::NONE, Pass::In),
+            };
+            out.push(Param {
+                ty,
+                pass,
+                has_default: false,
+                decl: None,
+                ..*p
+            });
+        }
+        if let Role::Value { differential, .. } = self.role(f.cx, f.result, f.no_diff_result)? {
+            out.push(f.gradient(self, differential));
         }
         Ok(out)
     }
@@ -1202,7 +1223,10 @@ impl Fx<'_> {
         }
         if out.is_empty() {
             let d = match (without.last(), bound) {
-                (Some(c), _) => self.lacks_derivative(how, c.sym, at),
+                (Some(c), _) if self.w.is_given_wrongly(how, c.sym)? => {
+                    return Ok(self.error_node(span));
+                }
+                (Some(c), _) => self.lacks_derivative(how, c.sym, at)?,
                 (None, Some(s)) => {
                     let name = text!("{}", self.w.sym_name(s));
                     Diag::error(
@@ -1226,16 +1250,29 @@ impl Fx<'_> {
         let set = self.t.sets.push(range);
         Ok(self.node(NodeKind::Overload(set), TermId::OVERLOAD, span))
     }
-    fn lacks_derivative(&self, how: Derived, f: Sym, at: Span) -> Diag {
+    fn lacks_derivative(&mut self, how: Derived, f: Sym, at: Span) -> Res<Diag> {
         let name = text!("{}", self.w.sym_name(f));
         let (way, mark) = match how {
             Derived::Forward => ("forward", "ForwardDifferentiable"),
             _ => ("backward", "Differentiable"),
         };
         let place = self.w.syms[f].span;
-        Diag::error(30027, at, text!("'{name}' has no {way} derivative"))
-            .note(place, text!("'{name}' is declared here"))
-            .help(text!("write '[{mark}]' in front of '{name}'"))
+        let help = match self.w.reference_params(f)?.first() {
+            // An attribute would be refused, too.
+            Some(p) => {
+                let what = text!("let '{name}' receive '{}' by value", self.w.name(p.name));
+                match self.w.offers_of(how, f).is_empty() {
+                    true => text!("{what}, and write '[{mark}]' in front of it"),
+                    false => what,
+                }
+            }
+            None => text!("write '[{mark}]' in front of '{name}'"),
+        };
+        Ok(
+            Diag::error(30027, at, text!("'{name}' has no {way} derivative"))
+                .note(place, text!("'{name}' is declared here"))
+                .help(help),
+        )
     }
     /// Reports a call of the derivative of a function that has none. `name` is the expression that names the derivative.
     pub(crate) fn check_derived(&mut self, f: Sym, name: Span) -> Res<bool> {
@@ -1262,7 +1299,10 @@ impl Fx<'_> {
             }
             return Ok(!writes);
         }
-        self.report(self.lacks_derivative(how, of, at));
+        if !self.w.is_given_wrongly(how, of)? {
+            let d = self.lacks_derivative(how, of, at)?;
+            self.report(d);
+        }
         Ok(false)
     }
 

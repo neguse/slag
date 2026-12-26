@@ -83,7 +83,7 @@ error[E38106]: this derivative returns 'float', but has to return 'DifferentialP
    |
 help: declare the result as 'DifferentialPair<float>'
 
-error[E31149]: parameter 0 of the derivative is passed as 'in', but has to be passed as 'inout'
+error[E31149]: the parameter 'x' of the derivative is passed as 'in', but has to be passed as 'inout'
   --> derivatives.slang:28:2
    |
 28 | [BackwardDerivativeOf(third)] void not_inout(Pair x, float d) { }

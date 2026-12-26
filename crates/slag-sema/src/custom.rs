@@ -167,6 +167,28 @@ impl World {
         }
         Ok(())
     }
+    /// Whether the program tries to give a derivative to a function with this name, and only that derivative has been reported as wrong.
+    pub(crate) fn is_given_wrongly(&mut self, how: Derived, f: Sym) -> Res<bool> {
+        if !self.reference_params(f)?.is_empty() {
+            // No other derivative would help, so its uses are mistakes, too.
+            return Ok(false);
+        }
+        for o in self.offers_of(how, f) {
+            if self.offer_target(o)?.is_error() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// The derivatives of one kind that others give to a function with this name.
+    pub(crate) fn offers_of(&self, how: Derived, f: Sym) -> List<Offer> {
+        let mut all = self.offers_for(f);
+        all.retain(|o| match how {
+            Derived::Forward => o.kind == Custom::Forward,
+            _ => matches!(o.kind, Custom::Backward | Custom::Apply),
+        });
+        all
+    }
     /// Whether a `__func_extension` has a meaning where this one stands.
     fn allows_extensions(&self, by: Sym) -> bool {
         let options = &self.units[self.syms[by].unit].options;
@@ -608,7 +630,7 @@ impl Fx<'_> {
     }
 
     /// A value of the type of each parameter, for a call that is only tried.
-    fn samples(&mut self, params: &[Param], span: Span) -> List<NodeId> {
+    pub(crate) fn samples(&mut self, params: &[Param], span: Span) -> List<NodeId> {
         params
             .iter()
             .map(|p| {
@@ -722,7 +744,7 @@ impl Fx<'_> {
             self.pass_this_alike(&mut params, &have.params);
         }
         self.check_params(&params, &have.params[skip.min(have.params.len())..], at)?;
-        self.check_result(kind, by, wanted.result, have.result)?;
+        self.check_result(kind, self.w.syms[by].span, wanted.result, have.result)?;
         self.check_level(kind, f, by, at);
         self.check_roles(kind, f, by)?;
         self.w.check_reach(f, by, at);
@@ -801,7 +823,7 @@ impl Fx<'_> {
                 }
                 if same {
                     self.check_params(&have.params, &params, at)?;
-                    return Ok(self.w.terms.add(Term::Ref { sym: c.sym, args }));
+                    return self.extended(o, (c.sym, args), have.result, at);
                 }
             }
             let sym = match o.kind.derived() {
@@ -836,17 +858,80 @@ impl Fx<'_> {
             self.pass_this_alike(&mut wanted.params, &params);
         }
         self.check_params(&wanted.params[skip.min(wanted.params.len())..], &params, at)?;
-        if !is_extension {
-            let own = self.w.plain_sig(o.by)?;
-            self.check_result(o.kind, o.by, wanted.result, own.result)?;
-            self.check_level(o.kind, original, o.by, at);
-            self.check_roles(o.kind, original, o.by)?;
-            self.check_double(o.kind, original, at);
+        if is_extension {
+            return self.extended(o, (original, args), wanted.result, at);
         }
+        let own = self.w.plain_sig(o.by)?;
+        let place = self.w.syms[o.by].span;
+        self.check_result(o.kind, place, wanted.result, own.result)?;
+        self.check_level(o.kind, original, o.by, at);
+        self.check_roles(o.kind, original, o.by)?;
+        self.check_double(o.kind, original, at);
         Ok(self.w.terms.add(Term::Ref {
             sym: original,
             args,
         }))
+    }
+    /// The function `f` with its arguments as the target of a `__func_extension`.
+    ///
+    /// `wanted` is the result of the derivative that the compiler would make, for `__apply` that of the function itself.
+    /// An extension that returns something else is reported, but still belongs to the function, so that nobody misses the derivative as well.
+    fn extended(
+        &mut self,
+        o: Offer,
+        (f, args): (Sym, ListId),
+        wanted: TermId,
+        at: Span,
+    ) -> Res<TermId> {
+        let target = self.w.terms.add(Term::Ref { sym: f, args });
+        if !self.w.check_solved_params(o.by, target)? {
+            return Ok(target);
+        }
+        let have = self.w.plain_sig(o.by)?.result;
+        if o.kind != Custom::Apply {
+            let named = self.ast.decls[self.w.syms[o.by].decl].init;
+            let named = named.map_or(at, |e| self.ast.expr_spans[e]);
+            let place = self.w.sources.token_after(named).unwrap_or(at);
+            self.check_result(o.kind, place, wanted, have)?;
+        } else if let [result, context] = self.w.tuple_items(have)[..]
+            && self.check_first(f, wanted, result, context, at)?
+        {
+            self.check_way_back(f, args, context, at)?;
+        }
+        Ok(target)
+    }
+    /// Whether the first value that an extension of `__apply` returns is what the function returns.
+    fn check_first(
+        &mut self,
+        f: Sym,
+        wanted: TermId,
+        have: TermId,
+        context: TermId,
+        at: Span,
+    ) -> Res<bool> {
+        if self.w.equal(self.cx, wanted, have)? {
+            return Ok(true);
+        }
+        let name = text!("{}", self.w.sym_name(f));
+        let (want, have, context) = (self.show(wanted), self.show(have), self.show(context));
+        let what = text!(
+            "the first value of this extension has the type '{have}', but '{name}' returns '{want}'"
+        );
+        let help = text!("return a 'Tuple<{want}, {context}>'");
+        self.report(Diag::error(30127, at, what).help(help));
+        Ok(false)
+    }
+    /// Whether the second value that an extension of `__apply` returns computes the derivatives from that of the result.
+    fn check_way_back(&mut self, f: Sym, args: ListId, context: TermId, at: Span) -> Res<()> {
+        if self.w.terms.has_error(context) {
+            return Ok(());
+        }
+        let mut v = self.w.own_view(f, self.cx)?;
+        v.fill(self.w, args)?;
+        if let Err(d) = self.w.way_back(f, &v, context, at)? {
+            self.report(d);
+        }
+        Ok(())
     }
 
     // What can be wrong with a derivative that the program gives.
@@ -1051,6 +1136,10 @@ impl Fx<'_> {
     /// A derivative has to receive every parameter as a derivative does that is made from the function.
     fn check_params(&mut self, wanted: &[Param], have: &[Param], at: Span) -> Res<()> {
         for (i, (w, h)) in wanted.iter().zip(have).enumerate() {
+            let which = match h.name.is_none() {
+                true => text!("parameter {}", i + 1),
+                false => text!("the parameter '{}'", self.w.name(h.name)),
+            };
             // A call may convert its arguments, but nobody would do that here.
             if !self.w.equal(self.cx, w.ty, h.ty)? {
                 let (want, got) = (self.show(w.ty), self.show(h.ty));
@@ -1058,7 +1147,7 @@ impl Fx<'_> {
                     31149,
                     at,
                     text!(
-                        "parameter {i} of the derivative has the type '{got}', but needs the type '{want}'"
+                        "{which} of the derivative has the type '{got}', but needs the type '{want}'"
                     ),
                 );
                 self.report(d.help(text!("declare it as '{want}'")));
@@ -1073,20 +1162,21 @@ impl Fx<'_> {
                 31149,
                 at,
                 text!(
-                    "parameter {i} of the derivative is passed as '{got}', but has to be passed as '{want}'"
+                    "{which} of the derivative is passed as '{got}', but has to be passed as '{want}'"
                 ),
             );
             self.report(d.help(text!("declare it as '{want} {ty}'")));
         }
         Ok(())
     }
-    fn check_result(&mut self, kind: Custom, by: Sym, wanted: TermId, have: TermId) -> Res<()> {
-        if kind == Custom::Apply || self.w.equal(self.cx, wanted, have)? {
+    /// A derivative has to return what a derivative returns that is made from the function. `at` is the place in its declaration.
+    fn check_result(&mut self, kind: Custom, at: Span, wanted: TermId, have: TermId) -> Res<()> {
+        // What goes the way back gives its results to its parameters, so nobody gets what it returns.
+        if kind == Custom::Backward || self.w.equal(self.cx, wanted, have)? {
             return Ok(());
         }
-        let number = if wanted == TermId::VOID { 38105 } else { 38106 };
+        let number = if kind == Custom::Primal { 38105 } else { 38106 };
         let (want, have) = (self.show(wanted), self.show(have));
-        let at = self.w.syms[by].span;
         self.report(
             Diag::error(
                 number,
@@ -1167,7 +1257,7 @@ impl Fx<'_> {
     }
 }
 
-fn pass_name(p: Pass) -> &'static str {
+pub(crate) fn pass_name(p: Pass) -> &'static str {
     match p.text().trim_end() {
         "" => "in",
         name => name,

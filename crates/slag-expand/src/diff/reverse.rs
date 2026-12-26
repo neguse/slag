@@ -980,7 +980,7 @@ impl Reverse<'_, '_> {
                 None => self.m.zero_value(d.ty)?,
             });
         }
-        self.m.b.emit(Op::Call, by.0, &given, &[]);
+        self.m.run(by, &given)?;
         for (place, ty, pass, a, shadow) in back {
             let at = self.m.field_ptr(place, 1, ty);
             let d = self.m.load(at)?;

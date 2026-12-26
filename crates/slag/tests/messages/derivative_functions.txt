@@ -67,7 +67,7 @@ error[E31153]: a function that an interface requires cannot be the derivative of
    |
 help: name a function that has a body
 
-error[E31149]: parameter 0 of the derivative is passed as '__ref', but has to be passed as 'in'
+error[E31149]: the parameter 'x' of the derivative is passed as '__ref', but has to be passed as 'in'
   --> derivative_functions.slang:50:2
    |
 50 | [ForwardDerivativeOf(smooth)]

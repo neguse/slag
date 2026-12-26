@@ -148,7 +148,7 @@ impl World {
     }
     /// Whether an attribute of a function says anything about its derivatives.
     /// The body can leave them out for a part then.
-    pub(crate) fn speaks_of_derivatives(&self, f: Sym) -> bool {
+    pub fn speaks_of_derivatives(&self, f: Sym) -> bool {
         self.is_marked(f)
             || !self.is_made(f)
                 && self

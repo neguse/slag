@@ -2,10 +2,10 @@
 
 use super::make::Make;
 use super::{Env, Split};
-use slag_base::{Diag, List, Loc, Shared};
+use slag_base::{List, Loc, Name, Shared, Span};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
-use slag_sema::{Custom, Derived, Res};
+use slag_sema::{Custom, Derived, Res, View};
 
 /// How a derivative that the program gives receives what a call of the derivative of `func` passes.
 ///
@@ -24,7 +24,7 @@ pub(crate) fn passes(env: &mut Env<'_>, how: Derived, func: TermId, by: TermId) 
     }
     Ok(out)
 }
-/// The derivative of `func` that the program gives, for callers that pass the value of `this`.
+/// The derivative of `func` that the program gives, for callers that pass the value of `this` and get what every derivative returns.
 pub(crate) fn whole(
     env: &mut Env<'_>,
     how: Derived,
@@ -34,12 +34,17 @@ pub(crate) fn whole(
     let Some(user) = env.closed(by)? else {
         return Ok(None);
     };
-    if passes(env, how, func, by)?.first() != Some(&Pass::ConstRef) {
+    let by_address = passes(env, how, func, by)?.first() == Some(&Pass::ConstRef);
+    let result = env.w.derived_at(how, func)?.result;
+    // An extension for the way back can return something.
+    let returns_more = result == TermId::VOID && user.result != TermId::VOID;
+    if !by_address && !returns_more {
         return Ok(Some(user));
     }
     let mut params = user.params.clone();
-    let this = params[0].ty;
-    params[0].pass = Pass::In;
+    if by_address {
+        params[0].pass = Pass::In;
+    }
     let mut types = List::new();
     for p in &params {
         types.push(match p.pass {
@@ -52,22 +57,23 @@ pub(crate) fn whole(
     }
     let mut m = Make::new(env.again(), &types);
     m.b.loc = user.span.start;
-    let place = m.var(this);
-    let value = m.b.param(0);
-    m.store(place, value);
-    let rest = (1..params.len()).map(|i| m.b.param(i));
-    let args: List<Val> = core::iter::once(place).chain(rest).collect();
-    if user.result == TermId::VOID {
-        m.b.emit(Op::Call, by.0, &args, &[]);
+    let mut args: List<Val> = (0..params.len()).map(|i| m.b.param(i)).collect();
+    if by_address {
+        let place = m.var(params[0].ty);
+        m.store(place, args[0]);
+        args[0] = place;
+    }
+    if result == TermId::VOID {
+        m.run(by, &args)?;
         m.b.emit(Op::Return, 0, &[], &[]);
     } else {
-        let v = m.b.val(Op::Call, by.0, &args, user.result);
+        let v = m.b.val(Op::Call, by.0, &args, result);
         m.b.emit(Op::Return, 0, &[v], &[]);
     }
     let body = m.b.finish();
     Ok(Some(Shared::new(GenericFunc {
         params,
-        result: user.result,
+        result,
         body,
         span: user.span,
     })))
@@ -97,25 +103,19 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         env.unsupported("a function for '__apply' that does not return a tuple of two values");
         return Ok(None);
     };
-    let Some(call) = env.w.call_operator(context)? else {
-        let name = env.w.show(context);
-        let what = slag_base::text!("'{name}' as the context of a derivative");
-        let d = Diag::unsupported(env.at, what);
-        env.w.diags.push(d.here("it has no 'operator()'"));
-        return Ok(None);
-    };
-    let back = env.shape(call)?;
     let Term::Ref { sym, .. } = env.w.terms.get(func) else {
         return Ok(None);
     };
+    let view = env.w.view(func)?;
+    let call = match env.w.way_back(sym, &view, context, env.at)? {
+        Ok(t) => t,
+        Err(d) => {
+            env.w.diags.push(d);
+            return Ok(None);
+        }
+    };
     let span = env.w.syms[sym].span;
     let name = env.w.names.add("context");
-    let place = |env: &mut Env<'_>, ty| {
-        env.w.terms.add(Term::Mode {
-            pass: Pass::Ref,
-            ty,
-        })
-    };
 
     let mut params: List<GenericParam> = List::new();
     let mut types = List::new();
@@ -128,7 +128,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         });
         types.push(match p.1.pass {
             Pass::In => p.1.ty,
-            _ => place(env, p.1.ty),
+            _ => address(env, p.1.ty),
         });
     }
     params.push(GenericParam {
@@ -137,7 +137,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         pass: Pass::Out,
         ty: context,
     });
-    types.push(place(env, context));
+    types.push(address(env, context));
     let mut m = Make::new(env.again(), &types);
     m.b.loc = span.start;
     let args: List<Val> = (0..shape.params.len()).map(|i| m.b.param(i)).collect();
@@ -158,84 +158,103 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         span,
     };
 
+    let propagate = going_back(env, &view, context, call, span)?;
+    Ok(Some(Split {
+        context,
+        apply: Shared::new(apply),
+        propagate: Shared::new(propagate),
+    }))
+}
+fn address(env: &mut Env<'_>, ty: TermId) -> TermId {
+    env.w.terms.add(Term::Mode {
+        pass: Pass::Ref,
+        ty,
+    })
+}
+/// The half that calls `operator()` of the context.
+///
+/// Everybody who calls such a half expects that it adds to the derivatives of what the function reads, and clears those of what it writes.
+fn going_back(
+    env: &mut Env<'_>,
+    view: &View,
+    context: TermId,
+    call: TermId,
+    span: Span,
+) -> Res<GenericFunc> {
+    let wanted = env.w.params_back(view)?;
+    let (of_params, of_result) = wanted.split_at(view.params.len());
     let mut params = List::from([GenericParam {
-        name,
+        name: env.w.names.add("context"),
         loc: Loc::NONE,
         pass: Pass::ConstRef,
         ty: context,
     }]);
-    let mut types = List::from([place(env, context)]);
-    for p in &shape.params {
-        if let Some(d) = p.dual {
-            params.push(GenericParam {
-                name: Default::default(),
-                loc: Loc::NONE,
-                pass: Pass::InOut,
-                ty: d.ty,
-            });
-            types.push(place(env, d.ty));
-        }
-    }
-    if let Some(d) = shape.result.dual {
+    let mut types = List::from([address(env, context)]);
+    let with_derivative = of_params.iter().filter(|p| p.ty != TermId::NONE);
+    for p in with_derivative {
         params.push(GenericParam {
-            name: env.w.attrs.result_gradient,
+            name: Name::NONE,
+            loc: Loc::NONE,
+            pass: Pass::InOut,
+            ty: p.ty,
+        });
+        types.push(address(env, p.ty));
+    }
+    for p in of_result {
+        params.push(GenericParam {
+            name: p.name,
             loc: Loc::NONE,
             pass: Pass::In,
-            ty: d.ty,
+            ty: p.ty,
         });
-        types.push(d.ty);
+        types.push(p.ty);
     }
-    let count = types.len();
-    let wanted = 1 + shape.params.len() + shape.result.dual.is_some() as usize;
-    if back.params.len() != wanted {
-        let name = env.w.show(context);
-        let what = slag_base::text!("'{name}' as the context of a derivative");
-        let d = Diag::unsupported(env.at, what);
-        env.w
-            .diags
-            .push(d.here("its 'operator()' has other parameters"));
-        return Ok(None);
-    }
+
+    let back = env.shape(call)?;
     let mut m = Make::new(env.again(), &types);
     m.b.loc = span.start;
-    let of = m.b.param(0);
     let mut args = List::new();
-    args.push(if back.params[0].pass == Pass::In {
-        m.load(of)?
-    } else {
-        of
-    });
-    let mut n = 1;
+    if back.has_this {
+        let of = m.part_for(m.b.param(0), context, call)?;
+        args.push(match back.params[0].pass {
+            Pass::In => m.load(of)?,
+            _ => of,
+        });
+    }
     let mut after = List::new();
-    for (p, q) in shape.params.iter().zip(&back.params[1..]) {
-        let Some(d) = p.dual else {
-            args.push(m.zero(q.ty));
+    let mut n = 1;
+    for p in of_params {
+        if p.ty == TermId::NONE {
+            args.push(m.zero(p.ty));
             continue;
-        };
+        }
         let a = m.b.param(n);
         n += 1;
         match p.pass {
-            Pass::Out => {
+            Pass::In => {
                 args.push(m.load(a)?);
-                after.push((a, None));
+                after.push((a, p.ty, None));
             }
             Pass::InOut => args.push(a),
             _ => {
-                let v = m.var(d.ty);
-                let zero = m.zero_value(d.ty)?;
+                let v = m.var(p.ty);
+                let zero = m.zero_value(p.ty)?;
                 m.store(v, zero);
                 args.push(v);
-                after.push((a, Some(v)));
+                after.push((a, p.ty, Some(v)));
             }
         }
     }
-    if shape.result.dual.is_some() {
-        args.push(m.b.param(count - 1));
+    if !of_result.is_empty() {
+        args.push(m.b.param(n));
     }
-    m.b.emit(Op::Call, call.0, &args, &[]);
-    for (a, v) in after {
-        let ty = m.ty(a)?;
-        let ty = m.pointee(ty);
+    // Further parameters have values of their own.
+    for p in args.len()..back.params.len() {
+        let value = m.default_value(call, p - back.has_this as usize, args.first().copied())?;
+        args.push(value);
+    }
+    m.run(call, &args)?;
+    for (a, ty, v) in after {
         let new = match v {
             Some(v) => {
                 let (old, more) = (m.load(a)?, m.load(v)?);
@@ -246,15 +265,10 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         m.store(a, new);
     }
     m.b.emit(Op::Return, 0, &[], &[]);
-    let propagate = GenericFunc {
+    Ok(GenericFunc {
         params,
         result: TermId::VOID,
         body: m.b.finish(),
         span,
-    };
-    Ok(Some(Split {
-        context,
-        apply: Shared::new(apply),
-        propagate: Shared::new(propagate),
-    }))
+    })
 }

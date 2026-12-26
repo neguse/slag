@@ -23,7 +23,10 @@ impl World {
         let id = self.generics(s)?;
         self.check_hidden_params(id);
         if self.kind(s) == Kind::Extension && !ast.members(decl.generics).is_empty() {
-            self.check_solved_params(s, id)?;
+            let target = self.type_of(s)?;
+            if !target.is_error() {
+                self.check_solved_params(s, target)?;
+            }
         }
         Ok(())
     }
@@ -62,17 +65,15 @@ impl World {
             .push(d.help(text!("write ': {shown}' for a type that conforms to it")));
         false
     }
-    /// Whoever uses what an extension adds only has the type, so that has to say what the parameters are.
-    fn check_solved_params(&mut self, s: Sym, id: GenericsId) -> Res<()> {
-        let target = self.type_of(s)?;
-        if target.is_error() {
-            return Ok(());
-        }
+    /// Whether `target`, the type or the function that an extension is for, says what the parameters of the extension are. Whoever uses the extension only has that.
+    pub(crate) fn check_solved_params(&mut self, s: Sym, target: TermId) -> Res<bool> {
+        let id = self.generics(s)?;
         let g = self.generics_table[id].clone();
         // A constraint that is wrong itself could have named any of them.
         if g.params.iter().any(|p| p.ty.is_error()) {
-            return Ok(());
+            return Ok(true);
         }
+        let mut are_solved = true;
         let names = |w: &World, t, n| w.terms.any_param(t, &mut |i| i == n);
         // A type inside of another one, as in `U.T`, only names the proof that `U` has one.
         let asked_in = |w: &World, t, n| {
@@ -91,6 +92,7 @@ impl World {
             }
             let is_asked = |p: &GenericParam| p.kind.is_proof() && asked_in(self, p.ty, n);
             let is_asked = g.params.iter().any(is_asked);
+            are_solved &= is_asked;
             let (name, shown) = (text!("{}", self.name(p.name)), self.show_there(id, target));
             let d = match is_asked {
                 true => Diag::warning(
@@ -98,16 +100,19 @@ impl World {
                     p.span,
                     text!("only a constraint says what the generic parameter '{name}' of this extension is"),
                 )
-                .help(text!("other compilers may not find it, so use it in the type '{shown}' if you can")),
+                .help(text!("other compilers may not find it, so use it in '{shown}' if you can")),
                 false => Diag::error(
                     30855,
                     p.span,
                     text!("nothing says what the generic parameter '{name}' of this extension is"),
                 )
-                .help(text!("the type '{shown}' does not name it, so remove it or move it to the functions that need it")),
+                .help(match self.kind(s) {
+                    Kind::Extension => text!("the type '{shown}' does not name it, so remove it or move it to the functions that need it"),
+                    _ => text!("'{shown}' does not name it, so remove it"),
+                }),
             };
             self.diags.push(d);
         }
-        Ok(())
+        Ok(are_solved)
     }
 }

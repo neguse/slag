@@ -182,7 +182,8 @@ fn check_body(
     };
     let sig = &flow.w.sig_table[sig];
     let (has_this, no_diff_this) = (sig.this.is_some(), sig.no_diff_this);
-    if has_this && !no_diff_this && !is_in_place {
+    // Whoever gives a function its derivative from outside knows what that leaves out.
+    if has_this && !no_diff_this && !is_in_place && flow.w.speaks_of_derivatives(sym) {
         flow.members_of_this(&walk)?;
     }
     // A function that only has derivatives of its own is not looked into.
