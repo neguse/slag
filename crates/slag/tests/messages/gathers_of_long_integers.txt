@@ -1,0 +1,8 @@
+error[E41400]: Direct3D cannot gather texels with 64 bits
+  --> gathers_of_long_integers.slang:12:29
+   |
+12 |     found[id.x] = ids.Gather(nearest, float2(id.xy) / 256).w + ids.Load(int3(id));
+   |                             ^
+   |
+help: read the texels one by one with 'Load'
+

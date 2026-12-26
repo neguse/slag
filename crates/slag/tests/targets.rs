@@ -393,6 +393,11 @@ fn subpasses() {
 }
 
 #[test]
+fn normalized_texels_become_the_numbers_of_the_program() {
+    check("fractions_of_half", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);
@@ -1709,6 +1714,11 @@ fn values_of_the_hardware_are_handed_on() {
             ("shade", Stage::Fragment),
         ],
     );
+}
+
+#[test]
+fn constant_biases_end_where_the_hardware_does() {
+    check("biases", &[("blur", Stage::Fragment)]);
 }
 
 #[test]

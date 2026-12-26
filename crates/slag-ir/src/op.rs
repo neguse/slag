@@ -51,6 +51,7 @@ ops! {
     /// `continue` goes to region 1 and gives its parameters. `next`, at the end of region 1, repeats with new parameters of region 0.
     /// Region 1 also sees the parameters of region 0, but nothing else from it.
     /// `break` in either region ends the loop and gives the results.
+    /// `data` says how often it runs at most, as [`crate::flags::FORCE_UNROLL`] explains.
     Loop "loop" Control;
     /// Argument: a scalar `bool`. Region 0 runs when it is true, region 1 otherwise. `break` gives the results.
     If "if" Control;
@@ -648,6 +649,8 @@ pub struct Sample {
 }
 
 impl Sample {
+    /// How far every device can move the place at which it samples or loads.
+    pub const OFFSETS: core::ops::RangeInclusive<i32> = -8..=7;
     pub const PLAIN: Sample = Sample {
         level: Level::Implicit,
         compare: false,

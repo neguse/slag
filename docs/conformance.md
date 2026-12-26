@@ -653,6 +653,9 @@ python3 tools/device.py serve cases.bundle
 | `int8_t` の値を段の間で受け渡し、SPIR-VかGLSLに出力する | 8ビットのまま宣言する | Vulkanの仕様は、段の間の変数に8ビットの整数を認めない | 32ビットの整数にして渡す |
 | `InterlockedOr` のようなビット演算を、`float` の値にする | WGSLでは拒否し、ほかではそのまま書く | 外部の検証器が拒否する | 拒否する |
 | `float` の値を、比べてから置き換えるアトミック演算を、SPIR-VかGLSLに出力する | そのまま書く | 外部の検証器が拒否する | 拒否する |
+| `TextureCube` の `Sample` に最小のレベルを渡し、HLSLに出力する | 0のずらし量も書く | DXCの関数は、立方体ではずらし量を受け付けない | 最小のレベルだけを書く |
+| `RWTexture2D<unorm half4>` を使い、HLSLに出力する | そのまま書く | Direct3Dの検証器は、0から1に収めた数を32ビットでしか認めない | `unorm float4` で宣言し、読み書きのときに変換する |
+| `RWTexture2D<double>` を使い、GLSLに出力する | そのまま書く | GLSLに、64ビットの小数の画像はない | 拒否する |
 
 ## 基準リビジョンの上げ方
 

@@ -10,8 +10,6 @@ use slag_ir::*;
 
 /// The place of the status in what loads give.
 const STATUS: u32 = 4;
-/// Offsets in the first shader models have so many values on each side of zero.
-const OFFSETS: core::ops::RangeInclusive<i32> = -8..=7;
 const LEAST_BIAS: f64 = -16.0;
 const MOST_BIAS: f64 = 15.99;
 
@@ -143,7 +141,7 @@ impl Emitter<'_> {
     /// Whether every shader model can have the offset in an instruction.
     fn is_small_offset(&self, v: Value) -> bool {
         match self.out.as_int(v) {
-            Some(o) => OFFSETS.contains(&(o as u32 as i32)),
+            Some(o) => Sample::OFFSETS.contains(&(o as u32 as i32)),
             None => self.is_undef(v),
         }
     }

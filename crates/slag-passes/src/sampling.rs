@@ -4,13 +4,18 @@
 //! Without this check, an emitter would write a call that the compiler of the target rejects.
 
 use crate::facts::{Facts, Shape, Tables, split};
+use core::ops::RangeInclusive;
 use slag_base::{Diag, Diags, List, Range, Set, Span, Text, text};
 use slag_ir::*;
 
-/// How far every device can move the place at which it reads a texture.
-const OFFSETS: core::ops::RangeInclusive<i32> = -8..=7;
-/// How far Direct3D can move the place of four texels, whose offset need not be a constant.
-const OFFSETS_OF_FOUR: core::ops::RangeInclusive<i32> = -32..=31;
+/// How far a target can move the place at which it reads a texture.
+fn reach(op: Op, lang: Lang) -> RangeInclusive<i32> {
+    match op {
+        // Direct3D takes the offset of four texels from a register, and uses six bits of it.
+        Op::TexGather if lang.is_d3d() => -32..=31,
+        _ => Sample::OFFSETS,
+    }
+}
 
 /// Reports calls that the target cannot make, and leaves out offsets of nothing where there can be no offset.
 ///
@@ -95,10 +100,7 @@ fn offsets(i: &Inst, args: &[Val]) -> core::ops::Range<usize> {
 fn offset_too_far(t: &mut Tables<'_>, b: &Body<Mono>, id: InstId, lang: Lang) -> Option<i32> {
     let i = &b.insts[id];
     let args = b.args(id);
-    let range = match i.op {
-        Op::TexGather if lang.is_d3d() => OFFSETS_OF_FOUR,
-        _ => OFFSETS,
-    };
+    let range = reach(i.op, lang);
     args[offsets(i, args)].iter().find_map(|&v| {
         let parts = numbers(t, v);
         parts.into_iter().flatten().find(|o| !range.contains(o))
@@ -122,13 +124,10 @@ fn numbers(t: &mut Tables<'_>, v: Val) -> List<Option<i32>> {
 /// The place in a texture has fractions, and moving it by texels needs the size of the level that is read.
 /// So nothing can stand for an offset that the device does not have.
 fn too_far(offset: i32, i: Inst, lang: Lang) -> Diag {
-    let range = match i.op {
-        Op::TexGather if lang.is_d3d() => OFFSETS_OF_FOUR,
-        _ => OFFSETS,
-    };
+    let range = reach(i.op, lang);
     let (place, is_error) = match lang {
         Lang::Spirv | Lang::Glsl => ("on every Vulkan device", false),
-        // The compiler of the text reports it, too.
+        // Its compiler has the last word, but says nothing from shader model 6.7 on.
         Lang::Hlsl => ("in Direct3D", false),
         Lang::Dxil => ("in Direct3D", true),
         Lang::Metal => ("in Metal", true),
@@ -216,6 +215,12 @@ fn mistake(
     if op == Op::TexGather && !flat {
         return Some((
             text!("only textures with two dimensions and cubes can give four texels at once"),
+            "read the texels one by one with 'Load'",
+        ));
+    }
+    if op == Op::TexGather && lang.is_d3d() && elem.is_some_and(|s| s.bits() == 64) {
+        return Some((
+            text!("Direct3D cannot gather texels with 64 bits"),
             "read the texels one by one with 'Load'",
         ));
     }

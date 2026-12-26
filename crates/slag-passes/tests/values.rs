@@ -106,6 +106,46 @@ fn main(%0/m: $Mixed, %1/on: bool) -> $Mixed {
 }
 
 #[test]
+fn direct3d_has_normalized_texels_only_with_32_bits() {
+    let text = r#"
+param @t: tex<2d, half4, unorm>[2] in handle
+param @u: tex<2d, half2, rw, snorm> in handle
+param @s: sampler in handle
+fn main(%0/i: uint, %1/uv: float2) -> half4 {
+  %2 = elem_ptr @t, %0 : ptr<handle, tex<2d, half4, unorm>>
+  %3 = load %2 : tex<2d, half4, unorm>
+  %4 = load @s : sampler
+  %5, %6 = tex_sample.level.status %3, %4, %1, float(0) : half4, uint
+  %7 = load @u : tex<2d, half2, rw, snorm>
+  %8 = swizzle.xy %5 : half2
+  tex_store %7, zero<uint2>, %8
+  return %5
+}
+"#;
+    check(
+        Lang::Dxil,
+        text,
+        r#"
+        param @t: tex<2d, float4, unorm>[2] in handle
+        param @u: tex<2d, float2, rw, snorm> in handle
+        param @s: sampler in handle
+        fn main(%0/i: uint, %1/uv: float2) -> half4 {
+          %2 = elem_ptr @t, %0 : ptr<handle, tex<2d, float4, unorm>>
+          %3 = load %2 : tex<2d, float4, unorm>
+          %4 = load @s : sampler
+          %5, %6 = tex_sample.level.status %3, %4, %1, float(0.0) : float4, uint
+          %7 = cast %5 : half4
+          %8 = load @u : tex<2d, float2, rw, snorm>
+          %9 = swizzle.xy %7 : half2
+          %10 = cast %9 : float2
+          tex_store %8, zero<uint2>, %10
+          return %7
+        }
+        "#,
+    );
+}
+
+#[test]
 fn a_matrix_that_the_target_lacks_is_an_array_of_rows() {
     let text = r#"
 fn main(%0/a: int2x3, %1/v: int3, %2/w: int2, %3/i: uint, %4/f: float2x2) -> int2 {

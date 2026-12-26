@@ -5,6 +5,7 @@
 //! - A cooperative vector that the target does not have becomes an array of its elements.
 //! - Instructions that work element by element get vectors: apart from D3D no target defines all of them for matrices.
 //! - Where threads share the numbers of a cooperative vector, the target may have an instruction to move them. For the others each is moved by itself.
+//! - The texels of a texture get the type that the target has for them, and what the program sees is converted.
 //! - A choice between structs, arrays or matrices becomes an `if`.
 //! - [`index_memory`]: an index into an array of constants reads a table, so that the constants are not written again for each use.
 //!
@@ -132,6 +133,18 @@ impl Context<'_> {
             Type::LateArray { elem, len, stride } if stride == 0 => self
                 .convert(m, elem)
                 .map(|elem| m.types.add(Type::LateArray { elem, len, stride })),
+            // Direct3D knows fractions of the largest integer only as numbers with 32 bits.
+            Type::Texture(t) if t.norm.is_some() && self.platform.lang.is_d3d() => {
+                let elem = m.types.with_scalar(t.elem, Scalar::F32);
+                Some(m.types.add(Type::Texture(Texture { elem, ..t })))
+            }
+            Type::Ptr {
+                to,
+                space: Space::Handle,
+            } => {
+                let to = self.convert(m, to).unwrap_or(to);
+                Some(m.types.ptr(to, Space::Handle))
+            }
             Type::Ptr { to, space } if !is_memory(space) => {
                 self.convert(m, to).map(|to| m.types.ptr(to, space))
             }
@@ -508,6 +521,45 @@ impl Rewrite<'_, '_, '_> {
         }
         true
     }
+    /// Converts texels that the texture stores as other numbers than the program asks for.
+    fn texel(&mut self, c: C, i: &Inst, args: &[Val]) -> bool {
+        let Some(&texture) = args.first() else {
+            return false;
+        };
+        let texture = self.type_of(c.src, texture);
+        let new = self.ty(texture);
+        let Type::Texture(t) = self.t.types.get(new) else {
+            return false;
+        };
+        if new == texture {
+            return false;
+        }
+        let mut args = c.vals(args, self);
+        if i.op == Op::TexStore {
+            let last = args.len() - 1;
+            args[last] = self.emit(c, Op::Cast, 0, &[args[last]], t.elem);
+            c.out.emit(i.op, i.data, &args, &[]);
+            return true;
+        }
+        if !matches!(i.op, Op::TexLoad | Op::TexSample | Op::TexGather) {
+            return false;
+        }
+        let olds = i.results.iter().map(|v| c.src.values[v]);
+        let mut types: List<TypeId> = olds.collect();
+        let asked = types[0];
+        types[0] = self.t.types.with_scalar(asked, Scalar::F32);
+        let made = c.out.emit(i.op, i.data, &args, &types);
+        c.out.set_flags(made, i.flags);
+        let results = c.out.results(made);
+        for (old, new) in i.results.iter().zip(results.iter()) {
+            c.map(old, Val::value(new));
+        }
+        if types[0] != asked {
+            let texel = self.emit(c, Op::Cast, 0, &[Val::value(results.at(0))], asked);
+            c.map(i.results.at(0), texel);
+        }
+        true
+    }
     /// The number that a field has when those without data are gone.
     fn field_index(&self, ty: TypeId, k: u32) -> u32 {
         let Type::Struct(s) = self.t.types.get(ty) else {
@@ -667,6 +719,9 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 c.map(v, new);
                 return true;
             }
+        }
+        if self.texel(c, &i, args) {
+            return true;
         }
         if matches!(i.op, Op::CoopLoad | Op::CoopStore)
             && self.c.platform.lang != Lang::Spirv
@@ -989,6 +1044,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
     if platform.has_scalar(Scalar::F64) {
         doubles::report_missing(m, diags);
     }
+    missing_texels(m, platform, diags);
     let mut seen: Set<Scalar> = Set::new();
     for (id, t) in m.types.iter() {
         let Some(s) = t.scalar() else {
@@ -1019,6 +1075,43 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             )
             .help("use a type of 32 bits, or leave this entry point out for this target"),
         );
+    }
+}
+
+/// Reports the textures of numbers that the target has only elsewhere.
+fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut Diags) {
+    let lang = platform.lang;
+    let texel = |t: TypeId| match m.types.get(t) {
+        Type::Texture(t) => Some((m.types.get(t.elem).scalar()?, t.is_storage())),
+        _ => None,
+    };
+    let is_missing = |s: Scalar, is_storage: bool| match s {
+        Scalar::F64 => matches!(lang, Lang::Spirv | Lang::Glsl),
+        Scalar::I64 | Scalar::U64 => lang == Lang::Glsl && !is_storage,
+        _ => false,
+    };
+    let mut seen: Set<Scalar> = Set::new();
+    for (id, _) in m.types.iter() {
+        let Some((s, is_storage)) = texel(id) else {
+            continue;
+        };
+        if !is_missing(s, is_storage) || !seen.insert(s) {
+            continue;
+        }
+        let is = |t: TypeId| texel(t).is_some_and(|(o, i)| o == s && is_missing(o, i));
+        let place = place_of(m, &is).unwrap_or(Span::NONE);
+        let what = text!("{} has no textures of '{}'", lang.name(), s.name());
+        let (what, help) = match s {
+            Scalar::F64 => (
+                what,
+                "use a buffer, or keep the bits in texels of 'uint2' and join them with 'asdouble'",
+            ),
+            _ => (
+                text!("{what} that are sampled or only read"),
+                "use a 'RWTexture', which becomes a storage image that the host binds as one",
+            ),
+        };
+        diags.push(Diag::error(41400, place, what).help(help));
     }
 }
 

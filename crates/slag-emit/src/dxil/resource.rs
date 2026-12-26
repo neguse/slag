@@ -367,8 +367,6 @@ impl Emitter<'_> {
         let component = match (s, t.norm) {
             (Scalar::F32, Some(Norm::Snorm)) => SNORM_F32,
             (Scalar::F32, Some(Norm::Unorm)) => UNORM_F32,
-            (Scalar::F16, Some(Norm::Snorm)) => SNORM_F16,
-            (Scalar::F16, Some(Norm::Unorm)) => UNORM_F16,
             _ => component(s),
         };
         r.detail = Detail::Typed { component, count };
@@ -663,8 +661,6 @@ impl Emitter<'_> {
     }
 }
 
-const SNORM_F16: u32 = 11;
-const UNORM_F16: u32 = 12;
 const SNORM_F32: u32 = 13;
 const UNORM_F32: u32 = 14;
 

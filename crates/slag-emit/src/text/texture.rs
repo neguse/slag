@@ -187,13 +187,6 @@ impl Emitter<'_> {
                 } else {
                     "texture"
                 };
-                if s.bits() == 64 && !t.is_storage() {
-                    self.lacks(
-                        41400,
-                        text!("glsl has no textures of '{}' that are sampled or only read", s.name()),
-                        "use a 'RWTexture', which becomes a storage image that the host binds as one".into(),
-                    );
-                }
                 let shadow = if t.combined && depth { "Shadow" } else { "" };
                 text!("{}{kind}{}{shadow}", self.prefix_glsl(s), shape_glsl(t))
             }
@@ -698,8 +691,8 @@ impl Emitter<'_> {
                 self.need_version((6, 7), "an offset that is not a constant");
             }
             args.push(offset.text.clone());
-        } else if p.min_level.is_some() {
-            // The offset comes first, so it has to be there.
+        } else if p.min_level.is_some() && t.shape != TexShape::Cube {
+            // The offset comes first, so it has to be there, except for cubes, which have none.
             let ty = Type::Vector(Scalar::I32, t.shape.coords() as u8);
             args.push(match t.shape.coords() {
                 1 => "int(0)".into(),
@@ -992,21 +985,30 @@ impl Emitter<'_> {
             self.unsupported("the status of this instruction in hlsl");
             return;
         };
-        // The status comes after the offset, which has gone into the coordinate if it is no constant.
-        let zero = match types[0] {
+        let s = Sample::from_bits(body.insts[i].data);
+        let between = match types[0] {
+            // The status comes after the offset, which has gone into the coordinate if it is no constant.
             Type::Texture(t) if op == Op::TexLoad && t.shape != TexShape::Buffer => {
                 let n = t.shape.coords();
                 let last = args.len() - 1;
                 let fixed = body.args(i)[last].as_const::<ConstId>().is_some();
-                let has_offset = Sample::from_bits(body.insts[i].data).offset;
-                match has_offset && fixed {
+                match s.offset && fixed {
                     true => Text::new(),
                     false => text!(", ({})0", vector_name(self.lang, Scalar::I32, n)),
                 }
             }
+            // Where the smallest level can be an argument, it stands before the status.
+            // Without it DXC takes the status for this level, and says nothing.
+            Type::Texture(_)
+                if op == Op::TexSample
+                    && !s.min_level
+                    && !matches!(s.level, Level::Explicit | Level::Zero) =>
+            {
+                ", 0.0f".into()
+            }
             _ => Text::new(),
         };
-        e.text = text!("{open}{zero}, {status})");
+        e.text = text!("{open}{between}, {status})");
         self.name_value(inst.results.at(0), e, false);
     }
     fn load_with_status(&mut self, buffer: &Expr, at: &Expr, result: Type, i: InstId) -> Expr {
