@@ -495,6 +495,38 @@ fn keep(%0/x: int) -> void {
     );
 }
 
+/// A device may read the smallest numbers of `half` as zero, but every one keeps those of the types with 8 bits.
+#[test]
+fn the_smallest_numbers_of_eight_bits_are_calculated() {
+    let text = clean_text(
+        r#"
+fn read() -> float4 {
+  %0 = cast float(0.001953125) : FloatE4M3
+  %1 = cast %0 : float
+  %2 = cast float(0.0009765625) : FloatE4M3
+  %3 = cast %2 : float
+  %4 = cast float(0.0000152587890625) : FloatE5M2
+  %5 = cast %4 : float
+  %6 = cast float(0.000000059604644775390625) : half
+  %7 = cast %6 : float
+  %8 = make %1, %3, %5, %7 : float4
+  return %8
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+        fn read() -> float4 {
+          %0 = cast float(5.9604645e-8) : half
+          %1 = cast %0 : float
+          %2 = make float(0.001953125), float(0.0), float(1.5258789e-5), %1 : float4
+          return %2
+        }
+"#,
+    );
+}
+
 /// `list[n++] = a; list[n++] = b;` in a loop has to raise `n` by 2 in one step, or compilers behind slag do not see how far apart the elements are.
 /// The sum of signed constants stays apart when it does not fit, because MSL leaves open what `x + (a + b)` is then.
 #[test]

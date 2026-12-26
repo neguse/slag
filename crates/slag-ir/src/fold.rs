@@ -3,6 +3,7 @@
 //! A result is given only when every target computes the same bits.
 //! That leaves out everything that the source language does not define, and all floats that are not normal:
 //! devices may replace subnormal numbers by zero, and NaN has many forms.
+//! Only the floats of 8 bits have the same subnormal numbers everywhere, because their few numbers count on them.
 
 use crate::*;
 use slag_base::{List, Set, Table};
@@ -500,12 +501,11 @@ fn number(op: Op, s: Scalar, to: Scalar, a: &[u64]) -> Option<u64> {
     })
 }
 
-/// The value of a float that is zero or normal in its own type.
+/// The value of a float that is the same number on every device.
 fn read(s: Scalar, bits: u64) -> Option<f64> {
     let (x, normal) = match s {
         Scalar::F16 => (s.float_value(bits), bits & 0x7c00 != 0),
-        Scalar::E4M3 => (s.float_value(bits), bits & 0x78 != 0),
-        Scalar::E5M2 => (s.float_value(bits), bits & 0x7c != 0),
+        Scalar::E4M3 | Scalar::E5M2 => (s.float_value(bits), true),
         Scalar::BFloat16 => (s.float_value(bits), bits & 0x7f80 != 0),
         Scalar::F32 => {
             let x = f32::from_bits(bits as u32);
@@ -519,12 +519,12 @@ fn read(s: Scalar, bits: u64) -> Option<f64> {
     (x == 0.0 || normal && x.is_finite()).then_some(x)
 }
 
-/// Rounds to a type and refuses what is not zero or normal there.
+/// Rounds to a type and refuses what is not the same number on every device.
 fn write(s: Scalar, x: f64) -> Option<u64> {
     let bits = s.float_bits(x);
     let back = read(s, bits)?;
     // A small number that rounds to zero was not zero before.
-    (back != 0.0 || x == 0.0).then_some(bits)
+    (back != 0.0 || x == 0.0 || s.bits() == 8).then_some(bits)
 }
 
 pub fn trunc(x: f64) -> f64 {
