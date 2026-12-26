@@ -1,0 +1,90 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 54
+; Schema: 0
+               OpCapability Shader
+               OpCapability SampleRateShading
+               OpCapability InterpolationFunction
+         %28 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %fragment "fragment" %v_flat %v_numbers %gl_SampleID %v_colors %v_turn_1 %entryPointParam_fragment
+               OpExecutionMode %fragment OriginUpperLeft
+               OpSource Slang 1
+               OpName %fragment "fragment"
+               OpName %v_flat "v.flat"
+               OpName %v "v"
+               OpName %v_numbers "v.numbers"
+               OpName %v_0 "v"
+               OpName %i "i"
+               OpName %v_colors "v.colors"
+               OpName %sum "sum"
+               OpName %sum_0 "sum"
+               OpName %sum_1 "sum"
+               OpName %v_turn_1 "v.turn.1"
+               OpName %sum_2 "sum"
+               OpName %entryPointParam_fragment "entryPointParam_fragment"
+               OpDecorate %v_flat Location 2
+               OpDecorate %v_flat Flat
+               OpDecorate %v_numbers Location 3
+               OpDecorate %v_numbers Flat
+               OpDecorate %gl_SampleID BuiltIn SampleId
+               OpDecorate %gl_SampleID Flat
+               OpDecorate %v_colors Location 0
+               OpDecorate %v_turn_1 Location 5
+               OpDecorate %entryPointParam_fragment Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+     %v_flat = OpVariable %_ptr_Input_v2float Input
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_ptr_Input_v2uint = OpTypePointer Input %v2uint
+  %v_numbers = OpVariable %_ptr_Input_v2uint Input
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_SampleID = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
+      %int_1 = OpConstant %int 1
+    %v4float = OpTypeVector %float 4
+      %int_2 = OpConstant %int 2
+%_arr_v4float_int_2 = OpTypeArray %v4float %int_2
+%_ptr_Input__arr_v4float_int_2 = OpTypePointer Input %_arr_v4float_int_2
+   %v_colors = OpVariable %_ptr_Input__arr_v4float_int_2 Input
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+     %uint_1 = OpConstant %uint 1
+%float_0_0625 = OpConstant %float 0.0625
+%float_n0_125 = OpConstant %float -0.125
+         %35 = OpConstantComposite %v2float %float_0_0625 %float_n0_125
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+   %v_turn_1 = OpVariable %_ptr_Input_v3float Input
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_fragment = OpVariable %_ptr_Output_v4float Output
+   %fragment = OpFunction %void None %3
+          %4 = OpLabel
+          %v = OpLoad %v2float %v_flat
+        %v_0 = OpLoad %v2uint %v_numbers
+          %i = OpLoad %uint %gl_SampleID
+         %19 = OpBitcast %int %i
+         %27 = OpAccessChain %_ptr_Input_v4float %v_colors %int_1
+        %sum = OpExtInst %v4float %28 InterpolateAtSample %27 %19
+         %31 = OpBitwiseAnd %uint %i %uint_1
+         %32 = OpAccessChain %_ptr_Input_v4float %v_colors %31
+         %36 = OpExtInst %v4float %28 InterpolateAtOffset %32 %35
+      %sum_0 = OpFAdd %v4float %sum %36
+         %38 = OpVectorShuffle %v2float %sum_0 %sum_0 0 1
+         %39 = OpFAdd %v2float %38 %v
+         %40 = OpVectorShuffle %v2float %sum_0 %sum_0 2 3
+         %41 = OpConvertUToF %v2float %v_0
+         %42 = OpFAdd %v2float %40 %41
+      %sum_1 = OpCompositeConstruct %v4float %39 %42
+         %45 = OpVectorShuffle %v3float %sum_1 %sum_1 0 1 2
+         %48 = OpExtInst %v3float %28 InterpolateAtCentroid %v_turn_1
+         %49 = OpFAdd %v3float %45 %48
+         %50 = OpCompositeExtract %float %42 1
+      %sum_2 = OpCompositeConstruct %v4float %49 %50
+               OpStore %entryPointParam_fragment %sum_2
+               OpReturn
+               OpFunctionEnd

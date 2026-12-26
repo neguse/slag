@@ -615,6 +615,7 @@ python3 tools/device.py serve cases.bundle
 | 整数の入力に `centroid`、`sample`、`noperspective` のどれかを付ける | その語を書き、補間しないことを書かない | 外部の検証器が拒否する | 補間しないことだけを書く |
 | 四角形のパッチのドメインシェーダーで `float3 uv : SV_DomainLocation` と書き、HLSLに出力する | `float3` のまま書く | DXCが拒否する | `float2` で受け取り、3つ目を0にする |
 | フラグメントシェーダーの出力に、`SV_Target0` の付いたものと、`COLOR` の付いたものがある | どちらも0番の描画先に出す | 外部の検証器が拒否する | `COLOR` のほうを次の空いた描画先に移し、警告で行き先を示す |
+| `nointerpolation` の入力か整数の入力を、`EvaluateAttributeAtSample` などに渡す | そのまま書く | 外部の検証器が拒否する | 三角形のどこでも同じ値なので、入力そのものを使う |
 | ジオメトリシェーダーで、`triangle V v[7]` のように、プリミティブの頂点の数と長さの違う配列を受け取る | そのまま書く | DXCが拒否する | 拒否する |
 | `groupshared` の変数を `DispatchMesh` に渡し、Metalに出力する | 各スレッドが、ほかのスレッドを待たずに変数を写す。後から書かれた値が落ちることがある | HLSLの仕様では、`DispatchMesh` が全スレッドを待つ | 全スレッドを待ってから写す |
 | テクスチャを読む関数に、−8から7の外の定数のオフセットを渡す | そのまま書く | WGSL、MSL、HLSLの仕様 | `Load` のオフセットは座標に足す。`Sample` や `Gather` のオフセットは代わりになるものがないので拒否する。端末によって動くVulkanと、HLSLでは警告する |

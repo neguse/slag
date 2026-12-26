@@ -5,7 +5,7 @@
 
 use crate::facts::{Facts, Tables, split};
 use crate::{calls, clean, shown};
-use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, text};
 use slag_ir::*;
 
 /// How many values may stand for one that is made of inputs, and through how many steps.
@@ -28,7 +28,8 @@ struct Found {
     global: Option<GlobalId>,
     /// The instructions that take a part of the input, or of its address, the first one last.
     parts: List<InstId>,
-    interp: Interp,
+    io: Io,
+    /// The type of the input as a whole.
     ty: TypeId,
 }
 
@@ -55,6 +56,7 @@ pub fn name_inputs(
         let (mut t, funcs) = split(m);
         let mut edit = Name {
             defs: funcs[f].body.definitions(),
+            copies: copies(&funcs[f].body),
             t: &mut t,
             params: &params,
             platform,
@@ -167,6 +169,54 @@ impl Edit<Mono, Mono> for Forget<'_, '_> {
     }
 }
 
+/// The local variables that have one value from their only write on, each with that value.
+///
+/// The write has to stand beside the variable.
+/// Another one could run several times, or take its value from an instruction that is out of sight where the variable is read.
+fn copies(b: &Body<Mono>) -> Map<ValueId, Option<Val>> {
+    // Which variable an address leads into.
+    let mut inside: Map<ValueId, ValueId> = Map::new();
+    // A variable without a value here has another one at times.
+    let mut known: Map<ValueId, Option<Val>> = Map::new();
+    let mut open = List::from([b.root]);
+    while let Some(region) = open.pop() {
+        let mut own: Set<ValueId> = Set::new();
+        for &id in b.insts_of(region) {
+            let (i, args) = (&b.insts[id], b.args(id));
+            open.extend(i.regions.iter());
+            let of = |v: &Val| v.as_value().and_then(|v| inside.get(&v).copied());
+            match (i.op, i.results.first()) {
+                (Op::Var, Some(v)) => {
+                    inside.insert(v, v);
+                    own.insert(v);
+                }
+                (Op::FieldPtr | Op::ElemPtr, Some(v)) => {
+                    if let Some(variable) = of(&args[0]) {
+                        inside.insert(v, variable);
+                    }
+                }
+                (Op::Load, _) => {}
+                (Op::Store, _) => {
+                    let whole = args[0].as_value().filter(|v| own.contains(v));
+                    if let Some(v) = of(&args[0]) {
+                        let is_first = whole.is_some() && !known.contains_key(&v);
+                        known.insert(v, is_first.then_some(args[1]));
+                    }
+                    if let Some(v) = of(&args[1]) {
+                        known.insert(v, None);
+                    }
+                }
+                _ => {
+                    for v in args.iter().filter_map(of) {
+                        known.insert(v, None);
+                    }
+                }
+            }
+        }
+    }
+    known
+}
+
 struct Look<'a> {
     types: &'a Types,
     structs: &'a Structs,
@@ -175,6 +225,7 @@ struct Look<'a> {
     params: &'a [Param],
     b: &'a Body<Mono>,
     defs: &'a Table<ValueId, Option<InstId>>,
+    copies: &'a Map<ValueId, Option<Val>>,
 }
 
 impl Look<'_> {
@@ -189,6 +240,10 @@ impl Look<'_> {
     ///
     /// Only such a variable says how it is exchanged, and it gets its value once, at the start of the entry point.
     fn stands_for(&self, variable: Val) -> Option<Val> {
+        if let Some(v) = variable.as_value() {
+            // An array that the code indexes with a variable is in memory.
+            return self.copies.get(&v).copied().flatten();
+        }
         let Const::Global(g) = *self.consts.get(variable.as_const()?) else {
             return None;
         };
@@ -211,7 +266,7 @@ impl Look<'_> {
                 input: v,
                 global,
                 parts: List::new(),
-                interp: io.map_or(Interp::default(), |io| io.interp),
+                io: io.unwrap_or_default(),
                 ty: b.values[v],
             };
             let Some(i) = self.defs[v] else {
@@ -238,9 +293,11 @@ impl Look<'_> {
                         v = value.as_value()?;
                         continue;
                     }
-                    let g = self.global(*next)?;
+                    let g = self.global(place)?;
+                    parts.extend(inside);
                     return Some(Found {
                         parts,
+                        ty: self.globals[g].ty,
                         ..found(Some(g), self.globals[g].io)
                     });
                 }
@@ -280,6 +337,7 @@ struct Name<'a, 'b> {
     t: &'a mut Tables<'b>,
     params: &'a [Param],
     defs: Table<ValueId, Option<InstId>>,
+    copies: Map<ValueId, Option<Val>>,
     platform: &'a Platform,
     diags: &'a mut Diags,
     vertices: &'a mut Set<GlobalId>,
@@ -363,6 +421,7 @@ impl Name<'_, '_> {
             params: self.params,
             b: c.src,
             defs: &self.defs,
+            copies: &self.copies,
         };
         let Some(found) = look.input(value) else {
             // The lines of a matrix are inputs of their own on some targets.
@@ -382,40 +441,50 @@ impl Name<'_, '_> {
             let ty = c.src.values[part.results.at(0)];
             return Ok(c.out.val(part.op, part.data, &args, ty));
         };
-        if what == Attribute::Vertex && !found.interp.flat && !found.interp.per_vertex {
-            return Err(true);
+        let interp = found.io.interp;
+        if what == Attribute::Vertex {
+            if !interp.flat && !interp.per_vertex {
+                return Err(true);
+            }
+        } else if interp.flat || self.number(found.ty).is_some_and(|s| !s.is_float()) {
+            // It is the same everywhere in a triangle, and no target computes it anew.
+            return Ok(c.val(value, self));
+        } else if self.platform.lang == Lang::Glsl && found.io.system == Some(System::Position) {
+            let what = "computing `SV_Position` for another place in GLSL";
+            let help =
+                "pass the position a second time with a semantic of its own, and compute that";
+            let d = Diag::unsupported(Span::at(i.loc, 1), what);
+            self.diags.push(d.help(help));
         }
-        let ty = found.ty;
-        let mut v = match found.global {
-            Some(g) if what == Attribute::Vertex => {
-                self.vertices.insert(g);
-                let index = place.expect("the verifier has seen a place");
-                let from = Val::constant(self.t.consts.add(Const::Global(g)));
-                let to = self.t.types.ptr(ty, Space::Input);
-                let from = c.out.val(Op::ElemPtr, 0, &[from, index], to);
-                c.out.val(Op::Load, 0, &[from], ty)
-            }
+        let Found { mut parts, ty, .. } = found;
+        // What the targets compute is a number or a vector, so elements of arrays are chosen before.
+        let (mut inner, mut elements) = (ty, List::new());
+        while let Type::Array { elem, .. } = self.t.types.get(inner) {
+            let p = parts.pop().ok_or(false)?;
+            elements.push(c.val(c.src.args(p)[1], self));
+            inner = elem;
+        }
+        let from = match found.global {
             Some(g) => {
-                let number = self.t.types.get(ty).scalar();
-                if number.is_none_or(|s| !s.is_float()) {
-                    let what = text!(
-                        "computing an input of integers for another place in {}",
-                        self.platform.lang.name()
-                    );
-                    self.diags.push(Diag::unsupported(Span::at(i.loc, 1), what));
-                }
                 let from = Val::constant(self.t.consts.add(Const::Global(g)));
-                let mut args = List::from([from]);
-                args.extend(place.map(|p| self.converted(c, what, p)));
-                c.out.val(Op::Attribute, i.data, &args, ty)
+                match (what, place) {
+                    (Attribute::Vertex, Some(corner)) => {
+                        self.vertices.insert(g);
+                        let to = self.t.types.ptr(ty, Space::Input);
+                        c.out.val(Op::ElemPtr, 0, &[from, corner], to)
+                    }
+                    _ => from,
+                }
             }
-            None => {
-                let mut args = List::from([c.val(Val::value(found.input), self)]);
-                args.extend(place);
-                c.out.val(Op::Attribute, i.data, &args, ty)
-            }
+            None => c.val(Val::value(found.input), self),
         };
-        for &p in found.parts.iter().rev() {
+        let place = match found.global {
+            Some(_) if what != Attribute::Vertex => place.map(|p| self.converted(c, what, p)),
+            _ => place,
+        };
+        let is_global = found.global.is_some();
+        let mut v = self.element(c, i, (from, ty, is_global), &elements, place)?;
+        for &p in parts.iter().rev() {
             let mut args = List::from([v]);
             args.extend(c.src.args(p)[1..].iter().map(|a| c.val(*a, self)));
             let part = c.src.insts[p];
@@ -428,6 +497,64 @@ impl Name<'_, '_> {
             v = c.out.val(op, part.data, &args, ty);
         }
         Ok(v)
+    }
+    /// The scalars that a value is made of, also when it is an array.
+    fn number(&self, mut ty: TypeId) -> Option<Scalar> {
+        while let Type::Array { elem, .. } = self.t.types.get(ty) {
+            ty = elem;
+        }
+        self.t.types.get(ty).scalar()
+    }
+    /// Computes the element of an input, or of the values of its corners, that the indices lead to.
+    fn element(
+        &mut self,
+        c: &mut Copier<'_, Mono, Mono>,
+        i: Inst,
+        (from, ty, is_global): (Val, TypeId, bool),
+        indices: &[Val],
+        place: Option<Val>,
+    ) -> Result<Val, bool> {
+        self.left = self.left.saturating_sub(1);
+        if self.left == 0 {
+            return Err(false);
+        }
+        let Some((&index, rest)) = indices.split_first() else {
+            if Attribute::from_bits(i.data) == Attribute::Vertex && is_global {
+                return Ok(c.out.val(Op::Load, 0, &[from], ty));
+            }
+            let mut args = List::from([from]);
+            args.extend(place);
+            return Ok(c.out.val(Op::Attribute, i.data, &args, ty));
+        };
+        let Type::Array { elem, len, .. } = self.t.types.get(ty) else {
+            return Err(false);
+        };
+        let of = |s: &mut Self, c: &mut Copier<'_, Mono, Mono>, index: Val| {
+            let (op, to) = match is_global {
+                true => (Op::ElemPtr, s.t.types.ptr(elem, Space::Input)),
+                false => (Op::Elem, elem),
+            };
+            let from = c.out.val(op, 0, &[from, index], to);
+            s.element(c, i, (from, elem, is_global), rest, place)
+        };
+        if self.platform.lang != Lang::Dxil || index.is_const() {
+            return of(self, c, index);
+        }
+        // The operations of DXIL name an input by constants, so all elements are computed and one of them counts.
+        let mut all = List::new();
+        for k in 0..len {
+            let k = Facts::<Mono>::uint(self.t, k);
+            all.push(of(self, c, k)?);
+        }
+        let mut one = ty;
+        for _ in indices {
+            if let Type::Array { elem, .. } = self.t.types.get(one) {
+                one = elem;
+            }
+        }
+        let made = self.t.types.array(one, len);
+        let made = c.out.val(Op::Make, 0, &all, made);
+        Ok(c.out.val(Op::Elem, 0, &[made, index], one))
     }
     /// How many of the operands are taken apart or put together by an instruction that does nothing else.
     fn pieces(&self, b: &Body<Mono>, id: InstId) -> Option<usize> {

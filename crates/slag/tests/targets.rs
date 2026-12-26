@@ -1618,6 +1618,11 @@ fn far_offsets_are_added() {
 }
 
 #[test]
+fn inputs_are_evaluated_for_another_place() {
+    check("evaluated_inputs", &[("fragment", Stage::Fragment)]);
+}
+
+#[test]
 fn barriers_without_a_group() {
     let entries = [("fragment", Stage::Fragment), ("compute", Stage::Compute)];
     check("barriers_without_groups", &entries);
