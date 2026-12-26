@@ -313,7 +313,7 @@ export type Compare =
 /**
  * Something that a shader should not do. The interpreter goes on with a fixed result, but a GPU may do something else.
  * - `missing_resource`: Nothing is bound to a resource that is used.
- * - `undefined`: Something was read before it was written.
+ * - `undefined`: The language does not say what happens. Something was read before it was written, a floating-point number became an integer that cannot hold it, the lower limit of a `clamp` is above the upper one, or a place in a raw buffer is no multiple of the size of what is there.
  * - `split_barrier`: Only some threads of a group reached a barrier.
  */
 export type EventKind =

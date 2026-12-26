@@ -1963,13 +1963,17 @@ impl Gen<'_> {
                         access: Access::Read,
                     });
                     let from = self.value(raw, depth - 1);
-                    // What lies outside of a buffer leaves the results of a shader open.
+                    // What lies outside of a buffer leaves the results of a shader open, and so does a place between two numbers.
                     let at = match self.o.shader && self.r.chance(98) {
-                        true => {
-                            let (i, four) = (self.index(8), self.m.uint(4));
-                            self.b.val(Op::Mul, 0, &[i, four], t)
-                        }
+                        true => self.index(8),
                         false => self.value(t, depth - 1),
+                    };
+                    let at = match self.o.shader {
+                        true => {
+                            let four = self.m.uint(4);
+                            self.b.val(Op::Mul, 0, &[at, four], t)
+                        }
+                        false => at,
                     };
                     return self.b.val(Op::ByteLoad, 0, &[from, at], t);
                 }
@@ -2103,11 +2107,21 @@ impl Gen<'_> {
             let x = self.value(other, depth - 1);
             let from = self.m.ty(other).scalar().expect("a number");
             let same = s.bits() == from.bits() && s != Scalar::Bool && from != Scalar::Bool;
-            let op = match same && self.r.chance(30) {
-                true => Op::BitCast,
-                false => Op::Cast,
+            if same && self.r.chance(30) {
+                return self.b.val(Op::BitCast, 0, &[x], t);
+            }
+            // A number that an integer cannot hold leaves the results of a shader open.
+            let is_whole = !s.is_float() && s != Scalar::Bool;
+            let x = match from.is_float() && is_whole && self.o.shader && self.r.chance(98) {
+                true => {
+                    let first = if s.is_signed() { -100.0 } else { 0.0 };
+                    let limits = [first, 100.0]
+                        .map(|x| self.m.scalar_const(from, super::eval::float_bits(from, x)));
+                    self.b.val(Op::Clamp, 0, &[x, limits[0], limits[1]], other)
+                }
+                false => x,
             };
-            return self.b.val(op, 0, &[x], t);
+            return self.b.val(Op::Cast, 0, &[x], t);
         }
         let (v, vt) = from[self.r.below(from.len())];
         let width = self.m.ty(vt).width().unwrap();
@@ -2245,7 +2259,12 @@ impl Gen<'_> {
             Op::Clamp | Op::Mad => 3,
             _ => 1,
         };
-        let args: Vec<Val> = (0..n).map(|_| self.value(t, depth - 1)).collect();
+        let mut args: Vec<Val> = (0..n).map(|_| self.value(t, depth - 1)).collect();
+        // Limits in the wrong order leave the results of a shader open.
+        if op == Op::Clamp && self.o.shader && self.r.chance(98) {
+            let limits = [Op::Min, Op::Max].map(|op| self.b.val(op, 0, &args[1..], t));
+            args[1..].copy_from_slice(&limits);
+        }
         self.b.val(op, 0, &args, t)
     }
 }

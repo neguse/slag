@@ -91,6 +91,9 @@ impl Strand {
                     self.set(out + k, t, v);
                 });
             }
+            if i.op == Op::Clamp {
+                self.find_crossed(w, s, (b, d), slots, i.loc);
+            }
             return Ok(());
         }
         if let Some(f) = scalar::pair(i.op, s) {
@@ -259,8 +262,11 @@ impl Strand {
             Op::Cast => {
                 for k in 0..slots {
                     each!(self, t, {
-                        let v = scalar::cast(s, to, self.get(a + k, t));
-                        self.set(out + k, t, v);
+                        let v = self.get(a + k, t);
+                        if !scalar::is_cast_defined(s, to, v) {
+                            w.event(Event::Undefined, i.loc);
+                        }
+                        self.set(out + k, t, scalar::cast(s, to, v));
                     });
                 }
             }
@@ -536,6 +542,24 @@ impl Strand {
             each!(self, t, {
                 if self.get(slot + k, t) == 0 {
                     w.event(Event::DivisionByZero, loc);
+                }
+            });
+        }
+    }
+
+    /// Vulkan and Metal do not say which limit wins when the lower one is above the upper one.
+    fn find_crossed<P: Expanded>(
+        &self,
+        w: &mut World<P>,
+        s: Scalar,
+        (low, high): (usize, usize),
+        slots: usize,
+        loc: Loc,
+    ) {
+        for k in 0..slots {
+            each!(self, t, {
+                if scalar::less(s, self.get(high + k, t), self.get(low + k, t)) {
+                    w.event(Event::Undefined, loc);
                 }
             });
         }

@@ -28,10 +28,12 @@ void main(uint thread : SV_GroupIndex)
     // Every thread adds to the same places.
     let a = CoopVec<float, 3>(1.0, -2.0, 3.0);
     let b = CoopVec<float, 2>(0.5, 4.0);
+    // Nothing says which whole number without a sign a negative one becomes.
+    let positive = CoopVec<float, 3>(1.0, 2.0, 3.0);
     coopVecOuterProductAccumulate(a, b, matrix, 64, 8, Order::RowMajor, Kind::Float32);
     coopVecOuterProductAccumulate(a, b, matrix, 100, 6, Order::ColumnMajor, Kind::Float16);
     coopVecOuterProductAccumulate(a, b, matrix, 113, 3, Order::RowMajor, Kind::SignedInt8);
-    coopVecOuterProductAccumulate(a, b, matrix, 124, 4, Order::RowMajor, Kind::UnsignedInt16);
+    coopVecOuterProductAccumulate(positive, b, matrix, 124, 4, Order::RowMajor, Kind::UnsignedInt16);
     coopVecOuterProductAccumulate(a, b, matrix, 152, 0, Order::TrainingOptimal, Kind::Float16);
     coopVecReduceSumAccumulate(CoopVec<half, 3>(0.5h, 1.5h, 2.5h), matrix, 138);
     coopVecReduceSumAccumulate(CoopVec<int, 2>(7, -9), matrix, 144);

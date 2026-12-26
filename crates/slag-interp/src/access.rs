@@ -11,6 +11,16 @@ use crate::{Event, Fault, limit};
 use slag_base::{List, Loc, Span};
 use slag_ir::*;
 
+/// The number of bytes of which a place in a raw buffer has to be a multiple.
+/// The language asks for the size of the largest number there, but buffers of 4-byte words are all that some devices have.
+fn alignment(leaves: &[Leaf]) -> u64 {
+    let size = |l: &Leaf| match l.kind {
+        Kind::Scalar(s) => u64::from(s.bits() / 8).clamp(1, 4),
+        _ => 4,
+    };
+    leaves.iter().map(size).max().unwrap_or(1)
+}
+
 impl<P: Expanded> Program<'_, P> {
     /// The pointer to a part of a value.
     pub(crate) fn part(&self, p: Pointer, behind: Behind, t: Type, index: u64) -> Pointer {
@@ -406,10 +416,21 @@ impl Strand {
                 let p = into(self.get(a, t), 0);
                 self.set_pointer(out, t, p);
             }),
-            Op::BytePtr => each!(self, t, {
-                let p = into(self.get(a, t), self.get(b, t));
-                self.set_pointer(out, t, p);
-            }),
+            Op::BytePtr => {
+                let to = match result.map(|t| c.program.module.types.get(t)) {
+                    Some(Type::Ptr { to, .. }) => c.program.leaves(to),
+                    _ => &[],
+                };
+                let align = alignment(to);
+                each!(self, t, {
+                    let at = self.get(b, t);
+                    if !at.is_multiple_of(align) {
+                        w.event(Event::Undefined, i.loc);
+                    }
+                    let p = into(self.get(a, t), at);
+                    self.set_pointer(out, t, p);
+                });
+            }
             Op::BufPtr => each!(self, t, {
                 let (h, index) = (self.get(a, t), self.get(b, t));
                 let p = match w.host.buffer(Handle(h)) {
@@ -467,8 +488,12 @@ impl Strand {
                 // Nothing is ever missing from memory, which is what the status says.
                 let status = i.results.iter().nth(1);
                 let status = status.map(|v| self.value_slot(c, v));
+                let align = if is_raw { alignment(made) } else { 1 };
                 each!(self, t, {
                     let (h, at) = (self.get(a, t), self.get(b, t));
+                    if !at.is_multiple_of(align) {
+                        w.event(Event::Undefined, i.loc);
+                    }
                     let p = match is_raw {
                         true => Pointer::new(Tag::Buffer, h as u32, at),
                         false => into(h, at.saturating_mul(stride)),
@@ -481,8 +506,13 @@ impl Strand {
             }
             Op::ByteStore => {
                 let leaves = c.program.raw_leaves_of(c.body, args[2]);
+                let align = alignment(leaves);
                 each!(self, t, {
-                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, self.get(b, t));
+                    let at = self.get(b, t);
+                    if !at.is_multiple_of(align) {
+                        w.event(Event::Undefined, i.loc);
+                    }
+                    let p = Pointer::new(Tag::Buffer, self.get(a, t) as u32, at);
                     self.store(w, p, leaves, t, i.loc, |s, k| Some(s.get(d + k, t)));
                 });
             }

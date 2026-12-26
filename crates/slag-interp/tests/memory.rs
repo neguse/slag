@@ -308,10 +308,13 @@ fn reading_outside_gives_zero_and_writing_outside_does_nothing() {
     let out = single(globals, body, 5, &[("b", b)]);
     assert_eq!(out.words("out"), [0, 0, 0, 5, 6]);
     assert_eq!(out.words("b"), [1, 2, 3, 4]);
-    assert_eq!(
-        events(&out),
-        [(Event::ReadOutside, 4), (Event::WriteOutside, 5)]
-    );
+    // The last two places are no multiples of 4 either.
+    let expected = [
+        (Event::ReadOutside, 4),
+        (Event::WriteOutside, 5),
+        (Event::Undefined, 2),
+    ];
+    assert_eq!(events(&out), expected);
 }
 
 /// The members before the array do not count, and neither does what is too short for an element.

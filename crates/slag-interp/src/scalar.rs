@@ -64,7 +64,7 @@ macro_rules! in_type {
 }
 
 /// Whether `a` comes before `b`, for numbers.
-fn less(s: Scalar, a: u64, b: u64) -> bool {
+pub fn less(s: Scalar, a: u64, b: u64) -> bool {
     if s.is_float() {
         to_f64(s, a) < to_f64(s, b)
     } else if s.is_signed() {
@@ -414,7 +414,22 @@ pub fn bitfield_insert(s: Scalar, base: u64, insert: u64, offset: u64, count: u6
     s.wrap(base & !mask | insert << offset & mask)
 }
 
+/// Whether the language says what a conversion gives.
+/// It does not when the new type is an integer that cannot hold the whole part of a float.
+pub fn is_cast_defined(from: Scalar, to: Scalar, a: u64) -> bool {
+    if !from.is_float() || to.is_float() || to == Scalar::Bool {
+        return true;
+    }
+    let half = (1u64 << (to.bits() - 1)) as f64;
+    let whole = trunc(to_f64(from, a));
+    match to.is_signed() {
+        true => (-half..half).contains(&whole),
+        false => (0.0..2.0 * half).contains(&whole),
+    }
+}
+
 /// Converts one number.
+/// What an integer cannot hold becomes its smallest or largest value, and NaN becomes 0.
 pub fn cast(from: Scalar, to: Scalar, a: u64) -> u64 {
     if from == to {
         return a;

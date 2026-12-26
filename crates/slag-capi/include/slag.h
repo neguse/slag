@@ -366,7 +366,8 @@ enum {
 	SLAG_EVENT_WRITE_OUTSIDE = 1,
 	/* Nothing is bound to a resource that is used. */
 	SLAG_EVENT_MISSING_RESOURCE = 2,
-	/* Something was read before it was written. */
+	/* The language does not say what happens.
+	   Something was read before it was written, a floating-point number became an integer that cannot hold it, the lower limit of a 'clamp' is above the upper one, or a place in a raw buffer is no multiple of the size of what is there. */
 	SLAG_EVENT_UNDEFINED = 3,
 	SLAG_EVENT_DIVISION_BY_ZERO = 4,
 	/* Only some threads of a group reached a barrier. */
