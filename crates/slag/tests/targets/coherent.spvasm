@@ -16,7 +16,7 @@
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %values "values"
-               OpName %add_0 "add"
+               OpName %add_0 "add_0"
                OpName %i_0 "i"
                OpName %x_0 "x"
                OpName %others "others"

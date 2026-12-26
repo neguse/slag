@@ -103,7 +103,12 @@ pub fn function(e: &mut Emitter, f: FuncId) {
     }
     let ty = e.w.declare(op::TypeFunction, None, &signature);
     let id = e.funcs[f].id;
-    e.w.name(id, e.names.get(func.name));
+    let name = e.names.get(func.name);
+    if e.m.entries.iter().any(|(_, entry)| entry.func == f) {
+        e.w.name(id, name);
+    } else {
+        e.w.name_function(id, name);
+    }
     let control = match func.inline {
         Inline::Free | Inline::Small | Inline::Exported(_) => function_control::None,
         Inline::Never => function_control::DontInline,
@@ -137,7 +142,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         let ty = signature[i + 1];
         body.e.w.put_in(&mut head, op::FunctionParameter, &[ty, id]);
         let name = func.params.get(i).map_or(Name::NONE, |p| p.name);
-        body.e.w.name(id, body.e.names.get(name));
+        body.e.w.name_code(id, body.e.names.get(name));
         body.values[v] = match body.e.m.ty(b.values[v]) {
             Type::Ptr { to, space } if space != Space::Device => Value::Place(Place {
                 base: id,
@@ -563,7 +568,7 @@ impl<'a> Body<'_, 'a> {
                 let ty = self.e.type_id(to);
                 let base = self.temporary(ty);
                 self.e.note_address(base, to);
-                self.e.w.name(base, self.e.names.get(Name(i.data)));
+                self.e.w.name_code(base, self.e.names.get(Name(i.data)));
                 let place = Place {
                     base,
                     class: storage_class::Function,
@@ -628,7 +633,7 @@ impl<'a> Body<'_, 'a> {
             if let (Some(&n), &Value::Id(r)) = (b.names.get(&v), &self.values[v])
                 && r == self.newest
             {
-                self.e.w.name(r, self.e.names.get(n));
+                self.e.w.name_code(r, self.e.names.get(n));
             }
         }
     }

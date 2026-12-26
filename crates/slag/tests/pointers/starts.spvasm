@@ -10,7 +10,7 @@
                OpEntryPoint GLCompute %compute_main "compute_main" %held %globalParams %nodes %table %result
                OpExecutionMode %compute_main LocalSize 1 1 1
                OpSource Slang 1
-               OpName %step "step"
+               OpName %step_0 "step_0"
                OpName %Holder "Holder"
                OpMemberName %Holder 0 "first"
                OpMemberName %Holder 1 "count"
@@ -90,7 +90,7 @@
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
      %uint_7 = OpConstant %uint 7
 %_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
-       %step = OpFunction %void None %4
+     %step_0 = OpFunction %void None %4
           %5 = OpLabel
          %19 = OpAccessChain %_ptr_Private__ptr_PhysicalStorageBuffer_Node_natural %held %int_0
          %20 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %19
@@ -137,8 +137,8 @@
          %69 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_Node_natural %ulong_0
          %70 = OpCompositeConstruct %Holder %69 %int_3
                OpStore %held %70
-         %71 = OpFunctionCall %void %step
-         %72 = OpFunctionCall %void %step
+         %71 = OpFunctionCall %void %step_0
+         %72 = OpFunctionCall %void %step_0
          %77 = OpAccessChain %_ptr_Private_int %held %int_1
          %78 = OpLoad %int %77
          %79 = OpBitcast %uint %78

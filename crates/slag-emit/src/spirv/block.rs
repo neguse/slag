@@ -251,7 +251,7 @@ impl Body<'_, '_> {
             match &l.target {
                 Some(Target::Result) => self.set_made(i, id),
                 Some(Target::Id(name)) => {
-                    self.e.w.name(id, name);
+                    self.e.w.name_code(id, name);
                     if !matches!(home, Home::Code | Home::Annotation) {
                         a.fixed.insert(id);
                     }

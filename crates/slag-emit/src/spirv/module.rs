@@ -3,7 +3,8 @@
 use super::asm::push_string;
 use super::names::{capability, op};
 use super::{HEADER, MAGIC};
-use slag_base::{List, Map, Set, Text};
+use crate::text::names::is_word_of_metal;
+use slag_base::{List, Map, Set, Text, text};
 use slag_ir::spirv;
 use slag_ir::spirv::grammar::CAPABILITIES;
 
@@ -80,10 +81,37 @@ pub struct Writer {
     /// Declarations that have to exist only once, by their words without the result.
     known: Map<List<u32>, u32>,
     strings: Map<List<u32>, u32>,
+    /// The names of functions so far, for `unique`.
+    functions: Map<Text, u32>,
+    /// The names of structs so far, for `unique`.
+    structs: Map<Text, u32>,
     /// The program itself has written annotations or execution modes, so some of them may be there twice.
     pub has_twins: bool,
     /// Set when an instruction did not fit its format. The module is unusable then.
     pub overflow: bool,
+}
+
+/// A name that nothing in `given` has yet. The number is the one that the disassembler would show.
+///
+/// `given` says for each name which number comes next.
+fn unique(given: &mut Map<Text, u32>, name: &str) -> Text {
+    if name.is_empty() {
+        return Text::new();
+    }
+    let Some(&next) = given.get(name) else {
+        given.insert(name.into(), 0);
+        return name.into();
+    };
+    let mut n = next;
+    loop {
+        let new = text!("{name}_{n}");
+        n += 1;
+        if !given.contains_key(&new) {
+            given.insert(name.into(), n);
+            given.insert(new.clone(), 0);
+            return new;
+        }
+    }
 }
 
 impl Writer {
@@ -105,6 +133,8 @@ impl Writer {
             sections: Sections::default(),
             known: Map::new(),
             strings: Map::new(),
+            functions: Map::new(),
+            structs: Map::new(),
             has_twins: false,
             overflow: false,
         }
@@ -261,6 +291,34 @@ impl Writer {
             push_string(&mut all, name);
             self.put(|s| &mut s.names, op::Name, &all);
         }
+    }
+    /// Names a function or something in it.
+    ///
+    /// Such names are only for people, but SPIRV-Cross writes them into Metal's language, where `this` or `level` cannot name a value.
+    /// They get a number there, as all names have in the other outputs.
+    pub fn name_code(&mut self, id: u32, name: &str) {
+        if is_word_of_metal(name) {
+            self.name(id, &text!("{name}_0"));
+        } else {
+            self.name(id, name);
+        }
+    }
+    /// Names a function that is no entry point.
+    ///
+    /// Two functions can have the same name, but SPIRV-Cross takes structs that look the same for one type and then tells the functions apart no more.
+    pub fn name_function(&mut self, id: u32, name: &str) {
+        if is_word_of_metal(name) {
+            self.functions.get_or_insert_with(name.into(), || 0);
+        }
+        let name = unique(&mut self.functions, name);
+        self.name(id, &name);
+    }
+    /// Names a struct.
+    ///
+    /// SPIRV-Cross declares what an address leads to by its first name, and silently takes the wrong one of two structs that share it.
+    pub fn name_struct(&mut self, id: u32, name: &str) {
+        let name = unique(&mut self.structs, name);
+        self.name(id, &name);
     }
     pub fn name_member(&mut self, id: u32, member: u32, name: &str) {
         if !name.is_empty() {

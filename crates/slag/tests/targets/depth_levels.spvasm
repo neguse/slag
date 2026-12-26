@@ -25,7 +25,7 @@
                OpName %both "both"
                OpName %together "together"
                OpName %plain "plain"
-               OpName %level "level"
+               OpName %level_0 "level_0"
                OpName %width_0 "width"
                OpName %height_0 "height"
                OpName %levels "levels"
@@ -113,11 +113,11 @@
          %57 = OpLoad %35 %plain
          %58 = OpSampledImage %45 %44 %57
          %59 = OpImageQueryLod %v2float %58 %55
-      %level = OpCompositeExtract %float %59 0
+    %level_0 = OpCompositeExtract %float %59 0
          %65 = OpFunctionCall %void %_Texture_GetDimensions %uint_0 %width_0 %height_0 %levels
          %66 = OpLoad %uint %levels
          %67 = OpConvertUToF %float %66
-         %69 = OpCompositeConstruct %v4float %compared %together %level %67
+         %69 = OpCompositeConstruct %v4float %compared %together %level_0 %67
                OpStore %entryPointParam_shade %69
                OpReturn
                OpFunctionEnd

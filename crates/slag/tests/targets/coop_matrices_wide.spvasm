@@ -15,7 +15,7 @@
                OpExecutionMode %run LocalSize 32 1 1
                OpSource Slang 1
                OpName %linalg_CoopMat_lessThan "linalg.CoopMat.lessThan"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %other "other"
                OpName %i "i"
                OpName %run "run"
@@ -98,12 +98,12 @@
     %float_1 = OpConstant %float 1
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
 %linalg_CoopMat_lessThan = OpFunction %bool None %10
-       %this = OpFunctionParameter %9
+     %this_0 = OpFunctionParameter %9
       %other = OpFunctionParameter %9
          %13 = OpLabel
          %15 = OpVariable %_ptr_Function_9 Function
          %16 = OpVariable %_ptr_Function_9 Function
-               OpStore %15 %this
+               OpStore %15 %this_0
                OpStore %16 %other
                OpBranch %19
          %19 = OpLabel

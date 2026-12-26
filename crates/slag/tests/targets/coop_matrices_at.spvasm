@@ -33,7 +33,7 @@
                OpName %Scaled "Scaled"
                OpMemberName %Scaled 0 "by"
                OpName %Scaled___ "Scaled.()"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %row_0 "row"
                OpName %column_0 "column"
                OpName %x_1 "x"
@@ -43,8 +43,8 @@
                OpMemberName %Tuple 1 "value1"
                OpMemberName %Tuple 2 "value2"
                OpMemberName %Tuple 3 "value3"
-               OpName %Scaled____0 "Scaled.()"
-               OpName %this_0 "this"
+               OpName %Scaled____0 "Scaled.()_0"
+               OpName %this_0_0 "this_0"
                OpName %p "p"
                OpName %linalg___applyTo "linalg.__applyTo"
                OpName %byteOf "byteOf"
@@ -63,7 +63,7 @@
                OpName %plain "plain"
                OpName %most "most"
                OpName %mapped "mapped"
-               OpName %all "all"
+               OpName %all_0 "all_0"
                OpName %tensor "tensor"
                OpName %view "view"
                OpName %numbers "numbers"
@@ -196,26 +196,26 @@
                OpReturnValue %26
                OpFunctionEnd
   %Scaled___ = OpFunction %float None %28
-       %this = OpFunctionParameter %Scaled
+     %this_0 = OpFunctionParameter %Scaled
       %row_0 = OpFunctionParameter %uint
    %column_0 = OpFunctionParameter %uint
         %x_1 = OpFunctionParameter %float
         %y_0 = OpFunctionParameter %float
          %34 = OpLabel
-         %35 = OpCompositeExtract %float %this 0
+         %35 = OpCompositeExtract %float %this_0 0
          %36 = OpFMul %float %x_1 %35
          %37 = OpFAdd %float %36 %y_0
                OpReturnValue %37
                OpFunctionEnd
 %Scaled____0 = OpFunction %float None %39
-     %this_0 = OpFunctionParameter %Scaled
+   %this_0_0 = OpFunctionParameter %Scaled
           %p = OpFunctionParameter %Tuple
          %42 = OpLabel
          %43 = OpCompositeExtract %uint %p 0
          %44 = OpCompositeExtract %uint %p 1
          %45 = OpCompositeExtract %float %p 2
          %46 = OpCompositeExtract %float %p 3
-         %47 = OpFunctionCall %float %Scaled___ %this_0 %43 %44 %45 %46
+         %47 = OpFunctionCall %float %Scaled___ %this_0_0 %43 %44 %45 %46
                OpReturnValue %47
                OpFunctionEnd
 %linalg___applyTo = OpFunction %float None %48
@@ -260,8 +260,8 @@
         %109 = OpLoad %float %108 NonPrivatePointer
         %110 = OpCompositeConstruct %Scaled %109
      %mapped = OpCooperativeMatrixPerElementOpEXT %94 %106 %linalg___applyTo %most %110
-        %all = OpCreateTensorLayoutNV %112
-        %116 = OpTensorLayoutSetDimensionNV %112 %all %uint_16 %uint_32
+      %all_0 = OpCreateTensorLayoutNV %112
+        %116 = OpTensorLayoutSetDimensionNV %112 %all_0 %uint_16 %uint_32
         %117 = OpTensorLayoutSliceNV %112 %116 %uint_4 %uint_4 %uint_0 %uint_8
      %tensor = OpTensorLayoutSetClampValueNV %112 %117 %int_1065353216
        %view = OpCreateTensorViewNV %122

@@ -1,0 +1,33 @@
+// Functions and values that have the names of parts of Metal's language, and functions that have the same name.
+struct Size [std430 size 4 align 4] { n: uint @0 }
+struct Size#1 [std430 size 4 align 4] { n: uint @0 }
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+input @id: uint3 in input sys(SV_DispatchThreadID 0)
+fn step(%0/this: uint) -> uint noinline {
+  %1/level = add %0, uint(1) : uint
+  return %1
+}
+fn count(%0/size: $Size) -> uint noinline {
+  %1/n = field.0 %0 : uint
+  return %1
+}
+fn count#1(%0/size: $Size#1) -> uint noinline {
+  %1/n = field.0 %0 : uint
+  return %1
+}
+fn mix() -> void {
+  %0 = load @dst : bytes<rw>
+  %1 = load @id : uint3
+  %2 = swizzle.x %1 : uint
+  %3/all = var "simd_all" : ptr<local, uint>
+  store %3, %2
+  %4 = load %3 : uint
+  %5 = call step(%4) : uint
+  %6 = make %5 : $Size
+  %7 = call count(%6) : uint
+  %8 = make %7 : $Size#1
+  %9 = call count#1(%8) : uint
+  byte_store.0 %0, uint(0), %9
+  return
+}
+entry compute "mix" mix threads 1 1 1

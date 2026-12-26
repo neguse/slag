@@ -244,7 +244,7 @@ impl Emitter<'_> {
             e.open_structs.pop();
             let id = e.w.declare_new(op::TypeStruct, None, &fields);
             let name = text!("{}{}", e.names.get(def.name), def.suffix());
-            e.w.name(id, &name);
+            e.w.name_struct(id, &name);
             for (i, f) in def.fields.iter().enumerate() {
                 e.w.name_member(id, i as u32, e.names.get(f.name));
                 if let Some(o) = f.offset {

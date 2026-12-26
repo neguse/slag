@@ -22,7 +22,7 @@
                OpName %fragment "fragment"
                OpName %p_number "p.number"
                OpName %signed "signed"
-               OpName %signed_0 "signed"
+               OpName %signed_0 "signed_0"
                OpName %far "far"
                OpName %far_0 "far"
                OpName %entryPointParam_fragment "entryPointParam_fragment"

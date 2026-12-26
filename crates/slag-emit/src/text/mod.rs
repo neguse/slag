@@ -33,7 +33,7 @@ mod late;
 mod literal;
 mod matrix;
 mod memory;
-mod names;
+pub(crate) mod names;
 mod native;
 mod nodes;
 mod ops;

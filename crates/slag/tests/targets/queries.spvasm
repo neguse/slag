@@ -24,12 +24,12 @@
                OpName %ray_to "ray_to"
                OpName %place "place"
                OpName %reach "reach"
-               OpName %ray "ray"
+               OpName %ray_0 "ray_0"
                OpName %nearest "nearest"
                OpName %id "id"
                OpName %place_0 "place"
                OpName %query "query"
-               OpName %ray_0 "ray"
+               OpName %ray_0_0 "ray_0"
                OpName %scene "scene"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -39,9 +39,9 @@
                OpName %several "several"
                OpName %id_0 "id"
                OpName %queries "queries"
-               OpName %ray_1 "ray"
+               OpName %ray_0_1 "ray_0"
                OpName %i "i"
-               OpName %ray_2 "ray"
+               OpName %ray_0_2 "ray_0"
                OpName %shared "shared"
                OpName %text_1 "text"
                OpName %text_2 "text"
@@ -53,7 +53,7 @@
                OpName %Scene_std140 "Scene_std140"
                OpMemberName %Scene_std140 0 "reach"
                OpName %far "far"
-               OpName %ray_3 "ray"
+               OpName %ray_0_3 "ray_0"
                OpName %far_geometry "far.geometry"
                OpName %search_0 "search"
                OpName %shade "shade"
@@ -143,8 +143,8 @@
       %place = OpFunctionParameter %v3float
       %reach = OpFunctionParameter %float
          %12 = OpLabel
-        %ray = OpExtInst %v3float %13 Normalize %place
-         %18 = OpCompositeConstruct %RayDesc %16 %float_0_00999999978 %ray %reach
+      %ray_0 = OpExtInst %v3float %13 Normalize %place
+         %18 = OpCompositeConstruct %RayDesc %16 %float_0_00999999978 %ray_0 %reach
                OpReturnValue %18
                OpFunctionEnd
     %nearest = OpFunction %void None %20
@@ -152,11 +152,11 @@
       %query = OpVariable %_ptr_Function_28 Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
     %place_0 = OpConvertUToF %v3float %id
-      %ray_0 = OpFunctionCall %RayDesc %ray_to %place_0 %float_100
-         %33 = OpCompositeExtract %v3float %ray_0 0
-         %34 = OpCompositeExtract %float %ray_0 1
-         %35 = OpCompositeExtract %v3float %ray_0 2
-         %36 = OpCompositeExtract %float %ray_0 3
+    %ray_0_0 = OpFunctionCall %RayDesc %ray_to %place_0 %float_100
+         %33 = OpCompositeExtract %v3float %ray_0_0 0
+         %34 = OpCompositeExtract %float %ray_0_0 1
+         %35 = OpCompositeExtract %v3float %ray_0_0 2
+         %36 = OpCompositeExtract %float %ray_0_0 3
          %40 = OpLoad %37 %scene
                OpRayQueryInitializeKHR %query %40 %uint_16 %uint_255 %33 %34 %35 %36
                OpBranch %43
@@ -289,11 +289,11 @@
         %153 = OpCompositeConstruct %v3uint %152 %152 %152
         %154 = OpIAdd %v3uint %id_0 %153
         %155 = OpConvertUToF %v3float %154
-      %ray_1 = OpFunctionCall %RayDesc %ray_to %155 %float_10
-        %158 = OpCompositeExtract %v3float %ray_1 0
-        %159 = OpCompositeExtract %float %ray_1 1
-        %160 = OpCompositeExtract %v3float %ray_1 2
-        %161 = OpCompositeExtract %float %ray_1 3
+    %ray_0_1 = OpFunctionCall %RayDesc %ray_to %155 %float_10
+        %158 = OpCompositeExtract %v3float %ray_0_1 0
+        %159 = OpCompositeExtract %float %ray_0_1 1
+        %160 = OpCompositeExtract %v3float %ray_0_1 2
+        %161 = OpCompositeExtract %float %ray_0_1 3
         %162 = OpAccessChain %_ptr_Function_28 %queries %148
         %163 = OpLoad %37 %scene
                OpRayQueryInitializeKHR %162 %163 %uint_1 %uint_255 %158 %159 %160 %161
@@ -305,11 +305,11 @@
                OpBranch %145
         %146 = OpLabel
         %168 = OpConvertUToF %v3float %id_0
-      %ray_2 = OpFunctionCall %RayDesc %ray_to %168 %float_10
-        %170 = OpCompositeExtract %v3float %ray_2 0
-        %171 = OpCompositeExtract %float %ray_2 1
-        %172 = OpCompositeExtract %v3float %ray_2 2
-        %173 = OpCompositeExtract %float %ray_2 3
+    %ray_0_2 = OpFunctionCall %RayDesc %ray_to %168 %float_10
+        %170 = OpCompositeExtract %v3float %ray_0_2 0
+        %171 = OpCompositeExtract %float %ray_0_2 1
+        %172 = OpCompositeExtract %v3float %ray_0_2 2
+        %173 = OpCompositeExtract %float %ray_0_2 3
         %176 = OpLoad %37 %scene
                OpRayQueryInitializeKHR %shared %176 %uint_0 %uint_255 %170 %171 %172 %173
         %177 = OpRayQueryProceedKHR %bool %shared
@@ -406,11 +406,11 @@
      %search = OpVariable %_ptr_Function_28 Function
         %265 = OpAccessChain %_ptr_Uniform_float %far %int_0
         %266 = OpLoad %float %265
-      %ray_3 = OpFunctionCall %RayDesc %ray_to %place_1 %266
-        %268 = OpCompositeExtract %v3float %ray_3 0
-        %269 = OpCompositeExtract %float %ray_3 1
-        %270 = OpCompositeExtract %v3float %ray_3 2
-        %271 = OpCompositeExtract %float %ray_3 3
+    %ray_0_3 = OpFunctionCall %RayDesc %ray_to %place_1 %266
+        %268 = OpCompositeExtract %v3float %ray_0_3 0
+        %269 = OpCompositeExtract %float %ray_0_3 1
+        %270 = OpCompositeExtract %v3float %ray_0_3 2
+        %271 = OpCompositeExtract %float %ray_0_3 3
         %273 = OpLoad %37 %far_geometry
                OpRayQueryInitializeKHR %search %273 %uint_516 %uint_15 %268 %269 %270 %271
                OpBranch %276

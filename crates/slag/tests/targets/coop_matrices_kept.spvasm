@@ -28,7 +28,7 @@
                OpName %last_0 "last"
                OpName %sum "sum"
                OpName %steps "steps"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %tile "tile"
                OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
       %float = OpTypeFloat 32
@@ -136,8 +136,8 @@
          %79 = OpAccessChain %_ptr_Function_Step %steps %76
                OpStore %79 %77
          %81 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0
-       %this = OpLoad %10 %81
+     %this_0 = OpLoad %10 %81
          %89 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
-               OpCooperativeMatrixStoreKHR %89 %this %int_0 %uint_8 Aligned|NonPrivatePointer 16
+               OpCooperativeMatrixStoreKHR %89 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

@@ -19,7 +19,7 @@
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %resources "resources"
-               OpName %first_0 "first"
+               OpName %first_0 "first_0"
                OpName %single "single"
                OpName %computeMain "computeMain"
                OpName %id "id"

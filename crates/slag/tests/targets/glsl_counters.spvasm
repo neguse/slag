@@ -8,7 +8,7 @@
                OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex_0
                OpExecutionMode %main LocalSize 8 1 1
                OpSource Slang 1
-               OpName %step "step"
+               OpName %step_0 "step_0"
                OpName %counter "counter"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -64,7 +64,7 @@
       %int_1 = OpConstant %int 1
      %uint_2 = OpConstant %uint 2
    %uint_264 = OpConstant %uint 264
-       %step = OpFunction %uint None %4
+     %step_0 = OpFunction %uint None %4
     %counter = OpFunctionParameter %uint
           %6 = OpLabel
          %14 = OpAccessChain %_ptr_StorageBuffer_uint %first %int_0 %counter
@@ -74,7 +74,7 @@
        %main = OpFunction %void None %19
          %20 = OpLabel
 %gl_LocalInvocationIndex = OpLoad %uint %gl_LocalInvocationIndex_0
-         %25 = OpFunctionCall %uint %step %uint_3
+         %25 = OpFunctionCall %uint %step_0 %uint_3
          %27 = OpAccessChain %_ptr_StorageBuffer_uint %first %int_0 %uint_4
          %29 = OpAtomicIAdd %uint %27 %uint_1 %uint_0 %uint_4294967295
          %30 = OpISub %uint %29 %uint_1

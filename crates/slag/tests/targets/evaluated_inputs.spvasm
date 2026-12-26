@@ -31,7 +31,7 @@
                OpName %entryPointParam_fragment "entryPointParam_fragment"
                OpName %small "small"
                OpName %step "step"
-               OpName %step_0 "step"
+               OpName %step_0 "step_0"
                OpName %color "color"
                OpName %sum_3 "sum"
                OpName %turn_1 "turn.1"

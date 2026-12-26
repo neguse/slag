@@ -22,7 +22,7 @@
                OpName %n_0 "n"
                OpName %do_while_plain "do_while_plain"
                OpName %n_1 "n"
-               OpName %step "step"
+               OpName %step_0 "step_0"
                OpName %n_2 "n"
                OpName %early "early"
                OpName %n_3 "n"
@@ -174,7 +174,7 @@
          %73 = OpLabel
                OpReturnValue %78
                OpFunctionEnd
-       %step = OpFunction %uint None %26
+     %step_0 = OpFunction %uint None %26
         %n_2 = OpFunctionParameter %uint
          %82 = OpLabel
                OpBranch %83
@@ -401,7 +401,7 @@
         %226 = OpFunctionCall %void %put %uint_6 %224
         %227 = OpFunctionCall %uint %wide %211
         %228 = OpFunctionCall %void %put %uint_7 %227
-        %229 = OpFunctionCall %uint %step %211
+        %229 = OpFunctionCall %uint %step_0 %211
         %231 = OpFunctionCall %void %put %uint_8 %229
                OpReturn
                OpFunctionEnd

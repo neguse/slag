@@ -22,41 +22,41 @@
                OpName %InlineVector__init "InlineVector.$init"
                OpName %value "value"
                OpName %BindlessAddress_getOffset "BindlessAddress.getOffset"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %elements "elements"
-               OpName %address "address"
-               OpName %address_0 "address"
-               OpName %InlineVector_0 "InlineVector"
+               OpName %address_0 "address_0"
+               OpName %address_0_0 "address_0"
+               OpName %InlineVector_0 "InlineVector_0"
                OpMemberName %InlineVector_0 0 "data"
-               OpName %InlineVector__init_0 "InlineVector.$init"
-               OpName %this_0 "this"
+               OpName %InlineVector__init_0 "InlineVector.$init_0"
+               OpName %this_0_0 "this_0"
                OpName %BindlessAddress_operator___get "BindlessAddress.operator[].get"
-               OpName %this_1 "this"
+               OpName %this_0_1 "this_0"
                OpName %index "index"
                OpName %value_0 "value"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %__slang_resource_heap "__slang_resource_heap"
                OpName %InlineVector_linearTransform "InlineVector.linearTransform"
-               OpName %this_2 "this"
+               OpName %this_0_2 "this_0"
                OpName %weightAddress "weightAddress"
                OpName %output "output"
                OpName %weights "weights"
                OpName %sum "sum"
                OpName %sum_0 "sum"
                OpName %row "row"
-               OpName %InlineVector_linearTransform_0 "InlineVector.linearTransform"
-               OpName %this_3 "this"
+               OpName %InlineVector_linearTransform_0 "InlineVector.linearTransform_0"
+               OpName %this_0_3 "this_0"
                OpName %weightAddress_0 "weightAddress"
                OpName %biasAddress "biasAddress"
-               OpName %this_4 "this"
+               OpName %this_0_4 "this_0"
                OpName %newValue "newValue"
                OpName %computeMain "computeMain"
                OpName %id "id"
                OpName %GlobalParams_std140 "GlobalParams_std140"
                OpMemberName %GlobalParams_std140 0 "numbers"
                OpName %globalParams "globalParams"
-               OpName %address_1 "address"
+               OpName %address_0_1 "address_0"
                OpName %input "input"
                OpName %output_0 "output"
                OpName %value_1 "value"
@@ -126,16 +126,16 @@
                OpReturnValue %26
                OpFunctionEnd
 %BindlessAddress_getOffset = OpFunction %BindlessAddress None %27
-       %this = OpFunctionParameter %BindlessAddress
+     %this_0 = OpFunctionParameter %BindlessAddress
    %elements = OpFunctionParameter %int
          %30 = OpLabel
-         %31 = OpCompositeExtract %v2uint %this 0
+         %31 = OpCompositeExtract %v2uint %this_0 0
          %32 = OpFunctionCall %BindlessAddress %BindlessAddress__init %31
-    %address = OpCompositeExtract %v2uint %32 0
-         %34 = OpCompositeExtract %uint %this 1
+  %address_0 = OpCompositeExtract %v2uint %32 0
+         %34 = OpCompositeExtract %uint %this_0 1
          %35 = OpBitcast %uint %elements
-  %address_0 = OpIAdd %uint %34 %35
-         %37 = OpCompositeConstruct %BindlessAddress %address %address_0
+%address_0_0 = OpIAdd %uint %34 %35
+         %37 = OpCompositeConstruct %BindlessAddress %address_0 %address_0_0
                OpReturnValue %37
                OpFunctionEnd
 %InlineVector__init_0 = OpFunction %InlineVector_0 None %41
@@ -158,24 +158,24 @@
          %57 = OpIAdd %int %49 %int_1
                OpBranch %46
          %47 = OpLabel
-     %this_0 = OpLoad %_arr_float_int_1 %44
-         %59 = OpCompositeConstruct %InlineVector_0 %this_0
+   %this_0_0 = OpLoad %_arr_float_int_1 %44
+         %59 = OpCompositeConstruct %InlineVector_0 %this_0_0
                OpReturnValue %59
                OpFunctionEnd
 %BindlessAddress_operator___get = OpFunction %float None %60
-     %this_1 = OpFunctionParameter %BindlessAddress
+   %this_0_1 = OpFunctionParameter %BindlessAddress
       %index = OpFunctionParameter %uint
          %63 = OpLabel
-    %value_0 = OpCompositeExtract %v2uint %this_1 0
+    %value_0 = OpCompositeExtract %v2uint %this_0_1 0
          %65 = OpCompositeExtract %uint %value_0 0
-         %66 = OpCompositeExtract %uint %this_1 1
+         %66 = OpCompositeExtract %uint %this_0_1 1
          %67 = OpIAdd %uint %66 %index
          %74 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap %65 %int_0 %67
          %75 = OpLoad %float %74
                OpReturnValue %75
                OpFunctionEnd
 %InlineVector_linearTransform = OpFunction %InlineVector_0 None %76
-     %this_2 = OpFunctionParameter %InlineVector
+   %this_0_2 = OpFunctionParameter %InlineVector
 %weightAddress = OpFunctionParameter %BindlessAddress
          %79 = OpLabel
      %output = OpVariable %_ptr_Function_InlineVector_0 Function
@@ -193,12 +193,12 @@
          %89 = OpLabel
          %90 = OpIMul %int %86 %int_2
     %weights = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %weightAddress %90
-         %92 = OpCompositeExtract %_arr_float_int_2 %this_2 0
+         %92 = OpCompositeExtract %_arr_float_int_2 %this_0_2 0
          %93 = OpCompositeExtract %float %92 0
          %94 = OpFunctionCall %float %BindlessAddress_operator___get %weights %uint_0
          %95 = OpFMul %float %93 %94
         %sum = OpFAdd %float %float_0 %95
-         %97 = OpCompositeExtract %_arr_float_int_2 %this_2 0
+         %97 = OpCompositeExtract %_arr_float_int_2 %this_0_2 0
          %98 = OpCompositeExtract %float %97 1
         %100 = OpFunctionCall %float %BindlessAddress_operator___get %weights %uint_1
         %101 = OpFMul %float %98 %100
@@ -214,12 +214,12 @@
                OpReturnValue %105
                OpFunctionEnd
 %InlineVector_linearTransform_0 = OpFunction %InlineVector_0 None %106
-     %this_3 = OpFunctionParameter %InlineVector
+   %this_0_3 = OpFunctionParameter %InlineVector
 %weightAddress_0 = OpFunctionParameter %BindlessAddress
 %biasAddress = OpFunctionParameter %BindlessAddress
         %110 = OpLabel
-     %this_4 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform %this_3 %weightAddress_0
-        %112 = OpCompositeExtract %_arr_float_int_1 %this_4 0
+   %this_0_4 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform %this_0_3 %weightAddress_0
+        %112 = OpCompositeExtract %_arr_float_int_1 %this_0_4 0
         %113 = OpCompositeExtract %float %112 0
         %114 = OpFunctionCall %float %BindlessAddress_operator___get %biasAddress %uint_0
    %newValue = OpFAdd %float %113 %114
@@ -233,16 +233,16 @@
          %id = OpCompositeExtract %uint %124 0
         %130 = OpAccessChain %_ptr_Uniform_v2uint %globalParams %int_0
         %131 = OpLoad %v2uint %130
-  %address_1 = OpFunctionCall %BindlessAddress %BindlessAddress__init %131
+%address_0_1 = OpFunctionCall %BindlessAddress %BindlessAddress__init %131
         %133 = OpConvertUToF %float %id
       %input = OpFunctionCall %InlineVector %InlineVector__init %133
-        %135 = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %address_1 %int_2
-   %output_0 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform_0 %input %address_1 %135
+        %135 = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %address_0_1 %int_2
+   %output_0 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform_0 %input %address_0_1 %135
         %137 = OpCompositeExtract %_arr_float_int_1 %output_0 0
     %value_1 = OpCompositeExtract %float %137 0
-    %value_2 = OpCompositeExtract %v2uint %address_1 0
+    %value_2 = OpCompositeExtract %v2uint %address_0_1 0
         %140 = OpCompositeExtract %uint %value_2 0
-        %141 = OpCompositeExtract %uint %address_1 1
+        %141 = OpCompositeExtract %uint %address_0_1 1
         %142 = OpIAdd %uint %141 %id
         %143 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap %140 %int_0 %142
         %144 = OpAtomicFAddEXT %float %143 %uint_1 %uint_0 %value_1

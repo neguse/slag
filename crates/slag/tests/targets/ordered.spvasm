@@ -25,7 +25,7 @@
                OpName %counts "counts"
                OpName %bytes "bytes"
                OpName %totals "totals"
-               OpName %all "all"
+               OpName %all_0 "all_0"
                OpName %entryPointParam_blend "entryPointParam_blend"
                OpDecorate %color Location 0
                OpDecorate %gl_FragCoord BuiltIn FragCoord
@@ -113,11 +113,11 @@
          %62 = OpFSub %float %float_1 %60
          %63 = OpCompositeConstruct %v4float %62 %62 %62 %62
          %64 = OpFMul %v4float %59 %63
-        %all = OpFAdd %v4float %64 %color_0
-               OpImageWrite %58 %p %all
+      %all_0 = OpFAdd %v4float %64 %color_0
+               OpImageWrite %58 %p %all_0
                OpBranch %21
          %21 = OpLabel
-         %66 = OpPhi %v4float %28 %22 %all %23
+         %66 = OpPhi %v4float %28 %22 %all_0 %23
                OpStore %entryPointParam_blend %66
                OpEndInvocationInterlockEXT
                OpReturn

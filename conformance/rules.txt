@@ -1301,7 +1301,7 @@ tests/language-feature/interfaces/enum-bool-switch.slang df5db4fb2d5b
 tests/language-feature/lambda/lambda-in-generic-func.slang febe6936e250
   54 CHECK: OpName %[[LAMBDA_STRUCT:[A-Za-z0-9_]+]] "{{(computeMain\.)?}}_slang_Lambda_computeMain_1"
   58 CHECK: OpName %[[LAMBDA_FUNC:[A-Za-z0-9_]+]] "{{(computeMain\.)?}}_slang_Lambda_computeMain_1.()"
-  64 CHECK: {{(OpAccessChain +%(.*) +%this_0 +%int_0)|(OpCompositeExtract +%Params +%this_0 +(int\(0\)|0L?))}}
+  64 CHECK: {{(OpAccessChain +%(.*) +%this_0 +%int_0)|(OpCompositeExtract +%Params +%this_0(_0)? +(int\(0\)|0L?))}}
 tests/language-feature/modules/error-in-nested-import/error-in-nested-import.slang 4e755b7e3c3a
   4 CHECK-DAG: error[E20001]{{:.*[[:space:]]+}}--> {{.*}}c.slang:4:
   5 CHECK-DAG: error[E39999]{{:.*[[:space:]]+}}--> {{.*}}b.slang:4:

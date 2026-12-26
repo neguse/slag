@@ -16,7 +16,7 @@
                OpMemberName %RayDesc 2 "Direction"
                OpMemberName %RayDesc 3 "TMax"
                OpName %follow "follow"
-               OpName %ray "ray"
+               OpName %ray_0 "ray_0"
                OpName %scene "scene"
                OpName %DummyRayPayload "DummyRayPayload"
                OpMemberName %DummyRayPayload 0 "_slang_dummy"
@@ -87,12 +87,12 @@
 %_ptr_IncomingRayPayloadKHR_DummyRayPayload = OpTypePointer IncomingRayPayloadKHR %DummyRayPayload
   %payload_1 = OpVariable %_ptr_IncomingRayPayloadKHR_DummyRayPayload IncomingRayPayloadKHR
      %follow = OpFunction %void DontInline %8
-        %ray = OpFunctionParameter %RayDesc
+      %ray_0 = OpFunctionParameter %RayDesc
          %10 = OpLabel
-         %11 = OpCompositeExtract %v3float %ray 0
-         %12 = OpCompositeExtract %float %ray 1
-         %13 = OpCompositeExtract %v3float %ray 2
-         %14 = OpCompositeExtract %float %ray 3
+         %11 = OpCompositeExtract %v3float %ray_0 0
+         %12 = OpCompositeExtract %float %ray_0 1
+         %13 = OpCompositeExtract %v3float %ray_0 2
+         %14 = OpCompositeExtract %float %ray_0 3
          %18 = OpLoad %15 %scene
                OpTraceRayKHR %18 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %11 %12 %13 %14 %payload
                OpReturn

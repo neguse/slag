@@ -16,9 +16,9 @@
                OpMemberName %Spring 0 "center"
                OpMemberName %Spring 1 "stiffness"
                OpName %Spring_at "Spring.at"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %position_1 "position"
-               OpName %pull_0 "pull"
+               OpName %pull_0 "pull_0"
                OpName %force "force"
                OpName %position_2 "position"
                OpName %step_main "step_main"
@@ -162,12 +162,12 @@
                OpReturnValue %16
                OpFunctionEnd
   %Spring_at = OpFunction %v3float None %18
-       %this = OpFunctionParameter %Spring
+     %this_0 = OpFunctionParameter %Spring
  %position_1 = OpFunctionParameter %v3float
          %21 = OpLabel
-         %22 = OpCompositeExtract %v3float %this 0
+         %22 = OpCompositeExtract %v3float %this_0 0
          %23 = OpFSub %v3float %22 %position_1
-         %24 = OpCompositeExtract %float %this 1
+         %24 = OpCompositeExtract %float %this_0 1
          %25 = OpCompositeConstruct %v3float %24 %24 %24
          %26 = OpFMul %v3float %23 %25
                OpReturnValue %26

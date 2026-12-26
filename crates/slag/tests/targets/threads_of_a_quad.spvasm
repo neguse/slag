@@ -10,7 +10,7 @@
                OpExecutionMode %look LocalSize 8 8 1
                OpSource Slang 1
                OpName %look "look"
-               OpName %thread "thread"
+               OpName %thread_0 "thread_0"
                OpName %StructuredBuffer "StructuredBuffer"
                OpMemberName %StructuredBuffer 0 "__member0"
                OpName %turns "turns"
@@ -80,7 +80,7 @@
        %look = OpFunction %void None %3
           %4 = OpLabel
      %result = OpVariable %_ptr_Function_mat2v2float Function
-     %thread = OpLoad %uint %gl_LocalInvocationIndex
+   %thread_0 = OpLoad %uint %gl_LocalInvocationIndex
                OpBranch %22
          %22 = OpLabel
          %25 = OpPhi %int %int_0 %4 %i %24
@@ -91,7 +91,7 @@
                OpSelectionMerge %29 None
                OpBranchConditional %28 %29 %23
          %29 = OpLabel
-         %31 = OpAccessChain %_ptr_StorageBuffer_v2float %turns %int_0 %thread %25
+         %31 = OpAccessChain %_ptr_StorageBuffer_v2float %turns %int_0 %thread_0 %25
          %32 = OpLoad %v2float %31
          %34 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %32 %uint_3
          %36 = OpAccessChain %_ptr_Function_v2float %result %25
@@ -103,7 +103,7 @@
          %23 = OpLabel
      %corner = OpLoad %mat2v2float %result
          %44 = OpCompositeExtract %v2float %corner 0
-         %50 = OpAccessChain %_ptr_StorageBuffer_int %chosen %int_0 %thread
+         %50 = OpAccessChain %_ptr_StorageBuffer_int %chosen %int_0 %thread_0
          %51 = OpLoad %int %50
          %52 = OpBitcast %uint %51
          %54 = OpGroupNonUniformQuadBroadcast %v2float %uint_3 %44 %uint_0
@@ -119,7 +119,7 @@
          %67 = OpIEqual %bool %52 %uint_3
          %68 = OpCompositeConstruct %v2bool %67 %67
          %69 = OpSelect %v2float %68 %66 %65
-         %70 = OpAccessChain %_ptr_StorageBuffer_v2float %results %int_0 %thread
+         %70 = OpAccessChain %_ptr_StorageBuffer_v2float %results %int_0 %thread_0
                OpStore %70 %69
                OpReturn
                OpFunctionEnd

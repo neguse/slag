@@ -56,7 +56,7 @@
                OpName %declared "declared"
                OpName %x "x"
                OpName %x "given"
-               OpName %short "short"
+               OpName %short_0 "short_0"
                OpName %last "last"
                OpName %two "two"
                OpName %two "same"
@@ -76,7 +76,7 @@
                OpName %x_2 "x"
                OpName %n "n"
                OpName %f "f"
-               OpName %scaled_0 "scaled"
+               OpName %scaled_0 "scaled_0"
                OpName %x_3 "x"
                OpName %n_0 "n"
                OpName %f_0 "f"
@@ -209,8 +209,8 @@
 %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Record_natural = OpTypePointer PushConstant %_ptr_PhysicalStorageBuffer_Record_natural
 %_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
         %100 = OpTypeFunction %uint %uint
-      %short = OpTypeInt 16 1
-       %last = OpConstant %short -1
+    %short_0 = OpTypeInt 16 1
+       %last = OpConstant %short_0 -1
      %v2uint = OpTypeVector %uint 2
      %pair_0 = OpConstantComposite %v2uint %two %two
       %place = OpTypePointer Private %uint

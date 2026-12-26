@@ -13,7 +13,7 @@
                OpMemberName %Light_std140 0 "color"
                OpMemberName %Light_std140 1 "power"
                OpName %sun "sun"
-               OpName %power_0 "power"
+               OpName %power_0 "power_0"
                OpName %moon "moon"
                OpName %compute_main "compute_main"
                OpName %RWStructuredBuffer "RWStructuredBuffer"

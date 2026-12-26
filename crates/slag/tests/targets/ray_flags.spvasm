@@ -21,12 +21,12 @@
                OpMemberName %RayDesc 1 "TMin"
                OpMemberName %RayDesc 2 "Direction"
                OpMemberName %RayDesc 3 "TMax"
-               OpName %ray "ray"
+               OpName %ray_0 "ray_0"
                OpName %ask "ask"
                OpName %id "id"
                OpName %query "query"
                OpName %rayFlags "rayFlags"
-               OpName %ray_0 "ray"
+               OpName %ray_0_0 "ray_0"
                OpName %scene "scene"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -85,7 +85,7 @@
    %uint_256 = OpConstant %uint 256
      %uint_0 = OpConstant %uint 0
       %int_1 = OpConstant %int 1
-        %ray = OpFunction %RayDesc None %7
+      %ray_0 = OpFunction %RayDesc None %7
           %8 = OpLabel
                OpReturnValue %14
                OpFunctionEnd
@@ -94,12 +94,12 @@
       %query = OpVariable %_ptr_Function_23 Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
    %rayFlags = OpCompositeExtract %uint %id 0
-      %ray_0 = OpFunctionCall %RayDesc %ray
+    %ray_0_0 = OpFunctionCall %RayDesc %ray_0
          %29 = OpBitwiseOr %uint %rayFlags %uint_1024
-         %30 = OpCompositeExtract %v3float %ray_0 0
-         %31 = OpCompositeExtract %float %ray_0 1
-         %32 = OpCompositeExtract %v3float %ray_0 2
-         %33 = OpCompositeExtract %float %ray_0 3
+         %30 = OpCompositeExtract %v3float %ray_0_0 0
+         %31 = OpCompositeExtract %float %ray_0_0 1
+         %32 = OpCompositeExtract %v3float %ray_0_0 2
+         %33 = OpCompositeExtract %float %ray_0_0 3
          %37 = OpLoad %34 %scene
                OpRayQueryInitializeKHR %query %37 %29 %uint_255 %30 %31 %32 %33
          %40 = OpRayQueryProceedKHR %bool %query
@@ -110,7 +110,7 @@
                OpFunctionEnd
       %start = OpFunction %void None %16
          %51 = OpLabel
-        %Ray = OpFunctionCall %RayDesc %ray
+        %Ray = OpFunctionCall %RayDesc %ray_0
          %53 = OpCompositeExtract %v3float %Ray 0
          %54 = OpCompositeExtract %float %Ray 1
          %55 = OpCompositeExtract %v3float %Ray 2

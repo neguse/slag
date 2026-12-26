@@ -42,7 +42,7 @@
                OpMemberName %Light_std140 0 "place"
                OpMemberName %Light_std140 1 "color"
                OpMemberName %Light_std140 2 "power"
-               OpName %length "length"
+               OpName %length_0 "length_0"
                OpName %c "c"
                OpName %c_0 "c"
                OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
@@ -219,7 +219,7 @@
          %93 = OpCompositeExtract %uint %value 0
          %94 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_70 %slang_resourceHeap %93
          %95 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer %94
-     %length = OpArrayLength %uint %95 0
+   %length_0 = OpArrayLength %uint %95 0
          %97 = OpCompositeExtract %uint %value_1 0
          %98 = OpCompositeExtract %uint %value_1 1
          %99 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_10 %slang_resourceHeap %97
@@ -258,7 +258,7 @@
         %139 = OpVectorShuffle %v2uint %id %id 0 1
         %143 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_140 %slang_resourceHeap %index
         %146 = OpUntypedImageTexelPointerEXT %_ptr_Image %140 %143 %139 %uint_0
-        %148 = OpAtomicIAdd %uint %146 %uint_1 %uint_0 %length
+        %148 = OpAtomicIAdd %uint %146 %uint_1 %uint_0 %length_0
         %149 = OpCompositeExtract %uint %id 1
         %152 = OpUGreaterThan %bool %149 %uint_2
                OpSelectionMerge %153 None

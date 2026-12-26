@@ -29,7 +29,7 @@
                OpName %s_bwdCallableCtx "s_bwdCallableCtx"
                OpMemberName %s_bwdCallableCtx 0 "value0"
                OpMemberName %s_bwdCallableCtx 1 "value1"
-               OpName %s_bwdCallableCtx_0 "s_bwdCallableCtx"
+               OpName %s_bwdCallableCtx_0 "s_bwdCallableCtx_0"
                OpMemberName %s_bwdCallableCtx_0 0 "value0"
                OpMemberName %s_bwdCallableCtx_0 1 "value2"
                OpMemberName %s_bwdCallableCtx_0 2 "value3"

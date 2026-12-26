@@ -26,7 +26,7 @@
                OpMemberName %Tuple 5 "value5"
                OpName %CoopVec__init "CoopVec.$init"
                OpName %args "args"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %Layer "Layer"
                OpMemberName %Layer 0 "scale"
                OpMemberName %Layer 1 "small"
@@ -34,11 +34,11 @@
                OpName %layer "layer"
                OpName %at "at"
                OpName %CoopVec___before "CoopVec.__before"
-               OpName %this_0 "this"
+               OpName %this_0_0 "this_0"
                OpName %other "other"
                OpName %same "same"
                OpName %i "i"
-               OpName %Tuple_0 "Tuple"
+               OpName %Tuple_0 "Tuple_0"
                OpMemberName %Tuple_0 0 "value0"
                OpMemberName %Tuple_0 1 "value1"
                OpMemberName %Tuple_0 2 "value2"
@@ -47,9 +47,9 @@
                OpMemberName %Tuple_0 5 "value5"
                OpMemberName %Tuple_0 6 "value6"
                OpMemberName %Tuple_0 7 "value7"
-               OpName %CoopVec__init_0 "CoopVec.$init"
+               OpName %CoopVec__init_0 "CoopVec.$init_0"
                OpName %args_0 "args"
-               OpName %this_1 "this"
+               OpName %this_0_1 "this_0"
                OpName %run "run"
                OpName %id "id"
                OpName %StructuredBuffer "StructuredBuffer"
@@ -65,7 +65,7 @@
                OpMemberName %RWStructuredBuffer_0 0 "__member0"
                OpName %list "list"
                OpName %whole "whole"
-               OpName %this_2 "this"
+               OpName %this_0_2 "this_0"
                OpName %shared_list "shared_list"
                OpName %back "back"
                OpName %table "table"
@@ -196,8 +196,8 @@
          %34 = OpCompositeExtract %half %args 3
          %35 = OpCompositeExtract %half %args 4
          %36 = OpCompositeExtract %half %args 5
-       %this = OpCompositeConstruct %26 %31 %32 %33 %34 %35 %36
-               OpReturnValue %this
+     %this_0 = OpCompositeConstruct %26 %31 %32 %33 %34 %35 %36
+               OpReturnValue %this_0
                OpFunctionEnd
      %change = OpFunction %void DontInline %41
       %layer = OpFunctionParameter %_ptr_Function_Layer
@@ -216,13 +216,13 @@
                OpReturn
                OpFunctionEnd
 %CoopVec___before = OpFunction %bool None %63
-     %this_0 = OpFunctionParameter %62
+   %this_0_0 = OpFunctionParameter %62
       %other = OpFunctionParameter %62
        %same = OpFunctionParameter %bool
          %67 = OpLabel
          %69 = OpVariable %_ptr_Function_62 Function
          %70 = OpVariable %_ptr_Function_62 Function
-               OpStore %69 %this_0
+               OpStore %69 %this_0_0
                OpStore %70 %other
                OpBranch %71
          %71 = OpLabel
@@ -268,8 +268,8 @@
         %102 = OpCompositeExtract %float %args_0 5
         %103 = OpCompositeExtract %float %args_0 6
         %104 = OpCompositeExtract %float %args_0 7
-     %this_1 = OpCompositeConstruct %10 %97 %98 %99 %100 %101 %102 %103 %104
-               OpReturnValue %this_1
+   %this_0_1 = OpCompositeConstruct %10 %97 %98 %99 %100 %101 %102 %103 %104
+               OpReturnValue %this_0_1
                OpFunctionEnd
         %run = OpFunction %void None %106
         %107 = OpLabel
@@ -347,8 +347,8 @@
                OpSelectionMerge %209 None
                OpBranchConditional %208 %210 %209
         %210 = OpLabel
-     %this_2 = OpExtInst %10 %17 Tanh %x_0
-               OpCooperativeVectorStoreNV %shared_list %int_64 %this_2 NonPrivatePointer
+   %this_0_2 = OpExtInst %10 %17 Tanh %x_0
+               OpCooperativeVectorStoreNV %shared_list %int_64 %this_0_2 NonPrivatePointer
                OpBranch %209
         %209 = OpLabel
                OpControlBarrier %uint_2 %uint_2 %uint_24840

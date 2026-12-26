@@ -90,26 +90,130 @@ pub fn is_usable(lang: Lang, name: &str) -> bool {
 /// Whether an entry point cannot keep this name.
 pub fn is_reserved(lang: Lang, name: &str) -> bool {
     let words = match lang {
-        Lang::Metal => METAL,
+        Lang::Metal => words_of_metal(name.bytes().next().unwrap_or(0)).0,
         Lang::Wgsl => WGSL,
         Lang::Hlsl | Lang::Dxil => HLSL,
         _ => GLSL,
     };
-    words.split_ascii_whitespace().any(|w| w == name)
-        || lang == Lang::Metal && CPP.split_ascii_whitespace().any(|w| w == name)
+    has_word(words, name)
         || name.contains("__")
         || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-const CPP: &str = "alignas alignof and and_eq asm auto bitand bitor bool break case catch char char16_t char32_t class compl \
-const const_cast constexpr continue decltype default delete do double dynamic_cast else enum explicit export extern false \
-float for friend goto if inline int long mutable namespace new noexcept not not_eq nullptr operator or or_eq private \
-protected public register reinterpret_cast return short signed sizeof static static_assert static_cast struct switch \
-template this thread_local throw true try typedef typeid typename union unsigned using virtual void volatile wchar_t while \
-xor xor_eq";
-const METAL: &str = "main vertex fragment kernel device constant thread threadgroup threadgroup_imageblock ray_data \
-object_data visible intersection stitchable mesh object half uint ulong ushort uchar metal sampler texture array vec \
-matrix atomic_int atomic_uint atomic_bool discard_fragment";
+/// Whether SPIRV-Cross cannot give this name to a function or a value when it writes Metal's language.
+///
+/// It writes the names of the library without saying where they come from, so a value with such a name hides a part of the library.
+pub fn is_word_of_metal(name: &str) -> bool {
+    let Some(&first) = name.as_bytes().first() else {
+        return false;
+    };
+    let (own, library) = words_of_metal(first);
+    let families = [
+        "atomic_",
+        "memory_order_",
+        "pack_",
+        "packed_",
+        "quad_",
+        "simd_",
+        "simdgroup_",
+        "unpack_",
+    ];
+    has_word(own, name) || has_word(library, name) || families.iter().any(|f| name.starts_with(f))
+}
+
+fn has_word(words: &str, name: &str) -> bool {
+    words.split_ascii_whitespace().any(|w| w == name)
+}
+
+/// The words that have a meaning in Metal's language and begin with this letter.
+///
+/// The first ones belong to the language or are types and qualifiers, so nothing can have such a name. The others are parts of its library.
+/// All names of a module are looked up here, so each is compared with few words.
+fn words_of_metal(first: u8) -> (&'static str, &'static str) {
+    match first {
+        b'a' => (
+            "alignas alignof and and_eq array asm atomic_bool atomic_int atomic_uint auto",
+            "abs access acos acosh address addsat all any as_type asin asinh assert atan atan2 \
+             atanh",
+        ),
+        b'b' => ("bfloat bitand bitor bool break", "bias"),
+        b'c' => (
+            "case catch char char16_t char32_t class compl const const_cast constant constexpr \
+             continue",
+            "ceil clamp clz command_buffer compare_func component compute_pipeline_state coord \
+             copysign cos cosh cospi cross ctz",
+        ),
+        b'd' => (
+            "decltype default delete device discard_fragment do double dynamic_cast",
+            "depth2d determinant dfdx dfdy distance distance_squared divide dot",
+        ),
+        b'e' => (
+            "else enum explicit export extern",
+            "enable_if exp exp10 exp2 extract_bits",
+        ),
+        b'f' => (
+            "false float for fragment friend",
+            "fabs faceforward fast fdim filter floor fma fmax fmax3 fmin fmin3 fmod fract frexp \
+             fwidth",
+        ),
+        b'g' => (
+            "goto",
+            "get_sample_position gradient2d gradient3d gradientcube",
+        ),
+        b'h' => ("half", ""),
+        b'i' => (
+            "if inline int intersection",
+            "ilogb imageblock insert_bits int16_t int32_t int64_t int8_t integral_constant \
+             interpolant intersection_params intersection_query intersection_type \
+             is_function_constant_defined is_null_texture is_same isfinite isinf isnan isnormal \
+             isordered isunordered",
+        ),
+        b'k' => ("kernel", ""),
+        b'l' => (
+            "long",
+            "ldexp length length_squared level lod_clamp log log10 log2",
+        ),
+        b'm' => (
+            "main matrix mesh metal mutable",
+            "mad max max3 max_anisotropy median3 mem_flags min min3 min_lod_clamp mix modf mulhi",
+        ),
+        b'n' => (
+            "namespace new noexcept not not_eq nullptr",
+            "nextafter normalize numeric_limits",
+        ),
+        b'o' => ("object object_data operator or or_eq", ""),
+        b'p' => (
+            "private protected public",
+            "patch_control_point popcount pow powr precise ptrdiff_t",
+        ),
+        b'r' => (
+            "ray_data register reinterpret_cast return",
+            "ray raytracing reflect refract remove_cv render_pipeline_state reverse_bits rint \
+             round rsqrt",
+        ),
+        b's' => (
+            "sampler short signed sizeof static static_assert static_cast stitchable struct \
+             switch",
+            "saturate select sign signbit sin sincos sinh sinpi size_t smoothstep sqrt step \
+             subsat",
+        ),
+        b't' => (
+            "template texture this thread thread_local threadgroup threadgroup_imageblock throw \
+             true try typedef typeid typename",
+            "tan tanh tanpi texture1d texture2d texture3d texturecube threadgroup_barrier \
+             transpose true_type trunc",
+        ),
+        b'u' => (
+            "uchar uint ulong union unsigned ushort using",
+            "uint16_t uint32_t uint64_t uint8_t",
+        ),
+        b'v' => ("vec vertex virtual visible void volatile", ""),
+        b'w' => ("wchar_t while", ""),
+        b'x' => ("xor xor_eq", ""),
+        _ => ("", ""),
+    }
+}
+
 const WGSL: &str = "alias break case const const_assert continue continuing default diagnostic discard else enable false \
 fn for if let loop override requires return struct switch true var while NULL Self abstract active alignas alignof as asm \
 async attribute auto await become cast catch class co_await co_return co_yield coherent column_major common compile \

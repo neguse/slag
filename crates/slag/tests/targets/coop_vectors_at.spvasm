@@ -24,10 +24,10 @@
                OpName %buffer "buffer"
                OpName %byteOffset16ByteAligned "byteOffset16ByteAligned"
                OpName %x "x"
-               OpName %this "this"
+               OpName %this_0 "this_0"
                OpName %buffer_0 "buffer"
                OpName %buffer_1 "buffer"
-               OpName %this_0 "this"
+               OpName %this_0_0 "this_0"
                OpName %buffer_2 "buffer"
                OpName %seen "seen"
                OpName %rows "rows"
@@ -112,20 +112,20 @@
 %byteOffset16ByteAligned = OpIMul %int %23 %int_32
          %28 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer
           %x = OpCooperativeVectorLoadNV %30 %28 %byteOffset16ByteAligned Aligned|NonPrivatePointer 16
-       %this = OpFMul %30 %x %33
+     %this_0 = OpFMul %30 %x %33
          %35 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
    %buffer_0 = OpLoad %_ptr_PhysicalStorageBuffer_float %35 NonPrivatePointer
          %37 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_0
-               OpCooperativeVectorStoreNV %37 %int_64 %this Aligned|NonPrivatePointer 16
+               OpCooperativeVectorStoreNV %37 %int_64 %this_0 Aligned|NonPrivatePointer 16
          %39 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
    %buffer_1 = OpLoad %_ptr_PhysicalStorageBuffer_float %39 NonPrivatePointer
          %41 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %buffer_1
          %44 = OpCooperativeVectorLoadNV %43 %41 %int_0 Aligned|NonPrivatePointer 16
-     %this_0 = OpFConvert %45 %44
+   %this_0_0 = OpFConvert %45 %44
          %49 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_half %places %int_1
    %buffer_2 = OpLoad %_ptr_PhysicalStorageBuffer_half %49 NonPrivatePointer
          %53 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_half %buffer_2
-               OpCooperativeVectorStoreNV %53 %int_0 %this_0 Aligned|NonPrivatePointer 16
+               OpCooperativeVectorStoreNV %53 %int_0 %this_0_0 Aligned|NonPrivatePointer 16
          %54 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_float %places %int_0
          %55 = OpLoad %_ptr_PhysicalStorageBuffer_float %54 NonPrivatePointer
          %56 = OpBitcast %_ptr_PhysicalStorageBuffer__runtimearr_float %55
