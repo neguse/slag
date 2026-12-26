@@ -3,9 +3,9 @@
 use crate::{
     abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
     counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
-    matrices, memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs,
-    payload, pieces, pointers, precise, printed, rays, resources, sampling, screen, shown, split,
-    statics, strings, structure, subpass, tidy, unroll, values, versions, waves,
+    matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops, orders,
+    outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling, screen,
+    shown, split, statics, strings, structure, subpass, tidy, unroll, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -218,8 +218,14 @@ pub fn legalize(
     sampling::check(&mut m, &order, platform, diags);
     let sound = diags.errors();
     matrices::check(&m, &order, platform, diags);
+    if platform.lang.is_d3d() {
+        matrix_places::check(&mut m, &order, diags);
+    }
     if diags.errors() != sound {
         return None;
+    }
+    if platform.lang.is_d3d() {
+        matrix_places::count_numbers(&mut m, &order);
     }
 
     let set = layouts.bindless_set;

@@ -660,6 +660,7 @@ python3 tools/device.py serve cases.bundle
 | `RWTexture2D<unorm half4>` を使い、HLSLに出力する | そのまま書く | Direct3Dの検証器は、0から1に収めた数を32ビットでしか認めない | `unorm float4` で宣言し、読み書きのときに変換する |
 | `RWTexture2D<double>` を使い、GLSLに出力する | そのまま書く | GLSLに、64ビットの小数の画像はない | 拒否する |
 | `StructuredBuffer<half>` のように、ホストに見えるメモリに `half` を置き、HLSLに出力する | そのまま書く | DXCは、`-enable-16bit-types` を付けないと `half` を32ビットで置く。リフレクションが答える位置と違ってくる | 同じように書き、このオプションがなければ止まる `#error` を先頭に置く |
+| 協調行列を、数の大きさが違う `groupshared` 配列に置き、HLSLに出力する | 位置と間隔を、配列の要素で数えたまま渡す | HLSLの仕様は、行列の数で数えると定める。上流のMetalの出力は換算している | 行列の数に換算して渡す |
 | `__glsl_version(460)` の付いた関数を、GLSL 4.50を指定して使う | 4.60を出力する | 指定した版 | 拒否し、必要な版を診断に書く |
 
 ## 基準リビジョンの上げ方

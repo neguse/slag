@@ -411,6 +411,7 @@ ops! {
 
     // Cooperative matrices. All threads of the scope of a matrix run these instructions together, with the same places and numbers.
     // An `element` and a `stride` count elements of the place, or numbers of the matrix where the place is a raw buffer.
+    // The passes for Direct3D let them count numbers of the matrix everywhere.
     // An `order` is a [`crate::MatrixOrder`], of which only the first two are possible, and has to be a constant.
 
     /// `[place, element, stride, order] -> coopmat`. `data` is a [`MemoryUse`].

@@ -715,6 +715,12 @@ fn products_in_hlsl_depend_on_the_shader_model() {
     assert_eq!(compile((0, 0)), compile((6, 10)));
 }
 
+/// Every language has its own unit for the place of a matrix.
+#[test]
+fn cooperative_matrices_among_other_numbers() {
+    check("matrices_among_others", &[("run", Stage::Compute)]);
+}
+
 #[test]
 fn cooperative_matrices() {
     let entry = [("run", Stage::Compute)];

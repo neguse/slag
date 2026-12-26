@@ -36,6 +36,7 @@ mod legalize;
 pub mod literals;
 pub mod lone;
 pub mod matrices;
+mod matrix_places;
 pub mod memory;
 pub mod narrow;
 pub mod neighbours;

@@ -1,0 +1,167 @@
+; SPIR-V
+; Version: 1.5
+; Generator: Khronos; 0
+; Bound: 81
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability VulkanMemoryModelDeviceScope
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %run "run" %gl_WorkGroupID %given %words %halves %given_1 %found %found_1
+               OpExecutionMode %run LocalSize 32 1 1
+               OpSource Slang 1
+               OpName %run "run"
+               OpName %group "group"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %given "given"
+               OpName %StructuredBuffer_0 "StructuredBuffer"
+               OpMemberName %StructuredBuffer_0 0 "__member0"
+               OpName %given_0 "given"
+               OpName %small "small"
+               OpName %words "words"
+               OpName %element "element"
+               OpName %stride "stride"
+               OpName %halves "halves"
+               OpName %StructuredBuffer_1 "StructuredBuffer"
+               OpMemberName %StructuredBuffer_1 0 "__member0"
+               OpName %given_1 "given"
+               OpName %whole "whole"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %found "found"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %found_0 "found"
+               OpName %RWStructuredBuffer_1 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_1 0 "__member0"
+               OpName %found_1 "found"
+               OpDecorate %gl_WorkGroupID BuiltIn WorkgroupId
+               OpDecorate %_runtimearr_half ArrayStride 2
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %given Binding 0
+               OpDecorate %given DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %StructuredBuffer_0 0 Offset 0
+               OpDecorate %StructuredBuffer_0 Block
+               OpDecorate %given_0 Binding 0
+               OpDecorate %given_0 DescriptorSet 0
+               OpDecorate %given_0 NonWritable
+               OpDecorate %given_0 Aliased
+               OpDecorate %given Aliased
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %StructuredBuffer_1 0 Offset 0
+               OpDecorate %StructuredBuffer_1 Block
+               OpDecorate %given_1 Binding 0
+               OpDecorate %given_1 DescriptorSet 0
+               OpDecorate %given_1 Aliased
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %found Binding 1
+               OpDecorate %found DescriptorSet 0
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %found_0 Binding 1
+               OpDecorate %found_0 DescriptorSet 0
+               OpDecorate %found_0 Aliased
+               OpDecorate %found Aliased
+               OpMemberDecorate %RWStructuredBuffer_1 0 Offset 0
+               OpDecorate %RWStructuredBuffer_1 Block
+               OpDecorate %found_1 Binding 1
+               OpDecorate %found_1 DescriptorSet 0
+               OpDecorate %found_1 Aliased
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_WorkGroupID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+     %uint_0 = OpConstant %uint 0
+       %half = OpTypeFloat 16
+%_runtimearr_half = OpTypeRuntimeArray %half
+%StructuredBuffer = OpTypeStruct %_runtimearr_half
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+      %given = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%StructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_StructuredBuffer_0 = OpTypePointer StorageBuffer %StructuredBuffer_0
+    %given_0 = OpVariable %_ptr_StorageBuffer_StructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_half = OpTypePointer StorageBuffer %half
+    %uint_16 = OpConstant %uint 16
+     %uint_3 = OpConstant %uint 3
+     %uint_8 = OpConstant %uint 8
+     %uint_2 = OpConstant %uint 2
+         %28 = OpTypeCooperativeMatrixKHR %half %uint_3 %uint_8 %uint_8 %uint_2
+    %uint_32 = OpConstant %uint 32
+    %int_256 = OpConstant %int 256
+%_arr_uint_int_256 = OpTypeArray %uint %int_256
+%_ptr_Workgroup__arr_uint_int_256 = OpTypePointer Workgroup %_arr_uint_int_256
+      %words = OpVariable %_ptr_Workgroup__arr_uint_int_256 Workgroup
+%_ptr_Workgroup_uint = OpTypePointer Workgroup %uint
+     %uint_4 = OpConstant %uint 4
+    %uint_64 = OpConstant %uint 64
+%_arr_half_int_256 = OpTypeArray %half %int_256
+%_ptr_Workgroup__arr_half_int_256 = OpTypePointer Workgroup %_arr_half_int_256
+     %halves = OpVariable %_ptr_Workgroup__arr_half_int_256 Workgroup
+%_ptr_Workgroup_half = OpTypePointer Workgroup %half
+   %uint_256 = OpConstant %uint 256
+      %float = OpTypeFloat 32
+%_runtimearr_float = OpTypeRuntimeArray %float
+%StructuredBuffer_1 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_StructuredBuffer_1 = OpTypePointer StorageBuffer %StructuredBuffer_1
+    %given_1 = OpVariable %_ptr_StorageBuffer_StructuredBuffer_1 StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+      %int_1 = OpConstant %int 1
+         %57 = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_8 %uint_8 %uint_2
+   %uint_128 = OpConstant %uint 128
+ %uint_24840 = OpConstant %uint 24840
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_half
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %found = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+    %found_0 = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+   %uint_512 = OpConstant %uint 512
+%RWStructuredBuffer_1 = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer_1 = OpTypePointer StorageBuffer %RWStructuredBuffer_1
+    %found_1 = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_1 StorageBuffer
+        %run = OpFunction %void None %3
+          %4 = OpLabel
+      %group = OpLoad %v3uint %gl_WorkGroupID
+         %23 = OpAccessChain %_ptr_StorageBuffer_half %given %int_0 %uint_0
+      %small = OpCooperativeMatrixLoadKHR %28 %23 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+         %36 = OpAccessChain %_ptr_Workgroup_uint %words %uint_32
+               OpCooperativeMatrixStoreKHR %36 %small %int_0 %uint_4 Aligned|NonPrivatePointer 16
+         %38 = OpCompositeExtract %uint %group 0
+    %element = OpIMul %uint %38 %uint_32
+     %stride = OpCompositeExtract %uint %group 1
+         %41 = OpAccessChain %_ptr_Workgroup_uint %words %element
+               OpCooperativeMatrixStoreKHR %41 %small %int_0 %stride Aligned|NonPrivatePointer 16
+         %47 = OpAccessChain %_ptr_Workgroup_half %halves %uint_64
+               OpCooperativeMatrixStoreKHR %47 %small %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %55 = OpAccessChain %_ptr_StorageBuffer_float %given_1 %int_0 %uint_256
+      %whole = OpCooperativeMatrixLoadKHR %57 %55 %int_1 %uint_32 Aligned|NonPrivatePointer 16
+         %60 = OpAccessChain %_ptr_Workgroup_uint %words %uint_128
+               OpCooperativeMatrixStoreKHR %60 %whole %int_1 %uint_8 Aligned|NonPrivatePointer 16
+               OpControlBarrier %uint_2 %uint_2 %uint_24840
+         %62 = OpAccessChain %_ptr_Workgroup_uint %words %uint_32
+         %63 = OpCooperativeMatrixLoadKHR %28 %62 %int_0 %uint_4 Aligned|NonPrivatePointer 16
+         %70 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_0
+               OpCooperativeMatrixStoreKHR %70 %63 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+         %71 = OpAccessChain %_ptr_Workgroup_half %halves %uint_64
+         %72 = OpCooperativeMatrixLoadKHR %28 %71 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %73 = OpAccessChain %_ptr_StorageBuffer_half %found %int_0 %uint_256
+               OpCooperativeMatrixStoreKHR %73 %72 %int_0 %uint_16 Aligned|NonPrivatePointer 16
+         %74 = OpAccessChain %_ptr_Workgroup_uint %words %uint_128
+         %75 = OpCooperativeMatrixLoadKHR %57 %74 %int_1 %uint_8 Aligned|NonPrivatePointer 16
+         %80 = OpAccessChain %_ptr_StorageBuffer_float %found_1 %int_0 %uint_512
+               OpCooperativeMatrixStoreKHR %80 %75 %int_1 %uint_32 Aligned|NonPrivatePointer 16
+               OpReturn
+               OpFunctionEnd

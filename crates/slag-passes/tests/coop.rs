@@ -9,9 +9,12 @@ use slag_passes::*;
 
 /// The module after its types and its accesses to memory are those of the target.
 fn check(lang: Lang, text: &str, expected: &str) {
+    check_for(&Platform::new(lang), text, expected);
+}
+
+fn check_for(platform: &Platform, text: &str, expected: &str) {
     let (mut m, names) = read(text);
-    let platform = Platform::new(lang);
-    values::legalize_types(&mut m, &platform);
+    values::legalize_types(&mut m, platform);
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {
         clean(&mut f.body, &mut t);
@@ -60,6 +63,193 @@ fn a_target_without_such_vectors_has_arrays() {
           return %19
         }
         "#,
+    );
+}
+
+/// Long vectors came with shader model 6.9.
+#[test]
+fn an_old_version_of_hlsl_has_arrays_as_well() {
+    let text = "
+fn main(%0/x: coopvec<float, 2>) -> coopvec<float, 2> {
+  %1 = add %0, %0 : coopvec<float, 2>
+  return %1
+}
+";
+    let hlsl = |minor| Platform {
+        version: (6, minor),
+        ..Platform::new(Lang::Hlsl)
+    };
+    check_for(&hlsl(9), text, text);
+    check_for(
+        &hlsl(8),
+        text,
+        r#"
+        fn main(%0/x: float[2]) -> float[2] {
+          %1 = elem %0, uint(0) : float
+          %2 = elem %0, uint(0) : float
+          %3 = add %1, %2 : float
+          %4 = elem %0, uint(1) : float
+          %5 = elem %0, uint(1) : float
+          %6 = add %4, %5 : float
+          %7 = make %3, %6 : float[2]
+          return %7
+        }
+        "#,
+    );
+}
+
+/// The module after all passes, or what they report about it.
+fn legal(platform: &Platform, text: &str) -> String {
+    let (mut m, mut names) = read(text);
+    let mut diags = Diags::new();
+    let layouts = slag_layout::assign(&mut m, platform, &names, &mut diags);
+    let wishes = &Wishes::NONE;
+    match legalize(m, &layouts, platform, wishes, &mut names, &mut diags) {
+        Some(m) => print(&m, &names).to_string(),
+        None => {
+            let all = diags.iter().map(|d| format!("{}: {}\n", d.code, d.message));
+            all.collect()
+        }
+    }
+}
+
+/// A buffer that takes vectors as a whole needs them as well.
+#[test]
+fn an_old_version_of_hlsl_moves_arrays_by_their_numbers() {
+    let text = "
+param @b: bytes<rw> in handle
+fn main() -> void {
+  %0 = load @b : bytes<rw>
+  %1 = byte_load %0, uint(0) : coopvec<float, 2>
+  byte_store %0, uint(16), %1
+  return
+}
+entry compute \"main\" main threads 1 1 1
+";
+    let of = |minor| {
+        let platform = Platform {
+            version: (6, minor),
+            ..Platform::new(Lang::Hlsl)
+        };
+        let text = legal(&platform, text);
+        let loads = text.lines().filter(|l| l.contains("byte_load"));
+        loads
+            .map(|l| l.rsplit(" : ").next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of(9), ["coopvec<float, 2>"]);
+    assert_eq!(of(8), ["float", "float"]);
+}
+
+/// A program that moves a matrix of `scalar` from a place to a buffer.
+fn moved(declared: &str, place: &str, scalar: &str, at: &str) -> String {
+    let matrix = format!("coopmat<{scalar}, 4, 4, sum, subgroup>");
+    format!(
+        "{declared}
+param @n: uint in uniform
+param @b: bytes<rw> in handle
+fn main() -> void {{
+  %0 = load @n : uint
+  {place}
+  %2 = coop_mat_load %1, {at}, uint(0) : {matrix}
+  %3 = load @b : bytes<rw>
+  coop_mat_store %3, uint(0), uint(4), uint(0), %2
+  return
+}}
+entry compute \"main\" main threads 4 1 1
+"
+    )
+}
+
+/// Everybody else counts what the array holds.
+#[test]
+fn direct3d_counts_the_numbers_of_a_matrix_in_a_shared_array() {
+    let of = |lang, held: &str, scalar: &str, at: &str| {
+        let declared = format!("shared @list: {held}[64] in shared");
+        let place = format!("%1 = elem_ptr @list, uint(0) : ptr<shared, {held}>");
+        let platform = Platform {
+            version: if lang == Lang::Spirv { (1, 6) } else { (6, 10) },
+            ..Platform::new(lang)
+        };
+        let text = legal(&platform, &moved(&declared, &place, scalar, at));
+        let known = text.lines().find(|l| l.contains("coop_mat_load"));
+        let known = known.unwrap_or_else(|| panic!("{text}"));
+        let args = known.split("coop_mat_load").nth(1).unwrap();
+        let args: Vec<_> = args.split(", ").skip(1).take(2).collect();
+        let made = |v: &str| {
+            let line = text.lines().find(|l| l.contains(&format!("{v} = ")));
+            let made = line.map_or(v, |l| l.split(" = ").nth(1).unwrap());
+            // The numbers of the values say nothing.
+            let mut parts = made.split('%');
+            let first = parts.next().unwrap().to_owned();
+            parts.fold(first, |all, p| {
+                all + "%" + p.trim_start_matches(char::is_numeric)
+            })
+        };
+        args.into_iter().map(made).collect::<Vec<_>>().join(" ")
+    };
+    let known = "uint(4), uint(8)";
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        assert_eq!(of(lang, "half", "half", known), "uint(4) uint(8)");
+        assert_eq!(of(lang, "uint", "half", known), "uint(8) uint(16)");
+        assert_eq!(of(lang, "uint2", "half", known), "uint(16) uint(32)");
+        assert_eq!(of(lang, "uint16_t", "float", known), "uint(2) uint(4)");
+        let late = "%0, uint(8)";
+        assert_eq!(
+            of(lang, "uint", "half", late),
+            "mul %, uint(2) : uint uint(16)"
+        );
+        assert_eq!(
+            of(lang, "uint16_t", "uint", late),
+            "div %, uint(2) : uint uint(4)"
+        );
+    }
+    assert_eq!(of(Lang::Spirv, "uint", "half", known), "uint(4) uint(8)");
+}
+
+/// The core library offers most of these places only for other targets, but a host can leave out what it asks for.
+#[test]
+fn direct3d_has_matrices_only_in_some_places() {
+    let of = |declared: &str, place: &str, scalar: &str, at: &str| {
+        let platform = Platform {
+            version: (6, 10),
+            ..Platform::new(Lang::Dxil)
+        };
+        legal(&platform, &moved(declared, place, scalar, at))
+    };
+    let at = "uint(0), uint(4)";
+    let elsewhere = "E55204: Direct3D has cooperative matrices only in byte-address buffers and in 'groupshared' arrays of numbers\n";
+    let list = "%1 = load @list : structured<half, ro>";
+    let found = of(
+        "param @list: structured<half, ro> in handle",
+        list,
+        "half",
+        at,
+    );
+    assert_eq!(found, elsewhere);
+    let first = |held: &str| format!("%1 = elem_ptr @list, uint(0) : ptr<shared, {held}>");
+    for (types, held) in [
+        ("struct Two { a: half, b: half }\n", "$Two"),
+        ("", "half3"),
+        ("", "bool"),
+    ] {
+        let declared = format!("{types}shared @list: {held}[64] in shared");
+        assert_eq!(of(&declared, &first(held), "half", at), elsewhere, "{held}");
+    }
+    let floats = "shared @list: float[64] in shared";
+    assert_eq!(
+        of(floats, &first("float"), "uint", at),
+        "E55204: Direct3D cannot move a cooperative matrix of 'uint' to or from a 'groupshared' array of 'float'\n"
+    );
+    let halves = "shared @list: half[64] in shared";
+    let place = first("half");
+    assert_eq!(
+        of(halves, &place, "half", "uint(1), uint(4)"),
+        "E55204: a cooperative matrix cannot begin at byte 2 in Direct3D, which is no multiple of 4\n"
+    );
+    assert_eq!(
+        of(halves, &place, "half", "uint(0), uint(5)"),
+        "E55204: the lines of a cooperative matrix cannot be 10 bytes apart in Direct3D, which is no multiple of 4\n"
     );
 }
 
