@@ -1,0 +1,69 @@
+error[E39999]: no 'countbits' takes arguments of type (float)
+ --> calls_with_unfitting_types.slang:8:17
+  |
+8 |     result[0] = countbits(number);
+  |                 ^^^^^^^^^
+  |
+note: candidate: func countbits<T>(T) -> uint
+note: 'float' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+ --> calls_with_unfitting_types.slang:8:26
+  |
+8 |     result[0] = countbits(number);
+  |                          -
+  |
+note: candidate: func countbits<T, N>(vector<T, N>) -> vector<uint, N>
+note: 'float' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+ --> calls_with_unfitting_types.slang:8:26
+  |
+8 |     result[0] = countbits(number);
+  |                          -
+  |
+
+error[E39999]: no 'reversebits' takes arguments of type (float2)
+ --> calls_with_unfitting_types.slang:9:17
+  |
+9 |     result[1] = reversebits(pair).x;
+  |                 ^^^^^^^^^^^
+  |
+note: candidate: func reversebits<T>(T) -> T
+note: 'float2' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+ --> calls_with_unfitting_types.slang:9:28
+  |
+9 |     result[1] = reversebits(pair).x;
+  |                            -
+  |
+note: candidate: func reversebits<T, N>(vector<T, N>) -> vector<T, N>
+note: 'float' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+ --> calls_with_unfitting_types.slang:9:28
+  |
+9 |     result[1] = reversebits(pair).x;
+  |                            -
+  |
+
+error[E38029]: 'float' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+  --> calls_with_unfitting_types.slang:10:17
+   |
+10 |     result[2] = only(number);
+   |                 ^^^^
+   |
+note: candidate: func only<T>(T) -> int
+ --> calls_with_unfitting_types.slang:4:5
+  |
+4 | int only<T : __BuiltinIntegerType>(T x) { return 1; }
+  |     ----
+  |
+
+error[E38029]: 'float' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+  --> calls_with_unfitting_types.slang:11:17
+   |
+11 |     result[3] = only<float>(number);
+   |                 ^^^^^^^^^^^
+   |
+note: candidate: func only<T>(T) -> int
+ --> calls_with_unfitting_types.slang:4:5
+  |
+4 | int only<T : __BuiltinIntegerType>(T x) { return 1; }
+  |     ----
+  |
+
+numbers of notes: E40011 E40022

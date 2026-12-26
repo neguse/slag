@@ -10,6 +10,8 @@ use slag_ir::{Calc, ListId, Scalar, Term, TermId};
 
 /// The cost of an optional constraint that does not hold, so that another function whose constraints all hold goes first.
 const UNFULFILLED: u32 = 150;
+/// What a conversion costs that can lose a part of the value.
+pub(crate) const LOSSY: u32 = 900;
 
 /// The cost of passing an array whose length is known where any length is accepted.
 pub(crate) const LENGTH: u32 = 30;
@@ -835,7 +837,9 @@ impl World {
             _ => None,
         }
     }
-    /// The number type that conforms and that `s` becomes at the lowest cost.
+    /// The number type that conforms and that `s` becomes at the lowest cost, if it can keep the value.
+    ///
+    /// A `float` never becomes an integer here, because the function would silently compute with another number.
     fn promote(
         &mut self,
         cx: GenericsId,
@@ -845,7 +849,7 @@ impl World {
         let mut best: Option<(TermId, u32)> = None;
         for t in Scalar::ALL {
             let cost = scalar_cost(s, t);
-            if t == s || best.is_some_and(|(_, c)| c <= cost) {
+            if t == s || cost >= LOSSY || best.is_some_and(|(_, c)| c <= cost) {
                 continue;
             }
             let ty = TermId::scalar(t);
