@@ -574,7 +574,12 @@ impl<'a> Source<'a> {
                 to: None,
             })
         };
-        match (self.m.ty(old), ty) {
+        let old = self.m.ty(old);
+        let ty = match old {
+            Type::Scalar(_) | Type::Vector(..) | Type::Ptr { .. } => only_part(new, ty),
+            _ => ty,
+        };
+        match (old, ty) {
             (Type::Ptr { to: from, .. }, Type::Ptr { to, .. }) => {
                 put(Scalar::U64, Scalar::U64, index, at);
                 out.last_mut().unwrap().to = Some((from, to));
@@ -632,6 +637,22 @@ impl<'a> Source<'a> {
     }
 }
 
+/// What is in the structs around a number, a vector or an address. An address of SPIR-V may only lead to such a struct.
+fn only_part(m: &Module<Target>, mut ty: Type) -> Type {
+    loop {
+        ty = match ty {
+            Type::Struct(s) => {
+                let [f] = &m.structs[s].fields[..] else {
+                    panic!("one value is stored as several");
+                };
+                m.ty(f.ty)
+            }
+            Type::Array { elem, len: 1, .. } => m.ty(elem),
+            ty => return ty,
+        }
+    }
+}
+
 /// The elements of an array and where they are.
 /// The immediate data of WGSL has a matrix or a struct in its place.
 fn elements(m: &Module<Target>, ty: Type) -> Vec<(Type, usize)> {
@@ -648,10 +669,15 @@ fn elements(m: &Module<Target>, ty: Type) -> Vec<(Type, usize)> {
             (0..rows as usize).map(|k| (line, k * stride)).collect()
         }
         Type::Struct(s) => {
-            let fields = m.structs[s].fields.iter();
-            fields
-                .map(|f| (m.ty(f.ty), f.offset.unwrap() as usize))
-                .collect()
+            let fields = &m.structs[s].fields;
+            // Behind an address of SPIR-V the array itself can be the only field of a struct.
+            if let [f] = &fields[..]
+                && let array @ Type::Array { .. } = m.ty(f.ty)
+            {
+                return elements(m, array);
+            }
+            let place = |f: &slag_ir::Field| (m.ty(f.ty), f.offset.unwrap() as usize);
+            fields.iter().map(place).collect()
         }
         t => panic!("{t:?} has no elements"),
     }

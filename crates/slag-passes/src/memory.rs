@@ -10,7 +10,7 @@ use crate::facts::{Facts, Shape, Tables, split};
 use crate::placement::{contents_in_bytes, layout_at};
 use crate::reduce;
 use crate::resources::Shrunk;
-use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, list, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Span, Table, list, text};
 use slag_ir::*;
 use slag_layout::{self as layout, LayoutId, Layouts, Size, rules::Style};
 
@@ -27,6 +27,7 @@ pub fn legalize_memory(
     platform: &Platform,
     layouts: &Layouts,
     shrunk: &Shrunk,
+    names: &mut Names,
     diags: &mut Diags,
 ) -> Option<()> {
     let before = diags.errors();
@@ -36,8 +37,12 @@ pub fn legalize_memory(
         moves_long_vectors: platform.lang == Lang::Hlsl && platform.has_coop_vec(),
         layouts: layouts.clone(),
         shrunk,
+        names,
         diags,
         stored: Map::new(),
+        pointed: Set::new(),
+        boxes: Map::new(),
+        vectors: Set::new(),
         pointees: Map::new(),
         raw: Map::new(),
         values: Map::new(),
@@ -48,6 +53,7 @@ pub fn legalize_memory(
         alignments: Map::new(),
     };
     c.without_a_global(m);
+    c.note_pointees();
     c.globals(m);
     c.signatures(m);
     if c.diags.errors() > before {
@@ -81,19 +87,26 @@ struct Context<'a> {
     moves_long_vectors: bool,
     layouts: Layouts,
     shrunk: &'a Shrunk,
+    names: &'a mut Names,
     diags: &'a mut Diags,
     /// The type in memory of a type with a layout. It is `None` for what takes up no bytes.
     stored: Map<(TypeId, LayoutId), Option<TypeId>>,
+    /// What device pointers lead to, and what is in it.
+    pointed: Set<LayoutId>,
+    /// The structs around what is no struct there, by its type, its rules and its alignment.
+    boxes: Map<(TypeId, Rules, u32), TypeId>,
+    /// Those around a vector.
+    vectors: Set<TypeId>,
     /// The layouts of what device pointers point to.
     pointees: Map<(TypeId, Space), LayoutId>,
     /// The layouts of what is loaded from raw buffers and stored there.
     raw: Map<TypeId, LayoutId>,
     /// Types of values that change because a device pointer is in them.
     values: Map<TypeId, TypeId>,
-    /// What is in the buffer that a global names, or in each buffer of an array: the old type and its layout.
-    elements: Map<GlobalId, (TypeId, LayoutId)>,
+    /// What is in the buffer that a global names, or in each buffer of an array.
+    elements: Map<GlobalId, Content>,
     /// The same for buffers that a number names, by the type of the buffer.
-    numbered: Map<TypeId, (TypeId, LayoutId)>,
+    numbered: Map<TypeId, Content>,
     /// Buffers without any data, which a target cannot declare. Nothing is read or written there, so they vanish.
     empty: Set<GlobalId>,
     /// Where the fields of a struct begin, also those without data.
@@ -162,8 +175,9 @@ impl Context<'_> {
             let whole = self.layouts.of(m, ty, Rules::Target, self.diags);
             if let Some(at) = self.inside(whole)
                 && let Some(new) = self.buffer(m, ty, elem, at, Span::at(loc, 1))
+                && let Some(stored) = content_of(m.types.get(new))
             {
-                self.numbered.insert(ty, (elem, at));
+                self.numbered.insert(ty, (elem, at, stored));
                 self.values.insert(ty, new);
             }
         }
@@ -222,7 +236,9 @@ impl Context<'_> {
                 }
                 continue;
             };
-            self.elements.insert(g, (elem, at));
+            if let Some(stored) = content_of(m.types.get(new)) {
+                self.elements.insert(g, (elem, at, stored));
+            }
             m.globals[g].ty = new;
             while let Some(around) = arrays.pop() {
                 let elem = m.globals[g].ty;
@@ -258,7 +274,7 @@ impl Context<'_> {
                 None => self.stored_struct(m, elem, s, at, end),
             },
             _ if self.is_open(at) => self.open(m, elem, span),
-            _ => self.stored(m, elem, at, span),
+            _ => self.stored_element(m, elem, at, span),
         }?;
         // Emitters place a bare vector by the rules of its buffer, so these have to be the ones that layout used.
         let rules = self.layouts.types[at].rules;
@@ -386,27 +402,35 @@ impl Context<'_> {
             return t;
         }
         let new = match m.types.get(ty) {
-            Type::Scalar(Scalar::Bool) => Some(m.types.scalar(self.stored_bool(at))),
-            Type::Vector(Scalar::Bool, n) => Some(m.types.vector(self.stored_bool(at), n as u32)),
+            Type::Scalar(_) => Some(self.plain(m, ty, at)),
+            Type::Vector(..) => {
+                let data = self.plain(m, ty, at);
+                Some(match m.types.get(data) {
+                    Type::Vector(s, 3) if self.needs_box(at) => {
+                        self.box_vector(m, data, s.bits() / 8 * 3, at)
+                    }
+                    _ => data,
+                })
+            }
             Type::Matrix { .. } => {
-                let (line, n) = lines(&mut m.types, ty);
-                let line = self.stored(m, line, at, span)?;
+                let (line, len) = lines(&mut m.types, ty);
+                let elem = self.plain(m, line, at);
                 let layout::Shape::Matrix { stride, .. } = self.layouts.types[at].shape else {
                     return self.misplaced(span);
                 };
-                Some(m.types.add(Type::Array {
-                    elem: line,
-                    len: n,
-                    stride: stride as u32,
-                }))
+                let stride = stride as u32;
+                let data = m.types.add(Type::Array { elem, len, stride });
+                Some(self.boxed(m, data, len.saturating_mul(stride), at))
             }
             Type::Array { elem, len, .. } => {
                 let Some((inner, stride)) = self.element(at) else {
                     return self.misplaced(span);
                 };
-                let elem = self.stored(m, elem, inner, span);
-                elem.filter(|_| len > 0)
-                    .map(|elem| m.types.add(Type::Array { elem, len, stride }))
+                let elem = self.stored_element(m, elem, inner, span);
+                elem.filter(|_| len > 0).map(|elem| {
+                    let data = m.types.add(Type::Array { elem, len, stride });
+                    self.boxed(m, data, len.saturating_mul(stride), at)
+                })
             }
             Type::CoopVec { scalar, len } => {
                 let Some((_, stride)) = self.element(at) else {
@@ -419,7 +443,7 @@ impl Context<'_> {
                 let Some((inner, stride)) = self.element(at) else {
                     return self.misplaced(span);
                 };
-                let elem = self.stored(m, elem, inner, span);
+                let elem = self.stored_element(m, elem, inner, span);
                 elem.map(|elem| {
                     m.types.add(match m.types.get(ty) {
                         Type::LateArray { len, .. } => Type::LateArray { elem, len, stride },
@@ -428,11 +452,37 @@ impl Context<'_> {
                 })
             }
             Type::Struct(s) => return self.stored_struct(m, ty, s, at, End::Closed),
-            Type::Ptr { to, space } if space.is_device() => Some(self.pointer(m, to, space, span)),
+            Type::Ptr { to, space } if space.is_device() => {
+                let data = self.pointer(m, to, space, span);
+                Some(self.boxed(m, data, 8, at))
+            }
             _ => Some(ty),
         };
         self.stored.insert((ty, at), new);
         new
+    }
+    /// The type in memory of a number or a vector, without what an address needs to lead to it.
+    fn plain(&self, m: &mut Module<Mono>, ty: TypeId, at: LayoutId) -> TypeId {
+        match m.types.get(ty) {
+            Type::Scalar(Scalar::Bool) => m.types.scalar(self.stored_bool(at)),
+            Type::Vector(Scalar::Bool, n) => m.types.vector(self.stored_bool(at), n as u32),
+            _ => ty,
+        }
+    }
+    /// The type in memory of an element of an array or a buffer.
+    fn stored_element(
+        &mut self,
+        m: &mut Module<Mono>,
+        ty: TypeId,
+        at: LayoutId,
+        span: Span,
+    ) -> Option<TypeId> {
+        let new = self.stored(m, ty, at, span)?;
+        // SPIRV-Cross also forgets the distance of addresses in an array, wherever it lies.
+        Some(match m.types.get(new) {
+            Type::Ptr { .. } if self.lang == Lang::Spirv => self.make_box(m, new, 8, at),
+            _ => new,
+        })
     }
     fn stored_struct(
         &mut self,
@@ -596,6 +646,79 @@ impl Context<'_> {
         let to = to.unwrap_or_else(|| m.types.scalar(Scalar::U32));
         m.types.ptr(to, Space::Device)
     }
+    /// Notes what device pointers lead to, with everything in it.
+    fn note_pointees(&mut self) {
+        let mut open: List<LayoutId> = self.pointees.values().copied().collect();
+        while let Some(at) = open.pop() {
+            if !self.pointed.insert(at) {
+                continue;
+            }
+            match &self.layouts.types[at].shape {
+                layout::Shape::Array { elem, .. } => open.push(*elem),
+                layout::Shape::Struct(fields) => open.extend(fields.iter().map(|f| f.layout)),
+                _ => {}
+            }
+        }
+    }
+    /// What device pointers of SPIR-V lead to: a struct around an array, an address or a vector of three numbers.
+    ///
+    /// Many hosts get their Metal from SPIR-V with SPIRV-Cross, which is only right about addresses of structs, numbers and other vectors.
+    /// Without a word, it puts the elements of an array where Metal would put them, and declares some addresses of arrays as several ones.
+    /// Metal refuses what it writes for the address of a vector that takes up twelve bytes, and for an address in a buffer that leads to another one.
+    fn boxed(&mut self, m: &mut Module<Mono>, data: TypeId, size: u32, at: LayoutId) -> TypeId {
+        match self.needs_box(at) {
+            true => self.make_box(m, data, size, at),
+            false => data,
+        }
+    }
+    fn needs_box(&self, at: LayoutId) -> bool {
+        self.lang == Lang::Spirv && self.pointed.contains(&at)
+    }
+    /// A vector of three numbers that an address leads to.
+    ///
+    /// Metal's own vector takes up sixteen bytes and has to begin at a multiple of them.
+    /// SPIRV-Cross takes the packed one only in a struct that is an element of an array with the smaller distance.
+    fn box_vector(
+        &mut self,
+        m: &mut Module<Mono>,
+        data: TypeId,
+        size: u32,
+        at: LayoutId,
+    ) -> TypeId {
+        let elem = self.make_box(m, data, size, at);
+        self.vectors.insert(elem);
+        let (len, stride) = (1, size);
+        let data = m.types.add(Type::Array { elem, len, stride });
+        self.make_box(m, data, size, at)
+    }
+    fn make_box(&mut self, m: &mut Module<Mono>, data: TypeId, size: u32, at: LayoutId) -> TypeId {
+        let t = &self.layouts.types[at];
+        let (rules, align) = (t.rules, t.align);
+        if let Some(&known) = self.boxes.get(&(data, rules, align)) {
+            return known;
+        }
+        let name = match m.types.get(data) {
+            Type::Ptr { .. } => "Pointer",
+            Type::Vector(..) => "Vector",
+            _ => "Array",
+        };
+        let field = Field {
+            offset: Some(0),
+            ..Field::new(self.names.add("data"), data)
+        };
+        let s = m.structs.push(StructDef {
+            name: self.names.add(name),
+            fields: list![field],
+            memory: Some(Memory { rules, size, align }),
+            outside: None,
+            keeps: false,
+            note: None,
+            span: Span::NONE,
+        });
+        let new = m.types.add(Type::Struct(s));
+        self.boxes.insert((data, rules, align), new);
+        new
+    }
 
     // Values.
 
@@ -607,7 +730,9 @@ impl Context<'_> {
         if !m.types.iter().any(|(_, t)| is_pointer(t)) {
             return;
         }
-        let in_memory: Set<TypeId> = self.stored.values().filter_map(|t| *t).collect();
+        let in_memory = self.stored.values().filter_map(|t| *t);
+        let in_boxes = self.boxes.keys().map(|k| k.0);
+        let in_memory: Set<TypeId> = in_memory.chain(in_boxes).collect();
         for t in old {
             if !in_memory.contains(&t) {
                 self.value(m, t);
@@ -702,6 +827,9 @@ fn constant(values: &Map<TypeId, TypeId>, consts: &mut Consts, k: ConstId) -> Co
     };
     consts.add(new)
 }
+
+/// What a buffer holds: the old type, its layout and the type in memory.
+type Content = (TypeId, LayoutId, TypeId);
 
 /// What a buffer holds, if that has a type.
 fn content_of(buffer: Type) -> Option<TypeId> {
@@ -892,7 +1020,7 @@ struct Rewrite<'a, 'b, 'c> {
     /// The global that a resource or its address comes from.
     handles: Table<ValueId, Option<GlobalId>>,
     /// What is in the buffers that a number names.
-    numbered: Map<ValueId, (TypeId, LayoutId)>,
+    numbered: Map<ValueId, Content>,
 }
 
 type C<'a, 'b> = &'a mut Copier<'b, Mono, Mono>;
@@ -948,7 +1076,31 @@ impl Rewrite<'_, '_, '_> {
             ..p
         })
     }
+    /// Goes into the struct that is only there because an address leads to it.
+    fn unboxed(&mut self, c: C, p: Place) -> Place {
+        let (Type::Struct(s), false) = (
+            self.t.types.get(p.stored),
+            matches!(self.t.types.get(p.ty), Type::Struct(_)),
+        ) else {
+            return p;
+        };
+        let stored = self.t.structs[s].fields[0].ty;
+        let to = self.t.types.ptr(stored, p.space);
+        let ptr = c.out.val(Op::FieldPtr, 0, &[p.ptr], to);
+        let p = Place { ptr, stored, ..p };
+        // The struct with a vector is the only element of an array.
+        match self.t.types.get(stored) {
+            Type::Array { elem, .. } if self.c.vectors.contains(&elem) => {
+                let (to, first) = (self.t.types.ptr(elem, p.space), self.uint(0));
+                let ptr = c.out.val(Op::ElemPtr, 0, &[p.ptr, first], to);
+                let stored = elem;
+                self.unboxed(c, Place { ptr, stored, ..p })
+            }
+            _ => p,
+        }
+    }
     fn step(&mut self, c: C, p: Place, index: Val) -> Place {
+        let p = self.unboxed(c, p);
         let (inner, stride) = match self.t.types.get(p.stored) {
             Type::Array { elem, stride, .. }
             | Type::LateArray { elem, stride, .. }
@@ -1137,6 +1289,7 @@ impl Rewrite<'_, '_, '_> {
         if need.is_none() {
             return self.undef(p.ty);
         }
+        let p = self.unboxed(c, p);
         if let Some(row) = p.row {
             let Shape::Vector(scalar, n) = self.shape(p.ty) else {
                 let zero = self.uint(0);
@@ -1266,7 +1419,7 @@ impl Rewrite<'_, '_, '_> {
         &mut self,
         c: C,
         buffer: Val,
-        (ty, layout, stored): (TypeId, LayoutId, TypeId),
+        (ty, layout, stored): Content,
         by: i32,
     ) -> (Val, Place) {
         let uint = Facts::<Mono>::uint_ty(self.t);
@@ -1334,6 +1487,7 @@ impl Rewrite<'_, '_, '_> {
         });
     }
     fn store(&mut self, c: C, p: Place, v: Val) {
+        let p = self.unboxed(c, p);
         if let Some(row) = p.row {
             let Shape::Vector(scalar, n) = self.shape(p.ty) else {
                 let zero = self.uint(0);
@@ -1702,6 +1856,11 @@ impl Rewrite<'_, '_, '_> {
         let own = match self.t.types.get(self.stored(to, layout)?) {
             Type::Scalar(s) => s.bits().max(8) / 8,
             Type::Vector(s, n) => s.bits().max(8) / 8 * n as u32,
+            Type::Ptr { .. } => 8,
+            // It is only there because the address leads to it.
+            Type::Struct(s) if !matches!(self.t.types.get(to), Type::Struct(_)) => {
+                self.t.structs[s].memory.map(|m| m.size)?
+            }
             _ => return None,
         };
         let names_rules =
@@ -1794,25 +1953,28 @@ impl Rewrite<'_, '_, '_> {
     }
     fn set(&mut self, c: C, v: ValueId, p: Place) {
         self.places[v] = Some(p);
+        let ty = c.src.values[v];
         let ptr = match p.row {
+            // An address of a row of a matrix leads to a vector like others.
+            None if p.space == Space::Device => self.converted(c, p.ptr, ty),
             None => p.ptr,
-            Some(_) => self.undef(c.src.values[v]),
+            Some(_) => self.undef(ty),
         };
         c.map(v, ptr);
     }
-    /// What the buffer holds: the old type, its layout and the type in memory.
-    fn content(&mut self, buffer: Val, loc: Loc) -> Option<(TypeId, LayoutId, TypeId)> {
+    fn content(&mut self, buffer: Val, loc: Loc) -> Option<Content> {
         if self
             .handle(buffer)
             .is_some_and(|g| self.c.empty.contains(&g))
         {
             return None;
         }
-        let known = match self.handle(buffer) {
-            Some(g) => self.c.elements.get(&g),
-            None => buffer.as_value().and_then(|v| self.numbered.get(&v)),
+        let found = match self.handle(buffer) {
+            Some(g) => self.c.elements.get(&g).copied(),
+            None => buffer
+                .as_value()
+                .and_then(|v| self.numbered.get(&v).copied()),
         };
-        let found = known.and_then(|&(ty, at)| Some((ty, at, self.stored(ty, at)?)));
         if found.is_none() {
             // Layout has reported a parameter that has no place.
             let what = "the data of a parameter without a layout";
@@ -2004,6 +2166,7 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let Some(p) = self.place(c, args[0]) else {
                     return false;
                 };
+                let p = self.unboxed(c, p);
                 let v = c.val(args[1], self);
                 let mask = Swizzle(i.data);
                 let Shape::Vector(scalar, _) = self.shape(p.ty) else {

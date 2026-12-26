@@ -252,7 +252,7 @@ pub fn legalize(
     if has_no_pairs {
         pairs::check(&m, &shrunk, diags);
     }
-    memory::legalize_memory(&mut m, platform, layouts, &shrunk, diags)?;
+    memory::legalize_memory(&mut m, platform, layouts, &shrunk, names, diags)?;
     counters::declare(&mut m, platform, names);
     if platform.lang == Lang::Wgsl {
         immediate::settle(&mut m, names, diags);

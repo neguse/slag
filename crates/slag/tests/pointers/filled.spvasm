@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 102
+; Bound: 103
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -21,6 +21,8 @@
                OpName %none "none"
                OpName %compute_main "compute_main"
                OpName %id "id"
+               OpName %Pointer_std140 "Pointer_std140"
+               OpMemberName %Pointer_std140 0 "data"
                OpName %Table_std140 "Table_std140"
                OpMemberName %Table_std140 0 "rows"
                OpMemberName %Table_std140 1 "count"
@@ -35,8 +37,9 @@
                OpDecorate %49 AliasedPointer
                OpDecorate %51 AliasedPointer
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
-               OpDecorate %_arr__ptr_PhysicalStorageBuffer_int_int_3 ArrayStride 16
-               OpDecorate %_arr__arr__ptr_PhysicalStorageBuffer_int_int_3_int_2 ArrayStride 48
+               OpMemberDecorate %Pointer_std140 0 Offset 0
+               OpDecorate %_arr_Pointer_std140_int_3 ArrayStride 16
+               OpDecorate %_arr__arr_Pointer_std140_int_3_int_2 ArrayStride 48
                OpMemberDecorate %Table_std140 0 Offset 0
                OpMemberDecorate %Table_std140 1 Offset 96
                OpDecorate %Table_std140 Block
@@ -72,9 +75,10 @@
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
      %uint_0 = OpConstant %uint 0
        %bool = OpTypeBool
-%_arr__ptr_PhysicalStorageBuffer_int_int_3 = OpTypeArray %_ptr_PhysicalStorageBuffer_int %int_3
-%_arr__arr__ptr_PhysicalStorageBuffer_int_int_3_int_2 = OpTypeArray %_arr__ptr_PhysicalStorageBuffer_int_int_3 %int_2
-%Table_std140 = OpTypeStruct %_arr__arr__ptr_PhysicalStorageBuffer_int_int_3_int_2 %int
+%Pointer_std140 = OpTypeStruct %_ptr_PhysicalStorageBuffer_int
+%_arr_Pointer_std140_int_3 = OpTypeArray %Pointer_std140 %int_3
+%_arr__arr_Pointer_std140_int_3_int_2 = OpTypeArray %_arr_Pointer_std140_int_3 %int_2
+%Table_std140 = OpTypeStruct %_arr__arr_Pointer_std140_int_3_int_2 %int
 %_ptr_Uniform_Table_std140 = OpTypePointer Uniform %Table_std140
       %table = OpVariable %_ptr_Uniform_Table_std140 Uniform
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_int = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_int
@@ -128,39 +132,39 @@
                OpSelectionMerge %61 None
                OpBranchConditional %60 %62 %63
          %62 = OpLabel
-         %70 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_int %table %int_0 %int_0 %int_0
-         %71 = OpLoad %_ptr_PhysicalStorageBuffer_int %70
-         %74 = OpAccessChain %_ptr_Uniform_int %table %int_1
-         %75 = OpLoad %int %74
-         %76 = OpFunctionCall %Table %one_row %71 %75
+         %71 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_int %table %int_0 %int_0 %int_0 %int_0
+         %72 = OpLoad %_ptr_PhysicalStorageBuffer_int %71
+         %75 = OpAccessChain %_ptr_Uniform_int %table %int_1
+         %76 = OpLoad %int %75
+         %77 = OpFunctionCall %Table %one_row %72 %76
                OpBranch %61
          %63 = OpLabel
-         %77 = OpFunctionCall %Table %none
+         %78 = OpFunctionCall %Table %none
                OpBranch %61
          %61 = OpLabel
-          %t = OpPhi %Table %76 %62 %77 %63
-         %79 = OpCompositeExtract %uint %id 1
-         %80 = OpCompositeExtract %uint %id 2
-         %81 = OpCompositeExtract %_arr__arr_Pointer_int_3_int_2 %t 0
-               OpStore %49 %81
-         %82 = OpAccessChain %_ptr_Function__arr_Pointer_int_3 %49 %79
-         %83 = OpLoad %_arr_Pointer_int_3 %82
-               OpStore %51 %83
-         %85 = OpAccessChain %_ptr_Function__ptr_PhysicalStorageBuffer_int %51 %80 %int_0
-          %p = OpLoad %_ptr_PhysicalStorageBuffer_int %85
-         %87 = OpCompositeExtract %uint %id 0
-         %92 = OpConvertPtrToU %ulong %p
-         %93 = OpIEqual %bool %92 %ulong_0
-               OpSelectionMerge %94 None
-               OpBranchConditional %93 %94 %95
+          %t = OpPhi %Table %77 %62 %78 %63
+         %80 = OpCompositeExtract %uint %id 1
+         %81 = OpCompositeExtract %uint %id 2
+         %82 = OpCompositeExtract %_arr__arr_Pointer_int_3_int_2 %t 0
+               OpStore %49 %82
+         %83 = OpAccessChain %_ptr_Function__arr_Pointer_int_3 %49 %80
+         %84 = OpLoad %_arr_Pointer_int_3 %83
+               OpStore %51 %84
+         %86 = OpAccessChain %_ptr_Function__ptr_PhysicalStorageBuffer_int %51 %81 %int_0
+          %p = OpLoad %_ptr_PhysicalStorageBuffer_int %86
+         %88 = OpCompositeExtract %uint %id 0
+         %93 = OpConvertPtrToU %ulong %p
+         %94 = OpIEqual %bool %93 %ulong_0
+               OpSelectionMerge %95 None
+               OpBranchConditional %94 %95 %96
+         %96 = OpLabel
+         %97 = OpLoad %int %p Aligned 4
+               OpBranch %95
          %95 = OpLabel
-         %96 = OpLoad %int %p Aligned 4
-               OpBranch %94
-         %94 = OpLabel
-         %97 = OpPhi %int %int_0 %61 %96 %95
-         %98 = OpCompositeExtract %int %t 1
-         %99 = OpIAdd %int %97 %98
-        %101 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %87
-               OpStore %101 %99
+         %98 = OpPhi %int %int_0 %61 %97 %96
+         %99 = OpCompositeExtract %int %t 1
+        %100 = OpIAdd %int %98 %99
+        %102 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %88
+               OpStore %102 %100
                OpReturn
                OpFunctionEnd

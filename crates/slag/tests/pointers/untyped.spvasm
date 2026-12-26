@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 64
+; Bound: 65
 ; Schema: 0
                OpCapability Shader
                OpCapability PhysicalStorageBufferAddresses
@@ -24,6 +24,8 @@
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %result "result"
+               OpName %Array_natural "Array_natural"
+               OpMemberName %Array_natural 0 "data"
                OpName %matrix_0 "matrix_0"
                OpDecorate %_ptr_PhysicalStorageBuffer_uint ArrayStride 4
                OpDecorate %a Aliased
@@ -42,7 +44,8 @@
                OpDecorate %result DescriptorSet 0
                OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
                OpDecorate %_arr_v4float_int_4 ArrayStride 16
-               OpDecorate %_ptr_PhysicalStorageBuffer__arr_v4float_int_4 ArrayStride 64
+               OpMemberDecorate %Array_natural 0 Offset 0
+               OpDecorate %_ptr_PhysicalStorageBuffer_Array_natural ArrayStride 64
                OpDecorate %_ptr_PhysicalStorageBuffer_v4float ArrayStride 16
        %uint = OpTypeInt 32 0
 %_ptr_PhysicalStorageBuffer_uint = OpTypePointer PhysicalStorageBuffer %uint
@@ -70,7 +73,8 @@
     %v4float = OpTypeVector %float 4
       %int_4 = OpConstant %int 4
 %_arr_v4float_int_4 = OpTypeArray %v4float %int_4
-%_ptr_PhysicalStorageBuffer__arr_v4float_int_4 = OpTypePointer PhysicalStorageBuffer %_arr_v4float_int_4
+%Array_natural = OpTypeStruct %_arr_v4float_int_4
+%_ptr_PhysicalStorageBuffer_Array_natural = OpTypePointer PhysicalStorageBuffer %Array_natural
 %_ptr_PhysicalStorageBuffer_v4float = OpTypePointer PhysicalStorageBuffer %v4float
       %int_2 = OpConstant %int 2
        %pick = OpFunction %_ptr_PhysicalStorageBuffer_uint None %6
@@ -100,20 +104,20 @@
          %42 = OpLoad %float %41 Aligned 4
          %44 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_0
                OpStore %44 %42
-   %matrix_0 = OpBitcast %_ptr_PhysicalStorageBuffer__arr_v4float_int_4 %all_0
-         %51 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %matrix_0 %int_1
-         %52 = OpLoad %v4float %51 Aligned 4
-         %53 = OpCompositeExtract %float %52 1
-         %54 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
-               OpStore %54 %53
-         %56 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_uint %Params %int_2
-         %57 = OpLoad %_ptr_PhysicalStorageBuffer_uint %56
-         %58 = OpBitcast %_ptr_PhysicalStorageBuffer_float %57
-         %59 = OpAccessChain %_ptr_Uniform_uint %Params %int_3
-         %60 = OpLoad %uint %59
-         %61 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %58 %60
-         %62 = OpLoad %float %61 Aligned 4
-         %63 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_2
-               OpStore %63 %62
+   %matrix_0 = OpBitcast %_ptr_PhysicalStorageBuffer_Array_natural %all_0
+         %52 = OpAccessChain %_ptr_PhysicalStorageBuffer_v4float %matrix_0 %int_0 %int_1
+         %53 = OpLoad %v4float %52 Aligned 4
+         %54 = OpCompositeExtract %float %53 1
+         %55 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_1
+               OpStore %55 %54
+         %57 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_uint %Params %int_2
+         %58 = OpLoad %_ptr_PhysicalStorageBuffer_uint %57
+         %59 = OpBitcast %_ptr_PhysicalStorageBuffer_float %58
+         %60 = OpAccessChain %_ptr_Uniform_uint %Params %int_3
+         %61 = OpLoad %uint %60
+         %62 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_float %59 %61
+         %63 = OpLoad %float %62 Aligned 4
+         %64 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %int_2
+               OpStore %64 %63
                OpReturn
                OpFunctionEnd

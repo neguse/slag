@@ -13,7 +13,8 @@ fn stored(platform: Platform, text: &str) -> String {
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let shrunk =
         resources::split_resources(&mut m, &platform, &mut names, &mut diags, &layouts).unwrap();
-    let done = memory::legalize_memory(&mut m, &platform, &layouts, &shrunk, &mut diags);
+    let done =
+        memory::legalize_memory(&mut m, &platform, &layouts, &shrunk, &mut names, &mut diags);
     let problems: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
     assert!(done.is_some(), "{problems:?}");
     let (mut t, funcs) = split(&mut m);
@@ -814,6 +815,243 @@ fn main(%0/i: uint) -> float3 {
     );
 }
 
+/// SPIRV-Cross follows the stride of an array only inside of a struct, so each array that Metal would place in another way is in one.
+#[test]
+fn an_array_behind_a_pointer_of_spirv_is_in_a_struct() {
+    let text = r#"
+struct Item { list: float3[2], wide: float4[2], m: float3x4 }
+fn part(%0/list: ptr<device, float3[2]>, %1/i: uint) -> float noinline {
+  %2 = ptr_offset %0, uint(1) : ptr<device, float3[2]>
+  %3 = elem_ptr %2, %1 : ptr<device, float3>
+  %4 = elem_ptr %3, uint(2) : ptr<device, float>
+  %5 = load %4 : float
+  return %5
+}
+fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float {
+  %2 = field_ptr.0 %0 : ptr<device, float3[2]>
+  %3 = call part(%2, %1) : float
+  %4 = field_ptr.1 %0 : ptr<device, float4[2]>
+  %5 = elem_ptr %4, %1 : ptr<device, float4>
+  %6 = load %5 : float4
+  %7 = swizzle.w %6 : float
+  %8 = field_ptr.2 %0 : ptr<device, float3x4>
+  %9 = elem_ptr %8, uint(1) : ptr<device, float4>
+  %10 = elem_ptr %9, %1 : ptr<device, float>
+  store %10, %7
+  return %3
+}
+"#;
+    check(
+        Lang::Spirv,
+        text,
+        r#"
+        struct Array#0 [scalar size 24 align 4] { data: $Array#1[2 by 12] @0 }
+        struct Array#1 [scalar size 12 align 4] { data: $Vector[1 by 12] @0 }
+        struct Vector [scalar size 12 align 4] { data: float3 @0 }
+        struct Item [scalar size 104 align 4] { list: $Array#0 @0, wide: $Array#4 @24, m: $Array#5 @56 }
+        struct Array#4 [scalar size 32 align 4] { data: float4[2 by 16] @0 }
+        struct Array#5 [scalar size 48 align 4] { data: float4[3 by 16] @0 }
+        fn part(%0/list: ptr<device, $Array#0>, %1/i: uint) -> float noinline {
+          %2 = ptr_offset %0, uint(1) : ptr<device, $Array#0>
+          %3 = field_ptr.0 %2 : ptr<device, $Array#1[2 by 12]>
+          %4 = elem_ptr %3, %1 : ptr<device, $Array#1>
+          %5 = field_ptr.0 %4 : ptr<device, $Vector[1 by 12]>
+          %6 = elem_ptr %5, uint(0) : ptr<device, $Vector>
+          %7 = field_ptr.0 %6 : ptr<device, float3>
+          %8 = elem_ptr %7, uint(2) : ptr<device, float>
+          %9 = load %8 : float
+          return %9
+        }
+        fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float {
+          %2 = field_ptr.0 %0 : ptr<device, $Array#0>
+          %3 = call part(%2, %1) : float
+          %4 = field_ptr.1 %0 : ptr<device, $Array#4>
+          %5 = field_ptr.0 %4 : ptr<device, float4[2 by 16]>
+          %6 = elem_ptr %5, %1 : ptr<device, float4>
+          %7 = load %6 : float4
+          %8 = swizzle.w %7 : float
+          %9 = field_ptr.2 %0 : ptr<device, $Array#5>
+          %10 = field_ptr.0 %9 : ptr<device, float4[3 by 16]>
+          %11 = elem_ptr %10, uint(1) : ptr<device, float4>
+          %12 = elem_ptr %11, %1 : ptr<device, float>
+          store %12, %8
+          return %3
+        }
+        "#,
+    );
+    check(
+        Lang::Metal,
+        text,
+        r#"
+        struct Item [c size 104 align 4] { list: float3[2 by 12] @0, wide: float4[2 by 16] @24, m: float4[3 by 16] @56 }
+        fn part(%0/list: ptr<device, float3[2 by 12]>, %1/i: uint) -> float noinline {
+          %2 = ptr_offset %0, uint(1) : ptr<device, float3[2 by 12]>
+          %3 = elem_ptr %2, %1 : ptr<device, float3>
+          %4 = elem_ptr %3, uint(2) : ptr<device, float>
+          %5 = load %4 : float
+          return %5
+        }
+        fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float {
+          %2 = field_ptr.0 %0 : ptr<device, float3[2 by 12]>
+          %3 = call part(%2, %1) : float
+          %4 = field_ptr.1 %0 : ptr<device, float4[2 by 16]>
+          %5 = elem_ptr %4, %1 : ptr<device, float4>
+          %6 = load %5 : float4
+          %7 = swizzle.w %6 : float
+          %8 = field_ptr.2 %0 : ptr<device, float4[3 by 16]>
+          %9 = elem_ptr %8, uint(1) : ptr<device, float4>
+          %10 = elem_ptr %9, %1 : ptr<device, float>
+          store %10, %7
+          return %3
+        }
+        "#,
+    );
+}
+
+/// SPIRV-Cross would step sixteen bytes from one such vector to the next, unless it is packed in an array with twelve.
+#[test]
+fn a_vector_of_three_behind_a_pointer_of_spirv_is_in_an_array() {
+    let text = r#"
+struct Item { at: float3, on: bool3 }
+fn part(%0/v: ptr<device, float3>, %1/i: uint) -> float3 noinline {
+  %2 = ptr_offset %0, %1 : ptr<device, float3>
+  %3 = load %2 : float3
+  store_swizzle.xz %2, const<float2>{ float(1), float(2) }
+  return %3
+}
+fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float3 {
+  %2 = field_ptr.0 %0 : ptr<device, float3>
+  %3 = call part(%2, %1) : float3
+  %4 = elem_ptr %2, %1 : ptr<device, float>
+  store %4, float(3)
+  %5 = field_ptr.1 %0 : ptr<device, bool3>
+  store %5, const<bool3>{ true, false, true }
+  return %3
+}
+"#;
+    check(
+        Lang::Spirv,
+        text,
+        r#"
+        struct Array#0 [scalar size 12 align 4] { data: $Vector#1[1 by 12] @0 }
+        struct Vector#1 [scalar size 12 align 4] { data: float3 @0 }
+        struct Item [scalar size 24 align 4] { at: $Array#0 @0, on: $Array#3 @12 }
+        struct Array#3 [scalar size 12 align 4] { data: $Vector#4[1 by 12] @0 }
+        struct Vector#4 [scalar size 12 align 4] { data: uint3 @0 }
+        fn part(%0/v: ptr<device, $Array#0>, %1/i: uint) -> float3 noinline {
+          %2 = ptr_offset %0, %1 : ptr<device, $Array#0>
+          %3 = field_ptr.0 %2 : ptr<device, $Vector#1[1 by 12]>
+          %4 = elem_ptr %3, uint(0) : ptr<device, $Vector#1>
+          %5 = field_ptr.0 %4 : ptr<device, float3>
+          %6 = load %5 : float3
+          %7 = field_ptr.0 %2 : ptr<device, $Vector#1[1 by 12]>
+          %8 = elem_ptr %7, uint(0) : ptr<device, $Vector#1>
+          %9 = field_ptr.0 %8 : ptr<device, float3>
+          store_swizzle.xz %9, const<float2>{float(1.0), float(2.0)}
+          return %6
+        }
+        fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float3 {
+          %2 = field_ptr.0 %0 : ptr<device, $Array#0>
+          %3 = call part(%2, %1) : float3
+          %4 = field_ptr.0 %2 : ptr<device, $Vector#1[1 by 12]>
+          %5 = elem_ptr %4, uint(0) : ptr<device, $Vector#1>
+          %6 = field_ptr.0 %5 : ptr<device, float3>
+          %7 = elem_ptr %6, %1 : ptr<device, float>
+          store %7, float(3.0)
+          %8 = field_ptr.1 %0 : ptr<device, $Array#3>
+          %9 = field_ptr.0 %8 : ptr<device, $Vector#4[1 by 12]>
+          %10 = elem_ptr %9, uint(0) : ptr<device, $Vector#4>
+          %11 = field_ptr.0 %10 : ptr<device, uint3>
+          store %11, const<uint3>{uint(1), uint(0), uint(1)}
+          return %3
+        }
+        "#,
+    );
+    // Others place such a vector as the source says.
+    check(
+        Lang::Metal,
+        text,
+        r#"
+        struct Item [c size 16 align 4] { at: float3 @0, on: uint8_t3 @12 }
+        fn part(%0/v: ptr<device, float3>, %1/i: uint) -> float3 noinline {
+          %2 = ptr_offset %0, %1 : ptr<device, float3>
+          %3 = load %2 : float3
+          store_swizzle.xz %2, const<float2>{float(1.0), float(2.0)}
+          return %3
+        }
+        fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float3 {
+          %2 = field_ptr.0 %0 : ptr<device, float3>
+          %3 = call part(%2, %1) : float3
+          %4 = elem_ptr %2, %1 : ptr<device, float>
+          store %4, float(3.0)
+          %5 = field_ptr.1 %0 : ptr<device, uint8_t3>
+          store %5, const<uint8_t3>{uint8_t(1), uint8_t(0), uint8_t(1)}
+          return %3
+        }
+        "#,
+    );
+}
+
+/// SPIRV-Cross forgets the distance of addresses in an array, and Metal has no address of an address among constants.
+#[test]
+fn an_address_in_an_array_or_behind_another_one_is_in_a_struct_of_spirv() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Where { all: ptr<device, uint>[3], one: ptr<device, uint>, far: ptr<device, ptr<device, uint>> }
+param @where: cbuffer<$Where> in handle
+param @list: structured<ptr<device, uint>, rw> in handle
+fn main(%0/i: uint) -> uint {
+  %1 = load @where : cbuffer<$Where>
+  %2 = const_ptr %1 : ptr<uniform, $Where>
+  %3 = field_ptr.0 %2 : ptr<uniform, ptr<device, uint>[3]>
+  %4 = elem_ptr %3, %0 : ptr<uniform, ptr<device, uint>>
+  %5 = load %4 : ptr<device, uint>
+  %6 = load %5 : uint
+  %7 = field_ptr.2 %2 : ptr<uniform, ptr<device, ptr<device, uint>>>
+  %8 = load %7 : ptr<device, ptr<device, uint>>
+  %9 = ptr_offset %8, %0 : ptr<device, ptr<device, uint>>
+  store %9, %5
+  %10 = field_ptr.1 %2 : ptr<uniform, ptr<device, uint>>
+  %11 = load %10 : ptr<device, uint>
+  %12 = load @list : structured<ptr<device, uint>, rw>
+  %13 = buf_ptr %12, %0 : ptr<storage, ptr<device, uint>>
+  store %13, %11
+  return %6
+}
+"#,
+        r#"
+        struct Where [std140 size 64 align 16] { all: $Pointer#1[3 by 16] @0, one: ptr<device, uint> @48, far: ptr<device, $Pointer#2> @56 }
+        struct Pointer#1 [std140 size 8 align 8] { data: ptr<device, uint> @0 }
+        struct Pointer#2 [scalar size 8 align 8] { data: ptr<device, uint> @0 }
+        struct Pointer#3 [std430 size 8 align 8] { data: ptr<device, uint> @0 }
+        param @where: cbuffer<$Where, std140> in handle bind(descriptor 0 0)
+        param @list: structured<$Pointer#3, rw, std430> in handle bind(descriptor 0 1)
+        fn main(%0/i: uint) -> uint {
+          %1 = load @where : cbuffer<$Where, std140>
+          %2 = const_ptr %1 : ptr<uniform, $Where>
+          %3 = field_ptr.0 %2 : ptr<uniform, $Pointer#1[3 by 16]>
+          %4 = elem_ptr %3, %0 : ptr<uniform, $Pointer#1>
+          %5 = field_ptr.0 %4 : ptr<uniform, ptr<device, uint>>
+          %6 = load %5 : ptr<device, uint>
+          %7 = load %6 : uint
+          %8 = field_ptr.2 %2 : ptr<uniform, ptr<device, $Pointer#2>>
+          %9 = load %8 : ptr<device, $Pointer#2>
+          %10 = ptr_offset %9, %0 : ptr<device, $Pointer#2>
+          %11 = field_ptr.0 %10 : ptr<device, ptr<device, uint>>
+          store %11, %6
+          %12 = field_ptr.1 %2 : ptr<uniform, ptr<device, uint>>
+          %13 = load %12 : ptr<device, uint>
+          %14 = load @list : structured<$Pointer#3, rw, std430>
+          %15 = buf_ptr %14, %0 : ptr<storage, $Pointer#3>
+          %16 = field_ptr.0 %15 : ptr<storage, ptr<device, uint>>
+          store %16, %13
+          return %7
+        }
+        "#,
+    );
+}
+
 /// The pointer is a number that is loaded from the parameters, and not a way into them.
 #[test]
 fn device_pointers_can_be_parameters() {
@@ -841,7 +1079,8 @@ fn main() -> float {
 "#,
         r#"
         struct Roots [std140 size 16 align 16] { first: ptr<device, $Node> @0, scale: float @8 }
-        struct Node [scalar size 20 align 8] { value: float @0, next: ptr<device, $Node> @8, on: uint @16 }
+        struct Node [scalar size 20 align 8] { value: float @0, next: $Pointer @8, on: uint @16 }
+        struct Pointer [scalar size 8 align 8] { data: ptr<device, $Node> @0 }
         struct GlobalParams [std140 size 16 align 1] { loose: ptr<device, $Node> @0 }
         param @roots: cbuffer<$Roots, std140> in handle bind(descriptor 0 1)
         param @globalParams: cbuffer<$GlobalParams, std140> in handle bind(descriptor 0 0)
@@ -850,17 +1089,18 @@ fn main() -> float {
           %1 = const_ptr %0 : ptr<uniform, $GlobalParams>
           %2 = field_ptr.0 %1 : ptr<uniform, ptr<device, $Node>>
           %3 = load %2 : ptr<device, $Node>
-          %4 = field_ptr.1 %3 : ptr<device, ptr<device, $Node>>
-          %5 = load %4 : ptr<device, $Node>
-          %6 = field_ptr.0 %5 : ptr<device, float>
-          %7 = load %6 : float
-          %8 = load @roots : cbuffer<$Roots, std140>
-          %9 = const_ptr %8 : ptr<uniform, $Roots>
-          %10 = field_ptr.0 %9 : ptr<uniform, ptr<device, $Node>>
-          %11 = load %10 : ptr<device, $Node>
-          %12 = field_ptr.0 %11 : ptr<device, float>
-          store %12, %7
-          return %7
+          %4 = field_ptr.1 %3 : ptr<device, $Pointer>
+          %5 = field_ptr.0 %4 : ptr<device, ptr<device, $Node>>
+          %6 = load %5 : ptr<device, $Node>
+          %7 = field_ptr.0 %6 : ptr<device, float>
+          %8 = load %7 : float
+          %9 = load @roots : cbuffer<$Roots, std140>
+          %10 = const_ptr %9 : ptr<uniform, $Roots>
+          %11 = field_ptr.0 %10 : ptr<uniform, ptr<device, $Node>>
+          %12 = load %11 : ptr<device, $Node>
+          %13 = field_ptr.0 %12 : ptr<device, float>
+          store %13, %8
+          return %8
         }
         "#,
     );
@@ -959,7 +1199,9 @@ fn main(%0: uint) -> float {
         r#"
         struct GlobalParams [std140 size 16 align 1] { list: ptr<device, $List> @0 }
         struct List [scalar size 4 align 4] { count: uint16_t @0 }
-        struct Item [scalar size 16 align 4] { on: uint @0, v: float3 @4 }
+        struct Item [scalar size 16 align 4] { on: uint @0, v: $Array @4 }
+        struct Array [scalar size 12 align 4] { data: $Vector[1 by 12] @0 }
+        struct Vector [scalar size 12 align 4] { data: float3 @0 }
         param @globalParams: cbuffer<$GlobalParams, std140> in handle bind(descriptor 0 0)
         fn main(%0: uint) -> float {
           %1 = load @globalParams : cbuffer<$GlobalParams, std140>
@@ -970,14 +1212,20 @@ fn main(%0: uint) -> float {
           %6 = ptr_offset %5, uint(1) : ptr<device, uint>
           %7 = ptr_cast %6 : ptr<device, $Item>
           %8 = ptr_offset %7, %0 : ptr<device, $Item>
-          %9 = field_ptr.1 %8 : ptr<device, float3>
-          %10 = load %9 : float3
-          %11 = field_ptr.0 %8 : ptr<device, uint>
-          store %11, uint(1)
-          %12 = field_ptr.1 %8 : ptr<device, float3>
-          store %12, const<float3>{float(1.0), float(2.0), float(3.0)}
-          %13 = swizzle.x %10 : float
-          return %13
+          %9 = field_ptr.1 %8 : ptr<device, $Array>
+          %10 = field_ptr.0 %9 : ptr<device, $Vector[1 by 12]>
+          %11 = elem_ptr %10, uint(0) : ptr<device, $Vector>
+          %12 = field_ptr.0 %11 : ptr<device, float3>
+          %13 = load %12 : float3
+          %14 = field_ptr.0 %8 : ptr<device, uint>
+          store %14, uint(1)
+          %15 = field_ptr.1 %8 : ptr<device, $Array>
+          %16 = field_ptr.0 %15 : ptr<device, $Vector[1 by 12]>
+          %17 = elem_ptr %16, uint(0) : ptr<device, $Vector>
+          %18 = field_ptr.0 %17 : ptr<device, float3>
+          store %18, const<float3>{float(1.0), float(2.0), float(3.0)}
+          %19 = swizzle.x %13 : float
+          return %19
         }
         "#,
     );
@@ -1179,49 +1427,63 @@ fn main(%0/i: uint, %1/p: ptr<device, $Item>, %2/k: uint) -> uint {
 }
 "#,
         r#"
-        struct Item [scalar size 64 align 4] { on: uint @0, v: float3 @4, list: uint[4 by 4] @16, m: float4[2 by 16] @32 }
+        struct Item [scalar size 64 align 4] { on: uint @0, v: $Array#1 @4, list: $Array#3 @16, m: $Array#4 @32 }
+        struct Array#1 [scalar size 12 align 4] { data: $Vector[1 by 12] @0 }
+        struct Vector [scalar size 12 align 4] { data: float3 @0 }
+        struct Array#3 [scalar size 16 align 4] { data: uint[4 by 4] @0 }
+        struct Array#4 [scalar size 32 align 4] { data: float4[2 by 16] @0 }
         fn main(%0/i: uint, %1/p: ptr<device, $Item>, %2/k: uint) -> uint {
           %3 = field_ptr.0 %1 : ptr<device, uint>
           %4 = load.align32 %3 : uint
           %5 = cast %4 : bool
-          %6 = field_ptr.1 %1 : ptr<device, float3>
-          %7 = load.align4 %6 : float3
-          %8 = field_ptr.2 %1 : ptr<device, uint[4 by 4]>
-          %9 = elem_ptr %8, uint(0) : ptr<device, uint>
-          %10 = load.align16 %9 : uint
-          %11 = elem_ptr %8, uint(1) : ptr<device, uint>
-          %12 = load.align4 %11 : uint
-          %13 = elem_ptr %8, uint(2) : ptr<device, uint>
-          %14 = load.align8 %13 : uint
-          %15 = elem_ptr %8, uint(3) : ptr<device, uint>
+          %6 = field_ptr.1 %1 : ptr<device, $Array#1>
+          %7 = field_ptr.0 %6 : ptr<device, $Vector[1 by 12]>
+          %8 = elem_ptr %7, uint(0) : ptr<device, $Vector>
+          %9 = field_ptr.0 %8 : ptr<device, float3>
+          %10 = load.align4 %9 : float3
+          %11 = field_ptr.2 %1 : ptr<device, $Array#3>
+          %12 = field_ptr.0 %11 : ptr<device, uint[4 by 4]>
+          %13 = elem_ptr %12, uint(0) : ptr<device, uint>
+          %14 = load.align16 %13 : uint
+          %15 = elem_ptr %12, uint(1) : ptr<device, uint>
           %16 = load.align4 %15 : uint
-          %17 = make %10, %12, %14, %16 : uint[4]
-          %18 = field_ptr.3 %1 : ptr<device, float4[2 by 16]>
-          %19 = elem_ptr %18, uint(0) : ptr<device, float4>
-          %20 = load.align32 %19 : float4
-          %21 = elem_ptr %18, uint(1) : ptr<device, float4>
-          %22 = load.align16 %21 : float4
-          %23 = field_ptr.0 %1 : ptr<device, uint>
-          %24 = cast %5 : uint
-          store.align16.workgroup %23, %24
-          %25 = field_ptr.1 %1 : ptr<device, float3>
-          store.align4.workgroup %25, %7
-          %26 = field_ptr.2 %1 : ptr<device, uint[4 by 4]>
-          %27 = elem_ptr %26, uint(0) : ptr<device, uint>
-          store.align16.workgroup %27, %10
-          %28 = elem_ptr %26, uint(1) : ptr<device, uint>
-          store.align4.workgroup %28, %12
-          %29 = elem_ptr %26, uint(2) : ptr<device, uint>
-          store.align8.workgroup %29, %14
-          %30 = elem_ptr %26, uint(3) : ptr<device, uint>
-          store.align4.workgroup %30, %16
-          %31 = field_ptr.3 %1 : ptr<device, float4[2 by 16]>
-          %32 = elem_ptr %31, uint(0) : ptr<device, float4>
-          store.align16.workgroup %32, %20
-          %33 = elem_ptr %31, uint(1) : ptr<device, float4>
-          store.align16.workgroup %33, %22
-          %34 = elem %17, %2 : uint
-          return %34
+          %17 = elem_ptr %12, uint(2) : ptr<device, uint>
+          %18 = load.align8 %17 : uint
+          %19 = elem_ptr %12, uint(3) : ptr<device, uint>
+          %20 = load.align4 %19 : uint
+          %21 = make %14, %16, %18, %20 : uint[4]
+          %22 = field_ptr.3 %1 : ptr<device, $Array#4>
+          %23 = field_ptr.0 %22 : ptr<device, float4[2 by 16]>
+          %24 = elem_ptr %23, uint(0) : ptr<device, float4>
+          %25 = load.align32 %24 : float4
+          %26 = elem_ptr %23, uint(1) : ptr<device, float4>
+          %27 = load.align16 %26 : float4
+          %28 = field_ptr.0 %1 : ptr<device, uint>
+          %29 = cast %5 : uint
+          store.align16.workgroup %28, %29
+          %30 = field_ptr.1 %1 : ptr<device, $Array#1>
+          %31 = field_ptr.0 %30 : ptr<device, $Vector[1 by 12]>
+          %32 = elem_ptr %31, uint(0) : ptr<device, $Vector>
+          %33 = field_ptr.0 %32 : ptr<device, float3>
+          store.align4.workgroup %33, %10
+          %34 = field_ptr.2 %1 : ptr<device, $Array#3>
+          %35 = field_ptr.0 %34 : ptr<device, uint[4 by 4]>
+          %36 = elem_ptr %35, uint(0) : ptr<device, uint>
+          store.align16.workgroup %36, %14
+          %37 = elem_ptr %35, uint(1) : ptr<device, uint>
+          store.align4.workgroup %37, %16
+          %38 = elem_ptr %35, uint(2) : ptr<device, uint>
+          store.align8.workgroup %38, %18
+          %39 = elem_ptr %35, uint(3) : ptr<device, uint>
+          store.align4.workgroup %39, %20
+          %40 = field_ptr.3 %1 : ptr<device, $Array#4>
+          %41 = field_ptr.0 %40 : ptr<device, float4[2 by 16]>
+          %42 = elem_ptr %41, uint(0) : ptr<device, float4>
+          store.align16.workgroup %42, %25
+          %43 = elem_ptr %41, uint(1) : ptr<device, float4>
+          store.align16.workgroup %43, %27
+          %44 = elem %21, %2 : uint
+          return %44
         }
         "#,
     );

@@ -19,6 +19,7 @@ fn settled(text: &str) -> (String, Vec<String>) {
         &Platform::new(Lang::Wgsl),
         &layouts,
         &shrunk,
+        &mut names,
         &mut diags,
     )
     .unwrap();

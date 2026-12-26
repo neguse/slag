@@ -1638,7 +1638,7 @@ tests/spirv/optional-vertex-output.slang 76f284c35e00
   7 CHECK-DAG: {{(OpDecorate +%i_inputValues +Location +(int\(2\)|2L?))|(OpDecorate +%i_inputValues_0 +Location +(int\(2\)|2L?))}}
   10 CHECK-DAG: {{(OpDecorate +%entryPointParam_vertMain_outputValues +Location +(int\(2\)|2L?))|(OpDecorate +%entryPointParam_vertMain_outputValues_0 +Location +(int\(2\)|2L?))}}
 tests/spirv/pointer-bug-3.slang 1f4f029868b2
-  10 CHECK: %{{(cbuffer__t|ConstantBuffer)}} = OpTypeStruct %_ptr_PhysicalStorageBuffer_v4float
+  10 CHECK: %{{(cbuffer__t|Pointer_std430)}} = OpTypeStruct %_ptr_PhysicalStorageBuffer_v4float
 tests/spirv/post-depth-coverage-unsupported-target.slang d102639bbdea
   14-17 HLSL: warning[E50062]
   14-17 HLSL-NEXT: --> {{.*}}post-depth-coverage-unsupported-target.slang:21:
