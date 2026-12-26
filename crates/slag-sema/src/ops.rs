@@ -52,6 +52,14 @@ fn instruction(op: BinaryOp) -> Option<Op> {
     })
 }
 
+/// The part of `left op= right` at which a mistake is told.
+#[derive(Clone, Copy, PartialEq)]
+enum Blame {
+    Left,
+    Right,
+    Operator,
+}
+
 fn is_bitwise(op: BinaryOp) -> bool {
     matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor)
 }
@@ -570,12 +578,117 @@ impl Fx<'_> {
         let at = self.token_of(span);
         let d = Diag::error(39999, at, text!("'{op}' works on integers")).token(at);
         let d = d.label(self.span(n), text!("this is '{t}'"));
-        let help = match self.w.element(self.ty(n)).as_scalar() {
+        self.report(d.help(self.how_to_get_bits(n)));
+        self.error_node(span)
+    }
+    fn how_to_get_bits(&self, n: NodeId) -> &'static str {
+        match self.w.element(self.ty(n)).as_scalar() {
             Some(Scalar::F32) => "convert it with 'int(...)', or take its bits with 'asint(...)'",
             _ => "convert it with 'int(...)'",
+        }
+    }
+    /// What is to blame when `left op= right` has no meaning for numbers, or for an enum on the right.
+    ///
+    /// `slangc` has functions with one type for both sides, so where one side decides the type, the other one is wrong.
+    fn blame(&mut self, op: BinaryOp, l: NodeId, r: NodeId) -> Res<Option<Blame>> {
+        let (to, from) = (self.ty(l), self.ty(r));
+        let given = self.w.shape(from);
+        if self.w.pointee(to).is_some() {
+            let counts = self.family(from)?;
+            return Ok(match op {
+                _ if !counts.int && !counts.bool => Some(Blame::Operator),
+                BinaryOp::Add | BinaryOp::Sub => None,
+                BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => Some(Blame::Left),
+                _ => Some(Blame::Operator),
+            });
+        }
+        if self.is_abstract(to) && !is_shift(op) {
+            let fits = self.cost_of(r, to, Site::Argument)?.is_some();
+            return Ok((!fits).then_some(Blame::Operator));
+        }
+        let Some((shape, elem)) = self.w.shape(to) else {
+            return Ok(None);
         };
-        self.report(d.help(text!("{help}")));
-        self.error_node(span)
+        let f = self.family(elem)?;
+        if let Some(e) = self.w.is_enum(from) {
+            let is_same = self.w.tag_type(e)? == elem || is_bitwise(op) && f.bool;
+            return Ok(match is_same {
+                _ if is_shift(op) => Some(Blame::Operator),
+                true => None,
+                // An enum becomes the integer behind it, and nothing else.
+                false if f.int => Some(Blame::Right),
+                false => Some(Blame::Operator),
+            });
+        }
+        if is_shift(op) {
+            return Ok(None);
+        }
+        if is_bitwise(op) && f.float {
+            let has_bits = match given {
+                Some((Shape::Scalar, e)) => !self.family(e)?.float,
+                _ => false,
+            };
+            return Ok(Some(if has_bits {
+                Blame::Left
+            } else {
+                Blame::Operator
+            }));
+        }
+        let is_number = matches!(given, Some((Shape::Scalar, _)));
+        if f.bool && !is_bitwise(op) {
+            return Ok(Some(match op {
+                BinaryOp::Add | BinaryOp::Sub if is_number => Blame::Left,
+                _ => Blame::Operator,
+            }));
+        }
+        if self.is_abstract(elem) {
+            let knows = f.arithmetic || f.logical || f.int;
+            return Ok((is_number && !knows).then_some(Blame::Left));
+        }
+        Ok(match (shape, given) {
+            (Shape::Matrix(..), _) => None,
+            (_, Some((Shape::Matrix(..), _))) => Some(Blame::Right),
+            _ => None,
+        })
+    }
+    fn report_update(
+        &mut self,
+        blame: Blame,
+        op: BinaryOp,
+        (l, r): (NodeId, NodeId),
+        span: Span,
+    ) -> Res<()> {
+        let to = self.ty(l);
+        if blame == Blame::Right {
+            return self.mismatch(r, to).map(|_| ());
+        }
+        let name = text!("{}=", op.text());
+        let f = self.family(self.w.element(to))?;
+        let (what, help) = if is_bitwise(op) && f.float {
+            let what = text!(
+                "'{name}' works on integers, but this is '{}'",
+                self.show(to)
+            );
+            (what, Some(self.how_to_get_bits(l).into()))
+        } else if f.bool {
+            let shown = self.show(to);
+            let what = text!("'{name}' computes with numbers, but this is '{shown}'");
+            (
+                what,
+                Some("'|=', '&=' and '^=' work with truth values".into()),
+            )
+        } else {
+            self.explain_operator(&name, false, &[l, r], span)?
+        };
+        let d = match blame {
+            Blame::Left => Diag::error(30019, self.span(l), what),
+            _ => Diag::error(39999, span, what).token(self.token_of(span)),
+        };
+        self.report(match help {
+            Some(help) => d.help(help),
+            None => d,
+        });
+        Ok(())
     }
     fn negate(&mut self, n: NodeId, span: Span) -> NodeId {
         let node = self.t.nodes[n];
@@ -606,7 +719,7 @@ impl Fx<'_> {
             let e = self.w.element(node.ty);
             self.family(e)?
         };
-        if !f.int && !f.float && !f.bool && self.w.pointee(node.ty).is_none() {
+        if !f.arithmetic && self.w.pointee(node.ty).is_none() {
             let fixity = if post { flag::POSTFIX } else { flag::PREFIX };
             return self.operator_call(op.text(), &[n], span, fixity);
         }
@@ -780,33 +893,38 @@ impl Fx<'_> {
         let f = self.family(elem)?;
         let plain = (f.int || f.float || f.bool)
             && (self.w.shape(self.ty(r)).is_some() || self.is_abstract(self.ty(r)));
-        if !plain && self.w.pointee(node.ty).is_none() {
-            // A type may define `+=` itself, or only `+`.
+        let is_own = !plain && self.w.pointee(node.ty).is_none();
+        // A type may define `+=` itself, or only `+`.
+        let call = |fx: &mut Self| fx.operator_call(&text, &[l, r], span, 0);
+        if is_own && self.try_quietly(call)?.is_some() {
+            return call(self);
+        }
+        if !self.is_glsl_operator(op, node.ty, self.ty(r))?
+            && let Some(blame) = self.blame(op, l, r)?
+        {
+            self.report_update(blame, op, (l, r), span)?;
+            return Ok(self.error_node(span));
+        }
+        let meets = self.common_shape(node.ty, self.ty(r)).is_some();
+        let is_strange = is_own || plain && !meets;
+        if is_strange && self.try_quietly(|fx| fx.binary(op, l, r, span))?.is_none() {
             let name = self.w.names.add(&text);
-            if !self.visible_functions(name)?.is_empty() && node.place == Place::Var {
-                let quiet = core::mem::replace(&mut self.quiet, true);
-                let n = self.operator_call(&text, &[l, r], span, 0)?;
-                self.quiet = quiet;
-                if !self.is_error(n) {
-                    return Ok(n);
-                }
+            let cands = self.visible_functions(name)?;
+            if cands.iter().any(|c| !self.w.has(c.sym, flag::LIBRARY)) {
+                return call(self);
             }
+            let from = self.ty(r);
+            let is_other = self.w.shape(from).is_none() && !self.is_abstract(from) && !is_shift(op);
+            if self.w.shape(node.ty).is_some() && is_other {
+                self.mismatch(r, node.ty)?;
+            } else {
+                let d = self.no_operator(&text, false, &[l, r], span)?;
+                self.report(d);
+            }
+            return Ok(self.error_node(span));
         }
         if node.place != Place::Var {
             self.not_a_place(l, span, 30047, &text);
-            return Ok(self.error_node(span));
-        }
-        if plain && f.bool && !matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor) {
-            let what = text!(
-                "'{text}' computes with numbers, but this is '{}'",
-                self.show(node.ty)
-            );
-            let d = match op {
-                BinaryOp::Add | BinaryOp::Sub => Diag::error(30019, node.span, what),
-                _ => Diag::error(39999, span, what).token(self.token_of(span)),
-            }
-            .help("'|=', '&=' and '^=' work with truth values");
-            self.report(d);
             return Ok(self.error_node(span));
         }
         self.check_shared_write(l, None);
@@ -821,7 +939,7 @@ impl Fx<'_> {
             self.op(Op::PtrOffset, &[current, by], node.ty, span)
         } else {
             // The right side takes the element type of the left side before the operation.
-            let right = if plain && !is_shift(op) {
+            let right = if plain && meets && !is_shift(op) {
                 let to = self.w.with_element(self.ty(r), elem);
                 self.convert(r, to, Site::Argument)?
             } else {
@@ -834,14 +952,16 @@ impl Fx<'_> {
                     .is_none_or(|cost| cost >= EXPLICIT)
             {
                 let (is, holds) = (self.show(self.ty(v)), self.show(node.ty));
-                let d = Diag::error(
-                    30047,
-                    node.span,
-                    text!(
-                        "the result of '{}' is '{is}', which does not fit into this '{holds}'",
-                        op.text()
-                    ),
+                let what = text!(
+                    "the result of '{}' is '{is}', which does not fit into this '{holds}'",
+                    op.text()
                 );
+                // Beside a number an enum becomes one, too, and then the function has no place to write to.
+                let is_number = self.w.is_enum(node.ty).is_some() && self.ty(r) != node.ty;
+                let d = match is_own && !is_number {
+                    true => Diag::error(39999, span, what).token(self.token_of(span)),
+                    false => Diag::error(30047, node.span, what),
+                };
                 let d = self.say_how_to_fit(v, node.ty, d)?;
                 let at = self.token_of(node.span);
                 let d = self.note_cast(d, at, node.ty, self.ty(v), Pass::InOut);

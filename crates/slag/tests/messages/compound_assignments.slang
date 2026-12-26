@@ -2,6 +2,7 @@
 StructuredBuffer<int> given;
 struct Meter { int count; property int half { get { return count / 2; } } }
 [Flags] enum Marks { None, Bold, Thin }
+enum Kind { First, Second }
 int one() { return 1; }
 void main(const int3 id)
 {
@@ -25,4 +26,27 @@ void main(const int3 id)
     marks += 1;
     Marks::Bold |= Marks::Thin;
     whole += Meter;
+    set++;
+    bool2 several = false;
+    --several;
 }
+void between(Kind kind, float share, uint many, bool set, Meter meter, float2x2 grid, float2 pair, int *place)
+{
+    share += kind;
+    many += kind;
+    many <<= kind;
+    kind += 1;
+    kind += kind;
+    share |= 1;
+    share |= share;
+    share += grid;
+    pair *= grid;
+    pair += float3(1);
+    share += meter;
+    meter += meter;
+    set += meter;
+    place *= 2;
+    place += share;
+    place |= 1;
+}
+T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }

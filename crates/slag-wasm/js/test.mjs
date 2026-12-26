@@ -186,7 +186,7 @@ test("a page chooses what the code is like and what is checked", async () => {
 enum Color { Red, Green };
 cbuffer Data { float shade; };
 RWStructuredBuffer<float> output;
-[shader("compute")] [numthreads(1, 1, 1)] void main() { shade += Green; output[0] = Data.shade; }
+[shader("compute")] [numthreads(1, 1, 1)] void main() { shade += int(Green); output[0] = Data.shade; }
 `);
 	const modules = [{ files: ["a.hlsl"] }];
 	const target = { format: "hlsl", keepsNames: true };
