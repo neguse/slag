@@ -599,6 +599,10 @@ impl Emitter<'_> {
             };
             args.push(match part {
                 Some(t) if matches!(self.m.ty(t), Type::Ptr { .. }) => self.address(p),
+                Some(t) if self.extents[t].has_list && p.prec != Prec::Braces => {
+                    let text = p.arg(self.lang);
+                    self.handed_over(t, text)
+                }
                 _ if p.prec == Prec::Braces => p.text.clone(),
                 _ => p.arg(self.lang),
             });

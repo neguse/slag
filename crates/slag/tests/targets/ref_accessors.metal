@@ -15,6 +15,12 @@ struct Grid_natural_0
     packed_float4 color_1;
 };
 
+template<typename T>
+T copy_0(T from)
+{
+    return from;
+}
+
 void add_0(int thread* n_0)
 {
     *n_0 = *n_0 + int(10);
@@ -39,7 +45,7 @@ void add_0(int thread* n_0)
     uint _S4 = id_0.x + 1U;
     grids_0[_S4].cells_1[int(0)] = grids_0[_S4].cells_1[int(0)] + shared_0.cells_0[int(3)];
     uint _S5 = id_0.x;
-    Grid_0 _S6 = own_0;
+    Grid_0 _S6 = copy_0(own_0);
     grids_0[_S5].cells_1[0U] = _S6.cells_0[0U];
     grids_0[_S5].cells_1[1U] = _S6.cells_0[1U];
     grids_0[_S5].cells_1[2U] = _S6.cells_0[2U];

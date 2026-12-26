@@ -9,6 +9,12 @@ struct Task_0
     float size_0;
 };
 
+template<typename T>
+T copy_0(T from)
+{
+    return from;
+}
+
 struct Corner_0
 {
     float4 place_0 [[position]];
@@ -47,13 +53,13 @@ struct Corner_1
         i_0 = i_0 + 1U;
     }
     task_0.size_0 = 1.0f;
-    *_slang_mesh_payload = task_0;
+    *_slang_mesh_payload = copy_0(task_0);
     _slang_mgp.set_threadgroups_per_grid(uint3(4U, 1U, 1U));
 }
 
 [[mesh]] void triangles(uint i_1 [[thread_index_in_threadgroup]], uint3 group_0 [[threadgroup_position_in_grid]], const Task_0 object_data* from_0 [[payload]], metal::mesh<Corner_0, Side_0, 12U, 4U, metal::topology::triangle> _slang_mesh, GlobalParams_natural_0 constant* globalParams_0 [[buffer(0)]])
 {
-    Task_0 from_1 = *from_0;
+    Task_0 from_1 = copy_0(*from_0);
     _slang_mesh.set_primitive_count(4U);
     uint k_0 = 0U;
     for(;;)

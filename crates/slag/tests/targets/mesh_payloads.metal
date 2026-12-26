@@ -10,6 +10,12 @@ struct Visible_0
     bool full_0;
 };
 
+template<typename T>
+T copy_0(T from)
+{
+    return from;
+}
+
 struct Corner_0
 {
     float4 place_0 [[position]];
@@ -31,7 +37,7 @@ void add_0(uint id_0, Visible_0 threadgroup* visible_0)
     }
     visible_0.full_0 = false;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    *_slang_mesh_payload = visible_0;
+    *_slang_mesh_payload = copy_0(visible_0);
     _slang_mgp.set_threadgroups_per_grid(uint3(1U, 1U, 1U));
 }
 
@@ -47,13 +53,13 @@ void add_0(uint id_0, Visible_0 threadgroup* visible_0)
     float _S4 = float(i_0);
     turns_0[i_0] = matrix<float,int(2),int(3)>(float3(1.0f, 2.0f, 3.0f) * float3(_S4), float3(4.0f, 5.0f, 6.0f) * float3(_S4));
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    *_slang_mesh_payload = turns_0;
+    *_slang_mesh_payload = copy_0(turns_0);
     _slang_mgp.set_threadgroups_per_grid(uint3(1U, 1U, 1U));
 }
 
 [[mesh]] void takes(const array<matrix<float,int(2),int(3)>, int(2)> object_data* from_0 [[payload]], metal::mesh<Corner_0, void, 3U, 1U, metal::topology::triangle> _slang_mesh)
 {
-    array<matrix<float,int(2),int(3)>, int(2)> from_1 = *from_0;
+    array<matrix<float,int(2),int(3)>, int(2)> from_1 = copy_0(*from_0);
     _slang_mesh.set_primitive_count(1U);
     uint k_0 = 0U;
     for(;;)

@@ -110,6 +110,8 @@ pub struct Extent {
     pub has_address: bool,
     /// Whether there is a cooperative matrix in it.
     pub has_matrix: bool,
+    /// Whether it is an array or has one in it.
+    pub has_list: bool,
 }
 
 impl Emitter<'_> {
@@ -125,6 +127,7 @@ impl Emitter<'_> {
             let mut changed = false;
             for (id, t) in m.types.iter() {
                 let mut is_late = matches!(t, Type::LateArray { .. });
+                let mut has_list = is_late || matches!(t, Type::Array { .. });
                 let mut has_address = matches!(
                     t,
                     Type::Ptr {
@@ -154,6 +157,7 @@ impl Emitter<'_> {
                         let e = self.extents[f.ty];
                         is_late |= e.is_late;
                         has_address |= e.has_address;
+                        has_list |= e.has_list;
                         has_matrix |= e.has_matrix;
                         (e.levels.max(l), e.parts.saturating_add(p))
                     }),
@@ -165,6 +169,7 @@ impl Emitter<'_> {
                     parts,
                     is_late,
                     has_address,
+                    has_list,
                     has_matrix,
                 };
                 changed |= self.extents[id] != new;

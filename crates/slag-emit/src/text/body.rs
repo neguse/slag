@@ -365,6 +365,7 @@ impl<'a> Emitter<'a> {
             },
         };
         let init = self.as_value(&e, ty);
+        let init = self.handed_over(ty, init);
         let d = self.declare(ty, &name, how);
         let var = if self.lang == Lang::Wgsl { "var " } else { "" };
         let precise = if precise { "precise " } else { "" };
@@ -464,61 +465,19 @@ impl<'a> Emitter<'a> {
             _ => false,
         }
     }
-    /// Whether the text of an operand is the name of a constant outside of functions or leads to a part of one.
-    fn names_constant(&self, v: Val) -> bool {
-        let v = match v.operand::<ConstId>() {
-            Operand::Const(c) => return self.has_name(c),
-            Operand::Value(v) => v,
-        };
-        let plan = &self.frame.plan;
-        let Some(d) = plan.defs[v].filter(|_| plan.inline[v]) else {
-            return false;
-        };
-        let body = self.body();
-        let from = body.args(d).first().copied();
-        match body.insts[d].op {
-            Op::Elem | Op::Field => from.is_some_and(|v| self.names_constant(v)),
-            Op::Load => from.is_some_and(|at| {
-                let global = self.global_behind(at);
-                global.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Const)
-            }),
-            _ => false,
-        }
-    }
-    /// The variable outside of functions that an address leads into.
-    fn global_behind(&self, mut at: Val) -> Option<GlobalId> {
-        loop {
-            let v = match at.operand::<ConstId>() {
-                Operand::Const(c) => {
-                    return match *self.m.consts.get(c) {
-                        Const::Global(g) => Some(g),
-                        _ => None,
-                    };
-                }
-                Operand::Value(v) => v,
-            };
-            let d = self.frame.plan.defs[v]?;
-            if !matches!(self.body().insts[d].op, Op::ElemPtr | Op::FieldPtr) {
-                return None;
-            }
-            at = self.body().args(d)[0];
-        }
-    }
-    /// The text of a value for a variable that is already there.
+    /// The text of a value for a variable. What holds a list goes through a function, unless it was just made.
     ///
-    /// Apple's compiler loses its way when such a variable gets a list of constants directly, and says nothing.
-    /// In a branch it can take the list of the other branch, and it can read a wrong element of a list inside of the list.
-    /// It does neither when a function gives the list.
-    fn assigned(&mut self, v: Val, text: Text) -> Text {
-        let ty = self.val_type(self.body(), v);
-        let has_parts = matches!(ty, Type::Array { .. } | Type::Struct(_));
-        if self.lang != Lang::Metal || !has_parts || !self.names_constant(v) {
+    /// Apple's compiler loses its way when a variable gets a list directly from a constant or from another variable, and says nothing.
+    /// What the shader then finds in the list with an index of its own can be zero, or come from the list of another branch.
+    /// It does not when a function hands the list over.
+    pub fn handed_over(&mut self, ty: TypeId, text: Text) -> Text {
+        // A list of values and a call end like this. So can the way to something in memory, but that begins with a sign.
+        let is_new = text.ends_with([')', '}']) && !text.starts_with(['*', '(']);
+        if self.lang != Lang::Metal || is_new || !self.extents[ty].has_list {
             return text;
         }
-        let copy = self.helper("copy_constant", |name| {
-            text!(
-                "template<typename T>\nT {name}(constant const T& from)\n{{\n    return from;\n}}\n"
-            )
+        let copy = self.helper("copy", |name| {
+            text!("template<typename T>\nT {name}(T from)\n{{\n    return from;\n}}\n")
         });
         text!("{copy}({text})")
     }
@@ -557,7 +516,8 @@ impl<'a> Emitter<'a> {
         let init = value.map(|v| {
             let e = self.val(v);
             self.checked(&e, to);
-            self.as_value(&e, to)
+            let text = self.as_value(&e, to);
+            self.handed_over(to, text)
         });
         let hint = self.names.get(slag_base::Name(inst.data));
         let name = if hint.is_empty() {
@@ -658,7 +618,7 @@ impl<'a> Emitter<'a> {
             return;
         }
         let ty = self.type_id_of(body, v);
-        let value = self.assigned(v, value);
+        let value = ty.map_or(value.clone(), |t| self.handed_over(t, value));
         self.put_value(ty, None, &place.text, &value);
     }
     /// The number of the type of an operand, which scalar constants do not have.
@@ -856,8 +816,9 @@ impl<'a> Emitter<'a> {
             if name.is_empty() || undefined || *name == text {
                 continue;
             }
-            let text = self.assigned(v, text);
-            moves.push((name.clone(), text, self.type_id_of(body, v)));
+            let ty = self.type_id_of(body, v);
+            let text = ty.map_or(text.clone(), |t| self.handed_over(t, text));
+            moves.push((name.clone(), text, ty));
         }
         // An assignment may destroy what a later one reads. One that nobody waits for goes first.
         // When all wait for each other, a copy breaks the circle.
@@ -879,7 +840,9 @@ impl<'a> Emitter<'a> {
                         None => text!("{copy}"),
                     };
                     let var = if self.lang == Lang::Wgsl { "var " } else { "" };
-                    self.put_value(moves[0].2, Some(&text!("{var}{d}")), &copy, &name);
+                    let ty = moves[0].2;
+                    let text = ty.map_or(name.clone(), |t| self.handed_over(t, name.clone()));
+                    self.put_value(ty, Some(&text!("{var}{d}")), &copy, &text);
                     for (_, text, _) in moves.iter_mut() {
                         *text = replace_word(text, &name, &copy);
                     }

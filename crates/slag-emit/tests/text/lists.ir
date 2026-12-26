@@ -1,5 +1,5 @@
 // metal
-// Lists of constants that get into variables. Metal needs a function for that, because Apple's compiler can take the list of another branch when they are assigned.
+// Lists that get into variables. Metal needs a function for that, because Apple's compiler can take the list of another branch or zeros when they are assigned.
 struct Pair { small: half, all: int[3] }
 const @table: int[4] in private = const<int[4]>{int(9), int(8), int(7), int(6)}
 fn chosen(%0/first: bool, %1/k: uint) -> int noinline {
@@ -10,7 +10,6 @@ fn chosen(%0/first: bool, %1/k: uint) -> int noinline {
   return %4
 }
 fn changed(%0/first: bool, %1/k: uint) -> int noinline {
-  // The first value is no assignment.
   %2/list = var : ptr<local, int[4]>
   store %2, const<int[4]>{int(4), int(3), int(2), int(1)}
   if^1 %0 {
@@ -33,7 +32,23 @@ fn field(%0/first: bool, %1/k: uint) -> int noinline {
   %5 = load %4 : int
   return %5
 }
-shared @o: int[3] in shared
+fn copied(%0/from: int[3], %1/k: uint) -> $Pair noinline {
+  %2/list = var : ptr<local, int[3]>
+  store %2, %0
+  %3 = elem_ptr %2, %1 : ptr<local, int>
+  store %3, int(1)
+  %4/other = var : ptr<local, int[3]>
+  %5 = load %2 : int[3]
+  store %4, %5
+  %6 = elem_ptr %4, uint(0) : ptr<local, int>
+  %7 = load %3 : int
+  store %6, %7
+  %8 = load %4 : int[3]
+  // What was just made needs no copy, but a part of it does.
+  %9 = make half(1), %8 : $Pair
+  return %9
+}
+shared @o: int[4] in shared
 fn main(%0/id: uint sys(SV_GroupIndex 0)) -> void {
   %1 = lt %0, uint(2) : bool
   %2 = call chosen(%1, %0) : int
@@ -45,6 +60,11 @@ fn main(%0/id: uint sys(SV_GroupIndex 0)) -> void {
   %6 = call field(%1, %0) : int
   %7 = elem_ptr @o, uint(2) : ptr<shared, int>
   store %7, %6
+  %8 = call copied(const<int[3]>{int(1), int(2), int(3)}, %0) : $Pair
+  %9 = field.1 %8 : int[3]
+  %10 = elem %9, %0 : int
+  %11 = elem_ptr @o, uint(3) : ptr<shared, int>
+  store %11, %10
   return
 }
 entry compute "main" main threads 4 1 1

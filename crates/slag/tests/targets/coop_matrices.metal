@@ -19,6 +19,12 @@ M __slang_simdgroup_load(P place, ulong stride, bool is_transposed)
     return r;
 }
 
+template<typename T>
+T copy_0(T from)
+{
+    return from;
+}
+
 template<typename M>
 M __slang_simdgroup_mul_add(M a, M b, M c)
 {
@@ -42,7 +48,7 @@ Pair_0 make_0(float x_0, uint k_0, const uint device* given_0)
         i_0 = i_0 + int(1);
     }
     p_0[k_0] = __slang_simdgroup_load<simdgroup_matrix<float, 8, 8>>((const device float*)((const device float*)(given_0) + 64U * k_0), 8U, false);
-    return Pair_0{ p_1, x_0, p_0 };
+    return Pair_0{ p_1, x_0, copy_0(p_0) };
 }
 
 simdgroup_matrix<float, 8, 8> choose_0(bool first_0, simdgroup_matrix<float, 8, 8> a_0, simdgroup_matrix<float, 8, 8> b_0)

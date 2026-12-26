@@ -13,6 +13,12 @@ struct InlineVector_1
     array<float, int(1)> data_1;
 };
 
+template<typename T>
+T copy_0(T from)
+{
+    return from;
+}
+
 InlineVector_0 InlineVector_x24init_0(float value_0)
 {
     return InlineVector_0{ array<float, int(2)>{ value_0, value_0 } };
@@ -31,7 +37,7 @@ InlineVector_1 InlineVector_x24init_1()
         _S1[_S2] = 0.0f;
         _S2 = _S2 + int(1);
     }
-    return InlineVector_1{ _S1 };
+    return InlineVector_1{ copy_0(_S1) };
 }
 
 float BindlessAddress_operatorx5Bx5D_get_0(uint this_0, uint index_0, float device* numbers_0)
