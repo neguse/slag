@@ -554,7 +554,6 @@ impl Emitter<'_> {
             };
             return Expr::call(&f, &texts);
         }
-        let boolean = matches!(types.first(), Some(Type::Scalar(Scalar::Bool)));
         match (lang, w) {
             // A sum of ones counts.
             (Lang::Metal, Wave::CountTrue) => {
@@ -645,12 +644,7 @@ impl Emitter<'_> {
                 // All values are the same when the smallest one is the largest.
                 let e = text!("simd_min({}) == simd_max({})", texts[0], texts[0]);
                 let vector = matches!(types[0], Type::Vector(..));
-                return if boolean {
-                    Expr::new(
-                        text!("simd_all({}) || !simd_any({})", texts[0], texts[0]),
-                        Prec::Or,
-                    )
-                } else if vector {
+                return if vector {
                     Expr::atom(text!("all({e})"))
                 } else {
                     Expr::new(e, Prec::Equality)
@@ -664,12 +658,7 @@ impl Emitter<'_> {
             (Lang::Wgsl, Wave::AllEqual) => {
                 let e = text!("subgroupMin({}) == subgroupMax({})", texts[0], texts[0]);
                 let vector = matches!(types[0], Type::Vector(..));
-                return if boolean {
-                    Expr::new(
-                        text!("subgroupAll({}) || !subgroupAny({})", texts[0], texts[0]),
-                        Prec::Or,
-                    )
-                } else if vector {
+                return if vector {
                     Expr::atom(text!("all({e})"))
                 } else {
                     Expr::new(e, Prec::Equality)
@@ -681,9 +670,6 @@ impl Emitter<'_> {
         if f.is_empty() {
             self.lacks_operation(w.name());
             return args.first().cloned().unwrap_or(Expr::atom("0"));
-        }
-        if lang == Lang::Wgsl && matches!(w, Wave::And | Wave::Or | Wave::Xor) && boolean {
-            self.unsupported("bit operations on bool over a wave in wgsl");
         }
         Expr::call(f, &texts)
     }

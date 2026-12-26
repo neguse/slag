@@ -124,7 +124,14 @@ FROM_THREAD_SCALAR(QuadReadLaneAt, "wave.quad_read_lane", uint)
 OVER_THREADS_MATRIX(QuadReadAcrossX, ANY)
 OVER_THREADS_MATRIX(QuadReadAcrossY, ANY)
 OVER_THREADS_MATRIX(QuadReadAcrossDiagonal, ANY)
+// Most targets want to know the number of the thread, so the call has to stay where it is known.
+#undef NEEDS
+#define NEEDS [ForceInline]
+
 FROM_THREAD_MATRIX(QuadReadLaneAt, uint)
+
+#undef NEEDS
+#define NEEDS
 
 [require(cuda_glsl_hlsl_spirv, subgroup_vote)] [__op("wave.all_equal")] bool WaveActiveAllEqual<T : ANY>(T value);
 [require(cuda_glsl_hlsl_spirv, subgroup_vote)] [__op("wave.all_equal")] bool WaveActiveAllEqual<T : ANY, let N : int>(vector<T, N> value);

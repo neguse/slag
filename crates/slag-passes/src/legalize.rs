@@ -5,7 +5,7 @@ use crate::{
     counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
     matrices, memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs,
     payload, pieces, pointers, precise, printed, rays, resources, sampling, screen, shown, split,
-    statics, strings, structure, subpass, tidy, unroll, values, versions,
+    statics, strings, structure, subpass, tidy, unroll, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -257,6 +257,7 @@ pub fn legalize(
     clean_all(&mut m, &order);
     interlock::keep_order(&mut m, platform);
     ops::legalize_ops(&mut m, platform);
+    waves::settle(&mut m, platform);
     clean_all(&mut m, &order);
     assert_valid(&m, names, "the instructions");
     once::compute_once(&mut m);

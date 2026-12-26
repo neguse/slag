@@ -2,7 +2,7 @@
 
 use super::func::Body;
 use super::names::{capability, group_operation, op};
-use super::types::{like, vector};
+use super::types::vector;
 use crate::size_is_known;
 use slag_base::{List, text};
 use slag_ir::*;
@@ -24,6 +24,9 @@ impl Body<'_, '_> {
                 Some(n) => self.e.uint(n as u32),
                 None => self.convert(ids[1], second, Type::Scalar(Scalar::U32)),
             };
+        }
+        if w == Wave::QuadReadLane && args[1].as_value().is_some() {
+            self.e.need((1, 5), "reading a chosen thread of a quad");
         }
         if !size_is_known(w, args, second) {
             self.e
@@ -217,12 +220,7 @@ impl Body<'_, '_> {
             Wave::QuadReadDiagonal => self.swap(2, t, v[0]),
             Wave::QuadReadLane => {
                 self.e.capability(GroupNonUniformQuad);
-                // Until version 1.5 the number has to be a constant.
-                if self.e.w.prefers((1, 5)) {
-                    self.e.need((1, 5), "reading a chosen thread of a quad");
-                    return self.op(op::GroupNonUniformQuadBroadcast, t, &[scope, v[0], v[1]]);
-                }
-                self.quad_lane(t, v)
+                self.op(op::GroupNonUniformQuadBroadcast, t, &[scope, v[0], v[1]])
             }
             Wave::QuadAny | Wave::QuadAll => {
                 let op = if w == Wave::QuadAny {
@@ -244,22 +242,5 @@ impl Body<'_, '_> {
         let scope = self.e.scope(Scope::Subgroup);
         let direction = self.e.uint(direction);
         self.op(op::GroupNonUniformQuadSwap, t, &[scope, v, direction])
-    }
-    /// Reads the thread `v[1]` of the quad by reading all four and choosing.
-    fn quad_lane(&mut self, t: Type, v: &[u32]) -> u32 {
-        let scope = self.e.scope(Scope::Subgroup);
-        let uint = Type::Scalar(Scalar::U32);
-        let mut out = 0;
-        for k in 0..4 {
-            let n = self.e.uint(k);
-            let x = self.op(op::GroupNonUniformQuadBroadcast, t, &[scope, v[0], n]);
-            if k == 0 {
-                out = x;
-                continue;
-            }
-            let here = self.op(op::IEqual, like(uint, Scalar::Bool), &[v[1], n]);
-            out = self.select(t, like(uint, Scalar::Bool), &[here, x, out]);
-        }
-        out
     }
 }

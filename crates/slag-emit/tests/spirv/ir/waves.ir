@@ -75,7 +75,7 @@ fn main() -> void {
   byte_store.0 %0, uint(432), %41
   %42 = wave.shuffle %2, %2 : uint
   byte_store.0 %0, uint(448), %42
-  %43 = wave.quad_read_lane %2, %2 : uint
+  %43 = wave.quad_read_lane %2, uint(2) : uint
   byte_store.0 %0, uint(464), %43
   %44 = wave.and %2 : uint
   byte_store.0 %0, uint(480), %44
@@ -117,7 +117,7 @@ fn main() -> void {
   byte_store.0 %0, uint(768), %62
   %63 = wave.shuffle %3, %2 : float3
   byte_store.0 %0, uint(784), %63
-  %64 = wave.quad_read_lane %3, %2 : float3
+  %64 = wave.quad_read_lane %3, uint(2) : float3
   byte_store.0 %0, uint(800), %64
   %65 = wave.sum %5 : int2
   byte_store.0 %0, uint(816), %65
@@ -147,7 +147,7 @@ fn main() -> void {
   byte_store.0 %0, uint(1008), %77
   %78 = wave.shuffle %5, %2 : int2
   byte_store.0 %0, uint(1024), %78
-  %79 = wave.quad_read_lane %5, %2 : int2
+  %79 = wave.quad_read_lane %5, uint(2) : int2
   byte_store.0 %0, uint(1040), %79
   %80 = wave.and %5 : int2
   byte_store.0 %0, uint(1056), %80

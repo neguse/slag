@@ -250,6 +250,16 @@ fn atomics() {
 }
 
 #[test]
+fn threads_exchange_truth_values_and_bits() {
+    check("waves_of_bits", &[("exchange", Stage::Compute)]);
+}
+
+#[test]
+fn any_thread_of_a_quad_can_be_read() {
+    check("threads_of_a_quad", &[("look", Stage::Compute)]);
+}
+
+#[test]
 fn floats_can_be_moved_atomically() {
     check("floats_in_atomics", &[("move", Stage::Compute)]);
 }

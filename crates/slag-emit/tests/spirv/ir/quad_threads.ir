@@ -1,0 +1,13 @@
+// A thread of a quad whose number the shader calculates.
+// needs 1.5
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+input @id: uint3 in input sys(SV_DispatchThreadID 0)
+fn main() -> void {
+  %0 = load @dst : bytes<rw>
+  %1 = load @id : uint3
+  %2 = swizzle.x %1 : uint
+  %3 = wave.quad_read_lane %1, %2 : uint3
+  byte_store.0 %0, uint(0), %3
+  return
+}
+entry compute "main" main threads 8 8 1

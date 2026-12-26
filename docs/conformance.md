@@ -651,6 +651,9 @@ python3 tools/device.py serve cases.bundle
 | `SV_Target` の出力を `float2x2` にする | そのまま書く | SPIR-Vのほかの検証器が拒否する | 行列の1行か1列を、1つの描画先に書く |
 | 描画先を、書く型と違う型で読み、Metalに出力する | そのまま書く | Metalのコンパイラが拒否する | 拒否する |
 | `int8_t` の値を段の間で受け渡し、SPIR-VかGLSLに出力する | 8ビットのまま宣言する | Vulkanの仕様は、段の間の変数に8ビットの整数を認めない | 32ビットの整数にして渡す |
+| `WaveReadLaneFirst` や `QuadReadAcrossX` に `bool` を渡し、MetalかWGSLに出力する | そのまま書く | 外部の検証器が拒否する | `uint` にして渡し、結果を戻す |
+| `WaveActiveBitOr` に `int` や16ビットの整数を渡し、HLSLに出力する | そのまま書く | DXCの関数は、`uint` と `uint64_t` しか受け付けない | 符号のない32ビットか64ビットの整数にして渡し、結果を戻す |
+| `QuadReadLaneAt` のスレッドの番号を実行時に決め、GLSLに出力する | そのまま書く | Vulkan 1.1向けのglslangは、定数の番号しか受け付けない | 4つの値を全部読み、番号で選ぶ |
 | `InterlockedOr` のようなビット演算を、`float` の値にする | WGSLでは拒否し、ほかではそのまま書く | 外部の検証器が拒否する | 拒否する |
 | `float` の値を、比べてから置き換えるアトミック演算を、SPIR-VかGLSLに出力する | そのまま書く | 外部の検証器が拒否する | 拒否する |
 | `TextureCube` の `Sample` に最小のレベルを渡し、HLSLに出力する | 0のずらし量も書く | DXCの関数は、立方体ではずらし量を受け付けない | 最小のレベルだけを書く |
