@@ -462,11 +462,15 @@ impl Fx<'_> {
         name: Span,
     ) -> Res<NodeId> {
         let is_derived = cands.first().is_some_and(|c| self.w.is_made(c.sym));
-        // A subscript has no name at the place of the call.
-        let is_index = cands
-            .first()
-            .is_some_and(|c| self.w.kind(c.sym) == Kind::Subscript);
-        let place = if is_derived || is_index { span } else { name };
+        // A subscript and a call operator have no name at the place of the call.
+        let has_no_name = cands.first().is_some_and(|c| {
+            self.w.kind(c.sym) == Kind::Subscript || self.w.syms[c.sym].name == self.w.attrs.call
+        });
+        let place = if is_derived || has_no_name {
+            span
+        } else {
+            name
+        };
         let mut cands = self.visible(cands, place)?;
         if cands.is_empty() {
             return Ok(self.error_node(span));
@@ -502,12 +506,25 @@ impl Fx<'_> {
                 self.check_use(a.cand.sym, if is_named { name } else { span });
                 self.finish(&a, args, span)
             }
+            // Nobody would read what is wrong.
+            _ if self.quiet => Ok(self.error_node(span)),
             Some(i)
-                // The types say which one was meant, and only the values are wrong.
-                if (tried[i].stage == Stage::Places
-                    || tried.iter().filter(|a| a.stage == tried[i].stage).count() == 1)
-                    && !(self.w.is_operator(tried[i].cand.sym)
-                        && self.w.has(tried[i].cand.sym, flag::LIBRARY)) =>
+                if match tried[i].stage {
+                    // The types say which one was meant, and only the values are wrong.
+                    Stage::Places => {
+                        let s = tried[i].cand.sym;
+                        !(self.is_infix(s) && self.w.has(s, flag::LIBRARY))
+                    }
+                    stage => {
+                        let s = tried[i].cand.sym;
+                        // The library has a generic function for each operator, too.
+                        let has_others = match stage {
+                            Stage::Generics => self.is_infix(s),
+                            _ => self.is_for_numbers(s),
+                        };
+                        !has_others && tried.iter().filter(|a| a.stage == stage).count() == 1
+                    }
+                } =>
             {
                 let a = tried[i].clone();
                 self.report_one(&a, args, span, name)?;
@@ -1419,6 +1436,25 @@ impl Fx<'_> {
         self.report(d.note_code(40011, at, text!("candidate: {sig}")));
         Ok(())
     }
+    /// `!`, `&&` and `||` take whatever converts to a `bool`, so reports the operands that do not. Gives whether there was one.
+    fn report_no_truth(&mut self, op: Sym, tried: &[Attempt], args: &[NodeId]) -> Res<bool> {
+        let is_own = |a: &Attempt| !self.w.has(a.cand.sym, flag::LIBRARY);
+        // With an operator of the program, or with numbers, there would be several ways to read it.
+        if !matches!(self.w.sym_name(op), "!" | "&&" | "||")
+            || tried.iter().any(is_own)
+            || args.iter().any(|&n| self.w.shape(self.ty(n)).is_some())
+        {
+            return Ok(false);
+        }
+        let mut any = false;
+        for &n in args {
+            if !self.fits(n, TermId::BOOL)? {
+                self.mismatch(n, TermId::BOOL)?;
+                any = true;
+            }
+        }
+        Ok(any)
+    }
     fn report_none(
         &mut self,
         tried: &[Attempt],
@@ -1435,7 +1471,19 @@ impl Fx<'_> {
         };
         let types = self.arg_types(args);
         let is_fixed = |a: &Attempt| matches!(a.problem, Problem::GenericCount { most: 0, .. });
-        let mut d = if tried.iter().all(is_fixed) {
+        let operator = first.filter(|&s| self.is_infix(s));
+        if let Some(s) = operator
+            && self.report_no_truth(s, tried, args)?
+        {
+            return Ok(());
+        }
+        let mut d = if let Some(s) = operator {
+            let (name, is_behind) = (
+                text!("{}", self.w.sym_name(s)),
+                self.w.has(s, flag::POSTFIX),
+            );
+            self.no_operator(&name, is_behind, args, span)?
+        } else if tried.iter().all(is_fixed) {
             Diag::error(39999, name, text!("no {what} is generic"))
                 .token(self.token_of(name))
                 .help("remove the arguments in '<...>'")
@@ -1451,6 +1499,15 @@ impl Fx<'_> {
             .filter(|&i| !has_own || tried[i].cand.proof.is_none())
             .filter(|&i| most == Stage::Arity || tried[i].stage > Stage::Arity)
             .collect();
+        if operator.is_some() {
+            // The library has functions for all numbers, and another type has nothing to do with this one.
+            for i in core::mem::take(&mut order) {
+                let c = tried[i].cand;
+                if !self.w.has(c.sym, flag::LIBRARY) && self.is_about(c, args)? {
+                    order.push(i);
+                }
+            }
+        }
         order.sort_by(|&x, &y| tried[y].stage.cmp(&tried[x].stage).then(x.cmp(&y)));
         for &i in order.iter().take(LISTED) {
             let a = &tried[i];

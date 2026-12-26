@@ -248,18 +248,11 @@ error[E41047]: a part of the type 'Counter' gets no value here, but a reference 
    |
 help: write the value, or use 'Optional<Counter>' if there may be none
 
-error[E39999]: no '==' takes arguments of type (Counter, Counter)
+error[E39999]: '==' is not defined for two values of type 'Counter'
   --> classes.slang:48:14
    |
 48 |     bool l = new Counter() == new Counter();
    |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
-note: candidate: func ==<T>(Optional<T>, none) -> bool: nothing says what 'T' is
-note: candidate: func ==<T>(none, Optional<T>) -> bool: nothing says what 'T' is
-note: candidate: func ==<T>(T, T) -> bool
-note: 'Counter' does not conform to 'IComparable', which the generic parameter asks for
-note: candidate: func ==<E>(E, E) -> bool
-note: 'Counter' does not conform to '__EnumType', which the generic parameter asks for
-note: candidate: func ==<T, A, S, L>(Ptr<T, A, S, L>, Ptr<T, A, S, L>) -> bool: nothing says what 'T' is
 
-numbers of notes: E30046 E40011 E40022
+numbers of notes: E30046 E40011

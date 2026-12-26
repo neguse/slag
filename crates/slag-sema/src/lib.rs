@@ -69,6 +69,7 @@ mod need;
 mod nest;
 mod nodes;
 pub mod notes;
+mod operators;
 mod ops;
 mod order;
 mod overlooked;

@@ -810,7 +810,9 @@ impl Fx<'_> {
             Stmt::Expr(e) => {
                 let n = self.value(e)?;
                 let n = self.settled(n)?;
-                self.unused_comparison(e);
+                if !self.is_error(n) {
+                    self.unused_comparison(e);
+                }
                 self.check_dropped(n);
                 Ok(self.step(Step::Expr(n)))
             }

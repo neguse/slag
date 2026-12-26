@@ -124,7 +124,7 @@ error[E39999]: no '()' takes arguments of type (int, int)
 47 |     f(1, 2);
    |     ^
    |
-note: candidate: func ()(int) -> int: the number of arguments differs
+note: candidate: func operator()(int) -> int: the number of arguments differs
   --> lambdas.slang:46:21
    |
 46 |     let f = (int x) => x;
@@ -137,7 +137,7 @@ error[E39999]: no '()' takes arguments of type (String)
 48 |     f("text");
    |     ^
    |
-note: candidate: func ()(int) -> int
+note: candidate: func operator()(int) -> int
   --> lambdas.slang:46:21
    |
 46 |     let f = (int x) => x;

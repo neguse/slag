@@ -1055,6 +1055,13 @@ impl<'w> Fx<'w> {
         let g = self.w.generics(s)?;
         Ok(self.w.generics_table[g].own > 0)
     }
+    /// Whether some generic parameter has no argument yet. The length of an array that the program leaves out is one, too.
+    ///
+    /// Until then the types of the function mean nothing outside of it.
+    pub(crate) fn is_unsolved(&mut self, c: Cand) -> Res<bool> {
+        let g = self.w.generics(c.sym)?;
+        Ok(self.w.generics_table[g].params.len() > self.w.terms.list(c.outer).len())
+    }
     /// The term for a declaration that was found, with all of its arguments.
     /// A member of an interface stays a question to the proof until the type is known.
     pub(crate) fn member_ref(&mut self, c: Cand, args: ListId) -> Res<TermId> {

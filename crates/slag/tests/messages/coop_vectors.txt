@@ -5,17 +5,12 @@ error[E38029]: 'CoopVec' cannot be used with these generic arguments
    |                  ^^^^^^^^^^^^^^^^^ 'Point' does not conform to '__BuiltinArithmeticType'
    |
 
-error[E39999]: no '+' takes arguments of type (CoopVec<float, 4>, CoopVec<float, 5>)
+error[E39999]: '+' is not defined for 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
   --> coop_vectors.slang:15:15
    |
 15 |     let sum = a + b;
    |               ^^^^^
    |
-note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
-note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
-note: candidate: func +<T>(T, T) -> T: 'T' would have to be both 'CoopVec<float, 4>' and 'CoopVec<float, 5>'
-note: candidate: func +<T, A, S, L, TInt>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
-note: 'CoopVec<float, 5>' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
 
 error[E30027]: 'xyz' is not a member of 'CoopVec<float, 4>'
   --> coop_vectors.slang:16:21
@@ -51,4 +46,4 @@ note: 'a' is declared here and cannot be changed
    |         -
    |
 
-numbers of notes: E40011 E40018 E40022
+numbers of notes: E40011 E40018

@@ -76,7 +76,7 @@ pub(crate) fn cast_bits(from: Scalar, to: Scalar, bits: u64) -> Option<u64> {
 }
 
 /// Whether a member can be taken from an expression with this text as it is, such as `a[i].b` or `f(x)`.
-fn is_postfix(text: &str) -> bool {
+pub(crate) fn is_postfix(text: &str) -> bool {
     let (mut depth, mut last) = (0, ' ');
     for c in text.chars() {
         let is_word = c.is_alphanumeric() || c == '_';

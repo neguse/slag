@@ -133,17 +133,22 @@ impl Fx<'_> {
             _ => true,
         });
         if cands.is_empty() {
-            let op = text!("{}", self.w.name(name));
-            let types: List<_> = args.iter().map(|&n| self.show(self.ty(n))).collect();
-            let d = match &types[..] {
-                [a, b] => text!("'{op}' is not defined for '{a}' and '{b}'"),
-                [a] => text!("'{op}' is not defined for '{a}'"),
-                _ => text!("'{op}' is not defined for these operands"),
-            };
-            self.error(39999, span, d);
+            let name = text!("{}", self.w.name(name));
+            let d = self.no_operator(&name, fixity == flag::POSTFIX, args, span)?;
+            self.report(d);
             return Ok(self.error_node(span));
         }
         self.resolve(cands, args, span, span)
+    }
+    /// What a check gives when it finds nothing wrong. Nothing is reported.
+    pub(crate) fn try_quietly(
+        &mut self,
+        check: impl FnOnce(&mut Self) -> Res<NodeId>,
+    ) -> Res<Option<NodeId>> {
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let n = check(self);
+        self.quiet = quiet;
+        Ok(Some(n?).filter(|&n| !self.is_error(n)))
     }
     fn visible_functions(&mut self, name: Name) -> Res<List<Cand>> {
         let mut out = List::new();
@@ -221,6 +226,10 @@ impl Fx<'_> {
         let (a, b) = (self.ty(l), self.ty(r));
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
             return self.logical(op, l, r, span);
+        }
+        if is_shift(op) && (self.w.is_enum(a).is_some() || self.w.is_enum(b).is_some()) {
+            // Only integers can be shifted, and an enum is none before the program says so.
+            return self.operator_call(op.text(), &[l, r], span, 0);
         }
         if let Some((l, r)) = self.stored_enums(op, l, r)? {
             return self.binary(op, l, r, span);

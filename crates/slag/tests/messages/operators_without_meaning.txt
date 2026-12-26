@@ -1,0 +1,207 @@
+error[E39999]: '==' is not defined for two values of type 'This'
+  --> operators_without_meaning.slang:15:36
+   |
+15 |     bool same(This other) { return this == other; }
+   |                                    ^^^^^^^^^^^^^
+   |
+help: let 'IShape' inherit from 'IComparable', so that all of its types have this operator
+
+error[E39999]: '<' is not defined for two values of type 'This.Size'
+  --> operators_without_meaning.slang:16:38
+   |
+16 |     bool larger(This other) { return other.size() < size(); }
+   |                                      ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: write 'associatedtype Size : IComparable', so that only types with this operator are allowed
+
+error[E39999]: '+' is not defined for two values of type 'T'
+  --> operators_without_meaning.slang:18:29
+   |
+18 | T add<T>(T a, T b) { return a + b; }
+   |                             ^^^^^
+   |
+help: ask for 'where T : IArithmetic', so that only types with this operator are allowed
+
+error[E39999]: '+' is not defined for 'T' and 'int'
+  --> operators_without_meaning.slang:19:39
+   |
+19 | T next<T : IArithmetic>(T a) { return a + 1; }
+   |                                       ^^^^^
+   |
+help: both sides need the same type, as in 'T(...)'
+
+error[E39999]: '+' is not defined for two values of type 'T.Size'
+  --> operators_without_meaning.slang:20:40
+   |
+20 | T.Size twice<T : IShape>(T a) { return a.size() + a.size(); }
+   |                                        ^^^^^^^^^^^^^^^^^^^
+   |
+help: ask for 'where T.Size : IArithmetic', so that only types with this operator are allowed
+
+error[E39999]: '<' is not defined for two values of type 'vector<T, 3>'
+  --> operators_without_meaning.slang:21:66
+   |
+21 | vector<bool, 3> less<T>(vector<T, 3> a, vector<T, 3> b) { return a < b; }
+   |                                                                  ^^^^^
+   |
+help: ask for 'where T : __BuiltinArithmeticType', so that only types with this operator are allowed
+
+error[E39999]: '+' is not defined for two values of type 'Box<T>'
+  --> operators_without_meaning.slang:22:45
+   |
+22 | Box<T> both<T>(Box<T> a, Box<T> b) { return a + b; }
+   |                                             ^^^^^
+   |
+help: declare an 'operator+' for 'Box<T>' to give it a meaning
+
+error[E39999]: '+' is not defined for 'int' and 'Meter'
+  --> operators_without_meaning.slang:26:18
+   |
+26 |     let turned = 1 + m;
+   |                  ^^^^^
+   |
+note: candidate: func operator+(Meter, float) -> Meter
+ --> operators_without_meaning.slang:3:15
+  |
+3 | Meter operator+(Meter a, float b) { return { a.v + b }; }
+  |               -
+  |
+note: argument 1 is 'int' instead of 'Meter'
+help: it is defined the other way round, for 'Meter' and 'int'
+
+error[E39999]: '+' is not defined for two values of type 'Meter'
+  --> operators_without_meaning.slang:27:15
+   |
+27 |     let sum = m + m;
+   |               ^^^^^
+   |
+note: candidate: func operator+(Meter, float) -> Meter
+ --> operators_without_meaning.slang:3:15
+  |
+3 | Meter operator+(Meter a, float b) { return { a.v + b }; }
+  |               -
+  |
+note: argument 2 is 'Meter' instead of 'float'
+help: declare 'Meter operator+(Meter a, Meter b)' to give it a meaning
+
+error[E39999]: '+' is not defined for two values of type 'Second'
+  --> operators_without_meaning.slang:28:17
+   |
+28 |     let later = s + s;
+   |                 ^^^^^
+   |
+help: declare 'units.Second operator+(units.Second a, units.Second b)' to give it a meaning
+
+error[E39999]: '<' is not defined for two values of type 'Second'
+  --> operators_without_meaning.slang:29:19
+   |
+29 |     let earlier = s < s;
+   |                   ^^^^^
+   |
+help: declare 'bool operator<(units.Second a, units.Second b)' to give it a meaning
+
+error[E39999]: '-' is not defined for 'Second'
+  --> operators_without_meaning.slang:30:16
+   |
+30 |     let less = -s;
+   |                ^^
+   |
+help: declare '__prefix units.Second operator-(units.Second a)' to give it a meaning
+
+error[E39999]: '+' is not defined for 'Box<float>' and 'Box<int>'
+  --> operators_without_meaning.slang:31:17
+   |
+31 |     let boxes = Box<float>(1) + Box<int>(2);
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: declare 'Box<float> operator+(Box<float> a, Box<int> b)' to give it a meaning
+
+error[E39999]: '+' is not defined for two values of type 'IShape'
+  --> operators_without_meaning.slang:32:18
+   |
+32 |     let shapes = a + a;
+   |                  ^^^^^
+   |
+help: two values of 'IShape' can have different types, so add a method to 'IShape' that does this
+
+error[E39999]: '++' is not defined for 'Kind'
+  --> operators_without_meaning.slang:33:17
+   |
+33 |     let after = kind++;
+   |                 ^^^^^^
+   |
+help: 'Kind(int(...) + 1)' is the next one of an enum
+
+error[E39999]: '<<' is not defined for 'int' and 'Kind'
+  --> operators_without_meaning.slang:34:17
+   |
+34 |     let moved = 1 << kind;
+   |                 ^^^^^^^^^
+   |
+help: 'int(...)' is the number that stands for a 'Kind'
+
+error[E39999]: '+' is not defined for 'Optional<int>' and 'int'
+  --> operators_without_meaning.slang:35:16
+   |
+35 |     let held = maybe + 1;
+   |                ^^^^^^^^^
+   |
+help: '.value' is what an optional holds, and '.hasValue' says whether there is something
+
+error[E39999]: '+' is not defined for 'Tuple<int, int>' and 'int'
+  --> operators_without_meaning.slang:36:17
+   |
+36 |     let parts = two + 1;
+   |                 ^^^^^^^
+   |
+help: use its parts, which are '._0', '._1' and so on
+
+error[E39999]: '+' is not defined for 'function' and 'int'
+  --> operators_without_meaning.slang:37:18
+   |
+37 |     let called = count + 1;
+   |                  ^^^^^^^^^
+   |
+help: call the function first, as in 'count(...)'
+
+error[E39999]: '*' is not defined for 'float2x3' and 'float3'
+  --> operators_without_meaning.slang:41:19
+   |
+41 |     let product = a * b;
+   |                   ^^^^^
+   |
+help: 'mul(a, b)' is the product of matrices and vectors
+
+error[E39999]: '+' is not defined for 'float3' and 'float2'
+  --> operators_without_meaning.slang:42:18
+   |
+42 |     let longer = b + c;
+   |                  ^^^^^
+   |
+help: '.xy' takes the first part of the 'float3'
+
+error[E39999]: '*' is not defined for 'float[2]' and 'int'
+  --> operators_without_meaning.slang:43:15
+   |
+43 |     let all = list * 2;
+   |               ^^^^^^^^
+   |
+help: use it on the elements of the array, one after the other
+
+error[E39999]: '*' is not defined for 'Ptr<int>' and 'int'
+  --> operators_without_meaning.slang:44:17
+   |
+44 |     let value = p * 2;
+   |                 ^^^^^
+   |
+help: a '*' in front of a pointer gives the value that it leads to
+
+error[E39999]: '*' is not defined for 'Texture2D<float4>' and 'int'
+  --> operators_without_meaning.slang:45:17
+   |
+45 |     let texel = t * 2;
+   |                 ^^^^^
+   |
+help: read a value from it first
+
+numbers of notes: E40011 E40018

@@ -25,6 +25,9 @@ impl World {
             Kind::Subscript => t.push_str("subscript"),
             _ => {
                 t.push_str("func ");
+                if self.is_operator(s) {
+                    t.push_str("operator");
+                }
                 t.push_str(self.sym_name(s));
             }
         }

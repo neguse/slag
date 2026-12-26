@@ -11,20 +11,13 @@ note: it is asked for here
   |                                                                    ------
   |
 
-error[E39999]: no '+' takes arguments of type (T, T)
+error[E39999]: '+' is not defined for two values of type 'T'
  --> constraints.slang:7:29
   |
 7 | T sum<T>(T a, T b) { return a + b; }
   |                             ^^^^^
   |
-note: candidate: func +<T>(T, T) -> T
-note: 'T' does not conform to 'IArithmetic', which the generic parameter asks for
-note: candidate: func +<T>(T, T) -> T
-note: 'T' does not conform to 'IFloat', which the generic parameter asks for
-note: candidate: func +<T>(T, T) -> T
-note: 'T' does not conform to 'IDifferentiableArithmetic', which the generic parameter asks for
-note: candidate: func +<T, A, S, L, TInt>(Ptr<T, A, S, L>, TInt) -> Ptr<T, A, S, L>
-note: 'T' does not conform to '__BuiltinIntegerType', which the generic parameter asks for
+help: ask for 'where T : IArithmetic', so that only types with this operator are allowed
 
 error[E30440]: 'first' cannot be called with (Whole, int)
   --> constraints.slang:11:5
@@ -58,4 +51,4 @@ note: candidate: func second<T, U>(T, U) -> int
   |     ------
   |
 
-numbers of notes: E40011 E40022
+numbers of notes: E40011

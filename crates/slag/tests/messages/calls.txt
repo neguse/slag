@@ -238,17 +238,12 @@ error[E30075]: 2 packs cannot share 3 arguments in equal parts
    |            ^^^
    |
 
-error[E39999]: no '-' takes arguments of type (Plain)
+error[E39999]: '-' is not defined for 'Plain'
   --> calls.slang:34:5
    |
 34 |     -a;
    |     ^^
    |
-note: candidate: func -<T>(T) -> T
-note: 'Plain' does not conform to 'IArithmetic', which the generic parameter asks for
-note: candidate: func -<T>(T) -> T
-note: 'Plain' does not conform to 'IFloat', which the generic parameter asks for
-note: candidate: func -<T>(T) -> T
-note: 'Plain' does not conform to 'IDifferentiableArithmetic', which the generic parameter asks for
+help: declare '__prefix Plain operator-(Plain a)' to give it a meaning
 
-numbers of notes: E30063 E40011 E40022
+numbers of notes: E30063 E40011
