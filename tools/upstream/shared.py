@@ -2,10 +2,13 @@
 
 import hashlib
 import pathlib
+import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import urllib.request
+import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -27,6 +30,15 @@ SUBMODULES = [
 ]
 
 
+SYSTEMS = {"Darwin": "macos", "Linux": "linux"}
+MACHINES = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}
+
+
+def system():
+    """The name of this machine in the keys of the digests."""
+    return f"{SYSTEMS.get(platform.system())}-{MACHINES.get(platform.machine())}"
+
+
 def pinned():
     lines = (ROOT / "conformance" / "pinned.tsv").read_text().splitlines()
     return dict(line.split("\t") for line in lines)
@@ -40,15 +52,30 @@ def run(*command):
         sys.exit(done.stdout.decode(errors="replace") + f"failed: {' '.join(words)}")
 
 
-def fetch(address, digest, target):
-    """Fetches an archive and unpacks it into a folder of its own. The digest says that it is the right one."""
-    archive = target.parent / address.rpartition("/")[2]
-    target.parent.mkdir(parents=True, exist_ok=True)
+def download(address, digest, archive):
+    """Fetches an archive. The digest says that it is the right one."""
+    archive.parent.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(address) as source:
         archive.write_bytes(source.read())
     found = hashlib.sha256(archive.read_bytes()).hexdigest()
     if found != digest:
         sys.exit(f"{archive} has the digest {found}, but {digest} is wanted")
+
+
+def take(archive, member, target):
+    """Takes one file out of an archive and leaves the others there."""
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as files:
+            target.write_bytes(files.read(member))
+    else:
+        with tarfile.open(archive) as files:
+            target.write_bytes(files.extractfile(member).read())
+
+
+def fetch(address, digest, target):
+    """Fetches an archive and unpacks it into a folder of its own."""
+    archive = target.parent / address.rpartition("/")[2]
+    download(address, digest, archive)
     partial = target.with_suffix(".partial")
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir()

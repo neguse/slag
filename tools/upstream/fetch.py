@@ -9,15 +9,12 @@ What is there already is kept, so a second call costs nothing.
 
 import hashlib
 import pathlib
-import platform
 import subprocess
 import sys
 
 import shared
 
 HOST = "https://github.com/shader-slang"
-SYSTEMS = {"Darwin": "macos", "Linux": "linux"}
-MACHINES = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}
 
 
 def git(folder, *words):
@@ -46,7 +43,7 @@ def sources(name, revision, parts, target):
 
 def release(version, digests, target):
     """Fetches the compiler for this machine. The digest makes sure that it is the one that all numbers come from."""
-    system = f"{SYSTEMS.get(platform.system())}-{MACHINES.get(platform.machine())}"
+    system = shared.system()
     digest = digests.get(f"release-{system}")
     if not digest:
         print(f"no compiler of upstream is pinned for {system}", file=sys.stderr)
