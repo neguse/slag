@@ -1617,6 +1617,19 @@ fn barriers_without_a_group() {
     check("barriers_without_groups", &entries);
 }
 
+/// Direct3D refuses other numbers than 0, and the other targets have no place for them.
+#[test]
+fn numbers_behind_system_values_say_nothing() {
+    let entries = [("vertex", Stage::Vertex), ("fragment", Stage::Fragment)];
+    check("numbers_of_systems", &entries);
+}
+
+#[test]
+fn a_place_in_a_quad_has_two_numbers() {
+    let entries = [("domain", Stage::Domain), ("fragment", Stage::Fragment)];
+    check("places_in_quads", &entries);
+}
+
 #[test]
 fn outputs_leave_chosen_render_targets_alone() {
     check("targets_of_outputs", &[("fragment", Stage::Fragment)]);

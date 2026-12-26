@@ -1,0 +1,111 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 64
+; Schema: 0
+               OpCapability Shader
+               OpCapability Tessellation
+         %28 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint TessellationEvaluation %domain "domain" %gl_TessCoord %gl_Position %points_number %gl_Position_0 %entryPointParam_domain_number
+               OpEntryPoint Fragment %fragment "fragment" %p_number %signed %far %entryPointParam_fragment
+               OpExecutionMode %domain Quads
+               OpExecutionMode %domain SpacingEqual
+               OpExecutionMode %fragment OriginUpperLeft
+               OpSource Slang 1
+               OpName %domain "domain"
+               OpName %at "at"
+               OpName %p "p"
+               OpName %points_number "points.number"
+               OpName %p_0 "p"
+               OpName %entryPointParam_domain_number "entryPointParam_domain.number"
+               OpName %fragment "fragment"
+               OpName %p_number "p.number"
+               OpName %signed "signed"
+               OpName %signed_0 "signed"
+               OpName %far "far"
+               OpName %far_0 "far"
+               OpName %entryPointParam_fragment "entryPointParam_fragment"
+               OpDecorate %gl_TessCoord BuiltIn TessCoord
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %points_number Location 0
+               OpDecorate %points_number Flat
+               OpDecorate %gl_Position_0 BuiltIn Position
+               OpDecorate %entryPointParam_domain_number Location 0
+               OpDecorate %entryPointParam_domain_number Flat
+               OpDecorate %p_number Location 0
+               OpDecorate %p_number Flat
+               OpDecorate %signed Location 1
+               OpDecorate %signed Flat
+               OpDecorate %far Location 2
+               OpDecorate %far Flat
+               OpDecorate %entryPointParam_fragment Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+%gl_TessCoord = OpVariable %_ptr_Input_v3float Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+    %v4float = OpTypeVector %float 4
+      %int_4 = OpConstant %int 4
+%_arr_v4float_int_4 = OpTypeArray %v4float %int_4
+%_ptr_Input__arr_v4float_int_4 = OpTypePointer Input %_arr_v4float_int_4
+%gl_Position = OpVariable %_ptr_Input__arr_v4float_int_4 Input
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+      %int_3 = OpConstant %int 3
+      %int_1 = OpConstant %int 1
+       %uint = OpTypeInt 32 0
+%_arr_uint_int_4 = OpTypeArray %uint %int_4
+%_ptr_Input__arr_uint_int_4 = OpTypePointer Input %_arr_uint_int_4
+%points_number = OpVariable %_ptr_Input__arr_uint_int_4 Input
+%_ptr_Input_uint = OpTypePointer Input %uint
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position_0 = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output_uint = OpTypePointer Output %uint
+%entryPointParam_domain_number = OpVariable %_ptr_Output_uint Output
+   %p_number = OpVariable %_ptr_Input_uint Input
+      %v2int = OpTypeVector %int 2
+%_ptr_Input_v2int = OpTypePointer Input %v2int
+     %signed = OpVariable %_ptr_Input_v2int Input
+        %far = OpVariable %_ptr_Input_uint Input
+     %v4uint = OpTypeVector %uint 4
+      %v4int = OpTypeVector %int 4
+%entryPointParam_fragment = OpVariable %_ptr_Output_v4float Output
+     %domain = OpFunction %void None %4
+          %5 = OpLabel
+         %at = OpLoad %v3float %gl_TessCoord
+         %19 = OpAccessChain %_ptr_Input_v4float %gl_Position %int_0
+         %20 = OpLoad %v4float %19
+         %22 = OpAccessChain %_ptr_Input_v4float %gl_Position %int_3
+         %23 = OpLoad %v4float %22
+         %24 = OpCompositeExtract %float %at 0
+         %25 = OpCompositeExtract %float %at 1
+         %26 = OpFMul %float %24 %25
+         %27 = OpCompositeConstruct %v4float %26 %26 %26 %26
+         %29 = OpExtInst %v4float %28 FMix %20 %23 %27
+         %30 = OpCompositeExtract %float %at 2
+         %31 = OpCompositeConstruct %v4float %30 %30 %30 %30
+          %p = OpFAdd %v4float %29 %31
+         %39 = OpAccessChain %_ptr_Input_uint %points_number %int_1
+        %p_0 = OpLoad %uint %39
+               OpStore %gl_Position_0 %p
+               OpStore %entryPointParam_domain_number %p_0
+               OpReturn
+               OpFunctionEnd
+   %fragment = OpFunction %void None %4
+         %45 = OpLabel
+         %47 = OpLoad %uint %p_number
+   %signed_0 = OpLoad %v2int %signed
+      %far_0 = OpLoad %uint %far
+         %55 = OpCompositeConstruct %v4uint %47 %47 %47 %47
+         %57 = OpVectorShuffle %v4int %signed_0 %signed_0 0 1 0 1
+         %58 = OpBitcast %v4uint %57
+         %59 = OpIAdd %v4uint %55 %58
+         %60 = OpCompositeConstruct %v4uint %far_0 %far_0 %far_0 %far_0
+         %61 = OpIAdd %v4uint %59 %60
+         %62 = OpConvertUToF %v4float %61
+               OpStore %entryPointParam_fragment %62
+               OpReturn
+               OpFunctionEnd

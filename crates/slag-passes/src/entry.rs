@@ -1111,6 +1111,10 @@ impl Context<'_> {
             let what = text!("the semantic '{}'", self.names.get(io.semantic));
             self.diags.push(Diag::unsupported(s.span, what));
         }
+        if io.system.is_some_and(|x| !has_number(x)) {
+            // The source may number what exists once, but Direct3D refuses such a number.
+            io.index = 0;
+        }
         let factor = matches!(
             io.system,
             Some(System::TessFactor | System::InsideTessFactor)
@@ -1399,7 +1403,14 @@ impl Context<'_> {
         let ty = match declared.and_then(|d| self.factors(x, d.0.ty)) {
             Some(ty) => ty,
             None => {
-                let ty = system_type(self.platform, x, own);
+                let mut ty = system_type(self.platform, x, own);
+                let has_two = self.platform.lang.is_d3d()
+                    && x == System::DomainLocation
+                    && self.m.entries[s.id].setup.domain != Some(Domain::Triangle);
+                if has_two && ty.width() == Some(3) {
+                    // Only a triangle has a third number in Direct3D. Vulkan gives a zero there.
+                    ty = Type::Vector(Scalar::F32, 2);
+                }
                 self.m.types.add(ty)
             }
         };
@@ -2320,6 +2331,10 @@ pub fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId
         return v;
     };
     let mut v = v;
+    if a.width() < Some(n) {
+        // What the hardware does not have is zero.
+        return resize(t, out, v, want);
+    }
     if a.width() != Some(n) {
         let first: List<u32> = (0..n).collect();
         let ty = t.types.vector(from, n);

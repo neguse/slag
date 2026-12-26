@@ -1028,11 +1028,13 @@ impl Emitter<'_> {
     /// The words of HLSL before the type of a value that goes from one stage to the next.
     fn varying_hlsl(&self, i: &Interp, ty: TypeId) -> Text {
         let mut t = Text::new();
+        // DXC refuses words about a place for a value that is the same everywhere, such as an integer.
+        let is_flat = i.flat || i.per_vertex;
         for (wanted, word) in [
-            (i.flat || i.per_vertex, "nointerpolation "),
-            (i.centroid, "centroid "),
-            (i.no_perspective, "noperspective "),
-            (i.sample, "sample "),
+            (is_flat, "nointerpolation "),
+            (i.centroid && !is_flat, "centroid "),
+            (i.no_perspective && !is_flat, "noperspective "),
+            (i.sample && !is_flat, "sample "),
         ] {
             if wanted {
                 t.push_str(word);
