@@ -484,9 +484,6 @@ impl Fx<'_> {
         if self.is_error(n) {
             return Ok(Some(Unfit::Unusable));
         }
-        if !self.passes_in_the_same_way(s, sig, member)? {
-            return Ok(Some(Unfit::Passing));
-        }
         let node = self.t.nodes[n];
         if let Some(v) = stored {
             if !self.has_accessor(n, &[Kind::Set, Kind::RefGet]) {
@@ -509,14 +506,20 @@ impl Fx<'_> {
                 (node.place != Place::Var).then_some(Unfit::Fixed)
             });
         }
-        if sig.result == TermId::VOID {
-            return Ok(None);
-        }
-        if !self.has_accessor(n, &[Kind::Get, Kind::RefGet]) {
+        let fits = if sig.result == TermId::VOID {
+            // Nobody would get what the member returns.
+            node.ty == TermId::VOID
+        } else if !self.has_accessor(n, &[Kind::Get, Kind::RefGet]) {
             return Ok(Some(Unfit::Lacks(Kind::Get)));
+        } else {
+            let v = self.convert(n, sig.result, Site::Implicit)?;
+            !self.is_error(v)
+        };
+        if !fits {
+            return Ok(Some(Unfit::Type(node.ty)));
         }
-        let v = self.convert(n, sig.result, Site::Implicit)?;
-        Ok(self.is_error(v).then_some(Unfit::Type(node.ty)))
+        let is_alike = self.passes_in_the_same_way(s, sig, member)?;
+        Ok((!is_alike).then_some(Unfit::Passing))
     }
     /// Whether a function takes its parameters in the ways that a requirement promises.
     ///

@@ -425,11 +425,14 @@ impl World {
             return self.answer(first, req, own);
         }
         let data = self.syms[req];
-        match data.kind {
+        let found = match data.kind {
             Kind::Assoc => match self.find_assoc(cx, ty, owner, req, inside)? {
-                TermId::ERROR => self.made_answer(owner, cx, ty, req, inside),
+                TermId::ERROR => TermId::ERROR,
+                t if self.names_itself(t, proof, req) => {
+                    return self.made_answer(owner, cx, ty, req, inside);
+                }
                 // Whoever asks makes values of this type, and an interface as such has none.
-                t => Ok(self.as_value_type(t)),
+                t => return Ok(self.as_value_type(t)),
             },
             Kind::Base | Kind::Constraint => {
                 let Some(c) = self.claim(req)? else {
@@ -437,16 +440,32 @@ impl World {
                 };
                 let subject = self.fill(c.subject, inside)?;
                 let bound = self.fill(c.bound, inside)?;
-                Ok(self
+                return Ok(self
                     .find_proof(cx, subject, bound)?
-                    .unwrap_or(TermId::ERROR))
+                    .unwrap_or(TermId::ERROR));
             }
-            Kind::Global => self.find_constant(cx, ty, owner, req, inside),
-            _ => match self.find_member(cx, ty, owner, req, inside)? {
-                TermId::ERROR => self.made_answer(owner, cx, ty, req, inside),
-                t => Ok(t),
-            },
+            Kind::Global => return self.find_constant(cx, ty, owner, req, inside),
+            _ => self.find_member(cx, ty, owner, req, inside)?,
+        };
+        if found != TermId::ERROR {
+            return Ok(found);
         }
+        // What the compiler would write must not hide that the type has something else under the name.
+        for f in self.places(cx, ty, owner)? {
+            if !self.named_in(f.scope, data.name).is_empty() {
+                return Ok(TermId::ERROR);
+            }
+        }
+        self.made_answer(owner, cx, ty, req, inside)
+    }
+    /// Whether a type gives as its derivative only another name for its derivative. That says nothing, so the compiler makes it.
+    pub(crate) fn names_itself(&self, t: TermId, proof: TermId, req: Sym) -> bool {
+        let itself = Term::Proj {
+            witness: proof,
+            req,
+            args: ListId::EMPTY,
+        };
+        self.syms[req].parent == self.known.differentiable && self.terms.get(t) == itself
     }
     /// Where the members of a type are that can fulfil what `owner` claims.
     ///

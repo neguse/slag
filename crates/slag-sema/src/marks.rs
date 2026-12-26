@@ -15,6 +15,8 @@ pub(crate) enum Kept {
     Yes,
     /// It has none at all, so it is another function than the one that the interface asks for.
     Unlike,
+    /// It is a constructor without one that another function calls, and a derivative that goes into it gets lost.
+    Lost,
     No,
 }
 
@@ -28,18 +30,7 @@ impl World {
         let kind = self.kind(s);
         let is_function = matches!(kind, Kind::Func | Kind::Ctor) || kind.is_accessor();
         match kind {
-            Kind::Struct => {
-                self.check_both_kinds(s)?;
-                self.check_differential(s, s)
-            }
-            Kind::Class => self.check_class(s),
-            Kind::Extension => {
-                let ty = self.type_of(s)?;
-                match self.head(ty) {
-                    Some((c, _)) if self.kind(c) == Kind::Class => self.check_class(s),
-                    _ => self.check_differential(s, s),
-                }
-            }
+            Kind::Struct => self.check_both_kinds(s),
             Kind::Field | Kind::Global => {
                 self.check_counter(s)?;
                 self.check_member(s, &ast, d)
@@ -61,36 +52,6 @@ impl World {
             }
             _ => Ok(()),
         }
-    }
-    /// The zero of what the compiler makes for a struct would have to be an object here, and nobody has made one.
-    fn check_class(&mut self, s: Sym) -> Res<()> {
-        let cx = self.generics(s)?;
-        let ty = match self.kind(s) {
-            Kind::Extension => self.type_of(s)?,
-            _ => self.self_ref(s)?,
-        };
-        let interface = self.interface(self.known.differentiable);
-        let Some(mut proof) = self.find_proof(cx, ty, interface)? else {
-            return Ok(());
-        };
-        while let Term::Proj { witness, .. } = self.terms.get(proof) {
-            proof = witness;
-        }
-        // The class and its extensions all come here, and only the one that makes the promise has the mistake.
-        let is_promised_here =
-            matches!(self.terms.get(proof), Term::Ref { sym, .. } if self.syms[sym].parent == s);
-        if !is_promised_here || self.differential(cx, ty)?.is_some() {
-            return Ok(());
-        }
-        let what = text!(
-            "the derivative of the class '{}' cannot be made from its variables",
-            self.show_there(cx, ty)
-        );
-        let d = Diag::error(41046, self.syms[s].span, what);
-        self.diags.push(
-            d.help("write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct"),
-        );
-        Ok(())
     }
     /// A derivative cannot be zero and follow the body at the same time.
     fn check_trivial(&mut self, f: Sym, ast: &Ast, d: DeclId) {
@@ -361,18 +322,21 @@ impl World {
         }
     }
     /// Whether the function `f` of a type has the derivatives that an interface promises for `r`. If not, this has been reported.
-    pub(crate) fn keeps_promise(&mut self, f: Sym, r: Sym) -> Res<Kept> {
+    ///
+    /// `is_direct` says that it is the answer itself, and not a member of a base or one that another function has to call.
+    pub(crate) fn keeps_promise(&mut self, f: Sym, r: Sym, is_direct: bool) -> Res<Kept> {
         if matches!(self.kind(r), Kind::Property | Kind::Subscript) {
             for a in self.accessors(r) {
                 if let Some(m) = self.accessor(f, self.kind(a))
-                    && self.keeps_promise(m, a)? != Kept::Yes
+                    && self.keeps_promise(m, a, is_direct)? != Kept::Yes
                 {
                     return Ok(Kept::No);
                 }
             }
             return Ok(Kept::Yes);
         }
-        let is_function = self.kind(r) == Kind::Func || self.kind(r).is_accessor();
+        let kind = self.kind(r);
+        let is_function = matches!(kind, Kind::Func | Kind::Ctor) || kind.is_accessor();
         let maybe = self.attrs.maybe_differentiable;
         if !is_function || self.ast_of(r).attr(self.syms[r].decl, maybe).is_some() {
             return Ok(Kept::Yes);
@@ -380,7 +344,7 @@ impl World {
         let level = self.marked_level(r);
         for (is_backward, needed) in [(false, Level::Forward), (true, Level::Both)] {
             if level >= needed && !self.has_mode(f, is_backward)? {
-                return self.report_mode(f, r, is_backward);
+                return self.report_mode(f, r, is_backward, is_direct);
             }
         }
         if level != Level::None && self.hides_change(f, r)? {
@@ -402,15 +366,54 @@ impl World {
         }
         Ok(false)
     }
-    fn report_mode(&mut self, f: Sym, r: Sym, is_backward: bool) -> Res<Kept> {
-        let sig = self.sig(f)?;
-        let is_method = self.kind(f) == Kind::Func && self.sig_table[sig].this.is_some();
-        let has_none = self.level(f)? == Level::None;
-        let number = match is_method && has_none {
-            true if self.has(f, flag::OVERRIDE) => 30854,
-            true => 38105,
-            false => 38110,
-        };
+    /// Whether an interface asks for a function with other types than this one has, when each type also says whether it has a derivative.
+    ///
+    /// What has no derivative in the interface is passed without one, and a function without a mark has to say so itself.
+    fn differs_in_derivatives(&mut self, f: Sym, r: Sym) -> Res<bool> {
+        let (own, asked) = (self.sig(f)?, self.sig(r)?);
+        let no_diff = self.sig_table[own].no_diff_result;
+        let result = &self.sig_table[asked];
+        let (result, no_diff_result) = (result.result, result.no_diff_result);
+        let inside = self.generics(r)?;
+        if result != TermId::VOID
+            && no_diff != (self.role(inside, result, no_diff_result)? == Role::Plain)
+        {
+            return Ok(true);
+        }
+        let (own, asked) = (self.passed_params(f)?, self.passed_params(r)?);
+        for (p, q) in own.iter().zip(&asked) {
+            if p.no_diff != (self.role(inside, q.ty, q.no_diff)? == Role::Plain) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether a constructor without a derivative gets something with one, which the interface promises to find in the object again.
+    fn loses_change(&mut self, f: Sym, r: Sym) -> Res<bool> {
+        let (inside, asked) = (self.generics(r)?, self.sig(r)?);
+        let made = self.sig_table[asked].result;
+        if self.role(inside, made, false)? == Role::Plain {
+            return Ok(false);
+        }
+        let (own, asked) = (self.passed_params(f)?, self.passed_params(r)?);
+        for (p, q) in own.iter().zip(&asked) {
+            if !p.no_diff && self.role(inside, q.ty, q.no_diff)? != Role::Plain {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    fn report_mode(&mut self, f: Sym, r: Sym, is_backward: bool, is_direct: bool) -> Res<Kept> {
+        let can_differ = !self.kind(f).is_accessor() && self.level(f)? == Level::None;
+        let differs = can_differ && (!is_direct || self.differs_in_derivatives(f, r)?);
+        if differs && self.kind(r) == Kind::Ctor {
+            // Another function calls it, which is only wrong when a derivative goes in.
+            return Ok(match self.loses_change(f, r)? {
+                true => Kept::Lost,
+                false => Kept::Yes,
+            });
+        }
+        let number = if differs { 38105 } else { 38110 };
         let name = text!("{}", self.sym_name(f));
         let mark = match self.marked_level(r) {
             Level::Forward => "ForwardDifferentiable",
@@ -477,23 +480,11 @@ impl World {
         );
         Ok(())
     }
-    /// Checks a type that says itself, or in an extension, that it is differentiable.
-    fn check_differential(&mut self, s: Sym, owner: Sym) -> Res<()> {
-        let mut base = None;
-        for &b in List::from(self.children_of(owner)).iter() {
-            if self.kind(b) == Kind::Base {
-                let t = self.type_of(b)?;
-                if self
-                    .head(t)
-                    .is_some_and(|(i, _)| i == self.known.differentiable)
-                {
-                    base = Some(b);
-                }
-            }
-        }
-        let Some(base) = base else {
+    /// Checks what the compiler adds to a type whose declaration `s` says in `base` that it is differentiable.
+    pub(crate) fn check_differential(&mut self, s: Sym, base: Sym, proof: TermId) -> Res<()> {
+        if self.has(s, flag::LIBRARY) {
             return Ok(());
-        };
+        }
         let cx = self.generics(s)?;
         let ty = match self.kind(s) {
             Kind::Extension => self.type_of(s)?,
@@ -505,7 +496,32 @@ impl World {
         if self.terms.has_error(ty) || self.is_endless(ty)? {
             return Ok(());
         }
-        let is_written = !self.named_in(owner, self.attrs.differential).is_empty();
+        let name = self.attrs.differential;
+        let written = self.named_in(s, name).first().copied();
+        let is_written = match written {
+            Some(a) if self.kind(a) == Kind::Alias => {
+                let t = self.type_of(a)?;
+                let asked = self.named_in(self.known.differentiable, name).first();
+                !asked.is_some_and(|&req| self.names_itself(t, proof, req))
+            }
+            w => w.is_some(),
+        };
+        if let Some(a) = written
+            && !is_written
+            && self.kind(s) != Kind::Extension
+            && self.is_called_like_its_type(a)
+        {
+            let shown = text!("{}", self.sym_name(s));
+            let what = text!("'{shown}' declares its 'Differential' as 'Differential' itself");
+            self.diags.push(
+                Diag::error(30200, self.syms[s].span, what)
+                    .note(self.syms[a].span, "it is declared here")
+                    .help(text!(
+                        "remove that declaration, so that the compiler makes the type, or name the type, as in 'typealias Differential = {shown}'"
+                    )),
+            );
+            return Ok(());
+        }
         let of_differential = self.differential(cx, differential)?.map(|(_, t)| t);
         if let Some(t) = of_differential
             && !self.equal(cx, t, differential)?
@@ -531,13 +547,7 @@ impl World {
         }
         let mut is_checked = false;
         for name in [self.attrs.dzero, self.attrs.dadd] {
-            if let Some(&f) = self.named_in(owner, name).first() {
-                let r = self.named_in(self.known.differentiable, name).first();
-                if let Some(&r) = r
-                    && self.keeps_promise(f, r)? == Kept::No
-                {
-                    return Ok(());
-                }
+            if !self.named_in(s, name).is_empty() {
                 continue;
             }
             if !is_checked {
@@ -553,6 +563,12 @@ impl World {
             )?;
         }
         Ok(())
+    }
+    /// Whether an alias stands for nothing but its own name.
+    fn is_called_like_its_type(&self, alias: Sym) -> bool {
+        let ast = self.ast_of(alias);
+        let ty = ast.decls[self.syms[alias].decl].ty;
+        ty.is_some_and(|e| ast.exprs[e] == Expr::Name(self.syms[alias].name))
     }
     /// What the compiler writes for `dzero` and `dadd` puts the derivative of each field into its place, so the types have to fit.
     fn check_field_types(&mut self, cx: GenericsId, ty: TermId, differential: TermId) -> Res<()> {

@@ -1,0 +1,170 @@
+error[E38110]: 'more' has no forward derivative, but the interface promises one
+ --> members_without_derivative.slang:8:40
+  |
+8 | struct Direct : IMore { float v; float more(float x) { return x; } }
+  |                                        ^^^^
+  |
+note: 'IMore' asks for it
+ --> members_without_derivative.slang:2:60
+  |
+2 | interface IMore : IDifferentiable { [Differentiable] float more(float x); }
+  |                                                            ----
+  |
+help: write '[Differentiable]' in front of 'more'
+
+error[E38110]: 'more' has no forward derivative, but the interface promises one
+ --> members_without_derivative.slang:9:33
+  |
+9 | extension float : IMore { float more(float x) { return x; } }
+  |                                 ^^^^
+  |
+note: 'IMore' asks for it
+ --> members_without_derivative.slang:2:60
+  |
+2 | interface IMore : IDifferentiable { [Differentiable] float more(float x); }
+  |                                                            ----
+  |
+help: write '[Differentiable]' in front of 'more'
+
+error[E38110]: 'shared' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:10:50
+   |
+10 | extension<T : IFloat> T : IShared { static float shared(float x) { return x; } }
+   |                                                  ^^^^^^
+   |
+note: 'IShared' asks for it
+ --> members_without_derivative.slang:3:69
+  |
+3 | interface IShared : IDifferentiable { [Differentiable] static float shared(float x); }
+  |                                                                     ------
+  |
+help: write '[Differentiable]' in front of 'shared'
+
+error[E38110]: 'two' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:11:39
+   |
+11 | struct Marked : ITwo { float v; float two(float x, no_diff float y) { return x; } }
+   |                                       ^^^
+   |
+note: 'ITwo' asks for it
+ --> members_without_derivative.slang:4:59
+  |
+4 | interface ITwo : IDifferentiable { [Differentiable] float two(float x, no_diff float y); }
+  |                                                           ---
+  |
+help: write '[Differentiable]' in front of 'two'
+
+error[E38110]: 'counted' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:12:44
+   |
+12 | struct Counted : ICounted { float v; float counted(float x, no_diff int k) { return x; } }
+   |                                            ^^^^^^^
+   |
+note: 'ICounted' asks for it
+ --> members_without_derivative.slang:5:63
+  |
+5 | interface ICounted : IDifferentiable { [Differentiable] float counted(float x, int k); }
+  |                                                               -------
+  |
+help: write '[Differentiable]' in front of 'counted'
+
+error[E38105]: 'more' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:15:21
+   |
+15 | struct Base { float more(float x) { return x; } static float shared(float x) { return x; } }
+   |                     ^^^^
+   |
+note: 'IMore' asks for it
+ --> members_without_derivative.slang:2:60
+  |
+2 | interface IMore : IDifferentiable { [Differentiable] float more(float x); }
+  |                                                            ----
+  |
+help: write '[Differentiable]' in front of 'more'
+
+warning[E30816]: structs that inherit from structs will go away
+  --> members_without_derivative.slang:16:20
+   |
+16 | struct Inherited : Base, IMore { float v; }
+   |                    ^^^^
+   |
+help: make a field of type 'Base' instead
+
+error[E38105]: 'more' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:17:47
+   |
+17 | struct Shared : IMore { float v; static float more(float x) { return x; } }
+   |                                               ^^^^
+   |
+note: 'IMore' asks for it
+ --> members_without_derivative.slang:2:60
+  |
+2 | interface IMore : IDifferentiable { [Differentiable] float more(float x); }
+  |                                                            ----
+  |
+help: write '[Differentiable]' in front of 'more'
+
+error[E38105]: 'more' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:18:38
+   |
+18 | struct Wide : IMore { float v; float more(double x) { return float(x); } }
+   |                                      ^^^^
+   |
+note: 'IMore' asks for it
+ --> members_without_derivative.slang:2:60
+  |
+2 | interface IMore : IDifferentiable { [Differentiable] float more(float x); }
+  |                                                            ----
+  |
+help: write '[Differentiable]' in front of 'more'
+
+error[E38105]: 'more' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:19:38
+   |
+19 | struct Long : IMore { float v; float more(float x, float y = 1) { return x; } }
+   |                                      ^^^^
+   |
+note: 'IMore' asks for it
+ --> members_without_derivative.slang:2:60
+  |
+2 | interface IMore : IDifferentiable { [Differentiable] float more(float x); }
+  |                                                            ----
+  |
+help: write '[Differentiable]' in front of 'more'
+
+error[E38105]: 'two' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:20:37
+   |
+20 | struct Open : ITwo { float v; float two(float x, float y) { return x; } }
+   |                                     ^^^
+   |
+note: 'ITwo' asks for it
+ --> members_without_derivative.slang:4:59
+  |
+4 | interface ITwo : IDifferentiable { [Differentiable] float two(float x, no_diff float y); }
+  |                                                           ---
+  |
+help: write '[Differentiable]' in front of 'two'
+
+error[E38105]: 'counted' has no forward derivative, but the interface promises one
+  --> members_without_derivative.slang:21:43
+   |
+21 | struct Number : ICounted { float v; float counted(float x, int k) { return x; } }
+   |                                           ^^^^^^^
+   |
+note: 'ICounted' asks for it
+ --> members_without_derivative.slang:5:63
+  |
+5 | interface ICounted : IDifferentiable { [Differentiable] float counted(float x, int k); }
+  |                                                               -------
+  |
+help: write '[Differentiable]' in front of 'counted'
+
+warning[E30816]: structs that inherit from structs will go away
+  --> members_without_derivative.slang:25:15
+   |
+25 | struct Fine : Known, IMore { float v; }
+   |               ^^^^^
+   |
+help: make a field of type 'Known' instead
+

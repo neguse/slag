@@ -217,7 +217,7 @@ struct bool : __BuiltinType, __BuiltinLogicalType, __BuiltinScalarType, IRangedV
     [__op("neg")] [Differentiable] This neg(); \
     [__op("min")] override This __min(This other); \
     [__op("max")] override This __max(This other); \
-    [__op("cast")] __init(This value); \
+    [__op("cast")] [Differentiable] __init(This value); \
     [__op("cast")] __init(int value);
 
 #define INTEGER(NAME, LOW, HIGH, ...) \
@@ -261,7 +261,7 @@ INTEGER(uintptr_t, 0uz, 0xFFFFFFFFuz)
     struct NAME : __BuiltinType, __BuiltinFloatingPointType, __BuiltinRealType, __BuiltinSignedArithmeticType, __BuiltinArithmeticType, __BuiltinScalarType, IRangedValue, IArithmeticAtomicable \
     { \
         ARITHMETIC \
-        [__op("cast")] __init(float value); \
+        [__op("cast")] [Differentiable] __init(float value); \
         [Differentiable] [__op("cast")] float toFloat(); \
         [Differentiable] This scale<T : __BuiltinFloatingPointType>(T scale) { return this * __cast<NAME>(scale); } \
         [Differentiable] static NAME getPi() { return NAME(3.14159265358979323846264338328); } \

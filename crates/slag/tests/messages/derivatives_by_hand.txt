@@ -1,0 +1,96 @@
+error[E38106]: 'dzero' returns 'int' instead of 'Wrong'
+ --> derivatives_by_hand.slang:5:33
+  |
+5 |     [Differentiable] static int dzero() { return 1; }
+  |                                 ^^^^^
+  |
+note: 'IDifferentiable' asks for 'static func dzero() -> This.Differential'
+
+error[E38105]: 'dadd' has to take 2 parameters, as 'IDifferentiable' asks for
+  --> derivatives_by_hand.slang:10:42
+   |
+10 |     [Differentiable] static Differential dadd(Differential a) { return a; }
+   |                                          ^^^^
+   |
+note: 'IDifferentiable' asks for 'static func dadd(This.Differential, This.Differential) -> This.Differential'
+
+error[E38105]: 'dzero' has to be 'static', as 'IDifferentiable' asks for
+  --> derivatives_by_hand.slang:15:35
+   |
+15 |     [Differentiable] Differential dzero() { return {}; }
+   |                                   ^^^^^
+   |
+note: 'IDifferentiable' asks for 'static func dzero() -> This.Differential'
+
+error[E38105]: 'dadd' is a field, but 'IDifferentiable' asks for a method
+  --> derivatives_by_hand.slang:17:49
+   |
+17 | struct Field : IDifferentiable { float v; float dadd; }
+   |                                                 ^^^^
+   |
+note: 'IDifferentiable' asks for 'static func dadd(This.Differential, This.Differential) -> This.Differential'
+
+error[E38105]: 'Differential' is a field, but 'IDifferentiable' asks for a type
+  --> derivatives_by_hand.slang:18:47
+   |
+18 | struct Named : IDifferentiable { float v; int Differential; }
+   |                                               ^^^^^^^^^^^^
+   |
+note: 'IDifferentiable' asks for 'typealias Differential = ...'
+
+error[E38108]: the parameter 'a' of 'dadd' is 'inout' instead of 'in'
+  --> derivatives_by_hand.slang:22:66
+   |
+22 |     [Differentiable] static Differential dadd(inout Differential a, Differential b) { return a; }
+   |                                                                  ^
+   |
+note: 'IDifferentiable' asks for 'static func dadd(This.Differential, This.Differential) -> This.Differential'
+
+error[E30200]: 'Itself' declares its 'Differential' as 'Differential' itself
+  --> derivatives_by_hand.slang:24:8
+   |
+24 | struct Itself : IDifferentiable { typealias Differential = Differential; float v; }
+   |        ^^^^^^
+   |
+note: it is declared here
+  --> derivatives_by_hand.slang:24:45
+   |
+24 | struct Itself : IDifferentiable { typealias Differential = Differential; float v; }
+   |                                             ------------
+   |
+help: remove that declaration, so that the compiler makes the type, or name the type, as in 'typealias Differential = Itself'
+
+error[E38106]: 'dzero' returns 'int' instead of 'Early'
+  --> derivatives_by_hand.slang:26:47
+   |
+26 | extension Early { [Differentiable] static int dzero() { return 1; } }
+   |                                               ^^^^^
+   |
+note: 'IDifferentiable' asks for 'static func dzero() -> This.Differential'
+
+error[E38106]: 'act' returns 'int' instead of 'void'
+  --> derivatives_by_hand.slang:45:9
+   |
+45 |     int act() { return 1; }
+   |         ^^^
+   |
+note: 'IAct' asks for 'func act() -> void'
+  --> derivatives_by_hand.slang:42:23
+   |
+42 | interface IAct { void act(); float size(); This made(); }
+   |                       ---
+   |
+
+error[E38105]: 'size' has to take 0 parameters, as 'IAct' asks for
+  --> derivatives_by_hand.slang:46:9
+   |
+46 |     int size(float scale) { return 1; }
+   |         ^^^^
+   |
+note: 'IAct' asks for 'func size() -> float'
+  --> derivatives_by_hand.slang:42:36
+   |
+42 | interface IAct { void act(); float size(); This made(); }
+   |                                    ----
+   |
+

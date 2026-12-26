@@ -938,7 +938,8 @@ impl World {
         } else {
             return Ok(TermId::ERROR);
         };
-        if self.struct_of(ty).is_none() {
+        // The zero of a class would have to be an object, and nobody has made one.
+        if self.is_class(ty) && self.differential(cx, ty)?.is_some_and(|(_, d)| d == ty) {
             return Ok(TermId::ERROR);
         }
         self.answer_with(owner, cx, req, inside, made)
@@ -1009,28 +1010,29 @@ impl World {
         !ast.has(d.decl, Word::NoDiff) && !is_no_diff(ast, ast.decls[d.decl].ty)
     }
     /// A struct with the derivatives of all fields that have one, or the struct itself when that would be the same.
+    /// The type of the derivative, which has the derivatives of the fields. What is no struct gets one without fields.
     fn made_differential(&mut self, owner: Sym, cx: GenericsId, ty: TermId) -> Res<TermId> {
-        let Some((s, _)) = self.struct_of(ty) else {
+        let Some((s, _)) = self.head(ty).filter(|_| !self.is_class(ty)) else {
             return Ok(TermId::ERROR);
         };
-        if let Some(base) = self.struct_base(s)? {
-            let (name, base) = (text!("{}", self.sym_name(s)), self.type_of(base)?);
-            let base = self.show(base);
-            self.diags.push(
-                Diag::error(
-                    41031,
-                    self.syms[s].span,
-                    text!(
-                        "the derivative of '{name}' has no room for what it inherits from '{base}'"
-                    ),
-                )
-                .help(text!("make a field of type '{base}' instead")),
-            );
-            return Ok(TermId::ERROR);
+        let is_struct = self.struct_of(ty).is_some();
+        let base = match is_struct {
+            true => self.struct_base(s)?,
+            false => None,
+        };
+        // Nothing here has a place for the derivative of what is inherited.
+        if let Some(b) = base {
+            let t = self.type_of(b)?;
+            if self.differential(cx, t)?.is_some() {
+                return Ok(TermId::ERROR);
+            }
         }
         // Everything that may have to wait comes before the first new declaration.
-        let fields = self.differentiable_fields(cx, ty)?;
-        let mut is_same = true;
+        let fields = match is_struct {
+            true => self.differentiable_fields(cx, ty)?,
+            false => List::new(),
+        };
+        let mut is_same = is_struct && base.is_none();
         for &(_, t, d) in &fields {
             is_same &= match d {
                 Some(d) => self.equal(cx, t, d)?,
@@ -1369,7 +1371,7 @@ impl Fx<'_> {
         if !self.w.same_type(ty, result) {
             return self.differential_call(result, self.w.attrs.dzero, &[], span);
         }
-        let mut items = List::new();
+        let mut items = self.zero_of_base(ty, span)?;
         for (_, t, d) in self.w.differentiable_fields(self.cx, ty)? {
             items.push(match d {
                 Some(_) => self.differential_call(t, self.w.attrs.dzero, &[], span)?,
@@ -1378,6 +1380,18 @@ impl Fx<'_> {
         }
         let items = self.refs(&items);
         Ok(self.node(NodeKind::Make(items), result, span))
+    }
+    /// What stands in front of the fields of a derivative that is a struct with a base. It takes no part in the derivative.
+    fn zero_of_base(&mut self, ty: TermId, span: Span) -> Res<List<NodeId>> {
+        let mut items = List::new();
+        if let Some((s, args)) = self.w.head(ty)
+            && let Some(base) = self.w.struct_base(s)?
+        {
+            let t = self.w.type_of(base)?;
+            let t = self.w.fill(t, args)?;
+            items.push(self.node(NodeKind::Zero, t, span));
+        }
+        Ok(items)
     }
     /// The sum of two values of a differential type, made from those of its fields.
     pub(crate) fn made_sum(
@@ -1392,7 +1406,7 @@ impl Fx<'_> {
             return self.differential_call(result, dadd, args, span);
         }
         let outer = self.w.head(ty).map_or(ListId::EMPTY, |(_, a)| a);
-        let mut items = List::new();
+        let mut items = self.zero_of_base(ty, span)?;
         for (f, t, d) in self.w.differentiable_fields(self.cx, ty)? {
             if d.is_none() {
                 items.push(self.node(NodeKind::Zero, t, span));

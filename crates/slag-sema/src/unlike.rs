@@ -48,6 +48,10 @@ impl World {
             return Ok(());
         };
         let near = self.members_like(cx, ty, duty)?;
+        // The compiler writes what is missing for a derivative, if it can.
+        if near.is_empty() && duty.interface == self.known.differentiable {
+            return self.report_underivable(duty, cx, ty);
+        }
         for &(m, _) in &near {
             used.insert(m);
         }
@@ -144,6 +148,44 @@ impl World {
             }
         };
         self.diags.push(d.note(self.place_of(r), asks));
+        Ok(())
+    }
+    /// Says why the compiler cannot make the derivative of a type.
+    fn report_underivable(&mut self, duty: Duty, cx: GenericsId, ty: TermId) -> Res<()> {
+        // All parts are missing for the same reason, so only the first one is reported.
+        for &r in List::from(self.children_of(duty.interface)).iter() {
+            if r == duty.requirement {
+                break;
+            }
+            let other = Duty {
+                requirement: r,
+                ..duty
+            };
+            if self.members_like(cx, ty, other)?.is_empty() {
+                return Ok(());
+            }
+        }
+        let name = self.show_there(cx, ty);
+        let d = match self.head(ty) {
+            Some((s, _)) if self.kind(s) == Kind::Class => {
+                let what =
+                    text!("the derivative of the class '{name}' cannot be made from its variables");
+                Diag::error(41046, self.syms[duty.owner].span, what).help(
+                    "write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct",
+                )
+            }
+            Some((s, _)) if let Some(base) = self.struct_base(s)? => {
+                let base = self.type_of(base)?;
+                let base = self.show(base);
+                let what = text!(
+                    "the derivative of '{name}' has no room for what it inherits from '{base}'"
+                );
+                Diag::error(41031, self.syms[s].span, what)
+                    .help(text!("make a field of type '{base}' instead"))
+            }
+            _ => return Ok(()),
+        };
+        self.diags.push(d);
         Ok(())
     }
     /// An error at the interface in the list of bases. `i` is the name of the one that asks.
@@ -330,13 +372,25 @@ impl World {
             })));
         }
         let is_function = matches!(asked, Kind::Func | Kind::Ctor);
+        // Of a generic function or a subscript, upstream only says that it differs.
+        let of_result = match asked == Kind::Func && !self.has(r, flag::HAS_GENERICS) {
+            true => 38106,
+            false => 38105,
+        };
         Ok(Some(match why {
             Some((by, Unfit::Type(has))) if is_function => {
                 let sig = self.sig(by)?;
                 let (g, asked) = (self.generics(by)?, self.sig_table[sig].result);
-                let (a, b) = (self.show_there(g, has), self.show_there(g, asked));
+                let a = self.show_there(g, has);
+                let b = if self.terms.has_error(asked) {
+                    // Nobody knows the type here, so the interface has to say it.
+                    let (g, sig) = (self.generics(r)?, self.sig(r)?);
+                    self.show_there(g, self.sig_table[sig].result)
+                } else {
+                    self.show_there(g, asked)
+                };
                 let what = text!("{name} returns '{a}' instead of '{b}'");
-                Diag::error(38106, span, what).token(token)
+                Diag::error(of_result, span, what).token(token)
             }
             Some((_, Unfit::Passing)) => match self.other_direction(wanted, m, name)? {
                 Some(d) => d,
@@ -365,16 +419,21 @@ impl World {
                 other(self.explain_use(&what, by, why, i)?)
             }
             _ => {
-                let why = match asked {
-                    Kind::Property => None,
+                let mut why = match asked {
+                    Kind::Property => List::new(),
                     _ => self.other_signature(wanted, m, args, name)?,
-                };
-                return match why {
-                    Some(what) => Ok(Some(other(what))),
+                }
+                .into_iter();
+                let Some((is_result, what)) = why.next() else {
                     // What a requirement only reads cannot be handed on to a function that may change it.
-                    None if is_function => self.other_direction(wanted, m, name),
-                    None => Ok(None),
+                    return match is_function {
+                        true => self.other_direction(wanted, m, name),
+                        false => Ok(None),
+                    };
                 };
+                let number = if is_result { of_result } else { 38105 };
+                let d = Diag::error(number, span, what).token(token);
+                why.fold(d, |d, (_, what)| d.note(token, what))
             }
         }))
     }
@@ -443,21 +502,24 @@ impl World {
         let what = text!("the parameter '{param}' of {name} is '{a}' instead of '{b}'");
         Ok(Some(Diag::error(38108, p.span, what)))
     }
-    /// What keeps a function from being called with what a requirement passes, if that can be seen in its declaration.
+    /// What keeps a function from being called with what a requirement passes, as far as that can be seen in its declaration.
+    ///
+    /// The most important reason comes first. Each one says whether it is about the result.
     fn other_signature(
         &mut self,
         wanted: &Wanted,
         m: Sym,
         args: ListId,
         name: &str,
-    ) -> Res<Option<Text>> {
+    ) -> Res<List<(bool, Text)>> {
         let (i, r, cx) = (&wanted.by, wanted.requirement, wanted.cx);
+        let only = |what: Text| Ok(List::from([(false, what)]));
         let args = match self.args_from(cx, m, args)? {
             Ok(args) => args,
             Err(why) if self.has(m, flag::HAS_GENERICS) || self.has(r, flag::HAS_GENERICS) => {
-                return Ok(Some(text!("{name} {why}")));
+                return only(text!("{name} {why}"));
             }
-            Err(_) => return Ok(None),
+            Err(_) => return Ok(List::new()),
         };
         let (has, asked) = (self.sig(m)?, self.sig(r)?);
         let (has, asked) = (
@@ -465,7 +527,7 @@ impl World {
             self.fill_sig(asked, wanted.args)?,
         );
         if has.this.is_some() && asked.this.is_none() {
-            return Ok(Some(text!("{name} has to be 'static', as '{i}' asks for")));
+            return only(text!("{name} has to be 'static', as '{i}' asks for"));
         }
         let (own, others) = (
             self.spread_params(&has.params),
@@ -473,48 +535,17 @@ impl World {
         );
         if own.len() != others.len() {
             let (n, s) = (others.len(), if others.len() == 1 { "" } else { "s" });
-            return Ok(Some(text!(
+            return only(text!(
                 "{name} has to take {n} parameter{s}, as '{i}' asks for"
-            )));
+            ));
         }
         // Nothing is made for a subscript without a value, so it has to have the same types itself.
         let is_exact = self.kind(m) == Kind::Subscript && asked.this.is_none();
-        for (p, q) in own.iter().zip(others.iter()) {
-            let fits = match p.pass {
-                Pass::In if !is_exact => {
-                    let mut fx = Fx::for_types(self, cx);
-                    fx.conversion_cost(q.ty, p.ty, true)?.is_some()
-                }
-                _ => self.equal(cx, p.ty, q.ty)?,
-            };
-            let param = self.name(p.name);
-            if !fits {
-                let (a, b) = (self.show_there(cx, p.ty), self.show_there(cx, q.ty));
-                return Ok(Some(text!(
-                    "the parameter '{param}' of {name} has the type '{a}' instead of '{b}'"
-                )));
-            }
-            if p.is_shared && !q.is_shared {
-                return Ok(Some(text!(
-                    "the parameter '{param}' of {name} refers to 'groupshared' memory, but '{i}' allows any"
-                )));
-            }
-        }
+        let mut out = List::new();
         let writes = |s: &Sig| s.this.is_some_and(Pass::writes);
         if writes(&has) && !writes(&asked) {
-            return Ok(Some(text!(
-                "{name} is '[mutating]', but '{i}' promises that it changes nothing"
-            )));
-        }
-        if has.throws != TermId::VOID && !self.equal(cx, has.throws, asked.throws)? {
-            let a = self.show_there(cx, has.throws);
-            return Ok(Some(match asked.throws {
-                TermId::VOID => text!("{name} throws '{a}', but '{i}' promises that it does not"),
-                b => text!(
-                    "{name} throws '{a}' instead of '{}'",
-                    self.show_there(cx, b)
-                ),
-            }));
+            let what = text!("{name} is '[mutating]', but '{i}' promises that it changes nothing");
+            out.push((false, what));
         }
         let fits = match is_exact {
             true => self.equal(cx, has.result, asked.result)?,
@@ -529,8 +560,40 @@ impl World {
                 self.show_there(cx, has.result),
                 self.show_there(cx, asked.result),
             );
-            return Ok(Some(text!("{name} returns '{a}' instead of '{b}'")));
+            out.push((true, text!("{name} returns '{a}' instead of '{b}'")));
         }
-        Ok(None)
+        for (p, q) in own.iter().zip(others.iter()) {
+            let fits = match p.pass {
+                Pass::In if !is_exact => {
+                    let mut fx = Fx::for_types(self, cx);
+                    fx.conversion_cost(q.ty, p.ty, true)?.is_some()
+                }
+                _ => self.equal(cx, p.ty, q.ty)?,
+            };
+            let param = self.name(p.name);
+            if !fits {
+                let (a, b) = (self.show_there(cx, p.ty), self.show_there(cx, q.ty));
+                let what =
+                    text!("the parameter '{param}' of {name} has the type '{a}' instead of '{b}'");
+                out.push((false, what));
+            } else if p.is_shared && !q.is_shared {
+                let what = text!(
+                    "the parameter '{param}' of {name} refers to 'groupshared' memory, but '{i}' allows any"
+                );
+                out.push((false, what));
+            }
+        }
+        if has.throws != TermId::VOID && !self.equal(cx, has.throws, asked.throws)? {
+            let a = self.show_there(cx, has.throws);
+            let what = match asked.throws {
+                TermId::VOID => text!("{name} throws '{a}', but '{i}' promises that it does not"),
+                b => text!(
+                    "{name} throws '{a}' instead of '{}'",
+                    self.show_there(cx, b)
+                ),
+            };
+            out.push((false, what));
+        }
+        Ok(out)
     }
 }

@@ -1,0 +1,40 @@
+error[E41022]: a derivative gets lost in a constructor of 'Lost', although 'IMade' promises to keep it
+ --> constructors_without_derivative.slang:4:8
+  |
+4 | struct Lost : IFurther { float v; __init(float x, int k) { v = x; } }
+  |        ^^^^
+  |
+note: this constructor has no derivative
+ --> constructors_without_derivative.slang:4:35
+  |
+4 | struct Lost : IFurther { float v; __init(float x, int k) { v = x; } }
+  |                                   ------
+  |
+note: it answers what is asked for here
+ --> constructors_without_derivative.slang:2:54
+  |
+2 | interface IMade : IDifferentiable { [Differentiable] __init(float x, int k); }
+  |                                                      ------
+  |
+help: write '[Differentiable]' in front of the constructor
+
+error[E41022]: a derivative gets lost in a constructor of 'Extended', although 'IMade' promises to keep it
+ --> constructors_without_derivative.slang:6:11
+  |
+6 | extension Extended : IMade {}
+  |           ^^^^^^^^
+  |
+note: this constructor has no derivative
+ --> constructors_without_derivative.slang:5:28
+  |
+5 | struct Extended { float v; __init(double x, int k) { v = float(x); } }
+  |                            ------
+  |
+note: it answers what is asked for here
+ --> constructors_without_derivative.slang:2:54
+  |
+2 | interface IMade : IDifferentiable { [Differentiable] __init(float x, int k); }
+  |                                                      ------
+  |
+help: write '[Differentiable]' in front of the constructor
+

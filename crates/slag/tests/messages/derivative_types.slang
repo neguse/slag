@@ -34,7 +34,7 @@ struct Sum : IDifferentiable
     static Sum dzero() { return {}; }
 }
 
-struct Base { float a; }
+struct Base : IDifferentiable { float a; }
 struct Derived : Base, IDifferentiable { float b; }
 
 // `extern` repeats a variable of the type to say where its derivative is.

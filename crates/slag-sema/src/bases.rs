@@ -51,9 +51,8 @@ impl World {
             if self.kind(s) != Kind::Interface {
                 self.check_copies(s, b, i)?;
             }
-            // Every enum has the first of these by itself, every class the second one, and the compiler adds what the last one needs.
-            let known = &self.known;
-            let is_given = [known.enum_type, known.class_type, known.differentiable].contains(&i);
+            // Every enum has the first of these by itself, every class the second one.
+            let is_given = [self.known.enum_type, self.known.class_type].contains(&i);
             if self.kind(s) != Kind::Interface && !is_given {
                 let cx = self.generics(s)?;
                 let n = self.generics_table[cx].params.len() as u32;
@@ -269,6 +268,7 @@ impl World {
             return Ok(());
         }
         self.check_shader(s, base, interface)?;
+        let errors = self.diags.errors();
         let cx = self.generics(s)?;
         let duty = |requirement| Duty {
             owner: s,
@@ -287,7 +287,6 @@ impl World {
                     });
                     if let Some((ty, t)) = self.proven(cx, inherited)?
                         && let Some(i) = self.interface_of(t)
-                        && i != self.known.differentiable
                         && self.counts(cx, base, ty, t)?
                     {
                         self.check_promises(s, base, inherited, i, t, seen)?;
@@ -310,6 +309,11 @@ impl World {
                 }
                 _ => {}
             }
+        }
+        // With a wrong member it is not known which derivative is meant.
+        let is_right = self.diags.errors() == errors && seen.lacks_derivative.is_none();
+        if interface == self.known.differentiable && is_right {
+            self.check_differential(s, base, proof)?;
         }
         Ok(())
     }
@@ -424,8 +428,28 @@ impl World {
         {
             self.given_by_ref.push((sym, r));
         }
+        let is_made = |t| matches!(t, Term::Ref { sym, .. } if sym != m);
+        let is_direct = !is_made(self.terms.get(found)) && {
+            let (of, by) = (self.this_type(self.syms[m].parent)?, self.this_type(s)?);
+            let owner = |w: &mut World, t| w.head(t).map(|(s, _)| s);
+            owner(self, of) == owner(self, by)
+        };
         let before = self.diags.len();
-        let kept = self.keeps_promise(m, r)?;
+        let mut kept = self.keeps_promise(m, r, is_direct)?;
+        if kept == Kept::Lost {
+            let (cx, ty) = (self.generics(s)?, self.this_type(s)?);
+            let (name, i) = (self.show_there(cx, ty), self.sym_name(interface));
+            let what = text!(
+                "a derivative gets lost in a constructor of '{name}', although '{i}' promises to keep it"
+            );
+            self.diags.push(
+                Diag::error(41022, self.syms[s].span, what)
+                    .note(self.place_of(m), "this constructor has no derivative")
+                    .note(self.place_of(r), "it answers what is asked for here")
+                    .help("write '[Differentiable]' in front of the constructor"),
+            );
+            kept = Kept::Yes;
+        }
         if kept == Kept::No {
             let d = self.diags.split_off(before);
             seen.lacks_derivative.get_or_insert(d);
