@@ -1494,6 +1494,12 @@ fn factors_in_vectors() {
 }
 
 #[test]
+fn factors_of_other_numbers() {
+    let names = ["first", "second", "third"];
+    check("factors_of_other_numbers", &names.map(|n| (n, Stage::Hull)));
+}
+
+#[test]
 fn types_without_values() {
     check("types_without_values", &[("compute", Stage::Compute)]);
 }

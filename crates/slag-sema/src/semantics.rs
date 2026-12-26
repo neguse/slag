@@ -26,6 +26,8 @@ struct Value {
     /// The place of a mesh shader for vertices or for their numbers.
     for_vertices: bool,
     in_array: bool,
+    /// Whether the function that runs once for a patch gives it.
+    of_patch: bool,
 }
 
 enum Step {
@@ -75,20 +77,15 @@ impl World {
                     output,
                     for_vertices: matches!(&*word, "outlet vertices" | "outlet indices"),
                     in_array: false,
+                    of_patch: false,
                 };
                 self.check_exchanged(e.stage, value, &mut found)?;
             }
         }
-        let result = Value {
-            of: sym,
-            decl: self.syms[sym].decl,
-            at: self.syms[sym].span,
-            ty: sig.result,
-            output: true,
-            for_vertices: false,
-            in_array: false,
-        };
-        self.check_exchanged(e.stage, result, &mut found)?;
+        self.check_exchanged(e.stage, self.result_of(sym, sig), &mut found)?;
+        if e.stage == Stage::Hull {
+            self.check_patch(sym, &mut found)?;
+        }
         if let [(first, _), (second, at), ..] = found.depths[..]
             && e.stage == Stage::Fragment
         {
@@ -115,6 +112,34 @@ impl World {
             );
         }
         Ok(())
+    }
+    fn result_of(&self, func: Sym, sig: &Sig) -> Value {
+        Value {
+            of: func,
+            decl: self.syms[func].decl,
+            at: self.syms[func].span,
+            ty: sig.result,
+            output: true,
+            for_vertices: false,
+            in_array: false,
+            of_patch: false,
+        }
+    }
+    /// Checks what the function gives that runs once for each patch of a hull shader.
+    fn check_patch(&mut self, hull: Sym, found: &mut Found) -> Res<()> {
+        let Some(func) = self.patch_function(hull)? else {
+            return Ok(());
+        };
+        let Term::Ref { sym, args } = self.terms.get(func) else {
+            return Ok(());
+        };
+        let sig = self.sig(sym)?;
+        let sig = self.fill_sig(sig, args)?;
+        let result = Value {
+            of_patch: true,
+            ..self.result_of(sym, &sig)
+        };
+        self.check_exchanged(Stage::Hull, result, found)
     }
     fn check_exchanged(&mut self, stage: Stage, v: Value, found: &mut Found) -> Res<()> {
         let mut todo = List::from([Step::Open(v)]);
@@ -193,6 +218,23 @@ impl World {
             return Ok(());
         };
         let system = System::from_semantic(self.name(m.name));
+        if v.of_patch {
+            // Upstream checks nothing here, so only what no target can pass is refused.
+            let is_factor = matches!(system, Some(System::TessFactor | System::InsideTessFactor));
+            if is_factor && !self.is_list_of_numbers(v.ty) {
+                let name = Text::from(self.name(m.name));
+                let is = self.show(v.ty);
+                self.diags.push(
+                    Diag::error(
+                        30701,
+                        v.at,
+                        text!("'{name}' has the type 'float' or 'float[]', and not '{is}'"),
+                    )
+                    .help("write an array of 'float' with one number for each part of the patch"),
+                );
+            }
+            return Ok(());
+        }
         let is_depth = matches!(
             system,
             Some(System::Depth | System::DepthGreaterEqual | System::DepthLessEqual)
@@ -311,6 +353,21 @@ impl World {
             .help(text!("write '{first}' and convert the value")),
         );
         Ok(())
+    }
+    /// Whether a type is a number, a vector, or an array of numbers.
+    fn is_list_of_numbers(&self, t: TermId) -> bool {
+        if let Some((elem, _)) = self.as_vector(t) {
+            return elem.as_scalar().is_some();
+        }
+        let mut t = t;
+        while let Some((elem, _)) = self.as_array(t) {
+            t = self.without_condition(elem);
+        }
+        let one = match self.as_vector(t) {
+            Some((elem, n)) if self.terms.as_int(n) == Some(1) => elem,
+            _ => t,
+        };
+        one.as_scalar().is_some() || one.is_error()
     }
     /// Whether a value of the hardware can have a type of the program: numbers of the same kind, and as many of them.
     fn fits_semantic(&self, is: TermId, wanted: TermId) -> bool {

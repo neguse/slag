@@ -666,6 +666,14 @@ impl Context<'_> {
         }
         Arg::Each { tree, len, back }
     }
+    /// The length of a list that a mesh shader makes. All lists of primitives have the same.
+    fn room(&self, s: &Shell, kind: Outlet, len: u32) -> u32 {
+        let setup = &self.m.entries[s.id].setup;
+        len.max(match kind {
+            Outlet::Vertices => setup.vertices,
+            _ => setup.primitives,
+        })
+    }
     /// The place for the vertices or primitives that the stage makes.
     #[allow(clippy::too_many_arguments)]
     fn pile(
@@ -679,7 +687,7 @@ impl Context<'_> {
         io: Option<Io>,
     ) -> Arg {
         let (elem, each) = match self.m.types.get(of) {
-            Type::Array { elem, len, .. } if !kind.is_stream() => (elem, len),
+            Type::Array { elem, len, .. } if !kind.is_stream() => (elem, self.room(s, kind, len)),
             _ => (of, 0),
         };
         let how = How {
@@ -1024,7 +1032,7 @@ impl Context<'_> {
         (io.interp, io.invariant) = (words.interp, words.invariant);
         let is_distance = matches!(io.system, Some(System::ClipDistance | System::CullDistance));
         let distances = if is_distance {
-            distances(&self.m.types, ty)
+            count_numbers(&self.m.types, ty)
         } else {
             1
         };
@@ -1323,7 +1331,7 @@ impl Context<'_> {
             return;
         }
         let own = declared.map_or(Type::Scalar(Scalar::U32), |d| d.1);
-        let ty = match self.factors(x, own) {
+        let ty = match declared.and_then(|d| self.factors(x, d.0.ty)) {
             Some(ty) => ty,
             None => {
                 let ty = system_type(self.platform, x, own);
@@ -1410,10 +1418,7 @@ impl Context<'_> {
     }
     /// Reports more factors of tessellation than any patch has.
     fn check_factors(&mut self, s: &Shell, x: System, ty: TypeId, most: u32) {
-        let len = match self.m.types.get(ty) {
-            Type::Array { len, .. } => len,
-            t => t.width().unwrap_or(1),
-        };
+        let len = count_numbers(&self.m.types, ty);
         if len > most {
             let name = x.name();
             self.diags.push(
@@ -1427,15 +1432,29 @@ impl Context<'_> {
         }
     }
     /// The type in which the target has factors of tessellation, where it is not the one of the program.
-    fn factors(&mut self, x: System, declared: Type) -> Option<TypeId> {
-        let (s, len) = match (most_factors(self.platform, x), declared) {
-            (Some(n), _) => (Scalar::F32, n),
-            // DXC takes only a function that gives an array of them for the one that runs for a patch.
-            (None, Type::Vector(s, n)) if is_factor(x) => (s, n as u32),
-            _ => return None,
+    fn factors(&mut self, x: System, declared: TypeId) -> Option<TypeId> {
+        let types = &mut self.m.types;
+        let float = types.scalar(Scalar::F32);
+        if let Some(most) = most_factors(self.platform, x) {
+            return Some(types.array(float, most));
+        }
+        let len = count_numbers(types, declared);
+        // The emitter reports more factors than any patch has.
+        if !is_factor(x) || len > MOST_EDGES {
+            return None;
+        }
+        let elem = innermost(types, declared);
+        let elem = match types.get(elem).scalar() {
+            Some(s) if s.is_float() && s.bits() <= 32 => types.scalar(s),
+            // Direct3D has factors only as `float`.
+            _ => float,
         };
-        let elem = self.m.types.scalar(s);
-        Some(self.m.types.array(elem, len))
+        // DXC takes only a function that gives an array of them for the one that runs for a patch.
+        let ty = match types.get(declared) {
+            Type::Scalar(_) => elem,
+            _ => types.array(elem, len),
+        };
+        (ty != declared).then_some(ty)
     }
     /// Gives the number of the output that passes the value.
     fn add_output(&mut self, s: &mut Shell, l: &Leaf) -> usize {
@@ -1461,10 +1480,10 @@ impl Context<'_> {
             if let Some(n) = most_factors(self.platform, x) {
                 self.check_factors(s, x, l.ty, n);
             }
-            let declared = self.m.types.get(l.ty);
-            if let Some(array) = self.factors(x, declared) {
+            if let Some(array) = self.factors(x, l.ty) {
                 ty = array;
             } else {
+                let declared = self.m.types.get(l.ty);
                 let have = system_type(self.platform, x, declared);
                 self.check_type(s, x, have, declared, true);
                 ty = self.m.types.add(have);
@@ -1545,7 +1564,7 @@ impl Context<'_> {
     }
     /// Makes room for more distances in the one array that holds them all, and gives its number.
     fn add_distances(&mut self, s: &mut Shell, l: &Leaf) -> usize {
-        let more = distances(&self.m.types, l.ty);
+        let more = count_numbers(&self.m.types, l.ty);
         let float = self.m.types.scalar(Scalar::F32);
         let is_same = |o: &Slot| o.io.system == Some(System::ClipDistance);
         match s.outputs.iter().position(is_same) {
@@ -1584,7 +1603,7 @@ impl Context<'_> {
             let mut parts = List::new();
             for k in own {
                 parts.push((k, len));
-                len = u32::saturating_add(len, distances(&self.m.types, slots[k].ty));
+                len = u32::saturating_add(len, count_numbers(&self.m.types, slots[k].ty));
             }
             if len > MOST_DISTANCES {
                 let what = text!("more than {MOST_DISTANCES} numbers in {}", x.name());
@@ -1857,6 +1876,7 @@ impl Context<'_> {
             let of = match self.m.types.get(pile.ty) {
                 Type::Outlet { of, .. } => match self.m.types.get(of) {
                     Type::Array { len, .. } if !pile.kind.is_stream() => {
+                        let len = self.room(s, pile.kind, len);
                         self.m.types.array(one, len)
                     }
                     _ => one,
@@ -2041,10 +2061,13 @@ fn is_factor(x: System) -> bool {
     matches!(x, System::TessFactor | System::InsideTessFactor)
 }
 
+/// The most edges that a patch has.
+const MOST_EDGES: u32 = 4;
+
 /// The length of the array in which the target has factors of tessellation, whatever the domain needs.
 fn most_factors(p: &Platform, x: System) -> Option<u32> {
     match x {
-        System::TessFactor if p.lang.is_khronos() => Some(4),
+        System::TessFactor if p.lang.is_khronos() => Some(MOST_EDGES),
         System::InsideTessFactor if p.lang.is_khronos() => Some(2),
         _ => None,
     }
@@ -2084,13 +2107,18 @@ fn elements(types: &Types, mut ty: TypeId) -> u32 {
     n
 }
 
-/// The number of floats in a scalar, a vector or an array of them, however deep.
-fn distances(types: &Types, ty: TypeId) -> u32 {
-    let mut elem = ty;
-    while let Type::Array { elem: inner, .. } = types.get(elem) {
-        elem = inner;
+/// What an array holds, however deep.
+fn innermost(types: &Types, mut ty: TypeId) -> TypeId {
+    while let Type::Array { elem, .. } = types.get(ty) {
+        ty = elem;
     }
-    elements(types, ty).saturating_mul(types.get(elem).width().unwrap_or(1))
+    ty
+}
+
+/// The number of scalars in a scalar, a vector or an array of them, however deep.
+fn count_numbers(types: &Types, ty: TypeId) -> u32 {
+    let width = types.get(innermost(types, ty)).width().unwrap_or(1);
+    elements(types, ty).saturating_mul(width)
 }
 
 /// Whether a value that the hardware has as `have` can stand for one of type `declared`.
@@ -2250,29 +2278,47 @@ fn is_carried(t: &Tables<'_>, a: TypeId, b: TypeId) -> bool {
     }
 }
 
-/// Leaves out the last elements of an array of floats, or adds zeros. One float or a vector counts as an array.
+/// Leaves out the last numbers of an array, or adds zeros. One number or a vector counts as an array.
 fn resize(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId) -> Val {
-    let have = Facts::<Mono>::ty_of(t, out, v);
-    let float = t.types.scalar(Scalar::F32);
-    let zero = Val::constant(t.consts.add(Const::Scalar(Scalar::F32, 0)));
-    let mut elems: List<Val> = match Facts::<Mono>::shape(t, have) {
-        Shape::Array(e, n) | Shape::Vector(e, n) => (0..n)
+    let mut all = numbers_of(t, out, v).into_iter();
+    put_together(t, out, &mut all, want)
+}
+
+/// The numbers in an array, a vector or a number, in their order.
+fn numbers_of(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val) -> List<Val> {
+    let mut parts = List::new();
+    let mut open = List::from([v]);
+    while let Some(v) = open.pop() {
+        let have = Facts::<Mono>::ty_of(t, out, v);
+        let (Shape::Array(e, n) | Shape::Vector(e, n)) = Facts::<Mono>::shape(t, have) else {
+            parts.push(v);
+            continue;
+        };
+        let elems: List<Val> = (0..n)
             .map(|k| {
                 let k = Facts::<Mono>::uint(t, k);
-                let v = reduce::val(t, out, Op::Elem, 0, &[v, k], e);
-                convert(t, out, v, float)
+                reduce::val(t, out, Op::Elem, 0, &[v, k], e)
             })
-            .collect(),
-        _ => List::from([convert(t, out, v, float)]),
-    };
-    match Facts::<Mono>::shape(t, want) {
-        Shape::Array(elem, n) | Shape::Vector(elem, n) => {
-            elems.resize(n as usize, zero);
-            let elems: List<Val> = elems.iter().map(|&v| convert(t, out, v, elem)).collect();
-            out.val(Op::Make, 0, &elems, want)
-        }
-        _ => convert(t, out, elems[0], want),
+            .collect();
+        open.extend(elems.into_iter().rev());
     }
+    parts
+}
+
+fn put_together(
+    t: &mut Tables<'_>,
+    out: &mut Builder<Mono>,
+    rest: &mut dyn Iterator<Item = Val>,
+    want: TypeId,
+) -> Val {
+    let (Shape::Array(e, n) | Shape::Vector(e, n)) = Facts::<Mono>::shape(t, want) else {
+        // The target can have more places than the program has numbers.
+        let v = rest.next();
+        let v = v.unwrap_or_else(|| Val::constant(t.consts.add(Const::Scalar(Scalar::F32, 0))));
+        return convert(t, out, v, want);
+    };
+    let elems: List<Val> = (0..n).map(|_| put_together(t, out, rest, e)).collect();
+    out.val(Op::Make, 0, &elems, want)
 }
 
 impl Inner<'_, '_> {
@@ -2630,24 +2676,9 @@ impl Inner<'_, '_> {
     /// The numbers that a value consists of, as floats.
     fn numbers(&mut self, v: Val) -> List<Val> {
         let float = self.t.types.scalar(Scalar::F32);
-        let mut parts = List::new();
-        let mut open = List::from([v]);
-        while let Some(v) = open.pop() {
-            let have = Facts::<Mono>::ty_of(self.t, &self.out, v);
-            match Facts::<Mono>::shape(self.t, have) {
-                Shape::Array(e, n) | Shape::Vector(e, n) => {
-                    let elems: List<Val> = (0..n)
-                        .map(|k| {
-                            let k = Facts::<Mono>::uint(self.t, k);
-                            reduce::val(self.t, &mut self.out, Op::Elem, 0, &[v, k], e)
-                        })
-                        .collect();
-                    open.extend(elems.into_iter().rev());
-                }
-                _ => parts.push(convert(self.t, &mut self.out, v, float)),
-            }
-        }
-        parts
+        let all = numbers_of(self.t, &mut self.out, v).into_iter();
+        all.map(|v| convert(self.t, &mut self.out, v, float))
+            .collect()
     }
 }
 

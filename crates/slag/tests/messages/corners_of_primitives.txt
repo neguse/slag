@@ -1,0 +1,32 @@
+error[S0802]: a triangle has 3 vertices, but 'corners' has room for 7
+  --> corners_of_primitives.slang:11:27
+   |
+11 | void many(triangle Corner corners[7], inout TriangleStream<Corner> stream)
+   |                           ^^^^^^^
+   |
+help: write 'corners[3]'
+
+error[S0802]: a line with its neighbours has 4 vertices, but 'corners' has room for 2
+  --> corners_of_primitives.slang:18:25
+   |
+18 | void few(lineadj Corner corners[2], inout LineStream<Corner> stream)
+   |                         ^^^^^^^
+   |
+help: write 'corners[4]'
+
+error[S0802]: a line has 2 vertices, but 'corner' is no array
+  --> corners_of_primitives.slang:25:23
+   |
+25 | void none(line Corner corner, inout LineStream<Corner> stream)
+   |                       ^^^^^^
+   |
+help: write 'corner[2]'
+
+error[S0802]: a point has one vertex, but 'corners' has no length
+  --> corners_of_primitives.slang:32:27
+   |
+32 | void unknown(point Corner corners[], inout PointStream<Corner> stream)
+   |                           ^^^^^^^
+   |
+help: write 'corners[1]'
+

@@ -1,0 +1,16 @@
+warning[S0804]: 'points' has no room for a vertex, so this mesh shader draws nothing
+ --> meshes_without_room.slang:8:34
+  |
+8 | void nothing(out vertices Vertex points[0], out indices uint3 triangles[0])
+  |                                  ^^^^^^
+  |
+help: write the number of vertices that a group makes at most between the brackets
+
+warning[S0804]: 'triangles' has no room for a primitive, so this mesh shader draws nothing
+ --> meshes_without_room.slang:8:63
+  |
+8 | void nothing(out vertices Vertex points[0], out indices uint3 triangles[0])
+  |                                                               ^^^^^^^^^
+  |
+help: write the number of primitives that a group makes at most between the brackets
+

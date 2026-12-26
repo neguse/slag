@@ -59,6 +59,25 @@ impl World {
             Ok(Some((Shared::new(ast), e)))
         })
     }
+    /// The function that computes the factors of tessellation for a hull shader.
+    ///
+    /// A name that means no function is reported when the attribute is checked.
+    pub fn patch_function(&mut self, hull: Sym) -> Res<Option<TermId>> {
+        match self.patch_function_name(hull) {
+            Some((name, _)) => self.function_named(self.module_of(hull), &name),
+            None => Ok(None),
+        }
+    }
+    /// How a hull shader names that function, and where.
+    pub(crate) fn patch_function_name(&self, hull: Sym) -> Option<(Text, Span)> {
+        let ast = self.ast_of(hull);
+        let attr = ast.attr(self.syms[hull].decl, self.attrs.patch_constant)?;
+        let e = *ast.args(attr.args).first()?;
+        match ast.exprs[e] {
+            Expr::Str(name) => Some((self.name(name).into(), ast.expr_spans[e])),
+            _ => None,
+        }
+    }
     /// The function of a module that the host names. `None` when there is none, or more than one.
     pub fn function_named(&mut self, m: ModuleId, code: &str) -> Res<Option<TermId>> {
         let Some((ast, e)) = self.read_text(m, code)? else {

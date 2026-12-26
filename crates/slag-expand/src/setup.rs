@@ -19,6 +19,7 @@ fn word_of(w: &World, s: Sym, attr: Name) -> Option<(Text, Span)> {
 
 const DOMAIN: Code = Code::own(800);
 const INDICES: Code = Code::own(802);
+const NO_ROOM: Code = Code::own(804);
 
 fn has(w: &World, s: Sym, attr: Name) -> bool {
     w.ast_of(s).attr(w.syms[s].decl, attr).is_some()
@@ -65,7 +66,7 @@ impl Expansion {
             return Ok(out);
         };
         let a = w.attrs;
-        for &t in types {
+        for (k, &t) in types.iter().enumerate() {
             let Type::Outlet { of, kind } = self.module.types.get(t) else {
                 continue;
             };
@@ -78,8 +79,25 @@ impl Expansion {
                 Outlet::Lines => out.gives = Some(Primitive::Line),
                 Outlet::Triangles => out.gives = Some(Primitive::Triangle),
                 Outlet::Vertices => out.vertices = len,
-                Outlet::Indices => out.primitives = len,
-                Outlet::Primitives => {}
+                // DXC and Vulkan want one number for both lists.
+                Outlet::Indices | Outlet::Primitives => out.primitives = out.primitives.max(len),
+            }
+            if len == 0 && matches!(kind, Outlet::Vertices | Outlet::Indices) {
+                let sig = w.sig(sym)?;
+                let p = &w.sig_table[sig].params[k];
+                let (name, (one, all)) = (
+                    w.name(p.name),
+                    match kind {
+                        Outlet::Vertices => ("a vertex", "vertices"),
+                        _ => ("a primitive", "primitives"),
+                    },
+                );
+                let what =
+                    text!("'{name}' has no room for {one}, so this mesh shader draws nothing");
+                let d = Diag::new(Severity::Warning, NO_ROOM, p.span, what);
+                w.diags.push(d.help(text!(
+                    "write the number of {all} that a group makes at most between the brackets"
+                )));
             }
         }
         match e.stage {
@@ -87,10 +105,18 @@ impl Expansion {
                 let ast = w.ast_of(sym);
                 let params = ast.members(ast.decls[w.syms[sym].decl].params);
                 out.takes = params.iter().find_map(|&p| received(&ast, p));
+                for (k, &p) in params.iter().enumerate() {
+                    if let Some(takes) = received(&ast, p) {
+                        self.check_corners(w, sym, (k, types[k]), takes)?;
+                    }
+                }
                 out.vertices = self.number_of(w, (sym, args), a.max_vertices)?.unwrap_or(0);
                 out.instances = self.number_of(w, (sym, args), a.instances)?.unwrap_or(1);
             }
             Stage::Mesh => {
+                // Vulkan refuses a shader that has no room for any, and one with room that it does not use draws the same.
+                out.vertices = out.vertices.max(1);
+                out.primitives = out.primitives.max(1);
                 const MADE: [Primitive; 3] =
                     [Primitive::Point, Primitive::Line, Primitive::Triangle];
                 if let Some((word, _)) = word_of(w, sym, a.output_topology) {
@@ -242,6 +268,43 @@ impl Expansion {
         w.diags.push(d);
         Ok(())
     }
+    /// A geometry shader gets one value for each vertex of its primitive.
+    /// Most targets take any length here, and then the shader reads values that no vertex has given.
+    fn check_corners(
+        &mut self,
+        w: &mut World,
+        s: Sym,
+        (k, ty): (usize, TypeId),
+        takes: Primitive,
+    ) -> Res<()> {
+        let has = match self.module.types.get(ty) {
+            Type::Array { len, .. } => Some(len),
+            Type::RuntimeArray { .. } => None,
+            _ => Some(0),
+        };
+        let needs = takes.vertices();
+        if has == Some(needs) {
+            return Ok(());
+        }
+        let sig = w.sig(s)?;
+        let p = &w.sig_table[sig].params[k];
+        let name = w.name(p.name);
+        let primitive = match takes {
+            Primitive::Point => "point has one vertex",
+            Primitive::Line => "line has 2 vertices",
+            Primitive::LineAdj => "line with its neighbours has 4 vertices",
+            Primitive::TriangleAdj => "triangle with its neighbours has 6 vertices",
+            _ => "triangle has 3 vertices",
+        };
+        let what = match has {
+            Some(0) => text!("a {primitive}, but '{name}' is no array"),
+            Some(n) => text!("a {primitive}, but '{name}' has room for {n}"),
+            None => text!("a {primitive}, but '{name}' has no length"),
+        };
+        let d = Diag::new(Severity::Error, INDICES, p.span, what);
+        w.diags.push(d.help(text!("write '{name}[{needs}]'")));
+        Ok(())
+    }
     /// Whether the target is one of those with these names.
     fn is_for(&mut self, names: &[&str]) -> bool {
         self.uses_target = true;
@@ -286,12 +349,7 @@ impl Expansion {
     }
     /// Copies the function that a hull shader names for what a patch has only once.
     fn patch_function(&mut self, w: &mut World, s: Sym) -> Res<Option<FuncId>> {
-        let Some((name, _)) = word_of(w, s, w.attrs.patch_constant) else {
-            return Ok(None);
-        };
-        let module = w.module_of(s);
-        // A name that means no function has been reported when the attribute was checked.
-        let Some(func) = w.function_named(module, &name)? else {
+        let Some(func) = w.patch_function(s)? else {
             return Ok(None);
         };
         let Some(mut f) = self.copy(w, &Instance::new(func, slag_base::List::new()), &[])? else {
