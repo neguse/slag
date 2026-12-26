@@ -806,12 +806,22 @@ impl Needs {
                             }
                     )
                 }
-                Op::Load | Op::Field | Op::Elem | Op::FieldPtr | Op::ElemPtr => inherited(&fixed),
+                Op::Field | Op::Elem => inherited(&fixed),
+                // An address that comes from such memory can lead to memory that does change.
+                Op::Load | Op::FieldPtr | Op::ElemPtr => {
+                    let ty = type_of(t, b, args[0]);
+                    let is_far =
+                        matches!(t.types.get(ty), Type::Ptr { space, .. } if space.is_device());
+                    inherited(&fixed) && !is_far
+                }
                 _ => false,
             };
         }
         let mut of: Table<ValueId, Need> = Table::new();
         of.resize(b.values.len(), Need::default());
+        // Where a value lies has to be known when a part of it is loaded later, although nothing of it is loaded now.
+        let mut placed: Table<ValueId, bool> = Table::new();
+        placed.resize(b.values.len(), false);
         for &id in order.iter().rev() {
             let i = &b.insts[id];
             let args = b.args(id);
@@ -821,6 +831,8 @@ impl Needs {
                 _ => None,
             };
             let first = args.first().and_then(|a| a.as_value());
+            // What nobody uses needs nothing, unless it has an effect.
+            let used = i.results.iter().any(|v| !of[v].is_none() || placed[v]);
             let rest = match (part, first) {
                 (Some(k), Some(v)) => {
                     let result = i.results.first().expect("a part is a result");
@@ -831,14 +843,16 @@ impl Needs {
                         all.parts.insert(k, need);
                         of[v].add(all);
                     }
+                    placed[v] |= placed[result];
                     1
                 }
                 // The element is loaded when its index is known.
-                (None, Some(v)) if i.op == Op::Elem && fixed[v] => 1,
+                (None, Some(v)) if i.op == Op::Elem && fixed[v] => {
+                    placed[v] |= used;
+                    1
+                }
                 _ => 0,
             };
-            // What nobody uses needs nothing, unless it has an effect.
-            let used = i.results.iter().any(|v| !of[v].is_none());
             if used || !matches!(i.op.effect(), Effect::Pure | Effect::Reads) {
                 for a in &args[rest..] {
                     if let Some(v) = a.as_value() {

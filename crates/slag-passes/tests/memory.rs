@@ -89,6 +89,102 @@ fn main(%0/i: uint) -> float3 {
     );
 }
 
+/// The index is only used to find an element of which nothing is loaded before the loop.
+#[test]
+fn what_says_where_a_later_part_lies_is_loaded() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { a: float, b: float[4] }
+struct Where { k: uint, on: bool }
+param @list: structured<$Item, ro> in handle
+param @where: cbuffer<$Where> in handle
+fn main(%0/i: uint) -> float {
+  %1 = load @where : cbuffer<$Where>
+  %2 = const_ptr %1 : ptr<uniform, $Where>
+  %3 = field_ptr.0 %2 : ptr<uniform, uint>
+  %4 = load %3 : uint
+  %5 = load @list : structured<$Item, ro>
+  %6 = buf_ptr %5, %4 : ptr<storage, $Item>
+  %7 = load %6 : $Item
+  %8 = field.1 %7 : float[4]
+  %9 = elem %8, %0 : float
+  return %9
+}
+"#,
+        r#"
+        struct Item [std430 size 20 align 4] { a: float @0, b: float[4 by 4] @4 }
+        struct Where [std140 size 16 align 16] { k: uint @0, on: uint @4 }
+        param @list: structured<$Item, ro, std430> in handle bind(descriptor 0 0)
+        param @where: cbuffer<$Where, std140> in handle bind(descriptor 0 1)
+        fn main(%0/i: uint) -> float {
+          %1 = load @where : cbuffer<$Where, std140>
+          %2 = const_ptr %1 : ptr<uniform, $Where>
+          %3 = field_ptr.0 %2 : ptr<uniform, uint>
+          %4 = load %3 : uint
+          %5 = load @list : structured<$Item, ro, std430>
+          %6 = buf_ptr %5, %4 : ptr<storage, $Item>
+          %7 = field_ptr.1 %6 : ptr<storage, float[4 by 4]>
+          %8 = elem_ptr %7, %0 : ptr<storage, float>
+          %9 = load %8 : float
+          return %9
+        }
+        "#,
+    );
+}
+
+/// The address comes from memory that nothing changes, but it leads to memory that the program does change.
+#[test]
+fn a_copy_through_an_address_out_of_constants_is_made_where_the_source_makes_it() {
+    check(
+        Lang::Metal,
+        r#"
+struct Item { a: float, b: float[4] }
+struct Where { first: ptr<device, $Item> }
+param @where: cbuffer<$Where> in handle
+fn main(%0/i: uint) -> float {
+  %1 = load @where : cbuffer<$Where>
+  %2 = const_ptr %1 : ptr<uniform, $Where>
+  %3 = field_ptr.0 %2 : ptr<uniform, ptr<device, $Item>>
+  %4 = load %3 : ptr<device, $Item>
+  %5 = load %4 : $Item
+  %6 = field_ptr.1 %4 : ptr<device, float[4]>
+  %7 = elem_ptr %6, %0 : ptr<device, float>
+  store %7, float(7)
+  %8 = field.1 %5 : float[4]
+  %9 = elem %8, %0 : float
+  return %9
+}
+"#,
+        r#"
+        struct Where [metal size 8 align 8] { first: ptr<device, $Item> @0 }
+        struct Item [c size 20 align 4] { a: float @0, b: float[4 by 4] @4 }
+        param @where: cbuffer<$Where, metal> in handle bind(buffer 0 0)
+        fn main(%0/i: uint) -> float {
+          %1 = load @where : cbuffer<$Where, metal>
+          %2 = const_ptr %1 : ptr<uniform, $Where>
+          %3 = field_ptr.0 %2 : ptr<uniform, ptr<device, $Item>>
+          %4 = load %3 : ptr<device, $Item>
+          %5 = field_ptr.1 %4 : ptr<device, float[4 by 4]>
+          %6 = elem_ptr %5, uint(0) : ptr<device, float>
+          %7 = load %6 : float
+          %8 = elem_ptr %5, uint(1) : ptr<device, float>
+          %9 = load %8 : float
+          %10 = elem_ptr %5, uint(2) : ptr<device, float>
+          %11 = load %10 : float
+          %12 = elem_ptr %5, uint(3) : ptr<device, float>
+          %13 = load %12 : float
+          %14 = make %7, %9, %11, %13 : float[4]
+          %15 = field_ptr.1 %4 : ptr<device, float[4 by 4]>
+          %16 = elem_ptr %15, %0 : ptr<device, float>
+          store %16, float(7.0)
+          %17 = elem %14, %0 : float
+          return %17
+        }
+        "#,
+    );
+}
+
 #[test]
 fn matrices_are_stored_by_their_order() {
     check(

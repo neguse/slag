@@ -363,6 +363,13 @@ impl Gen<'_> {
             single: false,
         };
         add(m, "fixed", fixed);
+        let kept = Type::StructuredBuffer {
+            elem: long,
+            access: Access::Read,
+            rules: Rules::Target,
+            single: false,
+        };
+        add(m, "kept", kept);
         for (name, elem) in [
             ("cbRich", rich),
             ("cbLong", long),
@@ -407,9 +414,10 @@ impl Gen<'_> {
             let mut all = g.m.globals.iter();
             all.find(|(_, x)| g.names.get(x.name) == n).unwrap().0
         };
+        // What comes first can say which element of the others is meant.
         let mut all = vec![
-            "items", "longs", "threes", "flagged", "grids", "hollows", "fixed", "cbRich", "cbLong",
-            "cbGrid", "cbEmpty",
+            "cbRich", "cbLong", "cbGrid", "cbEmpty", "items", "longs", "threes", "flagged",
+            "grids", "hollows", "fixed", "kept",
         ];
         if self.o.pointers {
             all.extend(["cbRoot", "nodes"]);
@@ -430,7 +438,10 @@ impl Gen<'_> {
             let h = self.b.val(Op::Load, 0, &[at], ty);
             match self.m.ty(ty) {
                 Type::StructuredBuffer { elem, access, .. } => {
-                    let i = self.index(4);
+                    let i = match self.r.chance(40) {
+                        true => self.given_index(4),
+                        false => self.index(4),
+                    };
                     let to = self.m.types.ptr(elem, Space::Storage);
                     let p = self.b.val(Op::BufPtr, 0, &[h, i], to);
                     match access {
@@ -503,6 +514,23 @@ impl Gen<'_> {
         } else {
             let x = self.value(t, 2);
             self.b.emit(Op::Store, 0, &[p, x], &[]);
+        }
+    }
+
+    /// Takes a copy of something in memory. Its parts are looked at later, when the memory may have changed.
+    fn copy(&mut self) {
+        let from = match self.reads.len() {
+            n if n > 0 && self.r.chance(60) => self.reads[self.r.below(n)],
+            _ if !self.vars.is_empty() => self.vars[self.r.below(self.vars.len())],
+            _ => return,
+        };
+        let Some((p, t)) = self.part_of(from, 40) else {
+            return;
+        };
+        let is_nothing = matches!(self.m.ty(t), Type::Array { len: 0, .. });
+        if !is_nothing && !self.m.has_resource(t) {
+            let v = self.b.val(Op::Load, 0, &[p], t);
+            self.vals.push((v, t));
         }
     }
 
@@ -1174,6 +1202,7 @@ impl Gen<'_> {
                 let write = self.r.chance(50);
                 self.raw(write);
             }
+            2 | 3 if self.o.shader && self.r.chance(40) => self.copy(),
             2..=4 if self.o.pointers && self.r.chance(70) => self.device(),
             2..=4 => self.store(),
             5 => {
@@ -1435,6 +1464,25 @@ impl Gen<'_> {
         self.b.val(Op::Rem, 0, &[x, n], uint)
     }
 
+    /// An index out of memory that nothing changes, if there is such a number.
+    fn given_index(&mut self, n: u32) -> Val {
+        let uint = self.m.types.scalar(Scalar::U32);
+        for _ in 0..8 {
+            let Some(k) = self.reads.len().checked_sub(1) else {
+                break;
+            };
+            let from = self.reads[self.r.below(k + 1)];
+            if let Some((p, t)) = self.part_of(from, 10)
+                && t == uint
+            {
+                let v = self.b.val(Op::Load, 0, &[p], uint);
+                let n = self.m.uint(n);
+                return self.b.val(Op::Rem, 0, &[v, n], uint);
+            }
+        }
+        self.index(n)
+    }
+
     /// A way to a part of a variable, and the type of the part.
     fn part(&mut self, stop: usize) -> Option<(Val, TypeId)> {
         if self.vars.is_empty() {
@@ -1677,6 +1725,50 @@ impl Gen<'_> {
         })
     }
 
+    /// Something that lies several steps inside of a value.
+    fn inner_part_of_value(&mut self, t: TypeId) -> Option<Val> {
+        for _ in 0..8 {
+            let Some(last) = self.vals.len().checked_sub(1) else {
+                break;
+            };
+            let (v, mut ty) = self.vals[self.r.below(last + 1)];
+            // The field, or the length of what an index chooses from.
+            let mut way: Vec<(Op, u32, TypeId)> = Vec::new();
+            while way.is_empty() || ty != t {
+                let (op, n, inner) = match self.m.ty(ty) {
+                    Type::Struct(s) if !self.m.structs[s].fields.is_empty() => {
+                        let k = self.r.below(self.m.structs[s].fields.len());
+                        (Op::Field, k as u32, self.m.structs[s].fields[k].ty)
+                    }
+                    Type::Array { elem, len, .. } if len > 0 => (Op::Elem, len, elem),
+                    Type::Matrix { rows, .. } => {
+                        let row = self.m.elem_type(ty).expect("a row");
+                        (Op::Elem, rows as u32, row)
+                    }
+                    Type::Vector(s, n) => (Op::Elem, n as u32, self.m.types.scalar(s)),
+                    _ => break,
+                };
+                way.push((op, n, inner));
+                ty = inner;
+            }
+            if ty != t || way.is_empty() {
+                continue;
+            }
+            let mut v = v;
+            for (op, n, ty) in way {
+                v = match op {
+                    Op::Field => self.b.val(op, n, &[v], ty),
+                    _ => {
+                        let i = self.index(n);
+                        self.b.val(op, 0, &[v, i], ty)
+                    }
+                };
+            }
+            return Some(v);
+        }
+        None
+    }
+
     /// Some value of the type.
     pub fn value(&mut self, t: TypeId, depth: usize) -> Val {
         if self.r.chance(35) {
@@ -1688,6 +1780,14 @@ impl Gen<'_> {
         let holds = self.m.has_resource(t);
         if self.r.chance(15)
             && let Some(v) = self.part_of_value(t, holds)
+        {
+            self.vals.push((v, t));
+            return v;
+        }
+        if self.o.shader
+            && !holds
+            && self.r.chance(15)
+            && let Some(v) = self.inner_part_of_value(t)
         {
             self.vals.push((v, t));
             return v;
