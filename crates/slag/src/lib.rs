@@ -997,7 +997,7 @@ impl Front {
                 let platform = run.platform_to_run();
                 let reflection = output::describe(&mut module, &platform, &job.names, &mut found);
                 // A program that runs here has to run elsewhere too.
-                slag_passes::atomics::check(&module, module.funcs.ids(), &mut found);
+                slag_passes::atomics::check(&module, module.funcs.ids(), &platform, &mut found);
                 slag_passes::printed::check(
                     &module,
                     module.funcs.ids(),

@@ -1,4 +1,4 @@
-// targets: hlsl metal glsl spirv
+// targets: hlsl metal-3.0 glsl spirv
 // A product with weights in memory, and sums there, which each language makes in a way of its own.
 
 import slang.neural;

@@ -1,0 +1,26 @@
+error[E55204]: no target has an atomic instruction 'and' on float
+  --> bits_of_floats_in_atomics.slang:12:19
+   |
+12 |     InterlockedAnd(sums[i], 1.5, old);
+   |                   ^
+   |
+help: store the bits as 'uint', and convert them with 'asuint' and 'asfloat'
+
+error[E55204]: spirv has no atomic instruction 'compare_exchange' on float
+  --> bits_of_floats_in_atomics.slang:13:30
+   |
+13 |     __atomic_compare_exchange(sums[i], old, 2.5);
+   |                              ^
+   |
+help: store the bits as 'uint', and convert them with 'asuint' and 'asfloat'
+note: only for spirv
+
+error[E55204]: glsl has no atomic instruction 'compare_exchange' on float
+  --> bits_of_floats_in_atomics.slang:13:30
+   |
+13 |     __atomic_compare_exchange(sums[i], old, 2.5);
+   |                              ^
+   |
+help: store the bits as 'uint', and convert them with 'asuint' and 'asfloat'
+note: only for glsl
+

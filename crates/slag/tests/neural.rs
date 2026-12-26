@@ -200,8 +200,12 @@ fn only_common_capabilities() {
     let (source, _) = source
         .split_once("    if (id == 0)\n        printf")
         .unwrap();
-    let targets =
-        [Lang::Spirv, Lang::Metal].map(|l| Target::Code(CodeTarget::new(Platform::new(l))));
+    let metal = Platform {
+        // Older versions cannot add floats atomically.
+        version: (3, 0),
+        ..Platform::new(Lang::Metal)
+    };
+    let targets = [Platform::new(Lang::Spirv), metal].map(|p| Target::Code(CodeTarget::new(p)));
     let answer = compile(&format!("{source}}}"), &targets);
     let Code::Spirv(words) = &answer.outputs[0].code[0] else {
         panic!("SPIR-V was asked for");

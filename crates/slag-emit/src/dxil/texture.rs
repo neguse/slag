@@ -82,10 +82,6 @@ impl Emitter<'_> {
                 let p = self.dx_call(op::TEXTURE2DMS_GET_SAMPLE_POSITION, self.t.void, &args);
                 Some(list![self.extract(p, 0), self.extract(p, 1)])
             }
-            _ if t.multisample => {
-                self.unsupported("atomic instructions on multisampled textures in DXIL");
-                return;
-            }
             _ => {
                 let mut at = self.leaves(args[1]);
                 let none = self.undef(self.t.int);

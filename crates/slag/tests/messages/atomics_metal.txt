@@ -1,10 +1,19 @@
+error[E55204]: metal before version 3.0 does not support atomic instructions on float
+  --> atomics_metal.slang:13:18
+   |
+13 |     floats[0].add(1.0);
+   |                  ^
+   |
+help: choose version 3.0 of metal or a later one
+note: only for metal
+
 error[E55204]: metal has no atomic instruction 'max' on float
   --> atomics_metal.slang:14:18
    |
 14 |     floats[0].max(1.0);
    |                  ^
    |
-help: give metal other code with '__target_switch'
+help: store the bits as 'uint', and repeat 'InterlockedCompareExchange' until no other thread has come in between
 
 error[E55204]: metal has no atomic instruction 'store' on half
   --> atomics_metal.slang:15:20
@@ -14,7 +23,7 @@ error[E55204]: metal has no atomic instruction 'store' on half
    |
 help: give metal other code with '__target_switch'
 
-error[E55204]: metal has no atomic instruction 'add' on ulong
+error[E55204]: metal has no atomic instruction 'add' on uint64_t
   --> atomics_metal.slang:16:19
    |
 16 |     InterlockedAdd(wide[0], 1);
@@ -28,7 +37,7 @@ error[E55204]: metal has no atomic instruction 'store' on float in 'groupshared'
 23 |     shared.store(1.0);
    |                 ^
    |
-help: give metal other code with '__target_switch'
+help: store the bits as 'uint', and convert them with 'asuint' and 'asfloat'
 
 error[E55204]: metal has no atomic instruction 'exchange' on a texture of float
   --> atomics_metal.slang:24:24
@@ -36,13 +45,5 @@ error[E55204]: metal has no atomic instruction 'exchange' on a texture of float
 24 |     InterlockedExchange(image[id.xy], 1.0, old);
    |                        ^
    |
-help: give metal other code with '__target_switch'
-
-error[E55204]: metal has no wave operation 'sum' on integers of 64 bits
-  --> atomics_metal.slang:25:33
-   |
-25 |     output[id.x] = WaveActiveSum(output[id.x]);
-   |                                 ^
-   |
-help: use numbers of 32 bits, or give metal other code with '__target_switch'
+help: store the bits as 'uint', and convert them with 'asuint' and 'asfloat'
 

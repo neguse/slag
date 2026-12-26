@@ -214,7 +214,7 @@ pub fn legalize(
     strings::hash_texts(&mut m, &order, names, diags)?;
     printed::settle(&mut m, &order, platform.lang, names, diags)?;
     orders::settle(&mut m, &order, platform, diags)?;
-    atomics::check(&m, order.iter().copied(), diags);
+    atomics::check(&m, order.iter().copied(), platform, diags)?;
     sampling::check(&mut m, &order, platform, diags);
     let sound = diags.errors();
     matrices::check(&m, &order, platform, diags);

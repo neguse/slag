@@ -251,6 +251,11 @@ fn atomics() {
 }
 
 #[test]
+fn floats_can_be_moved_atomically() {
+    check("floats_in_atomics", &[("move", Stage::Compute)]);
+}
+
+#[test]
 fn instructions_of_spirv() {
     let compute = Stage::Compute;
     let entries = [

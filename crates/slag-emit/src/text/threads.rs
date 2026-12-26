@@ -129,9 +129,6 @@ impl Emitter<'_> {
         if !is_statement {
             return false;
         }
-        if let Type::Texture(t) = self.val_type(body, body.args(i)[0]) {
-            self.check_sampled_atomic(&t, op);
-        }
         let args: List<Expr> = body.args(i).iter().map(|&a| self.val(a)).collect();
         let v = inst.results.at(0);
         let types: List<Type> = body
@@ -147,9 +144,6 @@ impl Emitter<'_> {
                 let old = self.declare_result(i);
                 let (call, seen) = if let Type::Texture(t) = types[0] {
                     let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
-                    if s.is_float() {
-                        self.lacks_atomic(op, &text!("a texture of {}", s.name()));
-                    }
                     let four = super::types::vector_name(self.lang, s, 4);
                     let expected = self.namer.temp();
                     self.put(text!("{four} {expected} = {four}({});", compare.text));
@@ -160,10 +154,7 @@ impl Emitter<'_> {
                     (e.text, text!("{expected}.x"))
                 } else {
                     self.put(text!("{old} = {};", compare.text));
-                    if types.get(1).is_some_and(|t| is_long(*t)) {
-                        self.lacks_atomic(op, "ulong");
-                    }
-                    let place = self.atomic_place(op, &args[0], types[0]);
+                    let place = self.atomic_place(&args[0], types[0]);
                     let e = Expr::call(
                         "atomic_compare_exchange_weak_explicit",
                         &[
@@ -216,13 +207,6 @@ impl Emitter<'_> {
         true
     }
 
-    /// Reports an atomic instruction on one sample of a texture, for which only GLSL has a function.
-    pub fn check_sampled_atomic(&mut self, t: &Texture, op: Atomic) {
-        if t.multisample {
-            self.lacks_atomic(op, "a sample of a texture");
-        }
-    }
-
     /// Atomic instructions in HLSL are functions, or methods of raw buffers, that write the old value into a variable.
     fn interlocked(&mut self, body: &Body<Target>, i: InstId, op: Atomic, args: &[Expr]) {
         let inst = &body.insts[i];
@@ -252,6 +236,11 @@ impl Emitter<'_> {
         }
         let value = args.get(rest);
         match op {
+            // Changing a zero into a zero only reads. No function that calculates takes a float.
+            Atomic::Load if s.is_float() => {
+                let zero = literal::scalar(self.lang, s, 0).text;
+                list.extend([zero.clone(), zero]);
+            }
             Atomic::Load => list.push(literal::scalar(self.lang, s, 0).text),
             Atomic::CompareExchange => {
                 list.push(args[rest + 1].text.clone());
@@ -264,13 +253,12 @@ impl Emitter<'_> {
         }
         if s.is_float() {
             match op {
-                // DXC has these functions for no other floats.
-                Atomic::Exchange | Atomic::Store | Atomic::CompareExchange if s != Scalar::F32 => {
-                    self.lacks_atomic(op, s.name());
+                // Without this ending the method takes an integer, and DXC turns 1.5 into 1.
+                Atomic::Exchange | Atomic::Store if object.is_some() => name.push_str("Float"),
+                Atomic::Load | Atomic::CompareExchange => {
+                    name = "InterlockedCompareExchangeFloatBitwise".into();
                 }
-                Atomic::Exchange | Atomic::Store => {}
-                Atomic::CompareExchange => name.push_str("FloatBitwise"),
-                _ => self.lacks_atomic(op, s.name()),
+                _ => {}
             }
         }
         let needs_old = matches!(
@@ -289,30 +277,16 @@ impl Emitter<'_> {
     }
 
     /// The address of an atomic place in MSL, where ordinary memory has to be named as atomic.
-    pub fn atomic_place(&mut self, op: Atomic, place: &Expr, t: Type) -> Text {
+    pub fn atomic_place(&mut self, place: &Expr, t: Type) -> Text {
         let Type::Ptr { to, space } = t else {
             return place.text.clone();
         };
         let s = self.m.ty(to).scalar().unwrap_or(Scalar::U32);
         let name = match s {
             Scalar::I32 => "atomic_int",
-            Scalar::U32 => "atomic_uint",
-            Scalar::F32 | Scalar::U64 if space == Space::Shared => {
-                self.lacks_atomic(op, &text!("{} in 'groupshared' memory", s.name()));
-                "atomic_uint"
-            }
-            Scalar::F32 => {
-                let is_bits = matches!(op, Atomic::And | Atomic::Or | Atomic::Xor);
-                if is_bits || matches!(op, Atomic::Min | Atomic::Max) {
-                    self.lacks_atomic(op, s.name());
-                }
-                "atomic_float"
-            }
+            Scalar::F32 => "atomic_float",
             Scalar::U64 => "atomic_ulong",
-            _ => {
-                self.lacks_atomic(op, s.name());
-                "atomic_uint"
-            }
+            _ => "atomic_uint",
         };
         let space = match space {
             Space::Shared => "threadgroup",
@@ -341,46 +315,29 @@ impl Emitter<'_> {
                 let known = lane.is_some_and(|l| l.as_const::<ConstId>().is_some());
                 self.wave(Wave::from_bits(inst.data), args, known, types, t)
             }
-            _ => {
-                let is_used = inst.results.iter().any(|v| self.frame.plan.uses[v] > 0);
-                self.atomic(inst.data, args, types, t, is_used)
-            }
+            _ => self.atomic(inst.data, args, types, t),
         }
     }
 
-    fn atomic(&mut self, data: u32, args: &[Expr], types: &[Type], t: Type, is_used: bool) -> Expr {
+    fn atomic(&mut self, data: u32, args: &[Expr], types: &[Type], t: Type) -> Expr {
         let op = Atomic::from_bits(data);
         let lang = self.lang;
         let s = t.scalar().unwrap_or(Scalar::U32);
         let names = atomic_name(op);
         match lang {
             Lang::Metal => {
-                let mut list = List::from([self.atomic_place(op, &args[0], types[0])]);
+                let mut list = List::from([self.atomic_place(&args[0], types[0])]);
                 list.extend(args.get(1).map(|v| v.text.clone()));
                 list.push(RELAXED.into());
                 let name = match op {
                     // Metal has only these two for 64 bits, and they give nothing.
-                    Atomic::Min if s == Scalar::U64 && !is_used => "min",
-                    Atomic::Max if s == Scalar::U64 && !is_used => "max",
-                    _ if s == Scalar::U64 => {
-                        let what = match op {
-                            Atomic::Min | Atomic::Max => "ulong that gives the old value",
-                            _ => "ulong",
-                        };
-                        self.lacks_atomic(op, what);
-                        names[0]
-                    }
+                    Atomic::Min if s == Scalar::U64 => "min",
+                    Atomic::Max if s == Scalar::U64 => "max",
                     _ => names[0],
                 };
-                if s == Scalar::U64 {
-                    self.need_version((2, 4), "atomic instructions on ulong");
-                }
                 Expr::call(&text!("atomic_{name}_explicit"), &list)
             }
             Lang::Wgsl => {
-                if s.is_float() {
-                    self.lacks_atomic(op, s.name());
-                }
                 let mut list = List::from([self.address(&args[0])]);
                 list.extend(args.get(1).map(|v| v.arg(lang)));
                 Expr::call(&text!("atomic{}", names[1]), &list)
@@ -388,9 +345,6 @@ impl Emitter<'_> {
             _ => {
                 if s.is_float() {
                     self.extension("GL_EXT_shader_atomic_float");
-                    if op == Atomic::CompareExchange {
-                        self.unsupported("compareExchange on floats in glsl");
-                    }
                     if matches!(op, Atomic::Min | Atomic::Max) || s == Scalar::F16 {
                         self.extension("GL_EXT_shader_atomic_float2");
                     }

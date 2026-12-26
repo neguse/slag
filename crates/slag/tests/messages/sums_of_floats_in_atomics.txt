@@ -1,0 +1,24 @@
+error[E55204]: Direct3D has no atomic instruction 'add' on float
+  --> sums_of_floats_in_atomics.slang:11:16
+   |
+11 |     sums[i].add(1.5);
+   |                ^
+   |
+help: store the bits as 'uint', and repeat 'InterlockedCompareExchange' until no other thread has come in between
+
+error[E55204]: Direct3D has no atomic instruction 'add' on float
+  --> sums_of_floats_in_atomics.slang:13:26
+   |
+13 |     raw.InterlockedAddF32(4 * i, 1.5, old);
+   |                          ^
+   |
+help: store the bits as 'uint', and repeat 'InterlockedCompareExchange' until no other thread has come in between
+
+error[E55204]: Direct3D has no atomic instruction 'max' on float
+  --> sums_of_floats_in_atomics.slang:14:34
+   |
+14 |     sums[i + 1].store(sums[i].max(old));
+   |                                  ^
+   |
+help: store the bits as 'uint', and repeat 'InterlockedCompareExchange' until no other thread has come in between
+

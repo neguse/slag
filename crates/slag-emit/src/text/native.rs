@@ -458,7 +458,7 @@ impl<'a> Emitter<'a> {
         };
         if self.lang == Lang::Metal && call.code.is_atomic(n as u32) {
             // What the text does with the place is not known, and every type that can be atomic can be read.
-            return Expr::new(self.atomic_place(Atomic::Load, &e, t), Prec::Prefix);
+            return Expr::new(self.atomic_place(&e, t), Prec::Prefix);
         }
         if self.lang == Lang::Metal || space == Space::Device {
             return Expr::new(self.address(&e), Prec::Prefix);

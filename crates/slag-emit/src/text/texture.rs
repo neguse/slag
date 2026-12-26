@@ -1369,10 +1369,6 @@ impl Emitter<'_> {
         let lang = self.lang;
         let mut list = self.texel_place(t, &args[1], types[1], None);
         let s = self.m.ty(t.elem).scalar().unwrap_or(Scalar::U32);
-        let is_missing = s == Scalar::F16 || lang == Lang::Metal && s.is_float();
-        if is_missing {
-            self.lacks_atomic(op, &text!("a texture of {}", s.name()));
-        }
         match lang {
             Lang::Metal => {
                 let f = match op {
@@ -1388,12 +1384,6 @@ impl Emitter<'_> {
                     Atomic::Max => "atomic_fetch_max",
                     Atomic::CompareExchange => "",
                 };
-                // No version has these for samples, so asking for a newer one would mislead.
-                if t.multisample {
-                    self.check_sampled_atomic(t, op);
-                } else if !is_missing {
-                    self.need_version((3, 1), "atomic instructions on textures");
-                }
                 if op != Atomic::Load {
                     list.push(text!("{}({})", vector_name(lang, s, 4), args[2].text));
                 }
@@ -1404,12 +1394,15 @@ impl Emitter<'_> {
                     Expr::new(text!("{}.x", e.text), Prec::Postfix)
                 }
             }
-            Lang::Glsl => {
+            _ => {
                 list.insert(0, args[0].text.clone());
                 let given = t.place_operands();
                 list.extend((2..given).map(|k| signed_glsl(&args[k], types[k])));
                 if s.is_float() {
                     self.extension("GL_EXT_shader_atomic_float");
+                }
+                if s.is_float() && matches!(op, Atomic::Min | Atomic::Max) {
+                    self.extension("GL_EXT_shader_atomic_float2");
                 }
                 let mut value = args.get(given).cloned().unwrap_or_else(|| Expr::atom("0"));
                 let f = match op {
@@ -1437,10 +1430,6 @@ impl Emitter<'_> {
                 };
                 list.push(value.text);
                 Expr::call(f, &list)
-            }
-            _ => {
-                self.lacks_atomic(op, "a texture");
-                Expr::atom("0")
             }
         }
     }

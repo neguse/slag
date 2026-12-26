@@ -208,24 +208,6 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
         "E55204 E55200",
     ),
     (
-        "atomic instructions on groupshared floats",
-        "shared @all: float in shared",
-        "%0 = atomic.add @all, float(1) : float",
-        "metal wgsl hlsl",
-        "E55204",
-    ),
-    (
-        "atomic instructions that give an integer of 64 bits",
-        "param @b: structured<uint64_t, rw, std430> in handle bind(descriptor 0 0) bind(u 0 0) bind(buffer 0 0)",
-        "%0 = load @b : structured<uint64_t, rw, std430>
-         %1 = buf_ptr %0, uint(0) : ptr<storage, uint64_t>
-         %2 = atomic.max %1, uint64_t(1) : uint64_t
-         %3 = cast %2 : uint
-         store @sink, %3",
-        "metal wgsl",
-        "E55204 E55200",
-    ),
-    (
         "integers of 16 bits",
         "static @a: int16_t in private",
         "%0 = load @a : int16_t

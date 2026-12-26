@@ -450,14 +450,6 @@ impl<'a> Emitter<'a> {
         self.lacks(55204, message, help);
     }
 
-    /// Reports an atomic instruction that no version of the language has.
-    fn lacks_atomic(&mut self, op: Atomic, what: &str) {
-        let (name, lang) = (op.name(), self.lang.name());
-        let message = text!("{lang} has no atomic instruction '{name}' on {what}");
-        let help = text!("give {lang} other code with '__target_switch'");
-        self.lacks(55204, message, help);
-    }
-
     /// Reports something that only a newer version than the host allows can express.
     fn need_version(&mut self, version: (u8, u8), what: &str) {
         if !self.platform.allows(version) {

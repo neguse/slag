@@ -561,11 +561,6 @@ impl Body<'_, '_> {
         let Some((p, image)) = h.as_ref().and_then(|h| self.binding(h)) else {
             return 0;
         };
-        if t.scalar() == Some(Scalar::F16) {
-            // The components of an image have at least 32 bits, and an atomic instruction does not convert.
-            self.e
-                .unsupported("atomic instructions on textures of half in SPIR-V");
-        }
         let differs = self.differs(args[0]);
         let at = self.id(args[1]);
         let first = match self.type_of(args[0]) {

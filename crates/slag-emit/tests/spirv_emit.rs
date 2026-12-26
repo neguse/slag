@@ -259,14 +259,6 @@ fn what_cannot_be_written_is_an_error() {
         (
             compute(
                 "",
-                "%2 = byte_ptr %0, uint(0) : ptr<storage, float>
-                %3 = atomic.compare_exchange.device %2, float(1), float(2) : float",
-            ),
-            "comparing and exchanging floats in one instruction in SPIR-V",
-        ),
-        (
-            compute(
-                "",
                 "%2 = splat %1 : uint[4000000000] %3 = elem %2, uint(1) : uint byte_store.0 %0, uint(0), %3",
             ),
             "an instruction with more than 65535 words in SPIR-V",

@@ -372,34 +372,11 @@ impl Body<'_, '_> {
     pub fn atomic_op(&mut self, i: &Inst, ptr: u32, t: Type, memory: u32, values: &[u32]) -> u32 {
         let what = slag_ir::Atomic::from_bits(i.data);
         let is_scalar = matches!(t, Type::Scalar(_));
-        let is_for_vectors = !matches!(
-            what,
-            slag_ir::Atomic::Load | slag_ir::Atomic::CompareExchange
-        );
-        let s = match t {
-            Type::Scalar(s) => s,
-            // The extension of NVIDIA can neither load these nor compare them.
-            Type::Vector(Scalar::F16, 2 | 4) if is_for_vectors => {
-                self.e.capability(capability::AtomicFloat16VectorNV);
-                Scalar::F16
-            }
-            _ => {
-                self.e
-                    .unsupported("atomic instructions on anything but a scalar in SPIR-V");
-                return 0;
-            }
-        };
-        match s.bits() {
-            64 if s.is_int() => self.e.capability(capability::Int64Atomics),
-            32 | 64 | 16 if s.is_float() => {}
-            32 => {}
-            _ => {
-                self.e.unsupported(format_args!(
-                    "atomic instructions on {} in SPIR-V",
-                    s.name()
-                ));
-                return 0;
-            }
+        let s = t.scalar().unwrap_or(Scalar::U32);
+        if !is_scalar {
+            self.e.capability(capability::AtomicFloat16VectorNV);
+        } else if s.is_int() && s.bits() == 64 {
+            self.e.capability(capability::Int64Atomics);
         }
         let scope = self.e.scope(Scope::from_bits(i.data >> 8));
         let order = |k| {
@@ -430,12 +407,6 @@ impl Body<'_, '_> {
             }
             slag_ir::Atomic::Store | slag_ir::Atomic::Exchange => op::AtomicExchange,
             slag_ir::Atomic::CompareExchange => {
-                if float {
-                    self.e.unsupported(
-                        "comparing and exchanging floats in one instruction in SPIR-V",
-                    );
-                    return 0;
-                }
                 let order_else = self.e.uint(order_else);
                 let words = [ptr, scope, order, order_else, values[0], values[1]];
                 return self.op(op::AtomicCompareExchange, t, &words);

@@ -505,18 +505,9 @@ impl Emitter<'_> {
         }
     }
     /// Atomic instructions know only integers. Gives the value as one, and its type.
-    fn as_integer(&mut self, kind: Atomic, s: Scalar, v: Value) -> (Value, Scalar) {
+    fn as_integer(&mut self, s: Scalar, v: Value) -> (Value, Scalar) {
         if !s.is_float() {
             return (v, s);
-        }
-        let is_move = matches!(
-            kind,
-            Atomic::Load | Atomic::Store | Atomic::Exchange | Atomic::CompareExchange
-        );
-        if !is_move || s != Scalar::F32 {
-            let (name, s) = (kind.name(), s.name());
-            let what = text!("dxil has no atomic instruction '{name}' on {s}");
-            self.exceeds(what, "give hlsl other code with '__target_switch'");
         }
         let int = self.t.int;
         (self.cast(Cast::Bitcast, v, int), Scalar::U32)
@@ -531,17 +522,15 @@ impl Emitter<'_> {
         value: Value,
         compare: Option<Value>,
     ) -> Value {
-        let (mut value, int) = self.as_integer(kind, s, value);
+        let (mut value, int) = self.as_integer(s, value);
         if int.bits() == 64 {
             self.need(6, "an atomic instruction with 64 bits");
             self.record_mut(h).wide_atomics = true;
-        } else if int.bits() != 32 {
-            self.unsupported("atomic instructions with 16 bits in DXIL");
         }
         let ty = self.t.scalar(int);
         let [a, b, c] = at;
         let old = if let Some(compare) = compare {
-            let (compare, _) = self.as_integer(kind, s, compare);
+            let (compare, _) = self.as_integer(s, compare);
             let args = [h.value, a, b, c, compare, value];
             self.dx_call(op::ATOMIC_COMPARE_EXCHANGE, ty, &args)
         } else {
@@ -577,11 +566,9 @@ impl Emitter<'_> {
         value: Value,
         compare: Option<Value>,
     ) -> Value {
-        let (mut value, int) = self.as_integer(kind, s, value);
+        let (mut value, int) = self.as_integer(s, value);
         if int.bits() == 64 {
             self.need(6, "an atomic instruction with 64 bits");
-        } else if int.bits() != 32 {
-            self.unsupported("atomic instructions with 16 bits in DXIL");
         }
         let ty = self.t.scalar(int);
         let mut ptr = ptr;
@@ -590,7 +577,7 @@ impl Emitter<'_> {
             ptr = self.cast(Cast::Bitcast, ptr, to);
         }
         let old = if let Some(compare) = compare {
-            let (compare, _) = self.as_integer(kind, s, compare);
+            let (compare, _) = self.as_integer(s, compare);
             let bit = self.t.bit;
             let pair = self.out.add_type(ll::Ty::Struct {
                 name: "".into(),
