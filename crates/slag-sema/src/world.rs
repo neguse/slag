@@ -176,6 +176,14 @@ pub struct File {
     pub options: Options,
 }
 
+/// Where a module stands in the order in which the modules of a program are found.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug)]
+pub(crate) struct Turn {
+    /// The request does not name it.
+    pub is_imported: bool,
+    pub at: u32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Module {
     pub name: Name,
@@ -183,6 +191,7 @@ pub struct Module {
     /// `public module` makes everything visible that does not say otherwise.
     pub is_public: bool,
     pub imports: List<ModuleId>,
+    pub(crate) turn: Turn,
     /// Those of the imports that a module importing this one sees as well.
     pub exports: List<ModuleId>,
     pub library: bool,
@@ -1052,6 +1061,7 @@ impl World {
             root,
             is_public,
             imports,
+            turn: Turn::default(),
             exports,
             library,
             glsl_operators: false,

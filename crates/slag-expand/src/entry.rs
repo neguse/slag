@@ -313,19 +313,9 @@ impl Expansion {
 
     // Variables outside of functions.
 
-    /// The modules of the program in the order in which their parameters are numbered: the main one, then level by level what they import.
+    /// The modules of the program in the order in which their parameters are numbered.
     pub(crate) fn modules(&self, w: &World) -> List<ModuleId> {
-        let mut out = self.program.modules.clone();
-        let mut i = 0;
-        while i < out.len() {
-            for &m in &w.modules[out[i]].imports {
-                if !out.contains(&m) {
-                    out.push(m);
-                }
-            }
-            i += 1;
-        }
-        out
+        w.modules_behind(&self.program.modules)
     }
     /// Enters all parameters of the program, also those that no entry point uses, because they take numbers too.
     pub(crate) fn parameters(&mut self, w: &mut World) -> Res<()> {

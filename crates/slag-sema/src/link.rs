@@ -76,6 +76,29 @@ impl World {
         }
         links
     }
+    /// The modules of a program: those that the request names, then level by level what they import.
+    pub fn modules_behind(&self, main: &[ModuleId]) -> List<ModuleId> {
+        let mut out = List::from(main);
+        let mut i = 0;
+        while i < out.len() {
+            for &m in &self.modules[out[i]].imports {
+                if !out.contains(&m) {
+                    out.push(m);
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+    /// Gives every module its place in the program. It decides when two of them say how a type conforms to an interface.
+    pub fn place_modules(&mut self, main: &[ModuleId]) {
+        for (at, m) in self.modules_behind(main).iter().enumerate() {
+            self.modules[*m].turn = Turn {
+                is_imported: !main.contains(m),
+                at: at as u32,
+            };
+        }
+    }
     /// Runs a calculation about a whole program, like [`World::run`]. Without a name that waits for the program, there is nothing to put together.
     pub fn in_program<T>(
         &mut self,

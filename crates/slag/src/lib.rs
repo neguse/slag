@@ -703,6 +703,7 @@ impl Front {
         if let Some(s) = stop {
             return Err(s);
         }
+        self.world.place_modules(&self.main);
         while !self.loaded.failed
             && let Some(&m) = self.loaded.order.get(self.checked)
         {

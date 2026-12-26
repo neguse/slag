@@ -316,6 +316,7 @@ impl World {
     /// Whether a type has its members for an interface from this claim.
     ///
     /// Several declarations can claim one interface, directly or through others. All uses take the members of one claim, which is checked where it stands.
+    /// A type parameter has everything already that its constraints promise.
     fn counts(&mut self, cx: GenericsId, base: Sym, ty: TermId, interface: TermId) -> Res<bool> {
         let Some(mut proof) = self.find_proof(cx, ty, interface)? else {
             // What lies behind the limit has been reported, and nobody has looked at it.
@@ -325,6 +326,7 @@ impl World {
             match self.terms.get(proof) {
                 Term::Proj { witness, .. } => proof = witness,
                 Term::Ref { sym, .. } => return Ok(sym == base),
+                Term::Param(_) => return Ok(false),
                 _ => return Ok(true),
             }
         }

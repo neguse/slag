@@ -6,6 +6,7 @@
 use crate::infer::Infer;
 use crate::knowledge::Promise;
 use crate::world::*;
+use core::cmp::Reverse;
 use slag_base::{List, Name, Shared};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 
@@ -17,6 +18,20 @@ pub(crate) const MAX_BASES: u32 = 128;
 
 /// How many interfaces may inherit from each other. Their proofs lie in each other too, and other terms have to fit around the longest one.
 pub(crate) const MAX_INHERITED: u32 = 96;
+
+/// How far away from a type a claim is. The smallest one counts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Distance {
+    /// The interfaces on the way, and the extension that makes the claim.
+    steps: u32,
+    /// An extension for all types that conform to something.
+    is_general: bool,
+    /// A module makes the claim that the request does not name.
+    is_imported: bool,
+    by_extension: bool,
+    /// Modules that make the same claim replace each other when they are linked, so the last one is left.
+    module: Option<Reverse<u32>>,
+}
 
 impl World {
     /// Whether a function was made to compute a default argument.
@@ -332,7 +347,13 @@ impl World {
         if kind.is_accessor() {
             let whole = self.syms[req].parent;
             let answer = self.known_answer(inside, owner, whole)?;
-            return Ok(answer.map(|t| self.accessor_of(t, kind)));
+            return Ok(answer.map(|t| match self.terms.get(t) {
+                // Which member it is will only be known with the type.
+                Term::Proj { witness, args, .. } => {
+                    self.terms.add(Term::Proj { witness, req, args })
+                }
+                _ => self.accessor_of(t, kind),
+            }));
         }
         let key = (inside, req);
         match self.answers.get(&key) {
@@ -383,6 +404,25 @@ impl World {
         if let Some((how, base)) = self.origin(req) {
             let t = self.known_answer(proof, owner, base)?;
             return self.derive(how, t.unwrap_or(TermId::ERROR));
+        }
+        // What only follows from a claim has the answers of the claim that counts.
+        let is_member = !matches!(self.kind(req), Kind::Base | Kind::Constraint);
+        if is_member
+            && matches!(self.terms.get(proof), Term::Proj { .. })
+            && let Some(first) = self.find_proof(cx, ty, interface)?
+            && !self.terms.has_error(first)
+            && self
+                .rooted(first)?
+                .is_none_or(|(inside, ..)| inside != proof)
+        {
+            let g = self.generics(req)?;
+            let g = &self.generics_table[g];
+            let outer = g.outer.max(self.terms.list(inside).len() as u32);
+            let own = (g.params.len() as u32).saturating_sub(outer);
+            let base = self.generics_table[cx].params.len() as u32;
+            let own: List<TermId> = (0..own).map(|i| self.terms.param(base + i)).collect();
+            let own = self.terms.add_list(&own);
+            return self.answer(first, req, own);
         }
         let data = self.syms[req];
         match data.kind {
@@ -1099,9 +1139,28 @@ impl World {
                 self.add_promise(at, p, 0);
             }
         }
-        // Extensions of anything that fulfils a constraint. One may need what another one adds.
-        let general = self.extensions_of(Sym::NONE)?;
+        self.add_general(cx, at, ty)
+    }
+    /// Adds the extensions of anything that fulfils a constraint. One may need what another one adds.
+    ///
+    /// The first of several claims counts. As upstream has it, those of the program come in the order in which the type has the interfaces that they ask for, and then in the order of the modules.
+    fn add_general(&mut self, cx: GenericsId, at: usize, ty: TermId) -> Res<()> {
+        let mut general = self.extensions_of(Sym::NONE)?;
+        let own = general.partition_point(|&e| self.has(e, flag::LIBRARY));
+        let mut looked_at = 0;
         loop {
+            let found = self.found(at).len();
+            if general.len() > own + 1 {
+                let mut order = List::new();
+                for &e in &general[own..] {
+                    let turn = self.modules[self.module_of(e)].turn;
+                    order.push((self.first_asked(at, e, looked_at)?, turn, e));
+                }
+                order.sort();
+                for (e, (.., next)) in general[own..].iter_mut().zip(order) {
+                    *e = next;
+                }
+            }
             let mut more = false;
             for &e in &general {
                 more |= self.add_extension(cx, at, e, ty, 0)?;
@@ -1109,7 +1168,23 @@ impl World {
             if !more {
                 return Ok(());
             }
+            looked_at = found;
         }
+    }
+    /// Which interface of the type leads to an extension that asks for interfaces, of those from a place on. What the type itself claims goes before what extensions add.
+    fn first_asked(&mut self, at: usize, e: Sym, from: usize) -> Res<(bool, usize)> {
+        let target = self.type_of(e)?;
+        let g = self.generics(e)?;
+        let asked = self.generics_table[g]
+            .params
+            .iter()
+            .filter(|p| matches!(p.kind, ParamKind::Conforms { .. }) && p.subject == target);
+        let asked: List<Sym> = asked.filter_map(|p| self.interface_of(p.ty)).collect();
+        let facets = self.found(at).iter().enumerate().skip(from);
+        let places = facets.filter(|(_, f)| asked.contains(&f.scope));
+        let places =
+            places.map(|(i, f)| (f.proof.is_some_and(|p| self.distance(p).by_extension), i));
+        Ok(places.min().unwrap_or((true, usize::MAX)))
     }
     /// Adds a declared type with its extensions, the struct it inherits from and the interfaces it claims.
     fn add_type(
@@ -1174,33 +1249,55 @@ impl World {
         }
         Ok(())
     }
-    /// Adds one interface, if the type is not known to conform to it.
-    ///
-    /// Of several claims the one with the shortest way through other interfaces counts, and of those the first one.
+    /// Adds one interface. Of several claims the nearest one counts, and of equally near ones the first one.
     fn add_promise(&mut self, at: usize, p: Promise, up: u32) {
-        // What an interface says about its associated types is no way through another interface.
-        let (terms, syms) = (&self.terms, &self.syms);
-        let steps = |mut w: TermId| {
-            let mut n = 0;
-            while let Term::Proj { witness, req, .. } = terms.get(w)
-                && syms[syms[req].parent].kind == Kind::Interface
-            {
-                (w, n) = (witness, n + 1);
-            }
-            n
+        let new = Facet {
+            scope: p.scope,
+            args: p.args,
+            term: p.interface,
+            proof: Some(p.proof),
+            up,
         };
-        let facets = &mut self.open_facets[at].facets;
-        let mut known = facets.iter_mut().filter(|f| f.term == p.interface);
-        match known.find_map(|f| f.proof.as_mut().map(|w| (w, f.up))) {
-            Some((w, old)) if old == up && steps(p.proof) < steps(*w) => *w = p.proof,
-            Some(_) => {}
-            None => facets.push(Facet {
-                scope: p.scope,
-                args: p.args,
-                term: p.interface,
-                proof: Some(p.proof),
-                up,
-            }),
+        let Some(i) = self.known_claim(at, p.interface) else {
+            self.open_facets[at].facets.push(new);
+            return;
+        };
+        let old = self.found(at)[i];
+        let is_nearer = |old| self.distance(p.proof) < self.distance(old);
+        if old.up == up && old.proof.is_some_and(is_nearer) {
+            self.open_facets[at].facets[i] = new;
+        }
+    }
+    /// Where the claim for an interface is that has been found for a type.
+    fn known_claim(&self, at: usize, interface: TermId) -> Option<usize> {
+        let mut facets = self.found(at).iter();
+        facets.position(|f| f.term == interface && f.proof.is_some())
+    }
+    /// How far away from a type the claim is that a proof begins with.
+    ///
+    /// Everything here is as upstream has it, because a program with other members is another program.
+    fn distance(&self, mut proof: TermId) -> Distance {
+        let mut steps = 0;
+        // What an interface says about its associated types is no way through another interface.
+        while let Term::Proj { witness, req, .. } = self.terms.get(proof)
+            && self.kind(self.syms[req].parent) == Kind::Interface
+        {
+            (proof, steps) = (witness, steps + 1);
+        }
+        let by = match self.terms.get(proof) {
+            Term::Ref { sym, .. } => self.syms[sym].parent,
+            _ => Sym::NONE,
+        };
+        let by_extension = !by.is_none() && self.kind(by) == Kind::Extension;
+        let is_general = by_extension && self.is_general(by);
+        let by_program = !by.is_none() && !self.has(by, flag::LIBRARY);
+        let turn = by_program.then(|| self.modules[self.module_of(by)].turn);
+        Distance {
+            steps: steps + u32::from(by_extension),
+            is_general,
+            is_imported: turn.is_some_and(|t| t.is_imported),
+            by_extension,
+            module: turn.filter(|_| !is_general).map(|t| Reverse(t.at)),
         }
     }
     /// Adds an extension if it applies to the type.
@@ -1232,9 +1329,42 @@ impl World {
             let base = self.type_of(b)?;
             let base = self.fill(base, args)?;
             let proof = self.terms.add(Term::Ref { sym: b, args });
-            self.add_interface(at, base, ty, proof, up)?;
+            for p in self.inherited(base, ty, proof)? {
+                // What only follows from the claim is nothing new when the constraints say it already.
+                if p.proof == proof
+                    || self.known_claim(at, p.interface).is_none()
+                    || !self.asks_for(e, args, ty, p.interface)?
+                {
+                    self.add_promise(at, p, up);
+                }
+            }
         }
         Ok(true)
+    }
+    /// Whether an extension applies to a type only because the type conforms to an interface.
+    fn asks_for(&mut self, e: Sym, args: ListId, ty: TermId, interface: TermId) -> Res<bool> {
+        let target = self.type_of(e)?;
+        let g = self.generics(e)?;
+        for i in 0..self.generics_table[g].params.len() {
+            let p = self.generics_table[g].params[i];
+            if !matches!(p.kind, ParamKind::Conforms { .. }) || p.subject != target {
+                continue;
+            }
+            let Some(&proof) = self.terms.list(args).get(i) else {
+                continue;
+            };
+            let asked = self.fill(p.ty, args)?;
+            let all = self.inherited(asked, ty, proof)?;
+            if all.iter().any(|p| p.interface == interface) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Whether an extension is one for all types that fulfil its constraints.
+    fn is_general(&self, e: Sym) -> bool {
+        let general = self.extensions.get(&Sym::NONE);
+        general.is_some_and(|l| l.contains(&e))
     }
     /// The arguments with which an extension extends exactly this type.
     fn match_extension(&mut self, cx: GenericsId, e: Sym, ty: TermId) -> Res<Option<ListId>> {
