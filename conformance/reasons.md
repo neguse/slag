@@ -93,6 +93,7 @@
 | vulkan-memory | Vulkanのメモリモデルの指定が違う。上流の出力は、読むだけの操作に書く順序を付けるなど、Vulkanが禁じる組み合わせになる。 |
 | fences | Metalのアトミック操作は緩い順序しか受け付けないので、slagは前後に柵を置いて順序を守る。グループの同期を頼まれていない柵では、ほかのスレッドを待たない。 |
 | texture-fences | WGSLで、slagは頼まれた柵だけを書く。上流は、同期を頼まれていなくても `workgroupBarrier` を足す。 |
+| texture-order | Metalで、1つのスレッドがテクスチャを読み書きする順序の守り方が違う。slagは、読みもするテクスチャへの書き込みだけを柵で挟み、書く値の元になる読み込みは書き込みの式の中に残す。アトミック演算で変えるテクスチャには柵を置かず、読み書きもアトミック演算にする。 |
 | discard-demote | slagは、`discard` をHLSLと同じ意味の `OpDemoteToHelperInvocation` で書く。`OpKill` は計算をその場で終えるので、周りの画素の微分が決まらなくなる。 |
 | wgsl-depth | WGSLで深度の比較をするとき、slagはテクスチャの種類を使い方から決めるので、止まらない。 |
 | wgsl-half-derivatives | WGSLで16ビットの値の微分を、slagは32ビットに変換して計算するので、止まらない。 |

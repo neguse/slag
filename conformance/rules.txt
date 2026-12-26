@@ -1404,6 +1404,9 @@ tests/metal/pointer-in-storage-buffer.slang 8d96facee274
   14-19 CHECK-DAG: ulong device*
   14-19 CHECK-DAG: (int device*)
   14-19 CHECK-NOT: device* device*
+tests/metal/read-write-texture-fence-3.slang 4c233abc6ece
+  9 CHECK: {{(_slang_textureFence\(.*rov)|(rov_0\.fence\(\))}}
+  11 CHECK-NEXT: {{(_slang_textureFence\(.*rov)|(rov_0\.fence\(\))}}
 tests/metal/readonly-buffer-const-entry-point.slang 4d2ed506f843
   9 CHECK-DAG: {{(const +uint32_t +device\* +entryPointParams_extraRaw_([0-9]+) +(\[\[)buffer\()|(const +uint +device\* +entryPointParams_extraRaw_([0-9]+) +\[\[buffer\()}}
 tests/metal/readonly-buffer-const-vertex.slang 3683c3841a6c

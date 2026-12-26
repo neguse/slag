@@ -14125,9 +14125,9 @@ tests/metal/ray-query-intrinsics.slang	0	6704088ee85c	text	text=合格	text=合�
 tests/metal/ray-query-intrinsics.slang	1	6704088ee85c	compute-gpu	gpu=合格	interp=合格 gpu=合格
 tests/metal/ray-query-procedural-non-opaque.slang	0	6d33bba2e7b2	text	text=不合格:newer-than-binary	text=合格
 tests/metal/ray-query-procedural-non-opaque.slang	1	6d33bba2e7b2	text	text=不合格:newer-than-binary	text=対象外:out-metallib
-tests/metal/read-write-texture-fence-1.slang	0	c8e54d64daa2	text	text=合格	text=既知の差:texture-fences
-tests/metal/read-write-texture-fence-2.slang	0	0bf829cd6f95	text	text=合格	text=既知の差:texture-fences
-tests/metal/read-write-texture-fence-3.slang	0	4c233abc6ece	text	text=合格	text=既知の差:texture-fences
+tests/metal/read-write-texture-fence-1.slang	0	c8e54d64daa2	text	text=合格	text=既知の差:texture-order
+tests/metal/read-write-texture-fence-2.slang	0	0bf829cd6f95	text	text=合格	text=既知の差:texture-order
+tests/metal/read-write-texture-fence-3.slang	0	4c233abc6ece	text	text=合格	text=合格
 tests/metal/read-write-texture-fence-array.slang	0	5ce8e542df7f	text	text=合格	text=既知の差:missing-types
 tests/metal/readonly-buffer-const-entry-point.slang	0	4d2ed506f843	text	text=合格	text=合格
 tests/metal/readonly-buffer-const-entry-point.slang	1	4d2ed506f843	compute-cpu	cpu=合格	interp=合格 gpu=合格
