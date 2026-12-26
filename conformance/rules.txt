@@ -1687,6 +1687,9 @@ tests/spirv/sv_instance.slang 49051c9e2226
   6 CHECK-DAG: %[[REG2:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %gl_InstanceIndex
   7 CHECK-DAG: OpISub %{{u?}}int %[[REG2]] %[[REG1]]
   9 GLSL: {{(gl_InstanceIndex +- +gl_BaseInstance)|(int\(uint\(gl_InstanceIndex\) +- +uint\(gl_BaseInstanceARB\)\))}}
+tests/spirv/tess-factor-legalize-array-size.slang b776159f55ff
+  14 SPIRV-DAG: %[[OuterOpCompositeConstruct]] = {{Op(CompositeConstruct|ConstantComposite|CopyObject)}} %[[OuterOpTypeArray:[a-zA-Z_0-9]*]]
+  19 SPIRV-DAG: %[[InnerOpCompositeConstruct]] = {{Op(CompositeConstruct|ConstantComposite|CopyObject)}} %[[InnerOpTypeArray:[a-zA-Z_0-9]*]]
 tests/spirv/tessellation-patch-constant-array-user-output-location.slang 65bf2093b858
   8 HULL: {{(OpDecorate +%entryPointParam_constants_tangent_matrix +Location +(int\(4\)|4L?))|(OpDecorate +%entryPointParam_constants_tangent_matrix_0 +Location +(int\(4\)|4L?))}}
   9 HULL: {{(OpDecorate +%entryPointParam_constants_tangent_matrix +Patch)|(OpDecorate +%entryPointParam_constants_tangent_matrix_0 +Patch)}}

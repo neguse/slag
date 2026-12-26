@@ -22,6 +22,12 @@ struct Bone_0
 
 constant array<float, int(4)> _S3 = array<float, int(4)>{ 1.0f, 2.0f, 3.0f, 4.0f };
 
+template<typename T>
+T copy_constant_0(constant const T& from)
+{
+    return from;
+}
+
 constant array<float, int(4)> _S4 = array<float, int(4)>{ 5.0f, 6.0f, 7.0f, 8.0f };
 
 constant array<float, int(2)> _S5 = array<float, int(2)>{ 1.0f, 2.0f };
@@ -50,11 +56,11 @@ float sum_0(Bone_0 b_0)
     array<float, int(4)> steps_0;
     if(i_0 == 0U)
     {
-        steps_0 = _S3;
+        steps_0 = copy_constant_0(_S3);
     }
     else
     {
-        steps_0 = _S4;
+        steps_0 = copy_constant_0(_S4);
     }
     array<float, int(2)> steep_0 = _S5;
     uint n_0 = 0U;
@@ -64,7 +70,7 @@ float sum_0(Bone_0 b_0)
         {
             break;
         }
-        steep_0 = _S6;
+        steep_0 = copy_constant_0(_S6);
         n_0 = n_0 + 1U;
     }
     uint _S7 = 8U * i_0;

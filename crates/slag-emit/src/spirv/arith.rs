@@ -192,7 +192,14 @@ impl Body<'_, '_> {
                 let index = self.index(args[1]);
                 self.step(t, ids[0], index)
             }
-            Op::Select => self.select(t, first, &ids),
+            Op::Select => {
+                let ids = [
+                    ids[0],
+                    self.copied(args[1], ids[1]),
+                    self.copied(args[2], ids[2]),
+                ];
+                self.select(t, first, &ids)
+            }
             Op::Any | Op::All => match first {
                 Type::Vector(..) => {
                     let op = if i.op == Op::Any { op::Any } else { op::All };
@@ -542,8 +549,8 @@ impl Body<'_, '_> {
             self.touch(id, storage_class::Private);
             (id, storage_class::Private)
         } else {
-            let id = self.temporary(ty);
-            self.stmt(op::Store, &[id, ids[0]]);
+            let (id, all) = (self.temporary(ty), self.copied(args[0], ids[0]));
+            self.stmt(op::Store, &[id, all]);
             (id, storage_class::Function)
         };
         let part = self.e.ty(t);
@@ -563,8 +570,8 @@ impl Body<'_, '_> {
             return self.op(op::VectorInsertDynamic, t, &[ids[0], ids[2], ids[1]]);
         }
         let ty = self.e.ty(t);
-        let var = self.temporary(ty);
-        self.stmt(op::Store, &[var, ids[0]]);
+        let (var, all) = (self.temporary(ty), self.copied(args[0], ids[0]));
+        self.stmt(op::Store, &[var, all]);
         let part = self.type_of(args[2]);
         let part = self.e.ty(part);
         let way = self.way_to(t, ids[1]);

@@ -941,6 +941,10 @@ impl<'a> Emitter<'a> {
         self.tables.insert(c, id);
         id
     }
+    /// Whether a variable holds a constant of the program.
+    pub fn is_table(&self, variable: u32) -> bool {
+        self.tables.values().any(|&id| id == variable)
+    }
     /// Declares a specialization constant with the type `t`, which can differ from its own only in the sign.
     fn specialization(&mut self, g: &Global, t: Type, number: u32) -> u32 {
         let ty = Some(self.ty(t));

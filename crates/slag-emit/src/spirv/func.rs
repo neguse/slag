@@ -101,6 +101,8 @@ pub struct Body<'e, 'a> {
     handed: Map<u32, u32>,
     /// Values that are used after the memory that they come from may have changed.
     late: Set<ValueId>,
+    /// Lists that have been read from a constant of the program.
+    from_tables: Set<u32>,
     /// Resources loaded in the current block.
     pub loaded: List<(Handle, u32)>,
     pub scope: Scope,
@@ -152,6 +154,7 @@ pub fn function(e: &mut Emitter, f: FuncId) {
         nested: Set::new(),
         handed: Map::new(),
         late,
+        from_tables: Set::new(),
         loaded: List::new(),
         scope: Scope::default(),
     };
@@ -724,7 +727,7 @@ impl<'a> Body<'_, 'a> {
             Op::Load => self.load_value(i, args[0]),
             Op::Store => {
                 let p = self.place(args[0]);
-                let v = self.id(args[1]);
+                let v = self.given(args[1]);
                 self.store(&p, v, Access::of(i));
             }
             Op::FieldPtr => {
@@ -775,6 +778,38 @@ impl<'a> Body<'_, 'a> {
             {
                 self.e.w.name_code(r, self.e.names.get(n));
             }
+        }
+    }
+    /// Whether a value is a list of constants, which needs a copy before a variable gets it, or the place where several ways meet.
+    ///
+    /// That avoids two mistakes that nobody reports.
+    /// SPIRV-Cross takes an array that is written once, and with a constant, for a table and leaves the instruction out.
+    /// It does so for a parameter as well, and then the caller never gets the value.
+    /// Otherwise it writes an assignment, and with that Apple's compiler can take the list of another branch or read a wrong element.
+    fn needs_copy(&self, v: Val) -> bool {
+        let (Type::Array { elem, .. } | Type::LateArray { elem, .. }) = self.type_of(v) else {
+            return false;
+        };
+        if let Some(v) = v.as_value() {
+            return matches!(self.values[v], Value::Id(id) if self.from_tables.contains(&id));
+        }
+        let is_known = v.as_const::<ConstId>().is_some_and(|c| {
+            let c = self.e.m.consts.get(c);
+            matches!(c, Const::Composite(..) | Const::Zero(_))
+        });
+        // A constant with addresses is made in the function.
+        is_known && !self.e.has_address(elem)
+    }
+    /// The id of a value that a variable gets, or that the place where several ways meet gets.
+    fn given(&mut self, v: Val) -> u32 {
+        let id = self.id(v);
+        self.copied(v, id)
+    }
+    /// The same for a value whose id is known.
+    pub fn copied(&mut self, v: Val, id: u32) -> u32 {
+        match self.needs_copy(v) {
+            true => self.op(op::CopyObject, self.type_of(v), &[id]),
+            false => id,
         }
     }
     /// Lets a value stay what it is here, whatever happens to the memory that it comes from.
@@ -999,9 +1034,10 @@ impl<'a> Body<'_, 'a> {
             ));
             return;
         };
+        let values = args.iter().map(|&v| self.given(v)).collect();
         let exit = Exit {
             from: self.block,
-            values: self.ids(args),
+            values,
         };
         let f = &mut self.frames[at];
         let to = match i.op {
@@ -1089,8 +1125,12 @@ impl<'a> Body<'_, 'a> {
         if to == 0 || to == taken {
             return 0;
         }
+        let args = self.b.args(jump);
+        if args.iter().any(|&v| self.needs_copy(v)) {
+            return 0;
+        }
         let from = self.block;
-        let values = self.ids(self.b.args(jump));
+        let values = self.ids(args);
         self.hold(&values);
         let f = &mut self.frames[at];
         let exits = if i.op == Op::Break {
@@ -1208,7 +1248,7 @@ impl<'a> Body<'_, 'a> {
         let i = &b.insts[id];
         let (body, step) = (i.regions.at(0), i.regions.at(1));
         let before = self.block;
-        let start = self.ids(b.args(id));
+        let start: List<u32> = b.args(id).iter().map(|&v| self.given(v)).collect();
         let [header, merge, next] = [0; 3].map(|_| self.e.w.id());
         self.jump(header);
         self.label(header);
@@ -1295,10 +1335,12 @@ impl<'a> Body<'_, 'a> {
             .global(from)
             .filter(|&g| self.e.m.globals[g].space != Space::Shared)
             .map(|g| self.slot(g));
+        let mut from_table = matches!(slot, Some(Slot::Constant(_)));
         let id = match slot {
             Some(slot) => self.load_slot(slot, t),
             None => {
                 let p = self.place(from);
+                from_table = self.e.is_table(p.base);
                 let id = self.load(&p, Access::of(i));
                 match t {
                     Type::Ptr { .. } => self.found_address(&p, id, t),
@@ -1306,6 +1348,9 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         };
+        if from_table && is_list(t) {
+            self.from_tables.insert(id);
+        }
         self.values[r] = Value::Id(id);
     }
     /// The value of a system value that has no global.
@@ -1508,6 +1553,10 @@ pub fn is_joint(op: u16) -> bool {
             | op::SubgroupAllKHR..=op::SubgroupAllEqualKHR
             | op::SubgroupReadInvocationKHR
     )
+}
+
+fn is_list(t: Type) -> bool {
+    matches!(t, Type::Array { .. } | Type::LateArray { .. })
 }
 
 /// Whether the compiler of the driver may otherwise join the instruction with its neighbours.

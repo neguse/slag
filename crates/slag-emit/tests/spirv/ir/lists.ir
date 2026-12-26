@@ -1,0 +1,48 @@
+// Lists of constants that get into variables. SPIRV-Cross can leave such an instruction out, and Apple's compiler can read another list, unless there is a copy in between.
+const @table: int[4] in private = const<int[4]>{int(9), int(8), int(7), int(6)}
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+input @id: uint in input sys(SV_GroupIndex 0)
+fn fill(%0/to: out ptr<local, int[4]>) -> void noinline {
+  // Without the copy, the caller would never get it.
+  store %0, const<int[4]>{int(2), int(0), int(-1), int(0)}
+  return
+}
+fn main() -> void {
+  %0 = load @dst : bytes<rw>
+  %1 = load @id : uint
+  %2 = lt %1, uint(2) : bool
+  %3/all = var : ptr<local, int[4]>
+  call fill(%3)
+  %4 = elem_ptr %3, %1 : ptr<local, int>
+  %5 = load %4 : int
+  byte_store.0 %0, uint(0), %5
+  // A list that was read from a table is one of constants too.
+  %6 = load @table : int[4]
+  store %3, %6
+  %7 = load %4 : int
+  byte_store.0 %0, uint(4), %7
+  // The ways of a choice.
+  %8 = if^1 %2 : int[4] { break^1 %6 } else { break^1 zero<int[4]> }
+  store %3, %8
+  %9 = load %4 : int
+  byte_store.0 %0, uint(8), %9
+  // What a loop begins with, and what it goes on with.
+  %10 = loop^1 (%11: int[4] = const<int[4]>{int(1), int(2), int(3), int(4)}, %12: uint = uint(0)) : int[4] {
+    %13 = lt %12, %1 : bool
+    if^2 %13 { break^2 } else { break^1 %11 }
+    continue^1
+  } step () {
+    %14 = add %12, uint(1) : uint
+    next^1 %6, %14
+  }
+  store %3, %10
+  %15 = load %4 : int
+  byte_store.0 %0, uint(12), %15
+  // Numbers and vectors need no copy.
+  %16/one = var : ptr<local, float3>
+  store %16, const<float3>{float(1), float(2), float(3)}
+  %17 = load %16 : float3
+  byte_store.0 %0, uint(16), %17
+  return
+}
+entry compute "main" main threads 4 1 1

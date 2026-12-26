@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 57
+; Bound: 59
 ; Schema: 0
                OpCapability Shader
                OpCapability Tessellation
@@ -69,7 +69,7 @@
 %_arr_float_int_2 = OpTypeArray %float %int_2
 %_ptr_Output__arr_float_int_2 = OpTypePointer Output %_arr_float_int_2
 %gl_TessLevelInner = OpVariable %_ptr_Output__arr_float_int_2 Output
-         %56 = OpConstantComposite %_arr_float_int_2 %float_1 %float_0
+         %57 = OpConstantComposite %_arr_float_int_2 %float_1 %float_0
        %hull = OpFunction %void None %3
           %4 = OpLabel
           %i = OpLoad %uint %gl_InvocationID
@@ -90,8 +90,10 @@
                OpSelectionMerge %43 None
                OpBranchConditional %42 %44 %43
          %44 = OpLabel
-               OpStore %gl_TessLevelOuter %51
-               OpStore %gl_TessLevelInner %56
+         %52 = OpCopyObject %_arr_float_int_4 %51
+               OpStore %gl_TessLevelOuter %52
+         %58 = OpCopyObject %_arr_float_int_2 %57
+               OpStore %gl_TessLevelInner %58
                OpBranch %43
          %43 = OpLabel
                OpReturn

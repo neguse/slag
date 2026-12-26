@@ -1,0 +1,145 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 97
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex
+               OpExecutionMode %main LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %fill "fill"
+               OpName %to "to"
+               OpName %main "main"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %dst "dst"
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %dst Binding 0
+               OpDecorate %dst DescriptorSet 0
+       %void = OpTypeVoid
+        %int = OpTypeInt 32 1
+      %int_4 = OpConstant %int 4
+%_arr_int_int_4 = OpTypeArray %int %int_4
+%_ptr_Function__arr_int_int_4 = OpTypePointer Function %_arr_int_int_4
+          %8 = OpTypeFunction %void %_ptr_Function__arr_int_int_4
+      %int_2 = OpConstant %int 2
+      %int_0 = OpConstant %int 0
+     %int_n1 = OpConstant %int -1
+         %14 = OpConstantComposite %_arr_int_int_4 %int_2 %int_0 %int_n1 %int_0
+         %16 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+     %uint_2 = OpConstant %uint 2
+       %bool = OpTypeBool
+%_ptr_Function_int = OpTypePointer Function %int
+     %uint_0 = OpConstant %uint 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+        %dst = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+      %int_9 = OpConstant %int 9
+      %int_8 = OpConstant %int 8
+      %int_7 = OpConstant %int 7
+      %int_6 = OpConstant %int 6
+         %42 = OpConstantComposite %_arr_int_int_4 %int_9 %int_8 %int_7 %int_6
+     %uint_1 = OpConstant %uint 1
+         %52 = OpConstantNull %_arr_int_int_4
+      %int_1 = OpConstant %int 1
+      %int_3 = OpConstant %int 3
+         %60 = OpConstantComposite %_arr_int_int_4 %int_1 %int_2 %int_3 %int_4
+     %uint_3 = OpConstant %uint 3
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Function_v3float = OpTypePointer Function %v3float
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+    %float_3 = OpConstant %float 3
+         %83 = OpConstantComposite %v3float %float_1 %float_2 %float_3
+     %uint_4 = OpConstant %uint 4
+     %uint_5 = OpConstant %uint 5
+     %uint_6 = OpConstant %uint 6
+       %fill = OpFunction %void DontInline %8
+         %to = OpFunctionParameter %_ptr_Function__arr_int_int_4
+         %10 = OpLabel
+         %15 = OpCopyObject %_arr_int_int_4 %14
+               OpStore %to %15
+               OpReturn
+               OpFunctionEnd
+       %main = OpFunction %void None %16
+         %17 = OpLabel
+         %25 = OpVariable %_ptr_Function__arr_int_int_4 Function
+         %79 = OpVariable %_ptr_Function_v3float Function
+         %21 = OpLoad %uint %gl_LocalInvocationIndex
+         %24 = OpULessThan %bool %21 %uint_2
+         %26 = OpFunctionCall %void %fill %25
+         %28 = OpAccessChain %_ptr_Function_int %25 %21
+         %29 = OpLoad %int %28
+         %31 = OpBitcast %uint %29
+         %37 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
+               OpStore %37 %31
+         %43 = OpCopyObject %_arr_int_int_4 %42
+               OpStore %25 %43
+         %44 = OpLoad %int %28
+         %46 = OpBitcast %uint %44
+         %47 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
+               OpStore %47 %46
+               OpSelectionMerge %48 None
+               OpBranchConditional %24 %49 %50
+         %49 = OpLabel
+         %51 = OpCopyObject %_arr_int_int_4 %42
+               OpBranch %48
+         %50 = OpLabel
+         %53 = OpCopyObject %_arr_int_int_4 %52
+               OpBranch %48
+         %48 = OpLabel
+         %54 = OpPhi %_arr_int_int_4 %51 %49 %53 %50
+               OpStore %25 %54
+         %55 = OpLoad %int %28
+         %56 = OpBitcast %uint %55
+         %57 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
+               OpStore %57 %56
+         %61 = OpCopyObject %_arr_int_int_4 %60
+               OpBranch %62
+         %62 = OpLabel
+         %65 = OpPhi %_arr_int_int_4 %61 %48 %71 %64
+         %66 = OpPhi %uint %uint_0 %48 %70 %64
+               OpLoopMerge %63 %64 None
+               OpBranch %67
+         %67 = OpLabel
+         %68 = OpULessThan %bool %66 %21
+               OpSelectionMerge %69 None
+               OpBranchConditional %68 %69 %63
+         %69 = OpLabel
+               OpBranch %64
+         %64 = OpLabel
+         %70 = OpIAdd %uint %66 %uint_1
+         %71 = OpCopyObject %_arr_int_int_4 %42
+               OpBranch %62
+         %63 = OpLabel
+               OpStore %25 %65
+         %72 = OpLoad %int %28
+         %74 = OpBitcast %uint %72
+         %75 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
+               OpStore %75 %74
+               OpStore %79 %83
+         %84 = OpLoad %v3float %79
+         %86 = OpCompositeExtract %float %84 0
+         %87 = OpBitcast %uint %86
+         %88 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
+               OpStore %88 %87
+         %89 = OpCompositeExtract %float %84 1
+         %90 = OpBitcast %uint %89
+         %92 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_5
+               OpStore %92 %90
+         %93 = OpCompositeExtract %float %84 2
+         %94 = OpBitcast %uint %93
+         %96 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_6
+               OpStore %96 %94
+               OpReturn
+               OpFunctionEnd
