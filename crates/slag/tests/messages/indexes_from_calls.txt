@@ -1,0 +1,56 @@
+warning[E30029]: index -1 is outside of this array, which has 3 elements
+ --> indexes_from_calls.slang:8:15
+  |
+8 |     return few[i];
+  |               ^ a call leads to this index. What is read here is not defined, and what is written is lost
+  |
+help: the indexes go from 0 to 2
+
+warning[E30029]: index 1 is outside of this array, which has 1 element
+  --> indexes_from_calls.slang:14:26
+   |
+14 |     InterlockedAdd(counts[i], 1);
+   |                          ^ a call leads to this index. What is read here is not defined, and what is written is lost
+   |
+help: the only element has the index 0
+
+warning[E30029]: index -1 is outside of this buffer
+  --> indexes_from_calls.slang:31:22
+   |
+31 |     sums[before - 1] = 1.0;
+   |                      ^ what is read here is not defined, and what is written is lost
+   |
+help: the first element has the index 0
+
+warning[S0805]: this mesh shader gives 4 vertices, but has room for 3
+  --> indexes_from_calls.slang:41:24
+   |
+41 |     SetMeshOutputCounts(4, 2);
+   |                        ^ what does not fit is lost
+   |
+help: make the list of vertices longer, or give fewer
+
+warning[S0805]: this mesh shader gives 2 primitives, but has room for 1
+  --> indexes_from_calls.slang:41:24
+   |
+41 |     SetMeshOutputCounts(4, 2);
+   |                        ^ what does not fit is lost
+   |
+help: make the list of primitives longer, or give fewer
+
+warning[E30029]: index 3 is outside of this list, which has 3 elements
+  --> indexes_from_calls.slang:44:16
+   |
+44 |     corners[3] = { float4(1.0) };
+   |                ^ what is written here is lost
+   |
+help: the indexes go from 0 to 2
+
+warning[E30029]: index 1 is outside of this list, which has 1 element
+  --> indexes_from_calls.slang:46:14
+   |
+46 |     faces[1] = uint3(1, 2, 3);
+   |              ^ what is written here is lost
+   |
+help: the only element has the index 0
+

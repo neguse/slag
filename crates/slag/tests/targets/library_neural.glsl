@@ -89,7 +89,7 @@ InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_2, BindlessAdd
 
 InlineVector_1 InlineVector_linearTransform_1(InlineVector_0 this_3, BindlessAddress_0 weightAddress_1, BindlessAddress_0 biasAddress_0)
 {
-    return InlineVector_1(float[1](InlineVector_linearTransform_0(this_3, weightAddress_1).data_1[0U] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U)));
+    return InlineVector_1(float[1](InlineVector_linearTransform_0(this_3, weightAddress_1).data_1[0] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U)));
 }
 
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;

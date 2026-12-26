@@ -84,7 +84,7 @@ InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_2, BindlessAdd
 
 InlineVector_1 InlineVector_linearTransform_1(InlineVector_0 this_3, BindlessAddress_0 weightAddress_1, BindlessAddress_0 biasAddress_0)
 {
-    InlineVector_1 _S8 = { { InlineVector_linearTransform_0(this_3, weightAddress_1).data_1[0U] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U) } };
+    InlineVector_1 _S8 = { { InlineVector_linearTransform_0(this_3, weightAddress_1).data_1[int(0)] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U) } };
     return _S8;
 }
 

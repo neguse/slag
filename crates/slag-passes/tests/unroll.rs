@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use slag_base::Diags;
 use slag_ir::*;
-use slag_passes::unroll::unroll;
+use slag_passes::unroll::{unroll, unroll_known};
 use slag_passes::*;
 
 fn order(m: &Module<Mono>) -> Vec<FuncId> {
@@ -35,6 +35,37 @@ fn written_out(source: &str) -> Result<String, Vec<String>> {
     let m = cleaned(&m);
     assert_valid(&m, &names, "cleaning");
     Ok(print(&m, &names).to_string())
+}
+
+/// Loops that are known without a call are written out first, so that a mistake in them is one of the function.
+#[test]
+fn only_loops_that_need_no_call_are_written_out_first() {
+    let source = |end: &str| {
+        format!(
+            "fn sum(%0/n: int) -> int {{
+              %1 = loop^1!4 (%2/i: int = int(0), %3/s: int = int(0)) : int {{
+                %4 = lt %2, {end} : bool
+                if^2 %4 {{ break^2 }} else {{ break^1 %3 }}
+                %5 = add %3, %2 : int
+                continue^1 %5
+              }} step (%6: int) {{
+                %7 = add %2, int(1) : int
+                next^1 %7, %6
+              }}
+              return %1
+            }}"
+        )
+    };
+    for (end, is_known) in [("int(4)", true), ("%0", false)] {
+        let (m, names) = read(&source(end));
+        let mut m = cleaned(&m);
+        let order = order(&m);
+        assert_eq!(unroll_known(&mut m, &order), is_known, "{end}");
+        assert_valid(&m, &names, "writing out");
+        let text = print(&cleaned(&m), &names).to_string();
+        assert_eq!(text.contains("loop"), !is_known, "{text}");
+        assert_eq!(text.contains("return int(6)"), is_known, "{text}");
+    }
 }
 
 #[test]

@@ -66,10 +66,6 @@ pub fn reduce<P: Phase, F: Facts<P>>(
                 Shape::Array(_, n) | Shape::Matrix(_, n) | Shape::Coop(_, n) if i < n as u64 => {
                     gather(f, out, op, args[0], i as u32, args[2], n as usize, ty)
                 }
-                // Nothing changes, because there is no such element.
-                Shape::Vector(..) | Shape::Array(..) | Shape::Matrix(..) | Shape::Coop(..) => {
-                    Some(args[0])
-                }
                 _ => None,
             }
         }
@@ -298,7 +294,8 @@ fn elem<P: Phase, F: Facts<P>>(
         _ => return None,
     };
     if i >= n as u64 {
-        return Some(f.undef(ty));
+        // The pass `outside` finds it and tells the user.
+        return None;
     }
     let i = i as u32;
     if matches!(shape, Shape::Vector(..)) {

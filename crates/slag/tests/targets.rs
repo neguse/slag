@@ -1499,6 +1499,16 @@ fn types_without_values() {
 }
 
 #[test]
+fn indexes_known_late() {
+    check("indexes_known_late", &[("compute", Stage::Compute)]);
+}
+
+#[test]
+fn empty_data() {
+    check("empty_data", &[("compute", Stage::Compute)]);
+}
+
+#[test]
 fn chosen_in_vertices() {
     check("chosen_in_vertices", &[("builds", Stage::Mesh)]);
 }

@@ -13,6 +13,29 @@ const ROUNDS: u32 = 4096;
 /// How many instructions the rounds of a whole program may take. Loops inside each other multiply their rounds.
 const SIZE: usize = 1 << 20;
 
+/// Writes out the marked loops whose rounds are known in the function itself, whatever its callers give. Gives whether there were any.
+///
+/// The other loops stay marked for [`unroll`]. Only the first loops tell which mistakes are in a function, and which are in a call of it.
+pub fn unroll_known(m: &mut Module<Mono>, order: &[FuncId]) -> bool {
+    let (mut t, funcs) = split(m);
+    let mut any = false;
+    let mut room = SIZE;
+    for &f in order {
+        let b = &funcs[f].body;
+        if !b.order.as_slice().iter().any(|&i| is_marked(&b.insts[i])) {
+            continue;
+        }
+        let mut edit = Unroll::new(&mut t, b, room);
+        let new = Copier::run(b, &mut edit);
+        if edit.failed.is_empty() {
+            room = room.saturating_sub(new.insts.len().saturating_sub(b.insts.len()));
+            funcs[f].body = new;
+            any = true;
+        }
+    }
+    any
+}
+
 /// Writes out the loops that the source marks. Gives whether there were any, or `None` when one of them has no end that is known.
 ///
 /// Bodies have to be clean, because nobody looks up here what a variable holds.

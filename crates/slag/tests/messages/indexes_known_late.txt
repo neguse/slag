@@ -1,0 +1,28 @@
+error[E30029]: index 4 is outside of this array, which has 3 elements
+ --> indexes_known_late.slang:8:15
+  |
+8 |     return few[last];
+  |               ^
+  |
+
+error[E30029]: index 3 is outside of this array, which has 3 elements
+  --> indexes_known_late.slang:18:12
+   |
+18 |         few[i] = i;
+   |            ^
+   |
+
+error[E30029]: index 4 is outside of this matrix, which has 3 rows
+  --> indexes_known_late.slang:26:32
+   |
+26 |     sums[0] = third(few) + rows[row].x + color[before];
+   |                                ^
+   |
+
+error[E30029]: index -1 is outside of this vector, which has 3 components
+  --> indexes_known_late.slang:26:47
+   |
+26 |     sums[0] = third(few) + rows[row].x + color[before];
+   |                                               ^
+   |
+

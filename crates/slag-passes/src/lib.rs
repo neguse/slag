@@ -46,6 +46,7 @@ pub mod objects;
 pub mod once;
 pub mod ops;
 pub mod orders;
+pub mod outside;
 pub mod pairs;
 pub mod pieces;
 pub mod placement;

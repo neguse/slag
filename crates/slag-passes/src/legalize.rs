@@ -3,9 +3,9 @@
 use crate::{
     asm, atomics, attributes, borders, calls, clean, coherence, compact, constants, counters,
     descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone, matrices,
-    memory, narrow, neighbours, nodes, objects, once, ops, orders, pairs, pieces, pointers,
-    precise, printed, rays, resources, sampling, screen, shown, split, statics, strings, structure,
-    subpass, tidy, unroll, values,
+    memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, pieces,
+    pointers, precise, printed, rays, resources, sampling, screen, shown, split, statics, strings,
+    structure, subpass, tidy, unroll, values,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -146,6 +146,14 @@ pub fn legalize(
     if diags.errors() != before {
         return None;
     }
+    // An index that is wrong before functions are put in place is wrong for every call.
+    if unroll::unroll_known(&mut m, &order) {
+        clean_all(&mut m, &order);
+    }
+    outside::report(&mut m, &order, diags);
+    if diags.errors() != before {
+        return None;
+    }
     // A debugger shows whole values and steps into every function.
     let is_free = wishes.calls == Calls::Needed;
     let receivers = match platform.lang {
@@ -172,6 +180,9 @@ pub fn legalize(
     }
     // Everything after this may ask for constants, and in the rounds that are written out there are more of them.
     if unroll::unroll(&mut m, &order, diags)? {
+        clean_all(&mut m, &order);
+    }
+    if outside::leave_out(&mut m, &order, diags) {
         clean_all(&mut m, &order);
     }
     attributes::name_inputs(&mut m, &order, platform, diags)?;

@@ -638,6 +638,17 @@ impl Replace<'_> {
                     self.give_nothing(c, id);
                     return true;
                 };
+                // No index leads to an element here. A variable of its own takes what is written, and nothing else reads it.
+                if let Type::Array { elem, len: 0, .. } = self.x.module.types.get(to)
+                    && i.op == Op::ElemPtr
+                    && !self.x.module.has_resource(elem)
+                {
+                    self.check_index(c, id, to, args[1]);
+                    let ty = self.x.module.types.ptr(elem, Space::Local);
+                    let var = c.out.val(Op::Var, 0, &[], ty);
+                    self.instead(c, id, var);
+                    return true;
+                }
                 // A vector of one component has become its component.
                 let is_single = i.op == Op::ElemPtr && self.is_single(src, src.args(id)[0], to);
                 if i.op == Op::ElemPtr && (!is_single || self.is_scalar(to)) {
