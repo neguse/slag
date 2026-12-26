@@ -290,6 +290,12 @@ impl Distances {
     }
 }
 
+/// What finds no register, and how to need fewer of them.
+pub type Excess = (&'static str, &'static str);
+
+/// How to need fewer registers.
+pub const FEWER: &str = "pass fewer values, or put several numbers into one vector";
+
 impl Signature {
     /// The numbers of all elements together.
     pub fn numbers(&self) -> u32 {
@@ -305,14 +311,14 @@ impl Signature {
         self.has(&[meaning::SAMPLE_INDEX])
             || all.any(|e| matches!(e.mode, mode::LINEAR_SAMPLE | mode::NO_PERSPECTIVE_SAMPLE))
     }
-    /// Gives every element its place, or tells what there is too much of.
+    /// Gives every element its place, or tells what there is too much of and what to do about it.
     ///
     /// A pixel shader may take only the first elements of what the vertex shader gives.
     /// So the elements are placed in their order, and none depends on what comes after it.
-    pub fn place(&mut self, is_assembled: bool) -> Result<(), &'static str> {
+    pub fn place(&mut self, is_assembled: bool) -> Result<(), Excess> {
         (0..STREAMS as u8).try_for_each(|n| self.place_stream(n, is_assembled))
     }
-    fn place_stream(&mut self, stream: u8, is_assembled: bool) -> Result<(), &'static str> {
+    fn place_stream(&mut self, stream: u8, is_assembled: bool) -> Result<(), Excess> {
         let mut registers = [Register::default(); ROWS];
         // The distances are placed among themselves first, in up to two registers that are theirs alone.
         let mut distances = Distances::default();
@@ -335,8 +341,14 @@ impl Signature {
             let end = |row: usize| row + e.rows as usize;
             let Some((row, col)) = place.filter(|p| end(p.0) <= ROWS) else {
                 return Err(match e.placing {
-                    Placing::Distance => "more clip and cull distances than two registers can hold",
-                    _ => "more values between two stages than 32 registers can hold",
+                    Placing::Distance => (
+                        "more clip and cull distances than two registers can hold",
+                        "leave out some of the planes, or discard pixels in the fragment shader",
+                    ),
+                    _ => (
+                        "more values between two stages than 32 registers can hold",
+                        FEWER,
+                    ),
                 });
             };
             e.row = Some(row as u32);

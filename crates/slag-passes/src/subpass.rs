@@ -8,7 +8,7 @@ use crate::facts::split;
 use slag_base::{Code, Diag, Diags, List, Map, Names, Severity, Span, list, text};
 use slag_ir::*;
 
-const TWO_TYPES: Code = Code::own(501);
+pub(crate) const TWO_TYPES: Code = Code::own(501);
 
 /// The global behind an operand, which is either its address or a value that was loaded from there.
 fn global_of(m: &Module<Mono>, loads: &Map<ValueId, Val>, v: Val) -> Option<GlobalId> {

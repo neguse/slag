@@ -1,0 +1,21 @@
+warning[E55204]: only some devices have room for more than 8 distances to planes
+ --> too_many_planes.slang:8:11
+  |
+8 |     float far[3] : SV_ClipDistance6;
+  |           ^^^
+  |
+help: leave out some of the planes, or discard pixels in the fragment shader
+note: only for spirv
+
+error[E55204]: a vertex has room for 8 distances to planes, and these are more
+  --> too_many_planes.slang:8:11
+   |
+ 8 |     float far[3] : SV_ClipDistance6;
+   |           ^^^
+   ...
+12 | Clipped clip(float4 at : AT)
+   |         ---- this entry point uses it
+   |
+help: leave out some of the planes, or discard pixels in the fragment shader
+note: only for glsl, wgsl
+

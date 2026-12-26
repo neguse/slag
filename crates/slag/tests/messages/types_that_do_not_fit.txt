@@ -1,0 +1,33 @@
+error[E55203]: `SV_Position` has the type `float4`, and the type in the program does not fit
+  --> types_that_do_not_fit.slang:6:12
+   |
+ 6 |     float4 places[2] : SV_Position;
+   |            ^^^^^^
+   ...
+36 | void repeat(triangle Repeated from[3], inout PointStream<Right> to)
+   |      ------ this entry point uses it
+   |
+help: declare it as `float4`
+
+error[E55203]: `SV_Position` has the type `float4`, and the type in the program does not fit
+  --> types_that_do_not_fit.slang:15:10
+   |
+15 |     Pair places : SV_Position;
+   |          ^^^^^^
+   ...
+43 | void double_it(triangle Doubled from[3], inout PointStream<Right> to)
+   |      --------- this entry point uses it
+   |
+help: declare it as `float4`
+
+error[E55203]: `SV_Position` has the type `float4`, and the type in the program does not fit
+  --> types_that_do_not_fit.slang:19:14
+   |
+19 |     float4x4 places : SV_Position;
+   |              ^^^^^^
+   ...
+50 | void turn(triangle Turned from[3], inout PointStream<Right> to)
+   |      ---- this entry point uses it
+   |
+help: declare it as `float4`
+

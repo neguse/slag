@@ -1,0 +1,117 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 72
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int8
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %place "place" %at %parts %gl_Position %entryPointParam_place_depth %entryPointParam_place_parts
+               OpEntryPoint Fragment %paint "paint" %p_depth %p_parts %entryPointParam_paint_depth %entryPointParam_paint_parts
+               OpExecutionMode %paint OriginUpperLeft
+               OpSource Slang 1
+               OpName %place "place"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %parts "parts"
+               OpName %parts_0 "parts"
+               OpName %entryPointParam_place_depth "entryPointParam_place.depth"
+               OpName %entryPointParam_place_parts "entryPointParam_place.parts"
+               OpName %paint "paint"
+               OpName %p_depth "p.depth"
+               OpName %p_parts "p.parts"
+               OpName %entryPointParam_paint_depth "entryPointParam_paint.depth"
+               OpName %entryPointParam_paint_parts "entryPointParam_paint.parts"
+               OpDecorate %at Location 0
+               OpDecorate %parts Location 1
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %entryPointParam_place_depth Location 0
+               OpDecorate %entryPointParam_place_depth Flat
+               OpDecorate %entryPointParam_place_parts Location 1
+               OpDecorate %entryPointParam_place_parts Flat
+               OpDecorate %p_depth Location 0
+               OpDecorate %p_depth Flat
+               OpDecorate %p_parts Location 1
+               OpDecorate %p_parts Flat
+               OpDecorate %entryPointParam_paint_depth Location 0
+               OpDecorate %entryPointParam_paint_parts Location 1
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+%_ptr_Input_v2int = OpTypePointer Input %v2int
+         %at = OpVariable %_ptr_Input_v2int Input
+       %char = OpTypeInt 8 1
+     %v2char = OpTypeVector %char 2
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+      %parts = OpVariable %_ptr_Input_v3uint Input
+      %uchar = OpTypeInt 8 0
+    %v3uchar = OpTypeVector %uchar 3
+      %float = OpTypeFloat 32
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+    %v4float = OpTypeVector %float 4
+      %int_2 = OpConstant %int 2
+%_arr_v3uint_int_2 = OpTypeArray %v3uint %int_2
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output_int = OpTypePointer Output %int
+%entryPointParam_place_depth = OpVariable %_ptr_Output_int Output
+%_ptr_Output__arr_v3uint_int_2 = OpTypePointer Output %_arr_v3uint_int_2
+%entryPointParam_place_parts = OpVariable %_ptr_Output__arr_v3uint_int_2 Output
+%_ptr_Input_int = OpTypePointer Input %int
+    %p_depth = OpVariable %_ptr_Input_int Input
+     %uint_1 = OpConstant %uint 1
+%_ptr_Input__arr_v3uint_int_2 = OpTypePointer Input %_arr_v3uint_int_2
+    %p_parts = OpVariable %_ptr_Input__arr_v3uint_int_2 Input
+%entryPointParam_paint_depth = OpVariable %_ptr_Output_int Output
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+%entryPointParam_paint_parts = OpVariable %_ptr_Output_v3uint Output
+      %place = OpFunction %void None %4
+          %5 = OpLabel
+         %10 = OpLoad %v2int %at
+       %at_0 = OpSConvert %v2char %10
+         %18 = OpLoad %v3uint %parts
+    %parts_0 = OpUConvert %v3uchar %18
+         %22 = OpCompositeExtract %char %at_0 0
+         %24 = OpConvertSToF %float %22
+         %25 = OpCompositeExtract %char %at_0 1
+         %26 = OpConvertSToF %float %25
+         %30 = OpCompositeConstruct %v4float %24 %26 %float_0 %float_1
+         %31 = OpCompositeExtract %char %at_0 0
+         %32 = OpSConvert %int %31
+         %33 = OpCompositeExtract %uchar %parts_0 0
+         %34 = OpCompositeExtract %uchar %parts_0 1
+         %35 = OpCompositeExtract %uchar %parts_0 2
+         %36 = OpUConvert %uint %33
+         %37 = OpUConvert %uint %34
+         %38 = OpUConvert %uint %35
+         %39 = OpCompositeConstruct %v3uint %36 %37 %38
+         %40 = OpCompositeConstruct %v3uint %38 %37 %36
+         %43 = OpCompositeConstruct %_arr_v3uint_int_2 %39 %40
+               OpStore %gl_Position %30
+               OpStore %entryPointParam_place_depth %32
+               OpStore %entryPointParam_place_parts %43
+               OpReturn
+               OpFunctionEnd
+      %paint = OpFunction %void None %4
+         %50 = OpLabel
+         %53 = OpLoad %int %p_depth
+         %54 = OpSConvert %char %53
+         %58 = OpAccessChain %_ptr_Input_v3uint %p_parts %uint_1
+         %59 = OpLoad %v3uint %58
+         %60 = OpCompositeExtract %uint %59 0
+         %61 = OpCompositeExtract %uint %59 1
+         %62 = OpCompositeExtract %uint %59 2
+         %63 = OpUConvert %uchar %60
+         %64 = OpUConvert %uchar %61
+         %65 = OpUConvert %uchar %62
+         %66 = OpCompositeConstruct %v3uchar %63 %64 %65
+         %67 = OpSConvert %int %54
+         %68 = OpUConvert %v3uint %66
+               OpStore %entryPointParam_paint_depth %67
+               OpStore %entryPointParam_paint_parts %68
+               OpReturn
+               OpFunctionEnd

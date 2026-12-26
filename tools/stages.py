@@ -4,6 +4,7 @@
 
 Some calls need a group of threads, neighbours in a quad or a ray, and which stage has them differs from target to target.
 A value of the hardware exists only in certain places, such as in each vertex that a stage gives, and a value of the program needs a stage before that gives it.
+Where a value can stand, it is also declared with the types in `TYPES`, because the hardware has it with one type or with a few.
 Where a stage or a place lacks something, slag has to say so.
 Else the compiler of the platform refuses code that the user has never seen, or a driver does it on some machines only.
 For HLSL a warning is enough, because its compiler also makes code for devices that have more.
@@ -357,6 +358,10 @@ SITES = {
 }
 
 
+# Types with other numbers than most values have, with more of them, and with another order.
+TYPES = ["bool", "int8_t", "int3", "double2", "uint64_t", "float[9]", "half2x2"]
+
+
 def with_call(call, place):
     """A whole shader with a call in a place."""
     stage, shader = PLACES[place]
@@ -432,22 +437,38 @@ def main():
             return "warned", ""
         return "rejected", said
 
-    shaders = [(f"{c} in {p}", PLACES[p][0], with_call(c, p)) for c in CALLS for p in PLACES if c in (args.names or CALLS)]
-    shaders += [(f"{v} as {s}", SITES[s][0], with_value(v, s)) for v in VALUES for s in SITES if v in (args.names or VALUES)]
-    jobs = []
-    for title, stage, text in shaders:
-        name = re.sub(r"\W+", "-", title)
-        (folder / f"{name}.slang").write_text(text)
-        # Only Direct3D has nodes.
-        jobs += [(title, stage, t) for t in validate.TARGETS if stage != "node" or t in ("hlsl", "dxil")]
     counts = {t: collections.Counter() for t in validate.TARGETS}
     is_wrong = False
-    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+    pool = concurrent.futures.ThreadPoolExecutor(os.cpu_count())
+
+    def try_all(shaders):
+        """Judges shaders, each with its title, its stage, its text and the targets, and gives the titles and targets of those that are accepted."""
+        nonlocal is_wrong
+        jobs = []
+        for title, stage, text, targets in shaders:
+            name = re.sub(r"\W+", "-", title)
+            (folder / f"{name}.slang").write_text(text)
+            jobs += [(title, stage, t) for t in targets]
+        accepted = set()
         for (title, _, target), (state, text) in zip(jobs, pool.map(check, jobs)):
             counts[target][state] += 1
+            if state == "accepted":
+                accepted.add((title, target))
             if text:
                 is_wrong = True
                 print(f"{title}, for {target}: {state}\n{text}")
+        return accepted
+
+    def targets_of(stage):
+        """Only Direct3D has nodes."""
+        return ["hlsl", "dxil"] if stage == "node" else list(validate.TARGETS)
+
+    calls = [c for c in CALLS if c in (args.names or CALLS)]
+    try_all([(f"{c} in {p}", PLACES[p][0], with_call(c, p), targets_of(PLACES[p][0])) for c in calls for p in PLACES])
+    pairs = {f"{v} as {s}": (v, s) for v in VALUES for s in SITES if v in (args.names or VALUES)}
+    fits = try_all([(title, SITES[s][0], with_value(v, s), targets_of(SITES[s][0])) for title, (v, s) in pairs.items()])
+    others = [(f"{title} with {type}", type, title) for title in pairs for type in TYPES]
+    try_all([(name, SITES[pairs[title][1]][0], with_value(*pairs[title], type), [t for t in validate.TARGETS if (title, t) in fits]) for name, type, title in others])
     for target, judge in judges.items():
         states = ", ".join(f"{n} {s}" for s, n in sorted(counts[target].items()))
         print(f"{target:6} {states} ({judge[0] if judge else 'no validator here'})")

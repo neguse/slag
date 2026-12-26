@@ -1,0 +1,39 @@
+warning[E55204]: only some devices have room for more than 8 distances to planes
+ --> planes_of_both_kinds.slang:8:11
+  |
+8 |     float left_out[4] : SV_CullDistance;
+  |           ^^^^^^^^
+  |
+help: leave out some of the planes, or discard pixels in the fragment shader
+note: only for spirv
+
+error[E55204]: a vertex has room for 8 distances to planes, and these are more
+  --> planes_of_both_kinds.slang:8:11
+   |
+ 8 |     float left_out[4] : SV_CullDistance;
+   |           ^^^^^^^^
+   ...
+18 | Clipped clip(float4 at : AT)
+   |         ---- this entry point uses it
+   |
+help: leave out some of the planes, or discard pixels in the fragment shader
+note: only for glsl
+
+warning[E55204]: more clip and cull distances than two registers can hold
+  --> planes_of_both_kinds.slang:18:9
+   |
+18 | Clipped clip(float4 at : AT)
+   |         ^^^^
+   |
+help: leave out some of the planes, or discard pixels in the fragment shader
+note: only for hlsl
+
+error[E55204]: more clip and cull distances than two registers can hold
+  --> planes_of_both_kinds.slang:18:9
+   |
+18 | Clipped clip(float4 at : AT)
+   |         ^^^^
+   |
+help: leave out some of the planes, or discard pixels in the fragment shader
+note: only for dxil
+

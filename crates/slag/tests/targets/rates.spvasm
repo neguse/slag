@@ -1,0 +1,129 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 64
+; Schema: 0
+               OpCapability Shader
+               OpCapability Geometry
+               OpCapability FragmentShadingRateKHR
+               OpCapability MeshShadingEXT
+               OpExtension "SPV_EXT_mesh_shader"
+               OpExtension "SPV_KHR_fragment_shading_rate"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %place "place" %at %gl_Position %19
+               OpEntryPoint Geometry %strip "strip" %gl_Position %19 %from
+               OpEntryPoint MeshEXT %build "build" %gl_LocalInvocationID %gl_Position_0 %47 %54
+               OpEntryPoint Fragment %shade "shade" %59 %entryPointParam_shade
+               OpExecutionMode %strip InputPoints
+               OpExecutionMode %strip OutputVertices 1
+               OpExecutionMode %strip Invocations 1
+               OpExecutionMode %strip OutputPoints
+               OpExecutionMode %build OutputVertices 3
+               OpExecutionMode %build OutputPrimitivesEXT 1
+               OpExecutionMode %build OutputTrianglesEXT
+               OpExecutionMode %build LocalSize 3 1 1
+               OpExecutionMode %shade OriginUpperLeft
+               OpSource Slang 1
+               OpName %place "place"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %strip "strip"
+               OpName %from "from"
+               OpName %build "build"
+               OpName %i "i"
+               OpName %shade "shade"
+               OpName %rate "rate"
+               OpName %entryPointParam_shade "entryPointParam_shade"
+               OpDecorate %at Location 0
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %19 BuiltIn PrimitiveShadingRateKHR
+               OpDecorate %from Location 0
+               OpDecorate %gl_LocalInvocationID BuiltIn LocalInvocationId
+               OpDecorate %gl_Position_0 BuiltIn Position
+               OpDecorate %47 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %54 BuiltIn PrimitiveShadingRateKHR
+               OpDecorate %54 PerPrimitiveEXT
+               OpDecorate %59 BuiltIn ShadingRateKHR
+               OpDecorate %59 Flat
+               OpDecorate %entryPointParam_shade Location 0
+       %void = OpTypeVoid
+          %6 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+         %at = OpVariable %_ptr_Input_v4float Input
+       %uint = OpTypeInt 32 0
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output_uint = OpTypePointer Output %uint
+         %19 = OpVariable %_ptr_Output_uint Output
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %int_1 = OpConstant %int 1
+%_arr_v4float_int_1 = OpTypeArray %v4float %int_1
+%_ptr_Input__arr_v4float_int_1 = OpTypePointer Input %_arr_v4float_int_1
+       %from = OpVariable %_ptr_Input__arr_v4float_int_1 Input
+     %uint_1 = OpConstant %uint 1
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_LocalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_3 = OpConstant %uint 3
+      %int_3 = OpConstant %int 3
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%gl_Position_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+     %uint_0 = OpConstant %uint 0
+%_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
+%_ptr_Output__arr_v3uint_int_1 = OpTypePointer Output %_arr_v3uint_int_1
+         %47 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
+     %uint_2 = OpConstant %uint 2
+         %49 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+%_arr_uint_int_1 = OpTypeArray %uint %int_1
+%_ptr_Output__arr_uint_int_1 = OpTypePointer Output %_arr_uint_int_1
+         %54 = OpVariable %_ptr_Output__arr_uint_int_1 Output
+     %uint_5 = OpConstant %uint 5
+%_ptr_Input_uint = OpTypePointer Input %uint
+         %59 = OpVariable %_ptr_Input_uint Input
+%entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
+      %place = OpFunction %void None %6
+          %7 = OpLabel
+       %at_0 = OpLoad %v4float %at
+         %13 = OpCompositeExtract %float %at_0 0
+         %15 = OpConvertFToU %uint %13
+               OpStore %gl_Position %at_0
+               OpStore %19 %15
+               OpReturn
+               OpFunctionEnd
+      %strip = OpFunction %void None %6
+         %20 = OpLabel
+         %27 = OpAccessChain %_ptr_Input_v4float %from %int_0
+         %28 = OpLoad %v4float %27
+               OpStore %gl_Position %28
+               OpStore %19 %uint_1
+               OpEmitVertex
+               OpReturn
+               OpFunctionEnd
+      %build = OpFunction %void None %6
+         %30 = OpLabel
+         %34 = OpLoad %v3uint %gl_LocalInvocationID
+          %i = OpCompositeExtract %uint %34 0
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %37 = OpConvertUToF %float %i
+         %38 = OpCompositeConstruct %v4float %37 %37 %37 %37
+         %43 = OpAccessChain %_ptr_Output_v4float %gl_Position_0 %i
+               OpStore %43 %38
+         %51 = OpAccessChain %_ptr_Output_v3uint %47 %uint_0
+               OpStore %51 %49
+         %56 = OpAccessChain %_ptr_Output_uint %54 %uint_0
+               OpStore %56 %uint_5
+               OpReturn
+               OpFunctionEnd
+      %shade = OpFunction %void None %6
+         %57 = OpLabel
+       %rate = OpLoad %uint %59
+         %61 = OpConvertUToF %float %rate
+         %62 = OpCompositeConstruct %v4float %61 %61 %61 %61
+               OpStore %entryPointParam_shade %62
+               OpReturn
+               OpFunctionEnd

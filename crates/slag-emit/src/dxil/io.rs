@@ -262,17 +262,21 @@ impl Emitter<'_> {
             _ => None,
         }
     }
-    /// Whether a parameter gets this value of the hardware.
-    pub fn receives(&self, x: System) -> bool {
-        let is = |io: Option<Io>| io.is_some_and(|io| io.system == Some(x));
-        let mut params = self.func.params.iter().zip(self.b.params().iter());
-        params.any(|(p, v)| {
+    /// The parameters that hold this value of the hardware, alone or in a struct.
+    pub fn holders(&self, x: System) -> impl Iterator<Item = (&Param, ValueId)> {
+        let is = move |io: Option<Io>| io.is_some_and(|io| io.system == Some(x));
+        let params = self.func.params.iter().zip(self.b.params().iter());
+        params.filter(move |&(p, v)| {
             let is_inside = || match self.m.ty(self.b.values[v]) {
                 Type::Struct(s) => self.m.structs[s].fields.iter().any(|f| is(f.io)),
                 _ => false,
             };
-            matches!(p.mode, Mode::In) && (is(p.io) || is_inside())
+            is(p.io) || is_inside()
         })
+    }
+    /// Whether a parameter gets this value of the hardware.
+    pub fn receives(&self, x: System) -> bool {
+        self.holders(x).any(|(p, _)| matches!(p.mode, Mode::In))
     }
     /// The value at a corner, which the operation takes only as a constant.
     fn at_vertex(&mut self, id: u32, place: (u32, u32), corner: Value, s: Scalar) -> Value {

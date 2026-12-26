@@ -92,17 +92,8 @@ impl Emitter<'_> {
     }
     /// Whether the code reads this value of the hardware, or at least the struct with it.
     fn reads(&self, x: System) -> bool {
-        let (m, b) = (self.m, self.b);
-        let uses = b.use_counts();
-        let is = |io: Option<Io>| io.is_some_and(|io| io.system == Some(x));
-        let mut params = self.func.params.iter().zip(b.params().iter());
-        params.any(|(p, v)| {
-            let is_inside = || match m.ty(b.values[v]) {
-                Type::Struct(s) => m.structs[s].fields.iter().any(|f| is(f.io)),
-                _ => false,
-            };
-            uses[v] > 0 && (is(p.io) || is_inside())
-        })
+        let uses = self.b.use_counts();
+        self.holders(x).any(|(_, v)| uses[v] > 0)
     }
     /// Finds which numbers of vertices and primitives the code of a mesh shader writes.
     fn mark_written(&mut self) {
@@ -144,11 +135,15 @@ impl Emitter<'_> {
                     parts.insert(r, Part { first, ty, ..part });
                 }
                 (Op::ElemPtr, Some(r), Some(ty)) => {
-                    let first = match args[1].as_const().map(|c| m.consts.get(c)) {
-                        Some(&Const::Scalar(_, n)) => part.first + n as usize * size(ty),
+                    let before = match args[1].as_const().map(|c| m.consts.get(c)) {
+                        Some(&Const::Scalar(_, n)) => {
+                            let n = usize::try_from(n).unwrap_or(usize::MAX);
+                            n.saturating_mul(size(ty))
+                        }
                         // The hardware counts what any of the elements gets.
-                        _ => part.first,
+                        _ => 0,
                     };
+                    let first = part.first.saturating_add(before);
                     parts.insert(r, Part { first, ty, ..part });
                 }
                 (Op::StoreSwizzle, ..) => {

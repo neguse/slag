@@ -30,3 +30,11 @@ error[S0802]: a point has one vertex, but 'corners' has no length
    |
 help: write 'corners[1]'
 
+error[S0802]: a triangle has 3 vertices, but 'weights' has room for 4
+  --> corners_of_primitives.slang:46:47
+   |
+46 | void loose(triangle Corner corners[3], float3 weights[4] : WEIGHTS, uniform float factors[2], inout TriangleStream<Corner> stream)
+   |                                               ^^^^^^^
+   |
+help: write 'weights[3]'
+

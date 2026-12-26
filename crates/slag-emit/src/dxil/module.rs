@@ -3,7 +3,7 @@
 use super::emit::Emitter;
 use super::flags::Needs;
 use super::ir::{Const, FnId, Function, MdId, Module, Ty, Value};
-use super::signature::Side;
+use super::signature::{FEWER, Side};
 use super::table::op;
 use super::{container, hash, parts, tidy, write};
 use slag_base::{List, list};
@@ -126,17 +126,15 @@ impl Emitter<'_> {
         let placed = placed.and_then(|()| self.patch.place(false));
         let of_mesh = self.outputs.rows[0] + self.patch.rows[0];
         let placed = match self.stage() {
-            Some(Stage::Mesh) if of_mesh > super::mesh::ROWS => placed.and(Err(
+            Some(Stage::Mesh) if of_mesh > super::mesh::ROWS => placed.and(Err((
                 "more values of vertices and primitives than 32 registers can hold",
-            )),
+                FEWER,
+            ))),
             _ => placed,
         };
-        if let Err(what) = placed {
+        if let Err((what, help)) = placed {
             self.loc = self.func.span.start;
-            self.exceeds(
-                what.into(),
-                "pass fewer values, or put several numbers into one vector",
-            );
+            self.exceeds(what.into(), help);
             return None;
         }
         self.count_used();
@@ -154,7 +152,7 @@ impl Emitter<'_> {
         self.loc = self.func.span.start;
         self.exceeds(
             "the inputs take all 32 registers, and `SV_ViewID` needs one in Direct3D".into(),
-            "pass fewer values, or put several numbers into one vector",
+            FEWER,
         );
         false
     }

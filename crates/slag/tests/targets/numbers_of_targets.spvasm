@@ -1,0 +1,62 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 35
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %paint "paint" %at %entryPointParam_paint_flags %entryPointParam_paint_rows_0 %entryPointParam_paint_rows_1 %entryPointParam_paint_count
+               OpExecutionMode %paint OriginUpperLeft
+               OpSource Slang 1
+               OpName %paint "paint"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %entryPointParam_paint_flags "entryPointParam_paint.flags"
+               OpName %entryPointParam_paint_rows_0 "entryPointParam_paint.rows.0"
+               OpName %entryPointParam_paint_rows_1 "entryPointParam_paint.rows.1"
+               OpName %entryPointParam_paint_count "entryPointParam_paint.count"
+               OpDecorate %at Location 0
+               OpDecorate %entryPointParam_paint_flags Location 0
+               OpDecorate %entryPointParam_paint_rows_0 Location 1
+               OpDecorate %entryPointParam_paint_rows_1 Location 2
+               OpDecorate %entryPointParam_paint_count Location 3
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+         %at = OpVariable %_ptr_Input_v4float Input
+    %v2float = OpTypeVector %float 2
+    %float_0 = OpConstant %float 0
+         %13 = OpConstantComposite %v2float %float_0 %float_0
+       %bool = OpTypeBool
+     %v2bool = OpTypeVector %bool 2
+       %uint = OpTypeInt 32 0
+     %uint_1 = OpConstant %uint 1
+     %v2uint = OpTypeVector %uint 2
+         %24 = OpConstantComposite %v2uint %uint_1 %uint_1
+     %uint_0 = OpConstant %uint 0
+         %26 = OpConstantComposite %v2uint %uint_0 %uint_0
+%_ptr_Output_v2uint = OpTypePointer Output %v2uint
+%entryPointParam_paint_flags = OpVariable %_ptr_Output_v2uint Output
+%_ptr_Output_v2float = OpTypePointer Output %v2float
+%entryPointParam_paint_rows_0 = OpVariable %_ptr_Output_v2float Output
+%entryPointParam_paint_rows_1 = OpVariable %_ptr_Output_v2float Output
+%_ptr_Output_uint = OpTypePointer Output %uint
+%entryPointParam_paint_count = OpVariable %_ptr_Output_uint Output
+      %paint = OpFunction %void None %3
+          %4 = OpLabel
+       %at_0 = OpLoad %v4float %at
+         %11 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %16 = OpFOrdGreaterThan %v2bool %11 %13
+         %17 = OpVectorShuffle %v2float %at_0 %at_0 0 1
+         %18 = OpVectorShuffle %v2float %at_0 %at_0 2 3
+         %19 = OpCompositeExtract %float %at_0 0
+         %21 = OpConvertFToU %uint %19
+         %27 = OpSelect %v2uint %16 %24 %26
+               OpStore %entryPointParam_paint_flags %27
+               OpStore %entryPointParam_paint_rows_0 %17
+               OpStore %entryPointParam_paint_rows_1 %18
+               OpStore %entryPointParam_paint_count %21
+               OpReturn
+               OpFunctionEnd

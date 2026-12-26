@@ -28,9 +28,9 @@ impl Site {
     }
 }
 
-/// The type that the target gives a value. `declared` counts where the target leaves the choice to the shader.
-pub fn system_type(p: &Platform, s: System, declared: Type) -> Type {
-    match s {
+/// The type that the target gives a value. It has none where the target leaves the choice to the shader.
+pub fn system_type(p: &Platform, s: System) -> Option<Type> {
+    Some(match s {
         System::Position => Type::Vector(Scalar::F32, 4),
         System::Depth | System::DepthGreaterEqual | System::DepthLessEqual | System::PointSize => {
             Type::Scalar(Scalar::F32)
@@ -47,17 +47,16 @@ pub fn system_type(p: &Platform, s: System, declared: Type) -> Type {
         | System::GroupCount
         | System::GroupSize => Type::Vector(Scalar::U32, 3),
         System::CullPrimitive => Type::Scalar(Scalar::Bool),
-        System::DomainLocation if p.lang.is_khronos() => Type::Vector(Scalar::F32, 3),
+        System::DomainLocation => Type::Vector(Scalar::F32, 3),
         System::Target
         | System::ClipDistance
         | System::CullDistance
         | System::TessFactor
         | System::InsideTessFactor
         | System::PrimitiveIndices
-        | System::MeshPayload
-        | System::DomainLocation => declared,
+        | System::MeshPayload => return None,
         _ => Type::Scalar(Scalar::U32),
-    }
+    })
 }
 
 /// Whether a shader can have a value of the program in this place.

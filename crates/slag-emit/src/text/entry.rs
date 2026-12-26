@@ -116,9 +116,6 @@ fn output(s: System) -> Option<Builtin> {
     Some(Builtin { metal, wgsl, ty })
 }
 
-/// The most clip distances, and also cull distances, that every compiler of GLSL accepts.
-const MAX_DISTANCES: u32 = 8;
-
 /// The word of HLSL for the order in which the numbers of a matrix lie.
 pub fn order_hlsl(major: Major) -> &'static str {
     match major {
@@ -1386,7 +1383,7 @@ impl Emitter<'_> {
             System::ClipDistance => "gl_ClipDistance",
             _ => "gl_CullDistance",
         };
-        let len = self.count_distances(name, global.ty);
+        let len = self.length_of(global.ty);
         let way = match global.kind {
             GlobalKind::Input => "in",
             _ => "out",
@@ -1395,15 +1392,12 @@ impl Emitter<'_> {
             .push_str(&text!("{way} float {name}[{len}];\n\n"));
         Expr::atom(name)
     }
-    pub fn count_distances(&mut self, name: &str, ty: TypeId) -> u32 {
-        let len = match self.m.ty(ty) {
+    /// The number of distances in the array for all of them, or in a single number.
+    pub fn length_of(&self, ty: TypeId) -> u32 {
+        match self.m.ty(ty) {
             Type::Array { len, .. } => len,
             _ => 1,
-        };
-        if len > MAX_DISTANCES {
-            self.unsupported(format_args!("more than {MAX_DISTANCES} numbers in {name}"));
         }
-        len
     }
     /// The variable of GLSL with a system value.
     pub fn system_glsl(&mut self, s: System) -> Expr {

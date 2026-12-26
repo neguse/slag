@@ -738,7 +738,7 @@ impl Expansion {
             params.push(EntryParam::Uniform(g));
             uniforms.push(Some(g));
         }
-        let mut setup = self.setup(w, e, &types)?;
+        let mut setup = self.setup(w, e, &types, &uniforms)?;
         setup.node = node;
         Ok(Open {
             setup,

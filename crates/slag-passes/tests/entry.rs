@@ -459,6 +459,58 @@ fn values_that_a_target_does_not_have_are_reported() {
     );
 }
 
+/// The hardware can have a value in one place and not in another, and each target has other places.
+#[test]
+fn values_of_vertices_differ_from_target_to_target() {
+    let says = |lang: Lang, value: &str| {
+        let text = r#"
+struct V { at: float4 sys(SV_Position 0), other: VALUE }
+struct O { at: float4 sys(SV_Position 0) }
+fn main(%0/v: $V[3], %1/to: outlet<points, $O>) -> void {
+  %2 = elem %0, int(1) : $V
+  %3 = field.0 %2 : float4
+  %4 = make %3 : $O
+  emit_vertex %1, %4
+  return
+}
+entry geometry "main" main setup(takes triangle, gives point, vertices 1, instances 1)
+"#;
+        let done = legal(lang, &text.replace("VALUE", value));
+        done.err().unwrap_or_default()
+    };
+    let lacks = |value: &str, lang: Lang| {
+        format!(
+            "E55202: `{value}` is not supported as a value of each vertex that a geometry shader takes for {}\n",
+            lang.name()
+        )
+    };
+    let (layer, size) = (
+        "uint sys(SV_RenderTargetArrayIndex 0)",
+        "float sys(SV_PointSize 0)",
+    );
+    for lang in [Lang::Spirv, Lang::Glsl] {
+        assert_eq!(says(lang, layer), lacks("SV_RenderTargetArrayIndex", lang));
+        assert_eq!(says(lang, size), "");
+    }
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        assert_eq!(says(lang, layer), "");
+        assert_eq!(says(lang, size), lacks("SV_PointSize", lang));
+    }
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Hlsl, Lang::Dxil] {
+        // No target has it, so the message is the same for all.
+        assert_eq!(
+            says(lang, "uint sys(SV_SampleIndex 0)"),
+            "E55202: `SV_SampleIndex` cannot be a value of each vertex that a geometry shader takes\n"
+        );
+        // Any number can become another one, but one position cannot fill two places.
+        assert_eq!(says(lang, "int3 sys(SV_ClipDistance 0)"), "");
+        assert_eq!(
+            says(lang, "float4[2] sys(SV_Position 0)"),
+            "E55203: `SV_Position` has the type `float4`, and the type in the program does not fit\n"
+        );
+    }
+}
+
 /// The numbers of the layout, which reflection also shows to the host.
 #[test]
 fn parts_of_varyings_have_the_locations_of_the_layout() {

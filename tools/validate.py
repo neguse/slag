@@ -32,7 +32,7 @@ TARGETS = {
     "spirv": ("spv", [["spirv-val", "--target-env", "vulkan1.4", "--scalar-block-layout", "--allow-localsizeid"]]),
     "metal": ("metal", [["metal-check"], ["xcrun", "metal", "-fsyntax-only"]]),
     "wgsl": ("wgsl", [["naga"], ["tint", "--format", "none"]]),
-    "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "-S", "{ending}", "-o", os.devnull]]),
+    "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "--spirv-val", "-S", "{ending}", "-o", os.devnull]]),
     "hlsl": ("hlsl", [["dxc", "-T", "{profile}", "-enable-16bit-types", "-Fo", os.devnull]]),
     "dxil": ("dxil", [["dxv"]]),
 }

@@ -1,0 +1,164 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 97
+; Schema: 0
+               OpCapability Shader
+               OpCapability ClipDistance
+               OpCapability MeshShadingEXT
+               OpExtension "SPV_EXT_mesh_shader"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint MeshEXT %points "points" %gl_Position %gl_PointSize %gl_ClipDistance %vertices_color %50
+               OpEntryPoint MeshEXT %triangles "triangles" %gl_LocalInvocationID %gl_Position_0 %gl_PointSize_0 %gl_ClipDistance_0 %vertices_color_0 %87
+               OpEntryPoint Fragment %shade "shade" %color %entryPointParam_shade
+               OpExecutionMode %points OutputVertices 1
+               OpExecutionMode %points OutputPrimitivesEXT 1
+               OpExecutionMode %points OutputPoints
+               OpExecutionMode %points LocalSize 1 1 1
+               OpExecutionMode %triangles OutputVertices 3
+               OpExecutionMode %triangles OutputPrimitivesEXT 1
+               OpExecutionMode %triangles OutputTrianglesEXT
+               OpExecutionMode %triangles LocalSize 3 1 1
+               OpExecutionMode %shade OriginUpperLeft
+               OpSource Slang 1
+               OpName %points "points"
+               OpName %vertices_color "vertices.color"
+               OpName %triangles "triangles"
+               OpName %i "i"
+               OpName %vertices_color_0 "vertices.color"
+               OpName %shade "shade"
+               OpName %color "color"
+               OpName %color_0 "color"
+               OpName %entryPointParam_shade "entryPointParam_shade"
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %gl_PointSize BuiltIn PointSize
+               OpDecorate %gl_ClipDistance BuiltIn ClipDistance
+               OpDecorate %vertices_color Location 0
+               OpDecorate %50 BuiltIn PrimitivePointIndicesEXT
+               OpDecorate %gl_LocalInvocationID BuiltIn LocalInvocationId
+               OpDecorate %gl_Position_0 BuiltIn Position
+               OpDecorate %gl_PointSize_0 BuiltIn PointSize
+               OpDecorate %gl_ClipDistance_0 BuiltIn ClipDistance
+               OpDecorate %vertices_color_0 Location 0
+               OpDecorate %87 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %color Location 0
+               OpDecorate %entryPointParam_shade Location 0
+       %void = OpTypeVoid
+          %5 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %int_1 = OpConstant %int 1
+%_arr_v4float_int_1 = OpTypeArray %v4float %int_1
+%_ptr_Output__arr_v4float_int_1 = OpTypePointer Output %_arr_v4float_int_1
+%gl_Position = OpVariable %_ptr_Output__arr_v4float_int_1 Output
+    %float_1 = OpConstant %float 1
+         %18 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%_arr_float_int_1 = OpTypeArray %float %int_1
+%_ptr_Output__arr_float_int_1 = OpTypePointer Output %_arr_float_int_1
+%gl_PointSize = OpVariable %_ptr_Output__arr_float_int_1 Output
+    %float_2 = OpConstant %float 2
+%_ptr_Output_float = OpTypePointer Output %float
+      %int_3 = OpConstant %int 3
+%_arr_float_int_3 = OpTypeArray %float %int_3
+%_arr__arr_float_int_3_int_1 = OpTypeArray %_arr_float_int_3 %int_1
+%_ptr_Output__arr__arr_float_int_3_int_1 = OpTypePointer Output %_arr__arr_float_int_3_int_1
+%gl_ClipDistance = OpVariable %_ptr_Output__arr__arr_float_int_3_int_1 Output
+      %int_0 = OpConstant %int 0
+    %float_3 = OpConstant %float 3
+    %float_4 = OpConstant %float 4
+      %int_2 = OpConstant %int 2
+    %float_5 = OpConstant %float 5
+    %v3float = OpTypeVector %float 3
+%_arr_v3float_int_1 = OpTypeArray %v3float %int_1
+%_ptr_Output__arr_v3float_int_1 = OpTypePointer Output %_arr_v3float_int_1
+%vertices_color = OpVariable %_ptr_Output__arr_v3float_int_1 Output
+    %float_6 = OpConstant %float 6
+         %45 = OpConstantComposite %v3float %float_6 %float_6 %float_6
+%_ptr_Output_v3float = OpTypePointer Output %v3float
+%_arr_uint_int_1 = OpTypeArray %uint %int_1
+%_ptr_Output__arr_uint_int_1 = OpTypePointer Output %_arr_uint_int_1
+         %50 = OpVariable %_ptr_Output__arr_uint_int_1 Output
+%_ptr_Output_uint = OpTypePointer Output %uint
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_LocalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_3 = OpConstant %uint 3
+     %uint_2 = OpConstant %uint 2
+%_arr_v4float_int_3 = OpTypeArray %v4float %int_3
+%_ptr_Output__arr_v4float_int_3 = OpTypePointer Output %_arr_v4float_int_3
+%gl_Position_0 = OpVariable %_ptr_Output__arr_v4float_int_3 Output
+%_ptr_Output__arr_float_int_3 = OpTypePointer Output %_arr_float_int_3
+%gl_PointSize_0 = OpVariable %_ptr_Output__arr_float_int_3 Output
+%_arr__arr_float_int_3_int_3 = OpTypeArray %_arr_float_int_3 %int_3
+%_ptr_Output__arr__arr_float_int_3_int_3 = OpTypePointer Output %_arr__arr_float_int_3_int_3
+%gl_ClipDistance_0 = OpVariable %_ptr_Output__arr__arr_float_int_3_int_3 Output
+%_arr_v3float_int_3 = OpTypeArray %v3float %int_3
+%_ptr_Output__arr_v3float_int_3 = OpTypePointer Output %_arr_v3float_int_3
+%vertices_color_0 = OpVariable %_ptr_Output__arr_v3float_int_3 Output
+%_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
+%_ptr_Output__arr_v3uint_int_1 = OpTypePointer Output %_arr_v3uint_int_1
+         %87 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
+         %88 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+%_ptr_Output_v3uint = OpTypePointer Output %v3uint
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+      %color = OpVariable %_ptr_Input_v3float Input
+%entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
+     %points = OpFunction %void None %5
+          %6 = OpLabel
+               OpSetMeshOutputsEXT %uint_1 %uint_1
+         %20 = OpAccessChain %_ptr_Output_v4float %gl_Position %uint_0
+               OpStore %20 %18
+         %26 = OpAccessChain %_ptr_Output_float %gl_PointSize %uint_0
+               OpStore %26 %float_2
+         %34 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %uint_0 %int_0
+               OpStore %34 %float_3
+         %36 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %uint_0 %int_1
+               OpStore %36 %float_4
+         %39 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %uint_0 %int_2
+               OpStore %39 %float_5
+         %47 = OpAccessChain %_ptr_Output_v3float %vertices_color %uint_0
+               OpStore %47 %45
+         %52 = OpAccessChain %_ptr_Output_uint %50 %uint_0
+               OpStore %52 %uint_0
+               OpReturn
+               OpFunctionEnd
+  %triangles = OpFunction %void None %5
+         %53 = OpLabel
+         %57 = OpLoad %v3uint %gl_LocalInvocationID
+          %i = OpCompositeExtract %uint %57 0
+               OpSetMeshOutputsEXT %uint_3 %uint_1
+         %60 = OpConvertUToF %float %i
+         %61 = OpCompositeConstruct %v4float %60 %60 %60 %60
+         %63 = OpIMul %uint %uint_2 %i
+         %64 = OpConvertUToF %float %63
+         %65 = OpIMul %uint %uint_3 %i
+         %66 = OpConvertUToF %float %65
+         %67 = OpCompositeConstruct %v3float %60 %60 %60
+         %71 = OpAccessChain %_ptr_Output_v4float %gl_Position_0 %i
+               OpStore %71 %61
+         %74 = OpAccessChain %_ptr_Output_float %gl_PointSize_0 %i
+               OpStore %74 %float_1
+         %78 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_0 %i %int_0
+               OpStore %78 %60
+         %79 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_0 %i %int_1
+               OpStore %79 %64
+         %80 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_0 %i %int_2
+               OpStore %80 %66
+         %84 = OpAccessChain %_ptr_Output_v3float %vertices_color_0 %i
+               OpStore %84 %67
+         %90 = OpAccessChain %_ptr_Output_v3uint %87 %uint_0
+               OpStore %90 %88
+               OpReturn
+               OpFunctionEnd
+      %shade = OpFunction %void None %5
+         %91 = OpLabel
+    %color_0 = OpLoad %v3float %color
+         %95 = OpCompositeConstruct %v4float %color_0 %float_1
+               OpStore %entryPointParam_shade %95
+               OpReturn
+               OpFunctionEnd

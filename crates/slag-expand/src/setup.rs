@@ -59,8 +59,14 @@ impl Expansion {
         }
         Ok(u32::try_from(n).ok())
     }
-    /// Reads the attributes. `types` are those of the parameters.
-    pub(crate) fn setup(&mut self, w: &mut World, e: Entry, types: &[TypeId]) -> Res<Setup> {
+    /// Reads the attributes. `types` are those of the parameters, and `uniforms` has what the host gives instead of a stage.
+    pub(crate) fn setup(
+        &mut self,
+        w: &mut World,
+        e: Entry,
+        types: &[TypeId],
+        uniforms: &[Option<GlobalId>],
+    ) -> Res<Setup> {
         let mut out = Setup::default();
         let Term::Ref { sym, args } = w.terms.get(e.func) else {
             return Ok(out);
@@ -106,7 +112,10 @@ impl Expansion {
                 let params = ast.members(ast.decls[w.syms[sym].decl].params);
                 out.takes = params.iter().find_map(|&p| received(&ast, p));
                 for (k, &p) in params.iter().enumerate() {
-                    if let Some(takes) = received(&ast, p) {
+                    // Every array that the vertices bring has an element for each of them.
+                    let is_list = matches!(self.module.types.get(types[k]), Type::Array { .. });
+                    let others = out.takes.filter(|_| is_list && uniforms[k].is_none());
+                    if let Some(takes) = received(&ast, p).or(others) {
                         self.check_corners(w, sym, (k, types[k]), takes)?;
                     }
                 }
@@ -281,13 +290,9 @@ impl Expansion {
         (k, ty): (usize, TypeId),
         takes: Primitive,
     ) -> Res<()> {
-        let has = match self.module.types.get(ty) {
-            Type::Array { len, .. } => Some(len),
-            Type::RuntimeArray { .. } => None,
-            _ => Some(0),
-        };
+        let has = self.module.types.get(ty);
         let needs = takes.vertices();
-        if has == Some(needs) {
+        if matches!(has, Type::Array { len, .. } if len == needs) {
             return Ok(());
         }
         let sig = w.sig(s)?;
@@ -301,9 +306,9 @@ impl Expansion {
             _ => "triangle has 3 vertices",
         };
         let what = match has {
-            Some(0) => text!("a {primitive}, but '{name}' is no array"),
-            Some(n) => text!("a {primitive}, but '{name}' has room for {n}"),
-            None => text!("a {primitive}, but '{name}' has no length"),
+            Type::Array { len, .. } => text!("a {primitive}, but '{name}' has room for {len}"),
+            Type::RuntimeArray { .. } => text!("a {primitive}, but '{name}' has no length"),
+            _ => text!("a {primitive}, but '{name}' is no array"),
         };
         let d = Diag::new(Severity::Error, INDICES, p.span, what);
         w.diags.push(d.help(text!("write '{name}[{needs}]'")));

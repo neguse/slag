@@ -1668,6 +1668,69 @@ fn outputs_leave_chosen_render_targets_alone() {
     check("targets_of_outputs", &[("fragment", Stage::Fragment)]);
 }
 
+#[test]
+fn render_targets_get_numbers_that_they_can_hold() {
+    check("numbers_of_targets", &[("paint", Stage::Fragment)]);
+}
+
+#[test]
+fn small_numbers_go_between_stages() {
+    check(
+        "bytes_between_stages",
+        &[("place", Stage::Vertex), ("paint", Stage::Fragment)],
+    );
+}
+
+#[test]
+fn values_of_the_hardware_become_the_numbers_of_the_program() {
+    check(
+        "values_of_other_numbers",
+        &[
+            ("clip", Stage::Vertex),
+            ("count", Stage::Geometry),
+            ("divide", Stage::Domain),
+        ],
+    );
+}
+
+#[test]
+fn values_of_the_hardware_are_handed_on() {
+    check(
+        "handed_on",
+        &[
+            ("place", Stage::Vertex),
+            ("shape", Stage::Hull),
+            ("strip", Stage::Geometry),
+            ("shade", Stage::Fragment),
+        ],
+    );
+}
+
+#[test]
+fn shading_rates() {
+    check(
+        "rates",
+        &[
+            ("place", Stage::Vertex),
+            ("strip", Stage::Geometry),
+            ("build", Stage::Mesh),
+            ("shade", Stage::Fragment),
+        ],
+    );
+}
+
+#[test]
+fn planes_and_sizes_in_meshes() {
+    check(
+        "planes_of_meshes",
+        &[
+            ("points", Stage::Mesh),
+            ("triangles", Stage::Mesh),
+            ("shade", Stage::Fragment),
+        ],
+    );
+}
+
 /// What the source writes keeps its number, and what follows from a semantic around it moves.
 #[test]
 fn values_with_one_semantic_get_numbers_of_their_own() {

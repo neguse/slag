@@ -498,7 +498,7 @@ impl Emitter<'_> {
         let is_distance = matches!(s, System::ClipDistance | System::CullDistance);
         if is_distance {
             how.native = None;
-            let n = self.count_distances(name, elem);
+            let n = self.length_of(elem);
             line.push_str(&text!("[{n}]"));
         }
         let k = self.vertices.iter().position(|b| b.name == block);

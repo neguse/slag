@@ -10,6 +10,7 @@ use crate::numbers::{Clash, Numbers, common};
 use crate::payload::struct_for;
 use crate::pieces::Pieces;
 use crate::reduce;
+use crate::subpass::TWO_TYPES;
 use crate::systems::{
     Site, Source, gives_values, has_stage, has_system, has_values, other_site, source_of,
     system_type,
@@ -36,6 +37,9 @@ const RESULT: &str = "entryPointParam_";
 
 /// More distances than any device takes. Each is loaded and stored on its own, so there has to be a limit.
 const MOST_DISTANCES: u32 = 64;
+
+/// How many distances to planes GLSL, WGSL and every device with Vulkan have room for, of both kinds together.
+const ROOM: u32 = 8;
 
 /// Upstream's number for a parameter that the function for a patch cannot have.
 const FOLD_INPUT: u32 = 57002;
@@ -214,6 +218,8 @@ pub struct Slot {
     each: u32,
     /// Values with the same number share a struct. Without one, the value is a parameter or result of its own.
     group: Option<usize>,
+    /// Where the source declares it. `NONE` when only the pass asks for it.
+    span: Span,
     pub at: At,
 }
 
@@ -438,7 +444,7 @@ impl Context<'_> {
             if self.shared.contains_key(&s) {
                 continue;
             }
-            let ty = system_type(self.platform, s, Type::Scalar(Scalar::U32));
+            let ty = system_type(self.platform, s).unwrap_or(Type::Scalar(Scalar::U32));
             let ty = self.m.types.add(ty);
             let io = system_io(self.names, s);
             let g = match self.is_global() {
@@ -642,6 +648,7 @@ impl Context<'_> {
         for (_, tree) in &outputs {
             self.add_outputs(s, tree);
         }
+        self.check_tiles(s, &args);
         Part {
             func,
             params,
@@ -650,6 +657,33 @@ impl Context<'_> {
             outputs,
             result,
             outputs_so_far: s.outputs.len(),
+        }
+    }
+    /// Reports a render target that the shader reads as another type than the one that it writes.
+    fn check_tiles(&mut self, s: &Shell, args: &[Arg]) {
+        for a in args {
+            let Arg::Once(tree) = a else { continue };
+            let mut leaves = List::new();
+            tree.leaves(&mut leaves);
+            for l in leaves {
+                let (Some(System::Target), Some(at)) = (l.io.system, l.io.location) else {
+                    continue;
+                };
+                let read = self.passed(l.ty, true);
+                let is_same = |o: &&Slot| o.io.location == Some(at) && o.ty != read;
+                let Some(o) = s.outputs.iter().find(is_same) else {
+                    continue;
+                };
+                let [read, written] = [read, o.ty].map(|t| type_name(self.m.types.get(t)));
+                let (name, lang) = (called(&l.name), self.platform.lang.name());
+                let what = text!(
+                    "{name} reads render target {at} as `{read}`, and the shader writes it as `{written}`, but {lang} has one type for both"
+                );
+                let place = if l.at.is_none() { s.span } else { l.at };
+                let d = Diag::new(Severity::Error, TWO_TYPES, place, what);
+                self.diags
+                    .push(d.help(text!("read it as `{written}`, or write it as `{read}`")));
+            }
         }
     }
     /// Moves outputs whose render target only follows from their order away from those that the source names.
@@ -741,7 +775,9 @@ impl Context<'_> {
         let mut leaves = List::new();
         tree.leaves(&mut leaves);
         for l in leaves {
-            if !back && !s.inputs.iter().any(|i| i.is(l, self.is_global())) {
+            // A value of the hardware is asked for only once, but each declaration of it has to fit.
+            let is_there = |i: &Slot| l.io.system.is_none() && i.is(l, self.is_global());
+            if !back && !s.inputs.iter().any(is_there) {
                 // DXC crashes or writes invalid code when a point or vertex is no struct.
                 self.add_input(s, l, Some(param));
             }
@@ -981,6 +1017,9 @@ impl Context<'_> {
         // A render target is one vector, also where a matrix can go from stage to stage as a whole.
         let is_colour = is_colour(s, w.how.site);
         let system = w.inherited.or(io).and_then(|io| io.system);
+        let system = system.filter(|x| !self.is_handed_on(s, w.how.site, *x));
+        // Several elements would all get the same number, so this stays in one piece and does not fit.
+        let is_single = system.is_some_and(|x| !has_number(x) && !is_factor(x));
         let mut turned = None;
         let parts: List<(Text, TypeId, Option<Io>, Span)> = match self.m.types.get(ty) {
             Type::Struct(d) => {
@@ -995,7 +1034,9 @@ impl Context<'_> {
                 };
                 fields.into_iter().map(part).collect()
             }
-            Type::Array { elem, len, .. } if !self.is_whole_array(ty, system, is_colour) => {
+            Type::Array { elem, len, .. }
+                if !is_single && !self.is_whole_array(ty, system, is_colour) =>
+            {
                 let part = |k| (text!("{name}.{k}"), elem, None, Span::NONE);
                 // The number of values is limited below, so more parts than that need not be listed.
                 (0..len.min(MAX_VALUES as u32 + 1)).map(part).collect()
@@ -1006,7 +1047,7 @@ impl Context<'_> {
                 rows,
                 cols,
                 major,
-            } if !hlsl || scalar.bits() == 64 || is_colour => {
+            } if !is_single && (!hlsl || scalar.bits() == 64 || is_colour) => {
                 let (lines, width) = match major {
                     Major::Row => (rows, cols),
                     Major::Column => (cols, rows),
@@ -1023,7 +1064,7 @@ impl Context<'_> {
                 let part = |k| (text!("{name}.{k}"), line, None, Span::NONE);
                 (0..lines as u32).map(part).collect()
             }
-            t @ Type::Vector(scalar, n) if self.has_halves(t) => {
+            t @ Type::Vector(scalar, n) if system.is_none() && self.has_halves(t) => {
                 let part = |at: &str, ty| (text!("{name}.{at}"), ty, None, Span::NONE);
                 let [first, rest] = [2, n as u32 - 2].map(|n| self.m.types.vector(scalar, n));
                 List::from([part("0", first), part("1", rest)])
@@ -1062,11 +1103,34 @@ impl Context<'_> {
         w.words = words;
         if outermost {
             (w.inherited, w.is_written) = (None, true);
+            let mut all = List::new();
+            trees.iter().for_each(|t| t.leaves(&mut all));
+            if let (Some(x), true) = (system.filter(|_| is_single), all.len() > 1) {
+                self.misfit(s, x, w.at);
+            }
         }
         match turned {
             Some(turned) => Tree::Columns(ty, turned, trees),
             None if self.has_halves(self.m.types.get(ty)) => Tree::Halves(ty, trees),
             None => Tree::Parts(ty, trees),
+        }
+    }
+    /// Whether the stage passes a value with the name of one of the hardware like any other value.
+    fn is_handed_on(&self, s: &Shell, site: Site, x: System) -> bool {
+        match x {
+            // Only the first stage gets the number from the hardware. It can give it to the next one.
+            System::InstanceId => {
+                let is_first = (s.stage, site) == (Stage::Vertex, Site::Input);
+                let is_refused = self.platform.lang.is_d3d() && is_of_patch(s.stage, site);
+                !is_first && !is_refused && has_values(s.stage, site)
+            }
+            // Metal takes a size only for a mesh that is made of points, and elsewhere it has no effect.
+            System::PointSize => {
+                let gives = self.m.entries[s.id].setup.gives;
+                let is_vertex = (s.stage, site) == (Stage::Mesh, Site::Output);
+                self.platform.lang == Lang::Metal && is_vertex && gives != Some(Primitive::Point)
+            }
+            _ => false,
         }
     }
     /// Whether a vector needs two variables. Only in Khronos can one variable have two locations.
@@ -1132,25 +1196,9 @@ impl Context<'_> {
         }
         let how = w.how;
         let is_output = how.site.is_output();
-        // What one patch or all its points share.
-        let of_patch =
-            how.site == Site::Patch || (s.stage, how.site) == (Stage::Domain, Site::Input);
-        let is_handed_on = match io.system {
-            // Only the first stage gets the number from the hardware. It can give it to the next one like any other value.
-            Some(System::InstanceId) => {
-                let is_first = (s.stage, how.site) == (Stage::Vertex, Site::Input);
-                let is_refused = self.platform.lang.is_d3d() && of_patch;
-                !is_first && !is_refused && has_values(s.stage, how.site)
-            }
-            // Metal takes a size only for a mesh that is made of points, and elsewhere it has no effect.
-            Some(System::PointSize) => {
-                let gives = self.m.entries[s.id].setup.gives;
-                let is_vertex = (s.stage, how.site) == (Stage::Mesh, Site::Output);
-                self.platform.lang == Lang::Metal && is_vertex && gives != Some(Primitive::Point)
-            }
-            _ => false,
-        };
-        if is_handed_on {
+        if let Some(x) = io.system
+            && self.is_handed_on(s, how.site, x)
+        {
             io.system = None;
         } else if io.system.is_none() && is_of_hardware(self.names.get(io.semantic)) {
             let what = text!("the semantic '{}'", self.names.get(io.semantic));
@@ -1164,7 +1212,7 @@ impl Context<'_> {
             io.system,
             Some(System::TessFactor | System::InsideTessFactor)
         );
-        io.interp.per_patch = of_patch && (io.system.is_none() || factor);
+        io.interp.per_patch = is_of_patch(s.stage, how.site) && (io.system.is_none() || factor);
         io.interp.per_primitive = how.site == Site::Primitive;
         let chosen = how
             .known
@@ -1216,7 +1264,7 @@ impl Context<'_> {
                 (s.stage, is_output),
                 (Stage::Vertex, false) | (Stage::Fragment, true)
             );
-            let passed = self.passed(ty);
+            let passed = self.passed(ty, is_colour);
             let number = self.number_of(passed);
             if number.is_none() {
                 let what = "a value without numbers that is passed from one stage to the next";
@@ -1409,24 +1457,17 @@ impl Context<'_> {
                 self.no_system(s, x, l.site, l.at);
                 return;
             }
-            let declared = self.m.types.get(l.ty);
             let group = param.filter(|_| hlsl);
             let all = hardware(self.platform, x);
             for &h in &all {
-                let named = (all.len() == 1).then_some((l, declared));
+                let named = (all.len() == 1).then_some(l);
                 self.add_system(s, h, l.site, named, group, l.each);
             }
-            match most_factors(self.platform, x) {
-                Some(n) => self.check_factors(s, x, l.ty, n),
-                None => {
-                    let have = system_type(self.platform, x, declared);
-                    self.check_type(s, x, have, declared, false);
-                }
-            }
+            self.check_type(s, x, l, false);
             return;
         }
         s.inputs.push(Slot {
-            ty: self.passed(l.ty),
+            ty: self.passed(l.ty, false),
             name: l.name.clone(),
             io: l.io,
             each: l.each,
@@ -1436,6 +1477,7 @@ impl Context<'_> {
                 // Metal has one struct for everything that comes from the stage before.
                 (false, false) => Some(0),
             },
+            span: l.at,
             at: At::Open,
         });
     }
@@ -1445,34 +1487,28 @@ impl Context<'_> {
         s: &mut Shell,
         x: System,
         site: Site,
-        declared: Option<(&Leaf, Type)>,
+        declared: Option<&Leaf>,
         group: Option<usize>,
         each: u32,
     ) {
-        let key = key(x, &declared.map_or(Io::default(), |d| d.0.io), each);
+        let key = key(x, &declared.map_or(Io::default(), |d| d.io), each);
         if s.systems.contains_key(&key) {
             return;
         }
         if !has_system(self.platform, x, s.stage, site) {
-            self.no_system(s, x, site, declared.map_or(Span::NONE, |d| d.0.at));
+            self.no_system(s, x, site, declared.map_or(Span::NONE, |d| d.at));
             return;
         }
-        let own = declared.map_or(Type::Scalar(Scalar::U32), |d| d.1);
-        let ty = match declared.and_then(|d| self.factors(x, d.0.ty)) {
-            Some(ty) => ty,
-            None => {
-                let mut ty = system_type(self.platform, x, own);
-                let has_two = self.platform.lang.is_d3d()
-                    && x == System::DomainLocation
-                    && self.m.entries[s.id].setup.domain != Some(Domain::Triangle);
-                if has_two && ty.width() == Some(3) {
-                    // Only a triangle has a third number in Direct3D. Vulkan gives a zero there.
-                    ty = Type::Vector(Scalar::F32, 2);
-                }
-                self.m.types.add(ty)
-            }
-        };
-        let mut io = declared.map_or_else(|| system_io(self.names, x), |d| d.0.io);
+        let own = declared.map_or_else(|| self.m.types.scalar(Scalar::U32), |d| d.ty);
+        let mut ty = self.type_of_system(x, own);
+        let has_two = self.platform.lang.is_d3d()
+            && x == System::DomainLocation
+            && self.m.entries[s.id].setup.domain != Some(Domain::Triangle);
+        if has_two {
+            // Only a triangle has a third number in Direct3D. Vulkan gives a zero there.
+            ty = self.m.types.vector(Scalar::F32, 2);
+        }
+        let mut io = declared.map_or_else(|| system_io(self.names, x), |d| d.io);
         io.system = Some(x);
         if x == System::Barycentrics && self.platform.lang.is_d3d() {
             // With and without perspective they are two inputs, which the source need not number.
@@ -1490,10 +1526,11 @@ impl Context<'_> {
         s.systems.insert(key, s.inputs.len());
         s.inputs.push(Slot {
             ty,
-            name: declared.map_or_else(|| x.name().into(), |d| d.0.name.clone()),
+            name: declared.map_or_else(|| x.name().into(), |d| d.name.clone()),
             io,
             each,
             group,
+            span: declared.map_or(Span::NONE, |d| d.at),
             at: At::Open,
         });
     }
@@ -1601,45 +1638,97 @@ impl Context<'_> {
     fn misplaced(&mut self, s: &Shell, code: u32, at: Span, what: Text, help: &str) {
         self.diags.push(placed(s, code, at, what, help));
     }
-    /// The type in which the target passes a value of the program.
-    fn passed(&mut self, ty: TypeId) -> TypeId {
-        match self.m.types.get(ty) {
-            Type::Scalar(Scalar::Bool) | Type::Vector(Scalar::Bool, _)
-                if !self.platform.lang.is_d3d() =>
-            {
-                self.m.types.with_scalar(ty, Scalar::U32)
+    /// The type in which the target passes a value of the program, or has it in a render target.
+    fn passed(&mut self, ty: TypeId, is_colour: bool) -> TypeId {
+        let lang = self.platform.lang;
+        let t = match self.m.types.get(ty) {
+            Type::Array { elem, len, .. } => {
+                return match self.passed(elem, is_colour) {
+                    new if new == elem => ty,
+                    new => self.m.types.array(new, len),
+                };
             }
             // No variable between stages can be a pointer, but its number can go there.
             Type::Ptr { .. } => {
                 let number = self.m.types.scalar(Scalar::U64);
-                self.passed(number)
+                return self.passed(number, is_colour);
             }
+            t => t,
+        };
+        let new = match t.scalar() {
+            Some(Scalar::Bool) if !lang.is_d3d() => Scalar::U32,
+            // Vulkan has no such variables, and Metal has no such render targets.
+            Some(Scalar::I8) if lang.is_khronos() || is_colour => Scalar::I32,
+            Some(Scalar::U8) if lang.is_khronos() || is_colour => Scalar::U32,
             // Only Khronos has variables with numbers of 64 bits. The halves fit into the registers of the others.
-            t if t.scalar().is_some_and(|s| s.bits() == 64) && !self.platform.lang.is_khronos() => {
-                self.m.types.vector(Scalar::U32, 2 * t.width().unwrap_or(1))
+            Some(s) if s.bits() == 64 && !lang.is_khronos() => {
+                return self.m.types.vector(Scalar::U32, 2 * t.width().unwrap_or(1));
             }
-            Type::Array { elem, len, .. } => match self.passed(elem) {
-                new if new == elem => ty,
-                new => self.m.types.array(new, len),
-            },
-            _ => ty,
+            _ => return ty,
+        };
+        self.m.types.with_scalar(ty, new)
+    }
+    /// The type in which the target has a value of the hardware.
+    fn type_of_system(&mut self, x: System, declared: TypeId) -> TypeId {
+        if let Some(t) = system_type(self.platform, x) {
+            return self.m.types.add(t);
+        }
+        match x {
+            System::Target => self.passed(declared, true),
+            System::ClipDistance | System::CullDistance => {
+                with_numbers(&mut self.m.types, declared, Scalar::F32)
+            }
+            _ => self.factors(x, declared).unwrap_or(declared),
         }
     }
-    fn check_type(&mut self, s: &Shell, x: System, have: Type, declared: Type, output: bool) {
-        if converts(have, declared, output) {
+    /// Checks that a value of the hardware can become one of the type that the program declares.
+    fn check_type(&mut self, s: &Shell, x: System, l: &Leaf, output: bool) {
+        if let Some(n) = most_factors(self.platform, x) {
+            self.check_factors(s, x, l.ty, n);
+        }
+        if x == System::Target {
+            self.check_colour(s, l);
+        }
+        let declared = self.m.types.get(l.ty);
+        if system_type(self.platform, x).is_some_and(|t| !converts(t, declared, output)) {
+            self.misfit(s, x, l.at);
+        }
+    }
+    /// Reports a declaration whose type cannot take the value of the hardware.
+    fn misfit(&mut self, s: &Shell, x: System, at: Span) {
+        let Some(t) = system_type(self.platform, x) else {
+            return;
+        };
+        let (name, is) = (x.name(), type_name(t));
+        let what = text!("`{name}` has the type `{is}`, and the type in the program does not fit");
+        self.misplaced(s, 55203, at, what, &text!("declare it as `{is}`"));
+    }
+    /// Reports numbers of 64 bits in a render target. Only Vulkan has formats with them.
+    fn check_colour(&mut self, s: &Shell, l: &Leaf) {
+        let ty = innermost(&self.m.types, l.ty);
+        let t = self.m.types.get(ty);
+        let fits = match t.scalar() {
+            Some(Scalar::F64) => Some(Scalar::F32),
+            Some(Scalar::I64) => Some(Scalar::I32),
+            Some(Scalar::U64) => Some(Scalar::U32),
+            None => None,
+            _ => return,
+        };
+        if self.platform.lang == Lang::Spirv {
             return;
         }
-        let name = x.name();
-        let is = type_name(have);
-        self.diags.push(
-            Diag::error(
-                55203,
-                s.span,
-                text!("`{name}` has the type `{is}`, and the type in the program does not fit"),
-            )
-            .here("this entry point declares it with another type")
-            .help(text!("declare it as `{is}`")),
-        );
+        let (is, way) = match fits {
+            Some(s) => {
+                let fits = self.m.types.with_scalar(ty, s);
+                let fits = type_name(self.m.types.get(fits));
+                let way = text!("convert it to `{fits}`");
+                (text!("`{}`", type_name(t)), way)
+            }
+            None => ("a pointer".into(), "write its two halves as `uint2`".into()),
+        };
+        let what = text!("{is} is too wide for a render target");
+        let help = text!("a render target holds numbers of at most 32 bits, so {way}");
+        self.misplaced(s, 38051, l.at, what, &help);
     }
     /// Reports more factors of tessellation than any patch has.
     fn check_factors(&mut self, s: &Shell, x: System, ty: TypeId, most: u32) {
@@ -1683,23 +1772,18 @@ impl Context<'_> {
     }
     /// Gives the number of the output that passes the value.
     fn add_output(&mut self, s: &mut Shell, l: &Leaf) -> usize {
-        let mut ty = self.passed(l.ty);
+        let is_colour = is_colour(s, l.site);
+        let mut ty = self.passed(l.ty, is_colour);
+        if is_colour && l.io.system.is_none() {
+            self.check_colour(s, l);
+        }
         if let Some(x) = l.io.system {
             if !has_system(self.platform, x, s.stage, l.site) {
                 self.no_system(s, x, l.site, l.at);
                 return 0;
             }
-            if let Some(n) = most_factors(self.platform, x) {
-                self.check_factors(s, x, l.ty, n);
-            }
-            if let Some(array) = self.factors(x, l.ty) {
-                ty = array;
-            } else {
-                let declared = self.m.types.get(l.ty);
-                let have = system_type(self.platform, x, declared);
-                self.check_type(s, x, have, declared, true);
-                ty = self.m.types.add(have);
-            }
+            self.check_type(s, x, l, true);
+            ty = self.type_of_system(x, l.ty);
             if x == System::ClipDistance && self.merges_distances() {
                 return self.add_distances(s, l);
             }
@@ -1722,6 +1806,7 @@ impl Context<'_> {
             io: l.io,
             each: l.each,
             group: None,
+            span: l.at,
             at: At::Open,
         });
         s.outputs.len() - 1
@@ -1779,12 +1864,12 @@ impl Context<'_> {
         let more = count_numbers(&self.m.types, l.ty);
         let float = self.m.types.scalar(Scalar::F32);
         let is_same = |o: &Slot| o.io.system == Some(System::ClipDistance);
-        match s.outputs.iter().position(is_same) {
+        let place = s.outputs.iter().position(is_same);
+        let before = place.map_or(0, |k| count_numbers(&self.m.types, s.outputs[k].ty));
+        let len = self.count_distances(s, before, more, l.at);
+        match place {
             Some(k) => {
-                let o = &mut s.outputs[k];
-                if let Type::Array { len, .. } = self.m.types.get(o.ty) {
-                    o.ty = self.m.types.array(float, len.saturating_add(more));
-                }
+                s.outputs[k].ty = self.m.types.array(float, len);
                 k
             }
             None => {
@@ -1795,17 +1880,43 @@ impl Context<'_> {
                     io: Io { index: 0, ..l.io },
                     each: l.each,
                     group: None,
+                    span: l.at,
                     at: At::Open,
                 });
                 s.outputs.len() - 1
             }
         }
     }
+    /// Adds a number of distances to those before them, and says so when a target has no room for them.
+    fn count_distances(&mut self, s: &Shell, before: u32, more: u32, at: Span) -> u32 {
+        let len = before.saturating_add(more);
+        if before > ROOM || len <= ROOM {
+            return len;
+        }
+        let help = "leave out some of the planes, or discard pixels in the fragment shader";
+        match self.platform.lang {
+            Lang::Glsl | Lang::Wgsl => {
+                let what =
+                    text!("a vertex has room for {ROOM} distances to planes, and these are more");
+                self.misplaced(s, 55204, at, what, help);
+            }
+            Lang::Spirv => {
+                let what =
+                    text!("only some devices have room for more than {ROOM} distances to planes");
+                let at = if at.is_none() { s.span } else { at };
+                self.diags.push(Diag::warning(55204, at, what).help(help));
+            }
+            // Direct3D counts registers, as for every other value.
+            _ => {}
+        }
+        len
+    }
     /// Puts the distances of a kind into one variable, in the order of their numbers.
     ///
     /// The stages may declare them in different orders and use only some.
     /// So this looks at all of them, before those that nothing uses disappear.
     fn place_distances(&mut self, s: &Shell, kind: GlobalKind, slots: &mut [Slot]) {
+        let mut both = 0;
         for x in [System::ClipDistance, System::CullDistance] {
             let is_kind = |k: &usize| slots[*k].io.system == Some(x);
             let mut own: List<usize> = (0..slots.len()).filter(is_kind).collect();
@@ -1821,6 +1932,10 @@ impl Context<'_> {
                 let what = text!("more than {MOST_DISTANCES} numbers in {}", x.name());
                 self.diags.push(Diag::unsupported(s.span, what));
                 return;
+            }
+            for &(k, _) in &parts {
+                let more = count_numbers(&self.m.types, slots[k].ty);
+                both = self.count_distances(s, both, more, slots[k].span);
             }
             let float = self.m.types.scalar(Scalar::F32);
             let all = self.m.types.array(float, len);
@@ -2253,6 +2368,11 @@ fn place_of(p: &Param) -> Span {
     }
 }
 
+/// Whether what stands in this place is the same for one patch or for all its points.
+fn is_of_patch(stage: Stage, site: Site) -> bool {
+    site == Site::Patch || (stage, site) == (Stage::Domain, Site::Input)
+}
+
 /// Whether what stands in this place goes to the render targets.
 fn is_colour(s: &Shell, site: Site) -> bool {
     (s.stage, site) == (Stage::Fragment, Site::Output)
@@ -2359,6 +2479,17 @@ fn innermost(types: &Types, mut ty: TypeId) -> TypeId {
         ty = elem;
     }
     ty
+}
+
+/// The same shape with other numbers.
+fn with_numbers(types: &mut Types, ty: TypeId, s: Scalar) -> TypeId {
+    match types.get(ty) {
+        Type::Array { elem, len, .. } => {
+            let elem = with_numbers(types, elem, s);
+            types.array(elem, len)
+        }
+        _ => types.with_scalar(ty, s),
+    }
 }
 
 /// The number of scalars in a scalar, a vector or an array of them, however deep.
@@ -2480,6 +2611,9 @@ pub fn convert(t: &mut Tables<'_>, out: &mut Builder<Mono>, v: Val, want: TypeId
                 })
                 .collect();
             return out.val(Op::Make, 0, &elems, want);
+        }
+        (Type::Matrix { .. }, Type::Matrix { .. }) => {
+            return reduce::val(t, out, Op::Cast, 0, &[v], want);
         }
         _ => {}
     }
