@@ -6,7 +6,7 @@
 
 use crate::facts::{Facts, Tables, has_resource, split};
 use crate::pairs;
-use slag_base::{Diag, Diags, List, Map, Span};
+use slag_base::{Diag, Diags, List, Map, Span, text};
 use slag_ir::*;
 
 /// Arrays of resources with more elements can only be read element by element.
@@ -69,6 +69,45 @@ pub fn read_from_memory(m: &mut Module<Mono>, diags: &mut Diags) {
             diags,
         };
         f.body = Copier::run(&f.body, &mut edit);
+    }
+}
+
+/// Refuses to move resources between raw buffers and the shader. Only on Metal it can load the number that the host has written.
+///
+/// Every other buffer that holds a resource has been refused with its layout, but what the bytes of a raw buffer mean is known only at the instruction.
+pub fn refuse(m: &Module<Mono>, order: &[FuncId], lang: Lang, diags: &mut Diags) {
+    let holds = |t: TypeId| has_resource(&m.types, &m.structs, t);
+    for &f in order {
+        let b = &m.funcs[f].body;
+        // The data beside a resource can be loaded everywhere.
+        let takes_only_data = |i: Inst| i.op == Op::Field && !holds(b.values[i.results.at(0)]);
+        let needs_resource = |v: Val| {
+            let mut uses = b
+                .order
+                .as_slice()
+                .iter()
+                .filter(|&&u| b.args(u).contains(&v));
+            uses.any(|&u| !takes_only_data(b.insts[u]))
+        };
+        for &id in b.order.as_slice() {
+            let i = b.insts[id];
+            let what = match i.op {
+                Op::ByteLoad if lang != Lang::Metal => {
+                    let v = i.results.at(0);
+                    if !holds(b.values[v]) || !needs_resource(Val::value(v)) {
+                        continue;
+                    }
+                    "loading a resource from"
+                }
+                Op::ByteStore if b.args(id)[2].as_value().is_some_and(|v| holds(b.values[v])) => {
+                    "writing a resource into"
+                }
+                _ => continue,
+            };
+            let what = text!("{what} a byte address buffer on {}", lang.name());
+            let help = "use a handle, such as 'Texture2D.Handle', for what the buffer holds";
+            diags.push(Diag::unsupported(Span::at(i.loc, 1), what).help(help));
+        }
     }
 }
 
@@ -187,7 +226,7 @@ impl Edit<Mono, Mono> for Read<'_, '_> {
         let i = c.src.insts[id];
         let args = c.src.args(id);
         match i.op {
-            Op::Load | Op::ByteLoad => {
+            Op::Load | Op::ByteLoad | Op::BufConsume => {
                 let ty = c.src.values[i.results.at(0)];
                 let Some(&there) = self.stored.0.get(&ty) else {
                     return false;
@@ -211,7 +250,7 @@ impl Edit<Mono, Mono> for Read<'_, '_> {
                 c.map(i.results.at(0), v);
                 true
             }
-            Op::Store | Op::ByteStore => {
+            Op::Store | Op::BufAppend => {
                 let v = args[args.len() - 1];
                 let ty = match v.as_value() {
                     Some(v) => c.src.values[v],
@@ -223,7 +262,7 @@ impl Edit<Mono, Mono> for Read<'_, '_> {
                 };
                 let is_there = match to {
                     Type::Ptr { space, .. } => is_memory(space),
-                    _ => i.op == Op::ByteStore,
+                    _ => i.op != Op::Store,
                 };
                 if is_there && has_resource(self.t.types, self.t.structs, ty) {
                     let what = "writing a resource into a buffer on Metal";

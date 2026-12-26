@@ -1,0 +1,8 @@
+error[S0001]: slag does not support writing a resource into a buffer on Metal yet
+  --> resources_appended.slang:12:17
+   |
+12 |     grown.Append(given);
+   |                 ^
+   |
+help: let the host write it
+

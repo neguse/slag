@@ -194,8 +194,12 @@ pub fn legalize(
         clean_all(&mut m, &order);
     }
     // A pointer may still lead to a parameter before this, which is no memory that holds numbers.
+    crate::numbered::refuse(&m, &order, platform.lang, diags);
     if platform.lang == Lang::Metal {
         crate::numbered::read_from_memory(&mut m, diags);
+    }
+    if diags.errors() != before {
+        return None;
     }
     // By now the branches for other stages are gone, and what they ask for with them.
     neighbours::ask(&mut m, &order, platform, diags);
