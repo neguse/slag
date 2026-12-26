@@ -265,6 +265,10 @@ impl Emitter<'_> {
             Type::Texture(t) => self.describe_texture(&mut r, &t, prefix),
             Type::StructuredBuffer { elem, rules, .. } => {
                 let (stride, align) = stride_of(self.m, elem, rules);
+                // The validator takes such elements only from a program that says that it has numbers of 16 bits, even if nothing reads them.
+                if !stride.is_multiple_of(4) {
+                    self.note_16(self.t.short);
+                }
                 r.kind = kind::STRUCTURED_BUFFER;
                 r.detail = Detail::Structured { stride, align };
                 let (name, inner) = self.element(elem);

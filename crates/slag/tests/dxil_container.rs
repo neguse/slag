@@ -267,6 +267,43 @@ float4 main(float3 n : NORMAL, column_major float2x3 frame : FRAME, nointerpolat
     ));
 }
 
+/// The sizes of variables and buffers depend on what the module says about numbers with 16 bits, even if nobody reads one.
+#[test]
+fn small_numbers_in_memory_are_announced() {
+    let list = "
+RWStructuredBuffer<uint> output;
+StructuredBuffer<uint16_t> small;
+[numthreads(1, 1, 1)]
+void main()
+{
+    uint count, size;
+    small.GetDimensions(count, size);
+    output[0] = count + size;
+}
+";
+    let shared = "
+groupshared half tiles[64];
+ByteAddressBuffer given;
+RWByteAddressBuffer output;
+typealias Tile = linalg::CoopMat<half, MemoryScope.Subgroup, 4, 4, linalg::CoopMatMatrixUse.MatrixAccumulator>;
+[numthreads(32, 1, 1)]
+void main()
+{
+    let first = Tile.Load<linalg::CoopMatMatrixLayout.RowMajor>(given, 0, 4);
+    first.Store<linalg::CoopMatMatrixLayout.RowMajor>(tiles, 0, 4);
+    GroupMemoryBarrierWithGroupSync();
+    let second = Tile.Load<linalg::CoopMatMatrixLayout.RowMajor>(tiles, 0, 4);
+    second.Store<linalg::CoopMatMatrixLayout.RowMajor>(output, 0, 4);
+}
+";
+    for source in [list, shared] {
+        let (text, _) = accepted(source, Stage::Compute, None);
+        // Its data layout tells how many bytes such numbers have in memory.
+        let layout = text.lines().find(|l| l.contains("datalayout")).unwrap();
+        assert!(layout.contains("f16:16"), "{layout}");
+    }
+}
+
 #[test]
 fn code_without_an_effect_asks_for_nothing() {
     let source = "

@@ -185,6 +185,8 @@ impl Emitter<'_> {
     }
     fn memory_type(&mut self, c: Cell, len: u32) -> TyId {
         let t = self.cell_type(c);
+        // The size of the variable depends on it, even if no instruction touches a single number.
+        self.note_16(t);
         match len {
             1 => t,
             _ => self.out.add_type(Ty::Array(len as u64, t)),
