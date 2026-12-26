@@ -3,7 +3,8 @@
 //! Everything else is left out of the way back, so the values that it would need are not kept.
 
 use super::make::Make;
-use super::{Shape, Treatment, rules};
+use super::rules::{self, Way};
+use super::{Shape, Treatment};
 use slag_base::{List, Map, Table};
 use slag_ir::*;
 use slag_sema::Res;
@@ -19,12 +20,30 @@ pub(crate) struct CallInfo {
     pub acts: bool,
 }
 
+/// What the type of a value says about its derivative.
+struct Kind {
+    /// There can be one at all.
+    can: bool,
+    way: Way,
+}
+
 pub(crate) struct Activity {
     /// The value depends on an input, and an output depends on it. For the address of a variable this is about its content.
     pub values: Table<ValueId, bool>,
     pub calls: Map<InstId, CallInfo>,
     /// The variable or parameter that each address points into.
     pub roots: Table<ValueId, Option<ValueId>>,
+}
+
+/// Whether a derivative can come out of an instruction without regions and calls.
+fn has_way(kinds: &Table<ValueId, Kind>, i: &Inst) -> bool {
+    rules::has_rule(i.op)
+        && i.flags & flags::NO_DIFF == 0
+        && kinds[i.results.at(0)].way.is_open(i.op)
+}
+/// Whether the derivative of an operand can go through an instruction.
+fn is_open(kinds: &Table<ValueId, Kind>, op: Op, v: Val) -> bool {
+    v.as_value().is_some_and(|v| kinds[v].way.is_open(op))
 }
 
 impl Activity {
@@ -78,13 +97,15 @@ impl Activity {
                 _ => {}
             }
         }
-        // Whether a value can carry a derivative at all.
-        let mut can: Table<ValueId, bool> = Table::new();
+        let mut kinds: Table<ValueId, Kind> = Table::new();
         for (_, &ty) in body.values.iter() {
-            can.push(!is_trivial && m.differential(ty)?.is_some());
+            kinds.push(Kind {
+                can: !is_trivial && m.differential(ty)?.is_some(),
+                way: Way::new(m, ty),
+            });
         }
-        let varied = a.varied(body, &walk, shape, &can);
-        let useful = a.useful(body, &walk, shape, &can);
+        let varied = a.varied(body, &walk, shape, &kinds);
+        let useful = a.useful(body, &walk, shape, &kinds);
         for (v, &x) in varied.iter() {
             a.values.push(x && useful[v]);
         }
@@ -105,7 +126,7 @@ impl Activity {
         body: &Body<Generic>,
         walk: &[InstId],
         shape: &Shape,
-        can: &Table<ValueId, bool>,
+        kinds: &Table<ValueId, Kind>,
     ) -> Table<ValueId, bool> {
         let mut on: Table<ValueId, bool> = Table::new();
         on.resize(body.values.len(), false);
@@ -115,8 +136,8 @@ impl Activity {
         loop {
             let mut changed = false;
             let mut set = |on: &mut Table<ValueId, bool>, v: ValueId| {
-                changed |= !on[v] && can[v];
-                on[v] |= can[v];
+                changed |= !on[v] && kinds[v].can;
+                on[v] |= kinds[v].can;
             };
             for &id in walk {
                 let i = &body.insts[id];
@@ -171,9 +192,8 @@ impl Activity {
                             set(&mut on, r);
                         }
                     }
-                    op if rules::has_rule(op)
-                        && i.flags & flags::NO_DIFF == 0
-                        && args.iter().any(|&a| is_on(&on, a)) =>
+                    op if has_way(kinds, i)
+                        && args.iter().any(|&a| is_on(&on, a) && is_open(kinds, op, a)) =>
                     {
                         set(&mut on, i.results.at(0));
                     }
@@ -190,7 +210,7 @@ impl Activity {
         body: &Body<Generic>,
         walk: &[InstId],
         shape: &Shape,
-        can: &Table<ValueId, bool>,
+        kinds: &Table<ValueId, Kind>,
     ) -> Table<ValueId, bool> {
         let mut on: Table<ValueId, bool> = Table::new();
         on.resize(body.values.len(), false);
@@ -201,8 +221,8 @@ impl Activity {
             let mut changed = false;
             let mut set = |on: &mut Table<ValueId, bool>, v: Val| {
                 if let Some(v) = v.as_value() {
-                    changed |= !on[v] && can[v];
-                    on[v] |= can[v];
+                    changed |= !on[v] && kinds[v].can;
+                    on[v] |= kinds[v].can;
                 }
             };
             for &id in walk.iter().rev() {
@@ -258,8 +278,8 @@ impl Activity {
                             }
                         }
                     }
-                    op if rules::has_rule(op) && result && i.flags & flags::NO_DIFF == 0 => {
-                        for &a in args {
+                    op if result && has_way(kinds, i) => {
+                        for &a in args.iter().filter(|a| is_open(kinds, op, **a)) {
                             set(&mut on, a);
                         }
                     }

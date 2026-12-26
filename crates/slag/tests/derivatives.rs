@@ -7,6 +7,8 @@
 
 mod common;
 
+use slag::ir::{Lang, Platform};
+use slag::{Code, CodeTarget, Target};
 use std::fmt::Write;
 
 /// The next number depends only on the ones before, so that every machine makes the same programs.
@@ -622,6 +624,36 @@ fn functions_may_end_without_a_result() {
         }",
     );
     assert_eq!(printed, "6.000000\n6.000000\n0.000000\n");
+}
+
+/// An extension can make whole numbers differentiable, but no derivative goes through a calculation with them.
+/// What only such a derivative would need must not take memory on the way back.
+#[test]
+fn whole_numbers_keep_nothing_for_the_way_back() {
+    let code = |extension: &str| {
+        let source = format!(
+            "{extension}
+            [Differentiable] float f(float x)
+            {{
+                int2 a = int2(int(x), int(x + 1));
+                a.x = int(x);
+                float2 r = float2(a);
+                return dot(r, float2(x, x));
+            }}
+            RWStructuredBuffer<float> r;
+            [shader(\"compute\")] [numthreads(1, 1, 1)]
+            void start() {{ var p = diffPair(r[0]); bwd_diff(f)(p, 1.0); r[1] = p.d; }}"
+        );
+        let mut request = common::request("test.slang");
+        let target = CodeTarget::new(Platform::new(Lang::Hlsl));
+        request.targets = [Target::Code(target)].into_iter().collect();
+        let answer = common::session(&[("test.slang", source)]).compile(&request);
+        match &answer.outputs[0].code[..] {
+            [Code::Text(text)] => text.as_str().to_owned(),
+            _ => panic!("{}", common::pages(&answer)),
+        }
+    };
+    assert_eq!(code("extension int : IDifferentiable { }"), code(""));
 }
 
 /// These only show when the derivative is made, not when the function is checked.

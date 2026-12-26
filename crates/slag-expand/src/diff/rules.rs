@@ -126,11 +126,36 @@ pub(crate) fn has_parts(m: &Make<'_>, ty: TermId) -> bool {
     let elem = m.w.element(ty);
     elem == ty || is_smooth(m, elem)
 }
+/// Whether an instruction makes new numbers, and does not only hand on those that it gets.
+fn calculates(op: Op) -> bool {
+    is_elementwise(op) || matches!(op, Op::Cast | Op::Dot | Op::Cross | Op::MatMul)
+}
 /// Whether the derivatives of values of this type can go through an instruction.
 fn goes_through(m: &Make<'_>, op: Op, ty: TermId) -> bool {
-    let calculates =
-        is_elementwise(op) || matches!(op, Op::Cast | Op::Dot | Op::Cross | Op::MatMul);
-    has_parts(m, ty) && (!calculates || is_smooth(m, m.w.element(ty)))
+    Way::new(m, ty).is_open(op)
+}
+
+/// The instructions that the derivatives of a type can go through.
+#[derive(Clone, Copy)]
+pub(crate) struct Way {
+    has_parts: bool,
+    is_smooth: bool,
+}
+
+impl Way {
+    pub fn new(m: &Make<'_>, ty: TermId) -> Way {
+        let has_parts = has_parts(m, ty);
+        Way {
+            has_parts,
+            is_smooth: has_parts && is_smooth(m, m.w.element(ty)),
+        }
+    }
+    pub fn is_open(self, op: Op) -> bool {
+        match calculates(op) {
+            true => self.is_smooth,
+            false => self.has_parts,
+        }
+    }
 }
 
 /// The factor of operand `i` of an elementwise instruction whose result has type `ty`. `None` is zero.
