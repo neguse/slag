@@ -747,11 +747,11 @@ impl Fx<'_> {
             };
             a.cost = a.cost.saturating_add(cost);
             if p.pass.writes() {
-                let node = self.t.nodes[self.boxed(n, p.ty)];
-                if node.ty != p.ty {
+                let from = self.t.nodes[self.boxed(n, p.ty)].ty;
+                if from != p.ty && !self.w.equal(self.cx, from, p.ty)? {
                     a.cost += 800;
                 }
-                if !self.is_place_for(n, p.ty) {
+                if !self.is_place_for(n, p.ty)? {
                     place_problem.get_or_insert(Problem::NotAPlace(i));
                 }
             }
@@ -781,9 +781,14 @@ impl Fx<'_> {
         Ok(a)
     }
     /// Whether a function can write a value of this type to an argument.
-    fn is_place_for(&self, n: NodeId, ty: TermId) -> bool {
+    fn is_place_for(&mut self, n: NodeId, ty: TermId) -> Res<bool> {
         let node = self.t.nodes[self.boxed(n, ty)];
-        node.place == Place::Var && self.can_write_as(node.ty, ty)
+        if node.place != Place::Var {
+            return Ok(false);
+        }
+        // A constraint can say that two names mean the same type.
+        let (from, to) = (self.w.canon(self.cx, node.ty)?, self.w.canon(self.cx, ty)?);
+        Ok(self.can_write_as(from, to))
     }
     /// Whether a place of one type can stand for a place of another one while a function writes to it.
     fn can_write_as(&self, from: TermId, to: TermId) -> bool {
@@ -1390,7 +1395,7 @@ impl Fx<'_> {
             }
             Problem::NotAPlace(_) => {
                 for (&n, p) in args.iter().zip(&a.params) {
-                    if !p.pass.writes() || self.is_place_for(n, p.ty) {
+                    if !p.pass.writes() || self.is_place_for(n, p.ty)? {
                         continue;
                     }
                     let (ty, here) = (self.ty(n), self.span(n));
