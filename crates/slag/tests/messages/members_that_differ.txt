@@ -1,50 +1,50 @@
 error[E38105]: 'size' has the type 'float4', which does not convert to 'int'
-  --> unlike_requirements.slang:13:31
+  --> members_that_differ.slang:13:31
    |
 13 | struct Wide : ISized { float4 size; }
    |                               ^^^^
    |
 note: 'ISized' asks for 'property int size { get; }'
- --> unlike_requirements.slang:2:33
+ --> members_that_differ.slang:2:33
   |
 2 | interface ISized { property int size { get; } }
   |                                 ----
   |
 
 error[E38105]: 'size' is a method, but 'ISized' asks for a property
-  --> unlike_requirements.slang:14:30
+  --> members_that_differ.slang:14:30
    |
 14 | struct Method : ISized { int size() { return 1; } }
    |                              ^^^^
    |
 note: 'ISized' asks for 'property int size { get; }'
- --> unlike_requirements.slang:2:33
+ --> members_that_differ.slang:2:33
   |
 2 | interface ISized { property int size { get; } }
   |                                 ----
   |
 
 error[E38105]: 'size' is constant, but 'IResizable' asks for a 'set'
-  --> unlike_requirements.slang:15:40
+  --> members_that_differ.slang:15:40
    |
 15 | struct Locked : IResizable { const int size; }
    |                                        ^^^^
    |
 note: 'IResizable' asks for 'property int size { get; set; }'
- --> unlike_requirements.slang:3:37
+ --> members_that_differ.slang:3:37
   |
 3 | interface IResizable { property int size { get; set; } }
   |                                     ----
   |
 
 error[E38105]: 'size' has no 'set', which 'IResizable' asks for
-  --> unlike_requirements.slang:16:41
+  --> members_that_differ.slang:16:41
    |
 16 | struct Read : IResizable { property int size { get { return 1; } } }
    |                                         ^^^^
    |
 note: 'IResizable' asks for 'property int size { get; set; }'
- --> unlike_requirements.slang:3:37
+ --> members_that_differ.slang:3:37
   |
 3 | interface IResizable { property int size { get; set; } }
   |                                     ----
@@ -52,13 +52,13 @@ note: 'IResizable' asks for 'property int size { get; set; }'
 help: add 'set { ... }' to 'size'
 
 error[E38105]: 'size' has no 'ref', which 'IPlaced' asks for
-  --> unlike_requirements.slang:17:40
+  --> members_that_differ.slang:17:40
    |
 17 | struct Placed : IPlaced { property int size { get { return 1; } set {} } }
    |                                        ^^^^
    |
 note: 'IPlaced' asks for 'property int size { ref; }'
- --> unlike_requirements.slang:5:34
+ --> members_that_differ.slang:5:34
   |
 5 | interface IPlaced { property int size { ref; } }
   |                                  ----
@@ -66,232 +66,232 @@ note: 'IPlaced' asks for 'property int size { ref; }'
 help: add 'ref { ... }' to 'size'
 
 error[E38105]: 'size' has the type 'uint', but a 'ref' needs exactly 'int'
-  --> unlike_requirements.slang:18:30
+  --> members_that_differ.slang:18:30
    |
 18 | struct Held : IPlaced { uint size; }
    |                              ^^^^
    |
 note: 'IPlaced' asks for 'property int size { ref; }'
- --> unlike_requirements.slang:5:34
+ --> members_that_differ.slang:5:34
   |
 5 | interface IPlaced { property int size { ref; } }
   |                                  ----
   |
 
 error[E38105]: setting 'size' changes the value that it belongs to, but 'IWritten' asks for a '[nonmutating] set'
-  --> unlike_requirements.slang:19:32
+  --> members_that_differ.slang:19:32
    |
 19 | struct Stored : IWritten { int size; }
    |                                ^^^^
    |
 note: 'IWritten' asks for 'property int size { get; [nonmutating] set; }'
- --> unlike_requirements.slang:4:35
+ --> members_that_differ.slang:4:35
   |
 4 | interface IWritten { property int size { get; [nonmutating] set; } }
   |                                   ----
   |
 
 error[E38105]: this subscript has to take 1 parameter, as 'IRow' asks for
-  --> unlike_requirements.slang:21:22
+  --> members_that_differ.slang:21:22
    |
 21 | struct Pair : IRow { __subscript(int x, int y) -> int { get { return x; } } }
    |                      ^^^^^^^^^^^
    |
 note: 'IRow' asks for '__subscript(int) -> int { get; }'
- --> unlike_requirements.slang:6:29
+ --> members_that_differ.slang:6:29
   |
 6 | interface IRow { __subscript(int index) -> int { get; } }
   |                             -
   |
 
 error[E38105]: the result of this subscript has the type 'float4', which does not convert to 'int'
-  --> unlike_requirements.slang:22:25
+  --> members_that_differ.slang:22:25
    |
 22 | struct Vectors : IRow { __subscript(int i) -> float4 { get { return i; } } }
    |                         ^^^^^^^^^^^
    |
 note: 'IRow' asks for '__subscript(int) -> int { get; }'
- --> unlike_requirements.slang:6:29
+ --> members_that_differ.slang:6:29
   |
 6 | interface IRow { __subscript(int index) -> int { get; } }
   |                             -
   |
 
 error[E38100]: no subscript of 'Several' is what 'ITable' asks for
-  --> unlike_requirements.slang:23:18
+  --> members_that_differ.slang:23:18
    |
 23 | struct Several : ITable
    |                  ^^^^^^
    |
 note: this subscript has no 'set', which 'ITable' asks for
-  --> unlike_requirements.slang:25:16
+  --> members_that_differ.slang:25:16
    |
 25 |     __subscript(uint i) -> int { get { return 1; } }
    |                -
    |
 note: this subscript fits the arguments less well
-  --> unlike_requirements.slang:26:16
+  --> members_that_differ.slang:26:16
    |
 26 |     __subscript(uint8_t i) -> int { get { return 2; } set {} }
    |                -
    |
 note: this subscript has to take 1 parameter, as 'ITable' asks for
-  --> unlike_requirements.slang:27:16
+  --> members_that_differ.slang:27:16
    |
 27 |     __subscript(int x, int y) -> int { get { return 3; } }
    |                -
    |
 note: 'ITable' asks for '__subscript(int) -> int { get; set; }'
- --> unlike_requirements.slang:7:31
+ --> members_that_differ.slang:7:31
   |
 7 | interface ITable { __subscript(int index) -> int { get; set; } }
   |                               -
   |
 
 error[E38100]: an element of 'float4x4' has the type 'float4', which does not convert to 'int'
-  --> unlike_requirements.slang:29:22
+  --> members_that_differ.slang:29:22
    |
 29 | extension float4x4 : IRow {}
    |                      ^^^^
    |
 note: 'IRow' asks for '__subscript(int) -> int { get; }'
- --> unlike_requirements.slang:6:29
+ --> members_that_differ.slang:6:29
   |
 6 | interface IRow { __subscript(int index) -> int { get; } }
   |                             -
   |
 
 error[E38100]: an element of 'Ptr<T>' has the type 'T', which does not convert to 'int'
-  --> unlike_requirements.slang:30:23
+  --> members_that_differ.slang:30:23
    |
 30 | extension<T> Ptr<T> : IRow {}
    |                       ^^^^
    |
 note: 'IRow' asks for '__subscript(int) -> int { get; }'
- --> unlike_requirements.slang:6:29
+ --> members_that_differ.slang:6:29
   |
 6 | interface IRow { __subscript(int index) -> int { get; } }
   |                             -
   |
 
 error[E38100]: 'Load' of 'StructuredBuffer<T>' returns 'T' instead of 'int'
-  --> unlike_requirements.slang:32:36
+  --> members_that_differ.slang:32:36
    |
 32 | extension<T> StructuredBuffer<T> : ILoading {}
    |                                    ^^^^^^^^
    |
 note: 'ILoading' asks for 'func Load(int) -> int'
-  --> unlike_requirements.slang:31:26
+  --> members_that_differ.slang:31:26
    |
 31 | interface ILoading { int Load(int index); }
    |                          ----
    |
 
 error[E38105]: 'run' is a type, but 'IRunning' asks for a method
-  --> unlike_requirements.slang:34:37
+  --> members_that_differ.slang:34:37
    |
 34 | struct Named : IRunning { typealias run = int; }
    |                                     ^^^
    |
 note: 'IRunning' asks for 'func run(int) -> int'
- --> unlike_requirements.slang:8:26
+ --> members_that_differ.slang:8:26
   |
 8 | interface IRunning { int run(int a); }
   |                          ---
   |
 
 error[E38100]: no 'run' of 'Twice' is what 'IRunning' asks for
-  --> unlike_requirements.slang:35:16
+  --> members_that_differ.slang:35:16
    |
 35 | struct Twice : IRunning
    |                ^^^^^^^^
    |
 note: 'run' has to take 1 parameter, as 'IRunning' asks for
-  --> unlike_requirements.slang:37:9
+  --> members_that_differ.slang:37:9
    |
 37 |     int run() { return 1; }
    |         ---
    |
 note: 'run' has to take 1 parameter, as 'IRunning' asks for
-  --> unlike_requirements.slang:38:9
+  --> members_that_differ.slang:38:9
    |
 38 |     int run(int a, int b) { return 1; }
    |         ---
    |
 note: 'IRunning' asks for 'func run(int) -> int'
- --> unlike_requirements.slang:8:26
+ --> members_that_differ.slang:8:26
   |
 8 | interface IRunning { int run(int a); }
   |                          ---
   |
 
 error[E38105]: 'limit' has the type 'float' instead of 'int'
-  --> unlike_requirements.slang:40:45
+  --> members_that_differ.slang:40:45
    |
 40 | struct Real : ILimited { static const float limit = 1; }
    |                                             ^^^^^
    |
 note: 'ILimited' asks for 'static const int limit'
- --> unlike_requirements.slang:9:39
+ --> members_that_differ.slang:9:39
   |
 9 | interface ILimited { static const int limit; }
   |                                       -----
   |
 
 error[E38105]: 'limit' has to be 'static const', as 'ILimited' asks for
-  --> unlike_requirements.slang:41:38
+  --> members_that_differ.slang:41:38
    |
 41 | struct Loose : ILimited { static let limit : int = 1; }
    |                                      ^^^^^
    |
 note: 'ILimited' asks for 'static const int limit'
- --> unlike_requirements.slang:9:39
+ --> members_that_differ.slang:9:39
   |
 9 | interface ILimited { static const int limit; }
   |                                       -----
   |
 
 error[E38105]: 'Unit' is a field, but 'IUnit' asks for a type
-  --> unlike_requirements.slang:42:28
+  --> members_that_differ.slang:42:28
    |
 42 | struct Typed : IUnit { int Unit; }
    |                            ^^^^
    |
 note: 'IUnit' asks for 'typealias Unit = ...'
-  --> unlike_requirements.slang:10:34
+  --> members_that_differ.slang:10:34
    |
 10 | interface IUnit { associatedtype Unit; }
    |                                  ----
    |
 
 error[E38105]: the parameter 'a' of this constructor has the type 'ISized' instead of 'int'
-  --> unlike_requirements.slang:43:23
+  --> members_that_differ.slang:43:23
    |
 43 | struct Made : IMade { __init(ISized a) {} }
    |                       ^^^^^^
    |
 note: 'IMade' asks for '__init(int)'
-  --> unlike_requirements.slang:11:19
+  --> members_that_differ.slang:11:19
    |
 11 | interface IMade { __init(int a); }
    |                   ------
    |
 
 error[E38105]: 'size' has the type 'float4', which does not convert to 'int'
-  --> unlike_requirements.slang:47:35
+  --> members_that_differ.slang:47:35
    |
 47 | extension Later { property float4 size { get { return 1; } } }
    |                                   ^^^^
    |
 note: 'ISized' asks for 'property int size { get; }'
- --> unlike_requirements.slang:2:33
+ --> members_that_differ.slang:2:33
   |
 2 | interface ISized { property int size { get; } }
   |                                 ----
   |
 
 error[E30015]: the name 'Missing' is not declared
-  --> unlike_requirements.slang:50:27
+  --> members_that_differ.slang:50:27
    |
 50 | struct Unknown : ISized { Missing size; }
    |                           ^^^^^^^

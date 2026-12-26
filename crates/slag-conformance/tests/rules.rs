@@ -28,12 +28,13 @@ fn embedded() -> BTreeSet<String> {
     found
 }
 
-fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+/// All files of a folder and of those inside it whose name ends like this.
+fn files(folder: &Path, ending: &str, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            sources(&path, found);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+            files(&path, ending, found);
+        } else if path.extension().is_some_and(|e| e == ending) {
             found.push(path);
         }
     }
@@ -67,15 +68,36 @@ fn embedded_crates_refuse_what_they_must_not_use() {
 /// The same input has to give the same bytes in every run, so nobody may write an address.
 #[test]
 fn embedded_crates_write_no_addresses() {
-    let mut files = Vec::new();
+    let mut sources = Vec::new();
     for name in embedded() {
-        sources(&root().join("crates").join(name).join("src"), &mut files);
+        files(
+            &root().join("crates").join(name).join("src"),
+            "rs",
+            &mut sources,
+        );
     }
-    for path in files {
+    for path in sources {
         let text = read(&path);
         for (n, line) in text.lines().enumerate() {
             let is_address = line.contains(":p}") || line.contains(":#p}");
             assert!(!is_address, "{}:{}: {line}", path.display(), n + 1);
         }
     }
+}
+
+/// GitHub reads such a file as a list of Python packages, and reports a failure after every push.
+#[test]
+fn no_text_is_named_like_a_list_of_packages() {
+    let mut texts = Vec::new();
+    for folder in ["conformance", "crates", "docs", "tools"] {
+        files(&root().join(folder), "txt", &mut texts);
+    }
+    assert!(texts.len() > 100, "{texts:?}");
+    texts.retain(|p| {
+        p.file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains("requirements")
+    });
+    assert!(texts.is_empty(), "{texts:?}");
 }
