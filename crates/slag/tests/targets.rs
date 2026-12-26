@@ -415,6 +415,11 @@ fn normalized_texels_become_the_numbers_of_the_program() {
 }
 
 #[test]
+fn tables_of_constants() {
+    check("tables", &[("search", Stage::Compute)]);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);

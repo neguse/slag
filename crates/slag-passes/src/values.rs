@@ -15,7 +15,7 @@ use crate::doubles;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::ops;
 use crate::reduce;
-use slag_base::{Diag, Diags, List, Map, Names, Set, Span, Table, text};
+use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Table, text};
 use slag_ir::*;
 
 /// Replaces types in all functions. Buffers already have the types that describe their memory, and those stay.
@@ -792,6 +792,29 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
 
 // Tables and indices.
 
+/// A variable for a constant, so that the program can find its elements by an index.
+pub fn table(name: Name, ty: TypeId, init: ConstId) -> Global {
+    Global {
+        name,
+        ty,
+        kind: GlobalKind::Const,
+        space: Space::Private,
+        init: Some(init),
+        bindings: List::new(),
+        io: None,
+        format: Format::UNKNOWN,
+        coherent: false,
+        memory_words: MemoryWords::default(),
+        exchange: None,
+        is_kept: false,
+        called: None,
+        semantic: None,
+        entry: None,
+        note: None,
+        span: Span::NONE,
+    }
+}
+
 /// Puts what is indexed by a variable into memory: constants into a global on every target, other values where the target can index only memory.
 ///
 /// Passes that simplify code may put constants back, so this runs after them.
@@ -833,25 +856,7 @@ pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names
         }
         let (mut t, _) = split(m);
         let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
-        let g = m.globals.push(Global {
-            format: Format::UNKNOWN,
-            coherent: false,
-            memory_words: MemoryWords::default(),
-            exchange: None,
-            is_kept: false,
-            called: None,
-            semantic: None,
-            name: names.add("table"),
-            ty,
-            kind: GlobalKind::Const,
-            space: Space::Private,
-            init: Some(k),
-            bindings: List::new(),
-            io: None,
-            entry: None,
-            span: Span::NONE,
-            note: None,
-        });
+        let g = m.globals.push(table(names.add("table"), ty, k));
         globals.insert(k, g);
     }
     let (mut t, funcs) = split(m);

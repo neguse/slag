@@ -9,13 +9,12 @@
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::placement::{contents_in_bytes, layout_at};
 use crate::reduce;
+use crate::repeat::{Repeat, UNROLLED};
 use crate::resources::Shrunk;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Span, Table, list, text};
 use slag_ir::*;
 use slag_layout::{self as layout, LayoutId, Layouts, Size, rules::Style};
 
-/// Arrays with more elements are moved by a loop, so that the code does not grow with the data.
-const UNROLLED: u32 = 16;
 /// The scalars and vectors that one load or store may move without a loop.
 const PARTS: usize = 1 << 14;
 
@@ -1389,29 +1388,6 @@ impl Rewrite<'_, '_, '_> {
         let uint = Facts::<Mono>::uint_ty(self.t);
         self.emit(c, Op::Cast, 0, &[Val::constant(len)], uint)
     }
-    /// Runs code for each number below `end`.
-    fn repeat(&mut self, c: C, end: Val, body: &mut dyn FnMut(&mut Self, C, Val)) {
-        let uint = Facts::<Mono>::uint_ty(self.t);
-        let bool_ = Facts::<Mono>::bool_ty(self.t);
-        let (zero, one) = (self.uint(0), self.uint(1));
-        let l = c.out.begin(Op::Loop, 0, &[zero], 2, &[]);
-        let k = Val::value(c.out.open(l, 0, &[uint]).at(0));
-        let more = c.out.val(Op::Lt, 0, &[k, end], bool_);
-        let test = c.out.begin(Op::If, 0, &[more], 2, &[]);
-        c.out.open(test, 0, &[]);
-        c.out.jump(Op::Break, test, &[]);
-        c.out.close();
-        c.out.open(test, 1, &[]);
-        c.out.jump(Op::Break, l, &[]);
-        c.out.close();
-        body(self, c, k);
-        c.out.jump(Op::Continue, l, &[]);
-        c.out.close();
-        c.out.open(l, 1, &[]);
-        let next = c.out.val(Op::Add, 0, &[k, one], uint);
-        c.out.jump(Op::Next, l, &[next]);
-        c.out.close();
-    }
     /// Moves the counter of a buffer, and gives the number that belongs to the thread with the element of this number.
     ///
     /// Only Direct3D has instructions for buffers with a counter. Elsewhere the counter is a buffer of its own, and the elements are like others.
@@ -1464,12 +1440,12 @@ impl Rewrite<'_, '_, '_> {
         let var = self.variable(c, ty);
         let to = self.ty(elem);
         let to = Facts::<Mono>::local(self.t, to);
-        self.repeat(c, n, &mut |s, c, k| {
-            let at = s.elem(c, p, k);
-            let v = s.load(c, at, &Need::WHOLE);
-            let into = c.out.val(Op::ElemPtr, 0, &[var, k], to);
-            c.out.emit(Op::Store, 0, &[into, v], &[]);
-        });
+        let l = Repeat::open(self.t, &mut c.out, n);
+        let at = self.elem(c, p, l.round);
+        let v = self.load(c, at, &Need::WHOLE);
+        let into = c.out.val(Op::ElemPtr, 0, &[var, l.round], to);
+        c.out.emit(Op::Store, 0, &[into, v], &[]);
+        l.close(self.t, &mut c.out);
         c.out.val(Op::Load, 0, &[var], ty)
     }
 
@@ -1479,12 +1455,12 @@ impl Rewrite<'_, '_, '_> {
         c.out.emit(Op::Store, 0, &[var, v], &[]);
         let elem = self.ty(elem);
         let from = Facts::<Mono>::local(self.t, elem);
-        self.repeat(c, n, &mut |s, c, k| {
-            let part = c.out.val(Op::ElemPtr, 0, &[var, k], from);
-            let x = c.out.val(Op::Load, 0, &[part], elem);
-            let at = s.elem(c, p, k);
-            s.store(c, at, x);
-        });
+        let l = Repeat::open(self.t, &mut c.out, n);
+        let part = c.out.val(Op::ElemPtr, 0, &[var, l.round], from);
+        let x = c.out.val(Op::Load, 0, &[part], elem);
+        let at = self.elem(c, p, l.round);
+        self.store(c, at, x);
+        l.close(self.t, &mut c.out);
     }
     fn store(&mut self, c: C, p: Place, v: Val) {
         let p = self.unboxed(c, p);

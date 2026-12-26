@@ -7,6 +7,8 @@ constant matrix<float,int(3),int(3)> corner_0 = matrix<float,int(3),int(3)>(floa
 
 constant float3 row_0 = float3(5.0f, 6.0f, 7.0f);
 
+constant array<float, int(6)> table_0 = array<float, int(6)>{ 0.0f, 1.0f, 4.0f, 9.0f, -1.0f, 25.0f };
+
 struct Light_0
 {
     float3 color_0;
@@ -16,7 +18,6 @@ struct Light_0
 [[kernel]] void fill(uint3 id_0 [[thread_position_in_grid]], float device* o_0 [[buffer(0)]])
 {
     Light_0 light_0 = Light_0{ float3(6.0f, 4.0f, 4.0f), matrix<float,int(2),int(2)>(float2(2.0f, 0.0f), float2(2.0f)) };
-    array<float, int(6)> table_0 = array<float, int(6)>{ 0.0f, 1.0f, 4.0f, 9.0f, -1.0f, 25.0f };
     int length_0 = int(5);
     uint i_0 = id_0.x;
     uint _S2 = i_0 % 3U;

@@ -1,0 +1,355 @@
+//! Tables of constants, in which a program finds its way by an index.
+
+mod common;
+
+use common::*;
+use slag_base::Diags;
+use slag_ir::*;
+use slag_passes::*;
+
+/// Every language that Apple's compiler gets, some of them through a converter.
+const TRANSLATED: [Lang; 4] = [Lang::Metal, Lang::Spirv, Lang::Wgsl, Lang::Glsl];
+
+fn check_split(text: &str, expected: &str) {
+    for lang in TRANSLATED {
+        check_split_for(lang, text, expected);
+    }
+}
+fn check_split_for(lang: Lang, text: &str, expected: &str) {
+    let (mut m, mut names) = read(text);
+    let mut diags = Diags::new();
+    tables::split_tables(&mut m, &Platform::new(lang), &mut names, &mut diags).unwrap();
+    assert_valid(&m, &names, "splitting");
+    expect(print(&m, &names).as_ref(), expected);
+}
+fn check_fixed(text: &str, expected: &str) {
+    let (mut m, mut names) = read(text);
+    tables::fix_statics(&mut m);
+    tables::fix_locals(&mut m, &mut names);
+    assert_valid(&m, &names, "finding constants");
+    expect(print(&m, &names).as_ref(), expected);
+}
+
+#[test]
+fn the_rows_of_a_table_come_one_after_the_other() {
+    check_split(
+        "
+        const @k: half[3][2] in private = const<half[3][2]>{
+          const<half[3]>{half(1.0), half(2.0), half(3.0)},
+          const<half[3]>{half(4.0), half(5.0), half(6.0)}
+        }
+        fn get(%0/i: uint, %1/j: int) -> half {
+          %2 = elem_ptr @k, %0 : ptr<private, half[3]>
+          %3 = elem_ptr %2, %1 : ptr<private, half>
+          %4 = load %3 : half
+          return %4
+        }
+        ",
+        "
+        const @k#0: half[3][2] in private = const<half[3][2]>{const<half[3]>{half(1.0), half(2.0), half(3.0)}, const<half[3]>{half(4.0), half(5.0), half(6.0)}}
+        const @k#1: half[6] in private = const<half[6]>{half(1.0), half(2.0), half(3.0), half(4.0), half(5.0), half(6.0)}
+        fn get(%0/i: uint, %1/j: int) -> half {
+          %2 = cast %1 : uint
+          %3 = mul %0, uint(3) : uint
+          %4 = add %3, %2 : uint
+          %5 = elem_ptr @k#1, %4 : ptr<private, half>
+          %6 = load %5 : half
+          return %6
+        }
+        ",
+    );
+}
+
+#[test]
+fn every_field_gets_a_list_of_its_own() {
+    check_split(
+        "
+        struct Bone { flags: bool2[2], weight: half, at: float3 }
+        const @bones: $Bone[2] in private = const<$Bone[2]>{
+          const<$Bone>{const<bool2[2]>{const<bool2>{true, false}, const<bool2>{false, true}}, half(1.0), const<float3>{float(1.0), float(2.0), float(3.0)}},
+          const<$Bone>{const<bool2[2]>{const<bool2>{true, true}, const<bool2>{false, true}}, half(1.0), const<float3>{float(4.0), float(5.0), float(6.0)}}
+        }
+        fn get(%0/i: uint) -> float {
+          %1 = elem_ptr @bones, %0 : ptr<private, $Bone>
+          %2 = field_ptr.0 %1 : ptr<private, bool2[2]>
+          %3 = elem_ptr %2, uint(1) : ptr<private, bool2>
+          %4 = elem_ptr %3, %0 : ptr<private, bool>
+          %5 = load %4 : bool
+          %6 = field_ptr.1 %1 : ptr<private, half>
+          %7 = load %6 : half
+          %8 = field_ptr.2 %1 : ptr<private, float3>
+          %9 = load %8 : float3
+          %10 = swizzle.y %9 : float
+          %11 = cast %7 : float
+          %12 = add %10, %11 : float
+          %13 = select %5, %12, float(0.0) : float
+          return %13
+        }
+        ",
+        "
+        struct Bone { flags: bool2[2], weight: half, at: float3 }
+        const @bones: $Bone[2] in private = const<$Bone[2]>{const<$Bone>{const<bool2[2]>{const<bool2>{true, false}, const<bool2>{false, true}}, half(1.0), const<float3>{float(1.0), float(2.0), float(3.0)}}, const<$Bone>{const<bool2[2]>{const<bool2>{true, true}, const<bool2>{false, true}}, half(1.0), const<float3>{float(4.0), float(5.0), float(6.0)}}}
+        const @bones_flags: bool2[4] in private = const<bool2[4]>{const<bool2>{true, false}, const<bool2>{false, true}, const<bool2>{true, true}, const<bool2>{false, true}}
+        const @bones_at: float3[2] in private = const<float3[2]>{const<float3>{float(1.0), float(2.0), float(3.0)}, const<float3>{float(4.0), float(5.0), float(6.0)}}
+        fn get(%0/i: uint) -> float {
+          %1 = mul %0, uint(2) : uint
+          %2 = add %1, uint(1) : uint
+          %3 = elem_ptr @bones_flags, %2 : ptr<private, bool2>
+          %4 = elem_ptr %3, %0 : ptr<private, bool>
+          %5 = load %4 : bool
+          %6 = elem_ptr @bones_at, %0 : ptr<private, float3>
+          %7 = load %6 : float3
+          %8 = swizzle.y %7 : float
+          %9 = cast half(1.0) : float
+          %10 = add %8, %9 : float
+          %11 = select %5, %10, float(0.0) : float
+          return %11
+        }
+        ",
+    );
+}
+
+#[test]
+fn a_row_that_is_used_as_a_whole_is_put_together() {
+    check_split(
+        "
+        struct Row { a: half[2], b: float }
+        const @rows: $Row[2] in private = const<$Row[2]>{
+          const<$Row>{const<half[2]>{half(1.0), half(2.0)}, float(3.0)},
+          const<$Row>{const<half[2]>{half(4.0), half(5.0)}, float(6.0)}
+        }
+        const @long: uint8_t[20][2] in private = const<uint8_t[20][2]>{
+          zero<uint8_t[20]>,
+          const<uint8_t[20]>{uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(4), uint8_t(5), uint8_t(6), uint8_t(7), uint8_t(8), uint8_t(9), uint8_t(10), uint8_t(11), uint8_t(12), uint8_t(13), uint8_t(14), uint8_t(15), uint8_t(16), uint8_t(17), uint8_t(18), uint8_t(19), uint8_t(20)}
+        }
+        fn row(%0/i: uint) -> $Row {
+          %1 = elem_ptr @rows, %0 : ptr<private, $Row>
+          %2 = load %1 : $Row
+          return %2
+        }
+        fn long_row(%0/i: uint) -> uint8_t[20] {
+          %1 = elem_ptr @long, %0 : ptr<private, uint8_t[20]>
+          %2 = load %1 : uint8_t[20]
+          return %2
+        }
+        ",
+        "
+        struct Row { a: half[2], b: float }
+        const @rows: $Row[2] in private = const<$Row[2]>{const<$Row>{const<half[2]>{half(1.0), half(2.0)}, float(3.0)}, const<$Row>{const<half[2]>{half(4.0), half(5.0)}, float(6.0)}}
+        const @long#1: uint8_t[20][2] in private = const<uint8_t[20][2]>{zero<uint8_t[20]>, const<uint8_t[20]>{uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(4), uint8_t(5), uint8_t(6), uint8_t(7), uint8_t(8), uint8_t(9), uint8_t(10), uint8_t(11), uint8_t(12), uint8_t(13), uint8_t(14), uint8_t(15), uint8_t(16), uint8_t(17), uint8_t(18), uint8_t(19), uint8_t(20)}}
+        const @rows_a: half[4] in private = const<half[4]>{half(1.0), half(2.0), half(4.0), half(5.0)}
+        const @rows_b: float[2] in private = const<float[2]>{float(3.0), float(6.0)}
+        const @long#4: uint8_t[40] in private = const<uint8_t[40]>{uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(0), uint8_t(1), uint8_t(2), uint8_t(3), uint8_t(4), uint8_t(5), uint8_t(6), uint8_t(7), uint8_t(8), uint8_t(9), uint8_t(10), uint8_t(11), uint8_t(12), uint8_t(13), uint8_t(14), uint8_t(15), uint8_t(16), uint8_t(17), uint8_t(18), uint8_t(19), uint8_t(20)}
+        fn row(%0/i: uint) -> $Row {
+          %1 = mul %0, uint(2) : uint
+          %2 = elem_ptr @rows_a, %1 : ptr<private, half>
+          %3 = load %2 : half
+          %4 = mul %0, uint(2) : uint
+          %5 = add %4, uint(1) : uint
+          %6 = elem_ptr @rows_a, %5 : ptr<private, half>
+          %7 = load %6 : half
+          %8 = make %3, %7 : half[2]
+          %9 = elem_ptr @rows_b, %0 : ptr<private, float>
+          %10 = load %9 : float
+          %11 = make %8, %10 : $Row
+          return %11
+        }
+        fn long_row(%0/i: uint) -> uint8_t[20] {
+          %1 = var : ptr<local, uint8_t[20]>
+          loop^1 (%2: uint = uint(0)) {
+            %3 = lt %2, uint(20) : bool
+            if^3 %3 {
+              break^3
+            } else {
+              break^1
+            }
+            %4 = mul %0, uint(20) : uint
+            %5 = add %4, %2 : uint
+            %6 = elem_ptr @long#4, %5 : ptr<private, uint8_t>
+            %7 = load %6 : uint8_t
+            %8 = elem_ptr %1, %2 : ptr<local, uint8_t>
+            store %8, %7
+            continue^1
+          } step () {
+            %9 = add %2, uint(1) : uint
+            next^1 %9
+          }
+          %10 = load %1 : uint8_t[20]
+          return %10
+        }
+        ",
+    );
+}
+
+#[test]
+fn a_table_that_was_read_as_a_whole_is_searched_in_the_lists_too() {
+    check_split(
+        "
+        const @k: bool[2][2] in private = const<bool[2][2]>{const<bool[2]>{true, false}, const<bool[2]>{true, true}}
+        fn all_of(%0/k: bool[2][2]) -> bool {
+          %1 = elem %0, uint(0) : bool[2]
+          %2 = elem %1, uint(1) : bool
+          return %2
+        }
+        fn get(%0/i: uint) -> bool {
+          %1 = load @k : bool[2][2]
+          %2 = elem %1, %0 : bool[2]
+          %3 = elem %2, %0 : bool
+          %4 = call all_of(%1) : bool
+          %5 = and %3, %4 : bool
+          return %5
+        }
+        ",
+        "
+        const @k#0: bool[2][2] in private = const<bool[2][2]>{const<bool[2]>{true, false}, const<bool[2]>{true, true}}
+        const @k#1: bool[4] in private = const<bool[4]>{true, false, true, true}
+        fn all_of(%0/k: bool[2][2]) -> bool {
+          %1 = elem %0, uint(0) : bool[2]
+          %2 = elem %1, uint(1) : bool
+          return %2
+        }
+        fn get(%0/i: uint) -> bool {
+          %1 = load @k#0 : bool[2][2]
+          %2 = mul %0, uint(2) : uint
+          %3 = add %2, %0 : uint
+          %4 = elem_ptr @k#1, %3 : ptr<private, bool>
+          %5 = load %4 : bool
+          %6 = call all_of(%1) : bool
+          %7 = and %5, %6 : bool
+          return %7
+        }
+        ",
+    );
+}
+
+/// What Apple's compiler reads rightly stays as it is written.
+#[test]
+fn other_tables_stay() {
+    let text = "
+        struct Small { a: half, b: half }
+        const @list: half[3] in private = const<half[3]>{half(1.0), half(2.0), half(3.0)}
+        const @wide: float[2][2] in private = const<float[2][2]>{const<float[2]>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}}
+        const @zeros: half[2][2] in private = zero<half[2][2]>
+        const @known: $Small[2] in private = const<$Small[2]>{const<$Small>{half(1.0), half(2.0)}, const<$Small>{half(3.0), half(4.0)}}
+        fn get(%0/i: uint) -> float {
+          %1 = elem_ptr @list, %0 : ptr<private, half>
+          %2 = load %1 : half
+          %3 = elem_ptr @wide, %0 : ptr<private, float[2]>
+          %4 = elem_ptr %3, %0 : ptr<private, float>
+          %5 = load %4 : float
+          %6 = elem_ptr @zeros, %0 : ptr<private, half[2]>
+          %7 = elem_ptr %6, %0 : ptr<private, half>
+          %8 = load %7 : half
+          %9 = elem_ptr @known, uint(1) : ptr<private, $Small>
+          %10 = field_ptr.1 %9 : ptr<private, half>
+          %11 = load %10 : half
+          %12 = add %2, %8 : half
+          %13 = add %12, %11 : half
+          %14 = cast %13 : float
+          %15 = add %14, %5 : float
+          return %15
+        }
+        ";
+    let (m, names) = read(text);
+    check_split(text, print(&m, &names).as_ref());
+}
+
+/// The compiler of Direct3D makes one list of the rows itself.
+#[test]
+fn direct3d_keeps_its_tables() {
+    let text = "
+        const @k: half[2][2] in private = const<half[2][2]>{const<half[2]>{half(1.0), half(2.0)}, const<half[2]>{half(3.0), half(4.0)}}
+        fn get(%0/i: uint) -> half {
+          %1 = elem_ptr @k, %0 : ptr<private, half[2]>
+          %2 = elem_ptr %1, %0 : ptr<private, half>
+          %3 = load %2 : half
+          return %3
+        }
+        ";
+    let (m, names) = read(text);
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        check_split_for(lang, text, print(&m, &names).as_ref());
+    }
+}
+
+#[test]
+fn a_variable_with_one_constant_is_this_constant() {
+    check_fixed(
+        "
+        struct Kernel { weights: float[3], scale: float }
+        const @whole: $Kernel in private = const<$Kernel>{const<float[3]>{float(1.0), float(2.0), float(3.0)}, float(4.0)}
+        static @fixed: float[2] in private = const<float[2]>{float(5.0), float(6.0)}
+        static @changed: float[2] in private = const<float[2]>{float(7.0), float(8.0)}
+        fn get(%0/i: uint) -> float {
+          %1/weights = var \"weights\" : ptr<local, float[3]>
+          %2 = field_ptr.0 @whole : ptr<private, float[3]>
+          %3 = load %2 : float[3]
+          store %1, %3
+          %4 = elem_ptr %1, %0 : ptr<local, float>
+          %5 = load %4 : float
+          %6 = elem_ptr @fixed, %0 : ptr<private, float>
+          %7 = load %6 : float
+          %8 = elem_ptr @changed, %0 : ptr<private, float>
+          store %8, float(9.0)
+          %9 = add %5, %7 : float
+          return %9
+        }
+        ",
+        "
+        struct Kernel { weights: float[3], scale: float }
+        const @whole: $Kernel in private = const<$Kernel>{const<float[3]>{float(1.0), float(2.0), float(3.0)}, float(4.0)}
+        const @fixed: float[2] in private = const<float[2]>{float(5.0), float(6.0)}
+        static @changed: float[2] in private = const<float[2]>{float(7.0), float(8.0)}
+        const @weights: float[3] in private = const<float[3]>{float(1.0), float(2.0), float(3.0)}
+        fn get(%0/i: uint) -> float {
+          %1 = field_ptr.0 @whole : ptr<private, float[3]>
+          %2 = load %1 : float[3]
+          %3 = elem_ptr @weights, %0 : ptr<private, float>
+          %4 = load %3 : float
+          %5 = elem_ptr @fixed, %0 : ptr<private, float>
+          %6 = load %5 : float
+          %7 = elem_ptr @changed, %0 : ptr<private, float>
+          store %7, float(9.0)
+          %8 = add %4, %6 : float
+          return %8
+        }
+        ",
+    );
+}
+
+#[test]
+fn a_variable_that_changes_stays_a_variable() {
+    let text = "
+        struct Kernel { weights: float[2], scale: float }
+        fn get(%0/i: uint, %1/is_wide: bool) -> float {
+          %2/a = var \"a\" : ptr<local, float[2]>
+          store %2, const<float[2]>{float(1.0), float(2.0)}
+          %3 = elem_ptr %2, %0 : ptr<local, float>
+          store %3, float(3.0)
+          %4/b = var \"b\" : ptr<local, float[2]>
+          if^1 %1 {
+            store %4, const<float[2]>{float(1.0), float(2.0)}
+            break^1
+          } else {
+            store %4, const<float[2]>{float(3.0), float(4.0)}
+            break^1
+          }
+          %5/c = var \"c\" : ptr<local, $Kernel>
+          %6 = field_ptr.0 %5 : ptr<local, float[2]>
+          store %6, const<float[2]>{float(1.0), float(2.0)}
+          %7 = field_ptr.1 %5 : ptr<local, float>
+          %8 = cast %0 : float
+          store %7, %8
+          %9 = load %3 : float
+          %10 = elem_ptr %4, %0 : ptr<local, float>
+          %11 = load %10 : float
+          %12 = elem_ptr %6, %0 : ptr<local, float>
+          %13 = load %12 : float
+          %14 = add %9, %11 : float
+          %15 = add %14, %13 : float
+          return %15
+        }
+        ";
+    let (m, names) = read(text);
+    check_fixed(text, print(&m, &names).as_ref());
+}

@@ -10,7 +10,7 @@ static const float3x3 corner_0 = float3x3(float3(1.0f, 2.0f, 3.0f), float3(5.0f,
 
 static const float3 row_0 = float3(5.0f, 6.0f, 7.0f);
 
-static float table_0[6L] = { 0.0f, 1.0f, 4.0f, 9.0f, -1.0f, 25.0f };
+static const float table_0[6L] = { 0.0f, 1.0f, 4.0f, 9.0f, -1.0f, 25.0f };
 
 static int length_0 = 5L;
 

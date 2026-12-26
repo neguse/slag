@@ -18,7 +18,6 @@
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
                OpName %o "o"
-               OpName %table "table"
                OpName %length "length"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_runtimearr_float ArrayStride 4
@@ -85,7 +84,7 @@
    %float_25 = OpConstant %float 25
          %83 = OpConstantComposite %_arr_float_int_6 %float_0 %float_1 %float_4 %float_9 %float_n1 %float_25
 %_ptr_Private__arr_float_int_6 = OpTypePointer Private %_arr_float_int_6
-      %table = OpVariable %_ptr_Private__arr_float_int_6 Private %83
+         %85 = OpVariable %_ptr_Private__arr_float_int_6 Private %83
       %int_5 = OpConstant %int 5
 %_ptr_Private_int = OpTypePointer Private %int
      %length = OpVariable %_ptr_Private_int Private %int_5
@@ -117,7 +116,7 @@
                OpStore %74 %73
          %76 = OpIAdd %uint %54 %uint_2
          %78 = OpUMod %uint %i %uint_6
-         %86 = OpAccessChain %_ptr_Private_float %table %78
+         %86 = OpAccessChain %_ptr_Private_float %85 %78
          %87 = OpLoad %float %86
          %88 = OpAccessChain %_ptr_StorageBuffer_float %o %int_0 %76
                OpStore %88 %87

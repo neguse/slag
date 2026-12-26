@@ -10,7 +10,7 @@ const corner_0 : mat3x3<f32> = mat3x3<f32>(vec3<f32>(1.0f, 2.0f, 3.0f), vec3<f32
 
 const row_0 : vec3<f32> = vec3<f32>(5.0f, 6.0f, 7.0f);
 
-var<private> table_0 : array<f32, i32(6)> = array<f32, i32(6)>(0.0f, 1.0f, 4.0f, 9.0f, -1.0f, 25.0f);
+const table_0 : array<f32, i32(6)> = array<f32, i32(6)>(0.0f, 1.0f, 4.0f, 9.0f, -1.0f, 25.0f);
 
 var<private> length_0 : i32 = i32(5);
 

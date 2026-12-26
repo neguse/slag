@@ -12,7 +12,7 @@ const mat3x3 corner_0 = mat3x3(vec3(1.0, 2.0, 3.0), vec3(5.0, 6.0, 7.0), vec3(9.
 
 const vec3 row_0 = vec3(5.0, 6.0, 7.0);
 
-float table_0[6] = float[6](0.0, 1.0, 4.0, 9.0, -1.0, 25.0);
+const float table_0[6] = float[6](0.0, 1.0, 4.0, 9.0, -1.0, 25.0);
 
 int length_0 = 5;
 

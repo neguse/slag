@@ -159,6 +159,9 @@ void main(uint3 id : SV_DispatchThreadID)
     const int seven = 7;
     float weights[4] = { 1, 2, 3, 4 };
     float v = twice(p.a, 8) + weights[id.y & 3];
+    float sums[4] = { 1, 2, 3, 4 };
+    sums[id.y & 3] = v;
+    v = sums[id.z & 3];
     if (id.x == 1)
     {
         int v = p.b[1];
@@ -177,11 +180,13 @@ fn spirv_tells_what_each_variable_is() {
         "15: p = _",
         "16: p[1][1] = int_6",
         "17: seven = int_7",
-        "18: weights in weights",
+        "18: weights = _",
         "19: p[0] = p",
         "19: v = v_0",
-        "22: v = int_6",
-        "23: p[1][0] = int_6",
+        "20: sums in sums",
+        "22: v = v_1",
+        "25: v = int_6",
+        "26: p[1][0] = int_6",
         "-: p[1][0] = int_4",
         "-: p[1][0] = p_0",
     ];
@@ -194,19 +199,25 @@ fn dxil_tells_what_each_variable_is() {
     let expected = [
         "12: id[0] = %id.i0",
         "12: id[32] = %id.i1",
+        "12: id[64] = %id.i2",
         "15: p[0] = 3.000000e+00",
         "15: p[32] = 4",
         "15: p[64] = 5",
         "16: p[64] = 6",
         "17: seven = 7",
-        "18: weights in %weights",
+        "18: weights[0] = 1.000000e+00",
+        "18: weights[32] = 2.000000e+00",
+        "18: weights[64] = 3.000000e+00",
+        "18: weights[96] = 4.000000e+00",
         "0: v = 3.000000e+00",
         "5: unused = 8.000000e+00",
         "7: v = 6.000000e+00",
         "19: p[0] = 6.000000e+00",
         "19: v = %v",
-        "22: v = 6",
-        "23: p[32] = 6",
+        "20: sums in %sums",
+        "22: v = %v.1",
+        "25: v = 6",
+        "26: p[32] = 6",
         "0: p[32] = 4",
         "0: p[32] = %p",
     ];

@@ -1,0 +1,8 @@
+error[S0001]: slag does not support an index into a constant that holds more than 1048576 numbers in arrays yet
+ --> long_tables.slang:6:20
+  |
+6 | static const Table table = { {}, 1 };
+  |                    ^^^^^
+  |
+help: keep the numbers in a buffer, or give each of them 32 bits
+

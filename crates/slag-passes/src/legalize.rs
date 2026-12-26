@@ -5,8 +5,8 @@ use crate::{
     counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
     matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops, orders,
     outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling, screen,
-    shown, split, statics, strings, structure, subpass, texels, tidy, unroll, values, versions,
-    waves,
+    shown, split, statics, strings, structure, subpass, tables, texels, tidy, unroll, values,
+    versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -180,6 +180,7 @@ pub fn legalize(
     })?;
     let order = calls::callees_first(&m, names, diags)?;
     assert_valid(&m, names, "putting functions in the place of their calls");
+    tables::fix_statics(&mut m);
     statics::make_local(&mut m, &order, shown);
     clean_all(&mut m, &order);
     assert_valid(&m, names, "cleaning");
@@ -267,6 +268,8 @@ pub fn legalize(
     waves::settle(&mut m, platform);
     clean_all(&mut m, &order);
     assert_valid(&m, names, "the instructions");
+    tables::fix_locals(&mut m, names);
+    tables::split_tables(&mut m, platform, names, diags)?;
     once::compute_once(&mut m);
     values::index_memory(&mut m, platform, names);
     assert_valid(&m, names, "computing once");
