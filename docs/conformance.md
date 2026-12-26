@@ -537,6 +537,7 @@ python3 tools/device.py serve cases.bundle
 | アトミック演算に `MemoryOrder.Acquire` などの順序を付け、Metalに出力する | 順序をそのまま書く。Metalのアトミック演算は順序を受け付けない | Metal | 順序のない演算の前後に、待たないバリアを置く |
 | 同じ演算を、GLSL、HLSL、WGSLに出力する | 順序を黙って捨てる | 上流のSPIR-V | GLSLとHLSLでは前後にバリアを置く。WGSLでは順序を捨てることを警告する |
 | 読むだけのアトミック演算に `MemoryOrder.AcquireRelease` を付け、SPIR-Vに出力する | そのまま書く | Vulkanの仕様 | 順序のない演算の前後に、バリアを置く |
+| アトミック演算で変えるテクスチャを、普通にも読み書きし、Metalに出力する | `read` と `write` を使い、前後に `fence()` を置く。変えた後に読んだ値が、変える前の値になることがある | Metalの仕様は、`fence()` に、普通の書き込みと、その後の普通の読み込みの順序しか約束しない | 読み書きもアトミック演算にする |
 | `DeviceMemoryBarrier()` のように待たないバリアを、Metalに出力する | グループの全スレッドが来るまで待つバリアを書く。一部のスレッドだけが呼ぶと、動作は決まらない | HLSLの仕様 | 待たないバリアを書く。Metal 3.2より前にはないので、上流と同じものを書く |
 | 宣言の前に、そこでは意味のない語を書く。`inline float a, b;` のように変数を並べた宣言、`inline struct S { … } v;` のように変数が続く型、`row_major struct S { … }` がこれに当たる | 黙って無視する。`inline float a;`、変数の続かない型、`row_major interface I { … }` では拒否する | 上流自身 | 拒否する |
 | `int a = int(1e20);` のように、変換先の型にない数へ変換する | `static const` の値のように、定数として計算するときだけ警告する | 上流自身 | いつも警告する |

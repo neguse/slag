@@ -352,6 +352,14 @@ fn arguments_in_shared_memory() {
 }
 
 #[test]
+fn textures_that_atomic_instructions_change() {
+    check(
+        "texels",
+        &[("count", Stage::Compute), ("show", Stage::Compute)],
+    );
+}
+
+#[test]
 fn coherent_memory() {
     check("coherent", &[("sweep", Stage::Compute)]);
 }

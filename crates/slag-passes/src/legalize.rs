@@ -5,7 +5,8 @@ use crate::{
     counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
     matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops, orders,
     outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling, screen,
-    shown, split, statics, strings, structure, subpass, tidy, unroll, values, versions, waves,
+    shown, split, statics, strings, structure, subpass, texels, tidy, unroll, values, versions,
+    waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -289,6 +290,7 @@ pub fn legalize(
         }
     }
     let order = calls::callees_first(&m, names, diags)?;
+    texels::settle(&mut m, &order, platform);
     if platform.lang.is_khronos() {
         keep_one_block(&mut m, &order);
     }
