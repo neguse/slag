@@ -120,6 +120,9 @@ names! {
     }
 }
 
+/// The flag `RAY_FLAG_FORCE_OMM_2_STATE`, which belongs to opacity micromaps.
+pub const MICROMAPS: u32 = 0x400;
+
 /// In the `data` of a question to a query: the committed hit is meant, not the candidate.
 pub const COMMITTED: u32 = 1 << 8;
 

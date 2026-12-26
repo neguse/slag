@@ -1,3 +1,6 @@
+#ifndef __HLSL_ENABLE_16_BIT
+#error "compile this with the option -enable-16bit-types"
+#endif
 #include <dx/linalg.h>
 
 ByteAddressBuffer network_0 : register(t0);

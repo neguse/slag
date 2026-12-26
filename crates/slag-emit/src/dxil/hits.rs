@@ -151,7 +151,7 @@ impl Emitter<'_> {
     }
     /// An instruction that makes a hit, uses one or asks it something.
     pub fn hit_object(&mut self, i: &Inst, args: &[Val]) {
-        self.need(9, "hit objects");
+        self.need(9, "a hit object");
         let void = self.t.void;
         match i.op {
             Op::HitObjectGet => {

@@ -379,9 +379,9 @@ export interface Shift {
 export interface TargetDesc {
 	format?: Format;
 	/**
-	 * The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3.
-	 * For HLSL and DXIL it is the shader model. DXIL without a version has the oldest one that is enough.
+	 * The newest version that the code may need, such as 1 and 3 for SPIR-V 1.3. For HLSL and DXIL it is the shader model.
 	 * What this version does not have is a mistake to use, unless `capabilities` names it.
+	 * Without a version, nothing is refused for this reason. SPIR-V, GLSL and DXIL then name the oldest version that is enough.
 	 */
 	versionMajor?: number;
 	versionMinor?: number;

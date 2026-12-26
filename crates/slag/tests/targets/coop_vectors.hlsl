@@ -1,3 +1,7 @@
+#ifndef __HLSL_ENABLE_16_BIT
+#error "compile this with the option -enable-16bit-types"
+#endif
+
 groupshared float shared_list_0[64L];
 
 ByteAddressBuffer weights_0 : register(t0);

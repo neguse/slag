@@ -11,7 +11,7 @@ use slag_passes::*;
 fn params(lang: Lang, text: &str) -> Result<String, String> {
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
-    let platform = Platform::new(lang);
+    let platform = older(lang);
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let done = legalize(
         m,
@@ -177,7 +177,7 @@ entry fragment "main" main
     let texts = [Lang::Hlsl, Lang::Glsl].map(|lang| {
         let mut m = m.clone();
         let mut diags = Diags::new();
-        let platform = Platform::new(lang);
+        let platform = older(lang);
         let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
         let m = legalize(
             m,

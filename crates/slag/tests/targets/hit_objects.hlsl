@@ -10,10 +10,10 @@ struct RayDesc_0
     float TMax_0;
 };
 
-struct Path_0
+struct [raypayload] Path_0
 {
-    float4 color_0;
-    uint depth_0;
+    float4 color_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
+    uint depth_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
 static const Path_0 _S2 = { (float4)0.0f, 0U };
@@ -28,9 +28,9 @@ struct Ball_0
     float3 normal_0;
 };
 
-struct Shadow_0
+struct [raypayload] Shadow_0
 {
-    bool isLit_0;
+    bool isLit_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
 static const Shadow_0 _S6 = { false };

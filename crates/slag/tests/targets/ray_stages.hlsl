@@ -31,10 +31,10 @@ cbuffer entryPointParams_0 : register(b1)
     EntryPointParams_0 entryPointParams_0;
 }
 
-struct Payload_0
+struct [raypayload] Payload_0
 {
-    float4 color_0;
-    uint depth_1;
+    float4 color_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
+    uint depth_1 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
 struct Hit_0

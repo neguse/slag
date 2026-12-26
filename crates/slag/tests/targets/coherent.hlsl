@@ -12,9 +12,9 @@ RWStructuredBuffer<float> others_0 : register(u2);
 
 globallycoherent RWByteAddressBuffer raw_0 : register(u3);
 
-globallycoherent RWTexture2D<float> images_depth_0 : register(u0, space1);
+globallycoherent RWTexture2D<float> images_depth_0 : register(u4);
 
-RWTexture2D<float> images_plain_0 : register(u1, space1);
+RWTexture2D<float> images_plain_0 : register(u5);
 
 StructuredBuffer<float> fixed_0 : register(t0);
 

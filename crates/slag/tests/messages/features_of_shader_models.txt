@@ -1,0 +1,80 @@
+error[E41013]: 'run' needs 'sm_6_3', which is more than the profile and the capabilities of the target 'spirv' allow
+ --> features_of_shader_models.slang:8:6
+  |
+8 | void run(uint3 i : SV_DispatchThreadID)
+  |      ^^^
+  |
+note: 'NonUniformResourceIndex' is used here
+  --> features_of_shader_models.slang:10:27
+   |
+10 |     results[i.x] = images[NonUniformResourceIndex(i.y)][i.xy];
+   |                           -----------------------
+   |
+note: 'NonUniformResourceIndex' of the core library has '[require(glsl_hlsl_spirv, nonuniformqualifier)] [require(cpp_cuda_metal_wgsl)]'
+help: compile with the capability 'sm_6_3'
+note: only for spirv
+
+error[E41013]: 'run' needs 'sm_6_3', which is more than the profile and the capabilities of the target 'glsl' allow
+ --> features_of_shader_models.slang:8:6
+  |
+8 | void run(uint3 i : SV_DispatchThreadID)
+  |      ^^^
+  |
+note: 'NonUniformResourceIndex' is used here
+  --> features_of_shader_models.slang:10:27
+   |
+10 |     results[i.x] = images[NonUniformResourceIndex(i.y)][i.xy];
+   |                           -----------------------
+   |
+note: 'NonUniformResourceIndex' of the core library has '[require(glsl_hlsl_spirv, nonuniformqualifier)] [require(cpp_cuda_metal_wgsl)]'
+help: compile with the capability 'sm_6_3'
+note: only for glsl
+
+error[E41013]: 'run' needs 'sm_6_4', which is more than the profile and the capabilities of the target 'hlsl' allow
+ --> features_of_shader_models.slang:8:6
+  |
+8 | void run(uint3 i : SV_DispatchThreadID)
+  |      ^^^
+  |
+note: 'dot4add_u8packed' is used here
+  --> features_of_shader_models.slang:11:20
+   |
+11 |     results[i.y] = dot4add_u8packed(i.x, i.y, i.z);
+   |                    ----------------
+   |
+note: 'dot4add_u8packed' of the core library has '[require(cpp_cuda_glsl_hlsl_metal_spirv_wgsl_llvm, sm_6_4)]'
+help: compile with the profile 'sm_6_4' or a later one
+note: only for hlsl
+
+error[E41013]: 'run' needs 'sm_6_4', which is more than the profile and the capabilities of the target 'dxil' allow
+ --> features_of_shader_models.slang:8:6
+  |
+8 | void run(uint3 i : SV_DispatchThreadID)
+  |      ^^^
+  |
+note: 'dot4add_u8packed' is used here
+  --> features_of_shader_models.slang:11:20
+   |
+11 |     results[i.y] = dot4add_u8packed(i.x, i.y, i.z);
+   |                    ----------------
+   |
+note: 'dot4add_u8packed' of the core library has '[require(cpp_cuda_glsl_hlsl_metal_spirv_wgsl_llvm, sm_6_4)]'
+help: compile with the profile 'sm_6_4' or a later one
+note: only for dxil
+
+error[E41013]: 'paint' needs 'GL_EXT_texture_query_lod', which is more than the profile and the capabilities of the target 'glsl' allow
+  --> features_of_shader_models.slang:19:8
+   |
+19 | float4 paint(float2 at : AT) : SV_Target
+   |        ^^^^^
+   |
+note: 'CalculateLevelOfDetail' is used here
+  --> features_of_shader_models.slang:21:35
+   |
+21 |     return ddx_fine(at.x) + image.CalculateLevelOfDetail(smooth, at);
+   |                                   ----------------------
+   |
+note: 'CalculateLevelOfDetail' of the core library has '[require(glsl_hlsl_metal_spirv, texture_querylod)]'
+help: compile with the capability 'GL_EXT_texture_query_lod'
+note: only for glsl
+

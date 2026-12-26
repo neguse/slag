@@ -2785,7 +2785,7 @@ docs/generated/tests/design/cross-cutting/targets/restrictive-capability-check-r
 docs/generated/tests/design/cross-cutting/targets/restrictive-capability-check-rejects-missing-atom.slang	1	f8f5dd467ee1	diag	wording=合格 number=合格	number=既知の差:version-limit
 docs/generated/tests/design/cross-cutting/targets/slang-round-trip-has-no-public-target.slang	0	b5e8f22351a4	diag	wording=合格 number=合格	number=合格
 docs/generated/tests/design/cross-cutting/targets/sm-6-3-feature-on-sm-6-0-rejected-restrictive.slang	0	3ff8be5f5e26	diag	wording=合格 number=合格	number=合格
-docs/generated/tests/design/cross-cutting/targets/sm-version-family-chain-accepts-floor-and-above.slang	0	b82b7361661c	text	text=合格	text=合格
+docs/generated/tests/design/cross-cutting/targets/sm-version-family-chain-accepts-floor-and-above.slang	0	b82b7361661c	text	text=合格	text=既知の差:version-limit
 docs/generated/tests/design/cross-cutting/targets/sm-version-family-chain-accepts-floor-and-above.slang	1	b82b7361661c	text	text=合格	text=合格
 docs/generated/tests/design/cross-cutting/targets/spirv-asm-and-binary-target-variants.slang	0	76c0716028dd	text	text=合格	text=合格
 docs/generated/tests/design/cross-cutting/targets/spirv-direct-path-defaults-to-spirv-1-5.slang	0	4ec34d067c1b	text	text=合格	text=既知の差:version-limit
@@ -11688,9 +11688,9 @@ tests/language-feature/capability/explicit-shader-stage-1.slang	0	d6542606ba06	t
 tests/language-feature/capability/explicit-shader-stage-2.slang	0	faf68504e55c	text	text=合格	text=合格
 tests/language-feature/capability/explicit-shader-stage-2.slang	1	faf68504e55c	text	text=合格	text=合格
 tests/language-feature/capability/explicit-shader-stage-3.slang	0	1a1883e9b49b	text	text=合格	text=合格
-tests/language-feature/capability/explicit-shader-stage-4.slang	0	5f8de59c655f	text	text=合格	text=合格
+tests/language-feature/capability/explicit-shader-stage-4.slang	0	5f8de59c655f	text	text=合格	text=既知の差:version-limit
 tests/language-feature/capability/explicit-shader-stage-5.slang	0	2455417edca6	text	text=合格	text=合格
-tests/language-feature/capability/explicit-shader-stage-6.slang	0	c51627ec1b5a	text	text=合格	text=合格
+tests/language-feature/capability/explicit-shader-stage-6.slang	0	c51627ec1b5a	text	text=合格	text=既知の差:version-limit
 tests/language-feature/capability/explicit-shader-stage-7.slang	0	87a4e996b584	text	text=合格	text=合格
 tests/language-feature/capability/explicit-shader-stage-7.slang	1	87a4e996b584	text	text=合格	text=既知の差:version-limit
 tests/language-feature/capability/explicit-shader-stage-8.slang	0	c296c0232384	text	text=合格	text=合格

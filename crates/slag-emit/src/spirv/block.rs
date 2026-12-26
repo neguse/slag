@@ -194,17 +194,14 @@ impl Emitter<'_> {
                 }
                 continue;
             };
-            if self.w.need(version).is_err() {
-                // Of some instructions the grammar names the extension only at their capability.
-                let of = |&c: &u16| spirv::enum_need(kind::Capability, c as u32);
-                let extension = match a.need.extension {
-                    "" => all.first().and_then(of).map_or("", |n| n.extension),
-                    e => e,
-                };
-                match extension {
-                    "" => _ = self.need(version, &a.what),
-                    e => self.w.extension(e),
-                }
+            // Of some instructions the grammar names the extension only at their capability.
+            let of = |&c: &u16| spirv::enum_need(kind::Capability, c as u32);
+            let extension = match a.need.extension {
+                "" => all.first().and_then(of).map_or("", |n| n.extension),
+                e => e,
+            };
+            if let Err(l) = self.w.need_either(version, extension) {
+                self.lacking(&a.what, l);
             }
         }
     }

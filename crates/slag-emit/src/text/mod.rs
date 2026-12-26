@@ -111,6 +111,12 @@ pub fn emit(
         _ => {}
     }
     let mut e = Emitter::new(module, platform, options, names, diags);
+    if platform.lang == Lang::Hlsl && borders::halves_of_host(module).is_some() {
+        // Without the option they would have 32 bits, and nothing would lie where the host puts it.
+        e.head(
+            "#ifndef __HLSL_ENABLE_16_BIT\n#error \"compile this with the option -enable-16bit-types\"\n#endif",
+        );
+    }
     e.module(entries);
     let renamed = core::mem::take(&mut e.renamed);
     let text = e.finish();
@@ -448,16 +454,6 @@ impl<'a> Emitter<'a> {
             self.lang.name()
         );
         self.lacks(55204, message, help);
-    }
-
-    /// Reports something that only a newer version than the host allows can express.
-    fn need_version(&mut self, version: (u8, u8), what: &str) {
-        if !self.platform.allows(version) {
-            let ((major, minor), lang) = (version, self.lang.name());
-            let message = text!("{lang} before version {major}.{minor} does not support {what}");
-            let help = text!("choose version {major}.{minor} of {lang} or a later one");
-            self.lacks(55204, message, help);
-        }
     }
 
     /// Goes one level deeper into a type or a region, or reports that it is too deep.

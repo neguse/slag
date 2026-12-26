@@ -24,14 +24,16 @@ const PARTS: usize = 1 << 14;
 /// Resources have to be named by globals already. Gives `None` when something has no place in memory.
 pub fn legalize_memory(
     m: &mut Module<Mono>,
-    lang: Lang,
+    platform: &Platform,
     layouts: &Layouts,
     shrunk: &Shrunk,
     diags: &mut Diags,
 ) -> Option<()> {
     let before = diags.errors();
     let mut c = Context {
-        lang,
+        lang: platform.lang,
+        // Only raw buffers of HLSL move any number of scalars at once.
+        moves_long_vectors: platform.lang == Lang::Hlsl && platform.has_coop_vec(),
         layouts: layouts.clone(),
         shrunk,
         diags,
@@ -76,6 +78,7 @@ enum End {
 
 struct Context<'a> {
     lang: Lang,
+    moves_long_vectors: bool,
     layouts: Layouts,
     shrunk: &'a Shrunk,
     diags: &'a mut Diags,
@@ -1550,8 +1553,7 @@ impl Rewrite<'_, '_, '_> {
                     parts.push(self.bytes(c, raw, offset + more, f, inner, v, &need));
                 }
             }
-            // Only raw buffers of HLSL move any number of scalars at once.
-            _ if self.c.lang == Lang::Hlsl
+            _ if self.c.moves_long_vectors
                 && matches!(self.t.types.get(ty), Type::CoopVec { .. }) =>
             {
                 return self.bytes_of_one(c, raw, offset, ty, value);

@@ -97,7 +97,7 @@ impl Asked {
             Lang::Hlsl | Lang::Dxil => match bits {
                 _ if self.home == Home::Sample => false,
                 32 => !is_float || self.is_move() || compares,
-                64 => !is_float,
+                64 if !is_float => return Since((6, 6)),
                 _ => false,
             },
             Lang::Metal => match (bits, self.home) {
@@ -106,7 +106,9 @@ impl Asked {
                 (32, Home::Device) if is_float && !self.is_extremum() => return Since((3, 0)),
                 (32, _) => !is_float,
                 // These two give nothing.
-                (64, Home::Device) => s == Scalar::U64 && self.is_extremum() && !self.is_read,
+                (64, Home::Device) if s == Scalar::U64 && self.is_extremum() && !self.is_read => {
+                    return Since((2, 4));
+                }
                 _ => false,
             },
             Lang::Wgsl => bits == 32 && !is_float && !is_texel,
@@ -231,18 +233,14 @@ pub fn check(
             let (what, help) = match asked.on(lang) {
                 Answer::Yes => continue,
                 Answer::Since(version) if platform.allows(version) => continue,
-                Answer::Since((major, minor)) => {
-                    let (name, version) = (lang.name(), text!("version {major}.{minor}"));
+                Answer::Since(version) => {
                     let what = match home {
-                        Home::Texel => "textures".into(),
+                        Home::Texel => "a texture".into(),
                         _ => type_name(ty),
                     };
-                    (
-                        text!(
-                            "{name} before {version} does not support atomic instructions on {what}"
-                        ),
-                        text!("choose {version} of {name} or a later one"),
-                    )
+                    let what = text!("an atomic instruction on {what}");
+                    diags.push(platform.too_old(version, &what, at));
+                    continue;
                 }
                 Answer::No => asked.refusal(lang),
             };

@@ -99,7 +99,6 @@ fn check_for(langs: &[(Lang, &str)], name: &str, entries: &[(&str, Stage)]) {
         let platform = &mut t.layout.platform;
         if let Some((major, minor)) = version(platform.lang).and_then(|v| v.split_once('.')) {
             platform.version = (major.parse().unwrap(), minor.parse().unwrap());
-            t.profile = Profile::of_version(platform.lang, platform.version);
         }
         // Without an entry point, the functions with `export` are all that there is.
         t.library |= entries.is_empty();
@@ -894,9 +893,13 @@ RWStructuredBuffer<float4> result;
 {
     result[0] = depths[uint2(0, 0)] + noise.image[uint2(0, 0)] + other.tint;
 }";
-    let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl];
-    let entries = [("main", Stage::Compute)];
-    let a = session(&[("m.slang", source)]).compile(&request_for("m.slang", &entries, &langs));
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl, Lang::Hlsl];
+    let mut r = request_for("m.slang", &[("main", Stage::Compute)], &langs);
+    let Target::Code(newer) = &mut r.targets[3] else {
+        unreachable!()
+    };
+    newer.layout.platform.version = (6, 0);
+    let a = session(&[("m.slang", source)]).compile(&r);
     let marks = |target: usize| {
         let json = a.outputs[target].reflection.as_ref().unwrap().json();
         let json = json.unwrap();
@@ -926,8 +929,13 @@ RWStructuredBuffer<float4> result;
         marks(1),
         "Plain 0, Mixed 0 1, paint 0, noise 1, other 1 1, result 1"
     );
+    // Only from shader model 5.1 on, a block has a space of its own.
     assert_eq!(
         marks(2),
+        "Plain 0, Mixed 0 1, paint 0 0, noise 1, other 1 1, result 1"
+    );
+    assert_eq!(
+        marks(3),
         "Plain 0, Mixed 0 1, paint 0, noise 0, other 1 1, result 1"
     );
 }
@@ -2095,9 +2103,9 @@ fn micromaps_belong_to_the_type_of_a_query() {
     let code = code_of(&compile(flag, "0", (6, 9)), 0);
     let ty = "RayQuery<1024U, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS> query_0;";
     assert!(code.contains(ty), "{code}");
+    let too_old = "a ray query with opacity micromaps needs shader model 6.9";
     let said = pages(&compile(flag, "0", (6, 8)));
-    let what = "hlsl before version 6.9 does not support opacity micromaps";
-    assert!(said.contains(what), "{said}");
+    assert!(said.contains(too_old), "{said}");
     let said = pages(&compile("RAY_FLAG_NONE", flag, (6, 9)));
     let what = "for a query whose type does not have it";
     assert!(said.contains(what), "{said}");
@@ -2108,8 +2116,7 @@ fn micromaps_belong_to_the_type_of_a_query() {
     assert!(code.contains(query), "{code}");
     assert!(code.contains(r#"!{!"ps", i32 6, i32 9}"#), "{code}");
     let said = pages(&compile_for(Lang::Dxil, flag, "0", (6, 8)));
-    let what = "a ray query with opacity micromaps needs shader model 6.9";
-    assert!(said.contains(what), "{said}");
+    assert!(said.contains(too_old), "{said}");
     let said = pages(&compile_for(Lang::Dxil, "RAY_FLAG_NONE", flag, (6, 9)));
     let what = "for a query whose type does not have it in DXIL";
     assert!(said.contains(what), "{said}");
@@ -2140,7 +2147,7 @@ fn hit_objects_need_a_shader_model_or_a_vendor() {
     let code = code_of(&compile("sm_6_9", None), 0);
     assert!(code.contains("dx::HitObject::MakeNop()"), "{code}");
     let said = pages(&compile("sm_6_5", None));
-    assert!(said.contains("needs 'ser_hlsl_native'"), "{said}");
+    assert!(said.contains("needs 'sm_6_9'"), "{said}");
     let said = pages(&compile("sm_6_9", Some("hlsl_nvapi")));
     assert!(said.contains("E41400"), "{said}");
 }

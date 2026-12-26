@@ -1,10 +1,10 @@
-error[E55204]: metal before version 3.0 does not support atomic instructions on float
+error[E41013]: an atomic instruction on float needs Metal 3.0, but the target allows only 2.4
   --> atomics_metal.slang:13:18
    |
 13 |     floats[0].add(1.0);
    |                  ^
    |
-help: choose version 3.0 of metal or a later one
+help: compile with the profile 'metallib_3_0' or a later one
 note: only for metal
 
 error[E55204]: metal has no atomic instruction 'max' on float

@@ -15,6 +15,7 @@ use crate::systems::{
     Site, Source, gives_values, has_stage, has_system, has_values, other_site, source_of,
     system_type,
 };
+use crate::versions;
 use slag_base::{
     Code, Diag, Diags, List, Loc, Map, Name, Names, Severity, Span, Table, Text, text,
 };
@@ -464,6 +465,12 @@ impl Context<'_> {
             self.diags.push(Diag::unsupported(span, what));
             return;
         }
+        let since = versions::of_stage(self.platform.lang, e.stage);
+        if !self.platform.allows(since) {
+            let d = self.platform.too_old(since, e.stage.title(), span);
+            self.diags.push(d);
+            return;
+        }
         if e.stage.is_of_rays() {
             // What they exchange already has the form of the target.
             return;
@@ -605,6 +612,7 @@ impl Context<'_> {
         }
         for &x in &asked[func] {
             for x in hardware(self.platform, x) {
+                self.check_version(x, s.span);
                 self.add_system(s, x, taken, None, None, 0);
             }
         }
@@ -1460,6 +1468,7 @@ impl Context<'_> {
             let group = param.filter(|_| hlsl);
             let all = hardware(self.platform, x);
             for &h in &all {
+                self.check_version(h, l.at);
                 let named = (all.len() == 1).then_some(l);
                 self.add_system(s, h, l.site, named, group, l.each);
             }
@@ -1480,6 +1489,14 @@ impl Context<'_> {
             span: l.at,
             at: At::Open,
         });
+    }
+    /// Reports a value that only a later version of the target has than the host allows.
+    fn check_version(&mut self, x: System, at: Span) {
+        let since = versions::of_system(self.platform.lang, x);
+        if !self.platform.allows(since) {
+            let what = text!("'{}'", x.name());
+            self.diags.push(self.platform.too_old(since, &what, at));
+        }
     }
     /// Asks the hardware for a value, unless that has been done.
     fn add_system(
@@ -1782,6 +1799,7 @@ impl Context<'_> {
                 self.no_system(s, x, l.site, l.at);
                 return 0;
             }
+            self.check_version(x, l.at);
             self.check_type(s, x, l, true);
             ty = self.type_of_system(x, l.ty);
             if x == System::ClipDistance && self.merges_distances() {

@@ -31,9 +31,9 @@ declare %dx.types.CBufRet.i32 @dx.op.cbufferLoadLegacy.i32(i32, %dx.types.Handle
 declare void @dx.op.bufferStore.i32(i32, %dx.types.Handle, i32, i32, i32, i32, i32, i32, i8) #2
 
 define void @computeMain() {
-  %1 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 2, i32 2, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
-  %2 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 3, i32 3, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
-  %3 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 1, i32 1, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
+  %1 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 2, i32 1, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
+  %2 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 3, i32 2, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
+  %3 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 1, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
   %4 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 1, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
   %5 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 0, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
   %6 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
@@ -75,16 +75,16 @@ attributes #2 = { nounwind }
 !3 = !{!"cs", i32 6, i32 0}
 !4 = !{!5, !8, !11, null}
 !5 = !{!6}
-!6 = !{i32 0, %"class.Texture2D<float>"* undef, !"picture", i32 0, i32 0, i32 1, i32 2, i32 0, !7}
+!6 = !{i32 0, %"class.Texture2D<float>"* undef, !"picture", i32 1, i32 0, i32 1, i32 2, i32 0, !7}
 !7 = !{i32 0, i32 9}
 !8 = !{!9}
 !9 = !{i32 0, %"class.RWStructuredBuffer<int>"* undef, !"list", i32 0, i32 0, i32 1, i32 12, i1 false, i1 false, i1 false, !10}
 !10 = !{i32 1, i32 4}
 !11 = !{!12, !13, !14, !15}
-!12 = !{i32 0, %scale* undef, !"scale", i32 0, i32 0, i32 1, i32 4, null}
-!13 = !{i32 1, %tints* undef, !"tints", i32 0, i32 1, i32 1, i32 4, null}
-!14 = !{i32 2, %tints.main* undef, !"tints.main", i32 0, i32 2, i32 1, i32 4, null}
-!15 = !{i32 3, %tints.turn* undef, !"tints.turn", i32 0, i32 3, i32 1, i32 24, null}
+!12 = !{i32 0, %scale* undef, !"scale", i32 2, i32 0, i32 1, i32 4, null}
+!13 = !{i32 1, %tints* undef, !"tints", i32 3, i32 0, i32 1, i32 4, null}
+!14 = !{i32 2, %tints.main* undef, !"tints.main", i32 3, i32 1, i32 1, i32 4, null}
+!15 = !{i32 3, %tints.turn* undef, !"tints.turn", i32 3, i32 2, i32 1, i32 24, null}
 !16 = !{void ()* @computeMain, !"computeMain", null, !4, !17}
 !17 = !{i32 0, i64 16, i32 4, !18}
 !18 = !{i32 4, i32 1, i32 1}

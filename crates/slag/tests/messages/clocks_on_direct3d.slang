@@ -1,4 +1,4 @@
-// targets: hlsl-6.8
+// targets: hlsl
 // Other than what is written for Vulkan, nothing can take the place of a clock.
 
 RWStructuredBuffer<uint> results;

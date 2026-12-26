@@ -487,11 +487,7 @@ fn a_derivative_aborts_with_the_message_of_its_function() {
 RWStructuredBuffer<float> to;
 [numthreads(1, 1, 1)] void main()
 { to[0] = fwd_diff(f)(diffPair(to[1], 1.0)).d; }";
-    let platform = Platform {
-        version: (1, 6),
-        ..Platform::new(Lang::Spirv)
-    };
-    let spirv = code_for(source, Stage::Compute, platform);
+    let spirv = code(source, Stage::Compute, Lang::Spirv);
     assert_eq!(spirv.matches("OpAbortKHR %AbortMessage").count(), 1);
 }
 

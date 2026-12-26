@@ -31,7 +31,12 @@ fn make(options: Options, source: &str) -> Made {
     }
 }
 fn target(lang: Lang) -> Options {
-    Options::new(Platform::new(lang))
+    let mut platform = Platform::new(lang);
+    if lang == Lang::Hlsl {
+        // From version 5.1 on there are spaces for registers.
+        platform.version = (6, 0);
+    }
+    Options::new(platform)
 }
 /// D3D without a shader model, which has no register spaces.
 fn old_d3d() -> Options {

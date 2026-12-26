@@ -52,7 +52,7 @@ fn only_accesses_to_coherent_resources_are_marked() {
 
 #[test]
 fn targets_without_such_memory_say_so() {
-    let old = Platform::new(Lang::Metal);
+    let old = older(Lang::Metal);
     let new = Platform {
         version: (3, 2),
         ..old

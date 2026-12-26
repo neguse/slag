@@ -2,37 +2,37 @@ RaytracingAccelerationStructure scene_0 : register(t0);
 
 RWStructuredBuffer<float4> results_0 : register(u0);
 
-struct RayPayload_t_0
+struct [raypayload] RayPayload_t_0
 {
-    float4 data_0;
+    float4 data_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
-struct RayPayload_t_1
+struct [raypayload] RayPayload_t_1
 {
-    float data_1[3L];
+    float data_1[3L] : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
-struct DummyRayPayload_0
+struct [raypayload] DummyRayPayload_0
 {
-    uint _slang_dummy_0;
+    uint _slang_dummy_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
-struct Part_0
+struct [raypayload] Part_0
 {
-    bool hit_0;
-    float2x3 turn_0;
+    bool hit_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
+    float2x3 turn_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
-struct Part_1
+struct [raypayload] Part_1
 {
-    bool hit_1;
-    row_major float2x3 turn_1;
+    bool hit_1 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
+    row_major float2x3 turn_1 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
-struct Said_0
+struct [raypayload] Said_0
 {
-    float seen_0;
-    float left_0;
+    float seen_0 : read(caller) : write(closesthit, miss);
+    float left_0 : read(anyhit) : write(caller, anyhit);
 };
 
 static const float _S10[3L] = { 1.0f, 2.0f, 3.0f };
@@ -54,10 +54,10 @@ struct HitAttributes_t_0
     float2 data_3;
 };
 
-struct RayPayload_t_2
+struct [raypayload] RayPayload_t_2
 {
     Said_0 said_1;
-    uint count_0;
+    uint count_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
 struct HitAttributes_t_1

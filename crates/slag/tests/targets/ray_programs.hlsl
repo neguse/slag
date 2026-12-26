@@ -2,9 +2,9 @@ RaytracingAccelerationStructure scene_0 : register(t0);
 
 RWStructuredBuffer<float4> image_0 : register(u0);
 
-struct Color_0
+struct [raypayload] Color_0
 {
-    float4 value_0;
+    float4 value_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
 static const Color_0 _S2 = { (float4)0.0f };

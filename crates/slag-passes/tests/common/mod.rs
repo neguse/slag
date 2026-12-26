@@ -25,6 +25,27 @@ pub fn read(text: &str) -> (Module<Mono>, Names) {
     (m, names)
 }
 
+/// A target whose devices take every version of its language.
+pub fn newest(lang: Lang) -> Platform {
+    Platform {
+        version: (9, 0),
+        ..Platform::new(lang)
+    }
+}
+
+/// A target whose devices are some years old.
+pub fn older(lang: Lang) -> Platform {
+    let version = match lang {
+        Lang::Metal => (2, 4),
+        Lang::Hlsl => (6, 1),
+        _ => (0, 0),
+    };
+    Platform {
+        version,
+        ..Platform::new(lang)
+    }
+}
+
 /// Compares the text of a module with what a test expects.
 ///
 /// `SLAG_ACTUAL` names a directory for texts that differ, one file for each test.

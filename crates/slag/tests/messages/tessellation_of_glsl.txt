@@ -1,3 +1,8 @@
 warning[S0600]: GLSL takes 'partitioning' only from the domain shader
+  --> tessellation_of_glsl.slang:17:7
+   |
+17 | Point keep(InputPatch<Point, 3> from, uint id : SV_OutputControlPointID)
+   |       ^^^^ this shader cannot pass it on
+   |
 help: put the same '[partitioning("…")]' on the domain shader
 

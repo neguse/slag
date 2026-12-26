@@ -63,11 +63,12 @@ fn descriptions_are_those_of_upstream() {
             }
         }
         let mut target = described(lang);
-        if let Target::Code(t) = &mut target
-            && profile.is_empty()
-        {
-            // This is how a host says that it chose none.
-            t.layout.platform.version = (0, 0);
+        if let Target::Code(t) = &mut target {
+            let numbers: Vec<u8> = profile.split('_').filter_map(|n| n.parse().ok()).collect();
+            t.layout.platform.version = match numbers[..] {
+                [major, minor] => (major, minor),
+                _ => (0, 0),
+            };
         }
         let mut request = request("main.slang");
         request.targets = List::from([target]);

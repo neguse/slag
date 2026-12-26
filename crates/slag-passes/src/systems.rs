@@ -107,7 +107,7 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, site: Site) -> bool {
         | System::VulkanVertexId
         | System::VulkanInstanceId => takes(&[Vertex]),
         System::StartVertex | System::StartInstance => {
-            takes(&[Vertex]) && (khronos || metal || d3d && p.allows((6, 8)))
+            takes(&[Vertex]) && (khronos || metal || d3d)
         }
         System::DrawIndex => takes(&[Vertex, Mesh, Amplification]) && khronos,
         System::PrimitiveId => {

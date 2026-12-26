@@ -7,7 +7,7 @@ use crate::access::Access;
 use crate::uses::{Cases, Use, What, uses_of, uses_of_type};
 use crate::world::*;
 use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, Text, text};
-use slag_ir::{Cap, Lack, Need, Offer, Rule, Stage, Sym, System, Term, TermId, listed};
+use slag_ir::{Cap, Lack, Lang, Need, Offer, Rule, Stage, Sym, System, Term, TermId, listed};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, ModKind, Modifier};
 
 /// Code whose needs are being added up.
@@ -783,8 +783,8 @@ impl World {
 
 /// Says that an entry point does not run on a target. `missing` is the answer of [`Offer::check`].
 pub fn shortage(name: &str, stage: Stage, place: Span, offer: &Offer, missing: &[Cap]) -> Diag {
-    let target = offer.has.only_target().map_or("target", Cap::public_name);
-    let stage = stage.name();
+    let (lang, missing) = (offer.platform.lang, offer.named(missing));
+    let (target, stage) = (lang.name(), stage.name());
     if missing.is_empty() {
         return Diag::error(
             36107,
@@ -792,7 +792,7 @@ pub fn shortage(name: &str, stage: Stage, place: Span, offer: &Offer, missing: &
             text!("'{name}' cannot run in the '{stage}' stage for the target '{target}'"),
         );
     }
-    let all = listed(missing, " and ");
+    let all = listed(&missing, " and ");
     Diag::error(
         41013,
         place,
@@ -800,17 +800,20 @@ pub fn shortage(name: &str, stage: Stage, place: Span, offer: &Offer, missing: &
             "'{name}' needs {all}, which is more than the profile and the capabilities of the target '{target}' allow"
         ),
     )
-    .help(text!("compile with {}", options_for(missing)))
+    .help(text!("compile with {}", options_for(&missing, lang)))
 }
 
 /// The options that give a target what is missing, as a part of a sentence.
-pub fn options_for(missing: &[Cap]) -> Text {
+///
+/// The versions of other languages stand for features here, and are no profile for this one.
+pub fn options_for(missing: &[Cap], lang: Lang) -> Text {
     let mut out = Text::new();
-    let version = missing.iter().find(|c| c.language().is_some());
+    let is_version = |c: &&Cap| c.is_version_of(lang);
+    let version = missing.iter().find(is_version);
     if let Some(v) = version {
         out.push_str(&text!("the profile '{}' or a later one", v.profile_name()));
     }
-    let others = missing.iter().filter(|c| c.language().is_none());
+    let others = missing.iter().filter(|c| !is_version(c));
     let names: List<&str> = others.map(|c| c.public_name()).collect();
     if !names.is_empty() {
         out.push_str(if version.is_some() { ", and " } else { "" });

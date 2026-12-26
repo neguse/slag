@@ -259,7 +259,6 @@ impl Emitter<'_> {
             }
             Lang::Metal => METAL_QUERY.into(),
             _ if flags & flags::MICROMAPS != 0 => {
-                self.need_version((6, 9), "opacity micromaps");
                 text!("RayQuery<{flags}U, RAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS>")
             }
             _ => text!("RayQuery<{flags}U>"),

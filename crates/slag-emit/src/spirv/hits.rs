@@ -95,9 +95,9 @@ impl Emitter<'_> {
             Vendor::Ext => capability::ShaderInvocationReorderEXT,
         });
         // Both extensions build on addresses in the memory of the device, which this version has by itself.
-        if self.w.need((1, 5)).is_err() {
-            self.w.extension("SPV_KHR_physical_storage_buffer");
-        }
+        _ = self
+            .w
+            .need_either((1, 5), "SPV_KHR_physical_storage_buffer");
         vendor
     }
     pub fn hit_type(&mut self) -> u32 {

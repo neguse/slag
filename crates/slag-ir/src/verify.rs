@@ -1521,9 +1521,7 @@ impl<P: Expanded> Verifier<'_, P> {
             Wave::Rotate => {
                 matches!(args.len(), 2 | 3) && args[1..].iter().all(|&t| self.is_index(t))
             }
-            _ if w.combination().is_some() || w == Wave::PrefixCountTrue => {
-                matches!(args.len(), 1 | 2) && args[1..].iter().all(is_mask)
-            }
+            _ if w.takes_sets() => matches!(args.len(), 1 | 2) && args[1..].iter().all(is_mask),
             _ => args.len() == 1,
         }
     }

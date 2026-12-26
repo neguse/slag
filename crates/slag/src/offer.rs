@@ -140,7 +140,16 @@ impl Target {
     }
 }
 
+/// The capabilities of SPIR-V that every device with Vulkan has, so nobody has to ask for them.
+const EVERYWHERE: [&str; 2] = ["spvImageQuery", "spvDerivativeControl"];
+
 impl CodeTarget {
+    /// The profile that the host names, or else the one for the version that it chose.
+    fn own_profile(&self) -> Option<Profile> {
+        let platform = &self.layout.platform;
+        let by_version = || Profile::of_version(platform.lang, platform.version);
+        self.profile.or_else(by_version)
+    }
     /// Whether the profile or a capability says what this target has.
     ///
     /// A profile for another language does not, although it also stands for features of this one: `sm_6_0` is what many command lines have for SPIR-V.
@@ -156,8 +165,8 @@ impl CodeTarget {
             }
         };
         let mut all = self
-            .profile
-            .iter()
+            .own_profile()
+            .into_iter()
             .map(|p| p.cap)
             .chain(self.capabilities.iter().copied());
         all.any(|c| strictly || says(c))
@@ -167,7 +176,7 @@ impl CodeTarget {
     /// Taking the later version would break the promise of the profile, and leaving out the capability would break that of the capability.
     pub fn conflict(&self) -> Option<Diag> {
         let lang = self.layout.platform.lang;
-        let profile = self.profile?.cap;
+        let profile = self.own_profile()?.cap;
         if Need::of_lang(profile.language()?) != Need::of_lang(lang) {
             return None;
         }
@@ -196,10 +205,13 @@ impl CodeTarget {
     pub fn offers(&self) -> Need {
         let lang = self.layout.platform.lang;
         let base = match lang {
-            Lang::Spirv => Need::named("spirv_1_0"),
+            Lang::Spirv => EVERYWHERE
+                .iter()
+                .fold(Need::named("spirv_1_0"), |all, c| all.and(&Need::named(c))),
             l => Need::of_lang(l),
         };
-        let profile = self.profile.map(|p| p.cap.need()).unwrap_or_default();
+        let profile = self.own_profile().map(|p| p.cap.need());
+        let profile = profile.unwrap_or_default();
         let mut out = match base.and(&profile) {
             both if !both.is_impossible() && !profile.is_empty() => both,
             _ if lang == Lang::Spirv => Need::named("spirv_1_5"),

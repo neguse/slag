@@ -17,8 +17,10 @@ enum Way {
     Barriers,
     /// Every barrier there waits for all threads of the group, and one thread alone would wait forever.
     None,
-    /// Nothing there is as strong. The texts say where, and what to do.
-    TooWeak(&'static str, &'static str),
+    /// Only later versions have barriers with an order.
+    TooOld((u8, u8)),
+    /// Nothing there is as strong.
+    TooWeak,
 }
 
 fn way(platform: &Platform, op: Atomic, order: Order) -> Way {
@@ -29,14 +31,8 @@ fn way(platform: &Platform, op: Atomic, order: Order) -> Way {
         Lang::Interp => Way::Instruction,
         Lang::Wgsl => Way::None,
         Lang::Metal if platform.allows((3, 2)) => Way::Barriers,
-        Lang::Metal => Way::TooWeak(
-            " before version 3.2",
-            "choose version 3.2 of Metal or a later one",
-        ),
-        _ if order == Order::Sequential => Way::TooWeak(
-            "",
-            "use 'MemoryOrder.AcquireRelease', which is the strongest order there",
-        ),
+        Lang::Metal => Way::TooOld((3, 2)),
+        _ if order == Order::Sequential => Way::TooWeak,
         // Vulkan refuses the half of an order that means nothing for a load or a store.
         Lang::Spirv => match op {
             Atomic::Load if order.releases() => Way::Barriers,
@@ -107,11 +103,16 @@ pub fn settle(
                         "use a function like 'DeviceMemoryBarrierWithGroupSync', where all threads of the group wait",
                     ));
                 }
-                Way::TooWeak(when, help) => {
-                    let what = text!(
-                        "{lang}{when} has no atomic operations with the memory order '{name}'"
-                    );
-                    diags.push(Diag::error(55204, place, what).help(help));
+                Way::TooOld(since) => {
+                    let what = text!("the memory order '{name}'");
+                    diags.push(platform.too_old(since, &what, place));
+                }
+                Way::TooWeak => {
+                    let what =
+                        text!("{lang} has no atomic operations with the memory order '{name}'");
+                    diags.push(Diag::error(55204, place, what).help(
+                        "use 'MemoryOrder.AcquireRelease', which is the strongest order there",
+                    ));
                 }
             }
         }

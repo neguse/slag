@@ -1,4 +1,4 @@
-RWStructuredBuffer<uint> counts_0 : register(u0);
+RWStructuredBuffer<uint> counts_0 : register(u1);
 
 float split_0(float a_0, out float whole_0)
 {

@@ -1,3 +1,4 @@
+// targets: spirv metal wgsl glsl hlsl-6.0 dxil-6.0
 // The whole content of a block can be a resource, also another block, and the content of that needs no struct either.
 struct Tints { ConstantBuffer<float> main; ConstantBuffer<float2x2> turn; float bias; }
 

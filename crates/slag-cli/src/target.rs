@@ -107,19 +107,6 @@ shader-host-callable host-host-callable host-object object-code shader-object-co
 llvm-shader-ir llvm-host-ir host-llvm-ir shader-llvm-ir dxbc dxbc-asm dxbc-assembly metallib metallib-asm \
 metal-lib metal-lib-asm wgsl-spirv wgsl-spirv-asm wgsl-spirv-assembly none unknown hostvm host-vm slangvm slang-vm";
 
-/// The newest version that the output may ask for when the command line names none.
-///
-/// The output asks for no more than it needs, so this refuses nothing that some device can run.
-/// D3D has none, because even the newest shader model would change the registers of resources.
-fn newest(lang: Lang) -> (u8, u8) {
-    match lang {
-        Lang::Spirv => (1, 6),
-        Lang::Metal => (4, 0),
-        Lang::Hlsl | Lang::Dxil => (0, 0),
-        _ => Platform::new(lang).version,
-    }
-}
-
 /// The language and the version that a profile or a capability names, such as `spirv_1_3` or `vs_6_0`.
 fn version_of(name: &str) -> Option<(Lang, (u8, u8))> {
     let mut parts = name.trim_start_matches('_').split('_');
@@ -377,7 +364,7 @@ impl TargetArgs {
         // A profile for another family, such as `ps_6_0` for SPIR-V, says nothing about this version.
         platform.version = match self.version {
             Some((l, v)) if l == lang || l.is_d3d() && lang.is_d3d() => v,
-            _ => newest(lang),
+            _ => (0, 0),
         };
         t.separate = match lang {
             // A GLSL file has one `main`.
@@ -435,8 +422,8 @@ mod tests {
             t.layout.platform.version
         };
         assert_eq!(version("spirv"), (1, 3));
-        assert_eq!(version("metal"), newest(Lang::Metal));
-        assert_eq!(version("hlsl"), newest(Lang::Hlsl));
+        assert_eq!(version("metal"), (0, 0));
+        assert_eq!(version("hlsl"), (0, 0));
     }
 
     #[test]

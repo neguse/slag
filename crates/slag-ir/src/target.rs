@@ -78,6 +78,7 @@
 use crate::coop::MatrixPlace;
 use crate::op::Op;
 use crate::types::{Rules, Scalar, Type};
+use slag_base::{Diag, Span, text};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Lang {
@@ -139,7 +140,9 @@ pub struct Platform {
     pub lang: Lang,
     /// The newest version the output may ask for: SPIR-V 1.0 to 1.6, MSL 2.0 and up, GLSL 450 as (4, 50), shader model 6.0 and up.
     /// A shader that needs more is an error, because the host has said what its devices can do.
-    /// Zero for D3D means that nobody chose a shader model. Then resources get their registers as before version 5.1, without spaces.
+    ///
+    /// Zero means that nobody chose one. Then a shader may need any version, and SPIR-V, GLSL and DXIL name the oldest one that is enough.
+    /// For D3D, resources then get their registers as before version 5.1, without spaces.
     pub version: (u8, u8),
     /// Layout rules that the host chose for constant buffers, instead of those of the target.
     pub constant_rules: Option<Rules>,
@@ -149,26 +152,33 @@ pub struct Platform {
 
 impl Platform {
     pub fn new(lang: Lang) -> Platform {
-        let version = match lang {
-            Lang::Spirv => (1, 5),
-            Lang::Glsl => (4, 50),
-            Lang::Hlsl => (6, 0),
-            // Each program says itself what it needs.
-            Lang::Dxil => (0, 0),
-            Lang::Metal => (2, 4),
-            Lang::Wgsl | Lang::Interp => (1, 0),
-        };
         Platform {
             lang,
-            version,
+            version: (0, 0),
             constant_rules: None,
             storage_rules: None,
         }
     }
     /// Whether the output may use what this version of its language is the first to have.
     pub fn allows(&self, version: (u8, u8)) -> bool {
-        // HLSL does not say which shader model it needs, so without a choice the next compiler decides.
-        self.version >= version || self.lang.is_d3d() && self.version == (0, 0)
+        self.version >= version || self.version == (0, 0)
+    }
+    /// What to say when a program needs a later version of the language than the host allows.
+    pub fn too_old(&self, (major, minor): (u8, u8), what: &str, at: Span) -> Diag {
+        let (name, profile) = match self.lang {
+            Lang::Spirv => ("SPIR-V", text!("spirv_{major}_{minor}")),
+            Lang::Glsl => ("GLSL", text!("glsl_{major}{minor:02}")),
+            Lang::Metal => ("Metal", text!("metallib_{major}_{minor}")),
+            _ => ("shader model", text!("sm_{major}_{minor}")),
+        };
+        let written = |(major, minor): (u8, u8)| match self.lang {
+            Lang::Glsl => text!("{major}.{minor:02}"),
+            _ => text!("{major}.{minor}"),
+        };
+        let (new, old) = (written((major, minor)), written(self.version));
+        let what = text!("{what} needs {name} {new}, but the target allows only {old}");
+        Diag::error(41013, at, what)
+            .help(text!("compile with the profile '{profile}' or a later one"))
     }
     /// Whether values of the scalar type exist. What is missing is reported, not imitated.
     pub fn has_scalar(&self, s: Scalar) -> bool {
@@ -193,7 +203,12 @@ impl Platform {
     }
     /// Whether values can be cooperative vectors. Elsewhere they become arrays.
     pub fn has_coop_vec(&self) -> bool {
-        matches!(self.lang, Lang::Spirv | Lang::Hlsl | Lang::Interp)
+        match self.lang {
+            Lang::Spirv | Lang::Interp => true,
+            // These are its long vectors.
+            Lang::Hlsl => self.allows((6, 9)),
+            _ => false,
+        }
     }
     /// Whether products of cooperative vectors with such matrices in memory are instructions. The core library calculates the others with loops.
     pub fn has_coop_products(&self, matrix: MatrixPlace) -> bool {

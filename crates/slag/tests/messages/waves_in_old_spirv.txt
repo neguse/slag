@@ -1,0 +1,8 @@
+error[E41013]: a barrier for the threads of a wave needs SPIR-V 1.3, but the target allows only 1.2
+  --> waves_in_old_spirv.slang:10:33
+   |
+10 |     AllMemoryBarrierWithWaveSync();
+   |                                 ^
+   |
+help: compile with the profile 'spirv_1_3' or a later one
+

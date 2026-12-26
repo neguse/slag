@@ -450,17 +450,15 @@ impl Emitter<'_> {
                         } else {
                             "CalculateLevelOfDetailUnclamped"
                         };
-                        if let Type::Sampler { compare: true } = types[1] {
-                            let what = "the level of a texture for a sampler that compares";
-                            self.need_version((6, 8), what);
-                            if t.shape == TexShape::D3 {
-                                let what = text!(
-                                    "HLSL has no '{f}' of a three-dimensional texture for a sampler that compares"
-                                );
-                                let help = "use a 'SamplerState', which gives the same level";
-                                self.diags
-                                    .push(Diag::warning(55204, self.span, what).help(help));
-                            }
+                        if let Type::Sampler { compare: true } = types[1]
+                            && t.shape == TexShape::D3
+                        {
+                            let what = text!(
+                                "HLSL has no '{f}' of a three-dimensional texture for a sampler that compares"
+                            );
+                            let help = "use a 'SamplerState', which gives the same level";
+                            self.diags
+                                .push(Diag::warning(55204, self.span, what).help(help));
                         }
                         method(&args[0], f, &[args[1].text.clone(), c.text.clone()])
                     }
@@ -670,26 +668,14 @@ impl Emitter<'_> {
                 "SampleLevel"
             }
             (true, Level::Implicit) => "SampleCmp",
-            (true, Level::Explicit) => {
-                self.need_version((6, 7), "comparing with a level other than zero");
-                "SampleCmpLevel"
-            }
-            (true, Level::Bias | Level::Gradient) => {
-                self.need_version((6, 8), "comparing with a bias or a gradient");
-                if s.level == Level::Bias {
-                    "SampleCmpBias"
-                } else {
-                    "SampleCmpGrad"
-                }
-            }
+            (true, Level::Explicit) => "SampleCmpLevel",
+            (true, Level::Bias) => "SampleCmpBias",
+            (true, Level::Gradient) => "SampleCmpGrad",
             (true, Level::Zero) => "SampleCmpLevelZero",
         };
         args.extend(p.level.map(|l| l.text.clone()));
         args.extend(p.gradient.into_iter().flatten().map(|g| g.text.clone()));
         if let [offset] = p.offsets {
-            if !p.fixed_offsets {
-                self.need_version((6, 7), "an offset that is not a constant");
-            }
             args.push(offset.text.clone());
         } else if p.min_level.is_some() && t.shape != TexShape::Cube {
             // The offset comes first, so it has to be there, except for cubes, which have none.

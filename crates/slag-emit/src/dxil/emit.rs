@@ -526,16 +526,11 @@ impl<'a> Emitter<'a> {
     /// Says that the program uses something that came with shader model 6.`minor`.
     pub fn need(&mut self, minor: u8, what: &str) {
         if minor > self.limit {
-            let limit = self.limit;
-            let d = Diag::error(
-                41013,
-                self.span(),
-                text!("{what} needs shader model 6.{minor}, but the target allows only 6.{limit}"),
-            )
-            .help(text!(
-                "compile for the profile `sm_6_{minor}` or a later one"
-            ));
-            self.report(d);
+            let allowed = Platform {
+                version: (6, self.limit),
+                ..Platform::new(Lang::Dxil)
+            };
+            self.report(allowed.too_old((6, minor), what, self.span()));
         }
         self.wants = self.wants.max(minor);
     }

@@ -90,10 +90,8 @@ impl<'a> Emitter<'a> {
     }
     /// Imports a set of instructions that change nothing about what the module does.
     pub fn nonsemantic(&mut self, set: &'static str) -> u32 {
-        // The version is better than the extension: the host has promised the version.
-        if self.w.need((1, 6)).is_err() {
-            self.w.extension("SPV_KHR_non_semantic_info");
-        }
+        // With an extension this cannot fail.
+        _ = self.w.need_either((1, 6), "SPV_KHR_non_semantic_info");
         self.w.set(set)
     }
     fn words_of(&mut self, what: u32, words: &[u32]) -> List<u32> {

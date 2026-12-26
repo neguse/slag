@@ -3,30 +3,30 @@ struct Material_0
     float4 tint_0;
 };
 
-cbuffer material_0 : register(b0, space1)
+cbuffer material_0 : register(b0)
 {
     Material_0 material_0;
 }
 
-Texture2D<float4> material_albedo_texture_0 : register(t0, space1);
+Texture2D<float4> material_albedo_texture_0 : register(t0);
 
-SamplerState material_albedo_sampler_0 : register(s0, space1);
+SamplerState material_albedo_sampler_0 : register(s0);
 
-Texture2D<float4> material_layers_color_texture_0[2L] : register(t1, space1);
+Texture2D<float4> material_layers_color_texture_0[2L] : register(t1);
 
-SamplerState material_layers_color_sampler_0[2L] : register(s1, space1);
+SamplerState material_layers_color_sampler_0[2L] : register(s1);
 
-Texture2D<float4> material_layers_mask_0[2L] : register(t3, space1);
+Texture2D<float4> material_layers_mask_0[2L] : register(t3);
 
-SamplerState material_nearest_0 : register(s3, space1);
+SamplerState material_nearest_0 : register(s3);
 
-Texture2D<float> shadows_texture_0 : register(t0);
+Texture2D<float> shadows_texture_0 : register(t5);
 
-SamplerComparisonState shadows_sampler_0 : register(s0);
+SamplerComparisonState shadows_sampler_0 : register(s4);
 
-TextureCube<float4> sky_texture_0 : register(t1);
+TextureCube<float4> sky_texture_0 : register(t6);
 
-SamplerState sky_sampler_0 : register(s1);
+SamplerState sky_sampler_0 : register(s5);
 
 float4 Material_blend_0(float2 uv_0, uint i_0)
 {

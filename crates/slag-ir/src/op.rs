@@ -967,6 +967,10 @@ impl Wave {
             QuadReadX | QuadReadY | QuadReadDiagonal | QuadReadLane | QuadAny | QuadAll
         )
     }
+    /// Whether a second operand can say that only some threads work together.
+    pub fn takes_sets(self) -> bool {
+        self.combination().is_some() || self == Wave::PrefixCountTrue
+    }
     /// How the operation combines the values of threads, if that is what it does.
     pub fn combination(self) -> Option<Combination> {
         let (with, part) = match self {

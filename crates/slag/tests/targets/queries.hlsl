@@ -7,14 +7,14 @@ struct Scene_0
     float reach_0;
 };
 
-cbuffer far_0 : register(b0, space1)
+cbuffer far_0 : register(b0)
 {
     Scene_0 far_0;
 }
 
-RaytracingAccelerationStructure far_geometry_0 : register(t0, space1);
+RaytracingAccelerationStructure far_geometry_0 : register(t1);
 
-RWStructuredBuffer<float4> results_0 : register(u0);
+RWStructuredBuffer<float4> results_0 : register(u1);
 
 struct RayDesc_0
 {

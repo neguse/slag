@@ -198,7 +198,7 @@ fn what_direct3d_does_not_allow_is_reported() {
     let old = format!("{PASSED} [shader(\"miss\")] void run(inout Pay p) {{}}");
     has(
         &refused(&old, Stage::Miss, 2),
-        "a shader that a ray runs needs shader model 6.3",
+        "a miss shader needs shader model 6.3",
     );
     let alone =
         "groupshared float g; [shader(\"miss\")] void run(inout float4 p : payload) { p = g; }";

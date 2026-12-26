@@ -1,8 +1,8 @@
 error[E41400]: glsl has no textures of 'uint64_t' that are sampled or only read
-  --> textures_of_long_integers.slang:12:27
-   |
-12 |     result[0] = marks.Load(int3(id)) + image[id.xy];
-   |                           ^
-   |
+ --> textures_of_long_integers.slang:4:21
+  |
+4 | Texture2D<uint64_t> marks;
+  |                     ^^^^^
+  |
 help: use a 'RWTexture', which becomes a storage image that the host binds as one
 

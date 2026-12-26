@@ -157,6 +157,7 @@ impl Emitter<'_> {
     }
     /// The same for GLSL, which wants it before the first use of the arrays that it gives a length.
     pub fn setup_glsl(&mut self, id: EntryId, e: &EntryPoint) -> Text {
+        self.span = self.m.funcs[e.func].span;
         let s = &e.setup;
         let mut lines: List<Text> = List::new();
         let gives = |line: &str| match s.gives {

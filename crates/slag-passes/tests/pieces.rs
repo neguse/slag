@@ -9,7 +9,7 @@ use slag_passes::*;
 
 /// The entry points in the form of a target, before anything replaces the variables that they use.
 fn legal(lang: Lang, text: &str) -> (String, String) {
-    let platform = Platform::new(lang);
+    let platform = newest(lang);
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
     let done = pieces::inline_users(&mut m, &names, &mut diags).is_some()

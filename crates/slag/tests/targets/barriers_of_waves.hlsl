@@ -1,4 +1,4 @@
-RWStructuredBuffer<uint> counts_0 : register(u0);
+RWStructuredBuffer<uint> counts_0 : register(u1);
 
 float4 fragment(nointerpolation uint i_0 : NUMBER) : SV_Target
 {

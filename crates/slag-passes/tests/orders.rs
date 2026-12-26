@@ -142,7 +142,7 @@ fn an_order_is_not_weakened_silently() {
     let (lines, found) = settled(&at(Lang::Metal, (3, 2)), strongest);
     assert_eq!((lines.len(), found.len()), (3, 0));
     let (_, found) = settled(&at(Lang::Metal, (3, 1)), LOAD);
-    assert!(found[0].starts_with("E55204"), "{found:?}");
+    assert!(found[0].starts_with("E41013"), "{found:?}");
     let (lines, found) = settled(&Platform::new(Lang::Wgsl), LOAD);
     assert_eq!(lines, ["%2 = atomic.load.device %0 : uint"]);
     assert!(found[0].starts_with("S0510"), "{found:?}");

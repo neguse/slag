@@ -29,10 +29,7 @@ impl Emitter<'_> {
                 Attribute::Vertex => "",
             },
             (Op::IsHelper, Lang::Hlsl) => "IsHelperLane",
-            (Op::IsHelper, Lang::Metal) => {
-                self.need_version((2, 3), "the question whether a pixel is a helper");
-                "simd_is_helper_thread"
-            }
+            (Op::IsHelper, Lang::Metal) => "simd_is_helper_thread",
             (Op::IsHelper, Lang::Glsl) => {
                 // `gl_HelperInvocation` is an input, which a `discard` before does not change.
                 self.extension("GL_EXT_demote_to_helper_invocation");

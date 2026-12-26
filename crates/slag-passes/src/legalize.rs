@@ -5,7 +5,7 @@ use crate::{
     counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
     matrices, memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs,
     payload, pieces, pointers, precise, printed, rays, resources, sampling, screen, shown, split,
-    statics, strings, structure, subpass, tidy, unroll, values,
+    statics, strings, structure, subpass, tidy, unroll, values, versions,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
 use slag_ir::*;
@@ -245,7 +245,7 @@ pub fn legalize(
     if has_no_pairs {
         pairs::check(&m, &shrunk, diags);
     }
-    memory::legalize_memory(&mut m, platform.lang, layouts, &shrunk, diags)?;
+    memory::legalize_memory(&mut m, platform, layouts, &shrunk, diags)?;
     counters::declare(&mut m, platform, names);
     if platform.lang == Lang::Wgsl {
         immediate::settle(&mut m, names, diags);
@@ -291,6 +291,7 @@ pub fn legalize(
     }
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
+    versions::check(&m, platform, names, diags);
     check_defaults(&m, platform, names, diags);
     nodes::check(&m, platform, names, diags);
     let is_new = diags.errors() == before;

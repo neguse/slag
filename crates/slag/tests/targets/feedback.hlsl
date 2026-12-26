@@ -1,6 +1,6 @@
-FeedbackTexture2D<SAMPLER_FEEDBACK_MIN_MIP> levels_0 : register(u0);
+FeedbackTexture2D<SAMPLER_FEEDBACK_MIN_MIP> levels_0 : register(u1);
 
-FeedbackTexture2DArray<SAMPLER_FEEDBACK_MIP_REGION_USED> regions_0 : register(u1);
+FeedbackTexture2DArray<SAMPLER_FEEDBACK_MIP_REGION_USED> regions_0 : register(u2);
 
 Texture2D<float> plain_0 : register(t0);
 

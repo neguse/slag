@@ -7,8 +7,7 @@ use slag_ir::*;
 
 /// `RAY_FLAG_SKIP_TRIANGLES` and `RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES`.
 pub(crate) const SKIPS: u32 = 0x300;
-/// `RAY_FLAG_FORCE_OMM_2_STATE`.
-pub(crate) const MICROMAPS: u32 = 0x400;
+pub(crate) use slag_ir::rays::MICROMAPS;
 
 /// The flags that are set for certain when an instruction starts a ray. Other instructions have none.
 pub(crate) fn of(m: &Module<Target>, b: &Body<Target>, id: InstId) -> u32 {

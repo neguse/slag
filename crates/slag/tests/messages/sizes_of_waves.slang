@@ -1,4 +1,4 @@
-// targets: spirv-1.6 metal wgsl hlsl-6.8
+// targets: spirv metal wgsl hlsl
 // Only a compute shader can ask for the size of its waves on most targets. With Vulkan the host does it for every stage.
 
 RWStructuredBuffer<uint> results;

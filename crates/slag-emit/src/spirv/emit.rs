@@ -267,16 +267,11 @@ impl<'a> Emitter<'a> {
     }
     /// Something needs a later version than the target allows.
     pub fn lacking(&mut self, what: &str, needs: Lacking) {
-        let ((major, minor), (m, n)) = (needs.0, self.w.ceiling());
-        let d = Diag::error(
-            41013,
-            self.span(),
-            text!("{what} needs SPIR-V {major}.{minor}, but the target allows only {m}.{n}"),
-        )
-        .help(text!(
-            "compile for the profile `spirv_{major}_{minor}` or a later one"
-        ));
-        self.report(d);
+        let allowed = Platform {
+            version: self.w.ceiling(),
+            ..Platform::new(Lang::Spirv)
+        };
+        self.report(allowed.too_old(needs.0, what, self.span()));
     }
     /// Raises the version. Tells whether the target allows it.
     pub fn need(&mut self, version: (u8, u8), what: &str) -> bool {
@@ -559,21 +554,28 @@ impl<'a> Emitter<'a> {
         }
         // Vulkan before 1.3 has `LocalSizeId` only with an extension, and a host that allows only old versions may have devices without it.
         // The form that every device knows speaks for all entry points of the module.
-        let is_old = !self.w.allows((1, 4)) && self.is_alone;
+        let is_old = !self.w.prefers((1, 6)) && self.is_alone;
+        // The vector of that form has numbers of one type.
+        // Who sets the constants looks for them in it, so they stand there without a conversion where they can.
+        let type_of = |t: &Count| match t {
+            Count::Known(_) => None,
+            Count::Constant(g, _) => m.ty(m.globals[*g].ty).scalar(),
+        };
+        let common = threads.iter().find_map(type_of).unwrap_or(Scalar::U32);
         let ids = threads.map(|t| match t {
-            Count::Known(n) if is_old => self.number(Scalar::U32, n as u64),
+            Count::Known(n) if is_old => self.number(common, n as u64),
             Count::Known(n) => self.number(Scalar::I32, n as u64),
             Count::Constant(g, _) => match self.slot(g, 0) {
                 Slot::Constant(id) if is_old => {
-                    let from = m.ty(m.globals[g].ty).scalar().unwrap_or(Scalar::U32);
-                    self.special_cast(id, from, Type::Scalar(Scalar::U32))
+                    let from = type_of(&t).unwrap_or(common);
+                    self.special_cast(id, from, Type::Scalar(common))
                 }
                 Slot::Constant(id) => id,
                 _ => self.internal(text!("a number of threads is a variable")),
             },
         });
         if is_old {
-            let ty = self.ty(Type::Vector(Scalar::U32, 3));
+            let ty = self.ty(Type::Vector(common, 3));
             let size = self
                 .w
                 .declare_new(op::SpecConstantComposite, Some(ty), &ids);

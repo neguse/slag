@@ -11,7 +11,7 @@ use slag::ir::{
 };
 use slag::{
     CodeTarget, ConformanceRequest, Dialect, EntryRequest, Language, Limits, Lines, ModuleRequest,
-    Packing, Profile, Request, Target, WarningRules,
+    Packing, Request, Target, WarningRules,
 };
 
 /// What the host did wrong.
@@ -350,17 +350,14 @@ unsafe fn target(t: &slag_target_desc, name: &str) -> Result<Target> {
     let mut platform = Platform::new(lang);
     platform.constant_rules = rules(t.constant_rules, &format!("{name}.constant_rules"))?;
     platform.storage_rules = storage;
-    let mut profile = None;
     if (t.version_major, t.version_minor) != (0, 0) {
         let (Ok(major), Ok(minor)) = (u8::try_from(t.version_major), u8::try_from(t.version_minor))
         else {
             return wrong(format!("{name} asks for a version that does not exist"));
         };
         platform.version = (major, minor);
-        profile = Profile::of_version(lang, platform.version);
     }
     let mut out = CodeTarget::new(platform);
-    out.profile = profile;
     let has = (t.capabilities, t.capability_count);
     let has = unsafe { texts(has.0, has.1, &format!("{name}.capabilities")) }?;
     for (i, c) in has.iter().enumerate() {

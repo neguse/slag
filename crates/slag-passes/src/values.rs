@@ -1012,7 +1012,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
     if matches!(platform.lang, Lang::Hlsl | Lang::Dxil | Lang::Wgsl)
         && m.types.iter().any(|(id, _)| device(id))
     {
-        let place = place_of(m, &device).unwrap_or(Span::NONE);
+        let place = place_of(m, &device);
         let what = text!("pointers to buffers on {}", platform.lang.name());
         diags.push(Diag::unsupported(place, what));
     }
@@ -1031,13 +1031,10 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             Type::CoopMat { .. } => "cooperative matrices",
             _ => "layouts and views of tensors",
         };
-        let place = place_of(m, &missing).unwrap_or(Span::NONE);
+        let place = place_of(m, &missing);
         let is_too_old = platform.lang.is_d3d() && matches!(m.types.get(t), Type::CoopMat { .. });
         diags.push(match is_too_old {
-            true => {
-                let what = text!("Direct3D has {what} only from shader model 6.10 on");
-                Diag::error(55204, place, what).help("choose shader model 6.10 or a later one")
-            }
+            true => platform.too_old((6, 10), "a cooperative matrix", place),
             false => Diag::unsupported(place, text!("{what} on {}", platform.lang.name())),
         });
     }
@@ -1046,7 +1043,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
     }
     missing_texels(m, platform, diags);
     let mut seen: Set<Scalar> = Set::new();
-    for (id, t) in m.types.iter() {
+    for (_, t) in m.types.iter() {
         let Some(s) = t.scalar() else {
             continue;
         };
@@ -1054,13 +1051,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             continue;
         }
         let is = |t: TypeId| m.types.get(t).scalar() == Some(s);
-        let place = place_of(m, &is).unwrap_or_else(|| {
-            let holds = |(_, d): (StructId, &StructDef)| {
-                let has = d.fields.iter().any(|f| f.ty == id || is(f.ty));
-                has.then_some(d.span)
-            };
-            m.structs.iter().find_map(holds).unwrap_or(Span::NONE)
-        });
+        let place = place_of(m, &is);
         let narrow = platform.lang == Lang::Wgsl && matches!(s, Scalar::I16 | Scalar::U16);
         let code = if narrow { 56103 } else { 55200 };
         diags.push(
@@ -1078,9 +1069,16 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
     }
 }
 
-/// Reports the textures of numbers that the target has only elsewhere.
+/// Reports the textures that the target does not have, and those of numbers that it has only elsewhere.
 fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut Diags) {
     let lang = platform.lang;
+    let notes = |t: TypeId| matches!(m.types.get(t), Type::Texture(t) if t.access.is_feedback());
+    if !lang.is_d3d() && lang != Lang::Interp && m.types.iter().any(|(t, _)| notes(t)) {
+        let what = "only Direct3D has textures that note how others are sampled";
+        diags.push(Diag::error(41400, place_of(m, &notes), what).help(
+            "write the levels and places that shaders read into a buffer or a 'RWTexture2D<uint>'",
+        ));
+    }
     let texel = |t: TypeId| match m.types.get(t) {
         Type::Texture(t) => Some((m.types.get(t.elem).scalar()?, t.is_storage())),
         _ => None,
@@ -1099,7 +1097,7 @@ fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut D
             continue;
         }
         let is = |t: TypeId| texel(t).is_some_and(|(o, i)| o == s && is_missing(o, i));
-        let place = place_of(m, &is).unwrap_or(Span::NONE);
+        let place = place_of(m, &is);
         let what = text!("{} has no textures of '{}'", lang.name(), s.name());
         let (what, help) = match s {
             Scalar::F64 => (
@@ -1118,7 +1116,7 @@ fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut D
 /// Where a text is used that is not a constant. Shaders cannot hold one, so there is nothing to print or compare.
 fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
     let is = |t: TypeId| matches!(m.types.get(t), Type::String);
-    if let Some(place) = place_of(m, &is) {
+    if let Some(place) = first_value(m, &is) {
         return Some(place);
     }
     for (_, f) in m.funcs.iter() {
@@ -1140,13 +1138,67 @@ fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
         let has = s.fields.iter().any(|f| is(f.ty));
         has.then_some(s.span)
     };
-    let other = m.types.iter().any(|(_, t)| inside(t));
+    let other = || m.types.iter().any(|(_, t)| inside(t));
     let field = m.structs.iter().find_map(field);
-    field.or(other.then_some(Span::NONE))
+    field.or_else(|| other().then(|| place_of(m, &is)))
+}
+
+/// Where such a type comes into the program, for a message about it.
+///
+/// Best is a variable of the whole program that has it, because the declaration says the type that has to change.
+/// Next is an instruction that makes a value of it, then the struct that names it, then whatever leads to it.
+/// A type that only the host's data has still belongs to an entry point, so there is always a place.
+pub fn place_of<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Span {
+    let named = |(_, s): (StructId, &StructDef)| {
+        let has = s.fields.iter().any(|f| is(f.ty));
+        has.then_some(s.span)
+    };
+    let leads = |t: TypeId| leads_to(m, t, is);
+    let declared = |(_, g): (GlobalId, &Global)| {
+        let mut t = g.ty;
+        while let Type::Array { elem, .. } | Type::LateArray { elem, .. } = m.types.get(t) {
+            t = elem;
+        }
+        is(t).then_some(g.span)
+    };
+    let global = |(_, g): (GlobalId, &Global)| leads(g.ty).then_some(g.span);
+    let func = |(_, f): (FuncId, &Func<P>)| {
+        let given = f.body.params().iter().map(|v| f.body.values[v]);
+        given.chain([f.result]).any(leads).then_some(f.span)
+    };
+    let known = |at: &Span| *at != Span::NONE;
+    let found = m.globals.iter().filter_map(declared).find(known);
+    let found = found.or_else(|| first_value(m, is).filter(known));
+    let found = found.or_else(|| m.structs.iter().filter_map(named).find(known));
+    let found = found.or_else(|| first_value(m, &leads).filter(known));
+    let found = found.or_else(|| m.globals.iter().filter_map(global).find(known));
+    let found = found.or_else(|| m.funcs.iter().filter_map(func).find(known));
+    let mut entries = m.entries.iter().map(|(_, e)| m.funcs[e.func].span);
+    found.or_else(|| entries.find(known)).unwrap_or(Span::NONE)
+}
+
+/// Whether a type is one of those that are asked for, or holds or points to one.
+fn leads_to<P: Expanded>(m: &Module<P>, t: TypeId, is: &dyn Fn(TypeId) -> bool) -> bool {
+    let mut open = List::from([t]);
+    let mut seen: Set<TypeId> = Set::new();
+    while let Some(t) = open.pop() {
+        if is(t) {
+            return true;
+        }
+        if !seen.insert(t) {
+            continue;
+        }
+        let mut ty = m.types.get(t);
+        match ty {
+            Type::Struct(s) => open.extend(m.structs[s].fields.iter().map(|f| f.ty)),
+            _ => open.extend(ty.inner_mut().map(|t| *t)),
+        }
+    }
+    false
 }
 
 /// The first instruction that makes a value of such a type.
-pub fn place_of<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Option<Span> {
+pub fn first_value<P: Expanded>(m: &Module<P>, is: &dyn Fn(TypeId) -> bool) -> Option<Span> {
     for (_, f) in m.funcs.iter() {
         for &i in f.body.order.as_slice() {
             let i = &f.body.insts[i];

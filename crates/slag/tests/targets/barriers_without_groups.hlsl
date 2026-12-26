@@ -1,6 +1,6 @@
-RWStructuredBuffer<uint> counts_0 : register(u0);
+RWStructuredBuffer<uint> counts_0 : register(u1);
 
-RWTexture2D<float4> painted_0 : register(u1);
+RWTexture2D<float4> painted_0 : register(u2);
 
 float4 fragment(float4 at_0 : SV_Position) : SV_Target
 {

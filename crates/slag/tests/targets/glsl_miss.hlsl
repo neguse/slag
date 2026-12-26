@@ -1,6 +1,6 @@
-struct RayPayload_t_0
+struct [raypayload] RayPayload_t_0
 {
-    float3 data_0;
+    float3 data_0 : read(caller, anyhit, closesthit, miss) : write(caller, anyhit, closesthit, miss);
 };
 
 [shader("miss")]

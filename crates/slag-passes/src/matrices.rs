@@ -3,7 +3,7 @@
 //! The core library asks for a target that has them at all, and replaces some of the missing instructions by loops.
 //! Which matrices and instructions a language takes is known only here, where all types are.
 
-use crate::values::place_of;
+use crate::values::first_value;
 use slag_base::{Diag, Diags, Set, Span, text};
 use slag_ir::*;
 
@@ -22,7 +22,7 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
     }
     let mut wrong: Set<TypeId> = Set::new();
     for (t, ty) in m.types.iter() {
-        if let Some(place) = place_of(m, &|x| x == t)
+        if let Some(place) = first_value(m, &|x| x == t)
             && let Some(d) = wrong_type(ty, platform, place)
         {
             diags.push(d);

@@ -1,4 +1,4 @@
-// targets: metal metal-3.2
+// targets: metal-2.4 metal-3.2
 // What Metal does not have in its instructions on memory that threads share.
 RWStructuredBuffer<Atomic<float>> floats;
 RWStructuredBuffer<Atomic<half>> halves;

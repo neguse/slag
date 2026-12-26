@@ -98,13 +98,6 @@ fn messages(platform: &Platform, home: &str, ty: &str, op: &str, is_read: bool) 
     shown.collect()
 }
 
-fn newest(lang: Lang) -> Platform {
-    Platform {
-        version: (9, 0),
-        ..Platform::new(lang)
-    }
-}
-
 #[test]
 fn a_target_takes_the_instructions_that_it_has() {
     for lang in Lang::ALL.into_iter().filter(|&l| l != Lang::Interp) {
@@ -157,21 +150,30 @@ fn metal_changes_wide_integers_when_nobody_reads_the_old_ones() {
 
 #[test]
 fn an_old_version_of_metal_has_fewer() {
-    let since = |home, ty, version| {
+    let found = |home, ty, op, version| {
         let platform = Platform {
             version,
             ..Platform::new(Lang::Metal)
         };
-        messages(&platform, home, ty, "add", false)
+        messages(&platform, home, ty, op, false)
     };
+    let since = |home, ty, version| found(home, ty, "add", version);
+    let largest = |version| found("storage", "uint64_t", "max", version);
     let missing = |version: &str, what: &str| {
+        let old = match version {
+            "3.1" => "3.0",
+            "3.0" => "2.4",
+            _ => "2.3",
+        };
         [format!(
-            "E55204 metal before version {version} does not support atomic instructions on {what}"
+            "E41013 an atomic instruction on {what} needs Metal {version}, but the target allows only {old}"
         )]
     };
     assert_eq!(since("storage", "float", (2, 4)), missing("3.0", "float"));
     assert_eq!(since("storage", "float", (3, 0)), [""; 0]);
-    assert_eq!(since("texel", "uint", (3, 0)), missing("3.1", "textures"));
+    assert_eq!(largest((2, 3)), missing("2.4", "uint64_t"));
+    assert_eq!(largest((2, 4)), [""; 0]);
+    assert_eq!(since("texel", "uint", (3, 0)), missing("3.1", "a texture"));
     assert_eq!(since("texel", "uint", (3, 1)), [""; 0]);
     assert_eq!(since("storage", "uint", (2, 3)), [""; 0]);
 }

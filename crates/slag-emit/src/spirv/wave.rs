@@ -218,7 +218,7 @@ impl Body<'_, '_> {
             Wave::QuadReadLane => {
                 self.e.capability(GroupNonUniformQuad);
                 // Until version 1.5 the number has to be a constant.
-                if self.e.w.allows((1, 5)) {
+                if self.e.w.prefers((1, 5)) {
                     self.e.need((1, 5), "reading a chosen thread of a quad");
                     return self.op(op::GroupNonUniformQuadBroadcast, t, &[scope, v[0], v[1]]);
                 }

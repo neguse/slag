@@ -10,7 +10,7 @@ use slag_passes::{calls, compact, rays};
 fn staged(lang: Lang, text: &str) -> (String, String) {
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
-    let done = rays::legalize_stages(&mut m, &Platform::new(lang), &mut names, &mut diags);
+    let done = rays::legalize_stages(&mut m, &older(lang), &mut names, &mut diags);
     let said: String = diags
         .iter()
         .map(|d| format!("{} {}\n", d.code, d.message))

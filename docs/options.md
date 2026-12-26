@@ -57,10 +57,10 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-specialize <type>` | 直前の `-entry` のジェネリック引数を決める | `slag_entry_desc.arguments` |
 | `-conformance <type>:<interface>[=<number>]` | ホストだけが値を作る型を、インターフェースの候補に足す | `conformances` |
 | `-target <target>` | 出力の種類を決める | `slag_target_desc.format` |
-| `-profile <profile>[+<capability>...]` | 出力先の版と機能を決める | `version_major`、`version_minor`、`capabilities` |
+| `-profile <profile>[+<capability>...]` | 出力先の版と機能を決める。ないときは、どの版と機能も使ってよい | `version_major`、`version_minor`、`capabilities` |
 | `-capability <capability>[+<capability>...]` | 出力先の機能を足す | `capabilities` |
 | `-restrictive-capability-check` | プロファイルが別の出力先のものでも、足りない機能を誤りにする | `restricts_capabilities` |
-| `-ignore-capabilities` | 足りない機能について何も言わない | `ignores_capabilities` |
+| `-ignore-capabilities` | コアライブラリとソースが求める機能を調べない。出力先のコンパイラが受け付けないコードになるときは、これを付けても誤りになる | `ignores_capabilities` |
 | `-whole-program` | すべてのエントリポイントを1つの出力にする。DXILではライブラリになる | `library` |
 | `-o <path>` | 出力するファイルを決める。`-` は標準出力を表す。エントリポイントがなくてファイルが空になるときは、警告する | なし |
 | `-no-codegen`、`-skip-codegen` | 検査と配置だけを行い、コードを出力しない | `only_reflection` |

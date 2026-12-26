@@ -12,7 +12,7 @@ fn settled(text: &str, lang: Lang) -> (Vec<String>, String) {
     let (mut m, names) = read(text);
     let mut diags = Diags::new();
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
-    abilities::settle(&mut m, &order, &Platform::new(lang), &mut diags);
+    abilities::settle(&mut m, &order, &newest(lang), &mut diags);
     let said = diags.iter().map(|d| format!("{} {}", d.code, d.message));
     (said.collect(), print(&m, &names).to_string())
 }

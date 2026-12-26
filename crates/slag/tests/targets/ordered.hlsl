@@ -1,10 +1,10 @@
-RasterizerOrderedTexture2D<float4> layers_0 : register(u0);
+RasterizerOrderedTexture2D<float4> layers_0 : register(u1);
 
-RasterizerOrderedStructuredBuffer<uint> counts_0 : register(u1);
+RasterizerOrderedStructuredBuffer<uint> counts_0 : register(u2);
 
-RasterizerOrderedByteAddressBuffer bytes_0 : register(u2);
+RasterizerOrderedByteAddressBuffer bytes_0 : register(u3);
 
-RasterizerOrderedBuffer<float4> totals_0 : register(u3);
+RasterizerOrderedBuffer<float4> totals_0 : register(u4);
 
 float4 blend(float4 color_0 : COLOR, float4 at_0 : SV_Position) : SV_Target
 {

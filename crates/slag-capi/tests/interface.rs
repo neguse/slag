@@ -169,16 +169,16 @@ fn a_host_provides_what_is_missing_and_gets_code_for_all_targets() {
     assert!(unsafe { slag_result_missing(second.0, 1) }.is_null());
     session.provide("a/scale.slang", SCALE);
 
-    // `printf` has no form in MSL and WGSL, which is a mistake for those targets only.
+    // `printf` has no form in WGSL, which is a mistake for that target only.
     let third = session.compile(&asked.request());
     assert_eq!(third.status(), SLAG_FAILED);
     let of = |t| unsafe { slag_result_target_status(third.0, t) };
-    assert_eq!([of(0), of(1), of(2)], [SLAG_OK, SLAG_FAILED, SLAG_FAILED]);
+    assert_eq!([of(0), of(1), of(2)], [SLAG_OK, SLAG_OK, SLAG_FAILED]);
     assert_eq!(of(3), SLAG_INVALID_ARGUMENT);
     let code = third.code(0, 0);
     assert_eq!(code[..4], 0x0723_0203u32.to_le_bytes());
     assert!(code.as_ptr().cast::<u32>().is_aligned());
-    assert!(unsafe { slag_result_code(third.0, 1, 0) }.data.is_null());
+    assert!(unsafe { slag_result_code(third.0, 2, 0) }.data.is_null());
     let sources = (0..2).map(|i| read(unsafe { slag_result_source(third.0, i) }));
     assert_eq!(
         sources.collect::<Vec<_>>(),

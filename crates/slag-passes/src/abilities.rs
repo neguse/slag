@@ -4,7 +4,7 @@
 //! The rest would become code that the compiler or the driver behind this one refuses, without a word about the source.
 //! So this looks at the code that really runs, after the branches for other stages are gone.
 
-use crate::calls;
+use crate::{calls, versions};
 use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, Text, text};
 use slag_ir::*;
 
@@ -55,7 +55,22 @@ struct Needed {
     at: Loc,
 }
 
+impl Needed {
+    /// Where to point: at the code, or at the shader when the code has no place in the source.
+    fn place(&self, shader: Span) -> Span {
+        match self.at.is_none() {
+            true => shader,
+            false => Span::at(self.at, 1),
+        }
+    }
+}
+
 impl Ability {
+    /// Whether it needs threads that run beside each other in a square.
+    fn is_of_neighbours(self) -> bool {
+        use Ability::*;
+        matches!(self, Slopes | Level | ShiftedLevel | NotedLevel)
+    }
     /// Whether a stage has it on a target.
     fn is_there(self, lang: Lang, stage: Stage) -> bool {
         use Stage::*;
@@ -220,6 +235,8 @@ fn is_partly_shared(b: Barrier) -> bool {
 /// Refuses what the stages of the entry points cannot do. `order` has callees first.
 pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mut Diags) {
     let lang = platform.lang;
+    let since =
+        |a: Ability, stage| versions::of_neighbours(lang, stage).filter(|_| a.is_of_neighbours());
     forget_shared_memory(m, order);
     let mut all: Table<FuncId, List<Needed>> = m.funcs.iter().map(|_| List::new()).collect();
     for &f in order {
@@ -253,9 +270,23 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                     // Outside of the branch or the function it could not wait either.
                     n.ability = Ability::Wait;
                 }
-                if !n.ability.is_there(lang, e.stage) && told.insert((n.at, n.ability, e.stage)) {
-                    diags.push(refusal(&n, lang, e.stage, m.funcs[e.func].span));
+                let is_there = n.ability.is_there(lang, e.stage);
+                let version = since(n.ability, e.stage).filter(|v| !platform.allows(*v));
+                if is_there && version.is_none() || !told.insert((n.at, n.ability, e.stage)) {
+                    continue;
                 }
+                let shader = m.funcs[e.func].span;
+                diags.push(match version.filter(|_| is_there) {
+                    None => refusal(&n, lang, e.stage, shader),
+                    Some(version) => {
+                        let what = match n.ability {
+                            Ability::Slopes => "a derivative",
+                            _ => "finding the level of a texture",
+                        };
+                        let what = text!("{what} in {}", e.stage.title());
+                        platform.too_old(version, &what, n.place(shader))
+                    }
+                });
             }
         }
     }
@@ -270,11 +301,7 @@ fn refusal(n: &Needed, lang: Lang, stage: Stage, shader: Span) -> Diag {
         false => "".into(),
     };
     let what = text!("{} cannot {what}{where_}", stage.title());
-    let at = if n.at.is_none() {
-        shader
-    } else {
-        Span::at(n.at, 1)
-    };
+    let at = n.place(shader);
     // Only the validator behind the compiler of the text knows this rule, and upstream writes such a text.
     let is_warning = lang == Lang::Hlsl && n.ability == Ability::NotedLevel;
     let d = match is_warning {

@@ -1,4 +1,4 @@
-// targets: metal hlsl glsl spirv
+// targets: metal hlsl-6.0 glsl spirv
 // Data and resources of a block lie in arrays of structs, however deep, and also when the array is the whole block.
 struct Surface { RWStructuredBuffer<float> list; Texture2D<float4> image; int count; }
 struct Group { Surface surfaces[2]; int padding; }

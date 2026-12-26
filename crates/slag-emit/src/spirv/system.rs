@@ -305,7 +305,7 @@ impl Emitter<'_> {
         let routing = |e: &Self, core: u32| {
             if fragment || geometry {
                 None
-            } else if e.w.allows((1, 5)) {
+            } else if e.w.prefers((1, 5)) {
                 Some(core)
             } else {
                 Some(capability::ShaderViewportIndexLayerEXT)

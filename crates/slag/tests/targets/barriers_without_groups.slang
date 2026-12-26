@@ -1,4 +1,4 @@
-// targets: spirv glsl hlsl dxil metal
+// targets: spirv glsl hlsl dxil metal-2.4
 // The memory of a group is left out where there is no group.
 
 RWStructuredBuffer<uint> counts;

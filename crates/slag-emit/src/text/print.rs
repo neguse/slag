@@ -21,7 +21,6 @@ impl Emitter<'_> {
             }
             Lang::Hlsl => Expr::call("printf", &texts),
             Lang::Metal => {
-                self.need_version((3, 2), "printing");
                 if types.iter().skip(1).any(|t| *t == Type::String) {
                     self.unsupported("a width or a precision for a printed text in metal");
                 }

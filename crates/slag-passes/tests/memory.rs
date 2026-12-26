@@ -13,7 +13,7 @@ fn stored(platform: Platform, text: &str) -> String {
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let shrunk =
         resources::split_resources(&mut m, &platform, &mut names, &mut diags, &layouts).unwrap();
-    let done = memory::legalize_memory(&mut m, platform.lang, &layouts, &shrunk, &mut diags);
+    let done = memory::legalize_memory(&mut m, &platform, &layouts, &shrunk, &mut diags);
     let problems: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
     assert!(done.is_some(), "{problems:?}");
     let (mut t, funcs) = split(&mut m);

@@ -1,0 +1,18 @@
+error[E41013]: a ray query needs Metal 2.4, but the target allows only 2.3
+  --> too_old_versions.slang:11:37
+   |
+11 |     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+   |                                     ^^^^^
+   |
+help: compile with the profile 'metallib_2_4' or a later one
+note: only for metal
+
+error[E41013]: a ray query needs shader model 6.5, but the target allows only 6.4
+  --> too_old_versions.slang:11:37
+   |
+11 |     RayQuery<RAY_FLAG_FORCE_OPAQUE> query;
+   |                                     ^^^^^
+   |
+help: compile with the profile 'sm_6_5' or a later one
+note: only for hlsl, dxil
+

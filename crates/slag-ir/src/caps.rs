@@ -50,6 +50,11 @@ impl Cap {
         let family = families.iter().find(|(start, _)| name.starts_with(start));
         family.map(|&(_, lang)| lang)
     }
+    /// Whether this is a version of the language, or of the other one that Direct3D has.
+    pub fn is_version_of(self, lang: Lang) -> bool {
+        self.language()
+            .is_some_and(|l| l == lang || l.is_d3d() && lang.is_d3d())
+    }
     /// How the profile for a version is written. Only the capabilities of GLSL have large letters.
     pub fn profile_name(self) -> Text {
         let name = self.public_name();
@@ -598,6 +603,9 @@ pub enum Rule {
     Limit,
 }
 
+/// The hit objects of HLSL. The shader model has them, whether or not somebody asks for them by name.
+const HITS: (&str, &str) = ("ser_hlsl_native", "_sm_6_9");
+
 impl Offer {
     /// What there is for an entry point.
     fn in_stage(&self, stage: Stage) -> Need {
@@ -606,10 +614,40 @@ impl Offer {
             return place;
         }
         let place = place.and(&Need::named("raytracing"));
-        // This shader model has hit objects, whether or not somebody asks for them by name.
-        match place.covers_some(&Need::named("_sm_6_9")) {
-            true => place.and(&Need::named("ser_hlsl_native")),
+        match place.covers_some(&Need::named(HITS.1)) {
+            true => place.and(&Need::named(HITS.0)),
             false => place,
+        }
+    }
+    /// How a message names what is missing, so that the host can ask for exactly these names.
+    ///
+    /// Some functions need all that a shader model stands for, and its one name says more than a list of many.
+    pub fn named(&self, missing: &[Cap]) -> List<Cap> {
+        let by_version = |&c: &Cap| match c.name() == HITS.0 {
+            true => Cap::find(HITS.1).unwrap_or(c),
+            false => c,
+        };
+        let missing: List<Cap> = missing.iter().map(by_version).collect();
+        if missing.len() <= 3 {
+            return missing;
+        }
+        let atoms = missing
+            .iter()
+            .fold(Atoms::default(), |all, c| all.or(c.brings()));
+        let targets = self.has.targets();
+        // The number of features that a name brings to the target, if it brings all of these.
+        let size = |c: Cap| {
+            let mut rows = c.rows().iter();
+            let &(.., set) = rows.find(|r| r.0 & targets != 0 && r.1 == u16::MAX)?;
+            let own = Atoms(SETS[set as usize]);
+            own.covers(atoms).then(|| own.len())
+        };
+        let names = Cap::all().filter(|c| !c.is_internal());
+        // Several names mean the same, and those of the versions are the ones that people know.
+        let order = |c: Cap| Some((size(c)?, c.language().is_none(), c));
+        match names.filter_map(order).min() {
+            Some((.., name)) => list![name],
+            None => missing,
         }
     }
     /// Whether code runs in a stage, and otherwise what is missing. An empty list says that it is not for this target and stage at all.

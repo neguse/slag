@@ -1,8 +1,15 @@
-error[E55204]: Direct3D has cooperative matrices only from shader model 6.10 on
-  --> coop_matrices_elsewhere.slang:11:83
+error[E41013]: 'run' needs 'sm_6_10', which is more than the profile and the capabilities of the target 'hlsl' allow
+ --> coop_matrices_elsewhere.slang:9:6
+  |
+9 | void run()
+  |      ^^^
+  |
+note: 'Store' is used here
+  --> coop_matrices_elsewhere.slang:11:87
    |
 11 |     CoopMat<float, MemoryScope.Subgroup, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1).Store<CoopMatMatrixLayout.RowMajor>(tile, 0, 4);
-   |                                                                                   ^
+   |                                                                                       -----
    |
-help: choose shader model 6.10 or a later one
+note: 'Store' of the core library has '[require(cooperative_matrix)]'
+help: compile with the profile 'sm_6_10' or a later one
 

@@ -1,0 +1,36 @@
+error[E41013]: a miss shader needs shader model 6.3, but the target allows only 6.2
+ --> too_old_stages.slang:9:6
+  |
+9 | void sky(inout Payload payload)
+  |      ^^^
+  |
+help: compile with the profile 'sm_6_3' or a later one
+note: only for hlsl, dxil
+
+error[E41013]: a miss shader needs GLSL 4.60, but the target allows only 4.50
+ --> too_old_stages.slang:9:6
+  |
+9 | void sky(inout Payload payload)
+  |      ^^^
+  |
+help: compile with the profile 'glsl_460' or a later one
+note: only for glsl
+
+error[E39032]: the target 'metal' has no parameters for the 'miss' stage
+ --> too_old_stages.slang:9:24
+  |
+9 | void sky(inout Payload payload)
+  |                        ^^^^^^^
+  |
+help: compile this entry point for SPIR-V or D3D, or look for hits with a 'RayQuery'
+note: only for metal
+
+error[E41013]: a mesh shader needs shader model 6.5, but the target allows only 6.2
+  --> too_old_stages.slang:22:6
+   |
+22 | void build(out vertices Corner corners[3], out indices uint3 triangles[1])
+   |      ^^^^^
+   |
+help: compile with the profile 'sm_6_5' or a later one
+note: only for hlsl, dxil
+

@@ -7,13 +7,13 @@ warning[S0510]: wgsl has no atomic operations with the memory order 'Release', s
 help: use a function like 'DeviceMemoryBarrierWithGroupSync', where all threads of the group wait
 note: only for wgsl
 
-error[E55204]: metal before version 3.2 has no atomic operations with the memory order 'Release'
+error[E41013]: the memory order 'Release' needs Metal 3.2, but the target allows only 3.1
   --> memory_orders.slang:10:19
    |
 10 |     state[0].store(1, MemoryOrder.Release);
    |                   ^
    |
-help: choose version 3.2 of Metal or a later one
+help: compile with the profile 'metallib_3_2' or a later one
 note: only for metal
 
 error[E55204]: spirv has no atomic operations with the memory order 'SeqCst'
@@ -34,12 +34,12 @@ warning[S0510]: wgsl has no atomic operations with the memory order 'SeqCst', so
 help: use a function like 'DeviceMemoryBarrierWithGroupSync', where all threads of the group wait
 note: only for wgsl
 
-error[E55204]: metal before version 3.2 has no atomic operations with the memory order 'SeqCst'
+error[E41013]: the memory order 'SeqCst' needs Metal 3.2, but the target allows only 3.1
   --> memory_orders.slang:11:17
    |
 11 |     state[1].add(1, MemoryOrder.SeqCst);
    |                 ^
    |
-help: choose version 3.2 of Metal or a later one
+help: compile with the profile 'metallib_3_2' or a later one
 note: only for metal
 

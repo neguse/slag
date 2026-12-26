@@ -1,4 +1,4 @@
-// targets: hlsl
+// targets: hlsl-6.9
 // A shader model that is too low has no such matrices.
 using namespace linalg;
 

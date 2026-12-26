@@ -8,11 +8,11 @@ struct Job_0
     float weight_0;
 };
 
-RWStructuredBuffer<Job_0> jobs_0 : register(u0);
+RWStructuredBuffer<Job_0> jobs_0 : register(u1);
 
-RWStructuredBuffer<uint> state_0 : register(u1);
+RWStructuredBuffer<uint> state_0 : register(u2);
 
-RWStructuredBuffer<float> results_0 : register(u2);
+RWStructuredBuffer<float> results_0 : register(u3);
 
 [shader("compute")]
 [numthreads(8, 1, 1)]

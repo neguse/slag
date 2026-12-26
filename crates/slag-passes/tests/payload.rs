@@ -11,7 +11,7 @@ use slag_passes::{Wishes, legalize};
 /// The program for a target.
 fn legal(lang: Lang, text: &str) -> String {
     let (mut m, mut names) = read(text);
-    let platform = Platform::new(lang);
+    let platform = newest(lang);
     let mut diags = Diags::new();
     let layouts = assign(&mut m, &platform, &names, &mut diags);
     let wishes = &Wishes::NONE;

@@ -51,6 +51,8 @@ pub struct Sections {
 
 pub struct Writer {
     ceiling: (u8, u8),
+    /// The newest version that is no reason to look for another way.
+    usual: (u8, u8),
     version: (u8, u8),
     ids: u32,
     capabilities: List<u32>,
@@ -67,9 +69,16 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn new(ceiling: (u8, u8)) -> Writer {
+    /// `chosen` is the newest version that the host allows, or zero when it does not say.
+    pub fn new(chosen: (u8, u8)) -> Writer {
+        // What is newer than the usual version is found on fewer devices than the extension that it comes from.
+        let (ceiling, usual) = match chosen {
+            (0, 0) => ((1, 6), (1, 5)),
+            chosen => (chosen, chosen),
+        };
         Writer {
             ceiling,
+            usual,
             version: (1, 0),
             ids: 0,
             capabilities: List::from([capability::Shader]),
@@ -86,9 +95,9 @@ impl Writer {
         self.ids += 1;
         self.ids
     }
-    /// Whether the target allows a version. Asking does not raise the version of the module.
-    pub fn allows(&self, version: (u8, u8)) -> bool {
-        version <= self.ceiling
+    /// Whether code may use what a version has when there is something else for older ones. Asking does not raise the version of the module.
+    pub fn prefers(&self, version: (u8, u8)) -> bool {
+        version <= self.usual
     }
     pub fn ceiling(&self) -> (u8, u8) {
         self.ceiling
@@ -98,10 +107,20 @@ impl Writer {
         self.version
     }
     pub fn need(&mut self, version: (u8, u8)) -> Result<(), Lacking> {
-        if !self.allows(version) {
+        if version > self.ceiling {
             return Err(Lacking(version));
         }
         self.version = self.version.max(version);
+        Ok(())
+    }
+    /// Makes something available that a version has by itself, and for older ones an extension if this is not empty.
+    ///
+    /// A version that the host chose is better than an extension: the host has promised the version, but not the extension.
+    pub fn need_either(&mut self, version: (u8, u8), extension: &str) -> Result<(), Lacking> {
+        if extension.is_empty() || self.prefers(version) || version <= self.version {
+            return self.need(version);
+        }
+        self.extension(extension);
         Ok(())
     }
     pub fn extension(&mut self, name: &str) {
@@ -110,21 +129,13 @@ impl Writer {
         }
     }
     /// Declares a capability, and what makes it available.
-    ///
-    /// A version that the target allows is better than an extension: the host has promised the version, but not the extension.
     pub fn capability(&mut self, c: u32) -> Result<(), Lacking> {
         if self.capabilities.contains(&c) {
             return Ok(());
         }
         let row = CAPABILITIES.iter().find(|r| r.0 as u32 == c);
         let (core, extension) = row.map_or((10, ""), |r| (r.1, spirv::name(r.2)));
-        let core = (core / 10, core % 10);
-        if self.need(core).is_err() {
-            if extension.is_empty() {
-                return Err(Lacking(core));
-            }
-            self.extension(extension);
-        }
+        self.need_either((core / 10, core % 10), extension)?;
         self.capabilities.push(c);
         Ok(())
     }

@@ -1,12 +1,12 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 27
+; Bound: 30
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
                OpEntryPoint GLCompute %compute_main "compute_main" %gl_GlobalInvocationID %gl_LocalInvocationIndex
-               OpExecutionModeId %compute_main LocalSizeId %columns %rows %int_2
+               OpExecutionMode %compute_main LocalSize 4 8 2
                OpSource Slang 1
                OpName %compute_main "compute_main"
                OpName %id "id"
@@ -25,6 +25,7 @@
                OpDecorate %result DescriptorSet 0
                OpDecorate %columns SpecId 0
                OpDecorate %rows SpecId 1
+               OpDecorate %gl_WorkGroupSize BuiltIn WorkgroupSize
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
        %uint = OpTypeInt 32 0
@@ -42,7 +43,10 @@
     %columns = OpSpecConstant %int 4
 %_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
        %rows = OpSpecConstant %uint 8
+         %26 = OpSpecConstantOp %int IAdd %rows %int_0
       %int_2 = OpConstant %int 2
+      %v3int = OpTypeVector %int 3
+%gl_WorkGroupSize = OpSpecConstantComposite %v3int %columns %26 %int_2
 %compute_main = OpFunction %void None %3
           %4 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID

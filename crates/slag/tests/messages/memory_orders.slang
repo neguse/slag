@@ -1,4 +1,4 @@
-// targets: spirv wgsl metal
+// targets: spirv wgsl metal-3.1
 RWStructuredBuffer<Atomic<uint>> state;
 RWStructuredBuffer<uint> data;
 

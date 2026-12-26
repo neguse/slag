@@ -14,7 +14,7 @@ use slag::base::Text;
 use slag::base::float::f16_of_f32_bits;
 use slag::emit::dxil::{self, ir::*};
 use slag::ir::{Lang, Major, Platform, Stage};
-use slag::{Code, CodeTarget, EntryRequest, Profile, Target};
+use slag::{Code, CodeTarget, EntryRequest, Target};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -54,7 +54,6 @@ fn compile(dxc: &Path, way: Way) -> [Module; 2] {
             ..Platform::new(lang)
         };
         let mut t = CodeTarget::new(platform);
-        t.profile = Profile::of_version(lang, way.version);
         t.library |= way.entry.is_none();
         t.separate &= way.entry.is_some();
         Target::Code(t)

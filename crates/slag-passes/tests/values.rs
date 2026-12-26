@@ -774,6 +774,29 @@ param @p: block<$All> in handle";
     );
 }
 
+/// The host can leave out what the core library asks for, but no other target has such textures.
+#[test]
+fn only_direct3d_notes_how_textures_are_sampled() {
+    let text = "param @f: tex<2d, float4, min_mip> in handle
+param @t: tex<2d, float4> in handle
+param @s: sampler in handle
+fn main() -> float4 sys(SV_Target 0) {
+  %0 = load @f : tex<2d, float4, min_mip>
+  %1 = load @t : tex<2d, float4>
+  %2 = load @s : sampler
+  tex_feedback.level %0, %1, %2, zero<float2>, float(0.0)
+  return zero<float4>
+}
+entry fragment \"main\" main
+";
+    let what = "only Direct3D has textures that note how others are sampled";
+    for lang in [Lang::Spirv, Lang::Glsl, Lang::Metal, Lang::Wgsl] {
+        let all = errors(lang, text);
+        assert_eq!(all, [("E41400".into(), what.into())], "{lang:?}");
+    }
+    assert_eq!(errors(Lang::Dxil, text), []);
+}
+
 /// Generic code has such parameters. They take up no place, and there is nothing in them to read or write.
 #[test]
 fn a_parameter_without_data_vanishes() {
