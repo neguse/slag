@@ -525,7 +525,8 @@ impl<P: Expanded> Eval<'_, P> {
                     one(V::Agg(out))
                 }
                 V::Num(_, b) => one(a[2 - (*b != 0) as usize].clone()),
-                _ => one(V::Undef),
+                // As for a branch.
+                _ => Err(Stop::Undefined),
             },
             Op::Any | Op::All => {
                 let V::Agg(p) = &a[0] else {

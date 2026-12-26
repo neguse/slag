@@ -1,6 +1,6 @@
 //! Tables of constants, in which the program finds its way by an index.
 //!
-//! **A variable that never holds anything but one constant is this constant.**
+//! **What only ever holds constants is no variable.**
 //! Shaders often keep their tables in functions, and every call would fill them anew otherwise, which takes longer the longer the table is.
 //!
 //! **A table with numbers of less than 32 bits holds no arrays or structs.**
@@ -17,6 +17,10 @@ use crate::statics::global_of;
 use crate::values::table;
 use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Table, Text, text};
 use slag_ir::*;
+
+mod held;
+
+pub use held::follow_constants;
 
 /// The memory of a thread that an address leads into.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,34 +67,6 @@ fn homes(
     homes
 }
 
-/// The constant that a value is.
-///
-/// Passes leave the load of a table where it is, because a constant in its place would be made at each use.
-fn constant_of(t: &mut Tables, b: &Body<Mono>, defs: &Definitions, v: Val) -> Option<ConstId> {
-    let mut from = v;
-    let mut is_read = false;
-    // The numbers of the parts, from the innermost one on.
-    let mut way = List::new();
-    while let Some(v) = from.as_value() {
-        let d = defs[v]?;
-        let args = b.args(d);
-        match b.insts[d].op {
-            Op::Load => is_read = true,
-            Op::Field | Op::FieldPtr => way.push(b.insts[d].data),
-            Op::Elem | Op::ElemPtr => {
-                way.push(u32::try_from(Facts::<Mono>::number(t, args[1])?).ok()?);
-            }
-            _ => return None,
-        }
-        from = args[0];
-    }
-    let whole = match is_read {
-        true => Facts::<Mono>::stored(t, from)?,
-        false => from,
-    };
-    (way.iter().rev()).try_fold(whole.as_const()?, |k, &n| fold::part(t, k, n))
-}
-
 /// Makes constants of `static` arrays that nothing changes.
 ///
 /// Other variables keep their names in the output, where somebody may look for them.
@@ -120,169 +96,6 @@ pub fn fix_statics(m: &mut Module<Mono>) {
 
 fn is_array(t: Type) -> bool {
     matches!(t, Type::Array { .. } | Type::LateArray { .. })
-}
-
-/// Makes tables of variables that never hold anything but one constant.
-///
-/// What a program reads before it has stored something is undefined, so the constant is right there too.
-pub fn fix_locals(m: &mut Module<Mono>, names: &mut Names) {
-    let mut found: List<(FuncId, Fixed)> = List::new();
-    let (mut t, funcs) = split(m);
-    for (f, func) in funcs.iter() {
-        let b = &func.body;
-        if !b.insts.as_slice().iter().any(|i| i.op == Op::Var) {
-            continue;
-        }
-        let mut stored: List<(ValueId, Option<Val>)> = List::new();
-        let homes = homes(&t, b, |home, x| {
-            if let Home::Local(v) = home {
-                stored.push((v, x));
-            }
-        });
-        let defs = b.definitions();
-        let mut held: Map<ValueId, Option<ConstId>> = Map::new();
-        for (v, x) in stored {
-            let k = x.and_then(|x| constant_of(&mut t, b, &defs, x));
-            let held = held.get_or_insert_with(v, || k);
-            *held = held.filter(|old| k == Some(*old));
-        }
-        let mut fixed = Fixed {
-            homes,
-            constants: Map::new(),
-        };
-        for (&v, &k) in held.iter() {
-            // Constants with addresses have to be stored in SPIR-V, and there is no better place for that than this variable.
-            let is_address = |t: Type| matches!(t, Type::Ptr { .. });
-            if let Some(k) = k
-                && let Const::Composite(ty, _) | Const::Zero(ty) = *t.consts.get(k)
-                && !contains(t.types, t.structs, ty, is_address)
-            {
-                fixed.constants.insert(v, k);
-            }
-        }
-        if !fixed.constants.is_empty() {
-            found.push((f, fixed));
-        }
-    }
-    if found.is_empty() {
-        return;
-    }
-    let mut tables: Map<ConstId, Val> = Map::new();
-    let known: List<(ConstId, GlobalId)> = (m.globals.iter())
-        .filter(|(_, g)| g.kind == GlobalKind::Const)
-        .filter_map(|(id, g)| Some((g.init?, id)))
-        .collect();
-    for (k, g) in known {
-        let at = m.global_addr(g);
-        tables.get_or_insert_with(k, || at);
-    }
-    for (f, fixed) in &found {
-        for (&v, &k) in fixed.constants.iter() {
-            if tables.contains_key(&k) {
-                continue;
-            }
-            let b = &m.funcs[*f].body;
-            let var = (b.insts.iter()).find(|(_, i)| i.op == Op::Var && i.results.at(0) == v);
-            let name = match var.map(|(_, i)| Name(i.data)) {
-                Some(name) if name != Name::NONE => name,
-                _ => names.add("table"),
-            };
-            let (mut t, _) = split(m);
-            let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
-            let g = m.globals.push(table(name, ty, k));
-            let at = m.global_addr(g);
-            tables.insert(k, at);
-        }
-    }
-    let (mut t, funcs) = split(m);
-    for (f, fixed) in &found {
-        let mut edit = Fixer {
-            t: &mut t,
-            fixed,
-            tables: &tables,
-            shown: Map::new(),
-        };
-        funcs[*f].body = Copier::run(&funcs[*f].body, &mut edit);
-    }
-}
-
-type Definitions = Table<ValueId, Option<InstId>>;
-
-/// The variables of a function that are constants.
-struct Fixed {
-    homes: Table<ValueId, Option<Home>>,
-    constants: Map<ValueId, ConstId>,
-}
-
-struct Fixer<'a, 'b> {
-    t: &'a mut Tables<'b>,
-    fixed: &'a Fixed,
-    /// The address of the table for each constant.
-    tables: &'a Map<ConstId, Val>,
-    /// What stands for the variables that a debugger shows.
-    shown: Map<ValueId, Val>,
-}
-
-impl Fixer<'_, '_> {
-    /// The variable that an address leads into if it is a constant, with its value.
-    fn constant_at(&self, at: Val) -> Option<(ValueId, ConstId)> {
-        let Some(Home::Local(v)) = self.fixed.homes[at.as_value()?] else {
-            return None;
-        };
-        Some((v, *self.fixed.constants.get(&v)?))
-    }
-}
-
-impl Edit<Mono, Mono> for Fixer<'_, '_> {
-    fn ty(&mut self, ty: TypeId) -> TypeId {
-        ty
-    }
-    fn constant(&mut self, k: ConstId) -> Val {
-        Val::constant(k)
-    }
-    fn callee(&mut self, f: FuncId) -> FuncId {
-        f
-    }
-    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
-        let src = c.src;
-        let i = src.insts[id];
-        let args = src.args(id);
-        let at = match i.op {
-            Op::Var => Some(Val::value(i.results.at(0))),
-            Op::Tell => args.get(1).copied(),
-            _ => args.first().copied(),
-        };
-        let Some((v, k)) = at.and_then(|at| self.constant_at(at)) else {
-            return false;
-        };
-        match i.op {
-            Op::Var => {
-                c.map(v, self.tables[&k]);
-                if i.flags & flags::SHOWN != 0 {
-                    let ty = Facts::<Mono>::const_ty(self.t, Val::constant(k));
-                    let shown = c.out.val(Op::Shown, i.data, &[], ty);
-                    self.shown.insert(v, shown);
-                }
-            }
-            Op::Store => {
-                if let Some(&shown) = self.shown.get(&v) {
-                    c.out.emit(Op::Tell, 0, &[shown, Val::constant(k)], &[]);
-                }
-            }
-            // It names a parameter of a function that got the address, and a debugger only follows addresses of variables.
-            Op::Tell => {}
-            Op::FieldPtr | Op::ElemPtr => {
-                let part = i.results.at(0);
-                let to = Facts::<Mono>::pointee(self.t, src.values[part]);
-                let ty = self.t.types.ptr(to, Space::Private);
-                let args = c.vals(args, self);
-                let at = c.out.val(i.op, i.data, &args, ty);
-                c.map(part, at);
-            }
-            _ => return false,
-        }
-        true
-    }
 }
 
 /// The most numbers, vectors and matrices in all lists of one constant.

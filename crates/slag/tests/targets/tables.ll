@@ -11,6 +11,9 @@ target triple = "dxil-ms-dx"
 @bones.2 = internal unnamed_addr constant [6 x float] [float 1.000000e+00, float 2.000000e+00, float 3.000000e+00, float 4.000000e+00, float 5.000000e+00, float 6.000000e+00], align 4
 @scales = internal unnamed_addr constant [3 x float] [float 1.000000e+00, float 2.000000e+00, float 4.000000e+00], align 4
 @kernel = internal unnamed_addr constant [6 x float] [float 0.000000e+00, float 1.000000e+00, float 1.000000e+00, float 0.000000e+00, float 1.000000e+00, float 1.000000e+00], align 4
+@steps = internal unnamed_addr constant [8 x float] [float 1.000000e+00, float 2.000000e+00, float 3.000000e+00, float 4.000000e+00, float 5.000000e+00, float 6.000000e+00, float 7.000000e+00, float 8.000000e+00], align 4
+@steep = internal unnamed_addr constant [4 x float] [float 1.000000e+00, float 2.000000e+00, float 3.000000e+00, float 4.000000e+00], align 4
+@falloff = internal unnamed_addr constant [6 x float] [float 1.000000e+00, float 2.000000e+00, float 4.000000e+00, float 1.000000e+00, float 3.000000e+00, float 4.000000e+00], align 4
 
 ; Function Attrs: nounwind readnone
 declare i32 @dx.op.threadId.i32(i32, i32) #0
@@ -25,137 +28,122 @@ declare %dx.types.Handle @dx.op.annotateHandle(i32, %dx.types.Handle, %dx.types.
 declare void @dx.op.rawBufferStore.f32(i32, %dx.types.Handle, i32, i32, float, float, float, float, i8, i32) #1
 
 define void @search() {
-  %1 = alloca [4 x float], align 4
-  %2 = alloca [2 x float], align 4
-  %3 = call %dx.types.Handle @dx.op.createHandleFromBinding(i32 217, %dx.types.ResBind { i32 0, i32 0, i32 0, i8 1 }, i32 0, i1 false)  ; CreateHandleFromBinding(bind,index,nonUniformIndex)
-  %4 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %3, %dx.types.ResourceProperties { i32 4620, i32 4 })  ; AnnotateHandle(res,props)
-  %5 = call i32 @dx.op.threadId.i32(i32 93, i32 0)  ; ThreadId(component)
-  %6 = call i32 @dx.op.threadId.i32(i32 93, i32 1)  ; ThreadId(component)
-  %7 = icmp eq i32 %5, 0
-  br i1 %7, label %8, label %13
+  %1 = call %dx.types.Handle @dx.op.createHandleFromBinding(i32 217, %dx.types.ResBind { i32 0, i32 0, i32 0, i8 1 }, i32 0, i1 false)  ; CreateHandleFromBinding(bind,index,nonUniformIndex)
+  %2 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %1, %dx.types.ResourceProperties { i32 4620, i32 4 })  ; AnnotateHandle(res,props)
+  %3 = call i32 @dx.op.threadId.i32(i32 93, i32 0)  ; ThreadId(component)
+  %4 = call i32 @dx.op.threadId.i32(i32 93, i32 1)  ; ThreadId(component)
+  %5 = icmp eq i32 %3, 0
+  %6 = select i1 %5, i32 0, i32 1
+  br label %7
 
-; <label>:8                                       ; preds = %0
-  %9 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 0
-  store float 1.000000e+00, float* %9, align 4
-  %10 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 1
-  store float 2.000000e+00, float* %10, align 4
-  %11 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 2
-  store float 3.000000e+00, float* %11, align 4
-  %12 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 3
-  store float 4.000000e+00, float* %12, align 4
-  br label %18
+; <label>:7                                       ; preds = %26, %0
+  %8 = phi i32 [ 0, %0 ], [ %27, %26 ]
+  %9 = phi i32 [ 0, %0 ], [ 1, %26 ]
+  %10 = icmp ult i32 %8, %4
+  br i1 %10, label %26, label %11
 
-; <label>:13                                      ; preds = %0
-  %14 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 0
-  store float 5.000000e+00, float* %14, align 4
-  %15 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 1
-  store float 6.000000e+00, float* %15, align 4
-  %16 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 2
-  store float 7.000000e+00, float* %16, align 4
-  %17 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 3
-  store float 8.000000e+00, float* %17, align 4
-  br label %18
+; <label>:11                                      ; preds = %7
+  %12 = icmp eq i32 %4, 1
+  %13 = select i1 %12, i32 1, i32 0
+  %14 = urem i32 %3, 2
+  %15 = mul i32 8, %3
+  %16 = urem i32 %4, 3
+  %17 = mul i32 %14, 3
+  %18 = add i32 %17, %16
+  %19 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %18
+  %20 = load half, half* %19, align 2
+  %21 = fpext half %20 to float
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %15, i32 0, float %21, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %22 = add i32 %15, 1
+  %23 = getelementptr [2 x i32], [2 x i32]* @bones.1, i32 0, i32 %14
+  %24 = load i32, i32* %23, align 4
+  %25 = icmp ne i32 %24, 0
+  br i1 %25, label %28, label %35
 
-; <label>:18                                      ; preds = %13, %8
-  %19 = getelementptr [2 x float], [2 x float]* %2, i32 0, i32 0
-  store float 1.000000e+00, float* %19, align 4
-  %20 = getelementptr [2 x float], [2 x float]* %2, i32 0, i32 1
-  store float 2.000000e+00, float* %20, align 4
-  br label %21
+; <label>:26                                      ; preds = %7
+  %27 = add i32 %8, 1
+  br label %7
 
-; <label>:21                                      ; preds = %37, %18
-  %22 = phi i32 [ 0, %18 ], [ %38, %37 ]
-  %23 = icmp ult i32 %22, %6
-  br i1 %23, label %37, label %24
+; <label>:28                                      ; preds = %11
+  %29 = urem i32 %4, 2
+  %30 = urem i32 %3, 3
+  %31 = mul i32 %29, 3
+  %32 = add i32 %31, %30
+  %33 = getelementptr [6 x float], [6 x float]* @bones.2, i32 0, i32 %32
+  %34 = load float, float* %33, align 4
+  br label %38
 
-; <label>:24                                      ; preds = %21
-  %25 = mul i32 8, %5
-  %26 = urem i32 %5, 2
-  %27 = urem i32 %6, 3
-  %28 = mul i32 %26, 3
-  %29 = add i32 %28, %27
-  %30 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %29
-  %31 = load half, half* %30, align 2
-  %32 = fpext half %31 to float
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %25, i32 0, float %32, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
-  %33 = add i32 %25, 1
-  %34 = getelementptr [2 x i32], [2 x i32]* @bones.1, i32 0, i32 %26
-  %35 = load i32, i32* %34, align 4
-  %36 = icmp ne i32 %35, 0
-  br i1 %36, label %39, label %46
+; <label>:35                                      ; preds = %11
+  %36 = getelementptr [3 x float], [3 x float]* @scales, i32 0, i32 %16
+  %37 = load float, float* %36, align 4
+  br label %38
 
-; <label>:37                                      ; preds = %21
-  store float 3.000000e+00, float* %19, align 4
-  store float 4.000000e+00, float* %20, align 4
-  %38 = add i32 %22, 1
-  br label %21
+; <label>:38                                      ; preds = %35, %28
+  %39 = phi float [ %34, %28 ], [ %37, %35 ]
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %22, i32 0, float %39, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %40 = add i32 %15, 2
+  %41 = add i32 %3, %4
+  %42 = urem i32 %41, 3
+  %43 = mul i32 %42, 2
+  %44 = add i32 %43, 1
+  %45 = getelementptr [6 x float], [6 x float]* @kernel, i32 0, i32 %44
+  %46 = load float, float* %45, align 4
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %40, i32 0, float %46, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %47 = add i32 %15, 3
+  %48 = urem i32 %4, 4
+  %49 = mul i32 %6, 4
+  %50 = add i32 %49, %48
+  %51 = getelementptr [8 x float], [8 x float]* @steps, i32 0, i32 %50
+  %52 = load float, float* %51, align 4
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %47, i32 0, float %52, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %53 = add i32 %15, 4
+  %54 = urem i32 %4, 2
+  %55 = mul i32 %9, 2
+  %56 = add i32 %55, %54
+  %57 = getelementptr [4 x float], [4 x float]* @steep, i32 0, i32 %56
+  %58 = load float, float* %57, align 4
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %53, i32 0, float %58, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %59 = add i32 %15, 5
+  %60 = getelementptr [2 x i32], [2 x i32]* @bones.1, i32 0, i32 %54
+  %61 = load i32, i32* %60, align 4
+  %62 = icmp ne i32 %61, 0
+  br i1 %62, label %63, label %67
 
-; <label>:39                                      ; preds = %24
-  %40 = urem i32 %6, 2
-  %41 = urem i32 %5, 3
-  %42 = mul i32 %40, 3
-  %43 = add i32 %42, %41
-  %44 = getelementptr [6 x float], [6 x float]* @bones.2, i32 0, i32 %43
-  %45 = load float, float* %44, align 4
-  br label %49
+; <label>:63                                      ; preds = %38
+  %64 = mul i32 %54, 3
+  %65 = getelementptr [6 x float], [6 x float]* @bones.2, i32 0, i32 %64
+  %66 = load float, float* %65, align 4
+  br label %80
 
-; <label>:46                                      ; preds = %24
-  %47 = getelementptr [3 x float], [3 x float]* @scales, i32 0, i32 %27
-  %48 = load float, float* %47, align 4
-  br label %49
+; <label>:67                                      ; preds = %38
+  %68 = mul i32 %54, 3
+  %69 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %68
+  %70 = load half, half* %69, align 2
+  %71 = add i32 %68, 1
+  %72 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %71
+  %73 = load half, half* %72, align 2
+  %74 = fadd fast half %70, %73
+  %75 = add i32 %68, 2
+  %76 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %75
+  %77 = load half, half* %76, align 2
+  %78 = fadd fast half %74, %77
+  %79 = fpext half %78 to float
+  br label %80
 
-; <label>:49                                      ; preds = %46, %39
-  %50 = phi float [ %45, %39 ], [ %48, %46 ]
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %33, i32 0, float %50, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
-  %51 = add i32 %25, 2
-  %52 = add i32 %5, %6
-  %53 = urem i32 %52, 3
-  %54 = mul i32 %53, 2
-  %55 = add i32 %54, 1
-  %56 = getelementptr [6 x float], [6 x float]* @kernel, i32 0, i32 %55
-  %57 = load float, float* %56, align 4
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %51, i32 0, float %57, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
-  %58 = add i32 %25, 3
-  %59 = urem i32 %6, 4
-  %60 = getelementptr [4 x float], [4 x float]* %1, i32 0, i32 %59
-  %61 = load float, float* %60, align 4
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %58, i32 0, float %61, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
-  %62 = add i32 %25, 4
-  %63 = urem i32 %6, 2
-  %64 = getelementptr [2 x float], [2 x float]* %2, i32 0, i32 %63
-  %65 = load float, float* %64, align 4
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %62, i32 0, float %65, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
-  %66 = add i32 %25, 5
-  %67 = mul i32 %63, 3
-  %68 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %67
-  %69 = load half, half* %68, align 2
-  %70 = add i32 %67, 1
-  %71 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %70
-  %72 = load half, half* %71, align 2
-  %73 = add i32 %67, 2
-  %74 = getelementptr [6 x half], [6 x half]* @bones.0, i32 0, i32 %73
-  %75 = load half, half* %74, align 2
-  %76 = getelementptr [2 x i32], [2 x i32]* @bones.1, i32 0, i32 %63
-  %77 = load i32, i32* %76, align 4
-  %78 = icmp ne i32 %77, 0
-  %79 = getelementptr [6 x float], [6 x float]* @bones.2, i32 0, i32 %67
-  %80 = load float, float* %79, align 4
-  br i1 %78, label %81, label %82
-
-; <label>:81                                      ; preds = %49
-  br label %86
-
-; <label>:82                                      ; preds = %49
-  %83 = fadd fast half %69, %72
-  %84 = fadd fast half %83, %75
-  %85 = fpext half %84 to float
-  br label %86
-
-; <label>:86                                      ; preds = %82, %81
-  %87 = phi float [ %80, %81 ], [ %85, %82 ]
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %66, i32 0, float %87, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
-  %88 = add i32 %25, 6
-  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %4, i32 %88, i32 0, float 1.000000e+00, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+; <label>:80                                      ; preds = %67, %63
+  %81 = phi float [ %66, %63 ], [ %79, %67 ]
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %59, i32 0, float %81, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %82 = add i32 %15, 6
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %82, i32 0, float 1.000000e+00, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
+  %83 = add i32 %15, 7
+  %84 = mul i32 %13, 3
+  %85 = add i32 %84, %16
+  %86 = getelementptr [6 x float], [6 x float]* @falloff, i32 0, i32 %85
+  %87 = load float, float* %86, align 4
+  %88 = load half, half* %19, align 2
+  %89 = fpext half %88 to float
+  %90 = fmul fast float %87, %89
+  call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %83, i32 0, float %90, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   ret void
 }
 

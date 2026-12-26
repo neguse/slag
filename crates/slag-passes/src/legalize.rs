@@ -266,9 +266,9 @@ pub fn legalize(
     interlock::keep_order(&mut m, platform);
     ops::legalize_ops(&mut m, platform);
     waves::settle(&mut m, platform);
+    tables::follow_constants(&mut m, names);
     clean_all(&mut m, &order);
     assert_valid(&m, names, "the instructions");
-    tables::fix_locals(&mut m, names);
     tables::split_tables(&mut m, platform, names, diags)?;
     once::compute_once(&mut m);
     values::index_memory(&mut m, platform, names);

@@ -145,6 +145,7 @@ fn random_shaders_compute_the_same_on_every_target() {
             // No target takes an address that was never set.
             pointers: has_pointers && seed % 4 < 3 && !undefined,
             push: seed % 3 != 1,
+            tables: seed / 3 % 2 == 1,
             ..Default::default()
         };
         let mut names = Names::new();

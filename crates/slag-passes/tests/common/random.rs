@@ -2,6 +2,8 @@
 //!
 //! Every program ends: a loop counts its rounds in a parameter that nothing else changes.
 
+mod lists;
+
 use slag_base::{Loc, Names};
 use slag_ir::*;
 
@@ -43,6 +45,8 @@ pub struct Options {
     pub pointers: bool,
     /// Push constants for a shader.
     pub push: bool,
+    /// Tables of constants, and variables that hold lists out of them.
+    pub tables: bool,
 }
 
 impl Default for Options {
@@ -57,6 +61,7 @@ impl Default for Options {
             shader: false,
             pointers: false,
             push: false,
+            tables: false,
         }
     }
 }
@@ -91,6 +96,12 @@ struct Gen<'a> {
     bound: Vec<(GlobalId, TypeId)>,
     /// Addresses of things that can only be read.
     reads: Vec<(Val, TypeId)>,
+    /// Types of lists whose values are mostly constants.
+    lists: Vec<TypeId>,
+    /// Addresses of constants with lists.
+    tables: Vec<(Val, TypeId)>,
+    /// Variables that mostly get constants with lists.
+    held: Vec<(Val, TypeId)>,
     /// Values with resources come out of the same parameters in the whole program, so that it never chooses between different ones.
     fixed: bool,
 }
@@ -182,6 +193,9 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         busy: false,
         bound: Vec::new(),
         reads: Vec::new(),
+        lists: Vec::new(),
+        tables: Vec::new(),
+        held: Vec::new(),
         fixed: false,
     };
     if o.shader {
@@ -189,6 +203,10 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
     }
     if o.resources {
         g.parameters([uint, float3, bool_, inner_ty, outer_ty]);
+    }
+    if o.tables {
+        g.tables();
+        g.pool.extend(g.lists.clone());
     }
     for k in 0..o.functions {
         g.function(k, k + 1 == o.functions);
@@ -1094,6 +1112,7 @@ impl Gen<'_> {
         self.vals.clear();
         self.vars.clear();
         self.reads.clear();
+        self.held.clear();
         self.around.clear();
         self.left = self.o.size;
         for (i, p) in params.iter().enumerate() {
@@ -1143,7 +1162,7 @@ impl Gen<'_> {
             Type::Struct(s) => !self.m.structs[s].fields.is_empty(),
             _ => true,
         };
-        has_data && !self.m.has_resource(t) && !self.has_pointer(t)
+        has_data && !self.m.has_resource(t) && !self.has_pointer(t) && !self.lists.contains(&t)
     }
     /// Addresses differ between the forms of a program.
     fn has_pointer(&self, t: TypeId) -> bool {
@@ -1176,6 +1195,9 @@ impl Gen<'_> {
     }
 
     fn statement(&mut self, depth: usize) {
+        if self.o.tables && self.r.chance(40) {
+            return self.listed();
+        }
         if self.o.shader && self.o.resources && self.r.chance(25) {
             return match self.r.below(20) {
                 0..7 => {
@@ -1247,7 +1269,7 @@ impl Gen<'_> {
 
     /// Fills a region. The values made in it are forgotten afterwards.
     fn fill(&mut self, depth: usize, a: Around, end: impl FnOnce(&mut Self)) {
-        let (vals, vars) = (self.vals.len(), self.vars.len());
+        let (vals, vars, held) = (self.vals.len(), self.vars.len(), self.held.len());
         self.around.push(a);
         self.block(depth + 1);
         if !self.b.ended() {
@@ -1257,6 +1279,7 @@ impl Gen<'_> {
         self.b.close();
         self.vals.truncate(vals);
         self.vars.truncate(vars);
+        self.held.truncate(held);
     }
 
     fn branch(&mut self, depth: usize) {
@@ -1771,6 +1794,9 @@ impl Gen<'_> {
 
     /// Some value of the type.
     pub fn value(&mut self, t: TypeId, depth: usize) -> Val {
+        if self.lists.contains(&t) && self.r.chance(85) {
+            return self.list_value(t);
+        }
         if self.r.chance(35) {
             let fit: Vec<Val> = self.vals.iter().filter(|v| v.1 == t).map(|v| v.0).collect();
             if !fit.is_empty() {

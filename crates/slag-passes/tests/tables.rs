@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use slag_base::Diags;
+use slag_base::{Diags, Names};
 use slag_ir::*;
 use slag_passes::*;
 
@@ -22,12 +22,36 @@ fn check_split_for(lang: Lang, text: &str, expected: &str) {
     assert_valid(&m, &names, "splitting");
     expect(print(&m, &names).as_ref(), expected);
 }
-fn check_fixed(text: &str, expected: &str) {
+/// Compares what is left when constants have been followed and what nobody needs is gone.
+fn check_followed(text: &str, expected: &str) {
     let (mut m, mut names) = read(text);
     tables::fix_statics(&mut m);
-    tables::fix_locals(&mut m, &mut names);
-    assert_valid(&m, &names, "finding constants");
+    tables::follow_constants(&mut m, &mut names);
+    assert_valid(&m, &names, "following constants");
+    let (mut t, funcs) = split(&mut m);
+    for (_, f) in funcs.iter_mut() {
+        clean(&mut f.body, &mut t);
+    }
     expect(print(&m, &names).as_ref(), expected);
+}
+
+/// Follows constants through variables, and makes lists of the tables that are left.
+fn followed(m: &Module<Mono>, names: &mut Names) -> Module<Mono> {
+    let mut m = m.clone();
+    tables::fix_statics(&mut m);
+    tables::follow_constants(&mut m, names);
+    let mut diags = Diags::new();
+    tables::split_tables(&mut m, &Platform::new(Lang::Metal), names, &mut diags).unwrap();
+    m
+}
+
+#[test]
+fn random_programs_compute_the_same() {
+    let options = random::Options {
+        tables: true,
+        ..Default::default()
+    };
+    check_sizes(options, |m, names| Some(followed(m, names)));
 }
 
 #[test]
@@ -274,7 +298,7 @@ fn direct3d_keeps_its_tables() {
 
 #[test]
 fn a_variable_with_one_constant_is_this_constant() {
-    check_fixed(
+    check_followed(
         "
         struct Kernel { weights: float[3], scale: float }
         const @whole: $Kernel in private = const<$Kernel>{const<float[3]>{float(1.0), float(2.0), float(3.0)}, float(4.0)}
@@ -302,54 +326,257 @@ fn a_variable_with_one_constant_is_this_constant() {
         static @changed: float[2] in private = const<float[2]>{float(7.0), float(8.0)}
         const @weights: float[3] in private = const<float[3]>{float(1.0), float(2.0), float(3.0)}
         fn get(%0/i: uint) -> float {
-          %1 = field_ptr.0 @whole : ptr<private, float[3]>
-          %2 = load %1 : float[3]
-          %3 = elem_ptr @weights, %0 : ptr<private, float>
+          %1 = elem_ptr @weights, %0 : ptr<private, float>
+          %2 = load %1 : float
+          %3 = elem_ptr @fixed, %0 : ptr<private, float>
           %4 = load %3 : float
-          %5 = elem_ptr @fixed, %0 : ptr<private, float>
-          %6 = load %5 : float
-          %7 = elem_ptr @changed, %0 : ptr<private, float>
-          store %7, float(9.0)
-          %8 = add %4, %6 : float
-          return %8
+          %5 = elem_ptr @changed, %0 : ptr<private, float>
+          store %5, float(9.0)
+          %6 = add %2, %4 : float
+          return %6
         }
         ",
     );
 }
 
 #[test]
+fn a_variable_with_several_constants_is_a_number() {
+    check_followed(
+        "
+        const @first: float[2] in private = const<float[2]>{float(1.0), float(2.0)}
+        const @second: float[2] in private = const<float[2]>{float(1.0), float(3.0)}
+        fn get(%0/i: uint, %1/is_wide: bool) -> float {
+          %2/k = var \"k\" : ptr<local, float[2]>
+          %3 = load @first : float[2]
+          store %2, %3
+          if^1 %1 {
+            %4 = load @second : float[2]
+            store %2, %4
+            break^1
+          } else {
+            break^1
+          }
+          %5 = elem_ptr %2, %0 : ptr<local, float>
+          %6 = load %5 : float
+          return %6
+        }
+        ",
+        "
+        const @first: float[2] in private = const<float[2]>{float(1.0), float(2.0)}
+        const @second: float[2] in private = const<float[2]>{float(1.0), float(3.0)}
+        const @k: float[2][2] in private = const<float[2][2]>{const<float[2]>{float(1.0), float(2.0)}, const<float[2]>{float(1.0), float(3.0)}}
+        fn get(%0/i: uint, %1/is_wide: bool) -> float {
+          %2/k = select %1, uint(1), uint(0) : uint
+          %3 = elem_ptr @k, %2 : ptr<private, float[2]>
+          %4 = elem_ptr %3, %0 : ptr<private, float>
+          %5 = load %4 : float
+          return %5
+        }
+        ",
+    );
+}
+
+/// What a variable holds when it is read counts, not what it held when the address was found.
+#[test]
+fn a_part_is_read_from_what_is_there_then() {
+    check_followed(
+        "
+        fn get(%0/i: uint) -> float {
+          %1/k = var \"k\" : ptr<local, float[2]>
+          %2 = elem_ptr %1, %0 : ptr<local, float>
+          store %1, const<float[2]>{float(1.0), float(2.0)}
+          %3 = load %2 : float
+          store %1, zero<float[2]>
+          %4 = load %2 : float
+          %5 = add %3, %4 : float
+          return %5
+        }
+        ",
+        "
+        const @k: float[2][2] in private = const<float[2][2]>{const<float[2]>{float(1.0), float(2.0)}, zero<float[2]>}
+        fn get(%0/i: uint) -> float {
+          %1 = elem_ptr @k, uint(0) : ptr<private, float[2]>
+          %2 = elem_ptr %1, %0 : ptr<private, float>
+          %3 = load %2 : float
+          %4 = elem_ptr @k, uint(1) : ptr<private, float[2]>
+          %5 = elem_ptr %4, %0 : ptr<private, float>
+          %6 = load %5 : float
+          %7 = add %3, %6 : float
+          return %7
+        }
+        ",
+    );
+}
+
+#[test]
+fn a_row_is_the_number_of_the_row() {
+    check_followed(
+        "
+        struct Kernel { weights: float[2][2], scale: float }
+        const @kernels: $Kernel[2] in private = const<$Kernel[2]>{
+          const<$Kernel>{const<float[2][2]>{const<float[2]>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}}, float(5.0)},
+          const<$Kernel>{zero<float[2][2]>, float(6.0)}
+        }
+        fn get(%0/i: uint, %1/j: int, %2/is_wide: bool) -> float {
+          %3/row = var \"row\" : ptr<local, float[2]>
+          store %3, const<float[2]>{float(7.0), float(8.0)}
+          if^1 %2 {
+            %4 = elem_ptr @kernels, %0 : ptr<private, $Kernel>
+            %5 = field_ptr.0 %4 : ptr<private, float[2][2]>
+            %6 = load %5 : float[2][2]
+            %7 = elem %6, %1 : float[2]
+            store %3, %7
+            break^1
+          } else {
+            break^1
+          }
+          %8 = elem_ptr %3, %0 : ptr<local, float>
+          %9 = load %8 : float
+          return %9
+        }
+        ",
+        "
+        struct Kernel { weights: float[2][2], scale: float }
+        const @kernels: $Kernel[2] in private = const<$Kernel[2]>{const<$Kernel>{const<float[2][2]>{const<float[2]>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}}, float(5.0)}, const<$Kernel>{zero<float[2][2]>, float(6.0)}}
+        const @row: float[2][5] in private = const<float[2][5]>{const<float[2]>{float(7.0), float(8.0)}, const<float[2]>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}, zero<float[2]>, zero<float[2]>}
+        fn get(%0/i: uint, %1/j: int, %2/is_wide: bool) -> float {
+          %3/row = if^0 %2 : uint {
+            %4 = cast %1 : uint
+            %5 = mul %0, uint(2) : uint
+            %6 = add %5, %4 : uint
+            %7/row = add %6, uint(1) : uint
+            break^0 %7
+          } else {
+            break^0 uint(0)
+          }
+          %8 = elem_ptr @row, %3 : ptr<private, float[2]>
+          %9 = elem_ptr %8, %0 : ptr<private, float>
+          %10 = load %9 : float
+          return %10
+        }
+        ",
+    );
+}
+
+#[test]
+fn a_list_that_comes_out_of_a_choice_is_a_number() {
+    check_followed(
+        "
+        fn get(%0/i: uint, %1/n: uint) -> float {
+          %2 = switch^1 %1 : float[2] {
+            case uint(1) {
+              break^1 const<float[2]>{float(1.0), float(2.0)}
+            }
+            case default {
+              break^1 zero<float[2]>
+            }
+          }
+          %3, %4 = loop^2 (%5: uint = uint(0), %6: float[2] = %2, %7: float[2] = const<float[2]>{float(3.0), float(4.0)}) : float[2], float[2] {
+            %8 = lt %5, %1 : bool
+            if^3 %8 {
+              break^3
+            } else {
+              break^2 %6, %7
+            }
+            continue^2
+          } step () {
+            %9 = add %5, uint(1) : uint
+            next^2 %9, %7, %6
+          }
+          %10 = elem %3, %0 : float
+          %11 = elem %4, %0 : float
+          %12 = add %10, %11 : float
+          return %12
+        }
+        ",
+        "
+        const @table: float[2][3] in private = const<float[2][3]>{const<float[2]>{float(1.0), float(2.0)}, zero<float[2]>, const<float[2]>{float(3.0), float(4.0)}}
+        fn get(%0/i: uint, %1/n: uint) -> float {
+          %2 = switch^0 %1 : uint {
+            case uint(1) {
+              break^0 uint(0)
+            }
+            case default {
+              break^0 uint(1)
+            }
+          }
+          %3, %4 = loop^3 (%5: uint = uint(0), %6: uint = %2, %7: uint = uint(2)) : uint, uint {
+            %8 = lt %5, %1 : bool
+            if^5 %8 {
+              break^5
+            } else {
+              break^3 %6, %7
+            }
+            continue^3
+          } step () {
+            %9 = add %5, uint(1) : uint
+            next^3 %9, %7, %6
+          }
+          %10 = elem_ptr @table, %3 : ptr<private, float[2]>
+          %11 = elem_ptr @table, %4 : ptr<private, float[2]>
+          %12 = elem_ptr %10, %0 : ptr<private, float>
+          %13 = load %12 : float
+          %14 = elem_ptr %11, %0 : ptr<private, float>
+          %15 = load %14 : float
+          %16 = add %13, %15 : float
+          return %16
+        }
+        ",
+    );
+}
+
+/// Each variable would have a copy of all rows.
+#[test]
+fn the_rows_of_a_large_table_are_not_repeated() {
+    let text = "
+        const @rows: float[2][9000] in private = zero<float[2][9000]>
+        fn get(%0/i: uint, %1/is_wide: bool) -> float {
+          %2/k = var \"k\" : ptr<local, float[2]>
+          store %2, const<float[2]>{float(1.0), float(2.0)}
+          if^1 %1 {
+            %3 = elem_ptr @rows, %0 : ptr<private, float[2]>
+            %4 = load %3 : float[2]
+            store %2, %4
+            break^1
+          } else {
+            break^1
+          }
+          %5 = elem_ptr %2, %0 : ptr<local, float>
+          %6 = load %5 : float
+          return %6
+        }
+        ";
+    let (m, names) = read(text);
+    check_followed(text, print(&m, &names).as_ref());
+}
+
+#[test]
 fn a_variable_that_changes_stays_a_variable() {
     let text = "
         struct Kernel { weights: float[2], scale: float }
-        fn get(%0/i: uint, %1/is_wide: bool) -> float {
+        fn get(%0/i: uint, %1/given: float[2]) -> float {
           %2/a = var \"a\" : ptr<local, float[2]>
           store %2, const<float[2]>{float(1.0), float(2.0)}
           %3 = elem_ptr %2, %0 : ptr<local, float>
           store %3, float(3.0)
           %4/b = var \"b\" : ptr<local, float[2]>
-          if^1 %1 {
-            store %4, const<float[2]>{float(1.0), float(2.0)}
-            break^1
-          } else {
-            store %4, const<float[2]>{float(3.0), float(4.0)}
-            break^1
-          }
-          %5/c = var \"c\" : ptr<local, $Kernel>
-          %6 = field_ptr.0 %5 : ptr<local, float[2]>
-          store %6, const<float[2]>{float(1.0), float(2.0)}
-          %7 = field_ptr.1 %5 : ptr<local, float>
-          %8 = cast %0 : float
+          store %4, const<float[2]>{float(1.0), float(2.0)}
+          %5 = elem_ptr %4, %0 : ptr<local, float>
+          %6 = load %5 : float
+          store %4, %1
+          %7/c = var \"c\" : ptr<local, float[2]>
+          %8 = load %4 : float[2]
           store %7, %8
           %9 = load %3 : float
-          %10 = elem_ptr %4, %0 : ptr<local, float>
-          %11 = load %10 : float
-          %12 = elem_ptr %6, %0 : ptr<local, float>
-          %13 = load %12 : float
-          %14 = add %9, %11 : float
-          %15 = add %14, %13 : float
+          %10 = load %5 : float
+          %11 = elem_ptr %7, %0 : ptr<local, float>
+          %12 = load %11 : float
+          %13 = add %6, %9 : float
+          %14 = add %10, %12 : float
+          %15 = add %13, %14 : float
           return %15
         }
         ";
     let (m, names) = read(text);
-    check_fixed(text, print(&m, &names).as_ref());
+    check_followed(text, print(&m, &names).as_ref());
 }

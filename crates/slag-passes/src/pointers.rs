@@ -301,7 +301,7 @@ fn is_parameter(t: &Tables, v: Val) -> bool {
 }
 
 /// The values that an instruction gives its arguments to when it goes somewhere else.
-fn target(b: &Body<Mono>, id: InstId) -> Option<Range<ValueId>> {
+pub fn target(b: &Body<Mono>, id: InstId) -> Option<Range<ValueId>> {
     let i = &b.insts[id];
     let region = |of: &Inst, k| b.regions[of.regions.at(k)].params;
     Some(match i.op {
