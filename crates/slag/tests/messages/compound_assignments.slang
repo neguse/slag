@@ -4,6 +4,7 @@ struct Meter { int count; property int half { get { return count / 2; } } }
 [Flags] enum Marks { None, Bold, Thin }
 enum Kind { First, Second }
 int one() { return 1; }
+Meter operator<<(Meter a, int b) { return { a.count << b }; }
 void main(const int3 id)
 {
     let fixed = 1;
@@ -35,6 +36,8 @@ void between(Kind kind, float share, uint many, bool set, Meter meter, float2x2 
     share += kind;
     many += kind;
     many <<= kind;
+    many <<= meter;
+    meter <<= 2;
     kind += 1;
     kind += kind;
     share |= 1;

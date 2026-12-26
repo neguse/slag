@@ -53,6 +53,8 @@ extension Plain
 
 // The zero of a class would have to be an object.
 class Holder : IDifferentiable { float value; }
+// Here nothing has a derivative, so there is nothing to hold.
+class Marked : IDifferentiable { no_diff float value; int count; }
 interface INamed { int name(); }
 class Case : INamed { float value; int name() { return 1; } }
 extension Case : IDifferentiable { }

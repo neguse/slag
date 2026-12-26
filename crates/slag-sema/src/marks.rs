@@ -414,7 +414,7 @@ impl World {
             });
         }
         let number = if differs { 38105 } else { 38110 };
-        let name = text!("{}", self.sym_name(f));
+        let name = self.called(f);
         let mark = match self.marked_level(r) {
             Level::Forward => "ForwardDifferentiable",
             _ => "Differentiable",
@@ -425,10 +425,10 @@ impl World {
             Diag::error(
                 number,
                 self.syms[f].span,
-                text!("'{name}' has no {way} derivative, but the interface promises one"),
+                text!("{name} has no {way} derivative, but the interface promises one"),
             )
             .note(self.syms[r].span, asks)
-            .help(text!("write '[{mark}]' in front of '{name}'")),
+            .help(text!("write '[{mark}]' in front of {name}")),
         );
         Ok(if number == 38110 {
             Kept::No

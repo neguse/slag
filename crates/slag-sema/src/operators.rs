@@ -281,7 +281,12 @@ impl Fx<'_> {
             // An operator can only be declared outside of types, where their short names mean nothing.
             let full = |t| self.w.show_full(self.cx, t);
             let shown = full(elem);
-            let result = if is_question(name) { "bool" } else { &*shown };
+            let result = match types {
+                _ if is_question(name) => Text::from("bool"),
+                // It gives the place that it has changed.
+                [a, _] if is_compound(name) => full(*a),
+                _ => shown.clone(),
+            };
             let declared = match types {
                 [_] if counts && is_behind => {
                     text!("__postfix {result} operator{name}(inout {shown} a)")

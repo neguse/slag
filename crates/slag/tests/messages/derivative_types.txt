@@ -162,17 +162,17 @@ error[E41046]: the derivative of the class 'Holder' cannot be made from its vari
 help: write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct
 
 error[E41046]: the derivative of the class 'Case' cannot be made from its variables
-  --> derivative_types.slang:58:11
+  --> derivative_types.slang:60:11
    |
-58 | extension Case : IDifferentiable { }
+60 | extension Case : IDifferentiable { }
    |           ^^^^
    |
 help: write 'Differential', 'dzero' and 'dadd' in the class, or make it a struct
 
 error[E39997]: the type of 'next' contains 'Grown' with other arguments, and so on without an end
-  --> derivative_types.slang:61:38
+  --> derivative_types.slang:63:38
    |
-61 | struct Grown<each T> { Grown<T, int> next; }
+63 | struct Grown<each T> { Grown<T, int> next; }
    |                                      ^^^^
    |                        ----- this is the type
    |

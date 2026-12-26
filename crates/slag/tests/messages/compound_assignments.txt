@@ -1,49 +1,49 @@
 error[E30047]: the left side of '+=' cannot be changed
-  --> compound_assignments.slang:10:5
+  --> compound_assignments.slang:11:5
    |
-10 |     fixed += 1;
+11 |     fixed += 1;
    |     ^^^^^
    |
 note: 'fixed' is declared here and cannot be changed
- --> compound_assignments.slang:9:9
-  |
-9 |     let fixed = 1;
-  |         -----
-  |
+  --> compound_assignments.slang:10:9
+   |
+10 |     let fixed = 1;
+   |         -----
+   |
 
 error[E30047]: the left side of '+=' cannot be changed
-  --> compound_assignments.slang:11:5
+  --> compound_assignments.slang:12:5
    |
-11 |     given[0] += 1;
+12 |     given[0] += 1;
    |     ^^^^^^^^ a shader can only read a 'StructuredBuffer<int>'
    |
 help: declare it as a 'RWStructuredBuffer<int>'
 
 error[E30047]: the left side of '+=' cannot be changed
-  --> compound_assignments.slang:12:5
+  --> compound_assignments.slang:13:5
    |
-12 |     one() += 1;
+13 |     one() += 1;
    |     ^^^^^ a call gives a value, and nothing keeps what is written to it
    |
 help: store the result in a variable first
 
 error[E30047]: the left side of '+=' cannot be changed
-  --> compound_assignments.slang:13:5
+  --> compound_assignments.slang:14:5
    |
-13 |     id.x += 1;
+14 |     id.x += 1;
    |     ^^^^
    |
 note: 'id' is declared here and cannot be changed
- --> compound_assignments.slang:7:22
+ --> compound_assignments.slang:8:22
   |
-7 | void main(const int3 id)
+8 | void main(const int3 id)
   |                      --
   |
 
 error[E30047]: the left side of '+=' cannot be changed
-  --> compound_assignments.slang:15:5
+  --> compound_assignments.slang:16:5
    |
-15 |     meter.half += 1;
+16 |     meter.half += 1;
    |     ^^^^^^^^^^ 'half' can only be read, because it has no 'set'
    |
 note: add 'set { ... }' here to change it
@@ -54,9 +54,9 @@ note: add 'set { ... }' here to change it
   |
 
 error[E30047]: '++' needs a variable
-  --> compound_assignments.slang:16:5
+  --> compound_assignments.slang:17:5
    |
-16 |     meter.half++;
+17 |     meter.half++;
    |     ^^^^^^^^^^ 'half' can only be read, because it has no 'set'
    |
 note: add 'set { ... }' here to change it
@@ -67,233 +67,241 @@ note: add 'set { ... }' here to change it
   |
 
 error[E30047]: the left side of '+=' cannot be changed
-  --> compound_assignments.slang:18:5
+  --> compound_assignments.slang:19:5
    |
-18 |     pair.xx += 1;
+19 |     pair.xx += 1;
    |     ^^^^^^^ the same component is named twice
    |
 help: write to each component only once
 
 error[E30047]: the result of '+' is 'int3', which does not fit into this 'int'
-  --> compound_assignments.slang:21:5
+  --> compound_assignments.slang:22:5
    |
-21 |     whole += wide;
+22 |     whole += wide;
    |     ^^^^^
    |
 note: the argument would be converted from 'int' to 'int3' first, and nothing could be written back through that
 help: '.x' takes the first component
 
 warning[E30081]: this conversion from 'float3' to 'int3' may lose something
-  --> compound_assignments.slang:21:14
+  --> compound_assignments.slang:22:14
    |
-21 |     whole += wide;
+22 |     whole += wide;
    |              ^^^^
    |
 help: write 'int3(...)' if that is what you want
 
 warning[E30081]: this conversion from 'float' to 'int' may lose something
-  --> compound_assignments.slang:22:14
+  --> compound_assignments.slang:23:14
    |
-22 |     whole += 2.5;
+23 |     whole += 2.5;
    |              ^^^
    |
 help: write 'int(...)' if that is what you want
 
 error[E30019]: '+=' computes with numbers, but this is 'bool'
-  --> compound_assignments.slang:24:5
+  --> compound_assignments.slang:25:5
    |
-24 |     set += 1;
+25 |     set += 1;
    |     ^^^
    |
 help: '|=', '&=' and '^=' work with truth values
 
 error[E30047]: the result of '+' is 'int', which does not fit into this 'Marks'
-  --> compound_assignments.slang:26:5
+  --> compound_assignments.slang:27:5
    |
-26 |     marks += 1;
+27 |     marks += 1;
    |     ^^^^^
    |
 note: the argument would be converted from 'Marks' to 'int' first, and nothing could be written back through that
 help: 'Marks(...)' converts it
 
 error[E30047]: the left side of '|=' cannot be changed
-  --> compound_assignments.slang:27:5
+  --> compound_assignments.slang:28:5
    |
-27 |     Marks::Bold |= Marks::Thin;
+28 |     Marks::Bold |= Marks::Thin;
    |     ^^^^^^^^^^^ this is a constant
    |
 
 error[E30106]: a value is needed here, but 'Meter' is a type
-  --> compound_assignments.slang:28:14
+  --> compound_assignments.slang:29:14
    |
-28 |     whole += Meter;
+29 |     whole += Meter;
    |              ^^^^^
    |
 help: 'Meter(...)' makes a value of this type
 
 error[E39999]: '++' is not defined for 'bool'
-  --> compound_assignments.slang:29:5
+  --> compound_assignments.slang:30:5
    |
-29 |     set++;
+30 |     set++;
    |     ^^^^^
    |
 help: a 'bool' is only 'true' or 'false', so count with an 'int'
 
 error[E39999]: '--' is not defined for 'bool2'
-  --> compound_assignments.slang:31:5
+  --> compound_assignments.slang:32:5
    |
-31 |     --several;
+32 |     --several;
    |     ^^^^^^^^^
    |
 help: a 'bool' is only 'true' or 'false', so count with an 'int'
 
 error[E39999]: '+=' is not defined for 'float' and 'Kind'
-  --> compound_assignments.slang:35:5
+  --> compound_assignments.slang:36:5
    |
-35 |     share += kind;
+36 |     share += kind;
    |     ^^^^^^^^^^^^^
    |
 help: 'int(...)' is the number that stands for a 'Kind'
 
 error[E30019]: a value of type 'uint' is needed here, but this is 'Kind'
-  --> compound_assignments.slang:36:13
+  --> compound_assignments.slang:37:13
    |
-36 |     many += kind;
+37 |     many += kind;
    |             ^^^^
    |
 help: 'uint(...)' converts it
 
 error[E39999]: '<<=' is not defined for 'uint' and 'Kind'
-  --> compound_assignments.slang:37:5
+  --> compound_assignments.slang:38:5
    |
-37 |     many <<= kind;
+38 |     many <<= kind;
    |     ^^^^^^^^^^^^^
    |
 help: 'int(...)' is the number that stands for a 'Kind'
 
-error[E30047]: the result of '+' is 'int', which does not fit into this 'Kind'
-  --> compound_assignments.slang:38:5
+error[E39999]: '<<=' is not defined for 'uint' and 'Meter'
+  --> compound_assignments.slang:39:5
    |
-38 |     kind += 1;
+39 |     many <<= meter;
+   |     ^^^^^^^^^^^^^^
+   |
+help: declare 'uint operator<<=(inout uint a, Meter b)' to give it a meaning
+
+error[E30047]: the result of '+' is 'int', which does not fit into this 'Kind'
+  --> compound_assignments.slang:41:5
+   |
+41 |     kind += 1;
    |     ^^^^
    |
 note: the argument would be converted from 'Kind' to 'int' first, and nothing could be written back through that
 help: 'Kind(...)' converts it
 
 error[E39999]: the result of '+' is 'int', which does not fit into this 'Kind'
-  --> compound_assignments.slang:39:5
+  --> compound_assignments.slang:42:5
    |
-39 |     kind += kind;
+42 |     kind += kind;
    |     ^^^^^^^^^^^^
    |
 note: the argument would be converted from 'Kind' to 'int' first, and nothing could be written back through that
 help: 'Kind(...)' converts it
 
 error[E30019]: '|=' works on integers, but this is 'float'
-  --> compound_assignments.slang:40:5
+  --> compound_assignments.slang:43:5
    |
-40 |     share |= 1;
+43 |     share |= 1;
    |     ^^^^^
    |
 help: convert it with 'int(...)', or take its bits with 'asint(...)'
 
 error[E39999]: '|=' works on integers, but this is 'float'
-  --> compound_assignments.slang:41:5
+  --> compound_assignments.slang:44:5
    |
-41 |     share |= share;
+44 |     share |= share;
    |     ^^^^^^^^^^^^^^
    |
 help: convert it with 'int(...)', or take its bits with 'asint(...)'
 
 error[E30019]: a value of type 'float' is needed here, but this is 'float2x2'
-  --> compound_assignments.slang:42:14
+  --> compound_assignments.slang:45:14
    |
-42 |     share += grid;
+45 |     share += grid;
    |              ^^^^
    |
 
 error[E30019]: a value of type 'float2' is needed here, but this is 'float2x2'
-  --> compound_assignments.slang:43:13
+  --> compound_assignments.slang:46:13
    |
-43 |     pair *= grid;
+46 |     pair *= grid;
    |             ^^^^
    |
 
 error[E39999]: '+=' is not defined for 'float2' and 'float3'
-  --> compound_assignments.slang:44:5
+  --> compound_assignments.slang:47:5
    |
-44 |     pair += float3(1);
+47 |     pair += float3(1);
    |     ^^^^^^^^^^^^^^^^^
    |
 help: '.xy' takes the first part of the 'float3'
 
 error[E30019]: a value of type 'float' is needed here, but this is 'Meter'
-  --> compound_assignments.slang:45:14
+  --> compound_assignments.slang:48:14
    |
-45 |     share += meter;
+48 |     share += meter;
    |              ^^^^^
    |
 
 error[E39999]: '+=' is not defined for two values of type 'Meter'
-  --> compound_assignments.slang:46:5
+  --> compound_assignments.slang:49:5
    |
-46 |     meter += meter;
+49 |     meter += meter;
    |     ^^^^^^^^^^^^^^
    |
 help: declare 'Meter operator+=(inout Meter a, Meter b)' to give it a meaning
 
 error[E39999]: '+=' computes with numbers, but this is 'bool'
-  --> compound_assignments.slang:47:5
+  --> compound_assignments.slang:50:5
    |
-47 |     set += meter;
+50 |     set += meter;
    |     ^^^^^^^^^^^^
    |
 help: '|=', '&=' and '^=' work with truth values
 
 error[E30019]: '*=' is not defined for 'Ptr<int>' and 'int'
-  --> compound_assignments.slang:48:5
+  --> compound_assignments.slang:51:5
    |
-48 |     place *= 2;
+51 |     place *= 2;
    |     ^^^^^
    |
 help: a '*' in front of a pointer gives the value that it leads to
 
 error[E39999]: '+=' is not defined for 'Ptr<int>' and 'float'
-  --> compound_assignments.slang:49:5
+  --> compound_assignments.slang:52:5
    |
-49 |     place += share;
+52 |     place += share;
    |     ^^^^^^^^^^^^^^
    |
 help: a '*' in front of a pointer gives the value that it leads to
 
 error[E39999]: '|=' is not defined for 'Ptr<int>' and 'int'
-  --> compound_assignments.slang:50:5
+  --> compound_assignments.slang:53:5
    |
-50 |     place |= 1;
+53 |     place |= 1;
    |     ^^^^^^^^^^
    |
 help: a '*' in front of a pointer gives the value that it leads to
 
 error[E39999]: '+=' is not defined for 'T' and 'int'
-  --> compound_assignments.slang:52:49
+  --> compound_assignments.slang:55:49
    |
-52 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
+55 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
    |                                                 ^^^^^^
    |
 help: both sides need the same type, as in 'T(...)'
 
 error[E39999]: '+=' is not defined for two values of type 'vector<T, 2>'
-  --> compound_assignments.slang:52:57
+  --> compound_assignments.slang:55:57
    |
-52 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
+55 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
    |                                                         ^^^^^^
    |
 help: ask for 'where T : __BuiltinArithmeticType', so that only types with this operator are allowed
 
 error[E30019]: '+=' is not defined for 'vector<T, 2>' and 'int'
-  --> compound_assignments.slang:52:65
+  --> compound_assignments.slang:55:65
    |
-52 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
+55 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
    |                                                                 ^
    |
 help: ask for 'where T : __BuiltinArithmeticType', so that only types with this operator are allowed

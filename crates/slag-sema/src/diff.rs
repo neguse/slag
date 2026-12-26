@@ -1009,12 +1009,20 @@ impl World {
         let ast = &self.units[d.unit].ast;
         !ast.has(d.decl, Word::NoDiff) && !is_no_diff(ast, ast.decls[d.decl].ty)
     }
-    /// A struct with the derivatives of all fields that have one, or the struct itself when that would be the same.
-    /// The type of the derivative, which has the derivatives of the fields. What is no struct gets one without fields.
+    /// The type of the derivative, which the compiler makes: a struct with the derivatives of all fields that have one.
+    ///
+    /// It is the type itself when that would be the same, and has no fields when the type is no struct.
     fn made_differential(&mut self, owner: Sym, cx: GenericsId, ty: TermId) -> Res<TermId> {
-        let Some((s, _)) = self.head(ty).filter(|_| !self.is_class(ty)) else {
+        let Some((s, _)) = self.head(ty) else {
             return Ok(TermId::ERROR);
         };
+        if self.is_class(ty) {
+            // A derivative is a value, and an object with the same fields would be shared by all that hold it.
+            let fields = self.differentiable_fields(cx, ty)?;
+            if fields.iter().any(|(.., d)| d.is_some()) {
+                return Ok(TermId::ERROR);
+            }
+        }
         let is_struct = self.struct_of(ty).is_some();
         let base = match is_struct {
             true => self.struct_base(s)?,
