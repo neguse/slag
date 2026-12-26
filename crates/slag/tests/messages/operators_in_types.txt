@@ -1,8 +1,8 @@
 error[E30073]: '+' finds operators only outside of types, so nothing can use this one
- --> operators_in_types.slang:4:11
+ --> operators_in_types.slang:4:19
   |
 4 |     Money operator+(Money other)
-  |           ^^^^^^^^^
+  |                   ^
   |
 help: move 'operator+' out of the type, and give it the left side as its first parameter
 

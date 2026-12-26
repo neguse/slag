@@ -1,8 +1,8 @@
 error[E51701]: the function that `MapElement` calls for each number cannot take a resource along
-  --> coop_matrices_functions.slang:11:11
+  --> coop_matrices_functions.slang:11:19
    |
 11 |     float operator()(uint row, uint column, float x) { return x + from[row]; }
-   |           ^^^^^^^^^^ something among the values of this function is or holds a resource
+   |                   ^^ something among the values of this function is or holds a resource
    |
 note: it is given to `MapElement` here
   --> coop_matrices_functions.slang:20:41

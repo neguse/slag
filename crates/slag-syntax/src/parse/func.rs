@@ -175,11 +175,8 @@ impl Parser<'_, '_> {
     }
 
     pub(super) fn check_no_operator(&mut self, name: Declarator) {
-        if let Some(sign) = name.sign
-            && self.stopped.is_none()
-        {
+        if name.is_operator && self.stopped.is_none() {
             let d = Diag::error(20020, name.span, "only a function can be an operator")
-                .token(sign)
                 .help("write its parameters in parentheses after the sign");
             self.push(d);
         }

@@ -18,8 +18,8 @@ pub(super) enum Wrap {
 pub(super) struct Declarator {
     pub(super) name: Name,
     pub(super) span: Span,
-    /// The sign after `operator`.
-    pub(super) sign: Option<Span>,
+    /// Whether it is the sign after `operator`.
+    pub(super) is_operator: bool,
 }
 
 impl Parser<'_, '_> {
@@ -400,7 +400,7 @@ impl Parser<'_, '_> {
         Declarator {
             name,
             span,
-            sign: None,
+            is_operator: false,
         }
     }
 
@@ -420,9 +420,10 @@ impl Parser<'_, '_> {
         }
     }
 
+    /// Messages about the function point at the sign, as upstream does. The word in front of it is the same for all of them.
     fn operator_name(&mut self) -> Declarator {
-        let start = self.place.at;
         self.advance();
+        let start = self.place.at;
         let sign = self.kind;
         let mut text = sign.text();
         match sign {
@@ -457,7 +458,7 @@ impl Parser<'_, '_> {
         Declarator {
             name: self.cx.names.add(text),
             span: self.span_from(start),
-            sign: Some(self.span_from(start + 1)),
+            is_operator: true,
         }
     }
 

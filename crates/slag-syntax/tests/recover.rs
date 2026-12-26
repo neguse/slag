@@ -156,7 +156,7 @@ fn declarations_in_wrong_places_are_reported() {
     module_problems("struct S { import a; }", &["E30102 1:19 `a`"]);
     module_problems("interface I { struct S { }; }", &["E30102 1:22 `S`"]);
     module_problems("void f(struct S { } s);", &["E30102 1:8 `struct`"]);
-    module_problems("int operator+;", &["E20020 1:5 `operator+`"]);
+    module_problems("int operator+;", &["E20020 1:13 `+`"]);
     body_problems("void g() { }", &["E30102 2:6 `g`"]);
     body_problems("enum E { A };", &["E30102 2:6 `E`"]);
     body_problems("interface I { }", &["E31400 2:11 `I`"]);
