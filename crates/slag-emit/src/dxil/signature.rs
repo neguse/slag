@@ -3,7 +3,7 @@
 use super::emit::Emitter;
 use super::ir::MdId;
 use super::resource::component;
-use slag_base::{List, Text, list};
+use slag_base::{List, Text, list, text};
 use slag_ir::{Interp, Scalar, System};
 
 /// Some of the meanings, which code asks for.
@@ -11,6 +11,7 @@ pub mod meaning {
     pub const POSITION: u8 = 3;
     pub const SAMPLE_INDEX: u8 = 12;
     pub const DEPTH: u8 = 17;
+    pub const BARYCENTRICS: u8 = 28;
     pub const DEPTH_LESS_EQUAL: u8 = 18;
     pub const DEPTH_GREATER_EQUAL: u8 = 19;
     pub const TESS_FACTOR: u8 = 25;
@@ -127,6 +128,14 @@ pub struct Element {
 }
 
 impl Element {
+    /// The semantic, as programs write it.
+    pub fn title(&self) -> Text {
+        match self.index {
+            // This is the same as no number.
+            0 => self.name.clone(),
+            n => text!("{}{n}", self.name),
+        }
+    }
     /// How many numbers it has. An array in the source can be longer than any register file, which is reported later.
     pub fn numbers(&self) -> u32 {
         self.rows.saturating_mul(self.cols as u32)

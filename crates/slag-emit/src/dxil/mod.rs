@@ -2,6 +2,7 @@
 //!
 //! DXIL is LLVM 3.7 bitcode in a container. Everything here is written for the part of LLVM that DXIL allows.
 
+mod ahead;
 mod algebra;
 mod arith;
 mod bits;
@@ -45,6 +46,7 @@ mod threads;
 mod tidy;
 mod write;
 
+pub(crate) use ahead::look_ahead;
 pub use emit::{NEWEST, Options, Program, emit};
 pub use print::print;
 pub use read::{Fault, read};

@@ -3,15 +3,14 @@
 //! One passes the other a payload. It is the only thing here that is a struct in memory, because both shaders have to lay it out in the same way.
 //! They can come from different compilers, so the struct is the one that DXC makes: a vector is an array, and so is a matrix, in the order that its type names.
 
-use super::depend::deciders;
 use super::emit::{Emitter, Known};
 use super::io::{Among, Spot};
-use super::ir::{self as ll, Binary, BlockId, Function, InstId as LlInst, MdId, Ty, TyId, Value};
+use super::ir::{self as ll, Binary, MdId, Ty, TyId, Value};
 use super::memory::{Cell, Place};
 use super::signature::{Element, Side};
 use super::table::op;
-use crate::limits::{self, exceeds};
-use slag_base::{Diag, Id, List, Loc, Map, Set, Span, Text, list, text};
+use crate::limits;
+use slag_base::{List, Map, Text, list, text};
 use slag_ir::*;
 
 /// The most vertices, and the most primitives.
@@ -26,9 +25,9 @@ pub const ROWS: u32 = 32;
 /// A parameter of a mesh shader that takes vertices, primitives or the numbers of vertices.
 #[derive(Debug)]
 pub struct Taker {
-    param: ValueId,
-    kind: Outlet,
-    spots: List<Spot>,
+    pub param: ValueId,
+    pub kind: Outlet,
+    pub spots: List<Spot>,
 }
 
 /// A part of what a taker holds.
@@ -84,8 +83,6 @@ pub struct Mesh {
     payloads: Map<GlobalId, Option<Value>>,
     /// Bytes of the payload.
     pub payload: u32,
-    /// Where in the source the instructions with numbers from the first up to the second come from.
-    places: List<(usize, usize, Loc)>,
 }
 
 impl Emitter<'_> {
@@ -126,12 +123,6 @@ impl Emitter<'_> {
         });
     }
     pub fn mesh_op(&mut self, i: &Inst, args: &[Val]) {
-        let start = self.build.f.insts.len();
-        self.write_mesh_op(i, args);
-        let end = self.build.f.insts.len();
-        self.mesh.places.push((start, end, self.loc));
-    }
-    fn write_mesh_op(&mut self, i: &Inst, args: &[Val]) {
         match i.op {
             Op::MeshCounts => {
                 let counts = [self.leaf(args[0]), self.leaf(args[1])];
@@ -204,12 +195,6 @@ impl Emitter<'_> {
     }
     /// Gives some numbers of a vertex or a primitive.
     pub fn give_part(&mut self, p: Given, values: &[Value]) {
-        let start = self.build.f.insts.len();
-        self.write_part(p, values);
-        let end = self.build.f.insts.len();
-        self.mesh.places.push((start, end, self.loc));
-    }
-    fn write_part(&mut self, p: Given, values: &[Value]) {
         let taker = &self.mesh.takers[p.taker as usize];
         let op = match taker.kind {
             Outlet::Indices => {
@@ -540,7 +525,8 @@ impl Emitter<'_> {
 
     /// Checks that the shader writes everything that it says it gives, once the finished code has told what it writes.
     pub fn check_written(&mut self) {
-        let missing = |e: &&Element| e.used.count_ones() < e.cols as u32;
+        // Nobody asks for all of a value that only the program knows.
+        let missing = |e: &&Element| e.kind != 0 && e.used.count_ones() < e.cols as u32;
         let mut all = self.outputs.elements.iter().chain(&self.patch.elements);
         let Some(e) = all
             .find(missing)
@@ -549,9 +535,8 @@ impl Emitter<'_> {
             return;
         };
         let what = text!(
-            "a mesh shader never writes all of `{}{}`, and Direct3D does not allow that",
-            e.name,
-            e.index
+            "a mesh shader never writes all of `{}`, and Direct3D does not allow that",
+            e.title()
         );
         self.loc = self.func.span.start;
         self.exceeds(
@@ -571,83 +556,14 @@ impl Emitter<'_> {
         if self.stage() == Some(Stage::Mesh) {
             self.check_parts();
         }
-        let f = &self.build.f;
-        let calls = |wanted: &[u16]| {
-            let mut found = List::new();
-            for (b, block) in f.blocks.iter() {
-                for (k, &i) in block.iter().enumerate() {
-                    if self.operation(f, i).is_some_and(|o| wanted.contains(&o.0)) {
-                        found.push((b, k, self.place_of_part(i)));
-                    }
-                }
-            }
-            found
-        };
-        // Without a place of its own, a message is about the whole shader.
-        let whole = self.span();
-        let place = |at: Loc| match at.is_none() {
-            true => whole,
-            false => Span::at(at, 1),
-        };
-        let found: Option<Diag> = if self.stage() == Some(Stage::Mesh) {
-            let counts = calls(&[op::SET_MESH_OUTPUT_COUNTS]);
-            let gives = calls(&[
-                op::EMIT_INDICES,
-                op::STORE_VERTEX_OUTPUT,
-                op::STORE_PRIMITIVE_OUTPUT,
-            ]);
-            match counts[..] {
-                [] if gives.is_empty() => None,
-                [] => Some(exceeds(
-                    place(gives[0].2),
-                    text!("a mesh shader gives something without saying how much"),
-                    "call `SetMeshOutputCounts` before the first vertex or primitive",
-                )),
-                [(b, k, _)] => {
-                    let open = without(f, b);
-                    let mut early = gives.iter();
-                    let early = early.find(|g| open.contains(&g.0) || g.0 == b && g.1 < k);
-                    early.map(|g| {
-                        exceeds(
-                            place(g.2),
-                            text!("a mesh shader can come to this output without having said how many there are"),
-                            "call `SetMeshOutputCounts` before it, where every thread passes",
-                        )
-                    })
-                }
-                [_, (.., at), ..] => Some(exceeds(
-                    place(at),
-                    text!(
-                        "a mesh shader calls `SetMeshOutputCounts` in several places, and Direct3D allows one"
-                    ),
-                    "compute both numbers first, and call it once with them",
-                )),
-            }
-        } else {
-            let starts = calls(&[op::DISPATCH_MESH]);
-            match starts[..] {
-                [(b, _, at)] if !deciders(f)[b].is_empty() => Some(exceeds(
-                    place(at),
-                    text!(
-                        "an amplification shader calls `DispatchMesh` only sometimes, and Direct3D wants it always"
-                    ),
-                    "call it once at the end, with zeros where nothing should be drawn",
-                )),
-                _ => {
-                    let places: List<Loc> = starts.iter().map(|s| s.2).collect();
-                    limits::dispatches(&places, whole)
-                }
-            }
+        let Some(entry) = self.entry else { return };
+        let found = match entry.stage {
+            Stage::Mesh => limits::sizes_of_mesh(self.m, entry.func),
+            _ => limits::dispatches(self.m, entry.func),
         };
         if let Some(d) = found {
             self.report(d);
         }
-    }
-    /// Where in the source an instruction that belongs to a mesh comes from.
-    fn place_of_part(&self, i: LlInst) -> Loc {
-        let mut places = self.mesh.places.iter();
-        let own = places.find(|(start, end, _)| (*start..*end).contains(&i.index()));
-        own.map_or(Loc::NONE, |p| p.2)
     }
     /// Checks how much a mesh shader gives.
     fn check_parts(&mut self) {
@@ -707,16 +623,4 @@ impl Packed {
 /// The next multiple of the alignment. A size that no memory has stays as it is.
 fn up_to(size: u32, align: u32) -> u32 {
     size.checked_next_multiple_of(align).unwrap_or(size)
-}
-
-/// The blocks to which code comes without passing a certain one.
-fn without(f: &Function, block: BlockId) -> Set<BlockId> {
-    let mut seen: Set<BlockId> = Set::new();
-    let mut todo = list![BlockId::new(0)];
-    while let Some(b) = todo.pop() {
-        if b != block && seen.insert(b) {
-            todo.extend(f.successors(b).iter().copied());
-        }
-    }
-    seen
 }

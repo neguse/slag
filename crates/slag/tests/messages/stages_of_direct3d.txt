@@ -1,0 +1,88 @@
+warning[E55204]: a hull shader has 3 numbers for `SV_TessFactor` and 1 for `SV_InsideTessFactor`, and its domain needs 4 and 2
+  --> stages_of_direct3d.slang:34:8
+   |
+34 | Corner patches(InputPatch<Corner, 4> points, uint i : SV_OutputControlPointID)
+   |        ^^^^^^^
+   |
+help: use an array of `float` with this length for the factors, or another domain
+
+warning[E55204]: a geometry shader gives up to 1025 vertices, and Direct3D allows from 1 to 1024
+  --> stages_of_direct3d.slang:41:6
+   |
+41 | void vertices(triangle Corner corners[3], inout TriangleStream<Corner> stream)
+   |      ^^^^^^^^
+   |
+help: write how many it gives at most, as in `[maxvertexcount(3)]`
+
+warning[E55204]: a geometry shader gives up to 30 vertices with 40 numbers each, which are 1200, and Direct3D allows 1024
+  --> stages_of_direct3d.slang:48:6
+   |
+48 | void numbers(triangle Wide corners[3], inout TriangleStream<Wide> stream)
+   |      ^^^^^^^
+   |
+help: give fewer vertices, or fewer values with each
+
+warning[E55204]: a geometry shader runs 33 times for each primitive, and Direct3D allows 32
+  --> stages_of_direct3d.slang:56:6
+   |
+56 | void runs(triangle Corner corners[3], inout TriangleStream<Corner> stream)
+   |      ^^^^
+   |
+help: choose a smaller number for `[instance]`
+
+warning[E55204]: a mesh shader can come to this output without having said how many there are
+  --> stages_of_direct3d.slang:64:20
+   |
+64 |         corners[i].place = i;
+   |                    ^^^^^
+   |
+help: call `SetMeshOutputCounts` before it, where every thread passes
+
+warning[E55204]: a mesh shader calls `SetMeshOutputCounts` in several places, and Direct3D allows one
+  --> stages_of_direct3d.slang:86:28
+   |
+86 |         SetMeshOutputCounts(0, 0);
+   |                            ^
+   |
+help: compute both numbers first, and call it once with them
+
+warning[E55204]: a mesh shader never writes all of `SV_Position`, and Direct3D does not allow that
+  --> stages_of_direct3d.slang:93:6
+   |
+93 | void unwritten(out vertices Corner corners[3], out indices uint3 sides[1])
+   |      ^^^^^^^^^
+   |
+help: write it for each vertex or primitive, or remove it from the struct
+
+warning[E55204]: a group has 129 * 1 * 1 threads, and Direct3D allows 128
+   --> stages_of_direct3d.slang:102:6
+    |
+102 | void large(out vertices Corner corners[257], out indices uint3 sides[257])
+    |      ^^^^^
+    |
+help: choose at most 128, 128 and 128 for the directions, and at most 128 for their product
+
+warning[E55204]: a mesh shader gives up to 257 vertices, and Direct3D allows 256
+   --> stages_of_direct3d.slang:102:6
+    |
+102 | void large(out vertices Corner corners[257], out indices uint3 sides[257])
+    |      ^^^^^
+    |
+help: divide the mesh among more groups
+
+warning[E55204]: a mesh shader gives up to 257 primitives, and Direct3D allows 256
+   --> stages_of_direct3d.slang:102:6
+    |
+102 | void large(out vertices Corner corners[257], out indices uint3 sides[257])
+    |      ^^^^^
+    |
+help: divide the mesh among more groups
+
+warning[E55204]: an amplification shader calls `DispatchMesh` only sometimes, and Direct3D wants it always
+   --> stages_of_direct3d.slang:118:17
+    |
+118 |     DispatchMesh(count, 1, 1, payload);
+    |                 ^
+    |
+help: call it once at the end, with zeros where nothing should be drawn
+

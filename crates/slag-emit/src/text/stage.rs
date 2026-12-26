@@ -112,7 +112,10 @@ impl Emitter<'_> {
                 };
                 text!("{name}();")
             }
-            // No compiler of HLSL can stop a debugger, and a program without one goes on.
+            (Op::DebugBreak, Lang::Hlsl) if self.platform.version >= (6, 10) => {
+                text!("DebugBreak();")
+            }
+            // Before that no shader could stop a debugger, and a program without one goes on.
             (Op::DebugBreak, Lang::Hlsl) => return,
             (Op::Abort, Lang::Hlsl) if args.is_empty() => text!("abort();"),
             (Op::Abort, Lang::Glsl) if !args.is_empty() => {

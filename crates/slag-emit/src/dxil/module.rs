@@ -36,6 +36,9 @@ pub fn finish(mut e: Emitter) -> Option<Finished> {
     let own = e.function_needs(&e.build.f);
     let needs = e.needs(own | e.before.as_ref().map_or(0, |b| b.flags));
     let uses_view = needs.flags & super::flags::flag::VIEW_ID != 0;
+    if uses_view && !e.has_room_for_view() {
+        return None;
+    }
     let depends = e.dependencies();
     let (before, told) = match e.join_first() {
         Some(b) => (Some(b.code), b.told),
@@ -139,6 +142,21 @@ impl Emitter<'_> {
         self.count_used();
         self.check_written();
         (!self.has_failed()).then_some(())
+    }
+    /// Whether the number of the view finds a register beside the inputs of a fragment shader that reads it.
+    ///
+    /// The inputs need their places before.
+    pub fn has_room_for_view(&mut self) -> bool {
+        const ROWS: u32 = 32;
+        if self.stage() != Some(Stage::Fragment) || self.inputs.rows[0] < ROWS {
+            return true;
+        }
+        self.loc = self.func.span.start;
+        self.exceeds(
+            "the inputs take all 32 registers, and `SV_ViewID` needs one in Direct3D".into(),
+            "pass fewer values, or put several numbers into one vector",
+        );
+        false
     }
     /// Tells everything about the module but its entry points, and gives the node with the resources.
     pub fn describe_module(&mut self, kind: &str) -> Option<MdId> {

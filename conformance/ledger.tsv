@@ -1643,7 +1643,7 @@ docs/generated/tests/design/ast-reference/expressions/literal-bool-true-false.sl
 docs/generated/tests/design/ast-reference/expressions/literal-float-hex-precision-lost-warns.slang	0	01b13706c3c2	diag	wording=合格 number=合格	number=合格
 docs/generated/tests/design/ast-reference/expressions/literal-float-nan-self-compare.slang	0	32ae754b6743	console	run=合格	interp=合格
 docs/generated/tests/design/ast-reference/expressions/literal-float-negative-infinity.slang	0	c22b6bd21cef	console	run=合格	interp=合格
-docs/generated/tests/design/ast-reference/expressions/literal-float-out-of-range-diagnosed.slang	0	8dbe03fbecff	diag	wording=合格 number=合格	number=合格
+docs/generated/tests/design/ast-reference/expressions/literal-float-out-of-range-diagnosed.slang	0	8dbe03fbecff	diag	wording=合格 number=合格	number=既知の差:more-checks
 docs/generated/tests/design/ast-reference/expressions/literal-float-positive-infinity.slang	0	f73fe1bab182	console	run=合格	interp=合格
 docs/generated/tests/design/ast-reference/expressions/literal-float-positive-vs-negative-zero.slang	0	4f30ab5f5b10	console	run=合格	interp=合格
 docs/generated/tests/design/ast-reference/expressions/literal-float-too-small-warns.slang	0	767999bc4773	diag	wording=合格 number=合格	number=合格

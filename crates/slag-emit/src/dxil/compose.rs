@@ -2,6 +2,8 @@
 
 use super::emit::{Emitter, Known};
 use super::ir::{Pred, Value};
+use super::table::op;
+use crate::limits::refusal;
 use slag_base::{List, text};
 use slag_ir::*;
 
@@ -47,9 +49,16 @@ impl Emitter<'_> {
             Op::Call => {
                 self.internal(text!("a function is still called in a module for DXIL"));
             }
-            Op::Printf => {
-                // Direct3D has nowhere to print to, and leaving it out would hide that from the user.
-                self.unsupported("printf in DXIL");
+            Op::Printf | Op::Abort | Op::SubpassLoad | Op::Clock => {
+                if let Some((what, help)) = refusal(i.op) {
+                    self.exceeds(what.into(), help);
+                }
+            }
+            Op::DebugBreak => {
+                // Before that no shader could stop a debugger, and a program without one goes on.
+                if self.minor >= 10 {
+                    self.dx_call(op::DEBUG_BREAK, self.t.void, &[]);
+                }
             }
             Op::Splat | Op::Cast | Op::Elem | Op::WithElem if self.is_matrix(i, args) => {
                 self.matrix(i, args);
@@ -239,22 +248,18 @@ impl Emitter<'_> {
             | Op::PtrOffset
             | Op::Inverse
             | Op::BufStride
-            | Op::SubpassLoad
             | Op::TexFeedback
             | Op::TexFootprint
             | Op::TexCombine
             | Op::TexPart
             | Op::Descriptor
             | Op::DescriptorHeap
-            | Op::Clock
             | Op::Interlock
             | Op::TessFactors
             | Op::Exchanged
             | Op::ResourceAt
             | Op::ResourceAs
             | Op::UniformLoad
-            | Op::Abort
-            | Op::DebugBreak
             | Op::CoopLoad
             | Op::CoopStore
             | Op::Asm

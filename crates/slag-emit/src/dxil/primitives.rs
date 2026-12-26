@@ -147,7 +147,7 @@ impl Emitter<'_> {
             let o = &elements[k];
             (o.scalar, o.rows, o.cols) == (e.scalar, e.rows, e.cols)
         });
-        let name = text!("{}{}", e.name, e.index);
+        let name = e.title();
         if !fits {
             self.exceeds(
                 text!("the two functions of a hull shader have different types for `{name}`"),
@@ -425,8 +425,8 @@ impl Emitter<'_> {
                 "choose a number for `[maxtessfactor]` in this range",
             ));
         }
-        // The factors are known when both functions are done.
-        if is_hull && !self.is_fold() {
+        // The factors are known when both functions are done, and nobody knows how many a missing domain needs.
+        if is_hull && !self.is_fold() || shape.divides == 0 {
             return;
         }
         let (edges, inside) = match shape.divides {
@@ -434,21 +434,35 @@ impl Emitter<'_> {
             2 => (3, 1),
             _ => (4, 2),
         };
-        for (kind, name, rows) in [
-            (meaning::TESS_FACTOR, "SV_TessFactor", edges),
-            (meaning::INSIDE_TESS_FACTOR, "SV_InsideTessFactor", inside),
-        ] {
+        let has = |kind| {
             let mut elements = self.patch.elements.iter();
-            let has = elements
-                .find(|e| e.kind == kind)
-                .map_or(0, Element::numbers);
-            if has != rows && (is_hull || has != 0) {
-                found.push((
-                    text!("{shader} has {has} numbers for `{name}`, and its domain needs {rows}"),
-                    "use an array of `float` with this length for the factors, or another domain",
-                ));
-            }
-        }
+            let of_kind = elements.find(|e| e.kind == kind);
+            of_kind.map_or(0, Element::numbers)
+        };
+        let is_wrong = |has: u32, needs: u32| has != needs && (is_hull || has != 0);
+        let numbers = |n: u32| if n == 1 { "number" } else { "numbers" };
+        let outer = has(meaning::TESS_FACTOR);
+        let inner = has(meaning::INSIDE_TESS_FACTOR);
+        let what = match (is_wrong(outer, edges), is_wrong(inner, inside)) {
+            (false, false) => return,
+            (true, false) => text!(
+                "{shader} has {outer} {} for `SV_TessFactor`, and its domain needs {edges}",
+                numbers(outer)
+            ),
+            (false, true) => text!(
+                "{shader} has {inner} {} for `SV_InsideTessFactor`, and its domain needs {inside}",
+                numbers(inner)
+            ),
+            // Another domain would repair both.
+            (true, true) => text!(
+                "{shader} has {outer} {} for `SV_TessFactor` and {inner} for `SV_InsideTessFactor`, and its domain needs {edges} and {inside}",
+                numbers(outer)
+            ),
+        };
+        found.push((
+            what,
+            "use an array of `float` with this length for the factors, or another domain",
+        ));
     }
 }
 

@@ -1,0 +1,53 @@
+warning[E55204]: `coherent` is `globallycoherent` and has a counter, and Direct3D does not allow both
+ --> what_direct3d_lacks.slang:6:43
+  |
+6 | globallycoherent RWStructuredBuffer<uint> coherent;
+  |                                           ^^^^^^^^
+  |
+help: leave out `globallycoherent`, or count with `InterlockedAdd` in another buffer
+
+warning[E55204]: Direct3D 12 has no attachments of a subpass
+  --> what_direct3d_lacks.slang:12:22
+   |
+12 | SubpassInput<float4> before;
+   |                      ^^^^^^
+   |
+help: read the image as a 'Texture2D', with 'Load' at the position of the pixel
+
+warning[E55204]: Direct3D 12 has no `printf`
+  --> what_direct3d_lacks.slang:18:11
+   |
+18 |     printf("%d", i);
+   |           ^
+   |
+help: leave it out for Direct3D, and write what you want to know to a buffer
+
+warning[E55204]: Direct3D 12 has no `abort`
+  --> what_direct3d_lacks.slang:27:14
+   |
+27 |         abort();
+   |              ^
+   |
+help: leave it out for Direct3D, and write what you want to know to a buffer
+
+warning[E55204]: the counter of `counted` goes up and down in one shader, and Direct3D allows only one of them
+  --> what_direct3d_lacks.slang:41:47
+   |
+40 |     uint at = counted.IncrementCounter();
+   |                                       - it goes the other way here
+41 |     results[i] = at + counted.DecrementCounter();
+   |                                               ^
+   |
+help: use another buffer for the other direction
+
+warning[E36107]: a compute shader cannot compare neighbours for the level of a texture in Direct3D
+  --> what_direct3d_lacks.slang:55:34
+   |
+53 | void notes(uint i : SV_GroupIndex)
+   |      ----- this is the compute shader
+   ...
+55 |     feedback.WriteSamplerFeedback(image, smooth, float2(i));
+   |                                  ^
+   |
+help: use 'WriteSamplerFeedbackLevel' or 'WriteSamplerFeedbackGrad'
+

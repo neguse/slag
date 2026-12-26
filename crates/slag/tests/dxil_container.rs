@@ -407,8 +407,11 @@ void main(uint i : SV_GroupIndex, out vertices V v[{vertices}], out indices uint
     assert_eq!(refused(&mesh(1, 3, &sometimes), Stage::Mesh), limit(5));
     let twice = format!("{counts}\n  {counts} {give}");
     assert_eq!(refused(&mesh(1, 3, &twice), Stage::Mesh), limit(6));
+    let nowhere = format!("{counts} v[i].a[0] = 1; n[0] = 0;");
+    assert_eq!(refused(&mesh(1, 3, &nowhere), Stage::Mesh), limit(3));
+    // Only what the hardware reads has to be written.
     let half = format!("{counts} v[i].b = 1; n[0] = 0;");
-    assert_eq!(refused(&mesh(1, 3, &half), Stage::Mesh), limit(3));
+    accepted(&mesh(1, 3, &half), Stage::Mesh, None);
     let start = |body: &str| {
         format!(
             "struct T {{ uint a[4096]; }}; groupshared T t;

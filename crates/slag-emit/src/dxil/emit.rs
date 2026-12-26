@@ -373,6 +373,22 @@ impl<'a> Emitter<'a> {
             failed: false,
         }
     }
+    /// The one for an entry point alone, in the newest shader model.
+    pub fn for_entry(
+        m: &'a Module<Target>,
+        entry: &'a EntryPoint,
+        options: &'a Options<'a>,
+        exported: &'a Exported,
+        names: &'a Names,
+        diags: &'a mut Diags,
+    ) -> Emitter<'a> {
+        let root = Root {
+            entry: Some(entry),
+            func: entry.func,
+            name: names.get(entry.name),
+        };
+        Emitter::new(m, root, (0, NEWEST), options, exported, names, diags)
+    }
     /// Goes on with the next function of the same module.
     fn next(mut self, root: Root<'a>) -> Emitter<'a> {
         let models = (self.minor, self.limit);
@@ -390,7 +406,7 @@ impl<'a> Emitter<'a> {
         e
     }
     /// Goes on with the function of a hull shader that runs once for the patch.
-    fn start_fold(mut self, func: FuncId) -> Emitter<'a> {
+    pub fn start_fold(mut self, func: FuncId) -> Emitter<'a> {
         let before = self.leave_first();
         let (inputs, outputs) = (
             core::mem::take(&mut self.inputs),

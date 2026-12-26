@@ -22,11 +22,17 @@ impl Emitter<'_> {
         let mut found: List<(Text, &str)> = List::new();
         for s in [&self.inputs, &self.outputs, &self.patch] {
             for e in &s.elements {
-                let name = text!("{}{}", e.name, e.index);
+                let name = e.title();
                 if e.name.len() > SEMANTIC {
                     found.push((
                         text!("the semantic `{name}` has more than {SEMANTIC} characters"),
                         "choose a shorter name",
+                    ));
+                }
+                if e.kind == meaning::BARYCENTRICS && e.mode == mode::CONSTANT {
+                    found.push((
+                        text!("Direct3D does not take `{name}` with `nointerpolation`"),
+                        "leave out `nointerpolation`, because these numbers say where in the triangle a pixel is",
                     ));
                 }
                 if e.placing == Placing::Target && e.index >= TARGETS {
@@ -48,9 +54,22 @@ impl Emitter<'_> {
         {
             self.report(limits::sided_depth(self.span()));
         }
+        if self.receives(System::Coverage) && self.receives(System::InnerCoverage) {
+            found.push((
+                "Direct3D gives a shader either `SV_Coverage` or `SV_InnerCoverage`, but not both"
+                    .into(),
+                "remove one of the two inputs",
+            ));
+        }
         for (what, help) in found {
             self.exceeds(what, help);
         }
+    }
+    /// Checks what the function receives and gives. For this the code of its body does not have to be there.
+    pub fn check_exchange(&mut self) {
+        self.loc = self.func.span.start;
+        self.check_semantics();
+        self.check_primitives();
     }
     /// Checks the finished program.
     pub fn check_limits(&mut self) {
@@ -78,9 +97,13 @@ impl Emitter<'_> {
             }
         }
         self.check_registers();
-        self.loc = self.func.span.start;
-        self.check_semantics();
-        self.check_primitives();
+        self.check_exchange();
+        // A hull shader is two functions, and no function calls another one any more.
+        let fold = self.entry.and_then(|e| e.setup.patch);
+        let bodies = [Some(self.b), fold.map(|f| &self.m.funcs[f].body)];
+        for d in limits::counters(self.m, bodies.into_iter().flatten(), self.names) {
+            self.report(d);
+        }
         if self.has_groups() {
             self.check_threads();
             if !self.sent.is_empty() {

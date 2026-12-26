@@ -5,8 +5,9 @@
 //! So [`warn`] only warns there, but with the place in the source, which the other compiler does not know.
 
 use crate::Length;
+use crate::dxil::look_ahead;
 use crate::sizes::{size_of, stride_of};
-use slag_base::{Diag, Diags, List, Loc, Names, Set, Severity, Span, Text, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Table, Text, text};
 use slag_ir::*;
 
 /// Bytes of one element of a structured buffer.
@@ -24,8 +25,11 @@ const THREADS_OF_MESH: u32 = 128;
 /// Numbers of one vector in HLSL.
 const LANES: u32 = 1024;
 
+/// The number of upstream for what goes beyond a shader model.
+pub(crate) const BEYOND: u32 = 55204;
+
 pub(crate) fn exceeds(at: Span, what: Text, help: impl Into<Text>) -> Diag {
-    Diag::error(55204, at, what).help(help)
+    Diag::error(BEYOND, at, what).help(help)
 }
 
 /// Checks the size of a group.
@@ -114,22 +118,231 @@ pub(crate) fn sided_depth(at: Span) -> Diag {
     )
 }
 
-/// Checks in how many places an amplification shader starts its meshes.
-pub(crate) fn dispatches(places: &[Loc], at: Span) -> Option<Diag> {
-    match *places {
-        [] => Some(exceeds(
+/// Checks the hidden counters of the buffers that the functions of a shader use.
+pub(crate) fn counters<'a>(
+    m: &Module<Target>,
+    bodies: impl Iterator<Item = &'a Body<Target>>,
+    names: &Names,
+) -> List<Diag> {
+    // The first place that counts up and the first that counts down.
+    let mut counted: Map<GlobalId, [Option<Loc>; 2]> = Map::new();
+    for b in bodies {
+        let mut defs = None;
+        for id in b.walk() {
+            let i = &b.insts[id];
+            let is_up = match i.op {
+                Op::BufAppend => true,
+                Op::BufConsume => false,
+                Op::BufCount => i.data as i32 > 0,
+                _ => continue,
+            };
+            let defs = defs.get_or_insert_with(|| b.definitions());
+            if let Some(g) = resource(m, b, defs, b.args(id)[0]) {
+                let places = counted.get_or_insert_with(g, Default::default);
+                places[!is_up as usize].get_or_insert(i.loc);
+            }
+        }
+    }
+    let mut found = List::new();
+    for (g, places) in counted.iter() {
+        let (g, own) = (&m.globals[*g], names.get(m.globals[*g].name));
+        if g.coherent {
+            found.push(exceeds(
+                g.span,
+                text!("`{own}` is `globallycoherent` and has a counter, and Direct3D does not allow both"),
+                "leave out `globallycoherent`, or count with `InterlockedAdd` in another buffer",
+            ));
+        } else if let [Some(up), Some(down)] = *places {
+            let (first, second) = (up.min(down), up.max(down));
+            let d = exceeds(
+                Span::at(second, 1),
+                text!(
+                    "the counter of `{own}` goes up and down in one shader, and Direct3D allows only one of them"
+                ),
+                "use another buffer for the other direction",
+            );
+            found.push(d.label(Span::at(first, 1), "it goes the other way here"));
+        }
+    }
+    found
+}
+
+/// The resource behind a handle, unless the handle comes out of a heap.
+fn resource(
+    m: &Module<Target>,
+    b: &Body<Target>,
+    defs: &Table<ValueId, Option<InstId>>,
+    mut v: Val,
+) -> Option<GlobalId> {
+    loop {
+        if let Some(c) = v.as_const() {
+            return match m.consts.get(c) {
+                Const::Global(g) => Some(*g),
+                _ => None,
+            };
+        }
+        let id = defs[v.as_value()?]?;
+        if !matches!(b.insts[id].op, Op::Load | Op::ElemPtr | Op::FieldPtr) {
+            return None;
+        }
+        v = b.args(id)[0];
+    }
+}
+
+/// What a function does about something that a shader has to do exactly once.
+#[derive(Clone, Default)]
+struct Once {
+    /// The places in this function that do it, also through a call. More than two are no news.
+    places: List<Loc>,
+    /// Whether it is done whenever the function returns.
+    is_sure: bool,
+    /// The first place that needs it, but can come before it.
+    early: Option<Loc>,
+}
+
+/// Follows the code of a shader to see where it does such a thing.
+struct Follow<'a> {
+    m: &'a Module<Target>,
+    does: Op,
+    known: Map<FuncId, Once>,
+}
+
+impl Follow<'_> {
+    fn new(m: &Module<Target>, does: Op) -> Follow<'_> {
+        let known = Map::new();
+        Follow { m, does, known }
+    }
+    fn function(&mut self, f: FuncId) -> Once {
+        if let Some(once) = self.known.get(&f) {
+            return once.clone();
+        }
+        let mut once = Once {
+            is_sure: true,
+            ..Once::default()
+        };
+        let b = &self.m.funcs[f].body;
+        self.region(b, b.root, false, &mut Map::new(), &mut once);
+        self.known.insert(f, once.clone());
+        once
+    }
+    /// `left` tells for each statement that code has left, or gone on with, whether it was done on all ways there.
+    fn region(
+        &mut self,
+        b: &Body<Target>,
+        r: RegionId,
+        mut is_done: bool,
+        left: &mut Map<(InstId, Op), bool>,
+        once: &mut Once,
+    ) {
+        for &id in b.insts_of(r) {
+            let i = &b.insts[id];
+            match i.op {
+                op if op == self.does => {
+                    once.places.push(i.loc);
+                    is_done = true;
+                }
+                Op::OutletSet | Op::OutletPtr if !is_done => {
+                    once.early.get_or_insert(i.loc);
+                }
+                Op::Call => {
+                    let called = self.function(FuncId(i.data));
+                    if !is_done {
+                        once.early = once.early.or(called.early);
+                    }
+                    match called.places.len() {
+                        0 => {}
+                        // Two calls of such a function are two places.
+                        1 => once.places.push(i.loc),
+                        _ => once.places.extend(called.places.iter().copied()),
+                    }
+                    is_done |= called.is_sure && !called.places.is_empty();
+                }
+                Op::Return => {
+                    once.is_sure &= is_done;
+                    return;
+                }
+                Op::Break | Op::Continue => {
+                    let to = (InstId(i.data), i.op);
+                    let before = left.get(&to).copied().unwrap_or(true);
+                    left.insert(to, before && is_done);
+                    return;
+                }
+                op if op.is_terminator() => return,
+                op if op.has_regions() => {
+                    for (k, r) in i.regions.iter().enumerate() {
+                        // What is done stays done, so a repetition or the case before knows no less.
+                        let start = match (op, k) {
+                            (Op::Loop, 1) => left.get(&(id, Op::Continue)).copied(),
+                            _ => Some(is_done),
+                        };
+                        if let Some(start) = start {
+                            self.region(b, r, start, left, once);
+                        }
+                    }
+                    match left.get(&(id, Op::Break)) {
+                        Some(&done) => is_done = done,
+                        None => return,
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Checks where a mesh shader says how large its mesh is.
+pub(crate) fn sizes_of_mesh(m: &Module<Target>, f: FuncId) -> Option<Diag> {
+    let once = Follow::new(m, Op::MeshCounts).function(f);
+    let (at, what, help) = match (&once.places[..], once.early) {
+        ([_, second, ..], _) => (
+            *second,
+            "a mesh shader calls `SetMeshOutputCounts` in several places, and Direct3D allows one",
+            "compute both numbers first, and call it once with them",
+        ),
+        ([], Some(at)) => (
             at,
-            text!("an amplification shader never calls `DispatchMesh`"),
+            "a mesh shader gives something without saying how much",
+            "call `SetMeshOutputCounts` before the first vertex or primitive",
+        ),
+        (_, Some(at)) => (
+            at,
+            "a mesh shader can come to this output without having said how many there are",
+            "call `SetMeshOutputCounts` before it, where every thread passes",
+        ),
+        _ => return None,
+    };
+    Some(exceeds(place(m, f, at), what.into(), help))
+}
+
+/// Checks where an amplification shader starts its meshes.
+pub(crate) fn dispatches(m: &Module<Target>, f: FuncId) -> Option<Diag> {
+    let once = Follow::new(m, Op::DispatchMesh).function(f);
+    let (at, what, help) = match once.places[..] {
+        [] => (
+            Loc::NONE,
+            "an amplification shader never calls `DispatchMesh`",
             "call it once at the end",
-        )),
-        [_] => None,
-        [.., last] => Some(exceeds(
-            Span::at(last, 1),
-            text!(
-                "an amplification shader calls `DispatchMesh` in several places, and Direct3D allows one"
-            ),
+        ),
+        [at] if !once.is_sure => (
+            at,
+            "an amplification shader calls `DispatchMesh` only sometimes, and Direct3D wants it always",
+            "call it once at the end, with zeros where nothing should be drawn",
+        ),
+        [_] => return None,
+        [_, second, ..] => (
+            second,
+            "an amplification shader calls `DispatchMesh` in several places, and Direct3D allows one",
             "compute the numbers first, and call it once with them",
-        )),
+        ),
+    };
+    Some(exceeds(place(m, f, at), what.into(), help))
+}
+
+/// A place in a shader. Code without a place of its own is reported at the function.
+fn place(m: &Module<Target>, f: FuncId, at: Loc) -> Span {
+    match at.is_none() {
+        true => m.funcs[f].span,
+        false => Span::at(at, 1),
     }
 }
 
@@ -138,6 +351,7 @@ pub(crate) fn warn(m: &Module<Target>, entries: &[EntryId], names: &Names, diags
     let mut found: List<Diag> = List::new();
     for &e in entries {
         look_at(m, &m.entries[e], names, &mut found);
+        found.append(&mut look_ahead(m, e, names));
     }
     let longest = m.types.iter().filter_map(|(_, t)| match t {
         Type::CoopVec { len, .. } => Some(len),
@@ -178,8 +392,11 @@ fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<D
         look_at_resource(m, e, g, names, found);
     }
     found.extend(shared(stage, together, at));
-    let mut dispatched = List::new();
+    let bodies = funcs.iter().map(|&f| &m.funcs[f].body);
+    found.append(&mut counters(m, bodies, names));
     let mut slope: Option<Loc> = None;
+    // What a subpass gives is told where it is declared.
+    let mut only_other = List::from([Op::SubpassLoad]);
     for &f in funcs.iter() {
         let b = &m.funcs[f].body;
         for i in b.walk() {
@@ -189,24 +406,41 @@ fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<D
             }
             match b.insts[i].op {
                 Op::Loop if is_endless(b, i) => found.push(endless(Span::at(loc, 1))),
-                Op::DispatchMesh => dispatched.push(loc),
+                op if !only_other.contains(&op) => {
+                    if let Some((what, help)) = refusal(op) {
+                        only_other.push(op);
+                        found.push(exceeds(Span::at(loc, 1), what.into(), help));
+                    }
+                }
                 _ => {}
             }
         }
     }
-    if let (Some(slope), Some(size), Stage::Compute) = (slope, size, e.stage) {
+    if let (Some(slope), Some(size)) = (slope, size) {
         let fours = match size {
             [_, 1, 1] => Fours::Rows,
             _ => Fours::Quads,
         };
         found.extend(fours.misfit(size.map(Some), Span::at(slope, 1)));
     }
-    if e.stage == Stage::Amplification {
-        found.extend(dispatches(&dispatched, at));
-    }
-    if e.stage == Stage::Fragment && has_sided_depth(m, &m.funcs[e.func]) {
-        found.push(sided_depth(at));
-    }
+}
+
+/// What no shader of Direct3D 12 can do, and what to do without it.
+pub(crate) fn refusal(op: Op) -> Option<(&'static str, &'static str)> {
+    let write = "leave it out for Direct3D, and write what you want to know to a buffer";
+    Some(match op {
+        Op::Printf => ("Direct3D 12 has no `printf`", write),
+        Op::Abort => ("Direct3D 12 has no `abort`", write),
+        Op::SubpassLoad => (
+            "Direct3D 12 has no attachments of a subpass",
+            "read the image as a 'Texture2D', with 'Load' at the position of the pixel",
+        ),
+        Op::Clock => (
+            "Direct3D 12 has no clock that a shader can read",
+            "measure the time outside of the shader, with a query for timestamps",
+        ),
+        _ => return None,
+    })
 }
 
 fn look_at_resource(
@@ -228,6 +462,11 @@ fn look_at_resource(
     };
     if access == Access::Ordered && e.stage != Stage::Fragment {
         found.push(ordered(name, e.stage.title(), g.span));
+        return;
+    }
+    if matches!(t, Type::Texture(t) if t.shape == TexShape::Subpass) {
+        let missing = refusal(Op::SubpassLoad);
+        found.extend(missing.map(|(what, help)| exceeds(g.span, what.into(), help)));
         return;
     }
     found.extend(match t {
@@ -282,36 +521,4 @@ fn is_endless(b: &Body<Target>, id: InstId) -> bool {
         }
     }
     repeats
-}
-
-/// Whether a shader promises the side of its depth, but gets its position for the center of the pixel.
-fn has_sided_depth(m: &Module<Target>, f: &Func<Target>) -> bool {
-    let values = |t: TypeId, io: Option<Io>| -> List<Io> {
-        match (io, m.ty(t)) {
-            (Some(io), _) => [io].into_iter().collect(),
-            (None, Type::Struct(s)) => m.structs[s].fields.iter().filter_map(|f| f.io).collect(),
-            _ => List::new(),
-        }
-    };
-    let is_sided = |io: &Io| {
-        matches!(
-            io.system,
-            Some(System::DepthGreaterEqual | System::DepthLessEqual)
-        )
-    };
-    let mut given = values(f.result, f.result_io);
-    let mut taken = List::new();
-    for (p, v) in f.params.iter().zip(f.body.params().iter()) {
-        let (t, is_input) = match m.ty(f.body.values[v]) {
-            Type::Ptr { to, .. } => (to, p.mode != Mode::Out),
-            _ => (f.body.values[v], true),
-        };
-        match is_input {
-            true => taken.append(&mut values(t, p.io)),
-            false => given.append(&mut values(t, p.io)),
-        }
-    }
-    let by_sample = |io: &Io| io.interp.sample || io.system == Some(System::SampleIndex);
-    let is_central = |io: &Io| io.system == Some(System::Position) && !io.interp.centroid;
-    given.iter().any(is_sided) && taken.iter().any(is_central) && !taken.iter().any(by_sample)
 }

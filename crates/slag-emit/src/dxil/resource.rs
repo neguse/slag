@@ -3,6 +3,7 @@
 use super::emit::Emitter;
 use super::ir::{Cast, Const as LlConst, Function, InstId as LlInst, MdId, Ty, TyId, Value, VarId};
 use super::table::op;
+use crate::limits::refusal;
 use crate::sizes::{size_of, stride_of};
 use slag_base::{List, Loc, Map, Text, list, text};
 use slag_ir::*;
@@ -336,7 +337,9 @@ impl Emitter<'_> {
             (TexShape::Cube, true, _) => ("TextureCubeArray", kind::CUBE_ARRAY),
             (TexShape::Buffer, ..) => ("Buffer", kind::TYPED_BUFFER),
             (TexShape::Subpass, ..) => {
-                self.unsupported("the attachments of a subpass in DXIL");
+                if let Some((what, help)) = refusal(Op::SubpassLoad) {
+                    self.exceeds(what.into(), help);
+                }
                 return;
             }
         };

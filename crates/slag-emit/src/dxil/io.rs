@@ -4,7 +4,7 @@ use super::emit::Emitter;
 use super::ir::Value;
 use super::signature::{Element, Placing, Side, interpolation, kind, meaning, mode};
 use super::table::op;
-use slag_base::{List, list, text};
+use slag_base::{List, Table, list, text};
 use slag_ir::*;
 
 /// More numbers than all registers hold.
@@ -226,7 +226,7 @@ impl Emitter<'_> {
                 continue;
             }
             if kind == meaning::POSITION {
-                self.unsupported("evaluating `SV_Position` for another place in DXIL");
+                self.refuse_other_position();
                 return;
             }
             let ty = self.t.scalar(s);
@@ -240,6 +240,39 @@ impl Emitter<'_> {
             out.push(self.dx_call(op, ty, &args));
         }
         self.give(i, &out);
+    }
+    pub fn refuse_other_position(&mut self) {
+        self.exceeds(
+            "Direct3D has `SV_Position` only for the place where the shader runs".into(),
+            "pass the position a second time with a semantic of its own, and compute that",
+        );
+    }
+    /// The meaning of an input that is a parameter or a member of one.
+    pub fn meaning_of(&self, v: Val, defs: &Table<ValueId, Option<InstId>>) -> Option<System> {
+        let v = v.as_value()?;
+        let param = |v: ValueId| self.b.params().iter().position(|p| p == v);
+        let Some(id) = defs[v] else {
+            return self.func.params[param(v)?].io?.system;
+        };
+        let (i, of) = (&self.b.insts[id], self.b.args(id).first()?.as_value()?);
+        match (i.op, self.m.ty(self.b.values[of])) {
+            (Op::Field, Type::Struct(s)) if param(of).is_some() => {
+                self.m.structs[s].fields[i.data as usize].io?.system
+            }
+            _ => None,
+        }
+    }
+    /// Whether a parameter gets this value of the hardware.
+    pub fn receives(&self, x: System) -> bool {
+        let is = |io: Option<Io>| io.is_some_and(|io| io.system == Some(x));
+        let mut params = self.func.params.iter().zip(self.b.params().iter());
+        params.any(|(p, v)| {
+            let is_inside = || match self.m.ty(self.b.values[v]) {
+                Type::Struct(s) => self.m.structs[s].fields.iter().any(|f| is(f.io)),
+                _ => false,
+            };
+            matches!(p.mode, Mode::In) && (is(p.io) || is_inside())
+        })
     }
     /// The value at a corner, which the operation takes only as a constant.
     fn at_vertex(&mut self, id: u32, place: (u32, u32), corner: Value, s: Scalar) -> Value {
