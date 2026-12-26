@@ -8,6 +8,7 @@
 use super::emit::Emitter;
 use super::func::{Body, Place};
 use super::names::{capability, memory_access, memory_semantics, storage_class};
+use core::iter;
 use slag_base::*;
 use slag_ir::*;
 
@@ -51,26 +52,35 @@ impl Emitter<'_> {
                     | Op::CoopMatStore
             ) && MemoryUse::from_bits(i.data).scope.is_some()
         };
-        let used = m
-            .funcs
-            .iter()
-            .filter(|(f, _)| self.funcs[*f].stages != 0)
-            .any(|(_, f)| {
-                let b = &f.body;
-                let mut insts = b.order.as_slice().iter().map(|&i| &b.insts[i]);
-                insts.any(|i| {
-                    let mut results = i.results.iter();
-                    // The length is that of a type, of which there may be no value.
-                    i.op == Op::CoopMatLength
-                        || names_threads(i)
-                        || results.any(|v| self.is_cooperative(b.values[v]))
-                })
+        let mut funcs = m.funcs.iter().filter(|(f, _)| self.funcs[*f].stages != 0);
+        let used = funcs.find_map(|(_, f)| {
+            let b = &f.body;
+            let insts = b.order.as_slice().iter().map(|&i| &b.insts[i]);
+            let users = insts.filter(|i| {
+                let mut results = i.results.iter();
+                // Some give nothing, and all that they take can be constants.
+                i.op.is_cooperative()
+                    || names_threads(i)
+                    || results.any(|v| self.is_cooperative(b.values[v]))
             });
-        if used || self.options.has_vulkan_memory || self.blocks_want_vulkan_memory() {
+            let mut places = users.map(|i| i.loc);
+            let first = places.next()?;
+            let known = |at: &Loc| *at != Loc::NONE;
+            Some(
+                iter::once(first)
+                    .chain(places)
+                    .find(known)
+                    .unwrap_or(f.span.start),
+            )
+        });
+        if used.is_some() || self.options.has_vulkan_memory || self.blocks_want_vulkan_memory() {
             self.has_vulkan_memory = true;
-            self.capability(capability::VulkanMemoryModel);
-            // Without it, no access or atomic instruction may concern all threads of the device.
-            self.capability(capability::VulkanMemoryModelDeviceScope);
+            self.loc = used.unwrap_or(self.loc);
+            if self.need((1, 3), "the memory model of Vulkan") {
+                self.capability(capability::VulkanMemoryModel);
+                // Without it, no access or atomic instruction may concern all threads of the device.
+                self.capability(capability::VulkanMemoryModelDeviceScope);
+            }
         }
     }
     /// Whether a type is a cooperative vector or matrix. A value of a larger type comes to use only through its parts.

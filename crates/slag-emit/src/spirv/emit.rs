@@ -288,20 +288,29 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    pub fn extension(&mut self, name: &str) {
+        if let Err(l) = self.w.extension(name) {
+            self.lacking(&text!("the extension '{name}'"), l);
+        }
+    }
+    /// A capability that several extensions have, when not the first of them is the one that devices know.
+    pub fn capability_by(&mut self, c: u32, extension: &'static str) {
+        if let Err(l) = self.w.capability_by(c, extension) {
+            self.lacking(&text!("the extension '{extension}'"), l);
+        }
+    }
+
     /// Asks whether the pixel is a helper. No version has the instruction without the extension.
     pub fn is_helper(&mut self) {
         let c = capability::DemoteToHelperInvocation;
-        self.w
-            .capability_by(c, "SPV_EXT_demote_to_helper_invocation");
+        self.capability_by(c, "SPV_EXT_demote_to_helper_invocation");
     }
 
     /// Asks for sets of threads. The two extensions share the numbers of the capability and of the instructions.
     pub fn partitions(&mut self) {
         let c = capability::GroupNonUniformPartitionedEXT;
         match self.options.has_nv_partitions {
-            true => self
-                .w
-                .capability_by(c, "SPV_NV_shader_subgroup_partitioned"),
+            true => self.capability_by(c, "SPV_NV_shader_subgroup_partitioned"),
             false => self.capability(c),
         }
     }
@@ -643,11 +652,11 @@ impl<'a> Emitter<'a> {
                 _ => (capability::DenormPreserve, DenormPreserve),
             };
             self.capability(capability);
-            self.w.extension("SPV_KHR_float_controls");
+            self.extension("SPV_KHR_float_controls");
             self.mode(func, mode, &[bits]);
         }
         if e.setup.reconverges {
-            self.w.extension("SPV_KHR_maximal_reconvergence");
+            self.extension("SPV_KHR_maximal_reconvergence");
             self.mode(func, MaximallyReconvergesKHR, &[]);
         }
         match e.setup.fours {
@@ -983,7 +992,7 @@ impl<'a> Emitter<'a> {
     /// Says what the source calls the type of a parameter, for tools that show parameters to people.
     fn tell_type(&mut self, g: &Global, id: u32) {
         let Some(name) = g.called else { return };
-        self.w.extension("SPV_GOOGLE_user_type");
+        self.extension("SPV_GOOGLE_user_type");
         let name = self.names.get(name);
         self.w.decorate_string(id, decoration::UserTypeGOOGLE, name);
         if let Some(s) = g.semantic {

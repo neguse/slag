@@ -190,7 +190,7 @@ impl Emitter<'_> {
             }
             let Some(version) = a.need.version else {
                 if !a.need.extension.is_empty() {
-                    self.w.extension(a.need.extension);
+                    self.extension(a.need.extension);
                 }
                 continue;
             };
@@ -287,7 +287,7 @@ impl Body<'_, '_> {
                 return None;
             }
             (Home::Extension, Some(Part::Str(s))) => {
-                self.e.w.extension(s);
+                self.e.extension(s);
                 return None;
             }
             (Home::Import, Some(Part::Str(s))) => {
@@ -546,7 +546,7 @@ impl Body<'_, '_> {
     }
     fn non_semantic(&mut self) {
         if self.e.w.version() < (1, 6) {
-            self.e.w.extension("SPV_KHR_non_semantic_info");
+            self.e.extension("SPV_KHR_non_semantic_info");
         }
     }
     /// Appends the words of an operand, and gives the first of them. `None` when it has no value.

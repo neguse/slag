@@ -49,6 +49,24 @@ pub struct Sections {
     pub functions: List<u32>,
 }
 
+/// The first version that an extension works with. Only some of them ask for one.
+fn since(extension: &str) -> (u8, u8) {
+    match extension {
+        "SPV_KHR_vulkan_memory_model" | "SPV_QCOM_cooperative_matrix_conversion" => (1, 3),
+        "SPV_KHR_workgroup_memory_explicit_layout"
+        | "SPV_KHR_opacity_micromap"
+        | "SPV_AMDX_multi_level_acceleration_structure"
+        | "SPV_EXT_mesh_shader"
+        | "SPV_NV_shader_invocation_reorder"
+        | "SPV_EXT_shader_invocation_reorder"
+        | "SPV_NV_cluster_acceleration_structure"
+        | "SPV_NV_linear_swept_spheres"
+        | "SPV_QCOM_image_processing"
+        | "SPV_QCOM_image_processing2" => (1, 4),
+        _ => (1, 0),
+    }
+}
+
 pub struct Writer {
     ceiling: (u8, u8),
     /// The newest version that is no reason to look for another way.
@@ -120,13 +138,14 @@ impl Writer {
         if extension.is_empty() || self.prefers(version) || version <= self.version {
             return self.need(version);
         }
-        self.extension(extension);
-        Ok(())
+        self.extension(extension)
     }
-    pub fn extension(&mut self, name: &str) {
+    pub fn extension(&mut self, name: &str) -> Result<(), Lacking> {
+        self.need(since(name))?;
         if !self.extensions.iter().any(|e| &**e == name) {
             self.extensions.push(name.into());
         }
+        Ok(())
     }
     /// Declares a capability, and what makes it available.
     pub fn capability(&mut self, c: u32) -> Result<(), Lacking> {
@@ -140,11 +159,12 @@ impl Writer {
         Ok(())
     }
     /// The same for a capability that several extensions have, when not the first of them is the one that devices know.
-    pub fn capability_by(&mut self, c: u32, extension: &'static str) {
-        self.extension(extension);
+    pub fn capability_by(&mut self, c: u32, extension: &'static str) -> Result<(), Lacking> {
+        self.extension(extension)?;
         if !self.capabilities.contains(&c) {
             self.capabilities.push(c);
         }
+        Ok(())
     }
     pub fn capabilities(&self) -> &[u32] {
         &self.capabilities
@@ -224,7 +244,7 @@ impl Writer {
     pub fn decorate_string(&mut self, id: u32, decoration: u32, value: &str) {
         // The instruction came with version 1.4, and what is said about a semantic with this extension.
         if self.version < (1, 4) {
-            self.extension("SPV_GOOGLE_hlsl_functionality1");
+            _ = self.extension("SPV_GOOGLE_hlsl_functionality1");
         }
         let mut all = List::from([id, decoration]);
         push_string(&mut all, value);

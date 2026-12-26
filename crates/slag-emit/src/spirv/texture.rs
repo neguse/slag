@@ -438,7 +438,7 @@ impl Body<'_, '_> {
             return;
         };
         self.e.capability(capability::ImageFootprintNV);
-        self.e.w.extension("SPV_NV_shader_image_footprint");
+        self.e.extension("SPV_NV_shader_image_footprint");
         let mut rest = args[used..].iter().copied();
         let mut next = || rest.next().unwrap_or(args[0]);
         let place = self.float32(next());

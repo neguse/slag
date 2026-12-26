@@ -22,7 +22,7 @@ impl Body<'_, '_> {
         self.e.capability(capability::InterpolationFunction);
         if t.scalar().is_some_and(|s| s.bits() == 16) {
             // The instructions are for 32 bits, and only this extension changes that.
-            self.e.w.extension("SPV_AMD_gpu_shader_half_float");
+            self.e.extension("SPV_AMD_gpu_shader_half_float");
         }
         let place = self.place(args[0]);
         let mut words = List::from([self.pointer(&place)]);

@@ -246,7 +246,7 @@ impl Body<'_, '_> {
     }
     /// A capability that several extensions have.
     fn more(&mut self, c: u32) {
-        self.e.w.capability_by(c, MORE);
+        self.e.capability_by(c, MORE);
     }
     /// The order of a matrix in memory, which SPIR-V numbers like the core library.
     fn order(&mut self, v: Val) -> Option<u32> {

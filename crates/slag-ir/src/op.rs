@@ -1141,6 +1141,27 @@ impl Op {
     pub fn is_foreign(self) -> bool {
         self == Op::Asm || self.is_native()
     }
+    /// Whether it works with cooperative vectors or matrices, of which it can take constants and give nothing.
+    pub fn is_cooperative(self) -> bool {
+        use Op::*;
+        matches!(
+            self,
+            CoopLoad
+                | CoopStore
+                | CoopMul
+                | CoopOuter
+                | CoopSum
+                | CoopMatLoad
+                | CoopMatStore
+                | CoopMatMulAdd
+                | CoopMatLength
+                | CoopMatTranspose
+                | CoopMatReduce
+                | CoopMatMap
+                | CoopMatElem
+                | CoopMatPlace
+        )
+    }
     /// Whether `data` is a function, which the program therefore needs.
     ///
     /// Of these, only [`Op::Call`] hands its operands to the function as they are.

@@ -107,18 +107,22 @@ shader-host-callable host-host-callable host-object object-code shader-object-co
 llvm-shader-ir llvm-host-ir host-llvm-ir shader-llvm-ir dxbc dxbc-asm dxbc-assembly metallib metallib-asm \
 metal-lib metal-lib-asm wgsl-spirv wgsl-spirv-asm wgsl-spirv-assembly none unknown hostvm host-vm slangvm slang-vm";
 
-/// The language and the version that a profile or a capability names, such as `spirv_1_3` or `vs_6_0`.
+/// The language and the version that a profile or a capability names, such as `spirv_1_3`, `vs_6_0` or `glsl_vertex_450`.
 fn version_of(name: &str) -> Option<(Lang, (u8, u8))> {
-    let mut parts = name.trim_start_matches('_').split('_');
-    let family = parts.next()?;
-    let mut number = || parts.next()?.parse::<u16>().ok();
-    let (first, second) = (number()?, number());
-    Some(match family {
-        "glsl" | "GLSL" => (Lang::Glsl, (first as u8 / 100, (first % 100) as u8)),
-        "spirv" | "SPIRV" => (Lang::Spirv, (first as u8, second? as u8)),
-        "metallib" | "METAL" => (Lang::Metal, (first as u8, second? as u8)),
-        _ => (Lang::Hlsl, (first as u8, second? as u8)),
-    })
+    let (family, rest) = name.trim_start_matches('_').split_once('_')?;
+    if matches!(family, "glsl" | "GLSL") {
+        let version = rest.rsplit('_').next()?;
+        // One with fewer digits is the version of SPIR-V that is made from the text.
+        let (major, minor) = version.split_at_checked(1).filter(|_| version.len() == 3)?;
+        return Some((Lang::Glsl, (major.parse().ok()?, minor.parse().ok()?)));
+    }
+    let (major, minor) = rest.split_once('_')?;
+    let lang = match family {
+        "spirv" | "SPIRV" => Lang::Spirv,
+        "metallib" | "METAL" => Lang::Metal,
+        _ => Lang::Hlsl,
+    };
+    Some((lang, (major.parse().ok()?, minor.parse().ok()?)))
 }
 
 /// The mistake of a name that is no profile and no capability.
@@ -424,6 +428,28 @@ mod tests {
         assert_eq!(version("spirv"), (1, 3));
         assert_eq!(version("metal"), (0, 0));
         assert_eq!(version("hlsl"), (0, 0));
+    }
+
+    #[test]
+    fn names_say_versions() {
+        let versions = [
+            ("spirv_1_3", Some((Lang::Spirv, (1, 3)))),
+            ("SPIRV_1_6", Some((Lang::Spirv, (1, 6)))),
+            ("metallib_3_2", Some((Lang::Metal, (3, 2)))),
+            ("sm_6_10", Some((Lang::Hlsl, (6, 10)))),
+            ("lib_6_6", Some((Lang::Hlsl, (6, 6)))),
+            ("glsl_150", Some((Lang::Glsl, (1, 50)))),
+            ("glsl_460", Some((Lang::Glsl, (4, 60)))),
+            ("_GLSL_450", Some((Lang::Glsl, (4, 50)))),
+            ("glsl_vertex_450", Some((Lang::Glsl, (4, 50)))),
+            // This is the version of the SPIR-V that is made from the text.
+            ("glsl_spirv_1_4", None),
+            ("SPV_KHR_ray_tracing", None),
+            ("wgsl", None),
+        ];
+        for (name, version) in versions {
+            assert_eq!(version_of(name), version, "{name}");
+        }
     }
 
     #[test]

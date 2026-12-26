@@ -126,11 +126,11 @@ impl Body<'_, '_> {
                 _ => "SPV_KHR_ray_tracing",
             };
             let c = capability::RayTraversalPrimitiveCullingKHR;
-            self.e.w.capability_by(c, extension);
+            self.e.capability_by(c, extension);
         }
         if flags & flags::MICROMAPS != 0 {
             let c = capability::RayTracingOpacityMicromapKHR;
-            self.e.w.capability_by(c, "SPV_EXT_opacity_micromap");
+            self.e.capability_by(c, "SPV_EXT_opacity_micromap");
         }
     }
     /// One step of a search.
