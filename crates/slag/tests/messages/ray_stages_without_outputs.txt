@@ -6,3 +6,11 @@ error[E39017]: the intersection stage has no 'out' parameters
   |
 help: remove the parameter, or add 'uniform' if the host sets it
 
+error[E39017]: a raygeneration shader cannot return a value
+ --> ray_stages_without_outputs.slang:5:8
+  |
+5 | float4 look() : COLOR { return 1; }
+  |        ^^^^ no stage receives its result
+  |
+help: write it into a buffer, such as an 'RWStructuredBuffer'
+

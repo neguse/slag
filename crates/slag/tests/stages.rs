@@ -187,7 +187,7 @@ F divide() { F f = {}; return f; }
 [domain(\"tri\")] [partitioning(\"integer\")] [outputtopology(\"triangle_cw\")] [outputcontrolpoints(3)]
 [patchconstantfunc(\"divide\")]
 V run(InputPatch<V, 3> v, uint i : SV_OutputControlPointID) { return v[i]; }";
-    assert_eq!(said(Stage::Hull, Lang::Spirv, source), ["E55202 6"]);
+    assert_eq!(said(Stage::Hull, Lang::Spirv, source), ["E55202 2"]);
     assert_eq!(said(Stage::Hull, Lang::Hlsl, source), [""; 0]);
 }
 

@@ -420,6 +420,28 @@ fn a_vertex_shader_without_a_position_is_reported_where_nothing_else_could_give_
     assert_eq!(report(Lang::Hlsl, flat), "");
 }
 
+/// A module of SPIR-V can have such a variable, and the compilers of all other languages refuse it.
+#[test]
+fn an_input_that_no_stage_gives_stays_only_in_spirv() {
+    let text = "\
+static @sink: float3 in private
+fn main(%0/tint: float3 io(TINT 0)) -> void {
+  store @sink, %0
+  return
+}
+entry compute \"main\" main threads 1 1 1
+";
+    let (m, names) = legal(Lang::Spirv, text).unwrap();
+    let text_of_spirv = print(&m, &names).to_string();
+    assert!(text_of_spirv.contains("float3 in input"), "{text_of_spirv}");
+    for lang in [Lang::Glsl, Lang::Metal, Lang::Wgsl, Lang::Hlsl, Lang::Dxil] {
+        assert_eq!(
+            legal(lang, text).err().unwrap_or_default(),
+            "E39028: a compute shader cannot receive 'tint', because no stage gives it\n"
+        );
+    }
+}
+
 #[test]
 fn values_that_a_target_does_not_have_are_reported() {
     assert_eq!(

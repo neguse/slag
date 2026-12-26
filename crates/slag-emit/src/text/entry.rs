@@ -14,6 +14,7 @@ use super::expr::{Expr, Prec};
 use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::names;
+use super::setup::SHADING_RATE;
 use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
 
@@ -827,19 +828,12 @@ impl Emitter<'_> {
         } else {
             "pixelOutput"
         };
-        let fields: List<(Text, Io, TypeId)> = match (ty, &func.result_io) {
+        let fields = match (ty, &func.result_io) {
             (Type::Struct(s), None) => {
                 if self.returned.get(&s) == Some(&stage) {
                     return self.type_name(func.result);
                 }
-                let mut fields = List::new();
-                for field in m.structs[s].fields.iter() {
-                    match field.io {
-                        Some(io) => fields.push((self.names.get(field.name).into(), io, field.ty)),
-                        None => self.unsupported("a field of an output without a semantic"),
-                    }
-                }
-                fields
+                self.output_fields(s)
             }
             (_, Some(io)) => List::from([("output".into(), *io, func.result)]),
             _ => {
@@ -847,9 +841,32 @@ impl Emitter<'_> {
                 return self.type_name(func.result);
             }
         };
+        let (name, output) = self.output_struct(word, stage, &fields);
+        self.frame.output = output;
+        name
+    }
+    /// The parts of a struct that a stage gives.
+    pub fn output_fields(&mut self, s: StructId) -> List<(Text, Io, TypeId)> {
+        let mut fields = List::new();
+        for field in self.m.structs[s].fields.iter() {
+            match field.io {
+                Some(io) => fields.push((self.names.get(field.name).into(), io, field.ty)),
+                None => self.unsupported("a field of an output without a semantic"),
+            }
+        }
+        fields
+    }
+    /// Declares the struct that a stage gives, where the struct of the source cannot have the attributes.
+    pub fn output_struct(
+        &mut self,
+        word: &str,
+        stage: Stage,
+        fields: &[(Text, Io, TypeId)],
+    ) -> (Text, Output) {
+        let m = self.m;
         let mut body = Text::new();
         let mut types = List::new();
-        for (hint, io, ty) in &fields {
+        for (hint, io, ty) in fields {
             let t = m.ty(*ty);
             let natural = self.output_type(io, t);
             types.push(natural);
@@ -874,11 +891,16 @@ impl Emitter<'_> {
         let name = self.namer.fresh(word);
         self.decls
             .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
-        self.frame.output = Output::Struct {
+        let output = Output::Struct {
             name: name.clone(),
             types,
         };
-        name
+        (name, output)
+    }
+    /// Whether Metal wants an array of the struct in the form of C as an output, which cannot be copied.
+    pub fn has_c_array(&self, s: StructId) -> bool {
+        let is_array = |f: &Field| matches!(self.m.ty(f.ty), Type::Array { .. });
+        self.lang == Lang::Metal && self.m.structs[s].fields.iter().any(is_array)
     }
     /// The type that the language wants for an output that the source gives in the type `t`.
     pub fn output_type(&self, io: &Io, t: Type) -> Type {
@@ -917,11 +939,9 @@ impl Emitter<'_> {
             }
             let fits = m.structs[s].fields.iter().all(|f| {
                 let t = m.ty(f.ty);
-                // An array has to be written in the form of C there, which cannot be copied.
-                let is_c_array = self.lang == Lang::Metal && matches!(t, Type::Array { .. });
-                f.io.is_some_and(|io| self.output_type(&io, t) == t) && !is_c_array
+                f.io.is_some_and(|io| self.output_type(&io, t) == t)
             });
-            if fits && !self.returned.contains_key(&s) {
+            if fits && !self.has_c_array(s) && !self.returned.contains_key(&s) {
                 self.returned.insert(s, m.entries[e].stage);
             }
         }
@@ -936,14 +956,15 @@ impl Emitter<'_> {
         let e = self.val(v);
         let body = self.body();
         let from = self.val_type(body, v);
-        let Output::Struct { name, types } = self.frame.output.clone() else {
-            let t = match from {
-                Type::Ptr { .. } => self.address(&e),
-                _ => e.text,
-            };
-            self.put(text!("return {t};"));
-            return;
+        let t = match (self.frame.output.clone(), from) {
+            (Output::Struct { name, types }, _) => self.make_output(e, from, &name, &types),
+            (Output::Plain, Type::Ptr { .. }) => self.address(&e),
+            _ => e.text,
         };
+        self.put(text!("return {t};"));
+    }
+    /// Makes the struct that [`Emitter::output_struct`] has declared.
+    pub fn make_output(&mut self, e: Expr, from: Type, name: &str, types: &[Type]) -> Text {
         let mut parts: List<Text> = List::new();
         if let Type::Struct(s) = from {
             let mut e = e;
@@ -965,14 +986,13 @@ impl Emitter<'_> {
         } else {
             parts.push(self.output_part(&e, from, types[0]));
         }
-        let t = match self.lang {
+        match self.lang {
             Lang::Metal => {
                 let list = Expr::call("", &parts).text;
                 text!("{name}{{ {} }}", &list[1..list.len() - 1])
             }
-            _ => Expr::call(&name, &parts).text,
-        };
-        self.put(text!("return {t};"));
+            _ => Expr::call(name, &parts).text,
+        }
     }
     fn output_part(&mut self, e: &Expr, from: Type, to: Type) -> Text {
         if let (Lang::Metal, Type::Array { len, .. }) = (self.lang, from) {
@@ -1288,6 +1308,10 @@ impl Emitter<'_> {
                     ("gl_FragDepth", Scalar::F32)
                 }
                 System::Coverage => ("gl_SampleMask[0]", Scalar::I32),
+                System::ShadingRate => {
+                    self.extension(SHADING_RATE);
+                    ("gl_PrimitiveShadingRateEXT", Scalar::I32)
+                }
                 System::StencilRef => {
                     self.extension("GL_ARB_shader_stencil_export");
                     ("gl_FragStencilRefARB", Scalar::I32)
@@ -1416,11 +1440,7 @@ impl Emitter<'_> {
                 "GL_EXT_fragment_shader_barycentric",
             ),
             System::PointCoord => ("gl_PointCoord", Scalar::F32, ""),
-            System::ShadingRate => (
-                "gl_ShadingRateEXT",
-                Scalar::I32,
-                "GL_EXT_fragment_shading_rate",
-            ),
+            System::ShadingRate => ("gl_ShadingRateEXT", Scalar::I32, SHADING_RATE),
             // HLSL counts from the first vertex of the draw, Vulkan from the first vertex of the buffer.
             System::VertexId => (
                 "gl_VertexIndex - gl_BaseVertexARB",

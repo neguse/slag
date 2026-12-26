@@ -38,6 +38,12 @@ TARGETS = {
 }
 # A library holds all entry points of a file. Only the profile of a stage makes DXC check what goes in and out of an entry point.
 PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fragment": "ps", "compute": "cs", "mesh": "ms", "amplification": "as"}
+# Every device of today has shader model 6.6. These names are only in later ones, and the last one that fits counts.
+LATER = [
+    ("_6_8", r"\[NodeLaunch\(|SV_Start(?:Vertex|Instance)Location"),
+    ("_6_9", r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>|SampleCmp(?:Bias|Grad|Level)\("),
+    ("_6_10", r"dx/linalg\.h|DebugBreak\(\)"),
+]
 
 
 # What stands before the name of an entry point: the stage, other attributes and the type of the result.
@@ -114,28 +120,20 @@ def judged(command, out, entry="", stage=""):
         whole = out.with_suffix(".whole.glsl")
         whole.write_text(out.read_text() + "\nlayout(local_size_x = 1) in;\nvoid main() {}\n")
         out, entry, stage = whole, "main", "compute"
-    # Every device of today has the older version. Hit objects, micromaps, long vectors, writes to single samples and some comparisons are only in the newer one.
-    new = r"dx::|OPACITY_MICROMAPS|RWTexture2DMS|vector<\w+, (?:[5-9]|\d\d+)>|SampleCmp(?:Bias|Grad|Level)\("
-    is_new = command[0] == "dxc" and re.search(new, out.read_text())
-    version = "_6_9" if is_new else "_6_6"
-    if "[NodeLaunch(" in out.read_text(errors="replace"):
-        version = "_6_8"
-    if (is_new and "dx/linalg.h" in out.read_text()) or "DebugBreak()" in out.read_text(errors="replace"):
-        version = "_6_10"
+    text = "" if out.suffix in (".spv", ".dxil") else out.read_text()
+    version = next((v for v, names in reversed(LATER) if re.search(names, text)), "_6_6")
     profile = PROFILES.get(stage, "lib") + version
     ending = next((e[1:] for e, s in STAGES.items() if s == stage), "")
     command = [w.format(entry=entry, stage=stage, ending=ending, out=out, profile=profile) for w in command]
     if command[0] == "dxc" and not profile.startswith("lib"):
         command += ["-E", entry]
     # DXC has these only for Vulkan.
-    if command[0] == "dxc" and re.search(r"\bSubpassInput|\bprintf\(", out.read_text()):
+    if command[0] == "dxc" and re.search(r"\bSubpassInput|\bprintf\(", text):
         command += ["-spirv"]
     # naga wants shaders to switch arrays of resources on. The other compilers of WGSL do not know that word, so the code does not have it.
-    if command[0] == "naga":
-        text = out.read_text()
-        if "binding_array<" in text:
-            out = out.with_suffix(".naga.wgsl")
-            out.write_text("enable wgpu_binding_array;\n" + text)
+    if command[0] == "naga" and "binding_array<" in text:
+        out = out.with_suffix(".naga.wgsl")
+        out.write_text("enable wgpu_binding_array;\n" + text)
     return run(command + [str(out)])
 
 

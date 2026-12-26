@@ -1,8 +1,8 @@
-error[E55202]: `SV_Target` is not supported as an output of a node shader for hlsl
+error[E39017]: a node shader cannot return a value
  --> nodes_with_results.slang:4:46
   |
 4 | [shader("node")] [NodeLaunch("thread")] uint gives() : SV_Target { return 1; }
-  |                                              ^^^^^ this entry point uses it
+  |                                              ^^^^^ no stage receives its result
   |
-help: remove it, or select it with `__target_switch` for the targets that have it
+help: write it into a buffer, such as an 'RWStructuredBuffer'
 

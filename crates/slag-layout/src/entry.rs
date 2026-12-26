@@ -30,6 +30,7 @@ struct State {
     /// The outermost semantic counts, and its index goes up with every value.
     semantic: Option<Semantic>,
     sample: bool,
+    is_result: bool,
     span: Span,
 }
 
@@ -83,6 +84,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
         output: false,
         semantic: None,
         sample: false,
+        is_result: false,
         span: func.span,
     };
     let mut fields = Fields::new(set.values);
@@ -172,6 +174,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
         let mut state = State {
             input: false,
             output: true,
+            is_result: true,
             ..start
         };
         let io = func.result_io.as_ref();
@@ -323,6 +326,7 @@ fn place_variables<P: Expanded>(
             output: !is_input,
             semantic: None,
             sample: false,
+            is_result: false,
             span: global.span,
         };
         let mut values = Exchange {
@@ -643,18 +647,21 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         };
         let stage = state.stage.name();
         let Some(class) = class else {
-            let (code, word) = match state.output {
-                true => (39017, "out"),
-                false => (39018, "in"),
+            let d = if state.is_result {
+                let what = text!("{} cannot return a value", state.stage.title());
+                Diag::error(39017, state.span, what)
+                    .here("no stage receives its result")
+                    .help("write it into a buffer, such as an 'RWStructuredBuffer'")
+            } else {
+                let (code, word) = match state.output {
+                    true => (39017, "out"),
+                    false => (39018, "in"),
+                };
+                let what = text!("the {stage} stage has no '{word}' parameters");
+                Diag::error(code, state.span, what)
+                    .help("remove the parameter, or add 'uniform' if the host sets it")
             };
-            self.b.types.diags.push(
-                Diag::error(
-                    code,
-                    state.span,
-                    text!("the {stage} stage has no '{word}' parameters"),
-                )
-                .help("remove the parameter, or add 'uniform' if the host sets it"),
-            );
+            self.b.types.diags.push(d);
             return None;
         };
         let options = self.b.types.options;

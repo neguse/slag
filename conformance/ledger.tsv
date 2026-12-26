@@ -9970,7 +9970,7 @@ tests/diagnostics/uninitialized-must-init.slang	0	03a059ff4923	diag	wording=合�
 tests/diagnostics/uninitialized-out-parameters.slang	0	88456f6dcc42	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/uninitialized-resource-field.slang	0	764f756f0fe5	text	text=合格	text=合格
 tests/diagnostics/uninitialized-resource-type.slang	0	4b1dbf7b35f8	diag	wording=合格 number=合格	number=合格
-tests/diagnostics/uninitialized-resource-type.slang	1	4b1dbf7b35f8	diag	wording=合格 number=合格	number=合格
+tests/diagnostics/uninitialized-resource-type.slang	1	4b1dbf7b35f8	diag	wording=合格 number=合格	number=既知の差:later-checks
 tests/diagnostics/uninitialized-struct-from-constructor.slang	0	e0169f283890	text	text=合格	text=合格
 tests/diagnostics/uninitialized-use-functions.slang	0	34be85bda807	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/uninitialized-variable-name-in-error-message.slang	0	7a1614618ec0	diag	wording=合格 number=合格	number=合格

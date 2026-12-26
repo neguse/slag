@@ -1,10 +1,14 @@
 //! Stages that receive or make whole primitives: tessellation, geometry shaders and meshes.
 
+use super::entry::Output;
 use super::expr::Expr;
 use super::memory::Stored;
 use super::*;
 
 const ELSEWHERE: Code = Code::own(600);
+
+/// The extension of GLSL with the shading rate, both of a pixel and of a primitive.
+pub const SHADING_RATE: &str = "GL_EXT_fragment_shading_rate";
 
 /// The values that GLSL keeps in blocks, one block for each vertex or primitive.
 fn member(s: System) -> Option<(&'static str, Scalar)> {
@@ -358,6 +362,7 @@ impl Emitter<'_> {
                 if let Type::Outlet { of, .. } = m.ty(body.values[v])
                     && let Type::Array { elem, .. } = m.ty(of)
                     && let Type::Struct(s) = m.ty(elem)
+                    && !self.has_c_array(s)
                 {
                     self.returned.insert(s, Stage::Mesh);
                 }
@@ -381,7 +386,17 @@ impl Emitter<'_> {
                     if let Type::Array { elem, .. } = self.m.ty(of)
                         && kind != Outlet::Indices
                     {
-                        parts[(kind == Outlet::Primitives) as usize] = self.type_name(elem);
+                        parts[(kind == Outlet::Primitives) as usize] = match self.m.ty(elem) {
+                            // Only vertices have distances, which are the only arrays between stages here.
+                            Type::Struct(s) if self.has_c_array(s) => {
+                                let fields = self.output_fields(s);
+                                let (name, output) =
+                                    self.output_struct("vertexOutput", stage, &fields);
+                                self.frame.vertex = output;
+                                name
+                            }
+                            _ => self.type_name(elem),
+                        };
                     }
                     self.frame.values.insert(v, Expr::atom(object.clone()));
                 }
@@ -470,6 +485,9 @@ impl Emitter<'_> {
             self.lacks_system(s);
             return Some(Expr::atom("0"));
         };
+        if s == System::ShadingRate {
+            self.extension(SHADING_RATE);
+        }
         let mut how = Stored {
             native: Some(native),
             each: Some(name),
@@ -565,7 +583,14 @@ impl Emitter<'_> {
                 Outlet::Primitives => "primitive",
                 _ => "vertex",
             };
-            let list = [index, value].map(|e| e.arg(self.lang));
+            let value = match (kind, self.frame.vertex.clone()) {
+                (Outlet::Vertices, Output::Struct { name, types }) => {
+                    let from = self.val_type(body, body.args(i)[2]);
+                    self.make_output(value.clone(), from, &name, &types)
+                }
+                _ => value.arg(self.lang),
+            };
+            let list = [index.arg(self.lang), value];
             let call = Expr::call(&text!("set_{word}"), &list).text;
             self.put(text!("{}.{call};", object.text));
             return;

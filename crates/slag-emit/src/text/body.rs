@@ -39,6 +39,8 @@ pub struct Frame {
     pub folds: bool,
     /// The object of Metal that receives a mesh, or how many meshes there should be.
     pub mesh: Text,
+    /// What the object of Metal wants for each vertex of a mesh.
+    pub vertex: Output,
 }
 
 /// How jumps to an instruction are written.

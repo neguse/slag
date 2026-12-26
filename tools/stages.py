@@ -1,12 +1,13 @@
-"""Uses each call whose place matters in every stage for every target, and lets the validators judge what slag accepts.
+"""Uses each call and each value whose place matters in every stage for every target, and lets the validators judge what slag accepts.
 
-    python3 tools/stages.py [--slagc <path>] [--keep <folder>] [<call> ...]
+    python3 tools/stages.py [--slagc <path>] [--keep <folder>] [<call or value> ...]
 
 Some calls need a group of threads, neighbours in a quad or a ray, and which stage has them differs from target to target.
-Where a stage lacks them, slag has to say so at the call.
+A value of the hardware exists only in certain places, such as in each vertex that a stage gives, and a value of the program needs a stage before that gives it.
+Where a stage or a place lacks something, slag has to say so.
 Else the compiler of the platform refuses code that the user has never seen, or a driver does it on some machines only.
 For HLSL a warning is enough, because its compiler also makes code for devices that have more.
-Without names it takes all calls in the table `CALLS`.
+Without names it takes everything in the tables `CALLS` and `VALUES`.
 It judges as `tools/validate.py` does, and leaves out what this machine cannot judge.
 The exit code is 1 when a validator rejects code that slag gave without a warning, or when slag itself fails.
 """
@@ -18,6 +19,7 @@ import os
 import pathlib
 import re
 import shutil
+import string
 import sys
 import tempfile
 
@@ -238,7 +240,8 @@ OWN = {
     "CoopMat": "typealias Matrix = linalg::CoopMat<float, MemoryScope.Subgroup, 4, 4, linalg::CoopMatMatrixUse.MatrixA>;",
 }
 
-HULL = '[shader("hull")] [domain("tri")] [partitioning("integer")] [outputtopology("triangle_cw")] [outputcontrolpoints(3)] [patchconstantfunc("fold")] Vertex main(InputPatch<Vertex, 3> p, uint n : SV_OutputControlPointID)'
+FOLDED = '[shader("hull")] [domain("tri")] [partitioning("integer")] [outputtopology("triangle_cw")] [outputcontrolpoints(3)] [patchconstantfunc("fold")]'
+HULL = f"{FOLDED} Vertex main(InputPatch<Vertex, 3> p, uint n : SV_OutputControlPointID)"
 MESH = '[shader("mesh")] [outputtopology("triangle")] [numthreads(1, 1, 1)] void main(uint3 i : SV_DispatchThreadID, OutputVertices<Vertex, 3> a, OutputIndices<uint3, 1> t)'
 
 # Shaders with a place for a call, and the stage in which that place is. The size of a group matters for derivatives.
@@ -265,7 +268,96 @@ PLACES = {
 }
 
 
-def written(call, place):
+# Values that a shader exchanges with the hardware or with other stages, each with a type that fits.
+VALUES = {
+    "SV_Position": "float4",
+    "SV_Target": "float4",
+    "SV_Target1": "float4",
+    "SV_Depth": "float",
+    "SV_DepthGreaterEqual": "float",
+    "SV_DepthLessEqual": "float",
+    "SV_Coverage": "uint",
+    "SV_InnerCoverage": "uint",
+    "SV_StencilRef": "uint",
+    "SV_IsFrontFace": "bool",
+    "SV_SampleIndex": "uint",
+    "SV_VertexID": "uint",
+    "SV_InstanceID": "uint",
+    "SV_StartVertexLocation": "int",
+    "SV_StartInstanceLocation": "uint",
+    "SV_VulkanVertexID": "int",
+    "SV_VulkanInstanceID": "int",
+    "SV_DrawIndex": "int",
+    "SV_PrimitiveID": "uint",
+    "SV_Barycentrics": "float3",
+    "SV_ViewID": "uint",
+    "SV_ViewportArrayIndex": "uint",
+    "SV_RenderTargetArrayIndex": "uint",
+    "SV_ClipDistance": "float",
+    "SV_CullDistance": "float",
+    "SV_PointSize": "float",
+    "SV_PointCoord": "float2",
+    "SV_ShadingRate": "uint",
+    "SV_DispatchThreadID": "uint3",
+    "SV_GroupID": "uint3",
+    "SV_GroupThreadID": "uint3",
+    "SV_GroupIndex": "uint",
+    "SV_GSInstanceID": "uint",
+    "SV_OutputControlPointID": "uint",
+    "SV_TessFactor": "float[3]",
+    "SV_InsideTessFactor": "float",
+    "SV_DomainLocation": "float3",
+    "SV_CullPrimitive": "bool",
+    "SV_WaveLaneCount": "uint",
+    "SV_WaveLaneIndex": "uint",
+    "SV_QuadLaneIndex": "uint",
+    "SV_WaveIndex": "uint",
+    "SV_DeviceIndex": "int",
+    "SV_FragSize": "int2",
+    "SV_FragInvocationCount": "int",
+    "SV_VulkanSamplePosition": "float2",
+    # Values of the program, each of which takes another way through a stage.
+    "COLOR": "float4",
+    "KIND": "uint",
+    "WEIGHTS": "float3[3]",
+    "TURN": "float2x2",
+}
+
+FACTORS = ("SV_TessFactor", "SV_InsideTessFactor")
+PLACE = ("SV_Position",)
+
+# Shaders with a place for a value: its stage, the values that the struct around it needs too, and the text.
+# There `$loose` declares the value as a parameter, `$fields` as a field, `$set` sets all fields of `o`, and `$x` is one number of the value.
+SITES = {
+    "input of a vertex shader": ("vertex", (), '[shader("vertex")] float4 main($loose) : SV_Position { return float($x); }'),
+    "output of a vertex shader": ("vertex", PLACE, 'struct Own { $fields }\n[shader("vertex")] Own main(float4 v : V) { Own o; $set return o; }'),
+    "points that a hull shader takes": ("hull", PLACE, f"struct Own {{ $fields }}\nFactors fold() {{ return {{ {{ 1, 1, 1 }}, 1 }}; }}\n{FOLDED} Vertex main(InputPatch<Own, 3> p, uint n : SV_OutputControlPointID) {{ float r = float(p[n].$x); Vertex q = {{ r, r }}; return q; }}"),
+    "input of a hull shader": ("hull", (), f"Factors fold() {{ return {{ {{ 1, 1, 1 }}, 1 }}; }}\n{FOLDED} Vertex main(InputPatch<Vertex, 3> p, $loose) {{ float r = float($x); Vertex q = {{ r, r }}; return q; }}"),
+    "points that a hull shader gives": ("hull", PLACE, f"struct Own {{ $fields }}\nFactors fold() {{ return {{ {{ 1, 1, 1 }}, 1 }}; }}\n{FOLDED} Own main(InputPatch<Vertex, 3> p, uint n : SV_OutputControlPointID) {{ Own o; $set return o; }}"),
+    "input of the function for a patch": ("hull", (), f"Factors fold(InputPatch<Vertex, 3> p, $loose) {{ float r = float($x); return {{ {{ r, r, r }}, r }}; }}\n{HULL} {{ return p[n]; }}"),
+    "output of the function for a patch": ("hull", FACTORS, f"struct Own {{ $fields }}\nOwn fold(InputPatch<Vertex, 3> p) {{ Own o; $set return o; }}\n{HULL} {{ return p[n]; }}"),
+    "points that a domain shader takes": ("domain", PLACE, 'struct Own { $fields }\n[shader("domain")] [domain("tri")] float4 main(Factors f, float3 b : SV_DomainLocation, const OutputPatch<Own, 3> p) : SV_Position { return float(p[0].$x); }'),
+    "input of a domain shader": ("domain", (), '[shader("domain")] [domain("tri")] float4 main(Factors f, $loose, const OutputPatch<Vertex, 3> p) : SV_Position { return float($x); }'),
+    "patch that a domain shader takes": ("domain", FACTORS, 'struct Own { $fields }\n[shader("domain")] [domain("tri")] float4 main(Own o, float3 b : SV_DomainLocation, const OutputPatch<Vertex, 3> p) : SV_Position { return float(o.$x); }'),
+    "output of a domain shader": ("domain", PLACE, 'struct Own { $fields }\n[shader("domain")] [domain("tri")] Own main(Factors f, float3 b : SV_DomainLocation, const OutputPatch<Vertex, 3> p) { Own o; $set return o; }'),
+    "vertices that a geometry shader takes": ("geometry", PLACE, 'struct Own { $fields }\n[shader("geometry")] [maxvertexcount(3)] void main(triangle Own p[3], inout TriangleStream<Vertex> s) { float r = float(p[0].$x); Vertex q = { r, r }; s.Append(q); s.Append(q); s.Append(q); }'),
+    "input of a geometry shader": ("geometry", (), '[shader("geometry")] [instance(2)] [maxvertexcount(3)] void main(triangle Vertex p[3], $loose, inout TriangleStream<Vertex> s) { float r = float($x); Vertex q = { r, r }; s.Append(q); s.Append(q); s.Append(q); }'),
+    "output of a geometry shader": ("geometry", PLACE, 'struct Own { $fields }\n[shader("geometry")] [maxvertexcount(3)] void main(triangle Vertex p[3], inout TriangleStream<Own> s) { Own o; $set s.Append(o); s.Append(o); s.Append(o); }'),
+    "input of a fragment shader": ("fragment", (), '[shader("fragment")] float4 main($loose) : SV_Target { return float($x); }'),
+    "output of a fragment shader": ("fragment", ("SV_Target",), 'struct Own { $fields }\n[shader("fragment")] Own main(float4 v : V) { Own o; $set return o; }'),
+    "input of a compute shader": ("compute", (), '[shader("compute")] [numthreads(4, 1, 1)] void main($loose) { results[0] = float($x); }'),
+    "output of a compute shader": ("compute", (), 'struct Own { $fields }\n[shader("compute")] [numthreads(4, 1, 1)] void main(out Own o) { $set }'),
+    "input of a mesh shader": ("mesh", (), '[shader("mesh")] [outputtopology("triangle")] [numthreads(1, 1, 1)] void main($loose, OutputVertices<Vertex, 3> a, OutputIndices<uint3, 1> t) { SetMeshOutputCounts(3, 1); for (int k = 0; k < 3; k++) { Vertex q = { float($x), 1 }; a[k] = q; } t[0] = uint3(0, 1, 2); }'),
+    "vertices of a mesh": ("mesh", PLACE, 'struct Own { $fields }\n[shader("mesh")] [outputtopology("triangle")] [numthreads(1, 1, 1)] void main(OutputVertices<Own, 3> a, OutputIndices<uint3, 1> t) { SetMeshOutputCounts(3, 1); Own o; $set a[0] = o; a[1] = o; a[2] = o; t[0] = uint3(0, 1, 2); }'),
+    "primitives of a mesh": ("mesh", (), f"struct Own {{ $fields }}\n{MESH[:-1]}, OutputPrimitives<Own, 1> b) {{ SetMeshOutputCounts(3, 1); for (int k = 0; k < 3; k++) {{ Vertex q = {{ 1, 1 }}; a[k] = q; }} t[0] = uint3(0, 1, 2); Own o; $set b[0] = o; }}"),
+    "input of an amplification shader": ("amplification", (), 'groupshared Payload given;\n[shader("amplification")] [numthreads(1, 1, 1)] void main($loose) { given.color = float($x); DispatchMesh(1, 1, 1, given); }'),
+    "input of a ray generation shader": ("raygeneration", (), '[shader("raygeneration")] void main($loose) { results[0] = float($x); }'),
+    "input of a miss shader": ("miss", (), '[shader("miss")] void main(inout Payload p, $loose) { p.color = float($x); }'),
+    "input of a node": ("node", (), '[shader("node")] [NodeLaunch("broadcasting")] [NodeDispatchGrid(1, 1, 1)] [numthreads(4, 1, 1)] void main(DispatchNodeInputRecord<Record> n, $loose) { results[0] = float($x); }'),
+}
+
+
+def with_call(call, place):
     """A whole shader with a call in a place."""
     stage, shader = PLACES[place]
     if call == "GetAttributeAtVertex" and stage == "fragment":
@@ -275,23 +367,51 @@ def written(call, place):
     return f"{DECLARATIONS}{OWN.get(call, '')}\n{code}\n"
 
 
+def with_value(value, site, type=None):
+    """A whole shader with a value in a place."""
+
+    def parts(type):
+        """A type without the length of an array, the length, and how to come to a number in it."""
+        elem, _, length = type.partition("[")
+        number = "[0][0]" if re.search(r"\dx\d$", elem) else ".x" if re.search(r"[a-z]\d$", elem) else ""
+        return elem, length.rstrip("]"), ("[0]" if length else "") + number
+
+    def declared(type, name, semantic):
+        elem, length, _ = parts(type)
+        return f"{elem} {name}{f'[{length}]' if length else ''} : {semantic}"
+
+    def filled(type, name):
+        elem, length, _ = parts(type)
+        places = [f"[{k}]" for k in range(int(length))] if length else [""]
+        return " ".join(f"o.{name}{p} = {elem}(1);" for p in places)
+
+    _, others, shader = SITES[site]
+    type = type or VALUES[value]
+    fields = [(type, "x", value)] + [(VALUES[o], f"y{k}", o) for k, o in enumerate(others) if o != value]
+    return DECLARATIONS + string.Template(shader).substitute(
+        loose=declared(type, "x", value),
+        fields=" ".join(declared(*f) + ";" for f in fields),
+        set=" ".join(filled(t, name) for t, name, _ in fields),
+        x="x" + parts(type)[2],
+    ) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--slagc", default=str(validate.ROOT / "target/release/slagc"))
     parser.add_argument("--keep", help="a folder for the generated files")
-    parser.add_argument("calls", nargs="*")
+    parser.add_argument("names", nargs="*", metavar="call or value")
     args = parser.parse_args()
-    unknown = [c for c in args.calls if c not in CALLS]
+    unknown = [n for n in args.names if n not in CALLS and n not in VALUES]
     if unknown:
-        sys.exit(f"not in the table: {', '.join(unknown)}")
+        sys.exit(f"not in the tables: {', '.join(unknown)}")
     judges = {t: validate.judge_of(t) for t in validate.TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-stages-"))
     folder.mkdir(parents=True, exist_ok=True)
 
     def check(job):
-        call, place, target = job
-        stage = PLACES[place][0]
-        name = re.sub(r"\W+", "-", f"{call} {place}")
+        title, stage, target = job
+        name = re.sub(r"\W+", "-", title)
         file = folder / f"{name}.slang"
         out = folder / f"{name}.{validate.TARGETS[target][0]}"
         out.unlink(missing_ok=True)
@@ -312,21 +432,22 @@ def main():
             return "warned", ""
         return "rejected", said
 
+    shaders = [(f"{c} in {p}", PLACES[p][0], with_call(c, p)) for c in CALLS for p in PLACES if c in (args.names or CALLS)]
+    shaders += [(f"{v} as {s}", SITES[s][0], with_value(v, s)) for v in VALUES for s in SITES if v in (args.names or VALUES)]
     jobs = []
-    for call in args.calls or CALLS:
-        for place, (stage, _) in PLACES.items():
-            name = re.sub(r"\W+", "-", f"{call} {place}")
-            (folder / f"{name}.slang").write_text(written(call, place))
-            # Only Direct3D has nodes.
-            jobs += [(call, place, t) for t in validate.TARGETS if stage != "node" or t in ("hlsl", "dxil")]
+    for title, stage, text in shaders:
+        name = re.sub(r"\W+", "-", title)
+        (folder / f"{name}.slang").write_text(text)
+        # Only Direct3D has nodes.
+        jobs += [(title, stage, t) for t in validate.TARGETS if stage != "node" or t in ("hlsl", "dxil")]
     counts = {t: collections.Counter() for t in validate.TARGETS}
     is_wrong = False
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
-        for (call, place, target), (state, text) in zip(jobs, pool.map(check, jobs)):
+        for (title, _, target), (state, text) in zip(jobs, pool.map(check, jobs)):
             counts[target][state] += 1
             if text:
                 is_wrong = True
-                print(f"'{call}' in '{place}' for {target}: {state}\n{text}")
+                print(f"{title}, for {target}: {state}\n{text}")
     for target, judge in judges.items():
         states = ", ".join(f"{n} {s}" for s, n in sorted(counts[target].items()))
         print(f"{target:6} {states} ({judge[0] if judge else 'no validator here'})")

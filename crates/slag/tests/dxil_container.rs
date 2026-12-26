@@ -369,8 +369,6 @@ fn what_direct3d_does_not_allow_is_reported() {
     assert_eq!(refused(endless, Stage::Compute), limit(4));
     let ordered = "RasterizerOrderedStructuredBuffer<uint> b;\n[numthreads(1, 1, 1)] void main() { b[0] = 1; }";
     assert_eq!(refused(ordered, Stage::Compute), limit(1));
-    let returns = "[numthreads(1, 1, 1)] float4 main() { return 1; }";
-    assert_eq!(refused(returns, Stage::Compute), limit(1));
     let few = "float edges[3] : SV_TessFactor; float inside[2] : SV_InsideTessFactor;";
     assert_eq!(refused(&hull(few, 4), Stage::Hull), limit(6));
     assert_eq!(refused(&hull(FACTORS, 33), Stage::Hull), limit(6));

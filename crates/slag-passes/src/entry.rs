@@ -10,7 +10,10 @@ use crate::numbers::{Clash, Numbers, common};
 use crate::payload::struct_for;
 use crate::pieces::Pieces;
 use crate::reduce;
-use crate::systems::{Source, has_stage, has_system, source_of, system_type};
+use crate::systems::{
+    Site, Source, gives_values, has_stage, has_system, has_values, other_site, source_of,
+    system_type,
+};
 use slag_base::{
     Code, Diag, Diags, List, Loc, Map, Name, Names, Severity, Span, Table, Text, text,
 };
@@ -34,6 +37,10 @@ const RESULT: &str = "entryPointParam_";
 /// More distances than any device takes. Each is loaded and stored on its own, so there has to be a limit.
 const MOST_DISTANCES: u32 = 64;
 
+/// Upstream's number for a parameter that the function for a patch cannot have.
+const FOLD_INPUT: u32 = 57002;
+/// Upstream's number for a stage that gives nothing. Upstream itself knows it only for rays.
+const NO_OUTPUT: u32 = 39017;
 const NO_POSITION: Code = Code::own(500);
 /// Upstream writes both values at one place, and Vulkan refuses the shader.
 const SHARED_PLACE: Code = Code::own(502);
@@ -156,7 +163,8 @@ pub struct Leaf {
     pub io: Io,
     /// How many of them there are, one for each vertex or primitive. 0 when it exists once.
     each: u32,
-    /// Where the field with its semantic is declared. `NONE` when a parameter or the result has it.
+    site: Site,
+    /// Where the field or parameter with its semantic is declared. `NONE` when the result has it.
     at: Span,
     /// Whether only the order of the outputs says which render target this is.
     is_counted: bool,
@@ -333,7 +341,9 @@ pub struct Pile {
 /// How the values below a parameter or result are passed.
 #[derive(Clone, Copy, Default)]
 struct How {
-    output: bool,
+    site: Site,
+    /// Where the parameter is declared. `NONE` for a result.
+    at: Span,
     /// Which other values go the same way. Two of them cannot have one semantic.
     way: usize,
     param: Option<u32>,
@@ -342,8 +352,6 @@ struct How {
     each: u32,
     /// Whether layout sees them as the elements of an array.
     in_array: bool,
-    per_patch: bool,
-    per_primitive: bool,
 }
 
 pub(crate) struct Context<'a> {
@@ -477,14 +485,15 @@ impl Context<'_> {
             self.diags.push(Diag::unsupported(span, what));
         }
         if self.is_global() && s.stage == Stage::Hull {
-            self.add_system(&mut s, System::OutputControlPointId, None, None, 0);
+            let point = System::OutputControlPointId;
+            self.add_system(&mut s, point, Site::Input, None, None, 0);
         }
         self.check_position(&s);
-        let Some((func, setup)) = self.build(&mut s, &e, main, patch, asked) else {
-            return;
-        };
-        self.m.entries[id].func = func;
-        self.m.entries[id].setup = setup;
+        if let Some((func, setup)) = self.build(&mut s, &e, main, patch, asked) {
+            self.m.entries[id].func = func;
+            self.m.entries[id].setup = setup;
+        }
+        // Also after a mistake, because the function for the patch can have others.
         let Some(f) = e.setup.patch.filter(|_| !self.is_global()) else {
             return;
         };
@@ -548,14 +557,17 @@ impl Context<'_> {
             }
         }
         self.note_written(s, (true, 0), result_name.clone(), result, result_io);
+        let taken = if once { Site::Fold } else { Site::Input };
+        let gives = gives_values(s.stage);
         let mut args = List::new();
         for (k, p) in params.iter().enumerate() {
             let name: Text = self.names.get(p.name).into();
             let how = How {
+                site: taken,
+                at: place_of(p),
                 way: self.way_of(k, p, tys[k]),
                 param: Some(k as u32),
                 known: !once,
-                per_patch: s.stage == Stage::Domain,
                 ..How::default()
             };
             let ty = self.m.types.get(tys[k]);
@@ -563,7 +575,7 @@ impl Context<'_> {
             args.push(match ty {
                 Type::Outlet { of, kind } => self.pile(s, how, name, tys[k], of, kind, p.io),
                 Type::Node { .. } => Arg::Node(0),
-                _ if p.mode == Mode::Out => Arg::Nothing,
+                _ if p.mode == Mode::Out || p.mode == Mode::InOut && !gives => Arg::Nothing,
                 _ if p.io.and_then(|io| io.system) == Some(System::MeshPayload) => {
                     self.payload(s, p, tys[k])
                 }
@@ -571,9 +583,8 @@ impl Context<'_> {
                     let back = once && self.is_global() && p.patch == Some(Patch::Made);
                     let how = How {
                         each: len,
-                        output: back,
+                        site: if back { Site::Output } else { Site::Corner },
                         in_array: true,
-                        per_patch: false,
                         ..how
                     };
                     self.vertices(s, how, name, elem, p.io, k)
@@ -588,15 +599,18 @@ impl Context<'_> {
         }
         for &x in &asked[func] {
             for x in hardware(self.platform, x) {
-                self.add_system(s, x, None, None, 0);
+                self.add_system(s, x, taken, None, None, 0);
             }
         }
         // What goes out.
         let how = How {
-            output: true,
+            site: if once { Site::Patch } else { Site::Output },
+            at: match once {
+                true => self.m.funcs[func].span,
+                false => Span::NONE,
+            },
             known: !once,
             each: if once { 0 } else { points },
-            per_patch: once,
             ..How::default()
         };
         let mut outputs: List<(Option<usize>, Tree)> = List::new();
@@ -604,15 +618,25 @@ impl Context<'_> {
             let is_outlet = matches!(args[k], Arg::Outlet(_));
             if matches!(p.mode, Mode::Out | Mode::InOut) && !is_outlet {
                 let name: Text = self.names.get(p.name).into();
-                let param = Some(k as u32);
-                let tree = self.tree(s, How { param, ..how }, name, tys[k], p.io);
+                let (param, at) = (Some(k as u32), place_of(p));
+                if !gives {
+                    self.no_output(s, Some(at));
+                    continue;
+                }
+                let tree = self.tree(s, How { param, at, ..how }, name, tys[k], p.io);
                 outputs.push((Some(k), tree));
             }
         }
         if !matches!(self.m.types.get(result), Type::Void) {
             let io = self.meaning_of_result(s.stage, result, result_io);
             let tree = self.tree(s, how, result_name, result, io);
-            outputs.push((None, tree));
+            let mut leaves = List::new();
+            tree.leaves(&mut leaves);
+            if gives {
+                outputs.push((None, tree));
+            } else if !leaves.is_empty() {
+                self.no_output(s, None);
+            }
         }
         self.settle_targets(s, &mut outputs);
         for (_, tree) in &outputs {
@@ -704,7 +728,7 @@ impl Context<'_> {
         io: Option<Io>,
         param: usize,
     ) -> Arg {
-        let (len, back) = (how.each, how.output);
+        let (len, back) = (how.each, how.site.is_output());
         let before = s.next;
         if !how.known {
             // The entry point has passed the same vertices before, and they have the same locations again.
@@ -749,11 +773,12 @@ impl Context<'_> {
             _ => (of, 0),
         };
         let how = How {
-            output: true,
+            site: match kind {
+                Outlet::Primitives => Site::Primitive,
+                _ => Site::Output,
+            },
             each,
             in_array: !kind.is_stream(),
-            per_patch: false,
-            per_primitive: kind == Outlet::Primitives,
             ..how
         };
         let io = match kind {
@@ -776,8 +801,8 @@ impl Context<'_> {
     }
     /// What an amplification shader has written for this mesh shader.
     fn payload(&mut self, s: &Shell, p: &Param, ty: TypeId) -> Arg {
-        if !has_system(self.platform, System::MeshPayload, s.stage, false) {
-            self.no_system(s, System::MeshPayload, false, Span::NONE);
+        if !has_system(self.platform, System::MeshPayload, s.stage, Site::Input) {
+            self.no_system(s, System::MeshPayload, Site::Input, place_of(p));
         }
         Arg::Payload(match self.is_global() {
             true => At::Global(self.payload_global(p.name, ty)),
@@ -937,7 +962,7 @@ impl Context<'_> {
             is_written: true,
             words: Io::default(),
             path: List::new(),
-            at: Span::NONE,
+            at: how.at,
         };
         if how.in_array {
             walk.path.push(0);
@@ -953,6 +978,8 @@ impl Context<'_> {
         io: Option<Io>,
     ) -> Tree {
         let hlsl = self.platform.lang.is_d3d();
+        // A render target is one vector, also where a matrix can go from stage to stage as a whole.
+        let is_colour = is_colour(s, w.how.site);
         let system = w.inherited.or(io).and_then(|io| io.system);
         let mut turned = None;
         let parts: List<(Text, TypeId, Option<Io>, Span)> = match self.m.types.get(ty) {
@@ -968,7 +995,7 @@ impl Context<'_> {
                 };
                 fields.into_iter().map(part).collect()
             }
-            Type::Array { elem, len, .. } if !self.is_whole_array(ty, system) => {
+            Type::Array { elem, len, .. } if !self.is_whole_array(ty, system, is_colour) => {
                 let part = |k| (text!("{name}.{k}"), elem, None, Span::NONE);
                 // The number of values is limited below, so more parts than that need not be listed.
                 (0..len.min(MAX_VALUES as u32 + 1)).map(part).collect()
@@ -979,7 +1006,7 @@ impl Context<'_> {
                 rows,
                 cols,
                 major,
-            } if !hlsl || scalar.bits() == 64 => {
+            } if !hlsl || scalar.bits() == 64 || is_colour => {
                 let (lines, width) = match major {
                     Major::Row => (rows, cols),
                     Major::Column => (cols, rows),
@@ -1047,7 +1074,7 @@ impl Context<'_> {
         t.is_long_vector() && !self.platform.lang.is_khronos()
     }
     /// Whether an array is passed in one piece.
-    fn is_whole_array(&self, ty: TypeId, system: Option<System>) -> bool {
+    fn is_whole_array(&self, ty: TypeId, system: Option<System>, is_colour: bool) -> bool {
         let Type::Array { elem, .. } = self.m.types.get(ty) else {
             return false;
         };
@@ -1064,10 +1091,10 @@ impl Context<'_> {
         match self.m.types.get(elem) {
             t if self.has_halves(t) => false,
             Type::Scalar(s) | Type::Vector(s, _) => is_d3d || is_plain && s != Scalar::Bool,
-            Type::Matrix { scalar, .. } => is_d3d && scalar.bits() != 64,
+            Type::Matrix { scalar, .. } => is_d3d && scalar.bits() != 64 && !is_colour,
             Type::Ptr { .. } => is_plain,
             Type::Array { elem: inner, .. } if self.number_of(inner).is_none() => {
-                self.is_whole_array(elem, system)
+                self.is_whole_array(elem, system, is_colour)
             }
             _ => false,
         }
@@ -1104,8 +1131,26 @@ impl Context<'_> {
             w.is_written = false;
         }
         let how = w.how;
-        if io.system == Some(System::InstanceId) && (how.output || s.stage != Stage::Vertex) {
+        let is_output = how.site.is_output();
+        // What one patch or all its points share.
+        let of_patch =
+            how.site == Site::Patch || (s.stage, how.site) == (Stage::Domain, Site::Input);
+        let is_handed_on = match io.system {
             // Only the first stage gets the number from the hardware. It can give it to the next one like any other value.
+            Some(System::InstanceId) => {
+                let is_first = (s.stage, how.site) == (Stage::Vertex, Site::Input);
+                let is_refused = self.platform.lang.is_d3d() && of_patch;
+                !is_first && !is_refused && has_values(s.stage, how.site)
+            }
+            // Metal takes a size only for a mesh that is made of points, and elsewhere it has no effect.
+            Some(System::PointSize) => {
+                let gives = self.m.entries[s.id].setup.gives;
+                let is_vertex = (s.stage, how.site) == (Stage::Mesh, Site::Output);
+                self.platform.lang == Lang::Metal && is_vertex && gives != Some(Primitive::Point)
+            }
+            _ => false,
+        };
+        if is_handed_on {
             io.system = None;
         } else if io.system.is_none() && is_of_hardware(self.names.get(io.semantic)) {
             let what = text!("the semantic '{}'", self.names.get(io.semantic));
@@ -1119,19 +1164,19 @@ impl Context<'_> {
             io.system,
             Some(System::TessFactor | System::InsideTessFactor)
         );
-        io.interp.per_patch = how.per_patch && (io.system.is_none() || factor);
-        io.interp.per_primitive = how.per_primitive;
+        io.interp.per_patch = of_patch && (io.system.is_none() || factor);
+        io.interp.per_primitive = how.site == Site::Primitive;
         let chosen = how
             .known
             .then(|| self.locations.target(s.id, how.param, &w.path))
             .flatten();
-        let is_colour = (s.stage, how.output) == (Stage::Fragment, true);
+        let is_colour = is_colour(s, how.site);
         let mut is_chosen = chosen.is_some();
         let chosen = chosen.filter(|_| self.platform.lang.is_khronos());
         // Elsewhere the semantic says which render target it is.
         is_chosen &= !is_colour || chosen.is_some();
         let mut is_counted = false;
-        if chosen.is_none() && self.goes_by_number(s.stage, how.output, &io) {
+        if chosen.is_none() && self.goes_by_number(s.stage, is_output, &io) {
             io.index = self.number(s, &how, &name, &io, size, is_written);
         }
         if io.system == Some(System::Target) {
@@ -1146,7 +1191,7 @@ impl Context<'_> {
                 .known
                 .then(|| self.locations.location(s.id, how.param, &w.path))
                 .flatten();
-            let next = s.next[how.output as usize];
+            let next = s.next[is_output as usize];
             is_counted = is_colour && !is_chosen && io.location.is_none();
             let at = decided.or(io.location).unwrap_or(next);
             io.location = Some(at);
@@ -1157,18 +1202,18 @@ impl Context<'_> {
                     .flatten();
                 let (name, index) = match paired {
                     // The host names the values of the vertices, and it knows their numbers from the reflection.
-                    Some(_) if s.stage == Stage::Vertex && !how.output => (VERTEX_VARIABLE, at),
+                    Some(_) if s.stage == Stage::Vertex && !is_output => (VERTEX_VARIABLE, at),
                     Some(n) => (VARIABLE, n),
                     None => (NAMELESS, at),
                 };
                 io.semantic = self.names.add(name);
                 io.index = index;
             }
-            let next = &mut s.next[how.output as usize];
+            let next = &mut s.next[is_output as usize];
             *next = (*next).max(at.saturating_add(size));
             // The hardware interpolates floats only.
             let ends = matches!(
-                (s.stage, how.output),
+                (s.stage, is_output),
                 (Stage::Vertex, false) | (Stage::Fragment, true)
             );
             let passed = self.passed(ty);
@@ -1185,7 +1230,7 @@ impl Context<'_> {
             let to = from.saturating_add(size);
             self.take(
                 s,
-                how.output,
+                is_output,
                 Taken {
                     name: name.clone(),
                     from,
@@ -1202,6 +1247,7 @@ impl Context<'_> {
             name,
             io,
             each,
+            site: how.site,
             at,
             is_counted,
         }
@@ -1229,7 +1275,7 @@ impl Context<'_> {
         let semantic = common(self.names, io.semantic);
         let numbers = s
             .numbers
-            .get_or_insert_with((how.output, how.way), Numbers::default);
+            .get_or_insert_with((how.site.is_output(), how.way), Numbers::default);
         let (at, clash) = numbers.take(semantic, io.index, count, is_written, name);
         // Among too many values there is no order any more.
         let clash = clash.filter(|_| s.values <= MAX_VALUES);
@@ -1339,6 +1385,13 @@ impl Context<'_> {
     fn add_inputs(&mut self, s: &mut Shell, tree: &Tree, param: Option<usize>) {
         let mut leaves = List::new();
         tree.leaves(&mut leaves);
+        let is_there = |l: &&Leaf| l.io.system.is_some() || has_values(s.stage, l.site);
+        if let Some(wrong) = leaves.iter().copied().find(|l| !is_there(l)) {
+            // All other parts of the parameter have the same fault.
+            if !self.no_value(s, wrong) {
+                return;
+            }
+        }
         for l in leaves {
             self.add_input(s, l, param);
         }
@@ -1352,12 +1405,16 @@ impl Context<'_> {
     fn add_input(&mut self, s: &mut Shell, l: &Leaf, param: Option<usize>) {
         let hlsl = self.platform.lang.is_d3d();
         if let Some(x) = l.io.system {
+            if !has_system(self.platform, x, s.stage, l.site) {
+                self.no_system(s, x, l.site, l.at);
+                return;
+            }
             let declared = self.m.types.get(l.ty);
             let group = param.filter(|_| hlsl);
             let all = hardware(self.platform, x);
             for &h in &all {
                 let named = (all.len() == 1).then_some((l, declared));
-                self.add_system(s, h, named, group, l.each);
+                self.add_system(s, h, l.site, named, group, l.each);
             }
             match most_factors(self.platform, x) {
                 Some(n) => self.check_factors(s, x, l.ty, n),
@@ -1387,6 +1444,7 @@ impl Context<'_> {
         &mut self,
         s: &mut Shell,
         x: System,
+        site: Site,
         declared: Option<(&Leaf, Type)>,
         group: Option<usize>,
         each: u32,
@@ -1395,8 +1453,8 @@ impl Context<'_> {
         if s.systems.contains_key(&key) {
             return;
         }
-        if !has_system(self.platform, x, s.stage, false) {
-            self.no_system(s, x, false, declared.map_or(Span::NONE, |d| d.0.at));
+        if !has_system(self.platform, x, s.stage, site) {
+            self.no_system(s, x, site, declared.map_or(Span::NONE, |d| d.0.at));
             return;
         }
         let own = declared.map_or(Type::Scalar(Scalar::U32), |d| d.1);
@@ -1439,18 +1497,109 @@ impl Context<'_> {
             at: At::Open,
         });
     }
-    fn no_system(&mut self, s: &Shell, x: System, output: bool, at: Span) {
+    /// Reports a value of the hardware in a place where the target has none.
+    fn no_system(&mut self, s: &Shell, x: System, site: Site, at: Span) {
         let (name, lang) = (x.name(), self.platform.lang.name());
         let shader = s.stage.title();
-        let way = if output { "an output" } else { "an input" };
-        let what = text!("`{name}` is not supported as {way} of {shader} for {lang}");
-        let here = "this entry point uses it";
-        let d = match at.is_none() {
-            true => Diag::error(55202, s.span, what).here(here),
-            false => Diag::error(55202, at, what).label(s.span, here),
+        let place = match (site, s.stage) {
+            (Site::Input, _) => text!("an input of {shader}"),
+            (Site::Corner, Stage::Geometry) => text!("a value of each vertex that {shader} takes"),
+            (Site::Corner, _) => text!("a value of each point that {shader} takes"),
+            (Site::Fold, _) => "an input of the function that runs once for a patch".into(),
+            (Site::Output, Stage::Hull) => text!("a value of each point that {shader} gives"),
+            (Site::Output, Stage::Mesh) => "a value of each vertex of a mesh".into(),
+            (Site::Output, _) => text!("an output of {shader}"),
+            (Site::Patch, _) => "a value of a whole patch".into(),
+            (Site::Primitive, _) => "a value of each primitive of a mesh".into(),
         };
-        let help = "remove it, or select it with `__target_switch` for the targets that have it";
-        self.diags.push(d.help(help));
+        let has = |l: &Lang| has_system(&Platform::new(*l), x, s.stage, site);
+        let what = match Lang::ALL.iter().any(has) {
+            true => text!("`{name}` is not supported as {place} for {lang}"),
+            false => text!("`{name}` cannot be {place}"),
+        };
+        let help = match other_site(self.platform, x, s.stage, site) {
+            Some(Site::Input) if site == Site::Fold => {
+                "take it as a parameter of the entry point, which runs once for each point"
+            }
+            Some(Site::Input) => {
+                "take it as a parameter of the entry point, because it is the same for all of them"
+            }
+            Some(Site::Corner) if s.stage == Stage::Geometry => {
+                "take it from the vertices, because each has its own"
+            }
+            Some(Site::Corner) => "take it from the points, because each has its own",
+            Some(Site::Patch) => "return it from the function that runs once for a patch",
+            Some(Site::Primitive) => "move it into the struct of an 'out primitives' parameter",
+            Some(_) => "move it to the vertices, because each has its own",
+            None if site == Site::Patch => "give it a semantic of its own, without 'SV_'",
+            None => "remove it, or select it with `__target_switch` for the targets that have it",
+        };
+        let code = match site {
+            Site::Fold => FOLD_INPUT,
+            _ => 55202,
+        };
+        self.misplaced(s, code, at, what, help);
+    }
+    /// Reports a value of the program in a place where no shader has any, and says whether the target takes it nevertheless.
+    fn no_value(&mut self, s: &Shell, l: &Leaf) -> bool {
+        let (name, shader) = (called(&l.name), s.stage.title());
+        let (what, help) = match (l.site, s.stage) {
+            (Site::Fold, _) => (
+                text!("the function that runs once for a patch cannot receive {name}"),
+                "take the points as an 'InputPatch' or 'OutputPatch', and read it there",
+            ),
+            (_, Stage::Hull) => (
+                text!("{shader} cannot receive {name}, because only the points have values"),
+                "take the points as an 'InputPatch', and read it there",
+            ),
+            (_, Stage::Geometry) => (
+                text!("{shader} cannot receive {name}, because only the vertices have values"),
+                "take the vertices as an array, and read it there",
+            ),
+            (_, Stage::Mesh) => (
+                text!("{shader} cannot receive {name}, because no stage gives it"),
+                "put it into the payload of the amplification shader, or write 'uniform' in front of it if the host sets it",
+            ),
+            _ => (
+                text!("{shader} cannot receive {name}, because no stage gives it"),
+                "write 'uniform' in front of it if the host sets it",
+            ),
+        };
+        let code = match l.site {
+            Site::Fold => FOLD_INPUT,
+            _ => 39028,
+        };
+        // A module of SPIR-V can declare it. Its value means nothing then, but the rest of the shader works.
+        let is_first = matches!(s.stage, Stage::Compute | Stage::Amplification | Stage::Mesh);
+        let is_taken = is_first && self.platform.lang == Lang::Spirv;
+        let mut d = placed(s, code, l.at, what, help);
+        if is_taken {
+            d.severity = Severity::Warning;
+        }
+        self.diags.push(d);
+        is_taken
+    }
+    /// Reports an `out` parameter or a result that no other stage would receive.
+    fn no_output(&mut self, s: &Shell, param: Option<Span>) {
+        let help = match s.stage {
+            Stage::Geometry => "append it to the stream as a part of the vertices",
+            Stage::Mesh => "put it into the vertices or primitives of the mesh",
+            _ => "write it into a buffer, such as an 'RWStructuredBuffer'",
+        };
+        match param {
+            Some(at) => {
+                let what = text!("the {} stage has no 'out' parameters", s.stage.name());
+                self.misplaced(s, NO_OUTPUT, at, what, help);
+            }
+            None => {
+                let what = text!("{} cannot return a value", s.stage.title());
+                let d = Diag::error(NO_OUTPUT, s.span, what).here("no stage receives its result");
+                self.diags.push(d.help(help));
+            }
+        }
+    }
+    fn misplaced(&mut self, s: &Shell, code: u32, at: Span, what: Text, help: &str) {
+        self.diags.push(placed(s, code, at, what, help));
     }
     /// The type in which the target passes a value of the program.
     fn passed(&mut self, ty: TypeId) -> TypeId {
@@ -1536,21 +1685,8 @@ impl Context<'_> {
     fn add_output(&mut self, s: &mut Shell, l: &Leaf) -> usize {
         let mut ty = self.passed(l.ty);
         if let Some(x) = l.io.system {
-            if !has_system(self.platform, x, s.stage, true) {
-                self.no_system(s, x, true, l.at);
-                return 0;
-            }
-            let of_patch = s.stage == Stage::Hull && l.each == 0;
-            if self.is_global() && of_patch && !is_factor(x) {
-                // Direct3D passes it on like a value of the program, but here only vertices have it.
-                let (name, lang) = (x.name(), self.platform.lang.name());
-                let what =
-                    text!("`{name}` is not supported as a value of a whole patch for {lang}");
-                self.diags.push(
-                    Diag::error(55202, s.span, what)
-                        .here("this entry point uses it")
-                        .help("give it a semantic of its own, without 'SV_'"),
-                );
+            if !has_system(self.platform, x, s.stage, l.site) {
+                self.no_system(s, x, l.site, l.at);
                 return 0;
             }
             if let Some(n) = most_factors(self.platform, x) {
@@ -2097,6 +2233,29 @@ fn below(own: &Io, outer: &Io) -> Io {
         invariant: own.invariant || outer.invariant,
         ..Io::default()
     }
+}
+
+/// A mistake in what an entry point takes or gives.
+fn placed(s: &Shell, code: u32, at: Span, what: Text, help: &str) -> Diag {
+    let here = "this entry point uses it";
+    let d = match at.is_none() || at == s.span {
+        true => Diag::error(code, s.span, what).here(here),
+        false => Diag::error(code, at, what).label(s.span, here),
+    };
+    d.help(help)
+}
+
+/// Where the source declares a parameter.
+fn place_of(p: &Param) -> Span {
+    match p.loc {
+        Loc::NONE => Span::NONE,
+        loc => Span::at(loc, 1),
+    }
+}
+
+/// Whether what stands in this place goes to the render targets.
+fn is_colour(s: &Shell, site: Site) -> bool {
+    (s.stage, site) == (Stage::Fragment, Site::Output)
 }
 
 /// Whether there can be several values of this kind, with different numbers.

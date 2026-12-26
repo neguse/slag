@@ -125,9 +125,10 @@ impl Emitter<'_> {
             }
         }
         let stage = self.stage();
+        let takes_corners = matches!(stage, Some(Stage::Geometry | Stage::Hull | Stage::Domain));
         for e in &self.inputs.elements {
             match e.kind {
-                4 | 5 if stage == Some(Stage::Geometry) => flags |= flag::VIEWPORT_ARRAY,
+                4 | 5 if takes_corners => flags |= flag::VIEWPORT_ARRAY,
                 28 => flags |= flag::BARYCENTRICS,
                 29 => flags |= flag::SHADING_RATE,
                 _ => {}

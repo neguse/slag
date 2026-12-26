@@ -1,0 +1,43 @@
+error[E39017]: a compute shader cannot return a value
+  --> results_that_go_nowhere.slang:16:8
+   |
+16 | float4 sum(uint i : SV_GroupIndex) : SV_Target
+   |        ^^^ no stage receives its result
+   |
+help: write it into a buffer, such as an 'RWStructuredBuffer'
+
+error[E39017]: the compute stage has no 'out' parameters
+  --> results_that_go_nowhere.slang:23:49
+   |
+23 | void count(uint i : SV_GroupIndex, inout float4 total : TOTAL)
+   |                                                 ^^^^^
+   |      ----- this entry point uses it
+   |
+help: write it into a buffer, such as an 'RWStructuredBuffer'
+
+error[E39017]: the amplification stage has no 'out' parameters
+  --> results_that_go_nowhere.slang:30:23
+   |
+30 | void start(out float4 color : COLOR)
+   |                       ^^^^^
+   |      ----- this entry point uses it
+   |
+help: write it into a buffer, such as an 'RWStructuredBuffer'
+
+error[E39017]: the geometry stage has no 'out' parameters
+  --> results_that_go_nowhere.slang:38:76
+   |
+38 | void point_out(point Corner v[1], inout PointStream<Corner> to, out float4 color : COLOR)
+   |                                                                            ^^^^^
+   |      --------- this entry point uses it
+   |
+help: append it to the stream as a part of the vertices
+
+error[E39017]: a mesh shader cannot return a value
+  --> results_that_go_nowhere.slang:47:8
+   |
+47 | float4 surface(out vertices Corner v[3], out indices uint3 t[1]) : COLOR
+   |        ^^^^^^^ no stage receives its result
+   |
+help: put it into the vertices or primitives of the mesh
+
