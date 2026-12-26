@@ -67,12 +67,12 @@ impl Body<'_, '_> {
         }
         let mut out = List::new();
         for (k, &p) in parts.iter().enumerate() {
-            let x = self.op(op::CompositeExtract, p, &[v[0], k as u32]);
+            let x = self.part(p, of, v[0], k as u32);
             let mut words = List::from([x]);
             words.extend_from_slice(&v[1..]);
             out.push(self.wave_op(w, p, (p, second), &words));
         }
-        self.op(op::CompositeConstruct, t, &out)
+        self.make(t, &out)
     }
     fn wave_numbers(&mut self, w: Wave, t: Type, (of, second): (Type, Type), v: &[u32]) -> u32 {
         use capability::*;

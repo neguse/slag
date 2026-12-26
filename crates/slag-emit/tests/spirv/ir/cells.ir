@@ -1,0 +1,64 @@
+// Arrays of addresses that are values or lie in variables. SPIRV-Cross forgets their length, so each address lies in a struct of its own.
+param @dst: bytes<rw> in handle bind(descriptor 0 0)
+param @push: cbuffer<$Push, std430> in handle bind(push 0 0)
+struct Push [std430 size 16 align 8] { one: ptr<device, uint> @0, two: ptr<device, uint> @8 }
+struct Kept { list: ptr<device, uint>[2], count: uint }
+static @known: ptr<device, uint>[2] in private
+shared @given: ptr<device, uint>[2] in shared
+// It is no array, but SPIRV-Cross declares it with two kinds of memory at once.
+shared @alone: ptr<device, uint> in shared
+input @id: uint in input sys(SV_GroupIndex 0)
+fn turn(%0/list: ptr<device, uint>[2], %1/k: uint) -> ptr<device, uint>[2] noinline {
+  %2 = elem %0, uint(0) : ptr<device, uint>
+  %3 = elem %0, %1 : ptr<device, uint>
+  %4 = with_elem %0, uint(0), %3 : ptr<device, uint>[2]
+  %5 = with_elem %4, %1, %2 : ptr<device, uint>[2]
+  return %5
+}
+fn main() -> void {
+  %0 = load @id : uint
+  %1 = load @dst : bytes<rw>
+  %2 = load @push : cbuffer<$Push, std430>
+  %3 = const_ptr %2 : ptr<uniform, $Push>
+  %4 = field_ptr.0 %3 : ptr<uniform, ptr<device, uint>>
+  %5 = load %4 : ptr<device, uint>
+  %6 = field_ptr.1 %3 : ptr<uniform, ptr<device, uint>>
+  %7 = load %6 : ptr<device, uint>
+  // The whole array and one element in each kind of memory.
+  %8 = make %5, %7 : ptr<device, uint>[2]
+  %9 = call turn(%8, %0) : ptr<device, uint>[2]
+  %10/own = var : ptr<local, ptr<device, uint>[2]>
+  store %10, %9
+  store @known, %8
+  store @given, %8
+  %11 = elem_ptr %10, %0 : ptr<local, ptr<device, uint>>
+  store %11, %5
+  %12 = elem_ptr @known, uint(1) : ptr<private, ptr<device, uint>>
+  %13 = load %12 : ptr<device, uint>
+  %14 = elem_ptr @given, %0 : ptr<shared, ptr<device, uint>>
+  %15 = load %14 : ptr<device, uint>
+  store @alone, %7
+  %16 = load @alone : ptr<device, uint>
+  %17 = load %10 : ptr<device, uint>[2]
+  %18 = elem %17, uint(1) : ptr<device, uint>
+  // In a struct, and without a value.
+  %19 = make %17, uint(2) : $Kept
+  %20 = field.0 %19 : ptr<device, uint>[2]
+  %21 = elem %20, %0 : ptr<device, uint>
+  %22 = elem zero<ptr<device, uint>[2]>, %0 : ptr<device, uint>
+  %23 = ptr_to_int %22 : uint64_t
+  %24 = cast %23 : uint
+  %25 = load %13 : uint
+  %26 = load %15 : uint
+  %27 = load %16 : uint
+  %28 = load %18 : uint
+  %29 = load %21 : uint
+  byte_store.0 %1, uint(0), %24
+  byte_store.0 %1, uint(4), %25
+  byte_store.0 %1, uint(8), %26
+  byte_store.0 %1, uint(12), %27
+  byte_store.0 %1, uint(16), %28
+  byte_store.0 %1, uint(20), %29
+  return
+}
+entry compute "main" main threads 4 1 1

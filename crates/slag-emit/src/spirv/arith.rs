@@ -127,8 +127,9 @@ impl Body<'_, '_> {
                     if self.is_too_long(len) {
                         return;
                     }
+                    let one = self.as_element(t, ids[0]);
                     let mut words = List::new();
-                    words.resize(len as usize, ids[0]);
+                    words.resize(len as usize, one);
                     self.op(op::CompositeConstruct, t, &words)
                 }
                 _ => self.splat(ids[0], t),
@@ -472,12 +473,29 @@ impl Body<'_, '_> {
 
     // Parts.
 
-    fn make(&mut self, t: Type, ids: &[u32]) -> u32 {
+    pub fn make(&mut self, t: Type, ids: &[u32]) -> u32 {
         // A vector made of one operand is that operand.
         if let (Type::Vector(..) | Type::Scalar(_), [one]) = (t, ids) {
             return *one;
         }
-        self.op(op::CompositeConstruct, t, ids)
+        let ids: List<u32> = ids.iter().map(|&id| self.as_element(t, id)).collect();
+        self.op(op::CompositeConstruct, t, &ids)
+    }
+    /// A value as an element of an array.
+    fn as_element(&mut self, of: Type, id: u32) -> u32 {
+        match of {
+            Type::Array { elem, .. } | Type::LateArray { elem, .. } if self.e.has_cells(of) => {
+                let cell = self.e.cell(elem);
+                self.op_as(op::CompositeConstruct, cell, &[id])
+            }
+            _ => id,
+        }
+    }
+    /// The element of an array with a number that is known, as the program sees it.
+    pub fn part(&mut self, t: Type, of: Type, id: u32, n: u32) -> u32 {
+        let words = [id, n, 0];
+        let len = 2 + usize::from(self.e.has_cells(of));
+        self.op(op::CompositeExtract, t, &words[..len])
     }
     /// Whether an instruction with an operand for each element would not fit its format. The module is refused then.
     pub fn is_too_long(&mut self, len: u32) -> bool {
@@ -503,13 +521,18 @@ impl Body<'_, '_> {
             if n >= self.len(of) {
                 return self.e.undefined(t);
             }
-            return self.op(op::CompositeExtract, t, &[ids[0], n as u32]);
+            return self.part(t, of, ids[0], n as u32);
         }
         if let Type::Vector(..) = of {
             return self.op(op::VectorExtractDynamic, t, ids);
         }
         let ty = self.e.ty(of);
-        let (base, class) = if args[0].is_const() {
+        // A constant with addresses is made in the function, so no variable of the module can hold it from the start.
+        let has_address = match of {
+            Type::Array { elem, .. } | Type::LateArray { elem, .. } => self.e.has_address(elem),
+            _ => false,
+        };
+        let (base, class) = if args[0].is_const() && !has_address {
             let id = self.e.constant_variable(ids[0], ty);
             self.touch(id, storage_class::Private);
             (id, storage_class::Private)
@@ -519,7 +542,8 @@ impl Body<'_, '_> {
             (id, storage_class::Function)
         };
         let part = self.e.ty(t);
-        let p = self.chain(base, class, part, &ids[1..2], false);
+        let way = self.way_to(of, ids[1]);
+        let p = self.chain(base, class, part, &way, false);
         self.op(op::Load, t, &[p])
     }
     fn with_elem(&mut self, t: Type, args: &[Val], ids: &[u32]) -> u32 {
@@ -527,7 +551,8 @@ impl Body<'_, '_> {
             if n >= self.len(t) {
                 return ids[0];
             }
-            return self.op(op::CompositeInsert, t, &[ids[2], ids[0], n as u32]);
+            let new = self.as_element(t, ids[2]);
+            return self.op(op::CompositeInsert, t, &[new, ids[0], n as u32]);
         }
         if let Type::Vector(..) = t {
             return self.op(op::VectorInsertDynamic, t, &[ids[0], ids[2], ids[1]]);
@@ -537,7 +562,8 @@ impl Body<'_, '_> {
         self.stmt(op::Store, &[var, ids[0]]);
         let part = self.type_of(args[2]);
         let part = self.e.ty(part);
-        let p = self.chain(var, storage_class::Function, part, &ids[1..2], false);
+        let way = self.way_to(t, ids[1]);
+        let p = self.chain(var, storage_class::Function, part, &way, false);
         self.stmt(op::Store, &[p, ids[2]]);
         self.op(op::Load, t, &[var])
     }

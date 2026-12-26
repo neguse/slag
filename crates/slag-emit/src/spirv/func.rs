@@ -342,7 +342,7 @@ impl<'a> Body<'_, 'a> {
             Const::Zero(t) if self.e.has_address(*t) => self.no_address(*t),
             Const::Composite(t, parts) if self.e.has_address(*t) => {
                 let parts: List<u32> = parts.iter().map(|&p| self.constant(p)).collect();
-                self.op(op::CompositeConstruct, m.ty(*t), &parts)
+                self.make(m.ty(*t), &parts)
             }
             _ => self.e.constant(c),
         }
@@ -369,7 +369,7 @@ impl<'a> Body<'_, 'a> {
                 .collect(),
             _ => return self.e.zero(ty),
         };
-        self.op(op::CompositeConstruct, ty, &parts)
+        self.make(ty, &parts)
     }
     /// The id of an operand that is a value.
     pub fn id(&mut self, v: Val) -> u32 {
@@ -1362,8 +1362,16 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let mut p = self.place(args[0]);
-        p.path.push(index);
+        p.path.extend(self.way_to(self.e.m.ty(to), index));
         self.set_place(i, p);
+    }
+    /// The indexes that lead from an array to one of its elements.
+    pub fn way_to(&mut self, of: Type, index: u32) -> List<u32> {
+        let mut way = List::from([index]);
+        if self.e.has_cells(of) {
+            way.push(self.e.int(0));
+        }
+        way
     }
     /// Declares what choosing between resources with a value needs.
     fn index_capability(&mut self, t: Type, constant: bool, nonuniform: bool) {

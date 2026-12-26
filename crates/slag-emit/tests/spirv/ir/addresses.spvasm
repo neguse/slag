@@ -46,6 +46,7 @@
                OpDecorate %_ptr_PhysicalStorageBuffer_float ArrayStride 4
                OpDecorate %_ptr_PhysicalStorageBuffer_v4float ArrayStride 16
                OpDecorate %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Pair_c_0 ArrayStride 8
+               OpDecorate %kept AliasedPointer
                OpDecorate %_runtimearr_uint ArrayStride 4
                OpMemberDecorate %RWStructuredBuffer 0 Offset 0
                OpDecorate %RWStructuredBuffer Block

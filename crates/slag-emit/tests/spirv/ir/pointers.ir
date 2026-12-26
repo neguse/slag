@@ -23,6 +23,14 @@ fn walk(%0/start: ptr<device, $Node>, %1/steps: uint) -> uint noinline {
   %18 = add %17, %3 : uint
   return %18
 }
+// A parameter of the same type led to the address, so it is written as the result of a choice.
+fn second(%0/start: ptr<device, $Node>) -> uint noinline {
+  %1 = field_ptr.2 %0 : ptr<device, ptr<device, $Node>>
+  %2 = load %1 : ptr<device, $Node>
+  %3 = field_ptr.1 %2 : ptr<device, uint>
+  %4 = load %3 : uint
+  return %4
+}
 fn main() -> void {
   %0 = load @id : uint
   %1 = load @push : cbuffer<$Push, std430>
@@ -60,6 +68,11 @@ fn main() -> void {
   %27 = select %23, %25, %9 : ptr<device, uint>
   %28 = load %27 : uint
   byte_store.0 %6, uint(8), %28
+  %29 = ptr_to_int %9 : uint64_t
+  %30 = cast %29 : uint
+  byte_store.0 %6, uint(12), %30
+  %31 = call second(%4) : uint
+  byte_store.0 %6, uint(16), %31
   return
 }
 entry compute "main" main threads 4 1 1

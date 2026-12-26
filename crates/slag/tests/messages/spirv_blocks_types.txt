@@ -238,3 +238,11 @@ error[S0202]: OpBitcast finds no bits in an address, because only pointers have 
    |
 help: take the address from a pointer, such as '&p->x' or '$p'
 
+error[S0001]: slag does not support an array of pointers in 'spirv_asm' yet
+  --> spirv_blocks_types.slang:39:3
+   |
+39 |   spirv_asm { %a:$$uint* = OpCompositeExtract $list 0 };
+   |   ^^^^^^^^^
+   |
+help: give the pointers to the block one by one
+

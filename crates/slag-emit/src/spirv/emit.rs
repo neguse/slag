@@ -50,7 +50,7 @@ pub enum Slot {
     Variable { id: u32, class: u32 },
     /// A constant. It has no address.
     Constant(u32),
-    /// An array whose first element is the global.
+    /// An array or a struct whose first part is the global.
     First { id: u32, class: u32 },
     /// A variable of another type, whose first components are converted by each load.
     Convert { id: u32, ty: Type },
@@ -874,6 +874,15 @@ impl<'a> Emitter<'a> {
         slot
     }
     fn variable(&mut self, g: &Global, class: u32) -> Slot {
+        let name = self.names.get(g.name);
+        // SPIRV-Cross declares an address in shared memory with two kinds of memory at once, unless it lies in a struct.
+        if class == storage_class::Workgroup && self.is_address(g.ty) {
+            let ty = self.cell(g.ty);
+            let init = (g.init).map(|_| self.w.declare(op::ConstantNull, Some(ty), &[]));
+            let id = self.new_variable(class, ty, init, name);
+            self.note_address(id, g.ty);
+            return Slot::First { id, class };
+        }
         let ty = self.type_id(g.ty);
         let init = g.init.map(|c| {
             let zero = matches!(self.m.consts.get(c), Const::Zero(_));
@@ -882,18 +891,15 @@ impl<'a> Emitter<'a> {
             }
             self.constant(c)
         });
-        let id = self.new_variable(class, ty, init, self.names.get(g.name));
+        let id = self.new_variable(class, ty, init, name);
         self.note_address(id, g.ty);
         Slot::Variable { id, class }
     }
     /// Says that an address in a variable may be the same as another one.
     ///
-    /// The rules of SPIR-V ask for this or for the opposite at every variable that holds addresses.
-    pub fn note_address(&mut self, variable: u32, mut t: TypeId) {
-        while let Type::Array { elem, .. } = self.m.ty(t) {
-            t = elem;
-        }
-        if matches!(self.m.ty(t), Type::Ptr { space, .. } if space == Space::Device) {
+    /// Without the word a compiler may assume that nobody else has the address.
+    pub fn note_address(&mut self, variable: u32, t: TypeId) {
+        if self.has_address(t) {
             self.w.decorate(variable, decoration::AliasedPointer, &[]);
         }
     }

@@ -703,6 +703,7 @@ impl Body<'_, '_> {
         vector(s, 4)
     }
     fn asm_type(&mut self, t: Type) -> u32 {
+        self.refuse_cells(t);
         if let Type::Ptr { to, space } = t
             && let Some(class) = class_of(space)
         {
@@ -726,7 +727,9 @@ impl Body<'_, '_> {
         self.e.ty(t)
     }
     fn asm_value(&mut self, v: Val) -> u32 {
-        match self.type_of(v) {
+        let t = self.type_of(v);
+        self.refuse_cells(t);
+        match t {
             Type::Void => {
                 self.e
                     .unsupported("a value without content as an operand in 'spirv_asm'");
@@ -740,6 +743,15 @@ impl Body<'_, '_> {
                 0
             }
             _ => self.id(v),
+        }
+    }
+    /// The block would have to know of the structs around the elements.
+    fn refuse_cells(&mut self, t: Type) {
+        if self.e.holds_cells(t) {
+            let what = "an array of pointers in 'spirv_asm'";
+            let d = Diag::unsupported(self.e.span(), what);
+            self.e
+                .report(d.help("give the pointers to the block one by one"));
         }
     }
     /// The variable of a buffer, which has no value of its own.

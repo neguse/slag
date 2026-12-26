@@ -70,6 +70,8 @@ pub enum Marked {
     LateArray(u32, u32, u32),
     /// A pointer to elements that follow each other in memory.
     Pointer(u32, u32, u32),
+    /// The struct around an address that is alone where it lies.
+    Cell(u32),
     /// All descriptors of a type in a heap.
     Descriptors(u32),
     /// The text and the values that a program leaves when it ends itself.
@@ -161,11 +163,17 @@ impl Emitter<'_> {
                 self.w.declare(op::TypeMatrix, None, &[row, rows as u32])
             }
             Type::Array { elem, len, stride } => {
-                let elem = self.type_id(elem);
+                let elem = match self.has_cells(t) {
+                    true => self.cell(elem),
+                    false => self.type_id(elem),
+                };
                 self.array(elem, len, stride)
             }
             Type::LateArray { elem, len, stride } => {
-                let elem = self.type_id(elem);
+                let elem = match self.has_cells(t) {
+                    true => self.cell(elem),
+                    false => self.type_id(elem),
+                };
                 self.late_array(elem, len, stride)
             }
             Type::RuntimeArray { elem, stride } => {
@@ -311,6 +319,44 @@ impl Emitter<'_> {
         );
         self.waiting.push((id, to, stride));
         id
+    }
+    /// Whether the elements of an array are addresses, each of which lies in a struct of its own.
+    ///
+    /// SPIRV-Cross forgets the length of an array when its elements lead to numbers or vectors.
+    /// The elements in buffers, which have a stride, get their structs before the code comes here.
+    pub fn has_cells(&self, t: Type) -> bool {
+        match t {
+            Type::Array {
+                elem, stride: 0, ..
+            }
+            | Type::LateArray {
+                elem, stride: 0, ..
+            } => self.is_address(elem),
+            _ => false,
+        }
+    }
+    /// Whether a type is the one of an address in the memory of the device.
+    pub fn is_address(&self, t: TypeId) -> bool {
+        matches!(self.m.ty(t), Type::Ptr { space, .. } if space == Space::Device)
+    }
+    /// Whether such an array is somewhere in the type, or in what it points to in the memory of a program.
+    pub fn holds_cells(&self, t: Type) -> bool {
+        let types = &self.m.types;
+        let held = match t {
+            Type::Ptr { to, space } if space != Space::Device => Some(to),
+            _ => types.find(&t),
+        };
+        held.is_some_and(|t| contains(types, &self.m.structs, t, |t| self.has_cells(t)))
+    }
+    /// The struct around an address.
+    pub fn cell(&mut self, address: TypeId) -> u32 {
+        let address = self.type_id(address);
+        self.marked(Marked::Cell(address), |e| {
+            let id = e.w.declare_new(op::TypeStruct, None, &[address]);
+            e.w.name_struct(id, "Pointer");
+            e.w.name_member(id, 0, "data");
+            id
+        })
     }
     /// A pointer that says how far the next element is, so that an instruction can move it by whole elements.
     pub fn stepping_pointer(&mut self, class: u32, to: u32, stride: u32) -> u32 {
@@ -599,15 +645,12 @@ impl Emitter<'_> {
     }
     /// Whether a value of a type has an address in the memory of the device in it.
     pub fn has_address(&self, t: TypeId) -> bool {
-        match self.m.ty(t) {
-            Type::Ptr { space, .. } => space == Space::Device,
-            Type::Array { elem, .. } | Type::LateArray { elem, .. } => self.has_address(elem),
-            Type::Struct(s) => {
-                let fields = &self.m.structs[s].fields;
-                fields.iter().any(|f| self.has_address(f.ty))
-            }
-            _ => false,
-        }
+        contains(
+            &self.m.types,
+            &self.m.structs,
+            t,
+            |t| matches!(t, Type::Ptr { space, .. } if space == Space::Device),
+        )
     }
     fn new_constant(&mut self, c: ConstId) -> u32 {
         let m = self.m;
