@@ -158,6 +158,8 @@ pub struct Leaf {
     each: u32,
     /// Where the field with its semantic is declared. `NONE` when a parameter or the result has it.
     at: Span,
+    /// Whether only the order of the outputs says which render target this is.
+    is_counted: bool,
 }
 
 impl Tree {
@@ -181,6 +183,14 @@ impl Tree {
             Tree::Leaf(l) => out.push(l),
             Tree::Parts(_, parts) | Tree::Columns(_, _, parts) | Tree::Halves(_, parts) => {
                 parts.iter().for_each(|p| p.leaves(out));
+            }
+        }
+    }
+    fn leaves_mut<'a>(&'a mut self, out: &mut List<&'a mut Leaf>) {
+        match self {
+            Tree::Leaf(l) => out.push(l),
+            Tree::Parts(_, parts) | Tree::Columns(_, _, parts) | Tree::Halves(_, parts) => {
+                parts.iter_mut().for_each(|p| p.leaves_mut(out));
             }
         }
     }
@@ -604,6 +614,7 @@ impl Context<'_> {
             let tree = self.tree(s, how, result_name, result, io);
             outputs.push((None, tree));
         }
+        self.settle_targets(s, &mut outputs);
         for (_, tree) in &outputs {
             self.add_outputs(s, tree);
         }
@@ -615,6 +626,52 @@ impl Context<'_> {
             outputs,
             result,
             outputs_so_far: s.outputs.len(),
+        }
+    }
+    /// Moves outputs whose render target only follows from their order away from those that the source names.
+    fn settle_targets(&mut self, s: &Shell, outputs: &mut [(Option<usize>, Tree)]) {
+        if s.stage != Stage::Fragment || s.values > MAX_VALUES {
+            return;
+        }
+        let mut leaves = List::new();
+        for (_, tree) in outputs {
+            tree.leaves_mut(&mut leaves);
+        }
+        // The outputs that have their targets, with the first of these and the first behind them.
+        // An array can have any length, so nothing here counts single targets.
+        let mut owners: List<(Text, u32, u32)> = List::new();
+        for l in leaves.iter().filter(|l| !l.is_counted) {
+            if let Some(from) = l.io.location {
+                let end = from.saturating_add(self.m.types.locations(l.ty));
+                owners.push((called(&l.name), from, end));
+            }
+        }
+        for l in leaves.into_iter().filter(|l| l.is_counted) {
+            let from = l.io.location.unwrap_or(0);
+            let size = self.m.types.locations(l.ty);
+            let meets = |at: u32, first: u32, end: u32| first < at.saturating_add(size) && at < end;
+            let mut at = from;
+            while let Some(o) = owners.iter().find(|o| meets(at, o.1, o.2)) {
+                at = o.2;
+            }
+            let own = called(&l.name);
+            let others = owners.iter().filter(|o| meets(from, o.1, o.2));
+            if let Some((other, first, _)) = others.min_by_key(|o| from.max(o.1)) {
+                let first = from.max(*first);
+                let what =
+                    text!("{other} has render target {first}, so {own} goes to render target {at}");
+                let why = match self.names.get(l.io.semantic) {
+                    "" => text!("no semantic names the render target of {own}"),
+                    semantic => text!("the semantic '{semantic}' names no render target"),
+                };
+                let place = if l.at.is_none() { s.span } else { l.at };
+                let help =
+                    text!("choose the render target with a semantic such as 'SV_Target{at}'");
+                let d = Diag::new(Severity::Warning, SHARED_SEMANTIC, place, what);
+                self.diags.push(d.here(why).help(help));
+            }
+            l.io.location = Some(at);
+            owners.push((own, at, at.saturating_add(size)));
         }
     }
     /// Which of the ways through a stage a parameter goes.
@@ -1064,8 +1121,12 @@ impl Context<'_> {
             .known
             .then(|| self.locations.target(s.id, how.param, &w.path))
             .flatten();
-        let is_chosen = chosen.is_some();
+        let is_colour = (s.stage, how.output) == (Stage::Fragment, true);
+        let mut is_chosen = chosen.is_some();
         let chosen = chosen.filter(|_| self.platform.lang.is_khronos());
+        // Elsewhere the semantic says which render target it is.
+        is_chosen &= !is_colour || chosen.is_some();
+        let mut is_counted = false;
         if chosen.is_none() && self.goes_by_number(s.stage, how.output, &io) {
             io.index = self.number(s, &how, &name, &io, size, is_written);
         }
@@ -1082,6 +1143,7 @@ impl Context<'_> {
                 .then(|| self.locations.location(s.id, how.param, &w.path))
                 .flatten();
             let next = s.next[how.output as usize];
+            is_counted = is_colour && !is_chosen && io.location.is_none();
             let at = decided.or(io.location).unwrap_or(next);
             io.location = Some(at);
             if self.names.get(io.semantic).is_empty() && self.pairs_by_name() {
@@ -1137,6 +1199,7 @@ impl Context<'_> {
             io,
             each,
             at,
+            is_counted,
         }
     }
     /// Whether the number in the semantic of a value says which one it is.

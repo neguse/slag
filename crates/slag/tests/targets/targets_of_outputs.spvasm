@@ -1,0 +1,53 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 26
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %fragment "fragment" %at %entryPointParam_fragment_first %entryPointParam_fragment_chosen %entryPointParam_fragment_last %entryPointParam_fragment_other
+               OpExecutionMode %fragment OriginUpperLeft
+               OpSource Slang 1
+               OpName %fragment "fragment"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %entryPointParam_fragment_first "entryPointParam_fragment.first"
+               OpName %entryPointParam_fragment_chosen "entryPointParam_fragment.chosen"
+               OpName %entryPointParam_fragment_last "entryPointParam_fragment.last"
+               OpName %entryPointParam_fragment_other "entryPointParam_fragment.other"
+               OpDecorate %at Location 0
+               OpDecorate %entryPointParam_fragment_first Location 1
+               OpDecorate %entryPointParam_fragment_chosen Location 0
+               OpDecorate %entryPointParam_fragment_last Location 3
+               OpDecorate %entryPointParam_fragment_other Location 2
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %at = OpVariable %_ptr_Input_v2float Input
+    %v4float = OpTypeVector %float 4
+        %int = OpTypeInt 32 1
+      %int_2 = OpConstant %int 2
+%_arr_v4float_int_2 = OpTypeArray %v4float %int_2
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_fragment_first = OpVariable %_ptr_Output_v4float Output
+%entryPointParam_fragment_chosen = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output__arr_v4float_int_2 = OpTypePointer Output %_arr_v4float_int_2
+%entryPointParam_fragment_last = OpVariable %_ptr_Output__arr_v4float_int_2 Output
+%entryPointParam_fragment_other = OpVariable %_ptr_Output_v4float Output
+   %fragment = OpFunction %void None %3
+          %4 = OpLabel
+       %at_0 = OpLoad %v2float %at
+         %11 = OpVectorShuffle %v4float %at_0 %at_0 0 1 0 1
+         %12 = OpVectorShuffle %v4float %at_0 %at_0 1 0 1 0
+         %13 = OpVectorShuffle %v4float %at_0 %at_0 0 0 1 1
+         %14 = OpVectorShuffle %v4float %at_0 %at_0 1 1 0 0
+         %18 = OpCompositeConstruct %_arr_v4float_int_2 %13 %14
+         %19 = OpVectorShuffle %v4float %at_0 %at_0 1 0 0 1
+               OpStore %entryPointParam_fragment_first %11
+               OpStore %entryPointParam_fragment_chosen %12
+               OpStore %entryPointParam_fragment_last %18
+               OpStore %entryPointParam_fragment_other %19
+               OpReturn
+               OpFunctionEnd

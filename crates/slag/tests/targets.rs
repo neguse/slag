@@ -1617,6 +1617,11 @@ fn barriers_without_a_group() {
     check("barriers_without_groups", &entries);
 }
 
+#[test]
+fn outputs_leave_chosen_render_targets_alone() {
+    check("targets_of_outputs", &[("fragment", Stage::Fragment)]);
+}
+
 /// What the source writes keeps its number, and what follows from a semantic around it moves.
 #[test]
 fn values_with_one_semantic_get_numbers_of_their_own() {
