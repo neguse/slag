@@ -164,3 +164,110 @@ fn set(%0/p: ref ptr<local, uint>) -> void {
         "#,
     );
 }
+
+/// The copy keeps what the function does to it, so an `out` parameter gives no first number to it, and two references to one variable stay two to one.
+#[test]
+fn a_loop_counter_goes_to_a_function_as_a_copy() {
+    let source = r#"
+fn main() -> void {
+  %0/i = var : ptr<local, int>
+  %1/k = var : ptr<local, int>
+  %2/kept = var : ptr<local, int>
+  %3/all = var : ptr<local, int[2]>
+  store %0, int(1)
+  call set(%0, %1)
+  call both(%0, %0)
+  call set(%2, %2)
+  call fill(%3)
+  loop^4 () {
+    %4 = load %0 : int
+    %5 = lt %4, int(5) : bool
+    if^6 %5 {
+      break^6
+    } else {
+      break^4
+    }
+    continue^4
+  } step () {
+    %6 = load %0 : int
+    %7 = load %1 : int
+    %8 = add %6, %7 : int
+    store %0, %8
+    %9 = elem_ptr %3, int(1) : ptr<local, int>
+    store %9, %8
+    next^4
+  }
+  %10 = load %2 : int
+  return
+}
+fn set(%0/a: inout ptr<local, int>, %1/b: out ptr<local, int>) -> void {
+  store %1, int(2)
+  return
+}
+fn both(%0/a: ref ptr<local, int>, %1/b: ref ptr<local, int>) -> void {
+  store %1, int(3)
+  return
+}
+fn fill(%0/all: inout ptr<local, int[2]>) -> void {
+  return
+}
+"#;
+    let (mut m, names) = read(source);
+    calls::copy_counters(&mut m, &Platform::new(Lang::Spirv));
+    assert!(verify(&m, &names).is_empty());
+    let text = print(&m, &names);
+    let end = text.find("fn set").unwrap();
+    expect(
+        &text[..end],
+        r#"
+        fn main() -> void {
+          %0/i = var : ptr<local, int>
+          %1/k = var : ptr<local, int>
+          %2/kept = var : ptr<local, int>
+          %3/all = var : ptr<local, int[2]>
+          store %0, int(1)
+          %4 = var : ptr<local, int>
+          %5 = load %0 : int
+          store %4, %5
+          %6 = var : ptr<local, int>
+          call set(%4, %6)
+          %7 = load %4 : int
+          store %0, %7
+          %8 = load %6 : int
+          store %1, %8
+          %9 = var : ptr<local, int>
+          %10 = load %0 : int
+          store %9, %10
+          call both(%9, %9)
+          %11 = load %9 : int
+          store %0, %11
+          call set(%2, %2)
+          call fill(%3)
+          loop^22 () {
+            %12 = load %0 : int
+            %13 = lt %12, int(5) : bool
+            if^25 %13 {
+              break^25
+            } else {
+              break^22
+            }
+            continue^22
+          } step () {
+            %14 = load %0 : int
+            %15 = load %1 : int
+            %16 = add %14, %15 : int
+            store %0, %16
+            %17 = elem_ptr %3, int(1) : ptr<local, int>
+            store %17, %16
+            next^22
+          }
+          %18 = load %2 : int
+          return
+        }
+        "#,
+    );
+    let (mut m, names) = read(source);
+    let before = print(&m, &names);
+    calls::copy_counters(&mut m, &Platform::new(Lang::Glsl));
+    assert_eq!(print(&m, &names), before);
+}

@@ -212,7 +212,12 @@ impl<P: Phase> Body<P> {
     /// A value is defined before its uses in this order, which is not true for the order of the tables.
     pub fn walk(&self) -> List<InstId> {
         let mut out = List::with_capacity(self.order.len());
-        let mut open: List<Range<OrderId>> = List::from([self.regions[self.root].insts]);
+        self.walk_from(self.root, |id| out.push(id));
+        out
+    }
+    /// Shows all instructions of one region in this order.
+    pub fn walk_from(&self, region: RegionId, mut show: impl FnMut(InstId)) {
+        let mut open: List<Range<OrderId>> = List::from([self.regions[region].insts]);
         while let Some(top) = open.last_mut() {
             if top.is_empty() {
                 open.pop();
@@ -220,12 +225,11 @@ impl<P: Phase> Body<P> {
             }
             let id = self.order[top.at(0)];
             top.start += 1;
-            out.push(id);
+            show(id);
             for r in self.insts[id].regions.iter().rev() {
                 open.push(self.regions[r].insts);
             }
         }
-        out
     }
     /// How many constructs contain each other at the deepest place.
     pub fn depth(&self) -> usize {

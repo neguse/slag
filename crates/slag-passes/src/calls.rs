@@ -1,7 +1,7 @@
 //! Which functions call which, and putting functions in the place of their calls.
 
 use crate::facts::{Facts, Tables, split};
-use slag_base::{Diag, Diags, List, Loc, Names, Span, Table, text};
+use slag_base::{Diag, Diags, List, Loc, Names, Set, Span, Table, text};
 use slag_ir::*;
 
 /// How many constructs may contain each other. The passes, emitters and compilers of targets recurse over them.
@@ -125,27 +125,65 @@ fn is_whole<P: Phase>(b: &Body<P>, defs: &Table<ValueId, Option<InstId>>, v: Val
 /// This is what the source language says: the value is copied in and copied back.
 /// Afterwards a pointer argument is the address of a whole variable, or belongs to a parameter that is a reference.
 pub fn copy_arguments<P: Expanded>(m: &mut Module<P>) {
-    let modes: Table<FuncId, List<Mode>> = m
-        .funcs
-        .iter()
-        .map(|(_, f)| f.params.iter().map(|p| p.mode).collect())
-        .collect();
+    let modes = modes_of(m);
     let (mut t, funcs) = split(m);
     for (_, f) in funcs.iter_mut() {
-        copy_arguments_in(&mut f.body, &modes, &mut t);
+        let defs = f.body.definitions();
+        let is_copied = |b: &Body<P>, mode: Mode, v: Val| {
+            matches!(mode, Mode::Out | Mode::InOut) && !is_whole(b, &defs, v)
+        };
+        copy_arguments_in(&mut f.body, &modes, &mut t, is_copied);
     }
+}
+
+/// Gives every argument that is the address of a loop counter a variable of its own.
+///
+/// SPIRV-Cross declares such a counter in the head of the loop.
+/// It does not see that a call in front of the loop changes the variable, and hands the first number over instead of a place, which Apple's compiler refuses.
+pub fn copy_counters(m: &mut Module<Mono>, platform: &Platform) {
+    if platform.lang != Lang::Spirv {
+        return;
+    }
+    let modes = modes_of(m);
+    let (mut t, funcs) = split(m);
+    for (_, f) in funcs.iter_mut() {
+        let b = &f.body;
+        let is_number = |v: Val| {
+            let ty = v.as_value().map(|v| t.types.get(b.values[v]));
+            let Some(Type::Ptr { to, space }) = ty else {
+                return false;
+            };
+            space == Space::Local && matches!(t.types.get(to), Type::Scalar(_))
+        };
+        let mut counters: Set<Val> = Set::new();
+        for &i in b.order.as_slice() {
+            if b.insts[i].op == Op::Loop {
+                b.walk_from(b.insts[i].regions.at(1), |i| {
+                    for v in b.args(i).iter().filter(|v| is_number(**v)) {
+                        counters.insert(*v);
+                    }
+                });
+            }
+        }
+        copy_arguments_in(&mut f.body, &modes, &mut t, |_, mode, v| {
+            mode != Mode::In && counters.contains(&v)
+        });
+    }
+}
+
+/// How each function takes its arguments.
+fn modes_of<P: Expanded>(m: &Module<P>) -> Table<FuncId, List<Mode>> {
+    let modes = |f: &Func<P>| f.params.iter().map(|p| p.mode).collect();
+    m.funcs.iter().map(|(_, f)| modes(f)).collect()
 }
 
 fn copy_arguments_in<P: Expanded>(
     body: &mut Body<P>,
     modes: &Table<FuncId, List<Mode>>,
     t: &mut Tables,
+    is_copied: impl Fn(&Body<P>, Mode, Val) -> bool,
 ) {
     let b = &*body;
-    let defs = b.definitions();
-    let is_copied = |b: &Body<P>, mode: Mode, v: Val| {
-        matches!(mode, Mode::Out | Mode::InOut) && !is_whole(b, &defs, v)
-    };
     let any = b.order.as_slice().iter().any(|&i| {
         b.insts[i].op == Op::Call
             && modes[FuncId(b.insts[i].data)]
@@ -184,11 +222,16 @@ fn copy_arguments_in<P: Expanded>(
                 if !(self.is_copied)(c.src, *mode, old[k]) {
                     continue;
                 }
+                // Two references to one variable stay two to the same one.
+                if let Some((_, var, _)) = back.iter().find(|(from, ..)| *from == args[k]) {
+                    args[k] = *var;
+                    continue;
+                }
                 let ptr = Facts::<P>::ty_of(self.t, &c.out, args[k]);
                 let ty = Facts::<P>::pointee(self.t, ptr);
                 let local = Facts::<P>::local(self.t, ty);
                 let var = c.out.val(Op::Var, 0, &[], local);
-                if *mode == Mode::InOut {
+                if *mode != Mode::Out {
                     let v = c.out.val(Op::Load, 0, &[args[k]], ty);
                     c.out.emit(Op::Store, 0, &[var, v], &[]);
                 }
