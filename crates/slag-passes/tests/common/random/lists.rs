@@ -77,7 +77,10 @@ impl Gen<'_> {
         }
     }
     fn array(&mut self, elem: TypeId) -> TypeId {
-        let len = 2 + self.r.below(3) as u32;
+        let len = match self.r.chance(10) {
+            true => 1,
+            false => 2 + self.r.below(3) as u32,
+        };
         self.m.types.array(elem, len)
     }
     fn number(&mut self) -> TypeId {
@@ -151,25 +154,104 @@ impl Gen<'_> {
         None
     }
     /// The next step into a list or struct. Most numbers of elements are not known.
-    fn inner_place(&mut self, (p, ty): (Val, TypeId)) -> Option<(Val, TypeId)> {
-        let space = self.space(p);
-        let (op, data, index, to) = match self.m.ty(ty) {
-            Type::Array { elem, len, .. } => (Op::ElemPtr, 0, Some(self.late_index(len)), elem),
-            Type::Vector(s, n) => {
-                let i = self.late_index(n as u32);
-                (Op::ElemPtr, 0, Some(i), self.m.types.scalar(s))
-            }
-            Type::Struct(s) => {
-                let k = self.r.below(self.m.structs[s].fields.len());
-                (Op::FieldPtr, k as u32, None, self.m.structs[s].fields[k].ty)
-            }
-            _ => return None,
-        };
-        let at = self.m.types.ptr(to, space);
-        let args: Vec<Val> = [p].into_iter().chain(index).collect();
-        Some((self.b.val(op, data, &args, at), to))
+    fn inner_place(&mut self, at: (Val, TypeId)) -> Option<(Val, TypeId)> {
+        let n = self.parts_of(at.1)?;
+        if let Type::Struct(_) = self.m.ty(at.1) {
+            let k = self.r.below(n as usize) as u32;
+            return Some(self.step(at, k));
+        }
+        let index = self.late_index(n);
+        Some(self.element(at, index))
     }
-    fn late_index(&mut self, n: u32) -> Val {
+    /// The number of elements, components or fields.
+    fn parts_of(&self, ty: TypeId) -> Option<u32> {
+        Some(match self.m.ty(ty) {
+            Type::Array { len, .. } => len,
+            Type::Vector(_, n) => n as u32,
+            Type::Struct(s) => self.m.structs[s].fields.len() as u32,
+            _ => return None,
+        })
+    }
+    /// The step to the part with this number.
+    fn step(&mut self, (p, ty): (Val, TypeId), k: u32) -> (Val, TypeId) {
+        let Type::Struct(s) = self.m.ty(ty) else {
+            let k = self.m.uint(k);
+            return self.element((p, ty), k);
+        };
+        let to = self.m.structs[s].fields[k as usize].ty;
+        let at = self.m.types.ptr(to, self.space(p));
+        (self.b.val(Op::FieldPtr, k, &[p], at), to)
+    }
+    fn element(&mut self, (p, ty): (Val, TypeId), index: Val) -> (Val, TypeId) {
+        let to = match self.m.ty(ty) {
+            Type::Array { elem, .. } => elem,
+            Type::Vector(s, _) => self.m.types.scalar(s),
+            t => unreachable!("{t:?} has no elements"),
+        };
+        let at = self.m.types.ptr(to, self.space(p));
+        (self.b.val(Op::ElemPtr, 0, &[p, index], at), to)
+    }
+
+    /// A new variable that only ever gets constants, one part after the other.
+    fn filled(&mut self) {
+        // In a short one the program soon finds the part that has changed.
+        let mut t = self.lists[self.r.below(self.lists.len())];
+        for &other in &self.lists {
+            if self.r.chance(80) && self.numbers_in(other) < self.numbers_in(t) {
+                t = other;
+            }
+        }
+        let name = self.names.add(&format!("f{}", self.held.len()));
+        let ty = self.m.types.ptr(t, Space::Local);
+        let v = self.b.val(Op::Var, name.0, &[], ty);
+        self.fill_parts((v, t));
+        self.held.push((v, t));
+        self.filled.push(v);
+    }
+    /// Stores a constant in each part, or in the parts of a part.
+    fn fill_parts(&mut self, at: (Val, TypeId)) {
+        for k in 0..self.parts_of(at.1).unwrap_or(0) {
+            if self.o.undefined && self.r.chance(3) {
+                continue;
+            }
+            let part = self.step(at, k);
+            match self.parts_of(part.1).is_some() && self.r.chance(30) {
+                true => self.fill_parts(part),
+                false => self.fill_one(part),
+            }
+        }
+    }
+    /// Mostly one of these variables, as long as there is one.
+    fn some_filled(&mut self) -> Option<(Val, TypeId)> {
+        let all = self.held.iter().filter(|h| self.filled.contains(&h.0));
+        let all: Vec<(Val, TypeId)> = all.copied().collect();
+        (!all.is_empty() && self.r.chance(60)).then(|| all[self.r.below(all.len())])
+    }
+    fn fill_one(&mut self, (p, t): (Val, TypeId)) {
+        let k = Val::constant(self.constant_list(t));
+        self.b.emit(Op::Store, 0, &[p, k], &[]);
+    }
+    /// Changes something in such a variable. The program itself says where.
+    fn refill(&mut self, mut at: (Val, TypeId)) {
+        while let Some(n) = self.parts_of(at.1).filter(|_| self.r.chance(70)) {
+            if let Type::Vector(s, n) = self.m.ty(at.1)
+                && self.r.chance(40)
+            {
+                // Two components at once, in any order.
+                let first = self.r.below(n as usize) as u32;
+                let other = (first + 1 + self.r.below(n as usize - 1) as u32) % n as u32;
+                let two = self.m.types.vector(s, 2);
+                let k = Val::constant(self.constant_list(two));
+                let mask = Swizzle::new(&[first, other]).0;
+                self.b.emit(Op::StoreSwizzle, mask, &[at.0, k], &[]);
+                return;
+            }
+            let k = self.r.below(n as usize) as u32;
+            at = self.step(at, k);
+        }
+        self.fill_one(at);
+    }
+    pub fn late_index(&mut self, n: u32) -> Val {
         let uint = self.m.types.scalar(Scalar::U32);
         let late: Vec<Val> = self
             .vals
@@ -220,9 +302,15 @@ impl Gen<'_> {
         }
     }
 
+    pub fn is_about_lists(&mut self) -> bool {
+        self.o.lists > 0 && self.r.chance(self.o.lists)
+    }
     /// One statement about lists: a new variable, another list for one, or a number that the program looks for.
     pub fn listed(&mut self) {
         if self.held.is_empty() || self.r.chance(25) {
+            if self.r.chance(50) {
+                return self.filled();
+            }
             let t = self.lists[self.r.below(self.lists.len())];
             let name = self.names.add(&format!("h{}", self.held.len()));
             let ty = self.m.types.ptr(t, Space::Local);
@@ -234,7 +322,13 @@ impl Gen<'_> {
             return self.held.push((v, t));
         }
         if self.r.chance(45) {
+            if let Some(at) = self.some_filled() {
+                return self.refill(at);
+            }
             let (p, t) = self.held[self.r.below(self.held.len())];
+            if self.filled.contains(&p) {
+                return self.refill((p, t));
+            }
             let x = self.list_value(t);
             // A variable of which a part gets something else holds more than constants.
             if self.r.chance(10)
@@ -256,7 +350,7 @@ impl Gen<'_> {
             Some(&from) => from,
             None => self.held[0],
         };
-        let mut at = from;
+        let mut at = self.some_filled().unwrap_or(from);
         while let Some(next) = self.inner_place(at) {
             at = next;
         }

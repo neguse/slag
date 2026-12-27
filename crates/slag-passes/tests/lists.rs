@@ -27,9 +27,9 @@ fn check_kept(langs: &[Lang], text: &str) {
 
 #[test]
 fn random_programs_compute_the_same() {
-    for (tables, lang) in [(false, Lang::Wgsl), (true, Lang::Glsl)] {
+    for (lists, lang) in [(0, Lang::Wgsl), (40, Lang::Glsl)] {
         let options = random::Options {
-            tables,
+            lists,
             ..Default::default()
         };
         let (mut all, mut changed) = (0, 0);

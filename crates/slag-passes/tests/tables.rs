@@ -47,11 +47,14 @@ fn followed(m: &Module<Mono>, names: &mut Names) -> Module<Mono> {
 
 #[test]
 fn random_programs_compute_the_same() {
-    let options = random::Options {
-        tables: true,
-        ..Default::default()
-    };
-    check_sizes(options, |m, names| Some(followed(m, names)));
+    // Only with little else between them do many stores of the same variable meet.
+    for lists in [40, 85] {
+        let options = random::Options {
+            lists,
+            ..Default::default()
+        };
+        check_sizes(options, |m, names| Some(followed(m, names)));
+    }
 }
 
 #[test]

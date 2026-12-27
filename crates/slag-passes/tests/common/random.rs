@@ -45,8 +45,8 @@ pub struct Options {
     pub pointers: bool,
     /// Push constants for a shader.
     pub push: bool,
-    /// Tables of constants, and variables that hold lists out of them.
-    pub tables: bool,
+    /// How many of a hundred statements are about tables of constants, and variables that hold lists out of them.
+    pub lists: usize,
 }
 
 impl Default for Options {
@@ -61,7 +61,7 @@ impl Default for Options {
             shader: false,
             pointers: false,
             push: false,
-            tables: false,
+            lists: 0,
         }
     }
 }
@@ -102,6 +102,8 @@ struct Gen<'a> {
     tables: Vec<(Val, TypeId)>,
     /// Variables that mostly get constants with lists.
     held: Vec<(Val, TypeId)>,
+    /// Those of them that get nothing else, but part by part.
+    filled: Vec<Val>,
     /// Values with resources come out of the same parameters in the whole program, so that it never chooses between different ones.
     fixed: bool,
 }
@@ -196,6 +198,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
         lists: Vec::new(),
         tables: Vec::new(),
         held: Vec::new(),
+        filled: Vec::new(),
         fixed: false,
     };
     if o.shader {
@@ -204,7 +207,7 @@ pub fn module(seed: u64, o: Options, names: &mut Names) -> Module<Mono> {
     if o.resources {
         g.parameters([uint, float3, bool_, inner_ty, outer_ty]);
     }
-    if o.tables {
+    if o.lists > 0 {
         g.tables();
         g.pool.extend(g.lists.clone());
     }
@@ -1113,6 +1116,7 @@ impl Gen<'_> {
         self.vars.clear();
         self.reads.clear();
         self.held.clear();
+        self.filled.clear();
         self.around.clear();
         self.left = self.o.size;
         for (i, p) in params.iter().enumerate() {
@@ -1195,7 +1199,7 @@ impl Gen<'_> {
     }
 
     fn statement(&mut self, depth: usize) {
-        if self.o.tables && self.r.chance(40) {
+        if self.is_about_lists() {
             return self.listed();
         }
         if self.o.shader && self.o.resources && self.r.chance(25) {
@@ -1284,7 +1288,13 @@ impl Gen<'_> {
 
     fn branch(&mut self, depth: usize) {
         let bool_ = self.m.types.scalar(Scalar::Bool);
-        let c = self.value(bool_, 2);
+        let c = match self.is_about_lists() {
+            true => {
+                let (i, zero) = (self.late_index(2), self.m.uint(0));
+                self.b.val(Op::Eq, 0, &[i, zero], bool_)
+            }
+            false => self.value(bool_, 2),
+        };
         let tys = self.some_types();
         let id = self.b.begin(Op::If, 0, &[c], 2, &tys);
         for k in 0..2 {
@@ -1324,9 +1334,16 @@ impl Gen<'_> {
 
     fn choose(&mut self, depth: usize) {
         let int = self.m.types.scalar(Scalar::I32);
-        let x = self.value(int, 2);
-        let three = self.m.int(7);
-        let x = self.b.val(Op::BitAnd, 0, &[x, three], int);
+        let x = match self.is_about_lists() {
+            true => {
+                let i = self.late_index(5);
+                self.b.val(Op::Cast, 0, &[i], int)
+            }
+            false => {
+                let (x, seven) = (self.value(int, 2), self.m.int(7));
+                self.b.val(Op::BitAnd, 0, &[x, seven], int)
+            }
+        };
         let n = 1 + self.r.below(4);
         let tys = self.some_types();
         let mut labels: Vec<Vec<Val>> = Vec::new();
