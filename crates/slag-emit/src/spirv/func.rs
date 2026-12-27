@@ -1196,11 +1196,16 @@ impl<'a> Body<'_, 'a> {
         let b = self.b;
         let i = &b.insts[id];
         let selector = b.args(id)[0];
-        let wide = self
-            .type_of(selector)
-            .scalar()
-            .is_some_and(|s| s.bits() == 64);
-        let selector = self.id(selector);
+        let scalar = self.type_of(selector).scalar();
+        let wide = scalar.is_some_and(|s| s.bits() == 64);
+        let mut selector = self.id(selector);
+        // SPIRV-Cross writes the lowest number as a minus before a literal that is too large, which Metal refuses.
+        let lowest = Some(1 << 63);
+        let mut values = b.cases_of(id).iter().flat_map(|c| b.args.slice(c.values));
+        if scalar == Some(Scalar::I64) && values.any(|&v| self.const_int(v) == lowest) {
+            let unsigned = Type::Scalar(Scalar::U64);
+            selector = self.op(op::Bitcast, unsigned, &[selector]);
+        }
         let merge = self.e.w.id();
         self.frame(id, merge);
         let mut default = merge;

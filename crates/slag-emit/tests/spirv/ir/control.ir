@@ -219,6 +219,15 @@ fn wide(%0/n: uint) -> uint {
   }
   return %4
 }
+fn lowest(%0/n: uint) -> uint {
+  // A converter to Metal's language cannot write the first case as a signed number.
+  %1 = cast %0 : int64_t
+  %2 = switch^1 %1 : uint {
+    case int64_t(-9223372036854775808), int64_t(-1) { break^1 uint(1) }
+    case default { break^1 uint(3) }
+  }
+  return %2
+}
 fn main() -> void {
   %0 = load @id : uint3
   %1 = swizzle.x %0 : uint
@@ -240,6 +249,8 @@ fn main() -> void {
   call put(uint(7), %9)
   %10 = call step(%1) : uint
   call put(uint(8), %10)
+  %11 = call lowest(%1) : uint
+  call put(uint(9), %11)
   return
 }
 entry compute "main" main threads 8 8 1
