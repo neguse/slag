@@ -75,6 +75,8 @@ const UNSUPPORTED: u8 = 77;
 /// slag has a defect.
 pub const BROKEN: u8 = 101;
 
+/// The same number as in the C interface.
+const DEFECT: Code = Code::own(2);
 /// The compiler for a target does not take the code.
 const NOT_ACCEPTED: Code = Code::own(900);
 /// One option takes back what another one asks for, and `slangc` has no number for it.
@@ -231,9 +233,18 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
     }
     // What fails for one target is no reason to keep the code for another from the user.
     if args.action == Action::Write {
-        if let Err(path) = write(args, &answer, system) {
-            look.error(4, &format!("cannot write '{path}'"), system);
-            return REJECTED;
+        match write(args, &answer, system) {
+            Ok(()) => {}
+            Err(Loss::File(path)) => {
+                look.error(4, &format!("cannot write '{path}'"), system);
+                return REJECTED;
+            }
+            Err(Loss::Defect(why)) => {
+                let what =
+                    format!("slag has a defect: it cannot read the code that it wrote; {why}");
+                look.say(Severity::Error, DEFECT, &what, system);
+                return BROKEN;
+            }
         }
         if args.extras.validates && !validate(args, &answer, look, system) {
             return REJECTED;
@@ -316,29 +327,36 @@ fn answer(
     Ok(())
 }
 
+/// Why the user does not get the code.
+enum Loss {
+    /// This file cannot be written.
+    File(String),
+    /// The code is damaged, and this says how.
+    Defect(String),
+}
+
 /// The bytes of the code in the form that the command line asks for.
-fn written(code: &slag::Code, form: Form) -> (Vec<u8>, Content) {
-    match (code, form) {
+fn written(code: &slag::Code, form: Form) -> Result<(Vec<u8>, Content), Loss> {
+    let defect = |why: &dyn std::fmt::Display| Loss::Defect(why.to_string());
+    Ok(match (code, form) {
         (slag::Code::Spirv(words), Form::Assembly) => {
             let options = TextOptions {
                 comments: true,
                 ..TextOptions::default()
             };
-            let text = disassemble(words, options).unwrap_or_else(|why| why);
+            let text = disassemble(words, options).map_err(|why| defect(&why))?;
             (text.as_bytes().to_vec(), Content::Text)
         }
         (slag::Code::Dxil(bytes), Form::Assembly) => {
             let bitcode = dxil::container::bitcode(bytes).unwrap_or_default();
-            let text = match dxil::read(bitcode) {
-                Ok(module) => dxil::print(&module),
-                Err(why) => slag::base::text!("{why:?}"),
-            };
+            let module = dxil::read(bitcode).map_err(|why| defect(&why))?;
+            let text = dxil::print(&module);
             (text.as_bytes().to_vec(), Content::Text)
         }
         (slag::Code::Spirv(_), Form::Code) => (code.bytes().to_vec(), Content::Words),
         (slag::Code::Dxil(_), Form::Code) => (code.bytes().to_vec(), Content::Bytes),
         (slag::Code::Text(_), _) => (code.bytes().to_vec(), Content::Text),
-    }
+    })
 }
 
 /// Lets the compiler for each target look at the code. Says whether all of them take it.
@@ -390,9 +408,7 @@ fn entry_of(o: &Output, index: Option<usize>) -> Option<(ir::Stage, String)> {
 }
 
 /// Writes the code for all targets into the files of the command line, or prints it.
-///
-/// Gives the name of a file that could not be written.
-fn write(args: &Args, answer: &Answer, system: &mut dyn System) -> Result<(), String> {
+fn write(args: &Args, answer: &Answer, system: &mut dyn System) -> Result<(), Loss> {
     let mut printed = Vec::new();
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     let mut add = |path: &str, bytes: Vec<u8>| match path {
@@ -403,18 +419,18 @@ fn write(args: &Args, answer: &Answer, system: &mut dyn System) -> Result<(), St
     let mut made = Vec::new();
     for (t, o) in args.targets.iter().zip(&answer.outputs) {
         for (i, code) in o.code.iter().enumerate() {
-            let (bytes, content) = written(code, t.form);
+            let (bytes, content) = written(code, t.form)?;
             let path = t.outputs.get(i).map_or("-".into(), |path| embed.path(path));
             add(&path, embed.write(&bytes, content));
             if let Some(more) = o.descriptions.get(i) {
-                add(&t.debug_path(&path), written(more, Form::Code).0);
+                add(&t.debug_path(&path), written(more, Form::Code)?.0);
             }
             made.push(path);
         }
     }
     let found = answer.outputs.iter().find_map(|o| o.reflection.as_ref());
     if let (Some(path), Some(r)) = (&args.extras.reflection, found) {
-        let json = r.json().ok_or(path)?;
+        let json = r.json().ok_or_else(|| Loss::File(path.clone()))?;
         add(path, json.as_bytes().to_vec());
     }
     if let Some(path) = &args.extras.dependencies {
@@ -436,7 +452,7 @@ fn write(args: &Args, answer: &Answer, system: &mut dyn System) -> Result<(), St
     }
     for (path, bytes) in files {
         if !system.write(&path, &bytes) {
-            return Err(path);
+            return Err(Loss::File(path));
         }
     }
     system.print(&printed);
