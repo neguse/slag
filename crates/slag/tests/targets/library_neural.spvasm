@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 145
+; Bound: 148
 ; Schema: 0
                OpCapability Shader
                OpCapability StorageBufferArrayDynamicIndexing
@@ -29,6 +29,8 @@
                OpName %InlineVector_0 "InlineVector_0"
                OpMemberName %InlineVector_0 0 "data"
                OpName %InlineVector__init_0 "InlineVector.$init_0"
+               OpName %List "List"
+               OpMemberName %List 0 "data"
                OpName %this_0_0 "this_0"
                OpName %BindlessAddress_operator___get "BindlessAddress.operator[].get"
                OpName %this_0_1 "this_0"
@@ -87,24 +89,26 @@
 %_arr_float_int_1 = OpTypeArray %float %int_1
 %InlineVector_0 = OpTypeStruct %_arr_float_int_1
          %41 = OpTypeFunction %InlineVector_0
-%_ptr_Function__arr_float_int_1 = OpTypePointer Function %_arr_float_int_1
+       %List = OpTypeStruct %_arr_float_int_1
+%_ptr_Function_List = OpTypePointer Function %List
       %int_0 = OpConstant %int 0
        %bool = OpTypeBool
     %float_0 = OpConstant %float 0
 %_ptr_Function_float = OpTypePointer Function %float
-         %60 = OpTypeFunction %float %BindlessAddress %uint
+%_ptr_Function__arr_float_int_1 = OpTypePointer Function %_arr_float_int_1
+         %63 = OpTypeFunction %float %BindlessAddress %uint
 %_runtimearr_float = OpTypeRuntimeArray %float
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_float
 %_runtimearr_RWStructuredBuffer = OpTypeRuntimeArray %RWStructuredBuffer
 %_ptr_StorageBuffer__runtimearr_RWStructuredBuffer = OpTypePointer StorageBuffer %_runtimearr_RWStructuredBuffer
 %__slang_resource_heap = OpVariable %_ptr_StorageBuffer__runtimearr_RWStructuredBuffer StorageBuffer
 %_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
-         %76 = OpTypeFunction %InlineVector_0 %InlineVector %BindlessAddress
+         %79 = OpTypeFunction %InlineVector_0 %InlineVector %BindlessAddress
 %_ptr_Function_InlineVector_0 = OpTypePointer Function %InlineVector_0
      %uint_1 = OpConstant %uint 1
-        %106 = OpTypeFunction %InlineVector_0 %InlineVector %BindlessAddress %BindlessAddress
+        %109 = OpTypeFunction %InlineVector_0 %InlineVector %BindlessAddress %BindlessAddress
        %void = OpTypeVoid
-        %119 = OpTypeFunction %void
+        %122 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
@@ -140,111 +144,112 @@
                OpFunctionEnd
 %InlineVector__init_0 = OpFunction %InlineVector_0 None %41
          %42 = OpLabel
-         %44 = OpVariable %_ptr_Function__arr_float_int_1 Function
-               OpBranch %46
-         %46 = OpLabel
-         %49 = OpPhi %int %int_0 %42 %57 %48
-               OpLoopMerge %47 %48 None
-               OpBranch %50
-         %50 = OpLabel
-         %52 = OpSLessThan %bool %49 %int_1
-               OpSelectionMerge %53 None
-               OpBranchConditional %52 %53 %47
-         %53 = OpLabel
-         %56 = OpAccessChain %_ptr_Function_float %44 %49
-               OpStore %56 %float_0
-               OpBranch %48
-         %48 = OpLabel
-         %57 = OpIAdd %int %49 %int_1
-               OpBranch %46
+         %45 = OpVariable %_ptr_Function_List Function
+               OpBranch %47
          %47 = OpLabel
-   %this_0_0 = OpLoad %_arr_float_int_1 %44
-         %59 = OpCompositeConstruct %InlineVector_0 %this_0_0
-               OpReturnValue %59
+         %50 = OpPhi %int %int_0 %42 %58 %49
+               OpLoopMerge %48 %49 None
+               OpBranch %51
+         %51 = OpLabel
+         %53 = OpSLessThan %bool %50 %int_1
+               OpSelectionMerge %54 None
+               OpBranchConditional %53 %54 %48
+         %54 = OpLabel
+         %57 = OpAccessChain %_ptr_Function_float %45 %int_0 %50
+               OpStore %57 %float_0
+               OpBranch %49
+         %49 = OpLabel
+         %58 = OpIAdd %int %50 %int_1
+               OpBranch %47
+         %48 = OpLabel
+         %60 = OpAccessChain %_ptr_Function__arr_float_int_1 %45 %int_0
+   %this_0_0 = OpLoad %_arr_float_int_1 %60
+         %62 = OpCompositeConstruct %InlineVector_0 %this_0_0
+               OpReturnValue %62
                OpFunctionEnd
-%BindlessAddress_operator___get = OpFunction %float None %60
+%BindlessAddress_operator___get = OpFunction %float None %63
    %this_0_1 = OpFunctionParameter %BindlessAddress
       %index = OpFunctionParameter %uint
-         %63 = OpLabel
+         %66 = OpLabel
     %value_0 = OpCompositeExtract %v2uint %this_0_1 0
-         %65 = OpCompositeExtract %uint %value_0 0
-         %66 = OpCompositeExtract %uint %this_0_1 1
-         %67 = OpIAdd %uint %66 %index
-         %74 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap %65 %int_0 %67
-         %75 = OpLoad %float %74
-               OpReturnValue %75
+         %68 = OpCompositeExtract %uint %value_0 0
+         %69 = OpCompositeExtract %uint %this_0_1 1
+         %70 = OpIAdd %uint %69 %index
+         %77 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap %68 %int_0 %70
+         %78 = OpLoad %float %77
+               OpReturnValue %78
                OpFunctionEnd
-%InlineVector_linearTransform = OpFunction %InlineVector_0 None %76
+%InlineVector_linearTransform = OpFunction %InlineVector_0 None %79
    %this_0_2 = OpFunctionParameter %InlineVector
 %weightAddress = OpFunctionParameter %BindlessAddress
-         %79 = OpLabel
+         %82 = OpLabel
      %output = OpVariable %_ptr_Function_InlineVector_0 Function
-         %80 = OpFunctionCall %InlineVector_0 %InlineVector__init_0
-               OpStore %output %80
-               OpBranch %83
-         %83 = OpLabel
-         %86 = OpPhi %int %int_0 %79 %row %85
-               OpLoopMerge %84 %85 None
-               OpBranch %87
+         %83 = OpFunctionCall %InlineVector_0 %InlineVector__init_0
+               OpStore %output %83
+               OpBranch %86
+         %86 = OpLabel
+         %89 = OpPhi %int %int_0 %82 %row %88
+               OpLoopMerge %87 %88 None
+               OpBranch %90
+         %90 = OpLabel
+         %91 = OpSLessThan %bool %89 %int_1
+               OpSelectionMerge %92 None
+               OpBranchConditional %91 %92 %87
+         %92 = OpLabel
+         %93 = OpIMul %int %89 %int_2
+    %weights = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %weightAddress %93
+         %95 = OpCompositeExtract %_arr_float_int_2 %this_0_2 0
+         %96 = OpCompositeExtract %float %95 0
+         %97 = OpFunctionCall %float %BindlessAddress_operator___get %weights %uint_0
+         %98 = OpFMul %float %96 %97
+        %sum = OpFAdd %float %float_0 %98
+        %100 = OpCompositeExtract %_arr_float_int_2 %this_0_2 0
+        %101 = OpCompositeExtract %float %100 1
+        %103 = OpFunctionCall %float %BindlessAddress_operator___get %weights %uint_1
+        %104 = OpFMul %float %101 %103
+      %sum_0 = OpFAdd %float %sum %104
+        %106 = OpAccessChain %_ptr_Function_float %output %int_0 %89
+               OpStore %106 %sum_0
+               OpBranch %88
+         %88 = OpLabel
+        %row = OpIAdd %int %89 %int_1
+               OpBranch %86
          %87 = OpLabel
-         %88 = OpSLessThan %bool %86 %int_1
-               OpSelectionMerge %89 None
-               OpBranchConditional %88 %89 %84
-         %89 = OpLabel
-         %90 = OpIMul %int %86 %int_2
-    %weights = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %weightAddress %90
-         %92 = OpCompositeExtract %_arr_float_int_2 %this_0_2 0
-         %93 = OpCompositeExtract %float %92 0
-         %94 = OpFunctionCall %float %BindlessAddress_operator___get %weights %uint_0
-         %95 = OpFMul %float %93 %94
-        %sum = OpFAdd %float %float_0 %95
-         %97 = OpCompositeExtract %_arr_float_int_2 %this_0_2 0
-         %98 = OpCompositeExtract %float %97 1
-        %100 = OpFunctionCall %float %BindlessAddress_operator___get %weights %uint_1
-        %101 = OpFMul %float %98 %100
-      %sum_0 = OpFAdd %float %sum %101
-        %103 = OpAccessChain %_ptr_Function_float %output %int_0 %86
-               OpStore %103 %sum_0
-               OpBranch %85
-         %85 = OpLabel
-        %row = OpIAdd %int %86 %int_1
-               OpBranch %83
-         %84 = OpLabel
-        %105 = OpLoad %InlineVector_0 %output
-               OpReturnValue %105
+        %108 = OpLoad %InlineVector_0 %output
+               OpReturnValue %108
                OpFunctionEnd
-%InlineVector_linearTransform_0 = OpFunction %InlineVector_0 None %106
+%InlineVector_linearTransform_0 = OpFunction %InlineVector_0 None %109
    %this_0_3 = OpFunctionParameter %InlineVector
 %weightAddress_0 = OpFunctionParameter %BindlessAddress
 %biasAddress = OpFunctionParameter %BindlessAddress
-        %110 = OpLabel
+        %113 = OpLabel
    %this_0_4 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform %this_0_3 %weightAddress_0
-        %112 = OpCompositeExtract %_arr_float_int_1 %this_0_4 0
-        %113 = OpCompositeExtract %float %112 0
-        %114 = OpFunctionCall %float %BindlessAddress_operator___get %biasAddress %uint_0
-   %newValue = OpFAdd %float %113 %114
-        %116 = OpCompositeConstruct %_arr_float_int_1 %newValue
-        %117 = OpCompositeConstruct %InlineVector_0 %116
-               OpReturnValue %117
+        %115 = OpCompositeExtract %_arr_float_int_1 %this_0_4 0
+        %116 = OpCompositeExtract %float %115 0
+        %117 = OpFunctionCall %float %BindlessAddress_operator___get %biasAddress %uint_0
+   %newValue = OpFAdd %float %116 %117
+        %119 = OpCompositeConstruct %_arr_float_int_1 %newValue
+        %120 = OpCompositeConstruct %InlineVector_0 %119
+               OpReturnValue %120
                OpFunctionEnd
-%computeMain = OpFunction %void None %119
-        %120 = OpLabel
-        %124 = OpLoad %v3uint %gl_GlobalInvocationID
-         %id = OpCompositeExtract %uint %124 0
-        %130 = OpAccessChain %_ptr_Uniform_v2uint %globalParams %int_0
-        %131 = OpLoad %v2uint %130
-%address_0_1 = OpFunctionCall %BindlessAddress %BindlessAddress__init %131
-        %133 = OpConvertUToF %float %id
-      %input = OpFunctionCall %InlineVector %InlineVector__init %133
-        %135 = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %address_0_1 %int_2
-   %output_0 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform_0 %input %address_0_1 %135
-        %137 = OpCompositeExtract %_arr_float_int_1 %output_0 0
-    %value_1 = OpCompositeExtract %float %137 0
+%computeMain = OpFunction %void None %122
+        %123 = OpLabel
+        %127 = OpLoad %v3uint %gl_GlobalInvocationID
+         %id = OpCompositeExtract %uint %127 0
+        %133 = OpAccessChain %_ptr_Uniform_v2uint %globalParams %int_0
+        %134 = OpLoad %v2uint %133
+%address_0_1 = OpFunctionCall %BindlessAddress %BindlessAddress__init %134
+        %136 = OpConvertUToF %float %id
+      %input = OpFunctionCall %InlineVector %InlineVector__init %136
+        %138 = OpFunctionCall %BindlessAddress %BindlessAddress_getOffset %address_0_1 %int_2
+   %output_0 = OpFunctionCall %InlineVector_0 %InlineVector_linearTransform_0 %input %address_0_1 %138
+        %140 = OpCompositeExtract %_arr_float_int_1 %output_0 0
+    %value_1 = OpCompositeExtract %float %140 0
     %value_2 = OpCompositeExtract %v2uint %address_0_1 0
-        %140 = OpCompositeExtract %uint %value_2 0
-        %141 = OpCompositeExtract %uint %address_0_1 1
-        %142 = OpIAdd %uint %141 %id
-        %143 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap %140 %int_0 %142
-        %144 = OpAtomicFAddEXT %float %143 %uint_1 %uint_0 %value_1
+        %143 = OpCompositeExtract %uint %value_2 0
+        %144 = OpCompositeExtract %uint %address_0_1 1
+        %145 = OpIAdd %uint %144 %id
+        %146 = OpAccessChain %_ptr_StorageBuffer_float %__slang_resource_heap %143 %int_0 %145
+        %147 = OpAtomicFAddEXT %float %146 %uint_1 %uint_0 %value_1
                OpReturn
                OpFunctionEnd

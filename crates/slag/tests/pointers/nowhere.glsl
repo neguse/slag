@@ -24,7 +24,12 @@ Pair_0 pair_0 = Pair_0(Node_0[2](Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0
 
 BufferPointer_int_0 last_0 = BufferPointer_int_0(uint64_t(0));
 
-Node_0 chain_0[3];
+struct List_0
+{
+    Node_0 data_0[3];
+};
+
+List_0 chain_0;
 
 struct Node_1
 {
@@ -39,7 +44,7 @@ layout(buffer_reference, std430, buffer_reference_align = 8) buffer BufferPointe
 
 struct Push_0
 {
-    BufferPointer_int_0 data_0;
+    BufferPointer_int_0 data_1;
     BufferPointer_Node_0 nodes_1;
     int count_1;
 };
@@ -47,7 +52,7 @@ struct Push_0
 layout(push_constant)
 layout(std430) uniform block_Push_0
 {
-    BufferPointer_int_0 data_0;
+    BufferPointer_int_0 data_1;
     BufferPointer_Node_0 nodes_1;
     int count_1;
 } push_0;
@@ -61,12 +66,12 @@ Node_0 _S2 = Node_0(BufferPointer_int_0(uint64_t(0)), vec2(1.0));
 
 Node_0 _S3 = Node_0(BufferPointer_int_0(uint64_t(0)), vec2(2.0));
 
-Node_0 _S5[3] = Node_0[3](Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0.0)), Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0.0)), Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0.0)));
+List_0 _S5 = List_0(Node_0[3](Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0.0)), Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0.0)), Node_0(BufferPointer_int_0(uint64_t(0)), vec2(0.0))));
 
-Node_0[3] chain_1()
+List_0 chain_1()
 {
     BufferPointer_int_0 _S1 = BufferPointer_int_0(16UL);
-    return Node_0[3](_S2, _S3, Node_0(_S1, vec2(3.0)));
+    return List_0(Node_0[3](_S2, _S3, Node_0(_S1, vec2(3.0))));
 }
 
 int read_0(BufferPointer_int_0 p_0)
@@ -89,7 +94,7 @@ BufferPointer_int_0 pick_0(int n_0)
     {
         return BufferPointer_int_0(uint64_t(0));
     }
-    return (push_0.data_0 + n_0);
+    return (push_0.data_1 + n_0);
 }
 
 Node_0 lonely_0()
@@ -101,16 +106,16 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
     chain_0 = chain_1();
-    Node_0 list_0[3] = _S5;
+    List_0 list_0 = _S5;
     BufferPointer_int_0 p_1;
     BufferPointer_int_0 n_1;
     if(gl_GlobalInvocationID.x > 2U)
     {
-        BufferPointer_int_0 p_2 = push_0.data_0;
+        BufferPointer_int_0 p_2 = push_0.data_1;
         BufferPointer_Node_0 _S6 = (push_0.nodes_1 + 1);
         BufferPointer_int_0 n_2 = _S6._data.next_1;
         Node_0 _S7 = Node_0(n_2, _S6._data.at_1);
-        list_0[gl_GlobalInvocationID.y] = _S7;
+        list_0.data_0[gl_GlobalInvocationID.y] = _S7;
         pair_0.nodes_0[1] = _S7;
         last_0 = p_2;
         p_1 = p_2;
@@ -121,10 +126,10 @@ void main()
         p_1 = BufferPointer_int_0(uint64_t(0));
         n_1 = BufferPointer_int_0(uint64_t(0));
     }
-    numbers_0._data[0] = read_0(p_1) + read_0(n_1) + read_0(list_0[gl_GlobalInvocationID.z].next_0);
+    numbers_0._data[0] = read_0(p_1) + read_0(n_1) + read_0(list_0.data_0[gl_GlobalInvocationID.z].next_0);
     numbers_0._data[1] = read_0(pick_0(push_0.count_1)) + read_0(lonely_0().next_0) + read_0(BufferPointer_int_0(uint64_t(0)));
     numbers_0._data[2] = read_0(pair_0.nodes_0[gl_GlobalInvocationID.x].next_0) + read_0(last_0);
-    numbers_0._data[3] = read_0(chain_0[gl_GlobalInvocationID.x].next_0) + int(chain_0[gl_GlobalInvocationID.y].at_0.y);
+    numbers_0._data[3] = read_0(chain_0.data_0[gl_GlobalInvocationID.x].next_0) + int(chain_0.data_0[gl_GlobalInvocationID.y].at_0.y);
     BufferPointer_Node_0 _S8 = (push_0.nodes_1 + 0);
     _S8._data.next_1 = BufferPointer_int_0(uint64_t(0));
     _S8._data.at_1 = vec2(0.0);

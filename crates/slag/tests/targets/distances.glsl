@@ -39,6 +39,11 @@ out float gl_ClipDistance[4];
 
 out float gl_CullDistance[2];
 
+struct List_0
+{
+    float data_0[2];
+};
+
 void main()
 {
     int i_0 = 0;
@@ -49,8 +54,8 @@ void main()
             break;
         }
         int _S1 = 2 - i_0;
-        float _S2[2] = float[2](gl_in[_S1].gl_ClipDistance[1], gl_in[_S1].gl_ClipDistance[2]);
-        float one_0 = _S2[i_0 & 1];
+        List_0 _S2 = List_0(float[2](gl_in[_S1].gl_ClipDistance[1], gl_in[_S1].gl_ClipDistance[2]));
+        float one_0 = _S2.data_0[i_0 & 1];
         gl_Position = gl_in[i_0].gl_Position;
         gl_ClipDistance[3] = gl_in[i_0].gl_ClipDistance[3];
         gl_ClipDistance[1] = gl_in[i_0].gl_ClipDistance[1];

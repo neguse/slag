@@ -2,8 +2,8 @@
 
 use crate::{
     abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
-    counters, descriptors, elements, entry, exchange, immediate, interlock, late, literals, lone,
-    matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops, orders,
+    counters, descriptors, elements, entry, exchange, immediate, interlock, late, lists, literals,
+    lone, matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops, orders,
     outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling, screen,
     shown, split, statics, strings, structure, subpass, tables, texels, tidy, unroll, values,
     versions, waves,
@@ -285,6 +285,8 @@ pub fn legalize(
         structure::structure(&mut f.body, &mut t);
         tidy::tidy(&mut f.body, &mut t, true);
     }
+    lists::wrap(&mut m, platform, names);
+    assert_valid(&m, names, "the lists");
     constants::hide_constants(&mut m, platform);
     statics::store_addresses(&mut m, &order, platform);
     for (_, f) in m.funcs.iter() {

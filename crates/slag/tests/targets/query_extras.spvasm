@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 97
+; Bound: 99
 ; Schema: 0
                OpCapability Shader
                OpCapability RayQueryKHR
@@ -24,6 +24,8 @@
                OpName %id "id"
                OpName %query "query"
                OpName %scene "scene"
+               OpName %List "List"
+               OpMemberName %List 0 "data"
                OpName %corners "corners"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -69,7 +71,8 @@
      %uint_1 = OpConstant %uint 1
       %int_3 = OpConstant %int 3
 %_arr_v3float_int_3 = OpTypeArray %v3float %int_3
-%_ptr_Function__arr_v3float_int_3 = OpTypePointer Function %_arr_v3float_int_3
+       %List = OpTypeStruct %_arr_v3float_int_3
+%_ptr_Function_List = OpTypePointer Function %List
 %_runtimearr_v4float = OpTypeRuntimeArray %v4float
 %RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
 %_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
@@ -92,7 +95,7 @@
        %main = OpFunction %void None %25
          %26 = OpLabel
       %query = OpVariable %_ptr_Function_32 Function
-    %corners = OpVariable %_ptr_Function__arr_v3float_int_3 Function
+    %corners = OpVariable %_ptr_Function_List Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
          %38 = OpLoad %35 %scene
                OpRayQueryInitializeKHR %query %38 %uint_0 %uint_255 %42 %float_0 %44 %float_100
@@ -128,35 +131,36 @@
                OpBranch %46
          %47 = OpLabel
          %65 = OpRayQueryGetIntersectionTriangleVertexPositionsKHR %_arr_v3float_int_3 %query %uint_1
-               OpStore %corners %65
-         %72 = OpCompositeExtract %uint %id 0
-         %74 = OpAccessChain %_ptr_Function_v3float %corners %72
-         %75 = OpLoad %v3float %74
-         %76 = OpRayQueryGetIntersectionClusterIdNV %uint %query %uint_1
-         %77 = OpBitcast %int %76
-         %78 = OpConvertSToF %float %77
-         %79 = OpCompositeConstruct %v4float %75 %78
-         %81 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
-               OpStore %81 %79
-         %82 = OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR %uint %query %uint_1
-         %83 = OpConvertUToF %float %82
-         %84 = OpCompositeConstruct %v4float %83 %83 %83 %83
-         %85 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
-               OpStore %85 %84
-         %86 = OpRayQueryIsLSSHitNV %bool %query %uint_1
-               OpSelectionMerge %87 None
-               OpBranchConditional %86 %88 %87
-         %88 = OpLabel
-         %89 = OpRayQueryGetIntersectionLSSPositionsNV %_arr_v3float_int_2 %query %uint_1
-         %90 = OpRayQueryGetIntersectionLSSRadiiNV %_arr_float_int_2 %query %uint_1
-         %91 = OpFunctionCall %mat2v4float %__swept %89 %90
-         %92 = OpCompositeExtract %v4float %91 1
-         %93 = OpRayQueryGetIntersectionLSSHitValueNV %float %query %uint_1
-         %94 = OpCompositeConstruct %v4float %93 %93 %93 %93
-         %95 = OpFMul %v4float %92 %94
-         %96 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_2
-               OpStore %96 %95
-               OpBranch %87
-         %87 = OpLabel
+         %67 = OpCompositeConstruct %List %65
+               OpStore %corners %67
+         %74 = OpCompositeExtract %uint %id 0
+         %76 = OpAccessChain %_ptr_Function_v3float %corners %int_0 %74
+         %77 = OpLoad %v3float %76
+         %78 = OpRayQueryGetIntersectionClusterIdNV %uint %query %uint_1
+         %79 = OpBitcast %int %78
+         %80 = OpConvertSToF %float %79
+         %81 = OpCompositeConstruct %v4float %77 %80
+         %83 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_0
+               OpStore %83 %81
+         %84 = OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR %uint %query %uint_1
+         %85 = OpConvertUToF %float %84
+         %86 = OpCompositeConstruct %v4float %85 %85 %85 %85
+         %87 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_1
+               OpStore %87 %86
+         %88 = OpRayQueryIsLSSHitNV %bool %query %uint_1
+               OpSelectionMerge %89 None
+               OpBranchConditional %88 %90 %89
+         %90 = OpLabel
+         %91 = OpRayQueryGetIntersectionLSSPositionsNV %_arr_v3float_int_2 %query %uint_1
+         %92 = OpRayQueryGetIntersectionLSSRadiiNV %_arr_float_int_2 %query %uint_1
+         %93 = OpFunctionCall %mat2v4float %__swept %91 %92
+         %94 = OpCompositeExtract %v4float %93 1
+         %95 = OpRayQueryGetIntersectionLSSHitValueNV %float %query %uint_1
+         %96 = OpCompositeConstruct %v4float %95 %95 %95 %95
+         %97 = OpFMul %v4float %94 %96
+         %98 = OpAccessChain %_ptr_StorageBuffer_v4float %results %int_0 %int_2
+               OpStore %98 %97
+               OpBranch %89
+         %89 = OpLabel
                OpReturn
                OpFunctionEnd

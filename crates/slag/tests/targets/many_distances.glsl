@@ -16,9 +16,14 @@ layout(std140) uniform block_GlobalParams_0
     vec4 planes_0[5];
 } globalParams_0;
 
+struct List_0
+{
+    float data_0[5];
+};
+
 void main()
 {
-    float v_0[5];
+    List_0 v_0;
     int i_0 = 0;
     for(;;)
     {
@@ -26,10 +31,10 @@ void main()
         {
             break;
         }
-        v_0[i_0] = dot(at_0, globalParams_0.planes_0[uint(i_0)]);
+        v_0.data_0[i_0] = dot(at_0, globalParams_0.planes_0[uint(i_0)]);
         i_0 = i_0 + 1;
     }
-    float _S1[5] = v_0;
+    float _S1[5] = v_0.data_0;
     gl_Position = at_0;
     gl_ClipDistance = _S1;
 }

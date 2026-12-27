@@ -9,7 +9,12 @@ const int _S1 = (3 * COUNT_0) - 7 * ((3 * COUNT_0) / 7);
 
 shared float together_0[_S1];
 
-float owned_0[COUNT_0];
+struct List_0
+{
+    float data_0[COUNT_0];
+};
+
+List_0 owned_0;
 
 const int _S2 = 2 * COUNT_0;
 
@@ -107,6 +112,11 @@ float[_S2] zeros_0()
     return x;
 }
 
+struct List_1
+{
+    float data_1[_S2];
+};
+
 void assign_0(out float to[_S2], float from[_S2])
 {
     for(int i = 0; i < int(_S2); i++)
@@ -115,7 +125,12 @@ void assign_0(out float to[_S2], float from[_S2])
     }
 }
 
-void assign_1(out float to[COUNT_0], float from[COUNT_0])
+void assign_1(out List_1 to, List_1 from)
+{
+    assign_0(to.data_1, from.data_1);
+}
+
+void assign_2(out float to[COUNT_0], float from[COUNT_0])
 {
     for(int i = 0; i < int(COUNT_0); i++)
     {
@@ -123,7 +138,12 @@ void assign_1(out float to[COUNT_0], float from[COUNT_0])
     }
 }
 
-void assign_2(out Track_0 to, Track_0 from)
+void assign_3(out List_0 to, List_0 from)
+{
+    assign_2(to.data_0, from.data_0);
+}
+
+void assign_4(out Track_0 to, Track_0 from)
 {
     to.number_0 = from.number_0;
     assign_0(to.at_0, from.at_0);
@@ -135,7 +155,12 @@ struct Item_1
     float size_1;
 };
 
-void assign_3(out Item_1 to[COUNT_0], Item_1 from[COUNT_0])
+struct List_2
+{
+    Item_1 data_2[COUNT_0];
+};
+
+void assign_5(out Item_1 to[COUNT_0], Item_1 from[COUNT_0])
 {
     for(int i = 0; i < int(COUNT_0); i++)
     {
@@ -143,7 +168,17 @@ void assign_3(out Item_1 to[COUNT_0], Item_1 from[COUNT_0])
     }
 }
 
-void assign_4(out vec2 to[_S3], vec2 from[_S3])
+void assign_6(out List_2 to, List_2 from)
+{
+    assign_5(to.data_2, from.data_2);
+}
+
+struct List_3
+{
+    vec2 data_3[_S3];
+};
+
+void assign_7(out vec2 to[_S3], vec2 from[_S3])
 {
     for(int i = 0; i < int(_S3); i++)
     {
@@ -151,7 +186,12 @@ void assign_4(out vec2 to[_S3], vec2 from[_S3])
     }
 }
 
-void fill_0(out float a_0[COUNT_0], float first_1)
+void assign_8(out List_3 to, List_3 from)
+{
+    assign_7(to.data_3, from.data_3);
+}
+
+void fill_0(out List_0 a_0, float first_1)
 {
     int i_0 = 0;
     for(;;)
@@ -160,17 +200,17 @@ void fill_0(out float a_0[COUNT_0], float first_1)
         {
             break;
         }
-        a_0[i_0] = first_1 + float(i_0);
+        a_0.data_0[i_0] = first_1 + float(i_0);
         i_0 = i_0 + 1;
     }
 }
 
 Track_0 make_0(int number_2)
 {
-    float t_0[_S2];
-    assign_0(t_0, zeros_0());
-    t_0[min(1, int(_S2) - 1)] = float(number_2);
-    return Track_0(number_2, t_0);
+    List_1 t_0;
+    assign_1(t_0, List_1(zeros_0()));
+    t_0.data_1[min(1, int(_S2) - 1)] = float(number_2);
+    return Track_0(number_2, t_0.data_1);
 }
 
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
@@ -178,20 +218,20 @@ void main()
 {
     together_0[gl_LocalInvocationIndex] = float(gl_LocalInvocationIndex);
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
-    float a_1[COUNT_0];
+    List_0 a_1;
     fill_0(a_1, 1.0);
-    assign_1(owned_0, a_1);
+    assign_3(owned_0, a_1);
     Track_0 t_1;
     if(gl_LocalInvocationIndex == 0U)
     {
-        assign_2(t_1, make_0(2));
+        assign_4(t_1, make_0(2));
     }
     else
     {
-        assign_2(t_1, start_0);
+        assign_4(t_1, start_0);
     }
     uint _S5 = uint(COUNT_0);
-    Item_1 _S6[COUNT_0];
+    List_2 _S6;
     uint _S7 = 0U;
     for(;;)
     {
@@ -199,13 +239,13 @@ void main()
         {
             break;
         }
-        _S6[_S7] = Item_1(items_0.all_0[_S7].at_1, items_0.all_0[_S7].size_0);
+        _S6.data_2[_S7] = Item_1(items_0.all_0[_S7].at_1, items_0.all_0[_S7].size_0);
         _S7 = _S7 + 1U;
     }
-    Item_1 copied_0[COUNT_0];
-    assign_3(copied_0, _S6);
+    List_2 copied_0;
+    assign_6(copied_0, _S6);
     uint _S8 = uint(1 + COUNT_0);
-    vec2 _S9[_S3];
+    List_3 _S9;
     uint _S10 = 0U;
     for(;;)
     {
@@ -213,13 +253,13 @@ void main()
         {
             break;
         }
-        _S9[_S10] = weights_0.all_1[_S10];
+        _S9.data_3[_S10] = weights_0.all_1[_S10];
         _S10 = _S10 + 1U;
     }
-    vec2 rows_0[_S3];
-    assign_4(rows_0, _S9);
-    written_0._data[0] = a_1[0] + a_1[3] + a_1[min(5, int(COUNT_0) - 1)] + owned_0[gl_LocalInvocationIndex] + t_1.at_0[min(1, int(_S2) - 1)] + t_1.at_0[gl_LocalInvocationIndex];
-    written_0._data[1] = copied_0[gl_LocalInvocationIndex].size_1 + rows_0[gl_LocalInvocationIndex].y + items_0.all_0[gl_LocalInvocationIndex].at_1.z + Loose_0.list_0[gl_LocalInvocationIndex] + weights_0.all_1[gl_LocalInvocationIndex].x;
+    List_3 rows_0;
+    assign_8(rows_0, _S9);
+    written_0._data[0] = a_1.data_0[0] + a_1.data_0[3] + a_1.data_0[min(5, int(COUNT_0) - 1)] + owned_0.data_0[gl_LocalInvocationIndex] + t_1.at_0[min(1, int(_S2) - 1)] + t_1.at_0[gl_LocalInvocationIndex];
+    written_0._data[1] = copied_0.data_2[gl_LocalInvocationIndex].size_1 + rows_0.data_3[gl_LocalInvocationIndex].y + items_0.all_0[gl_LocalInvocationIndex].at_1.z + Loose_0.list_0[gl_LocalInvocationIndex] + weights_0.all_1[gl_LocalInvocationIndex].x;
     written_0._data[2] = textureLod(sampler2D(images_all_0[gl_LocalInvocationIndex], images_smooth_0), vec2(0.0), 0.0).x;
     many_0[gl_LocalInvocationIndex]._data[0] = together_0[gl_LocalInvocationIndex] + float(bool(weights_0.wide_0));
 }

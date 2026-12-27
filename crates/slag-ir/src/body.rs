@@ -322,6 +322,14 @@ impl<P: Phase> Builder<P> {
     pub fn depth(&self) -> usize {
         self.open.len()
     }
+    /// The region that gets the next instruction.
+    pub fn region(&self) -> RegionId {
+        self.open.last().map_or(self.body.root, |o| o.region)
+    }
+    /// Whether values that were made in a region can be used here.
+    pub fn is_open(&self, region: RegionId) -> bool {
+        self.open.iter().any(|o| o.region == region)
+    }
     /// Whether the current region already has its last instruction.
     pub fn ended(&self) -> bool {
         self.open.last().is_none_or(|o| o.ended)

@@ -1579,6 +1579,8 @@ tests/spirv/debug-source-import-include.slang e0c80f4907c6
   25-26 CHECK-DAG: DebugSource [[SIDE_FILE]] 
   25-26 CHECK-NOT: DebugSource [[MAIN_FILE]] 
   25-26 CHECK-NOT: DebugSource [[SIDE_FILE]] 
+tests/spirv/debug-value-dynamic-index.slang 76abe6b0a5ba
+  28 CHECK: {{(DebugDeclare|DebugValue)}}
 tests/spirv/debug-var-generic-param.slang d35abdf1fbfe
   46-50 CHECK-DAG: [[POS:%[0-9]+]] = OpString "pos"
   46-50 CHECK-DAG: [[VERTEX:%[0-9]+]] = OpString "vertexIndex"
@@ -1679,6 +1681,14 @@ tests/spirv/spec-constant-enum-numthreads.slang 6c12d6b18bc2
   9 SPIRV-DAG: %[[SX]] = OpSpecConstant %{{u?int}} 8
   10 SPIRV-DAG: %[[SY]] = OpSpecConstant %{{u?int}} 4
   11 SPIRV-DAG: %[[SZ]] = OpConstant %{{u?int}} 1
+tests/spirv/spec-constant-generic.slang cc6a1cccefc4
+  8 CHECK: {{(OpTypeStruct|OpTypePointer Function)}} %[[ARR_TYPE]]{{ *$}}
+tests/spirv/spec-constant-sized-array-2.slang 7027afc0b2ef
+  10 CHECK: {{(OpTypeStruct|OpTypePointer Function)}} %[[ARR_TYPE]]{{ *$}}
+  25 CHECK: OpVariable %_ptr_Function_{{(List|_arr_float_([0-9A-Za-z_]+))}} Function
+tests/spirv/spec-constant-sized-array-4.slang f97735bc3aac
+  8 CHECK: {{(OpTypeStruct|OpTypePointer Function)}} %[[ARR_TYPE]]{{ *$}}
+  35 CHECK: OpVariable %_ptr_Function_{{(List|_arr_float_([0-9A-Za-z_]+))}} Function
 tests/spirv/sv-vertex-id.slang e534da29a14e
   6 CHECK-DAG: %[[REG1:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %[[BASE_VERTEX]]
   7 CHECK-DAG: %[[REG2:[0-9a-zA-Z_]+]] = OpLoad %{{u?}}int %gl_VertexIndex

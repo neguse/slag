@@ -33,6 +33,7 @@ pub mod interlock;
 pub mod kept;
 pub mod late;
 mod legalize;
+pub mod lists;
 pub mod literals;
 pub mod lone;
 pub mod matrices;

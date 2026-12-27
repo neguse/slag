@@ -11,6 +11,11 @@ struct Pair_0
     array<simdgroup_matrix<float, 8, 8>, int(2)> factors_0;
 };
 
+struct List_0
+{
+    array<simdgroup_matrix<float, 8, 8>, int(2)> data_0;
+};
+
 template<typename M, typename P>
 M __slang_simdgroup_load(P place, ulong stride, bool is_transposed)
 {
@@ -35,7 +40,7 @@ M __slang_simdgroup_mul_add(M a, M b, M c)
 
 Pair_0 make_0(float x_0, uint k_0, const uint device* given_0)
 {
-    array<simdgroup_matrix<float, 8, 8>, int(2)> p_0;
+    List_0 p_0;
     simdgroup_matrix<float, 8, 8> p_1 = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
     int i_0 = int(0);
     for(;;)
@@ -44,11 +49,11 @@ Pair_0 make_0(float x_0, uint k_0, const uint device* given_0)
         {
             break;
         }
-        p_0[i_0] = make_filled_simdgroup_matrix<float, 8, 8>(x_0 + float(i_0));
+        p_0.data_0[i_0] = make_filled_simdgroup_matrix<float, 8, 8>(x_0 + float(i_0));
         i_0 = i_0 + int(1);
     }
-    p_0[k_0] = __slang_simdgroup_load<simdgroup_matrix<float, 8, 8>>((const device float*)((const device float*)(given_0) + 64U * k_0), 8U, false);
-    return Pair_0{ p_1, x_0, copy_0(p_0) };
+    p_0.data_0[k_0] = __slang_simdgroup_load<simdgroup_matrix<float, 8, 8>>((const device float*)((const device float*)(given_0) + 64U * k_0), 8U, false);
+    return Pair_0{ p_1, x_0, copy_0(p_0.data_0) };
 }
 
 simdgroup_matrix<float, 8, 8> choose_0(bool first_0, simdgroup_matrix<float, 8, 8> a_0, simdgroup_matrix<float, 8, 8> b_0)

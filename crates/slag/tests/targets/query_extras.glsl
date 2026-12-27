@@ -12,6 +12,11 @@ layout(std430, binding = 1) buffer StructuredBuffer_vec4_t_0
     vec4 _data[];
 } results_0;
 
+struct List_0
+{
+    vec3 data_0[3];
+};
+
 mat2x4 _swept_0(vec3 ends_0[2], float radii_0[2])
 {
     return mat2x4(vec4(ends_0[0], radii_0[0]), vec4(ends_0[1], radii_0[1]));
@@ -43,8 +48,8 @@ void main()
     }
     vec3 _S2[3];
     rayQueryGetIntersectionTriangleVertexPositionsEXT(query_0, true, _S2);
-    vec3 corners_0[3] = _S2;
-    results_0._data[0] = vec4(corners_0[gl_GlobalInvocationID.x], float(int(uint(rayQueryGetIntersectionClusterIdNV(query_0, true)))));
+    List_0 corners_0 = List_0(_S2);
+    results_0._data[0] = vec4(corners_0.data_0[gl_GlobalInvocationID.x], float(int(uint(rayQueryGetIntersectionClusterIdNV(query_0, true)))));
     results_0._data[1] = vec4(float(uint(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query_0, true))));
     if(rayQueryIsLSSHitNV(query_0, true))
     {

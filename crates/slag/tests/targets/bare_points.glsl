@@ -8,13 +8,18 @@ in vec4 from_0[];
 layout(location = 0)
 out vec3 entryPointParam_points_0[4];
 
+struct List_0
+{
+    float data_0[4];
+};
+
 void main()
 {
     entryPointParam_points_0[gl_InvocationID] = from_0[gl_InvocationID].xyz;
     barrier();
     if(uint(gl_InvocationID) == 0U)
     {
-        float f_0[4];
+        List_0 f_0;
         int i_0 = 0;
         for(;;)
         {
@@ -22,12 +27,12 @@ void main()
             {
                 break;
             }
-            f_0[i_0] = from_0[i_0].w;
+            f_0.data_0[i_0] = from_0[i_0].w;
             i_0 = i_0 + 1;
         }
         float f_1 = entryPointParam_points_0[0].x;
         float f_2 = entryPointParam_points_0[3].y;
-        float _S1[4] = f_0;
+        float _S1[4] = f_0.data_0;
         gl_TessLevelOuter[0] = _S1[0];
         gl_TessLevelOuter[1] = _S1[1];
         gl_TessLevelOuter[2] = _S1[2];

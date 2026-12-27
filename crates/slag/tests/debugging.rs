@@ -183,7 +183,9 @@ fn spirv_tells_what_each_variable_is() {
         "18: weights = _",
         "19: p[0] = p",
         "19: v = v_0",
-        "20: sums in sums",
+        // Its elements are found by an index, so it lies in a struct, which the source does not have.
+        "20: sums = _",
+        "21: sums = _",
         "22: v = v_1",
         "25: v = int_6",
         "26: p[1][0] = int_6",
@@ -283,11 +285,12 @@ void main(uint3 id : SV_DispatchThreadID)
 ";
     let expected = [
         "4: m[0] = m_0",
-        "4: m[1] = m_1",
+        "4: m[1] = _",
         "6: m[0] = m_2",
         "10: id = id",
-        "12: own[1] in own",
+        "12: own[1] = _",
         "14: own[0] = _",
+        "15: own[1] = _",
     ];
     assert_eq!(told_in_spirv(source), expected);
     let expected = [

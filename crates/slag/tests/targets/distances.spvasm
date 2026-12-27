@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 166
+; Bound: 168
 ; Schema: 0
                OpCapability Shader
                OpCapability Geometry
@@ -12,7 +12,7 @@
                OpMemoryModel Logical GLSL450
                OpEntryPoint Vertex %clip "clip" %at %gl_Position %gl_ClipDistance %gl_CullDistance
                OpEntryPoint Geometry %widen "widen" %gl_Position %gl_ClipDistance %gl_CullDistance %gl_Position_0 %gl_ClipDistance_0 %gl_CullDistance_0
-               OpEntryPoint MeshEXT %build "build" %gl_LocalInvocationID %gl_Position_1 %gl_ClipDistance_1 %gl_CullDistance_1 %143
+               OpEntryPoint MeshEXT %build "build" %gl_LocalInvocationID %gl_Position_1 %gl_ClipDistance_1 %gl_CullDistance_1 %145
                OpEntryPoint Fragment %fade "fade" %gl_ClipDistance_2 %gl_CullDistance_2 %entryPointParam_fade
                OpExecutionMode %widen Triangles
                OpExecutionMode %widen OutputVertices 3
@@ -31,6 +31,8 @@
                OpName %v_0 "v"
                OpName %v_1 "v"
                OpName %widen "widen"
+               OpName %List "List"
+               OpMemberName %List 0 "data"
                OpName %one "one"
                OpName %one_0 "one"
                OpName %one_1 "one"
@@ -63,7 +65,7 @@
                OpDecorate %gl_Position_1 BuiltIn Position
                OpDecorate %gl_ClipDistance_1 BuiltIn ClipDistance
                OpDecorate %gl_CullDistance_1 BuiltIn CullDistance
-               OpDecorate %143 BuiltIn PrimitiveTriangleIndicesEXT
+               OpDecorate %145 BuiltIn PrimitiveTriangleIndicesEXT
                OpDecorate %gl_ClipDistance_2 BuiltIn ClipDistance
                OpDecorate %gl_CullDistance_2 BuiltIn CullDistance
                OpDecorate %entryPointParam_fade Location 0
@@ -89,7 +91,8 @@
       %int_0 = OpConstant %int 0
 %_ptr_Output__arr_float_int_2 = OpTypePointer Output %_arr_float_int_2
 %gl_CullDistance = OpVariable %_ptr_Output__arr_float_int_2 Output
-%_ptr_Function__arr_float_int_2 = OpTypePointer Function %_arr_float_int_2
+       %List = OpTypeStruct %_arr_float_int_2
+%_ptr_Function_List = OpTypePointer Function %List
        %bool = OpTypeBool
 %_arr_v4float_int_3 = OpTypeArray %v4float %int_3
 %_ptr_Input__arr_v4float_int_3 = OpTypePointer Input %_arr_v4float_int_3
@@ -104,7 +107,7 @@
 %_ptr_Input__arr_float_int_2 = OpTypePointer Input %_arr_float_int_2
 %_ptr_Function_float = OpTypePointer Function %float
     %Clipped = OpTypeStruct %v4float %float %_arr_float_int_2 %float %_arr_float_int_2
-         %91 = OpTypeFunction %Clipped %v4float
+         %93 = OpTypeFunction %Clipped %v4float
        %uint = OpTypeInt 32 0
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
@@ -122,9 +125,9 @@
     %float_3 = OpConstant %float 3
 %_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
 %_ptr_Output__arr_v3uint_int_1 = OpTypePointer Output %_arr_v3uint_int_1
-        %143 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
+        %145 = OpVariable %_ptr_Output__arr_v3uint_int_1 Output
      %uint_2 = OpConstant %uint 2
-        %145 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+        %147 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
 %_ptr_Output_v3uint = OpTypePointer Output %v3uint
 %_ptr_Input__arr_float_int_4 = OpTypePointer Input %_arr_float_int_4
 %gl_ClipDistance_2 = OpVariable %_ptr_Input__arr_float_int_4 Input
@@ -156,121 +159,122 @@
                OpFunctionEnd
       %widen = OpFunction %void None %7
          %43 = OpLabel
-         %45 = OpVariable %_ptr_Function__arr_float_int_2 Function
-               OpBranch %46
-         %46 = OpLabel
-         %49 = OpPhi %int %int_0 %43 %i %48
-               OpLoopMerge %47 %48 None
-               OpBranch %50
-         %50 = OpLabel
-         %52 = OpSLessThan %bool %49 %int_3
-               OpSelectionMerge %53 None
-               OpBranchConditional %52 %53 %47
-         %53 = OpLabel
-         %57 = OpAccessChain %_ptr_Input_v4float %gl_Position_0 %49
-        %one = OpLoad %v4float %57
-         %63 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %49 %int_3
-      %one_0 = OpLoad %float %63
-         %65 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %49 %int_1
-         %66 = OpLoad %float %65
-         %67 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %49 %int_2
-         %68 = OpLoad %float %67
-         %73 = OpAccessChain %_ptr_Input__arr_float_int_2 %gl_CullDistance_0 %49
-      %one_1 = OpLoad %_arr_float_int_2 %73
-         %75 = OpISub %int %int_2 %49
-         %76 = OpBitwiseAnd %int %49 %int_1
-         %77 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %75 %int_1
-         %78 = OpLoad %float %77
-         %79 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %75 %int_2
-         %80 = OpLoad %float %79
-         %81 = OpCompositeConstruct %_arr_float_int_2 %78 %80
-               OpStore %45 %81
-         %83 = OpAccessChain %_ptr_Function_float %45 %76
-      %one_2 = OpLoad %float %83
+         %46 = OpVariable %_ptr_Function_List Function
+               OpBranch %47
+         %47 = OpLabel
+         %50 = OpPhi %int %int_0 %43 %i %49
+               OpLoopMerge %48 %49 None
+               OpBranch %51
+         %51 = OpLabel
+         %53 = OpSLessThan %bool %50 %int_3
+               OpSelectionMerge %54 None
+               OpBranchConditional %53 %54 %48
+         %54 = OpLabel
+         %58 = OpAccessChain %_ptr_Input_v4float %gl_Position_0 %50
+        %one = OpLoad %v4float %58
+         %64 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %50 %int_3
+      %one_0 = OpLoad %float %64
+         %66 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %50 %int_1
+         %67 = OpLoad %float %66
+         %68 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %50 %int_2
+         %69 = OpLoad %float %68
+         %74 = OpAccessChain %_ptr_Input__arr_float_int_2 %gl_CullDistance_0 %50
+      %one_1 = OpLoad %_arr_float_int_2 %74
+         %76 = OpISub %int %int_2 %50
+         %77 = OpBitwiseAnd %int %50 %int_1
+         %78 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %76 %int_1
+         %79 = OpLoad %float %78
+         %80 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_0 %76 %int_2
+         %81 = OpLoad %float %80
+         %82 = OpCompositeConstruct %_arr_float_int_2 %79 %81
+         %83 = OpCompositeConstruct %List %82
+               OpStore %46 %83
+         %85 = OpAccessChain %_ptr_Function_float %46 %int_0 %77
+      %one_2 = OpLoad %float %85
                OpStore %gl_Position %one
-         %85 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_3
-               OpStore %85 %one_0
-         %86 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_1
-               OpStore %86 %66
-         %87 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_2
-               OpStore %87 %68
-         %88 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_0
-               OpStore %88 %one_2
+         %87 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_3
+               OpStore %87 %one_0
+         %88 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_1
+               OpStore %88 %67
+         %89 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_2
+               OpStore %89 %69
+         %90 = OpAccessChain %_ptr_Output_float %gl_ClipDistance %int_0
+               OpStore %90 %one_2
                OpStore %gl_CullDistance %one_1
                OpEmitVertex
-               OpBranch %48
+               OpBranch %49
+         %49 = OpLabel
+          %i = OpIAdd %int %50 %int_1
+               OpBranch %47
          %48 = OpLabel
-          %i = OpIAdd %int %49 %int_1
-               OpBranch %46
-         %47 = OpLabel
                OpReturn
                OpFunctionEnd
-     %clip_0 = OpFunction %Clipped None %91
+     %clip_0 = OpFunction %Clipped None %93
        %at_1 = OpFunctionParameter %v4float
-         %93 = OpLabel
+         %95 = OpLabel
         %v_2 = OpCompositeExtract %float %at_1 3
-         %95 = OpCompositeExtract %float %at_1 1
-         %96 = OpCompositeExtract %float %at_1 2
-        %v_3 = OpCompositeConstruct %_arr_float_int_2 %95 %96
+         %97 = OpCompositeExtract %float %at_1 1
+         %98 = OpCompositeExtract %float %at_1 2
+        %v_3 = OpCompositeConstruct %_arr_float_int_2 %97 %98
         %v_4 = OpCompositeExtract %float %at_1 0
-         %99 = OpCompositeExtract %float %at_1 0
-        %100 = OpFAdd %float %99 %float_1
-        %101 = OpCompositeExtract %float %at_1 1
+        %101 = OpCompositeExtract %float %at_1 0
         %102 = OpFAdd %float %101 %float_1
-        %v_5 = OpCompositeConstruct %_arr_float_int_2 %100 %102
-        %104 = OpCompositeConstruct %Clipped %at_1 %v_2 %v_3 %v_4 %v_5
-               OpReturnValue %104
+        %103 = OpCompositeExtract %float %at_1 1
+        %104 = OpFAdd %float %103 %float_1
+        %v_5 = OpCompositeConstruct %_arr_float_int_2 %102 %104
+        %106 = OpCompositeConstruct %Clipped %at_1 %v_2 %v_3 %v_4 %v_5
+               OpReturnValue %106
                OpFunctionEnd
       %build = OpFunction %void None %7
-        %105 = OpLabel
-        %110 = OpLoad %v3uint %gl_LocalInvocationID
-        %i_0 = OpCompositeExtract %uint %110 0
+        %107 = OpLabel
+        %112 = OpLoad %v3uint %gl_LocalInvocationID
+        %i_0 = OpCompositeExtract %uint %112 0
                OpSetMeshOutputsEXT %uint_3 %uint_1
-        %114 = OpConvertUToF %float %i_0
-        %115 = OpCompositeConstruct %v4float %114 %114 %114 %114
-        %116 = OpFunctionCall %Clipped %clip_0 %115
-        %117 = OpCompositeExtract %v4float %116 0
-        %118 = OpCompositeExtract %float %116 1
-        %119 = OpCompositeExtract %_arr_float_int_2 %116 2
-        %120 = OpCompositeExtract %float %116 3
-        %121 = OpCompositeExtract %_arr_float_int_2 %116 4
-        %124 = OpAccessChain %_ptr_Output_v4float %gl_Position_1 %i_0
-               OpStore %124 %117
-        %127 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_3
-               OpStore %127 %118
-        %129 = OpCompositeExtract %float %119 0
-        %130 = OpCompositeExtract %float %119 1
-        %131 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_1
-               OpStore %131 %129
-        %132 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_2
-               OpStore %132 %130
-        %133 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_0
-               OpStore %133 %120
-        %136 = OpAccessChain %_ptr_Output__arr_float_int_2 %gl_CullDistance_1 %i_0
-               OpStore %136 %121
-        %138 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_2
-               OpStore %138 %float_2
-        %140 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_0
-               OpStore %140 %float_3
-        %147 = OpAccessChain %_ptr_Output_v3uint %143 %uint_0
-               OpStore %147 %145
+        %116 = OpConvertUToF %float %i_0
+        %117 = OpCompositeConstruct %v4float %116 %116 %116 %116
+        %118 = OpFunctionCall %Clipped %clip_0 %117
+        %119 = OpCompositeExtract %v4float %118 0
+        %120 = OpCompositeExtract %float %118 1
+        %121 = OpCompositeExtract %_arr_float_int_2 %118 2
+        %122 = OpCompositeExtract %float %118 3
+        %123 = OpCompositeExtract %_arr_float_int_2 %118 4
+        %126 = OpAccessChain %_ptr_Output_v4float %gl_Position_1 %i_0
+               OpStore %126 %119
+        %129 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_3
+               OpStore %129 %120
+        %131 = OpCompositeExtract %float %121 0
+        %132 = OpCompositeExtract %float %121 1
+        %133 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_1
+               OpStore %133 %131
+        %134 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_2
+               OpStore %134 %132
+        %135 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_0
+               OpStore %135 %122
+        %138 = OpAccessChain %_ptr_Output__arr_float_int_2 %gl_CullDistance_1 %i_0
+               OpStore %138 %123
+        %140 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_2
+               OpStore %140 %float_2
+        %142 = OpAccessChain %_ptr_Output_float %gl_ClipDistance_1 %i_0 %int_0
+               OpStore %142 %float_3
+        %149 = OpAccessChain %_ptr_Output_v3uint %145 %uint_0
+               OpStore %149 %147
                OpReturn
                OpFunctionEnd
        %fade = OpFunction %void None %7
-        %148 = OpLabel
-        %151 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_3
-        %152 = OpLoad %float %151
-        %153 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_1
+        %150 = OpLabel
+        %153 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_3
         %154 = OpLoad %float %153
-        %155 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_2
+        %155 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_1
         %156 = OpLoad %float %155
-        %157 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_0
+        %157 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_2
         %158 = OpLoad %float %157
-        %160 = OpAccessChain %_ptr_Input_float %gl_CullDistance_2 %int_1
-        %161 = OpLoad %float %160
-        %162 = OpCompositeConstruct %v4float %158 %154 %156 %152
-        %163 = OpCompositeConstruct %v4float %161 %161 %161 %161
-        %164 = OpFMul %v4float %162 %163
-               OpStore %entryPointParam_fade %164
+        %159 = OpAccessChain %_ptr_Input_float %gl_ClipDistance_2 %int_0
+        %160 = OpLoad %float %159
+        %162 = OpAccessChain %_ptr_Input_float %gl_CullDistance_2 %int_1
+        %163 = OpLoad %float %162
+        %164 = OpCompositeConstruct %v4float %160 %156 %158 %154
+        %165 = OpCompositeConstruct %v4float %163 %163 %163 %163
+        %166 = OpFMul %v4float %164 %165
+               OpStore %entryPointParam_fade %166
                OpReturn
                OpFunctionEnd

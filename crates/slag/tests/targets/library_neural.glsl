@@ -34,6 +34,11 @@ struct InlineVector_1
     float data_1[1];
 };
 
+struct List_0
+{
+    float data_2[1];
+};
+
 BindlessAddress_0 BindlessAddress_x24init_0(uvec2 handle_0)
 {
     return BindlessAddress_0(handle_0, 0U);
@@ -51,7 +56,7 @@ BindlessAddress_0 BindlessAddress_getOffset_0(BindlessAddress_0 this_0, int elem
 
 InlineVector_1 InlineVector_x24init_1()
 {
-    float _S1[1];
+    List_0 _S1;
     int _S2 = 0;
     for(;;)
     {
@@ -59,10 +64,10 @@ InlineVector_1 InlineVector_x24init_1()
         {
             break;
         }
-        _S1[_S2] = 0.0;
+        _S1.data_2[_S2] = 0.0;
         _S2 = _S2 + 1;
     }
-    return InlineVector_1(_S1);
+    return InlineVector_1(_S1.data_2);
 }
 
 float BindlessAddress_operatorx5Bx5D_get_0(BindlessAddress_0 this_1, uint index_0)

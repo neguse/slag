@@ -160,7 +160,9 @@ pub fn run<P: Expanded>(
 pub fn refines(old: &V, new: &V) -> bool {
     match (old, new) {
         (V::Undef, _) => true,
-        (V::Agg(a), V::Agg(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| refines(a, b)),
+        (V::Agg(a), V::Agg(b)) if a.len() == b.len() => a.iter().zip(b).all(|(a, b)| refines(a, b)),
+        // A struct around something else changes nothing that can be seen.
+        (_, V::Agg(b)) if b.len() == 1 => refines(old, &b[0]),
         // An undefined whole and a whole of undefined parts say the same.
         (V::Agg(a), V::Undef) => a.iter().all(|a| refines(a, &V::Undef)),
         _ => old == new,

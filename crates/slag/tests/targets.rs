@@ -420,6 +420,11 @@ fn tables_of_constants() {
 }
 
 #[test]
+fn lists_that_change() {
+    check("kept_lists", &[("search", Stage::Compute)]);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);
