@@ -6,6 +6,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 pub mod abilities;
+pub mod alike;
 pub mod asm;
 pub mod assertions;
 pub mod atomics;
@@ -22,6 +23,7 @@ pub mod constants;
 pub mod counters;
 mod denormals;
 pub mod descriptors;
+mod differing;
 mod doubles;
 pub mod draft;
 mod elements;

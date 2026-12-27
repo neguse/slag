@@ -381,29 +381,7 @@ impl Context<'_> {
     }
     fn global(&mut self, name: &str, ty: TypeId, kind: GlobalKind, io: Option<Io>) -> GlobalId {
         let name = self.names.add(name);
-        self.m.globals.push(Global {
-            format: Format::UNKNOWN,
-            coherent: false,
-            memory_words: MemoryWords::default(),
-            exchange: None,
-            is_kept: false,
-            called: None,
-            semantic: None,
-            name,
-            ty,
-            kind,
-            space: match kind {
-                GlobalKind::Input => Space::Input,
-                GlobalKind::Output => Space::Output,
-                _ => Space::Private,
-            },
-            init: None,
-            bindings: List::new(),
-            io,
-            entry: None,
-            span: Span::NONE,
-            note: None,
-        })
+        self.m.globals.push(variable(name, ty, kind, io))
     }
 
     /// Makes `system_value` read a global.
@@ -2457,7 +2435,34 @@ fn most_factors(p: &Platform, x: System) -> Option<u32> {
     }
 }
 
-fn system_io(names: &mut Names, s: System) -> Io {
+/// A variable that a shader exchanges with the hardware or keeps for itself.
+pub(crate) fn variable(name: Name, ty: TypeId, kind: GlobalKind, io: Option<Io>) -> Global {
+    Global {
+        format: Format::UNKNOWN,
+        coherent: false,
+        memory_words: MemoryWords::default(),
+        exchange: None,
+        is_kept: false,
+        called: None,
+        semantic: None,
+        name,
+        ty,
+        kind,
+        space: match kind {
+            GlobalKind::Input => Space::Input,
+            GlobalKind::Output => Space::Output,
+            _ => Space::Private,
+        },
+        init: None,
+        bindings: List::new(),
+        io,
+        entry: None,
+        span: Span::NONE,
+        note: None,
+    }
+}
+
+pub(crate) fn system_io(names: &mut Names, s: System) -> Io {
     Io {
         semantic: names.add(s.name()),
         system: Some(s),

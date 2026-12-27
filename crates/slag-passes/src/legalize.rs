@@ -1,12 +1,12 @@
 //! The passes in their order.
 
 use crate::{
-    abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
-    counters, descriptors, elements, entry, exchange, immediate, inside, integers, interlock, kept,
-    late, lists, literals, lone, matrices, matrix_places, memory, narrow, neighbours, nodes,
-    objects, once, ops, orders, outside, pairs, payload, pieces, pointers, precise, printed, rays,
-    resources, sampling, screen, searched, shown, split, statics, strings, structure, subpass,
-    tables, texels, tidy, unroll, values, versions, waves,
+    abilities, alike, asm, atomics, attributes, borders, calls, clean, coherence, compact,
+    constants, counters, descriptors, elements, entry, exchange, immediate, inside, integers,
+    interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory, narrow,
+    neighbours, nodes, objects, once, ops, orders, outside, pairs, payload, pieces, pointers,
+    precise, printed, rays, resources, sampling, screen, searched, shown, split, statics, strings,
+    structure, subpass, tables, texels, tidy, unroll, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -303,6 +303,8 @@ pub fn legalize(
     }
     lists::wrap(&mut m, platform, names);
     assert_valid(&m, names, "the lists");
+    alike::settle(&mut m, platform, names);
+    assert_valid(&m, names, "the loops that are the same for all threads");
     constants::hide_constants(&mut m, platform);
     statics::store_addresses(&mut m, &order, platform);
     calls::copy_counters(&mut m, platform);

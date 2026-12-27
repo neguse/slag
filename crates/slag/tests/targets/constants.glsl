@@ -30,12 +30,14 @@ float scale_1()
 layout(local_size_x = 8, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
+    uint _S1 = gl_GlobalInvocationID.x;
+    bool never_0 = ((_S1 * (_S1 + 1U)) & 1U) != 0U;
     scale_0 = scale_1();
     float sum_0 = 0.0;
     int i_0 = 0;
     for(;;)
     {
-        if(!(i_0 < samples_0))
+        if(never_0 || !(i_0 < samples_0))
         {
             break;
         }

@@ -26,12 +26,14 @@ float scale_0()
 [[kernel]] void compute_main(uint3 id_0 [[thread_position_in_grid]], float device* result_0 [[buffer(0)]])
 {
     float scale_1;
+    uint _S2 = id_0.x;
+    bool never_0 = ((_S2 * (_S2 + 1U)) & 1U) != 0U;
     scale_1 = scale_0();
     float sum_0 = 0.0f;
     int i_0 = int(0);
     for(;;)
     {
-        if(!(i_0 < samples_0))
+        if(never_0 || !(i_0 < samples_0))
         {
             break;
         }

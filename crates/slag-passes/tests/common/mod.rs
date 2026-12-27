@@ -5,6 +5,7 @@ pub mod caller;
 pub mod edges;
 pub mod eval;
 pub mod host;
+pub mod loops;
 pub mod random;
 
 use slag_base::Names;

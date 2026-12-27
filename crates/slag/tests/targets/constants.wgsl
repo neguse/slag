@@ -21,12 +21,14 @@ fn scale_1() -> f32
 @workgroup_size(8, 1, 1)
 fn compute_main(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
+    var _S2 : u32 = id_0.x;
+    var never_0 : bool = ((_S2 * (_S2 + u32(1))) & u32(1)) != u32(0);
     scale_0 = scale_1();
     var sum_0 : f32 = 0.0f;
     var i_0 : i32 = i32(0);
     for(;;)
     {
-        if(!(i_0 < samples_0))
+        if(never_0 || !(i_0 < samples_0))
         {
             break;
         }

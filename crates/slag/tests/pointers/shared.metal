@@ -3,13 +3,15 @@
 #include <metal_texture>
 using namespace metal;
 
-[[kernel]] void compute_main(uint3 id_0 [[thread_position_in_threadgroup]], uint index_0 [[thread_index_in_threadgroup]], float device* result_0 [[buffer(0)]])
+[[kernel]] void compute_main(uint3 id_0 [[thread_position_in_threadgroup]], uint index_0 [[thread_index_in_threadgroup]], uint3 SV_DispatchThreadID_0 [[thread_position_in_grid]], float device* result_0 [[buffer(0)]])
 {
     threadgroup array<int, int(16)> numbers_0;
     threadgroup float4 sums_0;
-    uint _S2 = index_0 * 4U;
-    int to_0 = int(_S2 + 4U);
-    int i_0 = int(_S2);
+    uint _S2 = SV_DispatchThreadID_0.x;
+    bool never_0 = ((_S2 * (_S2 + 1U)) & 1U) != 0U;
+    uint _S3 = index_0 * 4U;
+    int to_0 = int(_S3 + 4U);
+    int i_0 = int(_S3);
     for(;;)
     {
         if(!(i_0 < to_0))
@@ -26,7 +28,7 @@ using namespace metal;
         int i_1 = int(0);
         for(;;)
         {
-            if(!(i_1 < int(16)))
+            if(never_0 || !(i_1 < int(16)))
             {
                 break;
             }

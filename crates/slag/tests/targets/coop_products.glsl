@@ -33,13 +33,13 @@ struct List_1
     float data_1[6];
 };
 
-List_0 _productByLoops_0(float16_t input_0[8], int inputKind_0, int matrixOffset_0, int matrixKind_0, int k_0, int order_0, bool transposed_0, uint stride_0)
+List_0 _productByLoops_0(float16_t input_0[8], int inputKind_0, int matrixOffset_0, int matrixKind_0, int k_0, int order_0, bool transposed_0, uint stride_0, bool never_0)
 {
     List_0 result_0 = List_0(float16_t[6](0.0HF, 0.0HF, 0.0HF, 0.0HF, 0.0HF, 0.0HF));
     int j_0 = 0;
     for(;;)
     {
-        if(!(j_0 < 8))
+        if(never_0 || !(j_0 < 8))
         {
             break;
         }
@@ -86,13 +86,13 @@ uint _byteAt_0(int at_0)
     return (weights_0._data[uint(at_0 & -4) / 4U] >> (uint(8 * (at_0 & 3)) & 31U)) & 255U;
 }
 
-List_1 _productByLoops_1(uint input_2[2], int inputKind_1, int matrixOffset_1, int matrixKind_1, int k_1, int order_1, bool transposed_1, uint stride_1)
+List_1 _productByLoops_1(uint input_2[2], int inputKind_1, int matrixOffset_1, int matrixKind_1, int k_1, int order_1, bool transposed_1, uint stride_1, bool never_1)
 {
     List_1 result_2 = List_1(float[6](0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
     int j_2 = 0;
     for(;;)
     {
-        if(!(j_2 < 7))
+        if(never_1 || !(j_2 < 7))
         {
             break;
         }
@@ -112,13 +112,13 @@ List_1 _productByLoops_1(uint input_2[2], int inputKind_1, int matrixOffset_1, i
     return result_2;
 }
 
-List_1 _productByLoops_2(List_0 input_3, int inputKind_2, int matrixOffset_2, int matrixKind_2, int k_2, int order_2, bool transposed_2, uint stride_2)
+List_1 _productByLoops_2(List_0 input_3, int inputKind_2, int matrixOffset_2, int matrixKind_2, int k_2, int order_2, bool transposed_2, uint stride_2, bool never_2)
 {
     List_1 result_3 = List_1(float[6](0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
     int j_3 = 0;
     for(;;)
     {
-        if(!(j_3 < 6))
+        if(never_2 || !(j_3 < 6))
         {
             break;
         }
@@ -203,10 +203,12 @@ void _outerProductByLoops_1(int matrixOffset_4, List_0 a_1, float16_t b_1[8], in
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
+    uint _S2 = gl_GlobalInvocationID.x;
+    bool never_3 = ((_S2 * (_S2 + 1U)) & 1U) != 0U;
     float16_t input_4[8] = float16_t[8](weights_1._data[0U], weights_1._data[1U], weights_1._data[2U], weights_1._data[3U], weights_1._data[4U], weights_1._data[5U], weights_1._data[6U], weights_1._data[7U]);
-    List_0 hidden_0 = _withBias_0(_productByLoops_0(input_4, 2, 128, 2, 8, 2, false, 0U), 1024, 3);
-    List_1 packed_0 = _productByLoops_1(uint[2](weights_0._data[4U], weights_0._data[5U]), 9, 256, 5, 7, 0, true, 8U);
-    List_1 own_0 = _productByLoops_2(hidden_0, 2, 0, 3, 6, 1, false, 24U);
+    List_0 hidden_0 = _withBias_0(_productByLoops_0(input_4, 2, 128, 2, 8, 2, false, 0U, never_3), 1024, 3);
+    List_1 packed_0 = _productByLoops_1(uint[2](weights_0._data[4U], weights_0._data[5U]), 9, 256, 5, 7, 0, true, 8U, never_3);
+    List_1 own_0 = _productByLoops_2(hidden_0, 2, 0, 3, 6, 1, false, 24U, never_3);
     _outerProductByLoops_0(256, hidden_0, input_4, 2, 3, 0U);
     _outerProductByLoops_1(512, hidden_0, input_4, 2, 0, 16U);
     int i_6 = 0;
@@ -219,7 +221,7 @@ void main()
         _addAt_0(1024 + i_6 * 2, hidden_0.data_0[i_6], 2);
         i_6 = i_6 + 1;
     }
-    float _S2 = packed_0.data_1[5U] + own_0.data_1[5U];
-    List_1 sum_0 = List_1(float[6](packed_0.data_1[0U] + own_0.data_1[0U], packed_0.data_1[1U] + own_0.data_1[1U], packed_0.data_1[2U] + own_0.data_1[2U], packed_0.data_1[3U] + own_0.data_1[3U], packed_0.data_1[4U] + own_0.data_1[4U], _S2));
-    results_0._data[gl_GlobalInvocationID.x] = sum_0.data_1[gl_GlobalInvocationID.x] + _S2;
+    float _S3 = packed_0.data_1[5U] + own_0.data_1[5U];
+    List_1 sum_0 = List_1(float[6](packed_0.data_1[0U] + own_0.data_1[0U], packed_0.data_1[1U] + own_0.data_1[1U], packed_0.data_1[2U] + own_0.data_1[2U], packed_0.data_1[3U] + own_0.data_1[3U], packed_0.data_1[4U] + own_0.data_1[4U], _S3));
+    results_0._data[gl_GlobalInvocationID.x] = sum_0.data_1[gl_GlobalInvocationID.x] + _S3;
 }

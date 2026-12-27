@@ -430,6 +430,12 @@ fn functions_that_stay_apart() {
 }
 
 #[test]
+fn loops_that_are_the_same_for_all_threads() {
+    let entries = [("main", Stage::Compute), ("shade", Stage::Fragment)];
+    check("alike_loops", &entries);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);

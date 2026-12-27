@@ -99,13 +99,13 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer BufferPointe
     float _data;
 };
 
-float sum_0(BufferPointer_Node_0 from_0)
+float sum_0(BufferPointer_Node_0 from_0, bool never_0)
 {
     float s_0 = 0.0;
     BufferPointer_Node_0 n_0 = from_0;
     for(;;)
     {
-        if(!(uint64_t(n_0) != 0UL))
+        if(never_0 || !(uint64_t(n_0) != 0UL))
         {
             break;
         }
@@ -128,6 +128,8 @@ float sum_0(BufferPointer_Node_0 from_0)
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
+    uint _S2 = gl_GlobalInvocationID.x;
+    bool never_1 = ((_S2 * (_S2 + 1U)) & 1U) != 0U;
     BufferPointer_int_0 numbers_0 = roots_0.deep_0._data;
     if(gl_LocalInvocationIndex == 0U)
     {
@@ -136,27 +138,27 @@ void main()
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
     atomicAdd((shared_pointer_0 + 2)._data, 1);
     list_0._data[gl_GlobalInvocationID.x] = shared_pointer_0;
-    uint64_t _S2 = uint64_t((BufferPointer_int_0(packUint2x32(uvec2(raw_0._data[0U], raw_0._data[1U]))) + 1));
-    raw_0._data[2U] = unpackUint2x32(_S2).x;
-    raw_0._data[3U] = unpackUint2x32(_S2).y;
+    uint64_t _S3 = uint64_t((BufferPointer_int_0(packUint2x32(uvec2(raw_0._data[0U], raw_0._data[1U]))) + 1));
+    raw_0._data[2U] = unpackUint2x32(_S3).x;
+    raw_0._data[3U] = unpackUint2x32(_S3).y;
     (roots_0.points_0 + gl_GlobalInvocationID.x)._data.y = 2.0;
-    BufferPointer_Node_0 _S3 = globalParams_0.extra_0;
-    vec3 copy_0 = _S3._data.position_0;
-    bool copy_1 = bool(_S3._data.is_leaf_0);
-    int _S4 = _S3._data.many_0[0U];
-    int _S5 = _S3._data.many_0[1U];
-    int _S6 = _S3._data.many_0[2U];
-    int _S7 = _S3._data.many_0[3U];
-    BufferPointer_Node_0 _S8 = (globalParams_0.extra_0 + 1);
-    _S8._data.value_0 = _S3._data.value_0;
-    _S8._data.next_0 = BufferPointer_Node_0(uint64_t(0));
-    _S8._data.position_0 = copy_0;
-    _S8._data.is_leaf_0 = uint(copy_1);
-    _S8._data.many_0[0U] = _S4;
-    _S8._data.many_0[1U] = _S5;
-    _S8._data.many_0[2U] = _S6;
-    _S8._data.many_0[3U] = _S7;
-    result_0._data[0] = sum_0(roots_0.first_0) + float(globalParams_0.extra_0._data.many_0[gl_GlobalInvocationID.y]);
+    BufferPointer_Node_0 _S4 = globalParams_0.extra_0;
+    vec3 copy_0 = _S4._data.position_0;
+    bool copy_1 = bool(_S4._data.is_leaf_0);
+    int _S5 = _S4._data.many_0[0U];
+    int _S6 = _S4._data.many_0[1U];
+    int _S7 = _S4._data.many_0[2U];
+    int _S8 = _S4._data.many_0[3U];
+    BufferPointer_Node_0 _S9 = (globalParams_0.extra_0 + 1);
+    _S9._data.value_0 = _S4._data.value_0;
+    _S9._data.next_0 = BufferPointer_Node_0(uint64_t(0));
+    _S9._data.position_0 = copy_0;
+    _S9._data.is_leaf_0 = uint(copy_1);
+    _S9._data.many_0[0U] = _S5;
+    _S9._data.many_0[1U] = _S6;
+    _S9._data.many_0[2U] = _S7;
+    _S9._data.many_0[3U] = _S8;
+    result_0._data[0] = sum_0(roots_0.first_0, never_1) + float(globalParams_0.extra_0._data.many_0[gl_GlobalInvocationID.y]);
     result_0._data[1] = roots_0.mesh_0.points_1[gl_GlobalInvocationID.y].z + float(BufferPointer_Mesh_0(uint64_t(roots_0.mesh_0) + uint64_t(int64_t(1)) * uint64_t(4)).count_0);
     result_0._data[2] = roots_0.pairs_0._data[gl_GlobalInvocationID.z][1].x;
     result_0._data[3] = BufferPointer_float_0(numbers_0)._data;
