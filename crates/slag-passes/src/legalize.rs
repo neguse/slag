@@ -2,13 +2,13 @@
 
 use crate::{
     abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
-    counters, descriptors, elements, entry, exchange, immediate, interlock, late, lists, literals,
-    lone, matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops, orders,
-    outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling, screen,
-    searched, shown, split, statics, strings, structure, subpass, tables, texels, tidy, unroll,
-    values, versions, waves,
+    counters, descriptors, elements, entry, exchange, immediate, interlock, kept, late, lists,
+    literals, lone, matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops,
+    orders, outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling,
+    screen, searched, shown, split, statics, strings, structure, subpass, tables, texels, tidy,
+    unroll, values, versions, waves,
 };
-use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Span, Table, text};
+use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
 use slag_layout::Layouts;
 
@@ -32,8 +32,8 @@ pub enum Calls {
 }
 
 /// What the host wants of the program, whatever the target can express.
-#[derive(Clone, Debug)]
-pub struct Wishes {
+#[derive(Clone)]
+pub struct Wishes<'a> {
     pub calls: Calls,
     /// Parameters of the program stay when nothing uses them.
     pub keeps_params: bool,
@@ -43,16 +43,19 @@ pub struct Wishes {
     pub inverts_w: bool,
     /// The program tells which values the variables of the source have, for a debugger.
     pub shows_variables: bool,
+    /// Notes say what reverse derivatives keep. They need the text of the program.
+    pub reports_kept: Option<&'a Sources>,
 }
 
-impl Wishes {
+impl Wishes<'_> {
     /// What nobody asked to be different.
-    pub const NONE: Wishes = Wishes {
+    pub const NONE: Wishes<'static> = Wishes {
         calls: Calls::Needed,
         keeps_params: false,
         turns_y: false,
         inverts_w: false,
         shows_variables: false,
+        reports_kept: None,
     };
 }
 
@@ -106,8 +109,14 @@ pub fn legalize(
         entry::legalize_entries(&mut m, platform, names, diags, layouts)?;
     }
     let order = calls::callees_first(&m, names, diags)?;
+    let report = |m: &Module<Mono>, names: &Names, diags: &mut Diags| {
+        if let Some(sources) = wishes.reports_kept {
+            kept::report(m, names, sources, diags);
+        }
+    };
     if platform.lang == Lang::Interp {
         clean_all(&mut m, &order);
+        report(&m, names, diags);
         sampling::check(&mut m, &order, platform, diags);
         neighbours::ask(&mut m, &order, platform, diags);
         return (diags.errors() == before).then(|| compact::compact(&m, &order));
@@ -162,6 +171,8 @@ pub fn legalize(
     if diags.errors() != before {
         return None;
     }
+    // Where a function stands in the place of its calls, nobody can tell any more what is kept for it.
+    report(&m, names, diags);
     // A debugger shows whole values and steps into every function.
     let is_free = wishes.calls == Calls::Needed;
     let receivers = match platform.lang {

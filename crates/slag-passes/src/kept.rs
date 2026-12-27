@@ -1,6 +1,7 @@
 //! Tells what reverse derivatives keep in memory between the way there and the way back.
 //!
-//! Whatever optimization has removed is not told, so the numbers are those of the code that comes out.
+//! It looks at the functions before any of them stands in the place of a call, because their parts are plain variables from then on.
+//! So the numbers are the same for every target, and what is found to be needless later is counted too.
 
 use slag_base::{
     Code, Diag, Diags, List, Loc, Map, Names, Severity, Sources, Span, Text, list, text,

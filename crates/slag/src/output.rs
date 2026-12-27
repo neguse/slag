@@ -258,11 +258,9 @@ pub(crate) fn write(
         turns_y: target.turns_y,
         inverts_w: target.inverts_w,
         shows_variables,
+        reports_kept: request.reports_kept.then_some(sources),
     };
     let mut module = slag_passes::legalize(module, &layouts, platform, &wishes, names, diags)?;
-    if request.reports_kept {
-        slag_passes::kept::report(&module, names, sources, diags);
-    }
     for (id, e) in module.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             reflection.record_uses(id, &module, f);

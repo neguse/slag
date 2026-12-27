@@ -315,7 +315,7 @@ fn a_request_can_ask_what_derivatives_keep() {
     [MaxIters(8)] for (int i = 0; i < n; i++) y = y * x;
     return y;
 }
-[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uint3 id : SV_DispatchThreadID)
+[shader(\"compute\")] [numthreads(1, 1, 1)] void update(uint3 id : SV_DispatchThreadID)
 {
     var x = diffPair(o[1], 0);
     bwd_diff(power)(x, int(id.x), 1);
@@ -326,14 +326,21 @@ fn a_request_can_ask_what_derivatives_keep() {
         hlsl(r);
         r.reports_kept = true;
     };
-    let told = answer("a.slang", source, ask);
-    let page = pages(&told);
+    let page = pages(&answer("a.slang", source, ask));
     assert!(
         page.starts_with("note: checkpointing context of "),
         "{page}"
     );
     assert!(page.contains("associated with: 'power'"), "{page}");
     assert!(page.contains("32 bytes (FixedArray<float, 8> )"), "{page}");
+    // Some targets have no functions that could keep something, but the numbers are the same.
+    for lang in Lang::ALL.into_iter().filter(|&l| l != Lang::Interp) {
+        let ask = |r: &mut Request| {
+            ask(r);
+            r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(lang)))]);
+        };
+        assert_eq!(pages(&answer("a.slang", source, ask)), page, "{lang:?}");
+    }
     let source = source.replace("bwd_diff(power)(x, int(id.x), 1);", "");
     let told = pages(&answer("a.slang", &source, ask));
     assert_eq!(told, "note: no checkpoint contexts to report\n\n");
