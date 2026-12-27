@@ -999,7 +999,8 @@ tests/language-feature/constants/static-const-global-spec-const-init.slang 1cc49
   44 HLSL-DAG: {{(divided_0\[(int\(2\)|2L?)\] += +\{ +(int\(64\)|64L?) +/ +globalParams_0\.N_0, +(int\(32\)|32L?) +/ +globalParams_0\.N_0 +\};)|(\{ +64L +/ +globalParams_[0-9]+\.N_0, +32L +/ +globalParams_[0-9]+\.N_0 +\};)}}
   45 HLSL-DAG: {{(otherSpelling_0\[(int\(2\)|2L?)\] += +\{ +globalParams_0\.M_0, +(int\(64\)|64L?) +/ +globalParams_0\.M_0 +\};)|(\{ +globalParams_[0-9]+\.M_0, +64L +/ +globalParams_[0-9]+\.M_0 +\};)}}
 tests/language-feature/constants/static-const-struct-array-13107.slang 140e5db9fe81
-  69 GLSL: const Record_0{{.*}}records_0[2] = Record_0[{{2?}}](Record_0(1U, 2U), Record_0(3U, 4U));
+  69 GLSL: const {{(Record_0 +records_0\[2\] = Record_0\[2?\]\(Record_0\(1U, 2U\), Record_0\(3U, 4U\)\)|uint +records_a_0\[2\] = uint\[2\]\(1U, 3U\))}};
+  74 SPIRV: OpConstantComposite %_arr_{{(Record.*|uint_int_2 +%uint_1 +%uint_3)}}
   77 METAL: {{(constant +array<Record_0, +(int\(2\)|2L?)> +records_0 += +\{ +\{ +\{ +1U, +2U +\}, +\{ +3U, +4U +\} +\} +\};)|(constant +array<Record_[0-9]+, +int\(2\)> +records_[0-9]+ += +array<Record_[0-9]+, +int\(2\)>\{ +Record_[0-9]+\{ +1U, +2U +\}, +Record_[0-9]+\{ +3U, +4U +\} +\};)}}
 tests/language-feature/descriptor-handle/bindless-buffer-dynamic-index-glsl.slang 8031c74cbb57
   27 GLSLSPV: OpAccessChain{{.*}}%{{_+}}slang_resource_heap

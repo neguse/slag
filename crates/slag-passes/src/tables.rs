@@ -9,6 +9,11 @@
 //! It does so with whole rows as well, and with the constants that converters make of SPIR-V, GLSL and WGSL for Apple's devices.
 //! It always reads lists of numbers, vectors or matrices rightly.
 //! So the numbers of each field get a list of their own here, and the program calculates the place in it.
+//!
+//! **In SPIR-V and GLSL a table holds no structs at all.**
+//! SPIRV-Cross puts a constant list of structs into a variable of the entry point.
+//! There the same compiler loses numbers behind zeros, whatever their size is.
+//! Lists of numbers and vectors stay constants of the program.
 
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::reduce;
@@ -151,10 +156,22 @@ pub fn split_tables(
     }
     let mut found: Map<ConstId, (Name, Span)> = Map::new();
     let mut users: Set<FuncId> = Set::new();
+    let mut extents = Map::new();
     let (mut t, funcs) = split(m);
     for (f, func) in funcs.iter() {
         let b = &func.body;
         searched(&mut t, b, |t, (k, g), id| {
+            let Const::Composite(ty, _) = *t.consts.get(k) else {
+                return;
+            };
+            // A device has no room for a longer one in a variable, so nobody can read it from there.
+            let is_split = is_misread(t, ty)
+                || platform.lang.is_khronos()
+                    && contains(t.types, t.structs, ty, |t| matches!(t, Type::Struct(_)))
+                    && extent(t, ty, &mut extents).parts <= MOST;
+            if !is_split {
+                return;
+            }
             users.insert(f);
             let known = found.get_or_insert_with(k, || (Name::NONE, Span::at(b.insts[id].loc, 1)));
             if let Some(g) = g {
@@ -206,7 +223,7 @@ fn origin(t: &Tables, op: Op, from: Val) -> Option<Origin> {
     }
 }
 
-/// Finds the constants that Apple's compiler could read wrongly and in which a function searches by an index.
+/// Finds the constants in which a function searches by an index.
 fn searched(t: &mut Tables, b: &Body<Mono>, mut found: impl FnMut(&Tables, Origin, InstId)) {
     let mut origins: Table<ValueId, Option<Origin>> = Table::new();
     origins.resize(b.values.len(), None);
@@ -227,16 +244,13 @@ fn searched(t: &mut Tables, b: &Body<Mono>, mut found: impl FnMut(&Tables, Origi
         origins[i.results.at(0)] = Some((k, g));
         let is_search =
             matches!(i.op, Op::ElemPtr | Op::Elem) && Facts::<Mono>::number(t, args[1]).is_none();
-        if is_search
-            && let Const::Composite(ty, _) = *t.consts.get(k)
-            && is_misread(t, ty)
-        {
+        if is_search {
             found(t, (k, g), id);
         }
     }
 }
 
-/// Whether an array or struct inside of this type holds numbers of less than 32 bits.
+/// Whether an array or struct inside of this type holds numbers of less than 32 bits, so that Apple's compiler reads it wrongly.
 fn is_misread(t: &Tables, ty: TypeId) -> bool {
     let is_small = |t: Type| t.scalar().is_some_and(|s| s.bits() < 32);
     let is_misread = |part: TypeId| {

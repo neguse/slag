@@ -45,24 +45,24 @@ fn check_kept(text: &str) {
 }
 
 /// Follows constants through variables, and makes lists of the tables that are left.
-fn followed(m: &Module<Mono>, names: &mut Names) -> Module<Mono> {
+fn followed(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Module<Mono> {
     let mut m = m.clone();
     tables::fix_statics(&mut m);
     tables::follow_constants(&mut m, names);
     let mut diags = Diags::new();
-    tables::split_tables(&mut m, &Platform::new(Lang::Metal), names, &mut diags).unwrap();
+    tables::split_tables(&mut m, &Platform::new(lang), names, &mut diags).unwrap();
     m
 }
 
 #[test]
 fn random_programs_compute_the_same() {
     // Only with little else between them do many stores of the same variable meet.
-    for lists in [40, 85] {
+    for (lists, lang) in [(40, Lang::Metal), (85, Lang::Spirv)] {
         let options = random::Options {
             lists,
             ..Default::default()
         };
-        check_sizes(options, |m, names| Some(followed(m, names)));
+        check_sizes(options, |m, names| Some(followed(lang, m, names)));
     }
 }
 
@@ -288,6 +288,54 @@ fn other_tables_stay() {
         ";
     let (m, names) = read(text);
     check_split(text, print(&m, &names).as_ref());
+}
+
+/// SPIRV-Cross would put a list of structs into a variable, where Apple's compiler loses numbers of any size.
+#[test]
+fn converters_get_no_tables_of_structs() {
+    let text = "
+        struct Lone { x: float }
+        struct Pair { at: float2, all: float[2] }
+        const @lone: $Lone[2][2] in private = const<$Lone[2][2]>{const<$Lone[2]>{zero<$Lone>, zero<$Lone>}, const<$Lone[2]>{zero<$Lone>, const<$Lone>{float(1.0)}}}
+        const @pair: $Pair in private = const<$Pair>{const<float2>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}}
+        fn get(%0/i: uint, %1/k: uint) -> float {
+          %2 = elem_ptr @lone, %0 : ptr<private, $Lone[2]>
+          %3 = elem_ptr %2, %1 : ptr<private, $Lone>
+          %4 = field_ptr.0 %3 : ptr<private, float>
+          %5 = load %4 : float
+          %6 = field_ptr.1 @pair : ptr<private, float[2]>
+          %7 = elem_ptr %6, %0 : ptr<private, float>
+          %8 = load %7 : float
+          %9 = add %5, %8 : float
+          return %9
+        }
+        ";
+    let (m, names) = read(text);
+    for lang in [Lang::Metal, Lang::Wgsl] {
+        check_split_for(lang, text, print(&m, &names).as_ref());
+    }
+    let split = "
+        struct Lone { x: float }
+        struct Pair { at: float2, all: float[2] }
+        const @lone: $Lone[2][2] in private = const<$Lone[2][2]>{const<$Lone[2]>{zero<$Lone>, zero<$Lone>}, const<$Lone[2]>{zero<$Lone>, const<$Lone>{float(1.0)}}}
+        const @pair: $Pair in private = const<$Pair>{const<float2>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}}
+        const @lone_x: float[4] in private = const<float[4]>{float(0.0), float(0.0), float(0.0), float(1.0)}
+        const @pair_all: float[2] in private = const<float[2]>{float(3.0), float(4.0)}
+        fn get(%0/i: uint, %1/k: uint) -> float {
+          %2 = mul %0, uint(2) : uint
+          %3 = add %2, %1 : uint
+          %4 = elem_ptr @lone_x, %3 : ptr<private, float>
+          %5 = load %4 : float
+          %6 = field_ptr.1 @pair : ptr<private, float[2]>
+          %7 = elem_ptr @pair_all, %0 : ptr<private, float>
+          %8 = load %7 : float
+          %9 = add %5, %8 : float
+          return %9
+        }
+        ";
+    for lang in [Lang::Spirv, Lang::Glsl] {
+        check_split_for(lang, text, split);
+    }
 }
 
 /// The compiler of Direct3D makes one list of the rows itself.

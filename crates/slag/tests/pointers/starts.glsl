@@ -33,8 +33,6 @@ struct List_0
 
 List_0 nodes_0 = List_0(BufferPointer_Node_0[2](BufferPointer_Node_0(uint64_t(0)), BufferPointer_Node_0(uint64_t(0))));
 
-Holder_0 table_0[2] = Holder_0[2](Holder_0(BufferPointer_Node_0(uint64_t(0)), 4), Holder_0(BufferPointer_Node_0(uint64_t(0)), 5));
-
 layout(std430, binding = 1) buffer StructuredBuffer_uint_t_0
 {
     uint _data[];
@@ -52,6 +50,8 @@ layout(std140) uniform block_GlobalParams_0
     BufferPointer_Node_0 start_0;
     int k_0;
 } globalParams_0;
+
+const int table_count_0[2] = int[2](4, 5);
 
 void step_0()
 {
@@ -83,6 +83,6 @@ void main()
         _S2 = nodes_0.data_0[_S1]._data.value_0;
     }
     result_0._data[1] = _S2;
-    result_0._data[2] = uint(table_0[globalParams_0.k_0].count_0);
-    result_0._data[3] = uint(uint64_t(table_0[globalParams_0.k_0].first_0) == 0UL ? 1 : 2);
+    result_0._data[2] = uint(table_count_0[uint(globalParams_0.k_0)]);
+    result_0._data[3] = 1U;
 }
