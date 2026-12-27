@@ -143,25 +143,24 @@ void draws(out vertices Vertex_0 v_0[3L], out primitives Primitive_0 q_0[2L], ou
         float2x3 _S9 = p_4.columns_1[1U];
         float2x3 _S10[2L] = { p_4.part_1.pair_1[0U], p_4.part_1.pair_1[1U] };
         own_0 = _S10;
-        float2x3 _S11 = p_4.rows_1[globalParams_0.k_0.y];
-        own_0[globalParams_0.k_0.x][globalParams_0.k_0.y].y = _S11[globalParams_0.k_0.x].z + float(i_0);
-        float2x3 _S12[2L] = own_0;
-        Vertex_0 _S13 = { p_4.place_1, p_4.one_1, { _S8, _S9 }, { _S12[0U], _S12[1U] }, p_4.part_1.turned_1, p_4.part_1.n_1 };
-        v_0[i_0] = _S13;
+        own_0[globalParams_0.k_0.x][globalParams_0.k_0.y].y = p_4.rows_1[globalParams_0.k_0.y][globalParams_0.k_0.x].z + float(i_0);
+        float2x3 _S11[2L] = own_0;
+        Vertex_0 _S12 = { p_4.place_1, p_4.one_1, { _S8, _S9 }, { _S11[0U], _S11[1U] }, p_4.part_1.turned_1, p_4.part_1.n_1 };
+        v_0[i_0] = _S12;
         i_0 = i_0 + 1U;
     }
     v_0[2U].at_0 = (float4)1.0f;
     v_0[2U].one_2 = p_4.part_1.turned_1;
     v_0[2U].rows_2[0U] = p_4.rows_1[0U];
     v_0[2U].rows_2[1U] = p_4.rows_1[1U];
-    float2x3 _S14 = p_4.columns_1[globalParams_0.k_0.x];
-    v_0[2U].part_pair_0[int(0)] = _S14;
+    float2x3 _S13 = p_4.columns_1[globalParams_0.k_0.x];
+    v_0[2U].part_pair_0[int(0)] = _S13;
     v_0[2U].part_pair_0[1L] = p_4.one_1;
     v_0[2U].part_turned_0 = p_4.part_1.pair_1[globalParams_0.k_0.y];
-    v_0[2U].part_n_0 = _S14[globalParams_0.k_0.y].z;
-    float2x3 _S15 = p_4.part_1.pair_1[1U];
+    v_0[2U].part_n_0 = _S13[globalParams_0.k_0.y].z;
+    float2x3 _S14 = p_4.part_1.pair_1[1U];
     q_0[0U].columns_2[0U] = p_4.part_1.pair_1[0U];
-    q_0[0U].columns_2[1U] = _S15;
-    Primitive_0 _S16 = { { p_4.rows_1[0U], p_4.rows_1[1U] } };
-    q_0[1U] = _S16;
+    q_0[0U].columns_2[1U] = _S14;
+    Primitive_0 _S15 = { { p_4.rows_1[0U], p_4.rows_1[1U] } };
+    q_0[1U] = _S15;
 }

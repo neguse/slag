@@ -216,14 +216,19 @@ impl Emitter<'_> {
             Op::Native | Op::NativeRead => {
                 Native::of(self.names, inst).is_some_and(|c| c.uses(k as u32) > 1)
             }
-            // A place can be indexed as it is. The text of another value would be computed for one element.
+            // A place can be indexed as it is, and so can a part of something.
+            // The text of another value would be computed for one element.
             Op::Elem => {
                 k == 0
                     && !body.args(i)[0].as_value().is_some_and(|v| {
-                        defs[v].is_some_and(|d| body.insts[d].op == Op::Load)
+                        defs[v].is_some_and(|d| matches!(body.insts[d].op, Op::Load | Op::Elem))
                             || matches!(ty(0), Type::Vector(..))
                     })
             }
+            // The same holds for a new struct of which only one field is wanted.
+            Op::Field => (body.args(i)[0].as_value())
+                .and_then(|v| defs[v])
+                .is_some_and(|d| body.insts[d].op == Op::Make),
             Op::Splat => match body.result(i).map(|v| self.m.ty(body.values[v])) {
                 Some(Type::Matrix { .. }) => self.lang != Lang::Hlsl,
                 Some(Type::Array { .. }) => true,

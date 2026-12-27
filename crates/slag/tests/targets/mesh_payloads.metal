@@ -68,9 +68,7 @@ void add_0(uint id_0, Visible_0 threadgroup* visible_0)
         {
             break;
         }
-        matrix<float,int(2),int(3)> _S6 = from_1[int(1)];
-        matrix<float,int(2),int(3)> _S7 = from_1[int(0)];
-        _slang_mesh.set_vertex(k_0, Corner_0{ float4(_S6[int(0)][k_0], _S7[int(1)]) });
+        _slang_mesh.set_vertex(k_0, Corner_0{ float4(from_1[int(1)][int(0)][k_0], from_1[int(0)][int(1)]) });
         k_0 = k_0 + 1U;
     }
     _slang_mesh.set_index(0U*3+0,uint3(0U, 1U, 2U)[0]);

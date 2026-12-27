@@ -58,17 +58,16 @@ void main()
     {
         t_0 = none_0();
     }
-    BufferPointer_int_0 _S3[3] = t_0.rows_1[gl_GlobalInvocationID.y];
-    BufferPointer_int_0 p_0 = _S3[gl_GlobalInvocationID.z];
-    uint _S4 = gl_GlobalInvocationID.x;
-    int _S5;
+    BufferPointer_int_0 p_0 = t_0.rows_1[gl_GlobalInvocationID.y][gl_GlobalInvocationID.z];
+    uint _S3 = gl_GlobalInvocationID.x;
+    int _S4;
     if(uint64_t(p_0) == 0UL)
     {
-        _S5 = 0;
+        _S4 = 0;
     }
     else
     {
-        _S5 = p_0._data;
+        _S4 = p_0._data;
     }
-    result_0._data[_S4] = _S5 + t_0.count_1;
+    result_0._data[_S3] = _S4 + t_0.count_1;
 }

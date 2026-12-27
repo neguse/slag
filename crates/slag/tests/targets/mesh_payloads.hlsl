@@ -77,10 +77,8 @@ void takes(out vertices Corner_0 corners_0[3L], out indices uint3 numbers_0[1L],
         {
             break;
         }
-        float2x3 _S1 = from_0.data_1[1L];
-        float2x3 _S2 = from_0.data_1[int(0)];
-        Corner_0 _S3 = { float4(_S1[int(0)][k_0], _S2[1L]) };
-        corners_0[k_0] = _S3;
+        Corner_0 _S1 = { float4(from_0.data_1[1L][int(0)][k_0], from_0.data_1[int(0)][1L]) };
+        corners_0[k_0] = _S1;
         k_0 = k_0 + 1U;
     }
     numbers_0[0U] = uint3(0U, 1U, 2U);

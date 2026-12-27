@@ -95,9 +95,7 @@ void main()
         {
             break;
         }
-        mat2x3 _S1 = from_1[1];
-        mat2x3 _S2 = from_1[0];
-        gl_MeshVerticesEXT[k_0].gl_Position = vec4(_S1[0][k_0], _S2[1]);
+        gl_MeshVerticesEXT[k_0].gl_Position = vec4(from_1[1][0][k_0], from_1[0][1]);
         k_0 = k_0 + 1U;
     }
     gl_PrimitiveTriangleIndicesEXT[0U] = uvec3(0U, 1U, 2U);

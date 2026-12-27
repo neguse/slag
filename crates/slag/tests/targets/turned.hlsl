@@ -24,6 +24,5 @@ Shown_0 turn(row_major float3x2 rows_0 : PLACE, column_major float3x2 columns_0 
 
 float4 show(Shown_1 v_0) : SV_Target
 {
-    float3x2 _S2 = v_0.several_1[1L];
-    return float4(mul(v_0.columns_2, v_0.rows_2[1L]) + _S2[2L], v_0.columns_2[1L].z, float(v_0.counts_1[2L].y));
+    return float4(mul(v_0.columns_2, v_0.rows_2[1L]) + v_0.several_1[1L][2L], v_0.columns_2[1L].z, float(v_0.counts_1[2L].y));
 }

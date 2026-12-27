@@ -102,21 +102,20 @@ Array_0 lists_0(float2x3 a_9[2L], inout float2x3 b_5[2L], int i_2)
     float2x3 _S6[2L] = b_5;
     float2x3 r_0[2L] = { _S6[0U], _S6[1U] };
     b_5[i_2] = a_9[1L];
-    float2x3 _S7 = a_9[i_2];
-    r_0[i_2][1L] = _S7[int(0)];
+    r_0[i_2][1L] = a_9[i_2][int(0)];
     return r_0;
 }
 
 export
 Array_1 lists(row_major float2x3 a_10[2L], inout column_major float2x3 b_6[2L], int i_3)
 {
-    float2x3 _S8[2L] = { a_10[0U], a_10[1U] };
+    float2x3 _S7[2L] = { a_10[0U], a_10[1U] };
     float2x3 b_7[2L] = { b_6[0U], b_6[1U] };
-    float2x3 _S9[2L] = lists_0(_S8, b_7, i_3);
+    float2x3 _S8[2L] = lists_0(_S7, b_7, i_3);
     b_6[0U] = b_7[0U];
     b_6[1U] = b_7[1U];
-    row_major float2x3 _S10[2L];
-    _S10[0U] = _S9[0U];
-    _S10[1U] = _S9[1U];
-    return _S10;
+    row_major float2x3 _S9[2L];
+    _S9[0U] = _S8[0U];
+    _S9[1U] = _S8[1U];
+    return _S9;
 }

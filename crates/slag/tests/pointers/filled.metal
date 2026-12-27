@@ -15,12 +15,6 @@ struct Table_1
     int count_2;
 };
 
-template<typename T>
-T copy_0(T from)
-{
-    return from;
-}
-
 __attribute__((noinline))
 Table_0 none_0()
 {
@@ -44,17 +38,16 @@ Table_0 one_row_0(int device* row_0, int count_1)
     {
         t_0 = none_0();
     }
-    array<int device*, int(3)> _S2 = copy_0(t_0.rows_0[id_0.y]);
-    int device* p_0 = _S2[id_0.z];
-    uint _S3 = id_0.x;
-    int _S4;
+    int device* p_0 = t_0.rows_0[id_0.y][id_0.z];
+    uint _S2 = id_0.x;
+    int _S3;
     if(ulong(p_0) == 0ULL)
     {
-        _S4 = int(0);
+        _S3 = int(0);
     }
     else
     {
-        _S4 = *p_0;
+        _S3 = *p_0;
     }
-    result_0[_S3] = _S4 + t_0.count_0;
+    result_0[_S2] = _S3 + t_0.count_0;
 }
