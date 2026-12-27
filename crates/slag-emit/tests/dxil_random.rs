@@ -1,17 +1,15 @@
 //! Random shaders compute the same as DXIL as they do in the interpreter, whether slag writes the DXIL or DXC makes it of slag's HLSL.
 
+mod compare;
 mod dxil_run;
-#[path = "../../slag-passes/tests/common/mod.rs"]
-mod passes;
 
-use passes::host::{Bound, Source, Written};
-use passes::{programs, random};
+use compare::passes::{host::Bound, random};
+use compare::{Floats, Kind, Outcome, Shader, compare_all, differences, errors, places};
+use slag_base::Diags;
 use slag_base::float::from_f16_bits;
-use slag_base::{Diags, Meter, Names, Severity};
 use slag_emit::{dxil, text};
-use slag_interp::{Event, Handle, Host, Options, Program, Report, dispatch};
+use slag_interp::Handle;
 use slag_ir::*;
-use slag_passes::{Wishes, legalize};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,44 +17,14 @@ use std::time::{Duration, Instant};
 
 const GROUPS: [u32; 3] = [3, 1, 1];
 
-fn interpret<P: Expanded>(m: &Module<P>, names: &Names, host: &mut Host) -> Option<Report> {
-    let program = Program::new(m, names).unwrap_or_else(|e| panic!("{e:?}"));
-    let entry = program.entry("main").unwrap();
-    let mut meter = Meter::unlimited();
-    meter.begin_request(Some(1 << 22));
-    let options = Options::default();
-    dispatch(&program, entry, GROUPS, host, &options, &mut meter).ok()
-}
-
-/// Whether the source leaves some result of the run open.
-fn is_open(r: &Report) -> bool {
-    let events = [
-        Event::Undefined,
-        Event::MissingResource,
-        Event::ReadOutside,
-        Event::WriteOutside,
-        Event::DivisionByZero,
-        Event::Unreachable,
-    ];
-    events.into_iter().any(|e| r.times(e) > 0)
-}
-
 /// The place of each buffer in the registers, and its handle in the interpreter.
 fn registers(m: &Module<Target>, bound: &mut Bound) -> Vec<((u8, u32, u32), Handle)> {
-    let mut out = Vec::new();
-    for (id, g) in m.globals.iter() {
-        if g.kind != GlobalKind::Param {
-            continue;
+    let all = places(m, bound).into_iter().map(|p| {
+        let g = &m.globals[p.global];
+        let mut elem = g.ty;
+        while let Type::Array { elem: e, .. } = m.ty(elem) {
+            elem = e;
         }
-        let (mut elem, mut count) = (g.ty, 1);
-        while let Type::Array { elem: e, len, .. } = m.ty(elem) {
-            (elem, count) = (e, count * len);
-        }
-        // How the interpreter places the elements of an array of resources.
-        let step = match m.ty(elem) {
-            Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => 8,
-            _ => 16,
-        };
         let class = match m.ty(elem) {
             Type::ConstantBuffer { .. } | Type::ParameterBlock { .. } => dxil_run::CONSTANT,
             Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access }
@@ -66,15 +34,10 @@ fn registers(m: &Module<Target>, bound: &mut Bound) -> Vec<((u8, u32, u32), Hand
             }
             _ => dxil_run::READ,
         };
-        for k in 0..count {
-            let at = k as usize * step;
-            let word = &bound.host.param_memory(id)[at..at + 8];
-            let handle = Handle(u64::from_le_bytes(word.try_into().unwrap()));
-            let b = g.bindings.first().unwrap();
-            out.push(((class, b.set, b.index + k), handle));
-        }
-    }
-    out
+        let b = g.bindings.first().unwrap();
+        ((class, b.set, b.index + p.element), p.handle)
+    });
+    all.collect()
 }
 
 /// Runs the DXIL with the buffers of the interpreter, and puts back what it wrote.
@@ -95,54 +58,6 @@ fn evaluate(
         to.copy_from_slice(&buffers[&place].bytes);
     }
     Ok(())
-}
-
-/// Whether the bits are those of a float that is no number. Which of them an operation gives is open.
-fn is_nan(bits: u64) -> bool {
-    match bits {
-        0..=0xffff => bits & 0x7fff > 0x7c00,
-        0x1_0000..=0xffff_ffff => bits & 0x7fff_ffff > 0x7f80_0000,
-        _ => f64::from_bits(bits).is_nan(),
-    }
-}
-
-/// Whether the bits are those of a zero. Which of the two `max(-0.0, 0.0)` gives is open, and DXC does not choose like the interpreter.
-fn is_zero(bits: u64) -> bool {
-    matches!(bits, 0 | 0x8000 | 0x8000_0000)
-}
-
-/// The first few places that have different values.
-fn differences(wanted: &Written, got: &Written, maker: Maker) -> String {
-    let is_same = |v: u64, w: u64| {
-        let has_same_zeros = matches!(maker, Maker::Dxc(_)) && is_zero(v) && is_zero(w);
-        v == w || is_nan(v) && is_nan(w) || has_same_zeros
-    };
-    let wrong = wanted.iter().filter(|(k, w)| {
-        let v = got.get(k);
-        !v.is_some_and(|v| is_same(v.bits, w.bits))
-    });
-    let lines = wrong.take(8).map(|(k, w)| {
-        let v = got.get(k).map(|v| v.bits);
-        format!("{}[{}] is {v:#x?} and not {:#x}\n", k.0, k.1, w.bits)
-    });
-    lines.collect()
-}
-
-fn errors(diags: &Diags) -> String {
-    let errors = diags.iter().filter(|d| d.severity == Severity::Error);
-    errors
-        .map(|d| format!("{}: {}\n", d.code, d.message))
-        .collect()
-}
-
-/// What DXIL cannot express, or what random programs do that no target takes.
-fn is_known(why: &str) -> bool {
-    let known = [
-        // An element of an array is replaced at an index that only the shader knows.
-        "E56019: which resource this is",
-        "S0001: slag does not support an array of constant buffers that contain resources",
-    ];
-    !why.is_empty() && why.lines().all(|l| known.iter().any(|k| l.starts_with(k)))
 }
 
 /// Whether constants leave the result of an instruction open: a number that does not fit into its new type, limits in the wrong order, or two zeros that differ in their sign.
@@ -198,19 +113,9 @@ enum Maker<'a> {
     Dxc(&'a Path),
 }
 
-/// What came of a shader that has no fault.
-#[derive(Clone, Copy, PartialEq)]
-enum Outcome {
-    Compared,
-    /// Its result is not defined.
-    Open,
-    /// It has something that the target cannot express.
-    Refused,
-}
-
 /// Lets DXC compile HLSL. It has to keep to the rules for numbers, because the interpreter does.
-fn compile(dxc: &Path, seed: u64, version: (u8, u8), hlsl: &str) -> Result<Vec<u8>, String> {
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("random-{seed}.hlsl"));
+fn compile(dxc: &Path, name: &str, version: (u8, u8), hlsl: &str) -> Result<Vec<u8>, String> {
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.hlsl"));
     std::fs::write(&file, hlsl).unwrap();
     let profile = format!("cs_{}_{}", version.0, version.1);
     let mut options = vec!["-T", &profile, "-E", "main", "-Gis"];
@@ -266,16 +171,21 @@ fn call(dxc: &Path, options: &[&str], file: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
-/// Runs one random shader in the interpreter and as DXIL. Gives what is wrong.
-fn compare(seed: u64, maker: Maker) -> Result<Outcome, String> {
-    let options = random::Options {
+/// Shaders with everything that DXIL can say.
+fn mixed(seed: u64) -> Kind {
+    Kind::Mixed(random::Options {
         size: [6, 15, 30][seed as usize % 3],
         functions: 1 + seed as usize % 3,
         resources: seed.is_multiple_of(2),
         shader: true,
         undefined: false,
+        lists: [0, 40][(seed / 3 % 2) as usize],
         ..Default::default()
-    };
+    })
+}
+
+/// Runs one random shader in the interpreter and as DXIL. Gives what is wrong.
+fn compare(seed: u64, kind: Kind, maker: Maker) -> Result<Outcome, String> {
     let lang = match maker {
         Maker::Slag => Lang::Dxil,
         Maker::Dxc(_) => Lang::Hlsl,
@@ -286,91 +196,55 @@ fn compare(seed: u64, maker: Maker) -> Result<Outcome, String> {
         version: [lowest, (6, 2), (6, 3), (6, 6)][seed as usize / 6 % 4],
         ..Platform::new(lang)
     };
-    let mut names = Names::new();
-    let mut m = random::module(seed, options, &mut names);
-    let before = m.clone();
-    let mut diags = Diags::new();
-    let mut legal = before.clone();
-    let layouts = slag_layout::assign(&mut legal, &platform, &names, &mut diags);
-    // What has no layout is refused before the passes, and they may take any place for it.
-    let new = match diags.has_errors() {
-        true => None,
-        false => legalize(
-            legal,
-            &layouts,
-            &platform,
-            &Wishes::NONE,
-            &mut names,
-            &mut diags,
-        ),
-    };
-    let Some(mut new) = new else {
-        let why = errors(&diags);
-        return match is_known(&why) {
-            true => Ok(Outcome::Refused),
-            false => Err(why),
-        };
-    };
     // The second entry point of a library shares what the first one has left in the module.
     let library = lang == Lang::Dxil && seed.is_multiple_of(5) && platform.version != (6, 2);
+    compare::shader(seed, kind, &platform, GROUPS, |shader| {
+        run(shader, seed, maker, &platform, library)
+    })
+}
+
+/// Runs a shader as DXIL, and compares what it writes. `library` says that it is one of two in a library.
+fn run(
+    mut shader: Shader,
+    seed: u64,
+    maker: Maker,
+    platform: &Platform,
+    library: bool,
+) -> Result<Outcome, String> {
+    let mut names = shader.source.names.clone();
     if library {
-        let mut entry = new.entries.iter().next().unwrap().1.clone();
+        let mut entry = shader.new.entries.iter().next().unwrap().1.clone();
         entry.name = names.add("again");
-        new.entries.push(entry);
+        shader.new.entries.push(entry);
     }
-    let source = Source::new(&mut m, &mut names);
-    // Only the source tells that it reads a value which nobody has set. The passes make a constant of it that can be anything.
-    let mut bound = source.bind();
-    let report = interpret(source.m, source.names, &mut bound.host);
-    if report.is_none_or(|r| is_open(&r)) {
+    if matches!(maker, Maker::Dxc(_)) && has_open_results(&mut shader.new) {
         return Ok(Outcome::Open);
     }
-    let mut bound = source.bind_target(&new);
-    let report = interpret(&new, source.names, &mut bound.host);
-    if report.is_none_or(|r| is_open(&r)) {
-        return Ok(Outcome::Open);
-    }
-    if matches!(maker, Maker::Dxc(_)) && has_open_results(&mut new) {
-        return Ok(Outcome::Open);
-    }
-    let wanted = bound.written();
+    let new = &shader.new;
     let entries: Vec<EntryId> = new.entries.ids().collect();
+    let mut diags = Diags::new();
     let code = match maker {
         Maker::Slag => {
             let options = dxil::Options {
                 library,
                 ..Default::default()
             };
-            dxil::emit(
-                &new,
-                &platform,
-                &entries,
-                &options,
-                source.names,
-                &mut diags,
-            )
-            .map(|made| {
+            dxil::emit(new, platform, &entries, &options, &names, &mut diags).map(|made| {
                 let bitcode = dxil::container::bitcode(&made.container);
                 bitcode.expect("a container").to_vec()
             })
         }
         Maker::Dxc(dxc) => {
             let options = text::Options::default();
-            text::emit(
-                &new,
-                &platform,
-                &entries,
-                &options,
-                source.names,
-                &mut diags,
-            )
-            .map(|hlsl| compile(dxc, seed, platform.version, &hlsl))
-            .transpose()?
+            let name = format!("{}-dxc-{seed}", shader.kind.name());
+            text::emit(new, platform, &entries, &options, &names, &mut diags)
+                .map(|hlsl| compile(dxc, &name, platform.version, &hlsl))
+                .transpose()?
         }
     };
     let Some(code) = code else {
         let why = errors(&diags);
-        return Err(format!("{why}{}", print(&new, source.names)));
+        return Err(format!("{why}{}", shader.print()));
     };
     let module = match (dxil::read(&code), maker) {
         (Ok(m), _) => m,
@@ -378,64 +252,55 @@ fn compare(seed: u64, maker: Maker) -> Result<Outcome, String> {
         // DXC leaves calculations with undefined values in its constants, which no other DXIL has.
         (Err(_), Maker::Dxc(_)) => return Ok(Outcome::Open),
     };
-    let mut bound = source.bind_target(&new);
-    let wrong = match evaluate(&module, &new, &mut bound) {
-        Ok(()) => differences(&wanted, &bound.written(), maker),
+    let mut bound = shader.source.bind_target(new);
+    // DXC does not choose between the zeros like the interpreter.
+    let floats = match maker {
+        Maker::Slag => Floats::Exact,
+        Maker::Dxc(_) => Floats::AnyZero,
+    };
+    let wrong = match evaluate(&module, new, &mut bound) {
+        Ok(()) => differences(&[&shader.wanted], &bound.written(), floats),
         Err(why) => why,
     };
     match wrong.is_empty() {
         true => Ok(Outcome::Compared),
         false => Err(format!(
             "{wrong}\nbefore\n{}\nafter\n{}",
-            print(&new, source.names),
+            shader.print(),
             dxil::print(&module)
         )),
     }
 }
 
-/// Compares many shaders at the same time, and stops with the first one that has a fault.
-fn compare_all(maker: Maker) {
-    let first = std::env::var("SLAG_FIRST_PROGRAM").map_or(1, |s| s.parse().unwrap());
-    let seeds: Vec<u64> = (first..first + programs()).collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let run = |part: &[u64]| part.iter().map(|&s| (s, compare(s, maker))).collect();
-    let all: Vec<(u64, Result<Outcome, String>)> = std::thread::scope(|s| {
-        let parts = seeds.chunks(seeds.len().div_ceil(threads).max(1));
-        let all: Vec<_> = parts.map(|part| s.spawn(move || run(part))).collect();
-        let join = |t: std::thread::ScopedJoinHandle<'_, Vec<_>>| t.join().unwrap();
-        all.into_iter().flat_map(join).collect()
-    });
-    let wrong: Vec<_> = all
-        .iter()
-        .filter_map(|(s, r)| Some((s, r.as_ref().err()?)))
-        .collect();
-    if let Some((seed, why)) = wrong.first() {
-        let seeds: Vec<_> = wrong.iter().map(|w| w.0).collect();
-        panic!(
-            "{} shaders are wrong: {seeds:?}\nseed {seed}: {why}",
-            wrong.len()
-        );
-    }
-    let count = |o| all.iter().filter(|(_, r)| *r == Ok(o)).count();
-    let compared = count(Outcome::Compared);
-    let (open, refused) = (count(Outcome::Open), count(Outcome::Refused));
-    println!("{compared} shaders compared, {open} without a defined result, {refused} refused");
-    assert!(
-        compared as u64 > programs() / 4,
-        "too few shaders have a result"
-    );
+#[test]
+fn random_shaders_compute_the_same_in_dxil() {
+    compare_all(|seed| compare(seed, mixed(seed), Maker::Slag));
 }
 
 #[test]
-fn random_shaders_compute_the_same_in_dxil() {
-    compare_all(Maker::Slag);
+fn integers_near_the_ends_of_their_types_are_the_same_in_dxil() {
+    compare_all(|seed| compare(seed, Kind::Edges, Maker::Slag));
 }
 
 /// `SLAG_DXC` names the compiler, because nothing else here needs another program.
+fn dxc() -> Option<PathBuf> {
+    let dxc = std::env::var_os("SLAG_DXC").map(PathBuf::from);
+    if dxc.is_none() {
+        println!("skipped: SLAG_DXC does not name the compiler");
+    }
+    dxc
+}
+
 #[test]
 fn random_shaders_compute_the_same_after_dxc() {
-    match std::env::var_os("SLAG_DXC").map(PathBuf::from) {
-        Some(dxc) => compare_all(Maker::Dxc(&dxc)),
-        None => println!("skipped: SLAG_DXC does not name the compiler"),
+    if let Some(dxc) = dxc() {
+        compare_all(|seed| compare(seed, mixed(seed), Maker::Dxc(&dxc)));
+    }
+}
+
+#[test]
+fn integers_near_the_ends_of_their_types_are_the_same_after_dxc() {
+    if let Some(dxc) = dxc() {
+        compare_all(|seed| compare(seed, Kind::Edges, Maker::Dxc(&dxc)));
     }
 }

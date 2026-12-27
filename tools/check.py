@@ -107,9 +107,9 @@ STEPS = [
     Step("clippy", "the rules of the repository and of Clippy", ["cargo clippy --workspace --all-targets -- -D warnings"]),
     Step(
         "tests",
-        "all tests, with the validators and with upstream's own answers",
+        "all tests, with the validators, with upstream's own answers and on the GPU",
         ["cargo test --workspace --no-fail-fast"],
-        uses=(*VALIDATORS, "SLANG_BIN"),
+        uses=(*VALIDATORS, "SLANG_BIN", "METAL_RUN", "VULKAN_RUN", *DRIVERS),
     ),
     Step(
         "library",

@@ -13,7 +13,7 @@
 //     texels <name> <layer> <level> <data>
 //     view <name> <buffer> <format>
 //     sampler <name> <word>...
-//     address <buffer> <offset> <buffer>
+//     address <buffer> <offset> <buffer> [<distance>]
 //     program <name> <file>
 //     compute <job> <program> <groups x> <y> <z>
 //     draw <job> <program of the vertex shader> <program of the fragment shader or -> <vertices> <instances> <primitive>
@@ -30,7 +30,7 @@
 // - `<use>` joins read, write and target with `+`.
 // - `view` lets a shader read or write a buffer as texels.
 // - The words of a sampler are linear or point, repeat, clamp or mirror, and the name of a comparison such as less.
-// - `address` writes the address of a buffer into 8 bytes of another one.
+// - `address` writes the address of a buffer into 8 bytes of another one, or that of the byte at a distance from its start.
 // - `push` gives the contents of a buffer as push constants.
 // - `show` prints `<name> <hexadecimal bytes>`.
 //
@@ -886,11 +886,12 @@ int main(int argc, char **argv) {
             putTexels(t, (uint32_t)number(w[2]), (uint32_t)number(w[3]), w[4]);
         } else if (!strcmp(kind, "address")) {
             Resource *b = find(&resources, "resource", w[1]), *to = find(&resources, "resource", w[3]);
-            size_t at = number(w[2]);
+            size_t at = number(w[2]), distance = count > 4 ? number(w[4]) : 0;
             if (!b->buffer || at + 8 > b->size || !to->buffer) fail(WRONG, "'%s' has no place for the address of '%s'", w[1], w[3]);
+            if (distance >= to->size) fail(WRONG, "'%s' has no byte %s", w[3], w[4]);
             if (!f12.bufferDeviceAddress) fail(LACKING, "the device has no addresses of buffers");
             VkBufferDeviceAddressInfo info = {VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = to->buffer};
-            uint64_t address = vkGetBufferDeviceAddress(device, &info);
+            uint64_t address = vkGetBufferDeviceAddress(device, &info) + distance;
             memcpy(b->mapped + at, &address, 8);
         } else if (!strcmp(kind, "program")) {
             Program p = newProgram(w[1], w[2]);

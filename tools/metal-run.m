@@ -11,7 +11,7 @@
 //     view <name> <buffer> <format>
 //     sampler <name> <word>...
 //     scene <name> <data>
-//     address <buffer> <offset> <name>
+//     address <buffer> <offset> <name> [<distance>]
 //     program <name> <file> [safe]
 //     compute <job> <program> <function> <groups x> <y> <z> <threads x> <y> <z>
 //     draw <job> <program> <vertex function> <program> <fragment function or -> <vertices> <instances> <primitive>
@@ -32,7 +32,7 @@
 // - The words of a sampler are linear or point, repeat, clamp, mirror or zero, and the name of a comparison such as less.
 // - The stage `v` of a `mesh` job is the mesh function.
 // - `scene` takes the corners of triangles as 32-bit floats. The triangles are opaque, and one instance shows them where they are.
-// - `address` writes the GPU address of a buffer, or the resource ID of anything else, into 8 bytes of a buffer.
+// - `address` writes the GPU address of a buffer, or the resource ID of anything else, into 8 bytes of a buffer. With a distance it is the address of the byte this far behind the start.
 // - `safe` keeps the compiler from rounding differently than the program says.
 // - `time` runs the jobs in turns and prints the microseconds of GPU time that one run took in each round.
 //   A job that is shorter than the given time runs several times in one round, all jobs equally often. All resources start each round with their first contents.
@@ -640,10 +640,11 @@ int main(int argc, char **argv) {
                 [r put:t];
             } else if ([kind isEqual:@"address"]) {
                 Resource *r = resource(w[1]), *to = resource(w[3]);
-                NSUInteger at = number(w[2]);
+                NSUInteger at = number(w[2]), distance = w.count > 4 ? number(w[4]) : 0;
                 if (!r.buffer || at + 8 > r.contents.length) fail(1, @"'%@' has no place for an address at %@", w[1], w[2]);
+                if (distance && distance >= to.contents.length) fail(1, @"'%@' has no byte %@", w[3], w[4]);
                 uint64_t value = to.scene ? to.scene.gpuResourceID._impl : to.sampler ? to.sampler.gpuResourceID._impl
-                    : to.texture ? to.texture.gpuResourceID._impl : to.buffer.gpuAddress;
+                    : to.texture ? to.texture.gpuResourceID._impl : to.buffer.gpuAddress + distance;
                 memcpy((char *)r.contents.mutableBytes + at, &value, 8);
                 [r reset];
                 if (![reachable containsObject:to]) [reachable addObject:to];
