@@ -35,6 +35,15 @@ fn check_followed(text: &str, expected: &str) {
     expect(print(&m, &names).as_ref(), expected);
 }
 
+/// Checks a program in which nothing can be followed.
+fn check_kept(text: &str) {
+    let (mut m, mut names) = read(text);
+    let before = print(&m, &names);
+    tables::fix_statics(&mut m);
+    tables::follow_constants(&mut m, &mut names);
+    expect(print(&m, &names).as_ref(), before.as_ref());
+}
+
 /// Follows constants through variables, and makes lists of the tables that are left.
 fn followed(m: &Module<Mono>, names: &mut Names) -> Module<Mono> {
     let mut m = m.clone();
@@ -555,7 +564,8 @@ fn the_rows_of_a_large_table_are_not_repeated() {
 
 #[test]
 fn a_variable_that_changes_stays_a_variable() {
-    let text = "
+    check_kept(
+        "
         struct Kernel { weights: float[2], scale: float }
         fn get(%0/i: uint, %1/given: float[2]) -> float {
           %2/a = var \"a\" : ptr<local, float[2]>
@@ -579,7 +589,395 @@ fn a_variable_that_changes_stays_a_variable() {
           %15 = add %13, %14 : float
           return %15
         }
-        ";
-    let (m, names) = read(text);
-    check_followed(text, print(&m, &names).as_ref());
+        ",
+    );
+}
+
+/// The compilers behind the output would make such a table too, and one of them reads the wrong rows of it.
+#[test]
+fn a_variable_that_is_filled_part_by_part_is_a_constant() {
+    check_followed(
+        "
+        fn get(%0/i: uint) -> float {
+          %1/k = var \"k\" : ptr<local, float[2][3]>
+          %2 = elem_ptr %1, uint(1) : ptr<local, float[2]>
+          store %2, const<float[2]>{float(1.0), float(2.0)}
+          %3 = elem_ptr %1, uint(2) : ptr<local, float[2]>
+          %4 = elem_ptr %3, uint(0) : ptr<local, float>
+          store %4, float(3.0)
+          %5 = elem_ptr %3, uint(1) : ptr<local, float>
+          store %5, float(4.0)
+          %6 = elem_ptr %1, %0 : ptr<local, float[2]>
+          %7 = elem_ptr %6, %0 : ptr<local, float>
+          %8 = load %7 : float
+          return %8
+        }
+        ",
+        "
+        const @k: float[2][3] in private = const<float[2][3]>{zero<float[2]>, const<float[2]>{float(1.0), float(2.0)}, const<float[2]>{float(3.0), float(4.0)}}
+        fn get(%0/i: uint) -> float {
+          %1 = elem_ptr @k, %0 : ptr<private, float[2]>
+          %2 = elem_ptr %1, %0 : ptr<private, float>
+          %3 = load %2 : float
+          return %3
+        }
+        ",
+    );
+}
+
+#[test]
+fn components_are_parts_too() {
+    check_followed(
+        "
+        struct Item { at: float3, on: bool }
+        fn get(%0/i: uint) -> float {
+          %1/k = var \"k\" : ptr<local, $Item[2]>
+          store %1, zero<$Item[2]>
+          %2 = elem_ptr %1, uint(0) : ptr<local, $Item>
+          %3 = field_ptr.0 %2 : ptr<local, float3>
+          store_swizzle.zx %3, const<float2>{float(1.0), float(2.0)}
+          %4 = elem_ptr %1, uint(1) : ptr<local, $Item>
+          %5 = field_ptr.0 %4 : ptr<local, float3>
+          store_swizzle.y %5, float(3.0)
+          %6 = elem_ptr %5, uint(2) : ptr<local, float>
+          store %6, float(4.0)
+          %7 = elem_ptr %1, %0 : ptr<local, $Item>
+          %8 = field_ptr.0 %7 : ptr<local, float3>
+          %9 = elem_ptr %8, %0 : ptr<local, float>
+          %10 = load %9 : float
+          return %10
+        }
+        ",
+        "
+        struct Item { at: float3, on: bool }
+        const @k: $Item[2] in private = const<$Item[2]>{const<$Item>{const<float3>{float(2.0), float(0.0), float(1.0)}, false}, const<$Item>{const<float3>{float(0.0), float(3.0), float(4.0)}, false}}
+        fn get(%0/i: uint) -> float {
+          %1 = elem_ptr @k, %0 : ptr<private, $Item>
+          %2 = field_ptr.0 %1 : ptr<private, float3>
+          %3 = elem_ptr %2, %0 : ptr<private, float>
+          %4 = load %3 : float
+          return %4
+        }
+        ",
+    );
+}
+
+/// Only what somebody can see becomes a row of the table.
+#[test]
+fn each_look_at_a_variable_that_is_filled_finds_its_own_row() {
+    check_followed(
+        "
+        fn get(%0/i: uint) -> int {
+          %1/k = var \"k\" : ptr<local, int[2]>
+          store %1, const<int[2]>{int(1), int(2)}
+          %2 = elem_ptr %1, %0 : ptr<local, int>
+          %3 = load %2 : int
+          %4 = elem_ptr %1, uint(0) : ptr<local, int>
+          store %4, int(3)
+          %5 = elem_ptr %1, uint(1) : ptr<local, int>
+          store %5, int(4)
+          %6 = load %2 : int
+          %7 = add %3, %6 : int
+          return %7
+        }
+        ",
+        "
+        const @k: int[2][2] in private = const<int[2][2]>{const<int[2]>{int(1), int(2)}, const<int[2]>{int(3), int(4)}}
+        fn get(%0/i: uint) -> int {
+          %1 = elem_ptr @k, uint(0) : ptr<private, int[2]>
+          %2 = elem_ptr %1, %0 : ptr<private, int>
+          %3 = load %2 : int
+          %4 = elem_ptr @k, uint(1) : ptr<private, int[2]>
+          %5 = elem_ptr %4, %0 : ptr<private, int>
+          %6 = load %5 : int
+          %7 = add %3, %6 : int
+          return %7
+        }
+        ",
+    );
+}
+
+#[test]
+fn a_branch_may_change_a_part() {
+    check_followed(
+        "
+        fn get(%0/i: uint, %1/c: bool) -> int {
+          %2/k = var \"k\" : ptr<local, int[2]>
+          store %2, const<int[2]>{int(1), int(2)}
+          if^1 %1 {
+            %3 = elem_ptr %2, uint(0) : ptr<local, int>
+            store %3, int(3)
+            break^1
+          } else {
+            break^1
+          }
+          %4 = elem_ptr %2, %0 : ptr<local, int>
+          %5 = load %4 : int
+          return %5
+        }
+        ",
+        "
+        const @k: int[2][2] in private = const<int[2][2]>{const<int[2]>{int(1), int(2)}, const<int[2]>{int(3), int(2)}}
+        fn get(%0/i: uint, %1/c: bool) -> int {
+          %2/k = select %1, uint(1), uint(0) : uint
+          %3 = elem_ptr @k, %2 : ptr<private, int[2]>
+          %4 = elem_ptr %3, %0 : ptr<private, int>
+          %5 = load %4 : int
+          return %5
+        }
+        ",
+    );
+}
+
+/// Here nobody knows what the first element is when the program stores the second one.
+#[test]
+fn a_part_that_is_stored_behind_different_ways_keeps_the_variable() {
+    check_kept(
+        "
+        fn get(%0/i: uint, %1/c: bool) -> int {
+          %2/k = var \"k\" : ptr<local, int[2]>
+          store %2, const<int[2]>{int(1), int(2)}
+          if^1 %1 {
+            %3 = elem_ptr %2, uint(0) : ptr<local, int>
+            store %3, int(3)
+            break^1
+          } else {
+            break^1
+          }
+          %4 = elem_ptr %2, uint(1) : ptr<local, int>
+          store %4, int(4)
+          %5 = elem_ptr %2, %0 : ptr<local, int>
+          %6 = load %5 : int
+          return %6
+        }
+        ",
+    );
+}
+
+/// The second case also begins where the first one ends.
+#[test]
+fn a_part_that_is_stored_where_another_case_goes_on_keeps_the_variable() {
+    check_kept(
+        "
+        fn get(%0/i: uint, %1/n: int) -> int {
+          %2/k = var \"k\" : ptr<local, int[2]>
+          store %2, const<int[2]>{int(1), int(2)}
+          switch^1 %1 {
+          case int(0) {
+            %3 = elem_ptr %2, uint(0) : ptr<local, int>
+            store %3, int(3)
+            fallthrough
+          }
+          case int(1) {
+            %4 = elem_ptr %2, uint(1) : ptr<local, int>
+            store %4, int(4)
+            break^1
+          }
+          case default {
+            break^1
+          }
+          }
+          %5 = elem_ptr %2, %0 : ptr<local, int>
+          %6 = load %5 : int
+          return %6
+        }
+        ",
+    );
+}
+
+/// What the program finds in the second element depends on the round.
+#[test]
+fn a_loop_that_changes_a_part_keeps_the_variable() {
+    check_kept(
+        "
+        fn get(%0/i: uint, %1/n: int) -> int {
+          %2/k = var \"k\" : ptr<local, int[2]>
+          store %2, const<int[2]>{int(1), int(2)}
+          %3 = loop^1 (%4/round: int = int(0), %5/sum: int = int(0)) : int {
+            %6 = lt %4, %1 : bool
+            if^2 %6 {
+              break^2
+            } else {
+              break^1 %5
+            }
+            %7 = elem_ptr %2, uint(0) : ptr<local, int>
+            store %7, int(3)
+            %8 = elem_ptr %2, %0 : ptr<local, int>
+            %9 = load %8 : int
+            %10 = add %5, %9 : int
+            %11 = elem_ptr %2, uint(1) : ptr<local, int>
+            store %11, int(4)
+            continue^1 %10
+          } step (%12: int) {
+            %13 = add %4, int(1) : int
+            next^1 %13, %12
+          }
+          return %3
+        }
+        ",
+    );
+}
+
+/// Each round begins with a new variable.
+#[test]
+fn a_variable_of_a_loop_is_filled_in_each_round() {
+    check_followed(
+        "
+        fn get(%0/i: uint, %1/n: int) -> int {
+          %2 = loop^1 (%3/round: int = int(0), %4/sum: int = int(0)) : int {
+            %5 = lt %3, %1 : bool
+            if^2 %5 {
+              break^2
+            } else {
+              break^1 %4
+            }
+            %6/k = var \"k\" : ptr<local, int[2]>
+            %7 = elem_ptr %6, uint(0) : ptr<local, int>
+            store %7, int(3)
+            %8 = elem_ptr %6, uint(1) : ptr<local, int>
+            store %8, int(4)
+            %9 = elem_ptr %6, %0 : ptr<local, int>
+            %10 = load %9 : int
+            %11 = add %4, %10 : int
+            continue^1 %11
+          } step (%12: int) {
+            %13 = add %3, int(1) : int
+            next^1 %13, %12
+          }
+          return %2
+        }
+        ",
+        "
+        const @k: int[2] in private = const<int[2]>{int(3), int(4)}
+        fn get(%0/i: uint, %1/n: int) -> int {
+          %2 = loop^0 (%3/round: int = int(0), %4/sum: int = int(0)) : int {
+            %5 = lt %3, %1 : bool
+            if^2 %5 {
+              break^2
+            } else {
+              break^0 %4
+            }
+            %6 = elem_ptr @k, %0 : ptr<private, int>
+            %7 = load %6 : int
+            %8 = add %4, %7 : int
+            continue^0 %8
+          } step (%9: int) {
+            %10 = add %3, int(1) : int
+            next^0 %10, %9
+          }
+          return %2
+        }
+        ",
+    );
+}
+
+/// One number that only the running shader knows is enough, also at a place that only it knows.
+#[test]
+fn a_variable_with_another_number_stays_a_variable() {
+    for store in ["store %3, %0", "store %4, int(5)"] {
+        let text = format!(
+            "
+        fn get(%0/x: int, %1/i: uint) -> int {{
+          %2/k = var \"k\" : ptr<local, int[2]>
+          store %2, const<int[2]>{{int(1), int(2)}}
+          %3 = elem_ptr %2, uint(0) : ptr<local, int>
+          %4 = elem_ptr %2, %1 : ptr<local, int>
+          {store}
+          %5 = load %4 : int
+          return %5
+        }}
+        "
+        );
+        check_kept(&text);
+    }
+}
+
+/// Nobody has to look for the only element of a list.
+#[test]
+fn the_only_element_is_found_at_once() {
+    check_followed(
+        "
+        fn get(%0/i: uint, %1/j: uint) -> float {
+          %2/k = var \"k\" : ptr<local, float[2][1]>
+          %3 = elem_ptr %2, %0 : ptr<local, float[2]>
+          store %3, const<float[2]>{float(1.0), float(2.0)}
+          %4 = elem_ptr %2, %0 : ptr<local, float[2]>
+          %5 = elem_ptr %4, %1 : ptr<local, float>
+          %6 = load %5 : float
+          return %6
+        }
+        ",
+        "
+        const @k: float[2][1] in private = const<float[2][1]>{const<float[2]>{float(1.0), float(2.0)}}
+        fn get(%0/i: uint, %1/j: uint) -> float {
+          %2 = elem_ptr @k, %0 : ptr<private, float[2]>
+          %3 = elem_ptr %2, %1 : ptr<private, float>
+          %4 = load %3 : float
+          return %4
+        }
+        ",
+    );
+}
+
+/// The list is gone, but the source has it, and a debugger stops at each of its lines.
+#[test]
+fn a_debugger_sees_each_part_that_is_stored() {
+    check_followed(
+        "
+        fn get(%0/i: uint) -> float {
+          %1/k = var!1 : ptr<local, float3[2]>
+          %2 = elem_ptr %1, uint(1) : ptr<local, float3>
+          store %2, const<float3>{float(1.0), float(2.0), float(3.0)}
+          store_swizzle.zx %2, const<float2>{float(4.0), float(5.0)}
+          store_swizzle.y %2, float(6.0)
+          %3 = elem_ptr %1, %0 : ptr<local, float3>
+          %4 = elem_ptr %3, %0 : ptr<local, float>
+          %5 = load %4 : float
+          return %5
+        }
+        ",
+        "
+        const @table: float3[2] in private = const<float3[2]>{zero<float3>, const<float3>{float(5.0), float(6.0), float(4.0)}}
+        fn get(%0/i: uint) -> float {
+          %1 = shown : float3[2]
+          tell %1, const<float3>{float(1.0), float(2.0), float(3.0)}, uint(1)
+          tell %1, float(4.0), uint(1), uint(2)
+          tell %1, float(5.0), uint(1), uint(0)
+          tell %1, float(6.0), uint(1), uint(1)
+          %2 = elem_ptr @table, %0 : ptr<private, float3>
+          %3 = elem_ptr %2, %0 : ptr<private, float>
+          %4 = load %3 : float
+          return %4
+        }
+        ",
+    );
+}
+
+/// What nobody has chosen may be anything, so it does not need a row of its own.
+#[test]
+fn undefined_parts_are_zero_or_what_was_there() {
+    check_followed(
+        "
+        fn get(%0/i: uint) -> int {
+          %1/k = var \"k\" : ptr<local, int[3]>
+          store %1, undef<int[3]>
+          %2 = elem_ptr %1, uint(1) : ptr<local, int>
+          store %2, int(4)
+          %3 = elem_ptr %1, uint(2) : ptr<local, int>
+          store %3, int(5)
+          store %2, undef<int>
+          %4 = elem_ptr %1, %0 : ptr<local, int>
+          %5 = load %4 : int
+          return %5
+        }
+        ",
+        "
+        const @k: int[3] in private = const<int[3]>{int(0), int(4), int(5)}
+        fn get(%0/i: uint) -> int {
+          %1 = elem_ptr @k, %0 : ptr<private, int>
+          %2 = load %1 : int
+          return %2
+        }
+        ",
+    );
 }

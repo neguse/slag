@@ -3,14 +3,18 @@
 //! **What only ever holds constants is the number of the one that it holds.**
 //! `k = A; if (c) k = B;` fills the memory of the thread twice, and every invocation pays for it.
 //! Here `A` and `B` become the elements of one table, and `k` becomes the number of an element.
+//! It is the same when `k` gets its constants part by part.
 //! A row that the program takes out of a table by an index is such a constant as well, and so is a list that comes out of a choice.
 //!
 //! Variables without lists do not come here, because other passes have made values of them.
 
-use super::{Extent, Home, MOST, extent, homes, is_array, table};
+mod filled;
+
+use super::{Change, Extent, Home, MOST, extent, homes, is_array, table};
 use crate::facts::{Facts, Tables, split};
 use crate::pointers::target;
 use crate::reduce;
+use filled::Left;
 use slag_base::{List, Map, Name, Names, Range, Set, Table};
 use slag_ir::*;
 
@@ -64,6 +68,8 @@ struct Group {
 struct Held {
     homes: Table<ValueId, Option<Home>>,
     defs: Table<ValueId, Option<InstId>>,
+    /// What is in a variable behind each store, where that is known although the store is about a part of it.
+    left: Map<InstId, Left>,
     /// Only those that never get anything but constants are here.
     sources: Map<ValueId, List<Source>>,
     /// One of the group, which stands for all.
@@ -189,20 +195,29 @@ impl Finder {
         if !has_any {
             return None;
         }
-        let mut stored: List<(ValueId, Option<Val>)> = List::new();
-        let homes = homes(t, b, |home, x| {
+        let mut stored: List<(ValueId, InstId, Change)> = List::new();
+        let homes = homes(t, b, |home, id, change| {
             if let Home::Local(v) = home {
-                stored.push((v, x));
+                stored.push((v, id, change));
             }
         });
         let mut held = Held {
             homes,
             defs: b.definitions(),
+            left: Map::new(),
             sources: Map::new(),
             leaders: Map::new(),
             members: Map::new(),
             groups: Map::new(),
         };
+        let those = |is: fn(Change) -> bool| -> Set<ValueId> {
+            let all = stored.iter().filter(|(_, _, change)| is(*change));
+            all.map(|(v, ..)| *v).collect()
+        };
+        let any = those(|change| matches!(change, Change::Any));
+        let parts = those(|change| matches!(change, Change::Part));
+        let parts = parts.iter().copied().filter(|v| !any.contains(v)).collect();
+        held.left = filled::contents(t, b, &held, self, &parts);
         let mut unknown: List<ValueId> = List::new();
         // Those for which there has to be a table, because no other place holds the same.
         let mut searched: List<ValueId> = List::new();
@@ -210,8 +225,14 @@ impl Finder {
             Some(s) => held.sources.get_or_insert_with(v, List::new).push(s),
             None => unknown.push(v),
         };
-        for (v, x) in stored {
+        for (v, id, change) in stored {
             let ty = Facts::<Mono>::pointee(t, b.values[v]);
+            let x = match (held.left.get(&id), change) {
+                (Some(Left::Unseen), _) => continue,
+                (Some(Left::Whole(k)), _) => Some(Val::constant(*k)),
+                (None, Change::Whole(x)) => Some(x),
+                (None, Change::Part | Change::Any) => None,
+            };
             let x = x.filter(|_| self.kind(t, ty).is_plain);
             get(&mut held, v, x.and_then(|x| Source::whole(t, x)));
             searched.push(v);
@@ -420,7 +441,35 @@ impl Source {
 }
 
 impl Held {
-    /// The step to an element of an array, or to a field.
+    /// The variable that an address leads into.
+    fn local(&self, at: Val) -> Option<ValueId> {
+        match self.homes[at.as_value()?] {
+            Some(Home::Local(v)) => Some(v),
+            _ => None,
+        }
+    }
+    /// The numbers of the parts that lead from a variable to a place in it, if the source decides them all.
+    fn known_way(
+        t: &mut Tables,
+        b: &Body<Mono>,
+        defs: &Table<ValueId, Option<InstId>>,
+        mut at: Val,
+    ) -> Option<List<u32>> {
+        let mut way = List::new();
+        loop {
+            let id = defs[at.as_value()?]?;
+            if b.insts[id].op == Op::Var {
+                way.reverse();
+                return Some(way);
+            }
+            let Part::Known(n) = Self::step(t, b, id)?.part else {
+                return None;
+            };
+            way.push(n);
+            at = b.args(id)[0];
+        }
+    }
+    /// The step to an element, a row, a component or a field.
     fn step(t: &mut Tables, b: &Body<Mono>, id: InstId) -> Option<Step> {
         let args = b.args(id);
         let field = |n| Step {
@@ -437,12 +486,17 @@ impl Held {
             Op::ElemPtr => Facts::<Mono>::pointee(t, ty),
             _ => ty,
         };
-        let Type::Array { len, .. } = t.types.get(ty) else {
-            return None;
+        let len = match t.types.get(ty) {
+            Type::Array { len, .. } | Type::CoopVec { len, .. } => len,
+            Type::Vector(_, n) => n as u32,
+            Type::Matrix { rows, .. } => rows as u32,
+            _ => return None,
         };
         let index = args[1];
         let part = match Facts::<Mono>::number(t, index) {
             Some(n) => Part::Known(u32::try_from(n).ok().filter(|n| *n < len)?),
+            // Every other index would lead outside.
+            None if len == 1 => Part::Known(0),
             None => Part::Each(len),
         };
         Some(Step { part, index })
@@ -540,9 +594,7 @@ impl Held {
     }
     /// The variable that an address leads into if it is the number of a constant.
     fn variable_at(&self, at: Val) -> Option<ValueId> {
-        let Some(Home::Local(v)) = self.homes[at.as_value()?] else {
-            return None;
-        };
+        let v = self.local(at)?;
         self.group(v).map(|_| v)
     }
 }
@@ -791,6 +843,32 @@ impl<'a> Follower<'a, '_> {
             self.shown.insert(v, shown);
         }
     }
+    /// Tells a debugger about a store as the source has it, also where nobody looks at what it leaves.
+    fn tell(&mut self, c: C, shown: Val, id: InstId) {
+        let i = c.src.insts[id];
+        let args = c.src.args(id);
+        let way = Held::known_way(self.t, c.src, &self.held.defs, args[0]);
+        let way = way.expect("only stores with a known place are followed");
+        let mut told: List<Val> = List::from([shown, c.val(args[1], self)]);
+        told.extend(way.iter().map(|&n| self.uint(n)));
+        let mask = Swizzle(i.data);
+        if i.op == Op::Store {
+            c.out.emit(Op::Tell, 0, &told, &[]);
+            return;
+        }
+        let ty = Facts::<Mono>::ty_of(self.t, &c.out, told[1]);
+        let scalar = self.t.types.get(ty).scalar().expect("a vector has numbers");
+        let scalar = self.t.types.scalar(scalar);
+        for (k, component) in mask.iter().enumerate() {
+            let (from, k) = (told[1], self.uint(k as u32));
+            let mut told = told.clone();
+            if mask.len() > 1 {
+                told[1] = self.emit(c, Op::Elem, &[from, k], scalar);
+            }
+            told.push(self.uint(component));
+            c.out.emit(Op::Tell, 0, &told, &[]);
+        }
+    }
     /// Reads something that is in a variable or a table. Gives `false` if other passes have to do that.
     fn load(&mut self, c: C, id: InstId) -> bool {
         let src = c.src;
@@ -887,18 +965,22 @@ impl Edit<Mono, Mono> for Follower<'_, '_> {
                 };
                 self.declare(c, v, group, id);
             }
-            Op::Store => {
+            Op::Store | Op::StoreSwizzle => {
                 let Some(v) = held.variable_at(args[0]) else {
                     return false;
                 };
                 let group = held.group(v).expect("only those with constants are found");
-                if let Some(&cell) = self.cells.get(&v) {
-                    let n = self.number_of(group, args[1]);
+                let x = match held.left.get(&id) {
+                    Some(Left::Whole(k)) => Some(Val::constant(*k)),
+                    Some(Left::Unseen) => None,
+                    None => Some(args[1]),
+                };
+                if let (Some(&cell), Some(x)) = (self.cells.get(&v), x) {
+                    let n = self.number_of(group, x);
                     c.out.emit(Op::Store, 0, &[cell, n], &[]);
                 }
                 if let Some(&shown) = self.shown.get(&v) {
-                    let x = c.val(args[1], self);
-                    c.out.emit(Op::Tell, 0, &[shown, x], &[]);
+                    self.tell(c, shown, id);
                 }
             }
             // It names a parameter of a function that got the address, and a debugger only follows addresses of variables.

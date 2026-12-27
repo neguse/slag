@@ -52,13 +52,22 @@ enum Home {
     Static(GlobalId),
 }
 
+/// What an instruction does to a variable.
+#[derive(Clone, Copy)]
+enum Change {
+    /// It stores this value, and the variable holds nothing else afterwards.
+    Whole(Val),
+    /// It stores something in a part of the variable.
+    Part,
+    /// Nobody knows what the variable holds afterwards.
+    Any,
+}
+
 /// Finds the variables that the addresses of a function lead into, and calls `changed` wherever one may get another value.
-///
-/// It gets the value that is stored there if this is all that the variable holds afterwards.
 fn homes(
     t: &Tables,
     b: &Body<Mono>,
-    mut changed: impl FnMut(Home, Option<Val>),
+    mut changed: impl FnMut(Home, InstId, Change),
 ) -> Table<ValueId, Option<Home>> {
     let mut homes = Table::new();
     homes.resize(b.values.len(), None);
@@ -81,8 +90,9 @@ fn homes(
                 (Op::FieldPtr | Op::ElemPtr, 0) => homes[i.results.at(0)] = Some(home),
                 // To show a variable does not change it.
                 (Op::Load, 0) | (Op::Tell, 1) => {}
-                (Op::Store, 0) if is_whole => changed(home, Some(args[1])),
-                _ => changed(home, None),
+                (Op::Store, 0) if is_whole => changed(home, id, Change::Whole(args[1])),
+                (Op::Store | Op::StoreSwizzle, 0) => changed(home, id, Change::Part),
+                _ => changed(home, id, Change::Any),
             }
         }
     }
@@ -96,7 +106,7 @@ pub fn fix_statics(m: &mut Module<Mono>) {
     let mut changed: Set<GlobalId> = Set::new();
     let (t, funcs) = split(m);
     for (_, f) in funcs.iter() {
-        homes(&t, &f.body, |home, _| {
+        homes(&t, &f.body, |home, _, _| {
             if let Home::Static(g) = home {
                 changed.insert(g);
             }
