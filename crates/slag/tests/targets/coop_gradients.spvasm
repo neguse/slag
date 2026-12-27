@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 198
+; Bound: 199
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -133,9 +133,9 @@
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
-     %int_16 = OpConstant %int 16
-    %int_256 = OpConstant %int 256
-    %int_264 = OpConstant %int 264
+    %uint_16 = OpConstant %uint 16
+   %uint_256 = OpConstant %uint 256
+   %uint_264 = OpConstant %uint 264
       %layer = OpFunction %10 None %13
           %l = OpFunctionParameter %Layer
       %input = OpFunctionParameter %10
@@ -287,16 +287,17 @@
        %pair = OpVariable %_ptr_Function_DiffPair_CoopVec Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
         %183 = OpCompositeExtract %uint %id 0
-        %184 = OpBitcast %int %183
-        %186 = OpIMul %int %184 %int_16
-        %188 = OpIAdd %int %int_256 %186
+        %185 = OpIMul %uint %183 %uint_16
+        %187 = OpIAdd %uint %uint_256 %185
+        %188 = OpBitcast %int %187
         %189 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
     %input_4 = OpCooperativeVectorLoadNV %10 %189 %188 NonPrivatePointer
-        %192 = OpIAdd %int %186 %int_264
-        %193 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
-   %wanted_1 = OpCooperativeVectorLoadNV %10 %193 %192 NonPrivatePointer
-        %195 = OpCompositeConstruct %DiffPair_CoopVec %input_4 %114
-               OpStore %pair %195
-        %197 = OpFunctionCall %void %s_bwd_loss %pair %wanted_1 %half_0x1p_0
+        %192 = OpIAdd %uint %185 %uint_264
+        %193 = OpBitcast %int %192
+        %194 = OpAccessChain %_ptr_StorageBuffer__runtimearr_uint %network %int_0
+   %wanted_1 = OpCooperativeVectorLoadNV %10 %194 %193 NonPrivatePointer
+        %196 = OpCompositeConstruct %DiffPair_CoopVec %input_4 %114
+               OpStore %pair %196
+        %198 = OpFunctionCall %void %s_bwd_loss %pair %wanted_1 %half_0x1p_0
                OpReturn
                OpFunctionEnd

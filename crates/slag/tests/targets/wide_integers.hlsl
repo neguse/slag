@@ -37,6 +37,6 @@ Passed_0 vertices(uint4 pair_0 : _SLANG_ATTR, uint4 many_0_0 : _SLANG_ATTR1, uin
 
 float4 pixels(Passed_1 p_1) : SV_Target
 {
-    int64_t _S7 = int64_t2(int64_t(uint64_t(p_1.many_1_2.x) | (uint64_t(p_1.many_1_2.y) << 32U)), int64_t(uint64_t(p_1.many_1_2.z) | (uint64_t(p_1.many_1_2.w) << 32U))).y + int64_t2(int64_t(uint64_t(p_1.many_0_2.x) | (uint64_t(p_1.many_0_2.y) << 32U)), int64_t(uint64_t(p_1.many_0_2.z) | (uint64_t(p_1.many_0_2.w) << 32U))).x;
-    return float4(p_1.after_1, float(_S7), float(uint64_t(p_1.lines_1_1_1.x) | (uint64_t(p_1.lines_1_1_1.y) << 32U)));
+    uint64_t _S7 = uint64_t(int64_t2(int64_t(uint64_t(p_1.many_1_2.x) | (uint64_t(p_1.many_1_2.y) << 32U)), int64_t(uint64_t(p_1.many_1_2.z) | (uint64_t(p_1.many_1_2.w) << 32U))).y) + uint64_t(int64_t2(int64_t(uint64_t(p_1.many_0_2.x) | (uint64_t(p_1.many_0_2.y) << 32U)), int64_t(uint64_t(p_1.many_0_2.z) | (uint64_t(p_1.many_0_2.w) << 32U))).x);
+    return float4(p_1.after_1, float(int64_t(_S7)), float(uint64_t(p_1.lines_1_1_1.x) | (uint64_t(p_1.lines_1_1_1.y) << 32U)));
 }

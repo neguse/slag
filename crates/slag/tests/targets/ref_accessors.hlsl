@@ -18,7 +18,7 @@ RWStructuredBuffer<Grid_1> grids_0 : register(u0);
 
 void add_0(inout int n_0)
 {
-    n_0 = n_0 + 10L;
+    n_0 = int(uint(n_0) + 10U);
 }
 
 [shader("compute")]
@@ -36,10 +36,10 @@ void main(uint3 id_0 : SV_DispatchThreadID)
     g_4.y = g_0.y * 2.0f;
     Grid_0 _S3 = { { g_3, 5L, g_1, g_2 }, g_4 };
     own_0 = _S3;
-    own_0.cells_0[2L] = own_0.cells_0[2L] + g_3;
-    shared_0.cells_0[2L + int(id_0.x & 1U)] = own_0.cells_0[2L + int(id_0.y)];
+    own_0.cells_0[2L] = int(uint(own_0.cells_0[2L]) + uint(g_3));
+    shared_0.cells_0[2L + int(id_0.x & 1U)] = own_0.cells_0[int(2U + id_0.y)];
     uint _S4 = id_0.x + 1U;
-    grids_0[_S4].cells_1[int(0)] = grids_0[_S4].cells_1[int(0)] + shared_0.cells_0[3L];
+    grids_0[_S4].cells_1[int(0)] = int(uint(grids_0[_S4].cells_1[int(0)]) + uint(shared_0.cells_0[3L]));
     uint _S5 = id_0.x;
     Grid_0 _S6 = own_0;
     grids_0[_S5].cells_1[0U] = _S6.cells_0[0U];

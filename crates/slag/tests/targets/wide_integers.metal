@@ -49,5 +49,5 @@ struct pixelOutput_0
 
 [[fragment]] pixelOutput_0 pixels(pixelInput_0 _S3 [[stage_in]], float4 p_position_0 [[position]])
 {
-    return pixelOutput_0{ float4(_S3.after_1, float(as_type<long2>(_S3.many_1_2).y + as_type<long2>(_S3.many_0_2).x), float(as_type<ulong>(_S3.lines_1_1_1))) };
+    return pixelOutput_0{ float4(_S3.after_1, float(long(ulong(as_type<long2>(_S3.many_1_2).y) + ulong(as_type<long2>(_S3.many_0_2).x))), float(as_type<ulong>(_S3.lines_1_1_1))) };
 }

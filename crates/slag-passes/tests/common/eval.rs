@@ -49,9 +49,14 @@ pub enum Stop {
     Undefined,
     Fuel,
     Unsupported(String),
+    /// The compiler of the target counts on it that this does not happen.
+    Lost(String),
 }
 
 pub type Out<T> = Result<T, Stop>;
+
+/// Somebody who looks at the operands of every instruction before it runs.
+pub type Watch<'a> = &'a dyn Fn(FuncId, InstId, &[V]);
 
 pub struct Eval<'a, P: Expanded> {
     m: &'a Module<P>,
@@ -63,9 +68,13 @@ pub struct Eval<'a, P: Expanded> {
     fuel: usize,
     /// The cells of the constant buffers that were used.
     buffers: BTreeMap<(String, u64), usize>,
+    /// The language whose compiler gets the program, when what it gets wrong has to be found.
+    target: Option<Lang>,
+    watch: Option<Watch<'a>>,
 }
 
 struct Frame<'a, P: Phase> {
+    id: FuncId,
     b: &'a Body<P>,
     values: Vec<V>,
 }
@@ -120,6 +129,42 @@ pub fn run<P: Expanded>(
     args: &[V],
     fuel: usize,
 ) -> Out<Seen> {
+    start(None, None, m, names, f, args, fuel)
+}
+
+/// Runs a function and stops with [`Stop::Lost`] when the compiler of the target would calculate something else.
+pub fn run_for<P: Expanded>(
+    target: Option<Lang>,
+    m: &Module<P>,
+    names: &slag_base::Names,
+    f: FuncId,
+    args: &[V],
+    fuel: usize,
+) -> Out<Seen> {
+    start(target, None, m, names, f, args, fuel)
+}
+
+/// Runs a function and shows the operands of every instruction.
+pub fn run_watched<P: Expanded>(
+    watch: Watch,
+    m: &Module<P>,
+    names: &slag_base::Names,
+    f: FuncId,
+    args: &[V],
+    fuel: usize,
+) -> Out<Seen> {
+    start(None, Some(watch), m, names, f, args, fuel)
+}
+
+fn start<P: Expanded>(
+    target: Option<Lang>,
+    watch: Option<Watch>,
+    m: &Module<P>,
+    names: &slag_base::Names,
+    f: FuncId,
+    args: &[V],
+    fuel: usize,
+) -> Out<Seen> {
     let mut e = Eval {
         m,
         names,
@@ -127,6 +172,8 @@ pub fn run<P: Expanded>(
         trace: Vec::new(),
         fuel,
         buffers: BTreeMap::new(),
+        target,
+        watch,
     };
     for (_, g) in m.globals.iter() {
         let v = match g.init {
@@ -250,9 +297,10 @@ impl<P: Expanded> Eval<'_, P> {
         }
     }
     fn call(&mut self, f: FuncId, args: Vec<V>) -> Out<Option<V>> {
-        let m = self.m;
+        let (m, id) = (self.m, f);
         let f = &m.funcs[f];
         let mut frame = Frame {
+            id,
             b: &f.body,
             values: vec![V::Undef; f.body.values.len()],
         };
@@ -293,6 +341,9 @@ impl<P: Expanded> Eval<'_, P> {
             self.fuel -= 1;
             let i = &f.b.insts[id];
             let args = self.vals(f, f.b.args(id));
+            if let Some(watch) = self.watch {
+                watch(f.id, id, &args);
+            }
             let to = InstId(i.data);
             let results: Vec<V> = match i.op {
                 Op::Break => return Ok(Jump::Break(to, args)),
@@ -365,8 +416,20 @@ impl<P: Expanded> Eval<'_, P> {
                     vec![self.product((&args[0], l), (&args[1], r))?]
                 }
                 _ => {
-                    let tys: Vec<TypeId> = i.results.iter().map(|v| f.b.values[v]).collect();
-                    self.inst(i, &args, &tys)?
+                    if self.target.is_some_and(|l| is_lost(l, i.op, &args)) {
+                        let args: Vec<String> = args.iter().map(|v| format!("{v:?}")).collect();
+                        let text = format!("{} {}", i.op.name(), args.join(", "));
+                        return Err(Stop::Lost(text));
+                    }
+                    let is_known = f.b.args(id).last().is_some_and(|v| v.is_const());
+                    match self.target {
+                        // Something else may be chosen instead of it later.
+                        Some(l) if !is_known && is_rounded(l, i.op, &args) => vec![V::Undef],
+                        _ => {
+                            let tys = i.results.iter().map(|v| f.b.values[v]);
+                            self.inst(i, &args, &tys.collect::<Vec<_>>())?
+                        }
+                    }
                 }
             };
             for (v, x) in i.results.iter().zip(results) {
@@ -532,6 +595,8 @@ impl<P: Expanded> Eval<'_, P> {
                     one(V::Agg(out))
                 }
                 V::Num(_, b) => one(a[2 - (*b != 0) as usize].clone()),
+                // What a pass has written for a division chooses even where nobody needs the result.
+                _ if self.target.is_some() => one(V::Undef),
                 // As for a branch.
                 _ => Err(Stop::Undefined),
             },
@@ -752,6 +817,75 @@ impl<P: Expanded> Eval<'_, P> {
     }
 }
 
+/// The integers in some operands, if they have nothing else.
+fn integers(args: &[V]) -> Option<Vec<Vec<(Scalar, i128)>>> {
+    let number = |v: &V| match v {
+        V::Num(s, b) if s.is_signed() => Some((*s, *b as i64 as i128)),
+        V::Num(s, b) if s.is_unsigned() => Some((*s, *b as i128)),
+        _ => None,
+    };
+    let all = |v: &V| leaves(v).iter().map(number).collect();
+    args.iter().map(all).collect()
+}
+
+/// Whether Metal's compiler divides this wrongly when it finds out what is divided.
+///
+/// It rounds a number just below 2 to the 32nd, and divides with 64 bits only where a number needs them.
+fn is_rounded(lang: Lang, op: Op, args: &[V]) -> bool {
+    if !matches!(op, Op::Div | Op::Rem) || lang == Lang::Hlsl {
+        return false;
+    }
+    let Some(of) = integers(args) else {
+        return false;
+    };
+    let divides = |(&(s, a), &(_, b)): (&(Scalar, i128), &(Scalar, i128))| {
+        let is_large = (0xffff_ff80..=0xffff_ffff).contains(&a.abs());
+        let exists = lang != Lang::Wgsl || s.bits() <= 32;
+        is_large && exists && s != Scalar::I32 && b.abs() <= 0xffff_ffff
+    };
+    of[0].iter().zip(&of[1]).any(divides)
+}
+
+/// Whether a signed number gets too large, which the languages that come from C++ do not allow.
+fn is_lost(lang: Lang, op: Op, args: &[V]) -> bool {
+    let Some(of) = integers(args) else {
+        return false;
+    };
+    let becomes_metal = matches!(lang, Lang::Metal | Lang::Spirv | Lang::Glsl);
+    let is_asked = match op {
+        Op::Add | Op::Sub | Op::Mul | Op::Neg => becomes_metal || lang == Lang::Hlsl,
+        Op::Mad => becomes_metal,
+        Op::Dot => becomes_metal || lang == Lang::Wgsl,
+        _ => return false,
+    };
+    let s = of[0][0].0;
+    let is_single = op == Op::Dot || of[0].len() == 1;
+    let is_int = s == Scalar::I32 || s == Scalar::I64 && lang != Lang::Wgsl;
+    if !is_asked || !is_single || !is_int {
+        return false;
+    }
+    let n = |k: usize| of[k][0].1;
+    // Everything that is there on the way to the result.
+    let steps = match op {
+        Op::Neg => vec![-n(0)],
+        Op::Add => vec![n(0) + n(1)],
+        Op::Sub => vec![n(0) - n(1)],
+        Op::Mul => vec![n(0) * n(1)],
+        Op::Mad => vec![n(0) * n(1), n(0) * n(1) + n(2)],
+        _ => {
+            let mut sum = 0;
+            let mut steps = Vec::new();
+            for (a, b) in of[0].iter().zip(&of[1]) {
+                sum += a.1 * b.1;
+                steps.extend([a.1 * b.1, sum]);
+            }
+            steps
+        }
+    };
+    let half = 1 << (s.bits() - 1);
+    steps.iter().any(|&x: &i128| x < -half || x >= half)
+}
+
 fn part(v: &V, i: u64) -> V {
     match v {
         V::Agg(p) => p.get(i as usize).cloned().unwrap_or(V::Undef),
@@ -808,7 +942,7 @@ pub fn float_of(s: Scalar, b: u64) -> f64 {
     }
 }
 
-fn cast(s: Scalar, to: Scalar, b: u64) -> u64 {
+pub fn cast(s: Scalar, to: Scalar, b: u64) -> u64 {
     if s == to {
         return b;
     }

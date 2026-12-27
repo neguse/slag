@@ -52,7 +52,7 @@ void spread(DispatchNodeInputRecord<Work_0> input_0, [NodeID("tiles", 0)] [MaxRe
         r_0.Get(0U).turn_0 = float3x2(float2(1.0f, 2.0f), float2(3.0f, 4.0f), float2(5.0f, 6.0f));
     }
     r_0.OutputComplete();
-    shared_0[index_0 & 3U] = uint(_S1 + int(_S2));
+    shared_0[index_0 & 3U] = uint(_S1) + uint(_S2);
     Barrier((GROUP_SHARED_MEMORY), (GROUP_SYNC | GROUP_SCOPE));
     GroupNodeOutputRecords<Pair_0> all_0 = sums_0.GetGroupNodeOutputRecords(1U);
     if(index_0 == 0U)

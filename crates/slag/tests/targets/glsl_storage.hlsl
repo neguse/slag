@@ -27,7 +27,7 @@ void main(uint3 x_gl_GlobalInvocationID_0 : SV_DispatchThreadID)
     Numbers_0[i_0] = items_0[i_0].color_0.x * float(items_0[_S1].next_0);
     totals_0[0U].sum_0 = items_0[i_0].color_0;
     uint _S2 = i_0 % 4U;
-    totals_0[0U].counts_0[_S2] = totals_0[0U].counts_0[_S2] + 1L;
+    totals_0[0U].counts_0[_S2] = int(uint(totals_0[0U].counts_0[_S2]) + 1U);
     totals_0[0U].sum_0.w = Numbers_0[_S1];
     Others_0[i_0] = Numbers_0[i_0 + 2U];
 }

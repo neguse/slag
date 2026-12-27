@@ -55,7 +55,7 @@ vector<float, 6> _productByLoops_0(vector<half, 6> input_0, int inputKind_0, int
             {
                 break;
             }
-            result_0[i_0] = result_0[i_0] + asfloat(gradients_0.Load(uint(matrixOffset_0 + (j_0 * 24L + i_0 * 4L)))) * x_0;
+            result_0[i_0] = result_0[i_0] + asfloat(gradients_0.Load(uint(matrixOffset_0) + uint(j_0 * 24L + i_0 * 4L))) * x_0;
             i_0 = i_0 + 1L;
         }
         j_0 = j_0 + 1L;
@@ -96,7 +96,7 @@ void _outerProductByLoops_0(int matrixOffset_1, vector<half, 6> a_0, vector<half
             {
                 break;
             }
-            _addAt_0(matrixOffset_1 + (i_1 * 16L + j_1 * 2L), a_0[i_1] * b_0[j_1], 2L);
+            _addAt_0(int(uint(matrixOffset_1) + uint(i_1 * 16L + j_1 * 2L)), a_0[i_1] * b_0[j_1], 2L);
             j_1 = j_1 + 1L;
         }
         i_1 = i_1 + 1L;

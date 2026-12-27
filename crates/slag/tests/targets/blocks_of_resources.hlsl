@@ -31,5 +31,5 @@ cbuffer tints_turn_0 : register(b2, space3)
 [numthreads(4, 1, 1)]
 void computeMain(uint3 id_0 : SV_DispatchThreadID)
 {
-    list_0[id_0.x] = int(picture_0.Load(int3(id_0.xy, int(0))) + (tints_main_0 + tints_turn_0[1L].x + tints_0.bias_0)) * scale_0;
+    list_0[id_0.x] = int(uint(int(picture_0.Load(int3(id_0.xy, int(0))) + (tints_main_0 + tints_turn_0[1L].x + tints_0.bias_0))) * uint(scale_0));
 }

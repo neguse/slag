@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 104
+; Bound: 112
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -44,9 +44,9 @@
         %int = OpTypeInt 32 1
 %_ptr_Function_int = OpTypePointer Function %int
           %6 = OpTypeFunction %void %_ptr_Function_int
-     %int_10 = OpConstant %int 10
-         %12 = OpTypeFunction %void
        %uint = OpTypeInt 32 0
+    %uint_10 = OpConstant %uint 10
+         %15 = OpTypeFunction %void
      %v3uint = OpTypeVector %uint 3
 %_ptr_Input_v3uint = OpTypePointer Input %v3uint
 %gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
@@ -85,76 +85,84 @@
           %n = OpFunctionParameter %_ptr_Function_int
           %8 = OpLabel
           %9 = OpLoad %int %n
-         %11 = OpIAdd %int %9 %int_10
-               OpStore %n %11
+         %11 = OpBitcast %uint %9
+         %13 = OpIAdd %uint %11 %uint_10
+         %14 = OpBitcast %int %13
+               OpStore %n %14
                OpReturn
                OpFunctionEnd
-       %main = OpFunction %void None %12
-         %13 = OpLabel
-         %48 = OpVariable %_ptr_Function_int Function
+       %main = OpFunction %void None %15
+         %16 = OpLabel
+         %50 = OpVariable %_ptr_Function_int Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
-         %19 = OpCompositeExtract %uint %id 0
-         %31 = OpAccessChain %_ptr_StorageBuffer_Grid_std430 %grids %int_0 %19
-         %33 = OpAccessChain %_ptr_StorageBuffer__arr_int_int_4 %31 %int_0
-         %36 = OpAccessChain %_ptr_StorageBuffer_v4float %31 %int_1
-          %g = OpLoad %v4float %36
-         %40 = OpAccessChain %_ptr_StorageBuffer_int %33 %uint_0
-        %g_0 = OpLoad %int %40
-         %43 = OpAccessChain %_ptr_StorageBuffer_int %33 %uint_2
-        %g_1 = OpLoad %int %43
-         %46 = OpAccessChain %_ptr_StorageBuffer_int %33 %uint_3
-        %g_2 = OpLoad %int %46
-               OpStore %48 %g_0
-         %49 = OpFunctionCall %void %add %48
-        %g_3 = OpLoad %int %48
-         %51 = OpCompositeExtract %float %g 1
-         %53 = OpFMul %float %51 %float_2
-        %g_4 = OpCompositeInsert %v4float %53 %g 1
-         %57 = OpCompositeConstruct %_arr_int_int_4_0 %g_3 %int_5 %g_1 %g_2
-         %59 = OpCompositeConstruct %Grid %57 %g_4
-               OpStore %own %59
-         %64 = OpAccessChain %_ptr_Private_int %own %int_0 %int_2
-         %65 = OpLoad %int %64
-         %66 = OpIAdd %int %65 %g_3
-               OpStore %64 %66
-         %67 = OpCompositeExtract %uint %id 0
-         %69 = OpBitwiseAnd %uint %67 %uint_1
-          %x = OpBitcast %int %69
-         %71 = OpIAdd %int %int_2 %x
-         %74 = OpCompositeExtract %uint %id 1
-        %x_0 = OpBitcast %int %74
-         %76 = OpIAdd %int %int_2 %x_0
-         %77 = OpAccessChain %_ptr_Private_int %own %int_0 %76
-         %78 = OpLoad %int %77
-         %80 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %71
-               OpStore %80 %78
-         %81 = OpCompositeExtract %uint %id 0
-         %82 = OpIAdd %uint %81 %uint_1
-         %83 = OpAccessChain %_ptr_StorageBuffer_int %grids %int_0 %82 %int_0 %int_0
-         %84 = OpLoad %int %83
-         %86 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %int_3
-         %87 = OpLoad %int %86
-         %88 = OpIAdd %int %84 %87
-               OpStore %83 %88
-         %89 = OpCompositeExtract %uint %id 0
-         %90 = OpAccessChain %_ptr_StorageBuffer_Grid_std430 %grids %int_0 %89
-         %91 = OpLoad %Grid %own
-         %92 = OpAccessChain %_ptr_StorageBuffer__arr_int_int_4 %90 %int_0
-         %93 = OpCompositeExtract %_arr_int_int_4_0 %91 0
-         %94 = OpCompositeExtract %int %93 0
-         %95 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_0
-               OpStore %95 %94
-         %96 = OpCompositeExtract %int %93 1
-         %97 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_1
-               OpStore %97 %96
-         %98 = OpCompositeExtract %int %93 2
-         %99 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_2
-               OpStore %99 %98
-        %100 = OpCompositeExtract %int %93 3
-        %101 = OpAccessChain %_ptr_StorageBuffer_int %92 %uint_3
-               OpStore %101 %100
-        %102 = OpCompositeExtract %v4float %91 1
-        %103 = OpAccessChain %_ptr_StorageBuffer_v4float %90 %int_1
+         %21 = OpCompositeExtract %uint %id 0
+         %33 = OpAccessChain %_ptr_StorageBuffer_Grid_std430 %grids %int_0 %21
+         %35 = OpAccessChain %_ptr_StorageBuffer__arr_int_int_4 %33 %int_0
+         %38 = OpAccessChain %_ptr_StorageBuffer_v4float %33 %int_1
+          %g = OpLoad %v4float %38
+         %42 = OpAccessChain %_ptr_StorageBuffer_int %35 %uint_0
+        %g_0 = OpLoad %int %42
+         %45 = OpAccessChain %_ptr_StorageBuffer_int %35 %uint_2
+        %g_1 = OpLoad %int %45
+         %48 = OpAccessChain %_ptr_StorageBuffer_int %35 %uint_3
+        %g_2 = OpLoad %int %48
+               OpStore %50 %g_0
+         %51 = OpFunctionCall %void %add %50
+        %g_3 = OpLoad %int %50
+         %53 = OpCompositeExtract %float %g 1
+         %55 = OpFMul %float %53 %float_2
+        %g_4 = OpCompositeInsert %v4float %55 %g 1
+         %59 = OpCompositeConstruct %_arr_int_int_4_0 %g_3 %int_5 %g_1 %g_2
+         %61 = OpCompositeConstruct %Grid %59 %g_4
+               OpStore %own %61
+         %66 = OpAccessChain %_ptr_Private_int %own %int_0 %int_2
+         %67 = OpLoad %int %66
+         %68 = OpBitcast %uint %67
+         %69 = OpBitcast %uint %g_3
+         %70 = OpIAdd %uint %68 %69
+         %71 = OpBitcast %int %70
+               OpStore %66 %71
+         %72 = OpCompositeExtract %uint %id 0
+         %74 = OpBitwiseAnd %uint %72 %uint_1
+          %x = OpBitcast %int %74
+         %76 = OpIAdd %int %int_2 %x
+        %x_0 = OpCompositeExtract %uint %id 1
+         %80 = OpIAdd %uint %uint_2 %x_0
+         %81 = OpBitcast %int %80
+         %82 = OpAccessChain %_ptr_Private_int %own %int_0 %81
+         %83 = OpLoad %int %82
+         %85 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %76
+               OpStore %85 %83
+         %86 = OpCompositeExtract %uint %id 0
+         %87 = OpIAdd %uint %86 %uint_1
+         %88 = OpAccessChain %_ptr_StorageBuffer_int %grids %int_0 %87 %int_0 %int_0
+         %89 = OpLoad %int %88
+         %91 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %int_3
+         %92 = OpLoad %int %91
+         %93 = OpBitcast %uint %89
+         %94 = OpBitcast %uint %92
+         %95 = OpIAdd %uint %93 %94
+         %96 = OpBitcast %int %95
+               OpStore %88 %96
+         %97 = OpCompositeExtract %uint %id 0
+         %98 = OpAccessChain %_ptr_StorageBuffer_Grid_std430 %grids %int_0 %97
+         %99 = OpLoad %Grid %own
+        %100 = OpAccessChain %_ptr_StorageBuffer__arr_int_int_4 %98 %int_0
+        %101 = OpCompositeExtract %_arr_int_int_4_0 %99 0
+        %102 = OpCompositeExtract %int %101 0
+        %103 = OpAccessChain %_ptr_StorageBuffer_int %100 %uint_0
                OpStore %103 %102
+        %104 = OpCompositeExtract %int %101 1
+        %105 = OpAccessChain %_ptr_StorageBuffer_int %100 %uint_1
+               OpStore %105 %104
+        %106 = OpCompositeExtract %int %101 2
+        %107 = OpAccessChain %_ptr_StorageBuffer_int %100 %uint_2
+               OpStore %107 %106
+        %108 = OpCompositeExtract %int %101 3
+        %109 = OpAccessChain %_ptr_StorageBuffer_int %100 %uint_3
+               OpStore %109 %108
+        %110 = OpCompositeExtract %v4float %99 1
+        %111 = OpAccessChain %_ptr_StorageBuffer_v4float %98 %int_1
+               OpStore %111 %110
                OpReturn
                OpFunctionEnd

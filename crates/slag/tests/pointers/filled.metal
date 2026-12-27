@@ -49,5 +49,5 @@ Table_0 one_row_0(int device* row_0, int count_1)
     {
         _S3 = *p_0;
     }
-    result_0[_S2] = _S3 + t_0.count_0;
+    result_0[_S2] = int(uint(_S3) + uint(t_0.count_0));
 }

@@ -22,7 +22,7 @@ struct SLANG_ParameterGroup_Totals_natural_0
     Numbers_0[i_0] = float4(items_0[i_0].color_0).x * float(items_0[_S2].next_0);
     totals_0[0U].sum_0 = float4(items_0[i_0].color_0);
     uint _S3 = i_0 % 4U;
-    totals_0[0U].counts_0[_S3] = totals_0[0U].counts_0[_S3] + int(1);
+    totals_0[0U].counts_0[_S3] = int(uint(totals_0[0U].counts_0[_S3]) + 1U);
     totals_0[0U].sum_0.w = Numbers_0[_S2];
     Others_0[i_0] = Numbers_0[i_0 + 2U];
 }

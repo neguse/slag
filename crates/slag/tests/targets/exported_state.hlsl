@@ -39,7 +39,7 @@ struct Ray_1
 export
 int next()
 {
-    counter_0 = counter_0 + 2L;
+    counter_0 = int(uint(counter_0) + 2U);
     return counter_0;
 }
 
@@ -47,7 +47,7 @@ export
 int again()
 {
     int _S1 = next();
-    return _S1 + Start_0.start_0.x;
+    return int(uint(_S1) + uint(Start_0.start_0.x));
 }
 
 export
@@ -55,7 +55,7 @@ float slot(int i_0, float v_0)
 {
     float old_0 = table_0[i_0];
     table_0[i_0] = v_0;
-    return old_0 + table_0[i_0 + 1L];
+    return old_0 + table_0[int(uint(i_0) + 1U)];
 }
 
 export
@@ -75,7 +75,7 @@ int2 kept()
 export
 float3 trace(float3 to_0)
 {
-    sent_0.depth_0 = sent_0.depth_0 + 1L;
+    sent_0.depth_0 = int(uint(sent_0.depth_0) + 1U);
     Ray_0 Payload_0 = sent_0;
     Ray_1 _S2;
     _S2.color_1 = Payload_0.color_0;
@@ -101,5 +101,5 @@ void share(int i_1)
 {
     InterlockedAdd(together_0[i_1], 1U);
     GroupMemoryBarrierWithGroupSync();
-    seen_0[i_1] = together_0[i_1] - together_0[i_1 + 1L];
+    seen_0[i_1] = together_0[i_1] - together_0[int(uint(i_1) + 1U)];
 }

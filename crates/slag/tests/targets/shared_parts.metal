@@ -26,9 +26,9 @@ struct Row_1
     threadgroup_barrier(mem_flags::mem_threadgroup);
     rows_0[int(0)].cells_1[i_1] = _S2;
     points_0[i_1] = float3(points_0[i_1]) * float3(2.0f);
-    int _S3 = i_1 + int(1);
+    int _S3 = int(uint(i_1) + 1U);
     int _S4 = ids_0[i_1];
     rows_0[_S3].weight_1 = rows_0[_S3].weight_1 * 2.0f;
     result_0[_S4] = rows_0[_S3].weight_1;
-    result_0[i_1 + int(64)] = row_0.cells_0[int(63) - i_1];
+    result_0[int(uint(i_1) + 64U)] = row_0.cells_0[int(63U - uint(i_1))];
 }

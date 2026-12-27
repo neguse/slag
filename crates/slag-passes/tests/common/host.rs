@@ -52,8 +52,16 @@ fn hash(name: &str, index: u64) -> u64 {
     h ^ h >> 29
 }
 
+/// A number that the shader could write.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Number {
+    /// What the source takes the bits for. For a raw buffer it does not say that.
+    pub scalar: Option<Scalar>,
+    pub bits: u64,
+}
+
 /// Everything that the shader could write, by name.
-pub type Written = BTreeMap<(String, u64), u64>;
+pub type Written = BTreeMap<(String, u64), Number>;
 
 pub struct Bound {
     pub host: Host,
@@ -61,17 +69,55 @@ pub struct Bound {
     buffers: Vec<(Handle, Option<Vec<Leaf>>, String)>,
     /// What device pointers lead to: one buffer for each type of the source, and the distance between its values.
     heaps: BTreeMap<TypeId, (Handle, usize)>,
+    /// The device pointers in all buffers. Another machine has addresses of its own.
+    pub links: Vec<Link>,
+}
+
+/// A device pointer in a buffer.
+pub struct Link {
+    pub buffer: Handle,
+    pub offset: usize,
+    /// The buffer that it leads to, and how far into it.
+    pub to: (Handle, usize),
 }
 
 impl Bound {
+    fn new() -> Self {
+        Bound {
+            host: Host::new(),
+            buffers: Vec::new(),
+            heaps: BTreeMap::new(),
+            links: Vec::new(),
+        }
+    }
+    /// Makes a buffer with numbers in it.
+    fn add(&mut self, size: usize, leaves: &[Leaf], heap: &Heap) -> Handle {
+        let h = self.host.add_buffer(&vec![0; size]);
+        self.write(h, leaves, heap);
+        h
+    }
+    fn write(&mut self, h: Handle, leaves: &[Leaf], heap: &Heap) {
+        let mut bytes = self.host.buffer(h).unwrap().bytes.to_vec();
+        for (offset, to) in fill(self, &mut bytes, leaves, heap) {
+            self.links.push(Link {
+                buffer: h,
+                offset,
+                to,
+            });
+        }
+        self.host.buffer_mut(h).unwrap().bytes[..].copy_from_slice(&bytes);
+    }
     pub fn written(&self) -> Written {
         let mut out = Written::new();
         for (h, leaves, name) in &self.buffers {
             let bytes = &self.host.buffer(*h).unwrap().bytes;
             let Some(leaves) = leaves else {
                 for (k, w) in bytes.chunks(4).enumerate() {
-                    let w = u32::from_le_bytes(w.try_into().unwrap());
-                    out.insert((name.clone(), k as u64), w as u64);
+                    let word = Number {
+                        scalar: None,
+                        bits: u32::from_le_bytes(w.try_into().unwrap()) as u64,
+                    };
+                    out.insert((name.clone(), k as u64), word);
                 }
                 continue;
             };
@@ -83,7 +129,8 @@ impl Bound {
                 if l.scalar == Scalar::Bool {
                     bits = (bits != 0) as u64;
                 }
-                out.insert((l.name.clone(), l.index), bits);
+                let scalar = Some(l.scalar);
+                out.insert((l.name.clone(), l.index), Number { scalar, bits });
             }
         }
         out
@@ -94,24 +141,37 @@ impl Bound {
 type Heap<'a> = dyn Fn(&mut Bound, (TypeId, TypeId)) -> (Handle, usize) + 'a;
 
 /// Writes numbers. `heap` gives the place of the values that a device pointer can lead to.
-fn fill(b: &mut Bound, bytes: &mut [u8], leaves: &[Leaf], heap: &Heap) {
+/// Gives the places of the pointers, with the buffer that each leads to and how far into it.
+fn fill(
+    b: &mut Bound,
+    bytes: &mut [u8],
+    leaves: &[Leaf],
+    heap: &Heap,
+) -> Vec<(usize, (Handle, usize))> {
+    let mut pointers = Vec::new();
     for l in leaves {
         let word = match l.to {
             None => l.value().to_le_bytes(),
             Some(to) => {
                 let (h, step) = heap(b, to);
                 let k = hash(&l.name, l.index) as usize % HEAP;
+                pointers.push((l.offset, (h, k * step)));
                 (b.host.address(h) + (k * step) as u64).to_le_bytes()
             }
         };
         bytes[l.offset..l.offset + l.width()].copy_from_slice(&word[..l.width()]);
     }
+    pointers
 }
 
 fn raw_bytes(name: &str, index: u64) -> Vec<u8> {
     (0..RAW as u64 / 4)
-        .flat_map(|k| ((hash(name, index * 1000 + k) % 24) as u32).to_le_bytes())
+        .flat_map(|k| raw_word(name, index, k).to_le_bytes())
         .collect()
+}
+/// One of the words in a raw buffer. `index` counts the buffers in an array.
+pub fn raw_word(name: &str, index: u64, k: u64) -> u32 {
+    (hash(name, index * 1000 + k) % 24) as u32
 }
 
 /// The program before the passes, which has the layout of a C compiler.
@@ -129,11 +189,7 @@ impl<'a> Source<'a> {
         Source { m, names, layouts }
     }
     pub fn bind(&self) -> Bound {
-        let mut b = Bound {
-            host: Host::new(),
-            buffers: Vec::new(),
-            heaps: BTreeMap::new(),
-        };
+        let mut b = Bound::new();
         for (id, g) in self.m.globals.iter() {
             if g.kind != GlobalKind::Param {
                 continue;
@@ -191,12 +247,10 @@ impl<'a> Source<'a> {
         leaves: Vec<Leaf>,
         heap: &Heap,
     ) -> (Handle, usize) {
-        let mut bytes = vec![0; (step * HEAP).max(16)];
-        let h = b.host.add_buffer(&bytes);
+        let h = b.host.add_buffer(&vec![0; (step * HEAP).max(16)]);
         // A value can lead to others of its own type, so the buffer is known before it is filled.
         b.heaps.insert(to, (h, step));
-        fill(b, &mut bytes, &leaves, heap);
-        b.host.buffer_mut(h).unwrap().bytes[..].copy_from_slice(&bytes);
+        b.write(h, &leaves, heap);
         b.buffers.push((h, Some(leaves), heap_name(to)));
         (h, step)
     }
@@ -238,13 +292,11 @@ impl<'a> Source<'a> {
             }
             (Type::StructuredBuffer { elem, access, .. }, Shape::Buffer { elem: l }) => {
                 let stride = self.size(*l);
-                let mut inner = vec![0; stride * ELEMENTS];
                 let mut leaves = Vec::new();
                 for k in 0..ELEMENTS {
                     self.leaves(elem, *l, name, k as u64, k * stride, &mut leaves);
                 }
-                fill(b, &mut inner, &leaves, &|b, to| self.heap(b, to.0));
-                let h = b.host.add_buffer(&inner);
+                let h = b.add(stride * ELEMENTS, &leaves, &|b, to| self.heap(b, to.0));
                 bytes[at..at + 8].copy_from_slice(&h.0.to_le_bytes());
                 if access.writes() {
                     b.buffers.push((h, Some(leaves), name.to_string()));
@@ -342,11 +394,7 @@ impl<'a> Source<'a> {
 
     /// Gives a program that came out of the passes the same values. Its types say where they are.
     pub fn bind_target(&self, new: &Module<Target>) -> Bound {
-        let mut b = Bound {
-            host: Host::new(),
-            buffers: Vec::new(),
-            heaps: BTreeMap::new(),
-        };
+        let mut b = Bound::new();
         for (id, g) in new.globals.iter() {
             if g.kind != GlobalKind::Param {
                 continue;
@@ -448,9 +496,9 @@ impl<'a> Source<'a> {
                         &mut leaves,
                     );
                 }
-                let mut bytes = vec![0; size_of(new, elem).max(16)];
-                fill(b, &mut bytes, &leaves, &|b, to| self.new_target(b, new, to));
-                (b.host.add_buffer(&bytes), None)
+                let size = size_of(new, elem).max(16);
+                let h = b.add(size, &leaves, &|b, to| self.new_target(b, new, to));
+                (h, None)
             }
             Type::StructuredBuffer {
                 elem,
@@ -472,9 +520,8 @@ impl<'a> Source<'a> {
                         &mut leaves,
                     );
                 }
-                let mut bytes = vec![0; stride * ELEMENTS];
-                fill(b, &mut bytes, &leaves, &|b, to| self.new_target(b, new, to));
-                let h = b.host.add_buffer(&bytes);
+                let size = stride * ELEMENTS;
+                let h = b.add(size, &leaves, &|b, to| self.new_target(b, new, to));
                 (h, access.writes().then_some(Some(leaves)))
             }
             Type::ByteBuffer { access } => {

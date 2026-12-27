@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 72
+; Bound: 78
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -103,15 +103,21 @@
          %59 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_0
          %60 = OpAtomicIAdd %int %59 %uint_1 %uint_0 %int_1
                OpControlBarrier %uint_2 %uint_2 %uint_264
-         %63 = OpIAdd %int %i %int_1
-         %64 = OpLoad %int %hits
-         %65 = OpAccessChain %_ptr_Workgroup_int %bits %int_0
-         %66 = OpLoad %int %65
-         %67 = OpIAdd %int %64 %66
-         %68 = OpAccessChain %_ptr_Workgroup_int %sums %int_0
-         %69 = OpLoad %int %68
-         %70 = OpIAdd %int %67 %69
-         %71 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %63
-               OpStore %71 %70
+         %63 = OpBitcast %uint %i
+         %64 = OpIAdd %uint %63 %uint_1
+         %65 = OpBitcast %int %64
+         %66 = OpLoad %int %hits
+         %67 = OpAccessChain %_ptr_Workgroup_int %bits %int_0
+         %68 = OpLoad %int %67
+         %69 = OpBitcast %uint %66
+         %70 = OpBitcast %uint %68
+         %71 = OpIAdd %uint %69 %70
+         %72 = OpAccessChain %_ptr_Workgroup_int %sums %int_0
+         %73 = OpLoad %int %72
+         %74 = OpBitcast %uint %73
+         %75 = OpIAdd %uint %71 %74
+         %76 = OpBitcast %int %75
+         %77 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %65
+               OpStore %77 %76
                OpReturn
                OpFunctionEnd

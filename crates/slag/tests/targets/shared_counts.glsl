@@ -44,5 +44,5 @@ void main()
     atomicAdd(histograms_0._data[1].lanes_1[lane_0], 1);
     atomicAdd(result_0._data[0], 1);
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
-    result_0._data[i_0 + 1] = hits_0 + bits_0[0] + sums_0.total_0;
+    result_0._data[int(uint(i_0) + 1U)] = int(uint(hits_0) + uint(bits_0[0]) + uint(sums_0.total_0));
 }

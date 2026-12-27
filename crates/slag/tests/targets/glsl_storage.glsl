@@ -41,7 +41,7 @@ void main()
     Numbers_0.numbers_0[i_0] = items_0.list_0[i_0].color_0.x * float(items_0.list_0[_S1].next_0);
     totals_0.sum_0 = items_0.list_0[i_0].color_0;
     uint _S2 = i_0 % 4U;
-    totals_0.counts_0[_S2] = totals_0.counts_0[_S2] + 1;
+    totals_0.counts_0[_S2] = int(uint(totals_0.counts_0[_S2]) + 1U);
     totals_0.sum_0.w = Numbers_0.numbers_0[_S1];
     Others_0.others_0[i_0] = Numbers_0.numbers_0[i_0 + 2U];
 }

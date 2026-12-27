@@ -18,7 +18,7 @@ void put_0(int device* to_0, int i_0)
 [[kernel]] void compute_main(uint3 id_0 [[thread_position_in_grid]], ulong device* list_0 [[buffer(1)]], int device* result_0 [[buffer(2)]], GlobalParams_0 constant* globalParams_0 [[buffer(0)]])
 {
     int device* threadgroup shared_pointer_0;
-    result_0[int(0)] = globalParams_0->numbers_0[id_0.y] + ((int device*)(((int device*)globalParams_0->numbers_0) + int(1)))[id_0.y];
+    result_0[int(0)] = int(uint(globalParams_0->numbers_0[id_0.y]) + uint(((int device*)(((int device*)globalParams_0->numbers_0) + int(1)))[id_0.y]));
     result_0[int(1)] = int(globalParams_0->pairs_0[id_0.x][int(1)][int(2)].w);
     put_0(((int device*)*globalParams_0->deep_0), int(2));
     put_0(((int device*)list_0[int(1)]), int(3));

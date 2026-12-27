@@ -61,6 +61,21 @@ struct Thread {
     result: Option<V>,
 }
 
+impl Thread {
+    /// A thread in front of the first instruction of a function.
+    fn new(id: [u32; 3], f: &Function) -> Thread {
+        Thread {
+            id,
+            block: BlockId(0),
+            before: BlockId(0),
+            at: 0,
+            values: vec![None; f.insts.len()],
+            args: Vec::new(),
+            result: None,
+        }
+    }
+}
+
 /// Why a thread does not go on.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Stop {
@@ -158,15 +173,7 @@ impl<'a> Caller<'a> {
         let f = m.funcs.ids().find(|&f| m.funcs[f].name.as_str() == name);
         let f = f.ok_or(format!("there is no function {name}"))?;
         self.0.f = &m.funcs[f];
-        let mut thread = Thread {
-            id: [0; 3],
-            block: BlockId(0),
-            before: BlockId(0),
-            at: 0,
-            values: vec![None; self.0.f.insts.len()],
-            args: Vec::new(),
-            result: None,
-        };
+        let mut thread = Thread::new([0; 3], self.0.f);
         for a in args.iter() {
             thread.args.push(match a {
                 Passed::Value(v) if v.len() == 1 => V::Bits(v[0]),
@@ -457,17 +464,9 @@ impl<'a> Machine<'a> {
     fn run_group(&mut self) -> R<()> {
         self.reserve_variables()?;
         let [x, y, z] = self.size;
-        let mut threads: Vec<Thread> = (0..x * y * z)
-            .map(|n| Thread {
-                id: [n % x, n / x % y, n / (x * y)],
-                block: BlockId(0),
-                before: BlockId(0),
-                at: 0,
-                values: vec![None; self.f.insts.len()],
-                args: Vec::new(),
-                result: None,
-            })
-            .collect();
+        let id = |n: u32| [n % x, n / x % y, n / (x * y)];
+        let threads = (0..x * y * z).map(|n| Thread::new(id(n), self.f));
+        let mut threads: Vec<Thread> = threads.collect();
         let mut stops = Vec::new();
         for t in &mut threads {
             stops.push(self.go_on(t)?);
@@ -773,15 +772,37 @@ impl<'a> Machine<'a> {
             // Other compilers note where a variable begins and ends.
             Op::Call(f) if self.m.funcs[f].name.starts_with("llvm.lifetime.") => return Ok(None),
             Op::Call(f) if self.m.funcs[f].name.starts_with("llvm.dbg.") => return Ok(None),
-            Op::Call(_) => match self.call(t, i)? {
-                Done::Value(v) => v,
-                Done::Nothing => return Ok(None),
-                Done::Stop(s) => return Ok(Some(Next::Stop(s))),
-            },
+            Op::Call(f) => {
+                let done = match self.m.funcs[f].name.starts_with("dx.op.") {
+                    true => self.call(t, i)?,
+                    false => self.enter(t, i, f)?,
+                };
+                match done {
+                    Done::Value(v) => v,
+                    Done::Nothing => return Ok(None),
+                    Done::Stop(s) => return Ok(Some(Next::Stop(s))),
+                }
+            }
             op => return Err(format!("the instruction {op:?}")),
         };
         t.values[i.index()] = Some(out);
         Ok(None)
+    }
+
+    /// Runs a function that the compiler keeps apart from its callers.
+    fn enter(&mut self, t: &Thread, i: InstId, f: FnId) -> R<Done> {
+        let inner = &self.m.funcs[f];
+        let mut thread = Thread::new(t.id, inner);
+        for &a in self.f.args(i) {
+            thread.args.push(self.value(t, a)?);
+        }
+        let outer = std::mem::replace(&mut self.f, inner);
+        let stop = self.go_on(&mut thread);
+        self.f = outer;
+        match stop? {
+            Stop::Done => Ok(thread.result.map_or(Done::Nothing, Done::Value)),
+            _ => Err("the threads meet inside a function".into()),
+        }
     }
 
     // Operations.

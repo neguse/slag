@@ -221,6 +221,7 @@ fn differences(untouched: &Written, wanted: &Written, got: &Written) -> String {
         // A buffer that is not a parameter any more keeps what the host had put into it.
         let v = got.get(k).unwrap_or(&untouched[k]);
         if v != w && out.lines().count() < 8 {
+            let [v, w] = [v.bits, w.bits];
             out += &format!("{}[{}] is {v:#x} and not {w:#x}\n", k.0, k.1);
         }
     }

@@ -94,10 +94,10 @@ Node_0 lonely_0()
         p_1 = ((int device*)0);
         n_1 = ((int device*)0);
     }
-    numbers_0[int(0)] = read_0(p_1) + read_0(n_1) + read_0(list_0.data_0[id_0.z].next_0);
-    numbers_0[int(1)] = read_0(pick_0(push_0->count_0, push_0)) + read_0(lonely_0().next_0) + read_0(((int device*)0));
-    numbers_0[int(2)] = read_0(pair_0.nodes_1[id_0.x].next_0) + read_0(last_0);
-    numbers_0[int(3)] = read_0(chain_1.data_0[id_0.x].next_0) + int(chain_1.data_0[id_0.y].at_0.y);
+    numbers_0[int(0)] = int(uint(read_0(p_1)) + uint(read_0(n_1)) + uint(read_0(list_0.data_0[id_0.z].next_0)));
+    numbers_0[int(1)] = int(uint(read_0(pick_0(push_0->count_0, push_0))) + uint(read_0(lonely_0().next_0)) + uint(read_0(((int device*)0))));
+    numbers_0[int(2)] = int(uint(read_0(pair_0.nodes_1[id_0.x].next_0)) + uint(read_0(last_0)));
+    numbers_0[int(3)] = int(uint(read_0(chain_1.data_0[id_0.x].next_0)) + uint(int(chain_1.data_0[id_0.y].at_0.y)));
     Node_1 device* _S5 = (push_0->nodes_0 + int(0));
     _S5->next_1 = ((int device*)0);
     _S5->at_1 = float2(0.0f);

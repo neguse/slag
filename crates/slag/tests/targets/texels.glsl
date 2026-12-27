@@ -40,7 +40,7 @@ void main()
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeDevice, gl_StorageSemanticsShared | gl_StorageSemanticsImage | gl_StorageSemanticsBuffer, gl_SemanticsAcquireRelease);
     uint sum_1 = sum_0 + imageLoad(images_count_0, ivec2(gl_GlobalInvocationID.yx)).x;
     imageAtomicMax(images_layers_0[gl_GlobalInvocationID.x & 1U], ivec3(gl_GlobalInvocationID), 7);
-    imageStore(images_layers_0[1U], ivec3(gl_GlobalInvocationID), ivec4(imageLoad(images_layers_0[1U], ivec3(gl_GlobalInvocationID)).x + 2, 0, 0, 0));
+    imageStore(images_layers_0[1U], ivec3(gl_GlobalInvocationID), ivec4(int(uint(imageLoad(images_layers_0[1U], ivec3(gl_GlobalInvocationID)).x) + 2U), 0, 0, 0));
     imageAtomicOr(room_0, ivec3(gl_GlobalInvocationID), 4U);
     imageStore(room_0, ivec3(gl_GlobalInvocationID), uvec4(imageLoad(room_0, ivec3(gl_GlobalInvocationID)).x ^ 1U, 0U, 0U, 0U));
     uint old_0 = imageAtomicCompSwap(list_0, int(gl_GlobalInvocationID.x), 3U, 4U);

@@ -26,5 +26,5 @@ void main()
     traceRayEXT(scene_0, 0U, 255U, 0U, 0U, 0U, from_0, gl_RayTminEXT, normal_0, gl_RayTmaxEXT, 1);
     traceRayEXT(scene_0, 0U, 255U, 0U, 0U, 0U, from_0, gl_RayTminEXT, normal_0, gl_RayTmaxEXT, 0);
     path_0.color_0 = path_0.color_0 * (vec3(float(int(uint(gl_PrimitiveID))), float(int(uint(gl_InstanceCustomIndexEXT))), float(gl_HitKindEXT)) + gl_ObjectRayOriginEXT + light_0);
-    path_0.far_0 = float(uint(int(uint(gl_InstanceID)) + int(uint(gl_GeometryIndexEXT))) + gl_IncomingRayFlagsEXT);
+    path_0.far_0 = float(uint(gl_InstanceID) + uint(gl_GeometryIndexEXT) + gl_IncomingRayFlagsEXT);
 }

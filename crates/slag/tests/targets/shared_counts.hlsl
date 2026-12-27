@@ -35,5 +35,5 @@ void tally(uint i_0 : SV_GroupIndex)
     InterlockedAdd(histograms_0[1L].lanes_1[lane_0], 1L);
     InterlockedAdd(result_0[int(0)], 1L);
     GroupMemoryBarrierWithGroupSync();
-    result_0[i_1 + 1L] = hits_0 + bits_0[int(0)] + sums_0.total_0;
+    result_0[int(uint(i_1) + 1U)] = int(uint(hits_0) + uint(bits_0[int(0)]) + uint(sums_0.total_0));
 }

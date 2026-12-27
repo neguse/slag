@@ -28,6 +28,6 @@ void run(uint3 id_0 : SV_DispatchThreadID)
     printf("%v2d %v2x", (int16_t2)_S1, (int16_t2)_S1);
     printf("%d %f", globalParams_0.kind_0, globalParams_0.at_0.x);
     printf("kind is %d\n", globalParams_0.kind_0);
-    printf("100%% is %d\n", globalParams_0.kind_0 + 1L);
+    printf("100%% is %d\n", int(uint(globalParams_0.kind_0) + 1U));
     printf("same");
 }

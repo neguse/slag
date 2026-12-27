@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 122
+; Bound: 125
 ; Schema: 0
                OpCapability Shader
                OpCapability Float16
@@ -24,9 +24,9 @@
         %109 = OpString "%d %f"
         %113 = OpString "kind is %d
 "
-        %118 = OpString "100%% is %d
+        %121 = OpString "100%% is %d
 "
-        %120 = OpString "same"
+        %123 = OpString "same"
                OpName %run "run"
                OpName %id "id"
                OpName %GlobalParams_std140 "GlobalParams_std140"
@@ -97,6 +97,7 @@
      %v2bool = OpTypeVector %bool 2
       %v2int = OpTypeVector %int 2
     %v2short = OpTypeVector %short 2
+     %uint_1 = OpConstant %uint 1
         %run = OpFunction %void None %3
           %4 = OpLabel
          %id = OpLoad %v3uint %gl_GlobalInvocationID
@@ -163,8 +164,10 @@
         %114 = OpExtInst %void %11 DebugPrintf %113 %value
         %115 = OpAccessChain %_ptr_Uniform_int %globalParams %int_0
         %116 = OpLoad %int %115
-    %value_0 = OpIAdd %int %116 %int_1
-        %119 = OpExtInst %void %11 DebugPrintf %118 %value_0
-        %121 = OpExtInst %void %11 DebugPrintf %120
+        %117 = OpBitcast %uint %116
+        %119 = OpIAdd %uint %117 %uint_1
+    %value_0 = OpBitcast %int %119
+        %122 = OpExtInst %void %11 DebugPrintf %121 %value_0
+        %124 = OpExtInst %void %11 DebugPrintf %123
                OpReturn
                OpFunctionEnd

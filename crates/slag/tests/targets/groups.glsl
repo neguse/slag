@@ -10,7 +10,7 @@ layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 uint threads_0()
 {
     ivec3 s_0 = ivec3(group_size_0);
-    return uint(s_0.x * s_0.y * s_0.z);
+    return uint(s_0.x) * uint(s_0.y) * uint(s_0.z);
 }
 
 layout(local_size_x = 4, local_size_y = 2, local_size_z = 1) in;
@@ -37,7 +37,7 @@ layout(std430, binding = 0) buffer StructuredBuffer_uint_t_0
 uint threads_0()
 {
     ivec3 s_0 = ivec3(group_size_0);
-    return uint(s_0.x * s_0.y * s_0.z);
+    return uint(s_0.x) * uint(s_0.y) * uint(s_0.z);
 }
 
 layout(local_size_x = 8, local_size_y = 1, local_size_z = 1) in;

@@ -25,7 +25,7 @@ void count(uint3 id_0 : SV_DispatchThreadID)
     AllMemoryBarrierWithGroupSync();
     uint sum_1 = sum_0 + images_count_0[id_0.yx];
     InterlockedMax(images_layers_0[id_0.x & 1U][id_0], 7L);
-    images_layers_0[1U][id_0] = images_layers_0[1U][id_0] + 2L;
+    images_layers_0[1U][id_0] = int(uint(images_layers_0[1U][id_0]) + 2U);
     InterlockedOr(room_0[id_0], 4U);
     room_0[id_0] = room_0[id_0] ^ 1U;
     uint old_0;

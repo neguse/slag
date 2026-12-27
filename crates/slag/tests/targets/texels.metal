@@ -25,7 +25,7 @@ uint add_0(uint2 at_0, uint n_0, images_block_0 constant* images_0)
     uint sum_1 = sum_0 + _S3;
     images_0->layers_0[id_0.x & 1U].atomic_fetch_max(id_0.xy, id_0.z, int4(int(7))).x;
     int _S4 = images_0->layers_0[1U].atomic_load(id_0.xy, id_0.z).x;
-    images_0->layers_0[1U].atomic_store(int4(_S4 + int(2)), id_0.xy, id_0.z);
+    images_0->layers_0[1U].atomic_store(int4(int(uint(_S4) + 2U)), id_0.xy, id_0.z);
     room_0.atomic_fetch_or(id_0, uint4(4U)).x;
     uint _S5 = room_0.atomic_load(id_0).x;
     room_0.atomic_store(uint4(_S5 ^ 1U), id_0);

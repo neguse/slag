@@ -43,7 +43,7 @@ float2x3 one(float2x3 a_0, float2x3 b_0, row_major inout float2x3 c_0, column_ma
 export
 int3 plain(int3 a_1, inout int2 b_1)
 {
-    b_1.x = b_1.x + a_1.y;
+    b_1.x = int(uint(b_1.x) + uint(a_1.y));
     return a_1.zyx + b_1.xyx;
 }
 

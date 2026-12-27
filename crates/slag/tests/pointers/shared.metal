@@ -7,9 +7,9 @@ using namespace metal;
 {
     threadgroup array<int, int(16)> numbers_0;
     threadgroup float4 sums_0;
-    int from_0 = int(index_0) * int(4);
-    int to_0 = from_0 + int(4);
-    int i_0 = from_0;
+    uint _S2 = index_0 * 4U;
+    int to_0 = int(_S2 + 4U);
+    int i_0 = int(_S2);
     for(;;)
     {
         if(!(i_0 < to_0))
@@ -30,7 +30,7 @@ using namespace metal;
             {
                 break;
             }
-            sum_0 = sum_0 + numbers_0[i_1];
+            sum_0 = int(uint(sum_0) + uint(numbers_0[i_1]));
             i_1 = i_1 + int(1);
         }
         (*(threadgroup packed_float4*)&sums_0)[int(1)] = sums_0.y + float(sum_0);

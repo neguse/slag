@@ -2,9 +2,9 @@
 
 use crate::{
     abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
-    counters, descriptors, elements, entry, exchange, immediate, inside, interlock, kept, late,
-    lists, literals, lone, matrices, matrix_places, memory, narrow, neighbours, nodes, objects,
-    once, ops, orders, outside, pairs, payload, pieces, pointers, precise, printed, rays,
+    counters, descriptors, elements, entry, exchange, immediate, inside, integers, interlock, kept,
+    late, lists, literals, lone, matrices, matrix_places, memory, narrow, neighbours, nodes,
+    objects, once, ops, orders, outside, pairs, payload, pieces, pointers, precise, printed, rays,
     resources, sampling, screen, searched, shown, split, statics, strings, structure, subpass,
     tables, texels, tidy, unroll, values, versions, waves,
 };
@@ -281,6 +281,8 @@ pub fn legalize(
     tables::follow_constants(&mut m, names);
     clean_all(&mut m, &order);
     assert_valid(&m, names, "the instructions");
+    integers::settle(&mut m, platform);
+    assert_valid(&m, names, "the integers");
     tables::split_tables(&mut m, platform, names, diags)?;
     once::compute_once(&mut m);
     searched::index_memory(&mut m, platform, names);

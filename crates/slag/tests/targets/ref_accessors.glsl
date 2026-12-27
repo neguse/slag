@@ -23,7 +23,7 @@ layout(std430, binding = 0) buffer StructuredBuffer_Grid_t_0
 
 void add_0(inout int n_0)
 {
-    n_0 = n_0 + 10;
+    n_0 = int(uint(n_0) + 10U);
 }
 
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
@@ -39,10 +39,10 @@ void main()
     vec4 g_4 = g_0;
     g_4.y = g_0.y * 2.0;
     own_0 = Grid_0(int[4](g_3, 5, g_1, g_2), g_4);
-    own_0.cells_0[2] = own_0.cells_0[2] + g_3;
-    shared_0.cells_0[2 + int(gl_GlobalInvocationID.x & 1U)] = own_0.cells_0[2 + int(gl_GlobalInvocationID.y)];
+    own_0.cells_0[2] = int(uint(own_0.cells_0[2]) + uint(g_3));
+    shared_0.cells_0[2 + int(gl_GlobalInvocationID.x & 1U)] = own_0.cells_0[int(2U + gl_GlobalInvocationID.y)];
     uint _S3 = gl_GlobalInvocationID.x + 1U;
-    grids_0._data[_S3].cells_1[0] = grids_0._data[_S3].cells_1[0] + shared_0.cells_0[3];
+    grids_0._data[_S3].cells_1[0] = int(uint(grids_0._data[_S3].cells_1[0]) + uint(shared_0.cells_0[3]));
     uint _S4 = gl_GlobalInvocationID.x;
     Grid_0 _S5 = own_0;
     grids_0._data[_S4].cells_1[0U] = _S5.cells_0[0U];

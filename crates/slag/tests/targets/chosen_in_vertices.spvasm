@@ -298,8 +298,8 @@
                OpStore %184 %183
         %185 = OpAccessChain %_ptr_Uniform_int %globalParams %int_0
         %186 = OpLoad %int %185
-        %187 = OpISub %int %int_1 %186
-        %188 = OpBitcast %uint %187
+        %187 = OpBitcast %uint %186
+        %188 = OpISub %uint %uint_1 %187
                OpSelectionMerge %189 None
                OpSwitch %188 %189 0 %190 1 %191
         %190 = OpLabel

@@ -82,8 +82,8 @@ export
 Array_0 lists(int a_4[4L], inout float2 b_4[2L], int i_0)
 {
     int a_5[4L] = a_4;
-    b_4[i_0] = b_4[1L - i_0] + float(a_5[i_0]);
-    a_5[i_0 + 1L] = int(b_4[int(0)].y);
+    b_4[i_0] = b_4[int(1U - uint(i_0))] + float(a_5[i_0]);
+    a_5[int(uint(i_0) + 1U)] = int(b_4[int(0)].y);
     return a_5;
 }
 
@@ -105,13 +105,13 @@ float few(int kind_0, Pair pair_0, float one_0, int other_0)
 export
 int deep_inside_0(int x_0)
 {
-    return x_0 + 1L;
+    return int(uint(x_0) + 1U);
 }
 
 export
 int pick(int x_1)
 {
-    return x_1 * 2L;
+    return int(uint(x_1) * 2U);
 }
 
 export

@@ -58,7 +58,7 @@ void step_0()
     if(uint64_t(held_0.first_0) == 0UL)
     {
         held_0.first_0 = globalParams_0.start_0;
-        held_0.count_0 = held_0.count_0 + 1;
+        held_0.count_0 = int(uint(held_0.count_0) + 1U);
     }
     else
     {

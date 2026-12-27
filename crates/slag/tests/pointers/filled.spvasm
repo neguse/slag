@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 108
+; Bound: 111
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -172,8 +172,11 @@
         %100 = OpLabel
         %103 = OpPhi %int %int_0 %63 %102 %101
         %104 = OpCompositeExtract %int %t 1
-        %105 = OpIAdd %int %103 %104
-        %107 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %93
-               OpStore %107 %105
+        %105 = OpBitcast %uint %103
+        %106 = OpBitcast %uint %104
+        %107 = OpIAdd %uint %105 %106
+        %108 = OpBitcast %int %107
+        %110 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %93
+               OpStore %110 %108
                OpReturn
                OpFunctionEnd

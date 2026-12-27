@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 99
+; Bound: 103
 ; Schema: 0
                OpCapability Shader
                OpCapability PhysicalStorageBufferAddresses
@@ -112,6 +112,7 @@
       %int_3 = OpConstant %int 3
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_Third_natural = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_Third_natural
 %_ptr_Uniform__ptr_PhysicalStorageBuffer_int = OpTypePointer Uniform %_ptr_PhysicalStorageBuffer_int
+       %uint = OpTypeInt 32 0
       %build = OpFunction %void None %22
           %a = OpFunctionParameter %_ptr_PhysicalStorageBuffer_First_natural
           %b = OpFunctionParameter %_ptr_PhysicalStorageBuffer_Second_natural
@@ -177,14 +178,17 @@
          %89 = OpFunctionCall %int %follow %88
          %90 = OpSelect %_ptr_PhysicalStorageBuffer_Pointer_natural %true %83 %83
          %91 = OpFunctionCall %int %second_of %90
-         %92 = OpIAdd %int %89 %91
-               OpStore %86 %92 Aligned 4
-         %93 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Second_natural %globalParams %int_2
-         %94 = OpLoad %_ptr_PhysicalStorageBuffer_Second_natural %93
-         %95 = OpSelect %_ptr_PhysicalStorageBuffer_Pointer_natural %true %83 %83
-         %96 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Pointer_natural %95 %int_1
-         %97 = OpSelect %_ptr_PhysicalStorageBuffer_Pointer_natural %true %96 %96
-         %98 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Pointer_natural %94 %int_0 %int_0
-               OpStore %98 %97 Aligned 8
+         %93 = OpBitcast %uint %89
+         %94 = OpBitcast %uint %91
+         %95 = OpIAdd %uint %93 %94
+         %96 = OpBitcast %int %95
+               OpStore %86 %96 Aligned 4
+         %97 = OpAccessChain %_ptr_Uniform__ptr_PhysicalStorageBuffer_Second_natural %globalParams %int_2
+         %98 = OpLoad %_ptr_PhysicalStorageBuffer_Second_natural %97
+         %99 = OpSelect %_ptr_PhysicalStorageBuffer_Pointer_natural %true %83 %83
+        %100 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Pointer_natural %99 %int_1
+        %101 = OpSelect %_ptr_PhysicalStorageBuffer_Pointer_natural %true %100 %100
+        %102 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_Pointer_natural %98 %int_0 %int_0
+               OpStore %102 %101 Aligned 8
                OpReturn
                OpFunctionEnd

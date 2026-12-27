@@ -1,14 +1,14 @@
 ; SPIR-V
 ; Version: 1.4
 ; Generator: Khronos; 0
-; Bound: 101
+; Bound: 98
 ; Schema: 0
                OpCapability Shader
                OpCapability RayTracingKHR
                OpExtension "SPV_KHR_ray_tracing"
          %28 = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
-               OpEntryPoint ClosestHitKHR %main "main" %9 %place %22 %32 %34 %37 %43 %scene %light %path %gl_PrimitiveID %70 %74 %78 %gl_InstanceID %89 %94
+               OpEntryPoint ClosestHitKHR %main "main" %9 %place %22 %32 %34 %37 %43 %scene %light %path %gl_PrimitiveID %70 %74 %78 %gl_InstanceID %88 %91
                OpSource Slang 1
                OpName %main "main"
                OpName %left "left"
@@ -43,8 +43,8 @@
                OpDecorate %74 BuiltIn HitKindKHR
                OpDecorate %78 BuiltIn ObjectRayOriginKHR
                OpDecorate %gl_InstanceID BuiltIn InstanceId
-               OpDecorate %89 BuiltIn RayGeometryIndexKHR
-               OpDecorate %94 BuiltIn IncomingRayFlagsKHR
+               OpDecorate %88 BuiltIn RayGeometryIndexKHR
+               OpDecorate %91 BuiltIn IncomingRayFlagsKHR
        %void = OpTypeVoid
           %3 = OpTypeFunction %void
       %float = OpTypeFloat 32
@@ -86,8 +86,8 @@
          %74 = OpVariable %_ptr_Input_uint Input
          %78 = OpVariable %_ptr_Input_v3float Input
 %gl_InstanceID = OpVariable %_ptr_Input_uint Input
-         %89 = OpVariable %_ptr_Input_uint Input
-         %94 = OpVariable %_ptr_Input_uint Input
+         %88 = OpVariable %_ptr_Input_uint Input
+         %91 = OpVariable %_ptr_Input_uint Input
       %int_1 = OpConstant %int 1
 %_ptr_IncomingRayPayloadKHR_float = OpTypePointer IncomingRayPayloadKHR %float
        %main = OpFunction %void None %3
@@ -138,15 +138,12 @@
          %85 = OpAccessChain %_ptr_IncomingRayPayloadKHR_v3float %path %int_0
                OpStore %85 %84
          %87 = OpLoad %uint %gl_InstanceID
-         %88 = OpBitcast %int %87
-         %90 = OpLoad %uint %89
-         %91 = OpBitcast %int %90
-         %92 = OpIAdd %int %88 %91
-         %93 = OpBitcast %uint %92
-         %95 = OpLoad %uint %94
-         %96 = OpIAdd %uint %93 %95
-         %97 = OpConvertUToF %float %96
-        %100 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %path %int_1
-               OpStore %100 %97
+         %89 = OpLoad %uint %88
+         %90 = OpIAdd %uint %87 %89
+         %92 = OpLoad %uint %91
+         %93 = OpIAdd %uint %90 %92
+         %94 = OpConvertUToF %float %93
+         %97 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %path %int_1
+               OpStore %97 %94
                OpReturn
                OpFunctionEnd

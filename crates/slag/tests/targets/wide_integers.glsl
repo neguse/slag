@@ -47,5 +47,5 @@ out vec4 entryPointParam_pixels_0;
 
 void main()
 {
-    entryPointParam_pixels_0 = vec4(p_after_0, float(p_many_0.w + p_many_0.x), float(p_lines_0[1].z));
+    entryPointParam_pixels_0 = vec4(p_after_0, float(int64_t(uint64_t(p_many_0.w) + uint64_t(p_many_0.x))), float(p_lines_0[1].z));
 }

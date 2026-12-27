@@ -41,5 +41,5 @@ layout(std140) uniform block_vec2x5B2x5D_0
 layout(local_size_x = 4, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
-    list_0._data[gl_GlobalInvocationID.x] = int(texelFetch(picture_0, ivec2(gl_GlobalInvocationID.xy), 0).x + (tints_main_0._data + tints_turn_0._data[1].x + tints_0.bias_0)) * scale_0._data;
+    list_0._data[gl_GlobalInvocationID.x] = int(uint(int(texelFetch(picture_0, ivec2(gl_GlobalInvocationID.xy), 0).x + (tints_main_0._data + tints_turn_0._data[1].x + tints_0.bias_0))) * uint(scale_0._data));
 }

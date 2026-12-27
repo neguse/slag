@@ -180,7 +180,7 @@ void main()
         primitives_middle_0_sizes_0[0U] = _S8;
         primitives_middle_1_at_0[0U] = vec3(60.0);
         primitives_middle_1_sizes_0[0U] = _S9;
-        switch(uint(1 - globalParams_0.which_0))
+        switch(1U - uint(globalParams_0.which_0))
         {
         case 0U:
             {

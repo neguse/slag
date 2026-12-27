@@ -8,6 +8,8 @@ const MOST: u32 = 24;
 impl Gen<'_> {
     /// Adds types of lists, and tables of them that nobody writes.
     pub fn tables(&mut self) {
+        // With only two numbers there are more zeros, and some compilers lose what stands beside them.
+        self.different = [2, 6][self.r.below(2)];
         for k in 0..3 {
             let t = self.list(k);
             if !self.lists.contains(&t) {
@@ -41,6 +43,12 @@ impl Gen<'_> {
     fn list(&mut self, form: usize) -> TypeId {
         loop {
             let t = match form {
+                // Compilers treat a list in another way when it is too long for the registers.
+                0 if self.r.chance(10) => {
+                    let elem = self.scalar();
+                    let len = 33 + self.r.below(8) as u32;
+                    return self.m.types.array(elem, len);
+                }
                 0 => {
                     let elem = self.number();
                     self.array(elem)
@@ -54,20 +62,8 @@ impl Gen<'_> {
                     let [a, b] = [self.number(), self.number()];
                     let list = self.array(b);
                     let fields = [("x", a), ("list", list), ("y", b)];
-                    let fields: Vec<Field> = (fields.into_iter())
-                        .skip(self.r.below(2))
-                        .map(|(n, t)| Field::new(self.names.add(n), t))
-                        .collect();
-                    let s = self.m.structs.push(StructDef {
-                        outside: None,
-                        keeps: false,
-                        name: self.names.add("Lists"),
-                        fields: fields[..].into(),
-                        memory: None,
-                        span: slag_base::Span::NONE,
-                        note: None,
-                    });
-                    let s = self.m.types.add(Type::Struct(s));
+                    let first = self.r.below(2);
+                    let s = self.record("Lists", &fields[first..]);
                     if self.r.chance(50) { self.array(s) } else { s }
                 }
             };
@@ -83,20 +79,44 @@ impl Gen<'_> {
         };
         self.m.types.array(elem, len)
     }
-    fn number(&mut self) -> TypeId {
-        let s = [
+    fn record(&mut self, name: &str, fields: &[(&str, TypeId)]) -> TypeId {
+        let fields = fields.iter();
+        let s = StructDef {
+            outside: None,
+            keeps: false,
+            name: self.names.add(name),
+            fields: fields
+                .map(|(n, t)| Field::new(self.names.add(n), *t))
+                .collect(),
+            memory: None,
+            span: slag_base::Span::NONE,
+            note: None,
+        };
+        let s = self.m.structs.push(s);
+        self.m.types.add(Type::Struct(s))
+    }
+    fn scalar(&mut self) -> TypeId {
+        let all = [
             Scalar::F32,
             Scalar::I32,
             Scalar::U32,
             Scalar::F16,
             Scalar::Bool,
-        ][self.r.below(5)];
-        match self.r.below(4) {
-            0 => {
-                let n = 2 + self.r.below(3) as u32;
-                self.m.types.vector(s, n)
-            }
-            _ => self.m.types.scalar(s),
+        ];
+        self.m.types.scalar(all[self.r.below(5)])
+    }
+    /// A number, a vector, or a struct that has nothing else.
+    fn number(&mut self) -> TypeId {
+        let mut t = self.scalar();
+        if self.r.chance(25)
+            && let Type::Scalar(s) = self.m.ty(t)
+        {
+            let n = 2 + self.r.below(3) as u32;
+            t = self.m.types.vector(s, n);
+        }
+        match self.r.chance(15) {
+            true => self.record("Alone", &[("n", t)]),
+            false => t,
         }
     }
     fn numbers_in(&self, t: TypeId) -> u32 {
@@ -118,7 +138,7 @@ impl Gen<'_> {
         }
         let parts: Vec<TypeId> = match self.m.ty(t) {
             Type::Scalar(s) => {
-                let n = self.r.below(6) as u64;
+                let n = self.r.below(self.different) as u64;
                 let bits = match s {
                     Scalar::Bool => n & 1,
                     _ if s.is_float() => super::super::eval::float_bits(s, n as f64),

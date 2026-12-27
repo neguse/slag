@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.0
 ; Generator: Khronos; 0
-; Bound: 61
+; Bound: 64
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -104,11 +104,14 @@
          %52 = OpLoad %v2float %p_after
          %53 = OpCompositeExtract %long %44 3
          %54 = OpCompositeExtract %long %44 0
-         %55 = OpIAdd %long %53 %54
-         %56 = OpConvertSToF %float %55
-         %57 = OpCompositeExtract %ulong %49 2
-         %58 = OpConvertUToF %float %57
-         %59 = OpCompositeConstruct %v4float %52 %56 %58
-               OpStore %entryPointParam_pixels %59
+         %55 = OpBitcast %ulong %53
+         %56 = OpBitcast %ulong %54
+         %57 = OpIAdd %ulong %55 %56
+         %58 = OpBitcast %long %57
+         %59 = OpConvertSToF %float %58
+         %60 = OpCompositeExtract %ulong %49 2
+         %61 = OpConvertUToF %float %60
+         %62 = OpCompositeConstruct %v4float %52 %59 %61
+               OpStore %entryPointParam_pixels %62
                OpReturn
                OpFunctionEnd

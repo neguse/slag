@@ -42,9 +42,9 @@ void main()
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
     rows_0._data[0].cells_1[i_0] = _S1;
     points_0._data[i_0] = points_0._data[i_0] * 2.0;
-    int _S2 = i_0 + 1;
+    int _S2 = int(uint(i_0) + 1U);
     int _S3 = ids_0[i_0];
     rows_0._data[_S2].weight_1 = rows_0._data[_S2].weight_1 * 2.0;
     result_0._data[_S3] = rows_0._data[_S2].weight_1;
-    result_0._data[i_0 + 64] = row_0.cells_0[63 - i_0];
+    result_0._data[int(uint(i_0) + 64U)] = row_0.cells_0[int(63U - uint(i_0))];
 }

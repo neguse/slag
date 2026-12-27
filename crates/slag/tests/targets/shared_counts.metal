@@ -31,5 +31,5 @@ struct Histogram_1
     atomic_fetch_add_explicit((atomic_int device*)&histograms_0[int(1)].lanes_1[lane_0], int(1), memory_order_relaxed);
     atomic_fetch_add_explicit((atomic_int device*)&result_0[int(0)], int(1), memory_order_relaxed);
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    result_0[i_1 + int(1)] = hits_0 + bits_0[int(0)] + sums_0.total_0;
+    result_0[int(uint(i_1) + 1U)] = int(uint(hits_0) + uint(bits_0[int(0)]) + uint(sums_0.total_0));
 }

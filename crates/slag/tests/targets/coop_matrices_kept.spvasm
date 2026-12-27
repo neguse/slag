@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 94
+; Bound: 96
 ; Schema: 0
                OpCapability Shader
                OpCapability VulkanMemoryModel
@@ -130,22 +130,24 @@
          %62 = OpLabel
          %67 = OpAccessChain %_ptr_Private_int %last_0 %int_1
          %68 = OpLoad %int %67
-         %69 = OpIAdd %int %68 %int_1
-         %70 = OpAccessChain %_ptr_Private_int %last_0 %int_1
-               OpStore %70 %69
-         %71 = OpCompositeConstruct %Step %26 %int_0
-         %72 = OpCompositeConstruct %Step %26 %int_0
-         %74 = OpCompositeConstruct %_arr_Step_int_2 %71 %72
-         %76 = OpCompositeConstruct %List_0 %74
-               OpStore %steps %76
-         %79 = OpCompositeExtract %uint %group 1
-         %80 = OpBitwiseAnd %uint %79 %uint_1
-         %81 = OpLoad %Step %last_0
-         %83 = OpAccessChain %_ptr_Function_Step %steps %int_0 %80
-               OpStore %83 %81
-         %85 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0 %int_0
-     %this_0 = OpLoad %10 %85
-         %93 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
-               OpCooperativeMatrixStoreKHR %93 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %69 = OpBitcast %uint %68
+         %70 = OpIAdd %uint %69 %uint_1
+         %71 = OpBitcast %int %70
+         %72 = OpAccessChain %_ptr_Private_int %last_0 %int_1
+               OpStore %72 %71
+         %73 = OpCompositeConstruct %Step %26 %int_0
+         %74 = OpCompositeConstruct %Step %26 %int_0
+         %76 = OpCompositeConstruct %_arr_Step_int_2 %73 %74
+         %78 = OpCompositeConstruct %List_0 %76
+               OpStore %steps %78
+         %81 = OpCompositeExtract %uint %group 1
+         %82 = OpBitwiseAnd %uint %81 %uint_1
+         %83 = OpLoad %Step %last_0
+         %85 = OpAccessChain %_ptr_Function_Step %steps %int_0 %82
+               OpStore %85 %83
+         %87 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0 %int_0
+     %this_0 = OpLoad %10 %87
+         %95 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
+               OpCooperativeMatrixStoreKHR %95 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

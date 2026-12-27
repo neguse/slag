@@ -49,6 +49,6 @@ int second_of_0(ulong device* list_1)
 {
     build_0(globalParams_0->first_0, globalParams_0->second_0, globalParams_0->third_0, globalParams_0->numbers_0);
     First_0 device* _S2 = globalParams_0->first_0;
-    *(globalParams_0->numbers_0 + int(0)) = follow_0(globalParams_0->third_0) + second_of_0((ulong device*)&_S2->list_0[int(0)]);
+    *(globalParams_0->numbers_0 + int(0)) = int(uint(follow_0(globalParams_0->third_0)) + uint(second_of_0((ulong device*)&_S2->list_0[int(0)])));
     globalParams_0->second_0->next_1 = ((ulong device*)&_S2->list_0[int(0)] + int(1));
 }

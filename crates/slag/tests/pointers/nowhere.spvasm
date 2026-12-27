@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 185
+; Bound: 199
 ; Schema: 0
                OpCapability Shader
                OpCapability Int64
@@ -228,61 +228,75 @@
         %n_1 = OpPhi %_ptr_PhysicalStorageBuffer_int %103 %70 %n_0 %104
         %130 = OpFunctionCall %int %read %124
         %131 = OpFunctionCall %int %read %n_1
-        %132 = OpIAdd %int %130 %131
-        %133 = OpCompositeExtract %uint %id 2
-        %135 = OpAccessChain %_ptr_Function__ptr_PhysicalStorageBuffer_int %list %int_0 %133 %int_0
-        %136 = OpLoad %_ptr_PhysicalStorageBuffer_int %135
-        %137 = OpFunctionCall %int %read %136
-        %138 = OpIAdd %int %132 %137
-        %140 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_0
-               OpStore %140 %138
-        %142 = OpAccessChain %_ptr_PushConstant_int %push %int_2
-        %143 = OpLoad %int %142
-        %144 = OpFunctionCall %_ptr_PhysicalStorageBuffer_int %pick %143
-        %145 = OpFunctionCall %int %read %144
-        %146 = OpFunctionCall %Node %lonely
-        %147 = OpCompositeExtract %_ptr_PhysicalStorageBuffer_int %146 0
-        %148 = OpFunctionCall %int %read %147
-        %149 = OpIAdd %int %145 %148
-        %150 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
-        %151 = OpFunctionCall %int %read %150
-        %152 = OpIAdd %int %149 %151
-        %153 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_1
-               OpStore %153 %152
-        %154 = OpCompositeExtract %uint %id 0
-        %155 = OpAccessChain %_ptr_Private__ptr_PhysicalStorageBuffer_int %pair %int_0 %154 %int_0
-        %156 = OpLoad %_ptr_PhysicalStorageBuffer_int %155
+        %132 = OpBitcast %uint %130
+        %133 = OpBitcast %uint %131
+        %134 = OpIAdd %uint %132 %133
+        %135 = OpCompositeExtract %uint %id 2
+        %137 = OpAccessChain %_ptr_Function__ptr_PhysicalStorageBuffer_int %list %int_0 %135 %int_0
+        %138 = OpLoad %_ptr_PhysicalStorageBuffer_int %137
+        %139 = OpFunctionCall %int %read %138
+        %140 = OpBitcast %uint %139
+        %141 = OpIAdd %uint %134 %140
+        %142 = OpBitcast %int %141
+        %144 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_0
+               OpStore %144 %142
+        %146 = OpAccessChain %_ptr_PushConstant_int %push %int_2
+        %147 = OpLoad %int %146
+        %148 = OpFunctionCall %_ptr_PhysicalStorageBuffer_int %pick %147
+        %149 = OpFunctionCall %int %read %148
+        %150 = OpFunctionCall %Node %lonely
+        %151 = OpCompositeExtract %_ptr_PhysicalStorageBuffer_int %150 0
+        %152 = OpFunctionCall %int %read %151
+        %153 = OpBitcast %uint %149
+        %154 = OpBitcast %uint %152
+        %155 = OpIAdd %uint %153 %154
+        %156 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
         %157 = OpFunctionCall %int %read %156
-        %158 = OpLoad %_ptr_PhysicalStorageBuffer_int %last
-        %159 = OpFunctionCall %int %read %158
-        %160 = OpIAdd %int %157 %159
-        %161 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_2
+        %158 = OpBitcast %uint %157
+        %159 = OpIAdd %uint %155 %158
+        %160 = OpBitcast %int %159
+        %161 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_1
                OpStore %161 %160
         %162 = OpCompositeExtract %uint %id 0
-        %163 = OpAccessChain %_ptr_Private__ptr_PhysicalStorageBuffer_int %chain_0 %int_0 %162 %int_0
+        %163 = OpAccessChain %_ptr_Private__ptr_PhysicalStorageBuffer_int %pair %int_0 %162 %int_0
         %164 = OpLoad %_ptr_PhysicalStorageBuffer_int %163
         %165 = OpFunctionCall %int %read %164
-        %166 = OpCompositeExtract %uint %id 1
-        %168 = OpAccessChain %_ptr_Private_v2float %chain_0 %int_0 %166 %int_1
-        %169 = OpLoad %v2float %168
-        %170 = OpCompositeExtract %float %169 1
-        %171 = OpConvertFToS %int %170
-        %172 = OpIAdd %int %165 %171
-        %173 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_3
-               OpStore %173 %172
-        %174 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Node_natural %push %int_1
-        %175 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %174
-        %176 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Node_natural %175 %int_0
-        %177 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
-        %178 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %176 %int_0 %int_0
-               OpStore %178 %177 Aligned 8
-        %179 = OpAccessChain %_ptr_PhysicalStorageBuffer_v2float %176 %int_1
-               OpStore %179 %80 Aligned 4
-        %180 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Node_natural %push %int_1
-        %181 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %180
-        %182 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Node_natural %181 %int_2
-        %183 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
-        %184 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %182 %int_0 %int_0
-               OpStore %184 %183 Aligned 8
+        %166 = OpLoad %_ptr_PhysicalStorageBuffer_int %last
+        %167 = OpFunctionCall %int %read %166
+        %168 = OpBitcast %uint %165
+        %169 = OpBitcast %uint %167
+        %170 = OpIAdd %uint %168 %169
+        %171 = OpBitcast %int %170
+        %172 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_2
+               OpStore %172 %171
+        %173 = OpCompositeExtract %uint %id 0
+        %174 = OpAccessChain %_ptr_Private__ptr_PhysicalStorageBuffer_int %chain_0 %int_0 %173 %int_0
+        %175 = OpLoad %_ptr_PhysicalStorageBuffer_int %174
+        %176 = OpFunctionCall %int %read %175
+        %177 = OpCompositeExtract %uint %id 1
+        %179 = OpAccessChain %_ptr_Private_v2float %chain_0 %int_0 %177 %int_1
+        %180 = OpLoad %v2float %179
+        %181 = OpCompositeExtract %float %180 1
+        %182 = OpConvertFToS %int %181
+        %183 = OpBitcast %uint %176
+        %184 = OpBitcast %uint %182
+        %185 = OpIAdd %uint %183 %184
+        %186 = OpBitcast %int %185
+        %187 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_3
+               OpStore %187 %186
+        %188 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Node_natural %push %int_1
+        %189 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %188
+        %190 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Node_natural %189 %int_0
+        %191 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
+        %192 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %190 %int_0 %int_0
+               OpStore %192 %191 Aligned 8
+        %193 = OpAccessChain %_ptr_PhysicalStorageBuffer_v2float %190 %int_1
+               OpStore %193 %80 Aligned 4
+        %194 = OpAccessChain %_ptr_PushConstant__ptr_PhysicalStorageBuffer_Node_natural %push %int_1
+        %195 = OpLoad %_ptr_PhysicalStorageBuffer_Node_natural %194
+        %196 = OpPtrAccessChain %_ptr_PhysicalStorageBuffer_Node_natural %195 %int_2
+        %197 = OpConvertUToPtr %_ptr_PhysicalStorageBuffer_int %ulong_0
+        %198 = OpAccessChain %_ptr_PhysicalStorageBuffer__ptr_PhysicalStorageBuffer_int %196 %int_0 %int_0
+               OpStore %198 %197 Aligned 8
                OpReturn
                OpFunctionEnd

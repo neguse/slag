@@ -120,8 +120,8 @@ void s_bwd_loss_0(inout DiffPair_CoopVec_0 input_4, vector<half, 4> wanted_1, ha
 [numthreads(1, 1, 1)]
 void run(uint3 id_0 : SV_DispatchThreadID)
 {
-    int _S16 = int(id_0.x) * 16L;
-    vector<half, 4> wanted_2 = network_0.Load<vector<half, 4> >(uint(_S16 + 264L));
-    DiffPair_CoopVec_0 pair_0 = { network_0.Load<vector<half, 4> >(uint(256L + _S16)), (vector<half, 4>)0.0h };
+    uint _S16 = id_0.x * 16U;
+    vector<half, 4> wanted_2 = network_0.Load<vector<half, 4> >(_S16 + 264U);
+    DiffPair_CoopVec_0 pair_0 = { network_0.Load<vector<half, 4> >(256U + _S16), (vector<half, 4>)0.0h };
     s_bwd_loss_0(pair_0, wanted_2, 1.0h);
 }

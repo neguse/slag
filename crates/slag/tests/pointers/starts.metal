@@ -34,7 +34,7 @@ void step_0(Holder_0 thread* held_0, List_0 thread* nodes_0, GlobalParams_0 cons
     if(ulong(held_0->first_0) == 0ULL)
     {
         held_0->first_0 = globalParams_0->start_0;
-        held_0->count_0 = held_0->count_0 + int(1);
+        held_0->count_0 = int(uint(held_0->count_0) + 1U);
     }
     else
     {

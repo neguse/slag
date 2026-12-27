@@ -57,7 +57,7 @@ void put_0(BufferPointer_intx5Bx5D_0 to_0, int i_0)
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
-    result_0._data[0] = globalParams_0.numbers_0._data[gl_GlobalInvocationID.y] + BufferPointer_intx5Bx5D_0((BufferPointer_int_0(globalParams_0.numbers_0) + 1))._data[gl_GlobalInvocationID.y];
+    result_0._data[0] = int(uint(globalParams_0.numbers_0._data[gl_GlobalInvocationID.y]) + uint(BufferPointer_intx5Bx5D_0((BufferPointer_int_0(globalParams_0.numbers_0) + 1))._data[gl_GlobalInvocationID.y]));
     result_0._data[1] = int(globalParams_0.pairs_0._data[gl_GlobalInvocationID.x][1][2].w);
     put_0(globalParams_0.deep_0._data, 2);
     put_0(list_0._data[1], 3);

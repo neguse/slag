@@ -119,11 +119,11 @@ fn differences(wanted: &Written, got: &Written, maker: Maker) -> String {
     };
     let wrong = wanted.iter().filter(|(k, w)| {
         let v = got.get(k);
-        !v.is_some_and(|&v| is_same(v, **w))
+        !v.is_some_and(|v| is_same(v.bits, w.bits))
     });
     let lines = wrong.take(8).map(|(k, w)| {
-        let v = got.get(k);
-        format!("{}[{}] is {v:#x?} and not {w:#x}\n", k.0, k.1)
+        let v = got.get(k).map(|v| v.bits);
+        format!("{}[{}] is {v:#x?} and not {:#x}\n", k.0, k.1, w.bits)
     });
     lines.collect()
 }

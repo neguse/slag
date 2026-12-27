@@ -59,7 +59,7 @@ void run(uint3 group_0 : SV_GroupID)
     {
         last_0.sum_0 = _S4.value_0;
     }
-    last_0.count_0 = last_0.count_0 + 1L;
+    last_0.count_0 = int(uint(last_0.count_0) + 1U);
     Step_0 _S5[2L] = { { dx::linalg::Matrix<dx::linalg::ComponentType::F32, 8, 8, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::Wave>::Splat(0.0f), int(0) }, { dx::linalg::Matrix<dx::linalg::ComponentType::F32, 8, 8, dx::linalg::MatrixUse::Accumulator, dx::linalg::MatrixScope::Wave>::Splat(0.0f), int(0) } };
     Step_0 steps_0[2L] = _S5;
     steps_0[group_0.y & 1U] = last_0;

@@ -100,5 +100,5 @@ void main()
     slots_0[1U].a_1.y = pushed_0.first_0;
     slots_0[0U].c_0[i_0 % 2U] = slots_0[1U].c_0[1];
     atomicAdd(particles_0.count_0, 1U);
-    slots_0[1U].b_1 = int(uint(particles_0.all_0.length())) + int(uint(Factors_0.factors_0.length()));
+    slots_0[1U].b_1 = int(uint(particles_0.all_0.length()) + uint(Factors_0.factors_0.length()));
 }

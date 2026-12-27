@@ -1243,7 +1243,9 @@ fn atomics_on_unsigned_texels_take_signed_values() {
     assert_eq!(a.status, Status::Ok, "{}", pages(&a));
     let glsl = code_of(&a, 0);
     assert!(
-        glsl.contains("imageAtomicAdd(t_0, int(gl_LocalInvocationIndex), uint(-int("),
+        glsl.contains(
+            "imageAtomicAdd(t_0, int(gl_LocalInvocationIndex), -gl_LocalInvocationIndex)"
+        ),
         "{glsl}"
     );
 }
@@ -2499,7 +2501,7 @@ fn functions_are_copied_for_each_stage_only_when_they_depend_on_it() {
         [1, 1, 0],
         "{code}"
     );
-    assert_eq!([count(" + 10L"), count(" * 5L")], [2, 1], "{code}");
+    assert_eq!([count(" + 10U"), count(" * 5U")], [2, 1], "{code}");
 }
 
 /// Only the fragment shader makes a `Late`, so the vertex shader is finished when the type is found.
@@ -2521,7 +2523,7 @@ fn methods_that_depend_on_the_stage_are_called_through_interfaces() {
     let versions = ["return 1L;", "return 2L;", "return 3L;"].map(count);
     assert_eq!(versions, [1, 1, 0], "{code}");
     // Each shader chooses between both types, and both use the same function for the one that does not depend on the stage.
-    assert_eq!([count("switch"), count(" * 5L")], [2, 1], "{code}");
+    assert_eq!([count("switch"), count(" * 5U")], [2, 1], "{code}");
 }
 
 #[test]

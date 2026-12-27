@@ -24,6 +24,6 @@ struct GlobalParams_natural_0
     os_log_default.log("%v2hd %v2hx", short2(_S2), ushort2(short2(_S2)));
     os_log_default.log("%d %f", globalParams_0->kind_0, float2(globalParams_0->at_0).x);
     os_log_default.log("kind is %d\n", globalParams_0->kind_0);
-    os_log_default.log("100%% is %d\n", globalParams_0->kind_0 + int(1));
+    os_log_default.log("100%% is %d\n", int(uint(globalParams_0->kind_0) + 1U));
     os_log_default.log("same");
 }

@@ -42,6 +42,6 @@ void main()
     debugPrintfEXT("%v2d %v2x", i16vec2(_S1), i16vec2(_S1));
     debugPrintfEXT("%d %f", globalParams_0.kind_0, globalParams_0.at_0.x);
     debugPrintfEXT("kind is %d\n", globalParams_0.kind_0);
-    debugPrintfEXT("100%% is %d\n", globalParams_0.kind_0 + 1);
+    debugPrintfEXT("100%% is %d\n", int(uint(globalParams_0.kind_0) + 1U));
     debugPrintfEXT("same");
 }

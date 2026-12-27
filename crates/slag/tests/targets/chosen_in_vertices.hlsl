@@ -147,7 +147,7 @@ void builds(uint3 i_0 : SV_GroupThreadID, out vertices Vertex_0 vertices_0[3L], 
         primitives_0[0U].middle_0_sizes_0 = _S10;
         primitives_0[0U].middle_1_at_0 = (float3)60.0f;
         primitives_0[0U].middle_1_sizes_0 = _S11;
-        switch(uint(1L - globalParams_0.which_0))
+        switch(1U - uint(globalParams_0.which_0))
         {
         case 0U:
             {

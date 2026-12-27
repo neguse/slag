@@ -51,7 +51,7 @@ List_0 _productByLoops_0(float16_t input_0[8], int inputKind_0, int matrixOffset
             {
                 break;
             }
-            uint _S1 = uint(matrixOffset_0 + (i_0 * 16 + j_0 * 2));
+            uint _S1 = uint(matrixOffset_0) + uint(i_0 * 16 + j_0 * 2);
             result_0.data_0[i_0] = result_0.data_0[i_0] + weights_1._data[_S1 / 2U] * x_0;
             i_0 = i_0 + 1;
         }
@@ -70,7 +70,7 @@ List_0 _withBias_0(List_0 product_0, int biasOffset_0, int kind_0)
         {
             break;
         }
-        result_1.data_0[i_1] = result_1.data_0[i_1] + float16_t(uintBitsToFloat(weights_0._data[uint(biasOffset_0 + i_1 * 4) / 4U]));
+        result_1.data_0[i_1] = result_1.data_0[i_1] + float16_t(uintBitsToFloat(weights_0._data[(uint(biasOffset_0) + uint(i_1 * 4)) / 4U]));
         i_1 = i_1 + 1;
     }
     return result_1;
@@ -104,7 +104,7 @@ List_1 _productByLoops_1(uint input_2[2], int inputKind_1, int matrixOffset_1, i
             {
                 break;
             }
-            result_2.data_1[i_2] = result_2.data_1[i_2] + float(int(_byteAt_0(matrixOffset_1 + (j_2 * 8 + i_2)) << 24U) >> 24) * x_1;
+            result_2.data_1[i_2] = result_2.data_1[i_2] + float(int(_byteAt_0(int(uint(matrixOffset_1) + uint(j_2 * 8 + i_2))) << 24U) >> 24) * x_1;
             i_2 = i_2 + 1;
         }
         j_2 = j_2 + 1;
@@ -130,7 +130,7 @@ List_1 _productByLoops_2(List_0 input_3, int inputKind_2, int matrixOffset_2, in
             {
                 break;
             }
-            result_3.data_1[i_3] = result_3.data_1[i_3] + uintBitsToFloat(gradients_0._data[uint(matrixOffset_2 + (j_3 * 24 + i_3 * 4)) / 4U]) * x_2;
+            result_3.data_1[i_3] = result_3.data_1[i_3] + uintBitsToFloat(gradients_0._data[(uint(matrixOffset_2) + uint(j_3 * 24 + i_3 * 4)) / 4U]) * x_2;
             i_3 = i_3 + 1;
         }
         j_3 = j_3 + 1;
@@ -170,7 +170,7 @@ void _outerProductByLoops_0(int matrixOffset_3, List_0 a_0, float16_t b_0[8], in
             {
                 break;
             }
-            _addAt_0(matrixOffset_3 + (i_4 * 16 + j_4 * 2), a_0.data_0[i_4] * b_0[j_4], 2);
+            _addAt_0(int(uint(matrixOffset_3) + uint(i_4 * 16 + j_4 * 2)), a_0.data_0[i_4] * b_0[j_4], 2);
             j_4 = j_4 + 1;
         }
         i_4 = i_4 + 1;
@@ -193,7 +193,7 @@ void _outerProductByLoops_1(int matrixOffset_4, List_0 a_1, float16_t b_1[8], in
             {
                 break;
             }
-            _addAt_0(matrixOffset_4 + (i_5 * 16 + j_5 * 2), a_1.data_0[i_5] * b_1[j_5], 2);
+            _addAt_0(int(uint(matrixOffset_4) + uint(i_5 * 16 + j_5 * 2)), a_1.data_0[i_5] * b_1[j_5], 2);
             j_5 = j_5 + 1;
         }
         i_5 = i_5 + 1;

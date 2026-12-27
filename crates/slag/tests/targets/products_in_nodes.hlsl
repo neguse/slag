@@ -25,7 +25,7 @@ vector<float, 4> _productByLoops_0(vector<float, 4> input_0, int inputKind_0, in
             {
                 break;
             }
-            result_0[i_0] = result_0[i_0] + asfloat(weights_0.Load(uint(matrixOffset_0 + (i_0 * 16L + j_0 * 4L)))) * x_0;
+            result_0[i_0] = result_0[i_0] + asfloat(weights_0.Load(uint(matrixOffset_0) + uint(i_0 * 16L + j_0 * 4L))) * x_0;
             i_0 = i_0 + 1L;
         }
         j_0 = j_0 + 1L;

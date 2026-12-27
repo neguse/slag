@@ -87,7 +87,7 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
     result_0._data[0] = scenes_groups_surfaces_list_0[(gl_GlobalInvocationID.x * 3U + gl_GlobalInvocationID.y) * 2U + 1U]._data[gl_GlobalInvocationID.z] + scenes_all_0[1U]._data[0];
-    result_0._data[1] = float(scenes_0._data[0U].groups_0[2U].padding_0 + scenes_0._data[0U].groups_0[gl_GlobalInvocationID.z].surfaces_0[0U].count_0);
+    result_0._data[1] = float(int(uint(scenes_0._data[0U].groups_0[2U].padding_0) + uint(scenes_0._data[0U].groups_0[gl_GlobalInvocationID.z].surfaces_0[0U].count_0)));
     result_0._data[2] = texelFetch(scenes_groups_surfaces_image_0[11U], ivec2(0), 0).x + texelFetch(images_0[gl_GlobalInvocationID.x * 5U + 3U], ivec2(0), 0).x;
     result_0._data[3] = surfaces_list_0[gl_GlobalInvocationID.x]._data[1] + float(surfaces_1._data[2U].count_0);
     result_0._data[4] = tool_surfaces_list_0[1U]._data[1] + float(tool_surfaces_0._data[gl_GlobalInvocationID.x].count_0) + tool_0.scale_0 * tool_weights_0[gl_GlobalInvocationID.y]._data + tool_weights_0[2U]._data;

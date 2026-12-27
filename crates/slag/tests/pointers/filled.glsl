@@ -69,5 +69,5 @@ void main()
     {
         _S4 = p_0._data;
     }
-    result_0._data[_S3] = _S4 + t_0.count_1;
+    result_0._data[_S3] = int(uint(_S4) + uint(t_0.count_1));
 }

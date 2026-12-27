@@ -23,7 +23,7 @@ T copy_0(T from)
 
 void add_0(int thread* n_0)
 {
-    *n_0 = *n_0 + int(10);
+    *n_0 = int(uint(*n_0) + 10U);
 }
 
 [[kernel]] void main_0(uint3 id_0 [[thread_position_in_grid]], Grid_natural_0 device* grids_0 [[buffer(0)]])
@@ -40,10 +40,10 @@ void add_0(int thread* n_0)
     float4 g_4 = g_0;
     g_4.y = g_0.y * 2.0f;
     own_0 = Grid_0{ array<int, int(4)>{ g_3, int(5), g_1, g_2 }, g_4 };
-    own_0.cells_0[int(2)] = own_0.cells_0[int(2)] + g_3;
-    shared_0.cells_0[int(2) + int(id_0.x & 1U)] = own_0.cells_0[int(2) + int(id_0.y)];
+    own_0.cells_0[int(2)] = int(uint(own_0.cells_0[int(2)]) + uint(g_3));
+    shared_0.cells_0[int(2) + int(id_0.x & 1U)] = own_0.cells_0[int(2U + id_0.y)];
     uint _S4 = id_0.x + 1U;
-    grids_0[_S4].cells_1[int(0)] = grids_0[_S4].cells_1[int(0)] + shared_0.cells_0[int(3)];
+    grids_0[_S4].cells_1[int(0)] = int(uint(grids_0[_S4].cells_1[int(0)]) + uint(shared_0.cells_0[int(3)]));
     uint _S5 = id_0.x;
     Grid_0 _S6 = copy_0(own_0);
     grids_0[_S5].cells_1[0U] = _S6.cells_0[0U];

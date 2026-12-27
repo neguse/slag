@@ -1,6 +1,8 @@
 //! What the tests of this crate share.
 #![allow(dead_code)]
 
+pub mod caller;
+pub mod edges;
 pub mod eval;
 pub mod host;
 pub mod random;
@@ -104,12 +106,42 @@ pub fn check_random<Q: Expanded>(
     options: random::Options,
     first: u64,
     count: u64,
+    change: impl FnMut(&Module<Mono>, &mut Names) -> Option<Module<Q>>,
+) {
+    check_random_for(None, options, first, count, change);
+}
+
+/// Like [`check_random`], but the compiler of the target must not get anything that it would calculate in another way.
+pub fn check_random_for<Q: Expanded>(
+    target: Option<Lang>,
+    options: random::Options,
+    first: u64,
+    count: u64,
+    change: impl FnMut(&Module<Mono>, &mut Names) -> Option<Module<Q>>,
+) {
+    let make = |seed, names: &mut Names| random::module(seed, options, names);
+    check_made(
+        target,
+        first..first + count,
+        make,
+        random::arguments,
+        change,
+    );
+}
+
+/// Like [`check_random_for`], with programs and arguments from somewhere else. The last function of each program is called.
+pub fn check_made<Q: Expanded>(
+    target: Option<Lang>,
+    seeds: std::ops::Range<u64>,
+    make: impl Fn(u64, &mut Names) -> Module<Mono>,
+    arguments: impl Fn(&Module<Mono>, FuncId, &mut random::Rng) -> Vec<eval::V>,
     mut change: impl FnMut(&Module<Mono>, &mut Names) -> Option<Module<Q>>,
 ) {
+    let count = seeds.end - seeds.start;
     let (mut compared, mut skipped, mut refused) = (0, 0, 0);
-    for seed in first..first + count {
+    for seed in seeds {
         let mut names = Names::new();
-        let m = random::module(seed, options, &mut names);
+        let m = make(seed, &mut names);
         let problems = verify(&m, &names);
         assert!(
             problems.is_empty(),
@@ -138,12 +170,12 @@ pub fn check_random<Q: Expanded>(
             .expect("the entry function is still there");
         let mut r = random::Rng::new(seed ^ 0x5555);
         for _ in 0..4 {
-            let args = random::arguments(&m, last, &mut r);
+            let args = arguments(&m, last, &mut r);
             let Ok(old) = eval::run(&m, &names, last, &args, 200_000) else {
                 skipped += 1;
                 continue;
             };
-            let got = eval::run(&new, &names, new_last, &args, 2_000_000);
+            let got = eval::run_for(target, &new, &names, new_last, &args, 2_000_000);
             let same = got.as_ref().is_ok_and(|n| eval::same_run(&old, n));
             assert!(
                 same,
