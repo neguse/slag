@@ -760,9 +760,16 @@ impl<'a> Body<'_, 'a> {
                     Some(v) => self.e.type_id(b.values[v]),
                     None => self.e.ty(Type::Void),
                 };
-                let id = self.op_as(op::FunctionCall, ty, &words);
+                let mut id = self.op_as(op::FunctionCall, ty, &words);
                 if self.e.funcs[FuncId(i.data)].is_joint && !i.results.is_empty() {
                     self.join(ty, id);
+                }
+                if let Some(t) = i.results.first().map(|v| self.e.m.ty(b.values[v]))
+                    && is_list(t)
+                {
+                    // SPIRV-Cross thinks that a result lies where the last argument was read.
+                    // If that was a buffer, it copies the array with a function that takes one in the memory of the device, and Metal's compiler refuses the call.
+                    id = self.op(op::CopyObject, t, &[id]);
                 }
                 self.set(i, 0, id);
             }

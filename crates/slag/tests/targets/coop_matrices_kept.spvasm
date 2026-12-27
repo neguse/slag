@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 90
+; Bound: 91
 ; Schema: 0
                OpCapability Shader
                OpCapability VulkanMemoryModel
@@ -107,37 +107,38 @@
       %steps = OpVariable %_ptr_Function__arr_Step_int_2 Function
       %group = OpLoad %v3uint %gl_WorkGroupID
          %52 = OpFunctionCall %_arr_10_int_2 %fixed
-               OpStore %fixed_0 %52
-         %53 = OpFunctionCall %Step %last
-               OpStore %last_0 %53
-         %56 = OpCompositeExtract %uint %group 0
-         %57 = OpFunctionCall %_slang_Optional_linalg_CoopMat %find %56
-        %sum = OpCompositeExtract %10 %57 0
-         %59 = OpCompositeExtract %bool %57 1
-               OpSelectionMerge %60 None
-               OpBranchConditional %59 %61 %60
+         %53 = OpCopyObject %_arr_10_int_2 %52
+               OpStore %fixed_0 %53
+         %54 = OpFunctionCall %Step %last
+               OpStore %last_0 %54
+         %57 = OpCompositeExtract %uint %group 0
+         %58 = OpFunctionCall %_slang_Optional_linalg_CoopMat %find %57
+        %sum = OpCompositeExtract %10 %58 0
+         %60 = OpCompositeExtract %bool %58 1
+               OpSelectionMerge %61 None
+               OpBranchConditional %60 %62 %61
+         %62 = OpLabel
+         %63 = OpAccessChain %_ptr_Private_10 %last_0 %int_0
+               OpStore %63 %sum
+               OpBranch %61
          %61 = OpLabel
-         %62 = OpAccessChain %_ptr_Private_10 %last_0 %int_0
-               OpStore %62 %sum
-               OpBranch %60
-         %60 = OpLabel
-         %65 = OpAccessChain %_ptr_Private_int %last_0 %int_1
-         %66 = OpLoad %int %65
-         %67 = OpIAdd %int %66 %int_1
-         %68 = OpAccessChain %_ptr_Private_int %last_0 %int_1
-               OpStore %68 %67
-         %69 = OpCompositeConstruct %Step %24 %int_0
+         %66 = OpAccessChain %_ptr_Private_int %last_0 %int_1
+         %67 = OpLoad %int %66
+         %68 = OpIAdd %int %67 %int_1
+         %69 = OpAccessChain %_ptr_Private_int %last_0 %int_1
+               OpStore %69 %68
          %70 = OpCompositeConstruct %Step %24 %int_0
-         %72 = OpCompositeConstruct %_arr_Step_int_2 %69 %70
-               OpStore %steps %72
-         %75 = OpCompositeExtract %uint %group 1
-         %76 = OpBitwiseAnd %uint %75 %uint_1
-         %77 = OpLoad %Step %last_0
-         %79 = OpAccessChain %_ptr_Function_Step %steps %76
-               OpStore %79 %77
-         %81 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0
-     %this_0 = OpLoad %10 %81
-         %89 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
-               OpCooperativeMatrixStoreKHR %89 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %71 = OpCompositeConstruct %Step %24 %int_0
+         %73 = OpCompositeConstruct %_arr_Step_int_2 %70 %71
+               OpStore %steps %73
+         %76 = OpCompositeExtract %uint %group 1
+         %77 = OpBitwiseAnd %uint %76 %uint_1
+         %78 = OpLoad %Step %last_0
+         %80 = OpAccessChain %_ptr_Function_Step %steps %77
+               OpStore %80 %78
+         %82 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0
+     %this_0 = OpLoad %10 %82
+         %90 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
+               OpCooperativeMatrixStoreKHR %90 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

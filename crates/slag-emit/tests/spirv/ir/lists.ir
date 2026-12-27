@@ -7,6 +7,10 @@ fn fill(%0/to: out ptr<local, int[4]>) -> void noinline {
   store %0, const<int[4]>{int(2), int(0), int(-1), int(0)}
   return
 }
+fn give(%0/first: int) -> int[4] noinline {
+  %1 = make %0, int(3), %0, int(5) : int[4]
+  return %1
+}
 fn main() -> void {
   %0 = load @dst : bytes<rw>
   %1 = load @id : uint
@@ -43,6 +47,13 @@ fn main() -> void {
   store %16, const<float3>{float(1), float(2), float(3)}
   %17 = load %16 : float3
   byte_store.0 %0, uint(16), %17
+  // SPIRV-Cross looks for the result of a function where its last argument came from, here in a buffer.
+  // It is not there, so Metal's compiler would refuse the assignment.
+  %18 = byte_load %0, uint(32) : int
+  %19 = call give(%18) : int[4]
+  store %3, %19
+  %20 = load %4 : int
+  byte_store.0 %0, uint(28), %20
   return
 }
 entry compute "main" main threads 4 1 1

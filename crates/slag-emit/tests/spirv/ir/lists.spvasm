@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 97
+; Bound: 113
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -10,6 +10,8 @@
                OpSource Slang 1
                OpName %fill "fill"
                OpName %to "to"
+               OpName %give "give"
+               OpName %first "first"
                OpName %main "main"
                OpName %RWStructuredBuffer "RWStructuredBuffer"
                OpMemberName %RWStructuredBuffer 0 "__member0"
@@ -25,12 +27,15 @@
       %int_4 = OpConstant %int 4
 %_arr_int_int_4 = OpTypeArray %int %int_4
 %_ptr_Function__arr_int_int_4 = OpTypePointer Function %_arr_int_int_4
-          %8 = OpTypeFunction %void %_ptr_Function__arr_int_int_4
+          %9 = OpTypeFunction %void %_ptr_Function__arr_int_int_4
       %int_2 = OpConstant %int 2
       %int_0 = OpConstant %int 0
      %int_n1 = OpConstant %int -1
-         %14 = OpConstantComposite %_arr_int_int_4 %int_2 %int_0 %int_n1 %int_0
-         %16 = OpTypeFunction %void
+         %15 = OpConstantComposite %_arr_int_int_4 %int_2 %int_0 %int_n1 %int_0
+         %17 = OpTypeFunction %_arr_int_int_4 %int
+      %int_3 = OpConstant %int 3
+      %int_5 = OpConstant %int 5
+         %23 = OpTypeFunction %void
        %uint = OpTypeInt 32 0
 %_ptr_Input_uint = OpTypePointer Input %uint
 %gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
@@ -47,12 +52,11 @@
       %int_8 = OpConstant %int 8
       %int_7 = OpConstant %int 7
       %int_6 = OpConstant %int 6
-         %42 = OpConstantComposite %_arr_int_int_4 %int_9 %int_8 %int_7 %int_6
+         %49 = OpConstantComposite %_arr_int_int_4 %int_9 %int_8 %int_7 %int_6
      %uint_1 = OpConstant %uint 1
-         %52 = OpConstantNull %_arr_int_int_4
+         %59 = OpConstantNull %_arr_int_int_4
       %int_1 = OpConstant %int 1
-      %int_3 = OpConstant %int 3
-         %60 = OpConstantComposite %_arr_int_int_4 %int_1 %int_2 %int_3 %int_4
+         %66 = OpConstantComposite %_arr_int_int_4 %int_1 %int_2 %int_3 %int_4
      %uint_3 = OpConstant %uint 3
       %float = OpTypeFloat 32
     %v3float = OpTypeVector %float 3
@@ -60,86 +64,104 @@
     %float_1 = OpConstant %float 1
     %float_2 = OpConstant %float 2
     %float_3 = OpConstant %float 3
-         %83 = OpConstantComposite %v3float %float_1 %float_2 %float_3
+         %89 = OpConstantComposite %v3float %float_1 %float_2 %float_3
      %uint_4 = OpConstant %uint 4
      %uint_5 = OpConstant %uint 5
      %uint_6 = OpConstant %uint 6
-       %fill = OpFunction %void DontInline %8
+     %uint_8 = OpConstant %uint 8
+     %uint_7 = OpConstant %uint 7
+       %fill = OpFunction %void DontInline %9
          %to = OpFunctionParameter %_ptr_Function__arr_int_int_4
-         %10 = OpLabel
-         %15 = OpCopyObject %_arr_int_int_4 %14
-               OpStore %to %15
+         %11 = OpLabel
+         %16 = OpCopyObject %_arr_int_int_4 %15
+               OpStore %to %16
                OpReturn
                OpFunctionEnd
-       %main = OpFunction %void None %16
-         %17 = OpLabel
-         %25 = OpVariable %_ptr_Function__arr_int_int_4 Function
-         %79 = OpVariable %_ptr_Function_v3float Function
-         %21 = OpLoad %uint %gl_LocalInvocationIndex
-         %24 = OpULessThan %bool %21 %uint_2
-         %26 = OpFunctionCall %void %fill %25
-         %28 = OpAccessChain %_ptr_Function_int %25 %21
-         %29 = OpLoad %int %28
-         %31 = OpBitcast %uint %29
-         %37 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
-               OpStore %37 %31
-         %43 = OpCopyObject %_arr_int_int_4 %42
-               OpStore %25 %43
-         %44 = OpLoad %int %28
-         %46 = OpBitcast %uint %44
-         %47 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
-               OpStore %47 %46
-               OpSelectionMerge %48 None
-               OpBranchConditional %24 %49 %50
-         %49 = OpLabel
-         %51 = OpCopyObject %_arr_int_int_4 %42
-               OpBranch %48
-         %50 = OpLabel
-         %53 = OpCopyObject %_arr_int_int_4 %52
-               OpBranch %48
-         %48 = OpLabel
-         %54 = OpPhi %_arr_int_int_4 %51 %49 %53 %50
-               OpStore %25 %54
-         %55 = OpLoad %int %28
-         %56 = OpBitcast %uint %55
-         %57 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
-               OpStore %57 %56
-         %61 = OpCopyObject %_arr_int_int_4 %60
-               OpBranch %62
-         %62 = OpLabel
-         %65 = OpPhi %_arr_int_int_4 %61 %48 %71 %64
-         %66 = OpPhi %uint %uint_0 %48 %70 %64
-               OpLoopMerge %63 %64 None
-               OpBranch %67
-         %67 = OpLabel
-         %68 = OpULessThan %bool %66 %21
-               OpSelectionMerge %69 None
-               OpBranchConditional %68 %69 %63
+       %give = OpFunction %_arr_int_int_4 DontInline %17
+      %first = OpFunctionParameter %int
+         %19 = OpLabel
+         %22 = OpCompositeConstruct %_arr_int_int_4 %first %int_3 %first %int_5
+               OpReturnValue %22
+               OpFunctionEnd
+       %main = OpFunction %void None %23
+         %24 = OpLabel
+         %32 = OpVariable %_ptr_Function__arr_int_int_4 Function
+         %85 = OpVariable %_ptr_Function_v3float Function
+         %28 = OpLoad %uint %gl_LocalInvocationIndex
+         %31 = OpULessThan %bool %28 %uint_2
+         %33 = OpFunctionCall %void %fill %32
+         %35 = OpAccessChain %_ptr_Function_int %32 %28
+         %36 = OpLoad %int %35
+         %38 = OpBitcast %uint %36
+         %44 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_0
+               OpStore %44 %38
+         %50 = OpCopyObject %_arr_int_int_4 %49
+               OpStore %32 %50
+         %51 = OpLoad %int %35
+         %53 = OpBitcast %uint %51
+         %54 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_1
+               OpStore %54 %53
+               OpSelectionMerge %55 None
+               OpBranchConditional %31 %56 %57
+         %56 = OpLabel
+         %58 = OpCopyObject %_arr_int_int_4 %49
+               OpBranch %55
+         %57 = OpLabel
+         %60 = OpCopyObject %_arr_int_int_4 %59
+               OpBranch %55
+         %55 = OpLabel
+         %61 = OpPhi %_arr_int_int_4 %58 %56 %60 %57
+               OpStore %32 %61
+         %62 = OpLoad %int %35
+         %63 = OpBitcast %uint %62
+         %64 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_2
+               OpStore %64 %63
+         %67 = OpCopyObject %_arr_int_int_4 %66
+               OpBranch %68
+         %68 = OpLabel
+         %71 = OpPhi %_arr_int_int_4 %67 %55 %77 %70
+         %72 = OpPhi %uint %uint_0 %55 %76 %70
+               OpLoopMerge %69 %70 None
+               OpBranch %73
+         %73 = OpLabel
+         %74 = OpULessThan %bool %72 %28
+               OpSelectionMerge %75 None
+               OpBranchConditional %74 %75 %69
+         %75 = OpLabel
+               OpBranch %70
+         %70 = OpLabel
+         %76 = OpIAdd %uint %72 %uint_1
+         %77 = OpCopyObject %_arr_int_int_4 %49
+               OpBranch %68
          %69 = OpLabel
-               OpBranch %64
-         %64 = OpLabel
-         %70 = OpIAdd %uint %66 %uint_1
-         %71 = OpCopyObject %_arr_int_int_4 %42
-               OpBranch %62
-         %63 = OpLabel
-               OpStore %25 %65
-         %72 = OpLoad %int %28
-         %74 = OpBitcast %uint %72
-         %75 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
-               OpStore %75 %74
-               OpStore %79 %83
-         %84 = OpLoad %v3float %79
-         %86 = OpCompositeExtract %float %84 0
-         %87 = OpBitcast %uint %86
-         %88 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
-               OpStore %88 %87
-         %89 = OpCompositeExtract %float %84 1
-         %90 = OpBitcast %uint %89
-         %92 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_5
-               OpStore %92 %90
-         %93 = OpCompositeExtract %float %84 2
-         %94 = OpBitcast %uint %93
-         %96 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_6
-               OpStore %96 %94
+               OpStore %32 %71
+         %78 = OpLoad %int %35
+         %80 = OpBitcast %uint %78
+         %81 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_3
+               OpStore %81 %80
+               OpStore %85 %89
+         %90 = OpLoad %v3float %85
+         %92 = OpCompositeExtract %float %90 0
+         %93 = OpBitcast %uint %92
+         %94 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_4
+               OpStore %94 %93
+         %95 = OpCompositeExtract %float %90 1
+         %96 = OpBitcast %uint %95
+         %98 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_5
+               OpStore %98 %96
+         %99 = OpCompositeExtract %float %90 2
+        %100 = OpBitcast %uint %99
+        %102 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_6
+               OpStore %102 %100
+        %104 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_8
+        %105 = OpLoad %uint %104
+        %106 = OpBitcast %int %105
+        %107 = OpFunctionCall %_arr_int_int_4 %give %106
+        %108 = OpCopyObject %_arr_int_int_4 %107
+               OpStore %32 %108
+        %109 = OpLoad %int %35
+        %111 = OpBitcast %uint %109
+        %112 = OpAccessChain %_ptr_StorageBuffer_uint %dst %int_0 %uint_7
+               OpStore %112 %111
                OpReturn
                OpFunctionEnd
