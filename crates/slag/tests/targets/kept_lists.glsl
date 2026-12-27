@@ -20,7 +20,7 @@ struct List_1
 struct Light_0
 {
     int kind_0;
-    vec3 at_2;
+    vec4 at_2;
 };
 
 struct Lights_0
@@ -58,7 +58,7 @@ Lights_0 near_0(vec3 at_1)
             break;
         }
         l_0.data_2[i_0].kind_0 = i_0;
-        l_0.data_2[i_0].at_2 = at_1 * float(i_0);
+        l_0.data_2[i_0].at_2 = vec4(at_1 * float(i_0), 0.0);
         i_0 = i_0 + 1;
     }
     return Lights_0(l_1, l_0.data_2);

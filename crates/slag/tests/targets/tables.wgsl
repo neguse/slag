@@ -21,14 +21,14 @@ const bones_at_0 : array<vec3<f32>, i32(2)> = array<vec3<f32>, i32(2)>(vec3<f32>
 struct Bone_0
 {
     weights_0 : array<f16, i32(3)>,
-    isFixed_0 : bool,
-    at_0 : vec3<f32>,
+    isFixed_0 : u32,
+    at_0 : vec4<f32>,
 };
 
 fn sum_0(b_0 : Bone_0) -> f32
 {
     var _S1 : f32;
-    if(b_0.isFixed_0)
+    if(bool(b_0.isFixed_0))
     {
         _S1 = b_0.at_0.x;
     }
@@ -79,7 +79,7 @@ fn search(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var _S8 : u32 = k_0 % u32(2);
     o_0[_S3 + u32(4)] = steep_0[steep_1][_S8];
     var _S9 : u32 = _S8 * u32(3);
-    o_0[_S3 + u32(5)] = sum_0(Bone_0(array<f16, i32(3)>(bones_weights_0[_S9], bones_weights_0[_S9 + u32(1)], bones_weights_0[_S9 + u32(2)]), bones_isFixed_0[_S8], bones_at_0[_S8]));
+    o_0[_S3 + u32(5)] = sum_0(Bone_0(array<f16, i32(3)>(bones_weights_0[_S9], bones_weights_0[_S9 + u32(1)], bones_weights_0[_S9 + u32(2)]), u32(bones_isFixed_0[_S8]), vec4<f32>(bones_at_0[_S8], 0.0f)));
     o_0[_S3 + u32(6)] = 1.0f;
     o_0[_S3 + u32(7)] = falloff_0[falloff_1][_S4] * f32(bones_weights_0[_S5]);
 }

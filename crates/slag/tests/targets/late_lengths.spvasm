@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 223
+; Bound: 224
 ; Schema: 0
                OpCapability Shader
                OpCapability SampledImageArrayDynamicIndexing
@@ -72,7 +72,7 @@
                OpDecorate %Items_std140 Block
                OpDecorate %items Binding 0
                OpDecorate %items DescriptorSet 0
-               OpDecorate %_arr_v2float_116 ArrayStride 16
+               OpDecorate %_arr_v2float_119 ArrayStride 16
                OpMemberDecorate %Weights_std140 0 Offset 0
                OpMemberDecorate %Weights_std140 1 Offset 16
                OpDecorate %Weights_std140 Block
@@ -143,23 +143,25 @@
 %Items_std140 = OpTypeStruct %int %_arr_Item_std140_COUNT
 %_ptr_Uniform_Items_std140 = OpTypePointer Uniform %Items_std140
       %items = OpVariable %_ptr_Uniform_Items_std140 Uniform
-       %Item = OpTypeStruct %v3float %float
+    %v4float = OpTypeVector %float 4
+       %Item = OpTypeStruct %v4float %float
 %_arr_Item_COUNT = OpTypeArray %Item %COUNT
      %List_1 = OpTypeStruct %_arr_Item_COUNT
 %_ptr_Function_List_1 = OpTypePointer Function %List_1
 %_ptr_Uniform_Item_std140 = OpTypePointer Uniform %Item_std140
 %_ptr_Uniform_v3float = OpTypePointer Uniform %v3float
 %_ptr_Uniform_float = OpTypePointer Uniform %float
+    %float_0 = OpConstant %float 0
 %_ptr_Function_Item = OpTypePointer Function %Item
      %uint_1 = OpConstant %uint 1
     %v2float = OpTypeVector %float 2
-        %116 = OpSpecConstantOp %int IAdd %int_1 %COUNT
-%_arr_v2float_116 = OpTypeArray %v2float %116
-%Weights_std140 = OpTypeStruct %uint %_arr_v2float_116
+        %119 = OpSpecConstantOp %int IAdd %int_1 %COUNT
+%_arr_v2float_119 = OpTypeArray %v2float %119
+%Weights_std140 = OpTypeStruct %uint %_arr_v2float_119
 %_ptr_Uniform_Weights_std140 = OpTypePointer Uniform %Weights_std140
     %weights = OpVariable %_ptr_Uniform_Weights_std140 Uniform
-%_arr_v2float_116_0 = OpTypeArray %v2float %116
-     %List_2 = OpTypeStruct %_arr_v2float_116_0
+%_arr_v2float_119_0 = OpTypeArray %v2float %119
+     %List_2 = OpTypeStruct %_arr_v2float_119_0
 %_ptr_Function_List_2 = OpTypePointer Function %List_2
 %_ptr_Uniform_v2float = OpTypePointer Uniform %v2float
 %_ptr_Function_v2float = OpTypePointer Function %v2float
@@ -174,23 +176,21 @@
 %SLANG_ParameterGroup_Loose_std140 = OpTypeStruct %int %_arr_float_31_0
 %_ptr_Uniform_SLANG_ParameterGroup_Loose_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Loose_std140
       %Loose = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Loose_std140 Uniform
-        %190 = OpTypeImage %float 2D 2 0 0 1 Unknown
+        %193 = OpTypeImage %float 2D 2 0 0 1 Unknown
         %FEW = OpSpecConstant %uint 3
-        %192 = OpSpecConstantOp %int IAdd %FEW %int_0
-%_arr_190_192 = OpTypeArray %190 %192
-%_ptr_UniformConstant__arr_190_192 = OpTypePointer UniformConstant %_arr_190_192
- %images_all = OpVariable %_ptr_UniformConstant__arr_190_192 UniformConstant
-%_ptr_UniformConstant_190 = OpTypePointer UniformConstant %190
-        %199 = OpTypeSampler
-%_ptr_UniformConstant_199 = OpTypePointer UniformConstant %199
-%images_smooth = OpVariable %_ptr_UniformConstant_199 UniformConstant
-        %203 = OpTypeSampledImage %190
-    %float_0 = OpConstant %float 0
-        %206 = OpConstantComposite %v2float %float_0 %float_0
-    %v4float = OpTypeVector %float 4
-%_arr_RWStructuredBuffer_116 = OpTypeArray %RWStructuredBuffer %116
-%_ptr_StorageBuffer__arr_RWStructuredBuffer_116 = OpTypePointer StorageBuffer %_arr_RWStructuredBuffer_116
-       %many = OpVariable %_ptr_StorageBuffer__arr_RWStructuredBuffer_116 StorageBuffer
+        %195 = OpSpecConstantOp %int IAdd %FEW %int_0
+%_arr_193_195 = OpTypeArray %193 %195
+%_ptr_UniformConstant__arr_193_195 = OpTypePointer UniformConstant %_arr_193_195
+ %images_all = OpVariable %_ptr_UniformConstant__arr_193_195 UniformConstant
+%_ptr_UniformConstant_193 = OpTypePointer UniformConstant %193
+        %202 = OpTypeSampler
+%_ptr_UniformConstant_202 = OpTypePointer UniformConstant %202
+%images_smooth = OpVariable %_ptr_UniformConstant_202 UniformConstant
+        %206 = OpTypeSampledImage %193
+        %208 = OpConstantComposite %v2float %float_0 %float_0
+%_arr_RWStructuredBuffer_119 = OpTypeArray %RWStructuredBuffer %119
+%_ptr_StorageBuffer__arr_RWStructuredBuffer_119 = OpTypePointer StorageBuffer %_arr_RWStructuredBuffer_119
+       %many = OpVariable %_ptr_StorageBuffer__arr_RWStructuredBuffer_119 StorageBuffer
 %_ptr_Uniform_uint = OpTypePointer Uniform %uint
        %fill = OpFunction %void None %11
           %a = OpFunctionParameter %_ptr_Function_List
@@ -234,9 +234,9 @@
          %49 = OpLabel
          %50 = OpVariable %_ptr_Function_List_0 Function
         %a_0 = OpVariable %_ptr_Function_List Function
-         %92 = OpVariable %_ptr_Function_List_1 Function
+         %93 = OpVariable %_ptr_Function_List_1 Function
      %copied = OpVariable %_ptr_Function_List_1 Function
-        %125 = OpVariable %_ptr_Function_List_2 Function
+        %128 = OpVariable %_ptr_Function_List_2 Function
        %rows = OpVariable %_ptr_Function_List_2 Function
          %nr = OpLoad %uint %gl_LocalInvocationIndex
          %55 = OpConvertUToF %float %nr
@@ -257,110 +257,111 @@
          %75 = OpLabel
         %t_0 = OpPhi %Track %78 %76 %79 %77
          %87 = OpBitcast %uint %COUNT
-               OpBranch %93
-         %93 = OpLabel
-         %96 = OpPhi %uint %uint_0 %75 %112 %95
-               OpLoopMerge %94 %95 None
-               OpBranch %97
-         %97 = OpLabel
-         %98 = OpULessThan %bool %96 %87
-               OpSelectionMerge %99 None
-               OpBranchConditional %98 %99 %94
-         %99 = OpLabel
-        %101 = OpAccessChain %_ptr_Uniform_Item_std140 %items %int_1 %96
-        %103 = OpAccessChain %_ptr_Uniform_v3float %101 %int_0
-        %104 = OpLoad %v3float %103
-        %106 = OpAccessChain %_ptr_Uniform_float %101 %int_1
-        %107 = OpLoad %float %106
-        %108 = OpCompositeConstruct %Item %104 %107
-        %110 = OpAccessChain %_ptr_Function_Item %92 %int_0 %96
-               OpStore %110 %108
-               OpBranch %95
-         %95 = OpLabel
-        %112 = OpIAdd %uint %96 %uint_1
-               OpBranch %93
+               OpBranch %94
          %94 = OpLabel
-        %113 = OpLoad %List_1 %92
-               OpStore %copied %113
-        %121 = OpBitcast %uint %116
-               OpBranch %126
-        %126 = OpLabel
-        %129 = OpPhi %uint %uint_0 %94 %138 %128
-               OpLoopMerge %127 %128 None
-               OpBranch %130
+         %97 = OpPhi %uint %uint_0 %75 %115 %96
+               OpLoopMerge %95 %96 None
+               OpBranch %98
+         %98 = OpLabel
+         %99 = OpULessThan %bool %97 %87
+               OpSelectionMerge %100 None
+               OpBranchConditional %99 %100 %95
+        %100 = OpLabel
+        %102 = OpAccessChain %_ptr_Uniform_Item_std140 %items %int_1 %97
+        %104 = OpAccessChain %_ptr_Uniform_v3float %102 %int_0
+        %105 = OpLoad %v3float %104
+        %107 = OpAccessChain %_ptr_Uniform_float %102 %int_1
+        %108 = OpLoad %float %107
+        %110 = OpCompositeConstruct %v4float %105 %float_0
+        %111 = OpCompositeConstruct %Item %110 %108
+        %113 = OpAccessChain %_ptr_Function_Item %93 %int_0 %97
+               OpStore %113 %111
+               OpBranch %96
+         %96 = OpLabel
+        %115 = OpIAdd %uint %97 %uint_1
+               OpBranch %94
+         %95 = OpLabel
+        %116 = OpLoad %List_1 %93
+               OpStore %copied %116
+        %124 = OpBitcast %uint %119
+               OpBranch %129
+        %129 = OpLabel
+        %132 = OpPhi %uint %uint_0 %95 %141 %131
+               OpLoopMerge %130 %131 None
+               OpBranch %133
+        %133 = OpLabel
+        %134 = OpULessThan %bool %132 %124
+               OpSelectionMerge %135 None
+               OpBranchConditional %134 %135 %130
+        %135 = OpLabel
+        %137 = OpAccessChain %_ptr_Uniform_v2float %weights %int_1 %132
+        %138 = OpLoad %v2float %137
+        %140 = OpAccessChain %_ptr_Function_v2float %128 %int_0 %132
+               OpStore %140 %138
+               OpBranch %131
+        %131 = OpLabel
+        %141 = OpIAdd %uint %132 %uint_1
+               OpBranch %129
         %130 = OpLabel
-        %131 = OpULessThan %bool %129 %121
-               OpSelectionMerge %132 None
-               OpBranchConditional %131 %132 %127
-        %132 = OpLabel
-        %134 = OpAccessChain %_ptr_Uniform_v2float %weights %int_1 %129
-        %135 = OpLoad %v2float %134
-        %137 = OpAccessChain %_ptr_Function_v2float %125 %int_0 %129
-               OpStore %137 %135
-               OpBranch %128
-        %128 = OpLabel
-        %138 = OpIAdd %uint %129 %uint_1
-               OpBranch %126
-        %127 = OpLabel
-        %139 = OpLoad %List_2 %125
-               OpStore %rows %139
-        %145 = OpAccessChain %_ptr_Function_float %a_0 %int_0 %int_0
-        %146 = OpLoad %float %145
-        %147 = OpAccessChain %_ptr_Function_float %a_0 %int_0 %int_3
-        %148 = OpLoad %float %147
-        %149 = OpFAdd %float %146 %148
-        %151 = OpAccessChain %_ptr_Function_float %a_0 %int_0 %int_5
-        %152 = OpLoad %float %151
-        %153 = OpFAdd %float %149 %152
-        %155 = OpAccessChain %_ptr_Private_float %owned %int_0 %nr
-        %156 = OpLoad %float %155
-        %157 = OpFAdd %float %153 %156
-        %158 = OpCompositeExtract %_arr_float_31 %t_0 1
-        %159 = OpCompositeExtract %float %158 1
-        %160 = OpFAdd %float %157 %159
+        %142 = OpLoad %List_2 %128
+               OpStore %rows %142
+        %148 = OpAccessChain %_ptr_Function_float %a_0 %int_0 %int_0
+        %149 = OpLoad %float %148
+        %150 = OpAccessChain %_ptr_Function_float %a_0 %int_0 %int_3
+        %151 = OpLoad %float %150
+        %152 = OpFAdd %float %149 %151
+        %154 = OpAccessChain %_ptr_Function_float %a_0 %int_0 %int_5
+        %155 = OpLoad %float %154
+        %156 = OpFAdd %float %152 %155
+        %158 = OpAccessChain %_ptr_Private_float %owned %int_0 %nr
+        %159 = OpLoad %float %158
+        %160 = OpFAdd %float %156 %159
         %161 = OpCompositeExtract %_arr_float_31 %t_0 1
-        %162 = OpCompositeConstruct %List_0 %161
-               OpStore %50 %162
-        %163 = OpAccessChain %_ptr_Function_float %50 %int_0 %nr
-        %164 = OpLoad %float %163
-        %165 = OpFAdd %float %160 %164
-        %167 = OpAccessChain %_ptr_StorageBuffer_float %written %int_0 %int_0
-               OpStore %167 %165
-        %168 = OpAccessChain %_ptr_Function_float %copied %int_0 %nr %int_1
-        %169 = OpLoad %float %168
-        %170 = OpAccessChain %_ptr_Function_v2float %rows %int_0 %nr
-        %171 = OpLoad %v2float %170
-        %172 = OpCompositeExtract %float %171 1
-        %173 = OpFAdd %float %169 %172
-        %174 = OpAccessChain %_ptr_Uniform_v3float %items %int_1 %nr %int_0
-        %175 = OpLoad %v3float %174
-        %176 = OpCompositeExtract %float %175 2
-        %177 = OpFAdd %float %173 %176
-        %182 = OpAccessChain %_ptr_Uniform_float %Loose %int_1 %nr
-        %183 = OpLoad %float %182
-        %184 = OpFAdd %float %177 %183
-        %185 = OpAccessChain %_ptr_Uniform_v2float %weights %int_1 %nr
-        %186 = OpLoad %v2float %185
-        %187 = OpCompositeExtract %float %186 0
-        %188 = OpFAdd %float %184 %187
-        %189 = OpAccessChain %_ptr_StorageBuffer_float %written %int_0 %int_1
-               OpStore %189 %188
-        %197 = OpAccessChain %_ptr_UniformConstant_190 %images_all %nr
-        %198 = OpLoad %190 %197
-        %202 = OpLoad %199 %images_smooth
-        %204 = OpSampledImage %203 %198 %202
-        %208 = OpImageSampleExplicitLod %v4float %204 %206 Lod %float_0
-        %209 = OpCompositeExtract %float %208 0
-        %210 = OpAccessChain %_ptr_StorageBuffer_float %written %int_0 %int_2
-               OpStore %210 %209
-        %214 = OpAccessChain %_ptr_Workgroup_float %together %nr
-        %215 = OpLoad %float %214
-        %217 = OpAccessChain %_ptr_Uniform_uint %weights %int_0
-        %218 = OpLoad %uint %217
-        %219 = OpINotEqual %bool %218 %uint_0
-        %220 = OpSelect %float %219 %float_1 %float_0
-        %221 = OpFAdd %float %215 %220
-        %222 = OpAccessChain %_ptr_StorageBuffer_float %many %nr %int_0 %int_0
-               OpStore %222 %221
+        %162 = OpCompositeExtract %float %161 1
+        %163 = OpFAdd %float %160 %162
+        %164 = OpCompositeExtract %_arr_float_31 %t_0 1
+        %165 = OpCompositeConstruct %List_0 %164
+               OpStore %50 %165
+        %166 = OpAccessChain %_ptr_Function_float %50 %int_0 %nr
+        %167 = OpLoad %float %166
+        %168 = OpFAdd %float %163 %167
+        %170 = OpAccessChain %_ptr_StorageBuffer_float %written %int_0 %int_0
+               OpStore %170 %168
+        %171 = OpAccessChain %_ptr_Function_float %copied %int_0 %nr %int_1
+        %172 = OpLoad %float %171
+        %173 = OpAccessChain %_ptr_Function_v2float %rows %int_0 %nr
+        %174 = OpLoad %v2float %173
+        %175 = OpCompositeExtract %float %174 1
+        %176 = OpFAdd %float %172 %175
+        %177 = OpAccessChain %_ptr_Uniform_v3float %items %int_1 %nr %int_0
+        %178 = OpLoad %v3float %177
+        %179 = OpCompositeExtract %float %178 2
+        %180 = OpFAdd %float %176 %179
+        %185 = OpAccessChain %_ptr_Uniform_float %Loose %int_1 %nr
+        %186 = OpLoad %float %185
+        %187 = OpFAdd %float %180 %186
+        %188 = OpAccessChain %_ptr_Uniform_v2float %weights %int_1 %nr
+        %189 = OpLoad %v2float %188
+        %190 = OpCompositeExtract %float %189 0
+        %191 = OpFAdd %float %187 %190
+        %192 = OpAccessChain %_ptr_StorageBuffer_float %written %int_0 %int_1
+               OpStore %192 %191
+        %200 = OpAccessChain %_ptr_UniformConstant_193 %images_all %nr
+        %201 = OpLoad %193 %200
+        %205 = OpLoad %202 %images_smooth
+        %207 = OpSampledImage %206 %201 %205
+        %209 = OpImageSampleExplicitLod %v4float %207 %208 Lod %float_0
+        %210 = OpCompositeExtract %float %209 0
+        %211 = OpAccessChain %_ptr_StorageBuffer_float %written %int_0 %int_2
+               OpStore %211 %210
+        %215 = OpAccessChain %_ptr_Workgroup_float %together %nr
+        %216 = OpLoad %float %215
+        %218 = OpAccessChain %_ptr_Uniform_uint %weights %int_0
+        %219 = OpLoad %uint %218
+        %220 = OpINotEqual %bool %219 %uint_0
+        %221 = OpSelect %float %220 %float_1 %float_0
+        %222 = OpFAdd %float %216 %221
+        %223 = OpAccessChain %_ptr_StorageBuffer_float %many %nr %int_0 %int_0
+               OpStore %223 %222
                OpReturn
                OpFunctionEnd

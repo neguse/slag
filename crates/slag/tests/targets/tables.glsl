@@ -26,14 +26,14 @@ const vec3 bones_at_0[2] = vec3[2](vec3(1.0, 2.0, 3.0), vec3(4.0, 5.0, 6.0));
 struct Bone_0
 {
     float16_t weights_0[3];
-    bool isFixed_0;
-    vec3 at_0;
+    uint isFixed_0;
+    vec4 at_0;
 };
 
 float sum_0(Bone_0 b_0)
 {
     float _S1;
-    if(b_0.isFixed_0)
+    if(bool(b_0.isFixed_0))
     {
         _S1 = b_0.at_0.x;
     }
@@ -83,7 +83,7 @@ void main()
     uint _S7 = k_0 % 2U;
     o_0._data[_S2 + 4U] = steep_0[steep_1][_S7];
     uint _S8 = _S7 * 3U;
-    o_0._data[_S2 + 5U] = sum_0(Bone_0(float16_t[3](bones_weights_0[_S8], bones_weights_0[_S8 + 1U], bones_weights_0[_S8 + 2U]), bones_isFixed_0[_S7], bones_at_0[_S7]));
+    o_0._data[_S2 + 5U] = sum_0(Bone_0(float16_t[3](bones_weights_0[_S8], bones_weights_0[_S8 + 1U], bones_weights_0[_S8 + 2U]), uint(bones_isFixed_0[_S7]), vec4(bones_at_0[_S7], 0.0)));
     o_0._data[_S2 + 6U] = 1.0;
     o_0._data[_S2 + 7U] = falloff_0[falloff_1][_S3] * float(bones_weights_0[_S4]);
 }

@@ -2,11 +2,11 @@
 
 use crate::{
     abilities, asm, atomics, attributes, borders, calls, clean, coherence, compact, constants,
-    counters, descriptors, elements, entry, exchange, immediate, interlock, kept, late, lists,
-    literals, lone, matrices, matrix_places, memory, narrow, neighbours, nodes, objects, once, ops,
-    orders, outside, pairs, payload, pieces, pointers, precise, printed, rays, resources, sampling,
-    screen, searched, shown, split, statics, strings, structure, subpass, tables, texels, tidy,
-    unroll, values, versions, waves,
+    counters, descriptors, elements, entry, exchange, immediate, inside, interlock, kept, late,
+    lists, literals, lone, matrices, matrix_places, memory, narrow, neighbours, nodes, objects,
+    once, ops, orders, outside, pairs, payload, pieces, pointers, precise, printed, rays,
+    resources, sampling, screen, searched, shown, split, statics, strings, structure, subpass,
+    tables, texels, tidy, unroll, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -290,6 +290,8 @@ pub fn legalize(
         lone::unwrap_arrays(&mut m);
         assert_valid(&m, names, "the borders");
     }
+    inside::settle(&mut m, platform);
+    assert_valid(&m, names, "what lies inside of lists and structs");
 
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {

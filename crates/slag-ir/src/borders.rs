@@ -45,10 +45,10 @@ pub fn seen_by_others<P: Expanded>(m: &Module<P>) -> Set<TypeId> {
     for (_, f) in m.funcs.iter() {
         let b = &f.body;
         for &i in b.order.as_slice() {
-            let Some((at, _)) = handed_on(&b.insts[i]) else {
-                continue;
-            };
-            found.extend(type_handed_on(m, b, b.args(i)[at]));
+            // Some languages have a variable for it, which the instruction does not name.
+            let at = handed_on(&b.insts[i]).map(|(at, _)| at);
+            let v = at.and_then(|at| b.args(i).get(at).copied());
+            found.extend(v.and_then(|v| type_handed_on(m, b, v)));
         }
     }
     with_parts(m, found)
@@ -65,6 +65,8 @@ pub fn with_parts<P: Expanded>(m: &Module<P>, types: List<TypeId>) -> Set<TypeId
         match m.types.get(t) {
             Type::Struct(s) => open.extend(m.structs[s].fields.iter().map(|f| f.ty)),
             Type::Array { elem: t, .. }
+            | Type::LateArray { elem: t, .. }
+            | Type::RuntimeArray { elem: t, .. }
             | Type::Ptr { to: t, .. }
             | Type::Outlet { of: t, .. }
             | Type::Node { of: t, .. } => open.push(t),

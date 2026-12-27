@@ -15,7 +15,7 @@ struct List_1
 struct Light_0
 {
     kind_0 : i32,
-    at_2 : vec3<f32>,
+    at_2 : vec4<f32>,
 };
 
 struct Lights_0
@@ -54,7 +54,7 @@ fn near_0(at_1 : vec3<f32>) -> Lights_0
             break;
         }
         l_0.data_2[i_0].kind_0 = i_0;
-        l_0.data_2[i_0].at_2 = at_1 * vec3<f32>(f32(i_0));
+        l_0.data_2[i_0].at_2 = vec4<f32>(at_1 * vec3<f32>(f32(i_0)), 0.0f);
         i_0 = i_0 + i32(1);
     }
     return Lights_0(l_1, l_0.data_2);

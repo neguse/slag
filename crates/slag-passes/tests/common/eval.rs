@@ -163,6 +163,11 @@ pub fn refines(old: &V, new: &V) -> bool {
         (V::Agg(a), V::Agg(b)) if a.len() == b.len() => a.iter().zip(b).all(|(a, b)| refines(a, b)),
         // A struct around something else changes nothing that can be seen.
         (_, V::Agg(b)) if b.len() == 1 => refines(old, &b[0]),
+        // Neither does a zero behind a vector of three, nor a number in the place of a truth value.
+        (V::Agg(a), V::Agg(b)) if a.len() == 3 && matches!(b[..], [_, _, _, V::Num(_, 0)]) => {
+            a.iter().zip(b).all(|(a, b)| refines(a, b))
+        }
+        (V::Num(Scalar::Bool, a), V::Num(Scalar::U32, b)) => a == b,
         // An undefined whole and a whole of undefined parts say the same.
         (V::Agg(a), V::Undef) => a.iter().all(|a| refines(a, &V::Undef)),
         _ => old == new,

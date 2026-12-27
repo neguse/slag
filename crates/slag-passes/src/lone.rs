@@ -42,8 +42,17 @@ pub fn unwrap_arrays(m: &mut Module<Mono>) {
 }
 
 /// The types that others see, and those that code in another language names.
-fn kept(m: &Module<Mono>) -> Set<TypeId> {
+pub(crate) fn kept(m: &Module<Mono>) -> Set<TypeId> {
     let mut types: List<TypeId> = seen_by_others(m).iter().copied().collect();
+    let is_own = |g: &Global| {
+        matches!(g.space, Space::Private | Space::Shared) && g.io.is_none() && g.exchange.is_none()
+    };
+    types.extend(
+        m.globals
+            .iter()
+            .filter(|(_, g)| !is_own(g))
+            .map(|(_, g)| g.ty),
+    );
     for (_, f) in m.funcs.iter() {
         let b = &f.body;
         for (id, i) in b.insts.iter().filter(|(_, i)| i.op.is_foreign()) {

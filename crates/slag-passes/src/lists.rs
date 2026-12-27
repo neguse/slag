@@ -435,7 +435,7 @@ impl Wrapper<'_, '_> {
 }
 
 /// Whether an instruction only hands its operands on, so that it takes and gives structs like lists.
-fn passes_on(op: Op) -> bool {
+pub(crate) fn passes_on(op: Op) -> bool {
     op == Op::Select || op.effect() == Effect::Control
 }
 

@@ -151,7 +151,7 @@ void assign_4(out Track_0 to, Track_0 from)
 
 struct Item_1
 {
-    vec3 at_2;
+    vec4 at_2;
     float size_1;
 };
 
@@ -239,7 +239,7 @@ void main()
         {
             break;
         }
-        _S6.data_2[_S7] = Item_1(items_0.all_0[_S7].at_1, items_0.all_0[_S7].size_0);
+        _S6.data_2[_S7] = Item_1(vec4(items_0.all_0[_S7].at_1, 0.0), items_0.all_0[_S7].size_0);
         _S7 = _S7 + 1U;
     }
     List_2 copied_0;
