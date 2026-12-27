@@ -76,6 +76,7 @@ impl Strand {
             }
             if matches!(i.op, Op::Div | Op::Rem) && !s.is_float() {
                 self.find_zeros(w, b, slots, i.loc);
+                self.find_too_large(w, s, (a, b), slots, i.loc);
             }
             return Ok(());
         }
@@ -542,6 +543,30 @@ impl Strand {
             each!(self, t, {
                 if self.get(slot + k, t) == 0 {
                     w.event(Event::DivisionByZero, loc);
+                }
+            });
+        }
+    }
+
+    /// The language leaves open what a quotient is that the type cannot hold, and the remainder that belongs to it.
+    fn find_too_large<P: Expanded>(
+        &self,
+        w: &mut World<P>,
+        s: Scalar,
+        (dividend, divisor): (usize, usize),
+        slots: usize,
+        loc: Loc,
+    ) {
+        if !s.is_signed() {
+            return;
+        }
+        let least = s.wrap(1 << (s.bits() - 1));
+        for k in 0..slots {
+            each!(self, t, {
+                if self.get(dividend + k, t) == least
+                    && self.get(divisor + k, t) == s.wrap(u64::MAX)
+                {
+                    w.event(Event::Undefined, loc);
                 }
             });
         }

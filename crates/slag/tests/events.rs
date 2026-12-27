@@ -137,6 +137,34 @@ fn limits_in_the_wrong_order_are_an_event() {
 }
 
 #[test]
+fn a_quotient_that_the_type_cannot_hold_is_an_event() {
+    let run = |part: &str| {
+        let source = format!(
+            "static int one = 1;
+            [numthreads(1, 1, 1)] void main() {{
+            {part} }}"
+        );
+        events(&source)
+    };
+    for part in [
+        "printf(\"%d\", int(0x80000000 * one) / -one);",
+        "printf(\"%d\", int(0x80000000 * one) % -one);",
+        "printf(\"%d\", (int2(one, 0x80000000 * one) / -one).x);",
+        "printf(\"%d\", int(int16_t(-0x8000 * one) / int16_t(-one)));",
+        "printf(\"%d\", int(int64_t(-0x7fffffffffffffffL - one) / int64_t(-one)));",
+    ] {
+        assert_eq!(run(part), [(Event::Undefined, 3, 1)], "{part}");
+    }
+    for part in [
+        "printf(\"%d\", int(0x80000000 * one) / (one * 2));",
+        "printf(\"%d\", int(0x80000001 * one) / -one);",
+        "printf(\"%u\", 0x80000000 / uint(-one));",
+    ] {
+        assert_eq!(run(part), [], "{part}");
+    }
+}
+
+#[test]
 fn a_place_between_the_numbers_of_a_raw_buffer_is_an_event() {
     let run = |part: &str| {
         let source = format!(
