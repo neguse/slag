@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 177
+; Bound: 179
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -25,6 +25,8 @@
                OpName %h_0 "h"
                OpName %sum_0 "sum"
                OpName %h_1 "h"
+               OpName %List "List"
+               OpMemberName %List 0 "data"
                OpName %list "list"
                OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
                OpDecorate %_arr_v3float_int_2 ArrayStride 16
@@ -84,7 +86,8 @@
        %bool = OpTypeBool
      %v3bool = OpTypeVector %bool 3
 %_arr_mat2v3float_int_2 = OpTypeArray %mat2v3float %int_2
-%_ptr_Function__arr_mat2v3float_int_2 = OpTypePointer Function %_arr_mat2v3float_int_2
+       %List = OpTypeStruct %_arr_mat2v3float_int_2
+%_ptr_Function_List = OpTypePointer Function %List
      %add_to = OpFunction %void None %8
         %sum = OpFunctionParameter %_ptr_Function_mat2v3float
        %more = OpFunctionParameter %mat2v3float
@@ -103,7 +106,7 @@
   %calculate = OpFunction %void None %23
          %24 = OpLabel
       %sum_0 = OpVariable %_ptr_Function_mat2v3float Function
-       %list = OpVariable %_ptr_Function__arr_mat2v3float_int_2 Function
+       %list = OpVariable %_ptr_Function_List Function
          %id = OpLoad %v3uint %gl_GlobalInvocationID
          %29 = OpCompositeExtract %uint %id 0
          %47 = OpAccessChain %_ptr_StorageBuffer_Held_std430 %held %int_0 %29
@@ -174,67 +177,68 @@
         %121 = OpSelect %v3int %119 %89 %116
         %122 = OpSelect %v3int %120 %93 %117
         %124 = OpCompositeConstruct %_arr_mat2v3float_int_2 %h_1 %h
-               OpStore %list %124
-        %127 = OpCompositeExtract %uint %id 2
-        %128 = OpUMod %uint %127 %uint_2
-        %129 = OpAccessChain %_ptr_Function_mat2v3float %list %128
-        %130 = OpLoad %mat2v3float %129
-        %131 = OpLoad %mat2v3float %sum_0
-        %132 = OpCompositeExtract %v3float %130 0
-        %133 = OpCompositeExtract %v3float %131 0
-        %134 = OpFSub %v3float %132 %133
-        %135 = OpCompositeExtract %v3float %130 1
-        %136 = OpCompositeExtract %v3float %131 1
-        %137 = OpFSub %v3float %135 %136
-        %138 = OpCompositeConstruct %mat2v3float %134 %137
-        %139 = OpAccessChain %_ptr_Function_mat2v3float %list %128
-               OpStore %139 %138
-        %140 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0
-        %141 = OpLoad %mat2v3float %140
-        %142 = OpConvertSToF %v3float %116
-        %143 = OpConvertSToF %v3float %117
-        %144 = OpCompositeExtract %v3float %141 0
-        %145 = OpFAdd %v3float %144 %142
-        %146 = OpCompositeExtract %v3float %141 1
-        %147 = OpFAdd %v3float %146 %143
-        %148 = OpCompositeExtract %uint %id 0
-        %149 = OpAccessChain %_ptr_StorageBuffer_Held_std430 %held %int_0 %148
-        %150 = OpAccessChain %_ptr_StorageBuffer__arr_v3float_int_2 %149 %int_0
-        %151 = OpAccessChain %_ptr_StorageBuffer_v3float %150 %uint_0
-               OpStore %151 %145
-        %152 = OpAccessChain %_ptr_StorageBuffer_v3float %150 %uint_1
-               OpStore %152 %147
-        %153 = OpAccessChain %_ptr_StorageBuffer__arr_v2float_int_3 %149 %int_1
-        %154 = OpTranspose %mat3v2float %h_1
-        %155 = OpCompositeExtract %v2float %154 0
-        %156 = OpAccessChain %_ptr_StorageBuffer_v2float %153 %uint_0
-               OpStore %156 %155
-        %157 = OpCompositeExtract %v2float %154 1
-        %158 = OpAccessChain %_ptr_StorageBuffer_v2float %153 %uint_1
+        %126 = OpCompositeConstruct %List %124
+               OpStore %list %126
+        %129 = OpCompositeExtract %uint %id 2
+        %130 = OpUMod %uint %129 %uint_2
+        %131 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0 %130
+        %132 = OpLoad %mat2v3float %131
+        %133 = OpLoad %mat2v3float %sum_0
+        %134 = OpCompositeExtract %v3float %132 0
+        %135 = OpCompositeExtract %v3float %133 0
+        %136 = OpFSub %v3float %134 %135
+        %137 = OpCompositeExtract %v3float %132 1
+        %138 = OpCompositeExtract %v3float %133 1
+        %139 = OpFSub %v3float %137 %138
+        %140 = OpCompositeConstruct %mat2v3float %136 %139
+        %141 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0 %130
+               OpStore %141 %140
+        %142 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0 %int_0
+        %143 = OpLoad %mat2v3float %142
+        %144 = OpConvertSToF %v3float %116
+        %145 = OpConvertSToF %v3float %117
+        %146 = OpCompositeExtract %v3float %143 0
+        %147 = OpFAdd %v3float %146 %144
+        %148 = OpCompositeExtract %v3float %143 1
+        %149 = OpFAdd %v3float %148 %145
+        %150 = OpCompositeExtract %uint %id 0
+        %151 = OpAccessChain %_ptr_StorageBuffer_Held_std430 %held %int_0 %150
+        %152 = OpAccessChain %_ptr_StorageBuffer__arr_v3float_int_2 %151 %int_0
+        %153 = OpAccessChain %_ptr_StorageBuffer_v3float %152 %uint_0
+               OpStore %153 %147
+        %154 = OpAccessChain %_ptr_StorageBuffer_v3float %152 %uint_1
+               OpStore %154 %149
+        %155 = OpAccessChain %_ptr_StorageBuffer__arr_v2float_int_3 %151 %int_1
+        %156 = OpTranspose %mat3v2float %h_1
+        %157 = OpCompositeExtract %v2float %156 0
+        %158 = OpAccessChain %_ptr_StorageBuffer_v2float %155 %uint_0
                OpStore %158 %157
-        %159 = OpCompositeExtract %v2float %154 2
-        %160 = OpAccessChain %_ptr_StorageBuffer_v2float %153 %uint_2
+        %159 = OpCompositeExtract %v2float %156 1
+        %160 = OpAccessChain %_ptr_StorageBuffer_v2float %155 %uint_1
                OpStore %160 %159
-        %161 = OpAccessChain %_ptr_StorageBuffer__arr_v3int_int_2 %149 %int_2
-        %162 = OpAccessChain %_ptr_StorageBuffer_v3int %161 %uint_0
-               OpStore %162 %116
-        %163 = OpAccessChain %_ptr_StorageBuffer_v3int %161 %uint_1
-               OpStore %163 %117
-        %164 = OpAccessChain %_ptr_StorageBuffer__arr_v2int_int_3 %149 %int_3
-        %165 = OpCompositeExtract %int %121 0
-        %166 = OpCompositeExtract %int %122 0
-        %167 = OpCompositeConstruct %v2int %165 %166
-        %168 = OpCompositeExtract %int %121 1
-        %169 = OpCompositeExtract %int %122 1
-        %170 = OpCompositeConstruct %v2int %168 %169
-        %171 = OpCompositeExtract %int %121 2
-        %172 = OpCompositeExtract %int %122 2
-        %173 = OpCompositeConstruct %v2int %171 %172
-        %174 = OpAccessChain %_ptr_StorageBuffer_v2int %164 %uint_0
-               OpStore %174 %167
-        %175 = OpAccessChain %_ptr_StorageBuffer_v2int %164 %uint_1
-               OpStore %175 %170
-        %176 = OpAccessChain %_ptr_StorageBuffer_v2int %164 %uint_2
-               OpStore %176 %173
+        %161 = OpCompositeExtract %v2float %156 2
+        %162 = OpAccessChain %_ptr_StorageBuffer_v2float %155 %uint_2
+               OpStore %162 %161
+        %163 = OpAccessChain %_ptr_StorageBuffer__arr_v3int_int_2 %151 %int_2
+        %164 = OpAccessChain %_ptr_StorageBuffer_v3int %163 %uint_0
+               OpStore %164 %116
+        %165 = OpAccessChain %_ptr_StorageBuffer_v3int %163 %uint_1
+               OpStore %165 %117
+        %166 = OpAccessChain %_ptr_StorageBuffer__arr_v2int_int_3 %151 %int_3
+        %167 = OpCompositeExtract %int %121 0
+        %168 = OpCompositeExtract %int %122 0
+        %169 = OpCompositeConstruct %v2int %167 %168
+        %170 = OpCompositeExtract %int %121 1
+        %171 = OpCompositeExtract %int %122 1
+        %172 = OpCompositeConstruct %v2int %170 %171
+        %173 = OpCompositeExtract %int %121 2
+        %174 = OpCompositeExtract %int %122 2
+        %175 = OpCompositeConstruct %v2int %173 %174
+        %176 = OpAccessChain %_ptr_StorageBuffer_v2int %166 %uint_0
+               OpStore %176 %169
+        %177 = OpAccessChain %_ptr_StorageBuffer_v2int %166 %uint_1
+               OpStore %177 %172
+        %178 = OpAccessChain %_ptr_StorageBuffer_v2int %166 %uint_2
+               OpStore %178 %175
                OpReturn
                OpFunctionEnd

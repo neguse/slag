@@ -98,6 +98,37 @@ fn told_in_spirv(source: &str) -> Vec<String> {
     told
 }
 
+/// The variables that SPIR-V describes for a debugger, with their types as the source writes them.
+fn described_in_spirv(source: &str) -> Vec<String> {
+    let code = code(&compile(source, &[(Lang::Spirv, Lines::Full)]), 0);
+    let mut texts = HashMap::new();
+    let mut variables = Vec::new();
+    for l in code.lines() {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        match words[..] {
+            [id, "=", "OpString", text, ..] => {
+                texts.insert(id, text.trim_matches('"').to_string());
+            }
+            [id, "=", "OpExtInst", _, _, what, name, ty, ..] => {
+                let count = ty.trim_start_matches("%uint_");
+                let text = match what {
+                    "DebugTypeBasic" => texts[name].clone(),
+                    "DebugTypeVector" => format!("{}{count}", texts[name]),
+                    "DebugTypeArray" => format!("{}[{count}]", texts[name]),
+                    "DebugLocalVariable" => {
+                        variables.push(format!("{}: {}", texts[name], texts[ty]));
+                        continue;
+                    }
+                    _ => continue,
+                };
+                texts.insert(id, text);
+            }
+            _ => {}
+        }
+    }
+    variables
+}
+
 /// The same for DXIL. The part of a variable is named by its bits.
 fn told_in_dxil(source: &str) -> Vec<String> {
     let code = code(&compile(source, &[(Lang::Dxil, Lines::Full)]), 0);
@@ -257,6 +288,46 @@ void main()
         "-: i = _",
     ];
     assert_eq!(told_in_spirv(source), expected);
+}
+
+/// Other compilers read some lists wrongly, so the code has other types, or a table and no list at all.
+#[test]
+fn a_list_shows_as_the_source_has_it() {
+    let source = "RWStructuredBuffer<uint> outs;
+[numthreads(1, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    bool seen[3] = { false, true, false };
+    seen[id.x] = true;
+    float3 ways[2] = { float3(0, 1, 0), float3(0, 0, 1) };
+    ways[id.y] = float3(id);
+    int2 steps[2];
+    steps[0] = int2(4, 5);
+    steps[1].y = 6;
+    steps[1].x = 7;
+    outs[0] = uint(seen[id.z]) + uint(ways[id.z].x) + steps[id.z].x;
+}
+";
+    let types = [
+        "id: uint3",
+        "seen: bool[3]",
+        "ways: float3[2]",
+        "steps: int2[2]",
+    ];
+    assert_eq!(described_in_spirv(source), types);
+    let told = [
+        "3: id = id",
+        "5: seen = _",
+        "5: seen = _",
+        "6: seen = _",
+        "7: ways = _",
+        "7: ways = _",
+        "8: ways = _",
+        "10: steps[0] = _",
+        "11: steps[1][1] = int_6",
+        "12: steps[1][0] = int_7",
+    ];
+    assert_eq!(told_in_spirv(source), told);
 }
 
 /// A texture has no bits that a debugger could read, but the numbers beside it have.

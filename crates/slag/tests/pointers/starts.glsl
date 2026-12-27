@@ -26,7 +26,12 @@ struct Holder_0
 
 Holder_0 held_0 = Holder_0(BufferPointer_Node_0(uint64_t(0)), 3);
 
-BufferPointer_Node_0 nodes_0[2] = BufferPointer_Node_0[2](BufferPointer_Node_0(uint64_t(0)), BufferPointer_Node_0(uint64_t(0)));
+struct List_0
+{
+    BufferPointer_Node_0 data_0[2];
+};
+
+List_0 nodes_0 = List_0(BufferPointer_Node_0[2](BufferPointer_Node_0(uint64_t(0)), BufferPointer_Node_0(uint64_t(0))));
 
 Holder_0 table_0[2] = Holder_0[2](Holder_0(BufferPointer_Node_0(uint64_t(0)), 4), Holder_0(BufferPointer_Node_0(uint64_t(0)), 5));
 
@@ -57,7 +62,7 @@ void step_0()
     }
     else
     {
-        nodes_0[globalParams_0.k_0] = held_0.first_0._data.next_0;
+        nodes_0.data_0[globalParams_0.k_0] = held_0.first_0._data.next_0;
     }
 }
 
@@ -69,13 +74,13 @@ void main()
     result_0._data[0] = uint(held_0.count_0);
     int _S1 = globalParams_0.k_0 ^ 1;
     uint _S2;
-    if(uint64_t(nodes_0[_S1]) == 0UL)
+    if(uint64_t(nodes_0.data_0[_S1]) == 0UL)
     {
         _S2 = 7U;
     }
     else
     {
-        _S2 = nodes_0[_S1]._data.value_0;
+        _S2 = nodes_0.data_0[_S1]._data.value_0;
     }
     result_0._data[1] = _S2;
     result_0._data[2] = uint(table_0[globalParams_0.k_0].count_0);

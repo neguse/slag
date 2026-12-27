@@ -8,6 +8,11 @@ struct Held_std430_0
 
 @binding(0) @group(0) var<storage, read_write> held_0 : array<Held_std430_0>;
 
+struct List_0
+{
+    data_0 : array<mat2x3<f32>, i32(2)>,
+};
+
 fn add_to_0(sum_0 : ptr<function, mat2x3<f32>>, more_1 : mat2x3<f32>)
 {
     var _S1 : mat2x3<f32> = *sum_0;
@@ -49,12 +54,12 @@ fn calculate(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var _S17 : vec3<i32> = _S7 + _S12;
     var _S18 : vec3<i32> = select(_S16, _S11, (_S11 < _S16));
     var _S19 : vec3<i32> = select(_S17, _S12, (_S12 < _S17));
-    var list_0 : array<mat2x3<f32>, i32(2)> = array<mat2x3<f32>, i32(2)>(h_2, h_0);
+    var list_0 : List_0 = List_0(array<mat2x3<f32>, i32(2)>(h_2, h_0));
     var _S20 : u32 = id_0.z % u32(2);
-    var _S21 : mat2x3<f32> = list_0[_S20];
+    var _S21 : mat2x3<f32> = list_0.data_0[_S20];
     var _S22 : mat2x3<f32> = sum_1;
-    list_0[_S20] = mat2x3<f32>(_S21[u32(0)] - _S22[u32(0)], _S21[u32(1)] - _S22[u32(1)]);
-    var _S23 : mat2x3<f32> = list_0[i32(0)];
+    list_0.data_0[_S20] = mat2x3<f32>(_S21[u32(0)] - _S22[u32(0)], _S21[u32(1)] - _S22[u32(1)]);
+    var _S23 : mat2x3<f32> = list_0.data_0[i32(0)];
     var _S24 : vec3<f32> = _S23[u32(1)] + vec3<f32>(_S17);
     var _S25 : u32 = id_0.x;
     held_0[_S25].rows_0[u32(0)] = _S23[u32(0)] + vec3<f32>(_S16);

@@ -122,22 +122,24 @@ fn a_list_with_a_single_content_stays() {
     );
 }
 
+/// Structs of small numbers are hit too, and other passes take care of a list in which nobody searches.
 #[test]
-fn what_cannot_get_lost_stays() {
-    check_kept(
-        &Lang::ALL,
+fn every_list_that_a_loop_changes_becomes_a_struct() {
+    check(
+        Lang::Metal,
         "
+        struct Item { weight: half, on: bool, flags: bool2 }
         fn get(%0/x: uint, %1/c: bool) -> float {
-          %2/vectors = var : ptr<local, float4[3]>
-          %3/small = var : ptr<local, int8_t[3]>
+          %2/items = var : ptr<local, $Item[3]>
+          %3/vectors = var : ptr<local, float4[3]>
           %4/known = var : ptr<local, float[3]>
           loop^1 (%5/i: uint = uint(0)) {
             %6 = lt %5, uint(3) : bool
             if^2 %6 { break^2 } else { break^1 }
-            %7 = elem_ptr %2, %5 : ptr<local, float4>
-            store %7, const<float4>{float(1.0), float(2.0), float(3.0), float(4.0)}
-            %8 = elem_ptr %3, %5 : ptr<local, int8_t>
-            store %8, int8_t(1)
+            %7 = elem_ptr %2, %5 : ptr<local, $Item>
+            store %7, const<$Item>{half(1.0), true, const<bool2>{true, false}}
+            %8 = elem_ptr %3, %5 : ptr<local, float4>
+            store %8, const<float4>{float(1.0), float(2.0), float(3.0), float(4.0)}
             continue^1
           } step () {
             %9 = add %5, uint(1) : uint
@@ -145,16 +147,60 @@ fn what_cannot_get_lost_stays() {
           }
           %10 = elem_ptr %4, int(1) : ptr<local, float>
           store %10, float(2.0)
-          %11 = elem_ptr %2, %0 : ptr<local, float4>
-          %12 = load %11 : float4
-          %13 = elem_ptr %3, %0 : ptr<local, int8_t>
-          %14 = load %13 : int8_t
-          %15 = load %10 : float
-          %16 = cast %14 : float
-          %17 = swizzle.x %12 : float
-          %18 = add %15, %16 : float
-          %19 = add %17, %18 : float
-          return %19
+          %11 = elem_ptr %2, %0 : ptr<local, $Item>
+          %12 = field_ptr.0 %11 : ptr<local, half>
+          %13 = load %12 : half
+          %14 = elem_ptr %3, %0 : ptr<local, float4>
+          %15 = load %14 : float4
+          %16 = load %10 : float
+          %17 = cast %13 : float
+          %18 = swizzle.x %15 : float
+          %19 = add %16, %17 : float
+          %20 = add %18, %19 : float
+          return %20
+        }
+        ",
+        "
+        struct Item { weight: half, on: bool, flags: bool2 }
+        struct List#1 { data: $Item[3] }
+        struct List#2 { data: float4[3] }
+        fn get(%0/x: uint, %1/c: bool) -> float {
+          %2/items = var : ptr<local, $List#1>
+          %3/vectors = var : ptr<local, $List#2>
+          %4/known = var : ptr<local, float[3]>
+          loop^3 (%5/i: uint = uint(0)) {
+            %6 = lt %5, uint(3) : bool
+            if^5 %6 {
+              break^5
+            } else {
+              break^3
+            }
+            %7 = field_ptr.0 %2 : ptr<local, $Item[3]>
+            %8 = elem_ptr %7, %5 : ptr<local, $Item>
+            store %8, const<$Item>{half(1.0), true, const<bool2>{true, false}}
+            %9 = field_ptr.0 %3 : ptr<local, float4[3]>
+            %10 = elem_ptr %9, %5 : ptr<local, float4>
+            store %10, const<float4>{float(1.0), float(2.0), float(3.0), float(4.0)}
+            continue^3
+          } step () {
+            %11 = add %5, uint(1) : uint
+            next^3 %11
+          }
+          %12 = elem_ptr %4, int(1) : ptr<local, float>
+          store %12, float(2.0)
+          %13 = field_ptr.0 %2 : ptr<local, $Item[3]>
+          %14 = elem_ptr %13, %0 : ptr<local, $Item>
+          %15 = field_ptr.0 %14 : ptr<local, half>
+          %16 = load %15 : half
+          %17 = field_ptr.0 %3 : ptr<local, float4[3]>
+          %18 = elem_ptr %17, %0 : ptr<local, float4>
+          %19 = load %18 : float4
+          %20 = load %12 : float
+          %21 = cast %16 : float
+          %22 = swizzle.x %19 : float
+          %23 = add %20, %21 : float
+          %24 = add %22, %23 : float
+          return %24
         }
         ",
     );
@@ -594,41 +640,42 @@ fn a_debugger_sees_the_list_of_the_source() {
     );
 }
 
-/// SPIRV-Cross cannot copy truth values out of a struct.
+/// glslang would copy the whole list for the call.
 #[test]
-fn lists_of_truth_values_stay_in_spirv() {
-    let text = "
-        fn main(%0/x: uint, %1/c: bool) -> bool {
-          %2/a = var : ptr<local, bool[3]>
-          %3/b = var : ptr<local, bool[3]>
-          %4 = elem_ptr %2, %0 : ptr<local, bool>
-          store %4, %1
-          %5 = load %2 : bool[3]
-          store %3, %5
-          %6 = elem_ptr %3, %0 : ptr<local, bool>
-          %7 = load %6 : bool
-          return %7
-        }
-        ";
-    check_kept(&[Lang::Spirv, Lang::Glsl], text);
-    check(
-        Lang::Metal,
-        text,
+fn glsl_has_no_functions_that_change_a_list() {
+    let (m, names) = read(
         "
-        struct List { data: bool[3] }
-        fn main(%0/x: uint, %1/c: bool) -> bool {
-          %2/a = var : ptr<local, $List>
-          %3/b = var : ptr<local, $List>
-          %4 = field_ptr.0 %2 : ptr<local, bool[3]>
-          %5 = elem_ptr %4, %0 : ptr<local, bool>
-          store %5, %1
-          %6 = load %2 : $List
-          store %3, %6
-          %7 = field_ptr.0 %3 : ptr<local, bool[3]>
-          %8 = elem_ptr %7, %0 : ptr<local, bool>
-          %9 = load %8 : bool
-          return %9
+        struct Item { count: uint, list: float4[3] }
+        fn change(%0/k: inout ptr<local, $Item>, %1/x: uint) -> void noinline {
+          %2 = field_ptr.1 %0 : ptr<local, float4[3]>
+          %3 = elem_ptr %2, %1 : ptr<local, float4>
+          store %3, zero<float4>
+          return
+        }
+        fn count(%0/k: inout ptr<local, uint>) -> void noinline {
+          store %0, uint(1)
+          return
+        }
+        struct Empty { }
+        struct Nothing { all: $Empty[2] }
+        fn keep(%0/k: inout ptr<local, $Nothing>, %1/x: uint) -> uint noinline {
+          return %1
+        }
+        fn follow(%0/k: ptr<device_std430, $Item>) -> void noinline {
+          %1 = field_ptr.0 %0 : ptr<device_std430, uint>
+          store %1, uint(1)
+          return
+        }
+        fn look(%0/k: $Item, %1/x: uint) -> float4 noinline {
+          %2 = field.1 %0 : float4[3]
+          %3 = elem %2, %1 : float4
+          return %3
         }
         ",
     );
+    let changed: Vec<_> = (m.funcs.iter())
+        .filter(|&(f, _)| lists::is_changed_by(&m, f))
+        .map(|(_, f)| names.get(f.name))
+        .collect();
+    assert_eq!(changed, ["change"]);
 }

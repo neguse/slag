@@ -187,6 +187,7 @@ pub fn legalize(
             || m.funcs[f].inline == Inline::Small && calls::is_short(&m.funcs[f].body)
             || is_free && reading[f]
             || receivers.contains(&f)
+            || platform.lang == Lang::Glsl && lists::is_changed_by(m, f)
             || needs_copy(m, f)
     })?;
     let order = calls::callees_first(&m, names, diags)?;

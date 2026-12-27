@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.5
 ; Generator: Khronos; 0
-; Bound: 92
+; Bound: 94
 ; Schema: 0
                OpCapability Shader
                OpCapability VulkanMemoryModel
@@ -29,6 +29,8 @@
                OpName %group "group"
                OpName %last_0 "last"
                OpName %sum "sum"
+               OpName %List_0 "List_0"
+               OpMemberName %List_0 0 "data"
                OpName %steps "steps"
                OpName %this_0 "this_0"
                OpName %tile "tile"
@@ -69,7 +71,8 @@
       %int_1 = OpConstant %int 1
 %_ptr_Private_int = OpTypePointer Private %int
 %_arr_Step_int_2 = OpTypeArray %Step %int_2
-%_ptr_Function__arr_Step_int_2 = OpTypePointer Function %_arr_Step_int_2
+     %List_0 = OpTypeStruct %_arr_Step_int_2
+%_ptr_Function_List_0 = OpTypePointer Function %List_0
 %_ptr_Function_Step = OpTypePointer Function %Step
 %_ptr_Function_10 = OpTypePointer Function %10
      %uint_0 = OpConstant %uint 0
@@ -108,7 +111,7 @@
                OpFunctionEnd
         %run = OpFunction %void None %48
          %49 = OpLabel
-      %steps = OpVariable %_ptr_Function__arr_Step_int_2 Function
+      %steps = OpVariable %_ptr_Function_List_0 Function
       %group = OpLoad %v3uint %gl_WorkGroupID
          %54 = OpFunctionCall %List %fixed
                OpStore %fixed_0 %54
@@ -133,15 +136,16 @@
          %71 = OpCompositeConstruct %Step %26 %int_0
          %72 = OpCompositeConstruct %Step %26 %int_0
          %74 = OpCompositeConstruct %_arr_Step_int_2 %71 %72
-               OpStore %steps %74
-         %77 = OpCompositeExtract %uint %group 1
-         %78 = OpBitwiseAnd %uint %77 %uint_1
-         %79 = OpLoad %Step %last_0
-         %81 = OpAccessChain %_ptr_Function_Step %steps %78
-               OpStore %81 %79
-         %83 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0
-     %this_0 = OpLoad %10 %83
-         %91 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
-               OpCooperativeMatrixStoreKHR %91 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
+         %76 = OpCompositeConstruct %List_0 %74
+               OpStore %steps %76
+         %79 = OpCompositeExtract %uint %group 1
+         %80 = OpBitwiseAnd %uint %79 %uint_1
+         %81 = OpLoad %Step %last_0
+         %83 = OpAccessChain %_ptr_Function_Step %steps %int_0 %80
+               OpStore %83 %81
+         %85 = OpAccessChain %_ptr_Function_10 %steps %int_0 %int_0 %int_0
+     %this_0 = OpLoad %10 %85
+         %93 = OpAccessChain %_ptr_Workgroup_float %tile %uint_0
+               OpCooperativeMatrixStoreKHR %93 %this_0 %int_0 %uint_8 Aligned|NonPrivatePointer 16
                OpReturn
                OpFunctionEnd

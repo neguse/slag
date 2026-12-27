@@ -11,6 +11,11 @@ struct Held_natural_0
     array<packed_int2, int(3)> more_1;
 };
 
+struct List_0
+{
+    array<matrix<float,int(2),int(3)>, int(2)> data_0;
+};
+
 void add_to_0(matrix<float,int(2),int(3)> thread* sum_0, matrix<float,int(2),int(3)> more_0)
 {
     matrix<float,int(2),int(3)> _S1 = *sum_0;
@@ -50,12 +55,12 @@ void add_to_0(matrix<float,int(2),int(3)> thread* sum_0, matrix<float,int(2),int
     int3 _S17 = _S7 + _S12;
     int3 _S18 = select(_S16, _S11, _S11 < _S16);
     int3 _S19 = select(_S17, _S12, _S12 < _S17);
-    array<matrix<float,int(2),int(3)>, int(2)> list_0 = array<matrix<float,int(2),int(3)>, int(2)>{ h_2, h_0 };
+    List_0 list_0 = List_0{ array<matrix<float,int(2),int(3)>, int(2)>{ h_2, h_0 } };
     uint _S20 = id_0.z % 2U;
-    matrix<float,int(2),int(3)> _S21 = list_0[_S20];
+    matrix<float,int(2),int(3)> _S21 = list_0.data_0[_S20];
     matrix<float,int(2),int(3)> _S22 = sum_1;
-    list_0[_S20] = matrix<float,int(2),int(3)>(_S21[0U] - _S22[0U], _S21[1U] - _S22[1U]);
-    matrix<float,int(2),int(3)> _S23 = list_0[int(0)];
+    list_0.data_0[_S20] = matrix<float,int(2),int(3)>(_S21[0U] - _S22[0U], _S21[1U] - _S22[1U]);
+    matrix<float,int(2),int(3)> _S23 = list_0.data_0[int(0)];
     float3 _S24 = _S23[1U] + float3(_S17);
     uint _S25 = id_0.x;
     held_0[_S25].rows_0[0U] = _S23[0U] + float3(_S16);

@@ -1,7 +1,7 @@
 //! Gives lists in the memory of a thread a struct of their own.
 //!
 //! **Apple's compiler does not keep every plain list right.**
-//! It moves a list of numbers into registers, and what a branch or a loop stores there gets lost: the program goes on with the numbers from before.
+//! It moves a small list into registers, and what a branch or a loop stores there gets lost: the program goes on with the numbers from before.
 //! It also reads zeros out of the copy of a list, most of all when the elements are structs with room between their fields.
 //! A list that is a field of a struct has neither fault, and the program is as fast.
 //! So a variable, a parameter or a value that is such a list becomes a struct that holds it.
@@ -10,6 +10,7 @@
 //! Metal is not the only target that needs this, because the other ones reach Apple's devices through compilers that keep the types.
 
 use crate::facts::{Facts, Tables, split};
+use crate::values::is_memory;
 use slag_base::{List, Map, Names, Range, Set, Span, Table};
 use slag_ir::*;
 
@@ -79,22 +80,15 @@ impl Uses {
             }
         }
     }
-    /// Whether a plain list of this type may lose something.
-    fn is_unsafe(&self, t: &Tables, platform: &Platform, list: TypeId) -> bool {
-        let elem = match t.types.get(list) {
-            Type::Array {
-                elem, stride: 0, ..
-            }
-            | Type::LateArray {
-                elem, stride: 0, ..
-            } => elem,
-            _ => return false,
-        };
-        let is_bool = |ty: Type| ty.scalar() == Some(Scalar::Bool);
-        // SPIRV-Cross has no truth values in structs. It takes numbers in their place, and then Metal's compiler refuses the copies.
-        let is_kept = platform.lang.is_khronos() && contains(t.types, t.structs, elem, is_bool);
-        let loses = is_number(t, elem) && self.changed.contains(&list);
-        !is_kept && (loses || self.copied.contains(&list))
+    /// Whether this is a plain list that may lose something.
+    ///
+    /// Numbers alone and structs of a few small ones are known to lose what is stored later, but nobody has written down where the fault ends.
+    fn is_unsafe(&self, t: &Tables, list: TypeId) -> bool {
+        let is_list = matches!(
+            t.types.get(list),
+            Type::Array { stride: 0, .. } | Type::LateArray { stride: 0, .. }
+        );
+        is_list && (self.changed.contains(&list) || self.copied.contains(&list))
     }
 }
 
@@ -110,13 +104,32 @@ fn list_of(t: &mut Tables, b: &Body<Mono>, v: Val) -> TypeId {
     }
 }
 
-/// Whether this is a number of 16 bits or more. A struct with nothing else is one as well for a compiler.
-fn is_number(t: &Tables, ty: TypeId) -> bool {
-    match t.types.get(ty) {
-        Type::Scalar(s) => s.bits() >= 16,
-        Type::Struct(s) => matches!(&t.structs[s].fields[..], [f] if is_number(t, f.ty)),
+/// Whether a function gets the address of a variable with a list.
+///
+/// GLSL has no such addresses: glslang copies the whole variable for an `inout` parameter, once before the call and once behind it.
+/// No type of the variable keeps Apple's compiler from losing constants in such copies.
+/// So in GLSL these functions stand in the place of their calls.
+/// A list whose elements have no data is no reason, because nothing is left of it later.
+pub fn is_changed_by(m: &Module<Mono>, f: FuncId) -> bool {
+    let is_data = |t: Type| {
+        !matches!(
+            t,
+            Type::Void | Type::Struct(_) | Type::Array { .. } | Type::LateArray { .. }
+        )
+    };
+    let is_list = |t: Type| match t {
+        Type::Array { elem, .. } | Type::LateArray { elem, .. } => {
+            contains(&m.types, &m.structs, elem, is_data)
+        }
         _ => false,
-    }
+    };
+    let b = &m.funcs[f].body;
+    b.params().iter().any(|p| match m.types.get(b.values[p]) {
+        Type::Ptr { to, space } if !is_memory(space) && !space.is_device() => {
+            contains(&m.types, &m.structs, to, is_list)
+        }
+        _ => false,
+    })
 }
 
 /// Puts such lists into structs.
@@ -137,7 +150,7 @@ pub fn wrap(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
         uses.note(&mut t, &f.body);
     }
     let found: List<TypeId> = (uses.searched.iter().copied())
-        .filter(|&list| uses.is_unsafe(&t, platform, list))
+        .filter(|&list| uses.is_unsafe(&t, list))
         .collect();
     if found.is_empty() {
         return;

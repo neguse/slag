@@ -61,49 +61,43 @@ void trace_0(inout vec4 payload_5, uint miss_0)
     payload_5 = payload_0;
 }
 
-void trace_1(inout float payload_6[3], uint miss_1)
+void trace_1(uint miss_1)
 {
-    payload_1 = payload_6;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_1, vec3(0.0), 0.0, vec3(1.0), 1.0, 2);
-    payload_6 = payload_1;
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_1, vec3(0.0), 0.0, vec3(1.0), 1.0, 3);
 }
 
-void trace_2(uint miss_2)
+void trace_2(inout Part_0 payload_6, uint miss_2)
 {
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_2, vec3(0.0), 0.0, vec3(1.0), 1.0, 3);
+    payload_3 = payload_6;
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_2, vec3(0.0), 0.0, vec3(1.0), 1.0, 4);
+    payload_6 = payload_3;
 }
 
-void trace_3(inout Part_0 payload_7, uint miss_3)
+void trace_3(inout Said_0 payload_7, uint miss_3)
 {
-    payload_3 = payload_7;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_3, vec3(0.0), 0.0, vec3(1.0), 1.0, 4);
-    payload_7 = payload_3;
-}
-
-void trace_4(inout Said_0 payload_8, uint miss_4)
-{
-    payload_4 = payload_8;
-    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_4, vec3(0.0), 0.0, vec3(1.0), 1.0, 5);
-    payload_8 = payload_4;
+    payload_4 = payload_7;
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, miss_3, vec3(0.0), 0.0, vec3(1.0), 1.0, 5);
+    payload_7 = payload_4;
 }
 
 void main()
 {
     vec4 color_0 = vec4(1.0);
     trace_0(color_0, 0U);
-    float list_0[3] = _S1;
-    trace_1(list_0, 1U);
-    trace_2(2U);
+    payload_1 = _S1;
+    traceRayEXT(scene_0, 0U, 255U, 0U, 1U, 1U, vec3(0.0), 0.0, vec3(1.0), 1.0, 2);
+    float list_0 = payload_1[2U];
+    trace_1(2U);
     Part_0 _S2 = Part_0(false, mat2x3(0.0));
-    trace_3(_S2, 3U);
+    trace_2(_S2, 3U);
     Part_0 _S3 = _S2;
     Said_0 said_0 = Said_0(0.0, 0.0);
-    trace_4(said_0, 4U);
+    trace_3(said_0, 4U);
     data_0 = color_0.y;
     executeCallableEXT(0U, 0);
     color_0.y = data_0;
     executeCallableEXT(1U, 1);
-    results_0._data[0] = color_0 * list_0[2] + _S3.turn_0[1].xyzz * said_0.seen_0;
+    results_0._data[0] = color_0 * list_0 + _S3.turn_0[1].xyzz * said_0.seen_0;
 }
 
 #version 460

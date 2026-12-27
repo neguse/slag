@@ -13,6 +13,11 @@ layout(std430, binding = 0) buffer StructuredBuffer_Held_t_0
     Held_0 _data[];
 } held_0;
 
+struct List_0
+{
+    mat2x3 data_0[2];
+};
+
 void add_to_0(inout mat2x3 sum_0, mat2x3 more_1)
 {
     mat2x3 _S1 = sum_0;
@@ -53,12 +58,12 @@ void main()
     ivec3 _S16 = _S6 + _S11;
     ivec3 _S17 = mix(_S15, _S10, lessThan(_S10, _S15));
     ivec3 _S18 = mix(_S16, _S11, lessThan(_S11, _S16));
-    mat2x3 list_0[2] = mat2x3[2](h_2, h_0);
+    List_0 list_0 = List_0(mat2x3[2](h_2, h_0));
     uint _S19 = gl_GlobalInvocationID.z % 2U;
-    mat2x3 _S20 = list_0[_S19];
+    mat2x3 _S20 = list_0.data_0[_S19];
     mat2x3 _S21 = sum_1;
-    list_0[_S19] = mat2x3(_S20[0U] - _S21[0U], _S20[1U] - _S21[1U]);
-    mat2x3 _S22 = list_0[0];
+    list_0.data_0[_S19] = mat2x3(_S20[0U] - _S21[0U], _S20[1U] - _S21[1U]);
+    mat2x3 _S22 = list_0.data_0[0];
     vec3 _S23 = _S22[1U] + vec3(_S16);
     uint _S24 = gl_GlobalInvocationID.x;
     held_0._data[_S24].rows_0[0U] = _S22[0U] + vec3(_S15);

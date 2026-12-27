@@ -191,20 +191,6 @@ void assign_8(out List_3 to, List_3 from)
     assign_7(to.data_3, from.data_3);
 }
 
-void fill_0(out List_0 a_0, float first_1)
-{
-    int i_0 = 0;
-    for(;;)
-    {
-        if(!(i_0 < COUNT_0))
-        {
-            break;
-        }
-        a_0.data_0[i_0] = first_1 + float(i_0);
-        i_0 = i_0 + 1;
-    }
-}
-
 Track_0 make_0(int number_2)
 {
     List_1 t_0;
@@ -218,9 +204,18 @@ void main()
 {
     together_0[gl_LocalInvocationIndex] = float(gl_LocalInvocationIndex);
     controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
-    List_0 a_1;
-    fill_0(a_1, 1.0);
-    assign_3(owned_0, a_1);
+    List_0 a_0;
+    int i_0 = 0;
+    for(;;)
+    {
+        if(!(i_0 < COUNT_0))
+        {
+            break;
+        }
+        a_0.data_0[i_0] = 1.0 + float(i_0);
+        i_0 = i_0 + 1;
+    }
+    assign_3(owned_0, a_0);
     Track_0 t_1;
     if(gl_LocalInvocationIndex == 0U)
     {
@@ -258,7 +253,7 @@ void main()
     }
     List_3 rows_0;
     assign_8(rows_0, _S9);
-    written_0._data[0] = a_1.data_0[0] + a_1.data_0[3] + a_1.data_0[min(5, int(COUNT_0) - 1)] + owned_0.data_0[gl_LocalInvocationIndex] + t_1.at_0[min(1, int(_S2) - 1)] + t_1.at_0[gl_LocalInvocationIndex];
+    written_0._data[0] = a_0.data_0[0] + a_0.data_0[3] + a_0.data_0[min(5, int(COUNT_0) - 1)] + owned_0.data_0[gl_LocalInvocationIndex] + t_1.at_0[min(1, int(_S2) - 1)] + t_1.at_0[gl_LocalInvocationIndex];
     written_0._data[1] = copied_0.data_2[gl_LocalInvocationIndex].size_1 + rows_0.data_3[gl_LocalInvocationIndex].y + items_0.all_0[gl_LocalInvocationIndex].at_1.z + Loose_0.list_0[gl_LocalInvocationIndex] + weights_0.all_1[gl_LocalInvocationIndex].x;
     written_0._data[2] = textureLod(sampler2D(images_all_0[gl_LocalInvocationIndex], images_smooth_0), vec2(0.0), 0.0).x;
     many_0[gl_LocalInvocationIndex]._data[0] = together_0[gl_LocalInvocationIndex] + float(bool(weights_0.wide_0));

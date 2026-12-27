@@ -34,16 +34,9 @@ struct List_2
     Light_0 data_2[2];
 };
 
-void add_0(inout List_1 numbers_0, uint k_0, float x_0)
+float at_0(List_1 numbers_0, uint k_0)
 {
-    numbers_0.data_1[k_0] = numbers_0.data_1[k_0] + x_0;
-    uint _S1 = k_0 % 3U;
-    offsets_0.data_0[_S1] = offsets_0.data_0[_S1] + x_0;
-}
-
-float at_0(List_1 numbers_1, uint k_1)
-{
-    return numbers_1.data_1[k_1] + offsets_0.data_0[k_1 % 3U];
+    return numbers_0.data_1[k_0] + offsets_0.data_0[k_0 % 3U];
 }
 
 Lights_0 near_0(vec3 at_1)
@@ -67,13 +60,16 @@ Lights_0 near_0(vec3 at_1)
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 void main()
 {
-    List_1 numbers_2 = List_1(float[4](1.0, 2.0, 3.0, 4.0));
+    List_1 numbers_1 = List_1(float[4](1.0, 2.0, 3.0, 4.0));
     if(gl_GlobalInvocationID.y == 1U)
     {
-        numbers_2.data_1[1] = 9.0;
+        numbers_1.data_1[1] = 9.0;
     }
-    add_0(numbers_2, gl_GlobalInvocationID.x, 0.25);
-    result_0._data[0] = at_0(numbers_2, gl_GlobalInvocationID.z);
+    uint k_1 = gl_GlobalInvocationID.x;
+    numbers_1.data_1[k_1] = numbers_1.data_1[k_1] + 0.25;
+    uint _S1 = k_1 % 3U;
+    offsets_0.data_0[_S1] = offsets_0.data_0[_S1] + 0.25;
+    result_0._data[0] = at_0(numbers_1, gl_GlobalInvocationID.z);
     List_2 first_0 = List_2(near_0(vec3(gl_GlobalInvocationID)).all_0);
     List_2 second_0 = first_0;
     second_0.data_2[1].kind_0 = 7;

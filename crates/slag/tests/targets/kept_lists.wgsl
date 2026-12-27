@@ -29,6 +29,11 @@ struct List_2
     data_2 : array<Light_0, i32(2)>,
 };
 
+struct List_3
+{
+    data_3 : array<vec4<f32>, i32(3)>,
+};
+
 fn add_0(numbers_0 : ptr<function, List_1>, k_0 : u32, x_0 : f32)
 {
     (*numbers_0).data_1[k_0] = (*numbers_0).data_1[k_0] + x_0;
@@ -75,6 +80,6 @@ fn search(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var second_0 : List_2 = first_0;
     second_0.data_2[i32(1)].kind_0 = i32(7);
     result_0[i32(1)] = first_0.data_2[id_0.x].at_2.y + f32(second_0.data_2[id_0.x].kind_0);
-    var corners_0 : array<vec4<f32>, i32(3)> = array<vec4<f32>, i32(3)>(vec4<f32>(f32(id_0.x)), vec4<f32>(f32(id_0.y)), vec4<f32>(f32(id_0.z)));
-    result_0[i32(2)] = corners_0[id_0.x].w;
+    var corners_0 : List_3 = List_3(array<vec4<f32>, i32(3)>(vec4<f32>(f32(id_0.x)), vec4<f32>(f32(id_0.y)), vec4<f32>(f32(id_0.z))));
+    result_0[i32(2)] = corners_0.data_3[id_0.x].w;
 }
