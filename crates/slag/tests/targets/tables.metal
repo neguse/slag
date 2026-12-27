@@ -27,7 +27,7 @@ struct Bone_0
 };
 
 __attribute__((noinline))
-float sum_0(Bone_0 b_0)
+float sum_0(const Bone_0 thread& b_0)
 {
     float _S1;
     if(b_0.isFixed_0)

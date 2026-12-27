@@ -151,9 +151,17 @@ impl Emitter<'_> {
         self.close();
     }
 
-    /// Whether the compiler for Direct3D can keep a function apart. It refuses the whole shader when anything but numbers goes in or out.
+    /// Whether the compiler behind the text can keep a function apart.
+    ///
+    /// Apple's one stops with an internal error when the result is a large struct with a vector of three or four 64-bit integers.
+    /// The one for Direct3D refuses the whole shader when anything but numbers goes in or out.
     fn can_stay_apart(&self, f: FuncId) -> bool {
         let func = &self.m.funcs[f];
+        if self.lang == Lang::Metal {
+            let is_wide = |t: Type| matches!(t, Type::Vector(Scalar::I64 | Scalar::U64, 3..));
+            let (types, structs) = (&self.m.types, &self.m.structs);
+            return !self.has_parts(func.result) || !contains(types, structs, func.result, is_wide);
+        }
         let is_plain = |mut t: TypeId| {
             if let Type::Ptr { to, .. } = self.m.ty(t) {
                 t = to;
@@ -165,6 +173,19 @@ impl Emitter<'_> {
         };
         let params = func.body.params().iter().map(|v| func.body.values[v]);
         params.chain([func.result]).all(is_plain)
+    }
+    /// Whether a function gets a value by reference, although it only reads it.
+    ///
+    /// Apple's compiler stops with an internal error at some small structs with a vector of three in a struct inside, when it has to keep the function apart and puts them into registers.
+    pub fn is_by_reference(&self, f: FuncId, ty: TypeId) -> bool {
+        let is_apart = self.m.funcs[f].inline == Inline::Never;
+        self.lang == Lang::Metal && is_apart && self.has_parts(ty)
+    }
+    fn has_parts(&self, ty: TypeId) -> bool {
+        matches!(
+            self.m.ty(ty),
+            Type::Struct(_) | Type::Array { .. } | Type::LateArray { .. }
+        )
     }
     /// Writes a function that is not an entry point.
     pub fn function(&mut self, f: FuncId) {
@@ -195,7 +216,12 @@ impl Emitter<'_> {
             let name = self.namer.fresh(self.names.get(p.name));
             let ty = func.body.values[v];
             let writes = self.lent.get(&(f, k as u32)).copied().unwrap_or(true);
-            let (text, e) = self.parameter(p.mode, ty, &name, writes);
+            let (text, e) = if self.is_by_reference(f, ty) {
+                let t = self.type_name(ty);
+                (text!("const {t} thread& {name}"), Expr::atom(name.clone()))
+            } else {
+                self.parameter(p.mode, ty, &name, writes)
+            };
             let order = match m.ty(ty) {
                 // A matrix that is passed by value has no address, so nobody sees how it lies.
                 Type::Ptr { to, .. } if is_exported && self.lang == Lang::Hlsl => self.order_of(to),
@@ -221,8 +247,8 @@ impl Emitter<'_> {
             result = alias;
         }
         let once = match (self.lang, func.inline) {
-            (Lang::Metal, Inline::Never) => "__attribute__((noinline))\n",
             // The word is only a wish, so a shader that no compiler accepts is not worth it.
+            (Lang::Metal, Inline::Never) if self.can_stay_apart(f) => "__attribute__((noinline))\n",
             (Lang::Hlsl, Inline::Never) if self.can_stay_apart(f) => "[noinline]\n",
             // Libraries of older models have no word for it.
             (Lang::Hlsl, Inline::Exported(_)) if self.platform.allows((6, 3)) => "export\n",

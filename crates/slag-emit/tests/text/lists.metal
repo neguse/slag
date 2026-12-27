@@ -65,7 +65,7 @@ int field_0(bool first_2, uint k_2)
 }
 
 __attribute__((noinline))
-Pair_0 copied_0(array<int, int(3)> from_0, uint k_3)
+Pair_0 copied_0(const array<int, int(3)> thread& from_0, uint k_3)
 {
     array<int, int(3)> list_2 = copy_0(from_0);
     list_2[k_3] = int(1);
@@ -81,5 +81,5 @@ Pair_0 copied_0(array<int, int(3)> from_0, uint k_3)
     o_0[0U] = chosen_0(_S6, id_0);
     o_0[1U] = changed_0(_S6, id_0);
     o_0[2U] = field_0(_S6, id_0);
-    o_0[3U] = copied_0(_S7, id_0).all_0[id_0];
+    o_0[3U] = copied_0(copy_0(_S7), id_0).all_0[id_0];
 }

@@ -1,0 +1,65 @@
+// metal
+// Structs and lists that a function which is kept apart gets as a whole. They come by reference, and the function must not see its own changes there.
+struct Inner { size: half, sides: bool3 }
+struct Outer { inner: $Inner[1], tail: uint }
+struct Wide { places: uint64_t3, size: float }
+const @fixed: uint[3] in private = const<uint[3]>{uint(4), uint(5), uint(6)}
+fn change(%0/from: $Outer, %1/to: inout ptr<local, $Outer>) -> uint noinline {
+  %2 = field_ptr.1 %1 : ptr<local, uint>
+  store %2, uint(1)
+  %3 = field.1 %0 : uint
+  %4 = field.0 %0 : $Inner[1]
+  %5 = elem %4, int(0) : $Inner
+  %6 = field.0 %5 : half
+  %7 = cast %6 : uint
+  %8 = add %3, %7 : uint
+  return %8
+}
+fn find(%0/list: uint[3], %1/k: uint) -> uint noinline {
+  %2 = elem %0, %1 : uint
+  return %2
+}
+// Apple's compiler cannot keep a function with such a result apart.
+fn widen(%0/x: uint) -> $Wide noinline {
+  %1 = cast %0 : uint64_t
+  %2 = make %1, uint64_t(2), uint64_t(3) : uint64_t3
+  %3 = make %2, float(0.5) : $Wide
+  return %3
+}
+// Those who only read a value of their own get it as it is.
+fn both(%0/inner: $Inner) -> bool {
+  %1 = field.1 %0 : bool3
+  %2 = all %1 : bool
+  return %2
+}
+shared @o: uint[5] in shared
+fn main(%0/id: uint sys(SV_GroupIndex 0)) -> void {
+  %1/item = var : ptr<local, $Outer>
+  store %1, zero<$Outer>
+  %2 = field_ptr.1 %1 : ptr<local, uint>
+  store %2, %0
+  %3 = load %1 : $Outer
+  %4 = call change(%3, %1) : uint
+  %5 = elem_ptr @o, uint(0) : ptr<shared, uint>
+  store %5, %4
+  %6 = load @fixed : uint[3]
+  %7 = call find(%6, %0) : uint
+  %8 = elem_ptr @o, uint(1) : ptr<shared, uint>
+  store %8, %7
+  %9 = make %0, %4, %7 : uint[3]
+  %10 = call find(%9, %0) : uint
+  %11 = elem_ptr @o, uint(2) : ptr<shared, uint>
+  store %11, %10
+  %12 = call widen(%0) : $Wide
+  %13 = field.1 %12 : float
+  %14 = cast %13 : uint
+  %15 = elem_ptr @o, uint(3) : ptr<shared, uint>
+  store %15, %14
+  %16 = make half(1), const<bool3>{true, true, false} : $Inner
+  %17 = call both(%16) : bool
+  %18 = cast %17 : uint
+  %19 = elem_ptr @o, uint(4) : ptr<shared, uint>
+  store %19, %18
+  return
+}
+entry compute "main" main threads 4 1 1

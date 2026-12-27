@@ -45,7 +45,7 @@ void add_0(List_0 thread* numbers_0, uint k_0, float x_0, List_1 thread* offsets
 }
 
 __attribute__((noinline))
-float at_0(List_0 numbers_1, uint k_1, List_1 thread* offsets_0)
+float at_0(const List_0 thread& numbers_1, uint k_1, List_1 thread* offsets_0)
 {
     return numbers_1.data_0[k_1] + offsets_0->data_1[k_1 % 3U];
 }
@@ -78,7 +78,7 @@ Lights_0 near_0(float3 at_1)
         numbers_2.data_0[int(1)] = 9.0f;
     }
     add_0(&numbers_2, id_0.x, 0.25f, &offsets_0);
-    result_0[int(0)] = at_0(numbers_2, id_0.z, &offsets_0);
+    result_0[int(0)] = at_0(copy_0(numbers_2), id_0.z, &offsets_0);
     List_2 first_0 = List_2{ copy_0(near_0(float3(id_0)).all_0) };
     List_2 second_0 = copy_0(first_0);
     second_0.data_2[int(1)].kind_0 = int(7);

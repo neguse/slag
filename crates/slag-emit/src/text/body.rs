@@ -471,9 +471,15 @@ impl<'a> Emitter<'a> {
     /// What the shader then finds in the list with an index of its own can be zero, or come from the list of another branch.
     /// It does not when a function hands the list over.
     pub fn handed_over(&mut self, ty: TypeId, text: Text) -> Text {
+        if self.lang != Lang::Metal || !self.extents[ty].has_list {
+            return text;
+        }
+        self.new_value(text)
+    }
+    /// The text of a value of its own, in Metal's language. A variable or a constant is copied by a function.
+    fn new_value(&mut self, text: Text) -> Text {
         // A list of values and a call end like this. So can the way to something in memory, but that begins with a sign.
-        let is_new = text.ends_with([')', '}']) && !text.starts_with(['*', '(']);
-        if self.lang != Lang::Metal || is_new || !self.extents[ty].has_list {
+        if text.ends_with([')', '}']) && !text.starts_with(['*', '(']) {
             return text;
         }
         let copy = self.helper("copy", |name| {
@@ -725,6 +731,15 @@ impl<'a> Emitter<'a> {
         for &a in body.args(i) {
             let e = self.val(a);
             let ty = self.val_type(body, a);
+            if self
+                .type_id_of(body, a)
+                .is_some_and(|t| self.is_by_reference(callee, t))
+            {
+                // The function may change what the value comes from, and a reference would see it.
+                let value = self.new_value(e.arg(self.lang));
+                args.push(value);
+                continue;
+            }
             args.push(match ty {
                 Type::Ptr { space, .. }
                     if space == Space::Device || matches!(self.lang, Lang::Metal | Lang::Wgsl) =>
