@@ -79,6 +79,34 @@ fn main(%0/i: int) -> float {
     );
 }
 
+/// A few numbers are loaded sooner than the function is copied.
+#[test]
+fn a_method_of_a_small_struct_stays_a_function() {
+    let is_called = |numbers: u32| {
+        let source = format!(
+            r#"
+struct Small {{ numbers: int[{numbers}] }}
+param @small: cbuffer<$Small> in handle
+fn fetch(%0/this: $Small, %1/i: int) -> int {{
+  %2 = field.0 %0 : int[{numbers}]
+  %3 = elem %2, %1 : int
+  return %3
+}}
+fn main(%0/i: int) -> int {{
+  %1 = load @small : cbuffer<$Small>
+  %2 = const_ptr %1 : ptr<uniform, $Small>
+  %3 = load %2 : $Small
+  %4 = call fetch(%3, %0) : int
+  return %4
+}}
+"#
+        );
+        main_of(&source).contains("call fetch")
+    };
+    assert!(is_called(7));
+    assert!(!is_called(8));
+}
+
 /// A shader can write to memory of the device, and the source says that the value is the one from before.
 #[test]
 fn memory_that_changes_before_the_look_is_loaded_as_a_whole() {

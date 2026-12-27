@@ -394,8 +394,10 @@ docs/generated/tests/design/pipeline/05-ir-passes/legalize-bool-switch-to-int-sw
 docs/generated/tests/design/pipeline/05-ir-passes/lower-bit-cast-emits-target-specific-reinterpret.slang 4da071e820e9
   30 HLSL: {{(asuint)|(asint\(globalParams_([0-9]+)\.f_([0-9]+)\))}}
 docs/generated/tests/design/pipeline/05-ir-passes/specialize-arrays-struct-with-array-field-param.slang 7c5f54a63f23
-  44 HLSL: {{(float +lookup_([0-9]+)\(int)|(float +lookup_([0-9]+)\(Table_([0-9]+) +t_([0-9]+), +int)}}
-  47 GLSL: {{(float +lookup_([0-9]+)\(int)|(float +lookup_([0-9]+)\(Table_([0-9]+) +t_([0-9]+), +int)}}
+  44 HLSL-NOT: lookup_{{[0-9]+}}(Table_
+  45 HLSL: globalParams_{{[0-9]+}}.gTable_{{[0-9]+}}.coeffs_{{[0-9]+}}[{{[_a-z]}}
+  47 GLSL-NOT: lookup_{{[0-9]+}}(Table_
+  48 GLSL: globalParams_{{[0-9]+}}.gTable_{{[0-9]+}}.coeffs_{{[0-9]+}}[{{[_a-z]}}
 docs/generated/tests/design/pipeline/06-emit/float-nan-emit-per-target.slang d0b64be7b311
   37 HLSL: {{(\(0\.0f +/ +0\.0f\)|_S[0-9]+ += +z_[0-9]+ +- +z_[0-9]+;[[:space:]]+(#line.*[[:space:]]+)?outBuf_0\[int\(0\)\] += +_S[0-9]+ +/ +_S[0-9]+;)}}
   43 SPIRV: {{(OpConstant +%float +(-?)0x1\.8p\+(int\(128\)|128L?))|(OpFDiv +%float +%([0-9]+) +%([0-9]+))}}

@@ -10,7 +10,7 @@ use slag_base::{List, Map, Set, Table};
 use slag_ir::*;
 
 /// How many numbers a parameter has to have before its function is copied for them.
-const LARGE: u64 = 16;
+const LARGE: u64 = 8;
 /// The instructions of a function that is copied for more than one call. The loop over an array that a copy saves is about as long.
 const MOST: usize = 32;
 
