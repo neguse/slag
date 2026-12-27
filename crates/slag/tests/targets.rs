@@ -425,6 +425,11 @@ fn lists_that_change() {
 }
 
 #[test]
+fn functions_that_stay_apart() {
+    check("functions_apart", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);

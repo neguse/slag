@@ -166,7 +166,8 @@ impl Emitter<'_> {
             if let Type::Ptr { to, .. } = self.m.ty(t) {
                 t = to;
             }
-            while let Type::Array { elem, .. } = self.m.ty(t) {
+            // DXC makes one list of a list of lists only where it lies in a variable.
+            if let Type::Array { elem, .. } = self.m.ty(t) {
                 t = elem;
             }
             matches!(self.m.ty(t), Type::Scalar(_) | Type::Void)
