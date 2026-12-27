@@ -18,7 +18,7 @@ fn check(lang: Lang, text: &str, expected: &str) {
     };
     values::legalize_types(&mut m, &platform);
     tidy(&mut m);
-    values::index_memory(&mut m, &platform, &mut names);
+    searched::index_memory(&mut m, &platform, &mut names);
     let order = calls::callees_first(&m, &names, &mut Diags::new()).unwrap();
     let m: Module<Mono> = compact::compact(&m, &order);
     let problems = verify(&m, &names);
@@ -260,111 +260,6 @@ fn main(%0/on: bool, %1/p: $Pair, %2/q: $Pair) -> $Pair {
             break^0 %2
           }
           return %3
-        }
-        "#,
-    );
-}
-
-const INDICES: &str = r#"
-const @known: int[3] in private = const<int[3]>{int(4), int(5), int(6)}
-fn main(%0/a: float[3], %1/i: uint) -> float {
-  %2 = elem const<float[2]>{float(1.0), float(2.0)}, %1 : float
-  %3 = elem const<int[3]>{int(4), int(5), int(6)}, %1 : int
-  %4 = cast %3 : float
-  %5 = loop^0 (%6: float[3] = %0) : float {
-    %7 = elem %6, %1 : float
-    %8 = lt %7, float(9.0) : bool
-    if^1 %8 { break^1 } else { break^0 %7 }
-    continue^0
-  } step () {
-    %9 = elem %6, %1 : float
-    %10 = add %9, float(1.0) : float
-    %11 = with_elem %6, %1, %10 : float[3]
-    next^0 %11
-  }
-  %12 = add %2, %4 : float
-  %13 = add %12, %5 : float
-  return %13
-}
-"#;
-
-#[test]
-fn an_unknown_index_needs_memory() {
-    check(
-        Lang::Spirv,
-        INDICES,
-        r#"
-        const @known: int[3] in private = const<int[3]>{int(4), int(5), int(6)}
-        const @table: float[2] in private = const<float[2]>{float(1.0), float(2.0)}
-        fn main(%0/a: float[3], %1/i: uint) -> float {
-          %2 = var : ptr<local, float[3]>
-          %3 = elem_ptr @table, %1 : ptr<private, float>
-          %4 = load %3 : float
-          %5 = elem_ptr @known, %1 : ptr<private, int>
-          %6 = load %5 : int
-          %7 = cast %6 : float
-          %8 = loop^6 (%9: float[3] = %0) : float {
-            store %2, %9
-            %10 = elem_ptr %2, %1 : ptr<local, float>
-            %11 = load %10 : float
-            %12 = lt %11, float(9.0) : bool
-            if^11 %12 {
-              break^11
-            } else {
-              break^6 %11
-            }
-            continue^6
-          } step () {
-            %13 = elem_ptr %2, %1 : ptr<local, float>
-            %14 = load %13 : float
-            %15 = add %14, float(1.0) : float
-            %16 = var : ptr<local, float[3]>
-            store %16, %9
-            %17 = elem_ptr %16, %1 : ptr<local, float>
-            store %17, %15
-            %18 = load %16 : float[3]
-            next^6 %18
-          }
-          %19 = add %4, %7 : float
-          %20 = add %19, %8 : float
-          return %20
-        }
-        "#,
-    );
-}
-
-#[test]
-fn an_array_of_constants_is_a_table_on_every_target() {
-    check(
-        Lang::Hlsl,
-        INDICES,
-        r#"
-        const @known: int[3] in private = const<int[3]>{int(4), int(5), int(6)}
-        const @table: float[2] in private = const<float[2]>{float(1.0), float(2.0)}
-        fn main(%0/a: float[3], %1/i: uint) -> float {
-          %2 = elem_ptr @table, %1 : ptr<private, float>
-          %3 = load %2 : float
-          %4 = elem_ptr @known, %1 : ptr<private, int>
-          %5 = load %4 : int
-          %6 = cast %5 : float
-          %7 = loop^5 (%8: float[3] = %0) : float {
-            %9 = elem %8, %1 : float
-            %10 = lt %9, float(9.0) : bool
-            if^8 %10 {
-              break^8
-            } else {
-              break^5 %9
-            }
-            continue^5
-          } step () {
-            %11 = elem %8, %1 : float
-            %12 = add %11, float(1.0) : float
-            %13 = with_elem %8, %1, %12 : float[3]
-            next^5 %13
-          }
-          %14 = add %3, %6 : float
-          %15 = add %14, %7 : float
-          return %15
         }
         "#,
     );

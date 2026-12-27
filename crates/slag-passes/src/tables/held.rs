@@ -7,11 +7,10 @@
 //!
 //! Variables without lists do not come here, because other passes have made values of them.
 
-use super::{Extent, Home, MOST, extent, homes, is_array};
+use super::{Extent, Home, MOST, extent, homes, is_array, table};
 use crate::facts::{Facts, Tables, split};
 use crate::pointers::target;
 use crate::reduce;
-use crate::values::table;
 use slag_base::{List, Map, Name, Names, Range, Set, Table};
 use slag_ir::*;
 

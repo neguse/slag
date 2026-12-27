@@ -7,7 +7,6 @@
 //! - Where threads share the numbers of a cooperative vector, the target may have an instruction to move them. For the others each is moved by itself.
 //! - The texels of a texture get the type that the target has for them, and what the program sees is converted.
 //! - A choice between structs, arrays or matrices becomes an `if`.
-//! - [`index_memory`]: an index into an array of constants reads a table, so that the constants are not written again for each use.
 //!
 //! Types that cannot be made from others are reported.
 
@@ -15,7 +14,7 @@ use crate::doubles;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::ops;
 use crate::reduce;
-use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Table, text};
+use slag_base::{Diag, Diags, List, Map, Set, Span, Table, text};
 use slag_ir::*;
 
 /// Replaces types in all functions. Buffers already have the types that describe their memory, and those stay.
@@ -216,7 +215,7 @@ impl Context<'_> {
 }
 
 /// Whether what such a pointer points to already has the form that memory has.
-fn is_memory(space: Space) -> bool {
+pub(crate) fn is_memory(space: Space) -> bool {
     matches!(
         space,
         Space::Uniform | Space::Storage | Space::Push | Space::Device | Space::Handle
@@ -787,225 +786,6 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             _ => self.by_rows(c, &i, args, rows),
         }
         true
-    }
-}
-
-// Tables and indices.
-
-/// A variable for a constant, so that the program can find its elements by an index.
-pub fn table(name: Name, ty: TypeId, init: ConstId) -> Global {
-    Global {
-        name,
-        ty,
-        kind: GlobalKind::Const,
-        space: Space::Private,
-        init: Some(init),
-        bindings: List::new(),
-        io: None,
-        format: Format::UNKNOWN,
-        coherent: false,
-        memory_words: MemoryWords::default(),
-        exchange: None,
-        is_kept: false,
-        called: None,
-        semantic: None,
-        entry: None,
-        note: None,
-        span: Span::NONE,
-    }
-}
-
-/// Puts what is indexed by a variable into memory: constants into a global on every target, other values where the target can index only memory.
-///
-/// Passes that simplify code may put constants back, so this runs after them.
-pub fn index_memory(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
-    let strict = matches!(platform.lang, Lang::Spirv | Lang::Wgsl);
-    // Constants are tables for all functions. They are found first, because functions cannot add globals.
-    let mut found: Set<ConstId> = Set::new();
-    let (mut t, funcs) = split(m);
-    for (_, f) in funcs.iter() {
-        for (id, i) in f.body.insts.iter() {
-            if i.op == Op::Elem
-                && let Some(k) = f.body.args(id)[0].as_const()
-                && Facts::<Mono>::number(&t, f.body.args(id)[1]).is_none()
-            {
-                let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
-                let wanted = match t.types.get(ty) {
-                    Type::Array { .. }
-                    | Type::LateArray { .. }
-                    | Type::CoopVec { .. }
-                    | Type::CoopMat { .. } => true,
-                    Type::Matrix { .. } => strict,
-                    _ => false,
-                };
-                if wanted && !Facts::<Mono>::is_undef(&t, Val::constant(k)) {
-                    found.insert(k);
-                }
-            }
-        }
-    }
-    let mut globals: Map<ConstId, GlobalId> = Map::new();
-    for (id, g) in m.globals.iter() {
-        if let (GlobalKind::Const, Some(k)) = (g.kind, g.init) {
-            globals.get_or_insert_with(k, || id);
-        }
-    }
-    for &k in found.iter() {
-        if globals.contains_key(&k) {
-            continue;
-        }
-        let (mut t, _) = split(m);
-        let ty = Facts::<Mono>::const_ty(&mut t, Val::constant(k));
-        let g = m.globals.push(table(names.add("table"), ty, k));
-        globals.insert(k, g);
-    }
-    let (mut t, funcs) = split(m);
-    for (_, f) in funcs.iter_mut() {
-        let b = &f.body;
-        let mut indexed: Table<ValueId, bool> = Table::new();
-        indexed.resize(b.values.len(), false);
-        let mut any = false;
-        for (id, i) in b.insts.iter() {
-            if matches!(i.op, Op::Elem | Op::WithElem)
-                && Facts::<Mono>::number(&t, b.args(id)[1]).is_none()
-            {
-                any = true;
-                if let (Op::Elem, Some(v)) = (i.op, b.args(id)[0].as_value()) {
-                    let ty = t.types.get(b.values[v]);
-                    let is_large = matches!(
-                        ty,
-                        Type::Array { .. }
-                            | Type::LateArray { .. }
-                            | Type::Matrix { .. }
-                            | Type::CoopVec { .. }
-                            | Type::CoopMat { .. }
-                    );
-                    indexed[v] = strict && is_large;
-                }
-            }
-        }
-        if !any {
-            continue;
-        }
-        let new = Copier::run(
-            b,
-            &mut Indexer {
-                t: &mut t,
-                strict,
-                globals: &globals,
-                indexed,
-                vars: Map::new(),
-                ready: false,
-            },
-        );
-        f.body = new;
-    }
-}
-
-struct Indexer<'a, 'b> {
-    t: &'a mut Tables<'b>,
-    strict: bool,
-    globals: &'a Map<ConstId, GlobalId>,
-    /// Values that some index is applied to which is not a constant.
-    indexed: Table<ValueId, bool>,
-    /// The variables that hold them.
-    vars: Map<ValueId, Val>,
-    /// Whether these have been made.
-    ready: bool,
-}
-
-impl Indexer<'_, '_> {
-    fn variable(&mut self, c: C, ty: TypeId) -> Val {
-        let ptr = Facts::<Mono>::local(self.t, ty);
-        c.out.val(Op::Var, 0, &[], ptr)
-    }
-    fn read(&mut self, c: C, from: Val, index: Val, space: Space, ty: TypeId) -> Val {
-        let to = self.t.types.ptr(ty, space);
-        let at = c.out.val(Op::ElemPtr, 0, &[from, index], to);
-        c.out.val(Op::Load, 0, &[at], ty)
-    }
-}
-
-impl Edit<Mono, Mono> for Indexer<'_, '_> {
-    fn ty(&mut self, ty: TypeId) -> TypeId {
-        ty
-    }
-    fn constant(&mut self, k: ConstId) -> Val {
-        Val::constant(k)
-    }
-    fn callee(&mut self, f: FuncId) -> FuncId {
-        f
-    }
-    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
-        let src = c.src;
-        let i = src.insts[id];
-        if !matches!(i.op, Op::Elem | Op::WithElem) {
-            return false;
-        }
-        let args = src.args(id);
-        if Facts::<Mono>::number(self.t, args[1]).is_some() {
-            return false;
-        }
-        let v = i.results.first().expect("an element is a result");
-        let new = c.vals(args, self);
-        let x = if i.op == Op::WithElem {
-            let ty = src.values[v];
-            if !self.strict || self.t.types.get(ty).width().is_some() {
-                return false;
-            }
-            // Each change starts from the old value, so it needs a variable of its own.
-            let elem = Facts::<Mono>::ty_of(self.t, &c.out, new[2]);
-            let var = self.variable(c, ty);
-            c.out.emit(Op::Store, 0, &[var, new[0]], &[]);
-            let to = self.t.types.ptr(elem, Space::Local);
-            let at = c.out.val(Op::ElemPtr, 0, &[var, new[1]], to);
-            c.out.emit(Op::Store, 0, &[at, new[2]], &[]);
-            c.out.val(Op::Load, 0, &[var], ty)
-        } else if let Some(g) = args[0].as_const().and_then(|k| self.globals.get(&k)) {
-            let from = Val::constant(self.t.consts.add(Const::Global(*g)));
-            self.read(c, from, new[1], Space::Private, src.values[v])
-        } else if let Some(&var) = args[0].as_value().and_then(|v| self.vars.get(&v)) {
-            self.read(c, var, new[1], Space::Local, src.values[v])
-        } else {
-            return false;
-        };
-        c.map(v, x);
-        self.made(c, i.results);
-        true
-    }
-    fn made(&mut self, c: &mut Copier<'_, Mono, Mono>, old: slag_base::Range<ValueId>) {
-        if !self.ready {
-            self.ready = true;
-            // The second region of a loop sees the parameters of the first, but not a variable that is made there.
-            // So all variables are made at the start of the function, when this runs for its parameters.
-            for (v, _) in self.indexed.iter().filter(|v| *v.1) {
-                let ptr = Facts::<Mono>::local(self.t, c.src.values[v]);
-                let var = c.out.val(Op::Var, 0, &[], ptr);
-                self.vars.insert(v, var);
-            }
-        }
-        for v in old.iter().filter(|v| self.indexed[*v]) {
-            let new = c.val(Val::value(v), &mut Same);
-            c.out.emit(Op::Store, 0, &[self.vars[&v], new], &[]);
-        }
-    }
-}
-
-/// Changes nothing.
-struct Same;
-
-impl Edit<Mono, Mono> for Same {
-    fn ty(&mut self, ty: TypeId) -> TypeId {
-        ty
-    }
-    fn constant(&mut self, k: ConstId) -> Val {
-        Val::constant(k)
-    }
-    fn callee(&mut self, f: FuncId) -> FuncId {
-        f
-    }
-    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
-        false
     }
 }
 

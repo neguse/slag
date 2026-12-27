@@ -14,13 +14,35 @@ use crate::facts::{Facts, Shape, Tables, split};
 use crate::reduce;
 use crate::repeat::{Repeat, UNROLLED};
 use crate::statics::global_of;
-use crate::values::table;
 use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Table, Text, text};
 use slag_ir::*;
 
 mod held;
 
 pub use held::follow_constants;
+
+/// A variable for a constant, so that the program can find its elements by an index.
+pub fn table(name: Name, ty: TypeId, init: ConstId) -> Global {
+    Global {
+        name,
+        ty,
+        kind: GlobalKind::Const,
+        space: Space::Private,
+        init: Some(init),
+        bindings: List::new(),
+        io: None,
+        format: Format::UNKNOWN,
+        coherent: false,
+        memory_words: MemoryWords::default(),
+        exchange: None,
+        is_kept: false,
+        called: None,
+        semantic: None,
+        entry: None,
+        note: None,
+        span: Span::NONE,
+    }
+}
 
 /// The memory of a thread that an address leads into.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

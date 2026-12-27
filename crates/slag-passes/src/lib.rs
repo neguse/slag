@@ -64,6 +64,7 @@ mod repeat;
 pub mod resources;
 pub mod sampling;
 mod screen;
+pub mod searched;
 pub mod shown;
 pub mod statics;
 pub mod strings;
