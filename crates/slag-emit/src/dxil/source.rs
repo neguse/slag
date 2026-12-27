@@ -353,7 +353,8 @@ impl Emitter<'_> {
             return;
         };
         let what = match args[0] {
-            Value::Inst(_) => {
+            // These have a number only inside of the function.
+            Value::Inst(_) | Value::Arg(_) => {
                 self.build.f.local.push((ty, args[0]));
                 Value::Local(self.build.f.local.len() as u32 - 1)
             }
@@ -579,7 +580,7 @@ pub fn settle_notes(f: &mut ll::Function, m: &mut ll::Module) {
         };
         let (ty, v) = old[n as usize];
         f.args[at] = match v {
-            Value::Inst(_) => {
+            Value::Inst(_) | Value::Arg(_) => {
                 f.local.push((ty, v));
                 Value::Local(f.local.len() as u32 - 1)
             }

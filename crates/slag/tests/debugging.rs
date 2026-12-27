@@ -131,7 +131,9 @@ fn described_in_spirv(source: &str) -> Vec<String> {
 
 /// The same for DXIL. The part of a variable is named by its bits.
 fn told_in_dxil(source: &str) -> Vec<String> {
-    let code = code(&compile(source, &[(Lang::Dxil, Lines::Full)]), 0);
+    told_in(&code(&compile(source, &[(Lang::Dxil, Lines::Full)]), 0))
+}
+fn told_in(code: &str) -> Vec<String> {
     let nodes: HashMap<&str, &str> = code
         .lines()
         .filter_map(|l| l.split_once(" = !DI"))
@@ -255,6 +257,32 @@ fn dxil_tells_what_each_variable_is() {
         "0: p[32] = %p",
     ];
     assert_eq!(told_in_dxil(PROGRAM), expected);
+}
+
+/// What a caller gives is known only inside of the function, so the metadata of the whole module cannot name it.
+#[test]
+fn dxil_tells_what_an_exported_function_takes() {
+    let source = "
+export float scale(float by, int2 at, bool is_on, inout float sum)
+{
+    float twice = by * 2;
+    sum += twice;
+    return is_on ? twice + at.y : by;
+}";
+    let mut request = request("main.slang");
+    let mut target = CodeTarget::new(Platform::new(Lang::Dxil));
+    target.lines = Lines::Full;
+    target.library = true;
+    request.targets = List::from([Target::Code(target)]);
+    let answer = session(&[("main.slang", source)]).compile(&request);
+    let expected = [
+        "0: sum in %sum",
+        "2: by = %0",
+        "2: at[32] = %at.i1",
+        "2: is_on = %2",
+        "4: twice = %twice",
+    ];
+    assert_eq!(told_in(&code(&answer, 0)), expected);
 }
 
 #[test]
