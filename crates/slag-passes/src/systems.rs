@@ -137,7 +137,7 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, site: Site) -> bool {
         System::DispatchThreadId | System::GroupId | System::GroupThreadId | System::GroupIndex => {
             takes(&GROUPS)
         }
-        System::GroupCount => takes(&GROUPS) && (khronos || wgsl),
+        System::GroupCount | System::WaveCount => takes(&GROUPS) && !d3d,
         System::WaveLaneCount | System::WaveLaneIndex => {
             let is_there = match p.lang {
                 Lang::Metal => stage != Vertex,
@@ -148,7 +148,6 @@ pub fn has_system(p: &Platform, s: System, stage: Stage, site: Site) -> bool {
         }
         System::QuadLaneIndex => site == Site::Input && (khronos || metal),
         System::WaveIndex => takes(&GROUPS) && !d3d,
-        System::WaveCount => takes(&GROUPS) && (khronos || wgsl),
         System::DeviceIndex => is_taken && khronos,
         System::FragSize | System::FragInvocationCount | System::SamplePosition => {
             takes(&[Fragment]) && khronos

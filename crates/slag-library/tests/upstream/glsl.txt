@@ -20,3 +20,6 @@ extra: atomic_uint.*
 # Reading a texture has no derivative, so it makes no difference where the bodies of these stand.
 derivative: texture*(_Texture<*
 derivative: shadow*(_Texture<*
+
+# Metal gives the number of groups to every shader with groups, and WGSL to compute shaders. Upstream's code asks a function without a body on Metal.
+needs: gl_NumWorkGroups.get()

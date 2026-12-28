@@ -305,5 +305,8 @@ extra: _Texture<T, Shape, isArray, 0, sampleCount, 1, *.Load(vector<int, *>, out
 extra: _Texture<T, Shape, isArray, 0, sampleCount, 3, *.Load(vector<int, *>, out uint) *
 needs: _Texture<T, __ShapeBuffer, 0, 0, 0, *.Load(int, out uint) *
 
+# Metal gives the number of groups to every shader with groups, and upstream's code asks a function without a body there.
+needs: WorkgroupCount()
+
 # Every vector has the same conversion from a scalar already, and this one must lose against it.
 rank: vector<*.$init(*)

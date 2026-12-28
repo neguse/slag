@@ -29,7 +29,7 @@ NEEDS [__op("attribute.vertex")] matrix<T, N, M> GetAttributeAtVertex<T : __Buil
 
 // The groups of a compute shader.
 [require(compute)] [require(meshshading)] [__op("system_value.group_size")] int3 WorkgroupSize();
-[require(glsl_spirv, GLSL_430_SPIRV_1_0_compute)] [require(glsl_spirv, meshshading)] [require(wgsl, compute)] [__op("system_value.group_count")] uint3 WorkgroupCount();
+[require(glsl_spirv, GLSL_430_SPIRV_1_0_compute)] [require(glsl_metal_spirv, meshshading)] [require(metal, compute)] [require(wgsl, compute)] [__op("system_value.group_count")] uint3 WorkgroupCount();
 
 [__op("uniform_load")] T __loadForGroup<T>(__ref T v);
 [__op("uniform_load")] T __loadForGroup<T : IAtomicable>(__ref Atomic<T> v);

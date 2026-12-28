@@ -83,7 +83,7 @@ fn input(s: System) -> Option<Builtin> {
             "local_invocation_index",
             uint(1),
         ),
-        System::GroupCount => ("", "num_workgroups", uint(3)),
+        System::GroupCount => ("threadgroups_per_grid", "num_workgroups", uint(3)),
         System::WaveLaneCount => ("threads_per_simdgroup", "subgroup_size", uint(1)),
         System::WaveLaneIndex => (
             "thread_index_in_simdgroup",
@@ -92,7 +92,7 @@ fn input(s: System) -> Option<Builtin> {
         ),
         System::QuadLaneIndex => ("thread_index_in_quadgroup", "", uint(1)),
         System::WaveIndex => ("simdgroup_index_in_threadgroup", "subgroup_id", uint(1)),
-        System::WaveCount => ("", "num_subgroups", uint(1)),
+        System::WaveCount => ("simdgroups_per_threadgroup", "num_subgroups", uint(1)),
         _ => return None,
     };
     Some(Builtin { metal, wgsl, ty })

@@ -1,4 +1,4 @@
-// targets: spirv glsl wgsl
+// targets: spirv glsl wgsl metal
 // What a compute shader knows about its groups.
 
 RWStructuredBuffer<uint> result;

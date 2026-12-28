@@ -35,7 +35,7 @@ property int gl_DeviceIndex
 }
 property uint3 gl_NumWorkGroups
 {
-    [require(glsl_spirv, GLSL_430_SPIRV_1_0_compute)] [require(glsl_spirv, meshshading)] get { return WorkgroupCount(); }
+    [require(glsl_spirv, GLSL_430_SPIRV_1_0_compute)] [require(glsl_metal_spirv, meshshading)] [require(metal, compute)] [require(wgsl, compute)] get { return WorkgroupCount(); }
 }
 property uint3 gl_WorkGroupSize
 {
