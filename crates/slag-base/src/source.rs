@@ -3,7 +3,6 @@
 //! Every file and every macro expansion owns a range of one 32-bit position space.
 //! A position is therefore a single number, and the chain of macro calls behind it can always be recovered.
 
-use crate::digest::{Digest, digest};
 use crate::{List, Table, Text, id};
 use core::fmt;
 
@@ -101,8 +100,6 @@ pub struct Source {
     pub is_library: bool,
     lines: List<u32>,
     marks: List<LineMark>,
-    /// Tells the contents of files apart. All zeros for macros and made tokens, which nobody looks up and which are too many to digest.
-    pub digest: Digest,
 }
 
 /// The effect of a `#line` directive on the text after it.
@@ -159,14 +156,10 @@ impl Sources {
             lines,
             is_library: false,
             marks: List::new(),
-            digest: Digest([0; 32]),
         })
     }
     pub fn add_file(&mut self, path: &str, text: Text) -> SourceId {
-        let digest = digest(text.as_bytes());
-        let id = self.push(SourceKind::File, text.len(), Text::from(path), text);
-        self.items[id].digest = digest;
-        id
+        self.push(SourceKind::File, text.len(), Text::from(path), text)
     }
     /// Reserves positions for a part of the library of which only the tokens are kept.
     ///

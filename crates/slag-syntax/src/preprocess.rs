@@ -1,12 +1,12 @@
 //! Directives and macros.
 
 use crate::condition::Condition;
-use crate::expand::{Busy, Macro, MacroId, MacroKind, Param, Stream, plain_text, spelling};
-use crate::macros::{GIVEN, Macros};
+use crate::expand::{Busy, Macro, MacroKind, Param, Stream, plain_text, spelling};
+use crate::macros::{Given, Macros};
 use crate::token::{Kind, Token, Tokens, flags};
 use crate::warnings::{Effect, Warnings};
 use crate::{Context, lex, literal};
-use slag_base::{Diag, List, Loc, Map, Name, Set, SourceId, Span, Stop, Table, Text, text};
+use slag_base::{Diag, Diags, List, Loc, Set, Shared, SourceId, Span, Stop, Text, text};
 
 /// Answers `#include`. The session implements this on top of the sources that the host has provided.
 pub trait Files {
@@ -50,94 +50,102 @@ pub(crate) const MAX_DEPTH: u32 = 128;
 /// How many tokens the macros of a translation unit may make. A short chain of macros could otherwise fill all memory.
 pub(crate) const MAX_MADE: usize = 2_000_000;
 
-/// Macros that every translation unit has. The host may set them to something else.
-const PREDEFINED: [(&str, &str); 4] = [
-    ("__HLSL_VERSION", "2018"),
-    ("__SLANG_COMPILER__", "1"),
-    ("__SLANG__", "1"),
-    ("__HLSL__", "0"),
-];
-
-/// Follows the directives of a file and of everything it includes, and expands macros.
-///
-/// `defines` are the macros that the host sets, in order.
-/// For HLSL sources they have to contain `__HLSL__` as 1 and `__SLANG__` as 0, and for GLSL sources both as 0.
+/// Reads a translation unit in one go, with the macros that the host sets for it.
 pub fn preprocess(
     source: SourceId,
     defines: &[(&str, &str)],
     files: &mut dyn Files,
     cx: &mut Context,
 ) -> Result<Unit, Stop> {
-    preprocess_after(None, source, defines, files, cx)
+    let given = Shared::new(Given::new(defines, cx));
+    let mut reader = Reader::new(source, given, None);
+    reader.read(files, cx)?;
+    Ok(reader.finish(cx))
 }
 
-/// The same for a further file of a module. Warnings that the file before it has turned off at its end stay off.
-pub fn preprocess_after(
-    before: Option<&Warnings>,
-    source: SourceId,
-    defines: &[(&str, &str)],
-    files: &mut dyn Files,
-    cx: &mut Context,
-) -> Result<Unit, Stop> {
-    let mut p = Preprocessor {
-        cx,
-        files,
-        stack: List::new(),
-        macros: Table::new(),
-        by_name: Map::new(),
-        busy: Busy::default(),
-        depth: 0,
-        gave_up: false,
-        made: 0,
-        has_enough: false,
-        once: Set::new(),
-        language: None,
-        warnings: Warnings::following(before),
-    };
-    for (name, kind) in [("__FILE__", MacroKind::File), ("__LINE__", MacroKind::Line)] {
-        let m = Macro::new(Span::NONE, kind, List::new(), p.cx);
-        p.define(name, m);
-    }
-    for (name, value) in defines {
-        p.define_text(name, value);
-    }
-    for (name, value) in PREDEFINED {
-        let known = p.cx.names.lookup(name);
-        if known.is_none_or(|n| !p.by_name.contains_key(&n)) {
-            p.define_text(name, value);
+/// Follows the directives of a file and of everything it includes, and expands macros.
+///
+/// A missing file stops it. It keeps what it has read, and goes on from there when it is asked again.
+/// Starting over would read all the files before that place once more for each file that is missing.
+pub struct Reader {
+    /// The file with which the unit begins, until that is read.
+    start: Option<SourceId>,
+    /// The file that is being read, on top of the ones that include it.
+    pub(crate) stack: List<File>,
+    tokens: Tokens,
+    /// What is wrong with the text so far.
+    found: Diags,
+    pub(crate) macros: Macros,
+    /// The limit of nesting has been reached and reported.
+    pub(crate) gave_up: bool,
+    /// How many tokens macros have made.
+    pub(crate) made: usize,
+    /// They have made too many, and that has been reported.
+    pub(crate) has_enough: bool,
+    once: Set<u64>,
+    language: Option<Language>,
+    warnings: Warnings,
+}
+
+impl Reader {
+    /// `before` is about the file that the same module has before this one. Warnings that are off at its end stay off.
+    pub fn new(source: SourceId, given: Shared<Given>, before: Option<&Warnings>) -> Reader {
+        Reader {
+            start: Some(source),
+            stack: List::new(),
+            tokens: Tokens::new(),
+            found: Diags::new(),
+            macros: Macros::after(given),
+            gave_up: false,
+            made: 0,
+            has_enough: false,
+            once: Set::new(),
+            language: None,
+            warnings: Warnings::following(before),
         }
     }
-    p.enter(source);
-    let tokens = p.run()?;
-    p.warnings.finish(p.cx.diags);
-    Ok(Unit {
-        tokens,
-        language: p.language,
-        warnings: p.warnings,
-        macros: Macros(p.macros),
-    })
+    /// Reads on, up to the end or to a file that is missing.
+    pub fn read(&mut self, files: &mut dyn Files, cx: &mut Context) -> Result<(), Stop> {
+        let outside = core::mem::take(cx.diags);
+        let start = self.start.take();
+        let mut p = Preprocessor {
+            cx,
+            files,
+            unit: self,
+            busy: Busy::default(),
+            depth: 0,
+        };
+        if let Some(source) = start {
+            p.enter(source);
+        }
+        let r = p.run();
+        self.found.append(cx.diags);
+        *cx.diags = outside;
+        r
+    }
+    /// Where the text goes on that has not been read yet, first in the innermost file.
+    pub fn rest(&self) -> impl Iterator<Item = (SourceId, Loc)> {
+        self.stack.iter().rev().map(|f| (f.source, f.next().loc))
+    }
+    pub fn finish(mut self, cx: &mut Context) -> Unit {
+        self.warnings.finish(&mut self.found);
+        cx.diags.append(&mut self.found);
+        Unit {
+            tokens: self.tokens,
+            language: self.language,
+            warnings: self.warnings,
+            macros: self.macros,
+        }
+    }
 }
 
 pub(crate) struct Preprocessor<'c, 'a> {
     pub cx: &'c mut Context<'a>,
     files: &'c mut dyn Files,
-    /// The file that is being read, on top of the ones that include it.
-    pub stack: List<File>,
-    pub macros: Table<MacroId, Macro>,
-    /// `None` after `#undef`.
-    pub by_name: Map<Name, Option<MacroId>>,
+    pub unit: &'c mut Reader,
     pub busy: Busy,
     /// How many arguments are being expanded inside each other.
     pub depth: u32,
-    /// The limit of nesting has been reached and reported.
-    pub gave_up: bool,
-    /// How many tokens macros have made.
-    pub made: usize,
-    /// They have made too many, and that has been reported.
-    pub has_enough: bool,
-    once: Set<u64>,
-    language: Option<Language>,
-    warnings: Warnings,
 }
 
 pub(crate) struct File {
@@ -192,30 +200,12 @@ struct Line {
 }
 
 impl Preprocessor<'_, '_> {
-    fn define(&mut self, name: &str, m: Macro) {
-        let name = self.cx.names.add(name);
-        let id = self.macros.push(m);
-        self.by_name.insert(name, Some(id));
-    }
-    /// Defines a macro that is written in no file.
-    fn define_text(&mut self, name: &str, value: &str) {
-        let source = self
-            .cx
-            .sources
-            .add_file(&text!("{GIVEN}{name}"), Text::from(value));
-        let span = Span::at(self.cx.sources.start_of(source), value.len());
-        let body = lex::lex(source, self.cx);
-        let body = List::from(&body.as_slice()[..body.len() - 1]);
-        let m = Macro::new(span, MacroKind::Object, body, self.cx);
-        self.define(name, m);
-    }
-
     fn enter(&mut self, source: SourceId) {
         let start = self.cx.sources.start_of(source);
-        let from = self.stack.last().map_or(start, |f| f.next().loc);
-        self.warnings.jump(from, start);
+        let from = self.unit.stack.last().map_or(start, |f| f.next().loc);
+        self.unit.warnings.jump(from, start);
         let lexed = lex::read(source, self.cx);
-        self.stack.push(File {
+        self.unit.stack.push(File {
             source,
             identity: self.files.identity(source),
             tokens: lexed.tokens,
@@ -228,7 +218,7 @@ impl Preprocessor<'_, '_> {
     /// Goes back to the file that includes the current one. Returns false at the end of the outermost file.
     fn leave(&mut self) -> bool {
         self.settle_problems();
-        let Some(file) = self.stack.pop() else {
+        let Some(file) = self.unit.stack.pop() else {
             return false;
         };
         for c in &file.conditions {
@@ -242,9 +232,9 @@ impl Preprocessor<'_, '_> {
             .help("add `#endif` where the condition should end");
             self.cx.diags.push(d);
         }
-        match self.stack.last() {
+        match self.unit.stack.last() {
             Some(f) => {
-                self.warnings.jump(file.end().loc, f.next().loc);
+                self.unit.warnings.jump(file.end().loc, f.next().loc);
                 true
             }
             None => false,
@@ -252,7 +242,7 @@ impl Preprocessor<'_, '_> {
     }
     /// Reports what is wrong with the tokens up to here, unless they are left out.
     fn settle_problems(&mut self) {
-        let Some(f) = self.stack.last_mut() else {
+        let Some(f) = self.unit.stack.last_mut() else {
             return;
         };
         let keep = !f.skipping();
@@ -267,22 +257,30 @@ impl Preprocessor<'_, '_> {
         }
     }
 
-    fn run(&mut self) -> Result<Tokens, Stop> {
-        let mut out = Tokens::new();
+    fn run(&mut self) -> Result<(), Stop> {
         let mut s = Stream::of_file();
-        while let Some(f) = self.stack.last_mut() {
+        while let Some(f) = self.unit.stack.last_mut() {
             if s.is_clear() {
                 self.busy.clear();
                 let t = f.next();
                 if t.kind == Kind::End {
                     if !self.leave() {
-                        out.push(t);
+                        self.unit.tokens.push(t);
                     }
                     continue;
                 }
                 if t.kind == Kind::Hash && t.flags & flags::LINE_START != 0 {
                     self.settle_problems();
-                    self.directive()?;
+                    let reported = self.cx.diags.len();
+                    let line = self.unit.stack.last().map(|f| (f.at, f.seen));
+                    if let Err(stop) = self.directive() {
+                        // The whole line is read again when the file that it names is there.
+                        self.cx.diags.truncate(reported);
+                        if let (Some(f), Some(line)) = (self.unit.stack.last_mut(), line) {
+                            (f.at, f.seen) = line;
+                        }
+                        return Err(stop);
+                    }
                     self.cx.meter.check()?;
                     continue;
                 }
@@ -294,34 +292,34 @@ impl Preprocessor<'_, '_> {
                     continue;
                 }
                 if self.find(&t).is_none() {
-                    if let Some(f) = self.stack.last_mut() {
+                    if let Some(f) = self.unit.stack.last_mut() {
                         f.at += 1;
                     }
                     // Characters that start no token have been reported, and the rest is read best as if they were not there.
                     if t.kind != Kind::Invalid {
-                        out.push(t);
+                        self.unit.tokens.push(t);
                     }
                     continue;
                 }
             }
             // An expansion can be empty, and what follows it in the file can be a directive, so this must not read on until there is a token.
             if let Some(t) = self.step(&mut s)? {
-                out.push(t);
+                self.unit.tokens.push(t);
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     fn report(&mut self, d: Diag) {
         self.cx.diags.push(d);
     }
     fn skipping(&self) -> bool {
-        self.stack.last().is_some_and(File::skipping)
+        self.unit.stack.last().is_some_and(File::skipping)
     }
 
     /// Reads the line of a directive and does what it says.
     fn directive(&mut self) -> Result<(), Stop> {
-        let Some(f) = self.stack.last_mut() else {
+        let Some(f) = self.unit.stack.last_mut() else {
             return Ok(());
         };
         let start = f.at + 1;
@@ -345,7 +343,7 @@ impl Preprocessor<'_, '_> {
         let skipping = self.skipping();
         if matches!(&*word, "error" | "warning") {
             // The line is a message for people, in which an apostrophe is not the start of a literal.
-            if let Some(f) = self.stack.last_mut() {
+            if let Some(f) = self.unit.stack.last_mut() {
                 while f
                     .problems
                     .get(f.seen)
@@ -370,7 +368,7 @@ impl Preprocessor<'_, '_> {
                 }
             }
             "endif" => {
-                let open = self.stack.last_mut().and_then(|f| f.conditions.pop());
+                let open = self.unit.stack.last_mut().and_then(|f| f.conditions.pop());
                 if open.is_none() {
                     self.without_if(&line);
                 } else {
@@ -452,7 +450,7 @@ impl Preprocessor<'_, '_> {
             (_, true) => State::Taken,
             _ => State::Before,
         };
-        if let Some(f) = self.stack.last_mut() {
+        if let Some(f) = self.unit.stack.last_mut() {
             f.conditions.push(Branches {
                 directive: line.name,
                 state,
@@ -465,15 +463,12 @@ impl Preprocessor<'_, '_> {
         match line.rest.first() {
             _ if self.skipping() => {}
             Some(t) if t.kind == Kind::Ident => {
-                known = self.is_defined(t.text);
+                known = self.unit.macros.find(t.text).is_some();
                 self.expect_end(line, &line.rest[1..]);
             }
             found => self.expected(line, found, "the name of a macro"),
         }
         self.open(line, known == (word == "ifdef"));
-    }
-    pub(crate) fn is_defined(&self, name: Name) -> bool {
-        matches!(self.by_name.get(&name), Some(Some(_)))
     }
     fn elif(&mut self, line: &Line) -> Result<(), Stop> {
         if line.rest.is_empty() {
@@ -490,7 +485,11 @@ impl Preprocessor<'_, '_> {
         match c.state {
             State::Before => {
                 if self.condition(line)?
-                    && let Some(c) = self.stack.last_mut().and_then(|f| f.conditions.last_mut())
+                    && let Some(c) = self
+                        .unit
+                        .stack
+                        .last_mut()
+                        .and_then(|f| f.conditions.last_mut())
                 {
                     c.state = State::Taken;
                 }
@@ -513,7 +512,7 @@ impl Preprocessor<'_, '_> {
     }
     /// The condition that an `#elif` or `#else` belongs to.
     fn innermost(&mut self, line: &Line) -> Option<&mut Branches> {
-        let last = self.stack.last().and_then(|f| f.conditions.last());
+        let last = self.unit.stack.last().and_then(|f| f.conditions.last());
         let Some(c) = last else {
             self.without_if(line);
             return None;
@@ -529,7 +528,10 @@ impl Preprocessor<'_, '_> {
             self.report(d);
             return None;
         }
-        self.stack.last_mut().and_then(|f| f.conditions.last_mut())
+        self.unit
+            .stack
+            .last_mut()
+            .and_then(|f| f.conditions.last_mut())
     }
     fn without_if(&mut self, line: &Line) {
         let name = Text::from(spelling(&line.name, self.cx));
@@ -578,7 +580,7 @@ impl Preprocessor<'_, '_> {
             }
         };
         self.expect_end(line, &tokens[used..]);
-        let Some(from) = self.stack.last().map(|f| f.source) else {
+        let Some(from) = self.unit.stack.last().map(|f| f.source) else {
             return Ok(());
         };
         let Some(source) = self.files.include(&path, quoted, from, self.cx)? else {
@@ -590,10 +592,10 @@ impl Preprocessor<'_, '_> {
             return Ok(());
         };
         let identity = self.files.identity(source);
-        if self.once.contains(&identity) {
+        if self.unit.once.contains(&identity) {
             return Ok(());
         }
-        if self.stack.iter().any(|f| f.identity == identity) {
+        if self.unit.stack.iter().any(|f| f.identity == identity) {
             let d = Diag::error(15302, span, text!("the file `{path}` includes itself"))
                 .help("add `#pragma once` at the start of the file");
             self.report(d);
@@ -629,11 +631,8 @@ impl Preprocessor<'_, '_> {
             body = next;
         }
         let body = List::from(&line.rest[body..]);
-        let old = match self.by_name.get(&name.text) {
-            Some(Some(id)) => Some(&self.macros[*id]),
-            _ => None,
-        };
-        if let Some(old) = old {
+        let macros = &self.unit.macros;
+        if let Some(old) = macros.find(name.text).map(|id| macros.get(id)) {
             let word = self.cx.names.get(name.text);
             let d = if old.name.is_none() {
                 Diag::warning(
@@ -658,8 +657,7 @@ impl Preprocessor<'_, '_> {
             self.report(d);
         }
         let m = Macro::new(name.span(), kind, body, self.cx);
-        let id = self.macros.push(m);
-        self.by_name.insert(name.text, Some(id));
+        self.unit.macros.define(name.text, m);
     }
     /// Reads the parameters of a macro and returns the index of the token after them.
     fn parameters(&mut self, line: &Line) -> (List<Param>, usize) {
@@ -730,8 +728,8 @@ impl Preprocessor<'_, '_> {
             return self.expected(line, line.rest.first(), "the name of a macro");
         };
         self.expect_end(line, &line.rest[1..]);
-        if self.is_defined(name.text) {
-            self.by_name.insert(name.text, None);
+        if self.unit.macros.find(name.text).is_some() {
+            self.unit.macros.undefine(name.text);
             return;
         }
         let word = self.cx.names.get(name.text);
@@ -795,8 +793,8 @@ impl Preprocessor<'_, '_> {
         match self.cx.names.get(name.text) {
             "once" => {
                 self.expect_end(line, &line.rest[1..]);
-                if let Some(f) = self.stack.last() {
-                    self.once.insert(f.identity);
+                if let Some(f) = self.unit.stack.last() {
+                    self.unit.once.insert(f.identity);
                 }
             }
             "warning" => self.pragma_warning(line)?,
@@ -829,11 +827,11 @@ impl Preprocessor<'_, '_> {
         let span = |i: usize| all.get(i).map_or(line.end, Token::span);
         match &*word(self, i) {
             "push" => {
-                self.warnings.push(span(i));
+                self.unit.warnings.push(span(i));
                 i += 1;
             }
             "pop" => {
-                self.warnings.pop(span(i), self.cx.diags);
+                self.unit.warnings.pop(span(i), self.cx.diags);
                 i += 1;
             }
             _ => loop {
@@ -884,7 +882,8 @@ impl Preprocessor<'_, '_> {
                 while let Some(t) = all.get(i).filter(|t| t.kind == Kind::Int) {
                     let number = to_int(self.cx.names.get(t.text)) as u32;
                     let place = self.cx.sources.visible(t.span());
-                    self.warnings
+                    self.unit
+                        .warnings
                         .change(number, effect, place, end, self.cx.diags);
                     i += 1;
                 }
@@ -988,8 +987,8 @@ impl Preprocessor<'_, '_> {
     }
     fn set_language(&mut self, line: &Line, glsl: bool, version: u32) {
         let span = line.name.span();
-        let Some(old) = self.language else {
-            self.language = Some(Language {
+        let Some(old) = self.unit.language else {
+            self.unit.language = Some(Language {
                 glsl,
                 version,
                 span,

@@ -244,6 +244,7 @@ impl Look {
         let (w, loaded, reading) = (&mut self.world, &mut self.loaded, &self.reading);
         let m = &self.module;
         let files = loaded.read(w, store, reading, &m.files, m.language)?;
+        loaded.name_main(m.files.iter());
         let Some(&file) = files.first() else {
             return Ok(None);
         };

@@ -176,7 +176,7 @@ impl Condition {
     fn word(&mut self, p: &mut Preprocessor, t: &Token) -> i32 {
         let known = match p.cx.names.get(t.text) {
             "defined" => match self.operand(p, t) {
-                Some(name) => p.is_defined(name.text),
+                Some(name) => p.unit.macros.find(name.text).is_some(),
                 None => false,
             },
             "__has_feature" => match self.operand(p, t) {

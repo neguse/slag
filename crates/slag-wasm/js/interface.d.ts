@@ -532,6 +532,11 @@ export interface Missing {
 	from: string;
 	need: Need;
 	candidates: string[];
+	/**
+	 * Another missing file comes before the line with this name, and what is in that one can make the line go away.
+	 * If you have to wait for files, get this one ahead. Otherwise you can leave it out until it is asked for without this mark.
+	 */
+	isGuess: boolean;
 }
 
 /**

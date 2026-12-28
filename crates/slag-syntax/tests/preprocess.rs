@@ -1,8 +1,9 @@
 mod common;
 
 use common::{Session, on_a_small_stack, text};
-use slag_base::{Diag, SourceId, Stop};
-use slag_syntax::{Context, Files, Kind, Unit, preprocess};
+use slag_base::{Diag, Shared, SourceId, Stop};
+use slag_syntax::macros::Given;
+use slag_syntax::{Context, Files, Kind, Reader, Unit, preprocess};
 use std::collections::BTreeMap;
 
 /// Files in memory. A file that is `None` is known to the test but not yet to the session.
@@ -359,6 +360,43 @@ fn a_missing_file_stops_and_a_second_try_finds_it() {
     memory.files.insert("a.h".into(), Some("a".into()));
     let unit = preprocess(file, &[], &mut memory, &mut session.cx()).unwrap();
     assert_eq!(session.spell(&unit.tokens), "a b");
+}
+
+#[test]
+fn a_reader_goes_on_from_the_place_where_a_file_was_missing() {
+    let s = "\u{1}\n#pragma warning(push)\n#define A 1\n#include \"a.h\"\n#if A\n#include \"b.h\" 'and\n#else\nno\n#endif\n#pragma warning(pop)\nA B";
+    let files = [
+        ("a.h", "#pragma once\na\n"),
+        ("b.h", "#include \"c.h\"\n#include \"a.h\"\n#define B 2\n"),
+        ("c.h", "c"),
+    ];
+    let whole = run_with(s, &files, &[]);
+    assert_eq!(whole.session.spell(&whole.unit.tokens), "a c 1 2");
+
+    let mut session = Session::new();
+    let mut memory = Memory::default();
+    for (name, _) in files {
+        memory.files.insert(name.to_string(), None);
+    }
+    let file = session.sources.add_file("main.slang", text(s));
+    let given = Shared::new(Given::new(&[], &mut session.cx()));
+    let mut reader = Reader::new(file, given, None);
+    for (name, content) in files {
+        let stop = reader.read(&mut memory, &mut session.cx()).unwrap_err();
+        assert_eq!(stop, Stop::NeedSource);
+        assert_eq!(session.problems(), "", "nothing is said before the end");
+        memory
+            .files
+            .insert(name.to_string(), Some(content.to_string()));
+    }
+    reader.read(&mut memory, &mut session.cx()).unwrap();
+    let unit = reader.finish(&mut session.cx());
+    assert_eq!(session.spell(&unit.tokens), "a c 1 2");
+    assert_eq!(session.problems(), whole.session.problems());
+    // Everything has been read as often as it is included.
+    let mut names: Vec<&str> = memory.names.iter().map(|(_, n)| n.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["a.h", "a.h", "b.h", "c.h"]);
 }
 
 #[test]

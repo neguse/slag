@@ -523,6 +523,9 @@ records! {
         need: slag_need,
         candidates: *const slag_str,
         candidate_count: usize,
+        /// Another missing file comes before the line with this name, and what is in that one can make the line go away.
+        /// If you have to wait for files, get this one ahead. Otherwise you can leave it out until it is asked for without this mark.
+        is_guess: slag_bool,
     }
     /// A part of a file. Lines and columns start at 1, and columns count bytes. The end is after the last character.
     /// Without a file, the path is empty and all numbers are 0.

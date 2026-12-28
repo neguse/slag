@@ -59,12 +59,34 @@ test("a page fetches what is missing and gets code", async () => {
 	assert.throws(() => result.text, /disposed/);
 });
 
+test("a page asks for each file once, and for all that a file names at the same time", async () => {
+	const texts = {
+		"m.slang": '#include "a.h"\n#include "b.h"\nimport c;\nimport d;\nint f() { return A + B + c() + d(); }',
+		"a.h": "#define A 1",
+		"b.h": "#define B 2",
+		"c.slang": "import d; public int c() { return d(); }",
+		"d.slang": "public int d() { return 4; }",
+	};
+	const rounds = [];
+	const session = await slag.createSession();
+	const result = await session.compileWith({ modules: [{ files: ["m.slang"] }] }, async (path) => {
+		if (!rounds.at(-1)?.isOpen) rounds.push({ isOpen: true, paths: [] });
+		const round = rounds.at(-1);
+		round.paths.push(path);
+		await new Promise((done) => setTimeout(done, 5));
+		round.isOpen = false;
+		return texts[path];
+	});
+	assert.equal(result.status, "ok", result.messages[0]?.page);
+	assert.deepEqual(rounds.map((r) => r.paths), [["m.slang"], ["a.h", "b.h", "c.slang", "d.slang"]]);
+});
+
 test("without a way to read files, the result says what is missing", async () => {
 	const session = await slag.createSession();
 	const { status, missing } = session.compile(main("wgsl"));
 	assert.equal(status, "need_source");
 	assert.deepEqual(missing, [
-		{ written: "shaders/main.slang", from: "", need: "main", candidates: ["shaders/main.slang"] },
+		{ written: "shaders/main.slang", from: "", need: "main", candidates: ["shaders/main.slang"], isGuess: false },
 	]);
 	const result = await session.compileWith(main("wgsl"), async () => null);
 	assert.equal(result.status, "failed");

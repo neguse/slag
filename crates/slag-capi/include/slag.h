@@ -624,6 +624,9 @@ struct slag_missing {
 	slag_need need;
 	const slag_str* candidates;
 	size_t candidate_count;
+	/* Another missing file comes before the line with this name, and what is in that one can make the line go away.
+	   If you have to wait for files, get this one ahead. Otherwise you can leave it out until it is asked for without this mark. */
+	slag_bool is_guess;
 };
 
 /* A part of a file. Lines and columns start at 1, and columns count bytes. The end is after the last character.

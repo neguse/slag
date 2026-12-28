@@ -253,6 +253,7 @@ impl slag_result {
                 },
                 candidates: a.list(&candidates),
                 candidate_count: candidates.len(),
+                is_guess: slag_bool(m.is_guess as u32),
             });
         }
         out.messages = answer.messages.iter().map(|m| a.message(m)).collect();

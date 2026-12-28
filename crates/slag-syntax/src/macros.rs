@@ -1,14 +1,76 @@
-//! The macros of a source, for whoever explains it to a person.
+//! The macros that a translation unit knows.
 
 use crate::expand::{Macro, MacroId, MacroKind};
 use crate::token::Kind;
-use slag_base::{Names, Sources, Span, Table, Text};
+use crate::{Context, lex};
+use slag_base::{Id, List, Map, Name, Names, Shared, Sources, Span, Table, Text, text};
 
-/// Every macro that a translation unit has defined, in the order of the definitions.
+/// The macros that a translation unit starts with: those of the host, and those that every unit has.
+///
+/// All units of a program share them.
+/// A program can have hundreds of files and the host can set hundreds of macros, so reading them for each file would take longer than reading the files.
+#[derive(Default)]
+pub struct Given {
+    all: Table<MacroId, Macro>,
+    names: Map<Name, MacroId>,
+}
+
+/// Macros that every translation unit has. The host may set them to something else.
+const PREDEFINED: [(&str, &str); 4] = [
+    ("__HLSL_VERSION", "2018"),
+    ("__SLANG_COMPILER__", "1"),
+    ("__SLANG__", "1"),
+    ("__HLSL__", "0"),
+];
+
+impl Given {
+    /// Reads the macros that the host sets. When it sets one twice, the last value counts.
+    ///
+    /// For HLSL sources they have to contain `__HLSL__` as 1 and `__SLANG__` as 0, and for GLSL sources both as 0.
+    pub fn new(defines: &[(&str, &str)], cx: &mut Context) -> Given {
+        let mut given = Given::default();
+        for (name, kind) in [("__FILE__", MacroKind::File), ("__LINE__", MacroKind::Line)] {
+            let m = Macro::new(Span::NONE, kind, List::new(), cx);
+            given.define(name, m, cx);
+        }
+        for (name, value) in defines {
+            given.define_text(name, value, cx);
+        }
+        for (name, value) in PREDEFINED {
+            let known = cx.names.lookup(name);
+            if known.is_none_or(|n| !given.names.contains_key(&n)) {
+                given.define_text(name, value, cx);
+            }
+        }
+        given
+    }
+    fn define(&mut self, name: &str, m: Macro, cx: &mut Context) {
+        let id = self.all.push(m);
+        self.names.insert(cx.names.add(name), id);
+    }
+    /// Defines a macro that is written in no file.
+    fn define_text(&mut self, name: &str, value: &str, cx: &mut Context) {
+        let path = text!("{GIVEN}{name}");
+        let source = cx.sources.add_file(&path, Text::from(value));
+        let span = Span::at(cx.sources.start_of(source), value.len());
+        let body = lex::lex(source, cx);
+        let body = List::from(&body.as_slice()[..body.len() - 1]);
+        let m = Macro::new(span, MacroKind::Object, body, cx);
+        self.define(name, m, cx);
+    }
+}
+
+/// Every macro that a translation unit has had, in the order of the definitions.
 ///
 /// Those that were taken back with `#undef` are among them, because they were used before.
 #[derive(Default)]
-pub struct Macros(pub(crate) Table<MacroId, Macro>);
+pub struct Macros {
+    given: Shared<Given>,
+    /// The macros of the unit itself. Their numbers follow those of the given ones.
+    own: Table<MacroId, Macro>,
+    /// What the unit has said about names. `None` after `#undef`.
+    names: Map<Name, Option<MacroId>>,
+}
 
 /// One definition.
 #[derive(Clone, Copy)]
@@ -24,13 +86,41 @@ pub(crate) const GIVEN: &str = "-D";
 
 impl core::fmt::Debug for Macros {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{} macros", self.0.len())
+        write!(f, "{} macros", self.given.all.len() + self.own.len())
     }
 }
 
 impl Macros {
+    pub(crate) fn after(given: Shared<Given>) -> Macros {
+        Macros {
+            given,
+            ..Macros::default()
+        }
+    }
+    /// What a name stands for at the place that has been reached.
+    pub(crate) fn find(&self, name: Name) -> Option<MacroId> {
+        match self.names.get(&name) {
+            Some(own) => *own,
+            None => self.given.names.get(&name).copied(),
+        }
+    }
+    pub(crate) fn get(&self, id: MacroId) -> &Macro {
+        match id.index().checked_sub(self.given.all.len()) {
+            Some(own) => &self.own[MacroId::new(own)],
+            None => &self.given.all[id],
+        }
+    }
+    pub(crate) fn define(&mut self, name: Name, m: Macro) {
+        let own = self.own.push(m);
+        let id = MacroId::new(self.given.all.len() + own.index());
+        self.names.insert(name, Some(id));
+    }
+    pub(crate) fn undefine(&mut self, name: Name) {
+        self.names.insert(name, None);
+    }
     pub fn iter<'a>(&'a self, sources: &'a Sources) -> impl Iterator<Item = Definition<'a>> {
-        self.0.iter().filter_map(|(_, what)| {
+        let all = self.given.all.iter().chain(self.own.iter());
+        all.filter_map(|(_, what)| {
             let source = sources.get(sources.find(what.name.start)?);
             let (name, at) = match source.path.strip_prefix(GIVEN) {
                 Some(name) => (name, None),

@@ -131,6 +131,9 @@ pub struct Missing {
     pub from: Text,
     pub need: Need,
     pub candidates: List<Text>,
+    /// Another missing file comes before the line with this name, and what is in that one can make the line go away.
+    /// Whoever has to wait for files can get this one ahead. Everybody else can leave it out until it is asked for without this mark.
+    pub is_guess: bool,
 }
 
 /// One translation unit of a request.
@@ -651,11 +654,11 @@ impl Front {
         self.messages.append(&mut found);
         r?;
         if self.reading.only_tokens {
-            let ok = !self.shown(job).has_errors();
+            let ok = !self.has_errors(job);
             job.outputs = self.tokens(job, if ok { Status::Ok } else { Status::Failed });
             return Ok(());
         }
-        if self.shown(job).has_errors() {
+        if self.has_errors(job) {
             return self.check_entries_anyway(job);
         }
         if job.entries.is_none() {
@@ -676,7 +679,7 @@ impl Front {
             }
             job.entries = Some(entries);
         }
-        if self.shown(job).has_errors() {
+        if self.has_errors(job) {
             return Ok(());
         }
         while let Some(t) = job.request.targets.get(job.outputs.len()).cloned() {
@@ -707,15 +710,27 @@ impl Front {
         };
         job.request.targets.iter().map(output).collect()
     }
-    /// The messages as the host gets them.
-    fn shown(&self, job: &Job) -> Diags {
+    fn found(&self, job: &Job) -> Diags {
         let mut all = self.messages.clone();
         if job.has_wrong_entry {
             forget_ways(&mut all);
         }
         all.append(&mut job.messages.clone());
-        let all = self.loaded.shown(all, &self.world.sources);
+        all
+    }
+    /// The messages as the host gets them.
+    fn shown(&self, job: &Job) -> Diags {
+        let all = self.loaded.shown(self.found(job), &self.world.sources);
         job.request.warnings.apply(all)
+    }
+    /// Whether any of these messages is an error. Every step asks this, and the order of the messages would cost more than the step.
+    fn has_errors(&self, job: &Job) -> bool {
+        let found = self.found(job);
+        if found.is_empty() {
+            return false;
+        }
+        let all = self.loaded.allowed(found, &self.world.sources);
+        job.request.warnings.apply(all).has_errors()
     }
     /// Loads and checks all modules.
     fn check(&mut self, store: &Store, job: &Job) -> Result<(), Stop> {
@@ -730,6 +745,8 @@ impl Front {
                 r => files.push((m, r?)),
             }
         }
+        let all = modules.iter().flat_map(|m| m.files.iter());
+        self.loaded.name_main(all);
         if stop.is_none() && !reading.only_tokens {
             for (m, files) in files {
                 let loaded = &mut self.loaded;
@@ -745,6 +762,7 @@ impl Front {
             return Err(s);
         }
         self.world.place_modules(&self.main);
+        self.loaded.arrange(&self.world, &self.main);
         while !self.loaded.failed
             && let Some(&m) = self.loaded.order.get(self.checked)
         {
@@ -774,7 +792,7 @@ impl Front {
             }
             self.messages.append(&mut found);
             // Bodies with other mistakes have holes, and what gets lost there says nothing.
-            if !self.shown(job).has_errors() {
+            if !self.has_errors(job) {
                 let (w, bodies) = (&mut self.world, &mut self.bodies);
                 for &s in &functions {
                     w.run(|w| slag_expand::check_derivatives(w, bodies, s))?;
@@ -789,7 +807,7 @@ impl Front {
                 }
                 self.messages.append(&mut found);
             }
-            if self.shown(job).has_errors() {
+            if self.has_errors(job) {
                 self.report_importers(m);
                 break;
             }

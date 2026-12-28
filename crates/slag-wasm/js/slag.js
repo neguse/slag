@@ -367,7 +367,13 @@ export class Session {
 			result.dispose();
 			// Lets the page do something between two calls.
 			if (missing.length === 0) await new Promise((done) => setTimeout(done));
-			await Promise.all(missing.map((m) => this.#look(m.candidates, read)));
+			// Several files can ask for the same one.
+			const asked = new Map();
+			const readOnce = (path) => {
+				if (!asked.has(path)) asked.set(path, read(path));
+				return asked.get(path);
+			};
+			await Promise.all(missing.map((m) => this.#look(m.candidates, readOnce)));
 		}
 	}
 	/** Provides the first file that exists. */

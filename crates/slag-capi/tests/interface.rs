@@ -149,6 +149,26 @@ void main(uint3 id : SV_DispatchThreadID)
 const SCALE: &str = "module scale; public float scaled(float x) { return x * 2; }";
 
 #[test]
+fn a_host_hears_ahead_of_files_that_may_be_needed() {
+    let asked = Asked::new("m.slang", &[SLAG_CHECK_ONLY]);
+    let session = Session::new();
+    session.provide(
+        "m.slang",
+        "#include \"a.h\"\n#ifdef B\n#include \"b.h\"\n#endif\n",
+    );
+    let first = session.compile(&asked.request());
+    let missing = |i| unsafe { slag_result_missing(first.0, i).as_ref() };
+    let seen = |m: &slag_missing| (read(m.written).to_string(), m.is_guess);
+    let all: Vec<_> = (0..).map_while(missing).map(seen).collect();
+    assert_eq!(
+        all,
+        [("a.h".into(), slag_bool(0)), ("b.h".into(), slag_bool(1))]
+    );
+    session.provide("a.h", "");
+    assert_eq!(session.compile(&asked.request()).status(), SLAG_OK);
+}
+
+#[test]
 fn a_host_provides_what_is_missing_and_gets_code_for_all_targets() {
     let asked = Asked::new("a/main.slang", &[SLAG_SPIRV, SLAG_METAL, SLAG_WGSL]);
     let session = Session::new();
@@ -166,6 +186,7 @@ fn a_host_provides_what_is_missing_and_gets_code_for_all_targets() {
     assert_eq!(read(missing.from), "a/main.slang");
     let candidates = list(missing.candidates, missing.candidate_count);
     assert_eq!(read(candidates[0]), "a/scale.slang");
+    assert_eq!(missing.is_guess, slag_bool(0));
     assert!(unsafe { slag_result_missing(second.0, 1) }.is_null());
     session.provide("a/scale.slang", SCALE);
 

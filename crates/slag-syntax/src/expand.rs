@@ -278,7 +278,7 @@ impl Preprocessor<'_, '_> {
         if !s.file {
             return None;
         }
-        let file = self.stack.last_mut()?;
+        let file = self.unit.stack.last_mut()?;
         let t = file.tokens.as_slice()[file.at];
         if t.kind == Kind::End {
             return None;
@@ -299,7 +299,7 @@ impl Preprocessor<'_, '_> {
         if s.head.is_some() || !s.is_clear() {
             return s.head.or_else(|| s.frames.last().map(|f| f.tokens[f.at]));
         }
-        let file = self.stack.last().filter(|_| s.file)?;
+        let file = self.unit.stack.last().filter(|_| s.file)?;
         let t = file.tokens.as_slice()[file.at];
         (t.kind != Kind::End).then_some(t)
     }
@@ -335,10 +335,10 @@ impl Preprocessor<'_, '_> {
     }
     /// The macro that a token calls.
     pub(crate) fn find(&self, t: &Token) -> Option<MacroId> {
-        if t.kind != Kind::Ident || t.flags & flags::NO_EXPAND != 0 || self.gave_up {
+        if t.kind != Kind::Ident || t.flags & flags::NO_EXPAND != 0 || self.unit.gave_up {
             return None;
         }
-        *self.by_name.get(&t.text)?
+        self.unit.macros.find(t.text)
     }
 
     fn call(&mut self, s: &mut Stream, mut t: Token, id: MacroId) -> Result<(), Stop> {
@@ -354,7 +354,7 @@ impl Preprocessor<'_, '_> {
         let mut around = s.busy;
         let mut span = t.span();
         let mut arguments = None;
-        if let MacroKind::Function(_) = self.macros[id].kind {
+        if let MacroKind::Function(_) = self.unit.macros.get(id).kind {
             if self.peek_raw(s).is_none_or(|n| n.kind != Kind::LParen) {
                 s.head = Some(t);
                 return Ok(());
@@ -379,7 +379,7 @@ impl Preprocessor<'_, '_> {
         let mut expanded: List<List<Token>> = List::new();
         if let Some(args) = &arguments {
             for i in 0.. {
-                let MacroKind::Function(params) = &self.macros[id].kind else {
+                let MacroKind::Function(params) = &self.unit.macros.get(id).kind else {
                     break;
                 };
                 let Some(p) = params.get(i) else { break };
@@ -390,7 +390,7 @@ impl Preprocessor<'_, '_> {
                 expanded.push(self.argument(tokens, outermost, args.end(i, p.variadic))?);
             }
         }
-        if self.gave_up {
+        if self.unit.gave_up {
             // An argument is nested too deeply, and that has been reported.
             // Without this, every level around it would copy what is left of it once more.
             t.kind = Kind::Invalid;
@@ -400,9 +400,9 @@ impl Preprocessor<'_, '_> {
         if self.cx.sources.is_full() {
             return Err(Stop::Limit);
         }
-        if self.made > MAX_MADE {
-            if !self.has_enough {
-                self.has_enough = true;
+        if self.unit.made > MAX_MADE {
+            if !self.unit.has_enough {
+                self.unit.has_enough = true;
                 let d = Diag::new(
                     Severity::Error,
                     codes::TOO_MANY,
@@ -416,7 +416,7 @@ impl Preprocessor<'_, '_> {
             s.head = Some(t);
             return Ok(());
         }
-        let m = &self.macros[id];
+        let m = self.unit.macros.get(id);
         let mut tokens = match m.kind {
             MacroKind::Line | MacroKind::File => {
                 let place = self.cx.sources.place(outermost.start);
@@ -437,7 +437,7 @@ impl Preprocessor<'_, '_> {
         {
             last.flags |= flags::CUT_OFF;
         }
-        self.made += tokens.len();
+        self.unit.made += tokens.len();
         self.cx.meter.work(tokens.len() + 1);
         self.cx.meter.check()?;
         let busy = self.busy.add(id, around);
@@ -481,7 +481,7 @@ impl Preprocessor<'_, '_> {
         }
         if a.close.is_none() {
             // An argument of another macro ends with that argument, and nobody knows where the file goes on.
-            let file = self.stack.last().filter(|_| s.file);
+            let file = self.unit.stack.last().filter(|_| s.file);
             let end = file.and_then(|f| f.tokens.as_slice().get(f.at));
             let end = end.map_or(open, |t| Span::at(t.loc, 0));
             let d = Diag::warning(
@@ -502,7 +502,7 @@ impl Preprocessor<'_, '_> {
             self.cx.diags.push(d);
         }
         // `F()` passes one empty argument to a macro with one parameter, and none to others.
-        let one = match &self.macros[id].kind {
+        let one = match &self.unit.macros.get(id).kind {
             MacroKind::Function(p) => p.len() == 1 && !p[0].variadic,
             _ => false,
         };
@@ -513,7 +513,7 @@ impl Preprocessor<'_, '_> {
     }
 
     fn counts_agree(&mut self, args: &Arguments, name: &Token, id: MacroId) -> bool {
-        let m = &self.macros[id];
+        let m = self.unit.macros.get(id);
         let MacroKind::Function(params) = &m.kind else {
             return true;
         };
@@ -553,7 +553,7 @@ impl Preprocessor<'_, '_> {
         }
         if self.depth == MAX_DEPTH {
             // Going on would repeat the same nesting at every level, so no macro is expanded from here on.
-            self.gave_up = true;
+            self.unit.gave_up = true;
             let d = Diag::new(
                 Severity::Error,
                 codes::TOO_DEEP,

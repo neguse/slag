@@ -5,8 +5,9 @@ use crate::{Language, Missing, Need};
 use slag_base::{Diag, Diags, Id, List, Map, Name, Set, Shared, SourceId, Span, Stop, Text, text};
 use slag_ir::{Body, Generic, Sym, Term};
 use slag_sema::{File, Kind, Made, ModuleId, World, flag};
-use slag_syntax::macros::Macros;
-use slag_syntax::{DeclKind, Options, Word};
+use slag_syntax::ahead::{Wanted, wanted};
+use slag_syntax::macros::{Given as GivenMacros, Macros};
+use slag_syntax::{DeclKind, Options, Reader, Word};
 
 /// How many modules may import each other in a row. Every level takes stack.
 const MAX_IMPORTS: usize = 200;
@@ -118,7 +119,7 @@ struct Finder<'a> {
 }
 
 /// What came out of looking for files.
-#[derive(Clone, Default, Debug)]
+#[derive(Default)]
 struct Found {
     ids: Map<Text, SourceId>,
     /// The same number means the same file.
@@ -126,7 +127,13 @@ struct Found {
     numbers: Map<Text, u64>,
     /// The answers of the host that were used, each with its number in the store.
     used: Map<Text, u32>,
+    /// What came out for the names that the files of each folder have: first those of files, then those of modules.
+    ///
+    /// They are asked for again with every call, and each question has to try all folders.
+    answers: Map<Text, [Map<Text, Option<SourceId>>; 2]>,
     missing: List<Missing>,
+    /// The files that only [`Finder::guess`] has looked into since the host was asked last.
+    guessed: Set<Text>,
     /// The files that each file includes, in the order of its text.
     includes: Map<SourceId, List<SourceId>>,
     /// The files that each file imports, or adds to its module.
@@ -155,79 +162,185 @@ impl Found {
     }
 }
 
+/// The names that a file can have, the best one first.
+fn names_of(written: &str, need: Need) -> List<Text> {
+    let is_file = matches!(need, Need::Main | Need::Include);
+    if is_file || written.ends_with(".slang") || path::is_markdown(written) {
+        return List::from([Text::from(written)]);
+    }
+    let mut names = List::new();
+    for end in [".slang", ".slang.md"] {
+        names.push(text!("{written}{end}"));
+        if written.contains('_') {
+            names.push(Text::from(&*text!("{written}{end}").replace('_', "-")));
+        }
+    }
+    names
+}
+
+/// The paths of files with these names, seen from the file `from` and then from the folders to search.
+fn places<'a>(
+    names: &'a [Text],
+    from: &'a str,
+    reading: &'a Reading,
+) -> impl Iterator<Item = Text> {
+    names.iter().flat_map(move |name| {
+        let folders: &[Text] = match path::is_absolute(name) {
+            true => &[],
+            false => &reading.search,
+        };
+        let folders = folders.iter().map(|f| f.as_str());
+        let mut all = core::iter::once(path::folder(from)).chain(folders);
+        core::iter::from_fn(move || Some(path::join(all.next()?, name)))
+    })
+}
+
+/// The place of the answers for such names among those of a folder.
+fn of_module(need: Need) -> usize {
+    matches!(need, Need::Import | Need::Part) as usize
+}
+
 impl Finder<'_> {
-    /// The first of `names` that exists, seen from the file `from` and then from the folders to search.
+    /// What came out for a name before.
+    fn answer(&self, written: &str, from: &str, need: Need) -> Option<Option<SourceId>> {
+        let answers = self.found.answers.get(path::folder(from))?;
+        answers[of_module(need)].get(written).copied()
+    }
+    /// The first file with a name that a file asks for.
     fn find(
         &mut self,
         written: &str,
-        names: &[Text],
         from: &str,
         need: Need,
         sources: &mut slag_base::Sources,
     ) -> Result<Option<SourceId>, Stop> {
+        if let Some(known) = self.answer(written, from, need) {
+            return Ok(known);
+        }
+        let mut found = None;
         let mut unknown = List::new();
-        for name in names {
-            let mut places: List<Text> = List::from([path::join(path::folder(from), name)]);
-            if !path::is_absolute(name) {
-                places.extend(self.reading.search.iter().map(|dir| path::join(dir, name)));
-            }
-            for p in places {
-                match self.store.files.get(p.as_str()) {
-                    Some((change, Given::Source { content, identity })) if unknown.is_empty() => {
+        for p in places(&names_of(written, need), from, self.reading) {
+            match self.store.files.get(p.as_str()) {
+                Some((change, Given::Source { content, identity })) => {
+                    if unknown.is_empty() {
                         self.found.used.insert(p.clone(), *change);
-                        if let Some(&id) = self.found.ids.get(p.as_str()) {
-                            return Ok(Some(id));
-                        }
-                        let content = match path::is_markdown(&p) {
-                            true => slag_syntax::markdown::code_of(content),
-                            false => content.clone(),
-                        };
-                        let content = match &self.reading.typed {
-                            Some(t) if t.path == p => typed(&content, t),
-                            _ => content,
-                        };
-                        let id = sources.add_file(&p, content);
-                        let identity = match identity.as_str() {
-                            "" => p.clone(),
-                            i => text!("\0{i}"),
-                        };
-                        let next = self.found.numbers.len() as u64;
-                        let number = *self.found.numbers.get_or_insert_with(identity, || next);
-                        self.found.identities.insert(id, number);
-                        self.found.ids.insert(p, id);
-                        return Ok(Some(id));
-                    }
-                    Some((_, Given::Source { .. })) => {
+                        found = Some(self.source(p, content, identity, sources));
+                    } else if !unknown.contains(&p) {
                         // It is only needed when the ones before it do not exist, which the host has to say first.
-                        if !unknown.contains(&p) {
-                            unknown.push(p);
-                        }
-                        break;
+                        unknown.push(p);
                     }
-                    Some((change, Given::Absent)) => _ = self.found.used.insert(p, *change),
-                    // It may be given later, for another request.
-                    None if self.reading.complete => _ = self.found.used.insert(p, 0),
-                    None => {
-                        if !unknown.contains(&p) {
-                            unknown.push(p);
-                        }
+                    break;
+                }
+                Some((change, Given::Absent)) => _ = self.found.used.insert(p, *change),
+                // It may be given later, for another request.
+                None if self.reading.complete => _ = self.found.used.insert(p, 0),
+                None => {
+                    if !unknown.contains(&p) {
+                        unknown.push(p);
                     }
                 }
             }
         }
         if unknown.is_empty() {
-            return Ok(None);
+            let answers = &mut self.found.answers;
+            let folder = Text::from(path::folder(from));
+            let answers = answers.get_or_insert_with(folder, Default::default);
+            answers[of_module(need)].insert(Text::from(written), found);
+            return Ok(found);
         }
         let m = Missing {
             written: Text::from(written),
             from: Text::from(from),
             need,
             candidates: unknown,
+            is_guess: false,
         };
-        if !self.found.missing.contains(&m) {
-            self.found.missing.push(m);
+        let missing = &mut self.found.missing;
+        missing.retain(|x| !x.is_guess || x.candidates != m.candidates);
+        if !missing.contains(&m) {
+            missing.push(m);
         }
         Err(Stop::NeedSource)
+    }
+    /// Takes over a file of the host.
+    fn source(
+        &mut self,
+        path: Text,
+        content: &Text,
+        identity: &Text,
+        sources: &mut slag_base::Sources,
+    ) -> SourceId {
+        if let Some(&id) = self.found.ids.get(path.as_str()) {
+            return id;
+        }
+        let content = match path::is_markdown(&path) {
+            true => slag_syntax::markdown::code_of(content),
+            false => content.clone(),
+        };
+        let content = match &self.reading.typed {
+            Some(t) if t.path == path => typed(&content, t),
+            _ => content,
+        };
+        let id = sources.add_file(&path, content);
+        let identity = match identity.as_str() {
+            "" => path.clone(),
+            i => text!("\0{i}"),
+        };
+        let next = self.found.numbers.len() as u64;
+        let number = *self.found.numbers.get_or_insert_with(identity, || next);
+        self.found.identities.insert(id, number);
+        self.found.ids.insert(path, id);
+        id
+    }
+    /// Asks for the files that a text names behind the place at which a missing file has stopped the reading, and for those that these name in turn.
+    ///
+    /// What is in the missing file decides whether they are needed.
+    /// But a host that has to wait for every file would wait once for each of them if it did not hear of them now.
+    fn guess(&mut self, from: &str, text: &str) {
+        let mut open: List<(Text, Text)> = List::from([(Text::from(from), Text::from(text))]);
+        while let Some((from, text)) = open.pop() {
+            for w in wanted(&text) {
+                let (written, need) = match w {
+                    Wanted::Include(path) => (path, Need::Include),
+                    // Only the tokens of this file are wanted, or the library has the module.
+                    Wanted::Import(_) | Wanted::Part(_) if self.reading.only_tokens => continue,
+                    Wanted::Import(name) if matches!(name.as_str(), GLSL | CORE) => continue,
+                    Wanted::Import(name) => (name, Need::Import),
+                    Wanted::Part(name) => (name, Need::Part),
+                };
+                // Whoever has asked for the file reads it too.
+                if self.answer(&written, &from, need).is_some() {
+                    continue;
+                }
+                let mut unknown = List::new();
+                for p in places(&names_of(&written, need), &from, self.reading) {
+                    match self.store.files.get(p.as_str()) {
+                        Some((_, Given::Source { content, .. })) => {
+                            if !unknown.is_empty() {
+                                unknown.push(p);
+                            } else if !self.found.ids.contains_key(p.as_str())
+                                && self.found.guessed.insert(p.clone())
+                            {
+                                open.push((p, content.clone()));
+                            }
+                            break;
+                        }
+                        Some((_, Given::Absent)) => {}
+                        None => unknown.push(p),
+                    }
+                }
+                let mut asked = self.found.missing.iter();
+                if !unknown.is_empty() && !asked.any(|m| m.candidates == unknown) {
+                    self.found.missing.push(Missing {
+                        written,
+                        from: from.clone(),
+                        need,
+                        candidates: unknown,
+                        is_guess: true,
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -292,7 +405,7 @@ impl slag_syntax::Files for Finder<'_> {
         cx: &mut slag_syntax::Context,
     ) -> Result<Option<SourceId>, Stop> {
         let file = cx.sources.get(from).path.clone();
-        let r = self.find(path, &[Text::from(path)], &file, Need::Include, cx.sources);
+        let r = self.find(path, &file, Need::Include, cx.sources);
         if let Ok(Some(id)) = r {
             self.found
                 .includes
@@ -311,18 +424,22 @@ impl slag_syntax::Files for Finder<'_> {
 }
 
 /// The modules of a request and everything that they import.
-#[derive(Clone, Default, Debug)]
+#[derive(Default)]
 pub(crate) struct Modules {
     found: Found,
     /// Files that have been read and do not belong to a module yet.
     read: Map<SourceId, Option<File>>,
+    /// Files that are read up to a place where another one is missing.
+    waiting: Map<SourceId, Option<Reader>>,
+    /// The macros that files in a language start with, and whether they have mistakes.
+    given: List<(Language, Shared<GivenMacros>, bool)>,
     /// In which language each file was read, and the line in it that chose that.
     languages: Map<SourceId, (Language, Option<Span>)>,
     /// Files with mistakes that leave open what is declared in them. What they import is not needed before these are gone.
     broken: Set<SourceId>,
     /// By the identity of the first file.
     done: Map<u64, ModuleId>,
-    /// In an order in which every module comes after those that it imports.
+    /// In an order in which every module comes after those that it imports. Empty until all of them are there.
     pub order: List<ModuleId>,
     /// A file is missing or broken. Nothing after it makes sense.
     pub failed: bool,
@@ -348,8 +465,12 @@ impl Modules {
             .iter()
             .any(|(path, &change)| store.change_of(path) != change)
     }
+    /// What the host has to look for: first what is needed, then the guesses.
     pub(crate) fn take_missing(&mut self) -> List<Missing> {
-        core::mem::take(&mut self.found.missing)
+        self.found.guessed = Set::new();
+        let mut missing = core::mem::take(&mut self.found.missing);
+        missing.sort_by_key(|m| m.is_guess);
+        missing
     }
     /// The files that were read, first those of the request, each followed by what it includes and imports.
     pub(crate) fn files(&self, sources: &slag_base::Sources) -> List<Text> {
@@ -392,11 +513,14 @@ impl Modules {
     pub(crate) fn shown(&self, messages: Diags, sources: &slag_base::Sources) -> Diags {
         let order = self.found.in_order(&self.main);
         let rank = |s| order.get(&s).copied().unwrap_or(u32::MAX - 1);
-        let mut all = messages.sorted(sources, rank);
+        self.allowed(messages.sorted(sources, rank), sources)
+    }
+    /// The messages without the warnings that the source turns off.
+    pub(crate) fn allowed(&self, mut messages: Diags, sources: &slag_base::Sources) -> Diags {
         for (_, w) in self.warnings.iter() {
-            all = w.filter(all, sources);
+            messages = w.filter(messages, sources);
         }
-        all
+        messages
     }
 
     /// Reads the files of a module that the request names, and nothing that they import.
@@ -410,30 +534,6 @@ impl Modules {
     ) -> Result<List<SourceId>, Stop> {
         let mut ids: List<SourceId> = List::new();
         let mut stop = None;
-        for f in files {
-            let mut finder = Finder {
-                store,
-                reading,
-                found: &mut self.found,
-            };
-            match finder.find(f, core::slice::from_ref(f), "", Need::Main, &mut w.sources) {
-                Ok(Some(id)) => {
-                    ids.push(id);
-                    if !self.main.contains(&id) {
-                        self.main.push(id);
-                    }
-                }
-                Ok(None) => {
-                    w.diags.push(Diag::error(
-                        1,
-                        Span::NONE,
-                        text!("the file '{f}' does not exist"),
-                    ));
-                    self.failed = true;
-                }
-                Err(s) => stop = Some(s),
-            }
-        }
         let mut l = Loader {
             w,
             store,
@@ -441,8 +541,28 @@ impl Modules {
             m: self,
             open: List::new(),
         };
-        for (i, &id) in ids.iter().enumerate() {
-            let before = i.checked_sub(1).map(|i| ids[i]);
+        for f in files {
+            let (mut finder, sources) = l.finder();
+            let id = match finder.find(f, "", Need::Main, sources) {
+                Ok(Some(id)) => id,
+                Ok(None) => {
+                    let what = text!("the file '{f}' does not exist");
+                    l.w.diags.push(Diag::error(1, Span::NONE, what));
+                    l.m.failed = true;
+                    continue;
+                }
+                Err(s) => {
+                    stop = Some(s);
+                    continue;
+                }
+            };
+            if stop.is_some() {
+                // The warnings that are off at the end of a file stay off in the next one, so that one has to wait.
+                l.guess(id);
+                continue;
+            }
+            let before = ids.last().copied();
+            ids.push(id);
             match l.read(id, language.map_or(Asked::Name, Asked::Options), before) {
                 Err(Stop::NeedSource) => stop = Some(Stop::NeedSource),
                 r => r?,
@@ -450,6 +570,39 @@ impl Modules {
             l.m.failed |= l.m.broken.contains(&id);
         }
         stop.map_or(Ok(ids), Err)
+    }
+    /// Remembers the files that the request names, as far as they are there.
+    ///
+    /// Some come later than others, and the order of the request has to stay.
+    pub(crate) fn name_main<'a>(&mut self, files: impl Iterator<Item = &'a Text>) {
+        self.main = List::new();
+        let Some(known) = self.found.answers.get("") else {
+            return;
+        };
+        for f in files {
+            if let Some(&Some(id)) = known[of_module(Need::Main)].get(f.as_str())
+                && !self.main.contains(&id)
+            {
+                self.main.push(id);
+            }
+        }
+    }
+    /// Says in which order the modules are checked. The first one with mistakes ends that, so the order in which they came must not show.
+    pub(crate) fn arrange(&mut self, w: &World, main: &[ModuleId]) {
+        self.order = List::new();
+        let mut open: List<(ModuleId, usize)> = main.iter().rev().map(|&m| (m, 0)).collect();
+        while let Some((m, at)) = open.pop() {
+            if self.order.contains(&m) || w.modules[m].library {
+                continue;
+            }
+            match w.modules[m].imports.get(at) {
+                Some(&next) => {
+                    open.push((m, at + 1));
+                    open.push((next, 0));
+                }
+                None => self.order.push(m),
+            }
+        }
     }
     /// Loads a module that the request names, made of all these files.
     pub(crate) fn main(
@@ -533,6 +686,45 @@ struct Loader<'a> {
 }
 
 impl Loader<'_> {
+    fn finder(&mut self) -> (Finder<'_>, &mut slag_base::Sources) {
+        let finder = Finder {
+            store: self.store,
+            reading: self.reading,
+            found: &mut self.m.found,
+        };
+        (finder, &mut self.w.sources)
+    }
+    /// Looks for the files that one names which cannot be read before another one is there.
+    fn guess(&mut self, id: SourceId) {
+        if self.m.read.contains_key(&id) {
+            return;
+        }
+        let (mut finder, sources) = self.finder();
+        let source = sources.get(id);
+        finder.guess(&source.path, &source.text);
+    }
+    /// The macros that a file starts with, and whether something is wrong with them. All files of a language share them.
+    fn given(&mut self, language: Language) -> Result<(Shared<GivenMacros>, bool), Stop> {
+        let mut known = self.m.given.iter();
+        if let Some((_, given, is_broken)) = known.find(|g| g.0 == language) {
+            return Ok((given.clone(), *is_broken));
+        }
+        let mut defines: List<(&str, &str)> = List::from(language.defines());
+        let own = self.reading.defines.iter();
+        defines.extend(own.map(|(n, v)| (n.as_str(), v.as_str())));
+        let given = self.w.settle(|w| {
+            let mut cx = slag_syntax::Context {
+                names: &mut w.names,
+                sources: &mut w.sources,
+                diags: &mut w.diags,
+                meter: &mut w.meter,
+            };
+            let given = GivenMacros::new(&defines, &mut cx);
+            Ok((Shared::new(given), w.diags.has_errors()))
+        })?;
+        self.m.given.push((language, given.0.clone(), given.1));
+        Ok(given)
+    }
     /// Reads a file, unless that has been done.
     ///
     /// `before` is the file of the same module that was read before it.
@@ -545,19 +737,44 @@ impl Loader<'_> {
             Asked::Name => Language::of_extension(&ext),
             Asked::Options(l) | Asked::Module(l, _) => l,
         };
-        let (store, reading) = (self.store, self.reading);
-        let found = &mut self.m.found;
-        // An earlier attempt may have stopped in the middle.
-        found.includes.insert(id, List::new());
-        let mut finder = Finder {
-            store,
-            reading,
-            found,
+        let (given, given_are_broken) = self.given(language)?;
+        let waiting = self.m.waiting.get_mut(&id);
+        let mut reader = match waiting.and_then(Option::take) {
+            Some(reader) => reader,
+            None => {
+                // An earlier attempt may have stopped in the middle.
+                self.m.found.includes.insert(id, List::new());
+                let before = before.and_then(|b| self.m.warnings.iter().find(|(f, _)| *f == b));
+                Reader::new(id, given, before.map(|(_, w)| w))
+            }
         };
+        let reading = self.reading;
+        let mut finder = Finder {
+            store: self.store,
+            reading,
+            found: &mut self.m.found,
+        };
+        let w = &mut *self.w;
+        let mut cx = slag_syntax::Context {
+            names: &mut w.names,
+            sources: &mut w.sources,
+            diags: &mut w.diags,
+            meter: &mut w.meter,
+        };
+        match reader.read(&mut finder, &mut cx) {
+            Err(Stop::NeedSource) => {
+                for (file, at) in reader.rest() {
+                    let source = w.sources.get(file);
+                    let read = at.0.saturating_sub(w.sources.start_of(file).0);
+                    let rest = source.text.get(read as usize..).unwrap_or_default();
+                    finder.guess(&source.path, rest);
+                }
+                self.m.waiting.insert(id, Some(reader));
+                return Err(Stop::NeedSource);
+            }
+            r => r?,
+        }
         let mut spelled = None;
-        let warnings = &self.m.warnings;
-        let before = before.and_then(|b| warnings.iter().find(|(f, _)| *f == b));
-        let before = before.map(|(_, w)| w);
         let (file, warnings, macros, read_as, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
@@ -565,15 +782,7 @@ impl Loader<'_> {
                 diags: &mut w.diags,
                 meter: &mut w.meter,
             };
-            let mut defines: List<(&str, &str)> = List::from(language.defines());
-            defines.extend(
-                reading
-                    .defines
-                    .iter()
-                    .map(|(n, v)| (n.as_str(), v.as_str())),
-            );
-            let mut unit =
-                slag_syntax::preprocess_after(before, id, &defines, &mut finder, &mut cx)?;
+            let mut unit = reader.finish(&mut cx);
             if reading.only_tokens {
                 spelled = Some(slag_syntax::spelled(&unit.tokens, cx.names));
                 unit.tokens = slag_syntax::Tokens::default();
@@ -622,7 +831,7 @@ impl Loader<'_> {
                 None => language,
             };
             let read_as = (read_as, own.map(|l| l.span));
-            let is_broken = w.diags.has_errors();
+            let is_broken = given_are_broken || w.diags.has_errors();
             Ok((file, unit.warnings, unit.macros, read_as, is_broken))
         })?;
         if let Some(text) = spelled {
@@ -685,24 +894,9 @@ impl Loader<'_> {
         from: SourceId,
         need: Need,
     ) -> Result<Option<SourceId>, Stop> {
-        let mut names = List::new();
-        if name.ends_with(".slang") || path::is_markdown(name) {
-            names.push(Text::from(name));
-        } else {
-            for end in [".slang", ".slang.md"] {
-                names.push(text!("{name}{end}"));
-                if name.contains('_') {
-                    names.push(Text::from(&*text!("{name}{end}").replace('_', "-")));
-                }
-            }
-        }
         let from = self.w.sources.get(from).path.clone();
-        let mut finder = Finder {
-            store: self.store,
-            reading: self.reading,
-            found: &mut self.m.found,
-        };
-        finder.find(name, &names, &from, need, &mut self.w.sources)
+        let (mut finder, sources) = self.finder();
+        finder.find(name, &from, need, sources)
     }
     /// Loads a module and everything that it imports. `None` when an import cannot be followed, which has been reported.
     fn module(
@@ -732,7 +926,14 @@ impl Loader<'_> {
             }
             i += 1;
             let before = i.checked_sub(2).map(|i| files[i]);
-            self.read(id, asked, before)?;
+            match self.read(id, asked, before) {
+                Err(Stop::NeedSource) => {
+                    // What the files before it import is needed in any case.
+                    stop = Some(Stop::NeedSource);
+                    break;
+                }
+                r => r?,
+            }
             if self.m.broken.contains(&id) {
                 is_broken = true;
                 continue;
@@ -793,7 +994,7 @@ impl Loader<'_> {
         for (from, n, span, exported) in imports {
             let text = text!("{}", self.w.name(n));
             // Every module sees the core library anyway.
-            if text.as_str() == "core" {
+            if text.as_str() == CORE {
                 continue;
             }
             match self.import(&text, from, span) {
@@ -845,7 +1046,6 @@ impl Loader<'_> {
             self.m.import_spans.get_or_insert_with((id, m), || span);
         }
         self.m.done.insert(key, id);
-        self.m.order.push(id);
         Ok(Some(id))
     }
     fn import(&mut self, name: &str, from: SourceId, span: Span) -> Result<Option<ModuleId>, Stop> {
@@ -918,6 +1118,9 @@ impl Loader<'_> {
 
 /// The module with the names of GLSL.
 const GLSL: &str = "glsl";
+
+/// The module that every other one has without an import.
+const CORE: &str = "core";
 
 /// Says at an import why the file with the import was not checked.
 pub(crate) fn not_checked(module: &str, import: Span) -> Diag {

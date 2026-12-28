@@ -72,6 +72,164 @@ fn missing_sources_are_asked_for_together() {
     );
 }
 
+/// The first path of everything that a session asks for, and whether it is only a guess.
+fn asked(a: &slag::Answer) -> Vec<(&str, bool)> {
+    let first = |m: &slag::Missing| m.candidates[0].as_str().to_string();
+    let all = a.missing.iter();
+    all.map(|m| (first(m).leak() as &str, m.is_guess)).collect()
+}
+
+/// A program in which one file decides whether others are needed.
+const LARGE: [(&str, &str); 7] = [
+    (
+        "m.slang",
+        "#include \"a.h\"\n#ifndef SMALL\n#include \"b.h\"\nimport c;\n#endif\n#include \"d.h\"\nimport e;\nvoid main() { printf(\"%d\\n\", A + D + five()); }\n",
+    ),
+    ("a.h", "#define SMALL\n#define A 100\n"),
+    ("b.h", "#error this file is not needed\n"),
+    ("c.slang", "#error this module is not needed\n"),
+    ("d.h", "#include \"f.h\"\n#define D (F + 20)\n"),
+    ("e.slang", "public int five() { return 5; }\n"),
+    ("f.h", "#define F 3000\n"),
+];
+
+#[test]
+fn files_behind_a_missing_one_are_asked_for_as_guesses() {
+    let request = request_to_run("m.slang");
+    let mut s = session(&[LARGE[0], LARGE[4]]);
+    let a = s.compile(&request);
+    assert_eq!(
+        asked(&a),
+        [
+            ("a.h", false),
+            ("b.h", true),
+            ("c.slang", true),
+            ("e.slang", true),
+            // It is named in a file that is there, but that nobody has read yet.
+            ("f.h", true),
+        ]
+    );
+    assert_eq!(a.missing[2].need, Need::Import);
+    assert_eq!(
+        (&*a.missing[4].from, &*a.missing[4].written),
+        ("d.h", "f.h")
+    );
+    // The file that was missing leaves out two of them, and nobody asks for these again.
+    s.provide("a.h", "", LARGE[1].1);
+    s.provide("f.h", "", LARGE[6].1);
+    assert_eq!(asked(&s.compile(&request)), [("e.slang", false)]);
+    s.provide("e.slang", "", LARGE[5].1);
+    assert_eq!(run(&s.compile(&request)), "3125\n");
+}
+
+#[test]
+fn a_host_may_follow_the_guesses_or_not() {
+    let request = request_to_run("m.slang");
+    let whole = session(&LARGE).compile(&request);
+    let rounds = |follows: bool| {
+        let mut s = Session::new();
+        for round in 1.. {
+            let a = s.compile(&request);
+            if a.status != Status::NeedSource {
+                assert_eq!((run(&a), pages(&a)), (run(&whole), pages(&whole)));
+                assert_eq!(a.files, whole.files);
+                return round;
+            }
+            for (path, is_guess) in asked(&a) {
+                if let Some((_, text)) =
+                    LARGE.iter().find(|f| f.0 == path && (follows || !is_guess))
+                {
+                    s.provide(path, "", text);
+                }
+            }
+        }
+        unreachable!()
+    };
+    // Without the guesses, a file is asked for only after the one before it.
+    assert_eq!((rounds(true), rounds(false)), (4, 6));
+}
+
+#[test]
+fn a_file_that_comes_late_changes_nothing() {
+    let files = [
+        ("late.h", "#pragma warning(disable: 30081)\n"),
+        (
+            "first.slang",
+            "#include \"late.h\"\nint one() { return 1; }\n",
+        ),
+        (
+            "second.slang",
+            "int narrow(float x) { return x; }\n#include \"later.h\"\n",
+        ),
+        ("later.h", "#define TWICE 1\n#define TWICE 2\n"),
+    ];
+    let mut request = request("first.slang");
+    request.modules[0].files.push(text("second.slang"));
+    let whole = session(&files).compile(&request);
+    assert_eq!(codes(&whole), ["E15400"]);
+    // What the first file turns off stays off in the second one, whichever of all the files comes last.
+    for late in 0..files.len() {
+        let mut others = files.to_vec();
+        let (path, content) = others.remove(late);
+        let mut s = session(&others);
+        assert_eq!(s.compile(&request).status, Status::NeedSource);
+        s.provide(path, "", content);
+        let a = s.compile(&request);
+        assert_eq!(
+            (a.status, pages(&a)),
+            (whole.status, pages(&whole)),
+            "{path}"
+        );
+        assert_eq!(a.files, whole.files);
+        assert_eq!(a.reads, whole.reads);
+    }
+}
+
+#[test]
+fn mistakes_do_not_depend_on_the_order_in_which_files_come() {
+    let files = [
+        ("one.slang", "import a;\nimport b;\nvoid main() {}\n"),
+        ("two.slang", "import c;\nvoid other() {}\n"),
+        ("a.slang", "#include \"a.h\"\nint fa() { return A; }\n"),
+        ("b.slang", "int fb() { return B; }\n"),
+        ("c.slang", "int fc() { return C; }\n"),
+        ("a.h", "// nothing\n"),
+    ];
+    let mut request = request("one.slang");
+    let second = slag::ModuleRequest {
+        files: List::from([text("two.slang")]),
+        ..slag::ModuleRequest::default()
+    };
+    request.modules.push(second);
+    let whole = session(&files).compile(&request);
+    assert!(pages(&whole).contains("a.slang:2:19"));
+    let names: Vec<&str> = whole.files.iter().map(|f| f.as_str()).collect();
+    let order = [
+        "one.slang",
+        "a.slang",
+        "a.h",
+        "b.slang",
+        "two.slang",
+        "c.slang",
+    ];
+    assert_eq!(names, order);
+    // Each file is once the one that comes first, with one file per call.
+    for first in 0..files.len() {
+        let mut s = Session::new();
+        for k in 0..files.len() {
+            assert_eq!(s.compile(&request).status, Status::NeedSource);
+            let (path, content) = files[(first + k) % files.len()];
+            s.provide(path, "", content);
+        }
+        let a = s.compile(&request);
+        assert_eq!(
+            (pages(&a), a.files),
+            (pages(&whole), whole.files.clone()),
+            "{first}"
+        );
+    }
+}
+
 #[test]
 fn folders_are_searched_in_their_order() {
     let mut s = session(&[("a/main.slang", "#include \"x.h\"\nint f() { return X; }")]);

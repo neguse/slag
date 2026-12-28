@@ -12,8 +12,22 @@ pub(crate) fn is_absolute(path: &str) -> bool {
     path.starts_with(BETWEEN) || path.as_bytes().get(1) == Some(&b':')
 }
 
+/// Whether nothing is left to fold. Nearly all paths are like that, and there are many of them.
+fn is_normal(path: &str) -> bool {
+    let mut parts = path.split('/').enumerate();
+    let is_kept = |(i, part)| match part {
+        "" => i == 0,
+        "." | ".." => false,
+        _ => true,
+    };
+    !path.contains('\\') && parts.all(is_kept)
+}
+
 /// Folds `.`, `..` and empty parts, and leaves only `/` between the others.
 pub(crate) fn normal(path: &str) -> Text {
+    if is_normal(path) {
+        return Text::from(path);
+    }
     let mut parts: List<&str> = List::new();
     for p in path.split(BETWEEN) {
         match p {
@@ -90,6 +104,9 @@ mod tests {
         assert_eq!(normal("a/./b//../c").as_str(), "a/c");
         assert_eq!(normal("../a/../../b").as_str(), "../../b");
         assert_eq!(normal("/a/../b").as_str(), "/b");
+        assert_eq!(normal("/a//b/").as_str(), "/a/b");
+        assert_eq!(normal("/a/b.c").as_str(), "/a/b.c");
+        assert_eq!(normal("./a").as_str(), "a");
         assert_eq!(normal(".\\a\\..\\b/c.h").as_str(), "b/c.h");
         assert_eq!(normal("C:\\a\\b.h").as_str(), "C:/a/b.h");
         for path in ["\\\\machine\\a.h", "//machine/a.h"] {
