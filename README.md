@@ -13,6 +13,52 @@ slagは、シェーダー言語[Slang](https://shader-slang.org/)の処理系を
 - エラーを読めば、どこをどう直すかが分かる。
 - 第三者のライブラリに依存しない。
 
+## コマンドラインで使う
+
+```sh
+cargo build --release -p slag-cli
+target/release/slagc shader.slang -entry main -stage compute -target metal -o shader.metal
+```
+
+`-target` には、`spirv`、`metal`、`wgsl`、`hlsl`、`glsl`、`dxil` などを書く。
+オプションの名前は `slangc` と同じで、違うところは[docs/options.md](docs/options.md)に書いた。
+
+## アプリケーションに組み込む
+
+```sh
+python3 tools/package.py --out out all
+```
+
+手元のRustに入っている環境の分を、まとめて作る。
+足りない環境は、`rustup target add aarch64-linux-android` のように加える。
+
+| 組み込む先 | 使うもの | 例 |
+|---|---|---|
+| iOSとmacOSのXcodeプロジェクト | `out/slag.xcframework` | [metal.swift](crates/slag-capi/examples/metal.swift) |
+| CとC++ | `out/include/slag.h` と、`out` の環境ごとのフォルダーにある静的ライブラリか共有ライブラリ | [compile.c](crates/slag-capi/examples/compile.c)、[run.c](crates/slag-capi/examples/run.c) |
+| ブラウザとNode.js | `out/wasm32-unknown-unknown` の `slag.js` と `slag.wasm` | 下の例 |
+| Rust | クレート `slag` | [lib.rs](crates/slag/src/lib.rs)の説明 |
+
+Android向けの共有ライブラリを作るには、環境変数 `ANDROID_NDK_HOME` でNDKの場所を渡す。
+
+どの環境でも、ライブラリはファイルを自分で読まない。
+足りないソースがあれば名前を返すので、アプリケーションが中身を渡して、もう一度呼ぶ。
+JavaScriptでは、読む関数を渡せば、`compileWith` がこれを繰り返す。
+
+```js
+import { load } from "./slag.js";
+
+const slag = await load("slag.wasm");
+const session = await slag.createSession();
+const request = { modules: [{ files: ["main.slang"] }], targets: [{ format: "wgsl" }] };
+const result = await session.compileWith(request, async (path) => {
+	const response = await fetch(path);
+	return response.ok ? response.text() : null;
+});
+for (const message of result.messages) console.log(message.page);
+if (result.status === "ok") device.createShaderModule({ code: result.source() });
+```
+
 ## エディタで使う
 
 `slagd` は、Slangのソースを書く人を助ける言語サーバーである。
@@ -24,6 +70,19 @@ cargo build --release -p slag-lsp
 
 `target/release/slagd` ができるので、`slangd` の代わりにこのファイルを起動するようにエディタを設定する。
 引数は要らず、標準入力と標準出力で言語サーバープロトコルを話す。
+
+Visual Studio CodeのSlang拡張では、設定 `slang.slangdLocation` にこのファイルの場所を書く。
+Neovim 0.11以降では、`init.lua` に次のように書く。
+
+```lua
+vim.lsp.config("slagd", {
+  cmd = { "/path/to/slagd" },
+  filetypes = { "shaderslang", "hlsl" },
+  root_markers = { ".git" },
+})
+vim.lsp.enable("slagd")
+```
+
 `slang.additionalSearchPaths` や `slang.predefinedMacros` などの設定は、`slangd` と同じ名前で読む。
 書式には[clang-format](https://clang.llvm.org/docs/ClangFormat.html)を使う。
 `PATH` にないときは、`slang.format.clangFormatLocation` で場所を指す。

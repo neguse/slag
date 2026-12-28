@@ -2,6 +2,47 @@
 //!
 //! A [`Session`] keeps the sources that the host gives and what has been found out about them.
 //! [`Session::compile`] answers a [`Request`]. It never calls the host: when a source is missing it says which one, and the host calls again.
+//!
+//! ```
+//! use slag::ir::{Lang, Platform};
+//! use slag::{CodeTarget, ModuleRequest, Request, Session, Status, Target};
+//!
+//! let mut session = Session::new();
+//! session.provide(
+//!     "scale.slang",
+//!     "",
+//!     r#"
+//!         import settings;
+//!         RWStructuredBuffer<float> values;
+//!
+//!         [shader("compute")]
+//!         [numthreads(4, 1, 1)]
+//!         void main_cs(uint3 id : SV_DispatchThreadID)
+//!         {
+//!             values[id.x] *= SCALE;
+//!         }
+//!     "#,
+//! );
+//! let request = Request {
+//!     modules: [ModuleRequest {
+//!         files: ["scale.slang".into()].into(),
+//!         ..ModuleRequest::default()
+//!     }]
+//!     .into(),
+//!     targets: [Target::Code(CodeTarget::new(Platform::new(Lang::Metal)))].into(),
+//!     ..Request::default()
+//! };
+//!
+//! let mut answer = session.compile(&request);
+//! assert_eq!(answer.status, Status::NeedSource);
+//! assert_eq!(&*answer.missing[0].candidates[0], "settings.slang");
+//!
+//! session.provide("settings.slang", "", "public static const float SCALE = 2;");
+//! answer = session.compile(&request);
+//! assert_eq!(answer.status, Status::Ok);
+//! let code = String::from_utf8(answer.outputs[0].code[0].bytes().to_vec()).unwrap();
+//! assert!(code.contains("void main_cs("));
+//! ```
 #![no_std]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
