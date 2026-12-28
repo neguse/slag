@@ -162,20 +162,40 @@ fn a_program_has_the_built_in_variables_that_it_uses() {
     }
 }
 
-#[test]
-fn a_known_module_costs_less() {
+/// A module with many functions and a program for some of them.
+fn large_program() -> [(&'static str, String); 3] {
     let functions = (0..200).map(|i| format!("public int f{i}(int x) {{ return x * {i} + 1; }}\n"));
     let large = format!("module large;\n{}", functions.collect::<String>());
-    let mut host = Host::new(&[
-        ("large.slang", &large),
-        ("one.slang", &main("large", "f1(1)")),
-        ("two.slang", &main("large", "f7(2)")),
-    ]);
+    [
+        ("large.slang", large),
+        ("one.slang", main("large", "f1(1)")),
+        ("two.slang", main("large", "f7(2)")),
+    ]
+}
+
+#[test]
+fn a_known_module_costs_less() {
+    let files = large_program();
+    let mut host = Host::new(&files.each_ref().map(|(path, text)| (*path, text.as_str())));
     host.ask(&shader("one.slang"));
     // A macro that no file looks at changes nothing.
     let two = with(shader("two.slang"), "ELSEWHERE", "1");
     let (_, new) = in_pieces(&mut session(&host.files), &two, 200);
     let (_, again) = in_pieces(&mut host.session, &two, 200);
+    assert!(4 * again < new, "{again} calls instead of {new}");
+}
+
+/// A target sees what the program has become, and that does not depend on what is known about its modules.
+#[test]
+fn a_program_that_a_target_refuses_is_not_checked_again() {
+    let files = large_program();
+    let mut host = Host::new(&files.each_ref().map(|(path, text)| (*path, text.as_str())));
+    host.set("double.slang", &main("large", "int(double(f7(2)) / 3)"));
+    host.ask(&shader("one.slang"));
+    let request = shader("double.slang");
+    let (_, new) = in_pieces(&mut session(&host.files), &request, 200);
+    let (answer, again) = in_pieces(&mut host.session, &request, 200);
+    assert_eq!(answer.status, Status::Failed);
     assert!(4 * again < new, "{again} calls instead of {new}");
 }
 

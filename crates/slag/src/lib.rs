@@ -582,19 +582,19 @@ impl Session {
     }
     /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
     fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
-        let r = self.attempt_with(request, true);
-        let is_doubtful = |f: &Front| {
-            let has_left_out = !f.world.left_out.is_empty();
-            has_left_out && (r.0 == Status::Failed || f.has_rivals == Some(true))
-        };
-        if !self.front.as_ref().is_some_and(is_doubtful) {
+        let (r, is_doubtful) = self.attempt_with(request, true);
+        if !is_doubtful {
             return r;
         }
         self.front = None;
-        self.attempt_with(request, false)
+        self.attempt_with(request, false).0
     }
-    /// `trusts` lets a new beginning use what is known about modules.
-    fn attempt_with(&mut self, request: &Request, trusts: bool) -> (Status, Diags, List<Output>) {
+    /// `trusts` lets a new beginning use what is known about modules. Tells also whether the answer could be another one without that.
+    fn attempt_with(
+        &mut self,
+        request: &Request,
+        trusts: bool,
+    ) -> ((Status, Diags, List<Output>), bool) {
         let shows_variables = |t: &Target| matches!(t, Target::Code(t) if t.shows_variables());
         let reading = Reading {
             search: request.search.clone(),
@@ -678,6 +678,10 @@ impl Session {
             Err(Stop::Paused) => Status::Paused,
             Err(Stop::Limit | Stop::Deep) => Status::Limit,
         };
+        // What a target refuses is said about the program that comes out in the end, and that is always the same.
+        let is_wrong = status == Status::Failed && job.goal != Some(Goal::Outputs);
+        let is_doubtful =
+            !front.world.left_out.is_empty() && (is_wrong || front.has_rivals == Some(true));
         let is_unfinished = matches!(status, Status::NeedSource | Status::Paused);
         let mut outputs = List::new();
         if is_unfinished {
@@ -689,7 +693,7 @@ impl Session {
             outputs = job.outputs;
             outputs.resize(request.targets.len(), Output::empty(status));
         }
-        (status, shown, outputs)
+        ((status, shown, outputs), is_doubtful)
     }
 }
 
