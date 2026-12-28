@@ -226,7 +226,7 @@ pub fn legalize(
     // A pointer may still lead to a parameter before this, which is no memory that holds numbers.
     crate::numbered::refuse(&m, &order, platform.lang, diags);
     if platform.lang == Lang::Metal {
-        crate::numbered::read_from_memory(&mut m, diags);
+        crate::numbered::read_from_memory(&mut m, &order, diags);
     }
     if diags.errors() != before {
         return None;

@@ -13,7 +13,7 @@ use slag_ir::*;
 const MOST: u32 = 64;
 
 /// Changes the types of all buffers and pointers whose memory has resources in it, and every load from there.
-pub fn read_from_memory(m: &mut Module<Mono>, diags: &mut Diags) {
+pub fn read_from_memory(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) {
     let mut stored = Stored::default();
     let mut new = List::new();
     let all: List<(TypeId, Type)> = m.types.iter().collect();
@@ -62,11 +62,16 @@ pub fn read_from_memory(m: &mut Module<Mono>, diags: &mut Diags) {
     }
     m.types.replace(&new);
     let (mut t, funcs) = split(m);
-    for (_, f) in funcs.iter_mut() {
+    // Nobody calls the other functions any more, so it does not matter what they do. Only their types have to fit.
+    let mut dropped = Diags::new();
+    for (id, f) in funcs.iter_mut() {
         let mut edit = Read {
             t: &mut t,
             stored: &stored,
-            diags,
+            diags: match order.contains(&id) {
+                true => &mut *diags,
+                false => &mut dropped,
+            },
         };
         f.body = Copier::run(&f.body, &mut edit);
     }

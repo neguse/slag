@@ -1694,6 +1694,11 @@ fn pointers_to_open_arrays() {
 }
 
 #[test]
+fn resources_behind_addresses() {
+    check("resources_behind_addresses", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn sizes_of_handles() {
     check("sizes_of_handles", &[("main", Stage::Compute)]);
 }
