@@ -912,8 +912,52 @@ impl Replace<'_> {
                     }
                 }
             }
+            Op::MatMul => return self.single_factor(c, id),
             _ => return false,
         }
+        true
+    }
+    /// Multiplies a matrix with a vector that has one component. `false` when it is another product.
+    ///
+    /// Such a vector is a number here, for which the instruction means something else.
+    fn single_factor(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
+        let args = c.vals(c.src.args(id), self);
+        let types = [0, 1].map(|k| self.val_type(c, args[k]));
+        let (matrix, factor) = match types.map(|t| self.is_scalar(t)) {
+            [true, false] => (1, args[0]),
+            [false, true] => (0, args[1]),
+            _ => return false,
+        };
+        let Type::Matrix {
+            scalar, rows, cols, ..
+        } = self.x.module.types.get(types[matrix])
+        else {
+            return false;
+        };
+        let row = self.x.module.types.vector(scalar, cols as u32);
+        let mut lines = List::new();
+        for k in 0..rows {
+            let k = self
+                .x
+                .module
+                .consts
+                .add(Const::Scalar(Scalar::U32, k as u64));
+            let k = Val::constant(k);
+            lines.push(c.out.val(Op::Elem, 0, &[args[matrix], k], row));
+        }
+        let ty = self.result_type(c, id);
+        let (line, factor) = match self.is_scalar(ty) {
+            true => (lines[0], factor),
+            false => (
+                match lines.len() {
+                    1 => lines[0],
+                    _ => c.out.val(Op::Make, 0, &lines, ty),
+                },
+                c.out.val(Op::Splat, 0, &[factor], ty),
+            ),
+        };
+        let product = c.out.val(Op::Mul, 0, &[factor, line], ty);
+        self.instead(c, id, product);
         true
     }
 }

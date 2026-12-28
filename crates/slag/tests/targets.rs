@@ -290,6 +290,11 @@ fn atomics() {
 }
 
 #[test]
+fn a_vector_of_one_multiplies_a_matrix() {
+    check("factors_of_one", &[("multiply", Stage::Compute)]);
+}
+
+#[test]
 fn threads_exchange_truth_values_and_bits() {
     check("waves_of_bits", &[("exchange", Stage::Compute)]);
 }

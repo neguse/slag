@@ -201,6 +201,36 @@ impl Fx<'_> {
         }
         n
     }
+    /// Makes a number of a vector with one component when the other operand has more of them or is a matrix.
+    ///
+    /// The number then decides which type the other operand gets, so `int1 + float3` loses the fractions, although `int + float3` does not.
+    /// Upstream calculates like that, and a shader that comes from there must not change without a word.
+    fn settle_lone(&mut self, l: NodeId, r: NodeId) -> Res<(NodeId, NodeId)> {
+        let one = Shape::Vector(self.w.terms.int(1));
+        let shape = |n: NodeId| self.w.shape(self.ty(n)).map(|(s, _)| s);
+        let is_larger = |n| shape(n).is_some_and(|s| s != Shape::Scalar && s != one);
+        let (lone, other) = match (shape(l) == Some(one), shape(r) == Some(one)) {
+            (true, false) if is_larger(r) => (l, r),
+            (false, true) if is_larger(l) => (r, l),
+            _ => return Ok((l, r)),
+        };
+        let elem = self.w.element(self.ty(lone));
+        let to = self.w.with_element(self.ty(other), elem);
+        if let Some(cost) = self.cost_of(other, to, Site::Argument)?
+            && let Some(d) = self.loss_of(other, to, cost)?
+        {
+            let (small, large) = (self.show(self.ty(lone)), self.show(self.ty(other)));
+            let why = text!("'{small}' has one component and decides the type of both");
+            let help = text!("take the '.x' of the '{small}' to calculate with '{large}'");
+            self.report(d.label(self.span(lone), why).help(help));
+        }
+        let number = self.convert(lone, elem, Site::Argument)?;
+        let other = self.cast_node(other, to);
+        Ok(match lone == l {
+            true => (number, other),
+            false => (other, number),
+        })
+    }
     /// The shape of the result of an operator, if the two operands go together.
     fn common_shape(&self, a: TermId, b: TermId) -> Option<TermId> {
         let shape = |t: TermId| {
@@ -256,12 +286,21 @@ impl Fx<'_> {
         if self.is_glsl_operator(op, a, b)? {
             return self.operator_call(op.text(), &[l, r], span, 0);
         }
+        let mut is_float = |t| self.family(self.w.element(t)).map(|f| f.float);
+        // The bits of a float are no number, so nothing may turn it into an integer without a word.
+        let is_mistake = (is_bitwise(op) || is_shift(op)) && (is_float(a)? || is_float(b)?);
+        let (l, r) = if is_mistake {
+            (l, r)
+        } else {
+            self.settle_lone(l, r)?
+        };
+        let (a, b) = (self.ty(l), self.ty(r));
         let Some(shape) = self.common_shape(a, b) else {
             return self.operator_call(op.text(), &[l, r], span, 0);
         };
         let (x, y) = (self.w.element(a), self.w.element(b));
         let (fx, fy) = (self.family(x)?, self.family(y)?);
-        if (is_bitwise(op) || is_shift(op)) && (fx.float || fy.float) {
+        if is_mistake {
             let bad = if fx.float { l } else { r };
             return Ok(self.not_for_floats(op.text(), bad, span));
         }
@@ -452,6 +491,8 @@ impl Fx<'_> {
         if scalar(a) && scalar(b) {
             return self.first_decides(op, l, r, span);
         }
+        let (l, r) = self.settle_lone(l, r)?;
+        let (a, b) = (self.ty(l), self.ty(r));
         // On vectors both sides are always computed.
         let shapes = (self.w.shape(a).is_some(), self.w.shape(b).is_some());
         if let (true, true) = shapes

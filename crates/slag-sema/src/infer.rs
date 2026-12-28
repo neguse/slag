@@ -325,21 +325,23 @@ impl Infer {
             return Ok(false);
         }
         let mut y = y;
+        let mut are_equal = true;
         for &p in x {
             let (now, rest) = match w.terms.get(p) {
                 Term::Expand { .. } => y.split_at(each),
                 _ => y.split_at(1),
             };
             y = rest;
-            let is_equal = match w.terms.get(p) {
+            are_equal &= match w.terms.get(p) {
                 Term::Expand { pattern, .. } => self.unify_elements(w, cx, pattern, now)?,
                 _ => self.unify(w, cx, p, now[0])?,
             };
-            if !is_equal {
-                return Ok(false);
+            // The rest counts even after a difference, which a conversion can make up for: an `int3` for a `vector<bool, N>` still says what `N` is.
+            if !are_equal && self.exact {
+                break;
             }
         }
-        Ok(true)
+        Ok(are_equal)
     }
     /// Makes the pattern of an expansion equal to each of these entries.
     fn unify_elements(

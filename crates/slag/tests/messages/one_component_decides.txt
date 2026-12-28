@@ -1,0 +1,30 @@
+warning[E30081]: this conversion from 'float3' to 'int3' may lose something
+  --> one_component_decides.slang:10:30
+   |
+10 |     results[0] = counts[0] + sizes[0];
+   |                              ^^^^^^^^
+   |                  --------- 'int1' has one component and decides the type of both
+   |
+help: write 'int3(...)' if that is what you want
+help: take the '.x' of the 'int1' to calculate with 'float3'
+
+warning[E30081]: this conversion from 'float3' to 'int3' may lose something
+  --> one_component_decides.slang:11:18
+   |
+11 |     results[1] = sizes[1] * counts[1];
+   |                  ^^^^^^^^
+   |                             --------- 'int1' has one component and decides the type of both
+   |
+help: write 'int3(...)' if that is what you want
+help: take the '.x' of the 'int1' to calculate with 'float3'
+
+warning[E30081]: this conversion from 'float2x2' to 'int2x2' may lose something
+  --> one_component_decides.slang:13:23
+   |
+13 |     float2x2 turned = float2x2(1, 2, 3, 4) * counts[3];
+   |                       ^^^^^^^^^^^^^^^^^^^^
+   |                                              --------- 'int1' has one component and decides the type of both
+   |
+help: write 'int2x2(...)' if that is what you want
+help: take the '.x' of the 'int1' to calculate with 'float2x2'
+

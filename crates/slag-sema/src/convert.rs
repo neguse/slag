@@ -320,8 +320,15 @@ impl Fx<'_> {
     }
     /// Warns when a conversion that nobody wrote may change the value.
     pub(crate) fn warn_about_loss(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<()> {
+        if let Some(d) = self.loss_of(n, to, cost)? {
+            self.report(d);
+        }
+        Ok(())
+    }
+    /// The warning about what a conversion that nobody wrote loses.
+    pub(crate) fn loss_of(&mut self, n: NodeId, to: TermId, cost: u32) -> Res<Option<Diag>> {
         if self.w.units[self.unit].options.library {
-            return Ok(());
+            return Ok(None);
         }
         if let Some(s) = to.as_scalar()
             && (s.is_int() || s == Scalar::F16)
@@ -334,37 +341,33 @@ impl Fx<'_> {
             };
             if s.is_int() && is_cut {
                 let (t, left) = (s.name(), s.wrap(v as u64) as i64);
-                self.report(
-                    Diag::warning(
-                        40016,
-                        self.span(n),
-                        text!("{v} does not fit into '{t}', which makes it {left}"),
-                    )
-                    .help("choose a larger type, or write the number that is meant"),
-                );
-                return Ok(());
+                let d = Diag::warning(
+                    40016,
+                    self.span(n),
+                    text!("{v} does not fit into '{t}', which makes it {left}"),
+                )
+                .help("choose a larger type, or write the number that is meant");
+                return Ok(Some(d));
             }
             let fits = match s {
                 Scalar::F16 => v.unsigned_abs() <= 2048,
                 _ => s.wrap(v as u64) == v as u64,
             };
             if fits {
-                return Ok(());
+                return Ok(None);
             }
         }
         if cost < DOUBTFUL {
-            return Ok(());
+            return Ok(None);
         }
         let (from, to) = (self.show(self.ty(n)), self.show(to));
-        self.report(
-            Diag::warning(
-                30081,
-                self.span(n),
-                text!("this conversion from '{from}' to '{to}' may lose something"),
-            )
-            .help(text!("write '{to}(...)' if that is what you want")),
-        );
-        Ok(())
+        let d = Diag::warning(
+            30081,
+            self.span(n),
+            text!("this conversion from '{from}' to '{to}' may lose something"),
+        )
+        .help(text!("write '{to}(...)' if that is what you want"));
+        Ok(Some(d))
     }
 
     /// Warns when a `float` becomes a `double` that nobody wrote, because many machines compute with it far more slowly.

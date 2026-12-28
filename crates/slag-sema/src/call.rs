@@ -1534,7 +1534,16 @@ impl Fx<'_> {
             // What keeps the call from a candidate has a number of its own, when it is the type of an argument or a constraint.
             let (mut reason, mut constraint) = (None, None);
             let sig = self.w.signature(a.cand.sym, a.cand.outer)?;
-            let why = match a.problem {
+            let is_var = |i: usize| self.t.nodes[args[i]].place == Place::Var;
+            let problem = match a.problem {
+                // A conversion would make it fit, but what the function writes would be lost in it.
+                Problem::NotAPlace(index) if is_var(index) => Problem::Argument {
+                    index,
+                    wanted: a.params[index].ty,
+                },
+                other => other,
+            };
+            let why = match problem {
                 Problem::Argument { index, wanted } => {
                     let (is, wanted) = (self.show(self.ty(args[index])), self.show(wanted));
                     let what = text!("argument {} is '{is}' instead of '{wanted}'", index + 1);
@@ -1563,7 +1572,15 @@ impl Fx<'_> {
                     Text::from(": the number of generic arguments differs")
                 }
                 Problem::Given => Text::from(": the arguments in '<...>' do not fit"),
-                _ => Text::new(),
+                Problem::NotAPlace(index) => {
+                    text!(
+                        ": it writes to argument {}, which is no variable",
+                        index + 1
+                    )
+                }
+                Problem::FixedThis => Text::from(": it changes 'this', which is fixed here"),
+                Problem::NoThis => Text::from(": it belongs to a value, and there is none here"),
+                Problem::None => Text::new(),
             };
             d = d.note_code(40011, at, text!("candidate: {sig}{why}"));
             if let Some((code, at, what)) = reason {
