@@ -1,7 +1,0 @@
-error[S0001]: slag does not support elements with a distance of 42 bytes in HLSL, where they take 44, yet
- --> distances_of_elements.slang:4:8
-  |
-4 | struct Odd { bool on; float3x3 turn; half part; }
-  |        ^^^
-  |
-

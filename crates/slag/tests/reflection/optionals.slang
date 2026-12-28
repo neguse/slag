@@ -27,10 +27,10 @@ struct Numbers
 
 uniform Optional<Numbers*> loose;
 uniform Optional<int*> beside;
+uniform Optional<Optional<int*>> twice;
 ConstantBuffer<Numbers> numbers;
 StructuredBuffer<Held> held;
 StructuredBuffer<Optional<Texture2D<float4>.Handle>> pictures;
-StructuredBuffer<Optional<Optional<int*>>> twice;
 RWStructuredBuffer<float4> output;
 
 [shader("compute")]

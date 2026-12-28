@@ -95,6 +95,7 @@ constants! {
         /// Every number is aligned to its own size.
         SLAG_RULES_SCALAR = 3,
         SLAG_RULES_D3D_CONSTANT_BUFFER = 4,
+        /// As `SLAG_RULES_SCALAR`, but the size of a struct is a multiple of its alignment.
         SLAG_RULES_D3D_STRUCTURED_BUFFER = 5,
         SLAG_RULES_METAL = 6,
         SLAG_RULES_WGSL = 7,

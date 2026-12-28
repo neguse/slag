@@ -1,0 +1,171 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 94
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability Int64
+               OpCapability StorageBuffer16BitAccess
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %gather "gather" %gl_GlobalInvocationID
+               OpExecutionMode %gather LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %gather "gather"
+               OpName %i "i"
+               OpName %Item_std430 "Item_std430"
+               OpMemberName %Item_std430 0 "id"
+               OpMemberName %Item_std430 1 "weight"
+               OpName %Pair_std430 "Pair_std430"
+               OpMemberName %Pair_std430 0 "first"
+               OpMemberName %Pair_std430 1 "tail"
+               OpMemberName %Pair_std430 2 "last"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %pairs "pairs"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %items "items"
+               OpName %Turn_std430 "Turn_std430"
+               OpMemberName %Turn_std430 0 "on"
+               OpMemberName %Turn_std430 1 "by"
+               OpMemberName %Turn_std430 2 "part"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %copies "copies"
+               OpName %StructuredBuffer_0 "StructuredBuffer"
+               OpMemberName %StructuredBuffer_0 0 "__member0"
+               OpName %turns "turns"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpMemberDecorate %Item_std430 0 Offset 0
+               OpMemberDecorate %Item_std430 1 Offset 8
+               OpMemberDecorate %Pair_std430 0 Offset 0
+               OpMemberDecorate %Pair_std430 1 Offset 16
+               OpMemberDecorate %Pair_std430 2 Offset 24
+               OpDecorate %_runtimearr_Pair_std430 ArrayStride 40
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %pairs Binding 0
+               OpDecorate %pairs DescriptorSet 0
+               OpDecorate %pairs NonWritable
+               OpDecorate %_runtimearr_Item_std430 ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %items Binding 2
+               OpDecorate %items DescriptorSet 0
+               OpDecorate %_arr_v3float_int_3 ArrayStride 16
+               OpMemberDecorate %Turn_std430 0 Offset 0
+               OpMemberDecorate %Turn_std430 1 Offset 16
+               OpMemberDecorate %Turn_std430 2 Offset 64
+               OpDecorate %_runtimearr_Turn_std430 ArrayStride 80
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %copies Binding 3
+               OpDecorate %copies DescriptorSet 0
+               OpMemberDecorate %StructuredBuffer_0 0 Offset 0
+               OpDecorate %StructuredBuffer_0 Block
+               OpDecorate %turns Binding 1
+               OpDecorate %turns DescriptorSet 0
+               OpDecorate %turns NonWritable
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %ulong = OpTypeInt 64 0
+       %half = OpTypeFloat 16
+%Item_std430 = OpTypeStruct %ulong %half
+      %float = OpTypeFloat 32
+%Pair_std430 = OpTypeStruct %Item_std430 %float %Item_std430
+%_runtimearr_Pair_std430 = OpTypeRuntimeArray %Pair_std430
+%StructuredBuffer = OpTypeStruct %_runtimearr_Pair_std430
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+      %pairs = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_Pair_std430 = OpTypePointer StorageBuffer %Pair_std430
+%_ptr_StorageBuffer_Item_std430 = OpTypePointer StorageBuffer %Item_std430
+%_ptr_StorageBuffer_ulong = OpTypePointer StorageBuffer %ulong
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_half = OpTypePointer StorageBuffer %half
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+      %int_2 = OpConstant %int 2
+%_runtimearr_Item_std430 = OpTypeRuntimeArray %Item_std430
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Item_std430
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+      %items = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+    %v3float = OpTypeVector %float 3
+      %int_3 = OpConstant %int 3
+%_arr_v3float_int_3 = OpTypeArray %v3float %int_3
+%Turn_std430 = OpTypeStruct %uint %_arr_v3float_int_3 %half
+%_runtimearr_Turn_std430 = OpTypeRuntimeArray %Turn_std430
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_Turn_std430
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+     %copies = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_Turn_std430 = OpTypePointer StorageBuffer %Turn_std430
+%StructuredBuffer_0 = OpTypeStruct %_runtimearr_Turn_std430
+%_ptr_StorageBuffer_StructuredBuffer_0 = OpTypePointer StorageBuffer %StructuredBuffer_0
+      %turns = OpVariable %_ptr_StorageBuffer_StructuredBuffer_0 StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+%_ptr_StorageBuffer__arr_v3float_int_3 = OpTypePointer StorageBuffer %_arr_v3float_int_3
+%_ptr_StorageBuffer_v3float = OpTypePointer StorageBuffer %v3float
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %gather = OpFunction %void None %3
+          %4 = OpLabel
+          %9 = OpLoad %v3uint %gl_GlobalInvocationID
+          %i = OpCompositeExtract %uint %9 0
+         %23 = OpAccessChain %_ptr_StorageBuffer_Pair_std430 %pairs %int_0 %i
+         %25 = OpAccessChain %_ptr_StorageBuffer_Item_std430 %23 %int_0
+         %27 = OpAccessChain %_ptr_StorageBuffer_ulong %25 %int_0
+         %28 = OpLoad %ulong %27
+         %31 = OpAccessChain %_ptr_StorageBuffer_half %25 %int_1
+         %32 = OpLoad %half %31
+         %34 = OpAccessChain %_ptr_StorageBuffer_float %23 %int_1
+         %35 = OpLoad %float %34
+         %37 = OpAccessChain %_ptr_StorageBuffer_Item_std430 %23 %int_2
+         %38 = OpAccessChain %_ptr_StorageBuffer_ulong %37 %int_0
+         %39 = OpLoad %ulong %38
+         %40 = OpAccessChain %_ptr_StorageBuffer_half %37 %int_1
+         %41 = OpLoad %half %40
+         %46 = OpIAdd %ulong %28 %39
+         %47 = OpAccessChain %_ptr_StorageBuffer_ulong %items %int_0 %i %int_0
+               OpStore %47 %46
+         %48 = OpFConvert %float %32
+         %49 = OpFAdd %float %35 %48
+         %50 = OpFConvert %float %41
+         %51 = OpFAdd %float %49 %50
+         %52 = OpFConvert %half %51
+         %53 = OpAccessChain %_ptr_StorageBuffer_half %items %int_0 %i %int_1
+               OpStore %53 %52
+         %63 = OpAccessChain %_ptr_StorageBuffer_Turn_std430 %copies %int_0 %i
+         %67 = OpAccessChain %_ptr_StorageBuffer_Turn_std430 %turns %int_0 %i
+         %69 = OpAccessChain %_ptr_StorageBuffer_uint %67 %int_0
+         %70 = OpLoad %uint %69
+         %73 = OpINotEqual %bool %70 %uint_0
+         %75 = OpAccessChain %_ptr_StorageBuffer__arr_v3float_int_3 %67 %int_1
+         %77 = OpAccessChain %_ptr_StorageBuffer_v3float %75 %uint_0
+         %78 = OpLoad %v3float %77
+         %80 = OpAccessChain %_ptr_StorageBuffer_v3float %75 %uint_1
+         %81 = OpLoad %v3float %80
+         %83 = OpAccessChain %_ptr_StorageBuffer_v3float %75 %uint_2
+         %84 = OpLoad %v3float %83
+         %85 = OpAccessChain %_ptr_StorageBuffer_half %67 %int_2
+         %86 = OpLoad %half %85
+         %87 = OpSelect %uint %73 %uint_1 %uint_0
+         %88 = OpAccessChain %_ptr_StorageBuffer_uint %63 %int_0
+               OpStore %88 %87
+         %89 = OpAccessChain %_ptr_StorageBuffer__arr_v3float_int_3 %63 %int_1
+         %90 = OpAccessChain %_ptr_StorageBuffer_v3float %89 %uint_0
+               OpStore %90 %78
+         %91 = OpAccessChain %_ptr_StorageBuffer_v3float %89 %uint_1
+               OpStore %91 %81
+         %92 = OpAccessChain %_ptr_StorageBuffer_v3float %89 %uint_2
+               OpStore %92 %84
+         %93 = OpAccessChain %_ptr_StorageBuffer_half %63 %int_2
+               OpStore %93 %86
+               OpReturn
+               OpFunctionEnd

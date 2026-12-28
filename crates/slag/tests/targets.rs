@@ -503,6 +503,7 @@ fn loops_that_are_the_same_for_all_threads() {
 
 #[test]
 fn a_struct_ends_where_the_layout_ends_it() {
+    check("structs_of_mixed_sizes", &[("gather", Stage::Compute)]);
     check("structs_in_tight_buffers", &[("gather", Stage::Compute)]);
 }
 

@@ -98,7 +98,7 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-fvk-b-shift`、`-fvk-t-shift`、`-fvk-s-shift`、`-fvk-u-shift` | レジスタから決まるバインディングの番号をずらす | `shifts` |
 | `-fvk-bind-globals <n> <set>` | グローバルな値をまとめたバッファの場所を決める | `globals_binding`、`globals_set` |
 | `-fvk-use-scalar-layout`、`-force-glsl-scalar-layout` | バッファを隙間なく配置する | `constant_rules`、`storage_rules` |
-| `-fvk-use-dx-layout` | バッファをDirect3Dの規則で配置する | `constant_rules`、`storage_rules` |
+| `-fvk-use-dx-layout` | 定数バッファをDirect3Dの規則で、ほかのバッファを隙間なく配置する | `constant_rules`、`storage_rules` |
 | `-fvk-use-c-layout` | バッファをC言語の規則で配置する | `constant_rules`、`storage_rules` |
 | `-fvk-use-gl-layout` | 生のバッファをstd430で配置する | `storage_rules` |
 | `-bindless-space-index <set>` | バインドレスの記述子を置く集合を決める | `bindless_set` |

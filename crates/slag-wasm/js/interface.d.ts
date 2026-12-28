@@ -85,6 +85,7 @@ export type BitPacking =
  * How data lies in a buffer.
  * - `default`: Those that are usual for the target.
  * - `scalar`: Every number is aligned to its own size.
+ * - `d3d_structured_buffer`: As `scalar`, but the size of a struct is a multiple of its alignment.
  */
 export type Rules =
 	| "default"

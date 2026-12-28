@@ -219,7 +219,8 @@ impl TargetArgs {
             "-fvk-use-scalar-layout" | "-force-glsl-scalar-layout" => {
                 rules(Rules::Scalar, Rules::Scalar)
             }
-            "-fvk-use-dx-layout" => rules(Rules::D3dConstant, Rules::D3dStructured),
+            // Upstream does not round up the size of a struct here, and hosts have learned where its code reads.
+            "-fvk-use-dx-layout" => rules(Rules::D3dConstant, Rules::Scalar),
             "-fvk-use-c-layout" => rules(Rules::C, Rules::C),
             "-fvk-use-gl-layout" => platform.storage_rules = Some(Rules::Std430),
             "-fvk-use-entrypoint-name" => self.keep_names = true,

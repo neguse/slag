@@ -138,6 +138,21 @@ struct Inner { a: float2, b: half }";
     assert!(m.diags.is_empty());
 }
 
+/// DXC prints these places for the same struct in a structured buffer, and there its code reads.
+#[test]
+fn a_struct_in_a_structured_buffer_of_d3d_ends_at_a_multiple_of_its_alignment() {
+    let source = "
+struct S { a: $Inner, b: float, c: $Inner[2], d: half }
+struct Inner { a: double, b: float }";
+    let mut m = make(target(Lang::Hlsl), source);
+    for (rules, want) in [
+        (Rules::D3dStructured, "0 16 24 56 size 64 align 8"),
+        (Rules::Scalar, "0 12 16 44 size 46 align 8"),
+    ] {
+        assert_eq!(offsets(&mut m, rules), want, "{}", rules.name());
+    }
+}
+
 #[test]
 fn buffers_follow_the_rules_in_their_types() {
     let source = format!(

@@ -65,7 +65,13 @@ impl Style {
         };
         match rules {
             // Layout replaces `Target` before it asks. Scalar rules are the ones that never put two fields in one place.
-            Rules::Target | Rules::Scalar | Rules::D3dStructured => SCALAR,
+            Rules::Target | Rules::Scalar => SCALAR,
+            // DXC decides where the code reads, and there the size of a struct is a multiple of its alignment.
+            // The reflection of upstream leaves that out, so its hosts would write to other places.
+            Rules::D3dStructured => Style {
+                pad_structs: true,
+                ..SCALAR
+            },
             Rules::Std430 | Rules::Wgsl => STD430,
             Rules::Std140 => Style {
                 array_align: 16,
