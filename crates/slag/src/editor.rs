@@ -239,6 +239,16 @@ pub(crate) struct Look {
 }
 
 impl Look {
+    pub(crate) fn bytes(&self) -> usize {
+        let Look {
+            // The host has given these, and has the same itself.
+            reading: _,
+            module: _,
+            world,
+            loaded,
+        } = self;
+        world.bytes() + loaded.bytes()
+    }
     /// Reads everything. Gives the file that was asked for, and its module.
     fn read(&mut self, store: &Store) -> Result<Option<(SourceId, Option<ModuleId>)>, Stop> {
         let (w, loaded, reading) = (&mut self.world, &mut self.loaded, &self.reading);

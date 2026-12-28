@@ -58,7 +58,11 @@ impl Links {
             unused.bytes(),
             nesting.bytes(),
             storages.bytes(),
-            facets.bytes() + facets.values().map(|f| f.list.bytes()).sum::<usize>(),
+            facets.bytes()
+                + facets
+                    .values()
+                    .map(|f| f.list.bytes(List::bytes))
+                    .sum::<usize>(),
             open_facets.bytes() + bytes_in(open_facets.iter().map(|f| &f.facets)),
             norms.bytes(),
             knowledge.bytes() + knowledge.values().map(Knowledge::bytes).sum::<usize>(),

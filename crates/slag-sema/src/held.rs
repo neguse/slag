@@ -2,11 +2,13 @@
 
 use crate::knowledge::Knowledge;
 use crate::notes::Notes;
+use crate::targets::Variants;
 use crate::tree::Checked;
 use crate::uses::{Use, What};
 use crate::world::*;
 use slag_base::{Holder, List, bytes_in};
 use slag_ir::Need;
+use slag_syntax::{Ast, Tokens};
 
 impl World {
     /// Ends the work when a limit is reached. Whoever makes something has `open` bytes of it so far, because a single function can be as long as its file.
@@ -159,20 +161,24 @@ impl World {
             opened.bytes() + bytes_in(opened.values().flatten()),
             generics_table.bytes() + bytes_in(generics_table.iter().map(|(_, g)| &g.params)),
             sig_table.bytes() + bytes_in(sig_table.iter().map(|(_, s)| &s.params)),
-            facets.bytes() + bytes_in(facets.values().map(|f| &*f.list)),
+            facets.bytes() + sum(facets.values().map(|f| f.list.bytes(List::bytes))),
             open_facets.bytes() + bytes_in(open_facets.iter().map(|f| &f.facets)),
             around.bytes() + bytes_in(around.values()),
             hidden.bytes() + bytes_in(hidden.values()),
             lambda_bodies.bytes() + sum(lambda_bodies.values().map(Checked::bytes)),
             knowledge.bytes() + sum(knowledge.values().map(Knowledge::bytes)),
-            variants.bytes() + sum(variants.values().flatten().map(|v| v.bytes())),
+            variants.bytes()
+                + sum(variants
+                    .values()
+                    .flatten()
+                    .map(|v| v.bytes(Variants::bytes))),
             offers.bytes() + bytes_in(offers.values()),
             extensions.bytes() + bytes_in(extensions.values()),
-            uses.bytes() + sum(uses.values().map(|l| of_uses(l))),
+            uses.bytes() + sum(uses.values().map(|l| l.bytes(of_uses))),
             read_ahead.bytes() + sum(read_ahead.values().flatten().map(Checked::bytes)),
             need_table.bytes() + sum(need_table.iter().map(Need::bytes)),
             packed.bytes() + bytes_in(packed.values()),
-            drafts.facets.bytes() + bytes_in(drafts.facets.values().map(|l| &**l)),
+            drafts.facets.bytes() + sum(drafts.facets.values().map(|l| l.bytes(List::bytes))),
             kept.bytes(),
             links.bytes(),
             overlooked.bytes(),
@@ -245,9 +251,9 @@ fn sum(parts: impl IntoIterator<Item = usize>) -> usize {
 /// A choice between targets has the uses of every case in it.
 fn of_uses(uses: &List<Use>) -> usize {
     let inside = uses.iter().map(|u| match &u.what {
-        What::Choice(c) => {
+        What::Choice(c) => c.bytes(|c| {
             c.labels.bytes() + c.bodies.bytes() + sum(c.bodies.iter().map(|(_, l)| of_uses(l)))
-        }
+        }),
         _ => 0,
     });
     uses.bytes() + sum(inside)
@@ -255,21 +261,31 @@ fn of_uses(uses: &List<Use>) -> usize {
 
 impl Unit {
     fn bytes(&self) -> usize {
-        self.ast.bytes() + self.tokens.bytes()
+        let Unit {
+            module: _,
+            ast,
+            tokens,
+            options: _,
+        } = self;
+        ast.bytes(Ast::bytes) + tokens.bytes(Tokens::bytes)
     }
 }
 
 impl Module {
     fn bytes(&self) -> usize {
-        self.imports.bytes() + self.exports.bytes()
-    }
-}
-
-impl Notes {
-    fn bytes(&self) -> usize {
-        let calls = self.calls.bytes() + bytes_in(self.calls.iter().map(|c| &c.given));
-        let choices = self.choices.bytes() + bytes_in(self.choices.iter().map(|c| &c.given));
-        let offer = self.offer.as_ref().map_or(0, |o| o.items.bytes());
-        self.names.bytes() + calls + choices + self.inferred.bytes() + self.lets.bytes() + offer
+        let Module {
+            name: _,
+            root: _,
+            is_public: _,
+            imports,
+            turn: _,
+            has_extensions: _,
+            exports,
+            library: _,
+            glsl_operators: _,
+            // Bytes that belong to the program itself.
+            image: _,
+        } = self;
+        imports.bytes() + exports.bytes()
     }
 }

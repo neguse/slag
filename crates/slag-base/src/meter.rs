@@ -49,6 +49,7 @@ const LOOKS: u64 = 1024;
 #[derive(Clone, Debug)]
 pub struct Meter {
     used: u64,
+    call_start: u64,
     call_end: u64,
     request_end: u64,
     /// How many bytes all holders may have together.
@@ -65,6 +66,7 @@ impl Meter {
     pub fn unlimited() -> Self {
         Meter {
             used: 0,
+            call_start: 0,
             call_end: u64::MAX,
             request_end: u64::MAX,
             most: u64::MAX,
@@ -75,10 +77,16 @@ impl Meter {
     }
     /// Starts a call. The work of earlier calls for the same request stays counted.
     pub fn begin_call(&mut self, per_call: Option<u64>) {
+        self.call_start = self.used;
         self.call_end = per_call.map_or(u64::MAX, |n| self.used.saturating_add(n));
+    }
+    /// The work since the call has started.
+    pub fn used_in_call(&self) -> u64 {
+        self.used - self.call_start
     }
     pub fn begin_request(&mut self, per_request: Option<u64>) {
         self.used = 0;
+        self.call_start = 0;
         self.request_end = per_request.unwrap_or(u64::MAX);
     }
     /// Sets how many bytes may be held. Everybody has to count at once.

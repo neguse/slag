@@ -16,11 +16,17 @@ pub(crate) struct Macro {
 
 impl Macro {
     pub fn bytes(&self) -> usize {
-        let params = match &self.kind {
+        let Macro {
+            name: _,
+            kind,
+            body,
+            parts,
+        } = self;
+        let params = match kind {
             MacroKind::Function(params) => params.bytes(),
             MacroKind::Object | MacroKind::Line | MacroKind::File => 0,
         };
-        self.body.bytes() + self.parts.bytes() + params
+        body.bytes() + parts.bytes() + params
     }
 }
 

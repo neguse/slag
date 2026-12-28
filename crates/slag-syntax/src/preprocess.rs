@@ -92,18 +92,32 @@ pub struct Reader {
 
 impl Reader {
     pub fn bytes(&self) -> usize {
-        let files = self.stack.iter().map(|f| {
+        let Reader {
+            start: _,
+            stack,
+            tokens,
+            found,
+            macros,
+            gave_up: _,
+            made: _,
+            has_enough: _,
+            once,
+            language: _,
+            warnings,
+            includes,
+        } = self;
+        let files = stack.iter().map(|f| {
             let problems = f.problems.bytes();
             f.tokens.bytes() + problems + f.conditions.bytes()
         });
         let parts = [
-            self.stack.bytes(),
-            self.tokens.bytes(),
-            self.found.bytes(),
-            self.macros.bytes(),
-            self.once.bytes(),
-            self.warnings.bytes(),
-            self.includes.bytes(),
+            stack.bytes(),
+            tokens.bytes(),
+            found.bytes(),
+            macros.bytes(),
+            once.bytes(),
+            warnings.bytes(),
+            includes.bytes(),
         ];
         parts.into_iter().chain(files).sum()
     }

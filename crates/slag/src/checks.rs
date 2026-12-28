@@ -50,8 +50,14 @@ pub(crate) struct Checks {
 
 impl Checks {
     pub(crate) fn bytes(&self) -> usize {
-        let paths = self.texts.keys().map(Text::bytes).sum::<usize>();
-        self.known.bytes() + self.size + self.texts.bytes() + paths
+        let Checks {
+            known,
+            size,
+            requests: _,
+            texts,
+        } = self;
+        let paths = texts.keys().map(Text::bytes).sum::<usize>();
+        known.bytes() + size + texts.bytes() + paths
     }
     pub(crate) fn is_empty(&self) -> bool {
         self.known.is_empty()

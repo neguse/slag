@@ -69,7 +69,8 @@ pub enum Meaning {
 
 impl Variants {
     pub fn bytes(&self) -> usize {
-        self.texts.bytes() + self.bodies.bytes()
+        let Variants { texts, bodies } = self;
+        texts.bytes() + bodies.bytes()
     }
 }
 

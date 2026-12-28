@@ -65,24 +65,66 @@ fn embedded_crates_refuse_what_they_must_not_use() {
     }
 }
 
-/// The same input has to give the same bytes in every run, so nobody may write an address.
-#[test]
-fn embedded_crates_write_no_addresses() {
-    let mut sources = Vec::new();
+/// The files of all these crates, with their text.
+fn embedded_sources() -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
     for name in embedded() {
         files(
             &root().join("crates").join(name).join("src"),
             "rs",
-            &mut sources,
+            &mut found,
         );
     }
-    for path in sources {
-        let text = read(&path);
+    let with_text = |p: PathBuf| {
+        let text = read(&p);
+        (p, text)
+    };
+    found.into_iter().map(with_text).collect()
+}
+
+/// The same input has to give the same bytes in every run, so nobody may write an address.
+#[test]
+fn embedded_crates_write_no_addresses() {
+    for (path, text) in embedded_sources() {
         for (n, line) in text.lines().enumerate() {
             let is_address = line.contains(":p}") || line.contains(":#p}");
             assert!(!is_address, "{}:{}: {line}", path.display(), n + 1);
         }
     }
+}
+
+/// Whether a line looks at a field of `self` by its name, or leaves out the fields that a pattern does not name.
+fn passes_over_fields(line: &str) -> bool {
+    let is_field = |rest: &str| {
+        let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
+        let (name, next) = rest.split_at(end.unwrap_or(rest.len()));
+        // The type of a tuple shows all that it has.
+        name.starts_with(|c: char| c.is_alphabetic()) && !next.starts_with('(')
+    };
+    let line = line.trim();
+    line == ".." || line.contains(".. }") || line.split("self.").skip(1).any(is_field)
+}
+
+/// A session stops when it holds more than the host allows. A table that nobody counts could take any amount of memory, and the compiler finds a forgotten field only where all of them are named.
+#[test]
+fn whoever_counts_bytes_names_every_field() {
+    const START: &str = "fn bytes(&self) -> usize {";
+    let (mut count, mut wrong) = (0, Vec::new());
+    for (path, text) in embedded_sources() {
+        let mut lines = text.lines().enumerate();
+        while let Some((_, start)) = lines.by_ref().find(|(_, l)| l.ends_with(START)) {
+            let indent = &start[..start.len() - start.trim_start().len()];
+            count += 1;
+            let end = |l: &str| l.strip_prefix(indent) == Some("}");
+            for (n, line) in lines.by_ref().take_while(|(_, l)| !end(l)) {
+                if passes_over_fields(line) {
+                    wrong.push(format!("{}:{}: {line}", path.display(), n + 1));
+                }
+            }
+        }
+    }
+    assert!(count > 30, "{count}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// GitHub reads such a file as a list of Python packages, and reports a failure after every push.

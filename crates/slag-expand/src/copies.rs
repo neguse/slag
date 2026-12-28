@@ -13,7 +13,8 @@ pub(crate) struct Copies {
 
 impl Copies {
     pub fn bytes(&self) -> usize {
-        self.of.bytes()
+        let Copies { of } = self;
+        of.bytes()
     }
 }
 

@@ -429,12 +429,22 @@ impl Terms {
         false
     }
     pub fn bytes(&self) -> usize {
-        self.terms.bytes()
-            + self.lists.items.bytes()
-            + self.lists.ranges.bytes()
-            + self.lists.slots.bytes()
-            + self.cache.bytes()
-            + self.late.bytes()
+        let Terms {
+            terms,
+            lists,
+            cache,
+            identities,
+            was_too_high: _,
+            late,
+            was_too_long: _,
+        } = self;
+        terms.bytes()
+            + lists.items.bytes()
+            + lists.ranges.bytes()
+            + lists.slots.bytes()
+            + cache.bytes()
+            + identities.bytes()
+            + late.bytes()
     }
     fn info(&self, id: TermId) -> Info {
         *self.terms.entry_at(id.index()).1

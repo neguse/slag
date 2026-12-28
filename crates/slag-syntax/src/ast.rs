@@ -87,21 +87,40 @@ impl Ast {
             .find(|m| m.kind == ModKind::Attribute && m.name == name)
     }
     pub fn bytes(&self) -> usize {
-        self.exprs.bytes()
-            + self.expr_spans.bytes()
-            + self.expr_tokens.bytes()
-            + self.args.bytes()
-            + self.stmts.bytes()
-            + self.stmt_spans.bytes()
-            + self.items.bytes()
-            + self.cases.bytes()
-            + self.decls.bytes()
-            + self.members.bytes()
-            + self.mods.bytes()
-            + self.wheres.bytes()
-            + self.asm.bytes()
-            + self.parts.bytes()
-            + self.open_bodies.bytes()
+        let Ast {
+            exprs,
+            expr_spans,
+            expr_tokens,
+            args,
+            stmts,
+            stmt_spans,
+            items,
+            cases,
+            decls,
+            members,
+            mods,
+            wheres,
+            asm,
+            parts,
+            root: _,
+            open_bodies,
+            version: _,
+        } = self;
+        exprs.bytes()
+            + expr_spans.bytes()
+            + expr_tokens.bytes()
+            + args.bytes()
+            + stmts.bytes()
+            + stmt_spans.bytes()
+            + items.bytes()
+            + cases.bytes()
+            + decls.bytes()
+            + members.bytes()
+            + mods.bytes()
+            + wheres.bytes()
+            + asm.bytes()
+            + parts.bytes()
+            + open_bodies.bytes()
     }
 }
 

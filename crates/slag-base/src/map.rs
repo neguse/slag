@@ -117,7 +117,8 @@ impl<K, V> Map<K, V> {
         self.slots.clear();
     }
     pub fn bytes(&self) -> usize {
-        self.entries.bytes() + self.slots.bytes()
+        let Map { entries, slots } = self;
+        entries.bytes() + slots.bytes()
     }
 }
 

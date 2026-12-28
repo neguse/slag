@@ -116,7 +116,10 @@ impl Diff {
             bodiless.bytes(),
             has.as_ref().map_or(0, Need::bytes),
         ];
-        tables.into_iter().chain(funcs.map(|f| f.bytes())).sum()
+        tables
+            .into_iter()
+            .chain(funcs.map(|f| f.bytes(GenericFunc::bytes)))
+            .sum()
     }
     pub fn for_target(has: Need) -> Diff {
         Diff {

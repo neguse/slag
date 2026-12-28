@@ -116,7 +116,8 @@ impl Slots {
         self.defined.resize(len, false);
     }
     pub fn bytes(&self) -> usize {
-        self.data.bytes() + self.defined.bytes()
+        let Slots { data, defined } = self;
+        data.bytes() + defined.bytes()
     }
     pub fn fill(&mut self, from: &[(u64, bool)]) {
         self.clear();

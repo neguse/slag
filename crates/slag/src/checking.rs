@@ -38,7 +38,15 @@ pub(crate) struct Checking {
 
 impl Checking {
     pub(crate) fn bytes(&self) -> usize {
-        self.declarations.bytes() + self.code.bytes()
+        let Checking {
+            module: _,
+            next: _,
+            declarations,
+            code,
+            known: _,
+            before: _,
+        } = self;
+        declarations.bytes() + code.bytes()
     }
 }
 

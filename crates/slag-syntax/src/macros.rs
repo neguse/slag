@@ -103,9 +103,9 @@ impl Given {
 
 impl Given {
     pub fn bytes(&self) -> usize {
-        let values = self.values.values().map(Text::bytes);
-        let tables = self.names.bytes() + self.values.bytes();
-        bytes_of(&self.all) + tables + values.sum::<usize>()
+        let Given { all, names, values } = self;
+        let texts = values.values().map(Text::bytes).sum::<usize>();
+        bytes_of(all) + names.bytes() + values.bytes() + texts
     }
 }
 
@@ -151,9 +151,14 @@ impl Macros {
             ..Macros::default()
         }
     }
-    /// The given ones are not among them, because all units share these.
     pub fn bytes(&self) -> usize {
-        bytes_of(&self.own) + self.names.bytes() + self.asked.bytes()
+        let Macros {
+            given,
+            own,
+            names,
+            asked,
+        } = self;
+        given.bytes(Given::bytes) + bytes_of(own) + names.bytes() + asked.bytes()
     }
     /// What a name stands for at the place that has been reached.
     pub(crate) fn find(&mut self, name: Name) -> Option<MacroId> {

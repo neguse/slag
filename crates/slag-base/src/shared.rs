@@ -3,16 +3,19 @@ use core::fmt;
 use core::ops::Deref;
 
 /// A value that several owners read, such as the syntax tree of a module while the session changes.
-///
-/// Either whoever creates it counts its size, or every owner counts its part.
 pub struct Shared<T>(Arc<T>);
 
 impl<T> Shared<T> {
     pub fn new(value: T) -> Self {
         Shared(Arc::new(value))
     }
-    pub fn owners(&self) -> usize {
-        Arc::strong_count(&self.0)
+    /// The part of its bytes that this owner has to count. `inside` tells how many the value owns besides itself.
+    ///
+    /// It has the name that counts everywhere else, so nobody can count the whole value for each of its owners.
+    pub fn bytes(&self, inside: impl FnOnce(&T) -> usize) -> usize {
+        // The numbers of the owners stand before the value.
+        let all = 2 * size_of::<usize>() + size_of::<T>() + inside(&self.0);
+        all / Arc::strong_count(&self.0)
     }
 }
 

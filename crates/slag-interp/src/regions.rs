@@ -41,7 +41,8 @@ impl Bytes {
     }
     /// How much of the memory of the host it takes.
     pub fn held(&self) -> usize {
-        self.data.bytes() + self.defined.bytes()
+        let Bytes { data, defined } = self;
+        data.bytes() + defined.bytes()
     }
     pub fn append(&mut self, other: &Bytes) {
         self.data.extend(other.data.iter().copied());

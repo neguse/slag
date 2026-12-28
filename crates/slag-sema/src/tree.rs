@@ -467,16 +467,35 @@ impl Tree {
         few.into_iter().flatten().chain(many.iter().copied())
     }
     pub fn bytes(&self) -> usize {
-        self.nodes.bytes()
-            + self.refs.bytes()
-            + self.steps.bytes()
-            + self.step_locs.bytes()
-            + self.step_refs.bytes()
-            + self.cases.bytes()
-            + self.locals.bytes()
-            + self.cands.bytes()
-            + self.sets.bytes()
-            + self.labels.bytes()
+        let Tree {
+            nodes,
+            refs,
+            steps,
+            step_locs,
+            step_refs,
+            cases,
+            locals,
+            cands,
+            sets,
+            jumps: _,
+            choices,
+            unused,
+            grouped,
+            labels,
+        } = self;
+        nodes.bytes()
+            + refs.bytes()
+            + steps.bytes()
+            + step_locs.bytes()
+            + step_refs.bytes()
+            + cases.bytes()
+            + locals.bytes()
+            + cands.bytes()
+            + sets.bytes()
+            + choices.bytes()
+            + unused.bytes()
+            + grouped.bytes()
+            + labels.bytes()
     }
 }
 
@@ -496,7 +515,14 @@ pub struct Checked {
 
 impl Checked {
     pub fn bytes(&self) -> usize {
-        self.tree.bytes() + self.unreached.bytes()
+        let Checked {
+            tree,
+            params: _,
+            root: _,
+            value: _,
+            unreached,
+        } = self;
+        tree.bytes() + unreached.bytes()
     }
 }
 

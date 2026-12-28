@@ -83,7 +83,8 @@ impl<I: Id, T> Table<I, T> {
         self.items.resize(len, fill);
     }
     pub fn bytes(&self) -> usize {
-        self.items.bytes()
+        let Table { items, id: _ } = self;
+        items.bytes()
     }
 }
 

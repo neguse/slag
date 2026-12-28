@@ -36,14 +36,13 @@ pub(crate) struct Store {
 
 impl Store {
     pub(crate) fn bytes(&self) -> usize {
-        let paths = self.files.keys().map(Text::bytes);
-        let given = self.files.values().map(|(_, g)| match g {
-            Given::Source { content, identity } => {
-                content.bytes() / content.owners() + identity.bytes()
-            }
+        let Store { files, changes: _ } = self;
+        let paths = files.keys().map(Text::bytes);
+        let given = files.values().map(|(_, g)| match g {
+            Given::Source { content, identity } => content.bytes(Text::bytes) + identity.bytes(),
             Given::Absent => 0,
         });
-        self.files.bytes() + paths.chain(given).sum::<usize>()
+        files.bytes() + paths.chain(given).sum::<usize>()
     }
     fn give(&mut self, path: &str, given: Given) {
         self.changes += 1;
@@ -490,8 +489,13 @@ pub(crate) struct Inputs {
 
 impl Inputs {
     fn bytes(&self) -> usize {
-        let values = self.defined.iter().map(|(_, v)| v.bytes());
-        self.includes.bytes() + self.defined.bytes() + values.sum::<usize>()
+        let Inputs {
+            includes,
+            defined,
+            knows_paths: _,
+        } = self;
+        let values = defined.iter().map(|(_, v)| v.bytes());
+        includes.bytes() + defined.bytes() + values.sum::<usize>()
     }
 }
 
@@ -561,7 +565,11 @@ impl Modules {
             read.bytes() + units.sum::<usize>(),
             waiting.bytes() + readers.sum::<usize>(),
             inputs.bytes() + inputs.values().map(Inputs::bytes).sum::<usize>(),
-            given.bytes() + given.iter().map(|g| g.1.bytes()).sum::<usize>(),
+            given.bytes()
+                + given
+                    .iter()
+                    .map(|g| g.1.bytes(GivenMacros::bytes))
+                    .sum::<usize>(),
             languages.bytes(),
             broken.bytes(),
             done.bytes(),
@@ -571,7 +579,11 @@ impl Modules {
             warnings.bytes() + warnings.iter().map(|w| w.1.bytes()).sum::<usize>(),
             main.bytes(),
             spelled.bytes() + spelled.values().map(Text::bytes).sum::<usize>(),
-            macros.bytes() + macros.values().map(|m| m.bytes()).sum::<usize>(),
+            macros.bytes()
+                + macros
+                    .values()
+                    .map(|m| m.bytes(Macros::bytes))
+                    .sum::<usize>(),
         ];
         tables.into_iter().sum()
     }

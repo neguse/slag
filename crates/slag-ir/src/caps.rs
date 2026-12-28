@@ -188,7 +188,11 @@ pub enum Lack {
 
 impl Need {
     pub fn bytes(&self) -> usize {
-        self.cells.bytes()
+        let Need {
+            cells,
+            impossible: _,
+        } = self;
+        cells.bytes()
     }
     /// What is known when all that is said is a target.
     pub fn of_lang(lang: Lang) -> Need {

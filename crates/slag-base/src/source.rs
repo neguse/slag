@@ -124,7 +124,7 @@ impl Content {
     pub fn bytes(&self) -> usize {
         match self {
             Content::Own(t) => t.bytes(),
-            Content::Shared(t) => t.bytes() / t.owners(),
+            Content::Shared(t) => t.bytes(Text::bytes),
         }
     }
 }
@@ -502,7 +502,8 @@ impl Sources {
         is_token.then(|| self.token(span.end.offset(gap)))
     }
     pub fn bytes(&self) -> usize {
-        self.items.bytes()
+        let Sources { items, next: _ } = self;
+        items.bytes()
             + self
                 .items
                 .as_slice()

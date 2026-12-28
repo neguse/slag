@@ -1266,7 +1266,12 @@ impl Consts {
     }
     pub fn bytes(&self) -> usize {
         let lists = self.0.iter().filter_map(|c| match c {
-            Const::Composite(_, l) | Const::Calc { args: l, .. } => Some(l),
+            Const::Composite(_, l)
+            | Const::Calc {
+                op: _,
+                ty: _,
+                args: l,
+            } => Some(l),
             _ => None,
         });
         self.0.bytes() + bytes_in(lists)

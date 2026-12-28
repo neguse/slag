@@ -155,9 +155,20 @@ impl Origin {
 
 impl Note {
     pub fn bytes(&self) -> usize {
-        let choices = self.choices.as_ref().map_or(0, List::bytes);
-        let attrs = self.attrs.bytes() + bytes_in(self.attrs.iter().map(|a| &a.args));
-        self.places.bytes() + attrs + choices
+        let Note {
+            name: _,
+            origin: _,
+            places,
+            attrs,
+            default: _,
+            shared: _,
+            implicit: _,
+            choices,
+            span: _,
+        } = self;
+        let choices = choices.as_ref().map_or(0, List::bytes);
+        let attrs = attrs.bytes() + bytes_in(attrs.iter().map(|a| &a.args));
+        places.bytes() + attrs + choices
     }
     /// The first place of a kind.
     pub fn place<T>(&self, pick: impl Fn(At) -> Option<T>) -> Option<(T, Span)> {

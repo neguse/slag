@@ -146,10 +146,16 @@ impl Knowledge {
     pub fn bytes(&self) -> usize {
         let Knowledge {
             said,
+            done: _,
             unread,
+            is_reading: _,
+            is_used: _,
             about,
             best,
-            ..
+            version: _,
+            search: _,
+            has_equations: _,
+            constraints: _,
         } = self;
         let about: usize = about.bytes() + about.values().map(About::bytes).sum::<usize>();
         said.bytes() + unread.bytes() + about + best.bytes()
@@ -158,11 +164,20 @@ impl Knowledge {
 
 impl About {
     fn bytes(&self) -> usize {
-        self.given.bytes()
-            + self.taken.bytes()
-            + self.promises.bytes()
-            + self.waiting.bytes()
-            + self.builds.bytes()
+        let About {
+            better: _,
+            form: _,
+            given,
+            taken,
+            promises,
+            opened: _,
+            waiting,
+            builds,
+            is_noted: _,
+            is_read: _,
+            met: _,
+        } = self;
+        given.bytes() + taken.bytes() + promises.bytes() + waiting.bytes() + builds.bytes()
     }
 }
 

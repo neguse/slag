@@ -16,7 +16,12 @@ pub struct AsmTables {
 
 impl AsmTables {
     pub fn bytes(&self) -> usize {
-        self.blocks.bytes() + self.insts.bytes() + self.operands.bytes()
+        let AsmTables {
+            blocks,
+            insts,
+            operands,
+        } = self;
+        blocks.bytes() + insts.bytes() + operands.bytes()
     }
 }
 

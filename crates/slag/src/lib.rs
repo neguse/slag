@@ -71,7 +71,7 @@ use message::messages;
 use output::Writing;
 use slag_base::digest::Digest;
 use slag_base::{
-    Diag, Diags, List, Loc, Map, Name, Names, Severity, Shared, Sources, Span, Stop, Text,
+    Diag, Diags, List, Loc, Map, Meter, Name, Names, Severity, Shared, Sources, Span, Stop, Text,
 };
 use slag_expand::{Conformance, Entry, Expansion, Export, Program};
 use slag_ir::{Denormals, Lang, Major, Module, Mono, Room, Stage};
@@ -429,6 +429,8 @@ struct Front {
     found: checked::Found,
     /// Whether one of its modules can decide what another one means that does not import it. Known when all of them are checked.
     has_rivals: Option<bool>,
+    /// How many bytes the session has besides this, its files and the results of checks.
+    around: usize,
 }
 
 /// A program with everything that its entry points reach.
@@ -608,17 +610,23 @@ impl Session {
     }
     /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
     fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
-        let (r, is_doubtful) = self.attempt_with(request, true);
+        let per_call = request.limits.work_per_call;
+        let (r, is_doubtful) = self.attempt_with(request, per_call, true);
         if !is_doubtful {
             return r;
         }
+        // The host waits for one call, whatever happens in it. For the request the work counts anew, because the attempt that has failed only wanted to save some.
+        let meter = self.front.as_ref().map(|f| &f.world.meter);
+        let used = meter.map_or(0, Meter::used_in_call);
         self.leave();
-        self.attempt_with(request, false).0
+        let left = per_call.map(|n| n.saturating_sub(used));
+        self.attempt_with(request, left, false).0
     }
     /// `trusts` lets a new beginning use what is known about modules. Tells also whether the answer could be another one without that.
     fn attempt_with(
         &mut self,
         request: &Request,
+        per_call: Option<u64>,
         trusts: bool,
     ) -> ((Status, Diags, List<Output>), bool) {
         let shows_variables = |t: &Target| matches!(t, Target::Code(t) if t.shows_variables());
@@ -645,11 +653,14 @@ impl Session {
                 && f.modules == request.modules
                 && !f.loaded.is_outdated(&self.store)
         });
-        self.checks.begin(request.limits.bytes_per_session);
         if !usable {
             // It is about sources that have changed.
             self.job = None;
             self.leave();
+        }
+        // Whatever the last program has left there counts for this request, too.
+        self.checks.begin(request.limits.bytes_per_session);
+        if !usable {
             let mut world = self.library.clone();
             world.ignores_needs = request.ignore_capabilities;
             world.evaluates_both = request.evaluate_both;
@@ -672,11 +683,14 @@ impl Session {
                 trusts,
                 found: List::new(),
                 has_rivals: None,
+                around: 0,
             });
         }
+        let around = self.around();
         let Some(front) = &mut self.front else {
             unreachable!("it has just been made");
         };
+        front.around = around;
         let mut job = match self.job.take() {
             Some(j) if j.request == *request => j,
             old => {
@@ -689,7 +703,7 @@ impl Session {
             }
         };
         let meter = &mut front.world.meter;
-        meter.begin_call(request.limits.work_per_call);
+        meter.begin_call(per_call);
         meter.allow(request.limits.bytes_per_session);
         front.weigh(&self.store, &self.checks, &job);
         let r = front.answer(&self.store, &mut self.checks, &mut job);

@@ -198,7 +198,13 @@ impl Names {
         false
     }
     pub fn bytes(&self) -> usize {
-        self.text.bytes() + self.ends.bytes() + self.slots.bytes()
+        let Names {
+            fixed: _,
+            text,
+            ends,
+            slots,
+        } = self;
+        text.bytes() + ends.bytes() + slots.bytes()
     }
 }
 

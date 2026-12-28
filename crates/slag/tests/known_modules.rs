@@ -405,6 +405,56 @@ fn saved_results_do_not_grow_without_end() {
     assert_eq!(next.compile(&small).status, Status::Ok);
 }
 
+/// What only saves time must not take the room that a program needs, also when it has just come.
+#[test]
+fn what_the_last_program_has_left_makes_room_for_the_next_one() {
+    let long = "long ".repeat(50_000);
+    let files = [
+        (
+            "last.slang",
+            format!("public void say() {{ printf(\"{long}\"); }}"),
+        ),
+        ("next.slang", main("large", "f1(1)")),
+        ("large.slang", large_program()[0].1.clone()),
+    ];
+    let mut next = shader("next.slang");
+    let least = least(|bytes| {
+        next.limits.bytes_per_session = Some(bytes);
+        session(&files[1..]).compile(&next).status == Status::Ok
+    });
+    // Results may take an eighth of the limit.
+    next.limits.bytes_per_session = Some(least / 7 * 8 + 8);
+    let mut s = session(&files[..1]);
+    assert_eq!(s.compile(&request("last.slang")).status, Status::Ok);
+    s.forget();
+    for (path, text) in &files[1..] {
+        s.provide(path, "", text);
+    }
+    assert_eq!(s.compile(&next).status, Status::Ok);
+}
+
+/// A program with a mistake is checked once more without what is known, and the host still waits for one call only.
+#[test]
+fn a_program_that_is_checked_again_takes_no_longer_call() {
+    let [large, one, _] = large_program();
+    let files = [
+        large,
+        one,
+        ("wrong.slang", main("large", "f7(2) + f200(1)")),
+    ];
+    let mut wrong = shader("wrong.slang");
+    let least = least(|work| {
+        wrong.limits.work_per_call = Some(work);
+        session(&files).compile(&wrong).status == Status::Failed
+    });
+    wrong.limits.work_per_call = Some(least);
+    let mut s = session(&files);
+    s.compile(&shader("one.slang"));
+    assert_eq!(s.compile(&wrong).status, Status::Paused);
+    let a = s.compile(&wrong);
+    assert_same(&a, &session(&files).compile(&wrong), "wrong.slang");
+}
+
 #[test]
 fn the_warnings_of_a_known_module_come_again() {
     let noise = "module noise;

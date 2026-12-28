@@ -16,8 +16,13 @@ pub struct Warnings {
 
 impl Warnings {
     pub fn bytes(&self) -> usize {
-        let changes = self.changes.bytes() + bytes_in(self.changes.values());
-        self.pieces.bytes() + changes + self.pushed.bytes()
+        let Warnings {
+            pieces,
+            changes,
+            pushed,
+        } = self;
+        let changes = changes.bytes() + bytes_in(changes.values());
+        pieces.bytes() + changes + pushed.bytes()
     }
 }
 

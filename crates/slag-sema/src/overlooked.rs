@@ -34,7 +34,14 @@ pub(crate) struct Overlooked {
 
 impl Overlooked {
     pub fn bytes(&self) -> usize {
-        self.uses.bytes() + self.modules.bytes() + self.needs.bytes() + self.found.bytes()
+        let Overlooked {
+            uses,
+            modules,
+            needs,
+            found,
+            is_asked: _,
+        } = self;
+        uses.bytes() + modules.bytes() + needs.bytes() + found.bytes()
     }
 }
 

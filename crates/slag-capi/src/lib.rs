@@ -158,6 +158,7 @@ functions! {
 
     /// How many bytes the session holds, counted as for `bytes_per_session`. 0 if it cannot be used any more.
     /// A host that keeps a session for long can make a new one when this has become too much.
+    /// While a request is on its way, its program and its code come on top. A limit of three times what a session says after a usual shader is enough for that shader.
     fn slag_session_bytes(session: *const slag_session) -> usize {
         let inner = unsafe { session.as_ref() }.and_then(|s| s.inner.as_ref());
         inner.map_or(0, |s| guarded(|| s.bytes()).unwrap_or(0))

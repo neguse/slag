@@ -6,55 +6,107 @@
 use crate::checked;
 use crate::checking::Checking;
 use crate::checks::Checks;
+#[cfg(feature = "editor")]
+use crate::editor;
 use crate::load::Store;
-use crate::{Code, Front, Job, Output, Session};
-use slag_base::{Diags, Holder};
+use crate::{Code, Front, Job, Output, Runnable, Session};
+use slag_base::{Diags, Holder, Names, Sources};
 use slag_ir::Module;
 
 impl Session {
-    /// How many bytes the session holds now, with the files that it was given.
+    /// How many bytes the session holds now, counted as for [`Limits::bytes_per_session`](crate::Limits::bytes_per_session).
     ///
     /// A host that keeps a session for a long time can make a new one when this has become too much.
+    /// While a request is on its way, its program and its outputs come on top, and they are gone when it ends. So a limit has to be larger than what this says then.
     pub fn bytes(&self) -> usize {
-        let front = self.front.as_ref().map_or(0, |f| {
-            let parts = [
-                f.loaded.bytes(),
-                f.world.bytes(),
-                f.bodies.bytes(),
-                f.messages.bytes(),
-                f.texts.bytes(),
-                f.bases.bytes(),
-                f.made_on_the_way(),
-            ];
-            sum(parts)
-        });
-        let job = self.job.as_ref().map_or(0, Job::bytes);
-        self.store.bytes() + self.checks.bytes() + self.library.bytes() + front + job
+        let Session {
+            store,
+            checks,
+            front,
+            job,
+            // These are around the others.
+            library: _,
+            #[cfg(feature = "editor")]
+                look: _,
+        } = self;
+        let front = front.as_ref().map_or([0; 4], |f| f.held().map(|h| h.1));
+        let job = job.as_ref().map_or(0, Job::bytes);
+        store.bytes() + checks.bytes() + self.around() + sum(front) + job
+    }
+    /// What there is besides, which no request changes.
+    pub(crate) fn around(&self) -> usize {
+        let Session {
+            store: _,
+            checks: _,
+            library,
+            front: _,
+            job: _,
+            #[cfg(feature = "editor")]
+            look,
+        } = self;
+        #[cfg(feature = "editor")]
+        let look = look.as_ref().map_or(0, editor::Look::bytes);
+        #[cfg(not(feature = "editor"))]
+        let look = 0;
+        library.bytes() + look
     }
 }
 
 impl Front {
-    /// What is only there until all modules are checked.
-    fn made_on_the_way(&self) -> usize {
-        self.open.as_ref().map_or(0, Checking::bytes) + checked::bytes_of(&self.found)
+    /// Who has how many bytes, without what belongs to a single request.
+    fn held(&self) -> [(Holder, usize); 4] {
+        let Front {
+            // The host has given these, and has the same itself.
+            reading: _,
+            modules: _,
+            warnings: _,
+            world,
+            loaded,
+            main,
+            bodies,
+            checked: _,
+            open,
+            is_broken: _,
+            has_holes: _,
+            texts,
+            messages,
+            bases,
+            trusts: _,
+            found,
+            has_rivals: _,
+            around: _,
+        } = self;
+        let [sources, (who, known)] = world.held();
+        let parts = [
+            known,
+            main.bytes(),
+            open.as_ref().map_or(0, Checking::bytes),
+            texts.bytes(),
+            messages.bytes(),
+            bases.bytes(),
+            checked::bytes_of(found),
+        ];
+        [
+            sources,
+            (Holder::Files, loaded.bytes()),
+            (who, sum(parts)),
+            (Holder::Bodies, bodies.bytes()),
+        ]
     }
     /// Counts everything, where something large has just been added.
     pub(crate) fn weigh(&mut self, store: &Store, checks: &Checks, job: &Job) {
         if !self.world.meter.has_size() {
             return;
         }
-        let [sources, world] = self.world.held();
+        let [sources, files, world, bodies] = self.held();
         let open = job.open.as_ref().map_or(0, |x| x.bytes());
         self.world.meter.hold(&[
-            (Holder::Store, store.bytes() + checks.bytes()),
+            (Holder::Store, store.bytes() + checks.bytes() + self.around),
             sources,
             (Holder::File, 0),
-            (Holder::Files, self.loaded.bytes()),
-            (
-                Holder::World,
-                world.1 + self.messages.bytes() + self.texts.bytes() + self.made_on_the_way(),
-            ),
-            (Holder::Bodies, self.bodies.bytes()),
+            files,
+            world,
+            bodies,
             (Holder::Derivatives, 0),
             (Holder::Program, open),
             (Holder::Outputs, job.bytes() - open),
@@ -65,6 +117,7 @@ impl Front {
 impl Job {
     fn bytes(&self) -> usize {
         let Job {
+            // The host has given it, and has the same itself.
             request: _,
             goal: _,
             entries,
@@ -93,8 +146,8 @@ impl Job {
             open.as_ref().map_or(0, |x| x.bytes()),
             found.bytes(),
             programs,
-            names.bytes() / names.owners(),
-            sources.bytes() / sources.owners(),
+            names.bytes(Names::bytes),
+            sources.bytes(Sources::bytes),
             messages.bytes(),
         ];
         sum(parts)
@@ -103,13 +156,33 @@ impl Job {
 
 impl Output {
     fn bytes(&self) -> usize {
-        let code = [&self.code, &self.descriptions];
+        let Output {
+            status: _,
+            program,
+            code,
+            is_blank: _,
+            descriptions,
+            reflection,
+        } = self;
+        let code = [code, descriptions];
         let code = code.map(|l| l.bytes() + sum(l.iter().map(Code::held)));
-        let program = self.program.as_ref().map_or(0, |p| p.module.bytes());
-        let reflection = self.reflection.as_ref().map_or(0, |r| {
-            r.reflection.bytes() + r.names.bytes() / r.names.owners()
-        });
+        let program = program.as_ref().map_or(0, Runnable::bytes);
+        let reflection = reflection
+            .as_ref()
+            .map_or(0, |r| r.reflection.bytes() + r.names.bytes(Names::bytes));
         sum(code) + program + reflection
+    }
+}
+
+impl Runnable {
+    fn bytes(&self) -> usize {
+        let Runnable {
+            module,
+            names,
+            memory: _,
+            sources,
+        } = self;
+        module.bytes() + names.bytes(Names::bytes) + sources.bytes(Sources::bytes)
     }
 }
 

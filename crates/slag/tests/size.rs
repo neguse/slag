@@ -200,9 +200,8 @@ fn growing() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// A host sets a limit by what a session says, so this has to be what the session really has.
-#[test]
-fn a_session_knows_how_much_it_holds() {
+/// Programs as people write them, each with a language.
+fn usual() -> Vec<(String, Lang, String)> {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/targets");
     let mut pages: Vec<_> = std::fs::read_dir(folder)
         .unwrap()
@@ -210,25 +209,70 @@ fn a_session_knows_how_much_it_holds() {
         .filter(|p| p.extension().is_some_and(|e| e == "slang"))
         .collect();
     pages.sort();
-    let texts = pages.iter().map(|p| std::fs::read_to_string(p).unwrap());
-    let texts: Vec<String> = texts
-        .chain(growing().into_iter().take(4).map(|g| g.1))
-        .collect();
-    for (i, text) in texts.iter().enumerate() {
-        let lang = [Lang::Spirv, Lang::Metal, Lang::Dxil][i % 3];
-        let r = request_for(lang, None);
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Dxil].into_iter().cycle();
+    let with_text = |(p, lang): (std::path::PathBuf, Lang)| {
+        let text = std::fs::read_to_string(&p).unwrap();
+        (p.display().to_string(), lang, text)
+    };
+    pages.into_iter().zip(langs).map(with_text).collect()
+}
+
+/// A host sets a limit by what a session says, so this has to be what the session really has.
+///
+/// A table that nobody counts shows here as soon as one of the programs puts more than a little into it.
+#[test]
+fn a_session_knows_how_much_it_holds() {
+    let long = growing().into_iter().take(4);
+    let long = long.map(|(name, text)| (name.to_string(), Lang::Spirv, text));
+    for (name, lang, text) in &usual().into_iter().chain(long).collect::<Vec<_>>() {
+        let r = request_for(*lang, None);
         let before = USED.get();
         let mut s = Session::new();
         s.provide("main.slang", "", text);
         drop(s.compile(&r));
         let held = (USED.get() - before) as usize;
         let said = s.bytes();
-        let name = pages.get(i);
-        assert!(said <= held, "{name:?}: {said} of {held}");
-        assert!(
-            held - said <= held / 8 + 20_000,
-            "{name:?}: {said} of {held}"
-        );
+        assert!(said <= held, "{name}: {said} of {held}");
+        assert!(held - said <= held / 500 + 500, "{name}: {said} of {held}");
+    }
+}
+
+/// A host that asks between two calls sees the number that the limit is compared with.
+#[test]
+fn a_limit_counts_what_a_session_says() {
+    for (name, lang, text) in usual().into_iter().step_by(5) {
+        let mut r = request_for(lang, None);
+        r.limits.work_per_call = Some(300);
+        let mut s = session(&[("main.slang", &text)]);
+        let mut most = 0;
+        while s.compile(&r).status == Status::Paused {
+            most = most.max(s.bytes() as u64);
+        }
+        if most == 0 {
+            continue;
+        }
+        r.limits.bytes_per_session = Some(most);
+        let mut s = session(&[("main.slang", &text)]);
+        let end = loop {
+            let held = s.bytes() as u64;
+            match s.compile(&r).status {
+                Status::Paused => assert!(held < most, "{name}"),
+                end => break end,
+            }
+        };
+        assert_eq!(end, Status::Limit, "{name}");
+    }
+}
+
+/// So the shaders that a host knows tell it which limit it needs.
+#[test]
+fn three_times_of_what_a_session_says_is_enough() {
+    for (name, lang, text) in usual() {
+        let mut s = session(&[("main.slang", &text)]);
+        let whole = s.compile(&request_for(lang, None));
+        let r = request_for(lang, Some(3 * s.bytes() as u64));
+        let a = session(&[("main.slang", &text)]).compile(&r);
+        assert_same(&a, &whole, &name);
     }
 }
 

@@ -178,7 +178,12 @@ pub struct File {
 
 impl File {
     pub fn bytes(&self) -> usize {
-        self.ast.bytes() + self.tokens.bytes()
+        let File {
+            ast,
+            tokens,
+            options: _,
+        } = self;
+        ast.bytes() + tokens.bytes()
     }
 }
 

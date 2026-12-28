@@ -246,13 +246,23 @@ impl<P: Phase> Body<P> {
         deepest
     }
     pub fn bytes(&self) -> usize {
-        self.values.bytes()
-            + self.insts.bytes()
-            + self.regions.bytes()
-            + self.order.bytes()
-            + self.args.bytes()
-            + self.cases.bytes()
-            + self.names.bytes()
+        let Body {
+            values,
+            insts,
+            regions,
+            order,
+            args,
+            cases,
+            names,
+            root: _,
+        } = self;
+        values.bytes()
+            + insts.bytes()
+            + regions.bytes()
+            + order.bytes()
+            + args.bytes()
+            + cases.bytes()
+            + names.bytes()
     }
 }
 

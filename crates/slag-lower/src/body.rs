@@ -33,7 +33,13 @@ pub struct GenericFunc {
 
 impl GenericFunc {
     pub fn bytes(&self) -> usize {
-        self.params.bytes() + self.body.bytes()
+        let GenericFunc {
+            params,
+            result: _,
+            body,
+            span: _,
+        } = self;
+        params.bytes() + body.bytes()
     }
 }
 

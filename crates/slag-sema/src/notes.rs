@@ -8,7 +8,7 @@ use crate::check::{Entry, Fx};
 use crate::convert::Site;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{List, Loc, Name, Range, Span, text};
+use slag_base::{List, Loc, Name, Range, Span, bytes_in, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::{ArgId, Expr, ExprId, NameClass};
 
@@ -27,6 +27,25 @@ pub struct Notes {
     pub offer: Option<Offer>,
     /// The type that the expression which is being checked is converted to.
     expected: Option<TermId>,
+}
+
+impl Notes {
+    pub(crate) fn bytes(&self) -> usize {
+        let Notes {
+            names,
+            calls,
+            choices,
+            inferred,
+            lets,
+            cursor: _,
+            offer,
+            expected: _,
+        } = self;
+        let calls = calls.bytes() + bytes_in(calls.iter().map(|c| &c.given));
+        let choices = choices.bytes() + bytes_in(choices.iter().map(|c| &c.given));
+        let offer = offer.as_ref().map_or(0, |o| o.items.bytes());
+        names.bytes() + calls + choices + inferred.bytes() + lets.bytes() + offer
+    }
 }
 
 /// What a name means at one place.

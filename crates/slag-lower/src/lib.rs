@@ -67,7 +67,10 @@ impl Bodies {
             writes,
             shows_variables: _,
         } = self;
-        let funcs = known.values().flatten().map(|f| f.bytes());
+        let funcs = known
+            .values()
+            .flatten()
+            .map(|f| f.bytes(GenericFunc::bytes));
         let tables = known.bytes() + globals.bytes() + assigned.bytes() + writes.bytes();
         funcs.sum::<usize>() + tables
     }

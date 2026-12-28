@@ -40,32 +40,64 @@ fn sum(parts: impl IntoIterator<Item = usize>) -> usize {
 
 impl TypeLayout {
     fn bytes(&self) -> usize {
-        let fields = match &self.shape {
+        let TypeLayout {
+            ty: _,
+            origin: _,
+            rules: _,
+            uses,
+            align: _,
+            shape,
+        } = self;
+        let fields = match shape {
             Shape::Struct(fields) => fields.bytes() + sum(fields.iter().map(VarLayout::held)),
-            Shape::Container { own, contents, .. } => own.held() + contents.held(),
+            Shape::Container {
+                block: _,
+                own,
+                contents,
+                shifted: _,
+            } => own.held() + contents.held(),
             _ => 0,
         };
-        self.uses.bytes() + fields
+        uses.bytes() + fields
     }
 }
 
 impl VarLayout {
     fn held(&self) -> usize {
-        self.offsets.bytes()
+        let VarLayout {
+            var: _,
+            layout: _,
+            offsets,
+            semantic: _,
+            is_placed: _,
+        } = self;
+        offsets.bytes()
     }
 }
 
 impl Scope {
     fn bytes(&self) -> usize {
-        self.offsets.bytes()
+        let Scope {
+            fields: _,
+            buffer: _,
+            offsets,
+        } = self;
+        offsets.bytes()
     }
 }
 
 impl EntryLayout {
     fn bytes(&self) -> usize {
-        let vars = self.params.iter().chain(self.result.iter());
-        let lists = self.params.bytes() + self.variables.bytes();
-        self.scope.bytes() + lists + sum(vars.map(VarLayout::held))
+        let EntryLayout {
+            scope,
+            params,
+            variables,
+            result,
+            sample_rate: _,
+        } = self;
+        let vars = params.iter().chain(result.iter());
+        let lists = params.bytes() + variables.bytes();
+        scope.bytes() + lists + sum(vars.map(VarLayout::held))
     }
 }
 
@@ -103,20 +135,45 @@ fn of_declarations(all: &List<Declaration>) -> usize {
 
 impl Declaration {
     fn bytes(&self) -> usize {
-        of_attrs(&self.attrs)
+        let Declaration {
+            name: _,
+            ty: _,
+            origin: _,
+            attrs,
+            default: _,
+            shared: _,
+            format: _,
+            system: _,
+        } = self;
+        of_attrs(attrs)
     }
 }
 
 impl Struct {
     fn bytes(&self) -> usize {
-        let choices = self.choices.as_ref().map_or(0, List::bytes);
-        of_declarations(&self.fields) + of_attrs(&self.attrs) + choices
+        let Struct {
+            name: _,
+            fields,
+            attrs,
+            choices,
+            is_optional: _,
+        } = self;
+        let choices = choices.as_ref().map_or(0, List::bytes);
+        of_declarations(fields) + of_attrs(attrs) + choices
     }
 }
 
 impl Entry {
     fn bytes(&self) -> usize {
-        let used = self.used.as_ref().map_or(0, List::bytes);
-        of_declarations(&self.varyings) + of_attrs(&self.attrs) + used
+        let Entry {
+            name: _,
+            stage: _,
+            threads: _,
+            varyings,
+            attrs,
+            used,
+        } = self;
+        let used = used.as_ref().map_or(0, List::bytes);
+        of_declarations(varyings) + of_attrs(attrs) + used
     }
 }

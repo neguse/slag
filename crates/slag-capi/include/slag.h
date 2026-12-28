@@ -973,7 +973,8 @@ slag_status slag_session_create(const slag_session_desc* desc, slag_session** ou
 void slag_session_destroy(slag_session* session);
 
 /* How many bytes the session holds, counted as for 'bytes_per_session'. 0 if it cannot be used any more.
-   A host that keeps a session for long can make a new one when this has become too much. */
+   A host that keeps a session for long can make a new one when this has become too much.
+   While a request is on its way, its program and its code come on top. A limit of three times what a session says after a usual shader is enough for that shader. */
 size_t slag_session_bytes(const slag_session* session);
 
 /* Provides a source, or replaces the one with the same path.

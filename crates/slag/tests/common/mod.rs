@@ -94,6 +94,23 @@ pub fn in_pieces(s: &mut Session, request: &Request, work: u64) -> (Answer, usiz
     panic!("the request does not come to an end");
 }
 
+/// The smallest number that is enough, when every larger one is.
+pub fn least(mut is_enough: impl FnMut(u64) -> bool) -> u64 {
+    let mut high = 1024;
+    while !is_enough(high) {
+        high *= 2;
+    }
+    let mut low = 0;
+    while low + 1 < high {
+        let middle = (low + high) / 2;
+        match is_enough(middle) {
+            true => high = middle,
+            false => low = middle,
+        }
+    }
+    high
+}
+
 /// The numbers of all messages, in the order in which they are shown.
 pub fn codes(a: &Answer) -> Vec<&str> {
     a.messages.iter().map(|m| m.code.as_str()).collect()
