@@ -730,7 +730,6 @@ python3 tools/device.py serve cases.bundle
 | `debugBreak()` をHLSLに出力する | 書かずに、対応していないというコメントを残す | DXCには、シェーダーモデル6.10から `DebugBreak()` がある | 6.10から書く |
 | 微分のない構造体を継承した構造体に、拡張で `IDifferentiable` を付ける | 拒否する | 継承せずにフィールドにすれば、上流も受理する | 受理し、継承した部分を微分から除く |
 | `[Differentiable]` なコンストラクターを求めるインターフェースに、`no_diff` の付き方が違うコンストラクターで答える | 拒否する | コンストラクターでなく関数なら、上流も受理する | 受理する |
-| `struct Pair : IDifferentiable` の中に、`typealias Differential = Pair.Differential` と書く | 循環していると言って、翻訳を打ち切る | 食い違いはないが、書かなければ受理する | 書かないときと同じに扱う |
 | `extension<T : A4> T : B` で、`B` の求めるメンバーを、`A4` が何段も上で継承したインターフェースが持っている | 足りないと言って拒否する | 継承の段が少なければ、上流も受理する | 受理する |
 | `WaveReadLaneFirst` や `QuadReadAcrossX` に `bool` を渡し、MetalかWGSLに出力する | そのまま書く | 外部の検証器が拒否する | `uint` にして渡し、結果を戻す |
 | `WaveActiveBitOr` に `int` や16ビットの整数を渡し、HLSLに出力する | そのまま書く | DXCの関数は、`uint` と `uint64_t` しか受け付けない | 符号のない32ビットか64ビットの整数にして渡し、結果を戻す |

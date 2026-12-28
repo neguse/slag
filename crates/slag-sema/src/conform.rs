@@ -9,6 +9,7 @@ use crate::world::*;
 use core::cmp::Reverse;
 use slag_base::{List, Name, Shared};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
+use slag_syntax::Expr;
 
 /// How many extensions may justify each other before a type counts as wrong.
 const MAX_NESTED: usize = 64;
@@ -467,6 +468,13 @@ impl World {
         };
         self.syms[req].parent == self.known.differentiable && self.terms.get(t) == itself
     }
+    /// Whether a type gives only the name of its derivative and no type for it.
+    pub(crate) fn is_left_to_compiler(&self, alias: Sym, req: Sym) -> bool {
+        let ast = self.ast_of(alias);
+        let ty = ast.decls[self.syms[alias].decl].ty;
+        let is_name = |e| ast.exprs[e] == Expr::Name(self.syms[alias].name);
+        self.syms[req].parent == self.known.differentiable && ty.is_some_and(is_name)
+    }
     /// Where the members of a type are that can fulfil what `owner` claims.
     ///
     /// Those beside the claim go first, because every extension can bring its own answers for another variant of an interface.
@@ -495,10 +503,18 @@ impl World {
                 .copied()
                 .find(|&s| self.kind(s).is_type());
             if let Some(s) = found {
-                let t = if self.kind(s) == Kind::Alias {
-                    self.type_of(s)?
-                } else {
-                    self.self_ref(s)?
+                let t = match self.kind(s) {
+                    // Its type is what is being asked here, so asking for it would lead back.
+                    Kind::Alias if self.is_left_to_compiler(s, req) => {
+                        let witness = self.terms.list(inside).last().copied();
+                        return Ok(self.terms.add(Term::Proj {
+                            witness: witness.unwrap_or(TermId::ERROR),
+                            req,
+                            args: ListId::EMPTY,
+                        }));
+                    }
+                    Kind::Alias => self.type_of(s)?,
+                    _ => self.self_ref(s)?,
                 };
                 return self.fill(t, f.args);
             }

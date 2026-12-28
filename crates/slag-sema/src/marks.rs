@@ -498,29 +498,33 @@ impl World {
         }
         let name = self.attrs.differential;
         let written = self.named_in(s, name).first().copied();
-        let is_written = match written {
-            Some(a) if self.kind(a) == Kind::Alias => {
+        let alias = written.filter(|&a| self.kind(a) == Kind::Alias);
+        let asked = self.named_in(self.known.differentiable, name).first();
+        let mut is_written = written.is_some();
+        if let (Some(a), Some(&req)) = (alias, asked) {
+            if self.is_left_to_compiler(a, req) {
+                is_written = false;
+                if self.kind(s) != Kind::Extension {
+                    let shown = text!("{}", self.sym_name(s));
+                    let what =
+                        text!("'{shown}' declares its 'Differential' as 'Differential' itself");
+                    self.diags.push(
+                        Diag::error(30200, self.syms[s].span, what)
+                            .note(self.syms[a].span, "it is declared here")
+                            .help(text!(
+                                "remove that declaration, so that the compiler makes the type, or name the type, as in 'typealias Differential = {shown}'"
+                            )),
+                    );
+                    return Ok(());
+                }
+            } else {
                 let t = self.type_of(a)?;
-                let asked = self.named_in(self.known.differentiable, name).first();
-                !asked.is_some_and(|&req| self.names_itself(t, proof, req))
+                if self.names_itself(t, proof, req) {
+                    // As upstream has it, only the name alone can say that the compiler makes the type.
+                    self.cycle_error(Ask::Type(a));
+                    return Ok(());
+                }
             }
-            w => w.is_some(),
-        };
-        if let Some(a) = written
-            && !is_written
-            && self.kind(s) != Kind::Extension
-            && self.is_called_like_its_type(a)
-        {
-            let shown = text!("{}", self.sym_name(s));
-            let what = text!("'{shown}' declares its 'Differential' as 'Differential' itself");
-            self.diags.push(
-                Diag::error(30200, self.syms[s].span, what)
-                    .note(self.syms[a].span, "it is declared here")
-                    .help(text!(
-                        "remove that declaration, so that the compiler makes the type, or name the type, as in 'typealias Differential = {shown}'"
-                    )),
-            );
-            return Ok(());
         }
         let of_differential = self.differential(cx, differential)?.map(|(_, t)| t);
         if let Some(t) = of_differential
@@ -563,12 +567,6 @@ impl World {
             )?;
         }
         Ok(())
-    }
-    /// Whether an alias stands for nothing but its own name.
-    fn is_called_like_its_type(&self, alias: Sym) -> bool {
-        let ast = self.ast_of(alias);
-        let ty = ast.decls[self.syms[alias].decl].ty;
-        ty.is_some_and(|e| ast.exprs[e] == Expr::Name(self.syms[alias].name))
     }
     /// What the compiler writes for `dzero` and `dadd` puts the derivative of each field into its place, so the types have to fit.
     fn check_field_types(&mut self, cx: GenericsId, ty: TermId, differential: TermId) -> Res<()> {

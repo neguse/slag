@@ -22,6 +22,9 @@ struct Written : IDifferentiable
     [Differentiable] static Differential dadd(inout Differential a, Differential b) { return a; }
 }
 struct Itself : IDifferentiable { typealias Differential = Differential; float v; }
+struct Circle : IDifferentiable { typealias Differential = Circle.Differential; float v; }
+float early(Sooner.Differential d) { return d.v; }
+struct Sooner : IDifferentiable { typealias Differential = This.Differential; float v; }
 struct Early : IDifferentiable { float v; }
 extension Early { [Differentiable] static int dzero() { return 1; } }
 

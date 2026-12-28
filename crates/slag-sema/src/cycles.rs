@@ -25,6 +25,9 @@ impl World {
         let steps = &self.asked[start.unwrap_or(self.asked.len())..];
         let mut circle: List<Sym> = steps.iter().map(|a| a.about()).collect();
         circle.dedup();
+        if circle.is_empty() {
+            circle.push(s);
+        }
         if !self.is_new_circle(&circle) {
             return;
         }

@@ -56,20 +56,22 @@ fn functions_can_have_the_name_of_a_type() {
     assert_eq!(printed, "1.500000 0.750000 3.000000\n");
 }
 
-/// Upstream refuses this when somebody uses the type, although the name says no more than the one that the compiler makes.
+/// Only an extension can do that. The function is in front of it, so that somebody asks for the type before the extension is looked at.
 #[test]
-fn a_type_can_call_its_derivative_by_its_own_name() {
+fn an_extension_can_name_the_derivative_that_the_compiler_makes() {
     let printed = common::run_source(
-        "struct Pair : IDifferentiable { typealias Differential = Pair.Differential; float a; float b; }
+        "struct Pair { float a; float b; }
+        float first(Pair.Differential d) { return d.a; }
+        extension Pair : IDifferentiable { typealias Differential = Differential; }
         [Differentiable] float product(Pair p) { return p.a * p.b; }
         void main()
         {
             Pair p = { 3, 5 };
             Pair.Differential d = { 1, 10 };
-            printf(\"%f\\n\", fwd_diff(product)(diffPair(p, d)).d);
+            printf(\"%f %f\\n\", fwd_diff(product)(diffPair(p, d)).d, first(d));
         }",
     );
-    assert_eq!(printed, "35.000000\n");
+    assert_eq!(printed, "35.000000 1.000000\n");
 }
 
 /// Upstream refuses this, but looking for a name in a circle ends as soon as every namespace has been seen.
