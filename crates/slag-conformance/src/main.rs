@@ -53,7 +53,8 @@ commands
   update    judge the selected lines and write the results to the ledger
   compare   show the text lines that slag fails next to what upstream prints for them
   rules     fail if a rule in `rules.txt` checks nothing, or does not hold for upstream and slag
-  check     fail if the ledger does not match the pinned revision or a line stopped passing
+  check     fail if the ledger does not match the pinned revision, a line stopped passing,
+            or a line fails that the ledger calls undecided
   summary   count the states of the ledger by kind
   expect    translate the wording of the diagnostic tests into numbers and positions
   list      print the selected lines
@@ -795,17 +796,19 @@ impl Options {
                 for outcome in &outcomes {
                     tally.add(outcome);
                     let cells = row.map(|row| row.cells(side)).unwrap_or_default();
-                    let passed = cells
-                        .iter()
-                        .any(|cell| cell.method == outcome.method && cell.state == State::Pass);
-                    let is_lost = outcome.state().is_some_and(|state| state != State::Pass);
-                    if passed && is_lost {
+                    let old = cells.iter().find(|cell| cell.method == outcome.method);
+                    let state = outcome.state();
+                    if state.is_some_and(|state| ledger::is_news(old, state)) {
                         print!(
                             "{}",
                             report::outcome(test, outcome, &lab.subject.root, false)
                         );
+                        let before = match old {
+                            Some(old) if old.state == State::Pass => "does not pass any more",
+                            _ => "fails, and the ledger does not say why",
+                        };
                         problems.push(format!(
-                            "{} {} {} does not pass any more",
+                            "{} {} {} {before}",
                             test.path, test.directive.index, outcome.method
                         ));
                     }

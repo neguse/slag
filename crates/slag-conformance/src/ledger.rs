@@ -222,6 +222,17 @@ pub fn merge(old: Option<&Cell>, method: &str, verdict: &Verdict) -> Cell {
     }
 }
 
+/// Whether a result says something that nobody has written down yet.
+///
+/// A line that passed has to pass, and a new failure needs an explanation, also where no machine has had the tool before.
+pub fn is_news(old: Option<&Cell>, state: State) -> bool {
+    match old.map_or(State::Undecided, |old| old.state) {
+        State::Pass => state != State::Pass,
+        State::Undecided => matches!(state, State::Fail | State::Unsupported),
+        _ => false,
+    }
+}
+
 /// Reads the ids of the table of reasons, whose rows look like `| id | text |`.
 pub fn reason_ids(table: &str) -> BTreeMap<String, String> {
     let rows = table.lines().filter_map(|line| {
@@ -284,6 +295,18 @@ mod tests {
         );
         let unreached = Cell::new("text", State::Undecided, Some(NOT_RUN));
         assert_eq!(merge(Some(&unreached), "text", &skipped), new);
+    }
+
+    #[test]
+    fn tells_what_the_ledger_does_not_know() {
+        let news = |old, now| {
+            let old = Cell::new("text", old, Some("tool-tint"));
+            is_news(Some(&old), now)
+        };
+        assert!(news(State::Pass, State::Fail) && news(State::Pass, State::Undecided));
+        assert!(news(State::Undecided, State::Fail) && is_news(None, State::Unsupported));
+        assert!(!news(State::Undecided, State::Pass) && !news(State::Pass, State::Pass));
+        assert!(!news(State::KnownDifference, State::Fail));
     }
 
     #[test]

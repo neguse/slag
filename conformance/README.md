@@ -33,7 +33,7 @@ sc run --slagc target/debug/slagc tests/bugs          # パスで選んで動か
 sc run --slagc target/debug/slagc --kind console --sample 100
 sc run --slagc target/debug/slagc tests/bugs/gh-10328.slang --index 0 --verbose
 sc update --slagc target/debug/slagc --kind console   # 結果を台帳に書く
-sc check --slagc target/debug/slagc                   # 合格だった行が合格のままかを確かめる
+sc check --slagc target/debug/slagc                   # 合格だった行が合格のままで、説明のない失敗がないことを確かめる
 sc check --ledger-only                                # 件数と理由だけを確かめる
 sc summary                                            # 種類と状態ごとに数える
 ```
