@@ -51,6 +51,9 @@ const TINT: Judge = Judge {
     ending: "wgsl",
 };
 
+/// Where programs write that nobody wants to read.
+const NOWHERE: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
+
 /// Code that is to be judged.
 pub struct Sample<'a> {
     pub lang: Lang,
@@ -157,12 +160,22 @@ fn judge_of(s: &Sample) -> (&'static Judge, Vec<String>) {
         Lang::Spirv => (&SPIRV_VAL, words(&["--scalar-block-layout"])),
         Lang::Glsl => {
             let stage = stage.map_or("comp", glsl_stage);
-            let args = ["-S", stage, "--target-env", "spirv1.6"];
+            // Only with `-V` does it know the words of Vulkan, and then it always writes a file.
+            let args = [
+                "-V",
+                "--target-env",
+                "vulkan1.3",
+                "-S",
+                stage,
+                "-o",
+                NOWHERE,
+            ];
             (&GLSLANG, words(&args))
         }
         Lang::Dxil => (&DXV, Vec::new()),
         Lang::Metal => (&METAL, words(&["-x", "metal", "-fsyntax-only"])),
-        Lang::Wgsl => (&TINT, words(&["--format", "none"])),
+        // Tint has to be told what to write, even when nobody wants to have it.
+        Lang::Wgsl => (&TINT, words(&["--format", "wgsl"])),
         _ => {
             let family = stage.map_or("lib", family);
             // DXC knows nothing before 6.0, and FXC nothing from there on.
@@ -258,7 +271,7 @@ mod tests {
     #[test]
     fn the_language_and_its_version_choose_the_program() {
         let mut shelf = Shelf {
-            programs: vec!["fxc", "dxc", "spirv-val"],
+            programs: vec!["fxc", "dxc", "spirv-val", "glslang", "tint"],
             ..Shelf::default()
         };
         let mut shown = |lang, version| {
@@ -274,6 +287,11 @@ mod tests {
             shown(Lang::Spirv, (1, 5)),
             "spirv-val --scalar-block-layout spv"
         );
+        assert_eq!(
+            shown(Lang::Glsl, (4, 50)),
+            format!("glslang -V --target-env vulkan1.3 -S frag -o {NOWHERE} glsl")
+        );
+        assert_eq!(shown(Lang::Wgsl, (0, 0)), "tint --format wgsl wgsl");
     }
 
     #[test]

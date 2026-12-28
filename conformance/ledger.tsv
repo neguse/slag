@@ -10039,7 +10039,7 @@ tests/downstream-validation/conflicts-with-skip-spirv-validation.slang	1	bac69d8
 tests/downstream-validation/cuda-opt-out.slang	0	2fe06fec8713	text	text=合格	text=対象外:out-cuda
 tests/downstream-validation/unsupported-target.slang	0	8246ad3b34b5	text	text=合格	text=対象外:out-cpp
 tests/downstream-validation/valid-output.slang	0	59a2381373dd	text	text=合格	text=合格
-tests/downstream-validation/valid-output.slang	1	59a2381373dd	text	text=合格	text=未判定:tool-glslang
+tests/downstream-validation/valid-output.slang	1	59a2381373dd	text	text=合格	text=合格
 tests/downstream-validation/valid-output.slang	2	59a2381373dd	text	text=未判定:tool-dxc	text=合格
 tests/downstream-validation/valid-output.slang	3	59a2381373dd	text	text=未判定:tool-fxc	text=未判定:tool-fxc
 tests/downstream-validation/valid-output.slang	4	59a2381373dd	text	text=未判定:tool-tint	text=未判定:tool-tint
