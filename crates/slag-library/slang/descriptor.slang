@@ -210,6 +210,14 @@ bool __isOneNumber<T : IOpaqueDescriptor>()
 [require(glsl_hlsl_spirv_wgsl, descriptor_handle)]
 T getDescriptorFromExplicitHeapIndex<T : IOpaqueDescriptor>(uint2 handle)
 {
+    // Nobody compares what the first value of a `static` variable needs with the target, so it can come here for any.
+    __target_switch
+    {
+    case metal:
+        static_assert(false, "Metal has no heap where a number finds a resource; declare the resource, or read a 'DescriptorHandle' from memory");
+        return __declVal<T>();
+    default: break;
+    }
     if (usesNativeSpirvDescriptorHandle<T>())
     {
         __target_switch

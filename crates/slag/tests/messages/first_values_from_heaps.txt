@@ -1,0 +1,16 @@
+error[E41400]: this static assertion does not hold: Metal has no heap where a number finds a resource; declare the resource, or read a 'DescriptorHandle' from memory
+ --> first_values_from_heaps.slang:4:57
+  |
+4 | static Texture2D<float4> colors = ResourceDescriptorHeap[3];
+  |                                                         ^
+  |
+note: the assertion is in the library's 'getDescriptorFromExplicitHeapIndex<Texture2D<float4>>', which this uses
+
+error[E41400]: this static assertion does not hold: Metal has no heap where a number finds a resource; declare the resource, or read a 'DescriptorHandle' from memory
+ --> first_values_from_heaps.slang:5:51
+  |
+5 | static SamplerState smooth = SamplerDescriptorHeap[4];
+  |                                                   ^
+  |
+note: the assertion is in the library's 'getDescriptorFromExplicitHeapIndex<SamplerState>', which this uses
+
