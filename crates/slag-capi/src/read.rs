@@ -571,3 +571,300 @@ pub unsafe fn scene(p: *const slag_scene_desc, name: &str) -> Result<Scene> {
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::fmt::Debug;
+    use slag::layout::Shift;
+
+    fn str(s: &'static str) -> slag_str {
+        slag_str {
+            data: s.as_ptr().cast(),
+            size: s.len(),
+        }
+    }
+    fn zeroed<T: FromHost>() -> T {
+        let mut out = MaybeUninit::<T>::zeroed();
+        unsafe {
+            out.as_mut_ptr().cast::<usize>().write(size_of::<T>());
+            out.assume_init()
+        }
+    }
+    /// Something that is there for as long as the test runs.
+    fn kept<T, const N: usize>(values: [T; N]) -> *const T {
+        Box::leak(Box::new(values)).as_ptr()
+    }
+    fn read_or_panic<T>(r: Result<T>) -> T {
+        r.unwrap_or_else(|w| panic!("{}", w.0))
+    }
+
+    /// The name of a field, what the host does with it, and what comes of that.
+    type Row<C, R> = (&'static str, fn(&mut C), fn(&mut R));
+
+    /// Sets one field after the other. If two of them were exchanged, each would do what belongs to the other.
+    fn each_alone<C: Copy, R: Clone + PartialEq + Debug>(
+        record: &str,
+        usual: C,
+        read: impl Fn(&C) -> R,
+        rows: &[Row<C, R>],
+    ) {
+        let r = RECORDS.iter().find(|r| r.item.name == record).unwrap();
+        let fields = r.fields.iter().map(|f| f.item.name);
+        let fields = fields.filter(|n| *n != "size" && !n.ends_with("_count"));
+        let named: Vec<_> = rows.iter().map(|r| r.0).collect();
+        assert_eq!(named, fields.collect::<Vec<_>>());
+        for (name, set, change) in rows {
+            let mut given = usual;
+            set(&mut given);
+            let mut expected = read(&usual);
+            change(&mut expected);
+            assert_ne!(read(&given), read(&usual), "{name}");
+            assert_eq!(read(&given), expected, "{name}");
+        }
+    }
+
+    fn module_with(name: &'static str) -> slag_module_desc {
+        slag_module_desc {
+            name: str(name),
+            files: kept([str("main.slang"), str("more.slang")]),
+            file_count: 2,
+            language: SLAG_LANGUAGE_GLSL,
+            arguments: kept([str("Metal")]),
+            argument_count: 1,
+            ..zeroed()
+        }
+    }
+    fn module_named(name: &str) -> ModuleRequest {
+        ModuleRequest {
+            name: name.into(),
+            files: ["main.slang", "more.slang"].map(Text::from).into(),
+            language: Some(Language::Glsl),
+            arguments: ["Metal"].map(Text::from).into(),
+        }
+    }
+
+    #[test]
+    fn every_field_of_a_request_does_what_its_name_says() {
+        let usual = slag_request {
+            modules: kept([module_with("a")]),
+            module_count: 1,
+            ..zeroed()
+        };
+        let read = |r: &slag_request| read_or_panic(unsafe { request(r) });
+        #[rustfmt::skip]
+        let rows: &[Row<slag_request, Request>] = &[
+            (
+                "modules",
+                |r| (r.modules, r.module_count) = (kept([module_with("a"), module_with("b")]), 2),
+                |r| r.modules.push(module_named("b")),
+            ),
+            (
+                "entries",
+                |r| {
+                    r.entry_count = 1;
+                    r.entries = kept([slag_entry_desc {
+                        stage: SLAG_STAGE_FRAGMENT,
+                        name: str("shade"),
+                        arguments: kept([str("int"), str("3")]),
+                        argument_count: 2,
+                        ..zeroed()
+                    }]);
+                },
+                |r| r.entries.push(EntryRequest {
+                    module: 0,
+                    name: "shade".into(),
+                    stage: Some(Stage::Fragment),
+                    arguments: ["int", "3"].map(Text::from).into(),
+                }),
+            ),
+            (
+                "targets",
+                |r| {
+                    let target = slag_target_desc { format: SLAG_WGSL, ..zeroed() };
+                    (r.targets, r.target_count) = (kept([target]), 1);
+                },
+                |r| r.targets.push(Target::Code(CodeTarget::new(Platform::new(Lang::Wgsl)))),
+            ),
+            (
+                "search_paths",
+                |r| (r.search_paths, r.search_path_count) = (kept([str("lib"), str("std")]), 2),
+                |r| r.search = ["lib", "std"].map(Text::from).into(),
+            ),
+            (
+                "defines",
+                |r| {
+                    let define = slag_define { name: str("N"), value: str("4") };
+                    (r.defines, r.define_count) = (kept([define]), 1);
+                },
+                |r| r.defines.push(("N".into(), "4".into())),
+            ),
+            ("language_version", |r| r.language_version = 2026, |r| r.version = 2026),
+            ("matrix_order", |r| r.matrix_order = SLAG_COLUMN_MAJOR, |r| r.major = Major::Column),
+            ("is_complete", |r| r.is_complete = SLAG_TRUE, |r| r.complete = true),
+            (
+                "all_warnings_are_errors",
+                |r| r.all_warnings_are_errors = SLAG_TRUE,
+                |r| r.warnings.all_are_errors = true,
+            ),
+            (
+                "errors",
+                |r| (r.errors, r.error_count) = (kept([1, 2]), 2),
+                |r| r.warnings.errors = [1, 2].into(),
+            ),
+            (
+                "hidden",
+                |r| (r.hidden, r.hidden_count) = (kept([3]), 1),
+                |r| r.warnings.hidden = [3].into(),
+            ),
+            ("work_per_call", |r| r.work_per_call = 5, |r| r.limits.work_per_call = Some(5)),
+            ("work_per_request", |r| r.work_per_request = 6, |r| r.limits.work_per_request = Some(6)),
+            ("bytes_per_session", |r| r.bytes_per_session = 7, |r| r.limits.bytes_per_session = Some(7)),
+            (
+                "conformances",
+                |r| {
+                    r.conformance_count = 1;
+                    r.conformances = kept([slag_conformance_desc {
+                        r#type: str("Metal"),
+                        interface_name: str("IMaterial"),
+                        has_number: SLAG_TRUE,
+                        number: 9,
+                        ..zeroed()
+                    }]);
+                },
+                |r| r.conformances.push(ConformanceRequest {
+                    module: 0,
+                    ty: "Metal".into(),
+                    interface: "IMaterial".into(),
+                    number: Some(9),
+                }),
+            ),
+            ("reports_choices", |r| r.reports_choices = SLAG_TRUE, |r| r.report_sites = true),
+            ("ignores_capabilities", |r| r.ignores_capabilities = SLAG_TRUE, |r| r.ignore_capabilities = true),
+            ("evaluates_both_operands", |r| r.evaluates_both_operands = SLAG_TRUE, |r| r.evaluate_both = true),
+            ("bit_packing", |r| r.bit_packing = SLAG_PACKING_MSVC, |r| r.packing = Packing::Msvc),
+            ("allows_experimental_modules", |r| r.allows_experimental_modules = SLAG_TRUE, |r| r.experimental = true),
+            (
+                "shown",
+                |r| (r.shown, r.shown_count) = (kept([4]), 1),
+                |r| r.warnings.shown = [4].into(),
+            ),
+            ("shows_pedantic_warnings", |r| r.shows_pedantic_warnings = SLAG_TRUE, |r| r.warnings.pedantic = true),
+            ("only_essential_checks", |r| r.only_essential_checks = SLAG_TRUE, |r| r.warnings.essential_only = true),
+            ("restricts_capabilities", |r| r.restricts_capabilities = SLAG_TRUE, |r| r.restrict_capabilities = true),
+            ("denormals_16", |r| r.denormals_16 = SLAG_DENORMALS_FLUSH, |r| r.denormals.f16 = Denormal::Flush),
+            ("denormals_32", |r| r.denormals_32 = SLAG_DENORMALS_FLUSH, |r| r.denormals.f32 = Denormal::Flush),
+            ("denormals_64", |r| r.denormals_64 = SLAG_DENORMALS_PRESERVE, |r| r.denormals.f64 = Denormal::Preserve),
+            ("reports_kept_values", |r| r.reports_kept_values = SLAG_TRUE, |r| r.reports_kept = true),
+            ("checks_uniformity", |r| r.checks_uniformity = SLAG_TRUE, |r| r.checks_uniformity = true),
+            (
+                "allows_assigned_parameters",
+                |r| r.allows_assigned_parameters = SLAG_TRUE,
+                |r| r.dialect.mutable_parameters = true,
+            ),
+            ("has_unscoped_enums", |r| r.has_unscoped_enums = SLAG_TRUE, |r| r.dialect.unscoped_enums = true),
+            ("has_mutating_methods", |r| r.has_mutating_methods = SLAG_TRUE, |r| r.dialect.mutating_methods = true),
+            ("skips_annotations", |r| r.skips_annotations = SLAG_TRUE, |r| r.dialect.annotations = true),
+            ("allows_any_dyn", |r| r.allows_any_dyn = SLAG_TRUE, |r| r.dialect.free_dyn = true),
+            ("leaves_formats_open", |r| r.leaves_formats_open = SLAG_TRUE, |r| r.leave_formats_open = true),
+            ("has_named_blocks", |r| r.has_named_blocks = SLAG_TRUE, |r| r.dialect.named_blocks = true),
+        ];
+        assert_eq!(*read(&usual).modules, [module_named("a")]);
+        each_alone("slag_request", usual, read, rows);
+    }
+
+    #[test]
+    fn every_field_of_a_target_does_what_its_name_says() {
+        // The numbers of these count only with the flags beside them.
+        let usual = slag_target_desc {
+            format: SLAG_HLSL,
+            has_globals_binding: SLAG_TRUE,
+            has_bindless_set: SLAG_TRUE,
+            ..zeroed()
+        };
+        let read = |t: &slag_target_desc| read_or_panic(unsafe { target(t, "t") });
+        fn code(t: &mut Target) -> &mut CodeTarget {
+            let Target::Code(t) = t else { unreachable!() };
+            t
+        }
+        #[rustfmt::skip]
+        let rows: &[Row<slag_target_desc, Target>] = &[
+            ("format", |t| t.format = SLAG_GLSL, |t| code(t).layout.platform = Platform::new(Lang::Glsl)),
+            ("version_major", |t| t.version_major = 6, |t| code(t).layout.platform.version = (6, 0)),
+            ("version_minor", |t| t.version_minor = 3, |t| code(t).layout.platform.version = (0, 3)),
+            (
+                "constant_rules",
+                |t| t.constant_rules = SLAG_RULES_SCALAR,
+                |t| code(t).layout.platform.constant_rules = Some(Rules::Scalar),
+            ),
+            (
+                "storage_rules",
+                |t| t.storage_rules = SLAG_RULES_C,
+                |t| code(t).layout.platform.storage_rules = Some(Rules::C),
+            ),
+            ("separate", |t| t.separate = SLAG_TRUE, |t| code(t).separate = true),
+            ("lines", |t| t.lines = SLAG_LINES_FULL, |t| code(t).lines = Lines::Full),
+            ("only_reflection", |t| t.only_reflection = SLAG_TRUE, |t| code(t).only_layout = true),
+            ("entry_name", |t| t.entry_name = str("start"), |t| code(t).entry_name = Some("start".into())),
+            (
+                "shifts",
+                |t| {
+                    t.shift_count = 2;
+                    t.shifts = kept([
+                        slag_shift { space: SLAG_SPACE_T_REGISTER, set: 1, by: -2 },
+                        slag_shift { space: SLAG_SPACE_S_REGISTER, set: SLAG_ALL_SETS, by: 3 },
+                    ]);
+                },
+                |t| {
+                    let shifts = &mut code(t).layout.shifts;
+                    shifts.push(Shift { class: BindClass::ResourceRegister, set: Some(1), by: -2 });
+                    shifts.push(Shift { class: BindClass::SamplerRegister, set: None, by: 3 });
+                },
+            ),
+            ("has_globals_binding", |t| t.has_globals_binding = SLAG_FALSE, |t| code(t).layout.globals = None),
+            ("globals_set", |t| t.globals_set = 4, |t| code(t).layout.globals = Some((0, 4))),
+            ("globals_binding", |t| t.globals_binding = 5, |t| code(t).layout.globals = Some((5, 0))),
+            ("has_bindless_set", |t| t.has_bindless_set = SLAG_FALSE, |t| code(t).layout.bindless_set = None),
+            ("bindless_set", |t| t.bindless_set = 6, |t| code(t).layout.bindless_set = Some(6)),
+            (
+                "capabilities",
+                |t| (t.capabilities, t.capability_count) = (kept([str("SPV_KHR_ray_query")]), 1),
+                |t| code(t).capabilities.push(Cap::find("SPV_KHR_ray_query").unwrap()),
+            ),
+            ("library", |t| t.library = SLAG_TRUE, |t| code(t).library = true),
+            ("exact_arithmetic", |t| t.exact_arithmetic = SLAG_TRUE, |t| code(t).is_exact = true),
+            ("line_files", |t| t.line_files = SLAG_LINE_FILES_NUMBERS, |t| code(t).files = Files::Numbers),
+            ("keeps_names", |t| t.keeps_names = SLAG_TRUE, |t| code(t).keeps_names = true),
+            ("spreads_buffers", |t| t.spreads_buffers = SLAG_TRUE, |t| code(t).spreads_buffers = true),
+            ("only_named_registers", |t| t.only_named_registers = SLAG_TRUE, |t| code(t).layout.only_named = true),
+            ("keeps_parameters", |t| t.keeps_parameters = SLAG_TRUE, |t| code(t).keeps_params = true),
+            ("turns_y", |t| t.turns_y = SLAG_TRUE, |t| code(t).turns_y = true),
+            ("inverts_w", |t| t.inverts_w = SLAG_TRUE, |t| code(t).inverts_w = true),
+            ("tells_types", |t| t.tells_types = SLAG_TRUE, |t| code(t).tells_types = true),
+            ("has_sources", |t| t.has_sources = SLAG_TRUE, |t| code(t).has_sources = true),
+            ("separates_debug", |t| t.separates_debug = SLAG_TRUE, |t| code(t).separates_debug = true),
+            ("hides_names", |t| t.hides_names = SLAG_TRUE, |t| code(t).hides_names = true),
+            (
+                "resource_heap_stride",
+                |t| t.resource_heap_stride = 32,
+                |t| code(t).heap_strides.resource = HeapStride::Bytes(32),
+            ),
+            (
+                "sampler_heap_stride",
+                |t| t.sampler_heap_stride = 16,
+                |t| code(t).heap_strides.sampler = HeapStride::Bytes(16),
+            ),
+            (
+                "has_unified_heap_stride",
+                |t| t.has_unified_heap_stride = SLAG_TRUE,
+                |t| code(t).heap_strides.resource = HeapStride::Largest,
+            ),
+            (
+                "stands_for",
+                |t| (t.format, t.stands_for) = (SLAG_INTERPRETER, SLAG_HLSL),
+                |t| *t = Target::Interpreter(code(t).clone()),
+            ),
+        ];
+        each_alone("slag_target_desc", usual, read, rows);
+    }
+}

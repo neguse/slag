@@ -71,6 +71,7 @@ export class Session {
 	/**
 	 * How many bytes the session holds, counted as for `bytesPerSession`.
 	 * A page that keeps a session for long can make a new one when this has become too much.
+	 * While a request is on its way, its program and its code come on top. A limit of three times what a session says after a usual shader is enough for that shader.
 	 */
 	readonly bytes: number;
 	/**

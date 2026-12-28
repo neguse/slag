@@ -73,7 +73,8 @@ SLAG_ENUM(uint32_t, slag_format) {
 	SLAG_GLSL = 5,
 	/* A program for 'slag_run'. It has no code. */
 	SLAG_INTERPRETER = 6,
-	/* A container for Direct3D 12, with the digest that it checks. It has one entry point. */
+	/* A container for Direct3D 12, with the digest that it checks.
+	   It has one entry point. Several entry points together make a library. */
 	SLAG_DXIL = 7,
 	/* The tokens of the files after preprocessing, as text. Nothing else is made of the program then.
 	   The code with number 0 is that of the first file, and so on, without regard to entry points. */
@@ -939,11 +940,11 @@ struct slag_run_desc {
 	size_t input_count;
 	/* After how much work to stop with 'SLAG_LIMIT'. */
 	uint64_t max_work;
-	/* How many bytes the values and variables of the threads may take. */
+	/* How many bytes the values and variables of the threads may take, or 0 for 1 GiB. The run fails when it needs more. */
 	uint64_t max_memory;
-	/* How many bytes 'printf' may write. */
+	/* How many bytes 'printf' may write, or 0 for 16 MiB. The run fails when it writes more. */
 	uint64_t max_text;
-	/* Threads in a wave. */
+	/* Threads in a wave, or 0 for 32. */
 	uint32_t wave_size;
 	/* To run the last thread first. A correct shader gives the same results. */
 	slag_bool is_reversed;
@@ -999,7 +1000,7 @@ slag_status slag_provide_checks(slag_session* session, slag_bytes checks);
    On 'SLAG_NEED_SOURCE', provide what 'slag_result_missing' lists and call again with the same request.
    On 'SLAG_PAUSED', call again with the same request.
    If one target fails, the status is 'SLAG_FAILED', but the others still have their code.
-   '*out' is never NULL afterwards, so there is always a message that says what is wrong. Destroy the result. */
+   '*out' is never NULL afterwards. Destroy it. Its messages say what is wrong, also with the request itself. 'SLAG_LIMIT' can come without any. */
 slag_status slag_compile(slag_session* session, const slag_request* request, slag_result** out);
 
 /* Runs a compute entry point on the CPU. The program is the result of 'slag_compile' with the target 'SLAG_INTERPRETER'.

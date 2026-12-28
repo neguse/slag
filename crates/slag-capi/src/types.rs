@@ -45,7 +45,8 @@ constants! {
         SLAG_GLSL = 5,
         /// A program for `slag_run`. It has no code.
         SLAG_INTERPRETER = 6,
-        /// A container for Direct3D 12, with the digest that it checks. It has one entry point.
+        /// A container for Direct3D 12, with the digest that it checks.
+        /// It has one entry point. Several entry points together make a library.
         SLAG_DXIL = 7,
         /// The tokens of the files after preprocessing, as text. Nothing else is made of the program then.
         /// The code with number 0 is that of the first file, and so on, without regard to entry points.
@@ -815,11 +816,11 @@ records! {
         input_count: usize,
         /// After how much work to stop with `SLAG_LIMIT`.
         max_work: u64,
-        /// How many bytes the values and variables of the threads may take.
+        /// How many bytes the values and variables of the threads may take, or 0 for 1 GiB. The run fails when it needs more.
         max_memory: u64,
-        /// How many bytes `printf` may write.
+        /// How many bytes `printf` may write, or 0 for 16 MiB. The run fails when it writes more.
         max_text: u64,
-        /// Threads in a wave.
+        /// Threads in a wave, or 0 for 32.
         wave_size: u32,
         /// To run the last thread first. A correct shader gives the same results.
         is_reversed: slag_bool,

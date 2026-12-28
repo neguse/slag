@@ -390,6 +390,140 @@ fn a_program_runs_on_the_cpu() {
     assert_eq!(read(ran.messages()[0].code), "E52013");
 }
 
+/// The threads take numbers, which tell in which order they have run.
+const TURNS: &str = r#"
+RWStructuredBuffer<uint> next;
+RWStructuredBuffer<uint2> turns;
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void idle()
+{
+}
+
+[shader("compute")]
+[numthreads(4, 1, 1)]
+void main(uint3 id : SV_DispatchThreadID)
+{
+    uint2 taken;
+    InterlockedAdd(next[0], 1, taken.x);
+    InterlockedAdd(next[0], 1, taken.y);
+    turns[id.x] = taken;
+    printf("%d of %d; ", id.x, WaveGetLaneCount());
+}
+"#;
+
+#[test]
+fn a_host_chooses_how_a_program_runs() {
+    let session = Session::new();
+    session.provide("main.slang", TURNS);
+    let asked = Asked::new("main.slang", &[SLAG_CHECK_ONLY, SLAG_INTERPRETER]);
+    let program = session.compile(&asked.request());
+    assert_eq!(program.status(), SLAG_OK, "{}", program.first_text());
+    let run = |set: fn(&mut slag_run_desc)| {
+        let next = [0_u32];
+        let mut turns = [[0_u32; 2]; 4];
+        let buffer = |path| slag_input {
+            path: text(path),
+            kind: SLAG_INPUT_BUFFER,
+            ..new()
+        };
+        let inputs = [
+            slag_input {
+                data: bytes(&next),
+                ..buffer("next")
+            },
+            slag_input {
+                data: bytes(&turns),
+                output: turns.as_mut_ptr().cast(),
+                output_size: size_of_val(&turns),
+                ..buffer("turns")
+            },
+        ];
+        let mut desc = slag_run_desc {
+            target: 1,
+            entry: 1,
+            inputs: inputs.as_ptr(),
+            input_count: inputs.len(),
+            ..new()
+        };
+        set(&mut desc);
+        let mut out = null_mut();
+        let status = unsafe { slag_run(program.0, &desc, &mut out) };
+        let ran = Result(out);
+        let said = match status {
+            SLAG_OK => read(unsafe { slag_result_text(ran.0) }),
+            _ => ran.first_text(),
+        };
+        (status, turns, said.to_string())
+    };
+    let (status, turns, printed) = run(|_| {});
+    assert_eq!(status, SLAG_OK);
+    assert_eq!(turns, [[0, 4], [1, 5], [2, 6], [3, 7]]);
+    assert_eq!(printed, "0 of 32; 1 of 32; 2 of 32; 3 of 32; ");
+    let turns = |set| run(set).1;
+    assert_eq!(
+        turns(|d| d.is_reversed = SLAG_TRUE),
+        [[3, 7], [2, 6], [1, 5], [0, 4]]
+    );
+    let by_wave = |d: &mut slag_run_desc| (d.is_by_wave, d.wave_size) = (SLAG_TRUE, 2);
+    assert_eq!(turns(by_wave), [[0, 2], [1, 3], [4, 6], [5, 7]]);
+    assert_eq!(
+        run(|d| d.wave_size = 8).2,
+        "0 of 8; 1 of 8; 2 of 8; 3 of 8; "
+    );
+
+    let ended = |set| {
+        let (status, _, said) = run(set);
+        (status, said)
+    };
+    let (status, said) = ended(|d| d.max_text = 20);
+    assert!(status == SLAG_FAILED && said.contains("text"), "{said}");
+    let (status, said) = ended(|d| d.max_memory = 20);
+    assert!(status == SLAG_FAILED && said.contains("memory"), "{said}");
+    assert_eq!(ended(|d| d.max_work = 20).0, SLAG_LIMIT);
+    assert_eq!(ended(|d| d.entry = 0), (SLAG_OK, String::new()));
+    let (status, said) = ended(|d| d.target = 0);
+    assert!(
+        status == SLAG_INVALID_ARGUMENT && said.contains("desc->target"),
+        "{said}"
+    );
+}
+
+/// Hosts often compile on one thread and create what they need from the code on another.
+#[test]
+fn a_result_can_be_used_on_other_threads_when_its_session_is_gone() {
+    struct Shared(*const slag_result);
+    unsafe impl Sync for Shared {}
+    impl Shared {
+        fn seen(&self) -> (Vec<u8>, String, String) {
+            let code = unsafe { slag_result_code(self.0, 0, 0) };
+            let json = unsafe { slag_result_json(self.0, 0) };
+            let r = unsafe { &*slag_result_reflection(self.0, 0) };
+            let entry = unsafe { &**r.entries };
+            (
+                list(code.data.cast(), code.size).to_vec(),
+                read(json).to_string(),
+                read(entry.name).to_string(),
+            )
+        }
+    }
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let session = Session::new();
+    session.provide("main.slang", SHADER);
+    session.provide("scale.slang", SCALE);
+    let result = session.compile(&asked.request());
+    assert_eq!(result.status(), SLAG_OK, "{}", result.first_text());
+    drop(session);
+    let shared = Shared(result.0);
+    let all = std::thread::scope(|s| {
+        let threads = [0; 4].map(|_| s.spawn(|| shared.seen()));
+        threads.map(|t| t.join().unwrap())
+    });
+    assert!(!all[0].0.is_empty() && all[0].1.contains("\"material\"") && all[0].2 == "main");
+    assert!(all.iter().all(|one| *one == all[0]));
+}
+
 const SHAPES: &str = r#"
 interface IShape { float area(); }
 struct Disc : IShape { float r; float area() { return 3 * r * r; } };

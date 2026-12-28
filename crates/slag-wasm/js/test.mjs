@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { Defect, Session, load } from "./slag.js";
+import * as all from "./slag.js";
+
+const { Defect, Session, load } = all;
 
 const slag = await load(await readFile(process.argv[2]));
 
@@ -32,6 +34,23 @@ const read = async (path) => files[path] ?? null;
 const main = (...formats) => ({
 	modules: [{ files: ["shaders/main.slang"] }],
 	targets: formats.map((format) => ({ format })),
+});
+
+// The types of the structs are made from the declarations in Rust. Those of the classes are written by hand.
+test("the types name exactly what a page can use", async () => {
+	const text = await readFile(new URL("slag.d.ts", import.meta.url), "utf8");
+	const names = (pattern, text) => [...text.matchAll(pattern)].map((m) => m[1]).sort();
+	assert.deepEqual(names(/^export (?:const|function|class) (\w+)/gm, text), Object.keys(all).sort());
+	const session = await slag.createSession();
+	const made = [slag, session, session.compile(main("wgsl")), await slag.createLanguageServer()];
+	const classes = [...text.matchAll(/^export class (\w+) \{\n([^]*?)^\}/gm)];
+	assert.deepEqual(names(/^(.*)$/gm, classes.map((c) => c[1]).join("\n")), made.map((m) => m.constructor.name).sort());
+	for (const [, name, body] of classes) {
+		const one = made.find((m) => m.constructor.name === name);
+		const own = [...Object.getOwnPropertyNames(all[name].prototype), ...Object.keys(one)];
+		const told = names(/^\t(?:readonly )?(\w+)[(:]/gm, body);
+		assert.deepEqual(told, own.filter((n) => n !== "constructor" || told.includes(n)).sort(), name);
+	}
 });
 
 test("the module needs nothing from the page", () => {

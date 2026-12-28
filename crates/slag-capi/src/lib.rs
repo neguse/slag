@@ -230,7 +230,7 @@ functions! {
     /// On `SLAG_NEED_SOURCE`, provide what `slag_result_missing` lists and call again with the same request.
     /// On `SLAG_PAUSED`, call again with the same request.
     /// If one target fails, the status is `SLAG_FAILED`, but the others still have their code.
-    /// `*out` is never NULL afterwards, so there is always a message that says what is wrong. Destroy the result.
+    /// `*out` is never NULL afterwards. Destroy it. Its messages say what is wrong, also with the request itself. `SLAG_LIMIT` can come without any.
     fn slag_compile(session: *mut slag_session, request: *const slag_request, out: *mut *mut slag_result) -> slag_status {
         if out.is_null() {
             return SLAG_INVALID_ARGUMENT;
@@ -338,5 +338,65 @@ functions! {
     /// Something that happened when a program ran, or NULL after the last one.
     fn slag_result_event(result: *const slag_result, index: usize) -> *const slag_event {
         unsafe { of(result, |r| r.events.get(index)) }.map_or(core::ptr::null(), |e| e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::ptr::{null, null_mut};
+
+    /// No program is known that brings slag to this, so the test itself does what must not happen.
+    #[test]
+    fn a_defect_ends_only_its_session() {
+        let new = || {
+            let mut s = null_mut();
+            assert_eq!(unsafe { slag_session_create(null(), &mut s) }, SLAG_OK);
+            s
+        };
+        let compile = |s| {
+            let path = slag_str {
+                data: c"main.slang".as_ptr(),
+                size: 10,
+            };
+            let source = slag_bytes {
+                data: c"void f() {}".as_ptr().cast(),
+                size: 11,
+            };
+            let provided = unsafe { slag_provide_source(s, path, NO_TEXT, source) };
+            let mut module = unsafe { core::mem::zeroed::<slag_module_desc>() };
+            (module.size, module.files, module.file_count) = (size_of_val(&module), &path, 1);
+            let mut request = unsafe { core::mem::zeroed::<slag_request>() };
+            (request.size, request.modules, request.module_count) =
+                (size_of_val(&request), &module, 1);
+            let mut result = null_mut();
+            let compiled = unsafe { slag_compile(s, &request, &mut result) };
+            let text = unsafe { slag_result_message(result, 0).as_ref() }.map(|m| {
+                unsafe { read::text(m.text, "text") }
+                    .map_or("", |t| t)
+                    .to_string()
+            });
+            unsafe { slag_result_destroy(result) };
+            (provided, compiled, text)
+        };
+        let (broken, other) = (new(), new());
+        assert_eq!(compile(broken), (SLAG_OK, SLAG_OK, None));
+        let defect = unsafe { with_session(broken, |_| panic!("two tables disagree")) };
+        assert_eq!(defect, SLAG_INTERNAL_ERROR);
+        let (provided, compiled, text) = compile(broken);
+        assert_eq!(
+            (provided, compiled),
+            (SLAG_INTERNAL_ERROR, SLAG_INTERNAL_ERROR)
+        );
+        assert!(
+            text.is_some_and(|t| t.contains("session")),
+            "a host has to know what to do"
+        );
+        assert_eq!(unsafe { slag_session_bytes(broken) }, 0);
+        assert_eq!(compile(other), (SLAG_OK, SLAG_OK, None));
+        unsafe {
+            slag_session_destroy(broken);
+            slag_session_destroy(other);
+        }
     }
 }

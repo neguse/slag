@@ -29,7 +29,7 @@ export type Language =
  * What to make of a program.
  * - `check_only`: Only messages.
  * - `interpreter`: A program for `run`. It has no code.
- * - `dxil`: A container for Direct3D 12, with the digest that it checks. It has one entry point.
+ * - `dxil`: A container for Direct3D 12, with the digest that it checks. It has one entry point. Several entry points together make a library.
  * - `preprocessed`: The tokens of the files after preprocessing, as text. Nothing else is made of the program then. The code with number 0 is that of the first file, and so on, without regard to entry points.
  */
 export type Format =
@@ -824,11 +824,11 @@ export interface RunDesc {
 	inputs?: Input[];
 	/** After how much work to stop with `limit`. */
 	maxWork?: number;
-	/** How many bytes the values and variables of the threads may take. */
+	/** How many bytes the values and variables of the threads may take, or 0 for 1 GiB. The run fails when it needs more. */
 	maxMemory?: number;
-	/** How many bytes `printf` may write. */
+	/** How many bytes `printf` may write, or 0 for 16 MiB. The run fails when it writes more. */
 	maxText?: number;
-	/** Threads in a wave. */
+	/** Threads in a wave, or 0 for 32. */
 	waveSize?: number;
 	/** To run the last thread first. A correct shader gives the same results. */
 	isReversed?: boolean;
