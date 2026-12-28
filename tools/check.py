@@ -169,6 +169,12 @@ STEPS = [
         uses=("wasm32-unknown-unknown", "node", "aarch64-apple-ios", "aarch64-linux-android", "ANDROID_NDK_HOME"),
     ),
     Step(
+        "places",
+        "where the fields of structs lie in buffers, by the compilers of the platforms and by upstream",
+        ["cargo build --release -p slag-cli", "{python} tools/places.py --slagc {target}/release/slagc"],
+        uses=("SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", "SLAG_CHECK_WGSL", "SLAG_DXC", "METAL_RUN", "SLANG_BIN"),
+    ),
+    Step(
         "cost",
         "the time and the memory that a compilation takes, against upstream's library",
         ["{python} tools/cost.py --out {target}/cost"],

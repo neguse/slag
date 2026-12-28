@@ -40,7 +40,7 @@
 //   A job that is shorter than the given time runs several times in one round, all jobs equally often. All resources start each round with their first contents.
 // - `reset` gives all resources their first contents.
 // - `show` prints `<name> <hexadecimal bytes>`, or writes the bytes to a file. It gives the first level of a texture, layer by layer.
-// - `bindings` prints what the functions of a job ask for.
+// - `bindings` prints what the functions of a job ask for, and where the members of structs in buffers lie. Of an array, it shows two elements.
 //
 // A job that asks for something that no line sets does not run.
 // The exit code is 1 for a mistake in the plan, 2 on a machine without a Metal device, and 3 when Metal does not take a program, when a job lacks something, and when the GPU reports an error or needs more than a few seconds.
@@ -318,6 +318,16 @@ static int table(MTLBindingType type) {
     [self ask:r.fragmentBindings stage:FRAGMENT];
 }
 
+/// Prints the places of everything in a type that is no struct and no array.
+- (void)printMember:(NSString *)path at:(NSUInteger)at structure:(MTLStructType *)structure array:(MTLArrayType *)array {
+    for (MTLStructMember *m in structure.members)
+        [self printMember:[path stringByAppendingFormat:@".%@", m.name] at:at + m.offset structure:m.structType array:m.arrayType];
+    for (NSUInteger i = 0; i < MIN(array.arrayLength, 2); i++)
+        [self printMember:[path stringByAppendingFormat:@"[%lu]", (unsigned long)i] at:at + i * array.stride structure:array.elementStructType
+                    array:array.elementArrayType];
+    if (!structure && !array) printf("member %s %s %lu\n", self.name.UTF8String, path.UTF8String, (unsigned long)at);
+}
+
 - (void)print {
     [self prepare];
     for (NSArray *one in self.asked) {
@@ -329,6 +339,10 @@ static int table(MTLBindingType type) {
         if (b.type == MTLBindingTypeBuffer) printf(" %lu bytes", (unsigned long)((id<MTLBufferBinding>)b).bufferDataSize);
         if (b.type == MTLBindingTypeTexture) printf(" %lu textures", (unsigned long)((id<MTLTextureBinding>)b).arrayLength);
         printf("\n");
+        if (b.type == MTLBindingTypeBuffer) {
+            MTLStructType *structure = ((id<MTLBufferBinding>)b).bufferStructType;
+            if (structure) [self printMember:b.name at:0 structure:structure array:nil];
+        }
     }
 }
 
