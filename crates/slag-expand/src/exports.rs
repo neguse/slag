@@ -4,7 +4,7 @@
 //! So a function that relies on that is reported.
 
 use crate::{Expansion, Instance, Start};
-use slag_base::{Diag, List, Set, Text, list, text};
+use slag_base::{Diag, List, Loc, Set, Span, Text, list, text};
 use slag_ir::*;
 use slag_sema::{Res, World};
 
@@ -49,27 +49,36 @@ impl Expansion {
             let Some(f) = self.known_instance(&key) else {
                 continue;
             };
-            if let Some((what, help)) = self.obstacle(w, f, e.stages, &starts) {
+            if let Some(o) = self.obstacle(w, f, e.stages, &starts) {
                 let func = &self.module.funcs[f];
                 let name = w.name(func.name);
-                let d = Diag::unsupported(
+                let mut d = Diag::unsupported(
                     func.span,
                     text!("the exported function '{name}' in the code of a library"),
                 );
-                w.diags.push(d.here(what).help(help));
+                d = d.here(o.what).help(o.help);
+                if !o.at.is_none() {
+                    d = d.note(Span::at(o.at, 1), "this needs it");
+                }
+                w.diags.push(d);
             }
             self.module.funcs[f].inline = Inline::Exported(e.stages);
         }
     }
-    /// What a function gets from the entry point that nobody outside can give, and what to do about it.
+    /// Finds out why nobody outside can call a function.
     fn obstacle(
         &self,
         w: &World,
         f: FuncId,
         stages: u32,
         starts: &Set<GlobalId>,
-    ) -> Option<(Text, Text)> {
-        let other = || Text::from("let a shader of this program call it instead");
+    ) -> Option<Obstacle> {
+        let other = "let a shader of this program call it instead";
+        let obstacle = |at: Loc, what: Text, help: &str| Obstacle {
+            what,
+            help: help.into(),
+            at,
+        };
         let m = &self.module;
         let func = &m.funcs[f];
         let given = func.body.params().iter().map(|v| func.body.values[v]);
@@ -78,19 +87,29 @@ impl Expansion {
             _ => m.has_resource(t),
         };
         if given.chain([func.result]).any(is_resource) {
-            return Some(("it takes or gives a resource".into(), other()));
+            return Some(obstacle(
+                Loc::NONE,
+                "it takes or gives a resource".into(),
+                other,
+            ));
         }
         let mut seen = Set::from_iter([f]);
         let mut open = list![f];
         while let Some(f) = open.pop() {
             if self.stage_dependent.contains(&f) && !stages.is_power_of_two() {
                 let what = "what it does depends on the stage that calls it";
-                return Some((what.into(), other()));
+                return Some(obstacle(Loc::NONE, what.into(), other));
             }
             let body = &m.funcs[f].body;
             for (id, i) in body.insts.iter() {
                 if i.op.names_function() && seen.insert(FuncId(i.data)) {
                     open.push(FuncId(i.data));
+                }
+                if i.op == Op::SystemValue
+                    && let Some(s) = System::ALL.get(i.data as usize)
+                {
+                    let what = text!("only an entry point has the value '{}'", s.name());
+                    return Some(obstacle(i.loc, what, "take the value as a parameter"));
                 }
                 for c in body.args(id).iter().filter_map(|a| a.as_const()) {
                     let Const::Global(g) = *m.consts.get(c) else {
@@ -99,22 +118,37 @@ impl Expansion {
                     let global = &m.globals[g];
                     let name = w.name(global.name);
                     if starts.contains(&g) {
-                        return Some((
-                            text!("only an entry point computes the first value of '{name}'"),
-                            text!("give '{name}' a value that is known before the program runs"),
-                        ));
+                        let what =
+                            text!("only an entry point computes the first value of '{name}'");
+                        let help =
+                            text!("give '{name}' a value that is known before the program runs");
+                        return Some(obstacle(i.loc, what, &help));
+                    }
+                    if self.is_exchanged(g) {
+                        let what =
+                            text!("only an entry point exchanges '{name}' with another stage");
+                        let help = "take the value as a parameter, or give it as a result";
+                        return Some(obstacle(i.loc, what, help));
                     }
                     if global.exchange.is_some()
                         || global.kind == GlobalKind::Static && m.has_resource(global.ty)
                     {
                         let what = text!("an entry point has to set the variable '{name}' first");
-                        return Some((what, other()));
+                        return Some(obstacle(i.loc, what, other));
                     }
                 }
             }
         }
         None
     }
+}
+
+/// What a function gets from an entry point that nobody outside can give, and what to do about it.
+struct Obstacle {
+    what: Text,
+    help: Text,
+    /// Where the function needs it, if that is one place.
+    at: Loc,
 }
 
 /// Nothing is known about the arguments.

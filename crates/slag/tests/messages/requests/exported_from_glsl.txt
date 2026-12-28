@@ -1,0 +1,42 @@
+error[S0001]: slag does not support the exported function 'across' in the code of a library yet
+ --> exported_from_glsl.glsl:7:14
+  |
+7 | export float across() { return gl_FragCoord.x; }
+  |              ^^^^^^ only an entry point exchanges 'gl_FragCoord' with another stage
+  |
+note: this needs it
+ --> exported_from_glsl.glsl:7:45
+  |
+7 | export float across() { return gl_FragCoord.x; }
+  |                                             -
+  |
+help: take the value as a parameter, or give it as a result
+
+error[S0001]: slag does not support the exported function 'passes' in the code of a library yet
+ --> exported_from_glsl.glsl:8:13
+  |
+8 | export vec4 passes() { return given * 2.0; }
+  |             ^^^^^^ only an entry point exchanges 'given' with another stage
+  |
+note: this needs it
+ --> exported_from_glsl.glsl:8:31
+  |
+8 | export vec4 passes() { return given * 2.0; }
+  |                               -----
+  |
+help: take the value as a parameter, or give it as a result
+
+error[S0001]: slag does not support the exported function 'gives' in the code of a library yet
+ --> exported_from_glsl.glsl:9:13
+  |
+9 | export void gives(vec4 v) { result = v; }
+  |             ^^^^^ only an entry point exchanges 'result' with another stage
+  |
+note: this needs it
+ --> exported_from_glsl.glsl:9:36
+  |
+9 | export void gives(vec4 v) { result = v; }
+  |                                    -
+  |
+help: take the value as a parameter, or give it as a result
+

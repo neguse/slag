@@ -14,4 +14,21 @@ export float turns(float3 v)
 }
 // A constant has the same value whoever computes it.
 export float along(float3 v) { return dot(v, axis); }
-export float reads(Texture2D<float> t) { return t[int2(0)]; }
+
+// Only a shader has these.
+export uint groups() { return WorkgroupSize().x; }
+
+static Texture2D<float4> chosen;
+Texture2D<float4> image;
+export float4 reads(uint2 at) { return chosen[at]; }
+[shader("fragment")]
+float4 shows(float4 at : SV_Position) : SV_Target
+{
+    chosen = image;
+    return reads(uint2(at.xy));
+}
+
+// No language has a parameter that gives a resource back.
+export Texture2D<float4> gives() { return image; }
+export void sets(out Texture2D<float4> to) { to = image; }
+export bool goes_on(inout RayQuery<RAY_FLAG_NONE> ray) { return ray.Proceed(); }

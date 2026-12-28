@@ -941,6 +941,10 @@ pub(crate) struct Exchanged {
 }
 
 impl Expansion {
+    /// Whether a variable stands for a parameter of the entry points.
+    pub(crate) fn is_exchanged(&self, g: GlobalId) -> bool {
+        self.exchanged.iter().any(|x| x.global == g)
+    }
     /// Adds to the entry points what only the whole program tells about them.
     pub(crate) fn complete_entries(&mut self) {
         self.pass_exchanged();
