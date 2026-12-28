@@ -7,7 +7,7 @@
 use super::blocks::{Member, Shape};
 use super::{Emitter, Kind, Renamed};
 use crate::Length;
-use slag_base::{List, Set, Text, text};
+use slag_base::{List, Set, Text, list, text};
 use slag_ir::*;
 
 /// The rules by which a language places what it declares.
@@ -62,8 +62,8 @@ pub struct StructForm {
     pub name: Text,
     /// For each field, whether it is packed.
     pub packed: List<bool>,
-    /// Where there are fields that the IR does not know: the index of the field that follows, and their number.
-    pub gaps: List<(usize, u32)>,
+    /// Where there are fields that the IR does not know: the index of the field that follows, and what they are filled with.
+    pub gaps: List<(usize, List<Gap>)>,
     size: u32,
     align: u32,
     /// Whether an attribute gives it more alignment than its fields have by themselves.
@@ -124,8 +124,19 @@ impl Abi {
     }
 }
 
-/// Fields of 32 bits that fill a gap cannot be too many, or the output would become huge.
-const MAX_PADDING: u32 = 256;
+/// A field that only fills a gap between others.
+#[derive(Clone, Copy)]
+pub enum Gap {
+    Number(Scalar),
+    /// An array of this many numbers or, where the elements of arrays are never closer than that, of vectors of four.
+    Array(u32, bool),
+}
+
+/// More numbers than this are an array, which is easier to read.
+const FEW: u32 = 4;
+
+/// GLSL writes every element of an array that it makes, so a gap in a value cannot be too large there.
+const MAX_FILLING: u32 = 256;
 
 impl Emitter<'_> {
     pub fn abi(&self, rules: Rules, constant: bool) -> Abi {
@@ -291,7 +302,7 @@ impl Emitter<'_> {
             body.push_str(&text!("    @size({stride}) value : {},\n", e.name));
         } else {
             body.push_str(&text!("    {};\n", self.declare_text(&e.name, "value")));
-            self.pad(&mut body, size, stride);
+            self.pad(&mut body, size, stride, how.abi);
         }
         self.decls
             .push_str(&text!("struct {name}\n{{\n{body}}};\n\n"));
@@ -300,8 +311,8 @@ impl Emitter<'_> {
         e.size = stride;
         e
     }
-    /// Adds fields that fill the bytes from `from` to `to`, and returns their number.
-    pub fn pad(&mut self, body: &mut Text, from: u32, to: u32) -> u32 {
+    /// Adds fields that fill the bytes from `from` to `to`, and returns what they are.
+    pub fn pad(&mut self, body: &mut Text, from: u32, to: u32, abi: Abi) -> List<Gap> {
         let bytes = to - from;
         if self.lang == Lang::Metal {
             let words = from.is_multiple_of(4) && bytes.is_multiple_of(4);
@@ -312,24 +323,62 @@ impl Emitter<'_> {
             };
             let name = self.namer.fresh("pad");
             body.push_str(&text!("    array<{ty}, int({n})> {name};\n"));
-            1
-        } else if (bytes.is_multiple_of(4) || self.lang == Lang::Hlsl && bytes.is_multiple_of(2))
-            && bytes / 4 <= MAX_PADDING
-        {
-            let small = bytes % 4 / 2;
-            for i in 0..small + bytes / 4 {
-                let ty = if i < small { "uint16_t" } else { "uint" };
-                let name = self.namer.fresh("pad");
-                body.push_str(&text!("    {ty} {name};\n"));
-            }
-            small + bytes / 4
-        } else {
-            self.unsupported(format_args!(
-                "a gap of {bytes} bytes in a struct in {}",
-                self.lang.title()
-            ));
-            0
+            return list![Gap::Array(n, false)];
         }
+        let mut gaps = List::new();
+        // Only fields with less than a word leave gaps that do not begin or end with one.
+        let from = self.pad_with_numbers(body, from, round_up(from, 4).min(to), &mut gaps);
+        let words = (to - from) / 4;
+        let end = from + words * 4;
+        // An array of vectors begins at a multiple of its elements, and one of numbers would give the struct no other alignment.
+        let in_rows = matches!(abi, Abi::HlslConstant | Abi::Std140);
+        let (single, many) = match in_rows {
+            _ if words <= FEW => (words, 0),
+            false => (0, words),
+            true => {
+                let first = (round_up(from, 16) - from) / 4;
+                (first, (words - first) / 4)
+            }
+        };
+        let from = self.pad_with_numbers(body, from, from + single * 4, &mut gaps);
+        if many > 0 {
+            let name = self.namer.fresh("pad");
+            let ty = match (in_rows, self.lang) {
+                (false, _) => "uint",
+                (_, Lang::Hlsl) => "uint4",
+                _ => "uvec4",
+            };
+            body.push_str(&text!("    {ty} {name}[{many}];\n"));
+            gaps.push(Gap::Array(many, in_rows));
+        }
+        let from = from + many * if in_rows { 16 } else { 4 };
+        let from = self.pad_with_numbers(body, from, end, &mut gaps);
+        self.pad_with_numbers(body, from, to, &mut gaps);
+        gaps
+    }
+    /// Adds one field for each number that fills the bytes from `from` to `to`, and returns `to`.
+    fn pad_with_numbers(
+        &mut self,
+        body: &mut Text,
+        from: u32,
+        to: u32,
+        gaps: &mut List<Gap>,
+    ) -> u32 {
+        let mut at = from;
+        while at < to {
+            let fits = |s: &Scalar| {
+                let bytes = s.bits() / 8;
+                at.is_multiple_of(bytes) && to - at >= bytes
+            };
+            let s = [Scalar::U32, Scalar::U16].into_iter().find(fits);
+            let s = s.unwrap_or(Scalar::U8);
+            let ty = self.shape_name(Type::Scalar(s));
+            let name = self.namer.fresh("pad");
+            body.push_str(&text!("    {ty} {name};\n"));
+            gaps.push(Gap::Number(s));
+            at += s.bits() / 8;
+        }
+        to
     }
     /// The names of the fields of a struct, which are the same in all its declarations.
     pub fn field_name(&mut self, s: StructId, field: u32) -> Text {
@@ -703,7 +752,7 @@ impl Emitter<'_> {
             }
             let mut natural = abi.place(end, size, own);
             if natural < at {
-                gaps.push((i, self.pad(&mut body, end, at)));
+                gaps.push((i, self.pad(&mut body, end, at, abi)));
                 natural = abi.place(at, size, own);
             }
             if natural != at {
@@ -730,7 +779,8 @@ impl Emitter<'_> {
             };
             body.push_str(&text!("    {size}{line},\n"));
         } else if whole < memory.size && abi != Abi::HlslConstant && repeated {
-            gaps.push((fields.len(), self.pad(&mut body, end, memory.size)));
+            let filled = self.pad(&mut body, end, memory.size, abi);
+            gaps.push((fields.len(), filled));
             end = memory.size;
         }
         let form = self.forms.get_mut(&(s, abi));
@@ -816,14 +866,38 @@ impl Emitter<'_> {
     /// Adds values for the fields that the IR does not know to the values of the others.
     pub fn fill_gaps(&mut self, s: StructId, fields: &mut List<Text>) {
         self.struct_name(s, Abi::Value);
-        let form = &self.forms[&(s, self.struct_abi(s, Abi::Value))];
+        let gaps = self.forms[&(s, self.struct_abi(s, Abi::Value))]
+            .gaps
+            .clone();
         // From the back, so that the places of the earlier gaps stay right.
-        for &(at, n) in form.gaps.iter().rev() {
-            match self.lang {
-                // What a list does not mention becomes zero.
-                Lang::Metal if at == fields.len() => {}
-                Lang::Metal => fields.insert(at, "{}".into()),
-                _ => (0..n).for_each(|_| fields.insert(at, "0U".into())),
+        for (at, filled) in gaps.into_iter().rev() {
+            for gap in filled.into_iter().rev() {
+                let value = match (self.lang, gap) {
+                    // What a list does not mention becomes zero.
+                    (Lang::Metal, _) if at == fields.len() => continue,
+                    (Lang::Metal, _) => "{}".into(),
+                    (Lang::Glsl, Gap::Number(s @ (Scalar::U16 | Scalar::U8))) => {
+                        text!("{}(0U)", self.shape_name(Type::Scalar(s)))
+                    }
+                    (_, Gap::Number(_)) => "0U".into(),
+                    (Lang::Hlsl, Gap::Array(n, true)) => text!("(uint4[{n}])0"),
+                    (Lang::Hlsl, Gap::Array(n, false)) => text!("(uint[{n}])0"),
+                    (_, Gap::Array(n, _)) if n > MAX_FILLING => {
+                        self.unsupported(format_args!(
+                            "a value with a gap of {n} elements in {}",
+                            self.lang.title()
+                        ));
+                        continue;
+                    }
+                    (_, Gap::Array(n, in_rows)) => {
+                        let (ty, zero) = match in_rows {
+                            true => ("uvec4", "uvec4(0U)"),
+                            false => ("uint", "0U"),
+                        };
+                        text!("{ty}[{n}]({})", Text::joined((0..n).map(|_| zero), ", "))
+                    }
+                };
+                fields.insert(at, value);
             }
         }
     }

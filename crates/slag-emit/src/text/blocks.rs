@@ -394,7 +394,7 @@ impl Emitter<'_> {
         let members = self.members.get(&Shape::Own(k)).cloned();
         self.write_members(&members.unwrap_or_default(), start, &mut end, &mut body);
         if end < size {
-            self.pad(&mut body, end, size);
+            self.pad(&mut body, end, size, Abi::Metal);
         }
         self.leave();
         self.decls
@@ -428,7 +428,7 @@ impl Emitter<'_> {
             if at < *end || !at.is_multiple_of(HANDLE) {
                 self.bad_offset(at);
             } else if at > natural {
-                self.pad(body, *end, at);
+                self.pad(body, *end, at, Abi::Metal);
             }
             body.push_str(&text!("    {ty} {};\n", x.name));
             *end = at.saturating_add(x.size);

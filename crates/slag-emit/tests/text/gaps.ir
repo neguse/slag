@@ -1,0 +1,35 @@
+// hlsl glsl metal
+// Gaps between the fields of structs in memory, also where such a struct is a value.
+// A large gap is one array, and the elements of an array in a constant buffer take whole registers.
+// Behind a number with less than 32 bits, a gap begins with such numbers.
+struct Block [std140 size 1632 align 16] { first: float4 @0, after: float @52, far: float4 @160, last: float2 @1624 }
+struct Item [std430 size 208 align 8] { one: float @4, two: float @60, three: float2 @200 }
+struct Tight [std430 size 24 align 4] { one: half @0, two: half @8, three: uint16_t @14, four: float @20 }
+param @block: cbuffer<$Block, std140> in handle bind(descriptor 0 0) bind(b 0 0) bind(buffer 0 0)
+param @items: structured<$Item, rw, std430> in handle bind(descriptor 0 1) bind(u 0 0) bind(buffer 0 1)
+param @tights: structured<$Tight, rw, std430> in handle bind(descriptor 0 2) bind(u 1 0) bind(buffer 0 2)
+fn main() -> void {
+  %0 = load @block : cbuffer<$Block, std140>
+  %1 = const_ptr %0 : ptr<uniform, $Block>
+  %2 = field_ptr.0 %1 : ptr<uniform, float4>
+  %3 = load %2 : float4
+  %4 = field_ptr.1 %1 : ptr<uniform, float>
+  %5 = load %4 : float
+  %6 = field_ptr.2 %1 : ptr<uniform, float4>
+  %7 = load %6 : float4
+  %8 = field_ptr.3 %1 : ptr<uniform, float2>
+  %9 = load %8 : float2
+  %10 = add %3, %7 : float4
+  %11 = swizzle.x %10 : float
+  %12 = make %11, %5, %9 : $Item
+  %13 = load @items : structured<$Item, rw, std430>
+  %14 = buf_ptr %13, uint(3) : ptr<storage, $Item>
+  store %14, %12
+  %15 = cast %11 : half
+  %16 = make %15, %15, uint16_t(7), %5 : $Tight
+  %17 = load @tights : structured<$Tight, rw, std430>
+  %18 = buf_ptr %17, uint(1) : ptr<storage, $Tight>
+  store %18, %16
+  return
+}
+entry compute "main_cs" main threads 1 1 1
