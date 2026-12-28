@@ -5,7 +5,7 @@ error[E10000]: illegal character U+FF1B, a sign that is not ASCII
   |                  ^^ write `;`
   |
 
-error[E10000]: illegal character ```
+error[E10000]: illegal character '`'
  --> wrong_characters.slang:9:18
   |
 9 |     int marked = `count`;
@@ -13,7 +13,7 @@ error[E10000]: illegal character ```
   |
 help: remove the character
 
-error[E10000]: illegal character ```
+error[E10000]: illegal character '`'
  --> wrong_characters.slang:9:24
   |
 9 |     int marked = `count`;

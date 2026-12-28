@@ -273,7 +273,7 @@ impl Emitter<'_> {
         if size > stride || !stride.is_multiple_of(align) {
             self.unsupported(format_args!(
                 "elements of {size} bytes with a distance of {stride} bytes in {}",
-                self.lang.name()
+                self.lang.title()
             ));
             return e;
         }
@@ -318,7 +318,7 @@ impl Emitter<'_> {
         } else {
             self.unsupported(format_args!(
                 "a gap of {bytes} bytes in a struct in {}",
-                self.lang.name()
+                self.lang.title()
             ));
             0
         }
@@ -742,7 +742,7 @@ impl Emitter<'_> {
     pub fn bad_offset(&mut self, at: u32) {
         self.unsupported(format_args!(
             "a field at offset {at}, which {} cannot express,",
-            self.lang.name()
+            self.lang.title()
         ));
     }
     /// Whether the memory behind a buffer or a pointer holds pointers.
@@ -770,7 +770,7 @@ impl Emitter<'_> {
                 let size = s.bits().max(8) / 8 * 3;
                 if n == 3 && self.lang == Lang::Wgsl && tight {
                     self.unsupported(format_args!(
-                        "elements of three components with a distance of {size} bytes in wgsl"
+                        "elements of three components with a distance of {size} bytes in WGSL"
                     ));
                 }
             }
@@ -786,7 +786,7 @@ impl Emitter<'_> {
                     self.unsupported(format_args!(
                         "elements with a distance of {} bytes in {}, where they take {size},",
                         memory.size,
-                        self.lang.name()
+                        self.lang.title()
                     ));
                 }
             }

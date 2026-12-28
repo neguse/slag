@@ -104,7 +104,7 @@ pub fn refuse(m: &Module<Mono>, order: &[FuncId], lang: Lang, diags: &mut Diags)
                 }
                 _ => continue,
             };
-            let what = text!("{what} a byte address buffer on {}", lang.name());
+            let what = text!("{what} a byte address buffer on {}", lang.title());
             let help = "use a handle, such as 'Texture2D.Handle', for what the buffer holds";
             diags.push(Diag::unsupported(Span::at(i.loc, 1), what).help(help));
         }

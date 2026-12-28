@@ -51,7 +51,7 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
         for (i, g) in reads {
             let Some(g) = g else {
                 let span = m.funcs[f].span;
-                diags.push(Diag::unsupported(span, "arrays of subpass inputs on metal"));
+                diags.push(Diag::unsupported(span, "arrays of subpass inputs on Metal"));
                 continue;
             };
             let global = m.globals[g].clone();
@@ -65,7 +65,7 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
                     false => "in a parameter block",
                 };
                 let what = text!(
-                    "the subpass input '{}' is {place}, but on metal it is an input of the shader",
+                    "the subpass input '{}' is {place}, but on Metal it is an input of the shader",
                     names.get(global.name)
                 );
                 diags.push(Diag::error(56109, global.span, what).help(
@@ -78,7 +78,7 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
                 None => {
                     if t.multisample {
                         let what = text!(
-                            "'SubpassLoad' of '{}' always gives the sample for which the shader runs on metal, whatever its argument says",
+                            "'SubpassLoad' of '{}' always gives the sample for which the shader runs on Metal, whatever its argument says",
                             names.get(global.name)
                         );
                         let at = Span::at(m.funcs[f].body.insts[i].loc, 1);
@@ -157,7 +157,7 @@ fn take_inputs(
             if elems[0] != elems[1] {
                 let [one, other] = elems.map(type_name);
                 let what = text!(
-                    "the subpass inputs '{}' and '{}' read attachment {index} as `{one}` and as `{other}`, but metal has one type for it",
+                    "the subpass inputs '{}' and '{}' read attachment {index} as `{one}` and as `{other}`, but Metal has one type for it",
                     names.get(first.name),
                     names.get(g.name)
                 );
@@ -241,7 +241,7 @@ fn check_outputs(m: &Module<Mono>, f: FuncId, names: &Names, diags: &mut Diags) 
                     Severity::Error,
                     TWO_TYPES,
                     f.span,
-                    text!("the subpass input '{name}' reads attachment {n} as `{read}`, and the shader writes it as `{written}`, but metal has one type for both"),
+                    text!("the subpass input '{name}' reads attachment {n} as `{read}`, and the shader writes it as `{written}`, but Metal has one type for both"),
                 )
                 .help(text!("declare the output as `{read}`, or read another attachment")),
             );

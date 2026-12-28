@@ -252,7 +252,7 @@ impl Emitter<'_> {
                         rows,
                         cols,
                         scalar.name(),
-                        self.lang.name()
+                        self.lang.title()
                     ));
                 }
                 matrix_name(self.lang, scalar, rows, cols)
@@ -350,7 +350,7 @@ impl Emitter<'_> {
                 self.unsupported(format_args!(
                     "{} as values in {}",
                     kind_name(t),
-                    self.lang.name()
+                    self.lang.title()
                 ));
                 "int".into()
             }

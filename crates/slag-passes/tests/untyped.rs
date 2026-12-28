@@ -68,5 +68,5 @@ fn a_target_with_one_type_for_each_place_refuses_them() {
     untyped::settle(&mut m, Lang::Metal, &mut diags);
     let told: Vec<&str> = diags.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(told.len(), 4);
-    assert!(told[0].contains("metal"), "{}", told[0]);
+    assert!(told[0].contains("Metal"), "{}", told[0]);
 }

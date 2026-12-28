@@ -798,7 +798,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         && m.types.iter().any(|(id, _)| device(id))
     {
         let place = place_of(m, &device);
-        let what = text!("pointers to buffers on {}", platform.lang.name());
+        let what = text!("pointers to buffers on {}", platform.lang.title());
         diags.push(Diag::unsupported(place, what));
     }
     if let Some(place) = unknown_text(m) {
@@ -820,7 +820,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         let is_too_old = platform.lang.is_d3d() && matches!(m.types.get(t), Type::CoopMat { .. });
         diags.push(match is_too_old {
             true => platform.too_old((6, 10), "a cooperative matrix", place),
-            false => Diag::unsupported(place, text!("{what} on {}", platform.lang.name())),
+            false => Diag::unsupported(place, text!("{what} on {}", platform.lang.title())),
         });
     }
     if platform.has_scalar(Scalar::F64) {
@@ -846,7 +846,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
                 text!(
                     "the type `{}` does not exist on {}",
                     s.name(),
-                    platform.lang.name()
+                    platform.lang.title()
                 ),
             )
             .help("use a type of 32 bits, or leave this entry point out for this target"),
@@ -883,7 +883,7 @@ fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut D
         }
         let is = |t: TypeId| texel(t).is_some_and(|(o, i)| o == s && is_missing(o, i));
         let place = place_of(m, &is);
-        let what = text!("{} has no textures of '{}'", lang.name(), s.name());
+        let what = text!("{} has no textures of '{}'", lang.title(), s.name());
         let (what, help) = match s {
             Scalar::F64 => (
                 what,

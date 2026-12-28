@@ -121,7 +121,7 @@ impl Emitter<'_> {
         match self.m.consts.get(value) {
             Const::Undef(_) => return None,
             Const::Zero(_) => self.extension("GL_EXT_null_initializer"),
-            _ => self.unsupported("a variable with an array whose length the host sets and a first value other than zeros in glsl"),
+            _ => self.unsupported("a variable with an array whose length the host sets and a first value other than zeros in GLSL"),
         }
         Some(Expr::atom("{}"))
     }

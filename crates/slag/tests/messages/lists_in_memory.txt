@@ -1,4 +1,4 @@
-error[S0001]: slag does not support pointers to buffers on hlsl yet
+error[S0001]: slag does not support pointers to buffers on HLSL yet
   --> lists_in_memory.slang:15:16
    |
 15 |     total[0] = first->next->weight;
@@ -6,7 +6,7 @@ error[S0001]: slag does not support pointers to buffers on hlsl yet
    |
 note: only for hlsl
 
-error[S0001]: slag does not support pointers to buffers on dxil yet
+error[S0001]: slag does not support pointers to buffers on DXIL yet
   --> lists_in_memory.slang:15:16
    |
 15 |     total[0] = first->next->weight;
@@ -14,7 +14,7 @@ error[S0001]: slag does not support pointers to buffers on dxil yet
    |
 note: only for dxil
 
-error[S0001]: slag does not support pointers to buffers on wgsl yet
+error[S0001]: slag does not support pointers to buffers on WGSL yet
   --> lists_in_memory.slang:15:16
    |
 15 |     total[0] = first->next->weight;

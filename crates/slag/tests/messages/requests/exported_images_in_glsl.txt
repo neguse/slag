@@ -6,7 +6,7 @@ error[E55204]: a function in GLSL cannot do atomic operations on the image 'coun
   |
 help: declare 'counts' outside of the function
 
-warning[S0514]: in glsl, the exported function 'adds' does not keep the accesses to 'ordered' in the order of the primitives
+warning[S0514]: in GLSL, the exported function 'adds' does not keep the accesses to 'ordered' in the order of the primitives
   --> exported_images_in_glsl.slang:10:13
    |
 10 | export void adds(uint2 at) { ordered[at] += 1; }

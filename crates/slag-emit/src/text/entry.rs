@@ -194,7 +194,7 @@ impl Emitter<'_> {
     ///
     /// The language gives such things only to entry points, and callers have to pass them on.
     fn report_hidden(&mut self, own: &str, hidden: &[Hidden]) {
-        let lang = self.lang.name();
+        let lang = self.lang.title();
         let mut more = Text::new();
         for h in hidden {
             let name = match *h {
@@ -380,7 +380,7 @@ impl Emitter<'_> {
                 if matches!(space, Space::Shared | Space::Storage | Space::Uniform) {
                     self.unsupported(format_args!(
                         "a pointer to memory of other threads as a parameter in {}",
-                        self.lang.name()
+                        self.lang.title()
                     ));
                 }
                 let word = if mode == Mode::Out { "out" } else { "inout" };
@@ -500,7 +500,7 @@ impl Emitter<'_> {
                     }
                 }
                 if entry.early_depth {
-                    self.unsupported("tests of the depth before the shader in wgsl");
+                    self.unsupported("tests of the depth before the shader in WGSL");
                 }
                 t.push_str(&text!("fn {}", Expr::call(&name, &params).text));
                 if !result.is_empty() {
@@ -582,7 +582,7 @@ impl Emitter<'_> {
         let func = &m.funcs[f];
         if self.lang == Lang::Glsl {
             if !func.params.is_empty() {
-                self.unsupported("parameters of an entry point in glsl");
+                self.unsupported("parameters of an entry point in GLSL");
             }
             return;
         }
@@ -621,7 +621,7 @@ impl Emitter<'_> {
             if p.mode != Mode::In {
                 self.unsupported(format_args!(
                     "output through a parameter of an entry point in {}",
-                    self.lang.name()
+                    self.lang.title()
                 ));
                 continue;
             }
@@ -882,7 +882,7 @@ impl Emitter<'_> {
             return Text::new();
         }
         if self.lang == Lang::Glsl {
-            self.unsupported("a result of an entry point in glsl");
+            self.unsupported("a result of an entry point in GLSL");
             return Text::new();
         }
         if self.lang == Lang::Hlsl {
@@ -997,7 +997,7 @@ impl Emitter<'_> {
                         || m.entries[o].stage != Stage::Fragment && g.result == func.result
                 });
                 if shared {
-                    self.unsupported("a struct that is the result of a fragment shader and also something else, without SV_Target, in hlsl");
+                    self.unsupported("a struct that is the result of a fragment shader and also something else, without SV_Target, in HLSL");
                 }
                 self.returned.insert(s, Stage::Fragment);
                 continue;
@@ -1142,7 +1142,7 @@ impl Emitter<'_> {
     fn check_attachment(&mut self, n: u32) {
         if n >= ATTACHMENTS {
             let what = text!(
-                "this shader needs the render target {n}, and metal has only {ATTACHMENTS}, whose numbers begin with 0"
+                "this shader needs the render target {n}, and Metal has only {ATTACHMENTS}, whose numbers begin with 0"
             );
             self.lacks(55204, what, "choose a smaller number for the output".into());
         }
@@ -1157,7 +1157,7 @@ impl Emitter<'_> {
         if io.interp.per_vertex {
             self.unsupported(format_args!(
                 "a value for each vertex as an input in {}",
-                self.lang.name()
+                self.lang.title()
             ));
         }
         if let Some(s) = io.system
@@ -1192,7 +1192,7 @@ impl Emitter<'_> {
         if matches!(t, Type::Array { .. }) {
             self.unsupported(format_args!(
                 "an array between stages in {}",
-                self.lang.name()
+                self.lang.title()
             ));
         }
         if self.lang == Lang::Metal {

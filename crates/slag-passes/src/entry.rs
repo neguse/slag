@@ -439,7 +439,7 @@ impl Context<'_> {
         let e = self.m.entries[id].clone();
         let span = self.m.funcs[e.func].span;
         if !has_stage(self.platform, e.stage) {
-            let (shader, lang) = (e.stage.title(), self.platform.lang.name());
+            let (shader, lang) = (e.stage.title(), self.platform.lang.title());
             let what = format_args!("{shader} for {lang}");
             self.diags.push(Diag::unsupported(span, what));
             return;
@@ -662,7 +662,7 @@ impl Context<'_> {
                     continue;
                 };
                 let [read, written] = [read, o.ty].map(|t| type_name(self.m.types.get(t)));
-                let (name, lang) = (called(&l.name), self.platform.lang.name());
+                let (name, lang) = (called(&l.name), self.platform.lang.title());
                 let what = text!(
                     "{name} reads render target {at} as `{read}`, and the shader writes it as `{written}`, but {lang} has one type for both"
                 );
@@ -1532,7 +1532,7 @@ impl Context<'_> {
     }
     /// Reports a value of the hardware in a place where the target has none.
     fn no_system(&mut self, s: &Shell, x: System, site: Site, at: Span) {
-        let (name, lang) = (x.name(), self.platform.lang.name());
+        let (name, lang) = (x.name(), self.platform.lang.title());
         let shader = s.stage.title();
         let place = match (site, s.stage) {
             (Site::Input, _) => text!("an input of {shader}"),
@@ -1842,7 +1842,7 @@ impl Context<'_> {
             s.span,
             text!(
                 "a vertex shader for {} has to give a position",
-                self.platform.lang.name()
+                self.platform.lang.title()
             ),
         )
         .here("this entry point gives none")

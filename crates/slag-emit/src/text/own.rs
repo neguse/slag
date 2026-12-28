@@ -52,7 +52,7 @@ impl Renamed {
         };
         let what = text!(
             "{what} cannot keep its name in {}, and is called '{new}'",
-            lang.name()
+            lang.title()
         );
         let user = match self.kind {
             Kind::EntryPoint => "give the pipeline",

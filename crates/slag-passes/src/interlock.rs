@@ -45,7 +45,7 @@ pub fn warn_exported(m: &Module<Mono>, platform: &Platform, names: &Names, diags
             let (own, name) = (names.get(m.globals[*g].name), names.get(func.name));
             let what = text!(
                 "in {}, the exported function '{name}' does not keep the accesses to '{own}' in the order of the primitives",
-                platform.lang.name()
+                platform.lang.title()
             );
             let help = match is_metal {
                 true => text!("declare what is passed for '{own}' with '[[raster_order_group(0)]]' there"),

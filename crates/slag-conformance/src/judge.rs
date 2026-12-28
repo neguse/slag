@@ -324,7 +324,7 @@ mod tests {
             Some("dxc")
         );
         assert_eq!(tool("", output(0, "dxc", "")), None);
-        let text = "error[E00100]: cannot check the code for wgsl, because there is no 'tint'; put it on the PATH\n";
+        let text = "error[E00100]: cannot check the code for WGSL, because there is no 'tint'; put it on the PATH\n";
         assert_eq!(missing_judge(&output(2, "", text)).as_deref(), Some("tint"));
         assert_eq!(missing_judge(&output(2, "", "error[E00100]: x")), None);
         assert!(is_internal_error(&output(

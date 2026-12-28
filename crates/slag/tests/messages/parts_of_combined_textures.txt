@@ -1,4 +1,4 @@
-error[E56004]: spirv cannot take the sampler of 'first' apart from the whole
+error[E56004]: SPIR-V cannot take the sampler of 'first' apart from the whole
   --> parts_of_combined_textures.slang:10:29
    |
  3 | Sampler2D<float4> first;
@@ -10,7 +10,7 @@ error[E56004]: spirv cannot take the sampler of 'first' apart from the whole
 help: declare the texture and the sampler as two parameters
 note: only for spirv
 
-error[E56004]: glsl cannot take the sampler of 'first' apart from the whole
+error[E56004]: GLSL cannot take the sampler of 'first' apart from the whole
   --> parts_of_combined_textures.slang:10:29
    |
  3 | Sampler2D<float4> first;
@@ -22,7 +22,7 @@ error[E56004]: glsl cannot take the sampler of 'first' apart from the whole
 help: declare the texture and the sampler as two parameters
 note: only for glsl
 
-error[E56004]: spirv cannot take the sampler of 'first' apart from the whole
+error[E56004]: SPIR-V cannot take the sampler of 'first' apart from the whole
   --> parts_of_combined_textures.slang:18:29
    |
  3 | Sampler2D<float4> first;
@@ -34,7 +34,7 @@ error[E56004]: spirv cannot take the sampler of 'first' apart from the whole
 help: declare the texture and the sampler as two parameters
 note: only for spirv
 
-error[E56004]: glsl cannot take the sampler of 'first' apart from the whole
+error[E56004]: GLSL cannot take the sampler of 'first' apart from the whole
   --> parts_of_combined_textures.slang:18:29
    |
  3 | Sampler2D<float4> first;
@@ -46,7 +46,7 @@ error[E56004]: glsl cannot take the sampler of 'first' apart from the whole
 help: declare the texture and the sampler as two parameters
 note: only for glsl
 
-error[E56004]: glsl cannot take the texture of 'first' apart from the whole
+error[E56004]: GLSL cannot take the texture of 'first' apart from the whole
   --> parts_of_combined_textures.slang:26:38
    |
  3 | Sampler2D<float4> first;

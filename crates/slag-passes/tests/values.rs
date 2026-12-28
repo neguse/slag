@@ -281,13 +281,13 @@ fn a_scalar_that_cannot_be_replaced_is_reported() {
     let says = |name: &str, lang: &str| format!("the type `{name}` does not exist on {lang}");
     assert_eq!(
         errors(Lang::Wgsl, &short),
-        [("E56103".to_string(), says("uint16_t", "wgsl"))]
+        [("E56103".to_string(), says("uint16_t", "WGSL"))]
     );
     assert_eq!(errors(Lang::Metal, &short), []);
     let double = short.replace("uint16_t", "double");
     assert_eq!(
         errors(Lang::Metal, &double),
-        [("E55200".to_string(), says("double", "metal"))]
+        [("E55200".to_string(), says("double", "Metal"))]
     );
     assert_eq!(errors(Lang::Hlsl, &double), []);
     // What is not used does no harm.
@@ -421,9 +421,9 @@ fn main() -> void {
 entry compute "main" main threads 1 1 1
 "#;
     for (lang, name) in [
-        (Lang::Wgsl, "wgsl"),
-        (Lang::Hlsl, "hlsl"),
-        (Lang::Dxil, "dxil"),
+        (Lang::Wgsl, "WGSL"),
+        (Lang::Hlsl, "HLSL"),
+        (Lang::Dxil, "DXIL"),
     ] {
         let why = format!("slag does not support pointers to buffers on {name} yet");
         assert_eq!(errors(lang, text), [("S0001".to_string(), why)]);
@@ -616,7 +616,7 @@ param @b: structured<float, rw> in handle";
 ";
     assert_eq!(
         only(Lang::Metal, &main(tail, read)),
-        "slag does not support an array without a length among other data on metal yet"
+        "slag does not support an array without a length among other data on Metal yet"
     );
     // The content of a buffer cannot end with one, also when a pointer to the same type can.
     let open = "slag does not support an array without a length among other data, \

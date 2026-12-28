@@ -1315,7 +1315,7 @@ impl Rewrite<'_, '_, '_> {
         if k == 1 || self.s.platform.lang != Lang::Spirv {
             if !self.failed {
                 let part = if k == 1 { "sampler" } else { "texture" };
-                let lang = self.s.platform.lang.name();
+                let lang = self.s.platform.lang.title();
                 let global = &self.t.globals[g];
                 let name = self.s.names.get(global.name);
                 let what = text!("{lang} cannot take the {part} of '{name}' apart from the whole");
@@ -2010,7 +2010,7 @@ impl Rewrite<'_, '_, '_> {
                         self.failed = true;
                         let what = text!(
                             "reading a depth texture with its own sampler without a comparison in {}",
-                            lang.name()
+                            lang.title()
                         );
                         self.s
                             .diags
@@ -2086,7 +2086,7 @@ impl Rewrite<'_, '_, '_> {
             _ => return,
         };
         self.failed = true;
-        let what = text!("{what} in {}", lang.name());
+        let what = text!("{what} in {}", lang.title());
         let at = Span::at(i.loc, 1);
         self.s.diags.push(Diag::unsupported(at, what));
     }

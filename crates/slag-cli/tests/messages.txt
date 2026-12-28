@@ -176,7 +176,7 @@ error[S0001]: slag does not take '-o a.zip': slag writes no archives and no fold
 exit code 77
 
 $ slagc a.slang -target metal -o none/a.metal
-warning[E40100]: the entry point 'main' cannot keep its name in metal, and is called 'main_0'
+warning[E40100]: the entry point 'main' cannot keep its name in Metal, and is called 'main_0'
  --> a.slang:2:48
   |
 2 | [shader("compute")] [numthreads(1, 1, 1)] void main() { b[0] = 7; }
@@ -352,7 +352,7 @@ error[E00136]: '-validate-with-downstream-compiler' cannot be combined with '-sk
 exit code 1
 
 $ slagc a.slang -target hlsl -profile sm_5_0 -validate-with-downstream-compiler
-error[E00100]: cannot check the code for hlsl, because there is no 'fxc'; put it on the PATH, or name its folder with '-fxc-path'
+error[E00100]: cannot check the code for HLSL, because there is no 'fxc'; put it on the PATH, or name its folder with '-fxc-path'
 exit code 2
 
 $ slagc a.slang -target hlsl -validate-with-downstream-compiler -dxc-path .

@@ -412,7 +412,7 @@ impl Emitter<'_> {
                 Expr::atom(text!("{who}_barrier({flags})"))
             }
             Lang::Wgsl if b.wave => {
-                self.unsupported("a barrier for the threads of a wave in wgsl");
+                self.unsupported("a barrier for the threads of a wave in WGSL");
                 Expr::atom("")
             }
             Lang::Wgsl => {
@@ -538,7 +538,7 @@ impl Emitter<'_> {
         }
         if lang == Lang::Metal && types.first().is_some_and(|t| is_long(*t)) {
             let message = text!(
-                "metal has no wave operation '{}' on integers of 64 bits",
+                "Metal has no wave operation '{}' on integers of 64 bits",
                 w.name()
             );
             let help = "use numbers of 32 bits, or give metal other code with '__target_switch'";
@@ -550,7 +550,7 @@ impl Emitter<'_> {
                 self.unsupported(format_args!(
                     "the wave operation `{}` on some of the threads in {}",
                     w.name(),
-                    lang.name()
+                    lang.title()
                 ));
                 return Expr::atom("0");
             };
@@ -610,7 +610,7 @@ impl Emitter<'_> {
                 return Expr::call("subgroupClusteredRotate", &texts);
             }
             (Lang::Metal, Wave::Rotate) if texts.len() > 2 => {
-                self.unsupported("rotating within clusters of a wave in metal");
+                self.unsupported("rotating within clusters of a wave in Metal");
                 return args[0].clone();
             }
             (Lang::Metal, Wave::Rotate) => {
@@ -625,7 +625,7 @@ impl Emitter<'_> {
                 if known_lane {
                     return Expr::call("quadBroadcast", &texts);
                 }
-                self.unsupported("reading from a lane of a quad that is not a constant in wgsl");
+                self.unsupported("reading from a lane of a quad that is not a constant in WGSL");
                 return args[0].clone();
             }
             (Lang::Glsl, Wave::QuadAny | Wave::QuadAll) => {

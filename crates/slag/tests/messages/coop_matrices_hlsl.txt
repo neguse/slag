@@ -1,4 +1,4 @@
-error[S0001]: slag does not support a product of cooperative matrices that keeps the sum in the range of its type on hlsl yet
+error[S0001]: slag does not support a product of cooperative matrices that keeps the sum in the range of its type on HLSL yet
   --> coop_matrices_hlsl.slang:14:31
    |
 14 |     coopMatMulAdd<float, true>(a, b, Sum(1)).Store<CoopMatMatrixLayout.RowMajor>(tile, 0, 4);

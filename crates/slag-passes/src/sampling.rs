@@ -233,7 +233,7 @@ fn mistake(
         };
         if t.shape == TexShape::Cube && !can {
             return Some((
-                text!("{} cannot read a single texel of this cube", lang.name()),
+                text!("{} cannot read a single texel of this cube", lang.title()),
                 "use 'SampleLevel' with a sampler that takes the nearest texel",
             ));
         }
@@ -260,7 +260,7 @@ fn mistake(
         return Some((
             text!(
                 "{} cannot compare the texels of a texture with one dimension",
-                lang.name()
+                lang.title()
             ),
             "use a texture with two dimensions that is one texel high",
         ));
@@ -271,7 +271,7 @@ fn mistake(
         (
             text!(
                 "{} can only sample textures of 'float' or 'half'",
-                lang.name()
+                lang.title()
             ),
             "read whole numbers with 'Load'",
         )

@@ -194,7 +194,7 @@ pub fn judge(s: &Sample, paths: &[(String, String)], system: &mut dyn System) ->
         let (program, option) = (judge.programs[0], judge.compilers[0]);
         return Verdict::NoJudge(format!(
             "cannot check the code for {}, because there is no '{program}'; put it on the PATH, or name its folder with '-{option}-path'",
-            s.lang.name()
+            s.lang.title()
         ));
     };
     match system.show_to(&program, &args, judge.ending, s.code) {

@@ -1,4 +1,4 @@
-error[E56109]: the subpass input 'material.old' is in a parameter block, but on metal it is an input of the shader
+error[E56109]: the subpass input 'material.old' is in a parameter block, but on Metal it is an input of the shader
  --> attachments_on_metal.slang:9:26
   |
 9 | ParameterBlock<Material> material;
@@ -6,7 +6,7 @@ error[E56109]: the subpass input 'material.old' is in a parameter block, but on 
   |
 help: declare it at the outermost level or as a parameter of the entry point
 
-warning[E56107]: 'SubpassLoad' of 'samples' always gives the sample for which the shader runs on metal, whatever its argument says
+warning[E56107]: 'SubpassLoad' of 'samples' always gives the sample for which the shader runs on Metal, whatever its argument says
   --> attachments_on_metal.slang:14:31
    |
 14 |     return samples.SubpassLoad(i);

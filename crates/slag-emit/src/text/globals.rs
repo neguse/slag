@@ -310,7 +310,7 @@ impl Emitter<'_> {
             }
             let Some(d) = v.as_value().and_then(|v| defs[v]) else {
                 // The place belongs to the caller, whose declaration would have to be atomic as well.
-                self.unsupported("atomic instructions on a parameter in wgsl");
+                self.unsupported("atomic instructions on a parameter in WGSL");
                 return;
             };
             let arg = body.args(d).first().copied();
@@ -319,7 +319,7 @@ impl Emitter<'_> {
                     if let Type::Ptr { to, .. } = self.val_type(body, a)
                         && matches!(self.m.ty(to), Type::Vector(..))
                     {
-                        self.unsupported("atomic instructions on a component of a vector in wgsl");
+                        self.unsupported("atomic instructions on a component of a vector in WGSL");
                         return;
                     }
                     v = a;
@@ -517,7 +517,7 @@ impl Emitter<'_> {
             self.unsupported(format_args!(
                 "a parameter without a {} binding in {}",
                 class.name(),
-                self.lang.name()
+                self.lang.title()
             ));
         }
         found
@@ -670,7 +670,7 @@ impl Emitter<'_> {
             }
             Type::StructuredBuffer { elem, access, .. } => {
                 if matches!(access, Access::Append | Access::Consume) {
-                    self.unsupported(format_args!("{} buffers in wgsl", access.name()));
+                    self.unsupported(format_args!("{} buffers in WGSL", access.name()));
                 }
                 let ty = self.type_as(elem, how);
                 (storage_space(access), text!("array<{ty}>"))
@@ -1105,7 +1105,7 @@ impl Emitter<'_> {
             }
             (Lang::Metal, Type::StructuredBuffer { elem, access, .. }) => {
                 if matches!(access, Access::Append | Access::Consume) {
-                    self.unsupported(format_args!("{} buffers in metal", access.name()));
+                    self.unsupported(format_args!("{} buffers in Metal", access.name()));
                 }
                 let how = self.target_stored(t, traits);
                 let ty = self.type_as(elem, how);
@@ -1160,7 +1160,7 @@ impl Emitter<'_> {
                 "accelerationStructureEXT".into()
             }
             (lang, t) => {
-                self.unsupported(format_args!("{} in {}", kind_name(t), lang.name()));
+                self.unsupported(format_args!("{} in {}", kind_name(t), lang.title()));
                 "int".into()
             }
         }
@@ -1257,7 +1257,7 @@ impl Emitter<'_> {
         }
         if count > MOST {
             self.unsupported(format_args!(
-                "a shader that reads and writes {count} textures in metal, which allows {MOST},"
+                "a shader that reads and writes {count} textures in Metal, which allows {MOST},"
             ));
         }
     }
@@ -1287,7 +1287,7 @@ impl Emitter<'_> {
         let class = class.name();
         if b.index as u64 + len as u64 > last + 1 {
             self.unsupported(format_args!(
-                "{class} number {} in metal, whose last one is {last},",
+                "{class} number {} in Metal, whose last one is {last},",
                 b.index as u64 + len as u64 - 1
             ));
             return;
@@ -1363,12 +1363,12 @@ impl Emitter<'_> {
                 self.span = global.span;
                 match self.lang {
                     Lang::Metal => self.unsupported(
-                        "resources that are accessed in the order of primitives in a block in metal",
+                        "resources that are accessed in the order of primitives in a block in Metal",
                     ),
                     _ => self.lacks(
                         41400,
-                        "wgsl has no resources that are accessed in the order of primitives".into(),
-                        "use blending, or leave the shader out when compiling for wgsl".into(),
+                        "WGSL has no resources that are accessed in the order of primitives".into(),
+                        "use blending, or leave the shader out when compiling for WGSL".into(),
                     ),
                 }
             }

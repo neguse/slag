@@ -130,7 +130,7 @@ fn check_vertices(
         }
         let what = text!(
             "reading an input that has a value for each vertex as one value for {}",
-            platform.lang.name()
+            platform.lang.title()
         );
         let at = Span::at(b.insts[i].loc, 1);
         let help = "read it with GetAttributeAtVertex everywhere";

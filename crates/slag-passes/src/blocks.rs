@@ -80,7 +80,7 @@ pub fn replace(m: &mut Module<Mono>, lang: Lang, diags: &mut Diags) {
     if let Some(&at) = mixed.first() {
         let what = text!(
             "{} has only lists of equal elements, and here an array without a length comes after other members",
-            lang.name()
+            lang.title()
         );
         diags.push(
             Diag::error(58002, at, what)

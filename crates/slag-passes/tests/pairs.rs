@@ -157,7 +157,7 @@ entry fragment \"main\" main
     assert!(params(Lang::Spirv, text).is_ok());
     for lang in [Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl, Lang::Dxil] {
         let what = "S0001: slag does not support comparing with an ordinary sampler in";
-        let why = format!("{what} {} yet\n", lang.name());
+        let why = format!("{what} {} yet\n", lang.title());
         assert_eq!(params(lang, text).unwrap_err(), why);
     }
 }

@@ -529,7 +529,7 @@ fn what_the_next_compiler_would_refuse() {
 [shader(\"fragment\")] float4 run() : SV_Target { (*s.h)[uint2(0)] = 1; return 1; }";
     let texel = "Sampler2DShadow t; [shader(\"fragment\")] float4 run() : SV_Target { return t.Load(int3(0)); }";
     for (source, lang, what) in [
-        (texel, Lang::Glsl, "without a comparison in glsl"),
+        (texel, Lang::Glsl, "without a comparison in GLSL"),
         (
             handle,
             Lang::Spirv,
@@ -537,7 +537,7 @@ fn what_the_next_compiler_would_refuse() {
         ),
         (block, Lang::Hlsl, "coherent resources that a handle names"),
         (size, Lang::Hlsl, "the size of a feedback texture"),
-        (one_binding, Lang::Wgsl, "at one binding in wgsl"),
+        (one_binding, Lang::Wgsl, "at one binding in WGSL"),
     ] {
         let r = request_for("m.slang", &[("run", Stage::Fragment)], &[lang]);
         let a = session(&[("m.slang", source)]).compile(&r);

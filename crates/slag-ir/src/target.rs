@@ -114,6 +114,18 @@ impl Lang {
             Lang::Interp => "interp",
         }
     }
+    /// What people call it. [`Lang::name`] is for the command line and `__target_switch`.
+    pub fn title(self) -> &'static str {
+        match self {
+            Lang::Spirv => "SPIR-V",
+            Lang::Glsl => "GLSL",
+            Lang::Hlsl => "HLSL",
+            Lang::Dxil => "DXIL",
+            Lang::Metal => "Metal",
+            Lang::Wgsl => "WGSL",
+            Lang::Interp => "the interpreter",
+        }
+    }
     /// Whether varyings are globals, as opposed to parameters of the entry point.
     pub fn has_global_varyings(self) -> bool {
         matches!(self, Lang::Spirv | Lang::Glsl)
@@ -167,12 +179,8 @@ impl Platform {
     /// What has the versions, in words.
     pub fn family(&self) -> &'static str {
         match self.lang {
-            Lang::Spirv => "SPIR-V",
-            Lang::Glsl => "GLSL",
-            Lang::Metal => "Metal",
-            Lang::Wgsl => "WGSL",
             Lang::Hlsl | Lang::Dxil => "shader model",
-            Lang::Interp => "the interpreter",
+            lang => lang.title(),
         }
     }
     /// A version as people write it.

@@ -349,7 +349,7 @@ impl<'a> Emitter<'a> {
             self.lang,
             Lang::Metal | Lang::Wgsl | Lang::Hlsl | Lang::Glsl
         ) {
-            self.unsupported(format_args!("{} as text", self.lang.name()));
+            self.unsupported(format_args!("{} as text", self.lang.title()));
             return;
         }
         if self.lang == Lang::Glsl && entries.len() > 1 {
@@ -499,14 +499,14 @@ impl<'a> Emitter<'a> {
             "system value semantic '{}' is not supported for the current target",
             s.name()
         );
-        let help = text!("leave it out when compiling for {}", self.lang.name());
+        let help = text!("leave it out when compiling for {}", self.lang.title());
         self.lacks(55202, message, help);
     }
     fn lacks_operation(&mut self, name: &str) {
         let message = text!("intrinsic operation '{name}' is not supported for the current target");
         let help = text!(
             "give {} other code with '__target_switch'",
-            self.lang.name()
+            self.lang.title()
         );
         self.lacks(55204, message, help);
     }

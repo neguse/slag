@@ -26,7 +26,7 @@ pub fn settle(m: &mut Module<Mono>, names: &mut Names, diags: &mut Diags) {
             continue;
         }
         if elements(m, elem) > MOST {
-            let what = text!("push constants with more than {MOST} elements in arrays for wgsl");
+            let what = text!("push constants with more than {MOST} elements in arrays for WGSL");
             let help = "put the arrays into a constant buffer";
             diags.push(Diag::unsupported(global.span, what).help(help));
             continue;
@@ -297,7 +297,7 @@ impl Edit<Mono, Mono> for Reader<'_, '_> {
             }
             _ => {
                 let what = text!(
-                    "'{}' with an address in push constants for wgsl",
+                    "'{}' with an address in push constants for WGSL",
                     i.op.name()
                 );
                 let span = Span::at(i.loc, 1);

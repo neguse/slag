@@ -65,7 +65,7 @@ pub fn settle(
     diags: &mut Diags,
 ) -> Option<()> {
     let before = diags.errors();
-    let lang = platform.lang.name();
+    let lang = platform.lang.title();
     for &f in used {
         let mut around: Map<InstId, Around> = Map::new();
         for k in 0..m.funcs[f].body.order.len() {

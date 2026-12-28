@@ -400,15 +400,15 @@ fn a_vertex_shader_without_a_position_is_reported_where_nothing_else_could_give_
     let report = |lang: Lang, text: &str| legal(lang, text).err().unwrap_or_default();
     assert_eq!(
         report(Lang::Metal, flat),
-        "S0500: a vertex shader for metal has to give a position\n"
+        "S0500: a vertex shader for Metal has to give a position\n"
     );
     assert_eq!(
         report(Lang::Wgsl, flat),
-        "S0500: a vertex shader for wgsl has to give a position\n"
+        "S0500: a vertex shader for WGSL has to give a position\n"
     );
     assert_eq!(
         report(Lang::Wgsl, empty),
-        "S0500: a vertex shader for wgsl has to give a position\n"
+        "S0500: a vertex shader for WGSL has to give a position\n"
     );
     // Four numbers without a name can only be the position.
     let bare = flat.replace(" io(COLOR 0)", "");
@@ -446,7 +446,7 @@ entry compute \"main\" main threads 1 1 1
 fn values_that_a_target_does_not_have_are_reported() {
     assert_eq!(
         error(Lang::Wgsl, "bool sys(SV_InnerCoverage 0)", "%2").unwrap(),
-        "E55202: `SV_InnerCoverage` is not supported as an input of a fragment shader for wgsl\n"
+        "E55202: `SV_InnerCoverage` is not supported as an input of a fragment shader for WGSL\n"
     );
     assert_eq!(
         error(Lang::Metal, "float2 sys(SV_SampleIndex 0)", "true").unwrap(),
@@ -481,7 +481,7 @@ entry geometry "main" main setup(takes triangle, gives point, vertices 1, instan
     let lacks = |value: &str, lang: Lang| {
         format!(
             "E55202: `{value}` is not supported as a value of each vertex that a geometry shader takes for {}\n",
-            lang.name()
+            lang.title()
         )
     };
     let (layer, size) = (
@@ -676,7 +676,7 @@ fn entry_points_that_cannot_be_made_are_reported() {
     let ray = "fn main() -> void {\n  return\n}\nentry closesthit \"main\" main\n";
     assert_eq!(
         legal(Lang::Metal, ray).err().unwrap_or_default(),
-        "S0001: slag does not support a closesthit shader for metal yet\n"
+        "S0001: slag does not support a closesthit shader for Metal yet\n"
     );
     assert_eq!(
         refused(

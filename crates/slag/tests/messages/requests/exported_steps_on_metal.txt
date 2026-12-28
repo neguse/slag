@@ -27,7 +27,7 @@ error[E36107]: a fragment shader cannot use the 'groupshared' variables of a gro
    |
 help: use a 'static' variable or a buffer
 
-warning[S0514]: in metal, the exported function 'adds' does not keep the accesses to 'ordered' in the order of the primitives
+warning[S0514]: in Metal, the exported function 'adds' does not keep the accesses to 'ordered' in the order of the primitives
   --> exported_steps_on_metal.slang:19:15
    |
 19 | export float4 adds(uint2 at) { ordered[at] += 1; return ordered[at]; }
@@ -35,7 +35,7 @@ warning[S0514]: in metal, the exported function 'adds' does not keep the accesse
    |
 help: declare what is passed for 'ordered' with '[[raster_order_group(0)]]' there
 
-warning[S0514]: in metal, the exported function 'adds_to' does not keep the accesses to 'to' in the order of the primitives
+warning[S0514]: in Metal, the exported function 'adds_to' does not keep the accesses to 'to' in the order of the primitives
   --> exported_steps_on_metal.slang:20:15
    |
 20 | export float4 adds_to(RasterizerOrderedTexture2D<float4> to, uint2 at) { to[at] += 1; return to[at]; }

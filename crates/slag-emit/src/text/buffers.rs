@@ -104,7 +104,7 @@ impl Emitter<'_> {
                     self.in_bytes(n, types[0])
                 }
                 _ => {
-                    self.unsupported("the length of a buffer in metal");
+                    self.unsupported("the length of a buffer in Metal");
                     Expr::atom("0U")
                 }
             },
@@ -143,7 +143,7 @@ impl Emitter<'_> {
                 self.unsupported(format_args!(
                     "{}, which needs a second buffer for the counter, in {}",
                     inst.op.name(),
-                    lang.name()
+                    lang.title()
                 ));
                 Expr::atom("0")
             }
@@ -176,7 +176,7 @@ impl Emitter<'_> {
                         }
                         self.unsupported(format_args!(
                             "atomic instructions on a raw buffer that are not on uint in {}",
-                            lang.name()
+                            lang.title()
                         ));
                         Expr::atom("0")
                     }
@@ -350,7 +350,7 @@ impl Emitter<'_> {
                             self.unsupported(format_args!(
                                 "reading {} from a raw buffer in {}",
                                 s.name(),
-                                lang.name()
+                                lang.title()
                             ));
                             "0".into()
                         }
@@ -509,7 +509,7 @@ impl Emitter<'_> {
                             self.unsupported(format_args!(
                                 "writing {} to a raw buffer in {}",
                                 s.name(),
-                                lang.name()
+                                lang.title()
                             ));
                             List::new()
                         }

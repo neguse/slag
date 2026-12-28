@@ -61,7 +61,7 @@ impl Disputed {
         if !refuses || self.left.is_none() || self.divides_by_zero() {
             return None;
         }
-        let what = text!("{} has no value for this", lang.name());
+        let what = text!("{} has no value for this", lang.title());
         Some(self.refused(w, 56116, &what))
     }
     fn refused(&self, w: &World, code: u32, what: &str) -> Diag {

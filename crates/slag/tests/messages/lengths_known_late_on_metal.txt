@@ -1,4 +1,4 @@
-error[S0506]: 'all' is or has an array whose length the host sets, but metal has no such arrays
+error[S0506]: 'all' is or has an array whose length the host sets, but Metal has no such arrays
   --> lengths_known_late_on_metal.slang:11:11
    |
 11 |     float all[COUNT];

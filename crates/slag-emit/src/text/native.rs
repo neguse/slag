@@ -476,7 +476,7 @@ impl<'a> Emitter<'a> {
         if is_changed && matches!(self.val_type(self.body(), v), Type::Ptr { .. }) {
             self.unsupported(format_args!(
                 "a place that {} stores in another form, as an argument of '{name}'",
-                self.lang.name()
+                self.lang.title()
             ));
         }
         e

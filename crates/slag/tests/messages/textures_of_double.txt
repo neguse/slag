@@ -1,4 +1,4 @@
-error[E41400]: spirv has no textures of 'double'
+error[E41400]: SPIR-V has no textures of 'double'
  --> textures_of_double.slang:4:21
   |
 4 | RWTexture2D<double> depths;
@@ -7,7 +7,7 @@ error[E41400]: spirv has no textures of 'double'
 help: use a buffer, or keep the bits in texels of 'uint2' and join them with 'asdouble'
 note: only for spirv
 
-error[E41400]: glsl has no textures of 'double'
+error[E41400]: GLSL has no textures of 'double'
  --> textures_of_double.slang:4:21
   |
 4 | RWTexture2D<double> depths;

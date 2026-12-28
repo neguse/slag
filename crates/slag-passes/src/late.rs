@@ -139,7 +139,7 @@ pub fn check(
         false => (
             text!(
                 "{what} is or has an array whose length the host sets, but {} has no such arrays",
-                lang.name()
+                lang.title()
             ),
             "write the length as a number or a 'static const', and compile the shader once for each length that is needed",
         ),

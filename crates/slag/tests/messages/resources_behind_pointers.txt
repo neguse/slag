@@ -15,7 +15,7 @@ error[S0001]: slag does not support pointers to memory with resources in it yet
 help: move the resources out of the struct that the pointer refers to, and pass them as parameters
 note: only for spirv
 
-warning[E40100]: the entry point 'texture' cannot keep its name in metal, and is called 'texture_0'
+warning[E40100]: the entry point 'texture' cannot keep its name in Metal, and is called 'texture_0'
   --> resources_behind_pointers.slang:17:6
    |
 17 | void texture() { result[0] = uint(scene->picture.Load(int3(0))); }

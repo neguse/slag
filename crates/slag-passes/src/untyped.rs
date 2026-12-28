@@ -79,7 +79,7 @@ impl Edit<Mono, Mono> for Choose<'_, '_> {
             return false;
         }
         if !matches!(self.lang, Lang::Spirv | Lang::Glsl) {
-            let lang = self.lang.name();
+            let lang = self.lang.title();
             let what = text!("a descriptor whose type the program chooses in {lang}");
             let d = Diag::unsupported(Span::at(i.loc, 1), what);
             self.diags

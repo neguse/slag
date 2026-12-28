@@ -139,7 +139,7 @@ fn metal_changes_wide_integers_when_nobody_reads_the_old_ones() {
     for op in ["min", "max"] {
         assert_eq!(found("storage", "uint64_t", op, false), [""; 0]);
         let message = format!(
-            "E55204 metal has no atomic instruction '{op}' on uint64_t that gives the old value"
+            "E55204 Metal has no atomic instruction '{op}' on uint64_t that gives the old value"
         );
         assert_eq!(found("storage", "uint64_t", op, true), [message]);
         assert_eq!(found("storage", "int64_t", op, false).len(), 1);

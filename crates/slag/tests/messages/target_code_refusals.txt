@@ -4,6 +4,6 @@ error[E55204]: intrinsic operation 'refused' is not supported for the current ta
 18 |     return refused(x);
    |                   ^
    |
-help: give metal other code with '__target_switch'
+help: give Metal other code with '__target_switch'
 note: only for metal
 

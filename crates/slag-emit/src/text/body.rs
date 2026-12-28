@@ -972,7 +972,7 @@ impl<'a> Emitter<'a> {
             .scalar()
             .map(Scalar::bits);
         if self.lang == Lang::Glsl && bits == Some(64) {
-            self.unsupported("a switch on an integer of 64 bits in glsl");
+            self.unsupported("a switch on an integer of 64 bits in GLSL");
         }
         self.declare_results(i);
         self.hint(inst);

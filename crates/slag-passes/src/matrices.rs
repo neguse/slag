@@ -48,7 +48,7 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
                 let d = match lang {
                     // Upstream has a number for this only here.
                     Lang::Metal => Diag::error(99999, place, text!("Metal does not have {what}")),
-                    _ => Diag::unsupported(place, text!("{what} on {}", lang.name())),
+                    _ => Diag::unsupported(place, text!("{what} on {}", lang.title())),
                 };
                 diags.push(d.help(
                     "leave the saturation out, or add with a wider type and limit the numbers afterwards",
@@ -70,7 +70,7 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
                 let what = text!(
                     "'{}' of whole cooperative matrices on {}",
                     inst.op.name(),
-                    lang.name()
+                    lang.title()
                 );
                 diags.push(Diag::unsupported(place, what));
             }

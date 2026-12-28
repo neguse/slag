@@ -227,7 +227,7 @@ entry fragment \"main\" main
         )
     };
     let refused =
-        "slag does not support push constants with more than 1024 elements in arrays for wgsl yet";
+        "slag does not support push constants with more than 1024 elements in arrays for WGSL yet";
     assert_eq!(settled(&text(1024)).1, Vec::<String>::new());
     assert_eq!(settled(&text(1025)).1, [refused]);
 }

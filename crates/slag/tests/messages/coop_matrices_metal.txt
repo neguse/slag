@@ -30,7 +30,7 @@ error[E99999]: Metal does not have a product of cooperative matrices that keeps 
    |
 help: leave the saturation out, or add with a wider type and limit the numbers afterwards
 
-error[S0001]: slag does not support 'add' of whole cooperative matrices on metal yet
+error[S0001]: slag does not support 'add' of whole cooperative matrices on Metal yet
   --> coop_matrices_metal.slang:25:10
    |
 25 |     (sum + sum).Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 8);

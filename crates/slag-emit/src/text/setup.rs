@@ -417,7 +417,7 @@ impl Emitter<'_> {
         let s = self.frame.setup;
         let [vertex, primitive] = parts;
         if &*vertex == "void" {
-            self.unsupported("a mesh shader without vertices in metal");
+            self.unsupported("a mesh shader without vertices in Metal");
         }
         let topology = match s.gives {
             Some(Primitive::Point) => "point",

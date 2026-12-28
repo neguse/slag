@@ -80,7 +80,7 @@ impl Declare<'_, '_> {
     }
     /// Reports something that this target cannot express, and gives a value in its place.
     fn unsupported(&mut self, loc: Loc, what: &str, ty: TypeId) -> Val {
-        let lang = self.platform.lang.name();
+        let lang = self.platform.lang.title();
         self.diags.push(Diag::unsupported(
             Span::at(loc, 1),
             text!("{what} in {lang}"),
@@ -179,7 +179,7 @@ impl Declare<'_, '_> {
         let is_taken = |&(e, b): &(TypeId, Option<u32>)| b == binding && e != elem;
         if lang == Lang::Wgsl && self.heaps.keys().any(is_taken) {
             // Other languages can declare several arrays at one binding and take from each what it holds.
-            let what = "several types of resources that numbers name at one binding in wgsl";
+            let what = "several types of resources that numbers name at one binding in WGSL";
             self.diags.push(
                 Diag::unsupported(Span::at(i.loc, 1), what)
                     .help("write 'export T getDescriptorFromHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> h)', and give each type its own binding there with '__getDynamicResourceHeap<T>(binding)'"),

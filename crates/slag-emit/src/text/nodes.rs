@@ -83,7 +83,7 @@ impl Emitter<'_> {
     }
     pub fn node_type(&mut self, of: TypeId, kind: NodeKind) -> Text {
         if self.lang != Lang::Hlsl {
-            self.unsupported(format_args!("work graphs in {}", self.lang.name()));
+            self.unsupported(format_args!("work graphs in {}", self.lang.title()));
         }
         match kind.is_empty() {
             true => kind.name().into(),

@@ -86,7 +86,7 @@ pub fn refuse(
     names: &Names,
     diags: &mut Diags,
 ) {
-    let lang = platform.lang.name();
+    let lang = platform.lang.title();
     let is_text = platform.lang.is_text();
     let elsewhere = |at: Span, what: Text, help: Text| {
         Diag::new(Severity::Error, ELSEWHERE, at, what).help(help)
@@ -98,7 +98,7 @@ pub fn refuse(
     let mut found = List::new();
     // Only DXC makes DXIL from text.
     let text_help = match platform.lang {
-        Lang::Dxil => text!("compile for hlsl, and give the result to DXC"),
+        Lang::Dxil => text!("compile for HLSL, and give the result to DXC"),
         _ => text!(
             "write a 'spirv_asm' block instead, or code without '__intrinsic_asm' that '__target_switch' chooses for {lang}"
         ),

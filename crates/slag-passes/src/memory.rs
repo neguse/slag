@@ -578,7 +578,7 @@ impl Context<'_> {
                     .finite()
                     .is_some_and(|n| n > 0);
             if counted {
-                let lang = self.layouts.options.platform.lang.name();
+                let lang = self.layouts.options.platform.lang.title();
                 let what = text!("an array without a length among other data on {lang}");
                 let span = self.place_of(m, s, k);
                 self.diags.push(Diag::unsupported(span, what));

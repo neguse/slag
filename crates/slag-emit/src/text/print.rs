@@ -22,7 +22,7 @@ impl Emitter<'_> {
             Lang::Hlsl => Expr::call("printf", &texts),
             Lang::Metal => {
                 if types.iter().skip(1).any(|t| *t == Type::String) {
-                    self.unsupported("a width or a precision for a printed text in metal");
+                    self.unsupported("a width or a precision for a printed text in Metal");
                 }
                 self.head("#include <metal_logging>");
                 Expr::call("os_log_default.log", &texts)

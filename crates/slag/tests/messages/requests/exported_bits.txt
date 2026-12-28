@@ -1,4 +1,4 @@
-error[S0001]: slag does not support the exported function 'look' in dxil yet
+error[S0001]: slag does not support the exported function 'look' in DXIL yet
  --> exported_bits.slang:4:12
   |
 4 | export int look(Look l) { return l.flips[1][0] ? 1 : 0; }

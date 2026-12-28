@@ -142,7 +142,7 @@ impl Asked {
         let has = match lang {
             _ if is_nowhere => "no target has an".into(),
             Lang::Hlsl | Lang::Dxil => "Direct3D has no".into(),
-            _ => text!("{} has no", lang.name()),
+            _ => text!("{} has no", lang.title()),
         };
         let help = match (self.home, self.ty) {
             (Home::Sample, _) => "give each sample an element of a buffer".into(),
@@ -153,10 +153,11 @@ impl Asked {
                 }
                 _ => "store the bits as 'uint', and convert them with 'asuint' and 'asfloat'".into(),
             },
-            (_, Type::Scalar(_)) => text!(
-                "give {} other code with '__target_switch'",
-                if lang == Lang::Dxil { "hlsl" } else { lang.name() }
-            ),
+            (_, Type::Scalar(_)) => {
+                // `case hlsl:` is the one for DXIL as well.
+                let lang = if lang == Lang::Dxil { Lang::Hlsl } else { lang };
+                text!("give {} other code with '__target_switch'", lang.title())
+            }
             _ => "change its numbers one by one".into(),
         };
         (

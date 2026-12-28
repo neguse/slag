@@ -408,10 +408,11 @@ impl Lexer<'_> {
             _ => match single(c) {
                 Some(kind) => kind,
                 None => {
-                    let what = if c.is_ascii_graphic() {
-                        text!("illegal character `{}`", c as char)
-                    } else {
-                        text!("illegal character 0x{c:02X}")
+                    let what = match c {
+                        // Between two of its kind nobody could tell it from the quotes.
+                        b'`' => text!("illegal character '`'"),
+                        _ if c.is_ascii_graphic() => text!("illegal character `{}`", c as char),
+                        _ => text!("illegal character 0x{c:02X}"),
                     };
                     let d = Diag::error(10000, self.span(start, self.at), what)
                         .here("this cannot appear outside strings and comments")
