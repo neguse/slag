@@ -499,9 +499,6 @@ impl Emitter<'_> {
                         }
                     }
                 }
-                if entry.early_depth {
-                    self.unsupported("tests of the depth before the shader in WGSL");
-                }
                 t.push_str(&text!("fn {}", Expr::call(&name, &params).text));
                 if !result.is_empty() {
                     t.push_str(&text!(" -> {result}"));

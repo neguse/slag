@@ -7,7 +7,7 @@
 use crate::Length;
 use crate::dxil::look_ahead;
 use crate::sizes::{size_of, stride_of};
-use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Table, Text, text};
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Table, Text, text};
 use slag_ir::*;
 
 /// Bytes of one element of a structured buffer.
@@ -154,6 +154,91 @@ pub(crate) fn warn_for_browsers(
             }
         }
     }
+}
+
+/// What to say when an entry point asks for the tests of depth and stencil before the shader, and it matters that they come after it.
+const LATE_TESTS: Code = Code::own(603);
+
+/// Warns when a shader in WGSL shows that the tests of depth and stencil come after it, although it asks for them before it.
+///
+/// WebGPU always runs them after the shader. Nobody can tell when the shader gives nothing but colors, because those of hidden pixels are dropped.
+pub(crate) fn warn_about_tests(
+    m: &Module<Target>,
+    entries: &[EntryId],
+    names: &Names,
+    diags: &mut Diags,
+) {
+    for e in entries.iter().map(|&e| &m.entries[e]) {
+        let Some((at, why)) = e.early_depth.then(|| shows_late_tests(m, e.func)).flatten() else {
+            continue;
+        };
+        let span = m.funcs[e.func].span;
+        let what = text!(
+            "'{}' asks for the tests of depth and stencil before it runs, and in WGSL they come after it",
+            names.get(e.name)
+        );
+        let d = Diag::new(Severity::Warning, LATE_TESTS, span, what);
+        let d = match at == span {
+            true => d.here(why),
+            false => d.label(at, why),
+        };
+        diags.push(d.help(
+            "compare the depth in the shader itself, or put '@early_depth_test(force)' before the function for wgpu",
+        ));
+    }
+}
+/// Where a fragment shader does something that depends on when the tests run, and what.
+fn shows_late_tests(m: &Module<Target>, start: FuncId) -> Option<(Span, &'static str)> {
+    let func = &m.funcs[start];
+    let fields = match m.ty(func.result) {
+        Type::Struct(s) => &m.structs[s].fields[..],
+        _ => &[],
+    };
+    let given = func
+        .result_io
+        .iter()
+        .chain(fields.iter().filter_map(|f| f.io.as_ref()));
+    let mut systems = given.filter_map(|io| io.system);
+    if systems.any(|s| {
+        matches!(
+            s,
+            System::Depth | System::DepthGreaterEqual | System::DepthLessEqual | System::Coverage
+        )
+    }) {
+        return Some((
+            func.span,
+            "the tests use the depth or the samples that it gives",
+        ));
+    }
+    let (funcs, _) = m.reached([start]);
+    funcs.iter().find_map(|&f| {
+        let b = &m.funcs[f].body;
+        let is_outside = |id: InstId| {
+            let space = match b.args(id)[0].operand::<ConstId>() {
+                Operand::Value(v) => match m.ty(b.values[v]) {
+                    Type::Ptr { space, .. } => space,
+                    _ => return false,
+                },
+                Operand::Const(c) => match m.consts.get(c) {
+                    Const::Global(g) => m.globals[*g].space,
+                    _ => return false,
+                },
+            };
+            space.is_device() || space == Space::Storage
+        };
+        b.walk().iter().find_map(|&id| {
+            let i = &b.insts[id];
+            let why = match i.op {
+                Op::Discard => "a pixel that ends here leaves no depth",
+                Op::TexStore | Op::TexAtomic => "hidden pixels do this as well",
+                Op::Store | Op::StoreSwizzle | Op::Atomic if is_outside(id) => {
+                    "hidden pixels do this as well"
+                }
+                _ => return None,
+            };
+            Some((place(m, f, i.loc), why))
+        })
+    })
 }
 
 /// What to say when a depth that promises its side comes with the position at the center of the pixel.

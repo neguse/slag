@@ -131,7 +131,10 @@ pub fn emit(
     match platform.lang {
         _ if !is_written => {}
         Lang::Hlsl => crate::limits::warn(module, entries, names, diags),
-        Lang::Wgsl => crate::limits::warn_for_browsers(module, entries, names, diags),
+        Lang::Wgsl => {
+            crate::limits::warn_for_browsers(module, entries, names, diags);
+            crate::limits::warn_about_tests(module, entries, names, diags);
+        }
         _ => {}
     }
     // Nobody can meet the new name of a function that is not written.
