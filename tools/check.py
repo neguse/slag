@@ -28,6 +28,8 @@ import subprocess
 import sys
 import time
 
+import webgpu_check
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 NAGA = "31.0.1"
@@ -80,6 +82,7 @@ PARTS = {
     "MOLTENVK": Part(
         "drivers/moltenvk.dylib", "what SPIR-V computes on Apple's devices, which translate it. Only macOS can run it"
     ),
+    "CHROMIUM": Part("", "whether WGSL is valid that naga cannot read yet. A browser with WebGPU can tell"),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
     "node": Part("", "whether the library runs in WebAssembly", "node"),
@@ -160,13 +163,13 @@ STEPS = [
         "validate",
         "the code for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
-        uses=VALIDATORS,
+        uses=(*VALIDATORS, "CHROMIUM"),
     ),
     Step(
         "stages",
         "what works in one stage only, in all stages for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/stages.py --slagc {target}/release/slagc"],
-        uses=VALIDATORS,
+        uses=(*VALIDATORS, "CHROMIUM"),
     ),
 ]
 
@@ -222,6 +225,8 @@ def find(name, out):
         return str(out / part.place)
     if part.program:
         return shutil.which(part.program)
+    if name == "CHROMIUM":
+        return webgpu_check.browser()
     system = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True).stdout.strip()
     return name if system and (pathlib.Path(system) / "lib/rustlib" / name / "lib").exists() else None
 

@@ -25,6 +25,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+WEBGPU = [sys.executable, str(ROOT / "tools/webgpu_check.py")]
 
 # For each target the ending of its files, and the commands that judge one file. The first one that exists is used.
 # Programs may ask for scalar layouts, for sizes of groups that are chosen later and for numbers with 16 bits. A host has to switch these on.
@@ -113,15 +114,49 @@ def judge_of(target):
     return next((c for c in TARGETS[target][1] if available(c)), None)
 
 
+# What every shader of a stage says in GLSL, even when it does nothing. The other stages have nothing to say.
+LAYOUTS = {
+    "compute": "layout(local_size_x = 1) in;",
+    "fragment": "",
+    "hull": "layout(vertices = 1) out;",
+    "domain": "layout(triangles) in;",
+    "geometry": "layout(triangles) in; layout(points, max_vertices = 1) out;",
+    "mesh": "layout(local_size_x = 1) in; layout(triangles, max_vertices = 3, max_primitives = 1) out;",
+    "amplification": "layout(local_size_x = 1) in;",
+}
+
+
 def judged(command, out, entry="", stage=""):
-    """Whether a command accepts a file, as an exit code and what it says."""
-    # glslang reads only whole shaders, so the functions of a library get an entry point that does nothing.
-    if out.suffix == ".glsl" and not entry:
-        whole = out.with_suffix(".whole.glsl")
-        whole.write_text(out.read_text() + "\nlayout(local_size_x = 1) in;\nvoid main() {}\n")
-        out, entry, stage = whole, "main", "compute"
+    """Whether a command accepts a file, as an exit code and what it says. A file without an entry point is a library."""
+    if out.suffix == ".wgsl":
+        code, said = judged_as(command, out, entry, stage, "")
+        # A browser knows more of the language, but it takes longer.
+        return run([*WEBGPU, str(out)]) if code != 0 and unknown_extension(said) else (code, said)
+    if entry:
+        return judged_as(command, out, entry, stage, "_6_6")
+    if out.suffix == ".hlsl":
+        # Some functions fit only into the libraries that a program links before Direct3D sees them.
+        code, said = judged_as(command, out, "", "", "_6_6")
+        return judged_as(command, out, "", "", "_6_x") if code != 0 else (code, said)
+    if out.suffix == ".glsl":
+        # glslang reads only whole shaders. The functions have to fit into one, and nothing in the file says which.
+        first = None
+        for stage in dict.fromkeys([*LAYOUTS, *STAGES.values()]):
+            whole = out.with_suffix(f".{stage}.glsl")
+            whole.write_text(f"{out.read_text()}\n{LAYOUTS.get(stage, '')}\nvoid main() {{}}\n")
+            code, said = judged_as(command, whole, "main", stage, "")
+            if code == 0:
+                return code, said
+            first = first or (code, said)
+        return first
+    return judged_as(command, out, "", "", "")
+
+
+def judged_as(command, out, entry, stage, version):
+    """The same for one stage and one version."""
     text = "" if out.suffix in (".spv", ".dxil") else out.read_text()
-    version = next((v for v, names in reversed(LATER) if re.search(names, text)), "_6_6")
+    if version != "_6_x":
+        version = next((v for v, names in reversed(LATER) if re.search(names, text)), version)
     profile = PROFILES.get(stage, "lib") + version
     ending = next((e[1:] for e, s in STAGES.items() if s == stage), "")
     command = [w.format(entry=entry, stage=stage, ending=ending, out=out, profile=profile) for w in command]
@@ -137,10 +172,19 @@ def judged(command, out, entry="", stage=""):
     return run(command + [str(out)])
 
 
+# naga stores only into textures that a shader declares, and not into those that a function takes.
+LACKS = re.compile(
+    r"extension not supported: \w+"
+    r"|the `\w+` (?:enable|language).extension is not .*supported"
+    r"|Image store parameters are invalid\W+Not a global variable"
+    r"|no browser with WebGPU here|the browser has no WebGPU: .*"
+)
+
+
 def unknown_extension(text):
     """What a validator lacks to judge a shader, if it says so."""
-    found = re.search(r"extension not supported: \w+|the `\w+` enable.extension is not .*supported", text)
-    return found[0] if found else ""
+    found = LACKS.search(re.sub(r"\x1b\[[\d;]*m", "", text))
+    return " ".join(found[0].split()) if found else ""
 
 
 def available(command):

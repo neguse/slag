@@ -266,6 +266,8 @@ PLACES = {
     "node with groups": ("node", '[shader("node")] [NodeLaunch("broadcasting")] [NodeDispatchGrid(1, 1, 1)] [numthreads(4, 4, 1)] void main(DispatchNodeInputRecord<Record> n, uint3 i : SV_DispatchThreadID) { float4 v = i.xyzz; @ results[i.x] = r; }'),
     "node with one group": ("node", '[shader("node")] [NodeLaunch("coalescing")] [numthreads(1, 1, 1)] void main([MaxRecords(4)] GroupNodeInputRecords<Record> n, uint3 i : SV_GroupThreadID) { float4 v = i.xyzz; @ results[i.x] = r; }'),
     "node without groups": ("node", '[shader("node")] [NodeLaunch("thread")] void main(ThreadNodeInputRecord<Record> n) { float4 v = n.Get().number; @ results[1] = r; }'),
+    # A library has it without any shader, and nobody knows which stage calls it.
+    "exported function": ("", 'export float4 outside(float4 v) { @ return r; }'),
 }
 
 
@@ -420,7 +422,9 @@ def main():
         file = folder / f"{name}.slang"
         out = folder / f"{name}.{validate.TARGETS[target][0]}"
         out.unlink(missing_ok=True)
-        options = ["-target", target, "-entry", "main", "-experimental-feature"]
+        entry = "main" if stage else ""
+        chosen = ["-entry", entry] if entry else ["-whole-program"]
+        options = ["-target", target, *chosen, "-experimental-feature"]
         code, text = validate.run([args.slagc, str(file), *options, "-o", str(out)])
         if "panicked" in text or "[S0002]" in text:
             return "slag failed", text
@@ -428,7 +432,7 @@ def main():
             return "refused", ""
         if judges[target] is None:
             return "not judged", ""
-        code, said = validate.judged(judges[target], out, "main", stage)
+        code, said = validate.judged(judges[target], out, entry, stage)
         if code == 0:
             return "accepted", ""
         if validate.unknown_extension(said):
