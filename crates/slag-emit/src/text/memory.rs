@@ -106,6 +106,15 @@ impl Abi {
             at
         }
     }
+    /// The size of a struct whose last field ends at `end`.
+    ///
+    /// In these two layouts the next field may follow directly.
+    fn whole(self, end: u32, align: u32) -> u32 {
+        match self {
+            Abi::HlslConstant | Abi::Scalar => end,
+            _ => round_up(end, align),
+        }
+    }
     /// The distance between array elements.
     fn stride(self, size: u32, align: u32) -> u32 {
         match self {
@@ -174,11 +183,10 @@ impl Emitter<'_> {
             Type::Array { elem, len, stride } => {
                 let e = self.element(elem, stride, how);
                 let stride = how.abi.stride(e.size, e.align);
+                let before = stride.saturating_mul(len.saturating_sub(1));
                 match how.abi {
-                    Abi::HlslConstant => {
-                        let before = stride.saturating_mul(len.saturating_sub(1));
-                        (before.saturating_add(e.size), 16)
-                    }
+                    Abi::HlslConstant => (before.saturating_add(e.size), 16),
+                    Abi::Scalar => (before.saturating_add(e.size), e.align),
                     Abi::Std140 => (stride.saturating_mul(len), round_up(e.align, 16)),
                     _ => (stride.saturating_mul(len), e.align),
                 }
@@ -710,7 +718,7 @@ impl Emitter<'_> {
             align = align.max(own);
         }
         self.write_members(rest, 0, &mut end, &mut body);
-        let whole = round_up(end, if abi == Abi::Std140 { 16 } else { align });
+        let whole = abi.whole(end, if abi == Abi::Std140 { 16 } else { align });
         // The space at the end matters only if something follows.
         let repeated = self.repeated.contains(&s);
         if self.lang == Lang::Wgsl {
@@ -731,11 +739,7 @@ impl Emitter<'_> {
             form.gaps = gaps;
             form.align = align;
             form.raised = raised;
-            form.size = if abi == Abi::HlslConstant {
-                end
-            } else {
-                round_up(end, align)
-            };
+            form.size = abi.whole(end, align);
         }
         body
     }

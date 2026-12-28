@@ -492,6 +492,11 @@ fn loops_that_are_the_same_for_all_threads() {
 }
 
 #[test]
+fn a_struct_ends_where_the_layout_ends_it() {
+    check("structs_in_tight_buffers", &[("gather", Stage::Compute)]);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);

@@ -1,0 +1,92 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 43
+; Schema: 0
+               OpCapability Shader
+               OpCapability Int64
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %gather "gather" %gl_GlobalInvocationID
+               OpExecutionMode %gather LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %gather "gather"
+               OpName %i "i"
+               OpName %Item_natural "Item_natural"
+               OpMemberName %Item_natural 0 "id"
+               OpMemberName %Item_natural 1 "weight"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %results "results"
+               OpName %Line_natural "Line_natural"
+               OpMemberName %Line_natural 0 "first"
+               OpMemberName %Line_natural 1 "tail"
+               OpMemberName %Line_natural 2 "items"
+               OpMemberName %Line_natural 3 "next"
+               OpName %StructuredBuffer "StructuredBuffer"
+               OpMemberName %StructuredBuffer 0 "__member0"
+               OpName %lines "lines"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpMemberDecorate %Item_natural 0 Offset 0
+               OpMemberDecorate %Item_natural 1 Offset 8
+               OpDecorate %_runtimearr_Item_natural ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %results Binding 1
+               OpDecorate %results DescriptorSet 0
+               OpDecorate %_arr_Item_natural_int_2 ArrayStride 16
+               OpMemberDecorate %Line_natural 0 Offset 0
+               OpMemberDecorate %Line_natural 1 Offset 12
+               OpMemberDecorate %Line_natural 2 Offset 16
+               OpMemberDecorate %Line_natural 3 Offset 44
+               OpDecorate %_runtimearr_Line_natural ArrayStride 48
+               OpMemberDecorate %StructuredBuffer 0 Offset 0
+               OpDecorate %StructuredBuffer Block
+               OpDecorate %lines Binding 0
+               OpDecorate %lines DescriptorSet 0
+               OpDecorate %lines NonWritable
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %ulong = OpTypeInt 64 0
+      %float = OpTypeFloat 32
+%Item_natural = OpTypeStruct %ulong %float
+%_runtimearr_Item_natural = OpTypeRuntimeArray %Item_natural
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_Item_natural
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+    %results = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+      %int_2 = OpConstant %int 2
+%_arr_Item_natural_int_2 = OpTypeArray %Item_natural %int_2
+%Line_natural = OpTypeStruct %Item_natural %float %_arr_Item_natural_int_2 %float
+%_runtimearr_Line_natural = OpTypeRuntimeArray %Line_natural
+%StructuredBuffer = OpTypeStruct %_runtimearr_Line_natural
+%_ptr_StorageBuffer_StructuredBuffer = OpTypePointer StorageBuffer %StructuredBuffer
+      %lines = OpVariable %_ptr_StorageBuffer_StructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_ulong = OpTypePointer StorageBuffer %ulong
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+      %int_3 = OpConstant %int 3
+     %gather = OpFunction %void None %3
+          %4 = OpLabel
+          %9 = OpLoad %v3uint %gl_GlobalInvocationID
+          %i = OpCompositeExtract %uint %9 0
+         %28 = OpAccessChain %_ptr_StorageBuffer_ulong %lines %int_0 %i %int_0 %int_0
+         %29 = OpLoad %ulong %28
+         %31 = OpAccessChain %_ptr_StorageBuffer_ulong %lines %int_0 %i %int_2 %int_1 %int_0
+         %32 = OpLoad %ulong %31
+         %33 = OpIAdd %ulong %29 %32
+         %34 = OpAccessChain %_ptr_StorageBuffer_ulong %results %int_0 %i %int_0
+               OpStore %34 %33
+         %36 = OpAccessChain %_ptr_StorageBuffer_float %lines %int_0 %i %int_1
+         %37 = OpLoad %float %36
+         %39 = OpAccessChain %_ptr_StorageBuffer_float %lines %int_0 %i %int_3
+         %40 = OpLoad %float %39
+         %41 = OpFAdd %float %37 %40
+         %42 = OpAccessChain %_ptr_StorageBuffer_float %results %int_0 %i %int_1
+               OpStore %42 %41
+               OpReturn
+               OpFunctionEnd
