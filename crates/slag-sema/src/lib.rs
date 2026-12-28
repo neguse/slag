@@ -84,6 +84,7 @@ mod query;
 mod registers;
 mod repeat;
 mod results;
+mod rivals;
 mod semantics;
 mod shader_types;
 mod shared;

@@ -1,0 +1,14 @@
+error[E39999]: this file was not checked, because the module 'apart' has mistakes
+ --> extensions_of_other_modules.slang:3:8
+  |
+3 | import apart;
+  |        ^^^^^
+  |
+
+error[E30027]: 'twice' is not a member of 'Thing'
+ --> apart.slang:3:45
+  |
+3 | public int asks(Thing thing) { return thing.twice(); }
+  |                                             ^^^^^
+  |
+

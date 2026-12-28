@@ -5,7 +5,7 @@ use crate::notes::Notes;
 use crate::tree::Checked;
 use crate::uses::{Use, What};
 use crate::world::*;
-use slag_base::{Holder, List, Set, bytes_in};
+use slag_base::{Holder, List, bytes_in};
 use slag_ir::Need;
 
 impl World {
@@ -165,7 +165,7 @@ impl World {
             facets.bytes() + bytes_in(facets.values().map(|f| &*f.list)),
             open_facets.bytes() + bytes_in(open_facets.iter().map(|f| &f.facets)),
             around.bytes() + bytes_in(around.values()),
-            hidden.bytes() + sum(hidden.values().map(Set::bytes)),
+            hidden.bytes() + bytes_in(hidden.values()),
             lambda_bodies.bytes() + sum(lambda_bodies.values().map(Checked::bytes)),
             knowledge.bytes() + sum(knowledge.values().map(Knowledge::bytes)),
             variants.bytes() + sum(variants.values().flatten().map(|v| v.bytes())),

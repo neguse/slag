@@ -1101,13 +1101,12 @@ impl World {
         self.meter.work(8);
         let at = self.open_facets.len();
         let (reads, before) = (self.partial_reads, self.drafts.reads);
-        self.open_facets.push(OpenFacets {
-            key,
-            facets: List::new(),
-            reads: 0,
-        });
-        let r = self.find_facets(cx, ty, at);
+        self.open_facets.push(OpenFacets::new(key));
+        let mut r = self.find_facets(cx, ty, at);
         self.open_facets.truncate(at + 1);
+        if r.is_ok() && self.open_facets[at].lacks_claims {
+            r = self.settle_claims(cx, ty, at);
+        }
         let open = self.open_facets.pop();
         r?;
         let (list, own_reads) = open.map_or_else(Default::default, |l| (l.facets, l.reads));
@@ -1142,7 +1141,7 @@ impl World {
     fn found(&self, at: usize) -> &List<Facet> {
         &self.open_facets[at].facets
     }
-    fn find_facets(&mut self, cx: GenericsId, ty: TermId, at: usize) -> Res<()> {
+    pub(crate) fn find_facets(&mut self, cx: GenericsId, ty: TermId, at: usize) -> Res<()> {
         if self.unsorted > 0 {
             self.partial_reads += 1;
         } else if self.is_being_filled(cx) {
@@ -1287,15 +1286,8 @@ impl World {
             self.open_facets[at].facets[i] = new;
         }
     }
-    /// Where the claim for an interface is that has been found for a type.
-    fn known_claim(&self, at: usize, interface: TermId) -> Option<usize> {
-        let mut facets = self.found(at).iter();
-        facets.position(|f| f.term == interface && f.proof.is_some())
-    }
-    /// How far away from a type the claim is that a proof begins with.
-    ///
-    /// Everything here is as upstream has it, because a program with other members is another program.
-    fn distance(&self, mut proof: TermId) -> Distance {
+    /// The declaration that makes the claim with which a proof begins, and how many interfaces are on the way to it.
+    pub(crate) fn claimant(&self, mut proof: TermId) -> (u32, Sym) {
         let mut steps = 0;
         // What an interface says about its associated types is no way through another interface.
         while let Term::Proj { witness, req, .. } = self.terms.get(proof)
@@ -1307,6 +1299,18 @@ impl World {
             Term::Ref { sym, .. } => self.syms[sym].parent,
             _ => Sym::NONE,
         };
+        (steps, by)
+    }
+    /// Where the claim for an interface is that has been found for a type.
+    fn known_claim(&self, at: usize, interface: TermId) -> Option<usize> {
+        let mut facets = self.found(at).iter();
+        facets.position(|f| f.term == interface && f.proof.is_some())
+    }
+    /// How far away from a type the claim is that a proof begins with.
+    ///
+    /// Everything here is as upstream has it, because a program with other members is another program.
+    fn distance(&self, proof: TermId) -> Distance {
+        let (steps, by) = self.claimant(proof);
         let by_extension = !by.is_none() && self.kind(by) == Kind::Extension;
         let is_general = by_extension && self.is_general(by);
         let by_program = !by.is_none() && !self.has(by, flag::LIBRARY);
@@ -1328,7 +1332,12 @@ impl World {
         ty: TermId,
         up: u32,
     ) -> Res<bool> {
-        if self.found(at).iter().any(|f| f.scope == e) || !self.sees_extension(cx, e) {
+        if self.found(at).iter().any(|f| f.scope == e) {
+            return Ok(false);
+        }
+        if !self.open_facets[at].sees_all && !self.sees_extension(cx, e) {
+            let mut members = self.children_of(e).iter();
+            self.open_facets[at].lacks_claims |= members.any(|&m| self.kind(m) == Kind::Base);
             return Ok(false);
         }
         let Some(args) = self.match_extension(cx, e, ty)? else {

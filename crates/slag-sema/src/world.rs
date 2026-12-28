@@ -198,6 +198,8 @@ pub struct Module {
     pub is_public: bool,
     pub imports: List<ModuleId>,
     pub(crate) turn: Turn,
+    /// Only what such a module says about types has to be hidden from others.
+    pub(crate) has_extensions: bool,
     /// Those of the imports that a module importing this one sees as well.
     pub exports: List<ModuleId>,
     pub library: bool,
@@ -389,6 +391,22 @@ pub(crate) struct OpenFacets {
     pub facets: List<Facet>,
     /// How often it was read before it was finished. Extensions for everything that fulfils a constraint always do that.
     pub reads: u32,
+    /// Whether the extensions of all modules count, also of those that the one who asks has not imported.
+    pub sees_all: bool,
+    /// Whether an extension was left out that makes the type conform to something.
+    pub lacks_claims: bool,
+}
+
+impl OpenFacets {
+    pub(crate) fn new(key: (GenericsId, TermId)) -> OpenFacets {
+        OpenFacets {
+            key,
+            facets: List::new(),
+            reads: 0,
+            sees_all: false,
+            lacks_claims: false,
+        }
+    }
 }
 
 /// Answers that are unfinished because the constraints of a declaration are still being read, and for no other reason.
@@ -612,8 +630,8 @@ pub struct World {
     pub(crate) first_runs: Map<Sym, Sym>,
     /// The generic parameters around the declarations of each module.
     pub(crate) roots: Map<ModuleId, GenericsId>,
-    /// The modules of the program whose extensions a module does not see.
-    pub(crate) hidden: Map<ModuleId, Set<ModuleId>>,
+    /// The modules of the program whose extensions a module does not see, for one module of those that see the same.
+    pub(crate) hidden: Map<ModuleId, List<ModuleId>>,
     /// The variables about which a warning says that nothing in their module sets them.
     pub never_set: Set<Sym>,
     /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
@@ -1070,6 +1088,7 @@ impl World {
             turn: Turn::default(),
             exports,
             library,
+            has_extensions: false,
             glsl_operators: false,
             image: None,
         });
@@ -1354,7 +1373,11 @@ impl World {
         }
         self.has_classes |= kind == Kind::Class;
         match kind {
-            Kind::Extension => self.new_extensions.push(s),
+            Kind::Extension => {
+                self.new_extensions.push(s);
+                let m = self.units[unit].module;
+                self.modules[m].has_extensions = true;
+            }
             // The cases of an enum without a name, or of one that asks for it, are found like variables beside it.
             Kind::Case if self.is_unscoped(parent) => self.show_around(parent, s),
             Kind::Enum | Kind::Class => {
