@@ -25,6 +25,13 @@ const START: &str = "\
 extern \"C\" {
 #endif
 
+/* A set of numbers with names. Swift gets a type for it, and in C and C++ it goes with every integer. */
+#ifdef __swift__
+#define SLAG_ENUM(type, name) typedef enum name : type name; enum name : type
+#else
+#define SLAG_ENUM(type, name) typedef type name; enum
+#endif
+
 /* A size that only the host knows. */
 #define SLAG_UNBOUNDED UINT64_MAX
 /* Instead of the number of a descriptor set. */
@@ -85,8 +92,9 @@ pub fn header() -> String {
     for c in INTERFACE.constants {
         comment(&mut out, "", c.item);
         out.push_str(&format!(
-            "typedef {};\nenum {{\n",
-            declare(&c.ty, c.item.name)
+            "SLAG_ENUM({}, {}) {{\n",
+            declare(&c.ty, ""),
+            c.item.name
         ));
         for (value, number) in c.values {
             comment(&mut out, "\t", *value);

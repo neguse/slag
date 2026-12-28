@@ -19,14 +19,20 @@
 extern "C" {
 #endif
 
+/* A set of numbers with names. Swift gets a type for it, and in C and C++ it goes with every integer. */
+#ifdef __swift__
+#define SLAG_ENUM(type, name) typedef enum name : type name; enum name : type
+#else
+#define SLAG_ENUM(type, name) typedef type name; enum
+#endif
+
 /* A size that only the host knows. */
 #define SLAG_UNBOUNDED UINT64_MAX
 /* Instead of the number of a descriptor set. */
 #define SLAG_ALL_SETS UINT32_MAX
 
 /* What became of a call. */
-typedef int32_t slag_status;
-enum {
+SLAG_ENUM(int32_t, slag_status) {
 	SLAG_OK = 0,
 	/* The program has mistakes. The messages describe them. */
 	SLAG_FAILED = 1,
@@ -43,14 +49,12 @@ enum {
 };
 
 /* What is neither 0 nor 1 is a mistake. */
-typedef uint32_t slag_bool;
-enum {
+SLAG_ENUM(uint32_t, slag_bool) {
 	SLAG_FALSE = 0,
 	SLAG_TRUE = 1,
 };
 
-typedef uint32_t slag_language;
-enum {
+SLAG_ENUM(uint32_t, slag_language) {
 	/* The file name decides: '.hlsl', the names of GLSL, or else Slang. */
 	SLAG_LANGUAGE_FROM_NAME = 0,
 	SLAG_LANGUAGE_SLANG = 1,
@@ -59,8 +63,7 @@ enum {
 };
 
 /* What to make of a program. */
-typedef uint32_t slag_format;
-enum {
+SLAG_ENUM(uint32_t, slag_format) {
 	/* Only messages. */
 	SLAG_CHECK_ONLY = 0,
 	SLAG_SPIRV = 1,
@@ -77,8 +80,7 @@ enum {
 	SLAG_PREPROCESSED = 8,
 };
 
-typedef uint32_t slag_stage;
-enum {
+SLAG_ENUM(uint32_t, slag_stage) {
 	/* The attribute of the function decides. */
 	SLAG_STAGE_NONE = 0,
 	SLAG_STAGE_VERTEX = 1,
@@ -99,16 +101,14 @@ enum {
 	SLAG_STAGE_NODE = 15,
 };
 
-typedef uint32_t slag_matrix_order;
-enum {
+SLAG_ENUM(uint32_t, slag_matrix_order) {
 	/* Rows lie one after the other. */
 	SLAG_ROW_MAJOR = 0,
 	SLAG_COLUMN_MAJOR = 1,
 };
 
 /* How neighbouring fields of some bits, such as 'uint a : 3;', share an integer. */
-typedef uint32_t slag_bit_packing;
-enum {
+SLAG_ENUM(uint32_t, slag_bit_packing) {
 	/* The first field has the lowest bits, and fields with types of different sizes may share. */
 	SLAG_PACKING_DENSE = 0,
 	/* The first field has the lowest bits, and a type of another size starts a new integer. */
@@ -118,8 +118,7 @@ enum {
 };
 
 /* How data lies in a buffer. */
-typedef uint32_t slag_rules;
-enum {
+SLAG_ENUM(uint32_t, slag_rules) {
 	/* Those that are usual for the target. */
 	SLAG_RULES_DEFAULT = 0,
 	SLAG_RULES_STD140 = 1,
@@ -134,8 +133,7 @@ enum {
 };
 
 /* How much the code tells about its source. */
-typedef uint32_t slag_lines;
-enum {
+SLAG_ENUM(uint32_t, slag_lines) {
 	SLAG_LINES_NONE = 0,
 	SLAG_LINES_FILES_AND_LINES = 1,
 	/* Also the texts of the files, functions and variables, where the language has a form for them. */
@@ -143,8 +141,7 @@ enum {
 };
 
 /* How '#line' names a file. */
-typedef uint32_t slag_line_files;
-enum {
+SLAG_ENUM(uint32_t, slag_line_files) {
 	/* As every compiler of the language takes it. */
 	SLAG_LINE_FILES_USUAL = 0,
 	/* By its name. A compiler of GLSL needs an extension for that. */
@@ -154,8 +151,7 @@ enum {
 };
 
 /* What happens to numbers closer to zero than the smallest one with all of its digits. */
-typedef uint32_t slag_denormals;
-enum {
+SLAG_ENUM(uint32_t, slag_denormals) {
 	/* What the device likes best. */
 	SLAG_DENORMALS_ANY = 0,
 	SLAG_DENORMALS_PRESERVE = 1,
@@ -163,8 +159,7 @@ enum {
 	SLAG_DENORMALS_FLUSH = 2,
 };
 
-typedef uint32_t slag_need;
-enum {
+SLAG_ENUM(uint32_t, slag_need) {
 	/* The request names the file. */
 	SLAG_NEED_MAIN = 0,
 	SLAG_NEED_INCLUDE = 1,
@@ -173,16 +168,14 @@ enum {
 	SLAG_NEED_PART = 3,
 };
 
-typedef uint32_t slag_severity;
-enum {
+SLAG_ENUM(uint32_t, slag_severity) {
 	SLAG_NOTE = 0,
 	SLAG_WARNING = 1,
 	SLAG_ERROR = 2,
 };
 
 /* What bindings and sizes count. */
-typedef uint32_t slag_space;
-enum {
+SLAG_ENUM(uint32_t, slag_space) {
 	/* Bytes of a buffer. */
 	SLAG_SPACE_BYTES = 0,
 	/* Vulkan and WebGPU: bindings of a descriptor set or bind group. */
@@ -217,8 +210,7 @@ enum {
 	SLAG_SPACE_INTERFACE_VALUE = 22,
 };
 
-typedef uint32_t slag_type_kind;
-enum {
+SLAG_ENUM(uint32_t, slag_type_kind) {
 	/* Something that has no layout, such as the result of a function without one. */
 	SLAG_TYPE_NONE = 0,
 	SLAG_TYPE_SCALAR = 1,
@@ -247,8 +239,7 @@ enum {
 	SLAG_TYPE_INTERFACE = 17,
 };
 
-typedef uint32_t slag_scalar;
-enum {
+SLAG_ENUM(uint32_t, slag_scalar) {
 	SLAG_SCALAR_NONE = 0,
 	SLAG_BOOL = 1,
 	SLAG_INT8 = 2,
@@ -264,8 +255,7 @@ enum {
 	SLAG_FLOAT64 = 12,
 };
 
-typedef uint32_t slag_shape;
-enum {
+SLAG_ENUM(uint32_t, slag_shape) {
 	SLAG_SHAPE_NONE = 0,
 	SLAG_SHAPE_1D = 1,
 	SLAG_SHAPE_2D = 2,
@@ -277,8 +267,7 @@ enum {
 	SLAG_SHAPE_SUBPASS = 6,
 };
 
-typedef uint32_t slag_access;
-enum {
+SLAG_ENUM(uint32_t, slag_access) {
 	SLAG_ACCESS_READ = 0,
 	SLAG_ACCESS_READ_WRITE = 1,
 	SLAG_ACCESS_WRITE = 2,
@@ -291,8 +280,7 @@ enum {
 	SLAG_ACCESS_MIP_REGION = 7,
 };
 
-typedef uint32_t slag_argument_kind;
-enum {
+SLAG_ENUM(uint32_t, slag_argument_kind) {
 	SLAG_ARGUMENT_OTHER = 0,
 	SLAG_ARGUMENT_INTEGER = 1,
 	SLAG_ARGUMENT_NUMBER = 2,
@@ -300,8 +288,7 @@ enum {
 };
 
 /* What the host gives to a program that runs in the interpreter. */
-typedef uint32_t slag_input_kind;
-enum {
+SLAG_ENUM(uint32_t, slag_input_kind) {
 	/* Bytes that go to a place, such as a field of a constant buffer, or the value of a specialization constant. */
 	SLAG_INPUT_DATA = 0,
 	/* A buffer. If the parameter is a pointer, it points to the buffer. */
@@ -314,8 +301,7 @@ enum {
 	SLAG_INPUT_SCENE = 5,
 };
 
-typedef uint32_t slag_geometry_kind;
-enum {
+SLAG_ENUM(uint32_t, slag_geometry_kind) {
 	/* Three corners for each. */
 	SLAG_GEOMETRY_TRIANGLES = 0,
 	/* The smallest and the largest corner of each. The shader finds out what is inside. */
@@ -323,23 +309,20 @@ enum {
 };
 
 /* What an instance says about hits that count without asking the shader. */
-typedef uint32_t slag_opacity;
-enum {
+SLAG_ENUM(uint32_t, slag_opacity) {
 	/* The geometries of the model decide. */
 	SLAG_OPACITY_OF_MODEL = 0,
 	SLAG_OPACITY_OPAQUE = 1,
 	SLAG_OPACITY_NOT_OPAQUE = 2,
 };
 
-typedef uint32_t slag_filter;
-enum {
+SLAG_ENUM(uint32_t, slag_filter) {
 	SLAG_FILTER_NEAREST = 0,
 	SLAG_FILTER_LINEAR = 1,
 };
 
 /* What a coordinate outside of 0 to 1 means. */
-typedef uint32_t slag_address;
-enum {
+SLAG_ENUM(uint32_t, slag_address) {
 	SLAG_ADDRESS_WRAP = 0,
 	SLAG_ADDRESS_MIRROR = 1,
 	SLAG_ADDRESS_CLAMP = 2,
@@ -347,8 +330,7 @@ enum {
 	SLAG_ADDRESS_MIRROR_ONCE = 4,
 };
 
-typedef uint32_t slag_compare;
-enum {
+SLAG_ENUM(uint32_t, slag_compare) {
 	SLAG_COMPARE_NEVER = 0,
 	SLAG_COMPARE_LESS = 1,
 	SLAG_COMPARE_EQUAL = 2,
@@ -360,8 +342,7 @@ enum {
 };
 
 /* Something that a shader should not do. The interpreter goes on with a fixed result, but a GPU may do something else. */
-typedef uint32_t slag_event_kind;
-enum {
+SLAG_ENUM(uint32_t, slag_event_kind) {
 	SLAG_EVENT_READ_OUTSIDE = 0,
 	SLAG_EVENT_WRITE_OUTSIDE = 1,
 	/* Nothing is bound to a resource that is used. */
