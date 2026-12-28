@@ -2,7 +2,7 @@
 
 struct distance
 {
-    float far_0;
+    float far;
 };
 
 float saturate(float x_0)
@@ -32,7 +32,7 @@ vec3 all_of_them(vec3 x_2)
 
 float far(distance d_0)
 {
-    return d_0.far_0;
+    return d_0.far;
 }
 
 float length_0(float x_3)

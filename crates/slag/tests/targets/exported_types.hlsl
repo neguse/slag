@@ -2,19 +2,19 @@ typedef int Array_0[4L];
 
 struct Pair
 {
-    float a_6;
-    float b_5;
+    float a;
+    float b;
 };
 
 struct Base
 {
-    int first_0;
+    int first;
 };
 
 struct Inner
 {
-    bool on_0;
-    float3 at_0;
+    bool on;
+    float3 at;
 };
 
 struct Outer_0
@@ -29,12 +29,12 @@ struct Outer_0
 
 struct Outer
 {
-    Base base_1;
-    int2 list_1[3L];
-    Inner inner_1;
-    row_major float2x3 rows_1;
-    row_major float2x3 columns_1;
-    half little_1;
+    Base base;
+    int2 list[3L];
+    Inner inner;
+    row_major float2x3 rows;
+    row_major float2x3 columns;
+    half little;
 };
 
 export
@@ -93,7 +93,7 @@ float few(int kind_0, Pair pair_0, float one_0, int other_0)
     float _S2;
     if(kind_0 == 1L)
     {
-        _S2 = pair_0.a_6 - pair_0.b_5;
+        _S2 = pair_0.a - pair_0.b;
     }
     else
     {
@@ -127,35 +127,35 @@ float pick(float2 x_3, float2 y_0, inout float z_0)
     return x_3.x + y_0.y;
 }
 
-Outer_0 change_0(Outer_0 a_7, inout Outer_0 b_6, out Inner c_4)
+Outer_0 change_0(Outer_0 a_6, inout Outer_0 b_5, out Inner c_4)
 {
-    int2 a_8 = a_7.list_0[0U];
-    int2 a_9 = a_7.list_0[2U];
-    c_4 = a_7.inner_0;
-    b_6.little_0 = b_6.little_0 + a_7.little_0;
-    b_6.rows_0[1L] = a_7.columns_0[int(0)];
-    Outer_0 _S3 = { a_7.base_0, { a_8, b_6.list_0[2L], a_9 }, a_7.inner_0, a_7.rows_0, a_7.columns_0, a_7.little_0 };
+    int2 a_7 = a_6.list_0[0U];
+    int2 a_8 = a_6.list_0[2U];
+    c_4 = a_6.inner_0;
+    b_5.little_0 = b_5.little_0 + a_6.little_0;
+    b_5.rows_0[1L] = a_6.columns_0[int(0)];
+    Outer_0 _S3 = { a_6.base_0, { a_7, b_5.list_0[2L], a_8 }, a_6.inner_0, a_6.rows_0, a_6.columns_0, a_6.little_0 };
     return _S3;
 }
 
 export
-Outer change(Outer a_10, inout Outer b_7, out Inner c_5)
+Outer change(Outer a_9, inout Outer b_6, out Inner c_5)
 {
-    Outer_0 _S4 = { a_10.base_1, a_10.list_1, a_10.inner_1, a_10.rows_1, a_10.columns_1, a_10.little_1 };
-    Outer_0 b_8 = { b_7.base_1, b_7.list_1, b_7.inner_1, b_7.rows_1, b_7.columns_1, b_7.little_1 };
-    Outer_0 _S5 = change_0(_S4, b_8, c_5);
-    b_7.base_1 = b_8.base_0;
-    b_7.list_1 = b_8.list_0;
-    b_7.inner_1 = b_8.inner_0;
-    b_7.rows_1 = b_8.rows_0;
-    b_7.columns_1 = b_8.columns_0;
-    b_7.little_1 = b_8.little_0;
+    Outer_0 _S4 = { a_9.base, a_9.list, a_9.inner, a_9.rows, a_9.columns, a_9.little };
+    Outer_0 b_7 = { b_6.base, b_6.list, b_6.inner, b_6.rows, b_6.columns, b_6.little };
+    Outer_0 _S5 = change_0(_S4, b_7, c_5);
+    b_6.base = b_7.base_0;
+    b_6.list = b_7.list_0;
+    b_6.inner = b_7.inner_0;
+    b_6.rows = b_7.rows_0;
+    b_6.columns = b_7.columns_0;
+    b_6.little = b_7.little_0;
     Outer _S6;
-    _S6.base_1 = _S5.base_0;
-    _S6.list_1 = _S5.list_0;
-    _S6.inner_1 = _S5.inner_0;
-    _S6.rows_1 = _S5.rows_0;
-    _S6.columns_1 = _S5.columns_0;
-    _S6.little_1 = _S5.little_0;
+    _S6.base = _S5.base_0;
+    _S6.list = _S5.list_0;
+    _S6.inner = _S5.inner_0;
+    _S6.rows = _S5.rows_0;
+    _S6.columns = _S5.columns_0;
+    _S6.little = _S5.little_0;
     return _S6;
 }

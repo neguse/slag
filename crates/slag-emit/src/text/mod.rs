@@ -217,6 +217,8 @@ struct Emitter<'a> {
     /// The structs that others see. In HLSL they say how their matrices lie and what their members mean.
     seen: Set<StructId>,
     exported: Exported,
+    /// The structs that have the names of exported ones, with the text of their fields.
+    declared: Map<Text, (StructId, Text)>,
     /// The structs whose size decides where something else is, because they are elements of arrays or parts of structs.
     repeated: Set<StructId>,
     blocks: List<Block>,
@@ -305,6 +307,7 @@ impl<'a> Emitter<'a> {
             atomic_structs: Set::new(),
             seen: Set::new(),
             exported: Exported::default(),
+            declared: Map::new(),
             repeated: Set::new(),
             blocks: List::new(),
             roots: Map::new(),
@@ -391,7 +394,12 @@ impl<'a> Emitter<'a> {
     /// Chooses the names of the functions that others call, and of the structs that go in and out of them.
     fn find_exported(&mut self) {
         let m = self.m;
-        let mut out = Exported::new(m, self.lang, self.names, &mut self.namer);
+        // Only what is known about the module decides, so the choice does not depend on the names.
+        let mut namer = core::mem::take(&mut self.namer);
+        let mut out = Exported::new(m, self.lang, self.names, &mut namer, |s| {
+            self.exported_suffix(s)
+        });
+        self.namer = namer;
         for r in &out.renamed {
             self.renamed.push(r.warning(self.lang));
         }
@@ -400,9 +408,11 @@ impl<'a> Emitter<'a> {
                 *name = self.keep(Kind::Function, m.funcs[f].span, name);
             }
         }
+        let mut kept: Map<Text, Text> = Map::new();
         for (&s, name) in out.structs.iter_mut() {
             if **name == *self.names.get(m.structs[s].name) {
-                *name = self.keep(Kind::Struct, m.structs[s].span, name);
+                let keep = || self.keep(Kind::Struct, m.structs[s].span, name);
+                *name = kept.get_or_insert_with(name.clone(), keep).clone();
             }
         }
         self.exported = out;

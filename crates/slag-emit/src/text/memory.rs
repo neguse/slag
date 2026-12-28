@@ -4,8 +4,8 @@
 //! This module finds declarations for which both agree. It adds padding, attributes and packed types where they are needed.
 //! A layout that a language cannot express is reported, because the shader would read the wrong bytes.
 
-use super::Emitter;
 use super::blocks::{Member, Shape};
+use super::{Emitter, Kind, Renamed};
 use crate::Length;
 use slag_base::{List, Set, Text, text};
 use slag_ir::*;
@@ -387,20 +387,19 @@ impl Emitter<'_> {
             self.forms.insert((s, abi), form);
             return name;
         }
-        let suffix = match self.lang {
-            Lang::Wgsl => def.suffix(),
-            // The rules of all its buffers are those of its compiler, whatever they are called here.
-            Lang::Metal if self.differs_in_memory(s) => "_natural",
-            _ => "",
+        let hint = text!("{}{}", self.names.get(def.name), self.suffix(s));
+        // Its other forms do not go in and out of functions.
+        let own = self.exported.structs.get(&s);
+        let own = own
+            .filter(|_| abi == self.struct_abi(s, Abi::Value))
+            .cloned();
+        let mut name = match &own {
+            Some(name) => name.clone(),
+            None => self.namer.fresh(&hint),
         };
-        let name = match self.exported.structs.get(&s) {
-            // The form of its values, which is the only one that goes in and out of functions.
-            Some(name) if abi == self.struct_abi(s, Abi::Value) => name.clone(),
-            _ => {
-                let hint = text!("{}{suffix}", self.names.get(def.name));
-                self.namer.fresh(&hint)
-            }
-        };
+        if let Some(own) = &own {
+            self.follow_form(s, own);
+        }
         // Registered first, so that a struct that contains itself ends here and not in an endless recursion.
         let form = StructForm {
             name: name.clone(),
@@ -415,10 +414,37 @@ impl Emitter<'_> {
         if !self.enter("structs inside structs") {
             return name;
         }
-        let body = match (abi, def.memory) {
-            (Abi::Value | Abi::Shared, _) | (_, None) => self.value_fields(s, abi),
-            (_, Some(memory)) => self.memory_fields(s, abi, memory, false),
-        };
+        let mut body = self.fields_of(s, abi);
+        // A form of the struct that this one leads to can have taken the name in the meantime.
+        let first = own.as_ref().and_then(|n| self.declared.get(n)).cloned();
+        match (own, first) {
+            (Some(own), None) => {
+                self.declared.insert(own, (s, body.clone()));
+            }
+            (Some(_), Some((_, text))) if text == body => {
+                self.leave();
+                if let Some(form) = self.forms.get_mut(&(s, abi)) {
+                    form.open = None;
+                }
+                return name;
+            }
+            (Some(own), Some(_)) => {
+                name = self.namer.fresh(&hint);
+                let renamed = Renamed {
+                    kind: Kind::Struct,
+                    at: def.span,
+                    own: super::own::bare(&own).into(),
+                    new: name.clone(),
+                };
+                self.renamed.push(renamed.warning(self.lang));
+                if let Some(form) = self.forms.get_mut(&(s, abi)) {
+                    form.name = name.clone();
+                }
+                // It names itself where a pointer in it leads back to it.
+                body = self.fields_of(s, abi);
+            }
+            _ => {}
+        }
         self.leave();
         if let Some(form) = self.forms.get_mut(&(s, abi)) {
             form.open = None;
@@ -430,6 +456,67 @@ impl Emitter<'_> {
         self.decls
             .push_str(&text!("struct {payload}{name}\n{{\n{body}}};\n\n"));
         name
+    }
+    /// Gives a struct in memory the names of fields that another form of it has, whose name it wants to have as well.
+    ///
+    /// With them both look the same where nothing else differs, and then they are one type.
+    fn follow_form(&mut self, s: StructId, own: &Text) {
+        let m = self.m;
+        if m.structs[s].memory.is_some() && !self.declared.contains_key(own) {
+            // Others can make a value only when its struct has the name, so this one comes first.
+            let is_value = |o: StructId| m.structs[o].memory.is_none();
+            let forms = self
+                .exported
+                .structs
+                .iter()
+                .filter(|(_, name)| *name == own);
+            let value = forms.map(|(&o, _)| o).find(|&o| is_value(o));
+            if let Some(value) = value {
+                self.struct_name(value, Abi::Value);
+            }
+        }
+        if let Some((first, _)) = self.declared.get(own)
+            && let Some(names) = self.fields.get(first)
+            && names.len() == m.structs[s].fields.len()
+            && !self.fields.contains_key(&s)
+        {
+            self.fields.insert(s, names.clone());
+        }
+    }
+    /// What tells the name of a struct in memory from that of its values.
+    pub fn suffix(&self, s: StructId) -> &'static str {
+        match self.lang {
+            Lang::Wgsl => self.m.structs[s].suffix(),
+            // The rules of all its buffers are those of its compiler, whatever they are called here.
+            Lang::Metal if self.differs_in_memory(s) => "_natural",
+            _ => "",
+        }
+    }
+    /// The same for the parameters of exported functions, where code outside of the output uses the name.
+    ///
+    /// Whether the struct is also used as a value does not change this name, and neither do the names around it.
+    pub fn exported_suffix(&self, s: StructId) -> &'static str {
+        let own = self.suffix(s);
+        match self.m.structs[s].memory {
+            Some(memory) if own.is_empty() && memory.differs => match memory.rules {
+                Rules::D3dConstant | Rules::Metal => "_constant",
+                Rules::Target | Rules::D3dStructured => "_natural",
+                _ => self.m.structs[s].suffix(),
+            },
+            Some(memory) if self.lang == Lang::Metal && memory.rules == Rules::Metal => {
+                match own.is_empty() {
+                    true => "",
+                    false => "_constant",
+                }
+            }
+            _ => own,
+        }
+    }
+    fn fields_of(&mut self, s: StructId, abi: Abi) -> Text {
+        match (abi, self.m.structs[s].memory) {
+            (Abi::Value | Abi::Shared, _) | (_, None) => self.value_fields(s, abi),
+            (_, Some(memory)) => self.memory_fields(s, abi, memory, false),
+        }
     }
     /// The declaration that is used for a struct under some rules.
     fn struct_abi(&self, s: StructId, abi: Abi) -> Abi {

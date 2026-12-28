@@ -1083,6 +1083,8 @@ pub struct Memory {
     pub rules: Rules,
     pub size: u32,
     pub align: u32,
+    /// Whether fields have other types here than in the values of the struct, such as numbers for truth values.
+    pub differs: bool,
 }
 
 /// The interned types of a module.

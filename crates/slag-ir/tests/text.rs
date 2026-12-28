@@ -8,6 +8,7 @@ struct Light [std430 size 48 align 16] { pos: float3 @0, power: float @12, m: fl
 struct Vary { pos: float4 sys(SV_Position 0), uv: float2 io(TEXCOORD 1 loc 0 noperspective) }
 struct Said { a: float read(caller, anyhit) write(miss), b: float read() write(caller) }
 struct Kept keeps [std430 size 4 align 4] { x: float @0 }
+struct Asked [std430 size 4 align 4 differs] { is_on: uint @0 }
 param @scene: accel in handle
 static @sent: $Said in ray_payload
 param @lights: structured<$Light, ro, target> in handle bind(descriptor 0 1)

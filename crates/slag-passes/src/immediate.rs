@@ -116,6 +116,7 @@ fn convert(
                     rules,
                     size: len * stride,
                     align,
+                    differs: false,
                 }),
                 outside: None,
                 keeps: false,

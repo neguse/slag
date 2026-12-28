@@ -1,6 +1,6 @@
 struct distance
 {
-    far_0 : f32,
+    far : f32,
 };
 
 fn saturate_0(x_0 : f32) -> f32
@@ -30,7 +30,7 @@ fn all_of_them(x_2 : vec3<f32>) -> vec3<f32>
 
 fn far(d_0 : distance) -> f32
 {
-    return d_0.far_0;
+    return d_0.far;
 }
 
 fn length(x_3 : f32) -> f32

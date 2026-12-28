@@ -196,7 +196,7 @@ pub fn emit(
     for &e in entries {
         namer.reserve(names.get(m.entries[e].name));
     }
-    let exported = Exported::new(m, Lang::Dxil, names, &mut namer);
+    let exported = Exported::new(m, Lang::Dxil, names, &mut namer, |_| "");
     let mut roots: List<Root> = List::new();
     for &e in entries {
         let entry = &m.entries[e];

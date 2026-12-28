@@ -524,9 +524,15 @@ impl Context<'_> {
             return None;
         };
         // A struct can contain a pointer to itself, so it needs its number before its fields have types.
+        let mut memory = Memory {
+            rules,
+            size,
+            align,
+            differs: false,
+        };
         let new = m.structs.push(StructDef {
             fields: List::new(),
-            memory: Some(Memory { rules, size, align }),
+            memory: Some(memory),
             note: None,
             ..def.clone()
         });
@@ -562,6 +568,7 @@ impl Context<'_> {
                 continue;
             }
             if let Some(ty) = self.stored(m, f.ty, inner, def.span) {
+                memory.differs |= is_changed(m, f.ty, ty);
                 fields.push(Field {
                     offset: Some(offset),
                     coherent: f.coherent,
@@ -579,6 +586,7 @@ impl Context<'_> {
             fields.sort_by_key(|f| f.offset);
         }
         m.structs[new].fields = fields;
+        m.structs[new].memory = Some(memory);
         Some(new_ty)
     }
     /// Whether the fields of a struct in memory follow their offsets.
@@ -708,7 +716,12 @@ impl Context<'_> {
         let s = m.structs.push(StructDef {
             name: self.names.add(name),
             fields: list![field],
-            memory: Some(Memory { rules, size, align }),
+            memory: Some(Memory {
+                rules,
+                size,
+                align,
+                differs: false,
+            }),
             outside: None,
             keeps: false,
             note: None,
@@ -2293,5 +2306,21 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
 impl Rewrite<'_, '_, '_> {
     fn is_handle(&self, g: GlobalId) -> bool {
         self.t.globals[g].space == Space::Handle
+    }
+}
+
+/// Whether a type in memory describes something else than values of the type `old`, and not only where its parts lie.
+fn is_changed(m: &Module<Mono>, old: TypeId, new: TypeId) -> bool {
+    match (m.types.get(old), m.types.get(new)) {
+        _ if old == new => false,
+        (Type::Struct(_), Type::Struct(new)) => m.structs[new].memory.is_some_and(|m| m.differs),
+        (Type::Array { elem: old, .. }, Type::Array { elem: new, .. })
+        | (Type::LateArray { elem: old, .. }, Type::LateArray { elem: new, .. })
+        | (Type::RuntimeArray { elem: old, .. }, Type::RuntimeArray { elem: new, .. }) => {
+            is_changed(m, old, new)
+        }
+        // The values of addresses get the type that they have in memory.
+        (Type::Ptr { .. }, Type::Ptr { .. }) => false,
+        _ => true,
     }
 }

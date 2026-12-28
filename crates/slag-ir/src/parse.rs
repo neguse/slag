@@ -309,8 +309,14 @@ impl<P: Expanded> Parser<'_, P> {
             let size = self.num()?;
             self.word()?;
             let align = self.num()?;
+            let differs = self.eat_word("differs");
             self.expect(']')?;
-            memory = Some(Memory { rules, size, align });
+            memory = Some(Memory {
+                rules,
+                size,
+                align,
+                differs,
+            });
         }
         let mut outside = Outside::default();
         while let Tok::Word(w) = self.peek().clone() {

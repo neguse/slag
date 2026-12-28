@@ -5,7 +5,7 @@ using namespace metal;
 
 struct distance
 {
-    float far_0;
+    float far;
 };
 
 float saturate_0(float x_0)
@@ -35,7 +35,7 @@ float3 all_of_them(float3 x_2)
 
 float far(::distance d_0)
 {
-    return d_0.far_0;
+    return d_0.far;
 }
 
 float length(float x_3)

@@ -10,8 +10,8 @@ Texture2D<float4> image_0 : register(t0);
 
 struct Sample
 {
-    float3 place_1;
-    bool is_hit_1;
+    float3 place;
+    bool is_hit;
 };
 
 float weight_0(float3 n_0)
@@ -22,9 +22,9 @@ float weight_0(float3 n_0)
 export
 float shade(Sample s_0, inout float light_0)
 {
-    light_0 = light_0 + weight_0(s_0.place_1);
+    light_0 = light_0 + weight_0(s_0.place);
     float _S1;
-    if(s_0.is_hit_1)
+    if(s_0.is_hit)
     {
         _S1 = light_0;
     }
@@ -40,8 +40,8 @@ void keep(uint i_0, Sample s_1, out Sample old_0)
 {
     Sample _S2 = { samples_0[i_0].place_0, bool(samples_0[i_0].is_hit_0) };
     old_0 = _S2;
-    samples_0[i_0].place_0 = s_1.place_1;
-    samples_0[i_0].is_hit_0 = uint(s_1.is_hit_1);
+    samples_0[i_0].place_0 = s_1.place;
+    samples_0[i_0].is_hit_0 = uint(s_1.is_hit);
 }
 
 export

@@ -15,17 +15,17 @@ struct Whole_0
 
 struct Part
 {
-    row_major float2x3 pair_1[2L];
-    column_major float2x3 turned_1;
-    int n_1;
+    row_major float2x3 pair[2L];
+    column_major float2x3 turned;
+    int n;
 };
 
 struct Whole
 {
-    Part base_1;
-    row_major float2x3 rows_1[2L];
-    column_major float2x3 columns_1[2L];
-    int3 more_1;
+    Part base;
+    row_major float2x3 rows[2L];
+    column_major float2x3 columns[2L];
+    int3 more;
 };
 
 typedef float2x3 Array_0[2L];
@@ -67,33 +67,33 @@ Whole_0 change_0(Whole_0 a_2, inout Whole_0 b_2, out Part_0 c_1, int i_0)
 export
 Whole change(Whole a_8, inout Whole b_3, out Part c_2, int i_1)
 {
-    Whole_0 _S3 = { { { a_8.base_1.pair_1[0U], a_8.base_1.pair_1[1U] }, a_8.base_1.turned_1, a_8.base_1.n_1 }, { a_8.rows_1[0U], a_8.rows_1[1U] }, { a_8.columns_1[0U], a_8.columns_1[1U] }, a_8.more_1 };
-    Whole_0 b_4 = { { { b_3.base_1.pair_1[0U], b_3.base_1.pair_1[1U] }, b_3.base_1.turned_1, b_3.base_1.n_1 }, { b_3.rows_1[0U], b_3.rows_1[1U] }, { b_3.columns_1[0U], b_3.columns_1[1U] }, b_3.more_1 };
+    Whole_0 _S3 = { { { a_8.base.pair[0U], a_8.base.pair[1U] }, a_8.base.turned, a_8.base.n }, { a_8.rows[0U], a_8.rows[1U] }, { a_8.columns[0U], a_8.columns[1U] }, a_8.more };
+    Whole_0 b_4 = { { { b_3.base.pair[0U], b_3.base.pair[1U] }, b_3.base.turned, b_3.base.n }, { b_3.rows[0U], b_3.rows[1U] }, { b_3.columns[0U], b_3.columns[1U] }, b_3.more };
     Part_0 c_3;
     Whole_0 _S4 = change_0(_S3, b_4, c_3, i_1);
-    b_3.base_1.pair_1[0U] = b_4.base_0.pair_0[0U];
-    b_3.base_1.pair_1[1U] = b_4.base_0.pair_0[1U];
-    b_3.base_1.turned_1 = b_4.base_0.turned_0;
-    b_3.base_1.n_1 = b_4.base_0.n_0;
-    b_3.rows_1[0U] = b_4.rows_0[0U];
-    b_3.rows_1[1U] = b_4.rows_0[1U];
-    b_3.columns_1[0U] = b_4.columns_0[0U];
-    b_3.columns_1[1U] = b_4.columns_0[1U];
-    b_3.more_1 = b_4.more_0;
-    c_2.pair_1[0U] = c_3.pair_0[0U];
-    c_2.pair_1[1U] = c_3.pair_0[1U];
-    c_2.turned_1 = c_3.turned_0;
-    c_2.n_1 = c_3.n_0;
+    b_3.base.pair[0U] = b_4.base_0.pair_0[0U];
+    b_3.base.pair[1U] = b_4.base_0.pair_0[1U];
+    b_3.base.turned = b_4.base_0.turned_0;
+    b_3.base.n = b_4.base_0.n_0;
+    b_3.rows[0U] = b_4.rows_0[0U];
+    b_3.rows[1U] = b_4.rows_0[1U];
+    b_3.columns[0U] = b_4.columns_0[0U];
+    b_3.columns[1U] = b_4.columns_0[1U];
+    b_3.more = b_4.more_0;
+    c_2.pair[0U] = c_3.pair_0[0U];
+    c_2.pair[1U] = c_3.pair_0[1U];
+    c_2.turned = c_3.turned_0;
+    c_2.n = c_3.n_0;
     Whole _S5;
-    _S5.base_1.pair_1[0U] = _S4.base_0.pair_0[0U];
-    _S5.base_1.pair_1[1U] = _S4.base_0.pair_0[1U];
-    _S5.base_1.turned_1 = _S4.base_0.turned_0;
-    _S5.base_1.n_1 = _S4.base_0.n_0;
-    _S5.rows_1[0U] = _S4.rows_0[0U];
-    _S5.rows_1[1U] = _S4.rows_0[1U];
-    _S5.columns_1[0U] = _S4.columns_0[0U];
-    _S5.columns_1[1U] = _S4.columns_0[1U];
-    _S5.more_1 = _S4.more_0;
+    _S5.base.pair[0U] = _S4.base_0.pair_0[0U];
+    _S5.base.pair[1U] = _S4.base_0.pair_0[1U];
+    _S5.base.turned = _S4.base_0.turned_0;
+    _S5.base.n = _S4.base_0.n_0;
+    _S5.rows[0U] = _S4.rows_0[0U];
+    _S5.rows[1U] = _S4.rows_0[1U];
+    _S5.columns[0U] = _S4.columns_0[0U];
+    _S5.columns[1U] = _S4.columns_0[1U];
+    _S5.more = _S4.more_0;
     return _S5;
 }
 

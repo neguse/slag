@@ -18,7 +18,15 @@ pub struct Exported {
 
 impl Exported {
     /// Chooses the names, before anything but the entry points has one.
-    pub fn new(m: &Module<Target>, lang: Lang, names: &Names, namer: &mut Namer) -> Exported {
+    ///
+    /// `suffix` tells the name of a struct in memory from that of its values, where these are different types.
+    pub fn new(
+        m: &Module<Target>,
+        lang: Lang,
+        names: &Names,
+        namer: &mut Namer,
+        suffix: impl Fn(StructId) -> &'static str,
+    ) -> Exported {
         let mut out = Exported::default();
         let exported = m.funcs.iter().filter(|(_, f)| f.inline.is_exported());
         let exported: List<FuncId> = exported.map(|(id, _)| id).collect();
@@ -46,7 +54,7 @@ impl Exported {
             let body = &m.funcs[id].body;
             let params = body.params().iter().map(|v| body.values[v]);
             for t in params.chain([m.funcs[id].result]) {
-                out.add_structs(m, lang, names, namer, t);
+                out.add_structs(m, lang, names, namer, &suffix, t);
             }
         }
         out
@@ -68,6 +76,7 @@ impl Exported {
         lang: Lang,
         names: &Names,
         namer: &mut Namer,
+        suffix: &impl Fn(StructId) -> &'static str,
         t: TypeId,
     ) {
         let mut open = list![t];
@@ -83,8 +92,16 @@ impl Exported {
                     if s.outside.as_ref().is_some_and(|o| o.name.is_some()) {
                         continue;
                     }
-                    let own: Text = names.get(s.name).into();
-                    let name = match is_usable(lang, &own) && namer.take(&own) {
+                    let own = text!("{}{}", names.get(s.name), suffix(id));
+                    // The same struct as a value or in another buffer. Its text shows later whether both can be one type.
+                    let is_form = |o: &StructId| {
+                        let o = &m.structs[*o];
+                        let is_stored = o.memory.is_some() || s.memory.is_some();
+                        is_stored && (o.name, o.span) == (s.name, s.span)
+                    };
+                    let has_form =
+                        (self.structs.iter()).any(|(o, name)| *name == own && is_form(o));
+                    let name = match has_form || is_usable(lang, &own) && namer.take(&own) {
                         true => own,
                         false => self.rename(Kind::Struct, s.span, own, namer),
                     };

@@ -32,9 +32,10 @@ impl Emitter<'_> {
             }
         }
     }
-    /// The names of the fields of such a buffer, where they can stay.
+    /// The names of the fields of such a buffer, or of a struct that goes in and out of exported functions, where they can stay.
     pub fn kept_names(&mut self, s: StructId) -> Option<List<Text>> {
-        if !self.kept_fields.contains(&s) {
+        let is_exported = self.exported.structs.contains_key(&s);
+        if !is_exported && !self.kept_fields.contains(&s) {
             return None;
         }
         let mut seen: Set<Text> = Set::new();
@@ -47,11 +48,15 @@ impl Emitter<'_> {
                 out.push(own::field(name));
                 continue;
             }
+            let kind = match is_exported {
+                true => Kind::Field,
+                false => Kind::Param,
+            };
             let at = match f.loc.is_none() {
                 true => self.m.structs[s].span,
                 false => Span::at(f.loc, 1),
             };
-            out.push(self.rename(Kind::Param, at, name));
+            out.push(self.rename(kind, at, name));
         }
         Some(out)
     }

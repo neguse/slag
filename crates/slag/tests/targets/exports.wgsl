@@ -10,8 +10,8 @@ struct Sample_std430_0
 
 struct Sample
 {
-    place_1 : vec3<f32>,
-    is_hit_1 : bool,
+    place : vec3<f32>,
+    is_hit : bool,
 };
 
 fn weight_0(n_0 : vec3<f32>) -> f32
@@ -21,9 +21,9 @@ fn weight_0(n_0 : vec3<f32>) -> f32
 
 fn shade(s_0 : Sample, light_0 : ptr<function, f32>) -> f32
 {
-    *light_0 = *light_0 + weight_0(s_0.place_1);
+    *light_0 = *light_0 + weight_0(s_0.place);
     var _S1 : f32;
-    if(s_0.is_hit_1)
+    if(s_0.is_hit)
     {
         _S1 = *light_0;
     }
@@ -37,8 +37,8 @@ fn shade(s_0 : Sample, light_0 : ptr<function, f32>) -> f32
 fn keep(i_0 : u32, s_1 : Sample, old_0 : ptr<function, Sample>)
 {
     *old_0 = Sample(samples_0[i_0].place_0, bool(samples_0[i_0].is_hit_0));
-    samples_0[i_0].place_0 = s_1.place_1;
-    samples_0[i_0].is_hit_0 = u32(s_1.is_hit_1);
+    samples_0[i_0].place_0 = s_1.place;
+    samples_0[i_0].is_hit_0 = u32(s_1.is_hit);
 }
 
 fn texel(at_0 : vec2<u32>) -> vec4<f32>

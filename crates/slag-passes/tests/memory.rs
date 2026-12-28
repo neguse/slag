@@ -61,10 +61,10 @@ fn main(%0/i: uint) -> float3 {
 }
 "#,
         r#"
-        struct Item#0 [std430 size 352 align 16] { a: float @0, b: $Inner#1[4 by 80] @16, c: float2 @336 }
-        struct Inner#1 [std430 size 80 align 16] { on: uint @0, m: float4[3 by 16] @16, v: float3 @64 }
-        struct Item#2 [std140 size 352 align 16] { a: float @0, b: $Inner#3[4 by 80] @16, c: float2 @336 }
-        struct Inner#3 [std140 size 80 align 16] { on: uint @0, m: float4[3 by 16] @16, v: float3 @64 }
+        struct Item#0 [std430 size 352 align 16 differs] { a: float @0, b: $Inner#1[4 by 80] @16, c: float2 @336 }
+        struct Inner#1 [std430 size 80 align 16 differs] { on: uint @0, m: float4[3 by 16] @16, v: float3 @64 }
+        struct Item#2 [std140 size 352 align 16 differs] { a: float @0, b: $Inner#3[4 by 80] @16, c: float2 @336 }
+        struct Inner#3 [std140 size 80 align 16 differs] { on: uint @0, m: float4[3 by 16] @16, v: float3 @64 }
         param @list: structured<$Item#0, rw, std430> in handle bind(descriptor 0 0)
         param @k: cbuffer<$Item#2, std140> in handle bind(descriptor 0 1)
         fn main(%0/i: uint) -> float3 {
@@ -115,7 +115,7 @@ fn main(%0/i: uint) -> float {
 "#,
         r#"
         struct Item [std430 size 20 align 4] { a: float @0, b: float[4 by 4] @4 }
-        struct Where [std140 size 16 align 16] { k: uint @0, on: uint @4 }
+        struct Where [std140 size 16 align 16 differs] { k: uint @0, on: uint @4 }
         param @list: structured<$Item, ro, std430> in handle bind(descriptor 0 0)
         param @where: cbuffer<$Where, std140> in handle bind(descriptor 0 1)
         fn main(%0/i: uint) -> float {
@@ -209,7 +209,7 @@ fn main(%0/i: uint, %1/m: float2x3, %2/v: float3) -> void {
 }
 "#,
         r#"
-        struct Item [std430 size 64 align 16] { r: float3[2 by 16] @0, c: float2[3 by 8] @32 }
+        struct Item [std430 size 64 align 16 differs] { r: float3[2 by 16] @0, c: float2[3 by 8] @32 }
         param @list: structured<$Item, rw, std430> in handle bind(descriptor 0 0)
         fn main(%0/i: uint, %1/m: float2x3, %2/v: float3) -> void {
           %3 = load @list : structured<$Item, rw, std430>
@@ -277,7 +277,7 @@ fn main(%0/i: uint) -> float {
 }
 "#,
         r#"
-        struct Item [std430 size 12 align 4] { one: float[1 by 4] @0, row: float[2 by 4] @4 }
+        struct Item [std430 size 12 align 4 differs] { one: float[1 by 4] @0, row: float[2 by 4] @4 }
         param @list: structured<$Item, rw, std430> in handle bind(descriptor 0 0)
         fn main(%0/i: uint) -> float {
           %1 = load @list : structured<$Item, rw, std430>
@@ -442,8 +442,8 @@ fn main(%0/at: int2, %1/i: uint) -> float4 {
         struct Inner [metal size 32 align 16] { tint: float4 @0, gain: float @24 }
         struct Light [metal size 32 align 16] { color: float3 @0 }
         struct Nested [metal size 16 align 8] { shift: float2 @0 }
-        struct Plain#4 [metal size 32 align 16] { all: float4 @0, on: uint8_t @16 }
-        struct Plain#5 [metal size 32 align 16] { all: float4 @0, on: uint8_t @16 }
+        struct Plain#4 [metal size 32 align 16 differs] { all: float4 @0, on: uint8_t @16 }
+        struct Plain#5 [metal size 32 align 16 differs] { all: float4 @0, on: uint8_t @16 }
         param @mat: block<$Material, metal> in handle bind(buffer 0 1)
         param @mat.extra: structured<float4, ro, c> in handle bind(buffer 0 1) bind(buffer 1 16)
         param @mat.inner.map: tex<2d, float4> in handle bind(buffer 0 1) bind(buffer 1 48)
@@ -637,7 +637,7 @@ fn main() -> void {
 }
 "#,
         r#"
-        struct Item [d3dsb size 56 align 4] { on: uint @0, m: float3[2 by 12] @4, tail: uint2[2 by 8] @28, n: float3 @44 }
+        struct Item [d3dsb size 56 align 4 differs] { on: uint @0, m: float3[2 by 12] @4, tail: uint2[2 by 8] @28, n: float3 @44 }
         param @from: structured<$Item, consume, d3dsb> in handle bind(u 0 0)
         param @to: structured<$Item, append, d3dsb> in handle bind(u 0 1)
         fn main() -> void {
@@ -691,7 +691,7 @@ fn main(%0: uint) -> void {
         Lang::Hlsl,
         text,
         r#"
-        struct Item [d3dsb size 16 align 4] { b: uint @0, a: float @8, c: float @12 }
+        struct Item [d3dsb size 16 align 4 differs] { b: uint @0, a: float @8, c: float @12 }
         param @from: structured<$Item, consume, d3dsb> in handle bind(u 0 0)
         param @to: structured<$Item, append, d3dsb> in handle bind(u 0 1)
         param @list: structured<$Item, ro, d3dsb> in handle bind(t 0 0)
@@ -785,7 +785,7 @@ fn main(%0/i: uint) -> float3 {
 "#,
         r#"
         struct Pair#0 [c size 16 align 8] { a: ptr<device, $Node> @0, k: uint @8 }
-        struct Node [c size 64 align 8] { on: uint8_t @0, next: ptr<device, $Node> @8, m: float3[3 by 12] @16, v: float3 @52 }
+        struct Node [c size 64 align 8 differs] { on: uint8_t @0, next: ptr<device, $Node> @8, m: float3[3 by 12] @16, v: float3 @52 }
         struct Pair#2 { a: ptr<device, $Node>, k: uint }
         param @roots: structured<$Pair#0, ro, c> in handle bind(buffer 0 0)
         fn choose(%0/all: $Pair#2[2], %1/k: uint) -> $Pair#2 {
@@ -848,7 +848,7 @@ fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float {
         struct Array#0 [scalar size 24 align 4] { data: $Array#1[2 by 12] @0 }
         struct Array#1 [scalar size 12 align 4] { data: $Vector[1 by 12] @0 }
         struct Vector [scalar size 12 align 4] { data: float3 @0 }
-        struct Item [scalar size 104 align 4] { list: $Array#0 @0, wide: $Array#4 @24, m: $Array#5 @56 }
+        struct Item [scalar size 104 align 4 differs] { list: $Array#0 @0, wide: $Array#4 @24, m: $Array#5 @56 }
         struct Array#4 [scalar size 32 align 4] { data: float4[2 by 16] @0 }
         struct Array#5 [scalar size 48 align 4] { data: float4[3 by 16] @0 }
         fn part(%0/list: ptr<device, $Array#0>, %1/i: uint) -> float noinline {
@@ -883,7 +883,7 @@ fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float {
         Lang::Metal,
         text,
         r#"
-        struct Item [c size 104 align 4] { list: float3[2 by 12] @0, wide: float4[2 by 16] @24, m: float4[3 by 16] @56 }
+        struct Item [c size 104 align 4 differs] { list: float3[2 by 12] @0, wide: float4[2 by 16] @24, m: float4[3 by 16] @56 }
         fn part(%0/list: ptr<device, float3[2 by 12]>, %1/i: uint) -> float noinline {
           %2 = ptr_offset %0, uint(1) : ptr<device, float3[2 by 12]>
           %3 = elem_ptr %2, %1 : ptr<device, float3>
@@ -935,7 +935,7 @@ fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float3 {
         r#"
         struct Array#0 [scalar size 12 align 4] { data: $Vector#1[1 by 12] @0 }
         struct Vector#1 [scalar size 12 align 4] { data: float3 @0 }
-        struct Item [scalar size 24 align 4] { at: $Array#0 @0, on: $Array#3 @12 }
+        struct Item [scalar size 24 align 4 differs] { at: $Array#0 @0, on: $Array#3 @12 }
         struct Array#3 [scalar size 12 align 4] { data: $Vector#4[1 by 12] @0 }
         struct Vector#4 [scalar size 12 align 4] { data: uint3 @0 }
         fn part(%0/v: ptr<device, $Array#0>, %1/i: uint) -> float3 noinline {
@@ -972,7 +972,7 @@ fn main(%0/item: ptr<device, $Item>, %1/i: uint) -> float3 {
         Lang::Metal,
         text,
         r#"
-        struct Item [c size 16 align 4] { at: float3 @0, on: uint8_t3 @12 }
+        struct Item [c size 16 align 4 differs] { at: float3 @0, on: uint8_t3 @12 }
         fn part(%0/v: ptr<device, float3>, %1/i: uint) -> float3 noinline {
           %2 = ptr_offset %0, %1 : ptr<device, float3>
           %3 = load %2 : float3
@@ -1021,7 +1021,7 @@ fn main(%0/i: uint) -> uint {
 }
 "#,
         r#"
-        struct Where [std140 size 64 align 16] { all: $Pointer#1[3 by 16] @0, one: ptr<device, uint> @48, far: ptr<device, $Pointer#2> @56 }
+        struct Where [std140 size 64 align 16 differs] { all: $Pointer#1[3 by 16] @0, one: ptr<device, uint> @48, far: ptr<device, $Pointer#2> @56 }
         struct Pointer#1 [std140 size 8 align 8] { data: ptr<device, uint> @0 }
         struct Pointer#2 [scalar size 8 align 8] { data: ptr<device, uint> @0 }
         struct Pointer#3 [std430 size 8 align 8] { data: ptr<device, uint> @0 }
@@ -1079,7 +1079,7 @@ fn main() -> float {
 "#,
         r#"
         struct Roots [std140 size 16 align 16] { first: ptr<device, $Node> @0, scale: float @8 }
-        struct Node [scalar size 20 align 8] { value: float @0, next: $Pointer @8, on: uint @16 }
+        struct Node [scalar size 20 align 8 differs] { value: float @0, next: $Pointer @8, on: uint @16 }
         struct Pointer [scalar size 8 align 8] { data: ptr<device, $Node> @0 }
         struct GlobalParams [std140 size 16 align 1] { loose: ptr<device, $Node> @0 }
         param @roots: cbuffer<$Roots, std140> in handle bind(descriptor 0 1)
@@ -1199,7 +1199,7 @@ fn main(%0: uint) -> float {
         r#"
         struct GlobalParams [std140 size 16 align 1] { list: ptr<device, $List> @0 }
         struct List [scalar size 4 align 4] { count: uint16_t @0 }
-        struct Item [scalar size 16 align 4] { on: uint @0, v: $Array @4 }
+        struct Item [scalar size 16 align 4 differs] { on: uint @0, v: $Array @4 }
         struct Array [scalar size 12 align 4] { data: $Vector[1 by 12] @0 }
         struct Vector [scalar size 12 align 4] { data: float3 @0 }
         param @globalParams: cbuffer<$GlobalParams, std140> in handle bind(descriptor 0 0)
@@ -1321,7 +1321,7 @@ fn main() -> float {
 }
 "#,
         r#"
-        struct GlobalParams [d3dcb size 12 align 1] { size: int @0, fast: uint @4, scale: float @8 }
+        struct GlobalParams [d3dcb size 12 align 1 differs] { size: int @0, fast: uint @4, scale: float @8 }
         param @globalParams: cbuffer<$GlobalParams, d3dcb> in handle bind(b 0 0)
         fn main() -> float {
           %0 = load @globalParams : cbuffer<$GlobalParams, d3dcb>
@@ -1371,7 +1371,7 @@ fn whole() -> float3[calc<int>{load @count}] {
 }
 "#,
         r#"
-        struct Items [std140 size 16 align 16] { on: uint @0, all: float3[calc<int>{load @count} by 16] @16 }
+        struct Items [std140 size 16 align 16 differs] { on: uint @0, all: float3[calc<int>{load @count} by 16] @16 }
         spec 1 @count: int in private = int(4)
         param @items: cbuffer<$Items, std140> in handle bind(descriptor 0 0)
         fn main(%0/i: uint) -> float3 {
@@ -1427,7 +1427,7 @@ fn main(%0/i: uint, %1/p: ptr<device, $Item>, %2/k: uint) -> uint {
 }
 "#,
         r#"
-        struct Item [scalar size 64 align 4] { on: uint @0, v: $Array#1 @4, list: $Array#3 @16, m: $Array#4 @32 }
+        struct Item [scalar size 64 align 4 differs] { on: uint @0, v: $Array#1 @4, list: $Array#3 @16, m: $Array#4 @32 }
         struct Array#1 [scalar size 12 align 4] { data: $Vector[1 by 12] @0 }
         struct Vector [scalar size 12 align 4] { data: float3 @0 }
         struct Array#3 [scalar size 16 align 4] { data: uint[4 by 4] @0 }

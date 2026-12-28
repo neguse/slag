@@ -249,10 +249,11 @@ impl<'a, P: Expanded> Printer<'a, P> {
             self.put(if s.keeps { "keeps " } else { "" });
             if let Some(m) = s.memory {
                 self.put(format_args!(
-                    "[{} size {} align {}] ",
+                    "[{} size {} align {}{}] ",
                     m.rules.name(),
                     m.size,
-                    m.align
+                    m.align,
+                    if m.differs { " differs" } else { "" }
                 ));
             }
             if let Some(o) = &s.outside {

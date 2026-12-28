@@ -178,7 +178,7 @@ fn requests_can_be_wrong() {
         t.separate = false;
         r.targets = slag::base::List::from([slag::Target::Code(t)]);
     }
-    let cases: [(&str, Change); 25] = [
+    let cases: [(&str, Change); 26] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -252,6 +252,7 @@ fn requests_can_be_wrong() {
         ("exported_in_hlsl", |r| library(r, Lang::Hlsl)),
         ("exported_from_glsl", |r| library(r, Lang::Hlsl)),
         ("exported_without_a_stage", |r| library(r, Lang::Metal)),
+        ("exported_fields_in_glsl", |r| library(r, Lang::Glsl)),
     ];
     let folder = folder().join("requests");
     for (name, change) in cases {

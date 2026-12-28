@@ -20,6 +20,8 @@ pub enum Kind {
     Function,
     /// A struct in the signature of a function.
     Struct,
+    /// A field of such a struct.
+    Field,
     Param,
 }
 
@@ -45,6 +47,7 @@ impl Renamed {
             Kind::EntryPoint => text!("the entry point '{own}'"),
             Kind::Function => text!("the exported function '{own}'"),
             Kind::Struct => text!("the struct '{own}' of an exported function"),
+            Kind::Field => text!("the field '{own}' in a struct of an exported function"),
             Kind::Param => text!("the parameter '{own}'"),
         };
         let what = text!(

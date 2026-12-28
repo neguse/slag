@@ -141,7 +141,7 @@ fn main(%0/i: uint) -> float {
 entry fragment "main" main
 "#,
         r#"
-        struct Push [std430 size 112 align 16] { view: float4x4 @0, turn: float2x3 @64, on: $Elements @96 }
+        struct Push [std430 size 112 align 16 differs] { view: float4x4 @0, turn: float2x3 @64, on: $Elements @96 }
         struct Elements [std430 size 16 align 8] { e0: uint2 @0, e1: uint2 @8 }
         param @push: cbuffer<$Push, std430> in handle bind(push 0 0)
         fn main(%0/i: uint) -> float {

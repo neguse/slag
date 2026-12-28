@@ -1,0 +1,16 @@
+warning[E40100]: the field 'length' in a struct of an exported function cannot keep its name in glsl, and is called 'length_0'
+ --> exported_fields_in_glsl.slang:3:21
+  |
+3 | struct Line { float length; float3 at; }
+  |                     ^^^^^^
+  |
+help: choose another name, or write 'length_0' in the code that is linked with it
+
+warning[E40100]: the field 'sample' in a struct of an exported function cannot keep its name in glsl, and is called 'sample_0'
+ --> exported_fields_in_glsl.slang:4:21
+  |
+4 | struct Ray { float3 sample; Line line; }
+  |                     ^^^^^^
+  |
+help: choose another name, or write 'sample_0' in the code that is linked with it
+
