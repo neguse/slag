@@ -26,3 +26,10 @@ error[E30029]: index -1 is outside of this vector, which has 3 components
    |                                               ^
    |
 
+error[E30029]: index 1 is outside of this array, which has 1 element
+  --> indexes_known_late.slang:41:12
+   |
+41 |         one[i] = i;
+   |            ^
+   |
+

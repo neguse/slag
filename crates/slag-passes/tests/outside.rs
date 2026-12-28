@@ -209,6 +209,68 @@ warning E30029 index 1 is outside of this list, which has 1 element
     );
 }
 
+/// Only a buffer may go on behind the element that its array names.
+#[test]
+fn the_only_element_has_every_index() {
+    let (said, text) = after(
+        r#"
+struct S { list: int[1] }
+param @b: structured<$S, rw, std430> in handle
+const @k: int[1] in private = const<int[1]>{int(7)}
+fn f(%0/a: int[1], %1/i: int, %2/two: int[2], %16/row: float1x3, %17/one: int1) -> int {
+  %3/s = var : ptr<local, $S>
+  %4 = field_ptr.0 %3 : ptr<local, int[1]>
+  %5 = elem_ptr %4, %1 : ptr<local, int>
+  store %5, %1
+  %6 = elem_ptr @k, %1 : ptr<private, int>
+  %7 = load %6 : int
+  %8 = elem %0, %1 : int
+  %9 = with_elem %0, %1, %8 : int[1]
+  %10 = elem %2, %1 : int
+  %18 = elem %16, %1 : float3
+  %19 = elem %18, %1 : float
+  %20 = elem %17, %1 : int
+  %11 = load @b : structured<$S, rw, std430>
+  %12 = buf_ptr %11, %1 : ptr<storage, $S>
+  %13 = field_ptr.0 %12 : ptr<storage, int[1]>
+  %14 = elem_ptr %13, %1 : ptr<storage, int>
+  %15 = load %14 : int
+  return %15
+}
+"#,
+        |m, order, _| assert!(outside::name_only_elements(m, order)),
+    );
+    assert_eq!(said, "");
+    expect(
+        &text,
+        r#"
+        struct S { list: int[1] }
+        param @b: structured<$S, rw, std430> in handle
+        const @k: int[1] in private = const<int[1]>{int(7)}
+        fn f(%0/a: int[1], %1/i: int, %2/two: int[2], %3/row: float1x3, %4/one: int1) -> int {
+          %5/s = var : ptr<local, $S>
+          %6 = field_ptr.0 %5 : ptr<local, int[1]>
+          %7 = elem_ptr %6, uint(0) : ptr<local, int>
+          store %7, %1
+          %8 = elem_ptr @k, uint(0) : ptr<private, int>
+          %9 = load %8 : int
+          %10 = elem %0, uint(0) : int
+          %11 = with_elem %0, uint(0), %10 : int[1]
+          %12 = elem %2, %1 : int
+          %13 = elem %3, uint(0) : float3
+          %14 = elem %13, %1 : float
+          %15 = elem %4, uint(0) : int
+          %16 = load @b : structured<$S, rw, std430>
+          %17 = buf_ptr %16, %1 : ptr<storage, $S>
+          %18 = field_ptr.0 %17 : ptr<storage, int[1]>
+          %19 = elem_ptr %18, %1 : ptr<storage, int>
+          %20 = load %19 : int
+          return %20
+        }
+        "#,
+    );
+}
+
 /// Copies of one instruction have one place.
 #[test]
 fn each_place_is_told_once() {

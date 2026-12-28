@@ -212,7 +212,8 @@ pub fn legalize(
     if unroll::unroll(&mut m, &order, room, diags)? {
         clean_all(&mut m, &order);
     }
-    if outside::leave_out(&mut m, &order, diags) {
+    let has_wrong = outside::leave_out(&mut m, &order, diags);
+    if outside::name_only_elements(&mut m, &order) || has_wrong {
         clean_all(&mut m, &order);
     }
     attributes::name_inputs(&mut m, &order, platform, diags)?;

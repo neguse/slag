@@ -105,6 +105,46 @@ pub fn leave_out(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) -> b
     any
 }
 
+/// Takes the only element of an array, a vector or a matrix for every index that is not known. Gives whether there were any.
+///
+/// Every other index is wrong, and the whole would stay in memory for one that no device can follow.
+/// This has to come after the warnings, which need to know the index.
+/// Arrays in buffers stay as they are, because old programs give one element to an array that goes on behind it.
+pub fn name_only_elements(m: &mut Module<Mono>, order: &[FuncId]) -> bool {
+    let (mut t, funcs) = split(m);
+    let mut any = false;
+    for &f in order {
+        let b = &mut funcs[f].body;
+        for &id in b.order.as_slice() {
+            let i = &b.insts[id];
+            if !matches!(i.op, Op::Elem | Op::WithElem | Op::ElemPtr) {
+                continue;
+            }
+            let args = b.args.slice_mut(i.args);
+            let ty = match args[0].as_value() {
+                Some(v) => b.values[v],
+                None => Facts::<Mono>::const_ty(&mut t, args[0]),
+            };
+            let ty = match t.types.get(ty) {
+                Type::Ptr {
+                    to,
+                    space: Space::Local | Space::Private,
+                } => to,
+                _ => ty,
+            };
+            let is_only = matches!(
+                t.types.get(ty),
+                Type::Array { len: 1, .. } | Type::Vector(_, 1) | Type::Matrix { rows: 1, .. }
+            );
+            if is_only && Facts::<Mono>::number(&t, args[1]).is_none() {
+                args[1] = Facts::<Mono>::uint(&mut t, 0);
+                any = true;
+            }
+        }
+    }
+    any
+}
+
 fn said(index: u64, c: &Choice) -> Text {
     let Choice { whole, part, .. } = c;
     let index = index as i64;

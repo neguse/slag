@@ -24,6 +24,8 @@ struct InlineVector_1
     float data_1[1L];
 };
 
+static const InlineVector_1 _S4 = { { 0.0f } };
+
 BindlessAddress_0 BindlessAddress_x24init_0(uint2 handle_0)
 {
     BindlessAddress_0 _S1 = { handle_0, 0U };
@@ -44,31 +46,19 @@ BindlessAddress_0 BindlessAddress_getOffset_0(BindlessAddress_0 this_0, int elem
 
 InlineVector_1 InlineVector_x24init_1()
 {
-    float _S4[1L];
-    int _S5 = int(0);
-    for(;;)
-    {
-        if(!(_S5 < 1L))
-        {
-            break;
-        }
-        _S4[_S5] = 0.0f;
-        _S5 = _S5 + 1L;
-    }
-    InlineVector_1 _S6 = { _S4 };
-    return _S6;
+    return _S4;
 }
 
 float BindlessAddress_operatorx5Bx5D_get_0(BindlessAddress_0 this_1, uint index_0)
 {
-    RWStructuredBuffer<float> _S7 = RWStructuredBuffer<float>(ResourceDescriptorHeap[this_1.handle_1.x]);
-    return _S7[this_1.baseIndex_0 + index_0];
+    RWStructuredBuffer<float> _S5 = RWStructuredBuffer<float>(ResourceDescriptorHeap[this_1.handle_1.x]);
+    return _S5[this_1.baseIndex_0 + index_0];
 }
 
 InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_2, BindlessAddress_0 weightAddress_0)
 {
-    InlineVector_1 output_0 = InlineVector_x24init_1();
     int row_0 = int(0);
+    float output_0 = InlineVector_x24init_1().data_1[0U];
     for(;;)
     {
         if(!(row_0 < 1L))
@@ -76,16 +66,17 @@ InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_2, BindlessAdd
             break;
         }
         BindlessAddress_0 weights_0 = BindlessAddress_getOffset_0(weightAddress_0, row_0 * 2L);
-        output_0.data_1[row_0] = 0.0f + this_2.data_0[int(0)] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 0U) + this_2.data_0[1L] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 1U);
         row_0 = row_0 + 1L;
+        output_0 = 0.0f + this_2.data_0[int(0)] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 0U) + this_2.data_0[1L] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 1U);
     }
-    return output_0;
+    InlineVector_1 _S6 = { { output_0 } };
+    return _S6;
 }
 
 InlineVector_1 InlineVector_linearTransform_1(InlineVector_0 this_3, BindlessAddress_0 weightAddress_1, BindlessAddress_0 biasAddress_0)
 {
-    InlineVector_1 _S8 = { { InlineVector_linearTransform_0(this_3, weightAddress_1).data_1[int(0)] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U) } };
-    return _S8;
+    InlineVector_1 _S7 = { { InlineVector_linearTransform_0(this_3, weightAddress_1).data_1[int(0)] + BindlessAddress_operatorx5Bx5D_get_0(biasAddress_0, 0U) } };
+    return _S7;
 }
 
 [shader("compute")]
@@ -95,14 +86,14 @@ void computeMain(uint3 id_0 : SV_DispatchThreadID)
     uint id_1 = id_0.x;
     BindlessAddress_0 address_0 = BindlessAddress_x24init_0(globalParams_0.numbers_0);
     float value_1 = InlineVector_linearTransform_1(InlineVector_x24init_0(float(id_1)), address_0, BindlessAddress_getOffset_0(address_0, 2L)).data_1[int(0)];
-    uint _S9 = address_0.baseIndex_0 + id_1;
-    RWStructuredBuffer<float> _S10 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
-    float found_0 = _S10[_S9];
+    uint _S8 = address_0.baseIndex_0 + id_1;
+    RWStructuredBuffer<float> _S9 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
+    float found_0 = _S9[_S8];
     for(;;)
     {
-        RWStructuredBuffer<float> _S11 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
+        RWStructuredBuffer<float> _S10 = RWStructuredBuffer<float>(ResourceDescriptorHeap[address_0.handle_1.x]);
         float found_1;
-        InterlockedCompareExchangeFloatBitwise(_S11[_S9], found_0, found_0 + value_1, found_1);
+        InterlockedCompareExchangeFloatBitwise(_S10[_S8], found_0, found_0 + value_1, found_1);
         if(!(asuint(found_1) != asuint(found_0)))
         {
             break;

@@ -34,11 +34,6 @@ struct InlineVector_1
     float data_1[1];
 };
 
-struct List_0
-{
-    float data_2[1];
-};
-
 BindlessAddress_0 BindlessAddress_x24init_0(uvec2 handle_0)
 {
     return BindlessAddress_0(handle_0, 0U);
@@ -56,18 +51,7 @@ BindlessAddress_0 BindlessAddress_getOffset_0(BindlessAddress_0 this_0, int elem
 
 InlineVector_1 InlineVector_x24init_1()
 {
-    List_0 _S1;
-    int _S2 = 0;
-    for(;;)
-    {
-        if(!(_S2 < 1))
-        {
-            break;
-        }
-        _S1.data_2[_S2] = 0.0;
-        _S2 = _S2 + 1;
-    }
-    return InlineVector_1(_S1.data_2);
+    return InlineVector_1(float[1](0.0));
 }
 
 float BindlessAddress_operatorx5Bx5D_get_0(BindlessAddress_0 this_1, uint index_0)
@@ -77,8 +61,8 @@ float BindlessAddress_operatorx5Bx5D_get_0(BindlessAddress_0 this_1, uint index_
 
 InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_2, BindlessAddress_0 weightAddress_0)
 {
-    InlineVector_1 output_0 = InlineVector_x24init_1();
     int row_0 = 0;
+    float output_0 = InlineVector_x24init_1().data_1[0U];
     for(;;)
     {
         if(!(row_0 < 1))
@@ -86,10 +70,10 @@ InlineVector_1 InlineVector_linearTransform_0(InlineVector_0 this_2, BindlessAdd
             break;
         }
         BindlessAddress_0 weights_0 = BindlessAddress_getOffset_0(weightAddress_0, row_0 * 2);
-        output_0.data_1[row_0] = 0.0 + this_2.data_0[0] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 0U) + this_2.data_0[1] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 1U);
         row_0 = row_0 + 1;
+        output_0 = 0.0 + this_2.data_0[0] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 0U) + this_2.data_0[1] * BindlessAddress_operatorx5Bx5D_get_0(weights_0, 1U);
     }
-    return output_0;
+    return InlineVector_1(float[1](output_0));
 }
 
 InlineVector_1 InlineVector_linearTransform_1(InlineVector_0 this_3, BindlessAddress_0 weightAddress_1, BindlessAddress_0 biasAddress_0)

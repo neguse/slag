@@ -33,4 +33,11 @@ void run(uint3 id : SV_DispatchThreadID)
             break;
         sums[1] += few[i];
     }
+
+    // Any index that nobody knows means the only element, but this one is known in the end.
+    float one[1];
+    [ForceUnroll]
+    for (int i = 0; i < 2; i++)
+        one[i] = i;
+    sums[2] = one[id.x];
 }
