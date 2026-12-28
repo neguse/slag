@@ -1684,6 +1684,11 @@ fn many_zeros() {
 }
 
 #[test]
+fn numbers_without_a_type() {
+    check("numbers_without_a_type", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn pointers_to_open_arrays() {
     check("pointers_to_open_arrays", &[("main", Stage::Compute)]);
 }

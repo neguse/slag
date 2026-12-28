@@ -1813,6 +1813,7 @@ impl Rewrite<'_, '_, '_> {
         match value {
             Some(v) => {
                 let v = self.store_value(c, v, ty, stored);
+                let v = self.as_words(v, stored).unwrap_or(v);
                 c.out.emit(Op::ByteStore, align, &[raw.buffer, at, v], &[]);
                 self.uint(0)
             }
@@ -1821,6 +1822,30 @@ impl Rewrite<'_, '_, '_> {
                 self.load_value(c, v, ty)
             }
         }
+    }
+    /// A constant of 64 bits as two words, where the target has no such type.
+    ///
+    /// Nothing else can have the type there, and the target does not need it to write the constant.
+    fn as_words(&mut self, v: Val, ty: TypeId) -> Option<Val> {
+        let Type::Scalar(s) = self.t.types.get(ty) else {
+            return None;
+        };
+        if s.bits() != 64 || self.c.layouts.options.platform.has_scalar(s) {
+            return None;
+        }
+        let bits = match self.t.consts.get(v.as_const()?) {
+            Const::Scalar(_, bits) => *bits,
+            Const::Zero(_) => 0,
+            _ => return None,
+        };
+        let words = [bits as u32, (bits >> 32) as u32].map(|word| {
+            let word = Const::Scalar(Scalar::U32, word as u64);
+            self.t.consts.add(word)
+        });
+        let ty = self.t.types.vector(Scalar::U32, 2);
+        Some(Val::constant(
+            self.t.consts.add(Const::Composite(ty, List::from(words))),
+        ))
     }
 
     // Instructions.
