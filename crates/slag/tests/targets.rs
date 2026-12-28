@@ -1689,6 +1689,11 @@ fn pointers_to_open_arrays() {
 }
 
 #[test]
+fn sizes_of_handles() {
+    check("sizes_of_handles", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn many_distances() {
     let entries = [
         ("cuts", Stage::Vertex),

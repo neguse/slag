@@ -205,7 +205,10 @@ impl Expansion {
                     false => address,
                 }
             }
-            Type::Texture(_) | Type::Sampler { .. } => address,
+            Type::Texture(_)
+            | Type::Sampler { .. }
+            | Type::ConstantBuffer { .. }
+            | Type::AccelerationStructure => address,
             _ => return None,
         })
     }

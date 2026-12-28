@@ -1,0 +1,51 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 26
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpDecorate %_runtimearr_v2uint ArrayStride 8
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 0
+               OpDecorate %result DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%_runtimearr_v2uint = OpTypeRuntimeArray %v2uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v2uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %uint_8 = OpConstant %uint 8
+     %uint_4 = OpConstant %uint 4
+         %15 = OpConstantComposite %v2uint %uint_8 %uint_4
+%_ptr_StorageBuffer_v2uint = OpTypePointer StorageBuffer %v2uint
+      %int_1 = OpConstant %int 1
+      %int_2 = OpConstant %int 2
+      %int_3 = OpConstant %int 3
+      %int_4 = OpConstant %int 4
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+         %17 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_0
+               OpStore %17 %15
+         %19 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_1
+               OpStore %19 %15
+         %21 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_2
+               OpStore %21 %15
+         %23 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_3
+               OpStore %23 %15
+         %25 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_4
+               OpStore %25 %15
+               OpReturn
+               OpFunctionEnd
