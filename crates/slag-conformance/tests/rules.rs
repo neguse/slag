@@ -12,20 +12,48 @@ fn read(path: &Path) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+/// The crates that one is built with, by a part of its manifest such as `dependencies`.
+fn needed(name: &str, part: &str) -> Vec<String> {
+    let manifest = read(&root().join("crates").join(name).join("Cargo.toml"));
+    let own = manifest.split(&format!("\n[{part}]\n")).nth(1);
+    let own = own.unwrap_or("").split("\n[").next().unwrap_or("");
+    let names = own.lines().filter_map(|l| l.split([' ', '.']).next());
+    names.filter(|n| !n.is_empty()).map(String::from).collect()
+}
+
 /// `slag` and every crate that it is made of.
 fn embedded() -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut open = vec!["slag".to_string()];
     while let Some(name) = open.pop() {
-        let manifest = read(&root().join("crates").join(&name).join("Cargo.toml"));
-        let own = manifest.split("\n[dependencies]\n").nth(1).unwrap_or("");
-        let own = own.split("\n[").next().unwrap_or("");
-        let names = own.lines().filter_map(|l| l.split_once(" = "));
+        let names = needed(&name, "dependencies");
         if found.insert(name) {
-            open.extend(names.map(|(n, _)| n.to_string()));
+            open.extend(names);
         }
     }
     found
+}
+
+/// The table in the document is what people read before they add a dependency.
+#[test]
+fn crates_only_need_those_further_down_in_the_document() {
+    let text = read(&root().join("docs/architecture.md"));
+    let part = text.split("\n## 構成\n").nth(1).unwrap();
+    let rows = part.split("\n## ").next().unwrap().lines();
+    let rows = rows.filter_map(|l| l.strip_prefix("| `")?.split_once('`'));
+    let known: Vec<String> = rows.map(|r| r.0.to_string()).collect();
+    let there = fs::read_dir(root().join("crates")).unwrap();
+    let there = there.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let sorted: BTreeSet<String> = known.iter().cloned().collect();
+    assert_eq!(sorted, there.collect());
+    for (at, name) in known.iter().enumerate() {
+        for part in ["dependencies", "build-dependencies"] {
+            for other in needed(name, part) {
+                let place = known.iter().position(|n| *n == other);
+                assert!(place > Some(at), "{name} needs {other}");
+            }
+        }
+    }
 }
 
 /// All files of a folder and of those inside it whose name ends like this.

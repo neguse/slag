@@ -45,15 +45,16 @@ flowchart LR
 ## 構成
 
 依存は下の表の上から下へだけ許す。
+テストがこの順を確かめる。
 
 | クレート | 役割 | 使えるもの |
 |---|---|---|
-| `slag-capi` | C ABIと `slag.h` | `std`、`unsafe` |
 | `slag-wasm` | WASMのモジュールと、JavaScriptから使う薄い層 | `std`、`unsafe` |
-| `slag-cli` | コマンドライン `slagc` | `std`、ファイル、子プロセス |
-| `slag-lsp` | 言語サーバー `slagd` | `std`。ファイルと子プロセスは `main.rs` だけ |
+| `slag-capi` | C ABIと `slag.h` | `std`、`unsafe` |
 | `slag-conformance` | テスト実行器と台帳。上流のバイナリとの比較 | `std`、ファイル、子プロセス、`unsafe` |
 | `slag-device` | 実機とブラウザの上で、テストの束を動かす | `std`、ファイル、`unsafe` |
+| `slag-cli` | コマンドライン `slagc` | `std`、ファイル、子プロセス |
+| `slag-lsp` | 言語サーバー `slagd` | `std`。ファイルと子プロセスは `main.rs` だけ |
 | `slag` | セッションと要求。上のクレートが使う唯一の入口 | `core` と `alloc` |
 | `slag-interp` | 単相IRと目的IRのインタプリタ | `core` と `alloc` |
 | `slag-emit` | SPIR-V、MSL、WGSL、HLSL、GLSL、DXILの出力 | `core` と `alloc` |
