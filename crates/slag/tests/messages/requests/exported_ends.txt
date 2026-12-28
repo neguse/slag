@@ -1,7 +1,8 @@
-error[S0001]: slag does not support 'Discard' of DXIL in an exported function yet
+error[E55204]: 'Discard' of DXIL cannot be in an exported function, because Direct3D allows it only in the code of an entry point
  --> exported_ends.slang:6:9
   |
 6 |         discard;
   |         ^^^^^^^
   |
+help: do this in the entry points that call the function, or remove 'export' if only this program calls it
 

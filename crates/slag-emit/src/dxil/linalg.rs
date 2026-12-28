@@ -313,9 +313,7 @@ impl Emitter<'_> {
     pub fn linalg(&mut self, op: u16, ret: TyId, args: &[Value]) -> Value {
         let row = &OPS[op as usize];
         self.need(row.minor, "a product with a cooperative matrix");
-        if row.stages != 0 && row.stages & self.stage_bit() == 0 {
-            self.unsupported(text!("'{}' of DXIL in {}", row.name, self.title()));
-        }
+        self.check_stage(row);
         let number = self.int(op as u32);
         let mut all = list![number];
         all.extend_from_slice(args);

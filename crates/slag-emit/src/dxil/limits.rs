@@ -4,6 +4,7 @@ use super::emit::Emitter;
 use super::ir::{SHARED, Var};
 use super::resource::{Detail, Record};
 use super::signature::{Element, Placing, meaning, mode};
+use super::table::Row;
 use super::tidy::used_variables;
 use crate::limits;
 use slag_base::{Diag, List, Loc, Span, Text, text};
@@ -17,6 +18,24 @@ const TARGETS: u32 = 8;
 impl Emitter<'_> {
     pub fn exceeds(&mut self, what: Text, help: &str) {
         self.report(limits::exceeds(self.span(), what, help));
+    }
+    /// Refuses an operation that the function cannot have.
+    pub fn check_stage(&mut self, row: &Row) {
+        if row.stages == 0 || row.stages & self.stage_bit() != 0 {
+            return;
+        }
+        match self.stage() {
+            Some(stage) => {
+                self.unsupported(text!("'{}' of DXIL in {}", row.name, stage.title()));
+            }
+            None => self.exceeds(
+                text!(
+                    "'{}' of DXIL cannot be in an exported function, because Direct3D allows it only in the code of an entry point",
+                    row.name
+                ),
+                "do this in the entry points that call the function, or remove 'export' if only this program calls it",
+            ),
+        }
     }
     fn check_semantics(&mut self) {
         let mut found: List<(Text, &str)> = List::new();
@@ -78,15 +97,15 @@ impl Emitter<'_> {
             if !r.is_used {
                 continue;
             }
-            if r.ordered && self.stage() != Some(Stage::Fragment) {
-                let g = &self.m.globals[r.global];
-                let name = self.names.get(g.name);
-                self.report(limits::ordered(name, self.title(), g.span));
+            let g = &self.m.globals[r.global];
+            let name = self.names.get(g.name);
+            if r.ordered
+                && let Some(d) = limits::ordered(name, self.stage(), g.span)
+            {
+                self.report(d);
                 continue;
             }
             let detail = r.detail;
-            let g = &self.m.globals[r.global];
-            let name = self.names.get(g.name);
             let too_large = match detail {
                 Detail::Structured { stride, .. } => limits::element(name, stride, g.span),
                 Detail::Constant { size } => limits::constants(name, size, g.span),

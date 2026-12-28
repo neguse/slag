@@ -90,13 +90,24 @@ pub(crate) fn constants(name: &str, size: u32, at: Span) -> Option<Diag> {
     })
 }
 
-/// What to say when anything but a fragment shader uses a resource that keeps the order of pixels.
-pub(crate) fn ordered(name: &str, title: &str, at: Span) -> Diag {
-    exceeds(
+/// What messages call a function that something outside of the program starts.
+pub(crate) fn title(stage: Option<Stage>) -> &'static str {
+    stage.map_or("an exported function", Stage::title)
+}
+
+/// Checks who uses a resource that keeps the order of pixels.
+///
+/// An exported function has no stage, and the linker accepts such a resource wherever fragment shaders call the function.
+pub(crate) fn ordered(name: &str, stage: Option<Stage>, at: Span) -> Option<Diag> {
+    let other = stage.filter(|s| *s != Stage::Fragment)?;
+    Some(exceeds(
         at,
-        text!("`{name}` orders the accesses of pixels, and {title} has none"),
+        text!(
+            "`{name}` orders the accesses of pixels, and {} has none",
+            other.title()
+        ),
         "use the type that starts with `RW` instead",
-    )
+    ))
 }
 
 pub(crate) fn endless(at: Span) -> Diag {
@@ -346,12 +357,18 @@ fn place(m: &Module<Target>, f: FuncId, at: Loc) -> Span {
     }
 }
 
-/// Warns about the entry points of a file in HLSL that a compiler refuses for Direct3D.
+/// Warns about the entry points and the exported functions of a file in HLSL that a compiler refuses for Direct3D.
 pub(crate) fn warn(m: &Module<Target>, entries: &[EntryId], names: &Names, diags: &mut Diags) {
     let mut found: List<Diag> = List::new();
     for &e in entries {
-        look_at(m, &m.entries[e], names, &mut found);
+        let start = &m.entries[e];
+        look_at(m, start.func, Some(start), names, &mut found);
         found.append(&mut look_ahead(m, e, names));
+    }
+    for (f, func) in m.funcs.iter() {
+        if let Inline::Exported(_) = func.inline {
+            look_at(m, f, None, names, &mut found);
+        }
     }
     let longest = m.types.iter().filter_map(|(_, t)| match t {
         Type::CoopVec { len, .. } => Some(len),
@@ -370,16 +387,23 @@ pub(crate) fn warn(m: &Module<Target>, entries: &[EntryId], names: &Names, diags
     }
 }
 
-fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<Diag>) {
-    let (stage, at) = (Some(e.stage), m.funcs[e.func].span);
-    let starts = [Some(e.func), e.setup.patch].into_iter().flatten();
-    let (funcs, globals) = m.reached(starts);
+/// Looks at a function that something outside of the file starts. An exported function is no entry point.
+fn look_at(
+    m: &Module<Target>,
+    func: FuncId,
+    entry: Option<&EntryPoint>,
+    names: &Names,
+    found: &mut List<Diag>,
+) {
+    let (stage, at) = (entry.map(|e| e.stage), m.funcs[func].span);
+    let starts = [Some(func), entry.and_then(|e| e.setup.patch)];
+    let (funcs, globals) = m.reached(starts.into_iter().flatten());
     let has_group = matches!(
-        e.stage,
-        Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node
+        stage,
+        Some(Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node)
     );
-    let size = match e.threads.map(|n| n.known()) {
-        [Some(x), Some(y), Some(z)] if has_group => Some([x, y, z]),
+    let size = match entry.map(|e| e.threads.map(|n| n.known())) {
+        Some([Some(x), Some(y), Some(z)]) if has_group => Some([x, y, z]),
         _ => None,
     };
     found.extend(size.and_then(|size| threads(stage, size, at)));
@@ -389,7 +413,7 @@ fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<D
         if g.space == Space::Shared {
             together = together.saturating_add(bytes_of(m, g.ty));
         }
-        look_at_resource(m, e, g, names, found);
+        look_at_resource(m, stage, g, names, found);
     }
     found.extend(shared(stage, together, at));
     let bodies = funcs.iter().map(|&f| &m.funcs[f].body);
@@ -401,7 +425,7 @@ fn look_at(m: &Module<Target>, e: &EntryPoint, names: &Names, found: &mut List<D
             .iter()
             .any(|&i| m.funcs[*f].body.insts[i].op == Op::EmitVertex)
     };
-    if e.stage == Stage::Geometry && !funcs.iter().any(gives) {
+    if stage == Some(Stage::Geometry) && !funcs.iter().any(gives) {
         found.push(exceeds(
             at,
             "a geometry shader never gives a vertex, which the compilers of HLSL do not allow"
@@ -460,7 +484,7 @@ pub(crate) fn refusal(op: Op) -> Option<(&'static str, &'static str)> {
 
 fn look_at_resource(
     m: &Module<Target>,
-    e: &EntryPoint,
+    stage: Option<Stage>,
     g: &Global,
     names: &Names,
     found: &mut List<Diag>,
@@ -475,8 +499,10 @@ fn look_at_resource(
         Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access,
         _ => Access::Read,
     };
-    if access == Access::Ordered && e.stage != Stage::Fragment {
-        found.push(ordered(name, e.stage.title(), g.span));
+    if access == Access::Ordered
+        && let Some(d) = ordered(name, stage, g.span)
+    {
+        found.push(d);
         return;
     }
     if matches!(t, Type::Texture(t) if t.shape == TexShape::Subpass) {

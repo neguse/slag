@@ -19,6 +19,7 @@ use super::source::{Described, Told};
 use super::table::stage;
 use super::{check, container, library, module, parts, tidy};
 use crate::exported::{self, Exported};
+use crate::limits;
 use crate::text::Namer;
 use slag_base::*;
 use slag_ir::*;
@@ -544,7 +545,7 @@ impl<'a> Emitter<'a> {
     }
     /// What the function is, as messages call it.
     pub fn title(&self) -> &'static str {
-        self.stage().map_or("an exported function", Stage::title)
+        limits::title(self.stage())
     }
     /// The bit of the stage in the table of operations. What an exported function may use exists in all libraries.
     pub fn stage_bit(&self) -> u16 {
