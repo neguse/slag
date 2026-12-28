@@ -13,6 +13,11 @@ use slag_syntax::{
 
 /// How deep questions may be nested. Every level takes a few kilobytes of the stack, and the stacks of threads on phones are small.
 const MAX_DEPTH: u32 = 96;
+/// The same where nothing is unfinished around a question.
+///
+/// Constraints that need each other are read together, and what is known of them while they are being read gets lost when one of them has to wait.
+/// So the ones around them wait, as long as there is still room for the whole group.
+const MAX_DEPTH_AT_REST: u32 = 48;
 
 /// How a parameter with these modifiers takes its argument.
 pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
@@ -98,7 +103,7 @@ impl World {
     }
     /// Whether one more question could be too much for the stack.
     pub(crate) fn is_too_deep(&self) -> bool {
-        self.depth > MAX_DEPTH
+        self.depth > MAX_DEPTH || self.depth > MAX_DEPTH_AT_REST && self.is_at_rest()
     }
     /// Stops everything that led to a question until that has been answered.
     pub(crate) fn wait_for<T>(&mut self, ask: Ask) -> Res<T> {

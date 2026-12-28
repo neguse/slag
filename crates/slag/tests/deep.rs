@@ -700,6 +700,38 @@ fn constraints_that_need_each_other_can_have_any_order() {
     });
 }
 
+/// The interfaces for rays need each other too. Wherever a chain of names in front of them ends, they are read together.
+#[test]
+fn constraints_that_need_each_other_can_come_after_any_number_of_names() {
+    on_a_small_stack(|| {
+        for n in (0..200).step_by(5) {
+            let names = repeat(n, |i| format!("typedef A{} A{i};\n", i + 1));
+            let source = format!(
+                "import slang.raytracing.portable;
+                {names} typedef rt::ClosestHitInput<Hit> A{n};
+                struct Trace : rt::ITraceContext
+                {{
+                    typealias AccelerationStructure = rt::AccelerationStructure;
+                    typealias Motion = rt::NoMotion;
+                }}
+                struct Hit : rt::IHitContext
+                {{
+                    typealias TraceContext = Trace;
+                    typealias Payload = void;
+                    typealias Primitive = rt::BoundingBoxPrimitive<float2>;
+                    typealias Record = void;
+                }}
+                int uses(A0 x) {{ return 1; }}"
+            );
+            let mut request = common::request("test.slang");
+            request.experimental = true;
+            request.complete = true;
+            let answer = common::session(&[("test.slang", source)]).compile(&request);
+            assert_eq!(answer.status, Status::Ok, "{n}: {}", pages(&answer));
+        }
+    });
+}
+
 /// A way that leads back to its start is noticed after any number of steps.
 #[test]
 fn circles_of_any_length_are_one_error() {
