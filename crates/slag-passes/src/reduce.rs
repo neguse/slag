@@ -112,6 +112,18 @@ pub fn reduce<P: Phase, F: Facts<P>>(
             let v = constant_at(f, out, args[0], CHAIN)?;
             is_short(f, ty).then_some(v)
         }
+        Op::Eq | Op::Ne => {
+            let (x, n) = match (whole(f, args[0]), whole(f, args[1])) {
+                (None, Some((Scalar::Bool, n))) => (args[0], n),
+                (Some((Scalar::Bool, n)), None) => (args[1], n),
+                _ => return None,
+            };
+            Some(if (op == Op::Eq) == (n != 0) {
+                x
+            } else {
+                val(f, out, Op::Not, 0, &[x], ty)
+            })
+        }
         _ if args.len() == 2 => {
             let (a, b) = (args[0], args[1]);
             match (whole(f, a), whole(f, b)) {

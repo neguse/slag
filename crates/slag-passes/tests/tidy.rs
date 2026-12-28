@@ -527,6 +527,37 @@ fn read() -> float4 {
     );
 }
 
+#[test]
+fn comparing_with_a_known_truth_value_leaves_the_condition() {
+    let text = clean_text(
+        "
+fn f(%0/x: bool, %1/v: bool2) -> bool {
+  %2 = eq %0, true : bool
+  %3 = ne false, %2 : bool
+  %4 = eq false, %3 : bool
+  %5 = ne %1, const<bool2>{true, true} : bool2
+  %6 = all %5 : bool
+  %7 = and %4, %6 : bool
+  %8 = eq %7, %0 : bool
+  return %8
+}
+",
+    );
+    expect(
+        &text,
+        "
+        fn f(%0/x: bool, %1/v: bool2) -> bool {
+          %2 = not %0 : bool
+          %3 = not %1 : bool2
+          %4 = all %3 : bool
+          %5 = and %2, %4 : bool
+          %6 = eq %5, %0 : bool
+          return %6
+        }
+        ",
+    );
+}
+
 /// `list[n++] = a; list[n++] = b;` in a loop has to raise `n` by 2 in one step, or compilers behind slag do not see how far apart the elements are.
 /// The sum of signed constants stays apart when it does not fit, because MSL leaves open what `x + (a + b)` is then.
 #[test]
