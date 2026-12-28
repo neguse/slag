@@ -1,0 +1,912 @@
+error[E30015]: the name 'char' is not declared
+ --> names_of_other_languages.slang:2:16
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                ^^^^
+  |
+help: Slang writes this type as 'int8_t'
+
+error[E30015]: the name 'i8' is not declared
+ --> names_of_other_languages.slang:2:24
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                        ^^
+  |
+help: Slang writes this type as 'int8_t'
+
+error[E30015]: the name 'short' is not declared
+ --> names_of_other_languages.slang:2:30
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                              ^^^^^
+  |
+help: Slang writes this type as 'int16_t'
+
+error[E30015]: the name 'i16' is not declared
+ --> names_of_other_languages.slang:2:39
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                       ^^^
+  |
+help: Slang writes this type as 'int16_t'
+
+error[E30015]: the name 'long' is not declared
+ --> names_of_other_languages.slang:2:46
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                              ^^^^
+  |
+help: Slang writes this type as 'int64_t'
+
+error[E30015]: the name 'i64' is not declared
+ --> names_of_other_languages.slang:2:54
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                      ^^^
+  |
+help: Slang writes this type as 'int64_t'
+
+error[E30015]: the name 'uchar' is not declared
+ --> names_of_other_languages.slang:2:61
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                             ^^^^^
+  |
+help: Slang writes this type as 'uint8_t'
+
+error[E30015]: the name 'u8' is not declared
+ --> names_of_other_languages.slang:2:70
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                                      ^^
+  |
+help: Slang writes this type as 'uint8_t'
+
+error[E30015]: the name 'ushort' is not declared
+ --> names_of_other_languages.slang:2:76
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                                            ^^^^^^
+  |
+help: Slang writes this type as 'uint16_t'
+
+error[E30015]: the name 'u16' is not declared
+ --> names_of_other_languages.slang:2:86
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                                                      ^^^
+  |
+help: Slang writes this type as 'uint16_t'
+
+error[E30015]: the name 'ulong' is not declared
+ --> names_of_other_languages.slang:2:93
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                                                             ^^^^^
+  |
+help: Slang writes this type as 'uint64_t'
+
+error[E30015]: the name 'u64' is not declared
+ --> names_of_other_languages.slang:2:102
+  |
+2 | struct Input { char a; i8 b; short c; i16 d; long e; i64 f; uchar g; u8 h; ushort i; u16 j; ulong k; u64 l; }
+  |                                                                                                      ^^^
+  |
+help: Slang writes this type as 'uint64_t'
+
+error[E30015]: the name 'unsigned' is not declared
+ --> names_of_other_languages.slang:3:18
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                  ^^^^^^^^
+  |
+help: Slang writes this type as 'uint'
+
+error[E30015]: the name 'u32' is not declared
+ --> names_of_other_languages.slang:3:30
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                              ^^^
+  |
+help: Slang writes this type as 'uint'
+
+error[E30015]: the name 'signed' is not declared
+ --> names_of_other_languages.slang:3:37
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                                     ^^^^^^
+  |
+help: Slang writes this type as 'int'
+
+error[E30015]: the name 'i32' is not declared
+ --> names_of_other_languages.slang:3:47
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                                               ^^^
+  |
+help: Slang writes this type as 'int'
+
+error[E30015]: the name 'f16' is not declared
+ --> names_of_other_languages.slang:3:54
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                                                      ^^^
+  |
+help: Slang writes this type as 'half'
+
+error[E30015]: the name 'f32' is not declared
+ --> names_of_other_languages.slang:3:61
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                                                             ^^^
+  |
+help: Slang writes this type as 'float'
+
+error[E30015]: the name 'f64' is not declared
+ --> names_of_other_languages.slang:3:68
+  |
+3 | struct Numbers { unsigned a; u32 b; signed c; i32 d; f16 e; f32 f; f64 g; }
+  |                                                                    ^^^
+  |
+help: Slang writes this type as 'double'
+
+error[E30015]: the name 'vec2' is not declared
+ --> names_of_other_languages.slang:4:18
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                  ^^^^
+  |
+help: Slang writes this type as 'float2'
+
+error[E30015]: the name 'ivec3' is not declared
+ --> names_of_other_languages.slang:4:26
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                          ^^^^^
+  |
+help: Slang writes this type as 'int3'
+
+error[E30015]: the name 'uvec4' is not declared
+ --> names_of_other_languages.slang:4:35
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                   ^^^^^
+  |
+help: Slang writes this type as 'uint4'
+
+error[E30015]: the name 'bvec2' is not declared
+ --> names_of_other_languages.slang:4:44
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                            ^^^^^
+  |
+help: Slang writes this type as 'bool2'
+
+error[E30015]: the name 'dvec3' is not declared
+ --> names_of_other_languages.slang:4:53
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                     ^^^^^
+  |
+help: Slang writes this type as 'double3'
+
+error[E30015]: the name 'f16vec4' is not declared
+ --> names_of_other_languages.slang:4:62
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                              ^^^^^^^
+  |
+help: Slang writes this type as 'half4'
+
+error[E30015]: the name 'i8vec2' is not declared
+ --> names_of_other_languages.slang:4:73
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                                         ^^^^^^
+  |
+help: Slang writes this type as 'int8_t2'
+
+error[E30015]: the name 'u16vec3' is not declared
+ --> names_of_other_languages.slang:4:83
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                                                   ^^^^^^^
+  |
+help: Slang writes this type as 'uint16_t3'
+
+error[E30015]: the name 'vec4f' is not declared
+ --> names_of_other_languages.slang:4:94
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                                                              ^^^^^
+  |
+help: Slang writes this type as 'float4'
+
+error[E30015]: the name 'vec3h' is not declared
+ --> names_of_other_languages.slang:4:103
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                                                                       ^^^^^
+  |
+help: Slang writes this type as 'half3'
+
+error[E30015]: the name 'vec2i' is not declared
+ --> names_of_other_languages.slang:4:112
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                                                                                ^^^^^
+  |
+help: Slang writes this type as 'int2'
+
+error[E30015]: the name 'vec3u' is not declared
+ --> names_of_other_languages.slang:4:121
+  |
+4 | struct Vectors { vec2 a; ivec3 b; uvec4 c; bvec2 d; dvec3 e; f16vec4 f; i8vec2 g; u16vec3 h; vec4f i; vec3h j; vec2i k; vec3u l; }
+  |                                                                                                                         ^^^^^
+  |
+help: Slang writes this type as 'uint3'
+
+error[E30015]: the name 'mat2' is not declared
+ --> names_of_other_languages.slang:5:19
+  |
+5 | struct Matrices { mat2 a; mat3x4 b; dmat4 c; f16mat2x3 d; mat4x4f e; mat3x2h f; }
+  |                   ^^^^
+  |
+help: Slang writes this type as 'float2x2'
+
+error[E30015]: the name 'mat3x4' is not declared
+ --> names_of_other_languages.slang:5:27
+  |
+5 | struct Matrices { mat2 a; mat3x4 b; dmat4 c; f16mat2x3 d; mat4x4f e; mat3x2h f; }
+  |                           ^^^^^^
+  |
+help: Slang writes this type as 'float3x4'
+
+error[E30015]: the name 'dmat4' is not declared
+ --> names_of_other_languages.slang:5:37
+  |
+5 | struct Matrices { mat2 a; mat3x4 b; dmat4 c; f16mat2x3 d; mat4x4f e; mat3x2h f; }
+  |                                     ^^^^^
+  |
+help: Slang writes this type as 'double4x4'
+
+error[E30015]: the name 'f16mat2x3' is not declared
+ --> names_of_other_languages.slang:5:46
+  |
+5 | struct Matrices { mat2 a; mat3x4 b; dmat4 c; f16mat2x3 d; mat4x4f e; mat3x2h f; }
+  |                                              ^^^^^^^^^
+  |
+help: Slang writes this type as 'half2x3'
+
+error[E30015]: the name 'mat4x4f' is not declared
+ --> names_of_other_languages.slang:5:59
+  |
+5 | struct Matrices { mat2 a; mat3x4 b; dmat4 c; f16mat2x3 d; mat4x4f e; mat3x2h f; }
+  |                                                           ^^^^^^^
+  |
+help: Slang writes this type as 'float4x4'
+
+error[E30015]: the name 'mat3x2h' is not declared
+ --> names_of_other_languages.slang:5:70
+  |
+5 | struct Matrices { mat2 a; mat3x4 b; dmat4 c; f16mat2x3 d; mat4x4f e; mat3x2h f; }
+  |                                                                      ^^^^^^^
+  |
+help: Slang writes this type as 'half3x2'
+
+error[E30015]: the name 'sampler' is not declared
+ --> names_of_other_languages.slang:6:1
+  |
+6 | sampler smooth;
+  | ^^^^^^^
+  |
+help: Slang writes this type as 'SamplerState'
+
+error[E30015]: the name 'sampler_comparison' is not declared
+ --> names_of_other_languages.slang:7:1
+  |
+7 | sampler_comparison nearer;
+  | ^^^^^^^^^^^^^^^^^^
+  |
+help: Slang writes this type as 'SamplerComparisonState'
+
+error[E30015]: the name 'image2D' is not declared
+ --> names_of_other_languages.slang:8:1
+  |
+8 | image2D colors;
+  | ^^^^^^^
+  |
+help: Slang writes this type as 'RWTexture2D<float4>'
+
+error[E30015]: the name 'uimage2DArray' is not declared
+ --> names_of_other_languages.slang:9:1
+  |
+9 | uimage2DArray counts;
+  | ^^^^^^^^^^^^^
+  |
+help: Slang writes this type as 'RWTexture2DArray<uint4>'
+
+error[E30015]: the name 'iimage3D' is not declared
+  --> names_of_other_languages.slang:10:1
+   |
+10 | iimage3D cells;
+   | ^^^^^^^^
+   |
+help: Slang writes this type as 'RWTexture3D<int4>'
+
+error[E30015]: the name 'atomic_int' is not declared
+  --> names_of_other_languages.slang:11:13
+   |
+11 | groupshared atomic_int first;
+   |             ^^^^^^^^^^
+   |
+help: Slang writes this type as 'Atomic<int>'
+
+error[E30015]: the name 'atomic_uint' is not declared
+  --> names_of_other_languages.slang:12:13
+   |
+12 | groupshared atomic_uint second;
+   |             ^^^^^^^^^^^
+   |
+help: Slang writes this type as 'Atomic<uint>'
+
+error[E30015]: the name 'mix' is not declared
+  --> names_of_other_languages.slang:17:12
+   |
+17 |     b[0] = mix(x, 1.0, 0.5) + inversesqrt(x) + inverseSqrt(x) + roundEven(x);
+   |            ^^^
+   |
+help: Slang calls this function 'lerp'
+
+error[E30015]: the name 'inversesqrt' is not declared
+  --> names_of_other_languages.slang:17:31
+   |
+17 |     b[0] = mix(x, 1.0, 0.5) + inversesqrt(x) + inverseSqrt(x) + roundEven(x);
+   |                               ^^^^^^^^^^^
+   |
+help: Slang calls this function 'rsqrt'
+
+error[E30015]: the name 'inverseSqrt' is not declared
+  --> names_of_other_languages.slang:17:48
+   |
+17 |     b[0] = mix(x, 1.0, 0.5) + inversesqrt(x) + inverseSqrt(x) + roundEven(x);
+   |                                                ^^^^^^^^^^^
+   |
+help: Slang calls this function 'rsqrt'
+
+error[E30015]: the name 'roundEven' is not declared
+  --> names_of_other_languages.slang:17:65
+   |
+17 |     b[0] = mix(x, 1.0, 0.5) + inversesqrt(x) + inverseSqrt(x) + roundEven(x);
+   |                                                                 ^^^^^^^^^
+   |
+help: Slang calls this function 'rint'
+
+error[E30015]: the name 'dFdx' is not declared
+  --> names_of_other_languages.slang:18:12
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |            ^^^^
+   |
+help: Slang calls this function 'ddx'
+
+error[E30015]: the name 'dfdx' is not declared
+  --> names_of_other_languages.slang:18:22
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |                      ^^^^
+   |
+help: Slang calls this function 'ddx'
+
+error[E30015]: the name 'dpdx' is not declared
+  --> names_of_other_languages.slang:18:32
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |                                ^^^^
+   |
+help: Slang calls this function 'ddx'
+
+error[E30015]: the name 'dFdxFine' is not declared
+  --> names_of_other_languages.slang:18:42
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |                                          ^^^^^^^^
+   |
+help: Slang calls this function 'ddx_fine'
+
+error[E30015]: the name 'dpdxFine' is not declared
+  --> names_of_other_languages.slang:18:56
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |                                                        ^^^^^^^^
+   |
+help: Slang calls this function 'ddx_fine'
+
+error[E30015]: the name 'dFdxCoarse' is not declared
+  --> names_of_other_languages.slang:18:70
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |                                                                      ^^^^^^^^^^
+   |
+help: Slang calls this function 'ddx_coarse'
+
+error[E30015]: the name 'dpdxCoarse' is not declared
+  --> names_of_other_languages.slang:18:86
+   |
+18 |     b[1] = dFdx(x) + dfdx(x) + dpdx(x) + dFdxFine(x) + dpdxFine(x) + dFdxCoarse(x) + dpdxCoarse(x);
+   |                                                                                      ^^^^^^^^^^
+   |
+help: Slang calls this function 'ddx_coarse'
+
+error[E30015]: the name 'dFdy' is not declared
+  --> names_of_other_languages.slang:19:12
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |            ^^^^
+   |
+help: Slang calls this function 'ddy'
+
+error[E30015]: the name 'dfdy' is not declared
+  --> names_of_other_languages.slang:19:22
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |                      ^^^^
+   |
+help: Slang calls this function 'ddy'
+
+error[E30015]: the name 'dpdy' is not declared
+  --> names_of_other_languages.slang:19:32
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |                                ^^^^
+   |
+help: Slang calls this function 'ddy'
+
+error[E30015]: the name 'dFdyFine' is not declared
+  --> names_of_other_languages.slang:19:42
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |                                          ^^^^^^^^
+   |
+help: Slang calls this function 'ddy_fine'
+
+error[E30015]: the name 'dpdyFine' is not declared
+  --> names_of_other_languages.slang:19:56
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |                                                        ^^^^^^^^
+   |
+help: Slang calls this function 'ddy_fine'
+
+error[E30015]: the name 'dFdyCoarse' is not declared
+  --> names_of_other_languages.slang:19:70
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |                                                                      ^^^^^^^^^^
+   |
+help: Slang calls this function 'ddy_coarse'
+
+error[E30015]: the name 'dpdyCoarse' is not declared
+  --> names_of_other_languages.slang:19:86
+   |
+19 |     b[2] = dFdy(x) + dfdy(x) + dpdy(x) + dFdyFine(x) + dpdyFine(x) + dFdyCoarse(x) + dpdyCoarse(x);
+   |                                                                                      ^^^^^^^^^^
+   |
+help: Slang calls this function 'ddy_coarse'
+
+error[E30015]: the name 'floatBitsToInt' is not declared
+  --> names_of_other_languages.slang:20:12
+   |
+20 |     b[3] = floatBitsToInt(x) + floatBitsToUint(x) + intBitsToFloat(i) + uintBitsToFloat(u);
+   |            ^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asint'
+
+error[E30015]: the name 'floatBitsToUint' is not declared
+  --> names_of_other_languages.slang:20:32
+   |
+20 |     b[3] = floatBitsToInt(x) + floatBitsToUint(x) + intBitsToFloat(i) + uintBitsToFloat(u);
+   |                                ^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asuint'
+
+error[E30015]: the name 'intBitsToFloat' is not declared
+  --> names_of_other_languages.slang:20:53
+   |
+20 |     b[3] = floatBitsToInt(x) + floatBitsToUint(x) + intBitsToFloat(i) + uintBitsToFloat(u);
+   |                                                     ^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asfloat'
+
+error[E30015]: the name 'uintBitsToFloat' is not declared
+  --> names_of_other_languages.slang:20:73
+   |
+20 |     b[3] = floatBitsToInt(x) + floatBitsToUint(x) + intBitsToFloat(i) + uintBitsToFloat(u);
+   |                                                                         ^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asfloat'
+
+error[E30015]: the name 'bitCount' is not declared
+  --> names_of_other_languages.slang:21:12
+   |
+21 |     b[4] = bitCount(u) + countOneBits(u) + popcount(u) + bitfieldReverse(u) + reverseBits(u) + reverse_bits(u);
+   |            ^^^^^^^^
+   |
+help: Slang calls this function 'countbits'
+
+error[E30015]: the name 'countOneBits' is not declared
+  --> names_of_other_languages.slang:21:26
+   |
+21 |     b[4] = bitCount(u) + countOneBits(u) + popcount(u) + bitfieldReverse(u) + reverseBits(u) + reverse_bits(u);
+   |                          ^^^^^^^^^^^^
+   |
+help: Slang calls this function 'countbits'
+
+error[E30015]: the name 'popcount' is not declared
+  --> names_of_other_languages.slang:21:44
+   |
+21 |     b[4] = bitCount(u) + countOneBits(u) + popcount(u) + bitfieldReverse(u) + reverseBits(u) + reverse_bits(u);
+   |                                            ^^^^^^^^
+   |
+help: Slang calls this function 'countbits'
+
+error[E30015]: the name 'bitfieldReverse' is not declared
+  --> names_of_other_languages.slang:21:58
+   |
+21 |     b[4] = bitCount(u) + countOneBits(u) + popcount(u) + bitfieldReverse(u) + reverseBits(u) + reverse_bits(u);
+   |                                                          ^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'reversebits'
+
+error[E30015]: the name 'reverseBits' is not declared
+  --> names_of_other_languages.slang:21:79
+   |
+21 |     b[4] = bitCount(u) + countOneBits(u) + popcount(u) + bitfieldReverse(u) + reverseBits(u) + reverse_bits(u);
+   |                                                                               ^^^^^^^^^^^
+   |
+help: Slang calls this function 'reversebits'
+
+error[E30015]: the name 'reverse_bits' is not declared
+  --> names_of_other_languages.slang:21:96
+   |
+21 |     b[4] = bitCount(u) + countOneBits(u) + popcount(u) + bitfieldReverse(u) + reverseBits(u) + reverse_bits(u);
+   |                                                                                                ^^^^^^^^^^^^
+   |
+help: Slang calls this function 'reversebits'
+
+error[E30015]: the name 'findMSB' is not declared
+  --> names_of_other_languages.slang:22:12
+   |
+22 |     b[5] = findMSB(u) + firstLeadingBit(u) + findLSB(u) + firstTrailingBit(u);
+   |            ^^^^^^^
+   |
+help: Slang calls this function 'firstbithigh'
+
+error[E30015]: the name 'firstLeadingBit' is not declared
+  --> names_of_other_languages.slang:22:25
+   |
+22 |     b[5] = findMSB(u) + firstLeadingBit(u) + findLSB(u) + firstTrailingBit(u);
+   |                         ^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'firstbithigh'
+
+error[E30015]: the name 'findLSB' is not declared
+  --> names_of_other_languages.slang:22:46
+   |
+22 |     b[5] = findMSB(u) + firstLeadingBit(u) + findLSB(u) + firstTrailingBit(u);
+   |                                              ^^^^^^^
+   |
+help: Slang calls this function 'firstbitlow'
+
+error[E30015]: the name 'firstTrailingBit' is not declared
+  --> names_of_other_languages.slang:22:59
+   |
+22 |     b[5] = findMSB(u) + firstLeadingBit(u) + findLSB(u) + firstTrailingBit(u);
+   |                                                           ^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'firstbitlow'
+
+error[E30015]: the name 'vec3' is not declared
+  --> names_of_other_languages.slang:23:12
+   |
+23 |     b[6] = vec3(1.0, x, 2.0).y + f32(u) + mat2(1.0, 2.0, 3.0, 4.0)[0][1];
+   |            ^^^^
+   |
+help: Slang writes this type as 'float3'
+
+error[E30015]: the name 'f32' is not declared
+  --> names_of_other_languages.slang:23:34
+   |
+23 |     b[6] = vec3(1.0, x, 2.0).y + f32(u) + mat2(1.0, 2.0, 3.0, 4.0)[0][1];
+   |                                  ^^^
+   |
+help: Slang writes this type as 'float'
+
+error[E30015]: the name 'mat2' is not declared
+  --> names_of_other_languages.slang:23:43
+   |
+23 |     b[6] = vec3(1.0, x, 2.0).y + f32(u) + mat2(1.0, 2.0, 3.0, 4.0)[0][1];
+   |                                           ^^^^
+   |
+help: Slang writes this type as 'float2x2'
+
+error[E30015]: the name 'barrier' is not declared
+  --> names_of_other_languages.slang:26:5
+   |
+26 |     barrier();
+   |     ^^^^^^^
+   |
+help: Slang calls this function 'GroupMemoryBarrierWithGroupSync'
+
+error[E30015]: the name 'workgroupBarrier' is not declared
+  --> names_of_other_languages.slang:27:5
+   |
+27 |     workgroupBarrier();
+   |     ^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'GroupMemoryBarrierWithGroupSync'
+
+error[E30015]: the name 'storageBarrier' is not declared
+  --> names_of_other_languages.slang:28:5
+   |
+28 |     storageBarrier();
+   |     ^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'DeviceMemoryBarrierWithGroupSync'
+
+error[E30015]: the name 'memoryBarrier' is not declared
+  --> names_of_other_languages.slang:29:5
+   |
+29 |     memoryBarrier();
+   |     ^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'AllMemoryBarrier'
+
+error[E30015]: the name 'memoryBarrierShared' is not declared
+  --> names_of_other_languages.slang:30:5
+   |
+30 |     memoryBarrierShared();
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'GroupMemoryBarrier'
+
+error[E30015]: the name 'memoryBarrierBuffer' is not declared
+  --> names_of_other_languages.slang:31:5
+   |
+31 |     memoryBarrierBuffer();
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'DeviceMemoryBarrier'
+
+error[E30015]: the name 'memoryBarrierImage' is not declared
+  --> names_of_other_languages.slang:32:5
+   |
+32 |     memoryBarrierImage();
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'DeviceMemoryBarrier'
+
+error[E30015]: the name 'atomicAdd' is not declared
+  --> names_of_other_languages.slang:33:5
+   |
+33 |     atomicAdd(shared, u);
+   |     ^^^^^^^^^
+   |
+help: Slang calls this function 'InterlockedAdd'
+
+error[E30015]: the name 'atomicMin' is not declared
+  --> names_of_other_languages.slang:34:5
+   |
+34 |     atomicMin(shared, u);
+   |     ^^^^^^^^^
+   |
+help: Slang calls this function 'InterlockedMin'
+
+error[E30015]: the name 'atomicMax' is not declared
+  --> names_of_other_languages.slang:35:5
+   |
+35 |     atomicMax(shared, u);
+   |     ^^^^^^^^^
+   |
+help: Slang calls this function 'InterlockedMax'
+
+error[E30015]: the name 'atomicAnd' is not declared
+  --> names_of_other_languages.slang:36:5
+   |
+36 |     atomicAnd(shared, u);
+   |     ^^^^^^^^^
+   |
+help: Slang calls this function 'InterlockedAnd'
+
+error[E30015]: the name 'atomicOr' is not declared
+  --> names_of_other_languages.slang:37:5
+   |
+37 |     atomicOr(shared, u);
+   |     ^^^^^^^^
+   |
+help: Slang calls this function 'InterlockedOr'
+
+error[E30015]: the name 'atomicXor' is not declared
+  --> names_of_other_languages.slang:38:5
+   |
+38 |     atomicXor(shared, u);
+   |     ^^^^^^^^^
+   |
+help: Slang calls this function 'InterlockedXor'
+
+error[E30015]: the name 'subgroupAdd' is not declared
+  --> names_of_other_languages.slang:39:12
+   |
+39 |     b[7] = subgroupAdd(x) + subgroupMul(x) + subgroupMin(x) + subgroupMax(x) + subgroupExclusiveAdd(x) + subgroupExclusiveMul(x);
+   |            ^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveSum'
+
+error[E30015]: the name 'subgroupMul' is not declared
+  --> names_of_other_languages.slang:39:29
+   |
+39 |     b[7] = subgroupAdd(x) + subgroupMul(x) + subgroupMin(x) + subgroupMax(x) + subgroupExclusiveAdd(x) + subgroupExclusiveMul(x);
+   |                             ^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveProduct'
+
+error[E30015]: the name 'subgroupMin' is not declared
+  --> names_of_other_languages.slang:39:46
+   |
+39 |     b[7] = subgroupAdd(x) + subgroupMul(x) + subgroupMin(x) + subgroupMax(x) + subgroupExclusiveAdd(x) + subgroupExclusiveMul(x);
+   |                                              ^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveMin'
+
+error[E30015]: the name 'subgroupMax' is not declared
+  --> names_of_other_languages.slang:39:63
+   |
+39 |     b[7] = subgroupAdd(x) + subgroupMul(x) + subgroupMin(x) + subgroupMax(x) + subgroupExclusiveAdd(x) + subgroupExclusiveMul(x);
+   |                                                               ^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveMax'
+
+error[E30015]: the name 'subgroupExclusiveAdd' is not declared
+  --> names_of_other_languages.slang:39:80
+   |
+39 |     b[7] = subgroupAdd(x) + subgroupMul(x) + subgroupMin(x) + subgroupMax(x) + subgroupExclusiveAdd(x) + subgroupExclusiveMul(x);
+   |                                                                                ^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'WavePrefixSum'
+
+error[E30015]: the name 'subgroupExclusiveMul' is not declared
+  --> names_of_other_languages.slang:39:106
+   |
+39 |     b[7] = subgroupAdd(x) + subgroupMul(x) + subgroupMin(x) + subgroupMax(x) + subgroupExclusiveAdd(x) + subgroupExclusiveMul(x);
+   |                                                                                                          ^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'WavePrefixProduct'
+
+error[E30015]: the name 'subgroupAll' is not declared
+  --> names_of_other_languages.slang:40:12
+   |
+40 |     b[8] = subgroupAll(c) || subgroupAny(c) || subgroupElect() ? subgroupBroadcast(x, 0) : subgroupBroadcastFirst(x);
+   |            ^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveAllTrue'
+
+error[E30015]: the name 'subgroupAny' is not declared
+  --> names_of_other_languages.slang:40:30
+   |
+40 |     b[8] = subgroupAll(c) || subgroupAny(c) || subgroupElect() ? subgroupBroadcast(x, 0) : subgroupBroadcastFirst(x);
+   |                              ^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveAnyTrue'
+
+error[E30015]: the name 'subgroupElect' is not declared
+  --> names_of_other_languages.slang:40:48
+   |
+40 |     b[8] = subgroupAll(c) || subgroupAny(c) || subgroupElect() ? subgroupBroadcast(x, 0) : subgroupBroadcastFirst(x);
+   |                                                ^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveIsFirstLane'
+
+error[E30015]: the name 'subgroupBroadcast' is not declared
+  --> names_of_other_languages.slang:40:66
+   |
+40 |     b[8] = subgroupAll(c) || subgroupAny(c) || subgroupElect() ? subgroupBroadcast(x, 0) : subgroupBroadcastFirst(x);
+   |                                                                  ^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveReadLaneAt'
+
+error[E30015]: the name 'subgroupBroadcastFirst' is not declared
+  --> names_of_other_languages.slang:40:92
+   |
+40 |     b[8] = subgroupAll(c) || subgroupAny(c) || subgroupElect() ? subgroupBroadcast(x, 0) : subgroupBroadcastFirst(x);
+   |                                                                                            ^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveReadLaneFirst'
+
+error[E30015]: the name 'subgroupBallot' is not declared
+  --> names_of_other_languages.slang:41:12
+   |
+41 |     b[9] = subgroupBallot(c).x;
+   |            ^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'WaveActiveBallot'
+
+error[E30015]: the name 'gl_LaunchIDEXT' is not declared
+  --> names_of_other_languages.slang:44:19
+   |
+44 |     uint3 place = gl_LaunchIDEXT + gl_LaunchSizeEXT;
+   |                   ^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'DispatchRaysIndex()'
+
+error[E30015]: the name 'gl_LaunchSizeEXT' is not declared
+  --> names_of_other_languages.slang:44:36
+   |
+44 |     uint3 place = gl_LaunchIDEXT + gl_LaunchSizeEXT;
+   |                                    ^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'DispatchRaysDimensions()'
+
+error[E30015]: the name 'gl_WorldRayOriginEXT' is not declared
+  --> names_of_other_languages.slang:45:18
+   |
+45 |     float3 ray = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT + gl_ObjectRayOriginEXT + gl_ObjectRayDirectionEXT;
+   |                  ^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'WorldRayOrigin()'
+
+error[E30015]: the name 'gl_WorldRayDirectionEXT' is not declared
+  --> names_of_other_languages.slang:45:41
+   |
+45 |     float3 ray = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT + gl_ObjectRayOriginEXT + gl_ObjectRayDirectionEXT;
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'WorldRayDirection()'
+
+error[E30015]: the name 'gl_ObjectRayOriginEXT' is not declared
+  --> names_of_other_languages.slang:45:67
+   |
+45 |     float3 ray = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT + gl_ObjectRayOriginEXT + gl_ObjectRayDirectionEXT;
+   |                                                                   ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'ObjectRayOrigin()'
+
+error[E30015]: the name 'gl_ObjectRayDirectionEXT' is not declared
+  --> names_of_other_languages.slang:45:91
+   |
+45 |     float3 ray = gl_WorldRayOriginEXT + gl_WorldRayDirectionEXT + gl_ObjectRayOriginEXT + gl_ObjectRayDirectionEXT;
+   |                                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'ObjectRayDirection()'
+
+error[E30015]: the name 'gl_RayTminEXT' is not declared
+  --> names_of_other_languages.slang:46:22
+   |
+46 |     float distance = gl_RayTminEXT + gl_HitTEXT + gl_InstanceCustomIndexEXT;
+   |                      ^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayTMin()'
+
+error[E30015]: the name 'gl_HitTEXT' is not declared
+  --> names_of_other_languages.slang:46:38
+   |
+46 |     float distance = gl_RayTminEXT + gl_HitTEXT + gl_InstanceCustomIndexEXT;
+   |                                      ^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayTCurrent()'
+
+error[E30015]: the name 'gl_InstanceCustomIndexEXT' is not declared
+  --> names_of_other_languages.slang:46:51
+   |
+46 |     float distance = gl_RayTminEXT + gl_HitTEXT + gl_InstanceCustomIndexEXT;
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'InstanceID()'
+
+error[E30015]: the name 'gl_HelperInvocation' is not declared
+  --> names_of_other_languages.slang:48:34
+   |
+48 | void helpers() { bool isHelper = gl_HelperInvocation; }
+   |                                  ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'IsHelperLane()'
+

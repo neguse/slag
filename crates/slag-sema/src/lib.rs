@@ -41,6 +41,7 @@ mod errors;
 mod exposed;
 mod fixed;
 mod fold;
+mod foreign;
 mod functions;
 mod generic_params;
 mod glsl;

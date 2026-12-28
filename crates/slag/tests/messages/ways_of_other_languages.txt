@@ -1,0 +1,456 @@
+error[E30015]: the name 'textureSize' is not declared
+ --> ways_of_other_languages.slang:9:17
+  |
+9 |     int2 size = textureSize(t, 0) + textureDimensions(t) + imageSize(image);
+  |                 ^^^^^^^^^^^
+  |
+help: a texture has a method for this, as in 't.GetDimensions(width, height)'
+
+error[E30015]: the name 'textureDimensions' is not declared
+ --> ways_of_other_languages.slang:9:37
+  |
+9 |     int2 size = textureSize(t, 0) + textureDimensions(t) + imageSize(image);
+  |                                     ^^^^^^^^^^^^^^^^^
+  |
+help: a texture has a method for this, as in 't.GetDimensions(width, height)'
+
+error[E30015]: the name 'imageSize' is not declared
+ --> ways_of_other_languages.slang:9:60
+  |
+9 |     int2 size = textureSize(t, 0) + textureDimensions(t) + imageSize(image);
+  |                                                            ^^^^^^^^^
+  |
+help: a texture has a method for this, as in 't.GetDimensions(width, height)'
+
+error[E30015]: the name 'texture' is not declared
+  --> ways_of_other_languages.slang:10:12
+   |
+10 |     return texture(t, uv) + textureSample(t, s, uv) + textureLod(t, uv, 0) + textureSampleLevel(t, s, uv, 0)
+   |            ^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Sample(sampler, uv)'. A 'Sampler2D' needs no sampler, as in 't.Sample(uv)'
+
+error[E30015]: the name 'textureSample' is not declared
+  --> ways_of_other_languages.slang:10:29
+   |
+10 |     return texture(t, uv) + textureSample(t, s, uv) + textureLod(t, uv, 0) + textureSampleLevel(t, s, uv, 0)
+   |                             ^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Sample(sampler, uv)'. A 'Sampler2D' needs no sampler, as in 't.Sample(uv)'
+
+error[E30015]: the name 'textureLod' is not declared
+  --> ways_of_other_languages.slang:10:55
+   |
+10 |     return texture(t, uv) + textureSample(t, s, uv) + textureLod(t, uv, 0) + textureSampleLevel(t, s, uv, 0)
+   |                                                       ^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.SampleLevel(sampler, uv, level)'
+
+error[E30015]: the name 'textureSampleLevel' is not declared
+  --> ways_of_other_languages.slang:10:78
+   |
+10 |     return texture(t, uv) + textureSample(t, s, uv) + textureLod(t, uv, 0) + textureSampleLevel(t, s, uv, 0)
+   |                                                                              ^^^^^^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.SampleLevel(sampler, uv, level)'
+
+error[E30015]: the name 'textureGrad' is not declared
+  --> ways_of_other_languages.slang:11:11
+   |
+11 |         + textureGrad(t, uv, uv, uv) + textureSampleGrad(t, s, uv, uv, uv) + textureGather(t, uv)
+   |           ^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.SampleGrad(sampler, uv, dx, dy)'
+
+error[E30015]: the name 'textureSampleGrad' is not declared
+  --> ways_of_other_languages.slang:11:40
+   |
+11 |         + textureGrad(t, uv, uv, uv) + textureSampleGrad(t, s, uv, uv, uv) + textureGather(t, uv)
+   |                                        ^^^^^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.SampleGrad(sampler, uv, dx, dy)'
+
+error[E30015]: the name 'textureGather' is not declared
+  --> ways_of_other_languages.slang:11:78
+   |
+11 |         + textureGrad(t, uv, uv, uv) + textureSampleGrad(t, s, uv, uv, uv) + textureGather(t, uv)
+   |                                                                              ^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Gather(sampler, uv)'
+
+error[E30015]: the name 'texelFetch' is not declared
+  --> ways_of_other_languages.slang:12:11
+   |
+12 |         + texelFetch(t, int2(uv), 0) + textureLoad(t, int2(uv), 0) + imageLoad(image, int2(uv));
+   |           ^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Load(int3(place, level))'
+
+error[E30015]: the name 'textureLoad' is not declared
+  --> ways_of_other_languages.slang:12:40
+   |
+12 |         + texelFetch(t, int2(uv), 0) + textureLoad(t, int2(uv), 0) + imageLoad(image, int2(uv));
+   |                                        ^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Load(int3(place, level))'
+
+error[E30015]: the name 'imageLoad' is not declared
+  --> ways_of_other_languages.slang:12:70
+   |
+12 |         + texelFetch(t, int2(uv), 0) + textureLoad(t, int2(uv), 0) + imageLoad(image, int2(uv));
+   |                                                                      ^^^^^^^^^
+   |
+help: a texture is read like an array, as in 'image[place]'
+
+error[E30015]: the name 'imageStore' is not declared
+  --> ways_of_other_languages.slang:15:5
+   |
+15 |     imageStore(image, at, v);
+   |     ^^^^^^^^^^
+   |
+help: a texture is written like an array, as in 'image[place] = value'
+
+error[E30015]: the name 'textureStore' is not declared
+  --> ways_of_other_languages.slang:16:5
+   |
+16 |     textureStore(image, at, v);
+   |     ^^^^^^^^^^^^
+   |
+help: a texture is written like an array, as in 'image[place] = value'
+
+error[E30015]: the name 'mod' is not declared
+  --> ways_of_other_languages.slang:17:12
+   |
+17 |     b[0] = mod(v, 2.0) * arrayLength(b);
+   |            ^^^
+   |
+help: 'fmod(x, y)' has the sign of 'x'. For that of 'y' write 'x - y * floor(x / y)'
+
+error[E30015]: the name 'arrayLength' is not declared
+  --> ways_of_other_languages.slang:17:26
+   |
+17 |     b[0] = mod(v, 2.0) * arrayLength(b);
+   |                          ^^^^^^^^^^^
+   |
+help: a buffer has a method for this, as in 'b.GetDimensions(count, stride)'
+
+error[E30015]: the name 'atomicExchange' is not declared
+  --> ways_of_other_languages.slang:18:16
+   |
+18 |     uint old = atomicExchange(shared, 1) + atomicCompSwap(shared, 1, 2);
+   |                ^^^^^^^^^^^^^^
+   |
+help: 'InterlockedExchange(place, value, old)' stores the old value in 'old'
+
+error[E30015]: the name 'atomicCompSwap' is not declared
+  --> ways_of_other_languages.slang:18:44
+   |
+18 |     uint old = atomicExchange(shared, 1) + atomicCompSwap(shared, 1, 2);
+   |                                            ^^^^^^^^^^^^^^
+   |
+help: 'InterlockedCompareExchange(place, compare, value, old)' stores the old value in 'old'
+
+error[E30015]: the name 'matrixCompMult' is not declared
+  --> ways_of_other_languages.slang:19:18
+   |
+19 |     float4x4 m = matrixCompMult(float4x4(1), float4x4(2));
+   |                  ^^^^^^^^^^^^^^
+   |
+help: 'a * b' multiplies each element of a matrix with the one at the same place
+
+error[E30015]: the name 'greaterThan' is not declared
+  --> ways_of_other_languages.slang:22:16
+   |
+22 |     return any(greaterThan(a, b)) || any(lessThan(a, b)) || any(greaterThanEqual(a, b)) || any(lessThanEqual(a, b))
+   |                ^^^^^^^^^^^
+   |
+help: 'a > b' compares each component of a vector
+
+error[E30015]: the name 'lessThan' is not declared
+  --> ways_of_other_languages.slang:22:42
+   |
+22 |     return any(greaterThan(a, b)) || any(lessThan(a, b)) || any(greaterThanEqual(a, b)) || any(lessThanEqual(a, b))
+   |                                          ^^^^^^^^
+   |
+help: 'a < b' compares each component of a vector
+
+error[E30015]: the name 'greaterThanEqual' is not declared
+  --> ways_of_other_languages.slang:22:65
+   |
+22 |     return any(greaterThan(a, b)) || any(lessThan(a, b)) || any(greaterThanEqual(a, b)) || any(lessThanEqual(a, b))
+   |                                                                 ^^^^^^^^^^^^^^^^
+   |
+help: 'a >= b' compares each component of a vector
+
+error[E30015]: the name 'lessThanEqual' is not declared
+  --> ways_of_other_languages.slang:22:96
+   |
+22 |     return any(greaterThan(a, b)) || any(lessThan(a, b)) || any(greaterThanEqual(a, b)) || any(lessThanEqual(a, b))
+   |                                                                                                ^^^^^^^^^^^^^
+   |
+help: 'a <= b' compares each component of a vector
+
+error[E30015]: the name 'equal' is not declared
+  --> ways_of_other_languages.slang:23:16
+   |
+23 |         || any(equal(a, b)) || any(notEqual(a, b)) || any(not(a == b));
+   |                ^^^^^
+   |
+help: 'a == b' compares each component of a vector
+
+error[E30015]: the name 'notEqual' is not declared
+  --> ways_of_other_languages.slang:23:36
+   |
+23 |         || any(equal(a, b)) || any(notEqual(a, b)) || any(not(a == b));
+   |                                    ^^^^^^^^
+   |
+help: 'a != b' compares each component of a vector
+
+error[E30015]: the name 'not' is not declared
+  --> ways_of_other_languages.slang:23:59
+   |
+23 |         || any(equal(a, b)) || any(notEqual(a, b)) || any(not(a == b));
+   |                                                           ^^^
+   |
+help: '!a' turns each component of a vector around
+
+error[E30015]: the name 'gl_VertexIndex' is not declared
+  --> ways_of_other_languages.slang:26:14
+   |
+26 |     uint n = gl_VertexIndex + gl_VertexID + gl_InstanceIndex + gl_InstanceID + gl_ViewIndex;
+   |              ^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_VulkanVertexID'
+
+error[E30015]: the name 'gl_VertexID' is not declared
+  --> ways_of_other_languages.slang:26:31
+   |
+26 |     uint n = gl_VertexIndex + gl_VertexID + gl_InstanceIndex + gl_InstanceID + gl_ViewIndex;
+   |                               ^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_VertexID'
+
+error[E30015]: the name 'gl_InstanceIndex' is not declared
+  --> ways_of_other_languages.slang:26:45
+   |
+26 |     uint n = gl_VertexIndex + gl_VertexID + gl_InstanceIndex + gl_InstanceID + gl_ViewIndex;
+   |                                             ^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_VulkanInstanceID'
+
+error[E30015]: the name 'gl_InstanceID' is not declared
+  --> ways_of_other_languages.slang:26:64
+   |
+26 |     uint n = gl_VertexIndex + gl_VertexID + gl_InstanceIndex + gl_InstanceID + gl_ViewIndex;
+   |                                                                ^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_InstanceID'
+
+error[E30015]: the name 'gl_ViewIndex' is not declared
+  --> ways_of_other_languages.slang:26:80
+   |
+26 |     uint n = gl_VertexIndex + gl_VertexID + gl_InstanceIndex + gl_InstanceID + gl_ViewIndex;
+   |                                                                                ^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_ViewID'
+
+error[E30015]: the name 'gl_Position' is not declared
+  --> ways_of_other_languages.slang:27:5
+   |
+27 |     gl_Position = 0;
+   |     ^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_Position'
+
+error[E30015]: the name 'gl_PointSize' is not declared
+  --> ways_of_other_languages.slang:28:5
+   |
+28 |     gl_PointSize = 1;
+   |     ^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_PointSize'
+
+error[E30015]: the name 'gl_ClipDistance' is not declared
+  --> ways_of_other_languages.slang:29:5
+   |
+29 |     gl_ClipDistance[0] = 1;
+   |     ^^^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_ClipDistance'
+
+error[E30015]: the name 'gl_CullDistance' is not declared
+  --> ways_of_other_languages.slang:30:5
+   |
+30 |     gl_CullDistance[0] = 1;
+   |     ^^^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_CullDistance'
+
+error[E30015]: the name 'gl_Layer' is not declared
+  --> ways_of_other_languages.slang:31:5
+   |
+31 |     gl_Layer = 0;
+   |     ^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_RenderTargetArrayIndex'
+
+error[E30015]: the name 'gl_ViewportIndex' is not declared
+  --> ways_of_other_languages.slang:32:5
+   |
+32 |     gl_ViewportIndex = 0;
+   |     ^^^^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_ViewportArrayIndex'
+
+error[E30015]: the name 'gl_TessLevelOuter' is not declared
+  --> ways_of_other_languages.slang:33:5
+   |
+33 |     gl_TessLevelOuter[0] = 1;
+   |     ^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_TessFactor'
+
+error[E30015]: the name 'gl_TessLevelInner' is not declared
+  --> ways_of_other_languages.slang:34:5
+   |
+34 |     gl_TessLevelInner[0] = 1;
+   |     ^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_InsideTessFactor'
+
+error[E30015]: the name 'gl_TessCoord' is not declared
+  --> ways_of_other_languages.slang:35:20
+   |
+35 |     float3 place = gl_TessCoord;
+   |                    ^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_DomainLocation'
+
+error[E30015]: the name 'gl_FragCoord' is not declared
+  --> ways_of_other_languages.slang:38:17
+   |
+38 |     float4 at = gl_FragCoord;
+   |                 ^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_Position'
+
+error[E30015]: the name 'gl_PointCoord' is not declared
+  --> ways_of_other_languages.slang:39:21
+   |
+39 |     float2 inside = gl_PointCoord;
+   |                     ^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_PointCoord'
+
+error[E30015]: the name 'gl_BaryCoordEXT' is not declared
+  --> ways_of_other_languages.slang:40:22
+   |
+40 |     float3 corners = gl_BaryCoordEXT;
+   |                      ^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_Barycentrics'
+
+error[E30015]: the name 'gl_FrontFacing' is not declared
+  --> ways_of_other_languages.slang:41:13
+   |
+41 |     int n = gl_FrontFacing ? gl_PrimitiveID : gl_SampleID;
+   |             ^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_IsFrontFace'
+
+error[E30015]: the name 'gl_PrimitiveID' is not declared
+  --> ways_of_other_languages.slang:41:30
+   |
+41 |     int n = gl_FrontFacing ? gl_PrimitiveID : gl_SampleID;
+   |                              ^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_PrimitiveID'
+
+error[E30015]: the name 'gl_SampleID' is not declared
+  --> ways_of_other_languages.slang:41:47
+   |
+41 |     int n = gl_FrontFacing ? gl_PrimitiveID : gl_SampleID;
+   |                                               ^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_SampleIndex'
+
+error[E30015]: the name 'gl_SampleMaskIn' is not declared
+  --> ways_of_other_languages.slang:42:20
+   |
+42 |     uint covered = gl_SampleMaskIn[0];
+   |                    ^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_Coverage'
+
+error[E30015]: the name 'gl_FragColor' is not declared
+  --> ways_of_other_languages.slang:43:5
+   |
+43 |     gl_FragColor = at;
+   |     ^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_Target'
+
+error[E30015]: the name 'gl_FragDepth' is not declared
+  --> ways_of_other_languages.slang:44:5
+   |
+44 |     gl_FragDepth = 0;
+   |     ^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_Depth'
+
+error[E30015]: the name 'gl_SampleMask' is not declared
+  --> ways_of_other_languages.slang:45:5
+   |
+45 |     gl_SampleMask[0] = 1;
+   |     ^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_Coverage'
+
+error[E30015]: the name 'gl_GlobalInvocationID' is not declared
+  --> ways_of_other_languages.slang:48:15
+   |
+48 |     uint3 n = gl_GlobalInvocationID + gl_LocalInvocationID + gl_WorkGroupID;
+   |               ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_DispatchThreadID'
+
+error[E30015]: the name 'gl_LocalInvocationID' is not declared
+  --> ways_of_other_languages.slang:48:39
+   |
+48 |     uint3 n = gl_GlobalInvocationID + gl_LocalInvocationID + gl_WorkGroupID;
+   |                                       ^^^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_GroupThreadID'
+
+error[E30015]: the name 'gl_WorkGroupID' is not declared
+  --> ways_of_other_languages.slang:48:62
+   |
+48 |     uint3 n = gl_GlobalInvocationID + gl_LocalInvocationID + gl_WorkGroupID;
+   |                                                              ^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_GroupID'
+
+error[E30015]: the name 'gl_LocalInvocationIndex' is not declared
+  --> ways_of_other_languages.slang:49:14
+   |
+49 |     uint k = gl_LocalInvocationIndex + gl_SubgroupSize + gl_SubgroupInvocationID;
+   |              ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_GroupIndex'
+
+error[E30015]: the name 'gl_SubgroupSize' is not declared
+  --> ways_of_other_languages.slang:49:40
+   |
+49 |     uint k = gl_LocalInvocationIndex + gl_SubgroupSize + gl_SubgroupInvocationID;
+   |                                        ^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_WaveLaneCount'
+
+error[E30015]: the name 'gl_SubgroupInvocationID' is not declared
+  --> ways_of_other_languages.slang:49:58
+   |
+49 |     uint k = gl_LocalInvocationIndex + gl_SubgroupSize + gl_SubgroupInvocationID;
+   |                                                          ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_WaveLaneIndex'
+

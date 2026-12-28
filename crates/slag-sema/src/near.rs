@@ -3,6 +3,7 @@
 //! Somebody mistyped it, left out the variable that has a member with this name, or knows it from another language.
 
 use crate::check::{Entry, Fx};
+use crate::foreign;
 use crate::meaning::{Use, Wanted};
 use crate::tree::{Cand, NodeKind};
 use crate::world::*;
@@ -58,10 +59,12 @@ impl Fx<'_> {
                 .note(at, text!("'{word}' is only the name that the host sees"))
                 .help(text!("write the members without it, or give the buffer a variable, as in 'cbuffer {word} {{ ... }} {word};'")));
         }
-        if let Some(meant) = type_of_c(&word) {
-            return Ok(d
-                .help(text!("Slang writes this type as '{meant}'"))
-                .fix(span, meant));
+        if let Some((help, meant)) = foreign::explain(&word, wanted) {
+            let d = d.help(help);
+            return Ok(match meant {
+                Some(meant) => d.fix(span, meant),
+                None => d,
+            });
         }
         if let Some(at) = self.ended(name, span) {
             let what =
@@ -191,8 +194,12 @@ impl Fx<'_> {
             .into_iter()
             .chain(self.w.libraries(from))
         {
+            // The library has names for its own use, and nobody should learn those from a message.
+            let is_own = self.w.modules[m].library && !wanted.starts_with('_');
             for n in self.w.names_in(self.w.modules[m].root) {
-                look(n);
+                if !is_own || !self.w.name(n).starts_with('_') {
+                    look(n);
+                }
             }
         }
         found
@@ -247,18 +254,6 @@ impl Fx<'_> {
             Wanted::Value | Wanted::Like(_) | Wanted::Any => true,
         }
     }
-}
-
-/// What a name of C and C++ is called here.
-fn type_of_c(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "char" => "int8_t",
-        "short" => "int16_t",
-        "long" => "int64_t",
-        "unsigned" => "uint",
-        "signed" => "int",
-        _ => return None,
-    })
 }
 
 /// The number of letters to change, add, drop or swap to turn one name into the other, if it is at most `limit`.

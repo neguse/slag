@@ -548,6 +548,25 @@ float given(float2 v) { return SAME(lenght(v)); }
     assert!(help.eq([1, 1, 1]));
 }
 
+/// Whoever takes over the edits of an editor must not get names that do not exist, or that mean something else.
+#[test]
+fn a_program_with_the_names_of_other_languages_is_right_after_all_edits() {
+    let source = include_str!("messages/names_of_other_languages.slang");
+    let a = session(&[("main.slang", source)]).compile(&request("main.slang"));
+    let mut lines: Vec<String> = source.lines().map(String::from).collect();
+    let mut fixes: Vec<_> = a.messages.iter().flat_map(|m| m.fixes.iter()).collect();
+    assert!(fixes.len() > 100, "{}", fixes.len());
+    // From the end, so that the places before stay as they are.
+    fixes.sort_by_key(|f| std::cmp::Reverse((f.place.line, f.place.column)));
+    for f in fixes {
+        let columns = f.place.column as usize - 1..f.place.end_column as usize - 1;
+        lines[f.place.line as usize - 1].replace_range(columns, &f.replacement);
+    }
+    let right = lines.join("\n");
+    let a = session(&[("main.slang", &right)]).compile(&request("main.slang"));
+    assert_eq!(a.status, Status::Ok, "{}", pages(&a));
+}
+
 #[test]
 fn warnings_can_be_turned_off_and_raised() {
     let source = "void f(float x)\n{\n    int a = x;\n#pragma warning(disable : 30081)\n    int b = x;\n#pragma warning(default : 30081)\n    int c = x;\n}";
