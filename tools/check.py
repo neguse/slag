@@ -84,6 +84,7 @@ PARTS = {
     ),
     "CHROMIUM": Part("", "whether browsers accept the code for WebGPU. One with WebGPU can tell"),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
+    "wasm32-wasip1": Part("", "whether a machine with 32 bits gives the same. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
     "node": Part("", "whether the library runs in WebAssembly", "node"),
     "aarch64-apple-ios": Part("", "whether applications for iOS can use the library. `rustup target add` gets it, and only macOS can tell"),
@@ -108,14 +109,41 @@ class Step:
 
 
 JUDGE = "--slagc {target}/release/slagc --work {target}/conformance --jobs " + str(os.cpu_count())
+# The crates from `slag` down, whose tests need no threads and no other programs.
+CRATES = ["", *"-emit -interp -passes -layout -expand -library -lower -sema -image -ir -syntax -base".split()]
+PORTABLE = " ".join(f"-p slag{name}" for name in CRATES)
 STEPS = [
     Step("format", "the format of the code", ["cargo fmt --all --check"]),
-    Step("clippy", "the rules of the repository and of Clippy", ["cargo clippy --workspace --all-targets -- -D warnings"]),
+    Step(
+        "clippy",
+        "the rules of the repository and of Clippy",
+        [
+            "cargo clippy --workspace --all-targets -- -D warnings",
+            # With the others, it always gets the language server.
+            "cargo clippy -p slag-wasm --no-default-features -- -D warnings",
+        ],
+    ),
     Step(
         "tests",
         "all tests, with the validators, with upstream's own answers and on the GPU",
         ["cargo test --workspace --no-fail-fast"],
         uses=(*VALIDATORS, "SLANG_BIN", "METAL_RUN", "VULKAN_RUN", *DRIVERS),
+    ),
+    Step(
+        "stack",
+        "deeply nested programs on a stack as small as that of a thread on iOS, with both ways to optimize",
+        ["cargo test --release -p slag --test deep", "cargo test --profile embed -p slag --test deep"],
+    ),
+    Step(
+        "wasm",
+        "the tests in WebAssembly, where an address has 32 bits and the stack is small too",
+        [
+            # It leaves a file, which the same test compares there.
+            "cargo test -p slag --test known_modules",
+            # The first test that fails ends its program, and would take what it has said with it.
+            f"cargo test --config tools/wasi.toml --release --target wasm32-wasip1 --no-fail-fast {PORTABLE} -- --nocapture",
+        ],
+        needs=("wasm32-wasip1", "node"),
     ),
     Step(
         "library",

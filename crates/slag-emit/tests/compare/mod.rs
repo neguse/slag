@@ -333,13 +333,18 @@ pub fn compare_all(compare: impl Fn(u64) -> Result<Outcome, String> + Sync) {
     let first = std::env::var("SLAG_FIRST_PROGRAM").map_or(1, |s| s.parse().unwrap());
     let seeds: Vec<u64> = (first..first + programs()).collect();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let run = |part: &[u64]| part.iter().map(|&s| (s, compare(s))).collect();
-    let all: Vec<(u64, Result<Outcome, String>)> = std::thread::scope(|s| {
-        let parts = seeds.chunks(seeds.len().div_ceil(threads).max(1));
-        let all: Vec<_> = parts.map(|part| s.spawn(move || run(part))).collect();
-        let join = |t: std::thread::ScopedJoinHandle<'_, Vec<_>>| t.join().unwrap();
-        all.into_iter().flat_map(join).collect()
-    });
+    let run = |part: &[u64]| -> Vec<(u64, Result<Outcome, String>)> {
+        part.iter().map(|&s| (s, compare(s))).collect()
+    };
+    let all = match threads {
+        // There may be no way to make another one.
+        1 => run(&seeds),
+        _ => std::thread::scope(|s| {
+            let parts = seeds.chunks(seeds.len().div_ceil(threads).max(1));
+            let all: Vec<_> = parts.map(|part| s.spawn(move || run(part))).collect();
+            all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        }),
+    };
     let wrong: Vec<_> = all
         .iter()
         .filter_map(|(s, r)| Some((s, r.as_ref().err()?)))

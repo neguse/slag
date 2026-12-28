@@ -726,6 +726,21 @@ public float slope(float x) { return 1; }
     }
 }
 
+/// Compares what this machine knows with what one with other addresses knows, because a host can give it to both.
+///
+/// `tools/check.py` runs these tests here and then in WebAssembly. The first run leaves a file for the second one.
+fn compare_machines(own: &[u8]) {
+    let folder = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let name = "checks-of-64-bits";
+    if cfg!(target_pointer_width = "64") {
+        return std::fs::write(folder.join(name), own).unwrap();
+    }
+    // Cargo gives each target a folder in that of the machine itself.
+    let made = folder.ancestors().nth(2).unwrap().join("tmp").join(name);
+    let other = std::fs::read(made).expect("the tests have to run without `--target` first");
+    assert!(own == other, "the machines know different things");
+}
+
 /// All programs of the tests that have modules, one after another. Several of them have files with the same name.
 #[test]
 fn programs_of_one_session_do_not_know_of_each_other() {
@@ -762,4 +777,7 @@ fn programs_of_one_session_do_not_know_of_each_other() {
         }
     }
     assert!(count > 20, "{count}");
+    let known = host.session.checks();
+    assert!(known.len() > 1000, "{}", known.len());
+    compare_machines(&known);
 }

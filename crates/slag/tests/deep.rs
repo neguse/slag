@@ -15,6 +15,10 @@ const STACK: usize = if cfg!(debug_assertions) {
 };
 
 fn on_a_small_stack(f: impl FnOnce() + Send + 'static) {
+    // It has no threads, and the only stack is small.
+    if cfg!(target_family = "wasm") {
+        return f();
+    }
     let thread = std::thread::Builder::new().stack_size(STACK).spawn(f);
     thread.unwrap().join().unwrap();
 }

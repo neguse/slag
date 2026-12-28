@@ -1,0 +1,13 @@
+# Lets tests run in WebAssembly, where an address has 32 bits and the stack is small:
+#
+#     cargo test --config tools/wasi.toml --release --target wasm32-wasip1 -p slag
+
+[target.wasm32-wasip1]
+# Cargo starts each test in the folder of its crate.
+runner = ["node", "--no-warnings", "../../tools/wasi.mjs"]
+
+[profile.release]
+debug = false
+# A number that does not fit into 32 bits has to end the test, because what comes of it can look right.
+debug-assertions = true
+overflow-checks = true

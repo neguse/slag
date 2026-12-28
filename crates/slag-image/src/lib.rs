@@ -107,13 +107,10 @@ fn word(words: Words, at: usize) -> Option<u32> {
     words.get(at).map(|w| u32::from_le_bytes(*w))
 }
 
-fn row<const N: usize>(words: Words, at: usize) -> Option<[u32; N]> {
-    let row = words.get(at..at.checked_add(N)?)?;
-    let mut out = [0; N];
-    for (o, w) in out.iter_mut().zip(row) {
-        *o = u32::from_le_bytes(*w);
-    }
-    Some(out)
+/// A row of a table in which each has `N` numbers. Damaged bytes ask for rows that no table has.
+fn row<const N: usize>(words: Words, number: u32) -> Option<[u32; N]> {
+    let row = words.as_chunks().0.get(number as usize)?;
+    Some(row.map(u32::from_le_bytes))
 }
 
 impl Image {
@@ -121,7 +118,7 @@ impl Image {
     pub fn open(bytes: &'static [u8]) -> Option<Image> {
         let words = bytes.strip_prefix(MAGIC)?.as_chunks().0;
         let section = |s: Section| -> Option<&'static [u8]> {
-            let [start, len] = row(words, s as usize * 2)?;
+            let [start, len] = row(words, s as u32)?;
             let start = start as usize;
             bytes.get(start..start.checked_add(len as usize)?)
         };
@@ -155,7 +152,7 @@ impl Image {
     }
     /// How the text of a module was read.
     pub fn options(&self, module: usize) -> Options {
-        let [_, version, bits] = row(self.modules, module * MODULE).unwrap_or_default();
+        let [_, version, bits, ..] = self.module(module);
         Options {
             version,
             glsl: bits & 1 != 0,
@@ -165,15 +162,18 @@ impl Image {
             dialect: Dialect::NONE,
         }
     }
-    fn rows(&self, module: usize, table: Table) -> Words {
-        let at = module * MODULE + 3 + 2 * table as usize;
-        let [start, count] = row(self.modules, at).unwrap_or_default();
-        let range = (start as usize, count as usize * 3);
-        let end = range.0.saturating_add(range.1);
-        self.index.get(range.0..end).unwrap_or_default()
+    fn module(&self, module: usize) -> [u32; MODULE] {
+        row(self.modules, module as u32).unwrap_or_default()
     }
-    fn entry(&self, row: [u32; 3]) -> Entry {
-        let [name, about, at] = row;
+    fn rows(&self, module: usize, table: Table) -> &'static [[[u8; 4]; 3]] {
+        let [_, _, _, tables @ ..] = self.module(module);
+        let [start, count] = tables.as_chunks().0[table as usize];
+        let from = self.index.get(start as usize..).unwrap_or_default();
+        let rows = from.as_chunks().0;
+        &rows[..rows.len().min(count as usize)]
+    }
+    fn entry(&self, row: &[[u8; 4]; 3]) -> Entry {
+        let [name, about, at] = row.map(u32::from_le_bytes);
         Entry {
             name: self.name(name),
             class: NameClass {
@@ -186,22 +186,14 @@ impl Image {
         }
     }
     pub fn entries(&self, module: usize, table: Table) -> impl Iterator<Item = Entry> + use<> {
-        let (image, rows) = (*self, self.rows(module, table));
-        (0..rows.len() / 3).filter_map(move |i| Some(image.entry(row(rows, i * 3)?)))
+        let image = *self;
+        let rows = self.rows(module, table).iter();
+        rows.map(move |r| image.entry(r))
     }
     pub fn find(&self, module: usize, table: Table, name: Name) -> Option<Entry> {
         let rows = self.rows(module, table);
-        let (mut low, mut high) = (0, rows.len() / 3);
-        while low < high {
-            let middle = low.midpoint(high);
-            let found = row(rows, middle * 3)?;
-            match found[0].cmp(&name.0) {
-                core::cmp::Ordering::Less => low = middle + 1,
-                core::cmp::Ordering::Equal => return Some(self.entry(found)),
-                core::cmp::Ordering::Greater => high = middle,
-            }
-        }
-        None
+        let found = rows.binary_search_by_key(&name.0, |r| u32::from_le_bytes(r[0]));
+        found.ok().map(|i| self.entry(&rows[i]))
     }
     /// The number of all parts of all modules.
     pub fn parts(&self) -> u32 {
@@ -226,7 +218,7 @@ impl Image {
             })
     }
     fn part(&self, part: u32) -> [u32; 4] {
-        row(self.parts, part as usize * 4).unwrap_or_default()
+        row(self.parts, part).unwrap_or_default()
     }
     /// The tokens of a part, which gets the positions from `start` on.
     pub fn tokens(&self, part: u32, start: Loc) -> Tokens {
@@ -243,7 +235,7 @@ impl Image {
                     break;
                 }
             }
-            row(self.tokens, n as usize * 2)
+            row(self.tokens, n)
         };
         let token = |i: usize| {
             let end = [Kind::End as u32, 0];

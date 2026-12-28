@@ -205,6 +205,10 @@ pub fn body(source: &str) -> String {
 
 /// Runs a test with as little stack as the smallest threads of the hosts have.
 pub fn on_a_small_stack(test: fn()) {
+    // It has no threads, and the only stack is small.
+    if cfg!(target_family = "wasm") {
+        return test();
+    }
     let thread = std::thread::Builder::new().stack_size(512 << 10);
     thread.spawn(test).unwrap().join().unwrap();
 }
