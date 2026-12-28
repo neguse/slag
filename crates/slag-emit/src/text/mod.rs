@@ -240,6 +240,8 @@ struct Emitter<'a> {
     renamed: List<Diag>,
     /// Types that the language lacks and that have been reported.
     missing: Set<Scalar>,
+    /// Elements of buffers that take another distance than the layout says, which has been reported.
+    misplaced: Set<TypeId>,
     /// The struct that an entry point returns, with the stage whose attributes it carries.
     returned: Map<StructId, Stage>,
     /// The names of the parameters for system values.
@@ -321,6 +323,7 @@ impl<'a> Emitter<'a> {
             standard: Map::new(),
             renamed: List::new(),
             missing: Set::new(),
+            misplaced: Set::new(),
             returned: Map::new(),
             systems: Map::new(),
             stages: Map::new(),

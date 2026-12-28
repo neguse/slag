@@ -781,6 +781,7 @@ impl Emitter<'_> {
                 if let Some(memory) = memory
                     && !constant
                     && size != memory.size
+                    && self.misplaced.insert(elem)
                 {
                     self.unsupported(format_args!(
                         "elements with a distance of {} bytes in {}, where they take {size},",
