@@ -329,6 +329,92 @@ fn partial_arguments<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Table<Func
     all
 }
 
+/// The functions that some call gives one variable through two parameters, and that write to one of the two.
+///
+/// WGSL refuses such calls. `order` has callees first.
+pub fn sharing<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Set<FuncId> {
+    let written = written_arguments(m, order);
+    let none = |(_, f): (FuncId, &Func<P>)| f.body.params().iter().map(|_| false).collect();
+    // The parameters whose variable may be that of another parameter as well.
+    let mut twice: Table<FuncId, List<bool>> = m.funcs.iter().map(none).collect();
+    let mut found = Set::new();
+    for &f in order.iter().rev() {
+        let b = &m.funcs[f].body;
+        let is_twice = |v: Val| {
+            let mut params = b.params().iter().zip(twice[f].iter());
+            params.any(|(p, twice)| *twice && Val::value(p) == v)
+        };
+        let mut pairs: List<(FuncId, usize, usize)> = List::new();
+        for &i in b.order.as_slice() {
+            if b.insts[i].op != Op::Call {
+                continue;
+            }
+            let args = b.args(i).iter().enumerate();
+            let ways = args.filter(|(_, a)| {
+                let ty = a.as_value().map(|v| b.values[v]);
+                ty.is_some_and(|ty| is_way(&m.types, ty))
+            });
+            let ways: List<(usize, Val)> = ways.map(|(k, &a)| (k, a)).collect();
+            for (at, &(j, x)) in ways.iter().enumerate() {
+                for &(k, y) in &ways[at + 1..] {
+                    if x == y || is_twice(x) && is_twice(y) {
+                        pairs.push((FuncId(b.insts[i].data), j, k));
+                    }
+                }
+            }
+        }
+        for (g, j, k) in pairs {
+            (twice[g][j], twice[g][k]) = (true, true);
+            if written[g][j] || written[g][k] {
+                found.insert(g);
+            }
+        }
+    }
+    found
+}
+
+/// The parameters through which every function writes, itself or in those that it calls.
+fn written_arguments<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Table<FuncId, List<bool>> {
+    let none = |(_, f): (FuncId, &Func<P>)| f.body.params().iter().map(|_| false).collect();
+    let mut all: Table<FuncId, List<bool>> = m.funcs.iter().map(none).collect();
+    for &f in order {
+        let b = &m.funcs[f].body;
+        // The parameter that an address starts from.
+        let mut from: Table<ValueId, Option<usize>> = Table::new();
+        from.resize(b.values.len(), None);
+        for (k, p) in b.params().iter().enumerate() {
+            from[p] = Some(k);
+        }
+        let mut written: List<bool> = b.params().iter().map(|_| false).collect();
+        for i in b.walk() {
+            let inst = &b.insts[i];
+            let args = b.args(i);
+            let origin = |v: &Val| v.as_value().and_then(|v| from[v]);
+            match inst.op {
+                Op::FieldPtr | Op::ElemPtr => {
+                    let k = origin(&args[0]);
+                    from[inst.results.at(0)] = k;
+                }
+                Op::Call => {
+                    for (a, writes) in args.iter().zip(all[FuncId(inst.data)].iter()) {
+                        if let Some(k) = origin(a).filter(|_| *writes) {
+                            written[k] = true;
+                        }
+                    }
+                }
+                op if op.effect() == Effect::Reads || op.effect() == Effect::Pure => {}
+                _ => {
+                    for k in args.iter().filter_map(origin) {
+                        written[k] = true;
+                    }
+                }
+            }
+        }
+        all[f] = written;
+    }
+    all
+}
+
 /// Whether a body is not much longer than its call: a few instructions without branches.
 ///
 /// In place of the call they say more than the name of a function that the source does not have.

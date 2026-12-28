@@ -271,3 +271,59 @@ fn fill(%0/all: inout ptr<local, int[2]>) -> void {
     calls::copy_counters(&mut m, &Platform::new(Lang::Glsl));
     assert_eq!(print(&m, &names), before);
 }
+
+/// WGSL refuses a call that gives one variable twice when the function writes to it, also through a function in between.
+/// Nothing is wrong with reading twice, or with two variables.
+#[test]
+fn functions_that_get_a_variable_twice_and_change_it_are_found() {
+    let (m, names) = read(
+        r#"
+fn main() -> void {
+  %0/a = var : ptr<local, int[2]>
+  %1/b = var : ptr<local, int[2]>
+  %2/c = var : ptr<local, int>
+  %3 = call sums(%0, %0) : int
+  call moves(%0, %1)
+  call passes(%0, %1, %0)
+  call sets(%2, %2)
+  return
+}
+fn sums(%0/x: ref ptr<local, int[2]>, %1/y: ref ptr<local, int[2]>) -> int {
+  %2 = elem_ptr %0, int(0) : ptr<local, int>
+  %3 = load %2 : int
+  return %3
+}
+fn moves(%0/x: ref ptr<local, int[2]>, %1/y: ref ptr<local, int[2]>) -> void {
+  %2 = elem_ptr %0, int(0) : ptr<local, int>
+  store %2, int(1)
+  return
+}
+fn passes(%0/x: ref ptr<local, int[2]>, %1/y: ref ptr<local, int[2]>, %2/z: ref ptr<local, int[2]>) -> void {
+  call keeps(%0, %1)
+  call changes(%2, %0)
+  return
+}
+fn keeps(%0/x: ref ptr<local, int[2]>, %1/y: ref ptr<local, int[2]>) -> void {
+  store %1, zero<int[2]>
+  return
+}
+fn changes(%0/x: ref ptr<local, int[2]>, %1/y: ref ptr<local, int[2]>) -> void {
+  call clears(%1)
+  return
+}
+fn clears(%0/x: ref ptr<local, int[2]>) -> void {
+  store %0, zero<int[2]>
+  return
+}
+fn sets(%0/x: ref ptr<local, int>, %1/y: ref ptr<local, int>) -> void {
+  %2 = atomic.add %0, int(1) : int
+  return
+}
+"#,
+    );
+    let order = calls::callees_first(&m, &names, &mut Diags::new()).unwrap();
+    let found = calls::sharing(&m, &order);
+    let mut found: Vec<&str> = found.iter().map(|&f| names.get(m.funcs[f].name)).collect();
+    found.sort();
+    assert_eq!(found, ["changes", "passes", "sets"]);
+}

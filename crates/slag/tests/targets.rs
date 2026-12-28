@@ -195,6 +195,11 @@ fn lengths_that_the_host_sets() {
 }
 
 #[test]
+fn asked_by_browsers() {
+    check("asked_by_browsers", &[("sums", Stage::Compute)]);
+}
+
+#[test]
 fn waves() {
     check("waves", &[("sets", Stage::Compute)]);
     check("clusters", &[("clusters", Stage::Compute)]);

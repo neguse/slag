@@ -182,6 +182,10 @@ pub fn legalize(
         Lang::Hlsl => borders::receivers(&m),
         _ => Set::new(),
     };
+    let sharing = match platform.lang {
+        Lang::Wgsl => calls::sharing(&m, &order),
+        _ => Set::new(),
+    };
     let reading = narrow::readers(&m, &order);
     calls::inline(&mut m, &order, diags, |m, f| {
         // A program in DXIL is one function.
@@ -190,6 +194,7 @@ pub fn legalize(
             || m.funcs[f].inline == Inline::Small && calls::is_short(&m.funcs[f].body)
             || is_free && reading[f]
             || receivers.contains(&f)
+            || sharing.contains(&f)
             || platform.lang == Lang::Glsl && lists::is_changed_by(m, f)
             || needs_copy(m, f)
     })?;
