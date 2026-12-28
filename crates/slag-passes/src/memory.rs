@@ -1180,6 +1180,11 @@ impl Rewrite<'_, '_, '_> {
                     ty,
                     ..self.step(c, p, index)
                 },
+                // A row of a single number has an address like every number.
+                Major::Column if !matches!(self.shape(ty), Shape::Vector(..)) => {
+                    let zero = self.uint(0);
+                    self.cell(c, p, ty, zero, index)
+                }
                 Major::Column => Place {
                     ty,
                     row: Some(index),
@@ -1327,12 +1332,9 @@ impl Rewrite<'_, '_, '_> {
             return self.undef(p.ty);
         }
         let p = self.unboxed(c, p);
-        if let Some(row) = p.row {
-            let Shape::Vector(scalar, n) = self.shape(p.ty) else {
-                let zero = self.uint(0);
-                let part = self.cell(c, p, p.ty, zero, row);
-                return self.load(c, part, need);
-            };
+        if p.row.is_some()
+            && let Shape::Vector(scalar, n) = self.shape(p.ty)
+        {
             let mut parts = List::new();
             for k in 0..n {
                 let k = self.uint(k);
@@ -1502,12 +1504,9 @@ impl Rewrite<'_, '_, '_> {
     }
     fn store(&mut self, c: C, p: Place, v: Val) {
         let p = self.unboxed(c, p);
-        if let Some(row) = p.row {
-            let Shape::Vector(scalar, n) = self.shape(p.ty) else {
-                let zero = self.uint(0);
-                let part = self.cell(c, p, p.ty, zero, row);
-                return self.store(c, part, v);
-            };
+        if p.row.is_some()
+            && let Shape::Vector(scalar, n) = self.shape(p.ty)
+        {
             for k in 0..n {
                 let k = self.uint(k);
                 let x = self.emit(c, Op::Elem, 0, &[v, k], scalar);

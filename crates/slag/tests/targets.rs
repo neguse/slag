@@ -296,6 +296,11 @@ fn atomics() {
 }
 
 #[test]
+fn a_component_of_a_number_has_its_address() {
+    check("atomics_on_components", &[("count", Stage::Compute)]);
+}
+
+#[test]
 fn a_vector_of_one_multiplies_a_matrix() {
     check("factors_of_one", &[("multiply", Stage::Compute)]);
 }

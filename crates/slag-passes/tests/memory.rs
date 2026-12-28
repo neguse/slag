@@ -299,12 +299,54 @@ fn main(%0/i: uint) -> float {
           %3 = field_ptr.0 %2 : ptr<storage, float[1 by 4]>
           %4 = elem_ptr %3, uint(0) : ptr<storage, float>
           %5 = load %4 : float
-          %6 = elem_ptr %3, uint(0) : ptr<storage, float>
-          store %6, float(2.0)
-          %7 = field_ptr.1 %2 : ptr<storage, float[2 by 4]>
-          %8 = elem_ptr %7, uint(1) : ptr<storage, float>
-          %9 = load %8 : float
-          %10 = add %5, %9 : float
+          store %4, float(2.0)
+          %6 = field_ptr.1 %2 : ptr<storage, float[2 by 4]>
+          %7 = elem_ptr %6, uint(1) : ptr<storage, float>
+          %8 = load %7 : float
+          %9 = add %5, %8 : float
+          return %9
+        }
+        "#,
+    );
+}
+
+/// By columns, a row of a matrix with one column is a single number, so it has an address that atomic instructions can use.
+#[test]
+fn a_row_of_a_matrix_with_one_column_has_an_address() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { by_columns: uint3x1c, by_rows: uint3x1 }
+param @list: structured<$Item, rw> in handle
+fn main(%0/i: uint) -> uint {
+  %1 = load @list : structured<$Item, rw>
+  %2 = buf_ptr %1, %0 : ptr<storage, $Item>
+  %3 = field_ptr.0 %2 : ptr<storage, uint3x1c>
+  %4 = elem_ptr %3, %0 : ptr<storage, uint>
+  %5 = atomic.add.device %4, uint(1) : uint
+  store %4, uint(2)
+  %6 = field_ptr.1 %2 : ptr<storage, uint3x1>
+  %7 = elem_ptr %6, %0 : ptr<storage, uint>
+  %8 = atomic.add.device %7, uint(1) : uint
+  %9 = add %5, %8 : uint
+  return %9
+}
+"#,
+        r#"
+        struct Item [std430 size 32 align 16 differs] { by_columns: uint3[1 by 16] @0, by_rows: uint[3 by 4] @16 }
+        param @list: structured<$Item, rw, std430> in handle bind(descriptor 0 0)
+        fn main(%0/i: uint) -> uint {
+          %1 = load @list : structured<$Item, rw, std430>
+          %2 = buf_ptr %1, %0 : ptr<storage, $Item>
+          %3 = field_ptr.0 %2 : ptr<storage, uint3[1 by 16]>
+          %4 = elem_ptr %3, uint(0) : ptr<storage, uint3>
+          %5 = elem_ptr %4, %0 : ptr<storage, uint>
+          %6 = atomic.add.device %5, uint(1) : uint
+          store %5, uint(2)
+          %7 = field_ptr.1 %2 : ptr<storage, uint[3 by 4]>
+          %8 = elem_ptr %7, %0 : ptr<storage, uint>
+          %9 = atomic.add.device %8, uint(1) : uint
+          %10 = add %6, %9 : uint
           return %10
         }
         "#,

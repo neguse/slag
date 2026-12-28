@@ -1400,6 +1400,10 @@ impl Lower<'_> {
                 p.parts.push((Part::Elem(i, node.at), ty));
                 p
             }
+            // `x.x` of a number is the number itself, which can be a texel that no part of has a name.
+            NodeKind::Swizzle { base, mask } if mask.len() == 1 && self.ty(base) == ty => {
+                self.place(base, wants)?
+            }
             NodeKind::Swizzle { base, mask } => {
                 let mut p = self.place(base, wants.around())?;
                 // The components of an element that is a vector are not those of the vector around it.

@@ -1,0 +1,108 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 61
+; Schema: 0
+               OpCapability Shader
+               OpCapability ImageBuffer
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %count "count" %gl_GlobalInvocationID
+               OpExecutionMode %count LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %count "count"
+               OpName %id "id"
+               OpName %image "image"
+               OpName %texels "texels"
+               OpName %old "old"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %numbers "numbers"
+               OpName %Item_std430 "Item_std430"
+               OpMemberName %Item_std430 0 "rows"
+               OpMemberName %Item_std430 1 "columns"
+               OpName %RWStructuredBuffer_0 "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer_0 0 "__member0"
+               OpName %items "items"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %texels Binding 1
+               OpDecorate %texels DescriptorSet 0
+               OpDecorate %_runtimearr_uint ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %numbers Binding 2
+               OpDecorate %numbers DescriptorSet 0
+               OpDecorate %_arr_uint_int_2 ArrayStride 4
+               OpDecorate %_arr_v3uint_int_1 ArrayStride 16
+               OpDecorate %_arr__arr_v3uint_int_1_int_2 ArrayStride 16
+               OpMemberDecorate %Item_std430 0 Offset 0
+               OpMemberDecorate %Item_std430 1 Offset 16
+               OpDecorate %_runtimearr_Item_std430 ArrayStride 48
+               OpMemberDecorate %RWStructuredBuffer_0 0 Offset 0
+               OpDecorate %RWStructuredBuffer_0 Block
+               OpDecorate %items Binding 3
+               OpDecorate %items DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %v2uint = OpTypeVector %uint 2
+         %12 = OpTypeImage %uint 2D 2 0 0 2 R32ui
+%_ptr_UniformConstant_12 = OpTypePointer UniformConstant %12
+      %image = OpVariable %_ptr_UniformConstant_12 UniformConstant
+     %uint_0 = OpConstant %uint 0
+%_ptr_Image_uint = OpTypePointer Image %uint
+     %uint_1 = OpConstant %uint 1
+         %22 = OpTypeImage %uint Buffer 2 0 0 2 R32ui
+%_ptr_UniformConstant_22 = OpTypePointer UniformConstant %22
+     %texels = OpVariable %_ptr_UniformConstant_22 UniformConstant
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_uint = OpTypeRuntimeArray %uint
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_uint
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+    %numbers = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+      %int_2 = OpConstant %int 2
+%_arr_uint_int_2 = OpTypeArray %uint %int_2
+      %int_1 = OpConstant %int 1
+%_arr_v3uint_int_1 = OpTypeArray %v3uint %int_1
+%_arr__arr_v3uint_int_1_int_2 = OpTypeArray %_arr_v3uint_int_1 %int_2
+%Item_std430 = OpTypeStruct %_arr_uint_int_2 %_arr__arr_v3uint_int_1_int_2
+%_runtimearr_Item_std430 = OpTypeRuntimeArray %Item_std430
+%RWStructuredBuffer_0 = OpTypeStruct %_runtimearr_Item_std430
+%_ptr_StorageBuffer_RWStructuredBuffer_0 = OpTypePointer StorageBuffer %RWStructuredBuffer_0
+      %items = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer_0 StorageBuffer
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+      %count = OpFunction %void None %3
+          %4 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %11 = OpVectorShuffle %v2uint %id %id 0 1
+         %17 = OpImageTexelPointer %_ptr_Image_uint %image %11 %uint_0
+         %19 = OpAtomicIAdd %uint %17 %uint_1 %uint_0 %uint_1
+         %20 = OpCompositeExtract %uint %id 0
+         %21 = OpCompositeExtract %uint %id 1
+         %25 = OpImageTexelPointer %_ptr_Image_uint %texels %20 %uint_0
+        %old = OpAtomicUMax %uint %25 %uint_1 %uint_0 %21
+         %27 = OpCompositeExtract %uint %id 0
+         %35 = OpAccessChain %_ptr_StorageBuffer_uint %numbers %int_0 %27
+         %36 = OpAtomicOr %uint %35 %uint_1 %uint_0 %old
+         %37 = OpCompositeExtract %uint %id 0
+         %48 = OpCompositeExtract %uint %id 1
+         %49 = OpAccessChain %_ptr_StorageBuffer_uint %items %int_0 %37 %int_0 %48
+         %51 = OpAtomicIAdd %uint %49 %uint_1 %uint_0 %uint_2
+         %52 = OpCompositeExtract %uint %id 0
+         %53 = OpCompositeExtract %uint %id 1
+         %54 = OpCompositeExtract %uint %id 2
+         %55 = OpAccessChain %_ptr_StorageBuffer_uint %items %int_0 %52 %int_1 %53 %uint_0 %54
+         %57 = OpAtomicIAdd %uint %55 %uint_1 %uint_0 %uint_3
+         %58 = OpCompositeExtract %uint %id 1
+         %59 = OpCompositeExtract %uint %id 2
+         %60 = OpAccessChain %_ptr_StorageBuffer_uint %items %int_0 %58 %int_1 %int_1 %uint_0 %59
+               OpStore %60 %old
+               OpReturn
+               OpFunctionEnd
