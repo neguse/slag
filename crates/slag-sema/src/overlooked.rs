@@ -201,7 +201,7 @@ impl World {
     /// The functions of the same module that a function uses, with the places, in the order in which upstream comes to them.
     fn counted_uses(&mut self, s: Sym, m: ModuleId) -> Res<List<(Sym, Span)>> {
         self.meter.work(4);
-        self.cut()?;
+        self.check(|| 0)?;
         let Some(uses) = self.uses.get(&s) else {
             return Ok(List::new());
         };

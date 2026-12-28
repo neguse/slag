@@ -6,7 +6,7 @@
 
 use crate::Expansion;
 use crate::dynamic::{Dynamic, MAX_ROUNDS};
-use slag_base::{Map, Set};
+use slag_base::{List, Map, Set};
 use slag_ir::*;
 use slag_sema::{Res, World};
 
@@ -36,11 +36,15 @@ impl Expansion {
         if !is_late || self.dynamic.rounds > MAX_ROUNDS {
             return false;
         }
+        self.start_over(known);
+        true
+    }
+    /// Forgets everything that has been made. `expected` is what has to be there from the beginning.
+    pub(crate) fn start_over(&mut self, expected: List<(TermId, TermId, TermId)>) {
         let bodies = core::mem::take(&mut self.bodies);
         // The world has the links while this runs.
         *self = Expansion::new(self.program.clone(), bodies);
-        self.dynamic.expected = known;
-        true
+        self.dynamic.expected = expected;
     }
     /// Adds the types that an earlier attempt found.
     pub(crate) fn expected_members(&mut self, w: &mut World) -> Res<()> {

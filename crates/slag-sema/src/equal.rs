@@ -84,7 +84,7 @@ impl World {
             }
         }
         self.claims.insert(c, r.map_or(Fact::Open, Fact::Done));
-        self.cut()?;
+        self.check(|| 0)?;
         r.map(Some)
     }
     /// Reads the constraints that had to wait for others. Nothing can make them right any more, so that their mistakes are reported.

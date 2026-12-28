@@ -7,18 +7,20 @@ use slag_syntax::DeclKind;
 
 impl World {
     /// Finds out everything about the declarations of a module, so that all mistakes in them are reported.
-    ///
-    /// Bodies of functions are left out. Who needs them asks for them one by one.
     pub fn check_declarations(&mut self, m: ModuleId) -> Res<()> {
-        let all: slag_base::List<Sym> = self
-            .syms
-            .iter()
-            .filter(|(s, d)| !s.is_none() && self.units[d.unit].module == m)
-            .map(|(s, _)| s)
-            .collect();
-        for s in all {
+        for s in self.declared_in(m) {
             self.check_declaration(s)?;
         }
+        self.check_rest(m)
+    }
+    /// The declarations of a module that have been found so far. The code of functions can bring more.
+    pub fn declared_in(&self, m: ModuleId) -> slag_base::List<Sym> {
+        let all = self.syms.iter().filter(|(s, _)| !s.is_none());
+        let own = all.filter(|(_, d)| self.units[d.unit].module == m);
+        own.map(|(s, _)| s).collect()
+    }
+    /// Checks what a module says besides its declarations.
+    pub fn check_rest(&mut self, m: ModuleId) -> Res<()> {
         // Otherwise only a name that is not found would show what is wrong with a `using`.
         let scopes: slag_base::List<Sym> = self.usings.iter().map(|(&s, _)| s).collect();
         for s in scopes {
@@ -88,7 +90,8 @@ impl World {
         self.diags
             .push(Diag::error(30073, data.span, what).token(sign).help(help));
     }
-    fn check_declaration(&mut self, s: Sym) -> Res<()> {
+    /// Checks one declaration. Bodies of functions are left out, and who needs one asks for it.
+    pub fn check_declaration(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
         let ast = self.units[unit].ast.clone();
         if self.is_shared_by_bits(s) || self.is_first_run(s) {

@@ -5,7 +5,7 @@ use slag_base::{Holder, bytes_in};
 use slag_sema::{Links, Res, World};
 
 impl Expansion {
-    /// Called where a function of the program is complete, like [`World::cut`].
+    /// Called where a function of the program is complete. The next call goes on with the next one.
     pub(crate) fn cut(&self, w: &mut World) -> Res<()> {
         if w.meter.is_due() {
             self.weigh(w, 0);
@@ -39,7 +39,6 @@ impl Expansion {
             waiting,
             dynamic,
             mapped,
-            open_entry,
             // Tables whose elements own nothing.
             types,
             structs,
@@ -74,7 +73,9 @@ impl Expansion {
             holder: _,
             is_for_host: _,
             absent: _,
+            has_begun: _,
             entries_done: _,
+            exports_done: _,
             stage: _,
             current: _,
             uses_stage: _,
@@ -92,7 +93,6 @@ impl Expansion {
             bytes_in(keys().map(|i| &i.spaces)) + bytes_in(keys().map(|i| &i.consts)),
             dynamic.bytes(),
             mapped.bytes() + bytes_in(mapped.iter().map(|m| m.given())),
-            open_entry.as_ref().map_or(0, |e| e.bytes()),
         ];
         let flat = [
             types.bytes(),

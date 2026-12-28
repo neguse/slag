@@ -3,9 +3,10 @@
 //! Rust ends the process when an allocation fails, so a host that compiles the shaders of others needs a limit that comes before that.
 //! Every table counts itself, and [`Meter`](slag_base::Meter) adds them up.
 
+use crate::checking::Checking;
 use crate::load::Store;
 use crate::{Code, Front, Job, Output, Session};
-use slag_base::{Diags, Holder, List};
+use slag_base::{Diags, Holder};
 use slag_ir::Module;
 
 impl Session {
@@ -19,8 +20,10 @@ impl Session {
                 f.world.bytes(),
                 f.bodies.bytes(),
                 f.messages.bytes(),
+                f.texts.bytes(),
+                f.made_on_the_way(),
             ];
-            parts.into_iter().sum()
+            sum(parts)
         });
         let job = self.job.as_ref().map_or(0, Job::bytes);
         self.store.bytes() + self.library.bytes() + front + job
@@ -28,6 +31,10 @@ impl Session {
 }
 
 impl Front {
+    /// What is only there until all modules are checked.
+    fn made_on_the_way(&self) -> usize {
+        self.open.as_ref().map_or(0, Checking::bytes)
+    }
     /// Counts everything, where something large has just been added.
     pub(crate) fn weigh(&mut self, store: &Store, job: &Job) {
         if !self.world.meter.has_size() {
@@ -40,7 +47,10 @@ impl Front {
             sources,
             (Holder::File, 0),
             (Holder::Files, self.loaded.bytes()),
-            (Holder::World, world.1 + self.messages.bytes()),
+            (
+                Holder::World,
+                world.1 + self.messages.bytes() + self.texts.bytes() + self.made_on_the_way(),
+            ),
             (Holder::Bodies, self.bodies.bytes()),
             (Holder::Derivatives, 0),
             (Holder::Program, open),
@@ -53,6 +63,7 @@ impl Job {
     fn bytes(&self) -> usize {
         let Job {
             request: _,
+            goal: _,
             entries,
             has_wrong_entry: _,
             conformances,
@@ -72,7 +83,7 @@ impl Job {
                 module + sum(messages) + p.disputed.bytes() + p.exports.bytes()
             }));
         let parts = [
-            entries.as_ref().map_or(0, List::bytes),
+            entries.bytes(),
             conformances.bytes(),
             exports.bytes(),
             outputs.bytes() + sum(outputs.iter().map(Output::bytes)),

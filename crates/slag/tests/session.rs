@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use slag::base::List;
-use slag::{Limits, Need, Session, Status, WarningRules};
+use slag::{Need, Session, Status, WarningRules};
 
 const MAIN: &str = r#"
 import shapes.round;
@@ -330,58 +330,26 @@ help: did you mean 'shadeAll'?
     assert!(!page(&mut s, "main").contains("did you mean"));
 }
 
-/// Sends a request again until it is finished. Gives the last answer, and how many calls it took.
-fn in_pieces(s: &mut Session, request: &slag::Request, work: u64) -> (slag::Answer, usize) {
-    let mut request = request.clone();
-    request.limits = Limits {
-        work_per_call: Some(work),
-        ..Limits::default()
-    };
-    for calls in 1..100_000 {
-        let a = s.compile(&request);
-        if a.status != Status::Paused {
-            return (a, calls);
-        }
-    }
-    panic!("the request does not come to an end");
-}
-
+/// The check ends at the first module with a mistake, and the host says which warnings are mistakes.
 #[test]
-fn work_in_small_pieces_gives_the_same_result() {
-    let source = include_str!("programs/generics.slang");
-    let request = request_to_run("m.slang");
-    let whole = run(&session(&[("m.slang", source)]).compile(&request));
-    let mut s = session(&[("m.slang", source)]);
-    let (last, calls) = in_pieces(&mut s, &request, 300);
-    assert!(calls > 1);
-    assert_eq!(run(&last), whole);
-}
-
-#[test]
-fn derivatives_in_small_pieces_report_the_same() {
-    // In the second one, several calls ask for the derivative of a function that has none.
+fn what_counts_as_a_mistake_can_change() {
+    let unset = "int f() { int unset; return unset; }";
     let files = [
-        include_str!("messages/derivative_bodies.slang"),
-        "[Differentiable] float less(float x, int n) { return n < 1 ? x : less(x * x, n - 1); }
-        [Differentiable] float outer(float x) { return less(x, 3) * x; }
-        void main()
-        {
-            var x = diffPair(2.0);
-            bwd_diff(outer)(x, 1.0);
-            bwd_diff(less)(x, 3, 1.0);
-            bwd_diff(outer)(x, 1.0);
-        }",
+        ("m.slang", format!("import n;\n{unset}")),
+        ("n.slang", format!("public {unset}")),
     ];
-    let request = request_to_run("m.slang");
-    for source in files {
-        let whole = pages(&session(&[("m.slang", source)]).compile(&request));
-        assert!(!whole.is_empty());
-        for work in (30..300).step_by(3) {
-            let mut s = session(&[("m.slang", source)]);
-            let (last, calls) = in_pieces(&mut s, &request, work);
-            assert!(calls > 1);
-            assert_eq!(pages(&last), whole, "in pieces of {work}");
-        }
+    let mut s = session(&files);
+    let kind = request("m.slang");
+    let mut strict = kind.clone();
+    strict.warnings.all_are_errors = true;
+    for (request, told) in [
+        (&kind, ["E41016", "E41016"]),
+        (&strict, ["E39999", "E41016"]),
+        (&kind, ["E41016", "E41016"]),
+    ] {
+        let answer = s.compile(request);
+        assert_eq!(codes(&answer), told);
+        assert_same(&answer, &session(&files).compile(request), "m.slang");
     }
 }
 

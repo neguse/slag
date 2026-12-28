@@ -96,7 +96,7 @@ impl Bodies {
             let now = [(Holder::Bodies, self.bytes()), sources, world];
             w.meter.hold(&now);
         }
-        w.meter.cut()?;
+        w.meter.check()?;
         Ok(f)
     }
     /// Whether some function changes this parameter of the shader, so that each run needs a copy of its own.

@@ -85,7 +85,7 @@ fn run(target: Target) -> Vec<Vec<u8>> {
 
     let mut front = s.front.take().unwrap();
     let mut job = Job::new(&request);
-    job.entries = Some(front.entries(&request, &mut List::new()).unwrap());
+    job.entries = front.entries(&request, &mut List::new()).unwrap();
     let made = front.expand(&mut job, &target).unwrap();
     let mut module = job.programs[made].module.take().unwrap();
     let platform = slag_ir::Platform::new(Lang::Interp);

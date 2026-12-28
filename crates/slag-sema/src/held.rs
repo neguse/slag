@@ -9,14 +9,9 @@ use slag_base::{Holder, List, bytes_in};
 use slag_ir::Need;
 
 impl World {
-    /// Called where the session has just stored an answer, so that every call makes progress.
-    pub fn cut(&mut self) -> Res<()> {
-        if self.meter.is_due() {
-            self.meter.hold(&self.held());
-        }
-        self.meter.cut()
-    }
-    /// Called while something is made that has `open` bytes so far. A single function can be as long as its file.
+    /// Ends the work when a limit is reached. Whoever makes something has `open` bytes of it so far, because a single function can be as long as its file.
+    ///
+    /// This never pauses. Whoever asked would begin again in the next call, and what it has left behind until now would be there twice.
     pub fn check(&mut self, open: impl FnOnce() -> usize) -> Res<()> {
         if self.meter.is_due() {
             let [sources, (who, bytes)] = self.held();

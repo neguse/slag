@@ -19,7 +19,7 @@ pub struct Export {
 impl Expansion {
     /// Copies these functions after everything that the entry points use.
     pub(crate) fn exports(&mut self, w: &mut World) -> Res<()> {
-        for e in self.program.exports.clone() {
+        while let Some(&e) = self.program.exports.get(self.exports_done) {
             let only = Stage::ALL.iter().copied();
             let mut only = only.filter(|&s| e.stages >> s as u32 & 1 != 0);
             let stage = only.next().filter(|_| only.next().is_none());
@@ -29,6 +29,7 @@ impl Expansion {
                 self.stage = stage;
             }
             w.settle(|w| self.instance(w, exported(e.func)))?;
+            self.exports_done += 1;
         }
         self.functions(w)
     }

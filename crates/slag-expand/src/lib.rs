@@ -46,7 +46,7 @@ mod unset;
 pub use assertions::Assertion;
 pub use diff::{check_derivatives, check_repeated};
 pub use exports::Export;
-use slag_base::{Diags, List, Map, Name, Set, Span, Table};
+use slag_base::{Diags, List, Map, Name, Set, Span, Stop, Table};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
@@ -179,7 +179,10 @@ pub struct Expansion {
     starts: List<Start>,
     copies: copies::Copies,
     exchanged: List<entry::Exchanged>,
+    /// What does not depend on an entry point has been made.
+    has_begun: bool,
     entries_done: usize,
+    exports_done: usize,
     /// The stage of the entry points from which functions are reached now.
     stage: Option<Stage>,
     /// The function that is being copied, unless it is an entry point.
@@ -204,8 +207,6 @@ pub struct Expansion {
     disputed: List<(Option<FuncId>, Disputed)>,
     /// The assertions whose conditions are no constants.
     assertions: List<Assertion>,
-    /// The next entry point, whose variables exist and whose function has not been copied.
-    open_entry: Option<entry::Open>,
 }
 
 impl Expansion {
@@ -249,7 +250,9 @@ impl Expansion {
             starts: List::new(),
             copies: copies::Copies::default(),
             exchanged: List::new(),
+            has_begun: false,
             entries_done: 0,
+            exports_done: 0,
             stage: None,
             current: None,
             stage_dependent: Set::new(),
@@ -261,7 +264,6 @@ impl Expansion {
             sites: sites::Sites::default(),
             uneven: Map::new(),
             mapped: List::new(),
-            open_entry: None,
             disputed: List::new(),
             assertions: List::new(),
         }
@@ -270,13 +272,21 @@ impl Expansion {
     fn is_assigned(&self, s: Sym) -> bool {
         self.bodies.is_assigned(s)
     }
-    /// Does the work. After [`slag_base::Stop::Cut`] the same call goes on where it stopped.
+    /// Does the work. After [`Stop::Paused`] the same call goes on where it stopped.
     pub fn run(&mut self, w: &mut World) -> Res<()> {
         let mut links = match self.links.take() {
             Some(links) => links,
             None => w.links_of(&self.program.modules, &self.modules(w)),
         };
-        let r = w.in_program(&mut links, |w| self.expand(w));
+        let r = w.in_program(&mut links, |w| {
+            let r = self.expand(w);
+            if r == Err(Stop::Deep) {
+                // It has stopped in the middle of a step, which has left things behind that the next try would make once more.
+                let expected = core::mem::take(&mut self.dynamic.expected);
+                self.start_over(expected);
+            }
+            r
+        });
         self.links = Some(links);
         r
     }
@@ -305,9 +315,12 @@ impl Expansion {
     }
     /// Copies what the entry points use.
     fn entries(&mut self, w: &mut World) -> Res<()> {
-        w.settle(|w| self.requested_members(w))?;
-        w.settle(|w| self.expected_members(w))?;
-        w.settle(|w| self.parameters(w))?;
+        if !self.has_begun {
+            w.settle(|w| self.requested_members(w))?;
+            w.settle(|w| self.expected_members(w))?;
+            w.settle(|w| self.parameters(w))?;
+            self.has_begun = true;
+        }
         while let Some(&e) = self.program.entries.get(self.entries_done) {
             let func = w.settle(|w| w.norm(e.func))?;
             let e = Entry { func, ..e };
@@ -321,12 +334,8 @@ impl Expansion {
                 self.entries_done += 1;
                 continue;
             }
-            if self.open_entry.is_none() {
-                let open = w.settle(|w| self.open_entry(w, e))?;
-                self.open_entry = Some(open);
-            }
-            w.settle(|w| self.entry(w, e))?;
-            self.open_entry = None;
+            let open = w.settle(|w| self.open_entry(w, e))?;
+            w.settle(|w| self.entry(w, e, open))?;
             self.entries_done += 1;
         }
         self.functions(w)?;

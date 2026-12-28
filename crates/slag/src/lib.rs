@@ -48,6 +48,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod asserted;
+mod checking;
 #[cfg(feature = "editor")]
 pub mod editor;
 mod exports;
@@ -61,6 +62,7 @@ mod path;
 mod stand_in;
 mod told;
 
+use checking::Checking;
 use load::{Modules, Reading, Store};
 use message::messages;
 use output::Writing;
@@ -402,6 +404,14 @@ struct Front {
     bodies: Bodies,
     /// How many of the loaded modules have been checked.
     checked: usize,
+    /// The next one, once its check has begun.
+    open: Option<Checking>,
+    /// The next one has mistakes, so that its check and that of all others ends there.
+    is_broken: bool,
+    /// What makes a mistake of a warning, for the request with which this began.
+    warnings: WarningRules,
+    /// Something is wrong with the files, although they could be read.
+    has_holes: bool,
     /// The texts in the code of these modules.
     texts: List<Name>,
     messages: Diags,
@@ -421,10 +431,22 @@ struct Expanded {
     exports: List<Export>,
 }
 
+/// What is left to do for a request when the modules are checked and the entry points are known.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Goal {
+    /// Nothing. The messages say why, or the request only asked for tokens.
+    Messages,
+    /// To say for each target what the entry points need and do not have there. The program has other mistakes.
+    Needs,
+    /// To write the program for each target.
+    Outputs,
+}
+
 /// A request on its way. What it has reached is kept when a call ends early.
 struct Job {
     request: Request,
-    entries: Option<List<EntryPoint>>,
+    goal: Option<Goal>,
+    entries: List<EntryPoint>,
     /// Some mistake in an entry point ends the work before any target.
     has_wrong_entry: bool,
     conformances: List<Conformance>,
@@ -448,7 +470,8 @@ impl Job {
     fn new(request: &Request) -> Job {
         Job {
             request: request.clone(),
-            entries: None,
+            goal: None,
+            entries: List::new(),
             has_wrong_entry: false,
             conformances: List::new(),
             exports: List::new(),
@@ -535,8 +558,8 @@ impl Session {
             },
             outputs,
         };
-        if front.world.meter.is_over() {
-            // Whatever comes next needs the memory more.
+        if status == Status::Limit {
+            // It ended in the middle of something, and whatever comes next needs the memory more.
             self.front = None;
         }
         answer
@@ -559,8 +582,11 @@ impl Session {
             tolerant: false,
             typed: None,
         };
+        let goes_on = self.job.as_ref().is_some_and(|j| j.request == *request);
         let usable = self.front.as_ref().is_some_and(|f| {
-            f.reading == reading
+            // A request that goes on has judged with its own rules, and another one can have other rules.
+            (goes_on || f.judges_like(&request.warnings))
+                && f.reading == reading
                 && f.modules == request.modules
                 && !f.loaded.is_outdated(&self.store)
         });
@@ -579,6 +605,10 @@ impl Session {
                 loaded: Modules::default(),
                 main: List::new(),
                 checked: 0,
+                open: None,
+                is_broken: false,
+                warnings: request.warnings.clone(),
+                has_holes: false,
                 texts: List::new(),
                 messages: Diags::new(),
             });
@@ -657,6 +687,10 @@ fn about_known_types(messages: &Diags) -> Diags {
 }
 
 impl Front {
+    /// Whether nothing in the modules would be judged in another way with these rules.
+    fn judges_like(&self, rules: &WarningRules) -> bool {
+        self.messages.is_empty() || self.warnings == *rules
+    }
     /// The messages that have come up since the last time.
     fn new_messages(&mut self) -> Diags {
         let mut found = self.world.take_settled();
@@ -664,43 +698,23 @@ impl Front {
         found
     }
     fn answer(&mut self, store: &Store, job: &mut Job) -> Result<(), Stop> {
-        let r = self.check(store, job);
-        let mut found = self.new_messages();
-        self.messages.append(&mut found);
-        r?;
-        if self.reading.only_tokens {
-            let ok = !self.has_errors(job);
-            job.outputs = self.tokens(job, if ok { Status::Ok } else { Status::Failed });
-            return Ok(());
+        if job.goal.is_none() {
+            job.goal = Some(self.prepare(store, job)?);
         }
-        if self.has_errors(job) {
-            return self.check_entries_anyway(job);
-        }
-        if job.entries.is_none() {
-            let conformances = self.conformances(&job.request);
-            let entries = conformances.and_then(|c| {
-                job.conformances = c;
-                self.entries(&job.request, &mut job.conformances)
-            });
-            job.messages.append(&mut self.new_messages());
-            job.has_wrong_entry = job.messages.has_errors();
-            let entries = entries?;
-            if job.request.checks_uniformity && !job.has_wrong_entry {
-                let all: List<_> = entries.iter().map(|e| e.func).collect();
-                let bodies = &mut self.bodies;
-                self.world
-                    .run(|w| slag_lower::check_uniformity(w, bodies, &all))?;
-                job.messages.append(&mut self.new_messages());
-            }
-            job.entries = Some(entries);
-        }
-        if self.has_errors(job) {
-            return Ok(());
-        }
-        while let Some(t) = job.request.targets.get(job.outputs.len()).cloned() {
+        while job.goal != Some(Goal::Messages)
+            && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
+        {
             let output = match t {
+                _ if job.goal == Some(Goal::Needs) => {
+                    // Whatever else is wrong, code that is understood needs what it needs.
+                    self.check_entry_needs(job, &t)?;
+                    let found = self.new_messages();
+                    job.add_for_next(found);
+                    Output::empty(Status::Failed)
+                }
                 Target::None => Output::empty(Status::Ok),
-                _ if !self.allows(job, &t)? => Output::empty(Status::Failed),
+                // A program on its way has been allowed.
+                _ if job.open.is_none() && !self.allows(job, &t)? => Output::empty(Status::Failed),
                 _ => {
                     let program = self.expand(job, &t)?;
                     self.weigh(store, job);
@@ -713,6 +727,43 @@ impl Front {
             self.world.meter.cut()?;
         }
         Ok(())
+    }
+    /// Checks the modules, finds the entry points, and decides what can be done with them.
+    ///
+    /// A mistake that belongs to one target comes later than this, so it does not keep the others from their output.
+    fn prepare(&mut self, store: &Store, job: &mut Job) -> Result<Goal, Stop> {
+        let r = self.check(store, job);
+        if r == Err(Stop::Paused) {
+            // The steps that are left judge their messages together with those that are there now.
+            return Err(Stop::Paused);
+        }
+        let mut found = self.new_messages();
+        self.messages.append(&mut found);
+        r?;
+        if self.reading.only_tokens {
+            let ok = !self.has_errors(job);
+            job.outputs = self.tokens(job, if ok { Status::Ok } else { Status::Failed });
+            return Ok(Goal::Messages);
+        }
+        if self.has_errors(job) {
+            return self.find_entries_anyway(job);
+        }
+        job.conformances = self.conformances(&job.request)?;
+        let entries = self.entries(&job.request, &mut job.conformances)?;
+        job.messages.append(&mut self.new_messages());
+        job.has_wrong_entry = job.messages.has_errors();
+        if job.request.checks_uniformity && !job.has_wrong_entry {
+            let all: List<_> = entries.iter().map(|e| e.func).collect();
+            let bodies = &mut self.bodies;
+            self.world
+                .run(|w| slag_lower::check_uniformity(w, bodies, &all))?;
+            job.messages.append(&mut self.new_messages());
+        }
+        job.entries = entries;
+        Ok(match self.has_errors(job) {
+            true => Goal::Messages,
+            false => Goal::Outputs,
+        })
     }
     /// The tokens for the targets that want them. They are of use even when the source has mistakes.
     fn tokens(&self, job: &Job, status: Status) -> List<Output> {
@@ -781,94 +832,53 @@ impl Front {
         }
         self.world.place_modules(&self.main);
         self.loaded.arrange(&self.world, &self.main);
+        if self.checked == 0 && self.open.is_none() {
+            // What was found while the files were read belongs to no module.
+            let mut found = self.new_messages();
+            self.messages.append(&mut found);
+            self.has_holes = self.messages.iter().any(slag_lower::leaves_hole);
+        }
         while !self.loaded.failed
+            && !self.is_broken
             && let Some(&m) = self.loaded.order.get(self.checked)
         {
-            let w = &mut self.world;
-            w.checking = Some(m);
-            w.run(|w| w.check_declarations(m))?;
-            let mut functions = w.run(|w| load::functions(w, m, 0))?;
-            let (mut at, mut known) = (0, w.syms.len());
-            while let Some(&s) = functions.get(at) {
-                w.run(|w| self.bodies.get(w, s).map(|_| ()))?;
-                at += 1;
-                // A body can declare types and variables, which have code of their own.
-                if at == functions.len() {
-                    let from = core::mem::replace(&mut known, w.syms.len());
-                    functions.extend(w.run(|w| load::functions(w, m, from))?);
+            let mut open = self.open.take().unwrap_or_else(|| self.begin(m));
+            while self.step(&mut open, job)? {
+                if let Err(stop) = self.world.meter.cut() {
+                    self.open = Some(open);
+                    return Err(stop);
                 }
-            }
-            self.world.run(|w| w.check_needs(m))?;
-            self.world.run(|w| self.bodies.check_writes(w))?;
-            if !self.world.diags.iter().any(slag_lower::leaves_hole) {
-                self.world.run(|w| w.check_hidden_fields(m))?;
-                self.world.run(|w| self.bodies.check_globals(w, m))?;
-            }
-            let mut found = self.new_messages();
-            if found.iter().any(slag_lower::leaves_hole) {
-                forget_ways(&mut found);
-            }
-            self.messages.append(&mut found);
-            // Bodies with other mistakes have holes, and what gets lost there says nothing.
-            if !self.has_errors(job) {
-                let (w, bodies) = (&mut self.world, &mut self.bodies);
-                for &s in &functions {
-                    w.run(|w| slag_expand::check_derivatives(w, bodies, s))?;
-                }
-                let mut found = self.new_messages();
-                if !found.has_errors() {
-                    let (w, bodies) = (&mut self.world, &mut self.bodies);
-                    for &s in &functions {
-                        w.run(|w| slag_expand::check_repeated(w, bodies, s))?;
-                    }
-                    found.append(&mut self.new_messages());
-                }
-                self.messages.append(&mut found);
             }
             if self.has_errors(job) {
                 self.report_importers(m);
-                break;
+                self.is_broken = true;
+            } else {
+                self.checked += 1;
             }
-            for &s in &functions {
-                if let Some(f) = self.world.run(|w| self.bodies.get(w, s))? {
-                    self.texts.extend(load::texts_in(&self.world, &f.body));
-                }
-            }
-            self.checked += 1;
         }
         self.world.checking = None;
         Ok(())
     }
-    /// Checks the entry points of a program that has other mistakes. What is wrong with them does not come from these, so both are shown at once.
-    fn check_entries_anyway(&mut self, job: &mut Job) -> Result<(), Stop> {
+    /// Finds the entry points of a program that has other mistakes. What is wrong with them does not come from these, so both are shown at once.
+    fn find_entries_anyway(&mut self, job: &mut Job) -> Result<Goal, Stop> {
         // Without the names of an imported module, or behind a mistake in the syntax, nothing is known about them.
         let lacks_import = self.loaded.lacks_import && self.main.len() == self.modules.len();
         let broken = self.loaded.order.get(self.checked);
         let is_known = broken.is_some_and(|m| self.main.contains(m)) && !self.loaded.failed;
-        if (is_known || lacks_import) && job.entries.is_none() {
-            let entries = self.entries(&job.request, &mut List::new());
-            let mut found = self.new_messages();
-            if lacks_import {
-                found = about_known_types(&found);
-            }
-            job.messages.append(&mut found);
-            job.entries = Some(entries?);
+        if !is_known && !lacks_import {
+            return Ok(Goal::Messages);
         }
-        // Whatever else is wrong, code that is understood needs what it needs.
-        while job.entries.is_some()
-            && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
-        {
-            self.check_entry_needs(job, &t)?;
-            let found = self.new_messages();
-            job.add_for_next(found);
-            job.outputs.push(Output::empty(Status::Failed));
-            self.world.meter.cut()?;
+        job.entries = self.entries(&job.request, &mut List::new())?;
+        let mut found = self.new_messages();
+        if lacks_import {
+            found = about_known_types(&found);
         }
-        Ok(())
+        job.messages.append(&mut found);
+        Ok(Goal::Needs)
     }
     fn check_entry_needs(&mut self, job: &Job, target: &Target) -> Result<(), Stop> {
         let offer = target.offer(&job.request);
-        for &e in job.entries.iter().flat_map(|l| l.iter()) {
+        for &e in job.entries.iter() {
             self.world
                 .run(|w| w.check_entry_needs(e, &offer, e.shader.is_none()))?;
         }
@@ -965,7 +975,7 @@ impl Front {
             Target::Code(t) => self.exports(t, &offer)?,
             _ => List::new(),
         };
-        for &e in job.entries.iter().flat_map(|l| l.iter()) {
+        for &e in job.entries.iter() {
             self.world
                 .run(|w| w.check_entry_needs(e, &offer, e.shader.is_none()))?;
             let has_code = !matches!(target, Target::Code(t) if t.only_layout);
@@ -1002,7 +1012,6 @@ impl Front {
             entries: job
                 .entries
                 .iter()
-                .flat_map(|l| l.iter())
                 .map(|e| Entry {
                     func: e.func,
                     stage: e.stage,

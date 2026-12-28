@@ -12,7 +12,7 @@ use slag_syntax::{Ast, DeclId, Expr, ModKind, Modifier, Word};
 const WRITTEN: Code = Code::own(801);
 
 /// An entry point whose parameters have been looked at.
-#[derive(Clone, Default, Debug)]
+#[derive(Default)]
 pub(crate) struct Open {
     /// The variable for each parameter that the host provides.
     uniforms: List<Option<GlobalId>>,
@@ -22,12 +22,6 @@ pub(crate) struct Open {
     threads: [Count; 3],
     setup: Setup,
     result: Option<NoteId>,
-}
-
-impl Open {
-    pub fn bytes(&self) -> usize {
-        self.uniforms.bytes() + self.varyings.bytes() + self.params.bytes()
-    }
 }
 
 /// What the words before a member say about its memory, and whether all threads see what is written there.
@@ -785,11 +779,8 @@ impl Expansion {
             note: None,
         });
     }
-    /// Copies the function of the entry point that is open.
-    pub(crate) fn entry(&mut self, w: &mut World, e: Entry) -> Res<()> {
-        let Some(open) = self.open_entry.clone() else {
-            return Ok(());
-        };
+    /// Copies the function of an entry point.
+    pub(crate) fn entry(&mut self, w: &mut World, e: Entry, open: Open) -> Res<()> {
         let Term::Ref { sym, .. } = w.terms.get(e.func) else {
             return Ok(());
         };

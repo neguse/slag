@@ -1,11 +1,11 @@
 /// Why a computation ended without an answer.
 ///
-/// None of these is a mistake in the shader. The session keeps what it finished, and the next call goes on from there.
+/// None of these is a mistake in the shader.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stop {
     /// A source is missing. The host has to provide it.
     NeedSource,
-    /// The work allowed for one call is used up.
+    /// The work allowed for one call is used up. The next call goes on from there.
     Paused,
     /// The work or the size allowed for the request is used up.
     Limit,
@@ -129,7 +129,9 @@ impl Meter {
     pub fn used(&self) -> u64 {
         self.used
     }
-    /// Called where the session has just stored an answer, so that every call makes progress.
+    /// Called between two steps of the work, so that every call makes progress.
+    ///
+    /// Only whoever knows which step comes next may do that. Anywhere else the next call would begin a step again, with what the first try has left behind.
     pub fn cut(&self) -> Result<(), Stop> {
         if self.used >= self.request_end || self.is_over {
             Err(Stop::Limit)
@@ -139,7 +141,7 @@ impl Meter {
             Ok(())
         }
     }
-    /// Called inside long loops. It does not pause, because nothing has been stored yet.
+    /// Called inside of a step.
     #[inline]
     pub fn check(&self) -> Result<(), Stop> {
         if self.used >= self.request_end || self.is_over {

@@ -1551,6 +1551,10 @@ impl Replace<'_> {
             if !self.inst(&mut c, id) {
                 c.copy(id, self);
             }
+            if c.out.ended() {
+                // The host allows no more work, so the rest would use values that were never made.
+                return (c.out, to.map(|t| Val::constant(self.x.zero(t))));
+            }
         }
         for (given, to, own, inner, wanted) in back {
             let new = c.out.val(Op::Load, 0, &[own], wanted);

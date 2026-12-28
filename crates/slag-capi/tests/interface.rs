@@ -601,7 +601,7 @@ fn work_can_be_done_in_small_steps() {
     session.provide("main.slang", SHADER);
     session.provide("scale.slang", SCALE);
     let request = slag_request {
-        work_per_call: 100,
+        work_per_call: 1,
         ..asked.request()
     };
     let mut calls = 0;
