@@ -1,0 +1,8 @@
+warning[E56105]: WGSL has no arrays of textures or samplers, so browsers refuse 'images'
+ --> arrays_of_textures_in_wgsl.slang:2:11
+  |
+2 | Texture2D images[4];
+  |           ^^^^^^
+  |
+help: declare each of them by itself, or put 'enable wgpu_binding_array;' before the code for wgpu
+

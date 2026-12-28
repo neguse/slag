@@ -110,12 +110,50 @@ pub(crate) fn ordered(name: &str, stage: Option<Stage>, at: Span) -> Option<Diag
     ))
 }
 
-pub(crate) fn endless(at: Span) -> Diag {
+pub(crate) fn endless(at: Span, who: &str) -> Diag {
     exceeds(
         at,
-        text!("this loop never ends, which Direct3D does not allow"),
+        text!("this loop never ends, which {who} does not allow"),
         "give the loop a condition or a `break`",
     )
+}
+
+/// Warns about what browsers refuse in WGSL, while hosts outside of them take it: loops that nothing leaves, and arrays of textures.
+pub(crate) fn warn_for_browsers(
+    m: &Module<Target>,
+    entries: &[EntryId],
+    names: &Names,
+    diags: &mut Diags,
+) {
+    let starts = entries
+        .iter()
+        .flat_map(|&e| [Some(m.entries[e].func), m.entries[e].setup.patch]);
+    let is_exported = |f: &FuncId| m.funcs[*f].inline.is_exported();
+    let exported = m.funcs.ids().filter(is_exported);
+    let (funcs, globals) = m.reached(starts.flatten().chain(exported));
+    let is_array = |g: &&GlobalId| {
+        let elem = Length::of(m.ty(m.globals[**g].ty)).map(|(elem, _)| m.ty(elem));
+        matches!(elem, Some(Type::Texture(_) | Type::Sampler { .. }))
+    };
+    // One tells the user enough, because the host has to do the same for all of them.
+    if let Some(&g) = globals.iter().find(is_array) {
+        let g = &m.globals[g];
+        let name = names.get(g.name);
+        let what = text!("WGSL has no arrays of textures or samplers, so browsers refuse '{name}'");
+        diags.push(Diag::warning(56105, g.span, what).help(
+            "declare each of them by itself, or put 'enable wgpu_binding_array;' before the code for wgpu",
+        ));
+    }
+    for &f in funcs.iter() {
+        let b = &m.funcs[f].body;
+        for i in b.walk() {
+            if b.insts[i].op == Op::Loop && is_endless(b, i) {
+                let mut d = endless(place(m, f, b.insts[i].loc), "WGSL");
+                d.severity = Severity::Warning;
+                diags.push(d);
+            }
+        }
+    }
 }
 
 /// What to say when a depth that promises its side comes with the position at the center of the pixel.
@@ -441,7 +479,7 @@ fn look_at(
                 slope.get_or_insert(loc);
             }
             match b.insts[i].op {
-                Op::Loop if is_endless(b, i) => found.push(endless(Span::at(loc, 1))),
+                Op::Loop if is_endless(b, i) => found.push(endless(Span::at(loc, 1), "Direct3D")),
                 op if !only_other.contains(&op) => {
                     if let Some((what, help)) = refusal(op) {
                         only_other.push(op);

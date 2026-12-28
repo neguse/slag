@@ -1,0 +1,18 @@
+warning[E55204]: this loop never ends, which WGSL does not allow
+  --> loops_without_an_end.slang:10:5
+   |
+10 |     for (;;)
+   |     ^^^
+   |
+help: give the loop a condition or a `break`
+note: only for wgsl
+
+warning[E55204]: this loop never ends, which Direct3D does not allow
+  --> loops_without_an_end.slang:10:5
+   |
+10 |     for (;;)
+   |     ^^^
+   |
+help: give the loop a condition or a `break`
+note: only for hlsl
+

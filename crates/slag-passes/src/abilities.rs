@@ -4,6 +4,8 @@
 //! The rest would become code that the compiler or the driver behind this one refuses, without a word about the source.
 //! So this looks at the code that really runs, after the branches for other stages are gone.
 
+use crate::entry::innermost;
+use crate::resources::writes;
 use crate::{calls, versions};
 use slag_base::{Diag, Diags, List, Loc, Set, Span, Table, Text, text};
 use slag_ir::*;
@@ -50,6 +52,8 @@ enum Ability {
     MeshStart,
     /// The order in which the threads of a pixel run a part of the shader.
     PixelOrder,
+    /// A buffer or a texture that shaders can write to, also when it is only read.
+    Written,
 }
 
 /// An ability that some code needs, and the first place that needs it.
@@ -117,7 +121,7 @@ impl Ability {
             | Ability::SharedOrder
             | Ability::AllOrder
             | Ability::Shared => has_groups,
-            Ability::Atomics => !is_wgsl || stage != Vertex,
+            Ability::Atomics | Ability::Written => !is_wgsl || stage != Vertex,
             Ability::CoopMatrices => !is_d3d || stage == Compute,
             Ability::MeshSize => stage == Mesh,
             Ability::MeshStart => stage == Amplification,
@@ -211,6 +215,10 @@ impl Ability {
                 "start mesh shaders",
                 "call 'DispatchMesh' in an amplification shader",
             ),
+            Ability::Written => (
+                "use a resource that shaders can write to",
+                "declare it as one that is only read, such as 'StructuredBuffer', or do this work in a compute shader",
+            ),
             Ability::PixelOrder => (
                 "make the threads of a pixel wait for each other",
                 "call 'beginInvocationInterlock' and 'endInvocationInterlock' in a fragment shader",
@@ -294,6 +302,11 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                     n.ability = Ability::Wait;
                 }
                 let is_there = n.ability.is_there(lang, e.stage);
+                let has_atomics = || all[f].iter().any(|n| n.ability == Ability::Atomics);
+                if !is_there && n.ability == Ability::Written && has_atomics() {
+                    // That these are missing says it already, and only memory that shaders can write to has them.
+                    continue;
+                }
                 let version = since(n.ability, e.stage).filter(|v| !platform.allows(*v));
                 if is_there && version.is_none() || !told.insert((n.at, n.ability, e.stage)) {
                     continue;
@@ -372,8 +385,12 @@ fn refusal(n: &Needed, lang: Lang, stage: Stage, shader: Span) -> Diag {
     };
     let what = text!("{} cannot {what}{where_}", stage.title());
     let at = n.place(shader);
-    // Only the validator behind the compiler of the text knows this rule, and upstream writes such a text.
-    let is_warning = lang == Lang::Hlsl && n.ability == Ability::NotedLevel;
+    // Only what reads the text later knows these rules, and upstream writes such a text.
+    // Some hosts of WGSL outside of browsers let vertex shaders write.
+    let is_warning = matches!(
+        (lang, n.ability),
+        (Lang::Hlsl, Ability::NotedLevel) | (Lang::Wgsl, Ability::Written)
+    );
     let d = match is_warning {
         true => Diag::warning(36107, at, what),
         false => Diag::error(36107, at, what),
@@ -395,10 +412,12 @@ fn device(lang: Lang) -> &'static str {
 
 fn needed(m: &Module<Mono>, b: &Body<Mono>, id: InstId) -> Option<Ability> {
     let i = &b.insts[id];
-    let is_shared = |v: &Val| match v.as_const().map(|c| m.consts.get(c)) {
-        Some(Const::Global(g)) => m.globals[*g].space == Space::Shared,
-        _ => false,
+    let global = |v: &Val| match v.as_const().map(|c| m.consts.get(c)) {
+        Some(Const::Global(g)) => Some(&m.globals[*g]),
+        _ => None,
     };
+    let is_shared = |v: &Val| global(v).is_some_and(|g| g.space == Space::Shared);
+    let is_written = |v: &Val| global(v).is_some_and(|g| writes(m.ty(innermost(&m.types, g.ty))));
     Some(match i.op {
         Op::MeshCounts => Ability::MeshSize,
         // Its data is shared, but nothing is wrong with that if the shader may start meshes.
@@ -433,6 +452,7 @@ fn needed(m: &Module<Mono>, b: &Body<Mono>, id: InstId) -> Option<Ability> {
         }
         Op::UniformLoad => Ability::Wait,
         Op::Atomic | Op::TexAtomic => Ability::Atomics,
+        _ if b.args(id).iter().any(is_written) => Ability::Written,
         Op::TargetSamples | Op::SamplePosition => Ability::Samples,
         _ if i
             .results

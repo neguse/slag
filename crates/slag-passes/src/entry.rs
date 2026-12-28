@@ -2545,7 +2545,7 @@ fn elements(types: &Types, mut ty: TypeId) -> u32 {
 }
 
 /// What an array holds, however deep.
-fn innermost(types: &Types, mut ty: TypeId) -> TypeId {
+pub(crate) fn innermost(types: &Types, mut ty: TypeId) -> TypeId {
     while let Type::Array { elem, .. } = types.get(ty) {
         ty = elem;
     }

@@ -347,7 +347,7 @@ impl<'a> Emitter<'a> {
                 self.repetition_hint(jump, i.flags);
                 let f = &self.frames[at];
                 if f.exits.is_empty() && !f.is_left {
-                    self.report(limits::endless(Span::at(i.loc, 1)));
+                    self.report(limits::endless(Span::at(i.loc, 1), "Direct3D"));
                 }
             }
         }

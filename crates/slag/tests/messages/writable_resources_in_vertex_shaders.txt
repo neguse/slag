@@ -1,0 +1,31 @@
+warning[E36107]: a vertex shader cannot use a resource that shaders can write to in WebGPU
+  --> writable_resources_in_vertex_shaders.slang:8:37
+   |
+ 8 | float4 point(uint k) { return points[k]; }
+   |                                     ^
+   ...
+12 | float4 reads(uint id : SV_VertexID) : SV_Position { return point(id); }
+   |        ----- this is the vertex shader
+   |
+help: declare it as one that is only read, such as 'StructuredBuffer', or do this work in a compute shader
+
+warning[E36107]: a vertex shader cannot use a resource that shaders can write to in WebGPU
+  --> writable_resources_in_vertex_shaders.slang:15:58
+   |
+15 | float4 raw(uint id : SV_VertexID) : SV_Position { return bytes.Load<float4>(id * 16); }
+   |                                                          ^^^^^
+   |        --- this is the vertex shader
+   |
+help: declare it as one that is only read, such as 'StructuredBuffer', or do this work in a compute shader
+
+warning[E36107]: a vertex shader cannot use a resource that shaders can write to in WebGPU
+  --> writable_resources_in_vertex_shaders.slang:20:27
+   |
+18 | float4 paints(uint id : SV_VertexID) : SV_Position
+   |        ------ this is the vertex shader
+   ...
+20 |     picture[uint2(id, 0)] = 1.0;
+   |                           ^
+   |
+help: declare it as one that is only read, such as 'StructuredBuffer', or do this work in a compute shader
+

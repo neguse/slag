@@ -122,8 +122,11 @@ pub fn emit(
     e.module(entries);
     let (text, renamed) = e.finish();
     let is_written = diags.errors() == before;
-    if is_written && platform.lang == Lang::Hlsl {
-        crate::limits::warn(module, entries, names, diags);
+    match platform.lang {
+        _ if !is_written => {}
+        Lang::Hlsl => crate::limits::warn(module, entries, names, diags),
+        Lang::Wgsl => crate::limits::warn_for_browsers(module, entries, names, diags),
+        _ => {}
     }
     // Nobody can meet the new name of a function that is not written.
     if is_written {
