@@ -53,5 +53,5 @@ error[E31201]: 'offset' of 'layout(...)' is not allowed at a member
 7 | layout(push_constant) uniform Pushed { layout(offset = 64) vec4 shift; } pushed;
   |                                               ^^^^^^
   |
-help: write '[[vk::offset(16)]]' before the member
+help: write '[[vk::offset(64)]]' before the member
 

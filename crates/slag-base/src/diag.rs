@@ -452,7 +452,10 @@ pub fn render_page(d: &Diag, sources: &Sources, out: &mut Text) {
         // For a place inside a macro, where the text was written in the definition.
         let written = sources.written(l.span);
         if i == 0 && written.start != sources.visible(l.span).start {
-            let text = "in the macro defined here";
+            let text = match sources.is_made(l.span) {
+                true => "the macro makes it here",
+                false => "in the macro defined here",
+            };
             add_mark(&mut blocks, sources, written, text, false);
         }
     }

@@ -125,7 +125,7 @@ fn only_inputs_have_other_places() {
     expect(
         &legal(Lang::Hlsl, &of("%0", "vertex %2, uint(1)", "%2")),
         r#"
-        E39027: 'GetAttributeAtVertex' must reference a vertex input directly, and the vertex input must be decorated with 'pervertex' or 'nointerpolation'.
+        E39027: 'GetAttributeAtVertex' needs an input that the hardware does not interpolate
         "#,
     );
     expect(
@@ -311,7 +311,7 @@ entry compute "main" main threads 1 1 1
     expect(
         &legal(Lang::Spirv, text),
         r#"
-        E55211: an argument of this type is not supported in an abort message; only scalar and vector arguments are allowed.
+        E55211: 'abort' can only print scalars and vectors
         "#,
     );
 }

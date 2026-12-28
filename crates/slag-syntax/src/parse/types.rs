@@ -278,6 +278,7 @@ impl Parser<'_, '_> {
                 "HLSL has no `signed`; integers are signed anyway",
             )
             .token(first)
+            .here("write `int`")
             .fix(span, "int");
             self.push(d);
         }

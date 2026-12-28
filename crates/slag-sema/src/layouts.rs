@@ -92,7 +92,9 @@ impl World {
             unknown(31216, at, word)
         } else if word == "offset" && ast.decls[d].kind == DeclKind::Var && self.is_member(ast, d) {
             let what = "'offset' of 'layout(...)' is not allowed at a member";
-            Diag::error(31201, at, what).help("write '[[vk::offset(16)]]' before the member")
+            let number = self.sources.text(ast.expr_spans[ast.args(m.args)[0]]);
+            Diag::error(31201, at, what)
+                .help(text!("write '[[vk::offset({number})]]' before the member"))
         } else {
             return;
         };

@@ -2,7 +2,7 @@ error[E20021]: HLSL has no `signed`; integers are signed anyway
  --> number_names.hlsl:2:1
   |
 2 | signed int with_a_sign;
-  | ^^^^^^^^^^
+  | ^^^^^^^^^^ write `int`
   |
 
 error[E20022]: HLSL has no type of this name

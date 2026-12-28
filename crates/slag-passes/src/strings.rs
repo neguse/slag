@@ -51,7 +51,7 @@ fn check_message(m: &Module<Mono>, b: &Body<Mono>, i: InstId, diags: &mut Diags)
     };
     let text = text.as_const().map(|c| m.consts.get(c));
     if !matches!(text, Some(Const::String(_))) {
-        let what = "the format string passed to 'abort' must be a string literal.";
+        let what = "the format string passed to 'abort' must be a string literal";
         diags.push(Diag::error(55210, at, what).help("write the text between quotes in the call"));
     }
     for v in values {
@@ -68,7 +68,7 @@ fn check_message(m: &Module<Mono>, b: &Body<Mono>, i: InstId, diags: &mut Diags)
             },
         };
         if !matches!(ty, Type::Scalar(_) | Type::Vector(..)) {
-            let what = "an argument of this type is not supported in an abort message; only scalar and vector arguments are allowed.";
+            let what = "'abort' can only print scalars and vectors";
             let help = "pass its members or elements one by one";
             diags.push(Diag::error(55211, at, what).help(help));
         }

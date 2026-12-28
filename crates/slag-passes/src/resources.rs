@@ -1333,6 +1333,25 @@ impl Rewrite<'_, '_, '_> {
         let ty = parts_of(self.t, ty)[k as usize];
         Some(c.out.val(Op::TexPart, 0, &[whole], ty))
     }
+    /// Where the program declares the member that is a constant buffer inside of a parameter block of type `ty`.
+    fn nested_buffer(&self, mut ty: TypeId, steps: &[Step<Val>]) -> Option<Span> {
+        for step in steps {
+            while let Type::ParameterBlock { elem, .. } | Type::Array { elem, .. } =
+                self.t.types.get(ty)
+            {
+                ty = elem;
+            }
+            let (&Step::Field(k), Type::Struct(s)) = (step, self.t.types.get(ty)) else {
+                continue;
+            };
+            let field = &self.t.structs[s].fields[k as usize];
+            if matches!(self.t.types.get(field.ty), Type::ConstantBuffer { .. }) {
+                return (!field.loc.is_none()).then(|| Span::at(field.loc, 1));
+            }
+            ty = field.ty;
+        }
+        None
+    }
     /// The global of a resource and the index in it.
     fn handle(&mut self, c: C, g: GlobalId, steps: &[Step<Val>]) -> Option<Val> {
         if let [before @ .., Step::Separate(k)] = steps {
@@ -1353,12 +1372,13 @@ impl Rewrite<'_, '_, '_> {
                 let is_nested = is_block && &*what == FULL_BUFFER;
                 self.s.diags.push(match self.s.platform.lang {
                     Lang::Metal if is_nested => {
-                        let name = self.s.names.get(self.t.globals[g].name);
-                        let what = text!(
-                            "'{name}' has {what}, which Metal does not allow in a parameter block"
-                        );
-                        Diag::error(56101, span, what)
-                            .help("write 'ParameterBlock' instead of 'ConstantBuffer' inside of it")
+                        let what = "a parameter block on Metal cannot have a constant buffer that contains resources";
+                        let help = "write 'ParameterBlock' instead of 'ConstantBuffer'";
+                        match self.nested_buffer(ty, steps) {
+                            Some(at) => Diag::error(56101, at, what).label(span, "this block has it"),
+                            None => Diag::error(56101, span, what),
+                        }
+                        .help(help)
                     }
                     _ => Diag::unsupported(span, what),
                 });

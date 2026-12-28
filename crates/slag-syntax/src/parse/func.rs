@@ -195,6 +195,7 @@ impl Parser<'_, '_> {
                     p.span(),
                     "this `;` separates the function from its body",
                 )
+                .here("remove this")
                 .fix(p.span(), "")
             });
             self.advance();

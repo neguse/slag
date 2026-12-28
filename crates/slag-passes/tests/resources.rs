@@ -552,7 +552,7 @@ fn main(%0/i: uint) -> uint {{
   %6 = field_ptr.0 %5 : ptr<uniform, bytes<ro>>
   %7 = load %6 : bytes<ro>",
         ),
-        "E56101: 'p' has a constant buffer that contains resources, which Metal does not allow in a parameter block\n"
+        "E56101: a parameter block on Metal cannot have a constant buffer that contains resources\n"
     );
     assert_eq!(
         refused(
@@ -564,7 +564,7 @@ fn main(%0/i: uint) -> uint {{
   %5 = field_ptr.0 %4 : ptr<uniform, bytes<ro>>
   %7 = load %5 : bytes<ro>",
         ),
-        "E56101: 'p' has a constant buffer that contains resources, which Metal does not allow in a parameter block\n"
+        "E56101: a parameter block on Metal cannot have a constant buffer that contains resources\n"
     );
 }
 

@@ -245,13 +245,16 @@ fn branches_have_to_belong_together() {
     assert_eq!(problems("#if 1\n#endif X"), "E15103 2:8 `X` -> `// `\n");
     assert_eq!(
         problems("#if 0\n#elseif 1\n#endif\n#elseif"),
-        "E15101 4:2 `elseif` -> `elif`\n"
+        "E15101 2:2 `elseif` -> `elif`\nE15101 4:2 `elseif` -> `elif`\n"
     );
+    // These could not have been read anyway.
+    let known = "#if 0\n#if 1\n#elseif 1\n#endif\n#endif\n#if 1\n#elif 1\n#elifdef A\n#endif";
+    assert_eq!(problems(known), "");
 }
 
 #[test]
 fn wrong_directives_are_reported_at_the_place_to_change() {
-    assert_eq!(problems("# 1"), "E15100 1:3 `1`\n");
+    assert_eq!(problems("# 1"), "E15100 1:3 `1` -> `line `\n");
     assert_eq!(expand("#\na"), "a");
     assert_eq!(problems("#define"), "E15102 1:8 ``\n");
     assert_eq!(problems("#define F(a b) a"), "E15403 1:13 `b`\n");

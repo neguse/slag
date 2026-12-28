@@ -843,7 +843,13 @@ impl<'a, 'b> Parser<'a, 'b> {
                 return p.with_next(Diag::error(code, p.after_previous(), message));
             }
             let message = text!("expected {expected}, found {}", p.found());
-            Diag::error(code, p.span(), message)
+            let d = Diag::error(code, p.span(), message);
+            match p.kind {
+                Kind::At => d.help(
+                    "Slang has no `@`: it writes `[shader(\"vertex\")]` for `@vertex`, and `uint i : SV_VertexID` for `@builtin(vertex_index) i: u32`",
+                ),
+                _ => d,
+            }
         });
     }
 
@@ -894,7 +900,9 @@ impl<'a, 'b> Parser<'a, 'b> {
                     false => d.fix(place, name),
                 })
             } else if extra {
-                Diag::error(20001, p.span(), "this `)` closes nothing").fix(p.span(), "")
+                Diag::error(20001, p.span(), "this `)` closes nothing")
+                    .here("remove this")
+                    .fix(p.span(), "")
             } else {
                 let what = match (kind, open) {
                     (Kind::RParen | Kind::RBracket | Kind::RBrace, Some(_)) => {

@@ -188,11 +188,14 @@ impl Condition {
                     15205,
                     t.span(),
                     text!("`{word}` is not a macro, so it counts as 0 here"),
-                )
-                .help(text!(
-                    "write `defined({word})` to ask whether it is defined"
-                ));
-                p.cx.diags.push(d);
+                );
+                p.cx.diags.push(match word {
+                    "true" => d.help("write `1`, because conditions only know numbers"),
+                    "false" => d.help("write `0`, because conditions only know numbers"),
+                    _ => d.help(text!(
+                        "define it above, or write `defined({word})` to ask whether it is defined"
+                    )),
+                });
                 false
             }
         };

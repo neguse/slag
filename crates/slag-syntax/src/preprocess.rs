@@ -6,7 +6,9 @@ use crate::macros::{Given, Macros};
 use crate::token::{Kind, Token, Tokens, flags};
 use crate::warnings::{Effect, Warnings};
 use crate::{Context, lex, literal};
-use slag_base::{Diag, Diags, List, Loc, Set, Shared, SourceId, Span, Stop, Text, text};
+use slag_base::{
+    Code, Diag, Diags, List, Loc, Set, Severity, Shared, SourceId, Span, Stop, Text, text,
+};
 
 /// Answers `#include`. The session implements this on top of the sources that the host has provided.
 pub trait Files {
@@ -413,6 +415,9 @@ impl Preprocessor<'_, '_> {
                     self.expect_end(&line, &line.rest);
                 }
             }
+            "elseif" | "elsif" | "elsefif" | "elifdef" | "elifndef" => {
+                self.foreign_elif(&line, &word)
+            }
             _ if skipping => {}
             "include" => self.include(&line)?,
             "define" => self.define_line(&line),
@@ -432,16 +437,20 @@ impl Preprocessor<'_, '_> {
             "version" => self.version(&line)?,
             // Slang has the features that the extensions of GLSL add.
             "extension" => {}
-            "" => self.report(
-                Diag::error(15100, name.span(), "`#` must be followed by the name of a directive")
-                    .help("the directives are `#include`, `#define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`, `#error`, `#warning`, `#line`, `#pragma`, `#lang`, `#version` and `#extension`"),
-            ),
+            "" => {
+                let what = "`#` must be followed by the name of a directive";
+                let d = Diag::error(15100, name.span(), what);
+                self.report(match name.kind {
+                    // The preprocessors of C mark the lines of their files this way.
+                    Kind::Int => d
+                        .here("write `line` before the number")
+                        .fix(Span::at(name.loc, 0), "line "),
+                    _ => d.help("the directives are `#include`, `#define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`, `#error`, `#warning`, `#line`, `#pragma`, `#lang`, `#version` and `#extension`"),
+                });
+            }
             _ => {
                 let d = Diag::error(15101, name.span(), text!("unknown directive `#{word}`"));
                 self.report(match &*word {
-                    "elseif" | "elsif" | "elsefif" => {
-                        d.here("write `elif`").fix(name.span(), "elif")
-                    }
                     "import" => d.help("write `import name;`, without `#`"),
                     _ => d,
                 });
@@ -535,6 +544,26 @@ impl Preprocessor<'_, '_> {
             _ => c.state = State::After,
         }
         Ok(())
+    }
+    /// Reports a word that other languages have for `#elif`.
+    ///
+    /// It is unknown here, so the lines after it stay part of the branch before it.
+    /// When that branch is skipped, nothing else tells that they are missing.
+    fn foreign_elif(&mut self, line: &Line, word: &str) {
+        let last = self.unit.stack.last().and_then(|f| f.conditions.last());
+        let severity = match last.map(|c| c.state) {
+            Some(State::Before) => Severity::Warning,
+            Some(State::After) => return,
+            Some(State::Taken) | None => Severity::Error,
+        };
+        let place = line.name.span();
+        let what = text!("unknown directive `#{word}`");
+        let d = Diag::new(severity, Code::upstream(15101), place, what);
+        self.report(match word {
+            "elifdef" => d.help("write `#elif defined(NAME)`"),
+            "elifndef" => d.help("write `#elif !defined(NAME)`"),
+            _ => d.here("write `elif`").fix(place, "elif"),
+        });
     }
     /// Starts the last branch.
     fn otherwise(&mut self, line: &Line) -> bool {

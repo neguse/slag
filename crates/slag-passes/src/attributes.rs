@@ -352,7 +352,7 @@ impl Name<'_, '_> {
             Diag::error(
                 39027,
                 at,
-                "'GetAttributeAtVertex' must reference a vertex input directly, and the vertex input must be decorated with 'pervertex' or 'nointerpolation'.",
+                "'GetAttributeAtVertex' needs an input that the hardware does not interpolate",
             )
             .help(match is_input {
                 true => "add `nointerpolation` to the declaration of the input",
@@ -362,8 +362,11 @@ impl Name<'_, '_> {
             let what = "a number that is no input cannot be computed for another place";
             Diag::error(31208, at, what).help("pass an input of the fragment shader")
         } else {
-            Diag::unsupported(at, "computing something that is not an input for another place")
-                .help("pass a parameter of the entry point, or a member of one")
+            Diag::unsupported(
+                at,
+                "computing something that is not an input for another place",
+            )
+            .help("pass a parameter of the entry point, or a member of one")
         });
     }
 }

@@ -331,6 +331,11 @@ impl Sources {
         }
         Span::new(start, end)
     }
+    /// Whether a macro makes the text at the start of a span, as `##` does, so that nobody finds it in a file.
+    pub fn is_made(&self, span: Span) -> bool {
+        let id = self.find(span.start);
+        id.is_some_and(|id| matches!(self.items[id].kind, SourceKind::Made { .. }))
+    }
     /// The last character of a span, or its place if it has none.
     ///
     /// The end can be in front of the start, when only one of them is in the text of a macro.

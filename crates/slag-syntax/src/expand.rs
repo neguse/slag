@@ -114,6 +114,7 @@ impl Macro {
                         t.span(),
                         text!("`##` joins two tokens, but there is none {place} it"),
                     )
+                    .here("remove this")
                     .fix(t.span(), "");
                     cx.diags.push(d);
                     continue;

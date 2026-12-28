@@ -257,13 +257,20 @@ impl World {
             return Ok(out);
         }
         if given.len() != open.len() {
+            let types = match given.len() {
+                1 => text!("1 type"),
+                n => text!("{n} types"),
+            };
+            let places = match open.len() {
+                0 => text!("there is no such parameter"),
+                1 => text!("there is 1 such parameter"),
+                n => text!("there are {n} such parameters"),
+            };
             self.error(
                 38025,
                 Span::NONE,
                 text!(
-                    "the request gives {} types for the parameters, but {} of them have an interface as their type",
-                    given.len(),
-                    open.len()
+                    "the request gives {types} for parameters whose type is an interface, but {places}"
                 ),
             );
             return Ok(out);

@@ -1680,7 +1680,7 @@ impl Context<'_> {
     /// Checks that a value of the hardware can become one of the type that the program declares.
     fn check_type(&mut self, s: &Shell, x: System, l: &Leaf, output: bool) {
         if let Some(n) = most_factors(self.platform, x) {
-            self.check_factors(s, x, l.ty, n);
+            self.check_factors(s, x, l, n);
         }
         if x == System::Target {
             self.check_colour(s, l);
@@ -1727,18 +1727,15 @@ impl Context<'_> {
         self.misplaced(s, 38051, l.at, what, &help);
     }
     /// Reports more factors of tessellation than any patch has.
-    fn check_factors(&mut self, s: &Shell, x: System, ty: TypeId, most: u32) {
-        let len = count_numbers(&self.m.types, ty);
+    fn check_factors(&mut self, s: &Shell, x: System, l: &Leaf, most: u32) {
+        let len = count_numbers(&self.m.types, l.ty);
         if len > most {
-            let name = x.name();
-            self.diags.push(
-                Diag::error(
-                    30024,
-                    s.span,
-                    text!("array size mismatch prevents conversion: {name} has {len} elements here, and there are at most {most}"),
-                )
-                .help(text!("give it no more than {most} elements")),
+            let what = text!(
+                "array size mismatch prevents conversion: {} has {len} elements here, and there are at most {most}",
+                x.name()
             );
+            let help = text!("give it no more than {most} elements");
+            self.misplaced(s, 30024, l.at, what, &help);
         }
     }
     /// The type in which the target has factors of tessellation, where it is not the one of the program.

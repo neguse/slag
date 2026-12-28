@@ -491,10 +491,14 @@ impl<'a, 'd> Escapes<'a, 'd> {
         None
     }
     fn invalid(&mut self, start: usize) -> Option<Unit> {
-        let what = text!("`{}` is not an escape sequence", &self.text[start..self.at]);
-        let d = self
-            .wrong(10007, start, what)
-            .help("write `\\\\` for a backslash");
+        let written = &self.text[start..self.at];
+        let help = match written.as_bytes() {
+            [_, _, b'{', ..] => "write hexadecimal digits between `{` and `}`, as in `\\u{20ac}`",
+            [_, b'x', ..] => "write hexadecimal digits behind it, as in `\\x41`",
+            _ => "remove the backslash, or write `\\\\` for a backslash",
+        };
+        let what = text!("`{written}` is not an escape sequence");
+        let d = self.wrong(10007, start, what).help(help);
         self.diags.push(d);
         None
     }

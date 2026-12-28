@@ -439,12 +439,12 @@ impl Parser<'_, '_> {
         };
         if !self.options.hlsl {
             let (span, first) = (self.span_from(start), self.tokens[start].span());
-            self.fail(|_| {
+            // The variable is declared all the same, because the statement uses it.
+            self.complain(|_| {
                 Diag::error(30444, span, "a condition cannot declare a variable")
                     .token(first)
                     .help("declare the variable before the statement and test it here")
             });
-            return self.error_expr();
         }
         let ty = self.move_to_type(mods, ty);
         let mut decl = self.variable_after_name(ty, name, &mut wraps);

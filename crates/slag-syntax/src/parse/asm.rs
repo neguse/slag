@@ -5,6 +5,9 @@ use crate::asm::*;
 use crate::ast::*;
 use slag_base::List;
 
+/// What an instruction begins with, for somebody who has written something else.
+const START: &str = "a SPIR-V instruction, such as `OpIAdd`";
+
 impl Parser<'_, '_> {
     pub(super) fn spirv_asm(&mut self) -> ExprId {
         let start = self.place.at;
@@ -73,7 +76,7 @@ impl Parser<'_, '_> {
     }
 
     fn asm_instruction(&mut self) -> Option<AsmInst> {
-        let first = self.asm_operand()?;
+        let first = self.asm_operand(START)?;
         let mut i = AsmInst {
             result: None,
             ty: None,
@@ -82,7 +85,7 @@ impl Parser<'_, '_> {
             is_broken: false,
         };
         if self.eat(Kind::Colon) {
-            i.ty = Some(self.asm_operand()?);
+            i.ty = Some(self.asm_operand("the type of the result, such as `$$float4`")?);
             if self.kind != Kind::Assign {
                 self.unexpected(20001, "`=`");
                 return None;
@@ -90,12 +93,12 @@ impl Parser<'_, '_> {
         }
         if self.eat(Kind::Assign) {
             i.result = Some(first);
-            i.opcode = self.asm_operand()?;
+            i.opcode = self.asm_operand(START)?;
         }
         let mut operands = List::new();
         let mut is_joined = false;
         while is_joined || !matches!(self.kind, Kind::Semi | Kind::RBrace | Kind::End) {
-            let Some(mut o) = self.asm_operand() else {
+            let Some(mut o) = self.asm_operand("an operand of a SPIR-V instruction") else {
                 break;
             };
             o.is_joined = is_joined;
@@ -107,7 +110,8 @@ impl Parser<'_, '_> {
         Some(i)
     }
 
-    fn asm_operand(&mut self) -> Option<AsmOperand> {
+    /// `what` names it for somebody who has written something else.
+    fn asm_operand(&mut self, what: &str) -> Option<AsmOperand> {
         use AsmOperandKind as K;
         let start = self.place.at;
         let kind = match self.kind {
@@ -150,7 +154,7 @@ impl Parser<'_, '_> {
             }
             Kind::Ident => self.asm_word(),
             _ => {
-                self.unexpected(20003, "an operand of a SPIR-V instruction");
+                self.unexpected(20003, what);
                 return None;
             }
         };
