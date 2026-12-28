@@ -1,0 +1,24 @@
+error[E56105]: array of resource types not supported in WGSL
+ --> exported_in_wgsl.slang:3:38
+  |
+3 | export float4 read(Texture2D<float4> images[4], uint i, uint2 at) { return images[i][at]; }
+  |                                      ^^^^^^
+  |
+help: pass each of them by itself
+
+error[E55204]: 'images' has no length, and functions take only arrays with one
+ --> exported_in_wgsl.slang:4:37
+  |
+4 | export float4 any(Texture2D<float4> images[], uint i, uint2 at) { return images[i][at]; }
+  |                                     ^^^^^^
+  |
+help: write a length between the brackets, or declare 'images' outside of the function
+
+error[E56105]: array of resource types not supported in WGSL
+ --> exported_in_wgsl.slang:7:32
+  |
+7 | export float4 several(Material materials[2], uint i, uint2 at) { return materials[i].color[at] * materials[i].scale; }
+  |                                ^^^^^^^^^
+  |
+help: pass each of them by itself
+

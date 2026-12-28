@@ -214,7 +214,7 @@ impl Emitter<'_> {
         self.share_traits();
         // Declarations keep the order of the source, whatever order the functions use them in.
         for (g, _) in m.globals.iter() {
-            if self.used.contains(&g) && !self.is_hidden(g) {
+            if self.used.contains(&g) && !self.is_hidden(g) && !self.taken.contains(&g) {
                 self.global_name(g);
             }
         }
@@ -549,6 +549,85 @@ impl Emitter<'_> {
         e
     }
 
+    /// `type name` for a parameter of an exported function that is a resource.
+    ///
+    /// The code of the function names the global, and gets this parameter for it.
+    pub fn taken_param(&mut self, g: GlobalId) -> Text {
+        let global = &self.m.globals[g];
+        let span = core::mem::replace(&mut self.span, global.span);
+        let name = self.name_of(g);
+        let (one, len) = self.resource_array(global.ty);
+        let mut place = Expr::atom(name.clone());
+        let text = match self.lang {
+            Lang::Metal => text!("{} {name}", self.param_type_metal(g)),
+            Lang::Wgsl => match self.stored_wgsl(g, one) {
+                ("", ty) => text!("{name} : {ty}"),
+                (space, ty) => {
+                    self.head("requires unrestricted_pointer_parameters;");
+                    place = Expr::deref(&place);
+                    let (space, access) = space.split_at(space.find(',').unwrap_or(space.len()));
+                    text!("{name} : ptr<{space}, {ty}{access}>")
+                }
+            },
+            _ => {
+                let dims = match len {
+                    Some(Length::Known(n)) => text!("[{}]", self.array_len(n)),
+                    _ => Text::new(),
+                };
+                let ty = match one {
+                    Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+                        let how = self.target_stored(one, Traits::default());
+                        text!("ConstantBuffer<{}>", self.content_hlsl(elem, how))
+                    }
+                    t => self.resource_type(t, Some(g)),
+                };
+                if self.lang == Lang::Hlsl && len.is_some() && matches!(one, Type::Sampler { .. }) {
+                    // DXC knows the size of this type only after one use of it that is no array.
+                    let line = text!("struct {ty}_known\n{{\n    {ty} one;\n}};\n\n");
+                    if !self.decls.contains(&*line) {
+                        self.decls.push_str(&line);
+                    }
+                }
+                text!("{}{ty} {name}{dims}", self.memory_of_taken(g, one))
+            }
+        };
+        self.span = span;
+        self.globals.insert(g, place);
+        text
+    }
+    /// The words about the memory of such a parameter, which a caller has to have as well.
+    fn memory_of_taken(&mut self, g: GlobalId, t: Type) -> Text {
+        let global = &self.m.globals[g];
+        match (self.lang, t) {
+            (Lang::Hlsl, _) if global.coherent => "globallycoherent ".into(),
+            (Lang::Glsl, Type::Texture(tex)) if tex.is_storage() => {
+                let traits = self.traits.get(&g).copied().unwrap_or_default();
+                if traits.atomic {
+                    let name = self.names.get(global.name);
+                    let what = text!(
+                        "a function in GLSL cannot do atomic operations on the image '{name}' that it takes"
+                    );
+                    let why = "only a declaration outside of functions can say the format, which these need";
+                    let help = text!("declare '{name}' outside of the function");
+                    let d = Diag::error(55204, global.span, what).here(why).help(help);
+                    self.diags.push(d);
+                }
+                if traits.reads {
+                    // No parameter has a format. So the image of a caller must not have one either, and that needs this.
+                    self.extension("GL_EXT_shader_image_load_formatted");
+                }
+                let access = match (traits.reads, traits.writes) {
+                    (false, true) => Access::Write,
+                    (true, false) => Access::Read,
+                    _ => Access::ReadWrite,
+                };
+                let (shared, q) = self.memory_glsl(g, access);
+                text!("{shared}{q}")
+            }
+            _ => Text::new(),
+        }
+    }
+
     /// Reports an array of resources without a length. An argument buffer could hold one, but the host has been told that there is none.
     fn lacks_length(&mut self, g: GlobalId) {
         let global = &self.m.globals[g];
@@ -581,19 +660,13 @@ impl Emitter<'_> {
         how
     }
 
-    fn param_wgsl(&mut self, g: GlobalId, t: Type, len: Option<Length>, name: &str) {
+    /// Where a resource lies in WGSL, which is nothing for textures and samplers, and the type of what is there.
+    fn stored_wgsl(&mut self, g: GlobalId, t: Type) -> (&'static str, Text) {
         let traits = self.traits.get(&g).copied().unwrap_or_default();
         let how = self.target_stored(t, traits);
-        let (space, ty) = match t {
+        match t {
             Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
-                let ty = self.type_as(elem, how);
-                if self.is_push(g) {
-                    self.head("requires immediate_address_space;");
-                    self.decls
-                        .push_str(&text!("var<immediate> {name} : {ty};\n\n"));
-                    return;
-                }
-                ("<uniform>", ty)
+                ("uniform", self.type_as(elem, how))
             }
             Type::StructuredBuffer { elem, access, .. } => {
                 if matches!(access, Access::Append | Access::Consume) {
@@ -607,6 +680,19 @@ impl Emitter<'_> {
                 (storage_space(access), text!("array<{elem}>"))
             }
             t => ("", self.resource_type(t, Some(g))),
+        }
+    }
+    fn param_wgsl(&mut self, g: GlobalId, t: Type, len: Option<Length>, name: &str) {
+        let (space, ty) = self.stored_wgsl(g, t);
+        if self.is_push(g) {
+            self.head("requires immediate_address_space;");
+            self.decls
+                .push_str(&text!("var<immediate> {name} : {ty};\n\n"));
+            return;
+        }
+        let space = match space {
+            "" => Text::new(),
+            _ => text!("<{space}>"),
         };
         let ty = match (t, len) {
             (_, None) => ty,
@@ -666,7 +752,8 @@ impl Emitter<'_> {
         self.lang == Lang::Hlsl
             && (self.resource_array(global.ty).1.is_some()
                 || self.is_push(g)
-                || global.kind == GlobalKind::Heap)
+                || global.kind == GlobalKind::Heap
+                || self.taken.contains(&g))
     }
     /// The type of the content of such a buffer, which has to be a struct.
     fn content_hlsl(&mut self, elem: TypeId, how: Stored) -> Text {
@@ -1236,9 +1323,9 @@ fn m_has(m: &Module<Target>, g: GlobalId, class: BindClass) -> bool {
 
 fn storage_space(access: Access) -> &'static str {
     if access == Access::Read {
-        "<storage, read>"
+        "storage, read"
     } else {
-        "<storage, read_write>"
+        "storage, read_write"
     }
 }
 

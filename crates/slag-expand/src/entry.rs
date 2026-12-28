@@ -1004,6 +1004,7 @@ impl Expansion {
                     io,
                     note,
                     variable: Some(g),
+                    holds: None,
                     patch: None,
                     port: None,
                 });

@@ -6,6 +6,7 @@
 
 use crate::facts::{Facts, split};
 use crate::resources::Shrunk;
+use crate::taken;
 use slag_base::{Diag, Diags, List, Map, Name, Names, Set, Span, Text, list};
 use slag_ir::*;
 
@@ -230,11 +231,83 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
     }
 }
 
-/// Reports samplers that an entry point uses in both ways, because a declaration has one type.
+/// Leaves out one of the two samplers that an exported function takes for each pair.
+///
+/// A caller has only one. It is the one that the function uses, or that of the kind for which the texture is meant.
+pub fn choose_samplers(m: &mut Module<Mono>, shrunk: &Shrunk) {
+    let mut gone = Set::new();
+    for (_, f) in m.funcs.iter() {
+        let held: List<GlobalId> = f.params.iter().filter_map(|p| p.holds).collect();
+        if held.is_empty() {
+            continue;
+        }
+        let used = named(m, &f.body);
+        for &g in &held {
+            let (whole, path) = &shrunk.globals[&g];
+            let Some((&k, outer)) = path.split_last() else {
+                continue;
+            };
+            let around = outer
+                .iter()
+                .fold(m.globals[*whole].ty, |ty, &k| field_of(m, ty, k));
+            if k == TEXTURE
+                || used.contains(&g)
+                || !is_pair(&m.types, &m.structs, inside(m, around))
+            {
+                continue;
+            }
+            let part = |k: u32| {
+                let is_it = |h: &&GlobalId| {
+                    let (w, p) = &shrunk.globals[*h];
+                    w == whole && p.split_last() == Some((&k, outer))
+                };
+                held.iter().find(is_it)
+            };
+            let meant = part(TEXTURE).map(|t| m.types.get(m.globals[*t].ty));
+            let is_meant = matches!(meant, Some(Type::Texture(t)) if t.depth) == (k == COMPARISON);
+            let other = part(SAMPLER + COMPARISON - k);
+            if !is_meant || other.is_some_and(|h| used.contains(h)) {
+                gone.insert(g);
+            }
+        }
+    }
+    taken::leave_out(m, &gone);
+}
+
+/// The type of a member of a struct, which may lie in a buffer.
+fn field_of(m: &Module<Mono>, ty: TypeId, k: u32) -> TypeId {
+    match m.types.get(inside(m, ty)) {
+        Type::Struct(s) => m.structs[s].fields[k as usize].ty,
+        _ => ty,
+    }
+}
+
+/// What is in the arrays and the constant buffers around a type.
+fn inside(m: &Module<Mono>, mut ty: TypeId) -> TypeId {
+    while let Type::ConstantBuffer { elem, .. }
+    | Type::ParameterBlock { elem, .. }
+    | Type::Array { elem, .. } = m.types.get(ty)
+    {
+        ty = elem;
+    }
+    ty
+}
+
+/// The globals that a body names.
+fn named(m: &Module<Mono>, b: &Body<Mono>) -> Set<GlobalId> {
+    let all = b.args.as_slice().iter().filter_map(|a| a.as_const());
+    let all = all.filter_map(|c| match m.consts.get(c) {
+        Const::Global(g) => Some(*g),
+        _ => None,
+    });
+    all.collect()
+}
+
+/// Reports samplers that a function uses in both ways, because a declaration has one type.
 pub fn check(m: &Module<Mono>, shrunk: &Shrunk, diags: &mut Diags) {
     let mut reported = Set::new();
-    for (_, e) in m.entries.iter() {
-        let (_, used) = m.reached([e.func]);
+    for f in m.roots() {
+        let (_, used) = m.reached([f]);
         for (&g, (old, path)) in shrunk.globals.iter() {
             let Some((&SAMPLER, outer)) = path.split_last() else {
                 continue;

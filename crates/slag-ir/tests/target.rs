@@ -87,6 +87,58 @@ fn resources_are_bound_and_used_in_place() {
 }
 
 #[test]
+fn only_the_function_that_takes_a_resource_names_it() {
+    let good = r#"
+param @map: tex<2d, float4> in handle
+fn peek(%0/map: tex<2d, float4> holds @map, %1/at: int2) -> float4 export 65535 {
+  %2 = load @map : tex<2d, float4>
+  %3 = tex_load %2, %1, int(0) : float4
+  return %3
+}
+fn zero(%0/at: int2) -> float4 export 65535 {
+  return zero<float4>
+}
+"#;
+    assert_eq!(problems(Lang::Metal, good), Vec::<String>::new());
+    let load = "  %2 = load @map : tex<2d, float4>\n";
+    for (old, new, what) in [
+        (
+            "in handle",
+            "in handle bind(texture 0 1)",
+            ["it has no binding, or it is a parameter with one"].as_slice(),
+        ),
+        (
+            " holds @map",
+            "",
+            &["it has no binding", "a resource is passed to it"],
+        ),
+        (
+            "holds @map, %1/at: int2) -> float4 export 65535",
+            "holds @map, %1/at: int2) -> float4",
+            &["no entry point reaches", "a resource is passed to it"],
+        ),
+        (
+            "%0/map: tex<2d, float4> holds",
+            "%0/map: tex<3d, float4> holds",
+            &["a resource is passed to it"],
+        ),
+        (
+            "  return zero<float4>",
+            &format!("{load}  return zero<float4>"),
+            &["it names a resource that only another function takes"],
+        ),
+    ] {
+        assert!(good.contains(old), "{old}");
+        let found = problems(Lang::Metal, &good.replace(old, new));
+        let is_known = |f: &String| what.iter().any(|w| f.contains(w));
+        assert!(
+            found.len() == what.len() && found.iter().all(is_known),
+            "{old}: {found:#?}"
+        );
+    }
+}
+
+#[test]
 fn memory_is_read_in_small_parts() {
     finds(
         "more than one scalar or vector",

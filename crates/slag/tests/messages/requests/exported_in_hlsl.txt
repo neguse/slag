@@ -1,8 +1,24 @@
-error[S0001]: slag does not support the exported function 'seen_in' in the code of a library yet
- --> exported_in_hlsl.slang:5:15
+warning[E55204]: Direct3D 12 has no attachments of a subpass
+ --> exported_in_hlsl.slang:3:22
+  |
+3 | SubpassInput<float4> before;
+  |                      ^^^^^^
+  |
+help: read the image as a 'Texture2D', with 'Load' at the position of the pixel
+
+warning[E55204]: Direct3D 12 has no attachments of a subpass
+ --> exported_in_hlsl.slang:5:44
   |
 5 | export float4 seen_in(SubpassInput<float4> from) { return from.SubpassLoad(); }
-  |               ^^^^^^^ it takes or gives a resource
+  |                                            ^^^^
   |
-help: let a shader of this program call it instead
+help: read the image as a 'Texture2D', with 'Load' at the position of the pixel
+
+warning[E55204]: Direct3D 12 has no `printf`
+ --> exported_in_hlsl.slang:8:11
+  |
+8 |     printf("%f", x);
+  |           ^
+  |
+help: leave it out for Direct3D, and write what you want to know to a buffer
 

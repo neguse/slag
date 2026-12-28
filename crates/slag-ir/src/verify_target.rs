@@ -5,7 +5,7 @@ use crate::module::*;
 use crate::op::{Op, Sample};
 use crate::target::{Lang, Platform};
 use crate::types::*;
-use slag_base::{List, Name, Names, Table, Text, text};
+use slag_base::{List, Name, Names, Set, Table, Text, text};
 
 /// Says what an emitter for the platform could not rely on, or nothing.
 pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> List<Text> {
@@ -31,13 +31,15 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
         place: Text::new(),
         problems: List::new(),
     };
+    let taken = m.taken();
     c.types();
-    c.globals();
+    c.globals(&taken);
     c.calls();
     for id in m.funcs.ids() {
         let f = &m.funcs[id];
         c.place = text!("function {}", names.get(f.name));
         c.signature(f, c.is_entry[id]);
+        c.held(f, &taken);
         if c.is_of_rays[id] {
             c.exchanged(f);
         } else if c.is_entry[id] {
@@ -222,14 +224,17 @@ impl Checker<'_> {
             _ => {}
         }
     }
-    fn globals(&mut self) {
+    fn globals(&mut self, taken: &Set<GlobalId>) {
         let varyings = self.platform.lang.has_global_varyings();
         for id in self.m.globals.ids() {
             let g = self.m.globals[id].clone();
             self.place = text!("global {}", self.name(g.name));
             match g.kind {
                 GlobalKind::Param => {
-                    self.check(!g.bindings.is_empty(), || text!("it has no binding"));
+                    let is_placed = g.bindings.is_empty() == taken.contains(&id);
+                    self.check(is_placed, || {
+                        text!("it has no binding, or it is a parameter with one")
+                    });
                     let way: List<Binding> = g
                         .bindings
                         .iter()
@@ -368,6 +373,19 @@ impl Checker<'_> {
             text!("a function comes before one that it calls")
         });
     }
+    /// Checks that a function names no resource that comes in through a parameter of another one.
+    fn held(&mut self, f: &Func<Target>, taken: &Set<GlobalId>) {
+        let own: Set<GlobalId> = f.params.iter().filter_map(|p| p.holds).collect();
+        let consts = f.body.insts.iter().flat_map(|(id, _)| f.body.args(id));
+        let mut named = consts.filter_map(|a| match self.m.consts.get(a.as_const()?) {
+            Const::Global(g) => Some(*g),
+            _ => None,
+        });
+        let is_foreign = named.any(|g| taken.contains(&g) && !own.contains(&g));
+        self.check(!is_foreign, || {
+            text!("it names a resource that only another function takes")
+        });
+    }
     fn signature(&mut self, f: &Func<Target>, entry: bool) {
         let params: List<TypeId> = f
             .body
@@ -376,8 +394,11 @@ impl Checker<'_> {
             .map(|v| f.body.values[v])
             .chain([f.result])
             .collect();
-        for &p in &params {
+        for (k, &p) in params.iter().enumerate() {
             let ok = match self.m.ty(p) {
+                _ if let Some(g) = f.params.get(k).and_then(|p| p.holds) => {
+                    f.inline.is_exported() && self.m.globals[g].ty == p
+                }
                 Type::Ptr { to, .. } => !self.is_bound(to),
                 _ => !self.m.has_resource(p),
             };

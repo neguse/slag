@@ -69,7 +69,7 @@ error[S0001]: slag does not support the exported function 'gives' in the code of
   --> exported_functions.slang:32:26
    |
 32 | export Texture2D<float4> gives() { return image; }
-   |                          ^^^^^ it takes or gives a resource
+   |                          ^^^^^ it changes or gives a resource, or takes the state of a ray
    |
 help: let a shader of this program call it instead
 
@@ -77,7 +77,7 @@ error[S0001]: slag does not support the exported function 'sets' in the code of 
   --> exported_functions.slang:33:13
    |
 33 | export void sets(out Texture2D<float4> to) { to = image; }
-   |             ^^^^ it takes or gives a resource
+   |             ^^^^ it changes or gives a resource, or takes the state of a ray
    |
 help: let a shader of this program call it instead
 
@@ -85,7 +85,7 @@ error[S0001]: slag does not support the exported function 'goes_on' in the code 
   --> exported_functions.slang:34:13
    |
 34 | export bool goes_on(inout RayQuery<RAY_FLAG_NONE> ray) { return ray.Proceed(); }
-   |             ^^^^^^^ it takes or gives a resource
+   |             ^^^^^^^ it changes or gives a resource, or takes the state of a ray
    |
 help: let a shader of this program call it instead
 

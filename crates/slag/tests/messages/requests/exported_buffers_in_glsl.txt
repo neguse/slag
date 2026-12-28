@@ -1,0 +1,16 @@
+error[E55200]: 'lights' is a buffer, and functions in GLSL take no buffers
+ --> exported_buffers_in_glsl.slang:5:43
+  |
+5 | export float3 lit(StructuredBuffer<Light> lights, uint i) { return lights[i].color * lights[i].power; }
+  |                                           ^^^^^^
+  |
+help: declare 'lights' outside of the function
+
+error[E55200]: 'light' is a buffer, and functions in GLSL take no buffers
+ --> exported_buffers_in_glsl.slang:6:43
+  |
+6 | export float3 shone(ConstantBuffer<Light> light) { return light.color; }
+  |                                           ^^^^^
+  |
+help: declare 'light' outside of the function
+

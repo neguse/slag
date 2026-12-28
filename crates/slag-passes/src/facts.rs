@@ -170,3 +170,21 @@ impl<P: Phase<Ty = TypeId, Const = ConstId, Callee = FuncId>> Facts<P> for Table
             .map(Val::constant)
     }
 }
+
+/// Copies a body as it is.
+pub struct Same;
+
+impl Edit<Mono, Mono> for Same {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, k: ConstId) -> Val {
+        Val::constant(k)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
+        false
+    }
+}

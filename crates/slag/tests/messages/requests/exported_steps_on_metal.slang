@@ -17,3 +17,4 @@ export float both(float x)
 // The order of the pixels is up to the shader that calls this.
 RasterizerOrderedTexture2D<float4> ordered;
 export float4 adds(uint2 at) { ordered[at] += 1; return ordered[at]; }
+export float4 adds_to(RasterizerOrderedTexture2D<float4> to, uint2 at) { to[at] += 1; return to[at]; }

@@ -11,6 +11,7 @@
 //!   Resources are not stored in variables, not passed to functions, not chosen by `select`, and not carried by loops or `if`.
 //!   Structs do not contain resources. A global that was such a struct has been split into one global for each resource.
 //! - Every global of kind `Param` has its bindings. It is a resource, an array of resources, or a constant buffer.
+//!   Only a resource that an exported function takes as a parameter has none. The parameter then names the global with [`crate::Param::holds`], and no other function does.
 //! - The type inside a buffer describes memory: its structs have offsets and its arrays have strides.
 //!   The type of the buffer names the rules by which these were chosen. They also say how far apart elements are that are bare vectors.
 //!   It contains no `bool`, no matrix, no cooperative vector and nothing that is only a value. A `bool` is an unsigned integer of the size that layout gives it, which is one byte on Metal.

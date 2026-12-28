@@ -60,8 +60,12 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
             };
             let attachment = BindClass::InputAttachment;
             if !global.bindings.iter().any(|b| b.class == attachment) {
+                let place = match m.funcs[f].inline.is_exported() {
+                    true => "a parameter of an exported function",
+                    false => "in a parameter block",
+                };
                 let what = text!(
-                    "the subpass input '{}' is in a parameter block, but on metal it is an input of the shader",
+                    "the subpass input '{}' is {place}, but on metal it is an input of the shader",
                     names.get(global.name)
                 );
                 diags.push(Diag::error(56109, global.span, what).help(

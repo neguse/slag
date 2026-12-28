@@ -221,6 +221,26 @@ fn exported_words() {
 }
 
 #[test]
+fn exported_textures() {
+    check("exported_textures", &[]);
+}
+
+#[test]
+fn exported_arrays() {
+    check("exported_arrays", &[]);
+}
+
+#[test]
+fn exported_buffers() {
+    check("exported_buffers", &[]);
+}
+
+#[test]
+fn exported_counters() {
+    check("exported_counters", &[]);
+}
+
+#[test]
 fn exported_meshes() {
     check("exported_meshes", &[]);
 }

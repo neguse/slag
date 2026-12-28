@@ -11,6 +11,7 @@ use crate::placement::{contents_in_bytes, layout_at};
 use crate::reduce;
 use crate::repeat::{Repeat, UNROLLED};
 use crate::resources::Shrunk;
+use crate::taken;
 use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Span, Table, list, text};
 use slag_ir::*;
 use slag_layout::{self as layout, LayoutId, Layouts, Size, rules::Style};
@@ -50,6 +51,7 @@ pub fn legalize_memory(
         empty: Set::new(),
         starts: Map::new(),
         alignments: Map::new(),
+        taken: m.taken(),
     };
     c.without_a_global(m);
     c.note_pointees();
@@ -58,6 +60,7 @@ pub fn legalize_memory(
     if c.diags.errors() > before {
         return None;
     }
+    taken::leave_out(m, &c.empty);
     let (mut t, funcs) = split(m);
     for (_, f) in funcs.iter_mut() {
         f.body = c.body(&mut t, &f.body);
@@ -112,6 +115,8 @@ struct Context<'a> {
     starts: Map<(StructId, LayoutId), List<u64>>,
     /// The alignments of types without data and of what is in them.
     alignments: Map<LayoutId, u32>,
+    /// The resources that come in through parameters of exported functions.
+    taken: Set<GlobalId>,
 }
 
 impl Context<'_> {
@@ -213,6 +218,7 @@ impl Context<'_> {
                     let whole = self.layouts.of(m, inner, Rules::Target, self.diags);
                     self.inside(whole)
                 }
+                _ if self.taken.contains(&g) => self.taken_content(m, g),
                 _ => self.content(m, g, elem),
             };
             // For layout, an untyped resource had no content.
@@ -302,6 +308,16 @@ impl Context<'_> {
         }
         let (from, path) = self.shrunk.globals.get(&g)?;
         self.inside(layout_at(&self.layouts, *from, path)?)
+    }
+    /// The same for the buffer of a parameter, which layout has not seen.
+    fn taken_content(&mut self, m: &Module<Mono>, g: GlobalId) -> Option<LayoutId> {
+        let (from, path) = self.shrunk.globals.get(&g)?;
+        let ty = m.globals[*from].ty;
+        let mut at = self.layouts.of(m, ty, Rules::Target, self.diags);
+        for &step in path {
+            at = self.layouts.field(at, step)?.layout;
+        }
+        self.inside(at)
     }
     /// The layout of what is in a buffer, or in each buffer of an array.
     fn inside(&self, buffer: LayoutId) -> Option<LayoutId> {

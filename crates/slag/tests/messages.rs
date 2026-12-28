@@ -178,7 +178,7 @@ fn requests_can_be_wrong() {
         t.separate = false;
         r.targets = slag::base::List::from([slag::Target::Code(t)]);
     }
-    let cases: [(&str, Change); 31] = [
+    let cases: [(&str, Change); 35] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -251,12 +251,16 @@ fn requests_can_be_wrong() {
         ("exported_names", |r| library(r, Lang::Hlsl)),
         ("exported_in_hlsl", |r| library(r, Lang::Hlsl)),
         ("exported_from_glsl", |r| library(r, Lang::Hlsl)),
+        ("exported_resources_in_dxil", |r| library(r, Lang::Dxil)),
         ("exported_on_metal", |r| library(r, Lang::Metal)),
         ("exported_steps_on_metal", |r| library(r, Lang::Metal)),
         ("exported_without_a_stage", |r| library(r, Lang::Metal)),
+        ("exported_buffers_in_glsl", |r| library(r, Lang::Glsl)),
+        ("exported_images_in_glsl", |r| library(r, Lang::Glsl)),
         ("exported_steps_in_glsl", |r| library(r, Lang::Glsl)),
         ("exported_waits_in_glsl", |r| library(r, Lang::Glsl)),
         ("exported_fields_in_glsl", |r| library(r, Lang::Glsl)),
+        ("exported_in_wgsl", |r| library(r, Lang::Wgsl)),
         ("exported_lanes_in_wgsl", |r| library(r, Lang::Wgsl)),
     ];
     let folder = folder().join("requests");

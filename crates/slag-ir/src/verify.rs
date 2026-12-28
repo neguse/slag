@@ -399,6 +399,12 @@ impl<P: Expanded> Verifier<'_, P> {
             self.check(p.port.is_none() || is_node, || {
                 text!("a parameter with records is of no such type")
             });
+            if p.holds.is_some() {
+                let is_used = b.args.as_slice().contains(&Val::value(v));
+                self.check(!is_used, || {
+                    text!("the code uses a parameter that a global stands for")
+                });
+            }
         }
         self.region(f, b.root, None);
     }

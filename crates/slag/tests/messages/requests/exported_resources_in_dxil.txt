@@ -1,0 +1,16 @@
+error[E55204]: Direct3D takes no resource as a parameter of an exported function
+ --> exported_resources_in_dxil.slang:5:39
+  |
+5 | export float4 reads(Texture2D<float4> image, uint2 at) { return image[at]; }
+  |                                       ^^^^^
+  |
+help: declare 'image' outside of the function, or write HLSL and link the libraries with the profile 'lib_6_x'
+
+error[E55204]: Direct3D takes no resource as a parameter of an exported function
+ --> exported_resources_in_dxil.slang:6:30
+  |
+6 | export float4 scaled(Surface surface, uint2 at) { return surface.color[at] * surface.scale; }
+  |                              ^^^^^^^
+  |
+help: declare 'surface.color' outside of the function, or write HLSL and link the libraries with the profile 'lib_6_x'
+

@@ -93,10 +93,12 @@ pub fn split_resources(
     if diags.errors() != before {
         return None;
     }
+    let taken = m.taken();
     let mut s = Splitter {
         platform,
         names,
         diags,
+        taken,
         globals: Map::new(),
         refused: Map::new(),
         shrunk: Shrunk::default(),
@@ -256,6 +258,8 @@ struct Splitter<'a> {
     platform: &'a Platform,
     names: &'a mut Names,
     diags: &'a mut Diags,
+    /// The globals that stand for parameters of exported functions. The host gives them no place.
+    taken: Set<GlobalId>,
     /// The new global for each resource in the old ones, by its fields.
     globals: Map<(GlobalId, List<u32>), Separate>,
     shrunk: Shrunk,
@@ -343,8 +347,14 @@ impl Splitter<'_> {
             };
             let name: Text = self.names.get(global.name).into();
             self.leaves(m, &mut walk, name, global.ty, &mut found, g);
+            let is_taken = self.taken.contains(&g);
+            if is_taken && let Some(Some(what)) = self.refused.get(&g) {
+                let what = text!("{what} as a parameter of an exported function");
+                self.diags.push(Diag::unsupported(global.span, what));
+            }
             for leaf in found {
                 let place = match bindings.place(g, &leaf.path) {
+                    _ if is_taken => Place::default(),
                     // Layout knows only what the source declares.
                     Ok(_) if global.kind == GlobalKind::Heap => Place {
                         bindings: global.bindings.clone(),
@@ -634,21 +644,34 @@ impl Splitter<'_> {
         // The functions are elsewhere, so this splits off an empty table.
         let (mut t, _) = split(m);
         let (origins, meetings) = Analysis::run(&mut t, &f.body, from);
-        let mut params: List<Param> = List::new();
         let given: List<Origin> = f.body.params().iter().map(|v| origins[v].clone()).collect();
         let old_tys: List<TypeId> = f.body.params().iter().map(|v| f.body.values[v]).collect();
         // The selectors come first, because several parameters can depend on one.
-        params.extend(choices_in(&given).iter().map(|_| Param::default()));
+        let selectors = choices_in(&given);
+        let mut params: List<Param> = selectors.iter().map(|_| Param::default()).collect();
+        let mut numbers = number_types(&mut t, &given, &old_tys).into_iter();
+        let mut tys: List<TypeId> = numbers.by_ref().take(params.len()).collect();
         for ((p, o), ty) in f.params.iter().zip(&given).zip(&old_tys) {
             let n = number_types(&mut t, core::slice::from_ref(o), &[*ty]).len();
             let n = n - choices_in(core::slice::from_ref(o)).len();
             params.extend((0..n).map(|_| p.clone()));
+            tys.extend(numbers.by_ref().take(n));
+            let parts = self.shrunk.globals.iter();
+            for (&g, _) in parts.filter(|(_, (whole, _))| p.holds == Some(*whole)) {
+                params.push(Param {
+                    name: t.globals[g].name,
+                    holds: Some(g),
+                    ..p.clone()
+                });
+                tys.push(t.globals[g].ty);
+            }
         }
-        let tys = number_types(&mut t, &given, &old_tys);
         let mut parts: Table<ValueId, Option<Part>> = Table::new();
         parts.resize(f.body.values.len(), None);
         let mut c = Copier::new(&f.body, Builder::new(&tys));
-        let numbers: List<Val> = (0..tys.len()).map(|k| c.out.param(k)).collect();
+        // The code names the globals, and never the values of these parameters.
+        let numbers = (0..tys.len()).filter(|&k| params[k].holds.is_none());
+        let numbers: List<Val> = numbers.map(|k| c.out.param(k)).collect();
         let mut differing = Set::new();
         let values = values_of(&given, numbers.into_iter(), &mut differing);
         let mut e = Rewrite {

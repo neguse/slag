@@ -39,7 +39,7 @@ impl Exported {
             let keeps = match others[..] {
                 [] => is_usable_for_function(lang, &own) && namer.take(&own),
                 // The types of the arguments tell which one a call means, where the language looks at them.
-                _ => lang != Lang::Wgsl && others.iter().all(|&o| differ(m, o, id)),
+                _ => lang != Lang::Wgsl && others.iter().all(|&o| differ(m, lang, o, id)),
             };
             let name = match keeps {
                 true => {
@@ -156,18 +156,20 @@ pub fn check_matrices(m: &Module<Target>, lang: Lang, names: &Names, diags: &mut
 }
 
 /// Whether the types of the arguments tell which of two functions a call means.
-fn differ(m: &Module<Target>, a: FuncId, b: FuncId) -> bool {
+fn differ(m: &Module<Target>, lang: Lang, a: FuncId, b: FuncId) -> bool {
     let params = |f: FuncId| {
         let body = &m.funcs[f].body;
         body.params().iter().map(|v| body.values[v])
     };
     params(a).count() != params(b).count()
-        || params(a).zip(params(b)).any(|(a, b)| !is_same(m, a, b))
+        || params(a)
+            .zip(params(b))
+            .any(|(a, b)| !is_same(m, lang, a, b))
 }
 
 /// Whether two parameters take the same arguments.
 /// Whether they give something back does not count, and neither does the order in which the numbers of a matrix lie in memory.
-fn is_same(m: &Module<Target>, a: TypeId, b: TypeId) -> bool {
+fn is_same(m: &Module<Target>, lang: Lang, a: TypeId, b: TypeId) -> bool {
     let target = |t: TypeId| match m.ty(t) {
         Type::Ptr { to, space } if space != Space::Device => m.ty(to),
         ty => ty,
@@ -180,7 +182,7 @@ fn is_same(m: &Module<Target>, a: TypeId, b: TypeId) -> bool {
             Type::Array {
                 elem: b, len: k, ..
             },
-        ) => n == k && is_same(m, a, b),
+        ) => n == k && is_same(m, lang, a, b),
         (
             Type::Matrix {
                 scalar: a,
@@ -195,6 +197,71 @@ fn is_same(m: &Module<Target>, a: TypeId, b: TypeId) -> bool {
                 ..
             },
         ) => (a, r, c) == (b, s, d),
+        // Two types of the source can look the same in memory, and then they are one type.
+        (Type::Struct(a), Type::Struct(b)) => {
+            let place = |s: StructId| {
+                m.structs[s]
+                    .memory
+                    .map(|_| (m.structs[s].name, m.structs[s].span))
+            };
+            a == b || place(a).is_some() && place(a) == place(b)
+        }
+        // Only HLSL has a type for each kind of resource. Where it is not certain that the others tell two of them apart, they count as the same.
+        (a, b) if a.is_resource() && b.is_resource() => match (content(a), content(b)) {
+            (Some((a, x)), Some((b, y))) => {
+                let is_constant = |t: Type| matches!(t, Type::ConstantBuffer { .. });
+                (a == b || lang != Lang::Hlsl && is_constant(a) == is_constant(b))
+                    && match (x, y) {
+                        (Some(x), Some(y)) => is_same(m, lang, x, y),
+                        _ => true,
+                    }
+            }
+            _ if lang == Lang::Hlsl => a == b,
+            _ => match (a, b) {
+                (Type::Texture(a), Type::Texture(b)) => {
+                    let kind = |t: Texture| m.ty(t.elem).scalar().map(kind_of);
+                    let form = |t: Texture| (t.shape, t.array, t.multisample, t.is_storage());
+                    form(a) == form(b) && kind(a) == kind(b)
+                }
+                (Type::Sampler { .. }, Type::Sampler { .. }) => true,
+                (a, b) => a == b,
+            },
+        },
         (a, b) => a == b,
     }
+}
+
+/// What kind of buffer a type is, as if all held the same, and the type of what is in it unless it only has bytes.
+fn content(t: Type) -> Option<(Type, Option<TypeId>)> {
+    let (nothing, rules) = (TypeId(0), Rules::Target);
+    match t {
+        Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } => {
+            let kind = Type::ConstantBuffer {
+                elem: nothing,
+                rules,
+            };
+            Some((kind, Some(elem)))
+        }
+        Type::StructuredBuffer {
+            elem,
+            access,
+            single,
+            ..
+        } => {
+            let kind = Type::StructuredBuffer {
+                elem: nothing,
+                access,
+                rules,
+                single,
+            };
+            Some((kind, Some(elem)))
+        }
+        Type::ByteBuffer { .. } => Some((t, None)),
+        _ => None,
+    }
+}
+
+/// Whether numbers are floats, signed or unsigned, which is all that some languages say about those of a texture.
+fn kind_of(s: Scalar) -> (bool, bool) {
+    (s.is_float(), s.is_signed())
 }

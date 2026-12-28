@@ -8,7 +8,7 @@
 //! If the list were written there, each round would write all of it again.
 //! So it is written in front of the first of these places, and outside of all loops that the struct itself does not come from.
 
-use crate::facts::{Facts, Tables, split};
+use crate::facts::{Facts, Same, Tables, split};
 use crate::tables::table;
 use slag_base::{List, Map, Names, Range, Set, Table};
 use slag_ir::*;
@@ -356,23 +356,5 @@ impl Edit<Mono, Mono> for Indexer<'_, '_> {
             let parts = self.searched.behind.get(&v).cloned();
             self.write(c, parts.as_ref());
         }
-    }
-}
-
-/// Changes nothing.
-struct Same;
-
-impl Edit<Mono, Mono> for Same {
-    fn ty(&mut self, ty: TypeId) -> TypeId {
-        ty
-    }
-    fn constant(&mut self, k: ConstId) -> Val {
-        Val::constant(k)
-    }
-    fn callee(&mut self, f: FuncId) -> FuncId {
-        f
-    }
-    fn inst(&mut self, _: &mut Copier<'_, Mono, Mono>, _: InstId) -> bool {
-        false
     }
 }

@@ -6,7 +6,8 @@
 //! So what others see has types of its own. Those inside of the program say nothing about the order, and at the border each matrix moves by itself.
 
 use crate::facts::{Facts, Shape, Tables, split};
-use slag_base::{List, Map, Set, Table};
+use crate::{calls, taken};
+use slag_base::{Diags, List, Map, Set, Table};
 use slag_ir::borders::{handed_on, type_handed_on};
 use slag_ir::*;
 
@@ -50,9 +51,9 @@ fn has_matrix(m: &Module<Mono>, t: TypeId) -> bool {
 }
 
 /// Gives what others see its types, and moves the matrices between them and those of the program.
-pub fn settle(m: &mut Module<Mono>) {
+pub fn settle(m: &mut Module<Mono>, diags: &mut Diags) -> Option<()> {
     let mut outer = Outer::default();
-    guard_exported(m, &mut outer);
+    guard_exported(m, &mut outer, diags)?;
 
     let (views, structs) = signatures(m, &mut outer);
     let mut types = Map::new();
@@ -83,6 +84,7 @@ pub fn settle(m: &mut Module<Mono>) {
             cross(m, f, view, &types, &handed);
         }
     }
+    Some(())
 }
 
 /// The types that others see, for those that the program uses.
@@ -721,13 +723,20 @@ impl Edit<Mono, Mono> for Crossing<'_, '_> {
 }
 
 /// Puts a function in front of each exported one that takes or gives matrices in structs or arrays.
-fn guard_exported(m: &mut Module<Mono>, outer: &mut Outer) {
+fn guard_exported(m: &mut Module<Mono>, outer: &mut Outer, diags: &mut Diags) -> Option<()> {
     let exported = m.funcs.iter().filter(|(_, f)| f.inline.is_exported());
     let exported: List<FuncId> = exported.map(|(f, _)| f).collect();
     for f in exported {
         let body = &m.funcs[f].body;
         let own: List<TypeId> = body.params().iter().map(|v| body.values[v]).collect();
-        let params: List<TypeId> = own.iter().map(|&t| outer.ty(m, t, false)).collect();
+        let held: List<bool> = (m.funcs[f].params.iter())
+            .map(|p| p.holds.is_some())
+            .collect();
+        let params = own.iter().zip(&held).map(|(&t, &is_held)| match is_held {
+            true => t,
+            false => outer.ty(m, t, false),
+        });
+        let params: List<TypeId> = params.collect();
         let own_result = m.funcs[f].result;
         let result = outer.ty(m, own_result, false);
         if (&own, own_result) == (&params, result) {
@@ -735,8 +744,14 @@ fn guard_exported(m: &mut Module<Mono>, outer: &mut Outer) {
         }
         let new = guard(m, f, &own, &params, result);
         m.funcs[f].inline = Inline::Free;
-        m.funcs.push(new);
+        let new = m.funcs.push(new);
+        if held.contains(&true) {
+            // Only the function that takes a resource can name it.
+            taken::drop_params(&mut m.funcs[f], |_| true);
+            calls::inline(m, &[new], diags, |_, g| g == f)?;
+        }
     }
+    Some(())
 }
 
 /// A function that callers find in the place of this one. It calls it.
@@ -759,6 +774,9 @@ fn guard(
     let mut args = List::new();
     let mut back = List::new();
     for (k, (&own, p)) in own.iter().zip(&old.params).enumerate() {
+        if p.holds.is_some() {
+            continue;
+        }
         let v = mover.out.param(k);
         mover.out.name(v, p.name);
         let Type::Ptr { to, .. } = mover.t.types.get(own) else {

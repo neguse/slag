@@ -6,7 +6,7 @@ use crate::{
     interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory, narrow,
     neighbours, nodes, objects, once, ops, orders, outside, pairs, payload, pieces, pointers,
     precise, printed, rays, resources, sampling, screen, searched, shown, split, statics, strings,
-    structure, subpass, tables, texels, tidy, unroll, values, versions, waves,
+    structure, subpass, tables, taken, texels, tidy, unroll, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -93,6 +93,8 @@ pub fn legalize(
     check_threads(&m, platform, diags);
     if platform.lang != Lang::Interp {
         name_bases(&mut m, names);
+        taken::take(&mut m, platform, names, diags)?;
+        assert_valid(&m, names, "taking resources");
         exchange::settle(&mut m, platform, shown, names, diags)?;
         precise::mark(&mut m, platform, diags);
         objects::settle(&mut m, names, diags)?;
@@ -145,7 +147,8 @@ pub fn legalize(
     let computing = attributes::users(&m, &order);
     let ordering = interlock::users(&m, &order);
     let waiting = abilities::users(&m, &order);
-    let has_made = asm::makes_resources(&m, &order);
+    // No other function can name what an exported one takes.
+    let has_made = asm::makes_resources(&m, &order) || !m.taken().is_empty();
     let has_nodes = nodes::are_there(&m);
     let needs_copy = |m: &Module<Mono>, f: FuncId| {
         resources::needs_inlining(m, f, has_made)
@@ -263,6 +266,7 @@ pub fn legalize(
     clean_all(&mut m, &order);
     assert_valid(&m, names, "splitting resources");
     if has_no_pairs {
+        pairs::choose_samplers(&mut m, &shrunk);
         pairs::check(&m, &shrunk, diags);
     }
     memory::legalize_memory(&mut m, platform, layouts, &shrunk, names, diags)?;
@@ -290,7 +294,7 @@ pub fn legalize(
     assert_valid(&m, names, "computing once");
     coherence::mark(&mut m, platform, diags);
     if platform.lang == Lang::Hlsl {
-        borders::settle(&mut m);
+        borders::settle(&mut m, diags)?;
         lone::unwrap_arrays(&mut m);
         assert_valid(&m, names, "the borders");
     }
@@ -323,15 +327,18 @@ pub fn legalize(
         // Buffers without any data have lost their places, because no target can declare them.
         g.is_kept &= !g.bindings.is_empty();
     }
+    taken::settle_types(&mut m);
     let m: Module<Target> = compact::compact(&m, &order);
     values::missing_types(&m, platform, diags);
     versions::check(&m, platform, names, diags);
     check_defaults(&m, platform, names, diags);
     nodes::check(&m, platform, names, diags);
     let is_new = diags.errors() == before;
-    for (_, g) in m.globals.iter() {
+    let taken = m.taken();
+    for (id, g) in m.globals.iter() {
         // Layout has said why when it gives no number, but its caller may have gone on.
-        if is_new && g.kind == GlobalKind::Param && g.bindings.is_empty() {
+        let has_none = g.kind == GlobalKind::Param && g.bindings.is_empty();
+        if is_new && has_none && !taken.contains(&id) {
             let what = text!("the parameter '{}' without a binding", names.get(g.name));
             diags.push(Diag::unsupported(g.span, what));
         }

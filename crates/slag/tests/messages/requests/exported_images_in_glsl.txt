@@ -1,0 +1,16 @@
+error[E55204]: a function in GLSL cannot do atomic operations on the image 'counts' that it takes
+ --> exported_images_in_glsl.slang:3:39
+  |
+3 | export uint counted(RWTexture2D<uint> counts, uint2 at)
+  |                                       ^^^^^^ only a declaration outside of functions can say the format, which these need
+  |
+help: declare 'counts' outside of the function
+
+warning[S0514]: in glsl, the exported function 'adds' does not keep the accesses to 'ordered' in the order of the primitives
+  --> exported_images_in_glsl.slang:10:13
+   |
+10 | export void adds(uint2 at) { ordered[at] += 1; }
+   |             ^^^^ only the shader that calls it can do that
+   |
+help: in its 'main', call 'beginInvocationInterlockARB()' before this function and 'endInvocationInterlockARB()' after it
+

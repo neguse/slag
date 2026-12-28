@@ -14,6 +14,7 @@ static @sent: $Said in ray_payload
 param @lights: structured<$Light, ro, target> in handle bind(descriptor 0 1)
 param @tint: float4 in uniform bind(buffer 0 2) entry 0
 param @img: tex<2d, float4, array, rw, format rgba8> in handle coherent volatile restrict readonly kept called "texture2d" semantic "IMG0"
+param @map: tex<2d, float4> in handle
 static @a.b: uint in private
 shared @sum: uint[4] in shared
 static @seed: uint in private = uint(7)
@@ -114,6 +115,11 @@ fn amplify(%0: float4, %1: float) -> void {
   %3, %4 = tess_factors.ProcessQuadTessFactorsAvg %0, %1 : float4, float2
   dispatch_mesh uint(1), uint(2), uint(3), %2
   return
+}
+fn peek(%0/at: int2, %1/map: tex<2d, float4> holds @map) -> float4 export 65535 {
+  %2 = load @map : tex<2d, float4>
+  %3 = tex_load %2, %0, int(0) : float4
+  return %3
 }
 entry fragment "main" shade early_depth
 entry compute "cs" shade threads 8 8 1 wide_indices
@@ -308,6 +314,18 @@ fn the_verifier_finds_wrong_types() {
     assert_eq!(
         p,
         "function f: wrong operands: add (float, int) -> (float), data 0\n"
+    );
+}
+
+/// The value of such a parameter is a resource, and only the global says how the code may use it.
+#[test]
+fn the_verifier_finds_code_that_uses_a_parameter_instead_of_its_global() {
+    let p = problems_of(
+        "param @map: tex<2d, float4> in handle fn f(%0: tex<2d, float4> holds @map) -> float4 { %1 = tex_load %0, zero<int2>, int(0) : float4 return %1 }",
+    );
+    assert_eq!(
+        p,
+        "function f: the code uses a parameter that a global stands for\n"
     );
 }
 

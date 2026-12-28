@@ -1009,8 +1009,9 @@ impl<P: Expanded> Parser<'_, P> {
             of => Ok(of),
         }
     }
-    fn variable(&mut self) -> R<Option<GlobalId>> {
-        if !self.eat_word("of") {
+    /// The global that a parameter names behind this word.
+    fn global_behind(&mut self, word: &str) -> R<Option<GlobalId>> {
+        if !self.eat_word(word) {
             return Ok(None);
         }
         self.expect('@')?;
@@ -1046,7 +1047,8 @@ impl<P: Expanded> Parser<'_, P> {
                 port: self.port()?,
                 io: self.io()?,
                 note: self.note()?,
-                variable: self.variable()?,
+                variable: self.global_behind("of")?,
+                holds: self.global_behind("holds")?,
             });
             defs.push(d);
             self.eat(',');

@@ -33,11 +33,13 @@ pub fn compact<P: Expanded, Q: Expanded>(m: &Module<P>, order: &[FuncId]) -> Mod
             note: None,
             // Only layout has to know it.
             variable: None,
+            holds: p.holds.map(|g| c.global(g)),
             ..p.clone()
         });
+        let params = params.collect();
         c.new.funcs.push(Func {
             name: f.name,
-            params: params.collect(),
+            params,
             result,
             result_io: f.result_io,
             body,
@@ -85,6 +87,9 @@ impl<P: Expanded, Q: Expanded> Compactor<'_, P, Q> {
             used[id] = g.is_kept || g.space.is_received() && g.entry.is_some();
         }
         for &f in order {
+            for g in m.funcs[f].params.iter().filter_map(|p| p.holds) {
+                used[g] = true;
+            }
             for v in m.funcs[f].body.args.as_slice() {
                 if let Some(c) = v.as_const::<ConstId>()
                     && let Const::Global(g) = m.consts.get(c)

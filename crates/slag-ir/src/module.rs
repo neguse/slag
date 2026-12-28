@@ -259,6 +259,8 @@ pub struct Param {
     pub note: Option<NoteId>,
     /// The variable that the parameter brings in or out.
     pub variable: Option<GlobalId>,
+    /// The resource that comes in here. The code names the global, as it does for one that the host binds, and never the value.
+    pub holds: Option<GlobalId>,
     pub patch: Option<Patch>,
     pub port: Option<Port>,
 }
@@ -485,6 +487,11 @@ impl<P: Expanded> Module<P> {
         let mut funcs = self.funcs.iter();
         funcs.any(|(_, f)| f.body.insts.iter().any(|(_, i)| i.op == op))
     }
+    /// The resources that come in through parameters, so that the host gives them no place.
+    pub fn taken(&self) -> Set<GlobalId> {
+        let params = self.funcs.iter().flat_map(|(_, f)| f.params.iter());
+        params.filter_map(|p| p.holds).collect()
+    }
     /// The functions that something outside of the module starts.
     pub fn roots(&self) -> List<FuncId> {
         let mut out = List::new();
@@ -505,8 +512,12 @@ impl<P: Expanded> Module<P> {
         let mut globals = Set::new();
         let mut next = 0;
         while next < funcs.len() {
-            let body = &self.funcs[*funcs.at(next)].body;
+            let func = &self.funcs[*funcs.at(next)];
+            let body = &func.body;
             next += 1;
+            for g in func.params.iter().filter_map(|p| p.holds) {
+                globals.insert(g);
+            }
             for &i in body.order.as_slice() {
                 for c in body.args(i).iter().filter_map(|a| a.as_const()) {
                     if let Const::Global(g) = self.consts.get(c) {

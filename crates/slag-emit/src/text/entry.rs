@@ -242,7 +242,8 @@ impl Emitter<'_> {
         self.begin(f);
         let is_exported = func.inline.is_exported();
         let own = self.names.get(func.name);
-        let hidden = self.hidden.get(&f).cloned().unwrap_or_default();
+        let mut hidden = self.hidden.get(&f).cloned().unwrap_or_default();
+        hidden.retain(|h| !matches!(h, Hidden::Global(g) if self.taken.contains(g)));
         if is_exported && !hidden.is_empty() {
             self.report_hidden(own, &hidden);
         }
@@ -258,6 +259,11 @@ impl Emitter<'_> {
             .zip(func.body.params().iter())
             .enumerate()
         {
+            if let Some(g) = p.holds {
+                let text = self.taken_param(g);
+                params.push(text);
+                continue;
+            }
             let name = self.namer.fresh(self.names.get(p.name));
             let ty = func.body.values[v];
             let writes = self.lent.get(&(f, k as u32)).copied().unwrap_or(true);

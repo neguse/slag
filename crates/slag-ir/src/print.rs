@@ -620,6 +620,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 let g = self.global_names[g.index()].clone();
                 self.put(format_args!(" of @{g}"));
             }
+            if let Some(g) = p.holds {
+                let g = self.global_names[g.index()].clone();
+                self.put(format_args!(" holds @{g}"));
+            }
         }
         self.put(") -> ");
         self.ty(f.result);

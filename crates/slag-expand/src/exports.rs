@@ -81,17 +81,16 @@ impl Expansion {
         };
         let m = &self.module;
         let func = &m.funcs[f];
-        let given = func.body.params().iter().map(|v| func.body.values[v]);
-        let is_resource = |t: TypeId| match m.ty(t) {
+        let mut given = func.body.params().iter().map(|v| func.body.values[v]);
+        // A resource by itself can come in, and no language has a place for one that goes out.
+        let is_state = |t: Type| matches!(t, Type::RayQuery { .. } | Type::HitObject);
+        let is_refused = |t: TypeId| match m.ty(t) {
             Type::Ptr { to, .. } => m.has_resource(to),
-            _ => m.has_resource(t),
+            _ => contains(&m.types, &m.structs, t, is_state),
         };
-        if given.chain([func.result]).any(is_resource) {
-            return Some(obstacle(
-                Loc::NONE,
-                "it takes or gives a resource".into(),
-                other,
-            ));
+        if given.any(is_refused) || m.has_resource(func.result) {
+            let what = "it changes or gives a resource, or takes the state of a ray";
+            return Some(obstacle(Loc::NONE, what.into(), other));
         }
         let mut seen = Set::from_iter([f]);
         let mut open = list![f];

@@ -183,6 +183,8 @@ struct Emitter<'a> {
     kept_fields: Set<StructId>,
     /// The constant buffers without a struct around their members, and the names of these by that of the buffer.
     spread: Set<GlobalId>,
+    /// The resources that come in through a parameter of an exported function, so nothing declares them.
+    taken: Set<GlobalId>,
     members_of: Map<Text, List<Text>>,
     forms: Map<(StructId, Abi), StructForm>,
     /// How arrays are declared, by the type and distance of their elements and how they are stored.
@@ -285,6 +287,7 @@ impl<'a> Emitter<'a> {
             kept: Map::new(),
             kept_fields: Set::new(),
             spread: Set::new(),
+            taken: Set::new(),
             members_of: Map::new(),
             forms: Map::new(),
             elements: Map::new(),
@@ -416,6 +419,7 @@ impl<'a> Emitter<'a> {
             }
         }
         self.exported = out;
+        self.taken = m.taken();
     }
     /// The functions that code outside of the file calls, with their stages.
     fn exports(&self) -> impl Iterator<Item = (FuncId, u32)> + 'a {

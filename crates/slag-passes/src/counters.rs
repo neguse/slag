@@ -4,6 +4,7 @@
 //! This pass declares it, and the buffer itself becomes one that is read and written like others.
 
 use crate::facts::{Facts, Tables, split};
+use crate::taken;
 use slag_base::{Map, Names, text};
 use slag_ir::*;
 
@@ -80,6 +81,10 @@ pub fn declare(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
             one,
         };
         f.body = Copier::run(&f.body, &mut edit);
+    }
+    // A caller of an exported function passes the counter behind the elements.
+    for (_, f) in m.funcs.iter_mut() {
+        taken::add_params(f, &counters, &m.globals);
     }
 }
 
