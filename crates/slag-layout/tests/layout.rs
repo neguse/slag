@@ -153,6 +153,18 @@ struct Inner { a: double, b: float }";
     }
 }
 
+/// HLSL lets a field use the last part of the register of a `float3`, and Metal has a vector without padding for that.
+#[test]
+fn a_field_can_use_the_padding_of_a_vector_in_metal() {
+    let source = "
+struct S { a: float3 note(offset(0)), b: float note(offset(12)), c: float3 note(offset(16)), d: float4 note(offset(32)), e: float note(offset(44)) }";
+    let mut m = make(target(Lang::Metal), source);
+    let text = offsets(&mut m, Rules::Metal);
+    assert_eq!(text, "0 12 16 32 44 size 48 align 16");
+    // `e` is really inside of `d`.
+    assert_eq!(m.codes(), ["S0700"]);
+}
+
 #[test]
 fn buffers_follow_the_rules_in_their_types() {
     let source = format!(

@@ -565,6 +565,22 @@ impl<P: Expanded> Builder<'_, P> {
                 place(f, of).map(|(at, _)| at)
             })
             .collect();
+        // Metal gives a `float3` the room of a fourth component, and HLSL lets another field have that room.
+        // Both fit when the vector has no padding.
+        let mut starts: List<u32> = chosen.iter().flatten().copied().collect();
+        starts.sort_unstable();
+        let is_tight = |(f, at): (&Field, &Option<u32>)| {
+            let (Some(at), Type::Vector(s, n)) = (*at, self.module.types.get(f.ty)) else {
+                return false;
+            };
+            let info = self.vector(s, n as u32, set).data();
+            let next = starts.get(starts.partition_point(|&s| s <= at));
+            next.is_some_and(|&n| Size::from(n) < Size::from(at) + info.size)
+        };
+        let tight: List<bool> = match set.values {
+            Values::Bytes(Rules::Metal) => def.fields.iter().zip(&chosen).map(is_tight).collect(),
+            _ => List::new(),
+        };
         // The other targets have no word for such a place, and upstream leaves it out there too.
         let can_jump = self.options.platform.lang.is_khronos();
         let mut whole = Size::ZERO;
@@ -574,6 +590,13 @@ impl<P: Expanded> Builder<'_, P> {
                     continue;
                 }
                 let origin = f.note.map_or(Origin::Same, |n| self.module.notes[n].origin);
+                let set = match tight.get(i) {
+                    Some(true) => RuleSet {
+                        values: Values::Bytes(Rules::C),
+                        ..set
+                    },
+                    _ => set,
+                };
                 let made = self.make(f.ty, origin, set);
                 let var = Var::Field(id, i as u32);
                 let of = |at| match at {

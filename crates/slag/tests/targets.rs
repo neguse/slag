@@ -508,6 +508,11 @@ fn a_struct_ends_where_the_layout_ends_it() {
 }
 
 #[test]
+fn a_field_can_use_the_rest_of_a_register() {
+    check("places_in_registers", &[("light", Stage::Compute)]);
+}
+
+#[test]
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);
