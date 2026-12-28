@@ -395,7 +395,7 @@ impl Emitter<'_> {
         let mut places = List::new();
         self.visit(t, 0, Index::START, &mut places);
         for (&(part, at), &v) in places.iter().zip(leaves) {
-            let v = self.widen(layout[part as usize].0, v);
+            let v = self.in_table(layout[part as usize].0, v);
             if let Some(slot) = contents[part as usize].get_mut(at.add as usize) {
                 *slot = v;
             }
@@ -404,14 +404,7 @@ impl Emitter<'_> {
         let many = layout.len() > 1;
         for (n, ((cell, len), content)) in layout.into_iter().zip(contents).enumerate() {
             let ty = self.memory_type(cell, len);
-            let zero = self.nothing(cell);
-            let init = if len == 1 {
-                content[0]
-            } else if content.iter().all(|&v| v == zero) {
-                self.out.add_const(LlConst::Null(ty))
-            } else {
-                self.out.add_const(LlConst::Aggregate(ty, content))
-            };
+            let init = self.whole_table(ty, cell, content);
             let mut name: Text = name.into();
             if many {
                 name.push_str(&text!(".{n}"));
@@ -426,6 +419,25 @@ impl Emitter<'_> {
         }
         self.objects.push(Object { parts, space: 0 });
         self.objects.len() as u32 - 1
+    }
+    /// A number as a table has it.
+    ///
+    /// LLVM writes tables with holes in another way, which some programs that read DXIL do not know.
+    fn in_table(&mut self, cell: Cell, v: Value) -> Value {
+        if self.is_undef(v) {
+            return self.nothing(cell);
+        }
+        self.widen(cell, v)
+    }
+    fn whole_table(&mut self, ty: TyId, cell: Cell, content: List<Value>) -> Value {
+        let zero = self.nothing(cell);
+        if content.len() == 1 {
+            content[0]
+        } else if content.iter().all(|&v| v == zero) {
+            self.out.add_const(LlConst::Null(ty))
+        } else {
+            self.out.add_const(LlConst::Aggregate(ty, content))
+        }
     }
 
     // Addresses.
@@ -916,9 +928,9 @@ impl Emitter<'_> {
             let ty = self.memory_type(cell, len as u32);
             let ptr = if all_constant {
                 let content: List<Value> = (0..len)
-                    .map(|n| self.widen(cell, values[n * size + k]))
+                    .map(|n| self.in_table(cell, values[n * size + k]))
                     .collect();
-                let init = self.out.add_const(LlConst::Aggregate(ty, content));
+                let init = self.whole_table(ty, cell, content);
                 let name = text!("table.{}", self.out.vars.len());
                 self.variable(name, ty, cell, 0, true, init, ll::INTERNAL)
             } else {

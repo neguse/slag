@@ -130,7 +130,7 @@ pub fn as_float(m: &Module, v: Value) -> Option<f64> {
 
 /// Replaces what is read from a variable that gets its only value before everything else happens.
 ///
-/// These are the `static` variables of a program, which are often constants.
+/// These hold the handle of a ray query, or a part of a result that an exported function gives through a pointer.
 fn forward_stores(f: &mut Function) {
     let entry = BlockId(0);
     // The only store, and whether nothing reads the variable before.

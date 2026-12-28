@@ -118,6 +118,15 @@ impl Emitter<'_> {
     }
     /// The comparison of two numbers of one type.
     pub fn compare(&mut self, op: Op, s: Scalar, a: Value, b: Value) -> Value {
+        // LLVM compares single bits only in this way, and some programs that read DXIL know no other.
+        if s == Scalar::Bool && matches!(op, Op::Eq | Op::Ne) {
+            let differ = self.bin(Binary::Xor, a, b);
+            return if op == Op::Ne {
+                differ
+            } else {
+                self.not(differ)
+            };
+        }
         let float = s.is_float();
         let signed = s.is_signed();
         let p = match op {

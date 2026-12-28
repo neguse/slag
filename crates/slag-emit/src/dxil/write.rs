@@ -99,6 +99,7 @@ fn used_consts(m: &Module) -> Table<ConstId, bool> {
             continue;
         }
         let args = match m.constant(c) {
+            Const::Aggregate(..) if data(m, c).is_some() => continue,
             Const::Aggregate(_, l) | Const::Gep { args: l, .. } => l.clone(),
             Const::Cast(_, _, v) => list![*v],
             _ => continue,
@@ -110,6 +111,33 @@ fn used_consts(m: &Module) -> Table<ConstId, bool> {
         }
     }
     used
+}
+
+/// The numbers of an array or vector that is written without constants of its own for them.
+///
+/// LLVM always writes it so when it can, and some programs that read DXIL know only this form.
+fn data(m: &Module, c: ConstId) -> Option<List<u64>> {
+    let Const::Aggregate(t, items) = m.constant(c) else {
+        return None;
+    };
+    let (Ty::Array(_, elem) | Ty::Vector(_, elem)) = *m.ty(*t) else {
+        return None;
+    };
+    if !matches!(
+        m.ty(elem),
+        Ty::Float | Ty::Double | Ty::Int(8 | 16 | 32 | 64)
+    ) {
+        return None;
+    }
+    let bits = |v: &Value| match *v {
+        Value::Const(c) => match *m.constant(c) {
+            Const::Null(_) => Some(0),
+            Const::Int(_, bits) | Const::Float(_, bits) => Some(bits),
+            _ => None,
+        },
+        _ => None,
+    };
+    items.iter().map(bits).collect()
 }
 
 fn chars(s: &str) -> List<u64> {
@@ -253,8 +281,11 @@ fn write_attributes(m: &Module, w: &mut Writer) {
 
 fn write_types(m: &Module, w: &mut Writer) {
     w.enter(block::TYPES, 4);
-    w.record(1, &[m.types.len() as u64]);
-    for t in m.types.iter() {
+    // LLVM gives this type to every module, and programs that read DXIL without LLVM look for it.
+    let extra = Some(&Ty::Metadata).filter(|t| !m.types.contains(t));
+    let count = m.types.len() + usize::from(extra.is_some());
+    w.record(1, &[count as u64]);
+    for t in m.types.iter().chain(extra) {
         match t {
             Ty::Void => w.record(2, &[]),
             Ty::Float => w.record(3, &[]),
@@ -328,10 +359,13 @@ fn write_consts(m: &Module, ids: &Ids, order: &[ConstId], w: &mut Writer) {
                 w.record(4, &[signed(((*n << shift) as i64) >> shift)]);
             }
             Const::Float(_, bits) => w.record(6, &[*bits]),
-            Const::Aggregate(_, l) => {
-                let fields: List<u64> = l.iter().map(id).collect();
-                w.record(7, &fields);
-            }
+            Const::Aggregate(_, l) => match data(m, c) {
+                Some(numbers) => w.record(22, &numbers),
+                None => {
+                    let fields: List<u64> = l.iter().map(id).collect();
+                    w.record(7, &fields);
+                }
+            },
             Const::Cast(_, op, v) => {
                 w.record(11, &[*op as u64, u64::from(operand_type(v)), id(v)]);
             }
@@ -614,3 +648,66 @@ fn write_inst(m: &Module, f: &Function, l: &Local<'_>, inst: &Inst, w: &mut Writ
 
 /// Sequentially consistent, the only order that DXIL has.
 const SEQ_CST: u64 = 6;
+
+#[cfg(test)]
+mod tests {
+    use super::super::bits::{Item, Reader};
+    use super::*;
+
+    /// The block, the code and the fields of each record in the bitcode.
+    fn records(m: &Module) -> List<(u32, u32, List<u64>)> {
+        let words = write(m);
+        let bytes: List<u8> = words[1..].iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut r = Reader::new(&bytes);
+        let mut open = list![0];
+        let mut out = List::new();
+        while let Some(&block) = open.last() {
+            match r.next().expect("own bitcode") {
+                Item::Block(b) => {
+                    r.enter(b).expect("own bitcode");
+                    open.push(b);
+                }
+                Item::Record(code) => out.push((block, code, r.fields.clone())),
+                Item::End => {
+                    open.pop();
+                }
+            }
+        }
+        out
+    }
+
+    /// LLVM reads other forms as well, but not every program that takes DXIL is made from LLVM.
+    #[test]
+    fn the_bitcode_has_the_forms_that_llvm_writes() {
+        let mut m = Module::new();
+        let int = m.int(32);
+        let (one, two) = (m.int_const(32, 1), m.int_const(32, 2));
+        let ty = m.add_type(Ty::Array(3, int));
+        let init = m.add_const(Const::Aggregate(ty, list![one, two, one]));
+        let ptr = m.ptr(ty, 0);
+        m.vars.push(Var {
+            name: "table".into(),
+            ty,
+            ptr,
+            space: 0,
+            constant: true,
+            init: Some(init),
+            linkage: INTERNAL,
+            align: 3,
+            unnamed_addr: true,
+        });
+        let all = records(&m);
+        let has = |block: u32, code: u32| all.iter().any(|(b, c, _)| (*b, *c) == (block, code));
+        // The type `metadata` is there without any metadata.
+        assert!(has(block::TYPES, 16), "{all:?}");
+        // The table holds its numbers itself, and no constant of its own stands for each.
+        assert!(
+            all.contains(&(block::CONSTANTS, 22, list![1, 2, 1])),
+            "{all:?}"
+        );
+        assert!(
+            !has(block::CONSTANTS, 7) && !has(block::CONSTANTS, 4),
+            "{all:?}"
+        );
+    }
+}

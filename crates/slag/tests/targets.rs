@@ -587,6 +587,12 @@ fn textures_with_depths() {
     check("depth_levels", &[("shade", Stage::Fragment)]);
 }
 
+/// Programs that read DXIL and are not made from LLVM know only some forms of memory.
+#[test]
+fn dxil_memory() {
+    check("dxil_memory", &[("main", Stage::Compute)]);
+}
+
 #[test]
 fn textures_with_their_own_samplers() {
     check("combined", &[("mix_both", Stage::Compute)]);
