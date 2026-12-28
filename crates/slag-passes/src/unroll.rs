@@ -16,10 +16,10 @@ const SIZE: usize = 1 << 20;
 /// Writes out the marked loops whose rounds are known in the function itself, whatever its callers give. Gives whether there were any.
 ///
 /// The other loops stay marked for [`unroll`]. Only the first loops tell which mistakes are in a function, and which are in a call of it.
-pub fn unroll_known(m: &mut Module<Mono>, order: &[FuncId]) -> bool {
+pub fn unroll_known(m: &mut Module<Mono>, order: &[FuncId], space: &Room) -> bool {
     let (mut t, funcs) = split(m);
     let mut any = false;
-    let mut room = SIZE;
+    let mut room = space.insts(SIZE);
     for &f in order {
         let b = &funcs[f].body;
         if !b.order.as_slice().iter().any(|&i| is_marked(&b.insts[i])) {
@@ -39,10 +39,15 @@ pub fn unroll_known(m: &mut Module<Mono>, order: &[FuncId]) -> bool {
 /// Writes out the loops that the source marks. Gives whether there were any, or `None` when one of them has no end that is known.
 ///
 /// Bodies have to be clean, because nobody looks up here what a variable holds.
-pub fn unroll(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) -> Option<bool> {
+pub fn unroll(
+    m: &mut Module<Mono>,
+    order: &[FuncId],
+    space: &mut Room,
+    diags: &mut Diags,
+) -> Option<bool> {
     let (mut t, funcs) = split(m);
     let mut any = false;
-    let mut room = SIZE;
+    let mut room = space.insts(SIZE);
     let errors = diags.errors();
     for &f in order {
         let b = &funcs[f].body;
@@ -53,10 +58,17 @@ pub fn unroll(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) -> Opti
         let mut edit = Unroll::new(&mut t, b, room);
         let new = Copier::run(b, &mut edit);
         for &(id, why) in &edit.failed {
-            diags.push(refusal(&b.insts[id], why));
+            let d = refusal(&b.insts[id], why);
+            match why {
+                Why::TooLarge => space.refuse(SIZE, diags, d),
+                Why::TooMany | Why::Unknown(_) => diags.push(d),
+            }
         }
         room = room.saturating_sub(new.insts.len().saturating_sub(b.insts.len()));
         funcs[f].body = new;
+        if space.is_over() {
+            return None;
+        }
         if room == 0 && diags.errors() > errors {
             // The other loops have no room only because of the one that has been reported.
             break;

@@ -74,12 +74,13 @@ fn name_bases(m: &mut Module<Mono>, names: &mut Names) {
 /// Turns a checked and expanded program into what the target can express, as [`slag_ir::target`] promises it to emitters.
 ///
 /// The layouts are those of this module, from [`slag_layout::assign`].
-/// Gives `None` when the target cannot express the program. The diagnostics then say what and where.
+/// Gives `None` when the target cannot express the program. The diagnostics then say what and where, unless there was no room for it.
 pub fn legalize(
     mut m: Module<Mono>,
     layouts: &Layouts,
     platform: &Platform,
     wishes: &Wishes,
+    room: &mut Room,
     names: &mut Names,
     diags: &mut Diags,
 ) -> Option<Module<Target>> {
@@ -95,14 +96,14 @@ pub fn legalize(
         name_bases(&mut m, names);
         taken::take(&mut m, platform, names, diags)?;
         assert_valid(&m, names, "taking resources");
-        exchange::settle(&mut m, platform, shown, names, diags)?;
+        exchange::settle(&mut m, platform, shown, room, names, diags)?;
         precise::mark(&mut m, platform, diags);
-        objects::settle(&mut m, names, diags)?;
+        objects::settle(&mut m, room, names, diags)?;
         rays::legalize_stages(&mut m, platform, names, diags)?;
         if platform.lang == Lang::Spirv {
             crate::carriers::give_carriers(&mut m, names);
         }
-        pieces::inline_users(&mut m, names, diags)?;
+        pieces::inline_users(&mut m, room, names, diags)?;
         if platform.lang.is_khronos() {
             payload::move_payloads(&mut m);
         } else if platform.lang.is_d3d() {
@@ -167,7 +168,7 @@ pub fn legalize(
         return None;
     }
     // An index that is wrong before functions are put in place is wrong for every call.
-    if unroll::unroll_known(&mut m, &order) {
+    if unroll::unroll_known(&mut m, &order, room) {
         clean_all(&mut m, &order);
     }
     outside::report(&mut m, &order, diags);
@@ -187,7 +188,7 @@ pub fn legalize(
         _ => Set::new(),
     };
     let reading = narrow::readers(&m, &order);
-    calls::inline(&mut m, &order, diags, |m, f| {
+    calls::inline(&mut m, &order, room, diags, |m, f| {
         // A program in DXIL is one function.
         platform.lang == Lang::Dxil
             || m.funcs[f].inline == Inline::Always
@@ -208,7 +209,7 @@ pub fn legalize(
         clean_all(&mut m, &order);
     }
     // Everything after this may ask for constants, and in the rounds that are written out there are more of them.
-    if unroll::unroll(&mut m, &order, diags)? {
+    if unroll::unroll(&mut m, &order, room, diags)? {
         clean_all(&mut m, &order);
     }
     if outside::leave_out(&mut m, &order, diags) {
@@ -261,7 +262,7 @@ pub fn legalize(
         return None;
     }
     let declared = m.globals.len();
-    let shrunk = resources::split_resources(&mut m, platform, names, diags, layouts)?;
+    let shrunk = resources::split_resources(&mut m, platform, room, names, diags, layouts)?;
     // Each resource has a new global now, and nothing names those of the source any more.
     for (_, g) in m.globals.iter_mut().skip(declared) {
         g.is_kept = wishes.keeps_params && g.kind == GlobalKind::Param;
@@ -275,7 +276,7 @@ pub fn legalize(
         pairs::choose_samplers(&mut m, &shrunk);
         pairs::check(&m, &shrunk, diags);
     }
-    memory::legalize_memory(&mut m, platform, layouts, &shrunk, names, diags)?;
+    memory::legalize_memory(&mut m, platform, layouts, &shrunk, room, names, diags)?;
     counters::declare(&mut m, platform, names);
     if platform.lang == Lang::Wgsl {
         immediate::settle(&mut m, names, diags);
@@ -300,7 +301,7 @@ pub fn legalize(
     assert_valid(&m, names, "computing once");
     coherence::mark(&mut m, platform, diags);
     if platform.lang == Lang::Hlsl {
-        borders::settle(&mut m, diags)?;
+        borders::settle(&mut m, room, diags)?;
         lone::unwrap_arrays(&mut m);
         assert_valid(&m, names, "the borders");
     }

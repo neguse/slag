@@ -62,9 +62,10 @@ mod told;
 
 use load::{Modules, Reading, Store};
 use message::messages;
+use output::Writing;
 use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, Span, Stop, Text};
 use slag_expand::{Conformance, Entry, Expansion, Export, Program};
-use slag_ir::{Denormals, Lang, Major, Module, Mono, Stage};
+use slag_ir::{Denormals, Lang, Major, Module, Mono, Room, Stage};
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
 use slag_sema::{EntryPoint, Inside, ModuleId, World};
@@ -1022,7 +1023,9 @@ impl Front {
             slag_ir::check_operands(&module, &self.world.names, &mut messages);
         }
         if !assertions.is_empty() && !messages.has_errors() {
-            asserted::judge(&mut module, &assertions, &self.world.names, &mut messages);
+            let mut room = Room::unlimited();
+            let names = &self.world.names;
+            asserted::judge(&mut module, &assertions, &mut room, names, &mut messages);
         }
         job.programs.push(Expanded {
             target,
@@ -1091,7 +1094,7 @@ impl Front {
                 return out;
             }
         };
-        let size: usize = module.funcs.iter().map(|(_, f)| f.body.insts.len()).sum();
+        let size = module.insts();
         self.world.meter.work(size);
         let mut names = Names::clone(&job.names);
         let mut found = Diags::new();
@@ -1110,17 +1113,13 @@ impl Front {
         let written = match has_handles || !refused.has_errors() {
             true => {
                 let write = |shows_variables, names: &mut Names, found: &mut Diags| {
-                    let (module, sources) = (module.clone(), &job.sources);
-                    let request = &job.request;
-                    output::write(
-                        module,
+                    let how = Writing {
+                        request: &job.request,
                         target,
+                        sources: &job.sources,
                         shows_variables,
-                        request,
-                        names,
-                        sources,
-                        found,
-                    )
+                    };
+                    output::write(module, how, &mut Room::unlimited(), names, found)
                 };
                 let shows_variables = target.shows_variables();
                 let before = found.len();

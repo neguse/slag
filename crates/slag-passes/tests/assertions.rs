@@ -22,7 +22,14 @@ fn outcome_if(source: &str, must_be_known: bool) -> (Outcome, Vec<String>) {
     ));
     let before = print(&m, &names);
     let mut reasons = Diags::new();
-    let found = outcomes(&m, &ASKED, &[must_be_known], &names, &mut reasons);
+    let found = outcomes(
+        &m,
+        &ASKED,
+        &[must_be_known],
+        &mut Room::unlimited(),
+        &names,
+        &mut reasons,
+    );
     assert_eq!(print(&m, &names), before);
     let reasons = reasons.iter().map(|d| d.code.to_string()).collect();
     (found[0], reasons)

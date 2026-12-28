@@ -15,7 +15,15 @@ fn legal(lang: Lang, text: &str) -> String {
     let mut diags = Diags::new();
     let layouts = assign(&mut m, &platform, &names, &mut diags);
     let wishes = &Wishes::NONE;
-    let made = legalize(m, &layouts, &platform, wishes, &mut names, &mut diags);
+    let made = legalize(
+        m,
+        &layouts,
+        &platform,
+        wishes,
+        &mut Room::unlimited(),
+        &mut names,
+        &mut diags,
+    );
     assert!(diags.is_empty(), "{:?}", diags.iter().next());
     print(&made.expect("nothing is reported"), &names).to_string()
 }

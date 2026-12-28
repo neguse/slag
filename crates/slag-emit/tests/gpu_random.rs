@@ -151,12 +151,28 @@ impl Machine {
         let code: Option<Vec<u8>> = match self.lang {
             Lang::Spirv => {
                 let options = spirv::Options::default();
-                let words = spirv::emit(new, platform, &entries, &options, names, &mut diags);
+                let words = spirv::emit(
+                    new,
+                    platform,
+                    &entries,
+                    &options,
+                    &mut Room::unlimited(),
+                    names,
+                    &mut diags,
+                );
                 words.map(|w| w.iter().flat_map(|w| w.to_le_bytes()).collect())
             }
             _ => {
                 let options = text::Options::default();
-                let text = text::emit(new, platform, &entries, &options, names, &mut diags);
+                let text = text::emit(
+                    new,
+                    platform,
+                    &entries,
+                    &options,
+                    &mut Room::unlimited(),
+                    names,
+                    &mut diags,
+                );
                 text.map(|t| t.as_bytes().to_vec())
             }
         };

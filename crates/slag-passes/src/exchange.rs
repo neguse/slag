@@ -18,10 +18,11 @@ pub fn settle(
     m: &mut Module<Mono>,
     platform: &Platform,
     shown: Option<&Platform>,
+    room: &mut Room,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<()> {
-    find(m, names, diags)?;
+    find(m, room, names, diags)?;
     let is_d3d = platform.lang.is_d3d();
     let is_bare = |(_, f): (FuncId, &Func<Mono>)| names_no_attributes(&f.body);
     let has_reports = is_d3d && m.funcs.iter().any(is_bare);
@@ -36,7 +37,7 @@ pub fn settle(
         return None;
     }
     if is_d3d {
-        make_params(m, shown, names, diags)?;
+        make_params(m, shown, room, names, diags)?;
     }
     Some(())
 }
@@ -78,7 +79,7 @@ fn content(space: Space) -> &'static str {
 }
 
 /// Puts the variables in the place of their numbers.
-fn find(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
+fn find(m: &mut Module<Mono>, room: &mut Room, names: &Names, diags: &mut Diags) -> Option<()> {
     let is_number = |b: &Body<Mono>, i: InstId| b.insts[i].op == Op::Exchanged;
     let has_number = |b: &Body<Mono>| b.order.as_slice().iter().any(|&i| is_number(b, i));
     if !m.funcs.iter().any(|(_, f)| has_number(&f.body)) {
@@ -88,7 +89,7 @@ fn find(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
     // Only in the place of its call does a function know the number that it gets.
     let wanted = literals::users_of(m, &order, |b, i| 0..is_number(b, i) as usize);
     calls::copy_arguments(m);
-    calls::inline(m, &order, diags, |_, f| wanted[f])?;
+    calls::inline(m, &order, room, diags, |_, f| wanted[f])?;
     let before = diags.errors();
     for f in calls::callees_first(m, names, diags)? {
         if !has_number(&m.funcs[f].body) {
@@ -259,6 +260,7 @@ pub(crate) fn used(m: &Module<Mono>, entry: FuncId) -> List<(GlobalId, Loc)> {
 fn make_params(
     m: &mut Module<Mono>,
     shown: Option<&Platform>,
+    room: &mut Room,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<()> {
@@ -267,7 +269,7 @@ fn make_params(
     let users = users_of(m, &order, |t, g| is_exchanged(&t.globals[g]));
     let reports = calls::reaching(&m.funcs, &order, |f| names_no_attributes(&f.body));
     calls::copy_arguments(m);
-    calls::inline(m, &order, diags, |_, f| users[f] || reports[f])?;
+    calls::inline(m, &order, room, diags, |_, f| users[f] || reports[f])?;
     let entries: List<EntryId> = m.entries.ids().collect();
     for e in entries {
         let (func, stage) = (m.entries[e].func, m.entries[e].stage);

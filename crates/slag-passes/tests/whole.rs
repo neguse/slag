@@ -74,7 +74,15 @@ fn legal(
     // What has no layout is refused before the passes, and they may take any place for it.
     let new = match diags.has_errors() {
         true => None,
-        false => legalize(m, &layouts, platform, &Wishes::NONE, names, &mut diags),
+        false => legalize(
+            m,
+            &layouts,
+            platform,
+            &Wishes::NONE,
+            &mut Room::unlimited(),
+            names,
+            &mut diags,
+        ),
     };
     let errors = diags.iter().filter(|d| d.severity == Severity::Error);
     let errors: String = errors

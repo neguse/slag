@@ -31,7 +31,14 @@ fn chosen_with(lang: Lang, text: &str, diags: &mut Diags) -> Result<String, Stri
         }
     };
     clean_all(&mut m);
-    let done = resources::split_resources(&mut m, &platform, &mut names, diags, &layouts);
+    let done = resources::split_resources(
+        &mut m,
+        &platform,
+        &mut Room::unlimited(),
+        &mut names,
+        diags,
+        &layouts,
+    );
     if done.is_none() {
         let all = diags.iter().map(|d| format!("{}: {}\n", d.code, d.message));
         return Err(all.collect());

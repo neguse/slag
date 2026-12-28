@@ -249,7 +249,14 @@ fn grow(%0/v: inout ptr<local, float>) -> void {
     let mut diags = slag_base::Diags::new();
     shown::settle(&mut m, Some(&Platform::new(Lang::Dxil)));
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
-    calls::inline(&mut m, &order, &mut diags, |_, _| true).unwrap();
+    calls::inline(
+        &mut m,
+        &order,
+        &mut Room::unlimited(),
+        &mut diags,
+        |_, _| true,
+    )
+    .unwrap();
     let main = *order.last().unwrap();
     let (mut t, funcs) = split(&mut m);
     clean(&mut funcs[main].body, &mut t);

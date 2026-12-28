@@ -19,6 +19,7 @@ fn legal(lang: Lang, text: &str) -> String {
         &layouts,
         &platform,
         &Wishes::NONE,
+        &mut Room::unlimited(),
         &mut names,
         &mut diags,
     ) {

@@ -4,7 +4,7 @@ use crate::{Profile, Request};
 use crate::{Runnable, Status};
 use slag_base::{Diags, List, Name, Names, Shared, Sources, Text};
 use slag_emit::{dxil, spirv, text};
-use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Target as Fit};
+use slag_ir::{Cap, EntryId, Lang, Module, Mono, Platform, Room, Target as Fit};
 use slag_layout::reflect::Reflection;
 use slag_passes::{Calls, Wishes};
 
@@ -144,6 +144,14 @@ impl Code {
             Code::Dxil(bytes) => bytes.clone(),
         }
     }
+    /// How much memory it takes here.
+    pub(crate) fn held(&self) -> usize {
+        match self {
+            Code::Spirv(words) => words.bytes(),
+            Code::Text(text) => Text::bytes(text),
+            Code::Dxil(bytes) => bytes.bytes(),
+        }
+    }
 }
 
 /// The parameters of the program and where they are bound.
@@ -208,19 +216,36 @@ pub(crate) struct Written {
     pub reflection: Reflection,
 }
 
+/// How a program is written.
+#[derive(Clone, Copy)]
+pub(crate) struct Writing<'a> {
+    pub request: &'a Request,
+    pub target: &'a CodeTarget,
+    pub sources: &'a Sources,
+    /// Whether the code tells a debugger about variables. It cannot hold everything that a debugger could show.
+    pub shows_variables: bool,
+}
+
 /// Writes the program for one target. The size of what was done is that of the module, which the caller counts.
 ///
-/// Gives `None` when the diagnostics say why there is no code.
-/// With `shows_variables` one reason may be that the code cannot hold something that only a debugger would show.
+/// Gives `None` when the diagnostics say why there is no code, or when there was no room for it.
 pub(crate) fn write(
-    mut module: Module<Mono>,
-    target: &CodeTarget,
-    shows_variables: bool,
-    request: &Request,
+    module: &Module<Mono>,
+    how: Writing,
+    room: &mut Room,
     names: &mut Names,
-    sources: &Sources,
     diags: &mut Diags,
 ) -> Option<Written> {
+    if !room.takes(module) {
+        return None;
+    }
+    let Writing {
+        request,
+        target,
+        sources,
+        shows_variables,
+    } = how;
+    let mut module = module.clone();
     let before = diags.errors();
     let told = match target.hides_names {
         true => Lines::None,
@@ -260,7 +285,8 @@ pub(crate) fn write(
         shows_variables,
         reports_kept: request.reports_kept.then_some(sources),
     };
-    let mut module = slag_passes::legalize(module, &layouts, platform, &wishes, names, diags)?;
+    let mut module =
+        slag_passes::legalize(module, &layouts, platform, &wishes, room, names, diags)?;
     for (id, e) in module.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             reflection.record_uses(id, &module, f);
@@ -284,6 +310,10 @@ pub(crate) fn write(
     let mut descriptions = List::new();
     let has = |name| Cap::find(name).is_some_and(|c| target.offers().mentions(c));
     for entries in groups {
+        // The entry points can have most of their code in common, and each file has all that it needs.
+        if !room.keep(out.last().map_or(0, Code::held)) {
+            return None;
+        }
         out.push(match platform.lang {
             Lang::Spirv => {
                 let debug = match told {
@@ -302,7 +332,8 @@ pub(crate) fn write(
                     has_sources: target.has_sources,
                     is_separate: target.separates_debug,
                 };
-                let mut words = spirv::emit(&module, platform, entries, &options, names, diags)?;
+                let mut words =
+                    spirv::emit(&module, platform, entries, &options, room, names, diags)?;
                 if target.separates_debug {
                     let program = spirv::separate(&mut words);
                     descriptions.push(Code::Spirv(words));
@@ -319,7 +350,7 @@ pub(crate) fn write(
                     lines,
                     denormals: request.denormals.f32,
                 };
-                let p = dxil::emit(&module, platform, entries, &options, names, diags)?;
+                let p = dxil::emit(&module, platform, entries, &options, room, names, diags)?;
                 Code::Dxil(p.container)
             }
             _ => {
@@ -332,7 +363,7 @@ pub(crate) fn write(
                     has_nv_hits: has("_GL_NV_shader_invocation_reorder"),
                 };
                 Code::Text(text::emit(
-                    &module, platform, entries, &options, names, diags,
+                    &module, platform, entries, &options, room, names, diags,
                 )?)
             }
         });

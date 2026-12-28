@@ -129,6 +129,7 @@ pub fn shader(
             &layouts,
             platform,
             &Wishes::NONE,
+            &mut Room::unlimited(),
             &mut names,
             &mut diags,
         ),

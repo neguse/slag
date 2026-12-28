@@ -103,6 +103,7 @@ pub fn emit(
     platform: &Platform,
     entries: &[EntryId],
     options: &Options,
+    room: &mut Room,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Text> {
@@ -113,6 +114,7 @@ pub fn emit(
         _ => {}
     }
     let mut e = Emitter::new(module, platform, options, names, diags);
+    e.most = room.code(module);
     if platform.lang == Lang::Hlsl && borders::halves_of_host(module).is_some() {
         // Without the option they would have 32 bits, and nothing would lie where the host puts it.
         e.head(
@@ -120,6 +122,10 @@ pub fn emit(
         );
     }
     e.module(entries);
+    if e.is_full() {
+        room.overflow();
+        return None;
+    }
     let (text, renamed) = e.finish();
     let is_written = diags.errors() == before;
     match platform.lang {
@@ -172,6 +178,8 @@ struct Emitter<'a> {
     funcs: Text,
     /// The statements of the function being written.
     out: Text,
+    /// How many bytes all of these may have.
+    most: usize,
     indent: u32,
     /// The line and file that the last `#line` directive has set.
     line: Option<(u32, Text)>,
@@ -284,6 +292,7 @@ impl<'a> Emitter<'a> {
             decls: Text::new(),
             funcs: Text::new(),
             out: Text::new(),
+            most: usize::MAX,
             indent: 0,
             line: None,
             files: List::new(),
@@ -472,6 +481,10 @@ impl<'a> Emitter<'a> {
         (t, self.renamed)
     }
 
+    /// Whether the text has become too long. Then it ends anywhere, and nobody may see it.
+    fn is_full(&self) -> bool {
+        self.decls.len() + self.funcs.len() + self.out.len() > self.most
+    }
     /// Reports something that cannot be written. The text goes on, so that all problems are found at once.
     fn unsupported(&mut self, what: impl fmt::Display) {
         self.diags.push(Diag::unsupported(self.span, what));

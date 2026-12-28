@@ -156,6 +156,7 @@ pub fn emit(
     platform: &Platform,
     entries: &[EntryId],
     options: &Options,
+    room: &mut Room,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<List<u32>> {
@@ -172,7 +173,7 @@ pub fn emit(
         names,
         options,
         diags,
-        w: Writer::new(platform.version),
+        w: Writer::new(platform.version, room.code(module)),
         loc: Loc::NONE,
         depth: 0,
         types: Map::new(),
@@ -224,6 +225,10 @@ pub fn emit(
     }
     e.check_old_block();
     e.tell_language(true);
+    if e.w.is_full() {
+        room.overflow();
+        return None;
+    }
     if e.w.overflow {
         e.unsupported(TOO_LONG);
     }

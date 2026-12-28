@@ -636,7 +636,7 @@ impl<'a> Body<'_, 'a> {
         let b = self.b;
         for &i in b.insts_of(r) {
             // What follows a jump can never run.
-            if self.block == 0 {
+            if self.block == 0 || self.e.w.is_full() {
                 break;
             }
             self.inst(i);

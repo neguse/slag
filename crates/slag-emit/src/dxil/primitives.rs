@@ -198,6 +198,7 @@ impl Emitter<'_> {
     pub fn leave_first(&mut self) -> Before {
         let empty = self.empty_function();
         let code = core::mem::replace(&mut self.build.f, empty);
+        self.size += code.insts.len();
         let used = self.bound.records.iter().enumerate();
         Before {
             flags: self.function_needs(&code),

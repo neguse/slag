@@ -3,7 +3,7 @@
 use super::asm::push_string;
 use super::names::{capability, op};
 use super::{HEADER, MAGIC};
-use crate::text::names::is_word_of_metal;
+use crate::text::names::{LONGEST, is_word_of_metal};
 use slag_base::{List, Map, Set, Text, text};
 use slag_ir::spirv;
 use slag_ir::spirv::grammar::CAPABILITIES;
@@ -89,6 +89,9 @@ pub struct Writer {
     pub has_twins: bool,
     /// Set when an instruction did not fit its format. The module is unusable then.
     pub overflow: bool,
+    /// How many words have been written, and how many there may be.
+    words: usize,
+    most: usize,
 }
 
 /// A name that nothing in `given` has yet. The number is the one that the disassembler would show.
@@ -114,9 +117,18 @@ fn unique(given: &mut Map<Text, u32>, name: &str) -> Text {
     }
 }
 
+/// The part of a name that is kept, as in the other outputs. Each value has one, and nothing depends on it.
+fn short(name: &str) -> &str {
+    let mut end = name.len().min(LONGEST);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    &name[..end]
+}
+
 impl Writer {
-    /// `chosen` is the newest version that the host allows, or zero when it does not say.
-    pub fn new(chosen: (u8, u8)) -> Writer {
+    /// `chosen` is the newest version that the host allows, or zero when it does not say. `most` is how many bytes the module may have.
+    pub fn new(chosen: (u8, u8), most: usize) -> Writer {
         // What is newer than the usual version is found on fewer devices than the extension that it comes from.
         let (ceiling, usual) = match chosen {
             (0, 0) => ((1, 6), (1, 5)),
@@ -137,7 +149,13 @@ impl Writer {
             structs: Map::new(),
             has_twins: false,
             overflow: false,
+            words: 0,
+            most: most / size_of::<u32>(),
         }
+    }
+    /// Whether there are more words than there may be. Then the module ends anywhere, and nobody may see it.
+    pub fn is_full(&self) -> bool {
+        self.words > self.most
     }
     pub fn id(&mut self) -> u32 {
         self.ids += 1;
@@ -218,6 +236,7 @@ impl Writer {
         op: u16,
         words: &[u32],
     ) {
+        self.words += words.len() + 1;
         self.overflow |= !put(at(&mut self.sections), op, words);
     }
     /// The first mode of an entry point for which a test holds. The test gets the mode and its operands.
@@ -234,6 +253,7 @@ impl Writer {
     }
     /// The same for code that is not in its section yet.
     pub fn put_in(&mut self, code: &mut List<u32>, op: u16, words: &[u32]) {
+        self.words += words.len() + 1;
         self.overflow |= !put(code, op, words);
     }
     /// Declares a type (without `ty`) or a constant that has no equal yet.
@@ -288,7 +308,7 @@ impl Writer {
     pub fn name(&mut self, id: u32, name: &str) {
         if !name.is_empty() {
             let mut all = List::from([id]);
-            push_string(&mut all, name);
+            push_string(&mut all, short(name));
             self.put(|s| &mut s.names, op::Name, &all);
         }
     }
@@ -310,20 +330,20 @@ impl Writer {
         if is_word_of_metal(name) {
             self.functions.get_or_insert_with(name.into(), || 0);
         }
-        let name = unique(&mut self.functions, name);
+        let name = unique(&mut self.functions, short(name));
         self.name(id, &name);
     }
     /// Names a struct.
     ///
     /// SPIRV-Cross declares what an address leads to by its first name, and silently takes the wrong one of two structs that share it.
     pub fn name_struct(&mut self, id: u32, name: &str) {
-        let name = unique(&mut self.structs, name);
+        let name = unique(&mut self.structs, short(name));
         self.name(id, &name);
     }
     pub fn name_member(&mut self, id: u32, member: u32, name: &str) {
         if !name.is_empty() {
             let mut all = List::from([id, member]);
-            push_string(&mut all, name);
+            push_string(&mut all, short(name));
             self.put(|s| &mut s.names, op::MemberName, &all);
         }
     }

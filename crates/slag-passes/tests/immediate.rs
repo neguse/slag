@@ -12,13 +12,21 @@ fn settled(text: &str) -> (String, Vec<String>) {
     let platform = Platform::new(Lang::Wgsl);
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
-    let shrunk =
-        resources::split_resources(&mut m, &platform, &mut names, &mut diags, &layouts).unwrap();
+    let shrunk = resources::split_resources(
+        &mut m,
+        &platform,
+        &mut Room::unlimited(),
+        &mut names,
+        &mut diags,
+        &layouts,
+    )
+    .unwrap();
     memory::legalize_memory(
         &mut m,
         &Platform::new(Lang::Wgsl),
         &layouts,
         &shrunk,
+        &mut Room::unlimited(),
         &mut names,
         &mut diags,
     )

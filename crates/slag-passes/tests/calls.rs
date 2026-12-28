@@ -16,7 +16,7 @@ fn inlined(
     let mut diags = Diags::new();
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
     calls::copy_arguments(&mut m);
-    calls::inline(&mut m, &order, &mut diags, wanted).unwrap();
+    calls::inline(&mut m, &order, &mut Room::unlimited(), &mut diags, wanted).unwrap();
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {
         clean(&mut f.body, &mut t);

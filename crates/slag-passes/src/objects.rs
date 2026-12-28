@@ -21,13 +21,18 @@ fn holds_object(m: &Module<Mono>, t: TypeId) -> bool {
 }
 
 /// Leaves only variables with such values, and instructions that work on them. Reports a copy that has to remain one.
-pub fn settle(m: &mut Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
+pub fn settle(
+    m: &mut Module<Mono>,
+    room: &mut Room,
+    names: &Names,
+    diags: &mut Diags,
+) -> Option<()> {
     if !m.types.iter().any(|(_, t)| is_object(t)) {
         return Some(());
     }
     let order = calls::callees_first(m, names, diags)?;
     give_by_address(m, &order);
-    calls::inline(m, &order, diags, |m, f| {
+    calls::inline(m, &order, room, diags, |m, f| {
         let b = &m.funcs[f].body;
         b.params().iter().any(|v| holds_object(m, b.values[v]))
     })?;

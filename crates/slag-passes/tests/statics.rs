@@ -14,7 +14,14 @@ fn made_local(text: &str) -> String {
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
     calls::copy_arguments(&mut m);
     let users = statics::users(&mut m, &order);
-    calls::inline(&mut m, &order, &mut diags, |_, f| users[f]).unwrap();
+    calls::inline(
+        &mut m,
+        &order,
+        &mut Room::unlimited(),
+        &mut diags,
+        |_, f| users[f],
+    )
+    .unwrap();
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
     statics::make_local(&mut m, &order, None);
     let m: Module<Mono> = compact::compact(&m, &order);

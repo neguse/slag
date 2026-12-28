@@ -17,7 +17,15 @@ fn said(lang: Lang, version: (u8, u8), text: &str) -> Vec<String> {
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
     let wishes = &Wishes::NONE;
-    let made = legalize(m, &layouts, &platform, wishes, &mut names, &mut diags);
+    let made = legalize(
+        m,
+        &layouts,
+        &platform,
+        wishes,
+        &mut Room::unlimited(),
+        &mut names,
+        &mut diags,
+    );
     assert_eq!(made.is_none(), diags.errors() > 0);
     let shown = diags.iter().map(|d| format!("{} {}", d.code, d.message));
     shown.collect()

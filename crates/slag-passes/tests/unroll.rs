@@ -27,7 +27,7 @@ fn written_out(source: &str) -> Result<String, Vec<String>> {
     let mut m = cleaned(&m);
     let mut diags = Diags::new();
     let order = order(&m);
-    if unroll(&mut m, &order, &mut diags).is_none() {
+    if unroll(&mut m, &order, &mut Room::unlimited(), &mut diags).is_none() {
         let texts = diags.iter().map(|d| format!("{}: {}", d.code, d.message));
         return Err(texts.collect());
     }
@@ -60,7 +60,11 @@ fn only_loops_that_need_no_call_are_written_out_first() {
         let (m, names) = read(&source(end));
         let mut m = cleaned(&m);
         let order = order(&m);
-        assert_eq!(unroll_known(&mut m, &order), is_known, "{end}");
+        assert_eq!(
+            unroll_known(&mut m, &order, &Room::unlimited()),
+            is_known,
+            "{end}"
+        );
         assert_valid(&m, &names, "writing out");
         let text = print(&cleaned(&m), &names).to_string();
         assert_eq!(text.contains("loop"), !is_known, "{text}");
@@ -85,7 +89,7 @@ fn random_programs_compute_the_same() {
             }
             let mut diags = Diags::new();
             let order = order(&m);
-            let any = unroll(&mut m, &order, &mut diags);
+            let any = unroll(&mut m, &order, &mut Room::unlimited(), &mut diags);
             let messages: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
             assert!(any.is_some(), "{messages:?}");
             for (_, f) in m.funcs.iter() {

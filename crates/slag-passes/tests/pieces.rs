@@ -12,7 +12,7 @@ fn legal(lang: Lang, text: &str) -> (String, String) {
     let platform = newest(lang);
     let (mut m, mut names) = read(text);
     let mut diags = Diags::new();
-    let done = pieces::inline_users(&mut m, &names, &mut diags).is_some()
+    let done = pieces::inline_users(&mut m, &mut Room::unlimited(), &names, &mut diags).is_some()
         && entry::legalize_entries(&mut m, &platform, &mut names, &mut diags, &entry::Given)
             .is_some();
     let said = diags.iter().map(|d| format!("{} {}\n", d.code, d.message));

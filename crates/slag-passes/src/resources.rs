@@ -81,6 +81,7 @@ pub fn needs_inlining(m: &Module<Mono>, f: FuncId, has_made: bool) -> bool {
 pub fn split_resources(
     m: &mut Module<Mono>,
     platform: &Platform,
+    room: &mut Room,
     names: &mut Names,
     diags: &mut Diags,
     bindings: &dyn Bindings,
@@ -96,6 +97,7 @@ pub fn split_resources(
     let taken = m.taken();
     let mut s = Splitter {
         platform,
+        room,
         names,
         diags,
         taken,
@@ -123,6 +125,9 @@ pub fn split_resources(
     }
     let mut next = 0;
     while next < s.waiting.len() {
+        if s.size > s.room.insts(Room::MOST) {
+            return None;
+        }
         let (f, from) = s.waiting[next].clone();
         next += 1;
         let new = s.function(m, &old, f, &from);
@@ -256,6 +261,7 @@ struct Separate {
 
 struct Splitter<'a> {
     platform: &'a Platform,
+    room: &'a mut Room,
     names: &'a mut Names,
     diags: &'a mut Diags,
     /// The globals that stand for parameters of exported functions. The host gives them no place.
@@ -279,8 +285,6 @@ struct Splitter<'a> {
     warned: Set<(Loc, u32)>,
 }
 
-/// The instructions that a program may have after functions have been copied for their arguments.
-const SIZE: usize = 1 << 22;
 /// The resources that one parameter may contain. Structs that contain the same struct twice double the number at each level.
 const LEAVES: usize = 1 << 14;
 
@@ -302,15 +306,12 @@ impl Splitter<'_> {
         }
         self.copies.insert(key.clone(), next);
         let size = self.size + old[f].body.insts.len();
-        if size > SIZE && self.size <= SIZE {
-            self.diags.push(
-                Diag::error(
-                    55204,
-                    old[f].span,
-                    "the program becomes too large when its functions are copied for the resources that they are called with",
-                )
-                .help("call functions with fewer different resources"),
-            );
+        let most = self.room.insts(Room::MOST);
+        if size > most && self.size <= most {
+            let what = "the program becomes too large when its functions are copied for the resources that they are called with";
+            let why = Diag::error(55204, old[f].span, what)
+                .help("call functions with fewer different resources");
+            self.room.refuse(Room::MOST, self.diags, why);
         }
         self.size = size;
         self.waiting.push(key);

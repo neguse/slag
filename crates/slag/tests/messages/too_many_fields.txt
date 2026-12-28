@@ -1,0 +1,8 @@
+error[E55204]: the program becomes too large when its structs are read and written field by field
+  --> too_many_fields.slang:14:6
+   |
+14 | void copy(uint3 id : SV_DispatchThreadID)
+   |      ^^^^
+   |
+help: read and write the fields that change instead of whole structs
+

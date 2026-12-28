@@ -557,17 +557,24 @@ pub struct Copier<'a, P: Phase, Q: Phase> {
     pub keeps_names: bool,
     /// The place that every instruction gets instead of its own.
     pub place: Option<Loc>,
+    /// The new body ends when it has more instructions. Nobody can use it then, so whoever sets this has to look.
+    pub most: usize,
 }
 
 impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
     /// Copies a whole body. The parameters keep their number and order.
     pub fn run(src: &'a Body<P>, edit: &mut impl Edit<P, Q>) -> Body<Q> {
+        Copier::run_within(src, edit, usize::MAX)
+    }
+    /// The same for an edit that may make many instructions of one. When the result has more than `most`, it is of no use.
+    pub fn run_within(src: &'a Body<P>, edit: &mut impl Edit<P, Q>, most: usize) -> Body<Q> {
         let params: List<Q::Ty> = src
             .params()
             .iter()
             .map(|v| edit.ty(src.values[v]))
             .collect();
         let mut c = Copier::new(src, Builder::new(&params));
+        c.most = most;
         for (i, v) in src.params().iter().enumerate() {
             let new = c.out.param(i);
             c.map(v, new);
@@ -589,6 +596,7 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
             insts,
             keeps_names: true,
             place: None,
+            most: usize::MAX,
         }
     }
     /// Says which new value stands for an old one.
@@ -625,6 +633,10 @@ impl<'a, P: Phase, Q: Phase> Copier<'a, P, Q> {
     pub fn region_insts(&mut self, region: RegionId, edit: &mut impl Edit<P, Q>) {
         for i in self.src.regions[region].insts.iter() {
             if self.out.ended() {
+                break;
+            }
+            if self.out.body.insts.len() > self.most {
+                self.out.emit(Op::Unreachable, 0, &[], &[]);
                 break;
             }
             let id = self.src.order[i];

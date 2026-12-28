@@ -5,7 +5,7 @@
 
 use slag_base::{Diags, Loc, Name, Names, Sources, Span, Text};
 use slag_emit::spirv::{Debug, Options, TextOptions, assemble, disassemble, emit};
-use slag_ir::{EntryId, Lang, Module, Op, Platform, Target, parse, verify};
+use slag_ir::{EntryId, Lang, Module, Op, Platform, Room, Target, parse, verify};
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::PathBuf;
@@ -103,6 +103,7 @@ fn write(
             debug,
             ..Options::default()
         },
+        &mut Room::unlimited(),
         names,
         &mut diags,
     ) {

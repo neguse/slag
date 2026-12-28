@@ -1,0 +1,11 @@
+error[E55204]: the program becomes too large in DXIL, which reads and writes each number of an array or struct on its own
+  --> too_many_numbers.slang:18:25
+   |
+10 | #define COPY points[id.x & 1] = points[id.y & 1];
+   |                                       - in the macro defined here
+   ...
+18 |     FOUR(FOUR(FOUR(FOUR(COPY))))
+   |                         ^^^^
+   |
+help: copy single elements and fields instead of whole arrays and structs
+

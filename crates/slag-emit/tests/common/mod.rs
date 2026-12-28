@@ -68,7 +68,15 @@ pub fn compile(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
         return Err(messages(&diags));
     }
     let wishes = &Wishes::NONE;
-    match legalize(m, &layouts, &platform, wishes, &mut names, &mut diags) {
+    match legalize(
+        m,
+        &layouts,
+        &platform,
+        wishes,
+        &mut Room::unlimited(),
+        &mut names,
+        &mut diags,
+    ) {
         Some(m) => emit(&m, &names, &platform),
         None => Err(messages(&diags)),
     }
@@ -80,17 +88,41 @@ fn emit(m: &Module<Target>, names: &Names, platform: &Platform) -> Result<Vec<u8
     let made = match platform.lang {
         Lang::Spirv => {
             let options = spirv::Options::default();
-            let words = spirv::emit(m, platform, &entries, &options, names, &mut diags);
+            let words = spirv::emit(
+                m,
+                platform,
+                &entries,
+                &options,
+                &mut Room::unlimited(),
+                names,
+                &mut diags,
+            );
             words.map(|w| w.iter().flat_map(|w| w.to_le_bytes()).collect())
         }
         Lang::Dxil => {
             let options = dxil::Options::default();
-            let program = dxil::emit(m, platform, &entries, &options, names, &mut diags);
+            let program = dxil::emit(
+                m,
+                platform,
+                &entries,
+                &options,
+                &mut Room::unlimited(),
+                names,
+                &mut diags,
+            );
             program.map(|p| p.container.to_vec())
         }
         _ => {
             let options = text::Options::default();
-            let text = text::emit(m, platform, &entries, &options, names, &mut diags);
+            let text = text::emit(
+                m,
+                platform,
+                &entries,
+                &options,
+                &mut Room::unlimited(),
+                names,
+                &mut diags,
+            );
             text.map(|t| t.as_bytes().to_vec())
         }
     };

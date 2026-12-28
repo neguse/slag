@@ -39,7 +39,15 @@ fn print_with_lines(lang: Lang) -> String {
     };
     let mut diags = Diags::new();
     let platform = Platform::new(lang);
-    let text = emit(&m, &platform, &entries, &options, &names, &mut diags);
+    let text = emit(
+        &m,
+        &platform,
+        &entries,
+        &options,
+        &mut Room::unlimited(),
+        &names,
+        &mut diags,
+    );
     text.expect("the module can be written").to_string()
 }
 
@@ -88,6 +96,7 @@ fn an_entry_point_with_a_reserved_name_gets_another() {
             &platform,
             &entries,
             &Options::default(),
+            &mut Room::unlimited(),
             &names,
             &mut diags,
         )

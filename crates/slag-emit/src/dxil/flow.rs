@@ -122,6 +122,7 @@ impl<'a> Emitter<'a> {
                     break;
                 }
                 self.loc = self.b.insts[i].loc;
+                self.check_size();
                 self.instruction(i);
                 self.introduce(self.b.insts[i].results);
             }

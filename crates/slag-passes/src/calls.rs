@@ -6,8 +6,6 @@ use slag_ir::*;
 
 /// How many constructs may contain each other. The passes, emitters and compilers of targets recurse over them.
 pub const DEPTH: usize = 250;
-/// The instructions that a program may have after inlining. A chain of functions that call the next one twice doubles each time.
-const SIZE: usize = 1 << 22;
 
 /// How many calls of a circle are shown with the one that closes it.
 const MOST_CALLS: usize = 8;
@@ -428,14 +426,18 @@ pub fn is_short<P: Phase>(body: &Body<P>) -> bool {
 ///
 /// `wanted` chooses functions. A call that passes an address other than that of a whole variable is always replaced,
 /// because no target has a type for all addresses.
+///
+/// A chain of functions that call the next one twice doubles the program each time, so this stops where the room ends.
 pub fn inline<P: Expanded>(
     m: &mut Module<P>,
     order: &[FuncId],
+    room: &mut Room,
     diags: &mut Diags,
     wanted: impl Fn(&Module<P>, FuncId) -> bool,
 ) -> Option<()> {
     let wanted: Table<FuncId, bool> = m.funcs.ids().map(|f| wanted(m, f)).collect();
     let partial = partial_arguments(m, order);
+    let most = room.insts(Room::MOST);
     let mut size = 0;
     for &f in order {
         let b = &m.funcs[f].body;
@@ -458,7 +460,7 @@ pub fn inline<P: Expanded>(
             any |= here[i];
             total += if here[i] { params.insts.len() } else { 0 };
         }
-        if any && size + total < SIZE {
+        if any && size + total < most {
             let (mut tables, funcs) = split(m);
             let new = Copier::run(
                 &funcs[f].body,
@@ -472,15 +474,12 @@ pub fn inline<P: Expanded>(
         }
         size += total;
         let span = m.funcs[f].span;
-        if size >= SIZE {
-            diags.push(
-                Diag::error(
-                    55204,
-                    span,
-                    "the program becomes too large when its functions are put in place of their calls",
-                )
-                .help("call fewer functions that take resources or are marked `[ForceInline]`"),
-            );
+        if size >= most {
+            let what =
+                "the program becomes too large when its functions are put in place of their calls";
+            let help = "call fewer functions that take resources or are marked `[ForceInline]`";
+            let why = Diag::error(55204, span, what).help(help);
+            room.refuse(Room::MOST, diags, why);
             return None;
         }
         if m.funcs[f].body.depth() > DEPTH {

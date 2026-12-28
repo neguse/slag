@@ -27,6 +27,7 @@ pub fn legalize_memory(
     platform: &Platform,
     layouts: &Layouts,
     shrunk: &Shrunk,
+    room: &mut Room,
     names: &mut Names,
     diags: &mut Diags,
 ) -> Option<()> {
@@ -62,8 +63,18 @@ pub fn legalize_memory(
     }
     taken::leave_out(m, &c.empty);
     let (mut t, funcs) = split(m);
+    let most = room.insts(Room::MOST);
+    let mut size = 0;
     for (_, f) in funcs.iter_mut() {
-        f.body = c.body(&mut t, &f.body);
+        f.body = c.body(&mut t, &f.body, most - size);
+        size += f.body.insts.len();
+        if size > most {
+            let what = "the program becomes too large when its structs are read and written field by field";
+            let why = Diag::error(55204, f.span, what)
+                .help("read and write the fields that change instead of whole structs");
+            room.refuse(Room::MOST, diags, why);
+            return None;
+        }
     }
     for (_, g) in m.globals.iter_mut() {
         g.init = g.init.map(|k| constant(&c.values, &mut m.consts, k));
@@ -817,7 +828,7 @@ impl Context<'_> {
         new
     }
 
-    fn body(&mut self, t: &mut Tables, b: &Body<Mono>) -> Body<Mono> {
+    fn body(&mut self, t: &mut Tables, b: &Body<Mono>, most: usize) -> Body<Mono> {
         let needs = Needs::of(t, b);
         let mut places = Table::new();
         places.resize(b.values.len(), None);
@@ -825,18 +836,16 @@ impl Context<'_> {
         kept.resize(b.values.len(), None);
         let mut handles = Table::new();
         handles.resize(b.values.len(), None);
-        Copier::run(
-            b,
-            &mut Rewrite {
-                c: self,
-                t,
-                needs,
-                places,
-                kept,
-                handles,
-                numbered: Map::new(),
-            },
-        )
+        let mut edit = Rewrite {
+            c: self,
+            t,
+            needs,
+            places,
+            kept,
+            handles,
+            numbered: Map::new(),
+        };
+        Copier::run_within(b, &mut edit, most)
     }
 }
 

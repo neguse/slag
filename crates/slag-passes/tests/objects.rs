@@ -10,7 +10,7 @@ use slag_passes::*;
 fn settled(text: &str) -> (String, String) {
     let (mut m, names) = read(text);
     let mut diags = Diags::new();
-    objects::settle(&mut m, &names, &mut diags);
+    objects::settle(&mut m, &mut Room::unlimited(), &names, &mut diags);
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
     let m: Module<Mono> = compact::compact(&m, &order);
     let problems = verify(&m, &names);

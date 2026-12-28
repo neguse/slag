@@ -54,7 +54,7 @@ impl Namer {
 }
 
 /// The most letters of a name that are kept. Compilers of GLSL refuse names of more than 1024.
-const LONGEST: usize = 255;
+pub(crate) const LONGEST: usize = 255;
 
 /// Turns any text into an identifier that every language accepts.
 ///

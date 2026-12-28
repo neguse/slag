@@ -13,8 +13,15 @@ fn settled(text: &str) -> String {
     let mut diags = Diags::new();
     let receivers = borders::receivers(&m);
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
-    calls::inline(&mut m, &order, &mut diags, |_, f| receivers.contains(&f)).unwrap();
-    borders::settle(&mut m, &mut diags).unwrap();
+    calls::inline(
+        &mut m,
+        &order,
+        &mut Room::unlimited(),
+        &mut diags,
+        |_, f| receivers.contains(&f),
+    )
+    .unwrap();
+    borders::settle(&mut m, &mut Room::unlimited(), &mut diags).unwrap();
     lone::unwrap_arrays(&mut m);
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {

@@ -51,9 +51,9 @@ fn has_matrix(m: &Module<Mono>, t: TypeId) -> bool {
 }
 
 /// Gives what others see its types, and moves the matrices between them and those of the program.
-pub fn settle(m: &mut Module<Mono>, diags: &mut Diags) -> Option<()> {
+pub fn settle(m: &mut Module<Mono>, room: &mut Room, diags: &mut Diags) -> Option<()> {
     let mut outer = Outer::default();
-    guard_exported(m, &mut outer, diags)?;
+    guard_exported(m, &mut outer, room, diags)?;
 
     let (views, structs) = signatures(m, &mut outer);
     let mut types = Map::new();
@@ -723,7 +723,12 @@ impl Edit<Mono, Mono> for Crossing<'_, '_> {
 }
 
 /// Puts a function in front of each exported one that takes or gives matrices in structs or arrays.
-fn guard_exported(m: &mut Module<Mono>, outer: &mut Outer, diags: &mut Diags) -> Option<()> {
+fn guard_exported(
+    m: &mut Module<Mono>,
+    outer: &mut Outer,
+    room: &mut Room,
+    diags: &mut Diags,
+) -> Option<()> {
     let exported = m.funcs.iter().filter(|(_, f)| f.inline.is_exported());
     let exported: List<FuncId> = exported.map(|(f, _)| f).collect();
     for f in exported {
@@ -748,7 +753,7 @@ fn guard_exported(m: &mut Module<Mono>, outer: &mut Outer, diags: &mut Diags) ->
         if held.contains(&true) {
             // Only the function that takes a resource can name it.
             taken::drop_params(&mut m.funcs[f], |_| true);
-            calls::inline(m, &[new], diags, |_, g| g == f)?;
+            calls::inline(m, &[new], room, diags, |_, g| g == f)?;
         }
     }
     Some(())

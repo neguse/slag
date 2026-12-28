@@ -13,7 +13,14 @@ fn narrowed(m: &Module<Mono>, names: &Names) -> Module<Mono> {
     let mut diags = Diags::new();
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
     let reading = narrow::readers(&m, &order);
-    calls::inline(&mut m, &order, &mut diags, |_, f| reading[f]).unwrap();
+    calls::inline(
+        &mut m,
+        &order,
+        &mut Room::unlimited(),
+        &mut diags,
+        |_, f| reading[f],
+    )
+    .unwrap();
     let order = calls::callees_first(&m, names, &mut diags).unwrap();
     narrow::narrow_all(&mut m, &order);
     let (mut t, funcs) = split(&mut m);

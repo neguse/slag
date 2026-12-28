@@ -68,6 +68,9 @@ impl<'a> Emitter<'a> {
         let body = self.body();
         self.find_passed(r);
         for &i in body.insts_of(r) {
+            if self.is_full() {
+                break;
+            }
             self.inst(i);
         }
         self.leave();

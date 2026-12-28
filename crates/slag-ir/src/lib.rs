@@ -21,6 +21,7 @@ pub mod parse;
 pub mod print;
 pub mod printf;
 pub mod rays;
+mod room;
 pub mod setup;
 pub mod spirv;
 pub mod target;
@@ -47,6 +48,7 @@ pub use op::{
 pub use parse::{parse, parse_ok};
 pub use print::print;
 pub use rays::{HitEnd, HitStep, PayloadAccess, RayStep, RayValue};
+pub use room::Room;
 pub use setup::*;
 pub use target::{Lang, Platform};
 pub use term::{BadShape, Calc, ListId, Pass, Shape, Sym, Term, TermId, Terms};

@@ -18,6 +18,7 @@ fn params(lang: Lang, text: &str) -> Result<String, String> {
         &layouts,
         &platform,
         &Wishes::NONE,
+        &mut Room::unlimited(),
         &mut names,
         &mut diags,
     );
@@ -184,6 +185,7 @@ entry fragment "main" main
             &layouts,
             &platform,
             &Wishes::NONE,
+            &mut Room::unlimited(),
             &mut names,
             &mut diags,
         );

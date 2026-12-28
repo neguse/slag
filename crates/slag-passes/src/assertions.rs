@@ -27,6 +27,7 @@ pub fn outcomes(
     m: &Module<Mono>,
     asked: &[FuncId],
     must_be_known: &[bool],
+    room: &mut Room,
     names: &Names,
     messages: &mut Diags,
 ) -> List<Outcome> {
@@ -38,9 +39,10 @@ pub fn outcomes(
         return judged(&m, &all, asked, must_be_known);
     };
     let mut reasons = Diags::new();
-    let order = simplify(&mut m, &order, names, &mut reasons).unwrap_or(order);
+    let order = simplify(&mut m, &order, room, names, &mut reasons).unwrap_or(order);
     let mut out = judged(&m, &order, asked, must_be_known);
-    if out.contains(&Outcome::Unknown) && unroll::unroll(&mut m, &order, &mut reasons) == Some(true)
+    if out.contains(&Outcome::Unknown)
+        && unroll::unroll(&mut m, &order, room, &mut reasons) == Some(true)
     {
         clean_all(&mut m, &order, Calls::All);
         out = judged(&m, &order, asked, must_be_known);
@@ -58,6 +60,7 @@ pub fn outcomes(
 fn simplify(
     m: &mut Module<Mono>,
     order: &[FuncId],
+    room: &mut Room,
     names: &Names,
     reasons: &mut Diags,
 ) -> Option<List<FuncId>> {
@@ -69,7 +72,7 @@ fn simplify(
     let is_constant = |m: &Module<Mono>, f: &Func<Mono>| {
         f.body.order.len() == 1 && m.types.get(f.result) != Type::Void
     };
-    calls::inline(m, order, reasons, |m, f| {
+    calls::inline(m, order, room, reasons, |m, f| {
         let f = &m.funcs[f];
         f.inline == Inline::Always || is_constant(m, f)
     })?;

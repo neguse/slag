@@ -104,7 +104,15 @@ fn legal(platform: &Platform, text: &str) -> String {
     let mut diags = Diags::new();
     let layouts = slag_layout::assign(&mut m, platform, &names, &mut diags);
     let wishes = &Wishes::NONE;
-    match legalize(m, &layouts, platform, wishes, &mut names, &mut diags) {
+    match legalize(
+        m,
+        &layouts,
+        platform,
+        wishes,
+        &mut Room::unlimited(),
+        &mut names,
+        &mut diags,
+    ) {
         Some(m) => print(&m, &names).to_string(),
         None => {
             let all = diags.iter().map(|d| format!("{}: {}\n", d.code, d.message));

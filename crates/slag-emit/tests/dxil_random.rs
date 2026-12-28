@@ -229,7 +229,16 @@ fn run(
                 library,
                 ..Default::default()
             };
-            dxil::emit(new, platform, &entries, &options, &names, &mut diags).map(|made| {
+            dxil::emit(
+                new,
+                platform,
+                &entries,
+                &options,
+                &mut Room::unlimited(),
+                &names,
+                &mut diags,
+            )
+            .map(|made| {
                 let bitcode = dxil::container::bitcode(&made.container);
                 bitcode.expect("a container").to_vec()
             })
@@ -237,9 +246,17 @@ fn run(
         Maker::Dxc(dxc) => {
             let options = text::Options::default();
             let name = format!("{}-dxc-{seed}", shader.kind.name());
-            text::emit(new, platform, &entries, &options, &names, &mut diags)
-                .map(|hlsl| compile(dxc, &name, platform.version, &hlsl))
-                .transpose()?
+            text::emit(
+                new,
+                platform,
+                &entries,
+                &options,
+                &mut Room::unlimited(),
+                &names,
+                &mut diags,
+            )
+            .map(|hlsl| compile(dxc, &name, platform.version, &hlsl))
+            .transpose()?
         }
     };
     let Some(code) = code else {

@@ -38,6 +38,7 @@ fn legal(lang: Lang, text: &str) -> (Module<Target>, Names) {
         &layouts,
         &platform,
         &Wishes::NONE,
+        &mut Room::unlimited(),
         &mut names,
         &mut diags,
     );
@@ -56,6 +57,7 @@ fn errors(lang: Lang, text: &str) -> Vec<(String, String)> {
         &layouts,
         &platform,
         &Wishes::NONE,
+        &mut Room::unlimited(),
         &mut names,
         &mut diags,
     );
@@ -370,6 +372,7 @@ fn errors_from_before_do_not_change_the_result() {
             &layouts,
             &platform,
             &Wishes::NONE,
+            &mut Room::unlimited(),
             &mut names,
             &mut diags,
         )

@@ -74,6 +74,9 @@ pub struct Emitter<'a> {
     pub options: &'a Options<'a>,
     pub exported: &'a Exported,
     diags: &'a mut Diags,
+    /// How many instructions there may be, and how many the functions before this one have.
+    most: usize,
+    pub size: usize,
     /// The second number of the shader model that the output has: 6.`minor`.
     pub minor: u8,
     /// The lowest number that has everything that was used so far.
@@ -142,6 +145,8 @@ pub struct Emitter<'a> {
     pub told: Told,
     reported: Set<Text>,
     failed: bool,
+    /// Where it became too large, if that is why.
+    too_large: Option<Span>,
 }
 
 /// Writes a module with the given entry points and with the functions that the module exports.
@@ -153,6 +158,7 @@ pub fn emit(
     platform: &Platform,
     entries: &[EntryId],
     options: &Options,
+    room: &mut Room,
     names: &Names,
     diags: &mut Diags,
 ) -> Option<Program> {
@@ -218,17 +224,31 @@ pub fn emit(
         lines: None,
         ..*options
     };
+    let most = room.insts(Room::MOST);
     let mut program = loop {
-        let models = (minor, limit);
-        match emit_for(m, &roots, models, &plain, &exported, names, diags)? {
+        let bounds = Bounds { minor, limit, most };
+        match emit_for(m, &roots, bounds, &plain, &exported, names, diags) {
             Ok(program) => break program,
-            Err(more) => minor = more,
+            Err(Failed::Newer(more)) => minor = more,
+            Err(Failed::Reported) => return None,
+            Err(Failed::TooLarge(at)) => {
+                room.refuse(Room::MOST, diags, too_large(at));
+                return None;
+            }
         }
     };
     if options.lines.is_some() {
         // What is told about the source must not change what runs, so it is in a second copy that only tools read.
-        let models = (minor, limit);
-        let told = emit_for(m, &roots, models, options, &exported, names, diags)?.ok()?;
+        let bounds = Bounds { minor, limit, most };
+        let told = match emit_for(m, &roots, bounds, options, &exported, names, diags) {
+            Ok(told) => told,
+            Err(why) => {
+                if let Failed::TooLarge(at) = why {
+                    room.refuse(Room::MOST, diags, too_large(at));
+                }
+                return None;
+            }
+        };
         let bitcode = told.parts.into_iter().find(|p| p.0 == container::CODE)?;
         program.parts.push((container::TOLD, bitcode.1));
         program.module = told.module;
@@ -241,39 +261,66 @@ pub fn emit(
     })
 }
 
-/// Writes a module for one shader model, or tells which later one it needs.
+/// What a program may have.
+#[derive(Clone, Copy)]
+struct Bounds {
+    /// The shader model for which it is written, as 6.x.
+    minor: u8,
+    /// The last one that it may need.
+    limit: u8,
+    /// The number of instructions.
+    most: usize,
+}
+
+/// Why there is no program.
+enum Failed {
+    /// Diagnostics say it.
+    Reported,
+    /// It needs this shader model.
+    Newer(u8),
+    /// It got too many instructions here.
+    TooLarge(Span),
+}
+
+fn too_large(at: Span) -> Diag {
+    let what = "the program becomes too large in DXIL, which reads and writes each number of an array or struct on its own";
+    let help = "copy single elements and fields instead of whole arrays and structs";
+    Diag::error(55204, at, what).help(help)
+}
+
+/// Writes a module for one shader model.
 fn emit_for(
     m: &Module<Target>,
     roots: &[Root],
-    models: (u8, u8),
+    bounds: Bounds,
     options: &Options,
     exported: &Exported,
     names: &Names,
     diags: &mut Diags,
-) -> Option<Result<Finished, u8>> {
+) -> Result<Finished, Failed> {
     let mut roots = roots.iter();
     let mut made = List::new();
-    let first = *roots.next()?;
-    let mut e = Emitter::new(m, first, models, options, exported, names, diags);
+    let first = *roots.next().ok_or(Failed::Reported)?;
+    let mut e = Emitter::new(m, first, bounds, options, exported, names, diags);
     loop {
         e.run();
         if e.failed {
-            return None;
+            return Err(e.too_large.map_or(Failed::Reported, Failed::TooLarge));
         }
-        if e.wants != models.0 {
-            return Some(Err(e.wants));
+        if e.wants != bounds.minor {
+            return Err(Failed::Newer(e.wants));
         }
         if let (Some(Stage::Hull), false, Some(fold)) = (e.stage(), e.is_fold(), e.setup().patch) {
             e = e.start_fold(fold);
             continue;
         }
         if !options.library {
-            return module::finish(e).map(Ok);
+            return module::finish(e).ok_or(Failed::Reported);
         }
-        made.push(e.finish_function()?);
+        made.push(e.finish_function().ok_or(Failed::Reported)?);
         match roots.next() {
             Some(&root) => e = e.next(root),
-            None => return library::finish(e, made).map(Ok),
+            None => return library::finish(e, made).ok_or(Failed::Reported),
         }
     }
 }
@@ -309,7 +356,7 @@ impl<'a> Emitter<'a> {
     fn new(
         m: &'a Module<Target>,
         Root { entry, func, name }: Root<'a>,
-        (minor, limit): (u8, u8),
+        Bounds { minor, limit, most }: Bounds,
         options: &'a Options<'a>,
         exported: &'a Exported,
         names: &'a Names,
@@ -329,6 +376,8 @@ impl<'a> Emitter<'a> {
             options,
             exported,
             diags,
+            most,
+            size: 0,
             minor,
             wants: minor,
             limit,
@@ -372,6 +421,7 @@ impl<'a> Emitter<'a> {
             told: Told::default(),
             reported: Set::new(),
             failed: false,
+            too_large: None,
         }
     }
     /// The one for an entry point alone, in the newest shader model.
@@ -388,14 +438,24 @@ impl<'a> Emitter<'a> {
             func: entry.func,
             name: names.get(entry.name),
         };
-        Emitter::new(m, root, (0, NEWEST), options, exported, names, diags)
+        let bounds = Bounds {
+            minor: 0,
+            limit: NEWEST,
+            most: usize::MAX,
+        };
+        Emitter::new(m, root, bounds, options, exported, names, diags)
     }
     /// Goes on with the next function of the same module.
     fn next(mut self, root: Root<'a>) -> Emitter<'a> {
-        let models = (self.minor, self.limit);
+        let bounds = Bounds {
+            minor: self.minor,
+            limit: self.limit,
+            most: self.most,
+        };
         let shared = self.leave_function();
         let (m, options, exported, names) = (self.m, self.options, self.exported, self.names);
-        let mut e = Emitter::new(m, root, models, options, exported, names, self.diags);
+        let mut e = Emitter::new(m, root, bounds, options, exported, names, self.diags);
+        e.size = self.size;
         let f = new_function(&mut self.out, root.name, options.denormals);
         e.build = Build::new(f);
         (e.out, e.t, e.ops, e.repeatable) = (self.out, self.t, self.ops, self.repeatable);
@@ -503,6 +563,13 @@ impl<'a> Emitter<'a> {
 
     pub fn has_failed(&self) -> bool {
         self.failed
+    }
+    /// Gives up when the program has become too large. One instruction on an array can become thousands here.
+    pub fn check_size(&mut self) {
+        if self.size + self.build.f.insts.len() > self.most {
+            self.failed = true;
+            self.too_large = Some(self.span());
+        }
     }
     pub fn span(&self) -> Span {
         Span::at(self.loc, 1)

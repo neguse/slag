@@ -117,6 +117,7 @@ impl Emitter<'_> {
         let lines = self.options.lines;
         let empty = self.empty_function();
         let code = core::mem::replace(&mut self.build.f, empty);
+        self.size += code.insts.len();
         let (minor, more) = self.least_model(&code, flags);
         let kinds = match self.entry {
             Some(_) => 1 << kind,

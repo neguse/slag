@@ -19,9 +19,13 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     }
     calls::copy_arguments(&mut m);
     let has_made = asm::makes_resources(&m, &order);
-    calls::inline(&mut m, &order, &mut diags, |m, f| {
-        resources::needs_inlining(m, f, has_made)
-    })
+    calls::inline(
+        &mut m,
+        &order,
+        &mut Room::unlimited(),
+        &mut diags,
+        |m, f| resources::needs_inlining(m, f, has_made),
+    )
     .unwrap();
     let set = layouts.bindless_set;
     if descriptors::declare_heaps(&mut m, &order, &platform, set, names, &mut diags).is_none() {
@@ -31,7 +35,14 @@ fn separated(lang: Lang, m: &Module<Mono>, names: &mut Names) -> Result<Module<M
     for (_, f) in funcs.iter_mut() {
         clean(&mut f.body, &mut t);
     }
-    let done = resources::split_resources(&mut m, &platform, names, &mut diags, &layouts);
+    let done = resources::split_resources(
+        &mut m,
+        &platform,
+        &mut Room::unlimited(),
+        names,
+        &mut diags,
+        &layouts,
+    );
     if done.is_none() {
         return Err(errors(&diags));
     }
