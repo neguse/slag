@@ -103,6 +103,7 @@ fn conditions(lang: Lang, text: &str) -> usize {
 
 /// Programs whose last function is a compute shader. The evaluator finds the number of the thread in a variable.
 fn check_programs(
+    lang: Lang,
     seeds: std::ops::Range<u64>,
     make: impl Fn(u64, &mut Names) -> Module<Mono>,
     arguments: impl Fn(&Module<Mono>, FuncId, &mut random::Rng) -> Vec<eval::V>,
@@ -122,19 +123,19 @@ fn check_programs(
             params: Default::default(),
             note: None,
         });
-        let mut new = settled(&m, Lang::Spirv, names);
+        let mut new = settled(&m, lang, names);
         let number = [5, 6, 7].map(|n| new.uint(n));
         let is_input = |g: &&mut Global| g.kind == GlobalKind::Input;
         if let Some(g) = new.globals.iter_mut().map(|(_, g)| g).find(is_input) {
             let all = number.map(|n| n.as_const().unwrap());
             g.init = Some(new.consts.add(Const::Composite(g.ty, all.into())));
-            changed += 1;
         }
+        changed += u64::from(print(&new, names) != print(&m, names));
         Some(new)
     });
     assert!(
         changed > all / 20,
-        "only {changed} of {all} have such loops"
+        "only {changed} of {all} have such loops for {lang:?}"
     );
 }
 
@@ -601,7 +602,7 @@ fn a_loop_with_small_integers_and_two_ways_out_gets_another_one() {
     ]);
 }
 
-/// The compiler breaks off when it wants to put a product into the place of such a loop.
+/// Apple's compiler breaks off when it wants to put a product into the place of such a loop, and DXC refuses the product that it has made.
 #[test]
 fn a_loop_that_only_adds_up_integers_gets_a_way_out() {
     let text = |ty: &str, rounds: &str, what: &str| {
@@ -635,28 +636,168 @@ fn a_loop_that_only_adds_up_integers_gets_a_way_out() {
         )
     };
     let product = "%6 = mul %3, %0 : uint";
-    for (what, is_wanted, text) in [
+    for (what, on_metal, on_hlsl, text) in [
         (
             "a product with a number of the thread",
             true,
+            true,
             text("uint", "%1", product),
         ),
-        ("with signs", true, text("int", "%1", product)),
+        ("with signs", true, true, text("int", "%1", product)),
+        (
+            "a shift",
+            false,
+            true,
+            text("uint", "%1", "%6 = shl %3, uint(2) : uint"),
+        ),
         (
             "another calculation",
+            false,
             false,
             text("uint", "%1", "%6 = max %3, %0 : uint"),
         ),
         (
             "a known number of rounds",
             false,
+            false,
             text("uint", "uint(100)", product),
         ),
-        ("small integers", false, text("uint16_t", "%1", product)),
+        (
+            "small integers",
+            false,
+            true,
+            text("uint16_t", "%1", product),
+        ),
     ] {
-        let found = conditions(Lang::Metal, &text);
-        assert_eq!(found, usize::from(is_wanted), "{what}");
+        for (lang, is_wanted) in [(Lang::Metal, on_metal), (Lang::Hlsl, on_hlsl)] {
+            let found = conditions(lang, &text);
+            assert_eq!(found, usize::from(is_wanted), "{what} for {lang:?}");
+        }
     }
+}
+
+/// The compilers put variables and functions out of the way before they look at a loop.
+#[test]
+fn a_sum_in_a_variable_or_a_function_counts_as_well() {
+    let text = |what: &str| {
+        format!(
+            r#"
+            static @sum: uint in private
+            param @out: structured<uint, rw, std430> in handle
+            fn add(%0/s: inout ptr<local, uint>, %1/k: uint) -> void {{
+              %2 = load %0 : uint
+              %3 = add %2, %1 : uint
+              store %0, %3
+              return
+            }}
+            fn most(%0/s: inout ptr<local, uint>, %1/k: uint) -> void {{
+              %2 = load %0 : uint
+              %3 = max %2, %1 : uint
+              store %0, %3
+              return
+            }}
+            fn main(%0/id: uint3 sys(SV_DispatchThreadID 0)) -> void {{
+              %1/out = load @out : structured<uint, rw, std430>
+              %2/x = swizzle.x %0 : uint
+              %3 = buf_ptr %1, %2 : ptr<storage, uint>
+              %4/n = load %3 : uint
+              %5 = var : ptr<local, uint>
+              loop^1 (%6/k: uint = uint(0)) {{
+                %7 = gt %6, %4 : bool
+                if^2 %7 {{ break^1 }} else {{ break^2 }}
+                {what}
+                %20 = add %6, uint(1) : uint
+                continue^1 %20
+              }} step (%21: uint) {{ next^1 %21 }}
+              %22 = load %5 : uint
+              %23 = load @sum : uint
+              %24 = add %22, %23 : uint
+              store %3, %24
+              return
+            }}
+            entry compute "main" main threads 4 1 1
+            "#
+        )
+    };
+    for (what, is_wanted, within) in [
+        (
+            "in a variable",
+            true,
+            "%8 = load @sum : uint
+             %9 = add %8, %6 : uint
+             store @sum, %9",
+        ),
+        ("in a function", true, "call add(%5, %6)"),
+        (
+            "a function that does something else",
+            false,
+            "call most(%5, %6)",
+        ),
+        (
+            "with numbers from a buffer",
+            false,
+            "%8 = load %5 : uint
+             %9 = buf_ptr %1, %6 : ptr<storage, uint>
+             %10 = load %9 : uint
+             %11 = add %8, %10 : uint
+             store %5, %11",
+        ),
+    ] {
+        for lang in [Lang::Metal, Lang::Hlsl] {
+            let found = conditions(lang, &text(within));
+            assert_eq!(found, usize::from(is_wanted), "{what} for {lang:?}");
+        }
+    }
+}
+
+/// Another input would have to come from the stage before, so the condition is made of what ends the loop.
+#[test]
+fn a_function_for_direct3d_takes_nothing_more() {
+    check(
+        Lang::Hlsl,
+        r#"
+        fn f(%0/from: int2) -> uint {
+          %1 = loop^1 (%2/k: int = int(0), %3/s: uint = uint(0)) : uint {
+            %4 = swizzle.y %0 : int
+            %5 = lt %2, %4 : bool
+            if^2 %5 { break^2 } else { break^1 %3 }
+            %6 = cast %2 : uint
+            %7 = add %3, %6 : uint
+            %8 = add %2, int(1) : int
+            continue^1 %8, %7
+          } step (%9: int, %10: uint) { next^1 %9, %10 }
+          return %1
+        }
+        "#,
+        r#"
+        fn f(%0/from: int2) -> uint {
+          %1 = loop^0 (%2/k: int = int(0), %3/s: uint = uint(0)) : uint {
+            %4 = swizzle.y %0 : int
+            %5 = lt %2, %4 : bool
+            %6 = swizzle.x %0 : int
+            %7 = cast %6 : uint
+            %8 = add %7, uint(1) : uint
+            %9 = mul %7, %8 : uint
+            %10 = bitand %9, uint(1) : uint
+            %11/never = ne %10, uint(0) : bool
+            %12 = not %5 : bool
+            %13 = or %11, %12 : bool
+            if^11 %13 {
+              break^0 %3
+            } else {
+              break^11
+            }
+            %14 = cast %2 : uint
+            %15 = add %3, %14 : uint
+            %16 = add %2, int(1) : int
+            continue^0 %16, %15
+          } step (%17: int, %18: uint) {
+            next^0 %17, %18
+          }
+          return %1
+        }
+        "#,
+    );
 }
 
 fn first() -> u64 {
@@ -672,12 +813,15 @@ fn random_programs_compute_the_same() {
             ..Default::default()
         };
         let make = |seed, names: &mut Names| random::module(seed, options, names);
-        check_programs(first()..first() + programs() / 4, make, random::arguments);
+        let seeds = first()..first() + programs() / 4;
+        check_programs(Lang::Spirv, seeds, make, random::arguments);
     }
 }
 
 #[test]
 fn random_loops_compute_the_same() {
     let seeds = first()..first() + programs();
-    check_programs(seeds, loops::module, loops::arguments);
+    for lang in [Lang::Spirv, Lang::Hlsl] {
+        check_programs(lang, seeds.clone(), loops::module, loops::arguments);
+    }
 }

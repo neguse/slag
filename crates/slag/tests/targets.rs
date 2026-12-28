@@ -1704,6 +1704,12 @@ fn sizes_of_handles() {
 }
 
 #[test]
+fn sums_of_counters() {
+    let entries = [("main", Stage::Compute), ("paint", Stage::Fragment)];
+    check("sums_of_counters", &entries);
+}
+
+#[test]
 fn many_distances() {
     let entries = [
         ("cuts", Stage::Vertex),

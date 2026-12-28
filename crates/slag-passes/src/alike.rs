@@ -10,6 +10,9 @@
 //!
 //! The compiler replaces a loop that does nothing but add up integers by a product, and breaks off when it does not know the number of rounds.
 //! It leaves the loop alone when there is such a condition.
+//!
+//! DXC does the same to such a loop. Its product has 33 bits, which its own check refuses.
+//! A shader for Direct3D cannot take one more input without a change of what the stage before it gives, so the condition is made there of a number that decides how often the loop runs.
 
 use crate::differing::{self, Between, Known, Nest};
 use crate::facts::{Facts, Tables, split};
@@ -26,11 +29,11 @@ const FOLLOWED: usize = 1 << 10;
 
 /// Gives a condition to the loops that need one. Jumps have to be in their final form.
 pub fn settle(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
-    // What is written for Direct3D does not get to this compiler.
-    let lang = platform.lang;
-    if !matches!(lang, Lang::Metal | Lang::Spirv | Lang::Glsl | Lang::Wgsl) {
+    // Neither of the two compilers reads these.
+    if matches!(platform.lang, Lang::Dxil | Lang::Interp) {
         return;
     }
+    let is_d3d = platform.lang == Lang::Hlsl;
     let has_loops = |f: &Func<Mono>| f.body.insts.iter().any(|(_, i)| i.op == Op::Loop);
     if !m.funcs.iter().any(|(_, f)| has_loops(f)) {
         return;
@@ -43,7 +46,7 @@ pub fn settle(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
     let (mut t, funcs) = split(m);
     let mut callees: Table<FuncId, Callee> = funcs.ids().map(|_| Callee::default()).collect();
     for &f in &order {
-        let mut look = Look::new(&funcs[f].body, &mut t, &callees);
+        let mut look = Look::new(&funcs[f].body, &mut t, &callees, is_d3d);
         let all = look.all();
         let callee = look.callee();
         if !all.is_empty() {
@@ -65,14 +68,14 @@ pub fn settle(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
     let unused = m.funcs.ids().filter(|f| !order.contains(f));
     for f in order.iter().copied().chain(unused) {
         if let (Some(all), Some(known)) = (found.get(&f), &known[f]) {
-            let exits = all.iter().filter(|l| is_wanted(known, l)).map(|l| l.exit);
-            wanted.exits[f] = exits.collect();
+            let exits = all.iter().filter(|l| is_wanted(known, l));
+            wanted.exits[f] = exits.map(|l| (l.at, l.exit)).collect();
         }
         let insts = &m.funcs[f].body.insts;
         let mut calls = insts.iter().filter(|(_, i)| i.op == Op::Call);
         if !wanted.exits[f].is_empty() || calls.any(|(_, i)| wanted.takes[FuncId(i.data)]) {
             wanted.changes.push(f);
-            wanted.takes[f] = order.contains(&f) && !roots.contains(&f);
+            wanted.takes[f] = !is_d3d && order.contains(&f) && !roots.contains(&f);
         }
     }
     if !wanted.changes.is_empty() {
@@ -82,18 +85,28 @@ pub fn settle(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
 
 /// Where the condition has to go.
 struct Wanted {
-    /// The `if`s that get it in each function, with whether they leave their loops when their conditions are true.
-    exits: Table<FuncId, Map<InstId, bool>>,
+    /// The `if`s that get it in each function.
+    exits: Table<FuncId, Map<InstId, Exit>>,
     /// The functions that get the condition from those that call them.
     takes: Table<FuncId, bool>,
     /// The functions that have such an `if` or call one that takes the condition.
     changes: List<FuncId>,
 }
 
+/// How an `if` leaves a loop.
+#[derive(Clone, Copy)]
+struct Exit {
+    /// Whether it does so when its condition is true.
+    on_true: bool,
+    /// The integer that a condition for Direct3D is made of.
+    bound: Option<Val>,
+}
+
 /// A loop that hands something on.
 struct Found {
-    /// The `if` that leaves the loop, and whether it does so when its condition is true.
-    exit: (InstId, bool),
+    /// The `if` that leaves the loop.
+    at: InstId,
+    exit: Exit,
     /// What decides about leaving the loop and changes from round to round.
     conditions: List<Val>,
     /// How the loop makes what it hands on from round to round. Mere counters are not among it.
@@ -127,6 +140,8 @@ struct Callee {
     writes: bool,
     /// Whether each thread has to call it itself.
     is_own: bool,
+    /// Whether it does nothing but add up integers.
+    adds: bool,
     /// The parameters that hold the addresses of places to which it writes.
     through: List<usize>,
 }
@@ -158,10 +173,17 @@ struct Look<'a, 't> {
     callees: &'a Table<FuncId, Callee>,
     /// What all rounds of a loop take, for those whose rounds are known.
     costs: Map<InstId, u32>,
+    /// Whether only the loops matter that DXC refuses.
+    is_d3d: bool,
 }
 
 impl<'a, 't> Look<'a, 't> {
-    fn new(b: &'a Body<Mono>, t: &'a mut Tables<'t>, callees: &'a Table<FuncId, Callee>) -> Self {
+    fn new(
+        b: &'a Body<Mono>,
+        t: &'a mut Tables<'t>,
+        callees: &'a Table<FuncId, Callee>,
+        is_d3d: bool,
+    ) -> Self {
         let n = Nest::new(b);
         let mut owners = Map::new();
         for &i in &n.walk {
@@ -183,6 +205,7 @@ impl<'a, 't> Look<'a, 't> {
             uses: b.use_counts(),
             callees,
             costs: Map::new(),
+            is_d3d,
         }
     }
     fn all(&mut self) -> List<Found> {
@@ -266,7 +289,8 @@ impl<'a, 't> Look<'a, 't> {
             Effect::Reads => !b.insts[i].results.iter().all(|v| is_same(Val::value(v))),
             _ => true,
         };
-        let has_work = self.n.within(l).iter().any(is_work);
+        let within = self.n.within(l);
+        let has_work = within.iter().any(is_work);
         // When the compiler knows how many rounds there are, it can put some of them together, and then the places are the same in all that are left.
         let is_own = |&i: &InstId| self.is_own(i) || is_late && self.stores_along(l, i);
         let is_own = self.n.within(l).iter().any(is_own);
@@ -276,7 +300,10 @@ impl<'a, 't> Look<'a, 't> {
         let conditions = conditions.flat_map(|&j| self.n.conditions(b, j, Some(l)));
         let conditions: List<Val> = conditions.filter(|&v| !is_same(v)).collect();
         let is_sum = |&(p, new): &(ValueId, Val)| self.adds_up(l, new, p);
-        let adds_up = !has_work && news.iter().all(is_sum);
+        let adds_up = match has_work {
+            false => news.iter().all(is_sum),
+            true => within.iter().all(|&i| self.adds(i)),
+        };
         // Of two integers with less than 32 bits for different ways out, the compiler now and then takes the wrong one, whatever else is in the loop.
         let is_small = |ty: TypeId| {
             let s = self.t.types.get(ty).scalar();
@@ -290,13 +317,51 @@ impl<'a, 't> Look<'a, 't> {
         if self.is_written_out(l, exit, &news) || !has_more || is_own && !is_mixed {
             return None;
         }
+        let is_sum = adds_up && is_late;
+        let bound = match self.is_d3d {
+            true => Some(self.bound(l, exit.0).filter(|_| is_sum)?),
+            false => None,
+        };
+        let (at, on_true) = exit;
         Some(Found {
-            exit,
+            at,
+            exit: Exit { on_true, bound },
             conditions,
             ways,
             is_mixed,
-            is_sum: adds_up && is_late,
+            is_sum,
         })
+    }
+
+    /// An integer that decides how often a loop runs, and is known before it.
+    fn bound(&self, l: InstId, exit: InstId) -> Option<Val> {
+        let b = self.b;
+        let mut seen: Set<ValueId> = Set::new();
+        let mut open: List<Val> = List::from([b.args(exit)[0]]);
+        while let Some(v) = open.pop() {
+            let Some(value) = v.as_value().filter(|&v| seen.insert(v)) else {
+                continue;
+            };
+            if seen.len() > FOLLOWED {
+                break;
+            }
+            if !self.n.makes(l, v) {
+                let ty = self.t.types.get(b.values[value]);
+                if matches!(ty, Type::Scalar(s) | Type::Vector(s, _) if s.is_int()) {
+                    return Some(v);
+                }
+                continue;
+            }
+            match (self.owners.get(&value), self.defs[value]) {
+                // What the first round begins with.
+                (Some(&(i, 0, k)), _) if i == l => open.push(b.args(l)[k]),
+                (_, Some(d)) if !b.insts[d].op.has_regions() => {
+                    open.extend_from_slice(b.args(d));
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// An `if` that leaves a loop, with whether it does so when its condition is true. One that every round comes to is better.
@@ -491,9 +556,11 @@ impl<'a, 't> Look<'a, 't> {
 
     /// Whether the integer of the next round is the one of this round and a sum of products of others.
     fn adds_up(&self, l: InstId, new: Val, old: ValueId) -> bool {
-        let is_whole = |v: ValueId| {
-            let is_whole = |s: Scalar| s.is_int() && s.bits() >= 32;
-            matches!(self.t.types.get(self.b.values[v]), Type::Scalar(s) if is_whole(s))
+        // DXC takes vectors apart before, and does the same with small integers.
+        let is_whole = |v: ValueId| match self.t.types.get(self.b.values[v]) {
+            Type::Scalar(s) => s.is_int() && (self.is_d3d || s.bits() >= 32),
+            Type::Vector(s, _) => s.is_int() && self.is_d3d,
+            _ => false,
         };
         // Each value comes with whether it is a factor.
         let mut open: List<(Val, bool)> = List::from([(new, false)]);
@@ -517,12 +584,49 @@ impl<'a, 't> Look<'a, 't> {
                     Op::Add | Op::Sub | Op::Neg | Op::Cast => is_factor,
                     Op::Mad if k == 2 => is_factor,
                     Op::Mul | Op::Mad => true,
+                    Op::Shl if self.is_d3d => true,
+                    Op::Make | Op::Splat | Op::Swizzle if self.is_d3d => is_factor,
                     _ => return false,
                 };
                 open.push((a, is_factor));
             }
         }
         false
+    }
+
+    /// Whether an instruction only adds up, multiplies or moves integers where no other thread can reach them.
+    ///
+    /// The compilers put variables and functions out of the way first. Here nobody follows what a variable holds, so a loop of such instructions counts as a sum.
+    fn adds(&self, i: InstId) -> bool {
+        let inst = &self.b.insts[i];
+        let is_fine = match inst.op {
+            Op::Load | Op::Store | Op::StoreSwizzle => self.is_in_thread(self.b.args(i)[0]),
+            Op::Call => self.callees[FuncId(inst.data)].adds,
+            Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Mad | Op::Shl | Op::Cast => true,
+            Op::Make | Op::Splat | Op::Swizzle | Op::Elem | Op::Field => true,
+            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => true,
+            Op::Not | Op::And | Op::Or | Op::Var | Op::ElemPtr | Op::FieldPtr => true,
+            op => op.effect() == Effect::Control,
+        };
+        let is_float = |v: ValueId| {
+            let s = self.t.types.get(self.b.values[v]).scalar();
+            s.is_some_and(|s| s.is_float())
+        };
+        is_fine && !inst.results.iter().any(is_float)
+    }
+    /// Whether an address leads to a variable that each thread has for itself.
+    fn is_in_thread(&self, to: Val) -> bool {
+        let space = match to.operand::<ConstId>() {
+            Operand::Value(v) => match self.t.types.get(self.b.values[v]) {
+                Type::Ptr { space, .. } => space,
+                _ => return false,
+            },
+            Operand::Const(c) => match self.t.consts.get(c) {
+                Const::Global(g) => self.t.globals[*g].space,
+                _ => return false,
+            },
+        };
+        matches!(space, Space::Local | Space::Private)
     }
 
     /// The integer that was given another sign.
@@ -612,6 +716,7 @@ impl<'a, 't> Look<'a, 't> {
         let mut out = Callee {
             size: self.size(&self.n.walk, None),
             is_own: self.n.walk.iter().any(|&i| self.is_own(i)),
+            adds: self.n.walk.iter().all(|&i| self.adds(i)),
             ..Callee::default()
         };
         let write = |out: &mut Callee, to: Val| {
@@ -787,7 +892,8 @@ fn number_of(stage: Stage) -> Option<System> {
 /// Puts the conditions into the loops, and hands them to the functions that need one.
 fn add(m: &mut Module<Mono>, platform: &Platform, names: &mut Names, wanted: &Wanted) {
     let mut starts: List<(EntryId, FuncId, System)> = List::new();
-    for (id, e) in m.entries.iter() {
+    let takes_number = platform.lang != Lang::Hlsl;
+    for (id, e) in m.entries.iter().filter(|_| takes_number) {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
             starts.extend(number_of(e.stage).map(|s| (id, f, s)));
         }
@@ -822,7 +928,10 @@ fn add(m: &mut Module<Mono>, platform: &Platform, names: &mut Names, wanted: &Wa
             c.map(v, new);
         }
         let condition = match places.get(&f) {
-            Some(&place) => Some(condition(&mut t, &mut c, place, never)),
+            Some(&place) => {
+                let v = number(&mut t, &mut c, place);
+                Some(condition(&mut t, &mut c, v, never))
+            }
             None => wanted.takes[f].then(|| c.out.param(count)),
         };
         let mut edit = Add {
@@ -830,6 +939,7 @@ fn add(m: &mut Module<Mono>, platform: &Platform, names: &mut Names, wanted: &Wa
             condition,
             exits: &wanted.exits[f],
             takes: &wanted.takes,
+            name: never,
         };
         c.region_insts(old.root, &mut edit);
         let new = c.out.finish();
@@ -891,11 +1001,9 @@ fn place_of(
     Place::Param(k)
 }
 
-/// Whether a number and the next one are both odd. They never are, but Apple's compiler does not see that.
-///
-/// It would see through a comparison of two numbers of the thread when a group has only one.
-fn condition(t: &mut Tables, c: &mut Copier<Mono, Mono>, place: Place, name: Name) -> Val {
-    let v = match place {
+/// The number of the thread, or a vector that begins with it.
+fn number(t: &mut Tables, c: &mut Copier<Mono, Mono>, place: Place) -> Val {
+    match place {
         Place::Param(k) => c.out.param(k),
         Place::Field(k, field) => {
             let from = c.out.param(k);
@@ -911,7 +1019,13 @@ fn condition(t: &mut Tables, c: &mut Copier<Mono, Mono>, place: Place, name: Nam
             let ptr = Val::constant(t.consts.add(Const::Global(g)));
             c.out.val(Op::Load, 0, &[ptr], ty)
         }
-    };
+    }
+}
+
+/// Whether a number and the next one are both odd. They never are, but neither Apple's compiler nor DXC sees that.
+///
+/// Apple's would see through a comparison of two numbers of the thread when a group has only one.
+fn condition(t: &mut Tables, c: &mut Copier<Mono, Mono>, v: Val, name: Name) -> Val {
     let ty = Facts::<Mono>::ty_of(t, &c.out, v);
     let of = t.types.get(ty);
     let v = match of {
@@ -939,9 +1053,22 @@ struct Add<'a, 't> {
     t: &'a mut Tables<'t>,
     /// It is never true, and depends on the thread. The functions of some stages have none.
     condition: Option<Val>,
-    exits: &'a Map<InstId, bool>,
+    exits: &'a Map<InstId, Exit>,
     /// The functions that take it.
     takes: &'a Table<FuncId, bool>,
+    /// What a condition is called.
+    name: Name,
+}
+
+impl Add<'_, '_> {
+    /// What to ask for in addition where a loop is left.
+    fn never(&mut self, c: &mut Copier<'_, Mono, Mono>, exit: Exit) -> Option<Val> {
+        let Some(bound) = exit.bound else {
+            return self.condition;
+        };
+        let v = c.val(bound, self);
+        Some(condition(self.t, c, v, self.name))
+    }
 }
 
 impl Edit<Mono, Mono> for Add<'_, '_> {
@@ -963,10 +1090,12 @@ impl Edit<Mono, Mono> for Add<'_, '_> {
             let no = || Val::constant(fold::constant(self.t, bool, &[0]));
             args.push(self.condition.unwrap_or_else(no));
             c.out.emit(Op::Call, i.data, &args, &results)
-        } else if let (Some(never), Some(&on_true)) = (self.condition, self.exits.get(&id)) {
+        } else if let Some(&exit) = self.exits.get(&id)
+            && let Some(never) = self.never(c, exit)
+        {
             let old = c.val(c.src.args(id)[0], self);
             // The side that leaves the loop comes first, so that the condition says when that happens.
-            let (leaves, sides) = match on_true {
+            let (leaves, sides) = match exit.on_true {
                 true => (old, [0, 1]),
                 false => (
                     reduce::val(self.t, &mut c.out, Op::Not, 0, &[old], bool),
