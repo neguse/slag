@@ -6,11 +6,12 @@
 
 use crate::calls::step_in_other_memory;
 use crate::facts::{Facts, Tables, split};
-use slag_base::{Code, Diag, Diags, List, Map, Name, Names, Set, Severity, Span};
+use slag_base::{Code, Diag, Diags, List, Map, Name, Names, Set, Severity, Span, text};
 use slag_ir::rays::{Role, passed};
 use slag_ir::*;
 
 const TWO_ATTRIBUTES: Code = Code::own(504);
+const NO_OUTPUT: u32 = 39017;
 
 /// Changes the instructions that start other shaders or report a hit, and the entry points of these stages.
 pub fn legalize_stages(
@@ -368,12 +369,15 @@ impl Places {
     fn entry(&mut self, m: &mut Module<Mono>, names: &mut Names, diags: &mut Diags, e: EntryId) {
         let (func, stage) = (m.entries[e].func, m.entries[e].stage);
         let f = m.funcs[func].clone();
-        if m.types.get(f.result) != Type::Void {
-            diags.push(Diag::unsupported(
-                f.span,
-                format_args!("a result of {}", stage.title()),
-            ));
-            return;
+        let result = m.types.add(Type::Void);
+        if f.result != result {
+            // Upstream accepts it, but no other stage and no caller would get the value.
+            let what = text!("{} cannot return a value", stage.title());
+            diags.push(
+                Diag::warning(NO_OUTPUT, f.span, what)
+                    .here("nobody receives its result")
+                    .help("write it into the payload"),
+            );
         }
         let mut outer: List<Outer> = List::new();
         let received = match stage {
@@ -462,7 +466,13 @@ impl Places {
         let mut edit = Receive { t: &mut t };
         c.region_insts(f.body.root, &mut edit);
         let body = c.out.finish();
-        m.entries[e].func = funcs.push(Func { params, body, ..f });
+        m.entries[e].func = funcs.push(Func {
+            params,
+            result,
+            result_io: None,
+            body,
+            ..f
+        });
     }
     /// The one parameter or variable that a target has for all parameters with the same role.
     fn outer(
@@ -734,10 +744,17 @@ impl Edit<Mono, Mono> for Receive<'_, '_> {
         f
     }
     fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
-        if !matches!(c.src.insts[id].op, Op::FieldPtr | Op::ElemPtr) {
-            return false;
+        match c.src.insts[id].op {
+            // The entry point gives nothing back, whatever the function of the source did.
+            Op::Return => {
+                c.out.emit(Op::Return, 0, &[], &[]);
+                true
+            }
+            Op::FieldPtr | Op::ElemPtr => {
+                let args = c.vals(c.src.args(id), self);
+                step_in_other_memory(self.t, c, id, &args)
+            }
+            _ => false,
         }
-        let args = c.vals(c.src.args(id), self);
-        step_in_other_memory(self.t, c, id, &args)
     }
 }

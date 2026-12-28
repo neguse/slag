@@ -1,0 +1,16 @@
+warning[E39017]: a miss shader cannot return a value
+ --> results_of_ray_stages.slang:5:8
+  |
+5 | float4 sky(inout Payload p) { p.color = 1; return p.color; }
+  |        ^^^ nobody receives its result
+  |
+help: write it into the payload
+
+warning[E39017]: a callable shader cannot return a value
+ --> results_of_ray_stages.slang:8:9
+  |
+8 | Payload call(inout Payload p) { p.color = 1; return p; }
+  |         ^^^^ nobody receives its result
+  |
+help: write it into the payload
+
