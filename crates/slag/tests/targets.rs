@@ -306,6 +306,11 @@ fn textures_hold_long_integers() {
 }
 
 #[test]
+fn a_switch_takes_integers_of_every_size() {
+    check("switches_on_other_integers", &[("choose", Stage::Compute)]);
+}
+
+#[test]
 fn a_vector_of_one_multiplies_a_matrix() {
     check("factors_of_one", &[("multiply", Stage::Compute)]);
 }

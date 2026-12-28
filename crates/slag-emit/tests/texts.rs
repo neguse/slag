@@ -269,8 +269,8 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
            case int64_t(5000000000) { break^1 }
            case default { break^1 }
          }",
-        "wgsl glsl",
-        "S0001 E55200",
+        "wgsl",
+        "E55200",
     ),
     // The passes replace these two. Nothing may be left out without a word if one of them comes through.
     (

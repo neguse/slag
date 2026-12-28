@@ -963,17 +963,35 @@ impl<'a> Emitter<'a> {
         }
     }
 
+    /// Finds the first value of a `switch` that is equal to `x`, and gives its number or -1.
+    fn number_of_case(&mut self, i: InstId, x: &Expr, ty: Type) -> Expr {
+        let body = self.body();
+        let (given, found) = (self.namer.temp(), self.namer.temp());
+        let name = self.shape_name(ty);
+        self.put(text!("{name} {given} = {};", x.text));
+        self.put(text!("int {found} = -1;"));
+        let given = Expr::atom(given);
+        let cases = body.cases_of(i).iter();
+        let values = cases.flat_map(|case| body.args.slice(case.values));
+        for (k, &v) in values.enumerate() {
+            let v = self.val(v);
+            let same = Expr::infix(self.lang, "==", Prec::Equality, &given, &v);
+            self.put(text!("if({}) {found} = {k};", same.text));
+        }
+        Expr::atom(found)
+    }
+
     fn switch(&mut self, i: InstId) {
         let body = self.body();
         let inst = &body.insts[i];
-        let x = self.val(body.args(i)[0]);
-        let bits = self
-            .val_type(body, body.args(i)[0])
-            .scalar()
-            .map(Scalar::bits);
-        if self.lang == Lang::Glsl && bits == Some(64) {
-            self.unsupported("a switch on an integer of 64 bits in GLSL");
+        let mut x = self.val(body.args(i)[0]);
+        let ty = self.val_type(body, body.args(i)[0]);
+        // GLSL takes only numbers of 32 bits here, so they are the numbers of the values.
+        let is_counted = self.lang == Lang::Glsl && ty.scalar().is_some_and(|s| s.bits() != 32);
+        if is_counted {
+            x = self.number_of_case(i, &x, ty);
         }
+        let mut count = 0;
         self.declare_results(i);
         self.hint(inst);
         self.put(text!("switch({})", x.text));
@@ -985,7 +1003,11 @@ impl<'a> Emitter<'a> {
             }
             let mut labels: List<Text> = List::new();
             for &v in body.args.slice(case.values) {
-                labels.push(self.val(v).text);
+                labels.push(match is_counted {
+                    true => text!("{count}"),
+                    false => self.val(v).text,
+                });
+                count += 1;
             }
             if self.lang == Lang::Wgsl {
                 if case.default {
