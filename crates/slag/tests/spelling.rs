@@ -323,21 +323,25 @@ export T any<T>(T x) { return x; }";
         r.targets = List::from([Target::Code(target)]);
         session(&[("m.slang", source)]).compile(&r)
     };
-    let answer = of(Lang::Hlsl);
-    assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
-    let Code::Text(text) = &answer.outputs[0].code[0] else {
-        panic!("HLSL is a text")
+    let text = |lang| {
+        let answer = of(lang);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        let Code::Text(text) = &answer.outputs[0].code[0] else {
+            panic!("it is a text")
+        };
+        assert!(!text.contains("unused") && !text.contains("any"), "{text}");
+        (String::from(text.as_str()), pages(&answer))
     };
+    let (hlsl, said) = text(Lang::Hlsl);
     has(
-        text,
+        &hlsl,
         &["export\nint twice(int x_", "export\nvoid note(int x_"],
     );
-    assert!(!text.contains("unused") && !text.contains("any"), "{text}");
-    // Only an entry point gets a buffer in Metal.
-    let answer = of(Lang::Metal);
-    assert_ne!(answer.status, Status::Ok);
-    let text = pages(&answer);
-    assert!(text.contains("S0001") && text.contains("'note'"), "{text}");
+    assert_eq!(said, "");
+    // Only an entry point gets a buffer in Metal, so whoever calls the function has to pass it.
+    let (msl, said) = text(Lang::Metal);
+    has(&msl, &["\nvoid note(int x_2, int device* seen_0)\n"]);
+    assert!(said.contains("S0602") && said.contains("'seen'"), "{said}");
 }
 
 /// The instructions of DXIL promise that no number is infinite, so an infinite one may only be a constant.

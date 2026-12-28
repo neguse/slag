@@ -4,7 +4,7 @@
 //! So both keep the names that they have in the source, where the language allows it.
 
 use crate::text::{Kind, Namer, Renamed, is_usable, is_usable_for_function};
-use slag_base::{Diag, Diags, List, Map, Names, Span, Text, list, text};
+use slag_base::{Diag, Diags, List, Map, Names, Set, Span, Text, list, text};
 use slag_ir::*;
 
 /// The names, which nothing else in the output may have.
@@ -53,7 +53,14 @@ impl Exported {
         for id in exported {
             let body = &m.funcs[id].body;
             let params = body.params().iter().map(|v| body.values[v]);
-            for t in params.chain([m.funcs[id].result]) {
+            // Metal gives resources only to entry points, so callers pass on what the function uses.
+            let globals = match lang {
+                Lang::Metal => m.reached([id]).1,
+                _ => Set::new(),
+            };
+            let resources = globals.iter().map(|&g| &m.globals[g]);
+            let resources = resources.filter(|g| g.space == Space::Handle).map(|g| g.ty);
+            for t in params.chain([m.funcs[id].result]).chain(resources) {
                 out.add_structs(m, lang, names, namer, &suffix, t);
             }
         }
@@ -85,7 +92,10 @@ impl Exported {
                 Type::Ptr { to: t, .. }
                 | Type::Array { elem: t, .. }
                 | Type::LateArray { elem: t, .. }
-                | Type::RuntimeArray { elem: t, .. } => open.push(t),
+                | Type::RuntimeArray { elem: t, .. }
+                | Type::StructuredBuffer { elem: t, .. }
+                | Type::ConstantBuffer { elem: t, .. }
+                | Type::ParameterBlock { elem: t, .. } => open.push(t),
                 Type::Struct(id) if !self.structs.contains_key(&id) => {
                     let s = &m.structs[id];
                     // The program says itself what such a type is called.

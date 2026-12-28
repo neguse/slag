@@ -1,0 +1,16 @@
+warning[S0602]: in wgsl, the exported function 'before' has more parameters than in the source
+ --> exported_lanes_in_wgsl.slang:3:13
+  |
+3 | export uint before() { return WaveGetLaneIndex(); }
+  |             ^^^^^^ it also takes 'SV_WaveLaneIndex'
+  |
+help: pass these behind the others in this order, because wgsl gives them only to entry points
+
+warning[S0602]: in wgsl, the exported function 'all' has more parameters than in the source
+ --> exported_lanes_in_wgsl.slang:4:13
+  |
+4 | export uint all() { return WaveGetLaneCount() + before(); }
+  |             ^^^ it also takes 'SV_WaveLaneCount', 'SV_WaveLaneIndex'
+  |
+help: pass these behind the others in this order, because wgsl gives them only to entry points
+

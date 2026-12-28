@@ -1,0 +1,34 @@
+warning[S0602]: in metal, the exported function 'sees' has more parameters than in the source
+ --> exported_on_metal.slang:9:15
+  |
+9 | export float4 sees(float2 at) { return image.SampleLevel(smooth, at, 0) * scale; }
+  |               ^^^^ it also takes 'image', 'smooth', 'Settings'
+  |
+help: pass these behind the others in this order, because metal gives them only to entry points
+
+warning[S0602]: in metal, the exported function 'keeps' has more parameters than in the source
+  --> exported_on_metal.slang:10:14
+   |
+10 | export float keeps(uint i)
+   |              ^^^^^ it also takes 'shared', 'data'
+   |
+help: pass these behind the others in this order, because metal gives them only to entry points
+
+warning[S0602]: in metal, the exported function 'outer' has more parameters than in the source
+  --> exported_on_metal.slang:16:14
+   |
+16 | export float outer(uint i) { return inner(i) + inner(i + 1); }
+   |              ^^^^^ it also takes 'data'
+   |
+help: pass these behind the others in this order, because metal gives them only to entry points
+
+error[E55204]: metal has no variables outside of functions that an exported function could use
+  --> exported_on_metal.slang:20:12
+   |
+19 | static int calls = 0;
+   |            ----- nobody keeps it between two calls
+20 | export int counts() { return ++calls; }
+   |            ^^^^^^ it uses 'calls'
+   |
+help: make 'calls' a parameter with 'inout'
+

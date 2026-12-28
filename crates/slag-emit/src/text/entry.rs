@@ -15,8 +15,10 @@ use super::memory::{Abi, Stored};
 use super::names;
 use super::setup::SHADING_RATE;
 use super::{Emitter, Kind};
-use slag_base::{Diag, List, Text, text};
+use slag_base::{Code, Diag, List, Severity, Text, text};
 use slag_ir::*;
+
+const MORE_PARAMETERS: Code = Code::own(602);
 
 /// How many images a fragment shader of Metal can write to.
 const ATTACHMENTS: u32 = 8;
@@ -188,6 +190,51 @@ impl Emitter<'_> {
             Type::Struct(_) | Type::Array { .. } | Type::LateArray { .. }
         )
     }
+    /// Says what an exported function takes besides the parameters of the source.
+    ///
+    /// The language gives such things only to entry points, and callers have to pass them on.
+    fn report_hidden(&mut self, own: &str, hidden: &[Hidden]) {
+        let lang = self.lang.name();
+        let mut more = Text::new();
+        for h in hidden {
+            let name = match *h {
+                Hidden::System(s) => s.name(),
+                Hidden::Block(k) => self
+                    .names
+                    .get(self.m.globals[self.blocks[k as usize].first].name),
+                Hidden::Global(g) => self.names.get(self.m.globals[g].name),
+            };
+            if let Hidden::Global(g) = *h
+                && self.m.globals[g].kind == GlobalKind::Static
+            {
+                let what = text!(
+                    "{lang} has no variables outside of functions that an exported function could use"
+                );
+                let d = Diag::error(55204, self.span, what);
+                self.diags.push(
+                    d.here(text!("it uses '{name}'"))
+                        .label(self.m.globals[g].span, "nobody keeps it between two calls")
+                        .help(text!("make '{name}' a parameter with 'inout'")),
+                );
+                continue;
+            }
+            let comma = if more.is_empty() { "" } else { ", " };
+            more.push_str(&text!("{comma}'{name}'"));
+        }
+        if more.is_empty() {
+            return;
+        }
+        let what = text!(
+            "in {lang}, the exported function '{own}' has more parameters than in the source"
+        );
+        self.diags.push(
+            Diag::new(Severity::Warning, MORE_PARAMETERS, self.span, what)
+                .here(text!("it also takes {more}"))
+                .help(text!(
+                    "pass these behind the others in this order, because {lang} gives them only to entry points"
+                )),
+        );
+    }
     /// Writes a function that is not an entry point.
     pub fn function(&mut self, f: FuncId) {
         let m = self.m;
@@ -195,12 +242,9 @@ impl Emitter<'_> {
         self.begin(f);
         let is_exported = func.inline.is_exported();
         let own = self.names.get(func.name);
-        if is_exported && self.hidden.get(&f).is_some_and(|h| !h.is_empty()) {
-            let lang = self.lang.name();
-            let what = text!("the exported function '{own}' in the code of a library in {lang}");
-            let d = Diag::unsupported(self.span, what);
-            self.diags
-                .push(d.here("it uses what only an entry point gets"));
+        let hidden = self.hidden.get(&f).cloned().unwrap_or_default();
+        if is_exported && !hidden.is_empty() {
+            self.report_hidden(own, &hidden);
         }
         let name = match self.exported.functions.get(&f) {
             Some(name) => name.clone(),
@@ -231,7 +275,7 @@ impl Emitter<'_> {
             params.push(text!("{order}{text}"));
             self.frame.values.insert(v, e);
         }
-        for h in self.hidden.get(&f).cloned().unwrap_or_default() {
+        for h in hidden {
             let (text, e) = self.hidden_param(h);
             params.push(text);
             self.frame.hidden.insert(h, e);
