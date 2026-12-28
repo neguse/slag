@@ -532,7 +532,7 @@ impl Emitter<'_> {
                 ));
             }
             _ => {
-                if super::setup::has_groups(stage) {
+                if stage.has_groups() {
                     self.group_size(entry, &mut t);
                 }
                 if entry.early_depth {

@@ -398,10 +398,7 @@ fn look_at(
     let (stage, at) = (entry.map(|e| e.stage), m.funcs[func].span);
     let starts = [Some(func), entry.and_then(|e| e.setup.patch)];
     let (funcs, globals) = m.reached(starts.into_iter().flatten());
-    let has_group = matches!(
-        stage,
-        Some(Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node)
-    );
+    let has_group = stage.is_some_and(Stage::has_groups);
     let size = match entry.map(|e| e.threads.map(|n| n.known())) {
         Some([Some(x), Some(y), Some(z)]) if has_group => Some([x, y, z]),
         _ => None,

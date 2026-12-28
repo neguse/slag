@@ -142,14 +142,10 @@ impl Reflection {
         }
         for e in module.entries.as_slice() {
             let func = &module.funcs[e.func];
-            let has_groups = matches!(
-                e.stage,
-                Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node
-            );
             out.entries.push(Entry {
                 name: e.name,
                 stage: e.stage,
-                threads: has_groups.then(|| e.threads.map(|t| t.known().unwrap_or(0))),
+                threads: (e.stage.has_groups()).then(|| e.threads.map(|t| t.known().unwrap_or(0))),
                 varyings: func
                     .params
                     .iter()

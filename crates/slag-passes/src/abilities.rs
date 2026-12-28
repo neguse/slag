@@ -84,7 +84,7 @@ impl Ability {
         if lang == Lang::Interp {
             return true;
         }
-        let has_groups = has_groups(stage);
+        let has_groups = stage.has_groups();
         let is_shading = matches!(stage, Fragment | Compute);
         let (is_d3d, is_khronos) = (lang.is_d3d(), lang.is_khronos());
         let (is_metal, is_wgsl) = (lang == Lang::Metal, lang == Lang::Wgsl);
@@ -219,12 +219,6 @@ impl Ability {
     }
 }
 
-/// Whether the threads of a stage run in groups. Some nodes have none, which is found out where the ways to start a node are known.
-fn has_groups(stage: Stage) -> bool {
-    use Stage::*;
-    matches!(stage, Compute | Mesh | Amplification | Node)
-}
-
 /// The functions that have to be put in the place of their calls, because of a barrier with which not every shader that uses them can do the same. `order` has callees first.
 ///
 /// One without groups has to leave a part of it out, and the points of a patch can wait only outside of functions.
@@ -234,8 +228,8 @@ pub fn users(m: &Module<Mono>, order: &[FuncId]) -> Table<FuncId, bool> {
         let starts = entries.flat_map(|(_, e)| [Some(e.func), e.setup.patch]);
         m.reached(starts.flatten()).0
     };
-    let alone = used(|s| !has_groups(s));
-    let in_groups = used(has_groups);
+    let alone = used(|s| !s.has_groups());
+    let in_groups = used(Stage::has_groups);
     let in_patches = used(|s| s == Stage::Hull);
     let is_exported = |f: &FuncId| m.funcs[*f].inline.is_exported();
     let (by_others, _) = m.reached(m.funcs.ids().filter(is_exported));
@@ -462,7 +456,7 @@ fn forget_shared_memory(m: &mut Module<Mono>, order: &[FuncId]) {
         .iter()
         .map(|(_, f)| f.inline.is_exported())
         .collect();
-    for (_, e) in m.entries.iter().filter(|(_, e)| has_groups(e.stage)) {
+    for (_, e) in m.entries.iter().filter(|(_, e)| e.stage.has_groups()) {
         may_share[e.func] = true;
     }
     for &f in order.iter().rev() {

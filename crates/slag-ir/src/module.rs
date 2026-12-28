@@ -108,6 +108,11 @@ impl Stage {
             RayGeneration | Intersection | AnyHit | ClosestHit | Miss | Callable
         )
     }
+    /// Whether its threads run in groups. Some nodes have none, which is found out where the ways to start a node are known.
+    pub fn has_groups(self) -> bool {
+        use Stage::*;
+        matches!(self, Compute | Mesh | Amplification | Node)
+    }
     /// Whether D3D knows it only as a function of a library, not as a shader of its own.
     pub fn is_of_library(self) -> bool {
         self.is_of_rays() || self == Stage::Node

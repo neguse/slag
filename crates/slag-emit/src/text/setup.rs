@@ -46,14 +46,6 @@ fn built_in_type(s: System, native: Scalar) -> &'static str {
     }
 }
 
-/// Whether the shader runs in groups of threads.
-pub fn has_groups(s: Stage) -> bool {
-    matches!(
-        s,
-        Stage::Compute | Stage::Mesh | Stage::Amplification | Stage::Node
-    )
-}
-
 impl Emitter<'_> {
     // Attributes.
 
@@ -74,7 +66,7 @@ impl Emitter<'_> {
             }
             None => false,
         };
-        if has_groups(e.stage) && !is_alone {
+        if e.stage.has_groups() && !is_alone {
             let [x, y, z] = e.threads.map(|t| t.known().unwrap_or(1));
             if matches!(e.stage, Stage::Compute | Stage::Node) && s.lanes != 0 {
                 lines.push(text!("WaveSize({})", s.lanes));
