@@ -413,7 +413,7 @@ def main():
     unknown = [n for n in args.names if n not in CALLS and n not in VALUES]
     if unknown:
         sys.exit(f"not in the tables: {', '.join(unknown)}")
-    judges = {t: validate.judge_of(t) for t in validate.TARGETS}
+    judges = {t: validate.judges_of(t) for t in validate.TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-stages-"))
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -431,7 +431,7 @@ def main():
             return "slag failed", text
         if code != 0:
             return "refused", ""
-        if judges[target] is None:
+        if not judges[target]:
             return "not judged", ""
         code, said = validate.judged(judges[target], out, entry, stage)
         if code == 0:
@@ -474,9 +474,9 @@ def main():
     fits = try_all([(title, SITES[s][0], with_value(v, s), targets_of(SITES[s][0])) for title, (v, s) in pairs.items()])
     others = [(f"{title} with {type}", type, title) for title in pairs for type in TYPES]
     try_all([(name, SITES[pairs[title][1]][0], with_value(*pairs[title], type), [t for t in validate.TARGETS if (title, t) in fits]) for name, type, title in others])
-    for target, judge in judges.items():
+    for target, commands in judges.items():
         states = ", ".join(f"{n} {s}" for s, n in sorted(counts[target].items()))
-        print(f"{target:6} {states} ({judge[0] if judge else 'no validator here'})")
+        print(f"{target:6} {states} ({validate.named(commands)})")
     if not args.keep:
         shutil.rmtree(folder)
     sys.exit(1 if is_wrong else 0)

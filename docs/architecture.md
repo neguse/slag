@@ -1981,7 +1981,7 @@ slagの不具合を受け止めてホストへ返す仕組みの分も含めて�
 | ライブラリ | Rustの `core` と `alloc`。`slag-capi` と `slag-wasm` は `std` |
 | ビルド | `cargo` と `rustc`。SPIR-Vの命令表のもとになるKhronosのJSONは、データとしてリポジトリに置く |
 | テスト | 基準リビジョンの上流と仕様を、データとして読む |
-| 検証 | 上流のバイナリとデバッガ、`spirv-val`、glslang、DXC、naga、ブラウザのTint、Metalのコンパイラ、VulkanのドライバーのSwiftShaderとMoltenVK、Direct3D 12の代わりをするvkd3d、Node.js、Python、CとC++のコンパイラ。別のプロセスとして呼び、なければその判定を飛ばして、[確かめていないこと](conformance.md#手元ですべてを確かめる)に挙げる |
+| 検証 | 上流のバイナリとデバッガ、`spirv-val`、glslang、DXC、naga、Tint、Metalのコンパイラ、VulkanのドライバーのSwiftShaderとMoltenVK、Direct3D 12の代わりをするvkd3d、Node.js、Python、CとC++のコンパイラ。別のプロセスとして呼び、なければその判定を飛ばして、[確かめていないこと](conformance.md#手元ですべてを確かめる)に挙げる |
 
 crates.ioのクレートは、テスト用も含めて使わない。
 クレートで置き換えられるのは、辞書や数学関数のような小さな部品だけで、全体の1〜2%である。

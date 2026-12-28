@@ -102,9 +102,9 @@ def compile_one(compiler, program, target, out):
         return "unsupported", first_error(text)
     if status != 0 or not code.exists():
         return "refused", first_error(text) or f"exit code {status}"
-    judge = validate.judge_of(target)
-    if judge:
-        status, text = validate.judged(judge, code, entry, stage)
+    judges = validate.judges_of(target)
+    if judges:
+        status, text = validate.judged(judges, code, entry, stage)
         if status != 0:
             return "invalid", " ".join(text.split())[:300]
     return "fine", ""
@@ -155,7 +155,7 @@ def compare(job):
     args, version, program, target = job
     path, entry, stage, options = program
     # What another judge has said about upstream's code would not compare with what this one says about slag's.
-    judge = [*(validate.judge_of(target) or ["no judge"]), JUDGING]
+    judge = [*(word for command in validate.judges_of(target) for word in command), JUDGING]
     key = hashlib.sha256("\0".join([version, str(path), entry, stage, target, *options, *judge]).encode()).hexdigest()
     out = args.out / f"{path.name.split('.')[0]}-{entry}-{key[:12]}-{target}"
     theirs, ours = out.with_name(out.name + "-upstream"), out.with_name(out.name + "-slag")
@@ -201,8 +201,7 @@ def main():
             results = list(pool.map(compare, jobs))
         (args.out / "results.tsv").write_text("".join("\t".join(r) + "\n" for r in results))
         for target in targets:
-            judge = validate.judge_of(target)
-            print(f"{name} {target} ({judge[0] if judge else 'no validator here'})")
+            print(f"{name} {target} ({validate.named(validate.judges_of(target))})")
             for state in ("fine", "invalid", "refused"):
                 counts = collections.Counter(r[4] for r in results if r[0] == target and r[6] == state)
                 if counts:

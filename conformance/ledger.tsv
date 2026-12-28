@@ -10042,7 +10042,7 @@ tests/downstream-validation/valid-output.slang	0	59a2381373dd	text	text=合格	t
 tests/downstream-validation/valid-output.slang	1	59a2381373dd	text	text=合格	text=合格
 tests/downstream-validation/valid-output.slang	2	59a2381373dd	text	text=未判定:tool-dxc	text=合格
 tests/downstream-validation/valid-output.slang	3	59a2381373dd	text	text=未判定:tool-fxc	text=未判定:tool-fxc
-tests/downstream-validation/valid-output.slang	4	59a2381373dd	text	text=未判定:tool-tint	text=未判定:tool-tint
+tests/downstream-validation/valid-output.slang	4	59a2381373dd	text	text=未判定:tool-tint	text=合格
 tests/downstream-validation/valid-output.slang	5	59a2381373dd	text	text=未判定:tool-metal	text=未判定:tool-metal
 tests/downstream-validation/valid-output.slang	6	59a2381373dd	text	text=未判定:tool-nvrtc	text=対象外:out-cuda
 tests/downstream-validation/valid-output.slang	7	59a2381373dd	text	text=合格	text=対象外:out-cpp

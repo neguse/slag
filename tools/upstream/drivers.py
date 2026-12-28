@@ -46,17 +46,8 @@ def main():
             print(f"no {name} is pinned for {system}", file=sys.stderr)
             continue
         address, member = systems[system]
-        digest = pinned[f"{name}-{system}"]
         library = out / f"{name}{pathlib.PurePath(member).suffix}"
-        # Tells of which archive the library is.
-        mark = out / f"{name}.txt"
-        if not (library.exists() and mark.exists() and mark.read_text() == digest):
-            archive = out / address.rpartition("/")[2]
-            shared.download(address.format(version=pinned[name]), digest, archive)
-            shared.take(archive, member, library)
-            archive.unlink()
-            mark.write_text(digest)
-        print(library)
+        shared.keep(address.format(version=pinned[name]), pinned[f"{name}-{system}"], member, library)
 
 
 if __name__ == "__main__":

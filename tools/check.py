@@ -28,8 +28,6 @@ import subprocess
 import sys
 import time
 
-import webgpu_check
-
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 NAGA = "31.0.1"
@@ -68,6 +66,7 @@ PARTS = {
         f"-V --target-env vulkan1.3 -o {os.devnull}",
     ),
     "SLAG_CHECK_WGSL": Part(f"naga-{NAGA}/bin/naga", "whether WGSL is valid", "naga"),
+    "TINT": Part("tint/tint", "whether browsers accept the code for WebGPU. Google builds Tint for some machines only", "tint"),
     "SLAG_DXC": Part(
         "validators/bin/dxc",
         "whether HLSL and DXIL are valid. Where no release of `dxc` runs, it has to be built, with `dxv` beside it",
@@ -83,7 +82,6 @@ PARTS = {
         "drivers/moltenvk.dylib", "what SPIR-V computes on Apple's devices, which translate it. Only macOS can run it"
     ),
     "DIRECT3D_RUN": Part("vkd3d/d3d12-run", "what DXIL computes. The ledger has the results of macOS, where vkd3d stands in for Direct3D 12", "d3d12-run"),
-    "CHROMIUM": Part("", "whether browsers accept the code for WebGPU. One with WebGPU can tell"),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-wasip1": Part("", "whether a machine with 32 bits gives the same. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
@@ -186,7 +184,7 @@ STEPS = [
             "{target}/release/slag-conformance check " + JUDGE,
         ],
         needs=("SLANG_SOURCE", "SLANG_SPEC"),
-        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN", "SLAG_SPIRV_VAL"),
+        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN", "SLAG_SPIRV_VAL", "TINT"),
     ),
     Step(
         "rules",
@@ -198,13 +196,13 @@ STEPS = [
         "validate",
         "the code for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
-        uses=(*VALIDATORS, "CHROMIUM"),
+        uses=(*VALIDATORS, "TINT"),
     ),
     Step(
         "stages",
         "what works in one stage only, in all stages for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/stages.py --slagc {target}/release/slagc"],
-        uses=(*VALIDATORS, "CHROMIUM"),
+        uses=(*VALIDATORS, "TINT"),
     ),
 ]
 
@@ -235,6 +233,7 @@ def ways(out):
     yield "debugger", ["SPIRV_DEBUG"], build("debugger.py", "debugger")
     yield "validators", validators, build("validators.py", "validators")
     yield "drivers", DRIVERS, python("drivers.py", out / "drivers")
+    yield "tint", ["TINT"], python("tint.py", out / "tint")
     if IS_MAC:
         yield "vkd3d", ["DIRECT3D_RUN"], build("vkd3d.py", "vkd3d")
     naga = out / f"naga-{NAGA}"
@@ -262,8 +261,6 @@ def find(name, out):
         return str(out / part.place)
     if part.program:
         return shutil.which(part.program)
-    if name == "CHROMIUM":
-        return webgpu_check.browser()
     system = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True).stdout.strip()
     return name if system and (pathlib.Path(system) / "lib/rustlib" / name / "lib").exists() else None
 

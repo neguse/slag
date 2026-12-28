@@ -24,16 +24,15 @@ import subprocess
 import sys
 import tempfile
 
-import webgpu_check
-
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# For each target the ending of its files, and the commands that judge one file. The first one that exists is used.
+# For each target the ending of its files, and the commands that judge one file. Of WGSL's, all that exist are used, and otherwise the first one.
 # Programs may ask for scalar layouts, for sizes of groups that are chosen later and for numbers with 16 bits. A host has to switch these on.
 TARGETS = {
     "spirv": ("spv", [["spirv-val", "--target-env", "vulkan1.4", "--scalar-block-layout", "--allow-localsizeid"]]),
     "metal": ("metal", [["metal-check"], ["xcrun", "metal", "-fsyntax-only"]]),
-    "wgsl": ("wgsl", [["naga"], ["tint", "--format", "none"]]),
+    # Tint only checks a shader completely when it has something to write.
+    "wgsl": ("wgsl", [["naga"], ["tint", "--format", "wgsl", "-o", os.devnull]]),
     "glsl": ("glsl", [["glslangValidator", "-V", "--target-env", "vulkan1.3", "--spirv-val", "-S", "{ending}", "-o", os.devnull]]),
     "hlsl": ("hlsl", [["dxc", "-T", "{profile}", "-enable-16bit-types", "-Fo", os.devnull]]),
     "dxil": ("dxil", [["dxv"]]),
@@ -110,9 +109,10 @@ def use_compiler(slangc):
 
 
 @functools.cache
-def judge_of(target):
-    """The first command for a target that this machine has."""
-    return next((c for c in TARGETS[target][1] if available(c)), None)
+def judges_of(target):
+    """The commands for a target that this machine has."""
+    found = [c for c in TARGETS[target][1] if available(c)]
+    return found if target == "wgsl" else found[:1]
 
 
 # What every shader of a stage says in GLSL, even when it does nothing. The other stages have nothing to say.
@@ -127,13 +127,14 @@ LAYOUTS = {
 }
 
 
-def judged(command, out, entry="", stage=""):
-    """Whether a command accepts a file, as an exit code and what it says. A file without an entry point is a library."""
+def judged(commands, out, entry="", stage=""):
+    """Whether the commands accept a file, as an exit code and what they say. A file without an entry point is a library."""
     if out.suffix == ".wgsl":
-        # naga lacks parts of the language, and does not know all of its rules. Browsers know these, and lack what only naga has.
-        answers = [judged_as(command, out, entry, stage, ""), webgpu_check.judge([out])]
+        # naga lacks parts of the language, and does not know all of its rules. Tint knows these, and lacks what only naga has.
+        answers = [judged_as(c, out, entry, stage, "") for c in commands]
         known = [(code, said) for code, said in answers if code == 0 or not unknown_extension(said)]
         return next((a for a in known if a[0] != 0), (known or answers)[0])
+    (command,) = commands
     if entry:
         return judged_as(command, out, entry, stage, "_6_6")
     if out.suffix == ".hlsl":
@@ -174,15 +175,19 @@ def judged_as(command, out, entry, stage, version):
     return run(command + [str(out)])
 
 
-# naga stores only into textures that a shader declares, and not into those that a function takes.
 LACKS = re.compile(
     r"extension not supported: \w+"
     r"|the `\w+` (?:enable|language).extension is not .*supported"
+    # naga stores only into textures that a shader declares, and not into those that a function takes.
     r"|Image store parameters are invalid\W+Not a global variable"
-    # Not every browser has all extensions, and none has arrays of resources like those of wgpu.
-    r"|the browser has no WebGPU: .*|expected extension"
-    r"|use of 'binding_array' requires .*|'binding_array' requires 2 template arguments"
+    # The arrays of resources that wgpu has. Tint only knows those of textures, with a length.
+    r"|binding_array element type must be a sampled texture type|'binding_array' requires 2 template arguments"
 )
+
+
+def named(commands):
+    """The names of the programs, for people."""
+    return " and ".join(c[0] for c in commands) or "no validator here"
 
 
 def unknown_extension(text):
@@ -209,7 +214,7 @@ def main():
         use_compiler(args.slangc)
     known = [f for folder in ("targets", "pointers") for f in (ROOT / "crates/slag/tests" / folder).iterdir()]
     files = args.files or sorted(str(f) for f in known if f.suffix in SOURCES)
-    judges = {t: judge_of(t) for t in TARGETS}
+    judges = {t: judges_of(t) for t in TARGETS}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -233,7 +238,7 @@ def main():
         code, text = run([args.slagc, file, "-target", target, *chosen, *options(file, target), "-o", str(out)])
         if code != 0:
             return target, "not compiled", file, text
-        if judges[target] is None:
+        if not judges[target]:
             return target, "not judged", file, ""
         for stage, entry in entries or [("", "")]:
             code, text = judged(judges[target], out, entry, stage)
@@ -250,10 +255,10 @@ def main():
     for target, state, file, text in results:
         if text:
             print(f"{file}: {state} for {target}\n{text}")
-    for target, judge in judges.items():
+    for target, commands in judges.items():
         states = [r[1] for r in results if r[0] == target]
         counts = ", ".join(f"{states.count(s)} {s}" for s in sorted(set(states)))
-        print(f"{target:6} {counts} ({judge[0] if judge else 'no validator here'})")
+        print(f"{target:6} {counts} ({named(commands)})")
     if not args.keep:
         shutil.rmtree(folder)
     sys.exit(1 if bad else 0)

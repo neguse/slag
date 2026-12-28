@@ -72,6 +72,19 @@ def take(archive, member, target):
             target.write_bytes(files.extractfile(member).read())
 
 
+def keep(address, digest, member, target):
+    """Fetches an archive for one file in it, unless that file is there already."""
+    # Tells of which archive the file is.
+    mark = target.with_name(f"{target.stem}.txt")
+    if not (target.exists() and mark.exists() and mark.read_text() == digest):
+        archive = target.parent / address.rpartition("/")[2]
+        download(address, digest, archive)
+        take(archive, member, target)
+        archive.unlink()
+        mark.write_text(digest)
+    print(target)
+
+
 def fetch(address, digest, target):
     """Fetches an archive and unpacks it into a folder of its own."""
     archive = target.parent / address.rpartition("/")[2]
