@@ -7,6 +7,7 @@
 use crate::calls;
 use crate::entry::{Arg, At, Inner, Leaf, Part, Payload, Pile, Piles, Slot, Tree, convert};
 use crate::facts::{Facts, Tables, split};
+use crate::payload::send;
 use slag_base::{Diag, Diags, List, Map, Names, Set, Span};
 use slag_ir::*;
 
@@ -576,40 +577,13 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
     }
     /// Starts mesh shaders, which ends the program.
     fn dispatch(&mut self, c: &mut C<'_>, args: List<Val>) {
-        let mut args = args;
-        let from = args[3];
         let t = &mut *self.inner.t;
         let to = match self.piles.payload {
             Some(Payload::Global(g)) => Val::constant(t.consts.add(Const::Global(g))),
             Some(Payload::Param(k)) => c.out.param(self.inner.first + k),
-            Some(Payload::Own) | None => from,
+            Some(Payload::Own) | None => args[3],
         };
-        if to != from {
-            let ptr = Facts::<Mono>::ty_of(t, &c.out, from);
-            let ty = Facts::<Mono>::pointee(t, ptr);
-            if let Type::Ptr { space, .. } = t.types.get(ptr)
-                && space == Space::Shared
-                && !self.piles.is_alone
-            {
-                // Starting the meshes waits for the other threads, but this copy comes before.
-                let all = Barrier {
-                    sync: true,
-                    shared: true,
-                    ..Barrier::from_bits(0)
-                };
-                c.out.emit(Op::Barrier, all.to_bits(), &[], &[]);
-            }
-            let mut v = c.out.val(Op::Load, 0, &[from], ty);
-            let have = Facts::<Mono>::ty_of(t, &c.out, to);
-            let around = Facts::<Mono>::pointee(t, have);
-            if around != ty {
-                // Direct3D has it inside of a struct.
-                v = c.out.val(Op::Make, 0, &[v], around);
-            }
-            c.out.emit(Op::Store, 0, &[to, v], &[]);
-            args[3] = to;
-        }
-        c.out.emit(Op::DispatchMesh, 0, &args, &[]);
+        send(t, &mut c.out, &args, to, self.piles.is_alone);
         let part = self.part;
         let result = self.inner.t.types.add(Type::Void);
         if part.result() == result {

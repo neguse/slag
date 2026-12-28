@@ -552,6 +552,7 @@ impl Emitter<'_> {
                 text!("{}.set_primitive_count({});", self.frame.mesh, texts[1])
             }
             (Op::MeshCounts, Lang::Glsl) => {
+                self.extension("GL_EXT_mesh_shader");
                 text!("{};", Expr::call("SetMeshOutputsEXT", &texts).text)
             }
             (Op::MeshCounts, _) => text!("{};", Expr::call("SetMeshOutputCounts", &texts).text),
@@ -561,6 +562,7 @@ impl Emitter<'_> {
                 Expr::call("uint3", &texts[..3]).text
             ),
             (Op::DispatchMesh, Lang::Glsl) => {
+                self.extension("GL_EXT_mesh_shader");
                 text!("{};", Expr::call("EmitMeshTasksEXT", &texts[..3]).text)
             }
             (Op::DispatchMesh, _) => text!("{};", Expr::call("DispatchMesh", &texts).text),

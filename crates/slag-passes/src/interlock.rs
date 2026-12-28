@@ -5,8 +5,10 @@
 
 use crate::calls;
 use crate::facts::split;
-use slag_base::{List, Table};
+use slag_base::{Code, Diag, Diags, List, Names, Severity, Table, text};
 use slag_ir::*;
+
+const LOST: Code = Code::own(514);
 
 const BEGIN: u32 = 0;
 const END: u32 = 1;
@@ -25,6 +27,37 @@ fn is_ordered(t: Type) -> bool {
         _ => return false,
     };
     access == Access::Ordered
+}
+
+/// Warns about exported functions that use such a resource where only a fragment shader can keep the order.
+pub fn warn_exported(m: &Module<Mono>, platform: &Platform, names: &Names, diags: &mut Diags) {
+    let is_metal = platform.lang == Lang::Metal;
+    if !is_metal && !platform.lang.is_khronos() {
+        return;
+    }
+    for (f, func) in m.funcs.iter().filter(|(_, f)| f.inline.is_exported()) {
+        let used = m.reached([f]).1;
+        let mut used: List<GlobalId> = used.iter().copied().collect();
+        used.sort_unstable();
+        let is_ordered =
+            |g: &&GlobalId| contains(&m.types, &m.structs, m.globals[**g].ty, is_ordered);
+        for g in used.iter().filter(is_ordered) {
+            let (own, name) = (names.get(m.globals[*g].name), names.get(func.name));
+            let what = text!(
+                "in {}, the exported function '{name}' does not keep the accesses to '{own}' in the order of the primitives",
+                platform.lang.name()
+            );
+            let help = match is_metal {
+                true => text!("declare what is passed for '{own}' with '[[raster_order_group(0)]]' there"),
+                false => "in its 'main', call 'beginInvocationInterlockARB()' before this function and 'endInvocationInterlockARB()' after it".into(),
+            };
+            diags.push(
+                Diag::new(Severity::Warning, LOST, func.span, what)
+                    .here("only the shader that calls it can do that")
+                    .help(help),
+            );
+        }
+    }
 }
 
 /// Puts the two instructions around the body of each fragment shader that uses such a resource.

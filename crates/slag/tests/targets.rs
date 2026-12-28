@@ -221,6 +221,16 @@ fn exported_words() {
 }
 
 #[test]
+fn exported_meshes() {
+    check("exported_meshes", &[]);
+}
+
+#[test]
+fn exported_sizes_of_meshes() {
+    check("exported_sizes_of_meshes", &[]);
+}
+
+#[test]
 fn exported_state() {
     check("exported_state", &[]);
 }

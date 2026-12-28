@@ -203,3 +203,48 @@ entry mesh "mesh" mesh threads 1 1 1 setup(gives point, vertices 1, primitives 1
         "#,
     );
 }
+
+/// A shader has one variable from which its meshes read, and it can call each of these functions.
+#[test]
+fn exported_functions_share_the_variable_in_glsl() {
+    let text = r#"
+struct Work { count: uint }
+shared @work: $Work in shared
+fn starts(%0/n: uint) -> void export 8192 {
+  %1 = field_ptr.0 @work : ptr<shared, uint>
+  store %1, %0
+  dispatch_mesh %0, uint(1), uint(1), @work
+  return
+}
+fn starts_own(%0/n: uint) -> void export 8192 {
+  %1/own = var : ptr<local, $Work>
+  %2 = field_ptr.0 %1 : ptr<local, uint>
+  store %2, %0
+  dispatch_mesh %0, uint(1), uint(1), %1
+  return
+}
+"#;
+    expect(
+        &legal(Lang::Glsl, text),
+        r#"
+        struct Work { count: uint }
+        shared @work#0: $Work in shared
+        shared @work#1: $Work in payload
+        fn starts(%0/n: uint) -> void export 8192 {
+          %1 = field_ptr.0 @work#0 : ptr<shared, uint>
+          store %1, %0
+          barrier.sync.shared
+          %2 = load @work#0 : $Work
+          store @work#1, %2
+          dispatch_mesh %0, uint(1), uint(1), @work#1
+          return
+        }
+        fn starts_own(%0/n: uint) -> void export 8192 {
+          %1 = make %0 : $Work
+          store @work#1, %1
+          dispatch_mesh %0, uint(1), uint(1), @work#1
+          return
+        }
+        "#,
+    );
+}

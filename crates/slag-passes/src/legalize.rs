@@ -276,6 +276,7 @@ pub fn legalize(
     // Some instructions are a problem only with certain constants, so these have to be known.
     clean_all(&mut m, &order);
     interlock::keep_order(&mut m, platform);
+    interlock::warn_exported(&m, platform, names, diags);
     ops::legalize_ops(&mut m, platform);
     waves::settle(&mut m, platform);
     tables::follow_constants(&mut m, names);

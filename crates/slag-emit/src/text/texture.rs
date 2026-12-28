@@ -589,18 +589,9 @@ impl Emitter<'_> {
         args.push(place);
         args.extend(index);
         args.extend(p.reference.map(|r| r.arg(Lang::Wgsl)));
-        // Outside of fragment shaders there are no neighbours, and the largest level is used.
-        let mut level = s.level;
-        if matches!(level, Level::Implicit | Level::Bias) && !self.only_fragments() {
-            if self.some_fragments() {
-                self.unsupported(
-                    "a function that samples a texture for a fragment shader and for another stage in wgsl",
-                );
-            }
-            level = Level::Zero;
-        }
         let zero = if traits.compare { "i32(0)" } else { "0.0f" };
-        let f = match (s.compare, level) {
+        // Only fragment shaders may call a function that lets neighbours choose the level, and compilers check that.
+        let f = match (s.compare, s.level) {
             (true, Level::Implicit) => "textureSampleCompare",
             (true, Level::Zero) => "textureSampleCompareLevel",
             (true, _) => {
@@ -632,10 +623,10 @@ impl Emitter<'_> {
                 "textureSampleGrad"
             }
         };
-        if traits.compare && matches!(level, Level::Bias | Level::Gradient) {
+        if traits.compare && matches!(s.level, Level::Bias | Level::Gradient) {
             self.unsupported("a bias or a gradient for a depth texture in wgsl");
         }
-        if t.shape == TexShape::D1 && matches!(level, Level::Bias | Level::Gradient) {
+        if t.shape == TexShape::D1 && matches!(s.level, Level::Bias | Level::Gradient) {
             self.unsupported("a bias or a gradient for a one-dimensional texture in wgsl");
         }
         if p.min_level.is_some() {
@@ -1442,9 +1433,6 @@ impl Emitter<'_> {
     /// Whether the function runs only in fragment shaders.
     pub fn only_fragments(&self) -> bool {
         self.stages() == 1 << Stage::Fragment as u32
-    }
-    fn some_fragments(&self) -> bool {
-        self.stages() & 1 << Stage::Fragment as u32 != 0
     }
 }
 

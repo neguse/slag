@@ -1,0 +1,14 @@
+error[E55204]: the exported functions of a file in GLSL can hand only one type of data to mesh shaders
+ --> exported_steps_in_glsl.slang:8:13
+  |
+8 | export void starts_more(uint n) { DispatchMesh(n, 1, 1, second); }
+  |             ^^^^^^^^^^^ this one hands on another type
+  |
+note: this is the first one
+ --> exported_steps_in_glsl.slang:7:13
+  |
+7 | export void starts(uint n) { DispatchMesh(n, 1, 1, first); }
+  |             ------
+  |
+help: put what both need into one struct, or compile them apart
+

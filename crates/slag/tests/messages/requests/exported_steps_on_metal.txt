@@ -1,0 +1,37 @@
+error[E55204]: an exported function cannot say how large a mesh is in Metal
+ --> exported_steps_on_metal.slang:6:75
+  |
+6 | export void sized(OutputVertices<Vertex, 3> corners) { SetMeshOutputCounts(3, 1); }
+  |                                                                           ^ only the function of the shader itself can do this
+  |             ----- this is the exported function
+  |
+help: call 'SetMeshOutputCounts' in the mesh shader
+
+error[E55204]: an exported function cannot start mesh shaders in Metal
+ --> exported_steps_on_metal.slang:7:42
+  |
+7 | export void starts(uint n) { DispatchMesh(n, 1, 1, payload); }
+  |                                          ^ only the function of the shader itself can do this
+  |             ------ this is the exported function
+  |
+help: call 'DispatchMesh' in an amplification shader
+
+error[E36107]: a fragment shader cannot use the 'groupshared' variables of a group, and this function can run in no other stage
+  --> exported_steps_on_metal.slang:13:9
+   |
+11 | export float both(float x)
+   |              ---- this is the exported function
+   ...
+13 |     sum += 1;
+   |         ^^
+   |
+help: use a 'static' variable or a buffer
+
+warning[S0514]: in metal, the exported function 'adds' does not keep the accesses to 'ordered' in the order of the primitives
+  --> exported_steps_on_metal.slang:19:15
+   |
+19 | export float4 adds(uint2 at) { ordered[at] += 1; return ordered[at]; }
+   |               ^^^^ only the shader that calls it can do that
+   |
+help: declare what is passed for 'ordered' with '[[raster_order_group(0)]]' there
+

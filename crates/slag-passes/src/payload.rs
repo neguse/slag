@@ -4,9 +4,69 @@
 //! A thread that copies it before that can miss what the others write later.
 //! So on targets with a memory for it the variable itself has to be there.
 
-use crate::facts::split;
+use crate::facts::{Facts, Tables, split};
 use slag_base::{List, Map, Names, Set, Span};
 use slag_ir::*;
+
+/// Starts mesh shaders with the content of `args[3]`, which has to be at `to` for that.
+pub fn send(t: &mut Tables<'_>, out: &mut Builder<Mono>, args: &[Val], to: Val, is_alone: bool) {
+    let mut args = List::from(args);
+    let from = args[3];
+    if to != from {
+        let ptr = Facts::<Mono>::ty_of(t, out, from);
+        let ty = Facts::<Mono>::pointee(t, ptr);
+        if let Type::Ptr { space, .. } = t.types.get(ptr)
+            && space == Space::Shared
+            && !is_alone
+        {
+            // Starting the meshes waits for the other threads, but this copy comes before.
+            let all = Barrier {
+                sync: true,
+                shared: true,
+                ..Barrier::from_bits(0)
+            };
+            out.emit(Op::Barrier, all.to_bits(), &[], &[]);
+        }
+        let mut v = out.val(Op::Load, 0, &[from], ty);
+        let have = Facts::<Mono>::ty_of(t, out, to);
+        let around = Facts::<Mono>::pointee(t, have);
+        if around != ty {
+            // Direct3D has it inside of a struct.
+            v = out.val(Op::Make, 0, &[v], around);
+        }
+        out.emit(Op::Store, 0, &[to, v], &[]);
+        args[3] = to;
+    }
+    out.emit(Op::DispatchMesh, 0, &args, &[]);
+}
+
+/// Lets an exported function start its meshes with what it has put into a variable.
+pub struct Sends<'a, 'b> {
+    pub t: &'a mut Tables<'b>,
+    pub to: GlobalId,
+}
+
+impl Edit<Mono, Mono> for Sends<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        if c.src.insts[id].op != Op::DispatchMesh {
+            return false;
+        }
+        let args = c.vals(c.src.args(id), self);
+        let to = Val::constant(self.t.consts.add(Const::Global(self.to)));
+        // Nobody knows how many threads the groups of the caller have.
+        send(self.t, &mut c.out, &args, to, false);
+        true
+    }
+}
 
 /// Moves the variables that go to meshes into the memory from which these read.
 ///

@@ -1,0 +1,11 @@
+error[E55204]: an exported function cannot make the threads of a pixel wait for each other in Vulkan
+ --> exported_waits_in_glsl.slang:6:29
+  |
+4 | export void waits(uint2 at)
+  |             ----- this is the exported function
+  ...
+6 |     beginInvocationInterlock();
+  |                             ^ only the function of the shader itself can do this
+  |
+help: call 'beginInvocationInterlock' and 'endInvocationInterlock' in a fragment shader
+

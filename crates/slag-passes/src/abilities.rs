@@ -48,6 +48,8 @@ enum Ability {
     MeshSize,
     /// Starting mesh shaders.
     MeshStart,
+    /// The order in which the threads of a pixel run a part of the shader.
+    PixelOrder,
 }
 
 /// An ability that some code needs, and the first place that needs it.
@@ -119,6 +121,16 @@ impl Ability {
             Ability::CoopMatrices => !is_d3d || stage == Compute,
             Ability::MeshSize => stage == Mesh,
             Ability::MeshStart => stage == Amplification,
+            Ability::PixelOrder => stage == Fragment,
+        }
+    }
+    /// Whether only the function of the shader itself has it, so that an exported one has not.
+    fn is_of_entry(self, lang: Lang) -> bool {
+        match self {
+            // The mesh is a parameter of the shader, whose type tells how large it can be.
+            Ability::MeshSize | Ability::MeshStart => lang == Lang::Metal,
+            Ability::PixelOrder => lang.is_khronos(),
+            _ => false,
         }
     }
     /// What a shader cannot do without it, and what to write instead.
@@ -199,6 +211,10 @@ impl Ability {
                 "start mesh shaders",
                 "call 'DispatchMesh' in an amplification shader",
             ),
+            Ability::PixelOrder => (
+                "make the threads of a pixel wait for each other",
+                "call 'beginInvocationInterlock' and 'endInvocationInterlock' in a fragment shader",
+            ),
         }
     }
 }
@@ -274,6 +290,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
         }
         all[f] = list;
     }
+    refuse_exported(m, &all, lang, diags);
     let mut told = Set::new();
     for (_, e) in m.entries.iter() {
         for f in [Some(e.func), e.setup.patch].into_iter().flatten() {
@@ -300,6 +317,53 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                     }
                 });
             }
+        }
+    }
+}
+
+/// Refuses what an exported function cannot do, whatever shader calls it.
+fn refuse_exported(
+    m: &Module<Mono>,
+    all: &Table<FuncId, List<Needed>>,
+    lang: Lang,
+    diags: &mut Diags,
+) {
+    let own = "this is the exported function";
+    for (f, func) in m.funcs.iter() {
+        let Inline::Exported(stages) = func.inline else {
+            continue;
+        };
+        for n in all[f].iter().filter(|n| n.ability.is_of_entry(lang)) {
+            let (what, help) = n.ability.said(lang);
+            let what = text!("an exported function cannot {what} in {}", device(lang));
+            let d = Diag::error(55204, n.place(func.span), what);
+            diags.push(
+                d.here("only the function of the shader itself can do this")
+                    .label(func.span, own)
+                    .help(help),
+            );
+        }
+        // The checker has found these stages by what the function calls, and each may lack something else.
+        let mut lacking = List::new();
+        let known = Stage::ALL.iter().filter(|&&s| stages >> s as u32 & 1 != 0);
+        for &stage in known {
+            let mut needs = all[f].iter();
+            match needs.find(|n| !n.ability.is_there(lang, stage)) {
+                Some(n) => lacking.push((stage, n)),
+                None => {
+                    lacking.clear();
+                    break;
+                }
+            }
+        }
+        if let Some((stage, n)) = lacking.first() {
+            let (what, help) = n.ability.said(lang);
+            let what = text!(
+                "{} cannot {what}, and this function can run in no other stage",
+                stage.title()
+            );
+            let d = Diag::error(36107, n.place(func.span), what);
+            diags.push(d.label(func.span, own).help(help));
         }
     }
 }
@@ -345,6 +409,7 @@ fn needed(m: &Module<Mono>, b: &Body<Mono>, id: InstId) -> Option<Ability> {
         Op::MeshCounts => Ability::MeshSize,
         // Its data is shared, but nothing is wrong with that if the shader may start meshes.
         Op::DispatchMesh => Ability::MeshStart,
+        Op::Interlock => Ability::PixelOrder,
         _ if b.args(id).iter().any(is_shared) => Ability::Shared,
         Op::TexSample | Op::TexFeedback => {
             let s = Sample::from_bits(i.data);

@@ -7,7 +7,7 @@
 use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
 use crate::numbers::{Clash, Numbers, common};
-use crate::payload::struct_for;
+use crate::payload::{Sends, struct_for};
 use crate::pieces::Pieces;
 use crate::reduce;
 use crate::subpass::TWO_TYPES;
@@ -112,6 +112,7 @@ pub fn legalize_entries(
     for e in entries {
         c.entry(e, &asked);
     }
+    c.exported_payloads();
     (diags.errors() == before).then_some(())
 }
 
@@ -2244,8 +2245,62 @@ impl Context<'_> {
                 ..Param::default()
             });
         }
+        let (own, to) = self.sent(part.func)?;
+        if !metal {
+            return Some(self.place_of_sent(own, to));
+        }
+        let k = params.len();
+        tys.push(self.m.types.ptr(to, Space::Payload));
+        params.push(Param {
+            name: self.names.add("payload_out"),
+            mode: Mode::Ref,
+            io: Some(io),
+            ..Param::default()
+        });
+        Some(Payload::Param(k))
+    }
+    /// Gives the data for meshes its place in the exported functions of GLSL that start them.
+    ///
+    /// A shader has only one such place, so all functions that a shader could call share it.
+    /// Direct3D takes the data from any variable of such a function, and Metal has no such functions.
+    fn exported_payloads(&mut self) {
+        if !self.platform.lang.is_khronos() {
+            return;
+        }
+        let exported = self.m.funcs.iter().filter(|(_, f)| f.inline.is_exported());
+        let exported: List<FuncId> = exported.map(|(f, _)| f).collect();
+        let mut place: Option<(GlobalId, FuncId)> = None;
+        for f in exported {
+            let Some((own, ty)) = self.sent(f) else {
+                continue;
+            };
+            let to = match place {
+                Some((g, _)) if self.m.globals[g].ty == ty => g,
+                Some((_, first)) => {
+                    let (span, first) = (self.m.funcs[f].span, self.m.funcs[first].span);
+                    let what = "the exported functions of a file in GLSL can hand only one type of data to mesh shaders";
+                    self.diags.push(
+                        Diag::error(55204, span, what)
+                            .here("this one hands on another type")
+                            .note(first, "this is the first one")
+                            .help("put what both need into one struct, or compile them apart"),
+                    );
+                    continue;
+                }
+                None => match self.place_of_sent(own, ty) {
+                    Payload::Global(g) => g,
+                    _ => continue,
+                },
+            };
+            place.get_or_insert((to, f));
+            let (mut t, funcs) = split(self.m);
+            funcs[f].body = Copier::run(&funcs[f].body, &mut Sends { t: &mut t, to });
+        }
+    }
+    /// What a function gives to the meshes that it starts, which is a variable or something else, and the type of that.
+    fn sent(&mut self, func: FuncId) -> Option<(Option<GlobalId>, TypeId)> {
         // The type of what it gives is that of what the call names.
-        let body = &self.m.funcs[part.func].body;
+        let body = &self.m.funcs[func].body;
         let mut all = body.order.as_slice().iter().map(|i| (i, &body.insts[*i]));
         let (&call, _) = all.find(|(_, i)| i.op == Op::DispatchMesh)?;
         let address = body.args(call)[3];
@@ -2263,37 +2318,30 @@ impl Context<'_> {
                     .expect("an operand is a value or a constant"),
             ),
         };
-        let Type::Ptr { to, .. } = self.m.types.get(ptr) else {
-            return None;
-        };
+        match self.m.types.get(ptr) {
+            Type::Ptr { to, .. } => Some((own, to)),
+            _ => None,
+        }
+    }
+    /// Where the targets with a variable for it have what [`Context::sent`] finds.
+    fn place_of_sent(&mut self, own: Option<GlobalId>, to: TypeId) -> Payload {
         let name = own.map(|g| self.m.globals[g].name);
         let name = name.unwrap_or_else(|| self.names.add("payload"));
-        Some(match self.platform.lang {
-            // It has to be a variable of the group there, and a struct.
-            Lang::Hlsl | Lang::Dxil => {
-                let ty = self.payload_struct(to);
-                let is_shared = own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared);
-                if is_shared && ty == to {
-                    return Some(Payload::Own);
-                }
-                let g = self.payload_global(name, ty);
-                self.m.globals[g].space = Space::Shared;
-                Payload::Global(g)
-            }
-            Lang::Metal => {
-                let k = params.len();
-                tys.push(self.m.types.ptr(to, Space::Payload));
-                params.push(Param {
-                    name: self.names.add("payload_out"),
-                    mode: Mode::Ref,
-                    io: Some(io),
-                    ..Param::default()
-                });
-                Payload::Param(k)
-            }
-            _ if own.is_some_and(|g| self.m.globals[g].space == Space::Payload) => Payload::Own,
-            _ => Payload::Global(self.payload_global(name, to)),
-        })
+        if !self.platform.lang.is_d3d() {
+            return match own.is_some_and(|g| self.m.globals[g].space == Space::Payload) {
+                true => Payload::Own,
+                false => Payload::Global(self.payload_global(name, to)),
+            };
+        }
+        // It has to be a variable of the group there, and a struct.
+        let ty = self.payload_struct(to);
+        let is_shared = own.is_some_and(|g| self.m.globals[g].kind == GlobalKind::Shared);
+        if is_shared && ty == to {
+            return Payload::Own;
+        }
+        let g = self.payload_global(name, ty);
+        self.m.globals[g].space = Space::Shared;
+        Payload::Global(g)
     }
     /// What Direct3D passes to meshes, which has to be a struct.
     fn payload_struct(&mut self, of: TypeId) -> TypeId {
