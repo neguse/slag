@@ -46,7 +46,7 @@ mod unset;
 pub use assertions::Assertion;
 pub use diff::{check_derivatives, check_repeated};
 pub use exports::Export;
-use slag_base::{Diags, List, Map, Name, Set, Span};
+use slag_base::{Diags, List, Map, Name, Set, Span, Table};
 use slag_ir::*;
 use slag_lower::Bodies;
 use slag_sema::disputed::Disputed;
@@ -297,6 +297,10 @@ impl Expansion {
         self.check_defaults(w);
         self.check_demands(w);
         self.report_disputed(w);
+        if self.module.roots().is_empty() {
+            // Nothing runs. The functions that are left have only computed the default values of constants.
+            self.module.funcs = Table::new();
+        }
         Ok(())
     }
     /// Copies what the entry points use.

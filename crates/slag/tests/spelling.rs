@@ -344,6 +344,21 @@ export T any<T>(T x) { return x; }";
     assert!(said.contains("S0602") && said.contains("'seen'"), "{said}");
 }
 
+/// A function calculates the default value of a constant, and without an entry point nobody calls that.
+#[test]
+fn a_file_with_only_constants_of_the_host_is_no_mistake() {
+    let source = "[vk::constant_id(0)] const int COUNT = 3 * 2;
+[vk::constant_id(1)] const int MANY = COUNT << 40;";
+    for lang in [Lang::Metal, Lang::Glsl, Lang::Hlsl, Lang::Wgsl] {
+        let mut r = request("m.slang");
+        r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(lang)))]);
+        let answer = session(&[("m.slang", source)]).compile(&r);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        // What is wrong with the calculation is told all the same.
+        assert!(pages(&answer).contains("COUNT << 40"), "{}", pages(&answer));
+    }
+}
+
 /// The instructions of DXIL promise that no number is infinite, so an infinite one may only be a constant.
 #[test]
 fn infinite_numbers_are_constants_in_dxil() {
