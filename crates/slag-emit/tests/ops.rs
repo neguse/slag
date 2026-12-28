@@ -315,7 +315,10 @@ impl Writer {
         )
         .unwrap();
         for (v, (scalar, shape)) in names.iter().zip(&results) {
-            self.store(v, scalar, shape);
+            // A truth value would become the type that is stored at once.
+            let is_truth = r.op == "cast" && r.args == "B";
+            let sum = is_truth.then(|| self.value(format!("add {v}, {v}"), &types[0]));
+            self.store(sum.as_ref().unwrap_or(v), scalar, shape);
         }
     }
     fn module(&self) -> String {

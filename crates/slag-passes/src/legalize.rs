@@ -191,8 +191,7 @@ pub fn legalize(
     calls::inline(&mut m, &order, room, diags, |m, f| {
         // A program in DXIL is one function.
         platform.lang == Lang::Dxil
-            || m.funcs[f].inline == Inline::Always
-            || m.funcs[f].inline == Inline::Small && calls::is_short(&m.funcs[f].body)
+            || calls::takes_place(&m.funcs[f])
             || is_free && reading[f]
             || receivers.contains(&f)
             || sharing.contains(&f)

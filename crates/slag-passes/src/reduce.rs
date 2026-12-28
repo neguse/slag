@@ -88,7 +88,16 @@ pub fn reduce<P: Phase, F: Facts<P>>(
                 _ => None,
             }
         }
-        Op::Cast => (f.ty_of(out, args[0]) == ty).then_some(args[0]),
+        Op::Cast => {
+            if f.ty_of(out, args[0]) == ty {
+                return Some(args[0]);
+            }
+            // Every type of numbers has 0 and 1, so a truth value can become the last type at once.
+            let d = made_by(out, args[0], op)?;
+            let x = out.body().args(d)[0];
+            let from = f.ty_of(out, x);
+            is_truth(f, from).then(|| val(f, out, op, 0, &[x], ty))
+        }
         Op::Transpose => {
             // What has been turned twice can only have another order in memory.
             let d = made_by(out, args[0], op)?;
@@ -139,6 +148,14 @@ pub fn reduce<P: Phase, F: Facts<P>>(
             }
         }
         _ => None,
+    }
+}
+
+/// Whether a type is `bool` or consists of `bool`.
+fn is_truth<P: Phase, F: Facts<P>>(f: &mut F, ty: P::Ty) -> bool {
+    match f.shape(ty) {
+        Shape::Vector(t, _) | Shape::Matrix(t, _) => is_truth(f, t),
+        _ => ty == f.bool_ty(),
     }
 }
 

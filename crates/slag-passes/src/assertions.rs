@@ -73,8 +73,7 @@ fn simplify(
         f.body.order.len() == 1 && m.types.get(f.result) != Type::Void
     };
     calls::inline(m, order, room, reasons, |m, f| {
-        let f = &m.funcs[f];
-        f.inline == Inline::Always || is_constant(m, f)
+        calls::takes_place(&m.funcs[f]) || is_constant(m, &m.funcs[f])
     })?;
     let order = calls::callees_first(m, names, reasons)?;
     clean_all(m, &order, Calls::All);

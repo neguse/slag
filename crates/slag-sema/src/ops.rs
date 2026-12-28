@@ -178,10 +178,12 @@ impl Fx<'_> {
         let to = self.w.with_element(self.ty(n), elem);
         self.cast_node(n, to)
     }
-    /// Asks every element whether it is true, and warns like for every conversion that nobody wrote.
-    fn truths(&mut self, n: NodeId) -> Res<NodeId> {
+    /// Asks every element whether it is true, for an operator that gives `result`.
+    ///
+    /// An operator that only knows `bool` converts what it gets, which warns like every conversion that nobody wrote.
+    fn truths(&mut self, n: NodeId, result: TermId) -> Res<NodeId> {
         let to = self.w.with_element(self.ty(n), TermId::BOOL);
-        if self.ty(n) != to {
+        if self.ty(n) != to && result == TermId::BOOL {
             self.warn_about_loss(n, to, LOSSY)?;
         }
         Ok(self.cast_node(n, to))
@@ -498,17 +500,37 @@ impl Fx<'_> {
         if let (true, true) = shapes
             && let Some(shape) = self.common_shape(a, b)
         {
+            let (x, y) = (self.w.element(a), self.w.element(b));
+            let elem = if x == y { Some(x) } else { common(x, y) };
+            let elem = self.truth_type(shape, elem.unwrap_or(TermId::BOOL))?;
             let ty = self.w.with_element(shape, TermId::BOOL);
-            let (l, r) = (self.truths(l)?, self.truths(r)?);
+            let (l, r) = (self.truths(l, elem)?, self.truths(r, elem)?);
             let (l, r) = (self.shaped_like(l, ty), self.shaped_like(r, ty));
             let code = if op == BinaryOp::And { Op::And } else { Op::Or };
-            return Ok(self.op(code, &[l, r], ty, span));
+            let result = self.op(code, &[l, r], ty, span);
+            return Ok(self.elements_as(result, elem));
+        }
+        if self.w.is_enum(a).is_some() || self.w.is_enum(b).is_some() {
+            let call = |fx: &mut Self| fx.operator_call(op.text(), &[l, r], span, 0);
+            if self.try_quietly(call)?.is_some() {
+                return call(self);
+            }
         }
         // Something that converts to `bool` is used like one.
         if self.fits(l, TermId::BOOL)? && self.fits(r, TermId::BOOL)? {
             return self.first_decides(op, l, r, span);
         }
         self.operator_call(op.text(), &[l, r], span, 0)
+    }
+    /// The type of the elements that `!`, `&&` or `||` gives for operands with such elements.
+    ///
+    /// The library declares them with one type for the operands and the result, so an integer says it with 1 and 0.
+    /// It has none for matrices and floating-point numbers, which become `bool` first.
+    fn truth_type(&mut self, shape: TermId, elem: TermId) -> Res<TermId> {
+        let is_matrix = matches!(self.w.shape(shape), Some((Shape::Matrix(..), _)));
+        let family = self.family(elem)?;
+        let has_own = !is_matrix && (family.logical || family.int);
+        Ok(if has_own { elem } else { TermId::BOOL })
     }
     /// `&&` and `||` that compute the second operand only when the first does not give the result, unless the host wants it always.
     fn first_decides(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
@@ -593,9 +615,11 @@ impl Fx<'_> {
                 }
                 UnaryOp::Neg if f.arithmetic => return Ok(self.negate(n, span)),
                 UnaryOp::Not if elem.as_scalar().is_some() => {
-                    let n = self.truths(n)?;
+                    let elem = self.truth_type(ty, elem)?;
+                    let n = self.truths(n, elem)?;
                     let ty = self.ty(n);
-                    return Ok(self.op(Op::Not, &[n], ty, span));
+                    let result = self.op(Op::Not, &[n], ty, span);
+                    return Ok(self.elements_as(result, elem));
                 }
                 UnaryOp::BitNot if f.int => return Ok(self.op(Op::BitNot, &[n], ty, span)),
                 // `~true` is `false`. As a number it would be -2, which is `true` again.
@@ -607,7 +631,7 @@ impl Fx<'_> {
                 _ => {}
             }
         }
-        if op == UnaryOp::Not && self.fits(n, TermId::BOOL)? {
+        if op == UnaryOp::Not && self.w.is_enum(ty).is_none() && self.fits(n, TermId::BOOL)? {
             let n = self.convert(n, TermId::BOOL, Site::Argument)?;
             return Ok(self.op(Op::Not, &[n], TermId::BOOL, span));
         }

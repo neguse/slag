@@ -422,6 +422,13 @@ pub fn is_short<P: Phase>(body: &Body<P>) -> bool {
     insts.len() <= MOST && insts.iter().all(|&i| body.insts[i].regions.is_empty())
 }
 
+/// Whether a function takes the place of its calls for every target.
+///
+/// The program can ask for it, and the short ones of the library are only other ways to write one instruction.
+pub fn takes_place<P: Phase>(f: &Func<P>) -> bool {
+    f.inline == Inline::Always || f.inline == Inline::Small && is_short(&f.body)
+}
+
 /// Puts the bodies of functions in the place of their calls.
 ///
 /// `wanted` chooses functions. A call that passes an address other than that of a whole variable is always replaced,

@@ -293,15 +293,15 @@ extension<E : __EnumType> E
     [__op("lt")] bool lessThan(This other);
     [__op("le")] bool lessThanOrEquals(This other);
     [__op("eq")] bool equals(This other);
-    This shl(int value) { return __cast<E>(__cast<int64_t>(this) << value); }
-    This shr(int value) { return __cast<E>(__cast<int64_t>(this) >> value); }
+    [ForceInline] This shl(int value) { return __cast<E>(__cast<int64_t>(this) << value); }
+    [ForceInline] This shr(int value) { return __cast<E>(__cast<int64_t>(this) >> value); }
     [__op("bitand")] This bitAnd(This other);
     [__op("bitor")] This bitOr(This other);
     [__op("bitxor")] This bitXor(This other);
     [__op("bitnot")] This bitNot();
-    This and(This other) { return __cast<E>(__cast<bool>(this) & __cast<bool>(other)); }
-    This or(This other) { return __cast<E>(__cast<bool>(this) | __cast<bool>(other)); }
-    This not() { return __cast<E>(!__cast<bool>(this)); }
+    [ForceInline] This and(This other) { return __cast<E>(__cast<bool>(this) & __cast<bool>(other)); }
+    [ForceInline] This or(This other) { return __cast<E>(__cast<bool>(this) | __cast<bool>(other)); }
+    [ForceInline] This not() { return __cast<E>(!__cast<bool>(this)); }
     [__op("cast")] __init(int value);
     [__op("cast")] __init(E.__Tag value);
 }

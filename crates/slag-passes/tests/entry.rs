@@ -141,10 +141,11 @@ fn main(%0/at: uint2 sys(SV_Position 0), %1/front: uint sys(SV_IsFrontFace 0), %
     break^0
   }
   %7 = elem %3, uint(1) : float3
-  %8 = cast %1 : float
-  %9 = make %7, %8 : float4
-  %10 = make %6, %9 : $Surface
-  return %10
+  %8 = add %1, uint(1) : uint
+  %9 = cast %8 : float
+  %10 = make %7, %9 : float4
+  %11 = make %6, %10 : $Surface
+  return %11
 }
 entry fragment "main" main
 "#;
@@ -179,11 +180,12 @@ fn system_values_are_converted_to_the_types_of_the_program() {
             discard
             break^10
           }
-          %10 = cast %4 : float
-          %11 = make %7, %10 : float4
+          %10 = add %4, uint(1) : uint
+          %11 = cast %10 : float
+          %12 = make %7, %11 : float4
           store @depth, float(0.5)
           store @entryPointParam_main.color, %9
-          store @entryPointParam_main.extra, %11
+          store @entryPointParam_main.extra, %12
           return
         }
         entry fragment "main" main
@@ -214,10 +216,11 @@ fn an_out_parameter_becomes_a_part_of_the_result() {
             discard
             break^8
           }
-          %11 = cast %5 : float
-          %12 = make %8, %11 : float4
-          %13 = make float(0.5), %10, %12 : $Surface
-          return %13
+          %11 = add %5, uint(1) : uint
+          %12 = cast %11 : float
+          %13 = make %8, %12 : float4
+          %14 = make float(0.5), %10, %13 : $Surface
+          return %14
         }
         entry fragment "main" main
         "#,

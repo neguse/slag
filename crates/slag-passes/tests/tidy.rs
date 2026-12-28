@@ -558,6 +558,41 @@ fn f(%0/x: bool, %1/v: bool2) -> bool {
     );
 }
 
+/// `!x` of an integer is an integer again, so `if (!x)` turns a truth value into a number and back.
+#[test]
+fn a_truth_value_becomes_the_last_type_at_once() {
+    let text = clean_text(
+        "
+fn f(%0/x: bool, %1/v: bool2, %2/n: int) -> float2 {
+  %3 = cast %0 : int
+  %4 = cast %3 : bool
+  %5 = cast %1 : uint2
+  %6 = cast %5 : float2
+  %7 = cast %2 : bool
+  %8 = cast %7 : float
+  %9 = select %4, %8, float(2.0) : float
+  %10 = splat %9 : float2
+  %11 = add %6, %10 : float2
+  return %11
+}
+",
+    );
+    expect(
+        &text,
+        "
+        fn f(%0/x: bool, %1/v: bool2, %2/n: int) -> float2 {
+          %3 = cast %1 : float2
+          %4 = cast %2 : bool
+          %5 = cast %4 : float
+          %6 = select %0, %5, float(2.0) : float
+          %7 = splat %6 : float2
+          %8 = add %3, %7 : float2
+          return %8
+        }
+        ",
+    );
+}
+
 /// `list[n++] = a; list[n++] = b;` in a loop has to raise `n` by 2 in one step, or compilers behind slag do not see how far apart the elements are.
 /// The sum of signed constants stays apart when it does not fit, because MSL leaves open what `x + (a + b)` is then.
 #[test]
