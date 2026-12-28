@@ -66,7 +66,7 @@ impl Expansion {
     /// The first parameter or variable of the present function that is declared with a type.
     ///
     /// The type is looked at when the first value of it appears, which is often a part of the initial value.
-    fn declared_as(&mut self, w: &mut World, t: TermId) -> Res<Span> {
+    pub(crate) fn declared_as(&mut self, w: &mut World, t: TermId) -> Res<Span> {
         let owner = self.owner.map(|o| w.terms.get(o));
         let Some(Term::Ref { sym, args }) = owner.filter(|_| self.is_in_function(w)) else {
             return Ok(self.at);

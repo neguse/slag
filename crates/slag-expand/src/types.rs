@@ -312,10 +312,10 @@ impl Expansion {
             "bytes" => Type::ByteBuffer { access },
             "patch" => {
                 let elem = self.ty(w, arg(0))?;
-                let len = self.number(w, a.get(1).copied())? as u32;
+                let len = self.number(w, a.get(1).copied())?;
                 Type::Array {
                     elem,
-                    len,
+                    len: self.points(w, t, len)?,
                     stride: 0,
                 }
             }

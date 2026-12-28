@@ -314,6 +314,19 @@ impl Expansion {
         w.diags.push(d.help(text!("write '{name}[{needs}]'")));
         Ok(())
     }
+    /// How many points a patch of the type `t` has, for which `len` is written.
+    /// Without any there is nothing that the shader could read, and an array that no target has.
+    pub(crate) fn points(&mut self, w: &mut World, t: TermId, len: i64) -> Res<u32> {
+        if let Some(len) = u32::try_from(len).ok().filter(|&len| len > 0) {
+            return Ok(len);
+        }
+        let name = w.show(t);
+        let at = self.declared_as(w, t)?;
+        let what = text!("a patch has at least one point, but '{name}' has {len}");
+        let d = Diag::new(Severity::Error, INDICES, at, what);
+        w.diags.push(d.help("write how many points each patch has"));
+        Ok(1)
+    }
     /// Whether the target is one of those with these names.
     fn is_for(&mut self, names: &[&str]) -> bool {
         self.uses_target = true;

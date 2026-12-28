@@ -1,0 +1,16 @@
+error[S0802]: a patch has at least one point, but 'InputPatch<Vertex, 0>' has 0
+  --> sizes_of_patches.slang:23:38
+   |
+23 | Vertex receive(InputPatch<Vertex, 0> v, uint i : SV_OutputControlPointID) { return v[i]; }
+   |                                      ^
+   |
+help: write how many points each patch has
+
+error[S0802]: a patch has at least one point, but 'OutputPatch<Vertex, -1>' has -1
+  --> sizes_of_patches.slang:27:86
+   |
+27 | Vertex place(Factors f, float3 at : SV_DomainLocation, const OutputPatch<Vertex, -1> v)
+   |                                                                                      ^
+   |
+help: write how many points each patch has
+
