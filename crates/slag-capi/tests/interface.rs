@@ -57,6 +57,13 @@ impl Session {
     fn bytes(&self) -> usize {
         unsafe { slag_session_bytes(self.0) }
     }
+    fn checks(&self) -> Vec<u8> {
+        let checks = unsafe { slag_session_checks(self.0) };
+        unsafe { std::slice::from_raw_parts(checks.data.cast(), checks.size) }.to_vec()
+    }
+    fn provide_checks(&self, checks: &[u8]) -> slag_status {
+        unsafe { slag_provide_checks(self.0, bytes(checks)) }
+    }
     fn compile(&self, request: &slag_request) -> Result {
         let mut out = null_mut();
         let status = unsafe { slag_compile(self.0, request, &mut out) };
@@ -227,6 +234,29 @@ fn a_host_provides_what_is_missing_and_gets_code_for_all_targets() {
             .unwrap()
             .contains("@compute")
     );
+}
+
+/// A host keeps the results in a file, for its next run.
+#[test]
+fn what_is_known_about_modules_can_be_kept() {
+    let asked = Asked::new("main.slang", &[SLAG_SPIRV]);
+    let run = |given: &[u8]| {
+        let session = Session::new();
+        session.provide("main.slang", SHADER);
+        session.provide("scale.slang", SCALE);
+        let status = session.provide_checks(given);
+        let result = session.compile(&asked.request());
+        assert_eq!(result.status(), SLAG_OK);
+        (status, result.code(0, 0).to_vec(), session.checks())
+    };
+    let (status, code, checks) = run(b"nothing yet");
+    assert_eq!(status, SLAG_FAILED);
+    assert_eq!(run(&checks), (SLAG_OK, code, checks));
+
+    let nobody = null_mut();
+    assert!(unsafe { slag_session_checks(nobody) }.data.is_null());
+    let status = unsafe { slag_provide_checks(nobody, bytes(b"")) };
+    assert_eq!(status, SLAG_INVALID_ARGUMENT);
 }
 
 #[test]

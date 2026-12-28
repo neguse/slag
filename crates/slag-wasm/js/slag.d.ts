@@ -81,6 +81,14 @@ export class Session {
 	/** Says that there is no file with this path. */
 	provideAbsent(path: string): void;
 	/**
+	 * What the session has found out about modules, for a session on another visit.
+	 * Checking modules takes longer than all the rest, and a session leaves out those that it knows the result of. No answer depends on that.
+	 * The same results give the same bytes, and these never become more than about a megabyte.
+	 */
+	checks(): Uint8Array;
+	/** Takes over what `checks` has given. `false` if the bytes are damaged or come from another version. Then the session goes on without them. */
+	provideChecks(checks: ArrayBuffer | ArrayBufferView): boolean;
+	/**
 	 * Compiles a program from the sources that have been provided.
 	 * If the status is `need_source`, provide what `missing` lists and call it again. If it is `paused`, call it again.
 	 * Throws a `TypeError` if the request makes no sense, and a `Defect` if slag has met one of its own mistakes.

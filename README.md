@@ -59,6 +59,11 @@ for (const message of result.messages) console.log(message.page);
 if (result.status === "ok") device.createShaderModule({ code: result.source() });
 ```
 
+多くのシェーダーが同じモジュールを使うなら、1つのセッションで続けてコンパイルすると速い。
+セッションが、モジュールの検査の結果を覚えているからである。
+`session.checks()` が返すバイト列を保存し、次の起動で `session.provideChecks()` に渡せば、最初の1本から検査を省ける。
+Cでは `slag_session_checks` と `slag_provide_checks` を使う。
+
 ## エディタで使う
 
 `slagd` は、Slangのソースを書く人を助ける言語サーバーである。

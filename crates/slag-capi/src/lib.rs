@@ -23,7 +23,7 @@ use decl::{Interface, functions, objects};
 use guard::guarded;
 use read::{Wrong, bytes, text};
 use slag::Session;
-use slag::base::Text;
+use slag::base::{List, Text};
 
 objects! {
     /// Keeps the sources that the host provides, and what has been found out about them.
@@ -41,8 +41,12 @@ pub const INTERFACE: Interface = Interface {
     functions: FUNCTIONS,
 };
 
-/// `None` after a defect, because nobody knows what state it left behind.
-pub struct slag_session(Option<Session>);
+pub struct slag_session {
+    /// `None` after a defect, because nobody knows what state it left behind.
+    inner: Option<Session>,
+    /// What `slag_session_checks` has given. The host reads it until its next call.
+    checks: List<u8>,
+}
 
 /// Passes a new object to the host.
 ///
@@ -74,14 +78,15 @@ unsafe fn with_session(
     let Some(session) = (unsafe { session.as_mut() }) else {
         return SLAG_INVALID_ARGUMENT;
     };
-    let Some(inner) = &mut session.0 else {
+    session.checks = List::new();
+    let Some(inner) = &mut session.inner else {
         return SLAG_INTERNAL_ERROR;
     };
     match guarded(|| f(inner)) {
         Ok(Ok(())) => SLAG_OK,
         Ok(Err(_)) => SLAG_INVALID_ARGUMENT,
         Err(_) => {
-            session.0 = None;
+            session.inner = None;
             SLAG_INTERNAL_ERROR
         }
     }
@@ -138,7 +143,8 @@ functions! {
         }
         match guarded(Session::new) {
             Ok(s) => {
-                unsafe { give(out, slag_session(Some(s))) };
+                let checks = List::new();
+                unsafe { give(out, slag_session { inner: Some(s), checks }) };
                 SLAG_OK
             }
             Err(_) => SLAG_INTERNAL_ERROR,
@@ -153,10 +159,8 @@ functions! {
     /// How many bytes the session holds, counted as for `bytes_per_session`. 0 if it cannot be used any more.
     /// A host that keeps a session for long can make a new one when this has become too much.
     fn slag_session_bytes(session: *const slag_session) -> usize {
-        match unsafe { session.as_ref() } {
-            Some(slag_session(Some(s))) => guarded(|| s.bytes()).unwrap_or(0),
-            _ => 0,
-        }
+        let inner = unsafe { session.as_ref() }.and_then(|s| s.inner.as_ref());
+        inner.map_or(0, |s| guarded(|| s.bytes()).unwrap_or(0))
     }
 
     /// Provides a source, or replaces the one with the same path.
@@ -184,6 +188,43 @@ functions! {
         }
     }
 
+    /// What the session has found out about modules, for a session in a later run, in another folder or on another machine.
+    /// Checking modules takes longer than all the rest, and a session leaves out those that it knows the result of. No answer depends on that.
+    /// The bytes contain the warnings and strings of the modules, and never become more than about a megabyte. They stay there until the next call with this session.
+    /// The same results give the same bytes, so a host can see whether there is anything new to keep.
+    fn slag_session_checks(session: *mut slag_session) -> slag_bytes {
+        let mut checks = List::new();
+        unsafe {
+            with_session(session, |s| {
+                checks = s.checks();
+                Ok(())
+            })
+        };
+        match unsafe { session.as_mut() } {
+            Some(session) if !checks.is_empty() => {
+                session.checks = checks;
+                slag_bytes {
+                    data: session.checks.as_ptr().cast(),
+                    size: session.checks.len(),
+                }
+            }
+            _ => NO_BYTES,
+        }
+    }
+
+    /// Takes over what `slag_session_checks` has given.
+    /// `SLAG_FAILED` means that the bytes are damaged or come from another version of the library. The session goes on without them.
+    fn slag_provide_checks(session: *mut slag_session, checks: slag_bytes) -> slag_status {
+        let mut is_taken = true;
+        let status = unsafe {
+            with_session(session, |s| {
+                is_taken = s.provide_checks(bytes(checks, "checks")?);
+                Ok(())
+            })
+        };
+        if is_taken { status } else { SLAG_FAILED }
+    }
+
     /// Compiles a program. The status is also that of the result.
     /// On `SLAG_NEED_SOURCE`, provide what `slag_result_missing` lists and call again with the same request.
     /// On `SLAG_PAUSED`, call again with the same request.
@@ -195,7 +236,7 @@ functions! {
         }
         let result = match unsafe { session.as_mut() } {
             None => slag_result::wrong(&Wrong("session is NULL".into())),
-            Some(session) => match &mut session.0 {
+            Some(session) => match &mut session.inner {
                 None => slag_result::defect("this session has met one before. Create a new one"),
                 Some(inner) => {
                     let made = guarded(|| match unsafe { read::request(request) } {
@@ -203,7 +244,7 @@ functions! {
                         Err(w) => slag_result::wrong(&w),
                     });
                     made.unwrap_or_else(|what| {
-                        session.0 = None;
+                        session.inner = None;
                         slag_result::defect(&what)
                     })
                 }

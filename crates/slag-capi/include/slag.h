@@ -984,6 +984,16 @@ slag_status slag_provide_source(slag_session* session, slag_str path, slag_str i
 /* Says that there is no file with this path. */
 slag_status slag_provide_absent(slag_session* session, slag_str path);
 
+/* What the session has found out about modules, for a session in a later run, in another folder or on another machine.
+   Checking modules takes longer than all the rest, and a session leaves out those that it knows the result of. No answer depends on that.
+   The bytes contain the warnings and strings of the modules, and never become more than about a megabyte. They stay there until the next call with this session.
+   The same results give the same bytes, so a host can see whether there is anything new to keep. */
+slag_bytes slag_session_checks(slag_session* session);
+
+/* Takes over what 'slag_session_checks' has given.
+   'SLAG_FAILED' means that the bytes are damaged or come from another version of the library. The session goes on without them. */
+slag_status slag_provide_checks(slag_session* session, slag_bytes checks);
+
 /* Compiles a program. The status is also that of the result.
    On 'SLAG_NEED_SOURCE', provide what 'slag_result_missing' lists and call again with the same request.
    On 'SLAG_PAUSED', call again with the same request.

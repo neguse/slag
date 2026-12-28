@@ -359,6 +359,12 @@ export class Session {
 	provideAbsent(path) {
 		this.#machine.call("slag_provide_absent", this.#at, path);
 	}
+	checks() {
+		return this.#machine.call("slag_session_checks", this.#at);
+	}
+	provideChecks(checks) {
+		return this.#machine.call("slag_provide_checks", this.#at, checks) === "ok";
+	}
 	compile(request) {
 		return checked(this.#machine, "slag_compile", this.#at, request);
 	}

@@ -240,6 +240,18 @@ test("a page can say how much memory a session may take", async () => {
 	assert(session.bytes > 100_000);
 });
 
+test("a page keeps what is known about modules for the next visit", async () => {
+	const visit = async (given) => {
+		const session = await slag.createSession();
+		const isTaken = session.provideChecks(given);
+		const result = await session.compileWith(main("wgsl"), read);
+		return { isTaken, code: result.source(), checks: session.checks() };
+	};
+	const first = await visit(new Uint8Array());
+	assert.equal(first.isTaken, false);
+	assert.deepEqual(await visit(first.checks), { ...first, isTaken: true });
+});
+
 test("after a defect only that session is lost", async () => {
 	const { exports } = await WebAssembly.instantiate(slag.module, {});
 	const broken = () => {
