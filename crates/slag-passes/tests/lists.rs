@@ -35,9 +35,11 @@ fn random_programs_compute_the_same() {
         let (mut all, mut changed) = (0, 0);
         check_sizes(options, |m, names| {
             let mut m = m.clone();
-            // The test calls this function itself.
-            let last = FuncId(m.funcs.len() as u32 - 1);
-            m.funcs[last].inline = Inline::Exported(!0);
+            // The test calls the last function itself. The other ones can have callers outside of the program too.
+            let last = m.funcs.len() - 1;
+            for (_, f) in m.funcs.iter_mut().skip(last % 2).step_by(2) {
+                f.inline = Inline::Exported(!0);
+            }
             let new = wrapped(&m, lang, names);
             all += 1;
             changed += usize::from(new.structs.len() > m.structs.len());
@@ -361,6 +363,40 @@ fn code_outside_of_the_program_keeps_its_lists() {
           %11 = elem_ptr %10, %0 : ptr<local, int>
           %12 = load %11 : int
           return %12
+        }
+        ",
+    );
+}
+
+/// Whoever calls such a function hands it a plain list, which gets its struct inside.
+#[test]
+fn a_list_from_outside_of_the_program_gets_a_struct_when_it_changes() {
+    check(
+        Lang::Metal,
+        "
+        fn shared(%0/k: int[3], %1/x: uint) -> int export 65535 {
+          %2 = var : ptr<local, int[3]>
+          store %2, %0
+          %3 = elem_ptr %2, int(0) : ptr<local, int>
+          store %3, int(7)
+          %4 = elem_ptr %2, %1 : ptr<local, int>
+          %5 = load %4 : int
+          return %5
+        }
+        ",
+        "
+        struct List { data: int[3] }
+        fn shared(%0: int[3], %1/x: uint) -> int export 65535 {
+          %2/k = make %0 : $List
+          %3 = var : ptr<local, $List>
+          store %3, %2
+          %4 = field_ptr.0 %3 : ptr<local, int[3]>
+          %5 = elem_ptr %4, int(0) : ptr<local, int>
+          store %5, int(7)
+          %6 = field_ptr.0 %3 : ptr<local, int[3]>
+          %7 = elem_ptr %6, %1 : ptr<local, int>
+          %8 = load %7 : int
+          return %8
         }
         ",
     );

@@ -212,7 +212,10 @@ pub fn wrap(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
             .collect();
         let mut c = Copier::new(b, Builder::new(&new));
         for (k, v) in b.params().iter().enumerate() {
-            let new = c.out.param(k);
+            let mut new = c.out.param(k);
+            if e.is_fixed {
+                new = e.wrap(&mut c, v, new);
+            }
             c.map(v, new);
             match params[id][k] {
                 _ if e.is_fixed => {}
@@ -374,15 +377,20 @@ impl Wrapper<'_, '_> {
         let new = c.out.emit(i.op, i.data, args, &results);
         c.out.set_flags(new, i.flags);
         for (k, v) in i.results.iter().enumerate() {
-            let mut new = c.out.result(new, k);
-            if self.needed.contains(&v)
-                && let Some(&s) = self.structs.get(&b.values[v])
-            {
-                new = c.out.val(Op::Make, 0, &[new], s);
-                self.wrapped.insert(v);
-            }
+            let new = c.out.result(new, k);
+            let new = self.wrap(c, v, new);
             c.map(v, new);
         }
+    }
+    /// Puts a plain list into a struct if something wants it in one. `new` is what `old` has become.
+    fn wrap(&mut self, c: C, old: ValueId, new: Val) -> Val {
+        if self.needed.contains(&old)
+            && let Some(&s) = self.structs.get(&c.src.values[old])
+        {
+            self.wrapped.insert(old);
+            return c.out.val(Op::Make, 0, &[new], s);
+        }
+        new
     }
     /// The same for one that gives a struct.
     fn emit_struct(&mut self, c: C, id: InstId, args: &[Val]) {
