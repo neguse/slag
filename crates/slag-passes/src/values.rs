@@ -17,6 +17,9 @@ use crate::reduce;
 use slag_base::{Diag, Diags, List, Map, Set, Span, Table, text};
 use slag_ir::*;
 
+/// Chrome refuses arrays in WGSL with this many elements or more. The language has no limit, and hosts outside of browsers take them.
+const MANY: u32 = 1 << 16;
+
 /// Replaces types in all functions. Buffers already have the types that describe their memory, and those stay.
 pub fn legalize_types(m: &mut Module<Mono>, platform: &Platform) {
     let mut c = Context {
@@ -827,6 +830,9 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         doubles::report_missing(m, diags);
     }
     missing_texels(m, platform, diags);
+    if platform.lang == Lang::Wgsl {
+        long_arrays(m, diags);
+    }
     let mut seen: Set<Scalar> = Set::new();
     for (_, t) in m.types.iter() {
         let Some(s) = t.scalar() else {
@@ -855,6 +861,22 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
 }
 
 /// Reports the textures that the target does not have, and those of numbers that it has only elsewhere.
+/// Warns about the longest array if it has too many elements for browsers.
+fn long_arrays<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
+    let len = |t: TypeId| match m.types.get(t) {
+        Type::Array { len, .. } => len,
+        _ => 0,
+    };
+    let longest = m.types.iter().map(|(t, _)| len(t)).max();
+    let Some(n) = longest.filter(|&n| n >= MANY) else {
+        return;
+    };
+    let place = place_of(m, &|t| len(t) == n);
+    let what = text!("browsers such as Chrome refuse arrays of {n} elements in WGSL");
+    diags.push(Diag::warning(55204, place, what).help(text!(
+        "divide it into arrays with less than {MANY} elements, or use a buffer whose length the host chooses"
+    )));
+}
 fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut Diags) {
     let lang = platform.lang;
     let notes = |t: TypeId| matches!(m.types.get(t), Type::Texture(t) if t.access.is_feedback());

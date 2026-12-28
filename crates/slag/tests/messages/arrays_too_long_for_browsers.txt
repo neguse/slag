@@ -1,0 +1,8 @@
+warning[E55204]: browsers such as Chrome refuse arrays of 70000 elements in WGSL
+  --> arrays_too_long_for_browsers.slang:15:9
+   |
+15 |     seen[id.x % 70000] += 1;
+   |         ^
+   |
+help: divide it into arrays with less than 65536 elements, or use a buffer whose length the host chooses
+
