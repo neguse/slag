@@ -7,9 +7,12 @@ use crate::check::Fx;
 use crate::infer::{Infer, LENGTH, number_cost};
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Set, Span, Text, text};
+use slag_base::{Code, Diag, List, Set, Severity, Span, Text, text};
 use slag_ir::{ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
 use slag_syntax::{Expr, ModKind, Word};
+
+/// A number is cast to a struct or an array, which means something else in HLSL.
+const ONLY_FIRST: Code = Code::own(206);
 
 /// Conversions that cost this much only happen when the program asks for them.
 pub const EXPLICIT: u32 = 90000;
@@ -972,7 +975,7 @@ impl Fx<'_> {
         Ok(Some((c, args)))
     }
 
-    /// Whether `(ty)0` and `ty(0)` mean a value whose parts nobody writes, as for a struct of the user.
+    /// Whether `(ty)0` and `ty(0)` mean a value whose parts nobody writes, as for an array or a struct of the user.
     fn is_zero_of(&mut self, to: TermId, n: NodeId) -> Res<bool> {
         let node = self.t.nodes[n];
         let is_zero = match node.kind {
@@ -982,6 +985,9 @@ impl Fx<'_> {
         let Some((sym, _)) = self.w.head(to).filter(|_| is_zero) else {
             return Ok(false);
         };
+        if self.has_length(to) {
+            return Ok(true);
+        }
         Ok(self.w.kind(sym) == Kind::Struct
             && self.w.shape(to).is_none()
             && !self.w.has(sym, flag::LIBRARY)
@@ -990,6 +996,55 @@ impl Fx<'_> {
     pub(crate) fn has_own_ctor(&mut self, ty: TermId) -> Res<bool> {
         let ctors = self.members(ty, None, self.w.attrs.ctor)?;
         Ok(ctors.iter().any(|c| c.proof.is_none()))
+    }
+    /// Whether a type is an array whose length was written.
+    fn has_length(&self, ty: TermId) -> bool {
+        let len = self.w.as_array(ty).map(|(_, len)| len);
+        len.is_some_and(|n| n != TermId::UNSIZED)
+    }
+    /// Warns about `(S)x`, which gives a number to all parts of the struct or array in HLSL.
+    ///
+    /// Upstream gives it to the first one only, and shaders that come from there rely on what they see.
+    fn warn_about_rest(&mut self, to: TermId, n: NodeId, span: Span) -> Res<()> {
+        let is_zero = match self.t.nodes[n].kind {
+            NodeKind::Const(v) => matches!(self.w.terms.get(v), Term::Value { bits: 0, .. }),
+            _ => false,
+        };
+        if !self.w.units[self.unit].options.hlsl
+            || is_zero
+            || self.ty(n).as_scalar().is_none()
+            || self.has_one_part(to)?
+        {
+            return Ok(());
+        }
+        let t = self.show(to);
+        let what =
+            text!("only the first part of '{t}' gets this value, and the others their defaults");
+        let d = Diag::new(Severity::Warning, ONLY_FIRST, span, what);
+        self.report(d.help(
+            "HLSL gives it to all of them, so write a list with all values if you want that",
+        ));
+        Ok(())
+    }
+    /// Whether a number that is converted to a type reaches everything in it.
+    fn has_one_part(&mut self, ty: TermId) -> Res<bool> {
+        if self.w.shape(ty).is_some() {
+            return Ok(true);
+        }
+        if let Some((elem, len)) = self.w.as_array(ty) {
+            return Ok(self.w.terms.as_int(len) == Some(1) && self.has_one_part(elem)?);
+        }
+        // Constructors and the types of the library say themselves what a number means for them.
+        let Some((s, _)) = self.w.head(ty).filter(|h| !self.w.has(h.0, flag::LIBRARY)) else {
+            return Ok(true);
+        };
+        if self.w.kind(s) != Kind::Struct {
+            return Ok(true);
+        }
+        match self.given(ty)? {
+            Some(given) if given.types.len() == 1 => self.has_one_part(given.types[0]),
+            given => Ok(given.is_none()),
+        }
     }
     /// `ty(value)`
     pub(crate) fn cast_by_call(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
@@ -1015,7 +1070,7 @@ impl Fx<'_> {
             if version >= 2027 {
                 return self.cast_by_call(to, n, span);
             }
-            if version >= 2026 {
+            if version >= 2026 && !self.has_length(to) {
                 let t = self.show(to);
                 let what = text!(
                     "'({t})0' gives every field its default here, but only sets the first field from language version 202c on"
@@ -1042,7 +1097,11 @@ impl Fx<'_> {
             self.t.nodes[made].hidden = true;
             return Ok(made);
         }
-        self.cast_value(to, n, span)
+        let made = self.cast_value(to, n, span)?;
+        if !self.is_error(made) {
+            self.warn_about_rest(to, n, span)?;
+        }
+        Ok(made)
     }
     fn cast_value(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
         if to.is_error() || self.is_error(n) {
@@ -1057,6 +1116,14 @@ impl Fx<'_> {
                 true => Ok(self.node(NodeKind::Retype(n), to, span)),
                 false => self.needs_new(to, span),
             };
+        }
+        // An array is made from an array. `slangc` reads every other value as the list `{x}`.
+        if self.has_length(to) && self.cost_of(n, to, Site::Explicit)?.is_none() {
+            let items = self.refs(&[n]);
+            let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
+            if self.fits(list, to)? {
+                return self.convert(list, to, Site::Explicit);
+            }
         }
         let any = self.is_hidden(to);
         if !any && self.cost_of(n, to, Site::Implicit)?.is_none() {

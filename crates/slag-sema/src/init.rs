@@ -125,6 +125,10 @@ impl Fx<'_> {
         if args.iter().any(|&n| self.is_error(n)) {
             return Ok(Some(self.error_node(span)));
         }
+        if let Term::Norm { ty, .. } = self.w.terms.get(to) {
+            let made = self.fill_from_list(items, ty, span)?;
+            return Ok(made.map(|n| self.place_as(n, to)));
+        }
         if self.w.is_class(to) {
             return self.needs_new(to, span).map(Some);
         }
@@ -384,11 +388,18 @@ impl Fx<'_> {
         }
         Ok(true)
     }
+    /// Whether a type is a number, vector or matrix. How a format holds it does not matter.
+    fn has_only_numbers(&self, ty: TermId) -> bool {
+        match self.w.terms.get(ty) {
+            Term::Norm { ty, .. } => self.has_only_numbers(ty),
+            _ => self.w.shape(ty).is_some(),
+        }
+    }
     /// Whether a list may give the values of a type one after the other, without regard to where its fields begin.
     ///
     /// Types that say more about themselves than what they consist of can only be made as a call would make them.
     fn is_plain(&mut self, ty: TermId) -> Res<bool> {
-        if self.w.shape(ty).is_some()
+        if self.has_only_numbers(ty)
             || self.w.is_enum(ty).is_some()
             || self.w.pointee(ty).is_some()
             || self.is_abstract(ty)
@@ -463,7 +474,7 @@ impl Fx<'_> {
     }
     /// Whether there is a value of the type that nobody has to give, as there is none of a texture.
     fn has_empty_value(&mut self, ty: TermId) -> Res<bool> {
-        if self.w.shape(ty).is_some() || self.w.is_enum(ty).is_some() || self.is_abstract(ty) {
+        if self.has_only_numbers(ty) || self.w.is_enum(ty).is_some() || self.is_abstract(ty) {
             return Ok(true);
         }
         if let Some(&known) = self.known_parts.get(&(Asked::Empty, ty)) {
@@ -834,7 +845,7 @@ impl Fx<'_> {
     }
     /// Whether some part of the type has an initial value of its own.
     pub(crate) fn has_defaults(&mut self, ty: TermId) -> Res<bool> {
-        if self.w.shape(ty).is_some() {
+        if self.has_only_numbers(ty) {
             return Ok(false);
         }
         if let Some(&known) = self.known_parts.get(&(Asked::Defaults, ty)) {

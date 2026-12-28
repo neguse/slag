@@ -1,0 +1,40 @@
+warning[S0206]: only the first part of 'Pair' gets this value, and the others their defaults
+  --> only_the_first_part.hlsl:18:16
+   |
+18 |     Pair one = (Pair)1;
+   |                ^^^^^^^
+   |
+help: HLSL gives it to all of them, so write a list with all values if you want that
+
+warning[S0206]: only the first part of 'Pair' gets this value, and the others their defaults
+  --> only_the_first_part.hlsl:19:21
+   |
+19 |     Pair variable = (Pair)n;
+   |                     ^^^^^^^
+   |
+help: HLSL gives it to all of them, so write a list with all values if you want that
+
+warning[S0206]: only the first part of 'Nested' gets this value, and the others their defaults
+  --> only_the_first_part.hlsl:20:21
+   |
+20 |     Nested nested = (Nested)2;
+   |                     ^^^^^^^^^
+   |
+help: HLSL gives it to all of them, so write a list with all values if you want that
+
+warning[S0206]: only the first part of 'float[3]' gets this value, and the others their defaults
+  --> only_the_first_part.hlsl:21:21
+   |
+21 |     float all = sum((float[3])1.5) + sum((float[3])n);
+   |                     ^^^^^^^^^^^^^
+   |
+help: HLSL gives it to all of them, so write a list with all values if you want that
+
+warning[S0206]: only the first part of 'float[3]' gets this value, and the others their defaults
+  --> only_the_first_part.hlsl:21:42
+   |
+21 |     float all = sum((float[3])1.5) + sum((float[3])n);
+   |                                          ^^^^^^^^^^^
+   |
+help: HLSL gives it to all of them, so write a list with all values if you want that
+

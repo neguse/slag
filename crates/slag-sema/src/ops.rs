@@ -883,11 +883,12 @@ impl Fx<'_> {
         if self.is_error(l) || self.is_error(r) {
             return Ok(self.error_node(span));
         }
-        let node = self.t.nodes[l];
         self.check_readable(r);
         let Some(op) = op else {
             return self.store(l, r, span);
         };
+        let l = self.plain(l);
+        let node = self.t.nodes[l];
         let text = text!("{}=", op.text());
         let elem = self.w.element(node.ty);
         let f = self.family(elem)?;

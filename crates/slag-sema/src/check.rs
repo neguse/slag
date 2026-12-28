@@ -2044,10 +2044,8 @@ impl<'w> Fx<'w> {
             self.report(d);
             return Ok(self.error_node(span));
         }
-        let mut base = self.auto_deref(base)?;
-        if let Term::Norm { ty, .. } = self.w.terms.get(self.ty(base)) {
-            base = self.place_as(base, ty);
-        }
+        let base = self.auto_deref(base)?;
+        let base = self.plain(base);
         let base = self.open(base);
         let ty = self.ty(base);
         let part = match self.swizzle(base, name, span)? {
@@ -2409,10 +2407,18 @@ impl<'w> Fx<'w> {
     pub(crate) fn indexed(&mut self, n: NodeId) -> Res<NodeId> {
         // A pointer is indexed like an array, also one that is the content of a buffer.
         let n = self.deref_until(n, |w, ty| w.pointee(ty).is_some())?;
+        let n = self.plain(n);
         Ok(match self.w.pointee(self.ty(n)) {
             Some(_) => n,
             None => self.open(n),
         })
+    }
+    /// The same place without `unorm` or `snorm`, which only tell how a texture stores the numbers.
+    pub(crate) fn plain(&mut self, n: NodeId) -> NodeId {
+        match self.w.terms.get(self.ty(n)) {
+            Term::Norm { ty, .. } => self.place_as(n, ty),
+            _ => n,
+        }
     }
     /// The element of an array, vector or matrix, or behind a pointer. `None` for everything else, where only a subscript could say what is meant.
     pub(crate) fn element(
