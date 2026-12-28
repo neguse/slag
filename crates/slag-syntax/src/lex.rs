@@ -24,13 +24,20 @@ pub(crate) struct Lexed {
 
 pub(crate) fn read(source: SourceId, cx: &mut Context) -> Lexed {
     let base = cx.sources.start_of(source);
-    let text = cx.sources.get(source).text.as_str();
+    let text = &*cx.sources.get(source).text;
     cx.meter.work(text.len() / 4);
-    read_text(text, base, cx.names)
+    // While a list grows, the old one is still there, which has half as many.
+    let most = cx.meter.left() / (3 * size_of::<Token>() as u64);
+    let most = usize::try_from(most).unwrap_or(usize::MAX);
+    let lexed = read_text(text, base, cx.names, most);
+    if lexed.tokens.len() > most {
+        cx.meter.overflow();
+    }
+    lexed
 }
 
-/// Reads text that is not a file of its own, such as what `##` has joined.
-pub(crate) fn read_text(text: &str, base: Loc, names: &mut Names) -> Lexed {
+/// Reads text until there are more than `most` tokens.
+fn read_text(text: &str, base: Loc, names: &mut Names, most: usize) -> Lexed {
     let mut l = Lexer {
         text,
         at: 0,
@@ -45,7 +52,12 @@ pub(crate) fn read_text(text: &str, base: Loc, names: &mut Names) -> Lexed {
     if text.starts_with('\u{feff}') {
         l.at = 3;
     }
-    while l.token() {}
+    while l.token() {
+        if l.tokens.len() >= most {
+            // Then the next token is the end.
+            l.text = text.get(..l.at).unwrap_or_default();
+        }
+    }
     Lexed {
         tokens: l.tokens,
         problems: l.problems,

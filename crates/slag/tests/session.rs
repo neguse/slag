@@ -392,6 +392,9 @@ fn a_request_can_be_limited() {
     request.limits.work_per_request = Some(1000);
     assert_eq!(s.compile(&request).status, Status::Limit);
     request.limits.work_per_request = None;
+    request.limits.bytes_per_session = Some(100_000);
+    assert_eq!(s.compile(&request).status, Status::Limit);
+    request.limits.bytes_per_session = None;
     assert_eq!(s.compile(&request).status, Status::Ok);
 }
 

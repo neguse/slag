@@ -32,6 +32,12 @@ pub(crate) struct Overlooked {
     is_asked: bool,
 }
 
+impl Overlooked {
+    pub fn bytes(&self) -> usize {
+        self.uses.bytes() + self.modules.bytes() + self.needs.bytes() + self.found.bytes()
+    }
+}
+
 /// The numbers of the messages that compare what was added up. Others are about the words of one declaration.
 const ADDED_UP: [u32; 12] = [
     36100, 36101, 36102, 36104, 36107, 36108, 36110, 36114, 36117, 36118, 36119, 36120,
@@ -195,7 +201,7 @@ impl World {
     /// The functions of the same module that a function uses, with the places, in the order in which upstream comes to them.
     fn counted_uses(&mut self, s: Sym, m: ModuleId) -> Res<List<(Sym, Span)>> {
         self.meter.work(4);
-        self.meter.cut()?;
+        self.cut()?;
         let Some(uses) = self.uses.get(&s) else {
             return Ok(List::new());
         };

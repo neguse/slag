@@ -1,6 +1,6 @@
-//! SHA-256, used to tell the contents of sources and images apart.
+//! SHA-256, which gives contents a name.
 //!
-//! A session reuses answers for equal digests, so a collision would silently give the answer of another file.
+//! By it a tool finds what was kept apart from the code, such as debug information. With a collision, it would silently get that of another file.
 
 use core::fmt;
 

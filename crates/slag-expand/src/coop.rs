@@ -16,6 +16,12 @@ pub(crate) struct Mapped {
     at: Span,
 }
 
+impl Mapped {
+    pub fn given(&self) -> &List<TypeId> {
+        &self.given
+    }
+}
+
 impl Expansion {
     /// Reports the functions that take a resource along, which SPIR-V has no way to give them.
     pub(crate) fn report_mapped(&mut self, w: &mut World) {

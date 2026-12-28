@@ -11,6 +11,9 @@ use slag_sema::{Res, World, flag};
 pub(crate) struct Sites(Map<(Span, FuncId), ()>);
 
 impl Sites {
+    pub fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
     pub fn add(&mut self, at: Span, chooser: FuncId) {
         self.0.insert((at, chooser), ());
     }

@@ -73,6 +73,11 @@ impl<T> List<T> {
     }
 }
 
+/// What the lists hold that are elements of something else.
+pub fn bytes_in<'a, T: 'a>(lists: impl IntoIterator<Item = &'a List<T>>) -> usize {
+    lists.into_iter().map(List::bytes).sum()
+}
+
 impl<T> Default for List<T> {
     fn default() -> Self {
         List::new()

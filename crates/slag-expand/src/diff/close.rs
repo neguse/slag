@@ -24,6 +24,11 @@ pub(super) struct Close<'a> {
     pub copies: u32,
     /// Copying cannot stop in the middle, so the reason to stop waits here until the end.
     stop: Option<Stop>,
+    /// How many instructions of the new body have been counted as work.
+    counted: usize,
+    /// The bytes of the new body, and of the functions that wait for it.
+    own: usize,
+    around: usize,
 }
 
 /// Fills in the arguments of a function. `None` for one without a body.
@@ -60,6 +65,7 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
     }
     let result = w.fill(f.result, args)?;
     let result = w.as_tuple(result);
+    let around = d.around;
     let mut c = Close {
         w,
         bodies,
@@ -69,6 +75,9 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
         elements: List::new(),
         copies: 0,
         stop: None,
+        counted: 0,
+        own: 0,
+        around,
     };
     let mut body = Copier::run(&f.body, &mut c);
     for (_, i) in body.insts.iter_mut() {
@@ -176,6 +185,19 @@ enum Hidden {
 }
 
 impl Close<'_> {
+    /// Whether the function has to end here, because the host allows no more work or no more memory.
+    fn is_over(&mut self, c: &Copying<'_>) -> bool {
+        let made = c.out.body().insts.len();
+        self.w.meter.work(1 + made.saturating_sub(self.counted));
+        self.counted = made;
+        self.own = c.out.body().bytes();
+        if self.w.meter.is_due() {
+            super::weigh(self.w, self.bodies, self.d, self.around + self.own);
+        }
+        let over = self.w.meter.check();
+        self.stop = self.stop.or(over.err());
+        over.is_err()
+    }
     pub fn caught<T>(&mut self, r: Res<T>) -> Option<T> {
         match r {
             Ok(x) => Some(x),
@@ -205,13 +227,7 @@ impl Close<'_> {
         c: &mut Copying<'_>,
         f: impl FnOnce(&mut Make<'_>) -> Res<T>,
     ) -> Option<T> {
-        let env = Env {
-            w: self.w,
-            bodies: self.bodies,
-            d: self.d,
-            at: self.at,
-        };
-        let mut m = Make::new(env, &[]);
+        let mut m = Make::new(self.env(), &[]);
         core::mem::swap(&mut m.b, &mut c.out);
         let r = f(&mut m);
         core::mem::swap(&mut m.b, &mut c.out);
@@ -345,6 +361,7 @@ impl Close<'_> {
         }
     }
     pub fn env(&mut self) -> Env<'_> {
+        self.d.around = self.around + self.own;
         Env {
             w: self.w,
             bodies: self.bodies,
@@ -446,7 +463,11 @@ impl Edit<Generic, Generic> for Close<'_> {
         self.fill(f)
     }
     fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
-        self.w.meter.work(1);
+        if self.is_over(c) {
+            // Nobody sees what is here, but it has to be a function until its end.
+            c.out.emit(Op::Unreachable, 0, &[], &[]);
+            return true;
+        }
         let i = c.src.insts[id];
         if self.packs(c, id) {
             return true;

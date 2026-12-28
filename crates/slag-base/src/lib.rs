@@ -20,9 +20,9 @@ pub mod table;
 pub mod text;
 
 pub use diag::{Code, Diag, Diags, Fix, Label, Note, Severity};
-pub use list::List;
+pub use list::{List, bytes_in};
 pub use map::{Map, Set};
-pub use meter::{Meter, Stop};
+pub use meter::{Holder, Meter, Stop};
 pub use names::{Name, Names};
 pub use shared::Shared;
 pub use source::{Loc, SourceId, Sources, Span};

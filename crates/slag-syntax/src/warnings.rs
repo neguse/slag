@@ -1,6 +1,6 @@
 //! What `#pragma warning` says about each warning.
 
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Set, Severity, Sources, Span, text};
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Set, Severity, Sources, Span, bytes_in, text};
 
 /// The effects of `#pragma warning` in one translation unit.
 ///
@@ -12,6 +12,13 @@ pub struct Warnings {
     pieces: List<Piece>,
     changes: Map<Code, List<Change>>,
     pushed: List<(u32, Span)>,
+}
+
+impl Warnings {
+    pub fn bytes(&self) -> usize {
+        let changes = self.changes.bytes() + bytes_in(self.changes.values());
+        self.pieces.bytes() + changes + self.pushed.bytes()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

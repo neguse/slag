@@ -54,6 +54,9 @@ impl Session {
         let status = unsafe { slag_provide_source(self.0, text(path), text(""), content) };
         assert_eq!(status, SLAG_OK);
     }
+    fn bytes(&self) -> usize {
+        unsafe { slag_session_bytes(self.0) }
+    }
     fn compile(&self, request: &slag_request) -> Result {
         let mut out = null_mut();
         let status = unsafe { slag_compile(self.0, request, &mut out) };
@@ -622,6 +625,17 @@ fn work_can_be_done_in_small_steps() {
     session.provide("main.slang", SHADER);
     session.provide("scale.slang", SCALE);
     assert_eq!(session.compile(&request).status(), SLAG_LIMIT);
+    let limited = |bytes_per_session| {
+        session.compile(&slag_request {
+            bytes_per_session,
+            ..asked.request()
+        })
+    };
+    assert_eq!(limited(100_000).status(), SLAG_LIMIT);
+    assert!(session.bytes() < 100_000);
+    assert_eq!(limited(100_000_000).status(), SLAG_OK);
+    assert!(session.bytes() > 100_000);
+    assert_eq!(limited(0).status(), SLAG_OK);
 }
 
 /// The version and the capabilities of a target say what a program may use there.

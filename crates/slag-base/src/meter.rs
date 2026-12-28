@@ -13,12 +13,52 @@ pub enum Stop {
     Deep,
 }
 
+/// Who has tables with data of a session. Each counts its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Holder {
+    /// The files that the host has given.
+    Store,
+    /// Names, and the sources that are read, with those that macros make.
+    Sources,
+    /// A file that is being read or parsed.
+    File,
+    /// The files that have been read, as long as they belong to no module.
+    Files,
+    /// What is known about the declarations.
+    World,
+    /// The code of functions, as it is for all their arguments.
+    Bodies,
+    /// The derivatives of functions, as they are for all arguments.
+    Derivatives,
+    /// The program that is being put together.
+    Program,
+    /// The programs that are complete, and what was made of them.
+    Outputs,
+}
+
+const HOLDERS: usize = Holder::Outputs as usize + 1;
+
+/// How many bytes one unit of work can add at most.
+const BYTES_PER_WORK: u64 = 256;
+/// The part of the held bytes for which counting them again is worth the time.
+const LOOKS: u64 = 1024;
+
 /// Counts work instead of time, so that a limit has the same effect on every machine.
+///
+/// It also adds up what is held, because a program can fill the memory long before it takes much time.
 #[derive(Clone, Debug)]
 pub struct Meter {
     used: u64,
     call_end: u64,
     request_end: u64,
+    /// How many bytes all holders may have together.
+    most: u64,
+    /// How many each had when it counted them the last time.
+    held: [u64; HOLDERS],
+    /// The work after which somebody has to count again.
+    look_at: u64,
+    /// There was more than is allowed. This stays so until the next call begins, because whoever finds it out cannot always stop at once.
+    is_over: bool,
 }
 
 impl Meter {
@@ -27,6 +67,10 @@ impl Meter {
             used: 0,
             call_end: u64::MAX,
             request_end: u64::MAX,
+            most: u64::MAX,
+            held: [0; HOLDERS],
+            look_at: u64::MAX,
+            is_over: false,
         }
     }
     /// Starts a call. The work of earlier calls for the same request stays counted.
@@ -37,6 +81,47 @@ impl Meter {
         self.used = 0;
         self.request_end = per_request.unwrap_or(u64::MAX);
     }
+    /// Sets how many bytes may be held. Everybody has to count at once.
+    pub fn allow(&mut self, bytes: Option<u64>) {
+        self.most = bytes.unwrap_or(u64::MAX);
+        self.is_over = false;
+        self.look_at = match bytes {
+            Some(_) => self.used,
+            None => u64::MAX,
+        };
+    }
+    /// Whether there is a limit for what is held.
+    pub fn has_size(&self) -> bool {
+        self.most != u64::MAX
+    }
+    /// Whether enough was done since the last count that the next one matters. Never without a limit.
+    #[inline]
+    pub fn is_due(&self) -> bool {
+        self.used >= self.look_at
+    }
+    /// Takes the bytes that these have now. When all have too many together, the next cut ends the work.
+    pub fn hold(&mut self, now: &[(Holder, usize)]) {
+        for &(who, bytes) in now {
+            self.held[who as usize] = bytes as u64;
+        }
+        let left = self.left();
+        self.is_over |= left == 0;
+        let all = self.most - left;
+        self.look_at = self
+            .used
+            .saturating_add((left / BYTES_PER_WORK).max(all / LOOKS));
+    }
+    /// How many bytes may still be added.
+    pub fn left(&self) -> u64 {
+        self.most.saturating_sub(self.held.iter().sum())
+    }
+    /// Says that there was no room for what somebody wanted to add.
+    pub fn overflow(&mut self) {
+        self.is_over = true;
+    }
+    pub fn is_over(&self) -> bool {
+        self.is_over
+    }
     #[inline]
     pub fn work(&mut self, units: usize) {
         self.used = self.used.saturating_add(units as u64);
@@ -46,7 +131,7 @@ impl Meter {
     }
     /// Called where the session has just stored an answer, so that every call makes progress.
     pub fn cut(&self) -> Result<(), Stop> {
-        if self.used >= self.request_end {
+        if self.used >= self.request_end || self.is_over {
             Err(Stop::Limit)
         } else if self.used >= self.call_end {
             Err(Stop::Paused)
@@ -57,7 +142,7 @@ impl Meter {
     /// Called inside long loops. It does not pause, because nothing has been stored yet.
     #[inline]
     pub fn check(&self) -> Result<(), Stop> {
-        if self.used >= self.request_end {
+        if self.used >= self.request_end || self.is_over {
             Err(Stop::Limit)
         } else {
             Ok(())

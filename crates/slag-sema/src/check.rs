@@ -1593,6 +1593,7 @@ impl<'w> Fx<'w> {
         self.expr_in(e, Wanted::Any)
     }
     fn expr_in(&mut self, e: ExprId, wanted: Wanted) -> Res<NodeId> {
+        self.w.check(|| self.t.bytes())?;
         let span = self.ast.expr_spans[e];
         let token = self.ast.expr_tokens[e].start;
         let around = core::mem::replace(&mut self.current, (span, token));

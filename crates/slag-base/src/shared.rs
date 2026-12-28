@@ -4,12 +4,15 @@ use core::ops::Deref;
 
 /// A value that several owners read, such as the syntax tree of a module while the session changes.
 ///
-/// Whoever creates it counts its size, because an owner cannot know whether it is the last one.
+/// Either whoever creates it counts its size, or every owner counts its part.
 pub struct Shared<T>(Arc<T>);
 
 impl<T> Shared<T> {
     pub fn new(value: T) -> Self {
         Shared(Arc::new(value))
+    }
+    pub fn owners(&self) -> usize {
+        Arc::strong_count(&self.0)
     }
 }
 

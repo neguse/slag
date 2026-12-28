@@ -11,6 +11,12 @@ pub(crate) struct Copies {
     of: Map<GlobalId, GlobalId>,
 }
 
+impl Copies {
+    pub fn bytes(&self) -> usize {
+        self.of.bytes()
+    }
+}
+
 impl Expansion {
     /// The variable that a shader changes in place of a parameter. It starts with the value that the host has set.
     ///

@@ -34,7 +34,7 @@ pub use preprocess::{Files, Language, Reader, Unit, preprocess};
 pub use token::{Kind, Token, TokenId, TokenRange, Tokens, spelled};
 pub use warnings::Warnings;
 
-use slag_base::{Diags, Meter, Names, Sources};
+use slag_base::{Diags, Holder, Meter, Names, Sources, Stop};
 
 /// The parts of a session that every stage writes to.
 pub struct Context<'a> {
@@ -42,6 +42,18 @@ pub struct Context<'a> {
     pub sources: &'a mut Sources,
     pub diags: &'a mut Diags,
     pub meter: &'a mut Meter,
+}
+
+impl Context<'_> {
+    /// Ends the work when it takes too long, or when more is held than the host allows. `bytes` tells how many the file takes that is being read.
+    fn check(&mut self, bytes: impl FnOnce() -> usize) -> Result<(), Stop> {
+        if self.meter.is_due() {
+            let texts = self.names.bytes() + self.sources.bytes();
+            let now = [(Holder::Sources, texts), (Holder::File, bytes())];
+            self.meter.hold(&now);
+        }
+        self.meter.check()
+    }
 }
 
 /// Problems that upstream has no number for.

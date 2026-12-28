@@ -3,8 +3,9 @@
 //! Every file and every macro expansion owns a range of one 32-bit position space.
 //! A position is therefore a single number, and the chain of macro calls behind it can always be recovered.
 
-use crate::{List, Table, Text, id};
+use crate::{List, Shared, Table, Text, id};
 use core::fmt;
+use core::ops::Deref;
 
 /// A position in the text of a session. Zero means that there is no position.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -95,11 +96,52 @@ pub struct Source {
     /// The path as the host gave it. Empty for macros.
     pub path: Text,
     /// The text of a file or of a made token.
-    pub text: Text,
+    pub text: Content,
     /// The file belongs to the compiler. Notes do not quote it, because nobody can change it.
     pub is_library: bool,
     lines: List<u32>,
     marks: List<LineMark>,
+}
+
+/// The text of a source.
+///
+/// The host has given the files, and the session keeps them for later requests. So they are not copied.
+#[derive(Clone, Debug)]
+pub enum Content {
+    Own(Text),
+    Shared(Shared<Text>),
+}
+
+impl Content {
+    /// The bytes that this owner has to count.
+    pub fn bytes(&self) -> usize {
+        match self {
+            Content::Own(t) => t.bytes(),
+            Content::Shared(t) => t.bytes() / t.owners(),
+        }
+    }
+}
+
+impl Deref for Content {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match self {
+            Content::Own(t) => t,
+            Content::Shared(t) => t,
+        }
+    }
+}
+
+impl From<Text> for Content {
+    fn from(t: Text) -> Content {
+        Content::Own(t)
+    }
+}
+
+impl From<Shared<Text>> for Content {
+    fn from(t: Shared<Text>) -> Content {
+        Content::Shared(t)
+    }
 }
 
 /// The effect of a `#line` directive on the text after it.
@@ -132,7 +174,7 @@ impl Sources {
             next: 1,
         }
     }
-    fn push(&mut self, kind: SourceKind, len: usize, path: Text, text: Text) -> SourceId {
+    fn push(&mut self, kind: SourceKind, len: usize, path: Text, text: Content) -> SourceId {
         let base = self.next.max(1);
         // One position is left free after each range so that the end of one is not the start of the next.
         self.next = base.saturating_add(len as u32).saturating_add(1);
@@ -158,7 +200,8 @@ impl Sources {
             marks: List::new(),
         })
     }
-    pub fn add_file(&mut self, path: &str, text: Text) -> SourceId {
+    pub fn add_file(&mut self, path: &str, text: impl Into<Content>) -> SourceId {
+        let text = text.into();
         self.push(SourceKind::File, text.len(), Text::from(path), text)
     }
     /// Reserves positions for a part of the library of which only the tokens are kept.
@@ -169,7 +212,7 @@ impl Sources {
         len: usize,
         marks: impl Iterator<Item = (u32, &'a str, u32)>,
     ) -> Loc {
-        let id = self.push(SourceKind::File, len, Text::new(), Text::new());
+        let id = self.push(SourceKind::File, len, Text::new(), Text::new().into());
         let s = &mut self.items[id];
         s.is_library = true;
         for (offset, path, line) in marks {
@@ -189,7 +232,7 @@ impl Sources {
             SourceKind::Macro { call, body },
             len,
             Text::new(),
-            Text::new(),
+            Text::new().into(),
         );
         Loc(self.items[id].base)
     }
@@ -198,7 +241,7 @@ impl Sources {
             SourceKind::Made { call, from },
             text.len(),
             Text::new(),
-            text,
+            text.into(),
         );
         Loc(self.items[id].base)
     }
@@ -457,7 +500,7 @@ impl Sources {
                 .items
                 .as_slice()
                 .iter()
-                .map(|s| s.text.bytes() + s.lines.bytes() + s.path.bytes())
+                .map(|s| s.text.bytes() + s.lines.bytes() + s.path.bytes() + s.marks.bytes())
                 .sum::<usize>()
     }
 }

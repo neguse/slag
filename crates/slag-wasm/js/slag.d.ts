@@ -69,6 +69,11 @@ export class LanguageServer {
 /** Keeps the sources that the host provides, and what has been found out about them. */
 export class Session {
 	/**
+	 * How many bytes the session holds, counted as for `bytesPerSession`.
+	 * A page that keeps a session for long can make a new one when this has become too much.
+	 */
+	readonly bytes: number;
+	/**
 	 * Provides a source, or replaces the one with the same path.
 	 * Paths with the same identity are the same file. Without an identity, the path is taken for it.
 	 */

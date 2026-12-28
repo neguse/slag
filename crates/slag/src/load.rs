@@ -2,7 +2,11 @@
 
 use crate::path;
 use crate::{Language, Missing, Need};
-use slag_base::{Diag, Diags, Id, List, Map, Name, Set, Shared, SourceId, Span, Stop, Text, text};
+use slag_base::source::Content;
+use slag_base::{
+    Diag, Diags, Holder, Id, List, Map, Name, Set, Shared, SourceId, Span, Stop, Text, bytes_in,
+    text,
+};
 use slag_ir::{Body, Generic, Sym, Term};
 use slag_sema::{File, Kind, Made, ModuleId, World, flag};
 use slag_syntax::ahead::{Wanted, wanted};
@@ -16,7 +20,10 @@ const MAX_IMPORTS: usize = 200;
 #[derive(Clone, Debug)]
 enum Given {
     Absent,
-    Source { content: Text, identity: Text },
+    Source {
+        content: Shared<Text>,
+        identity: Text,
+    },
 }
 
 /// Everything that the host has said about files.
@@ -28,6 +35,16 @@ pub(crate) struct Store {
 }
 
 impl Store {
+    pub(crate) fn bytes(&self) -> usize {
+        let paths = self.files.keys().map(Text::bytes);
+        let given = self.files.values().map(|(_, g)| match g {
+            Given::Source { content, identity } => {
+                content.bytes() / content.owners() + identity.bytes()
+            }
+            Given::Absent => 0,
+        });
+        self.files.bytes() + paths.chain(given).sum::<usize>()
+    }
     fn give(&mut self, path: &str, given: Given) {
         self.changes += 1;
         self.files.insert(path::normal(path), (self.changes, given));
@@ -48,7 +65,7 @@ impl Store {
         self.give(
             path,
             Given::Source {
-                content: Text::from(content),
+                content: Shared::new(Text::from(content)),
                 identity: Text::from(identity),
             },
         );
@@ -140,7 +157,45 @@ struct Found {
     imports: Map<SourceId, List<SourceId>>,
 }
 
+/// What the texts hold that are keys of a table.
+fn keys<'a>(all: impl Iterator<Item = &'a Text>) -> usize {
+    all.map(Text::bytes).sum()
+}
+
 impl Found {
+    fn bytes(&self) -> usize {
+        let Found {
+            ids,
+            identities,
+            numbers,
+            used,
+            answers,
+            missing,
+            guessed,
+            includes,
+            imports,
+        } = self;
+        let by_folder = answers.iter().map(|(folder, a)| {
+            let names = a.iter().map(|m| m.bytes() + keys(m.keys()));
+            folder.bytes() + names.sum::<usize>()
+        });
+        let asked = missing.iter().map(|m| {
+            let texts = keys([&m.written, &m.from].into_iter().chain(m.candidates.iter()));
+            m.candidates.bytes() + texts
+        });
+        let tables = [
+            ids.bytes() + keys(ids.keys()),
+            identities.bytes(),
+            numbers.bytes() + keys(numbers.keys()),
+            used.bytes() + keys(used.keys()),
+            answers.bytes(),
+            missing.bytes(),
+            guessed.bytes() + keys(guessed.iter()),
+            includes.bytes() + bytes_in(includes.values()),
+            imports.bytes() + bytes_in(imports.values()),
+        ];
+        tables.into_iter().chain(by_folder).chain(asked).sum()
+    }
     /// All files of the program: first a file, then what it includes, then what it imports.
     ///
     /// The order in which the host gave them must not show, so the order of reading would not do.
@@ -266,7 +321,7 @@ impl Finder<'_> {
     fn source(
         &mut self,
         path: Text,
-        content: &Text,
+        content: &Shared<Text>,
         identity: &Text,
         sources: &mut slag_base::Sources,
     ) -> SourceId {
@@ -274,11 +329,11 @@ impl Finder<'_> {
             return id;
         }
         let content = match path::is_markdown(&path) {
-            true => slag_syntax::markdown::code_of(content),
-            false => content.clone(),
+            true => Content::Own(slag_syntax::markdown::code_of(content)),
+            false => Content::Shared(content.clone()),
         };
         let content = match &self.reading.typed {
-            Some(t) if t.path == path => typed(&content, t),
+            Some(t) if t.path == path => Content::Own(typed(&content, t)),
             _ => content,
         };
         let id = sources.add_file(&path, content);
@@ -321,7 +376,7 @@ impl Finder<'_> {
                             } else if !self.found.ids.contains_key(p.as_str())
                                 && self.found.guessed.insert(p.clone())
                             {
-                                open.push((p, content.clone()));
+                                open.push((p, Text::clone(content)));
                             }
                             break;
                         }
@@ -458,6 +513,44 @@ pub(crate) struct Modules {
 }
 
 impl Modules {
+    /// The bytes of what has been read and is not in the world yet, and of what is known about files.
+    pub(crate) fn bytes(&self) -> usize {
+        let Modules {
+            found,
+            read,
+            waiting,
+            given,
+            languages,
+            broken,
+            done,
+            order,
+            failed: _,
+            lacks_import: _,
+            import_spans,
+            warnings,
+            main,
+            spelled,
+            macros,
+        } = self;
+        let files = read.values().flatten().map(File::bytes);
+        let readers = waiting.values().flatten().map(Reader::bytes);
+        let tables = [
+            found.bytes(),
+            read.bytes() + files.sum::<usize>(),
+            waiting.bytes() + readers.sum::<usize>(),
+            given.bytes() + given.iter().map(|g| g.1.bytes()).sum::<usize>(),
+            languages.bytes(),
+            broken.bytes(),
+            done.bytes(),
+            order.bytes(),
+            import_spans.bytes(),
+            warnings.bytes() + warnings.iter().map(|w| w.1.bytes()).sum::<usize>(),
+            main.bytes(),
+            spelled.bytes() + spelled.values().map(Text::bytes).sum::<usize>(),
+            macros.bytes() + macros.values().map(|m| m.bytes()).sum::<usize>(),
+        ];
+        tables.into_iter().sum()
+    }
     /// Whether the host has changed something since it was read.
     pub(crate) fn is_outdated(&self, store: &Store) -> bool {
         self.found
@@ -845,7 +938,15 @@ impl Loader<'_> {
             self.m.broken.insert(id);
         }
         self.m.read.insert(id, Some(file));
-        Ok(())
+        if self.w.meter.is_due() {
+            let files = self.m.bytes();
+            self.w
+                .meter
+                .hold(&[(Holder::File, 0), (Holder::Files, files)]);
+        } else if self.w.meter.has_size() {
+            self.w.meter.hold(&[(Holder::File, 0)]);
+        }
+        self.w.meter.check()
     }
     /// Finds files of one module whose first lines choose different languages or versions.
     ///

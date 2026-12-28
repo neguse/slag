@@ -231,6 +231,15 @@ test("work in small steps gives the same code", async () => {
 	assert.equal(inSteps.source(), atOnce.source());
 });
 
+test("a page can say how much memory a session may take", async () => {
+	const session = await slag.createSession();
+	const compile = (bytesPerSession) => session.compileWith({ ...main("wgsl"), bytesPerSession }, read);
+	assert.equal((await compile(100_000)).status, "limit");
+	assert(session.bytes < 100_000);
+	assert.equal((await compile(100_000_000)).status, "ok");
+	assert(session.bytes > 100_000);
+});
+
 test("after a defect only that session is lost", async () => {
 	const { exports } = await WebAssembly.instantiate(slag.module, {});
 	const broken = () => {

@@ -26,10 +26,15 @@ pub(crate) struct Make<'a> {
     kinds: Kinds,
     /// The differential types that have been looked up.
     known: Map<TermId, Option<TermId>>,
+    /// How many instructions of the body have been counted as work.
+    counted: usize,
+    /// The bytes of the functions that wait for this one.
+    around: usize,
 }
 
 impl<'a> Make<'a> {
     pub fn new(env: Env<'a>, params: &[TermId]) -> Make<'a> {
+        let around = env.d.around;
         Make {
             w: env.w,
             bodies: env.bodies,
@@ -38,7 +43,22 @@ impl<'a> Make<'a> {
             b: Builder::new(params),
             kinds: Kinds::All,
             known: Map::new(),
+            counted: 0,
+            around,
         }
+    }
+    /// Called for each instruction of the old function. Stops when the host allows no more work or no more memory.
+    ///
+    /// Some instructions become very many, so what they are replaced by counts as well.
+    pub fn step(&mut self) -> Res<()> {
+        let body = self.b.body();
+        let made = body.insts.len();
+        self.w.meter.work(1 + made.saturating_sub(self.counted));
+        self.counted = made;
+        if self.w.meter.is_due() {
+            super::weigh(self.w, self.bodies, self.d, self.around + body.bytes());
+        }
+        self.w.meter.check()
     }
     /// The same for a pass that leaves out some derivatives.
     pub fn only(mut self, kinds: Kinds) -> Make<'a> {
@@ -49,6 +69,7 @@ impl<'a> Make<'a> {
         self.kinds
     }
     pub fn env(&mut self) -> Env<'_> {
+        self.d.around = self.around + self.b.body().bytes();
         Env {
             w: self.w,
             bodies: self.bodies,

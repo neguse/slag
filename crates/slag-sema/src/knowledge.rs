@@ -142,6 +142,30 @@ pub(crate) struct Knowledge {
     constraints: u32,
 }
 
+impl Knowledge {
+    pub fn bytes(&self) -> usize {
+        let Knowledge {
+            said,
+            unread,
+            about,
+            best,
+            ..
+        } = self;
+        let about: usize = about.bytes() + about.values().map(About::bytes).sum::<usize>();
+        said.bytes() + unread.bytes() + about + best.bytes()
+    }
+}
+
+impl About {
+    fn bytes(&self) -> usize {
+        self.given.bytes()
+            + self.taken.bytes()
+            + self.promises.bytes()
+            + self.waiting.bytes()
+            + self.builds.bytes()
+    }
+}
+
 /// The version of answers that hold for none.
 const NEVER: u32 = u32::MAX;
 

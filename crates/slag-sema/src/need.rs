@@ -61,7 +61,7 @@ impl World {
     }
     fn store_need(&mut self, s: Sym) -> Res<()> {
         self.meter.work(4);
-        self.meter.cut()?;
+        self.cut()?;
         let need = self.settle(|w| w.find_need(s))?;
         let id = self.add_need(need);
         self.needs.insert(s, Some(id));
@@ -146,7 +146,7 @@ impl World {
         while let Some(i) = open.pop() {
             is_open[i] = false;
             self.meter.work(4);
-            self.meter.cut()?;
+            self.cut()?;
             // Only the final answers are worth a message.
             let messages = self.diags.len();
             let found = self.find_need(group[i])?;

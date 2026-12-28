@@ -494,6 +494,12 @@ pub struct Checked {
     pub unreached: List<Unreached>,
 }
 
+impl Checked {
+    pub fn bytes(&self) -> usize {
+        self.tree.bytes() + self.unreached.bytes()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

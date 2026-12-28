@@ -673,7 +673,8 @@ impl<'a, 'b> Parser<'a, 'b> {
 
     fn count(&mut self) {
         self.cx.meter.work(1);
-        if let Err(stop) = self.cx.meter.check()
+        let bytes = || self.ast.bytes() + size_of_val(self.tokens);
+        if let Err(stop) = self.cx.check(bytes)
             && self.halted.is_none()
         {
             self.halted = Some(Halt::Stop(stop));

@@ -9,7 +9,7 @@ use crate::knowledge::Knowledge;
 use crate::storage::Storage;
 use crate::world::*;
 use core::cmp::Reverse;
-use slag_base::{Code, Diag, List, Map, Name, Severity, Text, list, text};
+use slag_base::{Code, Diag, List, Map, Name, Severity, Text, bytes_in, list, text};
 use slag_ir::{Calc, ListId, Sym, Term, TermId};
 
 /// Several modules export the same name.
@@ -34,6 +34,37 @@ pub struct Links {
     open_facets: List<OpenFacets>,
     norms: Map<TermId, Fact<TermId>>,
     knowledge: Map<GenericsId, Knowledge>,
+}
+
+impl Links {
+    pub fn bytes(&self) -> usize {
+        let Links {
+            main,
+            shared,
+            meanings,
+            unused,
+            nesting,
+            storages,
+            facets,
+            open_facets,
+            norms,
+            knowledge,
+        } = self;
+        let names: usize = shared.keys().map(Text::bytes).sum();
+        let tables = [
+            main.bytes(),
+            shared.bytes() + names + bytes_in(shared.values()),
+            meanings.bytes(),
+            unused.bytes(),
+            nesting.bytes(),
+            storages.bytes(),
+            facets.bytes() + facets.values().map(|f| f.list.bytes()).sum::<usize>(),
+            open_facets.bytes() + bytes_in(open_facets.iter().map(|f| &f.facets)),
+            norms.bytes(),
+            knowledge.bytes() + knowledge.values().map(Knowledge::bytes).sum::<usize>(),
+        ];
+        tables.into_iter().sum()
+    }
 }
 
 impl World {

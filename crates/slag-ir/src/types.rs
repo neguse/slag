@@ -10,7 +10,7 @@ use crate::note::NoteId;
 use crate::op::{Op, Scope};
 use crate::setup::Outlet;
 use slag_base::float::{BFLOAT16, E4M3, E5M2, F16};
-use slag_base::{Id, List, Loc, Name, Set, Shared, Span, Table, id, text};
+use slag_base::{Id, List, Loc, Name, Set, Shared, Span, Table, bytes_in, id, text};
 
 id!(
     /// A type of one module. Equal types have equal ids.
@@ -1265,7 +1265,11 @@ impl Consts {
         self.0.iter().enumerate().map(|(i, c)| (ConstId::new(i), c))
     }
     pub fn bytes(&self) -> usize {
-        self.0.bytes()
+        let lists = self.0.iter().filter_map(|c| match c {
+            Const::Composite(_, l) | Const::Calc { args: l, .. } => Some(l),
+            _ => None,
+        });
+        self.0.bytes() + bytes_in(lists)
     }
 }
 

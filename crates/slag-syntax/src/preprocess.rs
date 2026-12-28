@@ -88,6 +88,21 @@ pub struct Reader {
 }
 
 impl Reader {
+    pub fn bytes(&self) -> usize {
+        let files = self.stack.iter().map(|f| {
+            let problems = f.problems.bytes();
+            f.tokens.bytes() + problems + f.conditions.bytes()
+        });
+        let parts = [
+            self.stack.bytes(),
+            self.tokens.bytes(),
+            self.found.bytes(),
+            self.macros.bytes(),
+            self.once.bytes(),
+            self.warnings.bytes(),
+        ];
+        parts.into_iter().chain(files).sum()
+    }
     /// `before` is about the file that the same module has before this one. Warnings that are off at its end stay off.
     pub fn new(source: SourceId, given: Shared<Given>, before: Option<&Warnings>) -> Reader {
         Reader {
@@ -118,7 +133,7 @@ impl Reader {
         if let Some(source) = start {
             p.enter(source);
         }
-        let r = p.run();
+        let r = p.check().and_then(|_| p.run());
         self.found.append(cx.diags);
         *cx.diags = outside;
         r
@@ -281,7 +296,7 @@ impl Preprocessor<'_, '_> {
                         }
                         return Err(stop);
                     }
-                    self.cx.meter.check()?;
+                    self.check()?;
                     continue;
                 }
                 if f.skipping() {
@@ -310,6 +325,9 @@ impl Preprocessor<'_, '_> {
         Ok(())
     }
 
+    pub(crate) fn check(&mut self) -> Result<(), Stop> {
+        self.cx.check(|| self.unit.bytes())
+    }
     fn report(&mut self, d: Diag) {
         self.cx.diags.push(d);
     }

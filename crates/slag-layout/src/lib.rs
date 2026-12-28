@@ -10,6 +10,7 @@
 
 mod bind;
 mod entry;
+mod held;
 pub mod json;
 pub mod reflect;
 pub mod rules;

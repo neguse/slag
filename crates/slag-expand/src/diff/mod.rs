@@ -23,7 +23,7 @@ mod walk;
 
 pub use effects::check_repeated;
 pub use loss::check_derivatives;
-use slag_base::{Diag, List, Loc, Map, Set, Shared, Span, list, text};
+use slag_base::{Diag, Holder, List, Loc, Map, Set, Shared, Span, list, text};
 use slag_ir::*;
 use slag_lower::{Bodies, GenericFunc};
 use slag_sema::{Custom, Derived, GenericsId, Res, Role, View, World, flag};
@@ -70,9 +70,54 @@ pub(crate) struct Diff {
     pub has: Option<Need>,
     /// Whether some body was chosen by the target.
     pub uses_target: bool,
+    /// The bytes of the functions that wait until the one is complete that is made next.
+    pub around: usize,
+}
+
+/// Counts everything that is there while a function is made that has so many bytes with those around it.
+fn weigh(w: &mut World, bodies: &Bodies, d: &Diff, open: usize) {
+    let [sources, world] = w.held();
+    w.meter.hold(&[
+        (Holder::Derivatives, d.bytes() + open),
+        (Holder::Bodies, bodies.bytes()),
+        sources,
+        world,
+    ]);
 }
 
 impl Diff {
+    pub fn bytes(&self) -> usize {
+        let Diff {
+            closed,
+            splits,
+            kept,
+            acts,
+            in_place,
+            open,
+            splitting,
+            size: _,
+            bodiless,
+            has_failed: _,
+            has,
+            uses_target: _,
+            around: _,
+        } = self;
+        let halves = splits.values().flatten();
+        let halves = halves.flat_map(|s| [&s.apply, &s.propagate]);
+        let funcs = closed.values().flatten().chain(halves);
+        let tables = [
+            closed.bytes(),
+            splits.bytes(),
+            kept.bytes(),
+            acts.bytes(),
+            in_place.bytes(),
+            open.bytes(),
+            splitting.bytes(),
+            bodiless.bytes(),
+            has.as_ref().map_or(0, Need::bytes),
+        ];
+        tables.into_iter().chain(funcs.map(|f| f.bytes())).sum()
+    }
     pub fn for_target(has: Need) -> Diff {
         Diff {
             has: Some(has),

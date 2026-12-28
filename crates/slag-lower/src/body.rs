@@ -31,6 +31,12 @@ pub struct GenericFunc {
     pub span: Span,
 }
 
+impl GenericFunc {
+    pub fn bytes(&self) -> usize {
+        self.params.bytes() + self.body.bytes()
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct GenericParam {
     pub name: Name,
@@ -713,6 +719,7 @@ impl Lower<'_> {
         let node = self.t.nodes[n];
         let ty = node.ty;
         self.w.meter.work(1);
+        self.w.check(|| self.t.bytes() + self.b.body().bytes())?;
         let loc = core::mem::replace(&mut self.b.loc, node.at);
         let v = match node.kind {
             // `none` and `nullptr` say everything with their type.

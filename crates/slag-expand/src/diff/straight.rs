@@ -184,7 +184,7 @@ impl Straight<'_, '_> {
             let id = self.old.body.order[run.at(0)];
             run.start += 1;
             let i = self.old.body.insts[id];
-            self.m.w.meter.work(1);
+            self.m.step()?;
             self.m.b.loc = i.loc;
             match i.op {
                 op if op.has_regions() => {

@@ -24,6 +24,7 @@ mod exports;
 mod follow;
 mod func;
 mod functions;
+mod held;
 mod ignored;
 mod instruction;
 mod known;
@@ -333,7 +334,7 @@ impl Expansion {
             || w.settle(|w| self.next_start(w))?
             || w.settle(|w| self.finish_dynamic(w))?
         {
-            w.meter.cut()?;
+            self.cut(w)?;
         }
         Ok(())
     }

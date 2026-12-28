@@ -26,7 +26,7 @@ pub use uniform::check_uniformity;
 pub use native::{Written, add_text, written};
 
 use lost::Write;
-use slag_base::{List, Map, Name, Range, Set, Shared};
+use slag_base::{Holder, List, Map, Name, Range, Set, Shared};
 use slag_ir::{Op, Sym};
 use slag_sema::{ModuleId, Res, World};
 use unset::Globals;
@@ -59,6 +59,18 @@ pub struct Bodies {
 }
 
 impl Bodies {
+    pub fn bytes(&self) -> usize {
+        let Bodies {
+            known,
+            globals,
+            assigned,
+            writes,
+            shows_variables: _,
+        } = self;
+        let funcs = known.values().flatten().map(|f| f.bytes());
+        let tables = known.bytes() + globals.bytes() + assigned.bytes() + writes.bytes();
+        funcs.sum::<usize>() + tables
+    }
     pub fn new(shows_variables: bool) -> Bodies {
         Bodies {
             shows_variables,
@@ -79,6 +91,11 @@ impl Bodies {
             assigned::find(w, f, &mut self.assigned)?;
         }
         self.known.insert(s, f.clone());
+        if w.meter.is_due() {
+            let [sources, world] = w.held();
+            let now = [(Holder::Bodies, self.bytes()), sources, world];
+            w.meter.hold(&now);
+        }
         w.meter.cut()?;
         Ok(f)
     }

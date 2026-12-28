@@ -393,7 +393,7 @@ impl Reverse<'_, '_> {
     /// Goes through the instructions of a region from the last to the first.
     fn region(&mut self, region: RegionId) -> Res<()> {
         for &id in self.body.insts_of(region).iter().rev() {
-            self.m.w.meter.work(1);
+            self.m.step()?;
             self.m.b.loc = self.body.insts[id].loc;
             self.inst(id)?;
         }
@@ -1133,7 +1133,7 @@ impl Applying<'_, '_, '_> {
         Ok(())
     }
     fn inst(&mut self, id: InstId) -> Res<()> {
-        self.m.w.meter.work(1);
+        self.m.step()?;
         let i = self.old.body.insts[id];
         self.m.b.loc = i.loc;
         match i.op {

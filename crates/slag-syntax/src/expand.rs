@@ -14,6 +14,16 @@ pub(crate) struct Macro {
     pub parts: List<Part>,
 }
 
+impl Macro {
+    pub fn bytes(&self) -> usize {
+        let params = match &self.kind {
+            MacroKind::Function(params) => params.bytes(),
+            MacroKind::Object | MacroKind::Line | MacroKind::File => 0,
+        };
+        self.body.bytes() + self.parts.bytes() + params
+    }
+}
+
 pub(crate) enum MacroKind {
     Object,
     Function(List<Param>),
@@ -439,7 +449,7 @@ impl Preprocessor<'_, '_> {
         }
         self.unit.made += tokens.len();
         self.cx.meter.work(tokens.len() + 1);
-        self.cx.meter.check()?;
+        self.check()?;
         let busy = self.busy.add(id, around);
         s.push(tokens, busy);
         Ok(())

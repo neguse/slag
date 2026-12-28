@@ -156,6 +156,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
         limits: Limits {
             work_per_call: (r.work_per_call > 0).then_some(r.work_per_call),
             work_per_request: (r.work_per_request > 0).then_some(r.work_per_request),
+            bytes_per_session: (r.bytes_per_session > 0).then_some(r.bytes_per_session),
         },
         report_sites: flag(r.reports_choices, "request->reports_choices")?,
         ignore_capabilities: flag(r.ignores_capabilities, "request->ignores_capabilities")?,

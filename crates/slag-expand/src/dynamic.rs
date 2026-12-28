@@ -170,6 +170,34 @@ pub(crate) struct Dynamic {
 }
 
 impl Dynamic {
+    pub fn bytes(&self) -> usize {
+        let Dynamic {
+            boxes,
+            bits,
+            works,
+            exported,
+            refused,
+            reported,
+            is_lost: _,
+            missing,
+            rounds: _,
+            newest: _,
+            expected,
+            at_first_stage: _,
+        } = self;
+        let inside = boxes.values().map(|b| b.members.bytes() + b.bare.bytes());
+        let tables = [
+            boxes.bytes(),
+            bits.bytes(),
+            works.bytes(),
+            exported.bytes(),
+            refused.bytes(),
+            reported.bytes(),
+            missing.bytes(),
+            expected.bytes(),
+        ];
+        tables.into_iter().chain(inside).sum()
+    }
     /// What a function does that has been waiting for all types.
     pub(crate) fn work_of(&self, f: FuncId) -> Option<&Work> {
         let mut all = self.works.iter();

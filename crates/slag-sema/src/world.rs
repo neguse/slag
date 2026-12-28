@@ -176,6 +176,12 @@ pub struct File {
     pub options: Options,
 }
 
+impl File {
+    pub fn bytes(&self) -> usize {
+        self.ast.bytes() + self.tokens.bytes()
+    }
+}
+
 /// Where a module stands in the order in which the modules of a program are found.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug)]
 pub(crate) struct Turn {

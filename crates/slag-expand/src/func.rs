@@ -48,6 +48,8 @@ pub(crate) struct Replace<'a> {
     pub lent: Map<ValueId, bool>,
     /// The blocks of the new function that only give constants.
     pub idle: Set<InstId>,
+    /// How many instructions of the new function have been counted as work.
+    pub counted: usize,
 }
 
 impl<'a> Replace<'a> {
@@ -69,7 +71,22 @@ impl<'a> Replace<'a> {
             copies: 0,
             lent: Map::new(),
             idle: Set::new(),
+            counted: 0,
         }
+    }
+    /// Whether the function has to end here, because the host allows no more work or no more memory.
+    ///
+    /// Some instructions become thousands, so what they are replaced by counts as well.
+    fn is_over(&mut self, c: &Copying<'_>) -> bool {
+        let made = c.out.body().insts.len();
+        self.w.meter.work(1 + made.saturating_sub(self.counted));
+        self.counted = made;
+        if self.w.meter.is_due() {
+            self.x.weigh(self.w, c.out.body().bytes());
+        }
+        let over = self.w.meter.check();
+        self.stop = self.stop.or(over.err());
+        over.is_err()
     }
 }
 
@@ -537,7 +554,11 @@ impl Edit<Generic, Mono> for Replace<'_> {
     }
     fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let i = c.src.insts[id];
-        self.w.meter.work(1);
+        if self.is_over(c) {
+            // Nobody sees what is here, but it has to be a function until its end.
+            c.out.emit(Op::Unreachable, 0, &[], &[]);
+            return true;
+        }
         self.x.at = self.outside.unwrap_or(Span::at(i.loc, 1));
         self.check_choice(c, id);
         if i.op == Op::Asm {
@@ -1290,6 +1311,7 @@ impl Expansion {
         fits && gives == result && operands.iter().all(|&t| t == first)
     }
     pub(crate) fn derivatives<'a>(&'a mut self, w: &'a mut World) -> crate::diff::Env<'a> {
+        self.diff.around = 0;
         crate::diff::Env {
             w,
             bodies: &mut self.bodies,

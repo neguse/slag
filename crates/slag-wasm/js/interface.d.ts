@@ -5,7 +5,7 @@
  * - `failed`: The program has mistakes. The messages describe them.
  * - `need_source`: Provide what `missing` lists, and call again.
  * - `paused`: The work allowed for one call is done. Call again with the same request to go on.
- * - `limit`: The work allowed for the request is done.
+ * - `limit`: The work allowed for the request is done, or the session would hold more bytes than it may.
  * - `invalid_argument`: The host made a mistake. The message of the result says which one.
  * - `internal_error`: slag has a defect. The message of the result describes it. The session cannot be used any more.
  */
@@ -472,6 +472,11 @@ export interface Request {
 	/** How much work one call may do before it returns `paused`. Work is counted and not timed. */
 	workPerCall?: number;
 	workPerRequest?: number;
+	/**
+	 * How many bytes the session may hold while it works on the request, with the sources that it was given. Zero sets no limit.
+	 * Text of a few lines can ask for any amount of memory, and a process that cannot get it ends.
+	 */
+	bytesPerSession?: number;
 	conformances?: ConformanceDesc[];
 	/** To get a note for each call that has to choose between several types when the program runs. */
 	reportsChoices?: boolean;

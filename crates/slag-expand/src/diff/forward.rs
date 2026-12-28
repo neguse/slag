@@ -200,7 +200,7 @@ impl Forward<'_, '_> {
         Ok(())
     }
     fn inst(&mut self, id: InstId) -> Res<()> {
-        self.m.w.meter.work(1);
+        self.m.step()?;
         let i = self.old.body.insts[id];
         self.m.b.loc = i.loc;
         match i.op {

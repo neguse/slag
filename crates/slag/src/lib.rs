@@ -51,6 +51,7 @@ mod asserted;
 #[cfg(feature = "editor")]
 pub mod editor;
 mod exports;
+mod held;
 mod inputs;
 mod load;
 mod message;
@@ -317,6 +318,8 @@ pub struct Limits {
     /// After this much work a call returns at the next place where it can go on later.
     pub work_per_call: Option<u64>,
     pub work_per_request: Option<u64>,
+    /// How many bytes the session may hold while it works on the request, with the files that it was given.
+    pub bytes_per_session: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -328,7 +331,7 @@ pub enum Status {
     NeedSource,
     /// The work allowed for one call is done. The same request goes on from there.
     Paused,
-    /// The work allowed for the request is done.
+    /// The work allowed for the request is done, or the session would hold more than it may.
     Limit,
 }
 
@@ -521,7 +524,7 @@ impl Session {
             unreachable!("the attempt has made it");
         };
         let is_unfinished = matches!(status, Status::NeedSource | Status::Paused);
-        Answer {
+        let answer = Answer {
             status,
             missing: front.loaded.take_missing(),
             files: front.loaded.files(&front.world.sources),
@@ -531,7 +534,12 @@ impl Session {
                 false => messages(&shown, &front.world.sources, &request.targets),
             },
             outputs,
+        };
+        if front.world.meter.is_over() {
+            // Whatever comes next needs the memory more.
+            self.front = None;
         }
+        answer
     }
     /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
     fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
@@ -589,8 +597,14 @@ impl Session {
                 Job::new(request)
             }
         };
-        front.world.meter.begin_call(request.limits.work_per_call);
+        let meter = &mut front.world.meter;
+        meter.begin_call(request.limits.work_per_call);
+        meter.allow(request.limits.bytes_per_session);
+        front.weigh(&self.store, &job);
         let r = front.answer(&self.store, &mut job);
+        // What was made while there was no room for all of it is of no use.
+        let is_over = r.is_ok() && front.world.meter.is_over();
+        let r = if is_over { Err(Stop::Limit) } else { r };
         let shown = front.shown(&job);
         let status = match &r {
             Ok(()) if job.outputs.iter().any(|o| o.status != Status::Ok) || shown.has_errors() => {
@@ -689,10 +703,13 @@ impl Front {
                 _ if !self.allows(job, &t)? => Output::empty(Status::Failed),
                 _ => {
                     let program = self.expand(job, &t)?;
+                    self.weigh(store, job);
+                    self.world.meter.check()?;
                     self.output(job, &t, program)
                 }
             };
             job.outputs.push(output);
+            self.weigh(store, job);
             self.world.meter.cut()?;
         }
         Ok(())
@@ -1023,9 +1040,12 @@ impl Front {
             slag_ir::check_operands(&module, &self.world.names, &mut messages);
         }
         if !assertions.is_empty() && !messages.has_errors() {
-            let mut room = Room::unlimited();
+            let mut room = Room::new(self.world.meter.left());
             let names = &self.world.names;
             asserted::judge(&mut module, &assertions, &mut room, names, &mut messages);
+            if room.is_over() {
+                self.world.meter.overflow();
+            }
         }
         job.programs.push(Expanded {
             target,
@@ -1054,6 +1074,10 @@ impl Front {
             Target::Code(t) => t,
             Target::None | Target::Preprocessed => return Output::empty(Status::Ok),
             Target::Interpreter(run) => {
+                if !Room::new(self.world.meter.left()).takes(module) {
+                    self.world.meter.overflow();
+                    return Output::empty(Status::Failed);
+                }
                 let mut module = module.clone();
                 let mut found = Diags::new();
                 let platform = run.platform_to_run();
@@ -1096,6 +1120,7 @@ impl Front {
         };
         let size = module.insts();
         self.world.meter.work(size);
+        let left = self.world.meter.left();
         let mut names = Names::clone(&job.names);
         let mut found = Diags::new();
         let has_handles = target.layout.platform.lang == Lang::Metal;
@@ -1119,17 +1144,22 @@ impl Front {
                         sources: &job.sources,
                         shows_variables,
                     };
-                    output::write(module, how, &mut Room::unlimited(), names, found)
+                    let mut room = Room::new(left);
+                    let written = output::write(module, how, &mut room, names, found);
+                    (written, room.is_over())
                 };
                 let shows_variables = target.shows_variables();
                 let before = found.len();
-                let mut written = write(shows_variables, &mut names, &mut found);
+                let (mut written, mut is_over) = write(shows_variables, &mut names, &mut found);
                 if written.is_none() && shows_variables {
                     // What a debugger would show is no reason to refuse a program.
                     self.world.meter.work(size);
                     names = Names::clone(&job.names);
                     found.truncate(before);
-                    written = write(false, &mut names, &mut found);
+                    (written, is_over) = write(false, &mut names, &mut found);
+                }
+                if is_over {
+                    self.world.meter.overflow();
                 }
                 written
             }

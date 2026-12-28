@@ -350,6 +350,9 @@ export class Session {
 		this.#machine = new Machine(instance);
 		this.#at = this.#machine.make("slag_session_create", null)[1];
 	}
+	get bytes() {
+		return this.#machine.call("slag_session_bytes", this.#at);
+	}
 	provide(path, content, identity = "") {
 		this.#machine.call("slag_provide_source", this.#at, path, identity, content);
 	}

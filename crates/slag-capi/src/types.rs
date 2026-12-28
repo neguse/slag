@@ -15,7 +15,7 @@ constants! {
         SLAG_NEED_SOURCE = 2,
         /// The work allowed for one call is done. Call again with the same request to go on.
         SLAG_PAUSED = 3,
-        /// The work allowed for the request is done.
+        /// The work allowed for the request is done, or the session would hold more bytes than it may.
         SLAG_LIMIT = 4,
         /// The host made a mistake. The message of the result says which one.
         SLAG_INVALID_ARGUMENT = 5,
@@ -466,6 +466,9 @@ records! {
         /// How much work one call may do before it returns `SLAG_PAUSED`. Work is counted and not timed.
         work_per_call: u64,
         work_per_request: u64,
+        /// How many bytes the session may hold while it works on the request, with the sources that it was given. Zero sets no limit.
+        /// Text of a few lines can ask for any amount of memory, and a process that cannot get it ends.
+        bytes_per_session: u64,
         conformances: *const slag_conformance_desc,
         conformance_count: usize,
         /// To get a note for each call that has to choose between several types when the program runs.

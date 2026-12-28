@@ -4,7 +4,7 @@
 //! A module without notes is complete. Passes copy them or drop them, but never read them.
 
 use crate::types::{ConstId, TypeId};
-use slag_base::{List, Name, Span, id};
+use slag_base::{List, Name, Span, bytes_in, id};
 
 id!(NoteId);
 
@@ -154,6 +154,11 @@ impl Origin {
 }
 
 impl Note {
+    pub fn bytes(&self) -> usize {
+        let choices = self.choices.as_ref().map_or(0, List::bytes);
+        let attrs = self.attrs.bytes() + bytes_in(self.attrs.iter().map(|a| &a.args));
+        self.places.bytes() + attrs + choices
+    }
     /// The first place of a kind.
     pub fn place<T>(&self, pick: impl Fn(At) -> Option<T>) -> Option<(T, Span)> {
         self.places

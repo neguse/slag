@@ -40,7 +40,7 @@ SLAG_ENUM(int32_t, slag_status) {
 	SLAG_NEED_SOURCE = 2,
 	/* The work allowed for one call is done. Call again with the same request to go on. */
 	SLAG_PAUSED = 3,
-	/* The work allowed for the request is done. */
+	/* The work allowed for the request is done, or the session would hold more bytes than it may. */
 	SLAG_LIMIT = 4,
 	/* The host made a mistake. The message of the result says which one. */
 	SLAG_INVALID_ARGUMENT = 5,
@@ -566,6 +566,9 @@ struct slag_request {
 	/* How much work one call may do before it returns 'SLAG_PAUSED'. Work is counted and not timed. */
 	uint64_t work_per_call;
 	uint64_t work_per_request;
+	/* How many bytes the session may hold while it works on the request, with the sources that it was given. Zero sets no limit.
+	   Text of a few lines can ask for any amount of memory, and a process that cannot get it ends. */
+	uint64_t bytes_per_session;
 	const slag_conformance_desc* conformances;
 	size_t conformance_count;
 	/* To get a note for each call that has to choose between several types when the program runs. */
@@ -968,6 +971,10 @@ slag_status slag_session_create(const slag_session_desc* desc, slag_session** ou
 
 /* NULL is fine, here and in 'slag_result_destroy'. */
 void slag_session_destroy(slag_session* session);
+
+/* How many bytes the session holds, counted as for 'bytes_per_session'. 0 if it cannot be used any more.
+   A host that keeps a session for long can make a new one when this has become too much. */
+size_t slag_session_bytes(const slag_session* session);
 
 /* Provides a source, or replaces the one with the same path.
    Paths with the same identity are the same file. Without an identity, the path is taken for it.

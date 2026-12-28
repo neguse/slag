@@ -105,6 +105,22 @@ pub struct Diag {
 }
 
 impl Diag {
+    fn bytes(&self) -> usize {
+        let lists = [
+            self.message.bytes(),
+            self.labels.bytes(),
+            self.notes.bytes(),
+            self.help.bytes(),
+            self.fixes.bytes(),
+            self.targets.bytes(),
+        ];
+        let labels = self.labels.iter().map(|l| l.text.bytes());
+        let notes = self.notes.iter().map(|n| n.message.bytes());
+        let help = self.help.iter().map(Text::bytes);
+        let fixes = self.fixes.iter().map(|f| f.replacement.bytes());
+        let texts = labels.chain(notes).chain(help).chain(fixes);
+        lists.into_iter().chain(texts).sum()
+    }
     pub fn new(severity: Severity, code: Code, span: Span, message: impl Into<Text>) -> Diag {
         Diag {
             code,
@@ -200,6 +216,9 @@ pub struct Diags {
 impl Diags {
     pub fn new() -> Self {
         Diags::default()
+    }
+    pub fn bytes(&self) -> usize {
+        self.items.bytes() + self.items.iter().map(Diag::bytes).sum::<usize>()
     }
     pub fn push(&mut self, d: Diag) {
         self.errors += (d.severity == Severity::Error) as usize;

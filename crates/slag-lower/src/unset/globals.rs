@@ -4,7 +4,7 @@
 
 use super::{Does, Search, Use, holds_nothing};
 use crate::references::Outline;
-use slag_base::{Diag, List, Loc, Map, Set, text};
+use slag_base::{Diag, List, Loc, Map, Set, bytes_in, text};
 use slag_ir::{Atomic, Op, Sym, Term, TermId, Val};
 use slag_sema::{ModuleId, Res, World};
 
@@ -23,6 +23,9 @@ struct Uses {
 }
 
 impl Globals {
+    pub fn bytes(&self) -> usize {
+        self.uses.bytes() + bytes_in(self.uses.values().map(|u| &u.reads))
+    }
     /// The variables that a function uses and that belong to its own module. Other modules are checked without it.
     pub(super) fn of_module(&self, w: &World, function: Sym, outline: &Outline) -> Set<Sym> {
         let m = w.module_of(function);

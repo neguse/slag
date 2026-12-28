@@ -150,6 +150,15 @@ functions! {
         unsafe { take_back(session) }
     }
 
+    /// How many bytes the session holds, counted as for `bytes_per_session`. 0 if it cannot be used any more.
+    /// A host that keeps a session for long can make a new one when this has become too much.
+    fn slag_session_bytes(session: *const slag_session) -> usize {
+        match unsafe { session.as_ref() } {
+            Some(slag_session(Some(s))) => guarded(|| s.bytes()).unwrap_or(0),
+            _ => 0,
+        }
+    }
+
     /// Provides a source, or replaces the one with the same path.
     /// Paths with the same identity are the same file. Without an identity, the path is taken for it.
     /// The content is UTF-8. Bytes that are not become replacement characters.

@@ -24,6 +24,12 @@ pub(crate) struct Open {
     result: Option<NoteId>,
 }
 
+impl Open {
+    pub fn bytes(&self) -> usize {
+        self.uniforms.bytes() + self.varyings.bytes() + self.params.bytes()
+    }
+}
+
 /// What the words before a member say about its memory, and whether all threads see what is written there.
 pub(crate) fn memory_of_member(w: &World, s: Sym) -> (bool, MemoryWords) {
     memory_of(&w.ast_of(s), w.syms[s].decl)

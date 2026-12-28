@@ -76,7 +76,7 @@ impl World {
             })
         });
         table(self).insert(key, r.map_or(Fact::Open, Fact::Done));
-        self.meter.cut()?;
+        self.cut()?;
         r
     }
     /// Runs the calculation behind a question.

@@ -60,6 +60,16 @@ impl Given {
     }
 }
 
+impl Given {
+    pub fn bytes(&self) -> usize {
+        bytes_of(&self.all) + self.names.bytes()
+    }
+}
+
+fn bytes_of(macros: &Table<MacroId, Macro>) -> usize {
+    macros.bytes() + macros.iter().map(|(_, m)| m.bytes()).sum::<usize>()
+}
+
 /// Every macro that a translation unit has had, in the order of the definitions.
 ///
 /// Those that were taken back with `#undef` are among them, because they were used before.
@@ -96,6 +106,10 @@ impl Macros {
             given,
             ..Macros::default()
         }
+    }
+    /// The given ones are not among them, because all units share these.
+    pub fn bytes(&self) -> usize {
+        bytes_of(&self.own) + self.names.bytes()
     }
     /// What a name stands for at the place that has been reached.
     pub(crate) fn find(&self, name: Name) -> Option<MacroId> {

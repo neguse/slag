@@ -6,7 +6,7 @@ use crate::note::{Note, NoteId};
 use crate::op::Op;
 use crate::setup::{Patch, Setup};
 use crate::types::*;
-use slag_base::{List, Loc, Name, Set, Span, Table, id};
+use slag_base::{List, Loc, Name, Set, Span, Table, bytes_in, id};
 
 id!(FuncId, EntryId);
 
@@ -547,17 +547,34 @@ impl<P: Expanded> Module<P> {
         })
     }
     pub fn bytes(&self) -> usize {
-        self.types.bytes()
-            + self.consts.bytes()
-            + self.structs.bytes()
-            + self.globals.bytes()
-            + self.funcs.bytes()
-            + self.notes.bytes()
-            + self
-                .funcs
-                .iter()
-                .map(|(_, f)| f.body.bytes())
-                .sum::<usize>()
+        let Module {
+            types,
+            consts,
+            structs,
+            globals,
+            funcs,
+            entries,
+            notes,
+            hashed,
+        } = self;
+        let tables = [
+            types.bytes(),
+            consts.bytes(),
+            structs.bytes(),
+            globals.bytes(),
+            funcs.bytes(),
+            entries.bytes(),
+            notes.bytes(),
+            hashed.bytes(),
+        ];
+        let all = funcs.iter();
+        let funcs: usize = all.map(|(_, f)| f.params.bytes() + f.body.bytes()).sum();
+        let all = notes.iter();
+        let notes: usize = all.map(|(_, n)| n.bytes()).sum();
+        let lists = bytes_in(structs.iter().map(|(_, s)| &s.fields))
+            + bytes_in(globals.iter().map(|(_, g)| &g.bindings))
+            + bytes_in(entries.iter().map(|(_, e)| &e.params));
+        tables.into_iter().sum::<usize>() + funcs + notes + lists
     }
     /// Declares that a module meets the conditions of another phase. The verifier checks the claim.
     pub fn into_phase<Q: Expanded>(self) -> Module<Q> {

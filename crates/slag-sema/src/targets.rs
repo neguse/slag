@@ -67,6 +67,12 @@ pub enum Meaning {
     Nothing,
 }
 
+impl Variants {
+    pub fn bytes(&self) -> usize {
+        self.texts.bytes() + self.bodies.bytes()
+    }
+}
+
 impl World {
     /// The modifiers with one name, from left to right.
     fn library_words<'a>(&'a self, ast: &'a Ast, d: DeclId, word: &'a str) -> List<Modifier> {
