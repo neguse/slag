@@ -3,6 +3,7 @@
 //! A call can end after every step, and the next one goes on with the step that follows.
 //! No step begins a second time, so it changes no answer how often a request was interrupted.
 
+use crate::checked::Before;
 use crate::{Front, Job, forget_ways, load};
 use slag_base::{List, Stop};
 use slag_ir::Sym;
@@ -32,6 +33,7 @@ pub(crate) struct Checking {
     code: List<Sym>,
     /// How many declarations there were when somebody looked for code.
     known: usize,
+    before: Before,
 }
 
 impl Checking {
@@ -48,6 +50,7 @@ impl Front {
             declarations: self.world.declared_in(module),
             code: List::new(),
             known: 0,
+            before: self.before(),
         }
     }
     /// Does one step. Gives `false` after the last one.
@@ -122,6 +125,7 @@ impl Front {
                             self.texts.extend(load::texts_in(&self.world, &f.body));
                         }
                     }
+                    self.note(m, &c.before);
                 }
                 None
             }

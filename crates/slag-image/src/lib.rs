@@ -13,8 +13,10 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
+mod numbering;
 mod write;
 
+pub use numbering::Numbering;
 pub use write::{File, Module, write};
 
 use slag_base::names::FixedNames;

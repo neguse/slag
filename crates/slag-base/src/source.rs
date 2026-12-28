@@ -103,6 +103,13 @@ pub struct Source {
     marks: List<LineMark>,
 }
 
+impl Source {
+    /// How many positions it has, besides the one after its last character.
+    pub fn size(&self) -> u32 {
+        self.len
+    }
+}
+
 /// The text of a source.
 ///
 /// The host has given the files, and the session keeps them for later requests. So they are not copied.

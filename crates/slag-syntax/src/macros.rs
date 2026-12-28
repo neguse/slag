@@ -13,6 +13,35 @@ use slag_base::{Id, List, Map, Name, Names, Shared, Sources, Span, Table, Text, 
 pub struct Given {
     all: Table<MacroId, Macro>,
     names: Map<Name, MacroId>,
+    /// The texts of those that have the same value everywhere.
+    values: Map<Name, Text>,
+}
+
+/// The names that a unit has looked up among the macros that it starts with.
+///
+/// As long as these stand for the same, the unit has the same tokens. Whatever the host does with other names makes no difference.
+#[derive(Clone, Default, Debug)]
+pub struct Asked(List<u64>);
+
+impl Asked {
+    fn add(&mut self, n: Name) {
+        let (at, bit) = (n.index() / 64, n.index() % 64);
+        if at >= self.0.len() {
+            self.0.resize(at + 1, 0);
+        }
+        self.0[at] |= 1 << bit;
+    }
+    /// The names in the order of their numbers.
+    pub fn iter(&self) -> impl Iterator<Item = Name> {
+        let bits = |(at, &word): (usize, &u64)| {
+            let set = (0..64).filter(move |b| word >> b & 1 != 0);
+            set.map(move |b| Name::new(at * 64 + b))
+        };
+        self.0.iter().enumerate().flat_map(bits)
+    }
+    pub fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
 }
 
 /// Macros that every translation unit has. The host may set them to something else.
@@ -57,12 +86,22 @@ impl Given {
         let body = List::from(&body.as_slice()[..body.len() - 1]);
         let m = Macro::new(span, MacroKind::Object, body, cx);
         self.define(name, m, cx);
+        self.values.insert(cx.names.add(name), Text::from(value));
+    }
+    /// The macros with a text, which are all but those that stand for a file and a line.
+    pub fn values(&self) -> impl Iterator<Item = (Name, &str)> {
+        self.values.iter().map(|(&n, v)| (n, v.as_str()))
+    }
+    pub fn value(&self, name: Name) -> Option<&str> {
+        self.values.get(&name).map(|v| v.as_str())
     }
 }
 
 impl Given {
     pub fn bytes(&self) -> usize {
-        bytes_of(&self.all) + self.names.bytes()
+        let values = self.values.values().map(Text::bytes);
+        let tables = self.names.bytes() + self.values.bytes();
+        bytes_of(&self.all) + tables + values.sum::<usize>()
     }
 }
 
@@ -80,6 +119,7 @@ pub struct Macros {
     own: Table<MacroId, Macro>,
     /// What the unit has said about names. `None` after `#undef`.
     names: Map<Name, Option<MacroId>>,
+    pub asked: Asked,
 }
 
 /// One definition.
@@ -109,13 +149,16 @@ impl Macros {
     }
     /// The given ones are not among them, because all units share these.
     pub fn bytes(&self) -> usize {
-        bytes_of(&self.own) + self.names.bytes()
+        bytes_of(&self.own) + self.names.bytes() + self.asked.bytes()
     }
     /// What a name stands for at the place that has been reached.
-    pub(crate) fn find(&self, name: Name) -> Option<MacroId> {
+    pub(crate) fn find(&mut self, name: Name) -> Option<MacroId> {
         match self.names.get(&name) {
             Some(own) => *own,
-            None => self.given.names.get(&name).copied(),
+            None => {
+                self.asked.add(name);
+                self.given.names.get(&name).copied()
+            }
         }
     }
     pub(crate) fn get(&self, id: MacroId) -> &Macro {

@@ -30,6 +30,8 @@ pub struct Unit {
     pub language: Option<Language>,
     pub warnings: Warnings,
     pub macros: Macros,
+    /// What each `#include` led to, in the order in which they were followed: the file with the line, and the one that it names.
+    pub includes: List<(SourceId, SourceId)>,
 }
 
 /// The language that `#version` or `#lang` names. It wins over what the host has asked for.
@@ -85,6 +87,7 @@ pub struct Reader {
     once: Set<u64>,
     language: Option<Language>,
     warnings: Warnings,
+    includes: List<(SourceId, SourceId)>,
 }
 
 impl Reader {
@@ -100,6 +103,7 @@ impl Reader {
             self.macros.bytes(),
             self.once.bytes(),
             self.warnings.bytes(),
+            self.includes.bytes(),
         ];
         parts.into_iter().chain(files).sum()
     }
@@ -117,6 +121,7 @@ impl Reader {
             once: Set::new(),
             language: None,
             warnings: Warnings::following(before),
+            includes: List::new(),
         }
     }
     /// Reads on, up to the end or to a file that is missing.
@@ -150,6 +155,7 @@ impl Reader {
             language: self.language,
             warnings: self.warnings,
             macros: self.macros,
+            includes: self.includes,
         }
     }
 }
@@ -609,6 +615,7 @@ impl Preprocessor<'_, '_> {
             self.report(d);
             return Ok(());
         };
+        self.unit.includes.push((from, source));
         let identity = self.files.identity(source);
         if self.unit.once.contains(&identity) {
             return Ok(());
@@ -649,8 +656,8 @@ impl Preprocessor<'_, '_> {
             body = next;
         }
         let body = List::from(&line.rest[body..]);
-        let macros = &self.unit.macros;
-        if let Some(old) = macros.find(name.text).map(|id| macros.get(id)) {
+        let old = self.unit.macros.find(name.text);
+        if let Some(old) = old.map(|id| self.unit.macros.get(id)) {
             let word = self.cx.names.get(name.text);
             let d = if old.name.is_none() {
                 Diag::warning(

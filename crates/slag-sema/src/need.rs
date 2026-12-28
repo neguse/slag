@@ -387,11 +387,21 @@ impl World {
         }
         Ok(out)
     }
-    /// What the body of a function uses. Bodies are checked before anybody asks what they need, except for those that nobody wrote.
+    /// What the body of a function uses. Bodies are checked before anybody asks what they need, except for those that nobody wrote and those of the modules in [`World::left_out`].
     fn body_uses(&mut self, s: Sym) -> Res<Shared<List<Use>>> {
-        let is_unread = self.has(s, flag::MADE) || self.is_lambda(s);
-        if is_unread && !self.uses.contains_key(&s) {
-            self.check_body(s)?;
+        if !self.uses.contains_key(&s) {
+            if self.has(s, flag::MADE) || self.is_lambda(s) {
+                self.check_body(s)?;
+            } else if self.left_out.contains(&self.module_of(s)) {
+                let checked = self.fact(|w| {
+                    let checked = w.check_body(s)?;
+                    // The tree of a wrong body has holes, and only the messages tell that.
+                    Ok(checked.filter(|_| !w.diags.has_errors()))
+                })?;
+                if checked.is_some() {
+                    self.read_ahead.insert(s, checked);
+                }
+            }
         }
         Ok(self.uses.get(&s).cloned().unwrap_or_default())
     }

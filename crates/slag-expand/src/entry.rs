@@ -320,6 +320,11 @@ impl Expansion {
     /// Enters all parameters of the program, also those that no entry point uses, because they take numbers too.
     pub(crate) fn parameters(&mut self, w: &mut World) -> Res<()> {
         for m in self.modules(w) {
+            // Only what somebody has asked for is known of a module of the library, and that depends on what the session has done before.
+            // Its variables take no numbers, so each of them can wait until something uses it.
+            if w.modules[m].image.is_some() {
+                continue;
+            }
             let mut scopes = List::from([w.modules[m].root]);
             let mut i = 0;
             while i < scopes.len() {

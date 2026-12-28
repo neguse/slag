@@ -686,12 +686,16 @@ pub struct World {
     pub(crate) unsorted: u32,
     /// The module that is checked. It knows nothing of the modules that import it, which come later.
     pub checking: Option<ModuleId>,
+    /// The modules that nobody checks, because it is known what would be found.
+    pub left_out: Set<ModuleId>,
     pub attrs: AttrNames,
     /// `None` for a function whose answer has to be found again.
     pub(crate) needs: Map<Sym, Option<NeedId>>,
     pub(crate) need_table: Set<Need>,
     /// What the bodies of functions use, for those outside of the library.
     pub(crate) uses: Map<Sym, Shared<List<crate::uses::Use>>>,
+    /// Bodies that were only checked to know what they use. The next one who asks for such a body takes it.
+    pub(crate) read_ahead: Map<Sym, Option<crate::tree::Checked>>,
     /// Members with the requirements that they fulfil, whose needs have not been compared.
     pub(crate) fulfilled: List<(Sym, Sym)>,
     pub(crate) overlooked: crate::overlooked::Overlooked,
@@ -931,6 +935,7 @@ impl World {
             needs: Map::new(),
             need_table: [Need::default()].into_iter().collect(),
             uses: Map::new(),
+            read_ahead: Map::new(),
             fulfilled: List::new(),
             overlooked: Default::default(),
             given_by_ref: List::new(),
@@ -955,6 +960,7 @@ impl World {
             is_linked: false,
             unsorted: 0,
             checking: None,
+            left_out: Set::new(),
             attrs,
         }
     }

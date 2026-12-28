@@ -105,7 +105,18 @@ pub struct Diag {
 }
 
 impl Diag {
-    fn bytes(&self) -> usize {
+    /// The same message for a session in which everything is at another place.
+    pub fn moved(&self, mut to: impl FnMut(Span) -> Span) -> Diag {
+        let mut d = self.clone();
+        let labels = d.labels.iter_mut().map(|l| &mut l.span);
+        let notes = d.notes.iter_mut().map(|n| &mut n.span);
+        let fixes = d.fixes.iter_mut().map(|f| &mut f.span);
+        for span in labels.chain(&mut d.token).chain(notes).chain(fixes) {
+            *span = to(*span);
+        }
+        d
+    }
+    pub fn bytes(&self) -> usize {
         let lists = [
             self.message.bytes(),
             self.labels.bytes(),

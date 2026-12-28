@@ -48,6 +48,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod asserted;
+mod checked;
 mod checking;
 #[cfg(feature = "editor")]
 pub mod editor;
@@ -62,11 +63,15 @@ mod path;
 mod stand_in;
 mod told;
 
+use checked::Checks;
 use checking::Checking;
 use load::{Modules, Reading, Store};
 use message::messages;
 use output::Writing;
-use slag_base::{Diag, Diags, List, Loc, Name, Names, Severity, Shared, Sources, Span, Stop, Text};
+use slag_base::digest::Digest;
+use slag_base::{
+    Diag, Diags, List, Loc, Map, Name, Names, Severity, Shared, Sources, Span, Stop, Text,
+};
 use slag_expand::{Conformance, Entry, Expansion, Export, Program};
 use slag_ir::{Denormals, Lang, Major, Module, Mono, Room, Stage};
 use slag_lower::Bodies;
@@ -415,6 +420,14 @@ struct Front {
     /// The texts in the code of these modules.
     texts: List<Name>,
     messages: Diags,
+    /// What decides about the check of each of them.
+    bases: Map<ModuleId, Digest>,
+    /// Whether known results of checks are used.
+    trusts: bool,
+    /// What was found in its modules, until all of them are checked.
+    found: checked::Found,
+    /// Whether one of its modules can decide what another one means that does not import it. Known when all of them are checked.
+    has_rivals: Option<bool>,
 }
 
 /// A program with everything that its entry points reach.
@@ -498,6 +511,7 @@ impl Job {
 /// A session belongs to one thread at a time. It can go on after every answer, whatever its status is.
 pub struct Session {
     store: Store,
+    checks: Checks,
     /// The core library, from which every program starts.
     library: World,
     front: Option<Front>,
@@ -518,6 +532,7 @@ impl Session {
     pub fn new() -> Session {
         Session {
             store: Store::default(),
+            checks: Checks::default(),
             library: load::library(),
             front: None,
             job: None,
@@ -539,6 +554,7 @@ impl Session {
     /// Forgets every file, so that the next request asks for them again.
     pub fn forget(&mut self) {
         self.store.forget();
+        self.checks = Checks::default();
     }
 
     pub fn compile(&mut self, request: &Request) -> Answer {
@@ -566,6 +582,19 @@ impl Session {
     }
     /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
     fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
+        let r = self.attempt_with(request, true);
+        let is_doubtful = |f: &Front| {
+            let has_left_out = !f.world.left_out.is_empty();
+            has_left_out && (r.0 == Status::Failed || f.has_rivals == Some(true))
+        };
+        if !self.front.as_ref().is_some_and(is_doubtful) {
+            return r;
+        }
+        self.front = None;
+        self.attempt_with(request, false)
+    }
+    /// `trusts` lets a new beginning use what is known about modules.
+    fn attempt_with(&mut self, request: &Request, trusts: bool) -> (Status, Diags, List<Output>) {
         let shows_variables = |t: &Target| matches!(t, Target::Code(t) if t.shows_variables());
         let reading = Reading {
             search: request.search.clone(),
@@ -611,6 +640,10 @@ impl Session {
                 has_holes: false,
                 texts: List::new(),
                 messages: Diags::new(),
+                bases: Map::new(),
+                trusts,
+                found: List::new(),
+                has_rivals: None,
             });
         }
         let Some(front) = &mut self.front else {
@@ -630,8 +663,8 @@ impl Session {
         let meter = &mut front.world.meter;
         meter.begin_call(request.limits.work_per_call);
         meter.allow(request.limits.bytes_per_session);
-        front.weigh(&self.store, &job);
-        let r = front.answer(&self.store, &mut job);
+        front.weigh(&self.store, &self.checks, &job);
+        let r = front.answer(&self.store, &mut self.checks, &mut job);
         // What was made while there was no room for all of it is of no use.
         let is_over = r.is_ok() && front.world.meter.is_over();
         let r = if is_over { Err(Stop::Limit) } else { r };
@@ -695,11 +728,11 @@ impl Front {
     fn new_messages(&mut self) -> Diags {
         let mut found = self.world.take_settled();
         found.append(&mut core::mem::take(&mut self.world.diags));
-        found
+        self.without_known(found)
     }
-    fn answer(&mut self, store: &Store, job: &mut Job) -> Result<(), Stop> {
+    fn answer(&mut self, store: &Store, checks: &mut Checks, job: &mut Job) -> Result<(), Stop> {
         if job.goal.is_none() {
-            job.goal = Some(self.prepare(store, job)?);
+            job.goal = Some(self.prepare(store, checks, job)?);
         }
         while job.goal != Some(Goal::Messages)
             && let Some(t) = job.request.targets.get(job.outputs.len()).cloned()
@@ -717,13 +750,13 @@ impl Front {
                 _ if job.open.is_none() && !self.allows(job, &t)? => Output::empty(Status::Failed),
                 _ => {
                     let program = self.expand(job, &t)?;
-                    self.weigh(store, job);
+                    self.weigh(store, checks, job);
                     self.world.meter.check()?;
                     self.output(job, &t, program)
                 }
             };
             job.outputs.push(output);
-            self.weigh(store, job);
+            self.weigh(store, checks, job);
             self.world.meter.cut()?;
         }
         Ok(())
@@ -731,8 +764,8 @@ impl Front {
     /// Checks the modules, finds the entry points, and decides what can be done with them.
     ///
     /// A mistake that belongs to one target comes later than this, so it does not keep the others from their output.
-    fn prepare(&mut self, store: &Store, job: &mut Job) -> Result<Goal, Stop> {
-        let r = self.check(store, job);
+    fn prepare(&mut self, store: &Store, checks: &mut Checks, job: &mut Job) -> Result<Goal, Stop> {
+        let r = self.check(store, checks, job);
         if r == Err(Stop::Paused) {
             // The steps that are left judge their messages together with those that are there now.
             return Err(Stop::Paused);
@@ -802,7 +835,7 @@ impl Front {
         job.request.warnings.apply(all).has_errors()
     }
     /// Loads and checks all modules.
-    fn check(&mut self, store: &Store, job: &Job) -> Result<(), Stop> {
+    fn check(&mut self, store: &Store, checks: &mut Checks, job: &Job) -> Result<(), Stop> {
         let mut stop = None;
         let modules = self.modules.clone();
         let (w, reading) = (&mut self.world, &self.reading);
@@ -842,11 +875,13 @@ impl Front {
             && !self.is_broken
             && let Some(&m) = self.loaded.order.get(self.checked)
         {
-            let mut open = self.open.take().unwrap_or_else(|| self.begin(m));
-            while self.step(&mut open, job)? {
-                if let Err(stop) = self.world.meter.cut() {
-                    self.open = Some(open);
-                    return Err(stop);
+            if self.open.is_some() || !self.recall(m, checks) {
+                let mut open = self.open.take().unwrap_or_else(|| self.begin(m));
+                while self.step(&mut open, job)? {
+                    if let Err(stop) = self.world.meter.cut() {
+                        self.open = Some(open);
+                        return Err(stop);
+                    }
                 }
             }
             if self.has_errors(job) {
@@ -857,6 +892,12 @@ impl Front {
             }
         }
         self.world.checking = None;
+        let is_done = !self.loaded.failed && self.checked == self.loaded.order.len();
+        if is_done && self.has_rivals.is_none() {
+            self.keep(checks)?;
+            let mut found = self.new_messages();
+            self.messages.append(&mut found);
+        }
         Ok(())
     }
     /// Finds the entry points of a program that has other mistakes. What is wrong with them does not come from these, so both are shown at once.

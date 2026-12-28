@@ -11,7 +11,7 @@ use crate::infer::Infer;
 use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Name, Span, Text, list, text};
+use slag_base::{Diag, List, Name, Set, Span, Text, list, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ExprId, Special};
 
@@ -123,6 +123,14 @@ impl World {
                 }
             }
         }
+    }
+    /// The modules of the program that say something about functions of others.
+    ///
+    /// Every module that comes after them sees that, also those that do not import them.
+    pub fn offering(&self) -> Set<ModuleId> {
+        let all = self.offers.values().flatten();
+        let by = all.filter(|o| !self.has(o.by, flag::LIBRARY));
+        by.map(|o| self.module_of(o.by)).collect()
     }
     /// What has been said about a function by others.
     fn offers_for(&self, f: Sym) -> List<Offer> {

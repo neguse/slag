@@ -168,6 +168,9 @@ impl World {
     }
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
+        if let Some(checked) = self.read_ahead.get_mut(&s).and_then(Option::take) {
+            return Ok(Some(checked));
+        }
         if let Some(checked) = self.lambda_bodies.get(&s).cloned() {
             self.record_uses(s, &checked)?;
             return Ok(Some(checked));

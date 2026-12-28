@@ -344,7 +344,7 @@ impl Preprocessor<'_, '_> {
         Ok(())
     }
     /// The macro that a token calls.
-    pub(crate) fn find(&self, t: &Token) -> Option<MacroId> {
+    pub(crate) fn find(&mut self, t: &Token) -> Option<MacroId> {
         if t.kind != Kind::Ident || t.flags & flags::NO_EXPAND != 0 || self.unit.gave_up {
             return None;
         }

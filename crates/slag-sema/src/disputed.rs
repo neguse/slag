@@ -132,6 +132,10 @@ fn operator(op: Calc) -> Option<Op> {
 }
 
 impl World {
+    /// How many of them have been reported. Nothing says the same about them in other words later.
+    pub fn told_disputed(&self) -> usize {
+        self.disputed.len()
+    }
     /// Whether nothing that is still to come can give a term the value that it lacks.
     pub fn has_no_value(&self, t: TermId) -> bool {
         self.disputed_in(t, Loc::NONE).is_some()

@@ -3,6 +3,7 @@
 //! Rust ends the process when an allocation fails, so a host that compiles the shaders of others needs a limit that comes before that.
 //! Every table counts itself, and [`Meter`](slag_base::Meter) adds them up.
 
+use crate::checked::{self, Checks};
 use crate::checking::Checking;
 use crate::load::Store;
 use crate::{Code, Front, Job, Output, Session};
@@ -21,29 +22,30 @@ impl Session {
                 f.bodies.bytes(),
                 f.messages.bytes(),
                 f.texts.bytes(),
+                f.bases.bytes(),
                 f.made_on_the_way(),
             ];
             sum(parts)
         });
         let job = self.job.as_ref().map_or(0, Job::bytes);
-        self.store.bytes() + self.library.bytes() + front + job
+        self.store.bytes() + self.checks.bytes() + self.library.bytes() + front + job
     }
 }
 
 impl Front {
     /// What is only there until all modules are checked.
     fn made_on_the_way(&self) -> usize {
-        self.open.as_ref().map_or(0, Checking::bytes)
+        self.open.as_ref().map_or(0, Checking::bytes) + checked::bytes_of(&self.found)
     }
     /// Counts everything, where something large has just been added.
-    pub(crate) fn weigh(&mut self, store: &Store, job: &Job) {
+    pub(crate) fn weigh(&mut self, store: &Store, checks: &Checks, job: &Job) {
         if !self.world.meter.has_size() {
             return;
         }
         let [sources, world] = self.world.held();
         let open = job.open.as_ref().map_or(0, |x| x.bytes());
         self.world.meter.hold(&[
-            (Holder::Store, store.bytes()),
+            (Holder::Store, store.bytes() + checks.bytes()),
             sources,
             (Holder::File, 0),
             (Holder::Files, self.loaded.bytes()),

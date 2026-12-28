@@ -99,6 +99,10 @@ impl Bodies {
         w.meter.check()?;
         Ok(f)
     }
+    /// How many things were found so far that more than the function itself has to know: parameters of the shader that it changes, and writes that a later module can turn into a mistake.
+    pub fn told_others(&self) -> usize {
+        self.assigned.len() + self.writes.len()
+    }
     /// Whether some function changes this parameter of the shader, so that each run needs a copy of its own.
     ///
     /// All functions of the program that can do so have to be lowered before.

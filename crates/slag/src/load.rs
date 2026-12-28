@@ -478,6 +478,21 @@ impl slag_syntax::Files for Finder<'_> {
     }
 }
 
+/// What went into the tokens of a file, besides its own text.
+pub(crate) struct Inputs {
+    /// What each `#include` led to: the file with the line, and the one that it names.
+    pub includes: List<(SourceId, SourceId)>,
+    /// The macros of the host and of the language whose values it has seen.
+    pub defined: List<(Name, Text)>,
+}
+
+impl Inputs {
+    fn bytes(&self) -> usize {
+        let values = self.defined.iter().map(|(_, v)| v.bytes());
+        self.includes.bytes() + self.defined.bytes() + values.sum::<usize>()
+    }
+}
+
 /// The modules of a request and everything that they import.
 #[derive(Default)]
 pub(crate) struct Modules {
@@ -486,6 +501,7 @@ pub(crate) struct Modules {
     read: Map<SourceId, Option<File>>,
     /// Files that are read up to a place where another one is missing.
     waiting: Map<SourceId, Option<Reader>>,
+    inputs: Map<SourceId, Inputs>,
     /// The macros that files in a language start with, and whether they have mistakes.
     given: List<(Language, Shared<GivenMacros>, bool)>,
     /// In which language each file was read, and the line in it that chose that.
@@ -494,6 +510,8 @@ pub(crate) struct Modules {
     broken: Set<SourceId>,
     /// By the identity of the first file.
     done: Map<u64, ModuleId>,
+    /// The files of each module, in the order in which it has them.
+    files: Map<ModuleId, List<SourceId>>,
     /// In an order in which every module comes after those that it imports. Empty until all of them are there.
     pub order: List<ModuleId>,
     /// A file is missing or broken. Nothing after it makes sense.
@@ -519,10 +537,12 @@ impl Modules {
             found,
             read,
             waiting,
+            inputs,
             given,
             languages,
             broken,
             done,
+            files,
             order,
             failed: _,
             lacks_import: _,
@@ -532,16 +552,18 @@ impl Modules {
             spelled,
             macros,
         } = self;
-        let files = read.values().flatten().map(File::bytes);
+        let units = read.values().flatten().map(File::bytes);
         let readers = waiting.values().flatten().map(Reader::bytes);
         let tables = [
             found.bytes(),
-            read.bytes() + files.sum::<usize>(),
+            read.bytes() + units.sum::<usize>(),
             waiting.bytes() + readers.sum::<usize>(),
+            inputs.bytes() + inputs.values().map(Inputs::bytes).sum::<usize>(),
             given.bytes() + given.iter().map(|g| g.1.bytes()).sum::<usize>(),
             languages.bytes(),
             broken.bytes(),
             done.bytes(),
+            files.bytes() + bytes_in(files.values()),
             order.bytes(),
             import_spans.bytes(),
             warnings.bytes() + warnings.iter().map(|w| w.1.bytes()).sum::<usize>(),
@@ -550,6 +572,18 @@ impl Modules {
             macros.bytes() + macros.values().map(|m| m.bytes()).sum::<usize>(),
         ];
         tables.into_iter().sum()
+    }
+    /// What went into the tokens of a file that has been read.
+    pub(crate) fn inputs_of(&self, file: SourceId) -> &Inputs {
+        &self.inputs[&file]
+    }
+    /// The files of a module, without those that they include.
+    pub(crate) fn files_of(&self, m: ModuleId) -> &[SourceId] {
+        self.files.get(&m).map_or(&[], |l| l)
+    }
+    /// Tells apart what the host has given for a path at different times.
+    pub(crate) fn change_of(&self, path: &str) -> u32 {
+        self.found.used.get(path).copied().unwrap_or(0)
     }
     /// Whether the host has changed something since it was read.
     pub(crate) fn is_outdated(&self, store: &Store) -> bool {
@@ -838,7 +872,7 @@ impl Loader<'_> {
                 // An earlier attempt may have stopped in the middle.
                 self.m.found.includes.insert(id, List::new());
                 let before = before.and_then(|b| self.m.warnings.iter().find(|(f, _)| *f == b));
-                Reader::new(id, given, before.map(|(_, w)| w))
+                Reader::new(id, given.clone(), before.map(|(_, w)| w))
             }
         };
         let reading = self.reading;
@@ -868,6 +902,10 @@ impl Loader<'_> {
             r => r?,
         }
         let mut spelled = None;
+        let mut inputs = Inputs {
+            includes: List::new(),
+            defined: List::new(),
+        };
         let (file, warnings, macros, read_as, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
                 names: &mut w.names,
@@ -876,6 +914,10 @@ impl Loader<'_> {
                 meter: &mut w.meter,
             };
             let mut unit = reader.finish(&mut cx);
+            inputs.includes = unit.includes;
+            let names = unit.macros.asked.iter();
+            let defined = names.filter_map(|n| Some((n, Text::from(given.value(n)?))));
+            inputs.defined = defined.collect();
             if reading.only_tokens {
                 spelled = Some(slag_syntax::spelled(&unit.tokens, cx.names));
                 unit.tokens = slag_syntax::Tokens::default();
@@ -930,6 +972,7 @@ impl Loader<'_> {
         if let Some(text) = spelled {
             self.m.spelled.insert(id, text);
         }
+        self.m.inputs.insert(id, inputs);
         self.m.languages.insert(id, read_as);
         self.m.warnings.push((id, warnings));
         if reading.tolerant {
@@ -1129,8 +1172,8 @@ impl Loader<'_> {
             true => self.w.library_module(GLSL),
             false => None,
         };
-        for id in files {
-            parts.extend(self.m.read.get_mut(&id).and_then(Option::take));
+        for id in &files {
+            parts.extend(self.m.read.get_mut(id).and_then(Option::take));
         }
         let mut all: List<ModuleId> = glsl.into_iter().collect();
         let mut exports = List::new();
@@ -1147,6 +1190,7 @@ impl Loader<'_> {
             self.m.import_spans.get_or_insert_with((id, m), || span);
         }
         self.m.done.insert(key, id);
+        self.m.files.insert(id, files);
         Ok(Some(id))
     }
     fn import(&mut self, name: &str, from: SourceId, span: Span) -> Result<Option<ModuleId>, Stop> {

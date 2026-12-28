@@ -360,6 +360,8 @@ impl World {
         if self.kind(sym) != Kind::Struct || self.module_of(sym) != m {
             return Ok(Named::Other);
         }
+        // The library has only what somebody has asked for, and maybe nobody has looked at the struct yet.
+        self.facets(GenericsId(0), ty)?;
         let interfaces = self.roles.iter().filter_map(|(&s, &role)| match role {
             Role::Shader(stage) => Some((s, stage)),
             _ => None,
