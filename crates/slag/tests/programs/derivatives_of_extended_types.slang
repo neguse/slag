@@ -3,6 +3,8 @@ struct Base { float scale; }
 struct Value : Base, IDifferentiable { float v; }
 struct Named : Base, IDifferentiable { float v; typealias Differential = Named; }
 extension int : IDifferentiable { }
+struct Apart { float a; float b; }
+extension Apart : IDifferentiable { typealias Differential = Apart; }
 enum Kind : IDifferentiable { Plain, Squared }
 interface IHeld : IDifferentiable { [Differentiable] float get(); }
 struct Held : IHeld { float v; [Differentiable] float get() { return v * v; } }
@@ -74,4 +76,6 @@ void main()
     printf("%f %f\n", c.d.v, fwd_diff(twice)(diffPair(counted, Change(1, 0))).d);
     let sum = Counted.dadd({ 1.5, 2 }, Counted.dadd({ 2.5, 3 }, Counted.dzero()));
     printf("%f %d\n", sum.v, sum.added);
+    Apart apart = { 1, 10 };
+    printf("%f\n", apart.a + apart.b);
 }
