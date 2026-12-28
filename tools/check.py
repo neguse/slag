@@ -82,7 +82,7 @@ PARTS = {
     "MOLTENVK": Part(
         "drivers/moltenvk.dylib", "what SPIR-V computes on Apple's devices, which translate it. Only macOS can run it"
     ),
-    "CHROMIUM": Part("", "whether WGSL is valid that naga cannot read yet. A browser with WebGPU can tell"),
+    "CHROMIUM": Part("", "whether browsers accept the code for WebGPU. One with WebGPU can tell"),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
     "node": Part("", "whether the library runs in WebAssembly", "node"),

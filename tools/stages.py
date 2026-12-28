@@ -8,6 +8,7 @@ Where a value can stand, it is also declared with the types in `TYPES`, because 
 Where a stage or a place lacks something, slag has to say so.
 Else the compiler of the platform refuses code that the user has never seen, or a driver does it on some machines only.
 For HLSL a warning is enough, because its compiler also makes code for devices that have more.
+For WGSL it is enough too, because hosts outside of browsers take more than these.
 Without names it takes everything in the tables `CALLS` and `VALUES`.
 It judges as `tools/validate.py` does, and leaves out what this machine cannot judge.
 The exit code is 1 when a validator rejects code that slag gave without a warning, or when slag itself fails.
@@ -437,7 +438,7 @@ def main():
             return "accepted", ""
         if validate.unknown_extension(said):
             return "not judged", ""
-        if target == "hlsl" and re.search(r"warning\[E(55204|36107|31211)\]", text):
+        if target in ("hlsl", "wgsl") and re.search(r"warning\[(E55204|E36107|E31211|S0515)\]", text):
             return "warned", ""
         return "rejected", said
 

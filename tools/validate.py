@@ -24,8 +24,9 @@ import subprocess
 import sys
 import tempfile
 
+import webgpu_check
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-WEBGPU = [sys.executable, str(ROOT / "tools/webgpu_check.py")]
 
 # For each target the ending of its files, and the commands that judge one file. The first one that exists is used.
 # Programs may ask for scalar layouts, for sizes of groups that are chosen later and for numbers with 16 bits. A host has to switch these on.
@@ -129,9 +130,10 @@ LAYOUTS = {
 def judged(command, out, entry="", stage=""):
     """Whether a command accepts a file, as an exit code and what it says. A file without an entry point is a library."""
     if out.suffix == ".wgsl":
-        code, said = judged_as(command, out, entry, stage, "")
-        # A browser knows more of the language, but it takes longer.
-        return run([*WEBGPU, str(out)]) if code != 0 and unknown_extension(said) else (code, said)
+        # naga lacks parts of the language, and does not know all of its rules. Browsers know these, and lack what only naga has.
+        answers = [judged_as(command, out, entry, stage, ""), webgpu_check.judge([out])]
+        known = [(code, said) for code, said in answers if code == 0 or not unknown_extension(said)]
+        return next((a for a in known if a[0] != 0), (known or answers)[0])
     if entry:
         return judged_as(command, out, entry, stage, "_6_6")
     if out.suffix == ".hlsl":
@@ -177,7 +179,9 @@ LACKS = re.compile(
     r"extension not supported: \w+"
     r"|the `\w+` (?:enable|language).extension is not .*supported"
     r"|Image store parameters are invalid\W+Not a global variable"
-    r"|no browser with WebGPU here|the browser has no WebGPU: .*"
+    # Not every browser has all extensions, and none has arrays of resources like those of wgpu.
+    r"|the browser has no WebGPU: .*|expected extension"
+    r"|use of 'binding_array' requires .*|'binding_array' requires 2 template arguments"
 )
 
 
