@@ -1,0 +1,64 @@
+error[E10001]: a character literal must contain exactly one character
+ --> wrong_escapes.slang:5:15
+  |
+5 |     int two = 'ab';
+  |               ^^^^
+  |
+help: use double quotes for a string
+
+error[E10001]: a character literal must contain exactly one character
+ --> wrong_escapes.slang:6:16
+  |
+6 |     int none = '';
+  |                ^^
+  |
+help: write the character between the quotes, or `0` for the number zero
+
+error[E10007]: `\%` is not an escape sequence
+ --> wrong_escapes.slang:7:15
+  |
+7 |     printf("50\% done");
+  |               ^^
+  |
+help: remove the backslash, or write `\\` for a backslash
+
+error[E10007]: `\x` is not an escape sequence
+ --> wrong_escapes.slang:8:13
+  |
+8 |     printf("\x");
+  |             ^^
+  |
+help: write hexadecimal digits behind it, as in `\x41`
+
+error[E10009]: the value 0x1FF does not fit into one byte
+ --> wrong_escapes.slang:9:13
+  |
+9 |     printf("\x1ff");
+  |             ^^^^^
+  |
+help: write `\u{...}` for the number of a character
+
+error[E10008]: `\u` needs exactly 4 hexadecimal digits
+  --> wrong_escapes.slang:10:13
+   |
+10 |     printf("\u12");
+   |             ^^^^
+   |
+help: write `\u{...}` for any number of digits
+
+error[E10007]: `\u{41` is not an escape sequence
+  --> wrong_escapes.slang:11:13
+   |
+11 |     printf("\u{41");
+   |             ^^^^^
+   |
+help: write hexadecimal digits between `{` and `}`, as in `\u{20ac}`
+
+error[E10013]: U+D800 is not the number of a character
+  --> wrong_escapes.slang:12:13
+   |
+12 |     printf("\u{d800}");
+   |             ^^^^^^^^
+   |
+help: the numbers go up to 10FFFF, without D800 to DFFF
+

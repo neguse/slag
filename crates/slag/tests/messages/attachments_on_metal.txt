@@ -1,0 +1,22 @@
+error[E56109]: the subpass input 'material.old' is in a parameter block, but on metal it is an input of the shader
+ --> attachments_on_metal.slang:9:26
+  |
+9 | ParameterBlock<Material> material;
+  |                          ^^^^^^^^
+  |
+help: declare it at the outermost level or as a parameter of the entry point
+
+warning[E56107]: 'SubpassLoad' of 'samples' always gives the sample for which the shader runs on metal, whatever its argument says
+  --> attachments_on_metal.slang:14:31
+   |
+14 |     return samples.SubpassLoad(i);
+   |                               ^
+   |
+note: the input is declared here
+ --> attachments_on_metal.slang:2:58
+  |
+2 | [[vk::input_attachment_index(2)]] SubpassInputMS<float4> samples;
+  |                                                          -------
+  |
+help: pass 'SV_SampleIndex' if that is the sample that you want
+

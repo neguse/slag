@@ -1,0 +1,14 @@
+warning[E39001]: the parameters 'light' and 'color' are bound to the same place
+ --> attachments_twice.slang:2:56
+  |
+2 | [[vk::input_attachment_index(1)]] SubpassInput<float4> light;
+  |                                                        ^^^^^ 'light' is at input attachment 1
+  |
+note: 'color' is declared here
+ --> attachments_twice.slang:1:56
+  |
+1 | [[vk::input_attachment_index(1)]] SubpassInput<float4> color;
+  |                                                        -----
+  |
+help: give one of them another number, or none so that it gets a free one
+

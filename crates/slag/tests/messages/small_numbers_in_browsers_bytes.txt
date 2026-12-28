@@ -1,0 +1,8 @@
+error[E56112]: byte-address buffer stores of 8- or 16-bit values are not supported in WGSL
+ --> small_numbers_in_browsers_bytes.slang:9:22
+  |
+9 |     bytes.Store<half>(4, a);
+  |                      ^
+  |
+help: write four bytes at once
+

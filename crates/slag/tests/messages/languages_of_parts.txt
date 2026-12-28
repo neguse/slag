@@ -1,0 +1,8 @@
+error[E00123]: this line makes the file one of GLSL, although it is a part of a module in Slang
+ --> lights.slang:1:2
+  |
+1 | #version 450
+  |  ^^^^^^^
+  |
+help: remove the line, or import the file as a module of its own
+

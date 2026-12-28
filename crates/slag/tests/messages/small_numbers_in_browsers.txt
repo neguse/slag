@@ -1,0 +1,8 @@
+error[E56103]: the type `int16_t` does not exist on wgsl
+ --> small_numbers_in_browsers.slang:8:24
+  |
+8 |     int16_t a = int16_t(result[0]);
+  |                        ^
+  |
+help: use a type of 32 bits, or leave this entry point out for this target
+

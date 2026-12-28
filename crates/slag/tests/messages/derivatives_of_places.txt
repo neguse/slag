@@ -1,0 +1,8 @@
+error[E30118]: 'read' gives a pointer with a derivative, and also has values with derivatives
+  --> derivatives_of_places.slang:15:50
+   |
+15 | float twice(inout Place p, float x) { return read(p, x) * 2; }
+   |                                                  ^
+   |
+help: use one function for the values and another for the pointer
+

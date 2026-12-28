@@ -1,0 +1,9 @@
+error[E31205]: attributes cannot stand here
+ --> attributes_behind_words.slang:3:8
+  |
+3 | struct [raypayload] Hit
+  |        ^
+  | ------ they belong before this word
+  |
+help: write them before `struct`
+

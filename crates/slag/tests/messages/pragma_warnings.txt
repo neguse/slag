@@ -1,0 +1,56 @@
+error[E20002]: expected `(` in `#pragma warning`
+ --> pragma_warnings.slang:1:16
+  |
+1 | #pragma warning
+  |                ^
+  |
+help: write for example `#pragma warning(disable: 30081)`
+
+error[E20002]: expected `(` in `#pragma warning`
+ --> pragma_warnings.slang:2:17
+  |
+2 | #pragma warning disable: 30056
+  |                 ^^^^^^^
+  |
+help: write for example `#pragma warning(disable: 30081)`
+
+warning[E15611]: `pop` without a `#pragma warning(push)` before it
+ --> pragma_warnings.slang:3:17
+  |
+3 | #pragma warning(pop)
+  |                 ^^^
+  |
+help: remove the `pop`, or add `#pragma warning(push)` before the changes it should undo
+
+warning[E15613]: `silence` is not a thing that `#pragma warning` can do
+ --> pragma_warnings.slang:4:17
+  |
+4 | #pragma warning(silence: 30056)
+  |                 ^^^^^^^
+  |
+help: use `push`, `pop`, `default`, `disable`, `error`, `once` or `suppress`
+
+error[E20002]: expected `:` in `#pragma warning`
+ --> pragma_warnings.slang:5:25
+  |
+5 | #pragma warning(disable 30056)
+  |                         ^^^^^
+  |
+help: write for example `#pragma warning(disable: 30081)`
+
+error[E20002]: expected a number, `;` or `)` in `#pragma warning`
+ --> pragma_warnings.slang:6:26
+  |
+6 | #pragma warning(disable: all)
+  |                          ^^^
+  |
+help: write for example `#pragma warning(disable: 30081)`
+
+warning[E15612]: `push` without a `#pragma warning(pop)` after it
+ --> pragma_warnings.slang:7:17
+  |
+7 | #pragma warning(push)
+  |                 ^^^^
+  |
+help: add `#pragma warning(pop)` where the old state should come back
+

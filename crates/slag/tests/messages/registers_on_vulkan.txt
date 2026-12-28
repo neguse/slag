@@ -1,0 +1,67 @@
+warning[E39029]: 'color' has a register for D3D, but nothing that chooses its descriptor
+ --> registers_on_vulkan.slang:2:27
+  |
+2 | Texture2D<float4> color : register(t0);
+  |                           ^^^^^^^^^^^^
+  |
+help: add '[[vk::binding(binding, set)]]', or shift the registers with -fvk-t-shift
+
+warning[E39001]: the parameters 'list' and 'color' are bound to the same place
+ --> registers_on_vulkan.slang:3:30
+  |
+3 | AppendStructuredBuffer<uint> list : register(u0);
+  |                              ^^^^ 'list' is at binding 0 of set 0
+  |
+note: 'color' is declared here
+ --> registers_on_vulkan.slang:2:19
+  |
+2 | Texture2D<float4> color : register(t0);
+  |                   -----
+  |
+help: give one of them another number, or none so that it gets a free one
+
+warning[E39029]: 'list' has a register for D3D, but nothing that chooses its descriptor
+ --> registers_on_vulkan.slang:3:37
+  |
+3 | AppendStructuredBuffer<uint> list : register(u0);
+  |                                     ^^^^^^^^^^^^
+  |
+help: add '[[vk::binding(binding, set)]]', or shift the registers with -fvk-u-shift
+
+warning[E39001]: the parameters 'tint' and 'list' are bound to the same place
+ --> registers_on_vulkan.slang:4:46
+  |
+4 | [[vk::binding(1, 0)]] ConstantBuffer<float4> tint;
+  |                                              ^^^^ 'tint' is at binding 1 of set 0
+  |
+note: 'list' is declared here
+ --> registers_on_vulkan.slang:3:30
+  |
+3 | AppendStructuredBuffer<uint> list : register(u0);
+  |                              ----
+  |
+help: give one of them another number, or none so that it gets a free one
+
+warning[E31107]: 'texture' gets a binding outside of 'mixed'
+ --> registers_on_vulkan.slang:8:23
+  |
+8 |     Texture2D<float4> texture;
+  |                       ^^^^^^^
+  |
+
+warning[E31106]: 'mixed' is not completely in the constant buffer, because resources need bindings of their own
+  --> registers_on_vulkan.slang:12:23
+   |
+12 | ConstantBuffer<Mixed> mixed : register(b2);
+   |                       ^^^^^
+   |
+help: use a 'ParameterBlock', or declare the resources outside of the buffer
+
+warning[E39029]: 'mixed' has a register for D3D, but nothing that chooses its descriptor
+  --> registers_on_vulkan.slang:12:31
+   |
+12 | ConstantBuffer<Mixed> mixed : register(b2);
+   |                               ^^^^^^^^^^^^
+   |
+help: add '[[vk::binding(binding, set)]]', or shift the registers with -fvk-b-shift
+

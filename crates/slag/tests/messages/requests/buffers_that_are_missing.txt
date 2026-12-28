@@ -1,0 +1,8 @@
+error[E52013]: nothing is bound to the parameter 'result'
+ --> buffers_that_are_missing.slang:2:25
+  |
+2 | RWStructuredBuffer<int> result;
+  |                         ^^^^^^
+  |
+help: bind a resource or data to it before the run
+

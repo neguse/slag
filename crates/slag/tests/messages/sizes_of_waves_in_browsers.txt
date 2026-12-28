@@ -1,0 +1,8 @@
+error[E56114]: a group with 8 threads in the direction of x cannot have waves of 32 lanes in WGSL
+ --> sizes_of_waves_in_browsers.slang:6:2
+  |
+6 | [WaveSize(32)]
+  |  ^^^^^^^^
+  |
+help: make the first number of 'numthreads' a multiple of 'WaveSize'
+

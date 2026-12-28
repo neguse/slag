@@ -1,0 +1,16 @@
+warning[E41201]: 'texture' promises to be the same for all threads, but this argument can differ between them
+  --> values_that_differ_between_threads.slang:13:22
+   |
+13 |     result[1] = color(id);
+   |                      ^
+   |
+help: write 'asDynamicUniform(…)' around the value if you know that all threads have the same
+
+warning[E41203]: this member promises to be the same for all threads, but the value can differ between them
+  --> values_that_differ_between_threads.slang:17:15
+   |
+17 |     m.texture = id;
+   |               ^
+   |
+help: write 'asDynamicUniform(…)' around the value if you know that all threads have the same
+

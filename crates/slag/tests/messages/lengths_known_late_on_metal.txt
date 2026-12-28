@@ -1,0 +1,8 @@
+error[S0506]: 'all' is or has an array whose length the host sets, but metal has no such arrays
+  --> lengths_known_late_on_metal.slang:11:11
+   |
+11 |     float all[COUNT];
+   |           ^^^
+   |
+help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
+

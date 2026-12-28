@@ -1,0 +1,8 @@
+error[E31208]: a number that is no input cannot be computed for another place
+ --> values_between_vertices.glsl:7:36
+  |
+7 |     painted = interpolateAtCentroid(1.0) + color;
+  |                                    ^
+  |
+help: pass an input of the fragment shader
+

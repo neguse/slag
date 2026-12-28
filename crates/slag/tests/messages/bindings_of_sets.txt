@@ -1,0 +1,8 @@
+error[E39015]: 'material' takes a whole descriptor set, so it cannot start at binding 1
+ --> bindings_of_sets.slang:6:3
+  |
+6 | [[vk::binding(1, 0)]] ParameterBlock<Material> material;
+  |   ^^^^^^^^^^^^^^^^^
+  |
+help: write '[[vk::binding(0, 0)]]'
+

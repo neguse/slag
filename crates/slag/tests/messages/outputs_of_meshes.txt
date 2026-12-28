@@ -1,0 +1,16 @@
+error[E38047]: the mesh shader 'without_topology' does not say what its vertices make
+ --> outputs_of_meshes.slang:9:6
+  |
+9 | void without_topology(out vertices Vertex v[3], out indices uint3 n[1])
+  |      ^^^^^^^^^^^^^^^^
+  |
+help: write '[outputtopology("triangle")]' before it, or 'line' or 'point' instead of 'triangle'
+
+warning[E54004]: 'vertices' says what the type of 'v' says already
+  --> outputs_of_meshes.slang:17:21
+   |
+17 | void said_twice(out vertices OutputVertices<Vertex, 3> v, out indices uint3 n[1])
+   |                     ^^^^^^^^
+   |
+help: remove the word
+

@@ -1,0 +1,8 @@
+warning[E31204]: attributes in this place are deprecated
+ --> attributes_behind_words_2025.slang:3:8
+  |
+3 | struct [raypayload] Hit
+  |        ^
+  |
+help: write them before `struct`
+

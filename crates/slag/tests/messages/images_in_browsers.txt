@@ -1,0 +1,8 @@
+error[E56106]: texture format 'rgba16float' does not support 'read_write' access for storage textures in WGSL
+ --> images_in_browsers.slang:3:21
+  |
+3 | RWTexture2D<float4> image;
+  |                     ^^^^^
+  |
+help: read from one texture and write to another, or use the format 'r32f'
+

@@ -1,0 +1,8 @@
+error[S0100]: the code is nested too deeply here
+  --> nesting.slang:23:25
+   |
+23 |         ( ( ( ( ( ( ( ( ( (
+   |                         ^
+   |
+help: move the inner part into a variable or a function of its own
+

@@ -1,0 +1,8 @@
+error[E38000]: there is no function 'fil' to start
+ --> missing_entry.slang:1:1
+  |
+1 | RWStructuredBuffer<float> result;
+  | ^^^^^^^^^^^^^^^^^^ the module begins here
+  |
+help: did you mean 'fill'?
+

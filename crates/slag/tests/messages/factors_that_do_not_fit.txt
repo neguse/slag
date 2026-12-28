@@ -1,0 +1,11 @@
+error[E30024]: array size mismatch prevents conversion: SV_TessFactor has 5 elements here, and there are at most 4
+  --> factors_that_do_not_fit.slang:8:11
+   |
+ 8 |     float edges[5] : SV_TessFactor;
+   |           ^^^^^
+   ...
+20 | Vertex run(InputPatch<Vertex, 3> v, uint i : SV_OutputControlPointID) { return v[i]; }
+   |        --- this entry point uses it
+   |
+help: give it no more than 4 elements
+

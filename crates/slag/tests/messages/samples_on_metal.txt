@@ -1,0 +1,8 @@
+error[E41404]: cannot write to multisampled texture
+ --> samples_on_metal.slang:8:21
+  |
+8 |     image[id.xy, 1] = 2;
+  |                     ^
+  |
+help: write to a texture array that has one layer for each sample
+

@@ -1,0 +1,18 @@
+warning[S0503]: Metal before version 3.2 has no memory that other groups of threads see at once, so 'globallycoherent' has no effect
+ --> coherent_memory.slang:2:42
+  |
+2 | globallycoherent RWStructuredBuffer<int> result;
+  |                                          ^^^^^^
+  |
+help: use atomic instructions for what other groups have to see
+note: only for metal
+
+warning[S0503]: WGSL has no memory that other groups of threads see at once, so 'globallycoherent' has no effect
+ --> coherent_memory.slang:2:42
+  |
+2 | globallycoherent RWStructuredBuffer<int> result;
+  |                                          ^^^^^^
+  |
+help: use atomic instructions for what other groups have to see
+note: only for wgsl
+

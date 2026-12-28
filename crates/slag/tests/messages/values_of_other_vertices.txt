@@ -1,0 +1,16 @@
+error[E39027]: 'GetAttributeAtVertex' needs an input that the hardware does not interpolate
+ --> values_of_other_vertices.slang:5:32
+  |
+5 |     return GetAttributeAtVertex(twice, 1) + GetAttributeAtVertex(uv, 0).xyxy;
+  |                                ^
+  |
+help: pass a parameter of the entry point, or a member of one
+
+error[E39027]: 'GetAttributeAtVertex' needs an input that the hardware does not interpolate
+ --> values_of_other_vertices.slang:5:65
+  |
+5 |     return GetAttributeAtVertex(twice, 1) + GetAttributeAtVertex(uv, 0).xyxy;
+  |                                                                 ^
+  |
+help: add `nointerpolation` to the declaration of the input
+

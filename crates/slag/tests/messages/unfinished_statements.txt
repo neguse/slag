@@ -1,0 +1,39 @@
+error[E30444]: a condition cannot declare a variable
+ --> unfinished_statements.slang:3:9
+  |
+3 |     if (int b = a)
+  |         ^^^^^
+  |
+help: declare the variable before the statement and test it here
+
+warning[E30081]: this conversion from 'int' to 'bool' may lose something
+ --> unfinished_statements.slang:3:13
+  |
+3 |     if (int b = a)
+  |             ^
+  |
+help: write 'bool(...)' if that is what you want
+
+warning[E20101]: this `;` is all that the `if` controls
+  --> unfinished_statements.slang:10:15
+   |
+10 |     if (a > 1);
+   |               ^
+   |
+help: write `{}` if nothing is to be done
+
+error[E20005]: `()` is not a value
+  --> unfinished_statements.slang:17:9
+   |
+17 |     a = ();
+   |         ^^
+   |
+help: from language version 2026 on it is the empty tuple
+
+error[E20001]: this `)` closes nothing
+  --> unfinished_statements.slang:23:19
+   |
+23 |     return (a + 1));
+   |                   ^ remove this
+   |
+

@@ -1,0 +1,8 @@
+error[E57005]: the stride of 4 bytes of the resource heap is too small for an acceleration structure
+ --> distances_in_a_heap.slang:8:13
+  |
+8 |     TraceRay(scene, RAY_FLAG_NONE, 0xff, 0, 0, 0, ray, payload);
+  |             ^ this shader takes an acceleration structure from the heap
+  |
+help: use a stride of at least 8 bytes
+

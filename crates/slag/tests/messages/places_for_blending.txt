@@ -1,0 +1,16 @@
+error[S0701]: there is no output 2 at a location, because the hardware blends with two colors at most
+ --> places_for_blending.slang:4:24
+  |
+4 |     [[vk::location(0), vk::index(2)]] float4 factor : SV_Target1;
+  |                        ^^^^^^^^^^^^
+  |
+help: write '[[vk::index(0)]]' for the color and '[[vk::index(1)]]' for its factor
+
+error[S0701]: only the outputs of a fragment shader have a second color at their location
+  --> places_for_blending.slang:13:24
+   |
+13 |     [[vk::location(1), vk::index(1)]] float3 light : LIGHT;
+   |                        ^^^^^^^^^^^^
+   |
+help: remove the index
+

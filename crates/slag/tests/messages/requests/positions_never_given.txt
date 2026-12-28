@@ -1,0 +1,8 @@
+warning[E38052]: the vertex shader 'move' gives no 'SV_Position'
+ --> positions_never_given.slang:8:8
+  |
+8 | Vertex move(float3 at : POSITION, float3 color : COLOR) { return { float4(at, 1), color }; }
+  |        ^^^^
+  |
+help: give the position with this semantic, unless a stage between this one and the rasterizer does so
+

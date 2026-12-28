@@ -20,15 +20,17 @@ fn check(name: &str) {
     let sources = common::sources(&folder().join(file));
     // Some mistakes show only when the functions are put together for an entry point.
     let text = &sources[0].1;
-    let mut request = match text.contains("[shader(") {
-        true if text.contains(" main(") => common::request_to_run(file),
+    let first = text.lines().next().unwrap();
+    let named = first.strip_prefix("// targets: ");
+    let mut request = match named {
+        None if text.contains("[shader(") && text.contains(" main(") => {
+            common::request_to_run(file)
+        }
         _ => common::request(file),
     };
-    let first = text.lines().next().unwrap();
     // Without a function `main` all entry points are compiled, for a target that has every stage or for those that the first line names.
     if text.contains("[shader(") && request.entries.is_empty() {
-        let langs = first.strip_prefix("// targets: ").unwrap_or("spirv");
-        let targets = langs.split(' ').map(|name| {
+        let targets = named.unwrap_or("spirv").split(' ').map(|name| {
             // A shader model can follow, as in `hlsl-6.10`.
             let (name, version) = name.split_once('-').unwrap_or((name, ""));
             let lang = Lang::ALL.into_iter().find(|l| l.name() == name).unwrap();
@@ -66,9 +68,18 @@ fn check(name: &str) {
 
 fn follow_all(sources: &[(String, String)], request: &Request, messages: &[Message]) {
     for i in 0..messages.len() {
-        if !messages[i].fixes.is_empty() {
-            follow(sources, request, messages, i);
+        let m = &messages[i];
+        if m.fixes.is_empty() {
+            continue;
         }
+        // Only an editor can make the edit, so the page has to say in words what to change.
+        let is_said = !m.help.is_empty()
+            || m.labels.iter().any(|l| !l.text.is_empty())
+            || m.fixes
+                .iter()
+                .any(|f| !f.replacement.is_empty() && m.text.contains(&*f.replacement));
+        assert!(is_said, "this message hides its edit\n{}", m.page);
+        follow(sources, request, messages, i);
     }
 }
 
@@ -123,10 +134,13 @@ fn shown(messages: &[Message]) -> String {
         .filter(|n| *n != "E")
         .collect();
     if !others.is_empty() {
-        out += &format!("numbers of notes: {}\n", others.join(" "));
+        out += &format!("{NOTES}{}\n", others.join(" "));
     }
     out
 }
+
+/// Starts the last line of a page, because a note shows its number only to a program that reads the messages.
+const NOTES: &str = "numbers of notes: ";
 
 fn compare(name: &str, pages: &str) {
     let expected = folder().join(format!("{name}.txt"));
@@ -153,7 +167,7 @@ macro_rules! messages {
     };
 }
 
-messages! { accesses accessors alignments arguments_to_convert arrays_of_resources_on_metal arrays_of_textures_in_wgsl arrays_on_the_heap arrays_without_elements arrays_without_length arrays_without_length_expanded assertions_in_loops assertions_without_texts atomics atomics_hlsl atomics_metal atomics_of_other_types attributes attributes_in_macros barriers_that_some_threads_miss bases_in_the_wrong_place bases_of_other_modules bindings bindings_of_d3d bitfields bits_of_floats bits_of_floats_in_atomics bits_of_interfaces blocks blocks_of_parameters broken_floats broken_text buffers calls calls_with_unfitting_types calls_without_a_meaning capabilities capabilities_added_up capabilities_in_order capabilities_of_values capabilities_overlooked casts_of_zero casts_of_zero_202c changes_in_ref_accessors choices_of_vectors chosen_resources chosen_resources_threads circles circles_of_calls class_references class_stand_ins classes clocks_on_direct3d code_in_functions coercions_that_are_missing com com_interfaces compound_assignments constant_arguments constant_parameters constants_in_blocks constants_of_targets constraint_types constraints constraints_not_met constraints_of_packs constructors_in_extensions constructors_without_derivative containers containers_in_fields coop_gradients coop_in_interfaces coop_matrices coop_matrices_elsewhere coop_matrices_functions coop_matrices_gradients coop_matrices_hlsl coop_matrices_hlsl_shared coop_matrices_in_bytes coop_matrices_in_memory coop_matrices_in_meshes coop_matrices_metal coop_matrices_metal_loops coop_matrices_scopes coop_matrices_sizes coop_products coop_products_order coop_vectors core_words corners_of_primitives cycles defaults_of_generics derivable_functions derivative_bodies derivative_functions derivative_links derivative_losses derivative_marks derivative_repetitions derivative_types derivatives derivatives_by_hand derivatives_elsewhere derivatives_in_place derivatives_of_aborts derivatives_of_members derivatives_without_room digits_cut_off distances_of_elements dropped_values dyn_conformances dyn_rules elements_that_are_no_numbers endless ends_inside_of_defer entries_beside_errors entries_beside_missing_modules enum_values errors experimental_apply exposed_types extensions_not_allowed extensions_not_imported extensions_of_functions extensions_of_other_modules extensions_of_own_assembly factors_of_patches far_offsets features_of_shader_models fewest_parameters fields_only_known_to_extensions fields_that_refer files_read_again files_that_are_cut_off float_conversions foreign_words from_zero functions_as_values functions_of_doubles functions_of_patches gathers_of_long_integers generic_assertions generic_counts generic_members_that_differ generic_parameters geometry_without_vertices glsl_counters glsl_ignored glsl_images glsl_layouts glsl_literals glsl_memory glsl_module glsl_module_202c glsl_module_hlsl glsl_outputs glsl_values group_memory_in_derivatives handles_in_wgsl hashable hidden_fields hidden_fields_of_lists hit_objects hit_vendors host_circles host_constants host_defaults image_formats imports_in_a_circle imports_with_endings impossible_values indexes_from_calls indexes_known_late indices indices_that_do_not_fit inputs_of_direct3d instructions instructions_of_other_stages interface_contents interface_receivers interface_values interfaces interfaces_between_stages interfaces_to_ask_for kernels keywords_as_names labels lambdas language_lines large_integers late_assertions late_constants late_lengths lengths_nobody_knows lengths_of_arrays lengths_of_targets library_modules library_neural library_neural_arrays limits_of_direct3d lines_with_large_numbers link_time linking lists lists_in_memory literals locations_of_long_vectors locations_of_some_fields long_tables loop_heads loop_steps loops_over_lists loops_without_an_end loose_data macro_calls many_candidates matrix_words meanings members_of_members members_that_differ members_without_derivative members_without_their_variables memory_orders mesh_indices mesh_parameters mesh_words meshes_without_room missing_returns missing_returns_strict missing_signs modules names names_around_types names_of_attributes names_of_other_languages needs_behind_mistakes needs_of_types no_bits nodes nodes_and_barriers nodes_and_generics nodes_and_texels nodes_and_values nodes_elsewhere nodes_in_a_variable nodes_in_other_stages nodes_of_d3d nodes_only_on_d3d nodes_sent_before nodes_that_are_chosen nodes_that_are_gone nodes_with_results nodes_without_groups nodes_without_the_module number_names numbers numbers_of_arguments numbers_too_long_for_targets numbers_with_methods numbers_with_other_sizes objects objects_from_the_host objects_on_a_gpu one_type_for_a_tile operators_in_types operators_without_meaning outputs_at_one_place own_circles own_ways_back pack_copies pack_ends pack_lengths pack_limits pack_shapes pack_sizes packed_components packs parameters_with_defaults parameters_without_types parts_of_combined_textures parts_of_tuples places_in_fixed_values places_without_host planes_of_both_kinds pointers pointers_never_set pragmas printed_values promised_members push_constants qualifiers raw_texts raw_texts_without_an_end ray_attributes ray_parameters ray_payloads ray_programs ray_queries ray_stages_without_inputs ray_stages_without_outputs ray_values_on_metal ray_variables ray_variables_computed ray_variables_of_stages receivers ref_accessors ref_accessors_without_address references references_that_stay refused_values register_words registers registers_in_macros repeats resources_behind_pointers resources_in_buffers resources_in_bytes resources_in_elements resources_in_empty_tuples resources_left_out resources_never_set results results_that_go_nowhere same_variable_twice semantics shapes shared_parameters shared_semantics shared_words sizes sizes_of_vectors sizes_of_waves sizes_unknown small_shifts spirv_blocks spirv_blocks_cut spirv_blocks_modes spirv_blocks_rays spirv_blocks_results spirv_blocks_types spirv_blocks_written spirv_instruction_attributes spirv_instructions spirv_instructions_rays spirv_instructions_types stages_and_targets_of_cases stages_of_direct3d stages_of_entries statements static_resources static_resources_unset steps_into_pointers structs_never_set sums_of_floats_in_atomics tags_of_enums target_code target_code_bodies target_code_declarations target_code_derivatives target_code_refusals target_code_snippets target_code_statics target_code_statics_replaced target_code_words tessellation_of_glsl texts_of_aborts texts_that_are_not_known textures_of_double textures_of_long_integers textures_read_and_written thread_groups too_many_fields too_many_numbers too_many_planes too_old_stages too_old_versions type_params_in_functions types_as_values types_from_values types_of_the_program types_that_are_not_given types_that_do_not_fit types_with_one_name unchangeable_receivers uniform_results unknown_bases unknown_functions unreachable_code unrolled_by_words unrolled_by_words_removed unrolled_loops unset_behind_constants unset_beside_errors unset_globals unset_outputs unset_variables values values_as_conditions values_between_stages values_of_interfaces values_of_targets values_of_type_void values_out_of_place values_that_are_never_there vectors_without_components volatile_removed volatile_words warnings waves_in_old_spirv ways_of_other_languages what_direct3d_lacks what_nodes_lack words_against_each_other words_for_constants words_in_layouts words_of_attributes words_out_of_place words_that_are_missing writable_resources_in_vertex_shaders write_only_parameters written_through_casts }
+messages! { accesses accessors alignments arguments_to_convert arrays_of_resources_on_metal arrays_of_textures_in_wgsl arrays_on_the_heap arrays_without_elements arrays_without_length arrays_without_length_expanded assertions_in_loops assertions_without_texts atomics atomics_hlsl atomics_metal atomics_of_other_types attachments_on_metal attachments_twice attributes attributes_behind_words attributes_behind_words_2025 attributes_in_macros attributes_of_wgsl barriers_that_some_threads_miss bases_in_the_wrong_place bases_of_other_modules bindings bindings_of_d3d bindings_of_sets bitfields bits_of_floats bits_of_floats_in_atomics bits_of_interfaces blocks blocks_in_blocks_on_metal blocks_of_parameters broken_floats broken_text buffers calls calls_with_unfitting_types calls_without_a_meaning capabilities capabilities_added_up capabilities_in_order capabilities_of_values capabilities_overlooked casts_of_zero casts_of_zero_202c changes_in_ref_accessors choices_of_vectors chosen_resources chosen_resources_threads circles circles_of_calls class_references class_stand_ins classes clocks_on_direct3d code_in_functions coercions_that_are_missing coherent_memory com com_interfaces compound_assignments conditions constant_arguments constant_parameters constants_in_blocks constants_of_targets constraint_types constraints constraints_not_met constraints_of_packs constructors_in_extensions constructors_without_derivative containers containers_in_fields coop_gradients coop_in_interfaces coop_matrices coop_matrices_elsewhere coop_matrices_functions coop_matrices_gradients coop_matrices_hlsl coop_matrices_hlsl_shared coop_matrices_in_bytes coop_matrices_in_memory coop_matrices_in_meshes coop_matrices_metal coop_matrices_metal_loops coop_matrices_scopes coop_matrices_sizes coop_products coop_products_order coop_vectors core_words corners_of_primitives cycles defaults_of_generics depth_tests_elsewhere derivable_functions derivative_bodies derivative_functions derivative_links derivative_losses derivative_marks derivative_repetitions derivative_types derivatives derivatives_by_hand derivatives_elsewhere derivatives_in_place derivatives_of_aborts derivatives_of_members derivatives_of_places derivatives_without_room digits_cut_off directives distances_of_elements dropped_values dyn_conformances dyn_rules elements_that_are_no_numbers endless ends_inside_of_defer entries_beside_errors entries_beside_missing_modules enum_values errors experimental_apply exposed_types extensions_not_allowed extensions_not_imported extensions_of_functions extensions_of_other_modules extensions_of_own_assembly factors_of_patches factors_that_do_not_fit far_offsets features_of_shader_models fewest_parameters fields_only_known_to_extensions fields_that_refer files_read_again files_that_are_cut_off float_conversions foreign_words from_zero functions_as_values functions_of_doubles functions_of_patches gathers_of_long_integers generic_assertions generic_counts generic_members_that_differ generic_parameters geometry_without_vertices glsl_counters glsl_ignored glsl_images glsl_layouts glsl_literals glsl_memory glsl_module glsl_module_202c glsl_module_hlsl glsl_outputs glsl_values group_memory_in_derivatives group_sizes_on_direct3d handles_in_wgsl hashable hidden_fields hidden_fields_of_lists hit_objects hit_vendors host_circles host_constants host_defaults image_formats image_formats_unknown images_in_browsers imports_in_a_circle imports_with_endings impossible_values includes_in_a_circle indexes_from_calls indexes_known_late indices indices_that_do_not_fit inputs_of_direct3d instructions instructions_of_other_stages interface_contents interface_receivers interface_values interfaces interfaces_between_stages interfaces_to_ask_for kernels keywords_as_names labels lambdas language_lines languages_of_parts large_integers late_assertions late_constants late_lengths lengths_known_late_on_metal lengths_nobody_knows lengths_of_arrays lengths_of_targets library_modules library_neural library_neural_arrays limits_of_direct3d lines_with_large_numbers link_time linking lists lists_in_memory literals locations_of_long_vectors locations_of_some_fields long_tables loop_heads loop_steps loops_over_lists loops_without_an_end loose_data macro_calls macro_definitions macros_without_end many_candidates matrix_words meanings members_of_members members_that_differ members_without_derivative members_without_their_variables memory_orders mesh_indices mesh_parameters mesh_words meshes_without_room missing_returns missing_returns_strict missing_signs modules names names_around_types names_of_attributes names_of_other_languages needs_behind_mistakes needs_of_types nesting no_bits nodes nodes_and_barriers nodes_and_generics nodes_and_texels nodes_and_values nodes_elsewhere nodes_in_a_variable nodes_in_other_stages nodes_of_d3d nodes_only_on_d3d nodes_sent_before nodes_that_are_chosen nodes_that_are_gone nodes_with_results nodes_without_groups nodes_without_the_module number_names numbers numbers_of_arguments numbers_too_long_for_targets numbers_with_methods numbers_with_other_sizes objects objects_from_the_host objects_on_a_gpu offsets_of_members one_type_for_a_tile operators_in_types operators_without_meaning outputs_at_one_place outputs_of_geometry outputs_of_meshes outputs_of_meshes_read outputs_of_meshes_unknown own_circles own_ways_back pack_copies pack_ends pack_lengths pack_limits pack_shapes pack_sizes packed_components packs parameters_with_defaults parameters_without_types parts_of_combined_textures parts_of_tuples parts_of_vertices_on_metal places_for_blending places_in_fixed_values places_without_host planes_of_both_kinds pointers pointers_never_set pointers_to_two_memories positions_of_vertices pragma_warnings pragma_warnings_at_the_end pragmas precise_values printed_values promised_members push_constants qualifiers raw_texts raw_texts_without_an_end ray_attributes ray_parameters ray_payloads ray_programs ray_queries ray_stages_without_inputs ray_stages_without_outputs ray_values_on_metal ray_variables ray_variables_computed ray_variables_of_stages receivers ref_accessors ref_accessors_without_address references references_that_stay refused_values register_words registers registers_in_macros registers_on_vulkan repeats resources_behind_pointers resources_in_buffers resources_in_bytes resources_in_elements resources_in_empty_tuples resources_left_out resources_never_set results results_that_go_nowhere same_variable_twice samples_on_metal semantics shapes shared_parameters shared_semantics shared_words sizes sizes_of_vectors sizes_of_waves sizes_of_waves_in_browsers sizes_unknown small_numbers_in_browsers small_numbers_in_browsers_bytes small_shifts spirv_blocks spirv_blocks_cut spirv_blocks_modes spirv_blocks_rays spirv_blocks_results spirv_blocks_types spirv_blocks_unfinished spirv_blocks_written spirv_instruction_attributes spirv_instructions spirv_instructions_rays spirv_instructions_types stages_and_targets_of_cases stages_of_direct3d stages_of_entries statements static_resources static_resources_unset steps_into_pointers structs_never_set sums_of_floats_in_atomics tags_of_enums target_code target_code_bodies target_code_declarations target_code_derivatives target_code_refusals target_code_snippets target_code_statics target_code_statics_replaced target_code_words tessellation_of_glsl texts_of_aborts texts_that_are_not_known textures_of_double textures_of_long_integers textures_read_and_written thread_groups too_many_fields too_many_numbers too_many_planes too_old_stages too_old_versions type_params_in_functions types_as_values types_from_values types_of_the_program types_that_are_not_given types_that_do_not_fit types_with_one_name types_without_an_end unchangeable_receivers unfinished_code unfinished_statements uniform_results unknown_bases unknown_functions unreachable_code unrolled_by_words unrolled_by_words_removed unrolled_loops unset_behind_constants unset_beside_errors unset_globals unset_outputs unset_variables values values_as_conditions values_between_stages values_in_aborts values_of_interfaces values_of_other_vertices values_of_targets values_of_type_void values_out_of_place values_that_are_never_there vectors_without_components volatile_removed volatile_words warnings waves_in_old_spirv ways_of_other_languages what_direct3d_lacks what_nodes_lack words_against_each_other words_for_constants words_in_layouts words_of_attributes words_of_patches words_out_of_place words_that_are_missing writable_resources_in_vertex_shaders write_only_parameters written_through_casts wrong_characters wrong_escapes }
 
 /// Mistakes in what a request asks for, or that need one of its settings. The programs are in a folder of their own.
 #[test]
@@ -178,7 +192,13 @@ fn requests_can_be_wrong() {
         t.separate = false;
         r.targets = slag::base::List::from([slag::Target::Code(t)]);
     }
-    let cases: [(&str, Change); 35] = [
+    /// Asks for the code of one entry point in a language, with the settings that `change` makes.
+    fn target(r: &mut Request, platform: Platform, change: fn(&mut slag::CodeTarget)) {
+        let mut target = slag::CodeTarget::new(platform);
+        change(&mut target);
+        r.targets = slag::base::List::from([slag::Target::Code(target)]);
+    }
+    let cases: [(&str, Change); 45] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -217,6 +237,17 @@ fn requests_can_be_wrong() {
             });
             r.targets = slag::base::List::from([slag::Target::Code(target)]);
         }),
+        ("registers_below_zero", |r| {
+            start(r, "paint", None);
+            target(r, Platform::new(Lang::Spirv), |t| {
+                t.layout.shifts.push(slag::layout::Shift {
+                    class: BindClass::ConstantRegister,
+                    set: None,
+                    by: -2,
+                });
+            });
+        }),
+        ("missing_entry", |r| start(r, "fil", None)),
         ("objects_everywhere", |r| {
             start(r, "fill", None);
             r.ignore_capabilities = true;
@@ -244,6 +275,45 @@ fn requests_can_be_wrong() {
         }),
         ("functions_with_inputs_of_shaders", |r| {
             start(r, "sky", Some(Stage::Miss));
+        }),
+        ("choices_of_types", |r| {
+            start(r, "main", None);
+            r.report_sites = true;
+        }),
+        ("distances_in_a_heap", |r| {
+            start(r, "main", None);
+            target(r, Platform::new(Lang::Spirv), |t| {
+                let heap = slag::ir::Cap::find("spvDescriptorHeapEXT");
+                t.capabilities.push(heap.unwrap());
+                t.heap_strides.resource = slag::emit::spirv::HeapStride::Bytes(4);
+            });
+        }),
+        ("profiles_of_another_stage", |r| {
+            start(r, "main", None);
+            target(r, Platform::new(Lang::Hlsl), |t| {
+                t.profile = slag::Profile::named("ps_6_6");
+            });
+        }),
+        ("versions_that_nobody_has", |r| {
+            start(r, "main", None);
+            target(r, Platform::new(Lang::Metal), |t| {
+                t.layout.platform.version = (3, 9);
+            });
+        }),
+        ("positions_never_given", |r| {
+            start(r, "move", None);
+            r.warnings.show([38052]);
+        }),
+        ("values_that_differ_between_threads", |r| {
+            start(r, "main", None);
+            r.checks_uniformity = true;
+        }),
+        ("values_between_vertices", |r| {
+            start(r, "main", Some(Stage::Fragment));
+        }),
+        ("lists_at_the_end_of_blocks", |r| {
+            start(r, "main", Some(Stage::Compute));
+            target(r, Platform::new(Lang::Hlsl), |_| {});
         }),
         ("exported_functions", |r| library(r, Lang::Hlsl)),
         ("exported_bits", |r| library(r, Lang::Dxil)),
@@ -279,34 +349,51 @@ fn requests_can_be_wrong() {
     }
 }
 
-/// What the interpreter says when a run needs more than the host allows.
+/// What the interpreter says about a run that the host has not prepared well.
 #[test]
-fn runs_have_limits() {
-    let source = "[shader(\"compute\")]
-[numthreads(1, 1, 1)]
-void main()
-{
-    for (int i = 0; i < 100; i++) printf(\"%d\\n\", i);
-}
-";
-    let answer =
-        common::session(&[("main.slang", source)]).compile(&common::request_to_run("main.slang"));
-    let p = answer.outputs[0].program.as_ref().unwrap();
-    let program = slag::interp::Program::new(&p.module, &p.names).unwrap();
-    let options = slag::interp::Options {
-        max_text: 16,
-        ..slag::interp::Options::default()
+fn runs_can_be_wrong() {
+    let run = |name: &str, options: slag::interp::Options| {
+        let file = format!("{name}.slang");
+        let source = std::fs::read_to_string(folder().join("requests").join(&file)).unwrap();
+        let sources = [(file.as_str(), source)];
+        let answer = common::session(&sources).compile(&common::request_to_run(&file));
+        let p = answer.outputs[0].program.as_ref().unwrap();
+        let fault = slag::interp::dispatch(
+            &slag::interp::Program::new(&p.module, &p.names).unwrap(),
+            slag::ir::EntryId(0),
+            [1, 1, 1],
+            &mut slag::interp::Host::new(),
+            &options,
+            &mut slag::base::Meter::unlimited(),
+        )
+        .unwrap_err();
+        compare(&format!("requests/{name}"), &shown(&p.explain(&fault)));
     };
-    let fault = slag::interp::dispatch(
-        &program,
-        slag::ir::EntryId(0),
-        [1, 1, 1],
-        &mut slag::interp::Host::new(),
-        &options,
-        &mut slag::base::Meter::unlimited(),
-    )
-    .unwrap_err();
-    compare("requests/too_much_text", &shown(&p.explain(&fault)));
+    let usual = slag::interp::Options::default();
+    run("buffers_that_are_missing", usual);
+    run(
+        "too_much_text",
+        slag::interp::Options {
+            max_text: 16,
+            ..usual
+        },
+    );
+}
+
+/// The document explains the rules for messages with an example, which has to be what people get.
+#[test]
+fn the_example_in_the_document_is_real() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/architecture.md");
+    let text = std::fs::read_to_string(path).unwrap();
+    let rules = text.split_once("\n### 表示の規則\n").unwrap().1;
+    let block = |after: &str| {
+        let rest = rules.split_once(after).unwrap().1;
+        rest.split_once("\n```").unwrap().0.to_string() + "\n"
+    };
+    let source = block("\n```hlsl\n");
+    let answer = common::session(&[("main.slang", source)]).compile(&common::request("main.slang"));
+    let page = block("名前が作られる所を示す。\n\n```text\n");
+    assert_eq!(shown(&answer.messages).trim_end(), page.trim_end());
 }
 
 #[test]
@@ -344,9 +431,17 @@ const NO_MESSAGES: [&str; 5] = ["E10000", "E32768", "E65535", "E65599", "E90000"
 const NO_SAMPLES: [&str; 1] = ["S0002"];
 
 /// Calls behind which a number of a message stands, however small it is.
-const REPORTS: [&str; 5] = ["error", "error_at", "warning", "note_code", "upstream"];
+const REPORTS: [&str; 7] = [
+    "error",
+    "error_at",
+    "warning",
+    "note_code",
+    "upstream",
+    "Wrong",
+    "wrong",
+];
 
-/// A number that no test shows is a message that nobody has read.
+/// A number that stands on no page is a message that nobody has read.
 #[test]
 fn every_number_has_a_sample() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -360,18 +455,16 @@ fn every_number_has_a_sample() {
         }
         for file in files(&one.join("src")) {
             let text = std::fs::read_to_string(&file).unwrap_or_default();
-            let (code, tests) = text
-                .split_once("\n#[cfg(test)]\nmod ")
-                .unwrap_or((&text, ""));
+            let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
             if !OTHER_NUMBERS.iter().any(|other| file.ends_with(other)) {
                 given.extend(numbers_of_messages(code));
             }
-            shown.extend(numbers_shown(tests));
         }
+        // Only a page shows what a person reads. A test that asks for a number says nothing about the words.
         for file in files(&one.join("tests")) {
-            shown.extend(numbers_shown(
-                &std::fs::read_to_string(&file).unwrap_or_default(),
-            ));
+            if file.extension().is_some_and(|e| e == "txt") {
+                shown.extend(numbers_shown(&std::fs::read_to_string(&file).unwrap()));
+            }
         }
     }
     let known: BTreeSet<String> = [&NO_MESSAGES[..], &NO_SAMPLES[..]]
@@ -465,15 +558,17 @@ fn numbers_of_messages(code: &str) -> Vec<String> {
     found
 }
 
-/// The numbers in a text such as `error[E30015]`.
-fn numbers_shown(text: &str) -> Vec<String> {
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    text.split(|c| !is_word(c))
-        .filter(|w| match w.split_at_checked(1) {
-            Some(("E", digits)) => digits.len() == 5 && digits.parse::<u32>().is_ok(),
-            Some(("S", digits)) => digits.len() == 4 && digits.parse::<u32>().is_ok(),
-            _ => false,
-        })
-        .map(String::from)
-        .collect()
+/// The numbers of the messages on a page.
+fn numbers_shown(page: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in page.lines() {
+        if let Some(notes) = line.strip_prefix(NOTES) {
+            found.extend(notes.split(' ').map(String::from));
+        }
+        for word in ["error[", "warning[", "note["] {
+            let number = line.strip_prefix(word).and_then(|l| l.split_once(']'));
+            found.extend(number.map(|(n, _)| n.to_string()));
+        }
+    }
+    found
 }

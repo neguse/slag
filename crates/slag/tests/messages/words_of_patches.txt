@@ -1,0 +1,24 @@
+error[S0800]: 'cube' is not a domain
+  --> words_of_patches.slang:15:9
+   |
+15 | [domain("cube")]
+   |         ^^^^^^
+   |
+help: write 'tri', 'quad' or 'isoline'
+
+error[E57003]: 'half' is not a partitioning
+  --> words_of_patches.slang:24:15
+   |
+24 | [partitioning("half")]
+   |               ^^^^^^
+   |
+help: write 'integer', 'pow2', 'fractional_even' or 'fractional_odd'
+
+error[E50061]: the vertices of a hull shader cannot make 'square'
+  --> words_of_patches.slang:33:2
+   |
+33 | [outputtopology("square")]
+   |  ^^^^^^^^^^^^^^
+   |
+help: write one of 'point', 'line', 'triangle_cw', 'triangle_ccw'
+

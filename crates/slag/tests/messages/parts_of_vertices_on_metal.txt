@@ -1,0 +1,8 @@
+error[E56104]: metal takes a vertex or primitive of a mesh only as a whole
+  --> parts_of_vertices_on_metal.slang:14:13
+   |
+14 |     v[0].uv = 1;
+   |             ^ this writes a part of it
+   |
+help: collect all members in a variable and assign that
+

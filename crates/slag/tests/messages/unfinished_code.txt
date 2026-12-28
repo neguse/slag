@@ -1,0 +1,24 @@
+error[E20020]: only a function can be an operator
+ --> unfinished_code.slang:1:13
+  |
+1 | int operator+;
+  |             ^
+  |
+help: write its parameters in parentheses after the sign
+
+error[E20009]: missing `>`
+ --> unfinished_code.slang:2:13
+  |
+2 | Array<int, 3 list;
+  |             ^ add `>` here
+  |              ---- this follows instead
+  |      - this `<` is still open
+  |
+
+error[E20102]: this `;` separates the function from its body
+  --> unfinished_code.slang:11:18
+   |
+11 | int second(int a);
+   |                  ^ remove this
+   |
+

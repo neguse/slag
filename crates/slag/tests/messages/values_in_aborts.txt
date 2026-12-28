@@ -1,0 +1,8 @@
+error[E55211]: 'abort' can only print scalars and vectors
+  --> values_in_aborts.slang:14:10
+   |
+14 |     abort("at %u", p);
+   |          ^
+   |
+help: pass its members or elements one by one
+

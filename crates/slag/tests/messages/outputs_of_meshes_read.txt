@@ -1,0 +1,16 @@
+error[E54005]: the vertices and primitives of a mesh can only be written
+  --> outputs_of_meshes_read.slang:14:20
+   |
+14 |     v[1].uv = v[0].uv;
+   |                    ^^ this reads one
+   |
+help: keep the value in a variable of its own
+
+error[E54005]: the vertices and primitives of a mesh can only be written
+  --> outputs_of_meshes_read.slang:15:13
+   |
+15 |     v[2].uv += 1;
+   |             ^^ this reads one
+   |
+help: keep the value in a variable of its own
+

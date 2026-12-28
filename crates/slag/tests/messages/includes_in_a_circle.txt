@@ -1,0 +1,8 @@
+error[E15302]: the file `lights.h` includes itself
+ --> shadows.h:1:10
+  |
+1 | #include "lights.h"
+  |          ^^^^^^^^^^
+  |
+help: add `#pragma once` at the start of the file
+

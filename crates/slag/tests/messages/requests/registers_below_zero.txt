@@ -1,0 +1,8 @@
+error[S0702]: 'Scene' has the register 1, which a shift by -2 moves below 0
+ --> registers_below_zero.slang:2:9
+  |
+2 | cbuffer Scene : register(b1) { float4 tint; }
+  |         ^^^^^
+  |
+help: give it a larger register, or choose a shift that is not smaller than the first register
+

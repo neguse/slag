@@ -1,0 +1,8 @@
+warning[E50062]: '[postdepthcoverage]' has no effect on this target
+ --> depth_tests_elsewhere.slang:3:2
+  |
+3 | [postdepthcoverage]
+  |  ^^^^^^^^^^^^^^^^^ SV_Coverage tells all covered samples there, also those that the depth test removes
+  |
+help: use this attribute only for SPIR-V and GLSL
+

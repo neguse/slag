@@ -1,0 +1,83 @@
+error[E15403]: expected `,` or `)` in the parameters of the macro
+ --> macro_definitions.slang:1:15
+  |
+1 | #define MAX(a b) a
+  |               ^
+  |
+help: parameters are names, separated by commas
+
+error[E15408]: the macro already has a parameter `a`
+ --> macro_definitions.slang:2:17
+  |
+2 | #define SAME(a, a) a
+  |                 ^
+  |
+
+error[E15409]: `...` must be the last parameter
+ --> macro_definitions.slang:3:15
+  |
+3 | #define LATER(a..., b) a
+  |               ^
+  |
+
+error[E15407]: `#` must stand before a parameter of the macro
+ --> macro_definitions.slang:4:17
+  |
+4 | #define TEXT(a) #b
+  |                 ^
+  |
+help: write `##` to join two tokens
+
+error[E15405]: `##` joins two tokens, but there is none before it
+ --> macro_definitions.slang:5:18
+  |
+5 | #define FRONT(a) ##a
+  |                  ^^ remove this
+  |
+
+error[E15406]: `##` joins two tokens, but there is none after it
+ --> macro_definitions.slang:6:18
+  |
+6 | #define BACK(a) a##
+  |                  ^^ remove this
+  |
+
+warning[E15404]: the macro `__LINE__` is built in, and is now replaced
+ --> macro_definitions.slang:7:9
+  |
+7 | #define __LINE__ 2
+  |         ^^^^^^^^
+  |
+
+warning[E15400]: the macro `LIMIT` is defined again
+  --> macro_definitions.slang:10:9
+   |
+10 | #define LIMIT 5
+   |         ^^^^^
+   |
+note: it was defined here
+ --> macro_definitions.slang:9:9
+  |
+9 | #define LIMIT 4
+  |         -----
+  |
+help: add `#undef LIMIT` before this line
+
+warning[E15503]: `##` has joined `a+`, which is not one token
+  --> macro_definitions.slang:12:13
+   |
+ 8 | #define SUM(a, b) a ## b
+   |                     -- the macro makes it here
+   ...
+12 | int value = SUM(a, +);
+   |             ^^^^^^^^^
+   |
+help: remove the `##`, because the tokens stay separate anyway
+
+error[E20002]: expected an expression, found `;`
+  --> macro_definitions.slang:12:22
+   |
+12 | int value = SUM(a, +);
+   |                      ^
+   |
+

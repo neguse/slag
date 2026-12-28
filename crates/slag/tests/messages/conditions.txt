@@ -1,0 +1,74 @@
+warning[E15205]: `VERSION` is not a macro, so it counts as 0 here
+ --> conditions.slang:1:6
+  |
+1 | #if (VERSION > 1
+  |      ^^^^^^^
+  |
+help: define it above, or write `defined(VERSION)` to ask whether it is defined
+
+error[E15200]: expected `)` in the condition
+ --> conditions.slang:1:17
+  |
+1 | #if (VERSION > 1
+  |                 ^
+  |     - for this parenthesis
+  |
+
+error[E15201]: the condition ends too early
+ --> conditions.slang:3:8
+  |
+3 | #if 1 +
+  |        ^ expected a value here
+  |
+
+error[E15201]: `1.5` cannot stand here in a condition
+ --> conditions.slang:5:5
+  |
+5 | #if 1.5 > 1
+  |     ^^^ expected a value
+  |
+help: conditions can only compute with integers
+
+error[E15202]: the condition divides by zero
+ --> conditions.slang:7:7
+  |
+7 | #if 8 / 0
+  |       ^
+  |
+
+error[E15103]: the condition is complete here, but the line goes on
+ --> conditions.slang:9:7
+  |
+9 | #if 1 2
+  |       ^ expected an operator or the end of the line
+  |
+
+error[E15203]: `defined` needs a name
+  --> conditions.slang:11:13
+   |
+11 | #if defined("A")
+   |             ^^^
+   |
+
+warning[E15204]: `#elif` needs a condition
+  --> conditions.slang:14:2
+   |
+14 | #elif
+   |  ^^^^ this is read as `#else`
+   |
+
+warning[E15101]: unknown directive `#elseif`
+  --> conditions.slang:17:2
+   |
+17 | #elseif 1
+   |  ^^^^^^ write `elif`
+   |
+
+warning[E15205]: `true` is not a macro, so it counts as 0 here
+  --> conditions.slang:19:5
+   |
+19 | #if true
+   |     ^^^^
+   |
+help: write `1`, because conditions only know numbers
+

@@ -1,0 +1,8 @@
+error[E58002]: hlsl has only lists of equal elements, and here an array without a length comes after other members
+ --> lists_at_the_end_of_blocks.glsl:6:21
+  |
+6 |     numbers.list[1] = numbers.count;
+  |                     ^
+  |
+help: put the array into a block of its own, or give it a length
+

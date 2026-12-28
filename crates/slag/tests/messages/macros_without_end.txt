@@ -1,0 +1,8 @@
+error[S0102]: this macro makes too many tokens
+  --> macros_without_end.slang:23:11
+   |
+23 | int sum = A21 1;
+   |           ^^^
+   |
+help: a file may have 2000000 tokens from macros, and a macro that uses another one twice doubles them
+

@@ -1,0 +1,18 @@
+error[S0500]: a vertex shader for metal has to give a position
+ --> positions_of_vertices.slang:3:8
+  |
+3 | float4 move(float4 at : AT) : COLOR
+  |        ^^^^ this entry point gives none
+  |
+help: add an output with the semantic `SV_Position`
+note: only for metal
+
+error[S0500]: a vertex shader for wgsl has to give a position
+ --> positions_of_vertices.slang:3:8
+  |
+3 | float4 move(float4 at : AT) : COLOR
+  |        ^^^^ this entry point gives none
+  |
+help: add an output with the semantic `SV_Position`
+note: only for wgsl
+

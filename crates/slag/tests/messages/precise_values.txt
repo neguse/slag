@@ -1,0 +1,20 @@
+warning[E56005]: Metal code can only forbid fused arithmetic, so precise values may still be computed in another order
+ --> precise_values.slang:8:19
+  |
+8 |     precise float all = result[0] + result[1] + result[2];
+  |                   ^^^
+  |                                               - this gives the value
+  |
+help: make the library with the math mode 'safe' to forbid that as well
+note: only for metal
+
+warning[E56005]: WGSL cannot forbid anything here, so precise values may be computed with fused arithmetic
+ --> precise_values.slang:8:19
+  |
+8 |     precise float all = result[0] + result[1] + result[2];
+  |                   ^^^
+  |                                               - this gives the value
+  |
+help: do not rely on two shaders getting exactly the same value
+note: only for wgsl
+

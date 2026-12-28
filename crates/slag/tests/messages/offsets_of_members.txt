@@ -1,0 +1,16 @@
+error[S0700]: a field cannot start at 4, because the one before it ends at 8
+ --> offsets_of_members.slang:4:7
+  |
+4 |     [[vk::offset(4)]] float b;
+  |       ^^^^^^^^^^^^^
+  |
+help: choose other places, so that no two fields share a byte
+
+error[S0700]: this field cannot start at 20, because its type needs a multiple of 16
+  --> offsets_of_members.slang:10:7
+   |
+10 |     [[vk::offset(20)]] float3 b;
+   |       ^^^^^^^^^^^^^^
+   |
+help: choose another number for '[[vk::offset(...)]]'
+

@@ -1,0 +1,11 @@
+error[E56101]: a parameter block on Metal cannot have a constant buffer that contains resources
+  --> blocks_in_blocks_on_metal.slang:9:28
+   |
+ 9 |     ConstantBuffer<Lights> lights;
+   |                            ^^^^^^
+   ...
+12 | ParameterBlock<Scene> scene;
+   |                       ----- this block has it
+   |
+help: write 'ParameterBlock' instead of 'ConstantBuffer'
+

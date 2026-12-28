@@ -1,0 +1,21 @@
+note[E50102]: this call chooses between 2 possible types: 'Box, Disc'
+  --> choices_of_types.slang:19:48
+   |
+19 | float area_of(IShape shape) { return shape.area(); }
+   |                                                ^
+   |
+
+note[E50102]: this call chooses between 2 possible types: 'Box, Disc'
+  --> choices_of_types.slang:28:36
+   |
+28 |     result[1] = shape_of(id.x).area();
+   |                                    ^
+   |
+
+note[E50103]: this call chooses between 2 possible types: 'One, Two', with the arguments 'float'
+  --> choices_of_types.slang:29:34
+   |
+29 |     result[2] = scale_of(id.x).by(result[3]);
+   |                                  ^
+   |
+

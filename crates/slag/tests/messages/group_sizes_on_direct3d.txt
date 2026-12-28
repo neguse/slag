@@ -1,0 +1,16 @@
+warning[E39019]: the target has no specialization constants, so the host sets 'WIDTH' in a buffer
+ --> group_sizes_on_direct3d.slang:3:11
+  |
+3 | const int WIDTH = 8;
+  |           ^^^^^
+  |
+help: add 'static' to always use the value that is written here
+
+error[E55205]: the target has no specialization constants, so they cannot decide the number of threads in a group
+ --> group_sizes_on_direct3d.slang:8:2
+  |
+8 | [numthreads(WIDTH, 1, 1)]
+  |  ^^^^^^^^^^
+  |
+help: write a number, and compile the shader once for each number that is needed
+

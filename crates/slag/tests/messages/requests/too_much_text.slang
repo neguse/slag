@@ -1,0 +1,6 @@
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main()
+{
+    for (int i = 0; i < 100; i++) printf("%d\n", i);
+}

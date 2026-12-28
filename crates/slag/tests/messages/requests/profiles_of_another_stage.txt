@@ -1,0 +1,8 @@
+warning[E36112]: 'main' runs in the 'compute' stage, but the profile of the target is for 'fragment'
+ --> profiles_of_another_stage.slang:3:2
+  |
+3 | [shader("compute")]
+  |  ^^^^^^
+  |
+help: choose a profile without a stage, such as 'sm_6_0'
+

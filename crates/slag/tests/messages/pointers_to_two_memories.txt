@@ -1,0 +1,8 @@
+error[E58003]: a pointer leads to a buffer or a variable in one case and to the memory of the device in another
+  --> pointers_to_two_memories.slang:15:5
+   |
+15 |     if (id.x != 0)
+   |     ^^
+   |
+help: use a variable of its own for each kind of pointer, or follow the pointer before the cases meet
+

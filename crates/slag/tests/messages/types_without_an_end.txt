@@ -1,0 +1,8 @@
+error[E55207]: this leads to larger and larger types, and so on without an end
+ --> types_without_an_end.slang:9:45
+  |
+9 |     IShape next() { return Nested<Nested<T>>(); }
+  |                                             ^
+  |
+help: types may lie in each other 128 levels deep
+

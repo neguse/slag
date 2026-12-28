@@ -1,0 +1,8 @@
+error[E31101]: unknown image format 'rgba9'
+ --> image_formats_unknown.slang:1:9
+  |
+1 | [format("rgba9")]
+  |         ^^^^^^^
+  |
+help: the name lists the components, their bits and the kind of number, such as 'rgba8', 'r32f' or 'rg16ui'
+

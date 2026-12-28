@@ -1,0 +1,8 @@
+error[E50060]: the vertices of a mesh shader cannot make 'square'
+ --> outputs_of_meshes_unknown.slang:8:2
+  |
+8 | [outputtopology("square")]
+  |  ^^^^^^^^^^^^^^
+  |
+help: write one of 'point', 'line', 'triangle'
+
