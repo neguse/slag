@@ -1,7 +1,7 @@
 //! What a target of a request has, as capabilities.
 
 use crate::{CodeTarget, Request, Target};
-use slag_base::{Diag, Span, text};
+use slag_base::{Diag, List, Span, Text, text};
 use slag_ir::{Cap, Lang, Need, Offer, Platform, Rule, Stage};
 
 /// What a name such as `spirv_1_3`, `sm_6_0` or `cs_6_0` says about a target.
@@ -171,11 +171,15 @@ impl CodeTarget {
             .chain(self.capabilities.iter().copied());
         all.any(|c| strictly || says(c))
     }
-    /// What is wrong when a capability needs a later version than the profile names.
+    /// What is wrong with the version that the host names, or with a capability that needs a later one.
     ///
     /// Taking the later version would break the promise of the profile, and leaving out the capability would break that of the capability.
     pub fn conflict(&self) -> Option<Diag> {
-        let lang = self.layout.platform.lang;
+        let platform = &self.layout.platform;
+        let (lang, version) = (platform.lang, platform.version);
+        if version != (0, 0) && Profile::of_version(lang, version).is_none() {
+            return Some(unknown_version(platform));
+        }
         let profile = self.own_profile()?.cap;
         if Need::of_lang(profile.language()?) != Need::of_lang(lang) {
             return None;
@@ -235,6 +239,36 @@ impl CodeTarget {
         let lang = self.layout.platform.lang;
         let names = |c: &Cap| version_in(&c.need(), lang).is_some();
         !self.capabilities.is_empty() && !self.capabilities.iter().any(names)
+    }
+}
+
+/// Nobody could say what such a version lacks, so nothing would be refused because of it.
+fn unknown_version(platform: &Platform) -> Diag {
+    let (name, version) = (platform.family(), platform.written(platform.version));
+    let known: List<Text> = versions(platform.lang)
+        .iter()
+        .map(|v| platform.written(number(v)))
+        .collect();
+    let what = text!("slag does not know {name} {version}");
+    Diag::error(14, Span::NONE, what).help(match known.split_first() {
+        Some((first, others)) => {
+            let mut all = first.clone();
+            for v in others {
+                all.push_str(&text!(", {v}"));
+            }
+            text!("choose one of the versions {all}, or none if any of them will do")
+        }
+        None => text!("{name} has no versions, so leave it out"),
+    })
+}
+
+/// The version in a name such as `_spirv_1_3` or `_GLSL_450`.
+fn number(name: &str) -> (u8, u8) {
+    let digits = name.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let part = |s: &str| s.parse().unwrap_or(0);
+    match digits.split_once('_') {
+        Some((major, minor)) => (part(major), part(minor)),
+        None => (part(&digits[..1]), part(&digits[1..])),
     }
 }
 

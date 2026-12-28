@@ -79,7 +79,7 @@
 use crate::coop::MatrixPlace;
 use crate::op::Op;
 use crate::types::{Rules, Scalar, Type};
-use slag_base::{Diag, Span, text};
+use slag_base::{Diag, Span, Text, text};
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Lang {
@@ -164,19 +164,37 @@ impl Platform {
     pub fn allows(&self, version: (u8, u8)) -> bool {
         self.version >= version || self.version == (0, 0)
     }
-    /// What to say when a program needs a later version of the language than the host allows.
-    pub fn too_old(&self, (major, minor): (u8, u8), what: &str, at: Span) -> Diag {
-        let (name, profile) = match self.lang {
-            Lang::Spirv => ("SPIR-V", text!("spirv_{major}_{minor}")),
-            Lang::Glsl => ("GLSL", text!("glsl_{major}{minor:02}")),
-            Lang::Metal => ("Metal", text!("metallib_{major}_{minor}")),
-            _ => ("shader model", text!("sm_{major}_{minor}")),
-        };
-        let written = |(major, minor): (u8, u8)| match self.lang {
+    /// What has the versions, in words.
+    pub fn family(&self) -> &'static str {
+        match self.lang {
+            Lang::Spirv => "SPIR-V",
+            Lang::Glsl => "GLSL",
+            Lang::Metal => "Metal",
+            Lang::Wgsl => "WGSL",
+            Lang::Hlsl | Lang::Dxil => "shader model",
+            Lang::Interp => "the interpreter",
+        }
+    }
+    /// A version as people write it.
+    pub fn written(&self, (major, minor): (u8, u8)) -> Text {
+        match self.lang {
             Lang::Glsl => text!("{major}.{minor:02}"),
             _ => text!("{major}.{minor}"),
+        }
+    }
+    /// What to say when a program needs a later version of the language than the host allows.
+    pub fn too_old(&self, (major, minor): (u8, u8), what: &str, at: Span) -> Diag {
+        let profile = match self.lang {
+            Lang::Spirv => text!("spirv_{major}_{minor}"),
+            Lang::Glsl => text!("glsl_{major}{minor:02}"),
+            Lang::Metal => text!("metallib_{major}_{minor}"),
+            _ => text!("sm_{major}_{minor}"),
         };
-        let (new, old) = (written((major, minor)), written(self.version));
+        let (name, new, old) = (
+            self.family(),
+            self.written((major, minor)),
+            self.written(self.version),
+        );
         let what = text!("{what} needs {name} {new}, but the target allows only {old}");
         Diag::error(41013, at, what)
             .help(text!("compile with the profile '{profile}' or a later one"))

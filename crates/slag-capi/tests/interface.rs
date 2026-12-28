@@ -713,6 +713,62 @@ fn a_target_has_what_the_host_says() {
     assert_eq!(session.compile(&request).status(), SLAG_OK);
 }
 
+/// Without this, a program could use everything there, and the host would hear nothing of what its version lacks.
+#[test]
+fn a_version_that_slag_does_not_know_is_refused() {
+    let session = Session::new();
+    session.provide(
+        "main.slang",
+        "[shader(\"compute\")] [numthreads(1, 1, 1)] void run() {}",
+    );
+    let cases = [
+        (
+            SLAG_SPIRV,
+            (1, 7),
+            "slag does not know SPIR-V 1.7",
+            "1.0, 1.1, ",
+        ),
+        (
+            SLAG_METAL,
+            (2, 2),
+            "slag does not know Metal 2.2",
+            "2.3, 2.4, ",
+        ),
+        // Its versions have two digits after the point.
+        (
+            SLAG_GLSL,
+            (4, 5),
+            "slag does not know GLSL 4.05",
+            "4.50, 4.60",
+        ),
+        (
+            SLAG_HLSL,
+            (7, 0),
+            "slag does not know shader model 7.0",
+            "6.10",
+        ),
+        (
+            SLAG_WGSL,
+            (1, 0),
+            "slag does not know WGSL 1.0",
+            "leave it out",
+        ),
+    ];
+    for (format, version, what, help) in cases {
+        let mut asked = Asked::new("main.slang", &[format]);
+        let t = &mut asked.targets[0];
+        (t.version_major, t.version_minor) = version;
+        let r = session.compile(&asked.request());
+        assert_eq!(r.status(), SLAG_FAILED);
+        let all = r.messages();
+        assert_eq!(all.len(), 1);
+        let m = &all[0];
+        assert_eq!((read(m.code), read(m.text)), ("E00014", what));
+        let said = read(list(m.help, m.help_count)[0]);
+        assert!(said.contains(help), "{said}");
+    }
+}
+
 /// A container of DXIL names a shader model, and without a wish of the host it is the oldest one that is enough.
 #[test]
 fn a_container_for_direct3d_has_the_oldest_shader_model_that_is_enough() {
