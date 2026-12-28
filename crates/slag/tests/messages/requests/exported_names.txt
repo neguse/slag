@@ -30,3 +30,11 @@ warning[E40100]: the exported function 'compile' cannot keep its name in hlsl, a
    |
 help: choose another name, or write 'compile_1' in the code that is linked with it
 
+warning[E40100]: the exported function 'saturate' cannot keep its name in hlsl, and is called 'saturate_0'
+  --> exported_names.slang:14:14
+   |
+14 | export float saturate(float a) { return a * 2; }
+   |              ^^^^^^^^
+   |
+help: choose another name, or write 'saturate_0' in the code that is linked with it
+

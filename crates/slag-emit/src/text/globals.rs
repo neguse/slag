@@ -3,12 +3,12 @@
 //! MSL has no global variables. There a function gets everything it uses from its caller, and an entry point from the host.
 //! The parameters for this are not in the IR. They are found here, and every function calls them by the same names.
 
-use super::Emitter;
 use super::blocks::HOLE;
 use super::expr::Expr;
 use super::memory::{Abi, Stored};
 use super::plan::all_insts;
 use super::types::kind_name;
+use super::{Emitter, Kind};
 use crate::Length;
 use crate::formats::named_format;
 use slag_base::{Diag, List, Set, Table, Text, text};
@@ -430,8 +430,14 @@ impl Emitter<'_> {
         if let Some(name) = self.kept.get(&g) {
             return name.clone();
         }
-        let hint = self.names.get(self.m.globals[g].name);
-        self.namer.fresh(hint)
+        let global = &self.m.globals[g];
+        let hint = self.names.get(global.name);
+        // Those of the parts of a struct are no names of the source.
+        let is_awaited = self.options.keeps_names && global.kind == GlobalKind::Param;
+        match is_awaited && !hint.contains('.') {
+            true => self.rename(Kind::Param, global.span, hint),
+            false => self.namer.fresh(hint),
+        }
     }
 
     /// Variables and constants that the host does not provide.

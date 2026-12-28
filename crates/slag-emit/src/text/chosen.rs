@@ -1,10 +1,11 @@
 //! Names and forms of declarations that a host asks for, because it looks for them in the output of the next compiler.
 
-use super::Emitter;
 use super::expr::Expr;
 use super::memory::Stored;
 use super::names::is_usable;
-use slag_base::{List, Map, Set, Text, text};
+use super::own;
+use super::{Emitter, Kind};
+use slag_base::{List, Map, Set, Span, Text, text};
 use slag_ir::*;
 
 impl Emitter<'_> {
@@ -20,7 +21,8 @@ impl Emitter<'_> {
             let name = self.names.get(global.name);
             // Two parameters with one name come from two namespaces, or from two entry points.
             if is_usable(self.lang, name) && self.namer.take(name) {
-                self.kept.insert(g, name.into());
+                let name = self.keep(Kind::Param, global.span, name);
+                self.kept.insert(g, name);
             }
             if let Type::ConstantBuffer { elem, .. } | Type::ParameterBlock { elem, .. } =
                 self.m.ty(global.ty)
@@ -39,11 +41,17 @@ impl Emitter<'_> {
         let mut out = List::new();
         for f in self.m.structs[s].fields.iter() {
             let name = self.names.get(f.name);
-            let is_free = is_usable(self.lang, name) && seen.insert(name.into());
-            out.push(match is_free {
-                true => name.into(),
-                false => self.namer.fresh(name),
-            });
+            // GLSL takes the word behind the dot for a question about the number of elements.
+            let is_question = self.lang == Lang::Glsl && matches!(name, "length" | "length64");
+            if !is_question && is_usable(self.lang, name) && seen.insert(name.into()) {
+                out.push(own::field(name));
+                continue;
+            }
+            let at = match f.loc.is_none() {
+                true => self.m.structs[s].span,
+                false => Span::at(f.loc, 1),
+            };
+            out.push(self.rename(Kind::Param, at, name));
         }
         Some(out)
     }
@@ -112,12 +120,14 @@ impl Emitter<'_> {
         let mut members = List::new();
         for i in 0..self.m.structs[s].fields.len() as u32 {
             let own = self.field_name(s, i);
+            let def = &self.m.structs[s];
+            let in_source = self.names.get(def.fields[i as usize].name);
             // Two buffers can have the same struct, and a parameter can be called like a member.
-            let unique = match self.namer.take(&own) {
+            let unique = match self.namer.take(own::bare(&own)) {
+                true if own::bare(&own) == in_source => self.keep(Kind::Param, def.span, in_source),
                 true => own.clone(),
-                false => self
-                    .namer
-                    .fresh(self.names.get(self.m.structs[s].fields[i as usize].name)),
+                false if self.options.keeps_names => self.rename(Kind::Param, def.span, in_source),
+                false => self.namer.fresh(in_source),
             };
             if unique != own {
                 body = renamed(&body, &own, &unique);

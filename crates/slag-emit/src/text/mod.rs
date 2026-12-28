@@ -37,6 +37,7 @@ pub(crate) mod names;
 mod native;
 mod nodes;
 mod ops;
+mod own;
 mod passed;
 mod plan;
 mod print;
@@ -57,7 +58,8 @@ use core::fmt;
 use expr::Expr;
 use globals::{Hidden, Traits};
 use memory::{Abi, Element, Stored, StructForm};
-pub(crate) use names::{Namer, is_usable};
+pub(crate) use names::{Namer, is_usable, is_usable_for_function};
+pub(crate) use own::{Kind, Renamed};
 use references::Reference;
 use slag_base::{
     Code, Diag, Diags, List, Map, Names, Set, Severity, Sources, Span, Table, Text, text,
@@ -118,8 +120,7 @@ pub fn emit(
         );
     }
     e.module(entries);
-    let renamed = core::mem::take(&mut e.renamed);
-    let text = e.finish();
+    let (text, renamed) = e.finish();
     let is_written = diags.errors() == before;
     if is_written && platform.lang == Lang::Hlsl {
         crate::limits::warn(module, entries, names, diags);
@@ -148,6 +149,8 @@ struct Emitter<'a> {
     depth: u32,
 
     namer: Namer,
+    /// What keeps its name from the source.
+    own: List<own::Own>,
     /// Lines that have to stand before everything else.
     heads: Set<Text>,
     /// The texts that the program wants before its code, in the order in which it asks for them.
@@ -262,6 +265,7 @@ impl<'a> Emitter<'a> {
             span: Span::NONE,
             depth: 0,
             namer: Namer::default(),
+            own: List::new(),
             heads: Set::new(),
             preludes: Set::new(),
             skips_primitives: false,
@@ -353,10 +357,7 @@ impl<'a> Emitter<'a> {
         for (f, stages) in self.exports() {
             self.stages.insert(f, stages);
         }
-        self.exported = Exported::new(self.m, self.lang, self.names, &mut self.namer);
-        for r in &self.exported.renamed {
-            self.renamed.push(r.warning(self.lang));
-        }
+        self.find_exported();
         if self.lang == Lang::Hlsl {
             exported::check_matrices(self.m, self.lang, self.names, self.diags);
             for &t in seen_by_others(self.m).iter() {
@@ -387,6 +388,25 @@ impl<'a> Emitter<'a> {
         self.finish_references();
     }
 
+    /// Chooses the names of the functions that others call, and of the structs that go in and out of them.
+    fn find_exported(&mut self) {
+        let m = self.m;
+        let mut out = Exported::new(m, self.lang, self.names, &mut self.namer);
+        for r in &out.renamed {
+            self.renamed.push(r.warning(self.lang));
+        }
+        for (&f, name) in out.functions.iter_mut() {
+            if **name == *self.names.get(m.funcs[f].name) {
+                *name = self.keep(Kind::Function, m.funcs[f].span, name);
+            }
+        }
+        for (&s, name) in out.structs.iter_mut() {
+            if **name == *self.names.get(m.structs[s].name) {
+                *name = self.keep(Kind::Struct, m.structs[s].span, name);
+            }
+        }
+        self.exported = out;
+    }
     /// The functions that code outside of the file calls, with their stages.
     fn exports(&self) -> impl Iterator<Item = (FuncId, u32)> + 'a {
         let all = self.m.funcs.iter();
@@ -396,7 +416,8 @@ impl<'a> Emitter<'a> {
         })
     }
 
-    fn finish(self) -> Text {
+    /// The whole text, and the warnings about names that it does not have as they are in the source.
+    fn finish(mut self) -> (Text, List<Diag>) {
         let mut t = Text::new();
         t.push_str(match self.lang {
             Lang::Metal => {
@@ -427,7 +448,8 @@ impl<'a> Emitter<'a> {
         let end = t.trim_end().len();
         t.truncate(end);
         t.push('\n');
-        t
+        let t = self.settle_names(t);
+        (t, self.renamed)
     }
 
     /// Reports something that cannot be written. The text goes on, so that all problems are found at once.

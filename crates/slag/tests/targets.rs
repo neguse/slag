@@ -216,6 +216,11 @@ fn exported_types() {
 }
 
 #[test]
+fn exported_words() {
+    check("exported_words", &[]);
+}
+
+#[test]
 fn exported_state() {
     check("exported_state", &[]);
 }

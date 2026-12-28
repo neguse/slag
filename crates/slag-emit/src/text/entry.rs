@@ -8,13 +8,13 @@
 //! | MSL, WGSL | One struct with everything that comes from the previous stage, parameters for what the hardware gives, and one struct as the result |
 //! | GLSL | Global variables, those of the hardware with fixed names |
 
-use super::Emitter;
 use super::body::Frame;
 use super::expr::{Expr, Prec};
 use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::names;
 use super::setup::SHADING_RATE;
+use super::{Emitter, Kind};
 use slag_base::{Diag, List, Text, text};
 use slag_ir::*;
 
@@ -389,19 +389,10 @@ impl Emitter<'_> {
         let own = self.names.get(entry.name);
         let name = if self.lang == Lang::Glsl {
             "main".into()
-        } else if names::is_reserved(self.lang, own) {
-            let new = self.namer.fresh(own);
-            self.renamed.push(Diag::warning(
-                40100,
-                self.span,
-                text!(
-                    "entry point '{own}' is not a valid name in {}, and has been renamed to '{new}'",
-                    self.lang.name()
-                ),
-            ));
-            new
+        } else if !names::is_reserved(self.lang, own) {
+            self.keep(Kind::EntryPoint, self.span, own)
         } else {
-            own.into()
+            self.rename(Kind::EntryPoint, self.span, own)
         };
         self.functions.insert(f, name.clone());
 

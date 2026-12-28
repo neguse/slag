@@ -3,7 +3,7 @@
 //! The linkers for HLSL, MSL and GLSL find a function by its name and the types of its parameters, and they know a struct by its name.
 //! So both keep the names that they have in the source, where the language allows it.
 
-use crate::text::{Namer, is_usable};
+use crate::text::{Kind, Namer, Renamed, is_usable, is_usable_for_function};
 use slag_base::{Diag, Diags, List, Map, Names, Span, Text, list, text};
 use slag_ir::*;
 
@@ -14,32 +14,6 @@ pub struct Exported {
     pub structs: Map<StructId, Text>,
     /// Those that could not keep their names.
     pub renamed: List<Renamed>,
-}
-
-/// Something that others find only by a name that it does not have in the source.
-pub struct Renamed {
-    /// Whether it is a struct in the signature of a function, and not the function itself.
-    pub is_struct: bool,
-    pub at: Span,
-    pub own: Text,
-    pub new: Text,
-}
-
-impl Renamed {
-    pub fn warning(&self, lang: Lang) -> Diag {
-        let Renamed { own, new, .. } = self;
-        let what = match self.is_struct {
-            true => text!("the struct '{own}' of an exported function"),
-            false => text!("the exported function '{own}'"),
-        };
-        let what = text!(
-            "{what} cannot keep its name in {}, and is called '{new}'",
-            lang.name()
-        );
-        Diag::warning(40100, self.at, what).help(text!(
-            "choose another name, or write '{new}' in the code that is linked with it"
-        ))
-    }
 }
 
 impl Exported {
@@ -55,7 +29,7 @@ impl Exported {
             let own: Text = names.get(f.name).into();
             let others = keepers.get_or_insert_with(own.clone(), List::new);
             let keeps = match others[..] {
-                [] => is_usable(lang, &own) && namer.take(&own),
+                [] => is_usable_for_function(lang, &own) && namer.take(&own),
                 // The types of the arguments tell which one a call means, where the language looks at them.
                 _ => lang != Lang::Wgsl && others.iter().all(|&o| differ(m, o, id)),
             };
@@ -64,7 +38,7 @@ impl Exported {
                     others.push(id);
                     own
                 }
-                false => out.rename(false, f.span, own, namer),
+                false => out.rename(Kind::Function, f.span, own, namer),
             };
             out.functions.insert(id, name);
         }
@@ -77,10 +51,10 @@ impl Exported {
         }
         out
     }
-    fn rename(&mut self, is_struct: bool, at: Span, own: Text, namer: &mut Namer) -> Text {
+    fn rename(&mut self, kind: Kind, at: Span, own: Text, namer: &mut Namer) -> Text {
         let new = namer.fresh(&own);
         self.renamed.push(Renamed {
-            is_struct,
+            kind,
             at,
             own,
             new: new.clone(),
@@ -112,7 +86,7 @@ impl Exported {
                     let own: Text = names.get(s.name).into();
                     let name = match is_usable(lang, &own) && namer.take(&own) {
                         true => own,
-                        false => self.rename(true, s.span, own, namer),
+                        false => self.rename(Kind::Struct, s.span, own, namer),
                     };
                     self.structs.insert(id, name);
                     open.extend(s.fields.iter().rev().map(|f| f.ty));

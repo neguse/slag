@@ -4,8 +4,7 @@ use super::expr::{Expr, Prec};
 use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::plan::{Logic, Plan};
-use super::references;
-use super::{Emitter, entry::Output};
+use super::{Emitter, entry::Output, own, references};
 use slag_base::{Diag, List, Map, Set, Span, Text, text};
 use slag_ir::*;
 
@@ -754,7 +753,7 @@ impl<'a> Emitter<'a> {
             args.push(a);
         }
         let name = self.functions.get(&callee).cloned().unwrap_or_default();
-        let e = Expr::call(&name, &args);
+        let e = Expr::call(&own::called(self.lang, &name), &args);
         if body.insts[i].results.is_empty() || self.is_unused(i) {
             self.put(text!("{};", e.text));
             return;

@@ -74,6 +74,17 @@ fn parameters_can_keep_their_names() {
 }
 
 #[test]
+fn a_kept_name_gives_way_to_what_the_code_needs_of_the_language() {
+    let source = "cbuffer A { float fmod; float mix; } RWBuffer<float> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main() { o[0] = fmod % mix; }";
+    let both = |t: &mut CodeTarget| (t.spreads_buffers, t.keeps_names) = (true, true);
+    has(
+        &code(source, Lang::Hlsl, both),
+        "o[0U] = fmod(fmod_0, mix);",
+    );
+}
+
+#[test]
 fn constant_buffers_of_hlsl_can_have_their_members_without_a_struct() {
     let spread = |t: &mut CodeTarget| t.spreads_buffers = true;
     let hlsl = code(BUFFERS, Lang::Hlsl, spread);

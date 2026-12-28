@@ -1,7 +1,8 @@
 //! Names of the output.
 //!
 //! A name is its spelling in the source, an underscore and a number: `color_0`, `color_1`.
-//! No language has a reserved word of that form, so only the names of entry points, which stay as they are, can clash with one.
+//! No language has a word of that form, so only the names that stay as they are can clash with one.
+//! `own` looks after those.
 
 use slag_base::{Map, Set, Text, text};
 use slag_ir::Lang;
@@ -42,8 +43,13 @@ impl Namer {
     }
     /// A new name for something that has none in the source.
     pub fn temp(&mut self) -> Text {
-        self.temps += 1;
-        text!("_S{}", self.temps)
+        loop {
+            self.temps += 1;
+            let name = text!("_S{}", self.temps);
+            if !self.taken.contains(&name) {
+                return name;
+            }
+        }
     }
 }
 
@@ -80,22 +86,36 @@ fn scrub(hint: &str) -> Text {
     out
 }
 
-/// Whether a name can stand in the output as it is.
+/// Whether a name can stand in the output as it is, if the output has no other use for it.
 pub fn is_usable(lang: Lang, name: &str) -> bool {
     let starts = name.bytes().next().is_some_and(|b| !b.is_ascii_digit());
-    // Only the generated names of built-in things start like this.
-    starts && !name.starts_with("gl_") && !is_reserved(lang, name)
+    let is_main = lang == Lang::Glsl && name == "main";
+    // The built-in variables of GLSL start like this.
+    starts && !name.starts_with("gl_") && !is_main && !is_reserved(lang, name)
+}
+
+/// The same for a function.
+pub fn is_usable_for_function(lang: Lang, name: &str) -> bool {
+    // In the other languages a program can have its own version of a function of their library, and calls find it.
+    let is_there = match lang {
+        Lang::Glsl => has_word(FUNCTIONS_OF_GLSL, name),
+        Lang::Hlsl | Lang::Dxil => has_word(FUNCTIONS_OF_HLSL, name),
+        _ => false,
+    };
+    is_usable(lang, name) && !is_there
 }
 
 /// Whether an entry point cannot keep this name.
 pub fn is_reserved(lang: Lang, name: &str) -> bool {
     let words = match lang {
-        Lang::Metal => words_of_metal(name.bytes().next().unwrap_or(0)).0,
+        Lang::Metal => METAL,
         Lang::Wgsl => WGSL,
         Lang::Hlsl | Lang::Dxil => HLSL,
         _ => GLSL,
     };
+    let first = name.bytes().next().unwrap_or(0);
     has_word(words, name)
+        || lang == Lang::Metal && has_word(words_of_metal(first).0, name)
         || name.contains("__")
         || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -122,7 +142,26 @@ pub fn is_word_of_metal(name: &str) -> bool {
 }
 
 fn has_word(words: &str, name: &str) -> bool {
-    words.split_ascii_whitespace().any(|w| w == name)
+    words.split_ascii_whitespace().any(|w| is_of(w, name))
+}
+
+/// Whether a pattern stands for a name. `(a|b|)` in it is one of the words between the bars, here `a`, `b` or nothing, and `*` at one end is anything.
+fn is_of(pattern: &str, name: &str) -> bool {
+    if let Some(end) = pattern.strip_prefix('*') {
+        return name.ends_with(end);
+    }
+    let Some((start, rest)) = pattern.split_once('(') else {
+        return match pattern.strip_suffix('*') {
+            Some(start) => name.starts_with(start),
+            None => name == pattern,
+        };
+    };
+    let (words, rest) = rest.split_once(')').unwrap_or((rest, ""));
+    let Some(name) = name.strip_prefix(start) else {
+        return false;
+    };
+    let mut ends = words.split('|').filter_map(|w| name.strip_prefix(w));
+    ends.any(|end| is_of(rest, end))
 }
 
 /// The words that have a meaning in Metal's language and begin with this letter.
@@ -214,37 +253,98 @@ fn words_of_metal(first: u8) -> (&'static str, &'static str) {
     }
 }
 
-const WGSL: &str = "alias break case const const_assert continue continuing default diagnostic discard else enable false \
-fn for if let loop override requires return struct switch true var while NULL Self abstract active alignas alignof as asm \
-async attribute auto await become cast catch class co_await co_return co_yield coherent column_major common compile \
-constexpr const_cast consteval constinit crate debugger decltype delete demote dynamic_cast enum explicit export extends \
-extern external fallthrough filter final finally friend from fxgroup get goto groupshared highp impl implements import \
-inline instanceof interface layout lowp macro match mediump meta mod module move mut mutable namespace new nil noexcept \
-noinline nointerpolation non_coherent noncoherent noperspective null nullptr of operator package packoffset pass patch \
-pixelfragment precise precision premerge priv protected pub public readonly ref regardless register reinterpret_cast \
-resource restrict self set shared sizeof smooth snorm static static_assert static_cast std subroutine super target \
-template this thread_local throw trait try type typedef typeid typename typeof union unless unorm unsafe unsized use using \
-varying virtual volatile wgsl where with writeonly yield";
-const HLSL: &str = "AppendStructuredBuffer BlendState Buffer ByteAddressBuffer ComputeShader ConsumeStructuredBuffer \
-DepthStencilState DepthStencilView DomainShader GeometryShader Hullshader InputPatch LineStream OutputPatch PixelShader \
-PointStream RasterizerState RenderTargetView SamplerComparisonState SamplerState StructuredBuffer Texture1D Texture2D \
-Texture3D TextureCube TriangleStream VertexShader asm asm_fragment bool break case cbuffer centroid class column_major \
-compile compile_fragment const continue default discard do double dword else export extern false float for fxgroup \
-globallycoherent groupshared half if in inline inout int interface line lineadj linear matrix min10float min12int \
-min16float min16int min16uint namespace nointerpolation noperspective null operator out packoffset pass pixelfragment \
-point precise register return row_major sample sampler shared snorm stateblock stateblock_state static string struct \
-switch tbuffer technique technique10 technique11 texture triangle triangleadj true typedef uint uniform unorm unsigned \
-vector vertexfragment void volatile while";
+// Each list is of words and patterns, as `is_of` reads them.
+
+const WGSL: &str = "NULL Self abstract active alias alignas alignof as asm asm_fragment async attribute auto await \
+become break case cast catch class co_await co_return co_yield coherent column_major common compile \
+compile_fragment concept const const_assert const_cast consteval constexpr constinit continue continuing crate \
+debugger decltype default delete demote demote_to_helper diagnostic discard do dynamic_cast else enable enum \
+explicit export extends extern external fallthrough false filter final finally fn for friend from fxgroup get goto \
+groupshared highp if impl implements import inline instanceof interface layout let loop lowp macro macro_rules \
+match mediump meta mod module move mut mutable namespace new nil noexcept noinline nointerpolation non_coherent \
+noncoherent noperspective null nullptr of operator override package packoffset partition pass patch pixelfragment \
+precise precision premerge priv protected pub public RAY_FLAG_* RAY_QUERY_INTERSECTION_* readonly ref regardless \
+register reinterpret_cast require \
+requires resource restrict return self set shared sizeof smooth snorm static static_assert static_cast std struct \
+subroutine super switch target template this thread_local throw trait true try type typedef typeid typename typeof \
+union unless unorm unsafe unsized use using var varying virtual volatile wgsl where while with writeonly yield";
+const HLSL: &str = "(ALL|UAV|GROUP_SHARED|NODE_INPUT|NODE_OUTPUT)_MEMORY AppendStructuredBuffer asm asm_fragment \
+auto BARRIER_SEMANTIC_FLAG BlendState \
+(bool|int|uint|dword|half|float|double|min10float|min16float|min12int|min16int|min16uint|int16_t|uint16_t|int32_t|uint32_t|int64_t|uint64_t|float16_t|float32_t|float64_t)(1|2|3|4|)(x1|x2|x3|x4|) \
+break Buffer BuiltInTriangle(IntersectionAttributes|Positions) ByteAddressBuffer \
+CANDIDATE_(TYPE|NON_OPAQUE_TRIANGLE|PROCEDURAL_PRIMITIVE) case catch cbuffer center centroid char class \
+CLUSTER_ID_(CONSTANTS|INVALID) column_major COMMITTED_(STATUS|NOTHING|TRIANGLE_HIT|PROCEDURAL_PRIMITIVE_HIT) \
+compile compile_fragment ComputeShader const const_cast ConstantBuffer ConsumeStructuredBuffer continue default \
+delete DepthStencilState DepthStencilView discard do DomainShader dx dynamic_cast else \
+EmptyNode(Input|Output|OutputArray) enum explicit export extern false FeedbackTexture2D(Array|) for friend fxgroup \
+GeometryShader globallycoherent (Global|Local)RootSignature goto groupshared (GROUP|DEVICE|REORDER)_(SCOPE|SYNC) \
+(Group|Thread)NodeOutputRecords HIT_KIND_(NONE|TRIANGLE_FRONT_FACE|TRIANGLE_BACK_FACE) hlsl Hullshader if in inline \
+inout InputPatch (int8_t|uint8_t)4_packed interface line lineadj linear LineStream long matrix MEMORY_TYPE_FLAG \
+mutable namespace new NodeOutput(Array|) nointerpolation noperspective null operator out OutputPatch packoffset \
+pass pixelfragment PixelShader point PointStream precise private protected public RasterizerState RAY_FLAG \
+RAY_FLAG_* RayDesc RayQuery RAYQUERY_FLAG RAYQUERY_FLAG_* RAYTRACING_PIPELINE_FLAG RAYTRACING_PIPELINE_FLAG_* \
+RaytracingAccelerationStructure RaytracingPipelineConfig(1|) RaytracingShaderConfig register reinterpret_cast \
+RenderTargetView reordercoherent (Resource|Sampler)DescriptorHeap return row_major \
+(RW|)(DispatchNodeInputRecord|GroupNodeInputRecords|ThreadNodeInputRecord) \
+(RW|RasterizerOrdered)(Buffer|StructuredBuffer|ByteAddressBuffer) \
+(RW|RasterizerOrdered|)Texture(1D|2D|3D|Cube)(MS|)(Array|) sample sampler \
+SAMPLER_FEEDBACK_(MIN_MIP|MIP_REGION_USED) sampler_state SamplerComparisonState SamplerState shared short signed \
+sizeof snorm stateblock stateblock_state StateObjectConfig static static_cast std string struct StructuredBuffer \
+SubobjectToExportsAssociation SubpassInput(MS|Type|) switch tbuffer Technique technique technique10 technique11 \
+template texture TextureBuffer this throw triangle triangleadj TriangleStream \
+(Triangle|ProceduralPrimitive)HitGroup true try typedef typeid typename uniform union unorm unsigned using vector \
+vertexfragment VertexShader virtual vk void volatile wchar_t while";
+/// The functions of HLSL's library. DXC takes them for every call whose arguments fit, whatever the program declares, so nobody could call the one of the program.
+const FUNCTIONS_OF_HLSL: &str = "abort abs AcceptHitAndEndSearch acos AddUint64 all (All|Device|Group)MemoryBarrier(WithGroupSync|) \
+AllocateRayQuery and any as(double|float|int|uint|float16|int16|uint16) asin atan(2|) Barrier CallShader ceil \
+CheckAccessFullyMapped clamp clip ClusterID cos(h|) countbits CreateResourceFromHeap cross D3DCOLORtoUBYTE4 \
+dd(x|y)(_coarse|_fine|) DebugBreak degrees determinant DispatchMesh DispatchRays(Dimensions|Index) distance \
+dot(2add|4add_i8packed|4add_u8packed|) dst errorf EvaluateAttribute(AtSample|Centroid|Snapped) exp(2|) f16tof32 \
+f32tof16 faceforward firstbit(high|low) floor fma fmod frac frexp fwidth GeometryIndex GetAttributeAtVertex \
+GetGroupWave(Count|Index) GetRemainingRecursionLevels GetRenderTargetSample(Count|Position) HitKind IgnoreHit \
+Instance(ID|Index) Interlocked(Add|And|Exchange|Max|Min|Or|Xor) InterlockedCompare(Exchange|Store)(FloatBitwise|) \
+is(finite|inf|nan|normal) IsHelperLane ldexp length lerp lit log(2|10|) mad max min modf msad4 mul \
+NonUniformResourceIndex normalize ObjectRay(Direction|Origin) ObjectToWorld(3x4|4x3|) or pack_(clamp_|)(s8|u8) pow \
+PrimitiveIndex printf Process(2DQuad|Quad|Tri)TessFactors(Avg|Max|Min) ProcessIsolineTessFactors Quad(All|Any) \
+QuadReadAcross(Diagonal|X|Y) QuadReadLaneAt radians RayFlags RayT(Current|Min) rcp reflect refract ReportHit \
+reversebits round rsqrt saturate select SetMeshOutputCounts sign sin(cos|h|) smoothstep source_mark sqrt step \
+tan(h|) tex(1D|2D|3D|CUBE)(bias|grad|lod|proj|) TraceRay transpose TriangleObjectPositions trunc \
+unpack_(s8s16|s8s32|u8u16|u8u32) WaveActive(AllEqual|AllTrue|AnyTrue|Ballot|BitAnd|BitOr|BitXor|CountBits) \
+WaveActive(Max|Min|Product|Sum) WaveGetLane(Count|Index) WaveIsFirstLane WaveMatch \
+WaveMultiPrefix(BitAnd|BitOr|BitXor|CountBits|Product|Sum) WavePrefix(CountBits|Product|Sum) WaveReadLane(At|First) \
+WorldRay(Direction|Origin) WorldToObject(3x4|4x3|)";
 // `main` is not here, because every entry point of GLSL has this name.
-const GLSL: &str = "active asm atomic_uint attribute bool break buffer bvec2 bvec3 bvec4 case cast centroid class coherent \
-common const continue default discard dmat2 dmat3 dmat4 do double dvec2 dvec3 dvec4 else enum extern external false filter \
-fixed flat float for fvec2 fvec3 fvec4 goto half highp hvec2 hvec3 hvec4 if image1D image2D image3D imageBuffer \
-imageCube in inline inout input int interface invariant isampler2D iimage2D ivec2 ivec3 ivec4 layout long lowp mat2 mat3 \
-mat4 mediump namespace noinline noperspective out output partition patch precise precision public readonly resource \
-restrict return sample sampler sampler1D sampler2D sampler3D samplerBuffer samplerCube samplerShadow shared short sizeof \
-smooth static struct subroutine superp switch template texture texture1D texture2D texture3D textureBuffer textureCube \
-this true typedef uimage2D uint uniform union unsigned usampler2D using uvec2 uvec3 uvec4 varying vec2 vec3 vec4 void \
-volatile while writeonly";
+const GLSL: &str = "active *AMD *ARB *ARM asm atomic_uint attribute bool break buffer (b|d|f|h|i|u|)vec(2|3|4) case \
+cast centroid class coherent common const continue coopmat default \
+(device|queuefamily|workgroup|subgroup|shadercall)coherent discard do double (d|)mat(2|3|4)(x2|x3|x4|) else enum \
+*EXT extern external f(16|32|64)mat(2|3|4)(x2|x3|x4|) false filter fixed flat float (float|bfloat)(16|32|64)_t for \
+GL_* goto half highp *HUAWEI (i8|i16|i32|i64|u8|u16|u32|u64|f16|f32|f64|bf16)vec(2|3|4) if in inline inout input \
+int interface (int|uint)(8|16|32|64)_t invariant (i|u|)subpassInput(MS|) \
+(i|u|i64|u64|f16|)(sampler|texture|image)(1D|2D|3D|Cube|2DRect|Buffer|1DArray|2DArray|CubeArray|2DMS|2DMSArray) \
+*KHR layout local_size_(x|y|z) long lowp mediump namespace noinline nonprivate noperspective *NV *NVX *OES out \
+output partition patch precise precision public *QCOM readonly resource restrict return sample sampler \
+sampler(1D|2D|Cube|2DRect|1DArray|2DArray|CubeArray|)Shadow sampler3DRect shared short sizeof smooth static struct \
+subroutine superp switch template texture this true typedef uint uniform union unsigned using varying void volatile \
+VULKAN while writeonly";
+/// The functions of GLSL's library. A program cannot have one with the same parameters, whether it uses them or not.
+const FUNCTIONS_OF_GLSL: &str = "radians degrees (a|)(sin|cos|tan)(h|) pow (exp|log)(2|) (inverse|)sqrt abs sign \
+floor trunc round roundEven ceil fract mod modf min max clamp mix step smoothstep isnan isinf floatBitsTo(Int|Uint) \
+(int|uint)BitsToFloat fma frexp ldexp (pack|unpack)(Unorm|Snorm|Half|Double|Float|Int|Uint)(2x16|4x8|2x32|4x16|2x8) \
+(pack|unpack)(8|16|32|64) length distance dot cross normalize ftransform faceforward reflect refract matrixCompMult \
+outerProduct transpose determinant inverse (lessThan|greaterThan)(Equal|) equal notEqual any all not uaddCarry \
+usubBorrow (u|i)mulExtended bitfield(Extract|Insert|Reverse) bitCount find(LSB|MSB) \
+texture(Proj|)(Lod|Grad|)(Offset|) textureGather(Offset|Offsets|) texture(Size|QueryLod|QueryLevels|Samples) \
+texelFetch(Offset|) image(Size|Samples|Load|Store) imageAtomic* atomic* dFd(x|y)(Fine|Coarse|) fwidth(Fine|Coarse|) \
+interpolateAt(Centroid|Sample|Offset) noise(1|2|3|4) (Emit|EmitStream)Vertex (End|EndStream)Primitive \
+(group|)(memory|Memory)Barrier* barrier controlBarrier subpassLoad subgroup* anyInvocation allInvocations(Equal|)";
+/// The types and macros of Metal's library, in addition to the words of the language.
+const METAL: &str = "\
+(bool|char|uchar|short|ushort|int|uint|long|ulong|half|float|double|bfloat)(2|3|4|8|16|)(x2|x3|x4|) \
+(int|uint)(8|16|32|64)(_t|) (size|ptrdiff|intptr|uintptr)_t METAL_* MTL(Quad|Triangle)TessellationFactorsHalf \
+(CHAR|SCHAR|UCHAR|SHRT|USHRT|INT|UINT|LONG|ULONG)_(BIT|MAX|MIN) \
+(FLT|HALF|BFLT|DBL)_(MAX|MIN|EPSILON|RADIX|DIG|MANT_DIG|DECIMAL_DIG|MAX_EXP|MIN_EXP|MAX_10_EXP|MIN_10_EXP) \
+M_(E|LOG2E|LOG10E|LN2|LN10|PI|PI_2|PI_4|1_PI|2_PI|2_SQRTPI|SQRT2|SQRT1_2)_(F|H|BF) HUGE_VAL(F|H|BF) INFINITY NAN \
+MAX(FLOAT|HALF|BFLOAT) FP_ILOGB(0|NAN) as_type assert coherent complex quad simd is_function_constant_defined";
 
 #[cfg(test)]
 mod tests {
@@ -259,6 +359,20 @@ mod tests {
         assert_eq!(&*n.fresh("a_1"), "a_1_0");
         assert_eq!(&*n.temp(), "_S1");
         assert_eq!(&*n.fresh(""), "_S2");
+    }
+
+    #[test]
+    fn a_function_leaves_the_names_of_the_library_where_calls_would_mean_those() {
+        for name in ["length", "WaveMatch", "tex2Dlod", "ObjectToWorld3x4"] {
+            assert!(is_usable(Lang::Hlsl, name));
+            assert!(!is_usable_for_function(Lang::Hlsl, name));
+            assert!(is_usable_for_function(Lang::Metal, name));
+            assert!(is_usable_for_function(Lang::Wgsl, name));
+        }
+        assert!(is_usable_for_function(Lang::Hlsl, "WaveHeight"));
+        assert!(!is_usable_for_function(Lang::Glsl, "length"));
+        // A constant of naga.
+        assert!(!is_usable(Lang::Wgsl, "RAY_FLAG_NONE"));
     }
 
     #[test]

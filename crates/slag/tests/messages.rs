@@ -169,7 +169,7 @@ fn requests_can_be_wrong() {
     }
     type Change = fn(&mut Request);
     fn library(r: &mut Request, lang: Lang) {
-        let version = (6, 6);
+        let version = if lang.is_d3d() { (6, 6) } else { (0, 0) };
         let mut t = slag::CodeTarget::new(Platform {
             version,
             ..Platform::new(lang)
@@ -178,8 +178,14 @@ fn requests_can_be_wrong() {
         t.separate = false;
         r.targets = slag::base::List::from([slag::Target::Code(t)]);
     }
-    let cases: [(&str, Change); 21] = [
+    let cases: [(&str, Change); 22] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
+        ("names_that_stay", |r| {
+            start(r, "fill", None);
+            let mut target = slag::CodeTarget::new(Platform::new(Lang::Hlsl));
+            (target.keeps_names, target.spreads_buffers) = (true, true);
+            r.targets = slag::base::List::from([slag::Target::Code(target)]);
+        }),
         ("unknown_argument", |r| {
             start(r, "fill", None);
             r.entries[0].arguments.push(common::text("Missing"));
