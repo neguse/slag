@@ -1,0 +1,60 @@
+warning[S0515]: not all threads of a group reach this barrier, and the others wait for them
+  --> barriers_that_some_threads_miss.slang:11:40
+   |
+10 |     if (i > 2)
+   |     -- here the threads of a group go different ways
+11 |         GroupMemoryBarrierWithGroupSync();
+   |                                        ^
+   |
+help: move the barrier to a place that all of them reach, or decide with a value that the whole group has
+
+warning[S0515]: not all threads of a group reach this call, and the others wait for them in it
+  --> barriers_that_some_threads_miss.slang:27:13
+   |
+25 |     for (uint k = 0; k < i; k++)
+   |     --- here the threads of a group go different ways
+   ...
+27 |         meet();
+   |             ^
+   |
+note: this is what waits
+  --> barriers_that_some_threads_miss.slang:17:36
+   |
+17 |     GroupMemoryBarrierWithGroupSync();
+   |                                    -
+   |
+help: move the barrier to a place that all of them reach, or decide with a value that the whole group has
+
+warning[S0515]: not all threads of a group reach this barrier, and the others wait for them
+  --> barriers_that_some_threads_miss.slang:39:36
+   |
+36 |     if (id.x > 100)
+   |     -- here the threads of a group go different ways
+   ...
+39 |     GroupMemoryBarrierWithGroupSync();
+   |                                    ^
+   |
+help: move the barrier to a place that all of them reach, or decide with a value that the whole group has
+
+warning[S0515]: not all threads of a group reach this barrier, and in WGSL the others wait for them
+  --> barriers_that_some_threads_miss.slang:50:28
+   |
+49 |     if (i > 2)
+   |     -- here the threads of a group go different ways
+50 |         DeviceMemoryBarrier();
+   |                            ^
+   |
+help: move the barrier to a place that all of them reach, or decide with a value that the whole group has
+note: only for wgsl
+
+warning[S0515]: browsers refuse this barrier, because they cannot tell that all threads of a group reach it
+  --> barriers_that_some_threads_miss.slang:60:40
+   |
+59 |     for (uint k = 0; k < shared[0]; k++)
+   |     --- by the rules of WGSL, the threads of a group can go different ways here
+60 |         GroupMemoryBarrierWithGroupSync();
+   |                                        ^
+   |
+help: decide with a value that all of them have, such as one that 'workgroupUniformLoad' reads from a 'groupshared' variable
+note: only for wgsl
+

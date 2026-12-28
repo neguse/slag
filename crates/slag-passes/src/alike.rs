@@ -11,7 +11,7 @@
 //! The compiler replaces a loop that does nothing but add up integers by a product, and breaks off when it does not know the number of rounds.
 //! It leaves the loop alone when there is such a condition.
 
-use crate::differing::{self, Known, Nest};
+use crate::differing::{self, Between, Known, Nest};
 use crate::facts::{Facts, Tables, split};
 use crate::{calls, entry, reduce, systems};
 use slag_base::{Diags, List, Map, Name, Names, Set, Table};
@@ -54,7 +54,7 @@ pub fn settle(m: &mut Module<Mono>, platform: &Platform, names: &mut Names) {
     if found.is_empty() {
         return;
     }
-    let known = differing::find(m, &order);
+    let known = differing::find(m, &order, Between::All);
     let roots = m.roots();
     let mut wanted = Wanted {
         exits: m.funcs.ids().map(|_| Map::new()).collect(),

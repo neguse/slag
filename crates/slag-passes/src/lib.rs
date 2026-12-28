@@ -7,6 +7,7 @@
 
 pub mod abilities;
 pub mod alike;
+pub mod arrivals;
 pub mod asm;
 pub mod assertions;
 pub mod atomics;

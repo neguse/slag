@@ -1,12 +1,12 @@
 //! The passes in their order.
 
 use crate::{
-    abilities, alike, asm, atomics, attributes, borders, calls, clean, coherence, compact,
-    constants, counters, descriptors, elements, entry, exchange, immediate, inside, integers,
-    interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory, narrow,
-    neighbours, nodes, objects, once, ops, orders, outside, pairs, payload, pieces, pointers,
-    precise, printed, rays, resources, sampling, screen, searched, shown, split, statics, strings,
-    structure, subpass, tables, taken, texels, tidy, unroll, values, versions, waves,
+    abilities, alike, arrivals, asm, atomics, attributes, borders, calls, clean, coherence,
+    compact, constants, counters, descriptors, elements, entry, exchange, immediate, inside,
+    integers, interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory,
+    narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, payload, pieces,
+    pointers, precise, printed, rays, resources, sampling, screen, searched, shown, split, statics,
+    strings, structure, subpass, tables, taken, texels, tidy, unroll, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -227,6 +227,7 @@ pub fn legalize(
     }
     // By now the branches for other stages are gone, and what they ask for with them.
     abilities::settle(&mut m, &order, platform, diags);
+    arrivals::check(&mut m, &order, platform, diags);
     neighbours::ask(&mut m, &order, platform, diags);
     strings::hash_texts(&mut m, &order, names, diags)?;
     printed::settle(&mut m, &order, platform.lang, names, diags)?;

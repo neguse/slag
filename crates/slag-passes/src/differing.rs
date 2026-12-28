@@ -3,8 +3,10 @@
 //! A value differs when it comes from something that the hardware gives each thread.
 //! Whatever is only possible counts as the same for all, such as what a thread finds in memory at a place where the others look, too.
 //! So a compiler that looks for the same finds at least what is found here.
+//! Only [`Between::Doubtful`] turns this around.
 
 use crate::facts::Tables;
+use crate::resources::writes;
 use slag_base::{Id, List, Range, Table};
 use slag_ir::*;
 
@@ -70,6 +72,22 @@ impl Nest {
         }
         n
     }
+    /// The constructs around an instruction, and the innermost first.
+    pub fn around(&self, id: InstId) -> impl Iterator<Item = InstId> + '_ {
+        core::iter::successors(self.parent[id], |&id| self.parent[id])
+    }
+    /// Whether an instruction starts before another one as they are written.
+    pub fn is_before(&self, id: InstId, other: InstId) -> bool {
+        self.first[id] < self.first[other]
+    }
+    /// Which region of a construct an instruction in it belongs to.
+    pub fn region(&self, b: &Body<Mono>, id: InstId, inner: InstId) -> usize {
+        let starts = b.insts[id].regions.iter().skip(1);
+        let mut starts = starts.filter_map(|r| b.insts_of(r).first());
+        let place = self.first[inner];
+        let after = starts.position(|&next| place < self.first[next]);
+        after.unwrap_or(b.insts[id].regions.len() - 1)
+    }
     /// The instructions in a construct.
     pub fn within(&self, id: InstId) -> &[InstId] {
         &self.walk[self.first[id] as usize..self.last[id] as usize]
@@ -89,8 +107,7 @@ impl Nest {
         jump: InstId,
         from: Option<InstId>,
     ) -> impl Iterator<Item = Val> + 'a {
-        let up = core::iter::successors(self.parent[jump], |&id| self.parent[id]);
-        let inside = up.take_while(move |&id| from != Some(id));
+        let inside = self.around(jump).take_while(move |&id| from != Some(id));
         let decides = |id: &InstId| matches!(b.insts[*id].op, Op::If | Op::Switch);
         inside.filter(decides).map(|id| b.args(id)[0])
     }
@@ -107,6 +124,19 @@ fn filled<I: Id, T: Clone>(n: usize, with: T) -> Table<I, T> {
     t
 }
 
+/// Which threads are compared.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Between {
+    /// All that one command of the host starts.
+    All,
+    /// Those of a group.
+    Group,
+    /// Those of a group, by the rules of WGSL.
+    /// There, whatever may differ counts as different, such as what comes from memory that threads can write to.
+    /// What a variable of a function holds is not followed, so browsers can know of a few more.
+    Doubtful,
+}
+
 /// What is known about one function.
 pub struct Known {
     pub nest: Nest,
@@ -120,11 +150,21 @@ impl Known {
     }
 }
 
-/// Whether the hardware gives a different one to each thread. What the program itself hands from stage to stage is.
-fn is_each(io: &Io, is_alone: bool) -> bool {
-    match io.system {
-        // In a group of one thread these are always zero, and drivers tell the compiler so.
-        Some(System::GroupThreadId | System::GroupIndex | System::WaveLaneIndex) => !is_alone,
+/// For which components of its number in the group a thread of some shader is the only one.
+type Alone = [bool; 3];
+
+/// The components of which the hardware gives each thread its own. What the program itself hands from stage to stage is different as a whole.
+fn each(io: &Io, alone: Alone, between: Between) -> Parts {
+    let in_group = between != Between::All;
+    // Where a group has one thread these are always zero, and drivers tell the compiler so.
+    let many = alone.iter().enumerate();
+    let many = many.fold(0, |p, (k, one)| p | Parts::from(!one) << k);
+    let differs = match io.system {
+        Some(System::GroupThreadId) => return many,
+        Some(System::DispatchThreadId) if in_group => return many,
+        Some(System::GroupId | System::PrimitiveId) if in_group => false,
+        Some(System::GroupIndex | System::WaveLaneIndex) => many != 0,
+        Some(System::WaveIndex) => between == Between::Doubtful,
         Some(s) => matches!(
             s,
             System::DispatchThreadId
@@ -145,13 +185,25 @@ fn is_each(io: &Io, is_alone: bool) -> bool {
                 | System::DomainLocation
         ),
         None => true,
-    }
+    };
+    if differs { Parts::MAX } else { 0 }
 }
 
 /// Looks through all functions. `order` has callees first.
-pub fn find(m: &mut Module<Mono>, order: &[FuncId]) -> Table<FuncId, Option<Known>> {
-    let is_one = |c: &Count| *c == Count::Known(1);
-    let is_alone = (m.entries.iter()).any(|(_, e)| e.threads.iter().all(is_one));
+pub fn find(
+    m: &mut Module<Mono>,
+    order: &[FuncId],
+    between: Between,
+) -> Table<FuncId, Option<Known>> {
+    let is_doubtful = between == Between::Doubtful;
+    // One shader is enough, because the compiler sees a function together with each shader that runs it.
+    let mut alone: Table<FuncId, Alone> = filled(m.funcs.len(), [false; 3]);
+    let in_groups = m.entries.iter().filter(|(_, e)| e.stage.has_groups());
+    for (_, e) in in_groups.filter(|_| !is_doubtful) {
+        for (one, n) in alone[e.func].iter_mut().zip(&e.threads) {
+            *one |= *n == Count::Known(1);
+        }
+    }
     let roots = m.roots();
     let entries: List<FuncId> = m
         .entries
@@ -180,31 +232,42 @@ pub fn find(m: &mut Module<Mono>, order: &[FuncId]) -> Table<FuncId, Option<Know
                 t: &t,
                 n: &known.nest,
                 parts: filled(b.values.len(), 0),
+                defs: match between {
+                    Between::Doubtful => b.definitions(),
+                    _ => Table::new(),
+                },
                 by: By::Threads {
                     given: &given,
                     is_entry: entries.contains(&f),
-                    is_alone,
+                    alone: alone[f],
+                    between,
                 },
                 has_grown: true,
             };
             let is_entry = entries.contains(&f);
             for (k, v) in b.params().iter().enumerate() {
-                let parts = match (&func.params[k].io, &taken[f]) {
-                    (Some(io), _) if is_entry && is_each(io, is_alone) => s.all(Val::value(v)),
+                let own = func.params[k].io.filter(|_| is_entry);
+                let own = own.map_or(0, |io| each(&io, alone[f], between));
+                let parts = match &taken[f] {
                     // Others may call it with whatever they have.
-                    (_, Some(all)) if !roots.contains(&f) => all[k],
+                    Some(all) if !roots.contains(&f) => all[k],
                     _ => 0,
                 };
-                s.grow(v, parts);
+                s.grow(v, own & s.all(Val::value(v)) | parts);
             }
             s.run();
             for &i in b.order.as_slice() {
                 if b.insts[i].op != Op::Call {
                     continue;
                 }
+                let callee = FuncId(b.insts[i].data);
+                for k in 0..3 {
+                    alone[callee][k] |= alone[f][k];
+                }
                 let parts = b.args(i).iter().map(|&a| s.parts(a));
-                let to = &mut taken[FuncId(b.insts[i].data)];
+                let to = &mut taken[callee];
                 *to = Some(match to {
+                    Some(all) if is_doubtful => all.iter().zip(parts).map(|(a, b)| a | b).collect(),
                     Some(all) => all.iter().zip(parts).map(|(a, b)| a & b).collect(),
                     None => parts.collect(),
                 });
@@ -245,6 +308,7 @@ pub fn find_changing(
         t,
         n,
         parts: core::mem::take(parts),
+        defs: Table::new(),
         by: By::Rounds { of: l, is_new },
         has_grown: true,
     };
@@ -257,6 +321,8 @@ struct Spread<'a, 't> {
     t: &'a Tables<'t>,
     n: &'a Nest,
     parts: Table<ValueId, Parts>,
+    /// What makes each value. Only filled where memory counts.
+    defs: Table<ValueId, Option<InstId>>,
     by: By<'a>,
     has_grown: bool,
 }
@@ -269,7 +335,8 @@ enum By<'a> {
         given: &'a Table<FuncId, Parts>,
         /// Whether the parameters come from the hardware and from other stages.
         is_entry: bool,
-        is_alone: bool,
+        alone: Alone,
+        between: Between,
     },
     Rounds {
         of: InstId,
@@ -316,8 +383,8 @@ impl Spread<'_, '_> {
                     let g = &self.t.globals[*g];
                     let is_input = g.kind == GlobalKind::Input;
                     match (self.by, &g.io) {
-                        (By::Threads { is_alone, .. }, Some(io)) if is_input => {
-                            u8::from(is_each(io, is_alone))
+                        (By::Threads { alone, between, .. }, Some(io)) if is_input => {
+                            each(io, alone, between)
                         }
                         _ => 0,
                     }
@@ -426,22 +493,68 @@ impl Spread<'_, '_> {
         }
     }
 
+    /// What differs of a field that a parameter brings from outside.
+    fn each_field(&self, from: Val, field: u32) -> Parts {
+        let By::Threads {
+            is_entry: true,
+            alone,
+            between,
+            ..
+        } = self.by
+        else {
+            return 0;
+        };
+        let is_input = |v: &ValueId| self.b.params().contains(*v);
+        let (Some(_), Some(Type::Struct(s))) = (from.as_value().filter(is_input), self.ty(from))
+        else {
+            return 0;
+        };
+        let io = self.t.structs[s].fields[field as usize].io;
+        io.map_or(0, |io| each(&io, alone, between))
+    }
+    /// Whether an operand is memory that threads can write to while others read.
+    fn is_changing(&self, mut v: Val) -> bool {
+        let made = |v: Val| v.as_value().and_then(|v| *self.defs.get(v)?);
+        while let Some(d) = made(v) {
+            let from = self.b.args(d).first().copied();
+            match (self.b.insts[d].op, from) {
+                (Op::ElemPtr | Op::FieldPtr | Op::BufPtr | Op::BytePtr, Some(from)) => v = from,
+                _ => break,
+            }
+        }
+        let space = match (v.as_const().map(|c| self.t.consts.get(c)), self.ty(v)) {
+            (Some(Const::Global(g)), _) => self.t.globals[*g].space,
+            (_, Some(Type::Ptr { space, .. })) => space,
+            (_, ty) => return ty.is_some_and(writes),
+        };
+        matches!(space, Space::Shared | Space::Storage | Space::Private)
+    }
+
     /// What an instruction gives that is no construct and no jump.
     fn made(&self, id: InstId, ty: Type) -> Parts {
         let (i, args) = (&self.b.insts[id], self.b.args(id));
         let when = |differs: bool| if differs { all_of(ty) } else { 0 };
         let any = |v: Val| self.parts(v) != 0;
-        let (given, is_entry, is_alone) = match self.by {
-            By::Threads {
-                given,
-                is_entry,
-                is_alone,
-            } => (given, is_entry, is_alone),
+        let (given, between) = match self.by {
+            By::Threads { given, between, .. } => (given, between),
             // What is only possible counts here.
             By::Rounds { is_new, .. } => {
                 return when(is_new(id) || args.iter().any(|&a| any(a)));
             }
         };
+        if between == Between::Doubtful {
+            return when(match (i.op, args) {
+                (Op::Call, _) => given[FuncId(i.data)] != 0,
+                // The first is there to give every thread the same.
+                (Op::UniformLoad | Op::BufCount | Op::Var | Op::Alloc, _) => false,
+                // How large a wave is does not depend on the threads that ask.
+                (Op::Wave, _) => Wave::from_bits(i.data) != Wave::LaneCount,
+                (Op::Field, &[from]) => any(from) || self.each_field(from, i.data) != 0,
+                (op, _) if op.effect() == Effect::Writes => true,
+                (op, &[from, ..]) if op.effect() == Effect::Reads && self.is_changing(from) => true,
+                _ => args.iter().any(|&a| any(a)),
+            });
+        }
         let whole = |v: Val| self.parts(v) == self.all(v);
         // The component that a constant names.
         let one = |v: Val| match v.operand() {
@@ -452,7 +565,16 @@ impl Spread<'_, '_> {
             _ => None,
         };
         let is_vector = |t: Option<Type>| matches!(t, Some(Type::Vector(..)));
+        let is_global = |v: Val| {
+            let c = v.as_const().map(|c| self.t.consts.get(c));
+            matches!(c, Some(Const::Global(_)))
+        };
         match (i.op, args) {
+            // These bits are the components of what stands there.
+            (Op::Load, &[from]) if is_global(from) => self.parts(from) & all_of(ty),
+            (Op::ElemPtr, &[from, index]) if is_global(from) && one(index).is_some() => {
+                self.parts(from) >> one(index).unwrap_or(0) & 1
+            }
             (Op::Make, _) if is_vector(Some(ty)) => {
                 let mut out = (0, 0);
                 for &a in args {
@@ -481,17 +603,8 @@ impl Spread<'_, '_> {
                     None => when(whole(to) && whole(from)),
                 }
             }
-            (Op::Field, &[from]) => {
-                let v = from.as_value();
-                let is_input = |v: &ValueId| is_entry && self.b.params().contains(*v);
-                let own = match (v.filter(is_input), self.ty(from)) {
-                    (Some(_), Some(Type::Struct(s))) => {
-                        self.t.structs[s].fields[i.data as usize].io
-                    }
-                    _ => None,
-                };
-                when(whole(from) || own.is_some_and(|io| is_each(&io, is_alone)))
-            }
+            (Op::Field, &[from]) if !whole(from) => self.each_field(from, i.data) & all_of(ty),
+            (Op::Field, _) => all_of(ty),
             (Op::Select, &[c, yes, no]) => {
                 let c = if self.len(c) == 1 {
                     when(any(c))

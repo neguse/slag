@@ -746,7 +746,7 @@ fn is_buffer(t: Type) -> bool {
 }
 
 /// Whether a shader can write through the resource.
-fn writes(t: Type) -> bool {
+pub fn writes(t: Type) -> bool {
     match t {
         Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => access.writes(),
         Type::Texture(t) => t.is_storage(),
