@@ -142,6 +142,12 @@ STEPS = [
         uses=("wasm32-unknown-unknown", "node", "aarch64-apple-ios", "aarch64-linux-android", "ANDROID_NDK_HOME"),
     ),
     Step(
+        "cost",
+        "the time and the memory that a compilation takes, against upstream's library",
+        ["{python} tools/cost.py --out {target}/cost"],
+        needs=("SLANG_SOURCE", "SLANG_BIN"),
+    ),
+    Step(
         "conformance",
         "upstream's tests against the ledger, on a GPU too",
         [
