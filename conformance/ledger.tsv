@@ -6680,7 +6680,7 @@ tests/bugs/13074/13074-static-resource-array-whole-write-through-zero-offset.sla
 tests/bugs/13074/13074-static-resource-array.slang	0	fa152ead4c2e	accept	exit=合格	exit=合格
 tests/bugs/13074/13074-static-resource-array.slang	1	fa152ead4c2e	text	text=合格	text=既知の差:static-resources
 tests/bugs/13074/13074-static-resource-array.slang	2	fa152ead4c2e	text	text=合格	text=合格
-tests/bugs/13074/13074-static-resource-buffer-conditional-write.slang	0	b86c49e98fec	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-resource-buffer-conditional-write.slang	0	b86c49e98fec	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13074/13074-static-resource-buffer-conditional-write.slang	1	b86c49e98fec	text	text=合格	text=既知の差:resource-selection
 tests/bugs/13074/13074-static-resource-buffer-conditional-write.slang	2	b86c49e98fec	text	text=合格	text=既知の差:resource-selection
 tests/bugs/13074/13074-static-resource-buffer-kinds.slang	0	eeb3cddc6a6a	text	text=合格	text=既知の差:static-resources
@@ -6689,7 +6689,7 @@ tests/bugs/13074/13074-static-resource-called-cuda-kernel.slang	0	1418a620ae42	t
 tests/bugs/13074/13074-static-resource-called-cuda-kernel.slang	1	1418a620ae42	compute-cpu	cpu=合格	interp=合格 vkd3d=合格 gpu=合格 vulkan=合格 moltenvk=合格
 tests/bugs/13074/13074-static-resource-called-entry-point.slang	0	efa7e9bb7547	text	text=合格	text=既知の差:static-resources
 tests/bugs/13074/13074-static-resource-conditional-write-without-read.slang	0	af827d378d84	accept	exit=合格	exit=合格
-tests/bugs/13074/13074-static-resource-conditional-write.slang	0	aa2af299481d	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-resource-conditional-write.slang	0	aa2af299481d	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13074/13074-static-resource-conditional-write.slang	1	aa2af299481d	text	text=合格	text=既知の差:resource-selection
 tests/bugs/13074/13074-static-resource-constref-out-same-argument.slang	0	22c5cff83401	diag	wording=合格 number=合格	number=対象外:out-cpp
 tests/bugs/13074/13074-static-resource-constref-write.slang	0	919c1a3bfc57	text	text=合格	text=対象外:out-cpp
@@ -6702,7 +6702,7 @@ tests/bugs/13074/13074-static-resource-entry-point-resource-parameter.slang	0	98
 tests/bugs/13074/13074-static-resource-entry-point-resource-parameter.slang	1	9849f0813bd7	text	text=合格	text=合格
 tests/bugs/13074/13074-static-resource-exported-generic.slang	0	ffda5e8299a2	diag	wording=合格 number=合格	number=既知の差:accepts-valid
 tests/bugs/13074/13074-static-resource-external-storage.slang	0	2695abf0768c	diag	wording=合格 number=合格	number=既知の差:more-supported
-tests/bugs/13074/13074-static-resource-generic-assembly-argument.slang	0	454d07aed46c	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-resource-generic-assembly-argument.slang	0	454d07aed46c	diag	wording=合格 number=合格	number=既知の差:target-text
 tests/bugs/13074/13074-static-resource-generic-assembly.slang	0	5232fd0e75af	diag	wording=合格 number=合格	number=合格
 tests/bugs/13074/13074-static-resource-helper-called-by-global-initializer.slang	0	18343888842a	diag	wording=合格 number=合格	number=既知の差:accepts-valid
 tests/bugs/13074/13074-static-resource-kinds.slang	0	b81c89ebdf10	text	text=合格	text=合格
@@ -6735,11 +6735,11 @@ tests/bugs/13074/13074-static-resource-out-param.slang	1	919f43b1bd85	text	text=
 tests/bugs/13074/13074-static-resource-partial-array-write.slang	0	e8af9bac5fc4	text	text=合格	text=対象外:out-cpp
 tests/bugs/13074/13074-static-resource-partial-array-write.slang	1	e8af9bac5fc4	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13074/13074-static-resource-patch-constant.slang	0	a18dbd90dfbb	diag	wording=合格 number=合格	number=既知の差:accepts-valid
-tests/bugs/13074/13074-static-resource-read-only-alias.slang	0	f5b039ab07bc	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
-tests/bugs/13074/13074-static-resource-recursive-input.slang	0	4acd36ee94d4	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
-tests/bugs/13074/13074-static-resource-recursive-output.slang	0	6945973c620c	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-resource-read-only-alias.slang	0	f5b039ab07bc	diag	wording=合格 number=合格	number=既知の差:more-supported
+tests/bugs/13074/13074-static-resource-recursive-input.slang	0	4acd36ee94d4	diag	wording=合格 number=合格	number=既知の差:other-cause
+tests/bugs/13074/13074-static-resource-recursive-output.slang	0	6945973c620c	diag	wording=合格 number=合格	number=既知の差:other-cause
 tests/bugs/13074/13074-static-resource-reference-address-escape.slang	0	32367b89dbb4	diag	wording=合格 number=合格	number=対象外:out-cpp
-tests/bugs/13074/13074-static-resource-target-intrinsic-argument.slang	0	902a547a5a48	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-resource-target-intrinsic-argument.slang	0	902a547a5a48	diag	wording=合格 number=合格	number=既知の差:target-text
 tests/bugs/13074/13074-static-resource-target-intrinsic.slang	0	eac9c480b9e8	diag	wording=合格 number=合格	number=合格
 tests/bugs/13074/13074-static-resource-uninitialized-conditional-helper.slang	0	8d08a4a0eca6	diag	wording=合格 number=合格	number=対象外:out-cpp
 tests/bugs/13074/13074-static-resource-uninitialized-explicit-inout-rewritten-call.slang	0	75e4b06ce7c5	diag	wording=合格 number=合格	number=合格
@@ -6751,9 +6751,9 @@ tests/bugs/13074/13074-static-resource-uninitialized.slang	0	fbd1b346e0d2	diag	w
 tests/bugs/13074/13074-static-resource-used-by-global-initializer.slang	0	0da53e5ecc0d	diag	wording=合格 number=合格	number=既知の差:accepts-valid
 tests/bugs/13074/13074-static-resource-whole-write-through-address.slang	0	0e0462a3c311	accept	exit=合格	exit=対象外:out-cpp
 tests/bugs/13074/13074-static-resource-whole-write-through-address.slang	1	0e0462a3c311	compute-cpu	cpu=合格	interp=合格 vkd3d=未判定:gpu-other-api gpu=未判定:gpu-other-api vulkan=合格 moltenvk=合格
-tests/bugs/13074/13074-static-sampler-conditional-write.slang	0	d870ef6e5a61	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-sampler-conditional-write.slang	0	d870ef6e5a61	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13074/13074-static-sampler-conditional-write.slang	1	d870ef6e5a61	diag	wording=合格 number=合格	number=既知の差:more-supported
-tests/bugs/13074/13074-static-sampler-conditional-write.slang	2	d870ef6e5a61	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13074/13074-static-sampler-conditional-write.slang	2	d870ef6e5a61	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13074/13074-static-sampler-conditional-write.slang	3	d870ef6e5a61	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13306/buffer-diagnostic-name.hlsl	0	8ecaed3089ca	text	text=合格	text=合格
 tests/bugs/13306/buffer-diagnostic-name.hlsl	1	8ecaed3089ca	text	text=合格	text=合格
@@ -6805,9 +6805,9 @@ tests/bugs/13306/late-link-types.hlsl	8	138377911988	compile	exit=合格	exit=�
 tests/bugs/13306/link-time-types.hlsl	0	0fe3f98113cc	compile	exit=合格	exit=合格
 tests/bugs/13306/link-time-types.hlsl	1	0fe3f98113cc	compile	exit=合格	exit=合格
 tests/bugs/13306/link-time-types.hlsl	2	0fe3f98113cc	compile	exit=合格	exit=合格
-tests/bugs/13306/mutable-resource-array-shadow.hlsl	0	88bc1ef87068	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13306/mutable-resource-array-shadow.hlsl	0	88bc1ef87068	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13306/mutable-resource-array-shadow.hlsl	1	88bc1ef87068	compute-cpu	cpu=合格	interp=合格 vkd3d=合格 gpu=合格 vulkan=合格 moltenvk=合格
-tests/bugs/13306/mutable-resource-shadow.hlsl	0	26917a3c0e2a	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/bugs/13306/mutable-resource-shadow.hlsl	0	26917a3c0e2a	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/bugs/13306/mutable-resource-shadow.hlsl	1	26917a3c0e2a	compute-cpu	cpu=合格	interp=合格 vkd3d=合格 gpu=合格 vulkan=合格 moltenvk=合格
 tests/bugs/13306/qualified-resource-shadow.hlsl	0	4d9dd1b67bb6	text	text=合格	text=合格
 tests/bugs/13306/qualified-resource-shadow.hlsl	1	4d9dd1b67bb6	text	text=合格	text=合格
@@ -7622,13 +7622,13 @@ tests/collections/array-list-pointer.slang	0	1f26866e790d	other	text=対象外:o
 tests/collections/array-list-recursive.slang	0	559955105559	other	text=対象外:out-host	text=対象外:out-host
 tests/collections/array-list.slang	0	924f1bb83b25	other	text=対象外:out-host	text=対象外:out-host
 tests/collections/dictionary-entries-read-only.slang	0	b505b4e3f075	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=対象外:out-202c
-tests/collections/dictionary-key.slang	0	ec99b8d360f2	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=未判定:no-expectation
+tests/collections/dictionary-key.slang	0	ec99b8d360f2	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=合格
 tests/collections/dictionary-recursive.slang	0	ed768cfc9997	other	text=対象外:out-host	text=対象外:out-host
-tests/collections/dictionary-unsupported-target.slang	0	94ea48c0e286	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=未判定:no-expectation
+tests/collections/dictionary-unsupported-target.slang	0	94ea48c0e286	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=合格
 tests/collections/dictionary-unsupported-target.slang	1	94ea48c0e286	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=対象外:out-cpp
 tests/collections/dictionary.slang	0	6a7875ba1aac	other	text=対象外:out-host	text=対象外:out-host
 tests/collections/experimental-feature-required.slang	0	5eb28d0b79d1	diag	wording=合格 number=合格	number=合格
-tests/collections/hashable-conformance-errors.slang	0	402aeb6bd79f	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=未判定:no-expectation
+tests/collections/hashable-conformance-errors.slang	0	402aeb6bd79f	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=既知の差:repeated
 tests/collections/hashable-shader.slang	0	ec21e9b0fb02	text	text=不合格:newer-than-binary	text=合格
 tests/collections/hashable.slang	0	342fcd933075	other	text=対象外:out-host	text=対象外:out-host
 tests/collections/static-const-container.slang	0	f76f516fed69	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=対象外:out-cpp
@@ -9554,7 +9554,7 @@ tests/diagnostics/local-line.slang	3	0bffc71430c1	other	text=合格	text=対象�
 tests/diagnostics/local-line.slang	4	0bffc71430c1	other	text=未判定:tool-nvrtc	text=対象外:out-cuda
 tests/diagnostics/local-line.slang	5	0bffc71430c1	text	text=合格	text=合格
 tests/diagnostics/local-resource-array-read-before-store.slang	0	178339e1ea35	diag	wording=合格 number=合格	number=既知の差:more-supported
-tests/diagnostics/local-resource-array-read-before-store.slang	1	178339e1ea35	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/diagnostics/local-resource-array-read-before-store.slang	1	178339e1ea35	diag	wording=合格 number=合格	number=既知の差:more-supported
 tests/diagnostics/local-used-before-declared.slang	0	cbc76076fac5	diag	wording=合格 number=合格	number=対象外:out-dxbc
 tests/diagnostics/local-used-in-own-declaration.slang	0	b980a7e6e524	diag	wording=合格 number=合格	number=対象外:out-dxbc
 tests/diagnostics/lvalue-in-bwd-diff.slang	0	186ff8b9fef8	diag	wording=合格 number=合格	number=合格
@@ -9789,7 +9789,7 @@ tests/diagnostics/rich-diag-no-source.slang	0	57014fd0d2ce	diag	wording=合格 n
 tests/diagnostics/rich-diag-no-source.slang	1	57014fd0d2ce	text	text=合格	text=合格
 tests/diagnostics/rich-diag-test.slang	0	1bd7d8f3840b	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/root-signature-attribute-placement.slang	0	63e21c277969	diag	wording=合格 number=合格	number=合格
-tests/diagnostics/root-signature-attribute.slang	0	2f0f03a1cf86	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=未判定:no-expectation
+tests/diagnostics/root-signature-attribute.slang	0	2f0f03a1cf86	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=合格
 tests/diagnostics/rtas-cbuff-leak.slang	0	6cb4ab278eba	text	text=合格	text=合格
 tests/diagnostics/runtime-array-object-unsupported-target.slang	0	0aa12fb5f406	diag	wording=合格 number=合格	number=既知の差:single-note
 tests/diagnostics/runtime-array-object-unsupported-target.slang	1	0aa12fb5f406	diag	wording=合格 number=合格	number=対象外:out-cpp
@@ -9913,7 +9913,7 @@ tests/diagnostics/synthesized-method-note.slang	0	40a1298bb535	diag	wording=合�
 tests/diagnostics/target-defined-generic-static-const.slang	0	1483e7b91a78	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/target-defined-value-not-supported-on-target.slang	0	af54138c07fc	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/target-defined-value-not-supported-on-target.slang	1	af54138c07fc	diag	wording=合格 number=合格	number=合格
-tests/diagnostics/target-defined-value-not-supported-on-target.slang	2	af54138c07fc	diag	wording=未判定:tool-dxc number=未判定:tool-dxc	number=未判定:no-expectation
+tests/diagnostics/target-defined-value-not-supported-on-target.slang	2	af54138c07fc	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/target-defined-value-not-supported-on-target.slang	3	af54138c07fc	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/target-defined-value-not-supported-on-target.slang	4	af54138c07fc	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/target-defined-value-not-supported-on-target.slang	5	af54138c07fc	diag	wording=合格 number=合格	number=対象外:out-cpp
@@ -9987,7 +9987,7 @@ tests/diagnostics/unsupported-target-intrinsic-metal.slang	0	2fe5487c2a48	diag	w
 tests/diagnostics/unsupported-target-intrinsic-wgsl.slang	0	57e246f7b3b7	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/unsupported-target-intrinsic.slang	0	6a2708db47ff	diag	wording=合格 number=合格	number=対象外:out-cuda
 tests/diagnostics/utf8-caret-alignment.slang	0	bd1d266e7219	other	text=合格	text=合格
-tests/diagnostics/value-type-only-interface.slang	0	84263c4fc227	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=未判定:no-expectation
+tests/diagnostics/value-type-only-interface.slang	0	84263c4fc227	diag	wording=不合格:newer-than-binary number=未判定:no-expectation	number=合格
 tests/diagnostics/variable-redeclaration.slang	0	2136b85845a9	diag	wording=合格 number=合格	number=既知の差:follow-up-errors
 tests/diagnostics/variable-void-type.slang	0	0ff3c53bbca3	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/vec4-init-with-3-elements-2026.slang	0	3bca48a82566	diag	wording=合格 number=合格	number=対象外:out-cpp
