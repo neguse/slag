@@ -106,16 +106,16 @@ layout(std430, binding = 5) buffer StructuredBuffer_float_t_1
     float _data[];
 } written_0;
 
-float[_S2] zeros_0()
-{
-    float x[_S2] = {};
-    return x;
-}
-
 struct List_1
 {
     float data_1[_S2];
 };
+
+List_1 zeros_0()
+{
+    List_1 x = {};
+    return x;
+}
 
 void assign_0(out float to[_S2], float from[_S2])
 {
@@ -194,7 +194,7 @@ void assign_8(out List_3 to, List_3 from)
 Track_0 make_0(int number_2)
 {
     List_1 t_0;
-    assign_1(t_0, List_1(zeros_0()));
+    assign_1(t_0, zeros_0());
     t_0.data_1[min(1, int(_S2) - 1)] = float(number_2);
     return Track_0(number_2, t_0.data_1);
 }

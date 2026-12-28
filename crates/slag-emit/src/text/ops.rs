@@ -417,8 +417,12 @@ impl Emitter<'_> {
                 t.push('"');
                 Expr::atom(t)
             }
+            Const::Composite(t, _) if self.is_many_zeros(c) => self.zero(*t),
             Const::Composite(t, parts) => {
                 let ty = m.ty(*t);
+                if parts.iter().any(|&p| self.is_many_zeros(p)) {
+                    self.unsupported("a constant with a long list of zeros in it in GLSL");
+                }
                 if matches!(ty, Type::Vector(..) | Type::CoopVec { .. })
                     && parts.iter().all(|p| *p == parts[0])
                 {
@@ -519,7 +523,9 @@ impl Emitter<'_> {
             Type::Array { .. } | Type::Struct(_) if self.extents[t].has_matrix => {
                 self.written_zero(t)
             }
-            _ if self.lang == Lang::Glsl && self.is_late(t) => self.late_zero(t),
+            _ if self.lang == Lang::Glsl && (self.is_late(t) || self.is_long(t)) => {
+                self.late_zero(t)
+            }
             Type::Array { .. } | Type::LateArray { .. } | Type::Struct(_) => {
                 let name = self.type_name(t);
                 match self.lang {
@@ -546,10 +552,27 @@ impl Emitter<'_> {
         let nested = matches!(self.m.ty(elem), Type::Array { .. });
         self.lang == Lang::Hlsl && (len <= 16 || nested) && self.extents[t].parts <= MAX_ELEMENTS
     }
+    /// Whether something has so many numbers that they are not written one by one.
+    fn is_long(&self, t: TypeId) -> bool {
+        self.extents[t].parts > MAX_ELEMENTS
+    }
+    /// Whether a constant is so many zeros that GLSL needs a short form for them.
+    pub fn is_many_zeros(&self, c: ConstId) -> bool {
+        self.lang == Lang::Glsl
+            && match self.m.consts.get(c) {
+                Const::Zero(t) => self.is_long(*t),
+                // A list alone in a struct is all that the struct has.
+                Const::Composite(_, parts) => match parts[..] {
+                    [one] => self.is_many_zeros(one),
+                    _ => false,
+                },
+                _ => false,
+            }
+    }
     /// A zero without a short form, whose every part is written.
     fn written_zero(&mut self, t: TypeId) -> Expr {
         let m = self.m;
-        if self.extents[t].parts > MAX_ELEMENTS {
+        if self.is_long(t) {
             let what = text!("a large value of all zeros in {}", self.lang.title());
             self.unsupported(what);
             return Expr::atom("0");

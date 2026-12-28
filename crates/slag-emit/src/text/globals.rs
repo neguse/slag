@@ -451,7 +451,7 @@ impl Emitter<'_> {
         }
         let is_late = self.lang == Lang::Glsl && self.is_late(global.ty);
         let init = match global.init {
-            Some(c) if is_late => self.late_init(c),
+            Some(c) if is_late || self.is_many_zeros(c) => self.late_init(c),
             init => init.map(|c| {
                 let e = self.constant(c);
                 let text = self.as_value(&e, global.ty);

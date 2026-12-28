@@ -116,16 +116,17 @@ impl Emitter<'_> {
             false => text!("{to} = {from};"),
         }
     }
-    /// The first value of a variable with such an array in it. GLSL takes nothing but zeros there.
+    /// The first value of a variable with such an array in it, or of many zeros. GLSL takes nothing but zeros for such an array.
     pub fn late_init(&mut self, value: ConstId) -> Option<Expr> {
         match self.m.consts.get(value) {
             Const::Undef(_) => return None,
             Const::Zero(_) => self.extension("GL_EXT_null_initializer"),
+            _ if self.is_many_zeros(value) => self.extension("GL_EXT_null_initializer"),
             _ => self.unsupported("a variable with an array whose length the host sets and a first value other than zeros in GLSL"),
         }
         Some(Expr::atom("{}"))
     }
-    /// A value of zeros with such an array in it. Only a declaration can say in GLSL that there are only zeros, whatever their number is.
+    /// A value of zeros with such an array in it, or of many zeros. Only a declaration can say in GLSL that there are only zeros, whatever their number is.
     pub fn late_zero(&mut self, ty: TypeId) -> Expr {
         let name = match self.late_zeros.get(&ty) {
             Some(name) => name.clone(),

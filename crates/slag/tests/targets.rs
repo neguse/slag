@@ -1679,6 +1679,11 @@ fn chosen_in_vertices() {
 }
 
 #[test]
+fn many_zeros() {
+    check("many_zeros", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn many_distances() {
     let entries = [
         ("cuts", Stage::Vertex),
