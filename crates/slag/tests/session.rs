@@ -4,7 +4,8 @@ mod common;
 
 use common::*;
 use slag::base::List;
-use slag::{Need, Session, Status, WarningRules};
+use slag::ir::{Lang, Platform, Rules};
+use slag::{CodeTarget, Need, Session, Status, Target, WarningRules};
 
 const MAIN: &str = r#"
 import shapes.round;
@@ -305,6 +306,35 @@ fn a_mistake_in_a_request_does_not_stay() {
     assert_eq!((a.status, codes(&a)), (Status::Failed, vec!["E38000"]));
     assert_eq!(run(&s.compile(&request_to_run("m.slang"))), "yes\n");
     assert_eq!(codes(&s.compile(&wrong)), ["E38000"]);
+}
+
+/// Otherwise a host would blame the other targets too, which have their code, and could run a program with holes.
+#[test]
+fn what_only_the_interpreter_lacks_is_said_about_it_alone() {
+    let source = r#"RWStructuredBuffer<uint> b;
+        [shader("compute")] [numthreads(1, 1, 1)]
+        void run() {
+            uint4 some = b[1];
+            b[0] = spirv_asm {
+                OpCapability DotProduct;
+                OpCapability DotProductInputAll;
+                result:$$uint = OpUDot $some $some
+            };
+        }"#;
+    let mut r = request("main.slang");
+    r.targets = List::from([
+        Target::Code(CodeTarget::new(Platform::new(Lang::Spirv))),
+        Target::Interpreter(CodeTarget::interpreter(Rules::Scalar)),
+    ]);
+    let a = session(&[("main.slang", source)]).compile(&r);
+    assert_eq!((a.status, codes(&a)), (Status::Failed, vec!["S0001"]));
+    assert_eq!(a.messages[0].targets[..], [1]);
+    let [spirv, here] = &a.outputs[..] else {
+        panic!("an output for each target");
+    };
+    assert_eq!((spirv.status, spirv.code.len()), (Status::Ok, 1));
+    assert_eq!(here.status, Status::Failed);
+    assert!(here.program.is_none() && here.reflection.is_none());
 }
 
 #[test]

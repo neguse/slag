@@ -1181,23 +1181,25 @@ impl Front {
                     interp::translate(&mut module, &needed, &mut own, &mut found);
                     names = Shared::new(own);
                 }
+                let is_wrong = found.has_errors();
+                job.add_for_next(found);
+                if is_wrong {
+                    return Output::empty(Status::Failed);
+                }
                 slag_passes::flush(&mut module, &job.request.denormals);
-                let mut out = Output::empty(match found.has_errors() {
-                    true => Status::Failed,
-                    false => Status::Ok,
-                });
-                job.messages.append(&mut found);
-                out.reflection = Some(Reflected {
-                    reflection,
-                    names: job.names.clone(),
-                });
-                out.program = Some(Runnable {
-                    module,
-                    names,
-                    memory: run.memory(),
-                    sources: job.sources.clone(),
-                });
-                return out;
+                return Output {
+                    reflection: Some(Reflected {
+                        reflection,
+                        names: job.names.clone(),
+                    }),
+                    program: Some(Runnable {
+                        module,
+                        names,
+                        memory: run.memory(),
+                        sources: job.sources.clone(),
+                    }),
+                    ..Output::empty(Status::Ok)
+                };
             }
         };
         let size = module.insts();
