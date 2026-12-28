@@ -152,6 +152,11 @@ impl Lab {
             Pipeline::Compute => &[(options.entry.as_str(), "compute")],
             Pipeline::Draw => &[("vertexMain", "vertex"), ("fragmentMain", "fragment")],
             Pipeline::Mesh => &[("meshMain", "mesh"), ("fragmentMain", "fragment")],
+            Pipeline::Task => &[
+                ("taskMain", "amplification"),
+                ("meshMain", "mesh"),
+                ("fragmentMain", "fragment"),
+            ],
             Pipeline::Other => return Ok(undecided(method, "graphics-pipeline", String::new())),
         };
         let inputs = match test_input::parse(source) {
@@ -203,7 +208,6 @@ impl Lab {
         let mut functions = Vec::new();
         let mut reflection = Json::Null;
         let mut known = Known::default();
-        let mut group = [1; 3];
         let mut stamp = 0;
         let mut last = None;
         let file = |stamp: u32, ending: &str| {
@@ -228,9 +232,6 @@ impl Lab {
                 });
             }
             reflection = read_json(&layout)?;
-            if stage != "fragment" {
-                group = threads(&reflection);
-            }
             let name = if machine == Machine::Metal {
                 let text = fs::read_to_string(&code)?;
                 function_name(&text, stage, entry)
@@ -239,7 +240,11 @@ impl Lab {
             } else {
                 String::new()
             };
-            functions.push((code, name));
+            functions.push(Function {
+                program: code,
+                name,
+                threads: threads(&reflection),
+            });
             last = Some(run);
         }
         if options.pipeline != Pipeline::Compute {
@@ -253,7 +258,6 @@ impl Lab {
             pipeline: options.pipeline,
             functions: &functions,
             groups: options.dispatch,
-            threads: group,
         };
         let text = print(&head, &memory).map_err(Obstacle::Input)?;
         let plan = file(stamp, &format!("{ending}.plan"));
@@ -326,6 +330,7 @@ fn function_name<'a>(text: &'a str, stage: &str, entry: &str) -> Option<&'a str>
     let mark = match stage {
         "compute" => "[[kernel]]",
         "vertex" => "[[vertex]]",
+        "amplification" => "[[object]]",
         "mesh" => "[[mesh]]",
         _ => "[[fragment]]",
     };
@@ -354,43 +359,50 @@ fn threads(reflection: &Json) -> [usize; 3] {
     [0, 1, 2].map(|axis| size.get(axis).and_then(Json::number).unwrap_or(1))
 }
 
-struct Head<'a> {
-    machine: Machine,
-    pipeline: Pipeline,
-    /// The file and the name of each function, in the order of the stages. SPIR-V and DXIL know the name themselves.
-    functions: &'a [(String, String)],
-    groups: [u32; 3],
+/// One stage of a pipeline.
+struct Function {
+    /// The file with the code.
+    program: String,
+    /// The name in the MSL. SPIR-V and DXIL know the name themselves.
+    name: String,
     /// How many threads a group has, which only Metal wants to know.
     threads: [usize; 3],
 }
 
+struct Head<'a> {
+    machine: Machine,
+    pipeline: Pipeline,
+    /// In the order of the stages.
+    functions: &'a [Function],
+    groups: [u32; 3],
+}
+
 impl Head<'_> {
     fn print(&self, text: &mut String) {
-        for (index, (program, _)) in self.functions.iter().enumerate() {
-            let _ = writeln!(text, "program p{index} {program}");
+        for (index, function) in self.functions.iter().enumerate() {
+            let _ = writeln!(text, "program p{index} {}", function.program);
         }
         let is_metal = self.machine == Machine::Metal;
-        let functions = self.functions.iter().enumerate();
-        let functions = functions.map(|(index, (_, name))| {
-            if is_metal {
-                format!(" p{index} {name}")
-            } else {
-                format!(" p{index}")
-            }
-        });
-        let functions: String = functions.collect();
-        let [x, y, z] = self.groups;
-        let [tx, ty, tz] = self.threads;
-        let threads = if is_metal {
-            format!(" {tx} {ty} {tz}")
-        } else {
-            String::new()
+        let named = |index: usize| match is_metal {
+            true => format!(" p{index} {}", self.functions[index].name),
+            false => format!(" p{index}"),
         };
+        let threads = |index: usize| match self.functions[index].threads {
+            [x, y, z] if is_metal => format!(" {x} {y} {z}"),
+            _ => String::new(),
+        };
+        let first = usize::from(self.pipeline == Pipeline::Task);
+        let functions: String = (first..self.functions.len()).map(named).collect();
+        let [x, y, z] = self.groups;
+        let groups = format!(" {x} {y} {z}{}", threads(first));
         let _ = match self.pipeline {
             Pipeline::Draw => writeln!(text, "draw j{functions} 3 1 triangle"),
-            Pipeline::Mesh => writeln!(text, "mesh j{functions} {x} {y} {z}{threads}"),
-            _ => writeln!(text, "compute j{functions} {x} {y} {z}{threads}"),
+            Pipeline::Mesh | Pipeline::Task => writeln!(text, "mesh j{functions}{groups}"),
+            _ => writeln!(text, "compute j{functions}{groups}"),
         };
+        if self.pipeline == Pipeline::Task {
+            let _ = writeln!(text, "amplify j{}{}", named(0), threads(0));
+        }
         if self.pipeline == Pipeline::Compute {
             return;
         }
@@ -460,6 +472,7 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
     head.print(&mut plan.text);
     let stages: &[char] = match head.pipeline {
         Pipeline::Compute => &['c'],
+        Pipeline::Task => &['a', 'v', 'f'],
         _ => &['v', 'f'],
     };
     for slot in &memory.slots {
@@ -680,11 +693,18 @@ mod tests {
         let head = Head {
             machine,
             pipeline: Pipeline::Compute,
-            functions: &[("a.metal".into(), "main_0".into())],
+            functions: &[function("a.metal", "main_0", threads(&reflection))],
             groups: [1; 3],
-            threads: threads(&reflection),
         };
         print(&head, &memory).unwrap()
+    }
+
+    fn function(program: &str, name: &str, threads: [usize; 3]) -> Function {
+        Function {
+            program: program.into(),
+            name: name.into(),
+            threads,
+        }
     }
 
     #[test]
@@ -857,13 +877,12 @@ mod tests {
         let matrix = transform(&Json::parse(reflection).unwrap()).unwrap();
         assert_eq!(matrix.name.unwrap(), "Uniforms.modelViewProjection");
         assert_eq!(transform(&Json::parse("{}").unwrap()), None);
-        let functions = ["v", "f"].map(|name| (format!("{name}.metal"), name.to_string()));
+        let functions = ["v", "f"].map(|name| function(&format!("{name}.metal"), name, [1; 3]));
         let head = Head {
             machine: Machine::Metal,
             pipeline: Pipeline::Draw,
             functions: &functions,
             groups: [1; 3],
-            threads: [1; 3],
         };
         let text = print(&head, &Memory::default()).unwrap();
         assert!(text.contains("draw j p0 v p1 f 3 1 triangle\n"), "{text}");
@@ -876,6 +895,38 @@ mod tests {
         assert!(text.contains("draw j p0 p1 3 1 triangle\n"), "{text}");
         assert!(
             text.contains("attribute j 2 float2 vertices 24 96\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn an_amplification_shader_starts_the_meshes() {
+        let functions = [("a", [2, 1, 1]), ("m", [4, 3, 1]), ("f", [1; 3])]
+            .map(|(name, threads)| function(&format!("{name}.metal"), name, threads));
+        let mut memory = Memory::default();
+        memory.slots.push(bind::Slot {
+            place: Place::Argument(Class::Buffer, 1),
+            target: Target::Block(2),
+        });
+        let head = Head {
+            machine: Machine::Metal,
+            pipeline: Pipeline::Task,
+            functions: &functions,
+            groups: [5, 6, 7],
+        };
+        let text = print(&head, &memory).unwrap();
+        assert!(text.contains("mesh j p1 m p2 f 5 6 7 4 3 1\n"), "{text}");
+        assert!(text.contains("amplify j p0 a 2 1 1\n"), "{text}");
+        for stage in ["a", "v", "f"] {
+            assert!(text.contains(&format!("set j {stage} 1 b2\n")), "{text}");
+        }
+        let head = Head {
+            machine: Machine::Direct3d,
+            ..head
+        };
+        let text = print(&head, &Memory::default()).unwrap();
+        assert!(
+            text.contains("mesh j p1 p2 5 6 7\namplify j p0\n"),
             "{text}"
         );
     }

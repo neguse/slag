@@ -20,6 +20,7 @@
 //     compute <job> <program> <groups x> <y> <z>
 //     draw <job> <program of the vertex shader> <program of the pixel shader or -> <vertices> <instances> <primitive>
 //     mesh <job> <program of the mesh shader> <program of the pixel shader or -> <groups x> <y> <z>
+//     amplify <job> <program of the amplification shader>
 //     attribute <job> <semantic> <vertex format> <buffer> <offset> <stride>
 //     target <job> <index or depth> <texture>
 //     set <job> <class> <register> <space> <name>
@@ -34,6 +35,7 @@
 // - `view` lets a shader read or write a buffer as texels, and `elements` as structures of a size. The second buffer holds the number that such a buffer counts with.
 // - The words of a sampler are linear or point, repeat, clamp or mirror, and the name of a comparison such as less.
 // - `handle` writes the number that a descriptor has in the heap into 8 bytes of a buffer.
+// - `amplify` puts an amplification shader before the mesh shader of a job, which then starts groups of the first one.
 // - `show` prints `<name> <hexadecimal bytes>`.
 //
 // The container itself says which registers it needs. A job that asks for a register that no line sets does not run.
@@ -620,7 +622,7 @@ static uint32_t take(Heap *h, uint32_t count) {
 static D3D12_CPU_DESCRIPTOR_HANDLE placeOf(const Heap *h, uint32_t index) { return (D3D12_CPU_DESCRIPTOR_HANDLE){h->first.ptr + (SIZE_T)index * h->step}; }
 
 /// The stages, in the numbers of the container.
-enum { PixelStage = 0, VertexStage = 1, ComputeStage = 5, MeshStage = 13 };
+enum { PixelStage = 0, VertexStage = 1, ComputeStage = 5, MeshStage = 13, AmplificationStage = 14 };
 
 typedef struct {
     const char *name;
@@ -689,16 +691,19 @@ static Program newProgram(const char *name, const char *path) {
         }
     }
     if (!hasCode) fail(BROKEN, "%s has no DXIL", path);
-    if (p.stage == MeshStage && can.mesh.MeshShaderTier == D3D12_MESH_SHADER_TIER_NOT_SUPPORTED) fail(LACKING, "%s: the device has no mesh shaders", path);
+    if (p.stage >= MeshStage && can.mesh.MeshShaderTier == D3D12_MESH_SHADER_TIER_NOT_SUPPORTED) fail(LACKING, "%s: the device has no mesh shaders", path);
     return p;
 }
 
 typedef struct { char class; uint32_t index, space; const Resource *resource; } Setting;
 enum { MOST = 4096, TARGETS = 8, INPUTS = 32, RANGES = 256 };
 
+/// The shaders of a job: the compute, vertex or mesh shader, the pixel shader, and the amplification shader.
+enum { PROGRAMS = 3 };
+
 typedef struct {
     const char *name;
-    const Program *programs[2];
+    const Program *programs[PROGRAMS];
     uint32_t groups[3], vertices, instances;
     D3D12_PRIMITIVE_TOPOLOGY primitive;
     Setting settings[MOST];
@@ -723,7 +728,7 @@ typedef struct { D3D12_DESCRIPTOR_RANGE range; Need need; uint32_t at; } Bound;
 /// The registers of all stages of a job. An array without a length gets as many descriptors as the plan sets.
 static uint32_t gather(const Job *j, Bound *all) {
     uint32_t count = 0;
-    for (int k = 0; k < 2; k++) for (uint32_t i = 0; j->programs[k] && i < j->programs[k]->count; i++) {
+    for (int k = 0; k < PROGRAMS; k++) for (uint32_t i = 0; j->programs[k] && i < j->programs[k]->count; i++) {
         Need n = j->programs[k]->needs[i];
         char class = classOf(n.type);
         uint32_t at = 0;
@@ -761,7 +766,8 @@ static ID3D12RootSignature *signatureOf(const Job *j, const Bound *all, uint32_t
     D3D12_ROOT_PARAMETER *tables = room(count, sizeof *tables);
     for (uint32_t i = 0; i < count; i++)
         tables[i] = (D3D12_ROOT_PARAMETER){.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, .DescriptorTable = {1, &all[i].range}, .ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL};
-    uint64_t features = j->programs[0]->features | (j->programs[1] ? j->programs[1]->features : 0);
+    uint64_t features = 0;
+    for (int k = 0; k < PROGRAMS; k++) if (j->programs[k]) features |= j->programs[k]->features;
     D3D12_ROOT_SIGNATURE_DESC desc = {count, tables, 0, NULL, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
     if (features & HEAP_OF_VIEWS) desc.Flags |= D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
     if (features & HEAP_OF_SAMPLERS) desc.Flags |= D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
@@ -832,6 +838,7 @@ static ID3D12PipelineState *pipelineOf(const Job *j, ID3D12RootSignature *signat
 #define SPACED(kind, type, name) union { union Aligned space_##name; PART(kind, type, name); }
     struct {
         SPACED(, ID3D12RootSignature *, root);
+        SPACED(, D3D12_SHADER_BYTECODE, amplification);
         SPACED(, D3D12_SHADER_BYTECODE, mesh);
         SPACED(, D3D12_SHADER_BYTECODE, pixel);
         SPACED(, D3D12_BLEND_DESC, blend);
@@ -845,6 +852,7 @@ static ID3D12PipelineState *pipelineOf(const Job *j, ID3D12RootSignature *signat
     memset(&parts, 0, sizeof parts);
 #define SET(kind, name, value) parts.is_##name = D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_##kind; parts.name = value
     SET(ROOT_SIGNATURE, root, signature);
+    SET(AS, amplification, j->programs[2] ? j->programs[2]->code : (D3D12_SHADER_BYTECODE){0});
     SET(MS, mesh, j->programs[0]->code);
     SET(PS, pixel, desc.PS);
     SET(BLEND, blend, desc.BlendState);
@@ -990,7 +998,7 @@ int main(int argc, char **argv) {
     start(asked);
     Names resources = {0}, programs = {0}, jobs = {0};
     static const struct { const char *kind; int words; } COMMANDS[] = {
-        {"buffer", 3}, {"texture", 11}, {"texels", 5}, {"view", 4}, {"elements", 4}, {"sampler", 2}, {"handle", 5}, {"program", 3}, {"compute", 6}, {"draw", 7}, {"mesh", 7}, {"attribute", 7},
+        {"buffer", 3}, {"texture", 11}, {"texels", 5}, {"view", 4}, {"elements", 4}, {"sampler", 2}, {"handle", 5}, {"program", 3}, {"compute", 6}, {"draw", 7}, {"mesh", 7}, {"amplify", 3}, {"attribute", 7},
         {"target", 4}, {"set", 6}, {"run", 2}, {"show", 2},
     };
     for (char *line = plan, *next; line; line = next) {
@@ -1050,6 +1058,10 @@ int main(int argc, char **argv) {
                 j->primitive = (D3D12_PRIMITIVE_TOPOLOGY)(D3D_PRIMITIVE_TOPOLOGY_POINTLIST + primitive);
             } else for (int i = 0; i < 3; i++) j->groups[i] = (uint32_t)number(w[(wanted == MeshStage ? 4 : 3) + i]);
             keep(&jobs, w[1], &j, sizeof j);
+        } else if (!strcmp(kind, "amplify")) {
+            Job *j = *(Job **)find(&jobs, "job", w[1]);
+            j->programs[2] = find(&programs, "program", w[2]);
+            if (j->programs[0]->stage != MeshStage || j->programs[2]->stage != AmplificationStage) fail(WRONG, "%s: '%s' does not start meshes", w[1], w[2]);
         } else if (!strcmp(kind, "attribute")) {
             Job *j = *(Job **)find(&jobs, "job", w[1]);
             Resource *b = find(&resources, "resource", w[4]);

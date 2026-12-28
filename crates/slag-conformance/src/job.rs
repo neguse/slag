@@ -61,6 +61,8 @@ pub enum Pipeline {
     Draw,
     /// Groups of a mesh shader, whose fragments write to the buffers.
     Mesh,
+    /// Groups of an amplification shader, which start those of a mesh shader.
+    Task,
     /// Ray tracing, an amplification shader, or a test that compares pictures.
     Other,
 }
@@ -174,7 +176,8 @@ pub fn options(directive: &Directive, path: &str) -> Result<Options, String> {
             "-allow-glsl" => options.compiler.push(arg.clone()),
             "-gcompute" => options.pipeline = Pipeline::Draw,
             "-mesh" => options.pipeline = Pipeline::Mesh,
-            "-graphics" | "-rt" | "-task" => options.pipeline = Pipeline::Other,
+            "-task" => options.pipeline = Pipeline::Task,
+            "-graphics" | "-rt" => options.pipeline = Pipeline::Other,
             "-xslang" | "-Xslang" | "-compile-arg" => options.compiler.push(value()?),
             "-Xslang..." => {
                 let inner = args.by_ref().take_while(|inner| *inner != "-X.").cloned();
@@ -440,6 +443,7 @@ mod tests {
             Pipeline::Compute
         );
         assert_eq!(pipeline("//TEST:COMPARE_COMPUTE_EX:-mesh"), Pipeline::Mesh);
+        assert_eq!(pipeline("//TEST:COMPARE_COMPUTE_EX:-task"), Pipeline::Task);
         assert_eq!(pipeline("//TEST:COMPARE_COMPUTE_EX:-rt"), Pipeline::Other);
     }
 
