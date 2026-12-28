@@ -43,6 +43,7 @@ none! {
     stat64 -> c_int = -1;
     fstat -> c_int = -1;
     fstat64 -> c_int = -1;
+    statx -> c_int = -1;
     read -> isize = -1;
     lseek -> i64 = -1;
     lseek64 -> i64 = -1;

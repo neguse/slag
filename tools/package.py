@@ -60,22 +60,22 @@ PAGE = 16384
 MOST_ADDED = 12
 MOST_WASM = 4
 
-# What the library may need of the system: memory, locks, the way back from a panic, and the standard error for the last words of a process.
+# What the library may need of the system: memory, locks, what the processor can do, the way back from a panic, and the standard error for the last words of a process.
 # slag promises not to touch files, the environment, threads, processes and the clock, so somebody has to look at every other function.
 NEEDED = set(
     """
-    abort bzero calloc fmod free malloc memcmp memcpy memmove memset memset_pattern16 posix_memalign realloc strlen
+    abort bcmp bzero calloc fmod free malloc memcmp memcpy memmove memset memset_pattern16 posix_memalign realloc strlen
     __errno __errno_location __error __xpg_strerror_r strerror_r write writev
     _Unwind_Backtrace _Unwind_DeleteException _Unwind_GetDataRelBase _Unwind_GetIP _Unwind_GetIPInfo
     _Unwind_GetLanguageSpecificData _Unwind_GetRegionStart _Unwind_GetTextRelBase _Unwind_RaiseException _Unwind_Resume
     _Unwind_SetGR _Unwind_SetIP dl_iterate_phdr
     _dyld_get_image_header _dyld_get_image_name _dyld_get_image_vmaddr_slide _dyld_image_count
-    __cxa_thread_atexit_impl __tls_get_addr _tlv_atexit _tlv_bootstrap dyld_stub_binder
+    __cxa_thread_atexit_impl __dso_handle __tls_get_addr _tlv_atexit _tlv_bootstrap dyld_stub_binder
     pthread_getspecific pthread_key_create pthread_key_delete pthread_setspecific
     pthread_mutex_destroy pthread_mutex_init pthread_mutex_lock pthread_mutex_unlock
     pthread_mutexattr_destroy pthread_mutexattr_init pthread_mutexattr_settype
     dispatch_release dispatch_semaphore_create dispatch_semaphore_signal dispatch_semaphore_wait
-    gettid pthread_threadid_np syscall
+    getauxval gettid pthread_threadid_np syscall
     """.split()
 )
 
