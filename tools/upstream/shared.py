@@ -79,7 +79,7 @@ def fetch(address, digest, target):
     partial = target.with_suffix(".partial")
     shutil.rmtree(partial, ignore_errors=True)
     partial.mkdir()
-    subprocess.run(["tar", "-xzf", str(archive), "-C", str(partial)], check=True)
+    subprocess.run(["tar", "-xf", str(archive), "-C", str(partial)], check=True)
     # What is there may be from another version.
     shutil.rmtree(target, ignore_errors=True)
     partial.rename(target)

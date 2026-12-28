@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use bind::Machine;
 use diagnostics::Expectation;
 use directive::{Directive, Kind};
 use gpu::Runner;
@@ -76,6 +77,10 @@ options
   --vulkan-driver FILE
                     the library of a driver for it, instead of the one that the system chooses (VULKAN_DRIVER);
                     given twice, both run, when one of them is MoltenVK
+  --direct3d-run FILE
+                    also run them with Direct3D 12, with the program of tools/d3d12-run.c (DIRECT3D_RUN)
+  --direct3d-adapter NAME
+                    what that program calls the adapter, instead of the first one (DIRECT3D_ADAPTER)
   --spirv-debug FILE
                     also judge the tests with a debugger, with the program of tools/upstream/debugger.py (SPIRV_DEBUG)
   --slagc FILE      judge this `slagc`, and `slagd` next to it, instead of upstream (SLAGC)
@@ -115,6 +120,8 @@ struct Options {
     metal_run: Option<PathBuf>,
     vulkan_run: Option<PathBuf>,
     vulkan_drivers: Vec<PathBuf>,
+    direct3d_run: Option<PathBuf>,
+    direct3d_adapters: Vec<PathBuf>,
     spirv_debug: Option<PathBuf>,
     slagc: Option<PathBuf>,
     upstream: Option<PathBuf>,
@@ -140,6 +147,12 @@ fn absolute(path: impl AsRef<Path>) -> Result<PathBuf, String> {
 impl Options {
     fn parse(args: &[String]) -> Result<Self, String> {
         let from_env = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let several = |name: &str| {
+            let all = std::env::var_os(name).unwrap_or_default();
+            // Without a value there is one empty path.
+            let paths = std::env::split_paths(&all).filter(|path| !path.as_os_str().is_empty());
+            paths.collect()
+        };
         let mut options = Options {
             command: args.first().cloned().ok_or(USAGE)?,
             text: None,
@@ -155,9 +168,9 @@ impl Options {
             limit: Duration::from_secs(300),
             metal_run: from_env("METAL_RUN"),
             vulkan_run: from_env("VULKAN_RUN"),
-            vulkan_drivers: std::env::var_os("VULKAN_DRIVER")
-                .map(|all| std::env::split_paths(&all).collect())
-                .unwrap_or_default(),
+            vulkan_drivers: several("VULKAN_DRIVER"),
+            direct3d_run: from_env("DIRECT3D_RUN"),
+            direct3d_adapters: several("DIRECT3D_ADAPTER"),
             spirv_debug: from_env("SPIRV_DEBUG"),
             slagc: from_env("SLAGC"),
             upstream: from_env("SLANG_BIN"),
@@ -193,6 +206,8 @@ impl Options {
                 "--metal-run" => options.metal_run = Some(value()?.into()),
                 "--vulkan-run" => options.vulkan_run = Some(value()?.into()),
                 "--vulkan-driver" => options.vulkan_drivers.push(value()?.into()),
+                "--direct3d-run" => options.direct3d_run = Some(value()?.into()),
+                "--direct3d-adapter" => options.direct3d_adapters.push(value()?.into()),
                 "--spirv-debug" => options.spirv_debug = Some(value()?.into()),
                 "--slagc" => options.slagc = Some(value()?.into()),
                 "--upstream" => options.upstream = Some(value()?.into()),
@@ -464,22 +479,29 @@ impl Options {
         if let Some(program) = &self.metal_run {
             runners.push(Runner::metal(absolute(program)?));
         }
-        if let Some(program) = &self.vulkan_run {
+        for (machine, program, devices) in [
+            (Machine::Vulkan, &self.vulkan_run, &self.vulkan_drivers),
+            (
+                Machine::Direct3d,
+                &self.direct3d_run,
+                &self.direct3d_adapters,
+            ),
+        ] {
+            let Some(program) = program else { continue };
             let program = absolute(program)?;
-            let drivers: Vec<_> = self.vulkan_drivers.iter().map(Some).collect();
-            for driver in if drivers.is_empty() {
-                vec![None]
-            } else {
-                drivers
-            } {
-                // The name of a library without a folder is one that the system finds.
-                let driver = match driver {
+            let mut devices: Vec<_> = devices.iter().map(Some).collect();
+            if devices.is_empty() {
+                devices.push(None);
+            }
+            for device in devices {
+                // The name of a library without a folder is one that the system finds, and adapters have no folder.
+                let device = match device {
                     Some(path) if path.components().count() > 1 => Some(absolute(path)?),
                     other => other.cloned(),
                 };
-                let runner = Runner::vulkan(program.clone(), driver.as_deref())?;
+                let runner = Runner::on(machine, program.clone(), device.as_deref())?;
                 if runners.iter().any(|one| one.method == runner.method) {
-                    let error = "two Vulkan drivers would give results for the same column";
+                    let error = "two devices would give results for the same column";
                     return Err(format!("{error}, `{}`", runner.method));
                 }
                 runners.push(runner);

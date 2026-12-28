@@ -104,6 +104,24 @@ const ON_METAL: [&str; 10] = [
     "parameter-block",
     "residency-set",
 ];
+/// The features that upstream's Direct3D 12 device can have, as far as its tests ask for them.
+const ON_DIRECT3D: [&str; 15] = [
+    "hardware-device",
+    "software-device",
+    "parameter-block",
+    "bindless",
+    "ray-query",
+    "realtime-clock",
+    "mesh-shader",
+    "wave-ops",
+    "cooperative-vector",
+    "half",
+    "double",
+    "int16",
+    "int64",
+    "atomic-float",
+    "atomic-int64",
+];
 
 impl Options {
     /// Names a feature that upstream's CPU device does not have, for which the upstream harness skips the line.
@@ -114,6 +132,11 @@ impl Options {
     /// Names a feature that upstream's Metal device does not have, for which the upstream harness skips the line.
     pub fn missing_on_metal(&self) -> Option<&str> {
         self.missing(&ON_METAL)
+    }
+
+    /// Names a feature that upstream's Direct3D 12 device does not have, for which the upstream harness skips the line.
+    pub fn missing_on_direct3d(&self) -> Option<&str> {
+        self.missing(&ON_DIRECT3D)
     }
 
     fn missing(&self, present: &[&str]) -> Option<&str> {
@@ -405,6 +428,8 @@ mod tests {
             on_metal("//TEST:COMPARE_COMPUTE:-render-features ray-query,half").as_deref(),
             Some("half")
         );
+        let options = read("//TEST:COMPARE_COMPUTE:-render-features ray-query,half,pointer");
+        assert_eq!(options.missing_on_direct3d(), Some("pointer"));
         let pipeline = |line: &str| read(line).pipeline;
         assert_eq!(
             pipeline("//TEST:COMPARE_RENDER_COMPUTE:-vk"),

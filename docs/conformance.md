@@ -220,16 +220,19 @@ SPIR-Vの文字列を調べるだけでは、変数に間違った値を結び�
 ### GPUでの判定
 
 `tools/metal-run.m` は、MSLのプログラムを、計画のファイルに書いたバッファやテクスチャと一緒にGPUで実行し、残った値を書き出す小さなプログラムである。
-`tools/vulkan-run.c` は、同じことをSPIR-VとVulkanのドライバーで行う。
-どちらもslagのことは何も知らないので、上流の出力にもそのまま使える。
+`tools/vulkan-run.c` は、同じことをSPIR-VとVulkanのドライバーで行い、`tools/d3d12-run.c` は、DXILとDirect3D 12で行う。
+どれもslagのことは何も知らないので、ほかのコンパイラの出力にもそのまま使える。
 実行器にこれらのプログラムを渡すと、計算シェーダーの行を、インタプリタに加えてGPUでも判定する。
 
 ```sh
 clang -O2 -fobjc-arc -framework Foundation -framework Metal tools/metal-run.m -o target/metal-run
 cc -O2 -I "$SLANG_SOURCE/external/vulkan/include" tools/vulkan-run.c -o target/vulkan-run
+python3 tools/upstream/vkd3d.py --source "$SLANG_SOURCE" --out target/upstream/vkd3d
 python3 tools/upstream/drivers.py target/upstream/drivers
 cargo run --release -p slag-conformance -- run --slagc target/release/slagc --kind compute-gpu \
-    --metal-run target/metal-run --vulkan-run target/vulkan-run --vulkan-driver target/upstream/drivers/moltenvk.dylib
+    --metal-run target/metal-run \
+    --vulkan-run target/vulkan-run --vulkan-driver target/upstream/drivers/moltenvk.dylib \
+    --direct3d-run target/upstream/vkd3d/d3d12-run --direct3d-adapter target/upstream/drivers/moltenvk.dylib
 ```
 
 台帳では、動かすものごとに別の判定の方法として扱う。
@@ -239,9 +242,18 @@ cargo run --release -p slag-conformance -- run --slagc target/release/slagc --ki
 | `gpu` | MSLを、MacのGPUで動かす |
 | `vulkan` | SPIR-Vを、Vulkanのドライバーで動かす |
 | `moltenvk` | SPIR-Vを、MoltenVKで動かす。MoltenVKは、SPIR-VをMSLに翻訳してからMacのGPUに渡す |
+| `vkd3d` | DXILを、vkd3dで動かす。vkd3dは、DXILをSPIR-Vに翻訳してからMoltenVKに渡す |
 
-MoltenVKを分けるのは、[翻訳器がSPIR-Vの意味を読み違えることがある](architecture.md#翻訳器に渡るspir-v)からである。
+翻訳してから動かすものを分けるのは、[翻訳器がコードの意味を読み違えることがある](architecture.md#翻訳器に渡るspir-v)からである。
 どれか1つのドライバーで合格すればよいことにすると、この間違いが隠れる。
+
+vkd3dは、Direct3D 12と同じ関数を持つ公開ライブラリである。
+Direct3D 12はWindowsにしかないので、ほかの機種ではこれが代わりをする。
+`tools/upstream/vkd3d.py` は、そのソースを取得し、`tools/d3d12-run.c` と合わせて1つのプログラムにする。
+値が期待と違うときは、slagが出力したHLSLからDXCでDXILを作り、同じ計画で動かすと、原因を分けられる。
+DXCのDXILも同じ値になれば、間違えたのはvkd3dかドライバーである。
+上流の出力は、この方法では判定しない。
+上流はDXCを呼んでDXILを作るが、DXCの配布がない機種があるからである。
 
 ドライバーは `--vulkan-driver` で選び、2つ付ければ両方で動かす。
 付けなければ、機械に入っているドライバーを使う。
@@ -262,7 +274,7 @@ MoltenVKを分けるのは、[翻訳器がSPIR-Vの意味を読み違えるこ�
 合わなければ未判定にする。
 期待値は別のAPIのものであり、メモリの配置や使える機能が違うからである。
 
-Vulkanでは、使える機能が機器によって違う。
+Vulkanとvkd3dでは、使える機能が機器によって違う。
 シェーダーが求める機能を機器が持っていなければ、その行は飛ばし、台帳にある結果を残す。
 ほかの機器で分かったことを、消さないためである。
 
@@ -471,6 +483,8 @@ python3 tools/check.py
 どこまで確かめられるかは、機械によって違う。
 MSLの検証と実行、MoltenVKでの実行には、macOSが要る。
 SPIR-Vは、GPUのない機械でもSwiftShaderで実行する。
+DXILも、macOSだけで実行する。
+台帳にあるのがMoltenVKでの結果で、ドライバーが変わると、合格する行も変わるからである。
 HLSLとDXILの検証に使うDXCには、macOS向けの配布がない。
 macOSでは、DXCと検証器の `dxv` をソースから作って同じフォルダーに置き、`SLAG_DXC` で場所を渡す。
 
@@ -486,7 +500,8 @@ ssh -t HOST 'cd slag-check && git checkout -q --detach check && python3 tools/ch
 次のことは、このコマンドでは確かめられない。
 
 - iOS実機とAndroid実機での動作。[実機での検証](#実機での検証)の方法で確かめる。
-- Direct3D 12のデバイスと、GPUを作る会社のVulkanのドライバーでの実行。機械にドライバーがあれば、`VULKAN_DRIVER` で場所を渡すと使う。
+- WindowsのDirect3D 12での実行。DXILは、代わりにvkd3dで動かす。
+- GPUを作る会社のVulkanのドライバーでの実行。機械にドライバーがあれば、`VULKAN_DRIVER` で場所を渡すと使う。
 - 公開されているシェーダー集。[差分試験](#差分試験)の道具で確かめる。
 
 ## 実機での検証

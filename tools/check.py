@@ -82,6 +82,7 @@ PARTS = {
     "MOLTENVK": Part(
         "drivers/moltenvk.dylib", "what SPIR-V computes on Apple's devices, which translate it. Only macOS can run it"
     ),
+    "DIRECT3D_RUN": Part("vkd3d/d3d12-run", "what DXIL computes. The ledger has the results of macOS, where vkd3d stands in for Direct3D 12", "d3d12-run"),
     "CHROMIUM": Part("", "whether browsers accept the code for WebGPU. One with WebGPU can tell"),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-wasip1": Part("", "whether a machine with 32 bits gives the same. `rustup target add` gets it"),
@@ -185,7 +186,7 @@ STEPS = [
             "{target}/release/slag-conformance check " + JUDGE,
         ],
         needs=("SLANG_SOURCE", "SLANG_SPEC"),
-        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "SLAG_SPIRV_VAL"),
+        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN", "SLAG_SPIRV_VAL"),
     ),
     Step(
         "rules",
@@ -226,7 +227,7 @@ def ways(out):
         return python(tool, "--source", out / "slang", "--out", out / folder, "--jobs", os.cpu_count())
 
     validators = ["SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", *(["SLAG_DXC"] if HAS_DXC else [])]
-    built = ["SLAG_UPSTREAM_LIBRARY", "SPIRV_DEBUG", "VULKAN_RUN", *validators]
+    built = ["SLAG_UPSTREAM_LIBRARY", "SPIRV_DEBUG", "VULKAN_RUN", "DIRECT3D_RUN", *validators]
     # What is built comes from the clone.
     clone = ["SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN", "SLAG_UPSTREAM_MODULES", *built]
     yield "upstream", clone, python("fetch.py", out)
@@ -234,6 +235,8 @@ def ways(out):
     yield "debugger", ["SPIRV_DEBUG"], build("debugger.py", "debugger")
     yield "validators", validators, build("validators.py", "validators")
     yield "drivers", DRIVERS, python("drivers.py", out / "drivers")
+    if IS_MAC:
+        yield "vkd3d", ["DIRECT3D_RUN"], build("vkd3d.py", "vkd3d")
     naga = out / f"naga-{NAGA}"
     if not (naga / "bin/naga").exists():
         words = ["cargo", "install", "naga-cli", "--version", NAGA, "--locked", "--root", str(naga)]
@@ -282,6 +285,11 @@ def environment(found):
             env[name] = value
         if part.program:
             folders.append(str(pathlib.Path(value).parent))
+    # Another driver would give other results than those in the ledger.
+    if "DIRECT3D_RUN" in env and "MOLTENVK" in env:
+        env["DIRECT3D_ADAPTER"] = env["MOLTENVK"]
+    else:
+        env.pop("DIRECT3D_RUN", None)
     drivers = [env.pop(name) for name in DRIVERS if name in env]
     if drivers:
         env[DRIVERS[0]] = os.pathsep.join(drivers)

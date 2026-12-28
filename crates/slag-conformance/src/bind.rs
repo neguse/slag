@@ -1,10 +1,11 @@
-//! Lays the inputs of a compute test out in memory for a kernel that runs on the CPU, or on a GPU with Metal or Vulkan.
+//! Lays the inputs of a compute test out in memory for a kernel that runs on the CPU, or on a GPU with Metal, Vulkan or Direct3D.
 //!
 //! The reflection JSON of the kernel gives the offsets and the numbers.
 //! On the CPU this module follows the memory layout of `slang-cpp-types.h`: a buffer is a pointer and a count, a constant buffer is a pointer, and a texture is a pointer to an object.
 //! On Metal a buffer is a pointer, a texture and a sampler are IDs of 8 bytes, and what does not lie in memory has a number among the arguments of the function.
 //! On Vulkan only pointers to data and the numbers of descriptors lie in memory.
 //! Everything else is a descriptor, and the plain parameters of the entry point are the push constants.
+//! On Direct3D only data lies in memory, and everything else has a register in one of four classes.
 
 use std::collections::BTreeMap;
 
@@ -17,6 +18,7 @@ pub enum Machine {
     Cpu,
     Metal,
     Vulkan,
+    Direct3d,
 }
 
 /// What a pointer in a block points at, or what an argument of the function is.
@@ -25,6 +27,12 @@ pub enum Target {
     Block(usize),
     /// A block that the shader reads as texels of this format.
     Texels(usize, String),
+    /// A block of structures. Direct3D wants to know their size, and counts with a number in another block.
+    Elements {
+        block: usize,
+        stride: usize,
+        counter: Option<usize>,
+    },
     Texture(Texture),
     Sampler(Sampler),
     Scene,
@@ -33,10 +41,12 @@ pub enum Target {
 /// The kinds of numbers that the reflection JSON gives to what does not lie in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
-    /// The arguments of a Metal function.
+    /// The arguments of a Metal function, and the registers of Direct3D for constant buffers, for what is only read, and for samplers.
     Buffer,
     Texture,
     Sampler,
+    /// The registers of Direct3D for what shaders write.
+    Unordered,
     /// The bindings of Vulkan.
     Descriptor,
     /// The sets of descriptors that parameter blocks have for themselves.
@@ -46,13 +56,20 @@ pub enum Class {
 }
 
 impl Class {
-    const ALL: [Class; 6] = [
+    const ALL: [Class; 7] = [
         Class::Buffer,
         Class::Texture,
         Class::Sampler,
+        Class::Unordered,
         Class::Descriptor,
         Class::Set,
         Class::Constants,
+    ];
+    const REGISTERS: [Class; 4] = [
+        Class::Unordered,
+        Class::Texture,
+        Class::Buffer,
+        Class::Sampler,
     ];
 
     /// The name in the reflection JSON. Upstream took those for Metal over from Direct3D.
@@ -61,6 +78,7 @@ impl Class {
             Class::Buffer => "constantBuffer",
             Class::Texture => "shaderResource",
             Class::Sampler => "samplerState",
+            Class::Unordered => "unorderedAccess",
             Class::Descriptor => "descriptorTableSlot",
             Class::Set => "subElementRegisterSpace",
             Class::Constants => "pushConstantBuffer",
@@ -81,6 +99,12 @@ pub enum Place {
     },
     /// The push constants of Vulkan, which are one block.
     Constants,
+    /// A register of Direct3D.
+    Register {
+        class: Class,
+        index: usize,
+        space: usize,
+    },
 }
 
 /// Something that the host hands to the shader outside of the memory.
@@ -150,7 +174,7 @@ pub fn object_types(inputs: &Inputs) -> Vec<String> {
 struct Cursor<'a> {
     block: usize,
     offset: usize,
-    /// The set that the descriptors belong to.
+    /// The set that the descriptors belong to, or the space of the registers.
     set: usize,
     /// The first number of each class.
     slots: [usize; Class::ALL.len()],
@@ -283,7 +307,12 @@ impl<'a> Binder<'a> {
             same.filter_map(end).max().unwrap_or(0)
         });
         // What is in no block has the first set for itself, also when only the entry point has such parameters.
-        let is_outside = |one: &&Json| kind(one) == Class::Descriptor.name() && !is_apart(one);
+        let numbered = match self.machine {
+            Machine::Direct3d => &Class::REGISTERS[..],
+            _ => &[Class::Descriptor],
+        };
+        let is_outside =
+            |one: &&Json| numbered.iter().any(|class| kind(one) == class.name()) && !is_apart(one);
         if globals
             .iter()
             .chain(locals.iter().flatten())
@@ -331,6 +360,11 @@ impl<'a> Binder<'a> {
                     binding,
                     element: 0,
                 }),
+                Machine::Direct3d => index(Class::Buffer).map(|index| Place::Register {
+                    class: Class::Buffer,
+                    index,
+                    space: number(Class::Buffer, "space").unwrap_or(0),
+                }),
             };
             let Some(place) = place else {
                 continue;
@@ -362,6 +396,17 @@ impl<'a> Binder<'a> {
                 binding: cursor.slots[Class::Descriptor as usize],
                 element: cursor.element,
             }),
+            Machine::Direct3d => {
+                // Whether something is only read decides about the class. A texture with its own sampler has two of them.
+                let mut classes = [class].into_iter().chain(Class::REGISTERS);
+                let class = classes.find(|class| has(cursor.layout, *class))?;
+                let count = slots(cursor.layout, class);
+                Some(Place::Register {
+                    class,
+                    index: cursor.slots[class as usize] + cursor.element * count,
+                    space: cursor.set,
+                })
+            }
         }
     }
 
@@ -460,10 +505,18 @@ impl<'a> Binder<'a> {
             return cursor;
         };
         let mut cursor = cursor;
-        if self.machine == Machine::Vulkan && kind(cursor.layout) == "parameterBlock" {
-            // It has a set for itself, where the bindings start again.
+        let has_own_set = match self.machine {
+            Machine::Vulkan => true,
+            // Before shader model 5.1 there is only one space.
+            Machine::Direct3d => slots(cursor.layout, Class::Set) > 0,
+            _ => false,
+        };
+        if has_own_set && kind(cursor.layout) == "parameterBlock" {
+            // The bindings start again in it.
             cursor.set = cursor.slots[Class::Set as usize];
-            cursor.slots[Class::Descriptor as usize] = 0;
+            for class in [Class::Descriptor].iter().chain(&Class::REGISTERS) {
+                cursor.slots[*class as usize] = 0;
+            }
         }
         let place = self.place(cursor, Class::Buffer);
         let is_in_memory = self.machine == Machine::Cpu || size(cursor.layout) > 0;
@@ -534,7 +587,7 @@ impl<'a> Binder<'a> {
 
     fn link(&mut self, cursor: Cursor, target: Target) {
         let class = match target {
-            Target::Block(_) | Target::Scene => Class::Buffer,
+            Target::Block(_) | Target::Elements { .. } | Target::Scene => Class::Buffer,
             Target::Texels(..) | Target::Texture(_) => Class::Texture,
             Target::Sampler(_) => Class::Sampler,
         };
@@ -609,7 +662,7 @@ impl<'a> Binder<'a> {
                 match self.machine {
                     // The CPU textures ignore the sampler, so a null pointer is enough.
                     Machine::Cpu => self.write(cursor, &[0; 8]),
-                    Machine::Metal | Machine::Vulkan => {
+                    Machine::Metal | Machine::Vulkan | Machine::Direct3d => {
                         self.link(cursor, Target::Sampler(*sampler));
                     }
                 }
@@ -617,7 +670,7 @@ impl<'a> Binder<'a> {
             }
             Value::AccelerationStructure => match self.machine {
                 Machine::Cpu => Err("an acceleration structure does not exist on the CPU".into()),
-                Machine::Metal | Machine::Vulkan => {
+                Machine::Metal | Machine::Vulkan | Machine::Direct3d => {
                     self.link(cursor, Target::Scene);
                     Ok(())
                 }
@@ -686,17 +739,27 @@ impl<'a> Binder<'a> {
         let bytes = self.memory.blocks[block].len();
         let element = element_type(cursor.layout);
         let shape = cursor.layout.get("baseShape").and_then(Json::text);
+        let access = cursor.layout.get("access").and_then(Json::text);
+        let counts = matches!(access, Some("append" | "consume"));
         let target = match self.machine {
-            Machine::Metal | Machine::Vulkan if shape == Some("textureBuffer") => {
+            Machine::Cpu => Target::Block(block),
+            _ if shape == Some("textureBuffer") => {
                 let format = buffer.format.clone().or_else(|| texel_format(element?));
                 let format = format.ok_or("the format of the texels is not known")?;
                 Target::Texels(block, format)
             }
+            Machine::Direct3d if element.is_some_and(|element| size(element) > 0) => {
+                let start = buffer.counter.or(counts.then_some(0));
+                Target::Elements {
+                    block,
+                    stride: element.map_or(0, size),
+                    counter: start.map(|start| self.new_block(start.to_le_bytes().to_vec())),
+                }
+            }
             _ => Target::Block(block),
         };
         self.link(cursor, target);
-        let access = cursor.layout.get("access").and_then(Json::text);
-        if self.machine != Machine::Cpu && matches!(access, Some("append" | "consume")) {
+        if matches!(self.machine, Machine::Metal | Machine::Vulkan) && counts {
             // Only Direct3D has counters, so both compilers take a buffer with one number behind that of the elements.
             let counter = buffer.counter.unwrap_or(0);
             let counter = self.new_block(counter.to_le_bytes().to_vec());
@@ -763,7 +826,15 @@ impl<'a> Binder<'a> {
         {
             let stride = size(element);
             let block = self.new_block(vec![0; stride * items.len()]);
-            self.link(cursor, Target::Block(block));
+            let target = match self.machine {
+                Machine::Direct3d => Target::Elements {
+                    block,
+                    stride,
+                    counter: None,
+                },
+                _ => Target::Block(block),
+            };
+            self.link(cursor, target);
             if self.machine == Machine::Cpu {
                 self.write_count(cursor, items.len());
             }
@@ -866,7 +937,9 @@ fn variable<'a>(parent: Cursor<'a>, variable: &'a Json) -> Option<Cursor<'a>> {
     for (slot, index) in slots.iter_mut().zip(indices) {
         *slot += index.unwrap_or(0);
     }
-    let space = binding(variable, Class::Descriptor.name(), "space");
+    let space = Class::ALL
+        .iter()
+        .find_map(|class| binding(variable, class.name(), "space"));
     Some(Cursor {
         offset: parent.offset + offset.unwrap_or(0),
         set: parent.set + space.unwrap_or(0),

@@ -1981,7 +1981,7 @@ slagの不具合を受け止めてホストへ返す仕組みの分も含めて�
 | ライブラリ | Rustの `core` と `alloc`。`slag-capi` と `slag-wasm` は `std` |
 | ビルド | `cargo` と `rustc`。SPIR-Vの命令表のもとになるKhronosのJSONは、データとしてリポジトリに置く |
 | テスト | 基準リビジョンの上流と仕様を、データとして読む |
-| 検証 | 上流のバイナリとデバッガ、`spirv-val`、glslang、DXC、naga、ブラウザのTint、Metalのコンパイラ、VulkanのドライバーのSwiftShaderとMoltenVK、Node.js、Python、CとC++のコンパイラ。別のプロセスとして呼び、なければその判定を飛ばして、[確かめていないこと](conformance.md#手元ですべてを確かめる)に挙げる |
+| 検証 | 上流のバイナリとデバッガ、`spirv-val`、glslang、DXC、naga、ブラウザのTint、Metalのコンパイラ、VulkanのドライバーのSwiftShaderとMoltenVK、Direct3D 12の代わりをするvkd3d、Node.js、Python、CとC++のコンパイラ。別のプロセスとして呼び、なければその判定を飛ばして、[確かめていないこと](conformance.md#手元ですべてを確かめる)に挙げる |
 
 crates.ioのクレートは、テスト用も含めて使わない。
 クレートで置き換えられるのは、辞書や数学関数のような小さな部品だけで、全体の1〜2%である。
@@ -2048,5 +2048,5 @@ Rustを選んだのは、壊れた入力への強さと、約束をコンパイ�
 |---|---|---|---|
 | 実機で動く | iOSシミュレータ、Node.js、Linuxで、macOSと同じ出力になる。iOS実機向けにリンクできる。Android向けの静的ライブラリができる | iOS実機とAndroid実機での実行 | 1 |
 | ほかのRust製ライブラリと同居できる | macOS、iOSシミュレータ、Linuxで、まとめた静的ライブラリと、まとめていないRust製の静的ライブラリが、1つのプログラムで動く。iOS実機向けにもリンクできる。加わる大きさは、まとめないときと同じ | Androidのリンカ | 1 |
-| 上流のテストを自前の実行器で判定できる | すべての種類の行を判定できる。計算シェーダーは、インタプリタ、MetalのGPU、Vulkanのドライバーで実行できる | Direct3D 12での実行 | 0 |
+| 上流のテストを自前の実行器で判定できる | すべての種類の行を判定できる。計算シェーダーは、インタプリタ、MetalのGPU、Vulkanのドライバーで実行できる。DXILは、Direct3D 12の代わりをするvkd3dで実行できる | WindowsのDirect3D 12での実行 | 0 |
 | 外部の最適化器なしでSPIR-Vの品質が足りる | [実際のシェーダー](conformance.md#実際のシェーダーの結果と速さ)をMSLに直して動かすと、上流の最適化した出力と同じ速さになる | Vulkanのドライバーでの速度 | 2 |

@@ -45,6 +45,7 @@ sc summary                                            # 種類と状態ごとに
 |---|---|---|
 | MSLの実行 | `--metal-run`、`METAL_RUN` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
 | SPIR-Vの実行 | `--vulkan-run`、`VULKAN_RUN`。ドライバーは `--vulkan-driver`、`VULKAN_DRIVER` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
+| DXILの実行 | `--direct3d-run`、`DIRECT3D_RUN`。ドライバーは `--direct3d-adapter`、`DIRECT3D_ADAPTER` | [docs/conformance.md](../docs/conformance.md#gpuでの判定) |
 | デバッグ情報 | `--spirv-debug`、`SPIRV_DEBUG` | `python3 tools/upstream/debugger.py --source "$SLANG_SOURCE" --out target/upstream/debugger` |
 
 `debugger.py` は、上流のソースにあるSPIR-Vのデバッガから、テストの指示どおりに動くプログラムを作る。

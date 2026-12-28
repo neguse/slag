@@ -1,7 +1,7 @@
-//! Runs compute tests on a GPU, with the MSL or the SPIR-V that the subject writes.
+//! Runs compute tests on a GPU, with the MSL, the SPIR-V or the DXIL that the subject writes.
 //!
-//! `tools/metal-run.m` does the part that needs Metal, and `tools/vulkan-run.c` the part that needs Vulkan.
-//! Both describe the plan that this module writes for them.
+//! `tools/metal-run.m` does the part that needs Metal, `tools/vulkan-run.c` the part that needs Vulkan, and `tools/d3d12-run.c` the part that needs Direct3D 12.
+//! All of them describe the plan that this module writes for them.
 
 use std::fmt::Write;
 use std::fs;
@@ -25,7 +25,7 @@ use crate::work::{Test, digest};
 const BAD_PLAN: i32 = 1;
 /// The exit code of a runner on a machine without a device for it.
 const NO_DEVICE: i32 = 2;
-/// The exit code of the runner for Vulkan when the device cannot do what the shader or a resource needs.
+/// The exit code of the runners for Vulkan and Direct3D when the device cannot do what the shader or a resource needs.
 const LACKING: i32 = 4;
 /// The size of the picture that upstream's harness draws.
 const WINDOW: [usize; 2] = [1024, 768];
@@ -44,10 +44,11 @@ const VERTICES: [f32; 72] = [
 const SPARE: usize = 256;
 
 /// The ways to judge a test on a GPU, by their names in the ledger. Metal was the first one.
-pub const METHODS: [&str; 3] = [METAL, VULKAN, MOLTENVK];
+pub const METHODS: [&str; 4] = [METAL, VULKAN, MOLTENVK, VKD3D];
 const METAL: &str = "gpu";
 const VULKAN: &str = "vulkan";
 const MOLTENVK: &str = "moltenvk";
+const VKD3D: &str = "vkd3d";
 
 /// A program that runs plans, and what it runs them on.
 pub struct Runner {
@@ -68,12 +69,11 @@ impl Runner {
         }
     }
 
-    /// `driver` is the library of a driver. Without one the loader of the system chooses.
+    /// Asks the program for the name of what it runs plans on, which tells the method.
     ///
-    /// MoltenVK turns SPIR-V into MSL and can take valid code for something else.
-    /// Many programs rely on it, so what it makes of a shader is a result of its own that no other driver can hide.
-    pub fn vulkan(program: PathBuf, driver: Option<&Path>) -> Result<Runner, String> {
-        let args: Vec<String> = driver
+    /// `device` is the library of a driver, or what the program calls an adapter. Without one the system or the program chooses.
+    pub fn on(machine: Machine, program: PathBuf, device: Option<&Path>) -> Result<Runner, String> {
+        let args: Vec<String> = device
             .iter()
             .map(|path| path.display().to_string())
             .collect();
@@ -85,20 +85,23 @@ impl Runner {
             return Err(judge::harness_text(&output));
         }
         Ok(Runner {
-            method: method_of(&output.stdout_text()),
-            machine: Machine::Vulkan,
+            method: method_of(machine, &output.stdout_text()),
+            machine,
             program,
             args,
         })
     }
 }
 
-/// The method for a driver of Vulkan with this name.
-fn method_of(driver: &str) -> &'static str {
-    if driver.starts_with("MoltenVK") {
-        MOLTENVK
-    } else {
-        VULKAN
+/// The method for a device with this name.
+///
+/// MoltenVK turns SPIR-V into MSL, and vkd3d turns DXIL into SPIR-V. Both can take valid code for something else.
+/// Many programs rely on them, so what they make of a shader is a result of its own that no other driver can hide.
+fn method_of(machine: Machine, name: &str) -> &'static str {
+    match machine {
+        Machine::Direct3d => VKD3D,
+        _ if name.starts_with("MoltenVK") => MOLTENVK,
+        _ => VULKAN,
     }
 }
 
@@ -121,6 +124,7 @@ fn end(exit: Exit, machine: Machine) -> End {
         (Exit::Code(BAD_PLAN), _) => End::BadPlan,
         (Exit::Code(NO_DEVICE), Machine::Metal) => End::Missing("tool-metal"),
         (Exit::Code(LACKING), Machine::Vulkan) => End::Missing("vulkan-feature"),
+        (Exit::Code(LACKING), Machine::Direct3d) => End::Missing("direct3d-feature"),
         _ => End::Failed,
     }
 }
@@ -131,6 +135,7 @@ fn target(machine: Machine) -> (&'static str, &'static str) {
         Machine::Cpu => ("cpu", "shader-sharedlib"),
         Machine::Metal => ("metal", "metal"),
         Machine::Vulkan => ("vk", "spirv"),
+        Machine::Direct3d => ("dx12", "dxil"),
     }
 }
 
@@ -161,9 +166,13 @@ impl Lab {
             })?;
         let has_failed = outcome.state().is_some_and(|state| state != State::Pass);
         let is_named = (test.directive.compute_targets()).contains(target(runner.machine).0);
-        // The runner for Vulkan asks the device itself for what the shader needs.
-        let is_able = runner.machine != Machine::Metal || options.missing_on_metal().is_none();
-        if has_failed && !(is_named && is_able) {
+        let missing = match runner.machine {
+            Machine::Metal => options.missing_on_metal(),
+            Machine::Direct3d => options.missing_on_direct3d(),
+            // The runner asks the device itself for what the shader needs.
+            Machine::Cpu | Machine::Vulkan => None,
+        };
+        if has_failed && !(is_named && missing.is_none()) {
             // The expected text holds for other APIs, whose layouts and features differ.
             outcome.verdict = Verdict::Decided(State::Undecided, Some("gpu-other-api".into()));
         }
@@ -185,10 +194,10 @@ impl Lab {
         }
         let (machine, method) = (runner.machine, runner.method);
         let (define, format) = target(machine);
-        let ending = if machine == Machine::Metal {
-            ".metal"
-        } else {
-            ".spv"
+        let ending = match machine {
+            Machine::Metal => ".metal",
+            Machine::Direct3d => ".dxil",
+            _ => ".spv",
         };
         let mut commands = Vec::new();
         let mut functions = Vec::new();
@@ -348,7 +357,7 @@ fn threads(reflection: &Json) -> [usize; 3] {
 struct Head<'a> {
     machine: Machine,
     pipeline: Pipeline,
-    /// The file and the name of each function, in the order of the stages. A module of SPIR-V knows the name itself.
+    /// The file and the name of each function, in the order of the stages. SPIR-V and DXIL know the name themselves.
     functions: &'a [(String, String)],
     groups: [u32; 3],
     /// How many threads a group has, which only Metal wants to know.
@@ -397,12 +406,17 @@ impl Head<'_> {
                 let _ = writeln!(text, "set j v {VERTEX_BUFFER} vertices");
                 buffer = VERTEX_BUFFER.to_string();
             }
+            // Direct3D knows them by the semantic that upstream's harness gives to all of them.
+            let semantic = match self.machine {
+                Machine::Direct3d => "A",
+                _ => "",
+            };
             let mut offset = 0;
             for (index, size) in ATTRIBUTES.iter().enumerate() {
                 let stride = bytes.len() / 3;
                 let _ = writeln!(
                     text,
-                    "attribute j {index} float{size} {buffer} {offset} {stride}"
+                    "attribute j {semantic}{index} float{size} {buffer} {offset} {stride}"
                 );
                 offset += size * 4;
             }
@@ -430,7 +444,18 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
     }
     for link in &memory.links {
         let name = plan.name(&link.target)?;
-        let _ = writeln!(plan.text, "address b{} {} {name}", link.block, link.offset);
+        let (block, offset) = (link.block, link.offset);
+        let _ = match (head.machine, &link.target) {
+            (Machine::Direct3d, Target::Block(_)) => {
+                return Err("Direct3D has no addresses of buffers".into());
+            }
+            // There a handle is the number of a descriptor.
+            (Machine::Direct3d, target) => {
+                let class = class_of(target);
+                writeln!(plan.text, "handle b{block} {offset} {class} {name}")
+            }
+            _ => writeln!(plan.text, "address b{block} {offset} {name}"),
+        };
     }
     head.print(&mut plan.text);
     let stages: &[char] = match head.pipeline {
@@ -457,6 +482,14 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
             Place::Constants => {
                 let _ = writeln!(plan.text, "push j {name}");
             }
+            Place::Register {
+                class,
+                index,
+                space,
+            } => {
+                let class = letter(class);
+                let _ = writeln!(plan.text, "set j {class} {index} {space} {name}");
+            }
         }
     }
     plan.text += "run j\n";
@@ -468,6 +501,26 @@ fn print(head: &Head, memory: &Memory) -> Result<String, String> {
 
 fn is_sampler(target: &Target) -> bool {
     matches!(target, Target::Sampler(_))
+}
+
+/// The letter of a class of registers.
+fn letter(class: Class) -> char {
+    match class {
+        Class::Buffer => 'b',
+        Class::Sampler => 's',
+        Class::Unordered => 'u',
+        _ => 't',
+    }
+}
+
+/// The class of the descriptor that a handle stands for. The inputs of a test do not tell which buffers are only read.
+fn class_of(target: &Target) -> char {
+    match target {
+        Target::Sampler(_) => 's',
+        Target::Texture(texture) if !texture.is_writable => 't',
+        Target::Scene => 't',
+        _ => 'u',
+    }
 }
 
 /// Writes the lines that make the resources, each before its first use.
@@ -491,14 +544,22 @@ impl Printer {
                 let format = self.format(format)?;
                 let _ = writeln!(self.text, "view {name} b{block} {format}");
             }
+            Target::Elements {
+                block,
+                stride,
+                counter,
+            } => {
+                let counter = counter.map_or(String::new(), |block| format!(" b{block}"));
+                let _ = writeln!(self.text, "elements {name} b{block} {stride}{counter}");
+            }
             Target::Texture(texture) => self.texture(&name, texture)?,
             Target::Sampler(sampler) => {
                 let filter = if sampler.is_point { "point" } else { "linear" };
                 let compare = if sampler.compares { "less" } else { "never" };
                 let _ = writeln!(self.text, "sampler {name} {filter} repeat {compare}");
             }
-            Target::Scene if self.machine == Machine::Vulkan => {
-                return Err("the runner for Vulkan makes no acceleration structures".into());
+            Target::Scene if self.machine != Machine::Metal => {
+                return Err("only the runner for Metal makes acceleration structures".into());
             }
             Target::Scene => {
                 let corners = job::SCENE.as_flattened().iter();
@@ -686,6 +747,50 @@ mod tests {
     }
 
     #[test]
+    fn direct3d_gets_registers_and_the_size_of_the_elements() {
+        let element = r#"{"kind": "struct", "sizes": [{"kind": "uniform", "value": 12}]}"#;
+        let buffer = |kind: &str, access: &str| {
+            format!(
+                r#"{{"kind": "resource", "baseShape": "structuredBuffer", {access} "resultType": {element}, "sizes": [{{"kind": "{kind}", "value": 1}}]}}"#
+            )
+        };
+        let read = buffer("shaderResource", "");
+        let written = buffer("unorderedAccess", r#""access": "append","#);
+        let block = format!(
+            r#"{{"kind": "parameterBlock", "elementType": {{"kind": "struct", "fields": [
+                {{"name": "k", "binding": {{"kind": "uniform", "offset": 0}}, "type": {{"kind": "scalar", "scalarType": "int32", "sizes": [{{"kind": "uniform", "value": 4}}]}}}},
+                {{"name": "r", "binding": {{"kind": "shaderResource", "index": 0}}, "type": {read}}}], "sizes": [{{"kind": "uniform", "value": 16}}]}},
+            "containerVarLayout": {{"binding": {{"kind": "constantBuffer", "index": 0}}}}, "sizes": [{{"kind": "subElementRegisterSpace", "value": 1}}]}}"#
+        );
+        let reflection = format!(
+            r#"{{"parameters": [{{"name": "w", "binding": {{"kind": "unorderedAccess", "index": 2, "space": 1}}, "type": {written}}},
+            {{"name": "p", "binding": {{"kind": "subElementRegisterSpace", "index": 3}}, "type": {block}}}]}}"#
+        );
+        let lines = "//TEST_INPUT:ubuffer(data=[1 2 3], stride=12):out,name=w\n//TEST_INPUT:set p.k = 7\n//TEST_INPUT:set p.r = ubuffer(data=[4 5 6], stride=12)";
+        let text = plan(Machine::Direct3d, &reflection, lines);
+        for line in [
+            "elements r1 b2 12 b3",
+            "set j u 2 1 r1",
+            "buffer b4 16 07000000000000000000000000000000",
+            "set j b 0 3 b4",
+            "elements r2 b5 12",
+            "set j t 0 3 r2",
+        ] {
+            assert!(text.contains(&format!("{line}\n")), "{line}\n{text}");
+        }
+        // Before shader model 5.1 there is one space, and the numbers of the block come after the others.
+        let binding = r#""binding": {"kind": "subElementRegisterSpace", "index": 3}"#;
+        let bindings = r#""bindings": [{"kind": "constantBuffer", "index": 1}, {"kind": "shaderResource", "index": 4}]"#;
+        let own = r#""sizes": [{"kind": "subElementRegisterSpace", "value": 1}]"#;
+        let both = r#""sizes": [{"kind": "constantBuffer", "value": 1}, {"kind": "shaderResource", "value": 1}]"#;
+        let old = reflection.replace(binding, bindings).replace(own, both);
+        let text = plan(Machine::Direct3d, &old, lines);
+        for line in ["set j b 1 0 b4", "set j t 4 0 r2"] {
+            assert!(text.contains(&format!("{line}\n")), "{line}\n{text}");
+        }
+    }
+
+    #[test]
     fn all_samples_of_a_texel_are_the_same() {
         let texture = r#"{"kind": "resource", "baseShape": "texture2D", "multisample": true, "sizes": [{"kind": "descriptorTableSlot", "value": 1}]}"#;
         let reflection = format!(
@@ -700,17 +805,23 @@ mod tests {
     }
 
     #[test]
-    fn what_moltenvk_makes_of_a_shader_is_a_result_of_its_own() {
-        assert_eq!(method_of("MoltenVK 1.4.2 on Apple M4\n"), "moltenvk");
-        assert_eq!(
-            method_of("SwiftShader driver  on SwiftShader Device\n"),
-            "vulkan"
-        );
+    fn what_a_translator_makes_of_a_shader_is_a_result_of_its_own() {
+        for (machine, name, method) in [
+            (Machine::Vulkan, "MoltenVK 1.4.2 on Apple M4", "moltenvk"),
+            (Machine::Vulkan, "SwiftShader driver", "vulkan"),
+            (
+                Machine::Direct3d,
+                "vkd3d with MoltenVK on Apple M4",
+                "vkd3d",
+            ),
+        ] {
+            assert_eq!(method_of(machine, name), method);
+        }
     }
 
     #[test]
     fn a_wrong_plan_never_looks_like_a_result() {
-        for machine in [Machine::Metal, Machine::Vulkan] {
+        for machine in [Machine::Metal, Machine::Vulkan, Machine::Direct3d] {
             assert_eq!(end(Exit::Code(0), machine), End::Done);
             assert_eq!(end(Exit::Code(1), machine), End::BadPlan);
             assert_eq!(end(Exit::Code(3), machine), End::Failed);
@@ -720,10 +831,12 @@ mod tests {
             end(Exit::Code(2), Machine::Metal),
             End::Missing("tool-metal")
         );
-        assert_eq!(
-            end(Exit::Code(4), Machine::Vulkan),
-            End::Missing("vulkan-feature")
-        );
+        for (machine, reason) in [
+            (Machine::Vulkan, "vulkan-feature"),
+            (Machine::Direct3d, "direct3d-feature"),
+        ] {
+            assert_eq!(end(Exit::Code(4), machine), End::Missing(reason));
+        }
         // Without a device for Vulkan there is no runner in the first place.
         assert_eq!(end(Exit::Code(2), Machine::Vulkan), End::Failed);
     }

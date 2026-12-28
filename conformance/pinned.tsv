@@ -11,3 +11,5 @@ swiftshader-linux-x86_64	698e182d4e1144476a76e1453057a7cd8b4a5532270ff8813942df6
 swiftshader-macos-aarch64	8f64b835cbc04ab0a6f6cf014fcf5b1acd97bc386045e96d5e3d8fddc9714a54
 moltenvk	1.4.2
 moltenvk-macos-aarch64	f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e
+vkd3d	2.2
+vkd3d-source	6f8cdbfc52e36eb74ab6aff42b1e958c3d9af912ab8f23d16d63711f2bab051b

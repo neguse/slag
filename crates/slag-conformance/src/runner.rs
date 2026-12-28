@@ -9,7 +9,7 @@ use std::thread;
 
 use crate::diagnostics::{self, Expectation};
 use crate::directive::Kind;
-use crate::gpu::{self, Runner};
+use crate::gpu::Runner;
 use crate::json::Json;
 use crate::judge::{self, Judgement};
 use crate::lang_server;
@@ -541,9 +541,10 @@ pub fn methods(kind: Kind, side: Side) -> &'static [&'static str] {
         (Kind::Diag, Side::Upstream) => &["wording", "number"],
         (Kind::Diag, Side::Slag) => &["number"],
         (Kind::ComputeCpu, Side::Upstream) => &["cpu"],
-        (Kind::ComputeGpu, Side::Upstream) => &gpu::METHODS,
+        // Upstream makes DXIL only with a compiler that its release does not have everywhere.
+        (Kind::ComputeGpu, Side::Upstream) => &["gpu", "vulkan", "moltenvk"],
         (Kind::ComputeCpu | Kind::Console, Side::Slag) => &["interp"],
-        (Kind::ComputeGpu, Side::Slag) => &["interp", "gpu", "vulkan", "moltenvk"],
+        (Kind::ComputeGpu, Side::Slag) => &["interp", "gpu", "vulkan", "moltenvk", "vkd3d"],
         (Kind::Console, Side::Upstream) => &["run"],
         (Kind::Accept | Kind::Compile, _) => &["exit"],
         (Kind::Reflection, _) => &["json"],
