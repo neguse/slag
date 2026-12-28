@@ -3,8 +3,12 @@
 
     python3 tools/package.py --out DIR [TARGET ...]
 
-A target is a Rust one, such as aarch64-apple-ios. Without any, it is the one of this machine.
-Each platform gets a static library to use with slag.h. wasm32-unknown-unknown gets a module with its JavaScript.
+A target is a Rust one, such as aarch64-apple-ios.
+Without any, it is the one of this machine, and `all` stands for all that the Rust here can build for.
+Each platform gets a static library to use with slag.h, and macOS, Linux and Android also a shared one.
+Those for the systems of Apple also come together as `slag.xcframework`, which Xcode takes as it is.
+wasm32-unknown-unknown gets a module with its JavaScript.
+A shared library for Android needs the NDK, whose folder the variable ANDROID_NDK_HOME names.
 
 The code of slag comes with parts of the Rust standard library, whose names clash with those of another Rust library in the same application.
 So each static library holds a single object file in which only the functions of slag.h can be seen.
@@ -12,7 +16,9 @@ Only what these functions need is taken into it, because a linker cannot take ap
 """
 
 import argparse
+import concurrent.futures
 import gzip
+import json
 import os
 import pathlib
 import re
@@ -21,19 +27,57 @@ import struct
 import subprocess
 import sys
 import tempfile
+import typing
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADER = ROOT / "crates/slag-capi/include/slag.h"
 EXAMPLES = ROOT / "crates/slag-capi/examples"
 SCRIPTS = ROOT / "crates/slag-wasm/js"
+NO_FILES = ROOT / "tools/no_files.rs"
 WASM = "wasm32-unknown-unknown"
 
-# The oldest system that the library runs on, by the end of the Rust target: SDK, name for the linker, version, option of clang.
+
+class Apple(typing.NamedTuple):
+    sdk: str
+    # The name for the linker.
+    platform: str
+    # The oldest system that the library runs on, and what clang and Swift call this version of the system.
+    version: str
+    triple: str
+
+
+# By the end of the Rust target.
 APPLE = {
-    "apple-darwin": ("macosx", "macos", "11.0", "-mmacosx-version-min=11.0"),
-    "apple-ios": ("iphoneos", "ios", "13.0", "-miphoneos-version-min=13.0"),
-    "apple-ios-sim": ("iphonesimulator", "ios-simulator", "14.0", "-mios-simulator-version-min=14.0"),
+    "apple-darwin": Apple("macosx", "macos", "11.0", "macosx{}"),
+    "apple-ios": Apple("iphoneos", "ios", "13.0", "ios{}"),
+    "apple-ios-sim": Apple("iphonesimulator", "ios-simulator", "14.0", "ios{}-simulator"),
 }
+# The oldest Android for the shared library, by the number of its interface.
+ANDROID = 24
+# Newer devices with Android have pages of this size, and do not load a library whose parts can only stand at smaller steps.
+PAGE = 16384
+# What the library may add to an application, in millions of bytes. docs/architecture.md has the reasons.
+MOST_ADDED = 12
+MOST_WASM = 4
+
+# What the library may need of the system: memory, locks, the way back from a panic, and the standard error for the last words of a process.
+# slag promises not to touch files, the environment, threads, processes and the clock, so somebody has to look at every other function.
+NEEDED = set(
+    """
+    abort bzero calloc fmod free malloc memcmp memcpy memmove memset memset_pattern16 posix_memalign realloc strlen
+    __errno __errno_location __error __xpg_strerror_r strerror_r write writev
+    _Unwind_Backtrace _Unwind_DeleteException _Unwind_GetDataRelBase _Unwind_GetIP _Unwind_GetIPInfo
+    _Unwind_GetLanguageSpecificData _Unwind_GetRegionStart _Unwind_GetTextRelBase _Unwind_RaiseException _Unwind_Resume
+    _Unwind_SetGR _Unwind_SetIP dl_iterate_phdr
+    _dyld_get_image_header _dyld_get_image_name _dyld_get_image_vmaddr_slide _dyld_image_count
+    __cxa_thread_atexit_impl __tls_get_addr _tlv_atexit _tlv_bootstrap dyld_stub_binder
+    pthread_getspecific pthread_key_create pthread_key_delete pthread_setspecific
+    pthread_mutex_destroy pthread_mutex_init pthread_mutex_lock pthread_mutex_unlock
+    pthread_mutexattr_destroy pthread_mutexattr_init pthread_mutexattr_settype
+    dispatch_release dispatch_semaphore_create dispatch_semaphore_signal dispatch_semaphore_wait
+    gettid pthread_threadid_np syscall
+    """.split()
+)
 
 
 def run(*command, **options):
@@ -47,42 +91,73 @@ def functions():
     return names
 
 
+def this_machine():
+    return re.search(r"host: (\S+)", run("rustc", "-vV"))[1]
+
+
+def folder_of_rust():
+    return pathlib.Path(run("rustc", "--print", "sysroot").strip()) / "lib"
+
+
 def rust_tool(name, *arguments):
     """Runs a tool that comes with the compiler."""
-    host = re.search(r"host: (\S+)", run("rustc", "-vV"))[1]
-    root = pathlib.Path(run("rustc", "--print", "sysroot").strip())
+    libraries = folder_of_rust()
     # The tools do not find the library of LLVM on their own.
-    paths = {"DYLD_FALLBACK_LIBRARY_PATH": str(root / "lib"), "LD_LIBRARY_PATH": str(root / "lib")}
-    run(root / "lib/rustlib" / host / "bin" / name, *arguments, env=dict(os.environ, **paths))
+    paths = {"DYLD_FALLBACK_LIBRARY_PATH": str(libraries), "LD_LIBRARY_PATH": str(libraries)}
+    run(libraries / "rustlib" / this_machine() / "bin" / name, *arguments, env=dict(os.environ, **paths))
+
+
+def apple(target):
+    return next((a for end, a in APPLE.items() if target.endswith(end)), None)
+
+
+def arch(target):
+    """What Apple calls the processor."""
+    return target.split("-")[0].replace("aarch64", "arm64")
+
+
+def triple(target):
+    """What the compilers of Apple call the target together with its oldest system."""
+    a = apple(target)
+    return f"{arch(target)}-apple-{a.triple.format(a.version)}"
+
+
+def all_targets():
+    """Those that both this script and the Rust here know."""
+    here = sorted(f.parent.name for f in (folder_of_rust() / "rustlib").glob("*/lib"))
+    return [t for t in here if t == WASM or "-linux-" in t or apple(t) and sys.platform == "darwin"]
 
 
 def build(target):
     """The library as Rust makes it."""
     package, kind, name = ("slag-wasm", "cdylib", "slag_wasm.wasm") if target == WASM else ("slag-capi", "staticlib", "libslag_capi.a")
-    command = ["cargo", "rustc", "-p", package, "--lib", "--profile", "embed", "--crate-type", kind, "--target", target]
     environment = dict(os.environ)
-    for end, (_, _, version, _) in APPLE.items():
-        if target.endswith(end):
-            system = {"apple-darwin": "MACOSX"}.get(end, "IPHONEOS")
-            environment[f"{system}_DEPLOYMENT_TARGET"] = version
-    run(*command, cwd=ROOT, env=environment)
-    metadata = run("cargo", "metadata", "--format-version", "1", "--no-deps", cwd=ROOT)
-    folder = re.search(r'"target_directory":"([^"]+)"', metadata)[1]
-    return pathlib.Path(folder) / target / "embed" / name
+    # Rust takes a later version for processors that came later.
+    for system, end in (("MACOSX", "apple-darwin"), ("IPHONEOS", "apple-ios")):
+        environment[f"{system}_DEPLOYMENT_TARGET"] = APPLE[end].version
+    metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--no-deps", cwd=ROOT))
+    # Only one build at a time can write to a folder, and the last part of a build takes one processor for half a minute.
+    folder = pathlib.Path(metadata["target_directory"]) / "package-build" / target
+    words = ["-p", package, "--lib", "--profile", "embed", "--crate-type", kind, "--target", target, "--target-dir", folder]
+    run("cargo", "rustc", *words, cwd=ROOT, env=environment)
+    return folder / target / "embed" / name
 
 
-def apple(target, library, out, folder):
-    sdk, platform, version, _ = next(v for end, v in APPLE.items() if target.endswith(end))
-    tool = lambda name: run("xcrun", "--sdk", sdk, "--find", name).strip()
-    names = ["_" + n for n in functions()]
-    kept, whole = folder / "names", folder / "slag.o"
-    kept.write_text("\n".join(names) + "\n")
-    arch = {"aarch64": "arm64"}.get(target.split("-")[0], target.split("-")[0])
-    sdk_version = run("xcrun", "--sdk", sdk, "--show-sdk-version").strip()
-    needed = [a for n in names for a in ("-u", n)]
-    run(tool("ld"), "-r", "-arch", arch, "-platform_version", platform, version, sdk_version,
-        "-exported_symbols_list", kept, *needed, library, "-o", whole)
-    run(tool("libtool"), "-static", "-D", "-o", out, whole)
+def one_object(target, library, folder):
+    """Puts everything that the functions of slag.h need into one object file, in which only they can be seen."""
+    names, kept, no_files, whole = functions(), folder / "names", folder / "no_files.o", folder / "slag.o"
+    kept.write_text("".join(f"_{n}\n" if apple(target) else f"{n}\n" for n in names))
+    words = ["--edition", "2024", "--crate-type", "lib", "--emit", "obj", "-O", "-C", "panic=abort", "--target", target]
+    run("rustc", *words, NO_FILES, "-o", no_files)
+    needed = [w for n in kept.read_text().split() for w in ("-u", n)]
+    if a := apple(target):
+        version = run("xcrun", "--sdk", a.sdk, "--show-sdk-version").strip()
+        run("xcrun", "--sdk", a.sdk, "ld", "-r", "-arch", arch(target), "-platform_version", a.platform, a.version, version,
+            "-exported_symbols_list", kept, *needed, library, no_files, "-o", whole)
+    else:
+        rust_tool("rust-lld", "-flavor", "gnu", "-r", *needed, library, no_files, "-o", whole)
+        rust_tool("rust-objcopy", f"--keep-global-symbols={kept}", "--strip-debug", whole)
+    return whole
 
 
 def archive(path, content, names):
@@ -97,59 +172,105 @@ def archive(path, content, names):
     path.write_bytes(start + member("/", index(at)) + member("slag.o/", content))
 
 
-def elf(library, out, folder):
-    names = functions()
-    kept, whole = folder / "names", folder / "slag.o"
-    kept.write_text("\n".join(names) + "\n")
-    needed = [a for n in names for a in ("-u", n)]
-    rust_tool("rust-lld", "-flavor", "gnu", "-r", *needed, library, "-o", whole)
-    rust_tool("rust-objcopy", f"--keep-global-symbols={kept}", "--strip-debug", whole)
-    archive(out, whole.read_bytes(), names)
+def names_in(target, library, *options):
+    """What others can see in a library, and what it needs of others."""
+    nm = ["xcrun", "nm"] if sys.platform == "darwin" else ["nm"]
+    seen, needed = set(), set()
+    for kind, name in re.findall(r"^[0-9a-f ]+ ([A-Za-z]) (\S+)$", run(*nm, *options, library), re.M):
+        # In the files of Apple, the names of C have one more character.
+        name = name[1:] if apple(target) and name[0] == "_" else name
+        (needed if kind in "Uwv" else seen).add(name)
+    return seen, needed
 
 
-def nm():
-    return ["xcrun", "nm"] if sys.platform == "darwin" else ["nm"]
-
-
-def check_names(library):
-    """Nothing else may be visible, or it can clash with the application."""
-    lines = run(*nm(), "-g", library).splitlines()
-    symbols = [l.split() for l in lines if re.match(r"^[0-9a-f ]+ [A-Za-z] ", l)]
-    seen = {s[2].lstrip("_") for s in symbols if len(s) == 3}
+def check_names(library, seen):
+    """What else others could see would clash with their own names."""
     if seen != set(functions()):
         sys.exit(f"{library} shows other names than slag.h: {sorted(seen ^ set(functions()))[:20]}")
-    return sorted(s[-1].lstrip("_") for s in symbols if s[0] == "U")
 
 
-def compiler(target):
-    """A C compiler for the target, if this machine has one."""
-    for end, (sdk, _, _, minimum) in APPLE.items():
-        if target.endswith(end) and sys.platform == "darwin":
-            arch = "arm64" if target.startswith("aarch64") else "x86_64"
-            root = run("xcrun", "--sdk", sdk, "--show-sdk-path").strip()
-            return ["xcrun", "clang", "-arch", arch, "-isysroot", root, minimum, "-Wl,-dead_strip"]
-    if "-linux-" in target and sys.platform == "linux" and "android" not in target:
-        return ["cc", "-Wl,--gc-sections", "-lpthread", "-ldl", "-lm"]
-    return None
-
-
-def try_out(target, library, folder, is_host):
-    """Links the examples and gives the size that the library adds to an application."""
-    cc = compiler(target)
-    if not cc:
+def linker(target):
+    """Something that makes a program or a library for the target with a C compiler, if this machine has one."""
+    after = ["-lm", "-ldl"]
+    if a := apple(target):
+        sdk = run("xcrun", "--sdk", a.sdk, "--show-sdk-path").strip()
+        cc, after = ["xcrun", "clang", "-target", triple(target), "-isysroot", sdk, "-Wl,-dead_strip"], []
+    elif "android" in target and "ANDROID_NDK_HOME" in os.environ:
+        clang = next(pathlib.Path(os.environ["ANDROID_NDK_HOME"]).glob("toolchains/llvm/prebuilt/*/bin/clang"))
+        cc = [clang, f"--target={target}{ANDROID}", "-Wl,--gc-sections,-s"]
+    elif target == this_machine():
+        cc, after = ["cc", "-Wl,--gc-sections,-s"], [*after, "-lpthread"]
+    else:
         return None
+
+    def link(to, *words):
+        # Linkers of ELF take from a library only what something before it needs.
+        run(*cc, *words, *after, "-o", to)
+        return to
+
+    return link
+
+
+def shared(target, link, static, kept, out):
+    """Links the static library into one that applications load."""
+    if apple(target):
+        words = ["-dynamiclib", "-install_name", "@rpath/libslag.dylib", f"-Wl,-exported_symbols_list,{kept},-x"]
+        library = link(out / "libslag.dylib", *words, f"-Wl,-force_load,{static}")
+        seen, _ = names_in(target, library, "-g")
+    else:
+        words = ["-shared", f"-Wl,-soname,libslag.so,-z,max-page-size={PAGE}"]
+        library = link(out / "libslag.so", *words, f"-Wl,--whole-archive,{static},--no-whole-archive")
+        seen, _ = names_in(target, library, "-D")
+    check_names(library, seen)
+    return library
+
+
+def try_out(target, link, libraries, folder):
+    """Links the examples with each library, and gives the size that the static one adds to an application."""
     empty = folder / "empty.c"
     empty.write_text("int main(void) { return 0; }\n")
-    def link(source, *more):
-        to = folder / source.stem
-        run(cc[0], *cc[1:], "-std=c99", "-O1", "-s", "-I", HEADER.parent, source, *more, "-o", to, stderr=subprocess.DEVNULL)
-        return to
-    added = link(EXAMPLES / "compile.c", library).stat().st_size - link(empty).stat().st_size
-    if is_host:
-        printed = run(link(EXAMPLES / "run.c", library))
+    words = ["-std=c99", "-O1", "-I", HEADER.parent]
+
+    def size(source, *more):
+        program = link(folder / source.stem, *words, source, *more)
+        # Applications are given away without the names in them.
+        if apple(target):
+            run("xcrun", "strip", program)
+        return program.stat().st_size
+
+    added = size(EXAMPLES / "compile.c", libraries[0]) - size(empty)
+    if added > MOST_ADDED * 1e6:
+        sys.exit(f"{libraries[0]} adds {added / 1e6:.1f} MB to an application, and {MOST_ADDED} MB is the most")
+    for library in libraries if target == this_machine() else []:
+        printed = run(link(folder / "run", *words, EXAMPLES / "run.c", library, f"-Wl,-rpath,{library.parent.resolve()}"))
         if printed != "0: 10.500000\n1: 20.500000\n2: 30.500000\n3: 40.500000\n10.5\n20.5\n30.5\n40.5\n":
-            sys.exit(f"examples/run.c printed something else:\n{printed}")
+            sys.exit(f"examples/run.c printed something else with {library}:\n{printed}")
     return added
+
+
+def library(target, made, out):
+    """Makes the libraries for one target, looks at their names and links something with them."""
+    static = out / "libslag.a"
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        whole = one_object(target, made, folder)
+        if apple(target):
+            run("xcrun", "libtool", "-static", "-D", "-o", static, whole)
+        else:
+            archive(static, whole.read_bytes(), functions())
+        seen, needed = names_in(target, static, "-g")
+        check_names(static, seen)
+        if new := needed - NEEDED:
+            sys.exit(f"{static} needs functions of the system that nobody has looked at: {sorted(new)}")
+        size = f"{static.stat().st_size / 1e6:.1f} MB"
+        link = linker(target)
+        if not link:
+            return f"{size}, not linked, because there is no C compiler for it here"
+        libraries = [static]
+        # An application for iOS holds its code itself.
+        if "-ios" not in target:
+            libraries.append(shared(target, link, static, folder / "names", out))
+        return f"{size}, adds {try_out(target, link, libraries, folder) / 1e6:.1f} MB to an application"
 
 
 def wasm(made, out):
@@ -158,7 +279,10 @@ def wasm(made, out):
         shutil.copy(SCRIPTS / name, out)
     module = out / "slag.wasm"
     shutil.copy(made, module)
-    size = f"{module.stat().st_size / 1e6:.1f} MB, {len(gzip.compress(module.read_bytes())) / 1e6:.2f} MB with gzip"
+    packed = len(gzip.compress(module.read_bytes()))
+    if packed > MOST_WASM * 1e6:
+        sys.exit(f"{module} has {packed / 1e6:.2f} MB with gzip, and {MOST_WASM} MB is the most")
+    size = f"{module.stat().st_size / 1e6:.1f} MB, {packed / 1e6:.2f} MB with gzip"
     if not shutil.which("node"):
         return size + ", not tried out, because there is no node here"
     tests = subprocess.run(["node", "--test-reporter=spec", SCRIPTS / "test.mjs", module], text=True, stdout=subprocess.PIPE)
@@ -167,21 +291,35 @@ def wasm(made, out):
     return size
 
 
-def library(target, made, out, host):
-    """Makes the static library, looks at its names and links something with it."""
-    whole = out / "libslag.a"
+def xcframework(targets, out):
+    """Puts the static libraries for the systems of Apple together, and uses each one from Swift."""
+    to = out / "slag.xcframework"
+    shutil.rmtree(to, ignore_errors=True)
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
-        if "-apple-" in target:
-            apple(target, made, whole, folder)
-        elif "-linux-" in target:
-            elf(made, whole, folder)
-        else:
-            sys.exit(f"this script does not know how to put together a library for {target}")
-        needs = check_names(whole)
-        added = try_out(target, whole, folder, target == host)
-    size = f"{whole.stat().st_size / 1e6:.1f} MB, needs {len(needs)} functions of the system"
-    return size + (f", adds {added / 1e6:.1f} MB to an application" if added else ", not linked, because there is no C compiler for it here")
+        # Xcode copies the headers of all frameworks to one place, so these need a folder with a name of their own.
+        headers = folder / "headers/slag"
+        headers.mkdir(parents=True)
+        shutil.copy(HEADER, headers)
+        (headers / "module.modulemap").write_text('module slag {\n    header "slag.h"\n    export *\n}\n')
+        words = []
+        for a in APPLE.values():
+            # A framework has one file for all processors of a system.
+            ours = [t for t in targets if apple(t) == a]
+            if not ours:
+                continue
+            library = folder / a.sdk / "libslag.a"
+            library.parent.mkdir()
+            run("xcrun", "lipo", "-create", *(out / t / "libslag.a" for t in ours), "-output", library)
+            words += ["-library", library, "-headers", headers.parent]
+            for t in ours:
+                program = folder / f"metal-{t}"
+                swift = ["-target", triple(t), "-I", headers.parent, EXAMPLES / "metal.swift", library, "-o", program]
+                run("xcrun", "--sdk", a.sdk, "swiftc", *swift)
+                if t == this_machine() and (printed := run(program)) != "10.5\n20.5\n30.5\n40.5\n":
+                    sys.exit(f"examples/metal.swift printed something else:\n{printed}")
+        run("xcodebuild", "-create-xcframework", *words, "-output", to)
+    return ", ".join(sorted(f.name for f in to.iterdir() if f.is_dir()))
 
 
 def main():
@@ -189,14 +327,20 @@ def main():
     parser.add_argument("--out", type=pathlib.Path, required=True)
     parser.add_argument("targets", nargs="*")
     arguments = parser.parse_args()
-    host = re.search(r"host: (\S+)", run("rustc", "-vV"))[1]
-    (arguments.out / "include").mkdir(parents=True, exist_ok=True)
-    shutil.copy(HEADER, arguments.out / "include")
-    for target in arguments.targets or [host]:
-        out = arguments.out / target
-        out.mkdir(exist_ok=True)
-        made = build(target)
-        print(f"{out}: {wasm(made, out) if target == WASM else library(target, made, out, host)}")
+    targets = all_targets() if arguments.targets == ["all"] else arguments.targets or [this_machine()]
+    for t in targets:
+        if t != WASM and "-linux-" not in t and not apple(t):
+            sys.exit(f"this script does not know how to put together a library for {t}")
+    out = arguments.out
+    (out / "include").mkdir(parents=True, exist_ok=True)
+    shutil.copy(HEADER, out / "include")
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        libraries = list(pool.map(build, targets))
+    for t, made in zip(targets, libraries):
+        (out / t).mkdir(exist_ok=True)
+        print(f"{out / t}: {wasm(made, out / t) if t == WASM else library(t, made, out / t)}", flush=True)
+    if of_apple := [t for t in targets if apple(t)]:
+        print(f"{out / 'slag.xcframework'}: {xcframework(of_apple, out)}")
 
 
 main()

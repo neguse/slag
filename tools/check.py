@@ -86,6 +86,9 @@ PARTS = {
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
     "node": Part("", "whether the library runs in WebAssembly", "node"),
+    "aarch64-apple-ios": Part("", "whether applications for iOS can use the library. `rustup target add` gets it, and only macOS can tell"),
+    "aarch64-linux-android": Part("", "whether the library builds for Android. `rustup target add` gets it"),
+    "ANDROID_NDK_HOME": Part("", "whether applications for Android can use the library. The folder of Google's NDK is needed"),
 }
 # The judge takes these together as one list in the first variable.
 DRIVERS = ("VULKAN_DRIVER", "MOLTENVK")
@@ -133,13 +136,10 @@ STEPS = [
         needs=("thumbv7em-none-eabi",),
     ),
     Step(
-        "wasm",
-        "the library in WebAssembly",
-        [
-            "cargo build --profile embed --target wasm32-unknown-unknown -p slag-wasm --features editor",
-            "node crates/slag-wasm/js/test.mjs {target}/wasm32-unknown-unknown/embed/slag_wasm.wasm",
-        ],
-        needs=("wasm32-unknown-unknown", "node"),
+        "packages",
+        "the libraries that applications embed, for all platforms",
+        ["{python} tools/package.py --out {target}/package all"],
+        uses=("wasm32-unknown-unknown", "node", "aarch64-apple-ios", "aarch64-linux-android", "ANDROID_NDK_HOME"),
     ),
     Step(
         "conformance",
