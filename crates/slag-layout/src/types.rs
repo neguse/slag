@@ -367,7 +367,10 @@ impl<P: Expanded> Builder<'_, P> {
             align = align.max(style.array_align as u32);
         }
         let stride = elem.size.round_up(align as u64);
-        let fat = style.fat_arrays && matches!(set.values, Values::Bytes(_));
+        // What the code of Metal finds in memory are the elements themselves, whatever a C++ compiler makes of such a field.
+        let fat = style.fat_arrays
+            && matches!(set.values, Values::Bytes(_))
+            && set.resources != Resources::MetalBytes;
         let size = match len {
             Some(0) => Size::ZERO,
             Some(n) => stride * Size::from(n - 1) + elem.size,

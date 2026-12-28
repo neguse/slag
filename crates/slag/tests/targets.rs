@@ -1684,6 +1684,11 @@ fn many_zeros() {
 }
 
 #[test]
+fn pointers_to_open_arrays() {
+    check("pointers_to_open_arrays", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn many_distances() {
     let entries = [
         ("cuts", Stage::Vertex),

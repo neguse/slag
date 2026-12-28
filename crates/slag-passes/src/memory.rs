@@ -625,10 +625,13 @@ impl Context<'_> {
     }
     /// Whether an array without a length is left out of what a pointer points to.
     ///
-    /// SPIR-V allows such an array only in the block of a buffer.
+    /// SPIR-V allows such an array only in the block of a buffer, and Metal nowhere.
     /// Its elements follow the address where it begins, so a pointer to one of them stands for a pointer to the array.
     fn hides_open(&self) -> bool {
-        self.layouts.options.platform.lang == Lang::Spirv
+        matches!(
+            self.layouts.options.platform.lang,
+            Lang::Spirv | Lang::Metal
+        )
     }
     /// Whether the size of something is open, because it ends with an array without a length.
     fn is_open(&self, at: LayoutId) -> bool {
