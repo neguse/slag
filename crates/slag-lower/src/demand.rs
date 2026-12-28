@@ -144,14 +144,21 @@ enum Part {
     /// Nothing speaks against it here.
     Fine,
     /// It is a constant if these are.
-    Needs(List<Thing>),
+    Needs(List<Need>),
     /// The same, but it changes in this loop, which has to be unrolled then.
-    Changes(InstId, List<Thing>),
+    Changes(InstId, List<Need>),
     Wrong(Cause),
 }
 
+/// Something that has to be a constant, and the instruction that uses it if it is another one than the present one.
+type Need = (Thing, Option<InstId>);
+
 fn thing(v: Val) -> Option<Thing> {
     v.as_value().map(Thing::Value)
+}
+
+fn need(v: Val) -> Option<Need> {
+    thing(v).map(|t| (t, None))
 }
 
 /// What an address leads to.
@@ -199,7 +206,7 @@ impl Search<'_> {
                         },
                         Thing::Meet(..) => user,
                     };
-                    open.extend(parts.into_iter().rev().map(|t| (t, user)));
+                    open.extend(parts.into_iter().rev().map(|(t, by)| (t, by.or(user))));
                 }
                 Part::Wrong(cause) => {
                     if user.is_none_or(|u| told.insert(u)) {
@@ -231,22 +238,25 @@ impl Search<'_> {
         let (op, args) = (self.body.insts[id].op, self.body.args(id));
         if op != Op::Load {
             return match op.effect() {
-                Effect::Pure => Part::Needs(args.iter().copied().filter_map(thing).collect()),
+                Effect::Pure => Part::Needs(args.iter().copied().filter_map(need).collect()),
                 _ => Part::Fine,
             };
         }
-        let variable = match self.root(args[0]) {
+        // Which element of a table it is has to be known as well.
+        let mut needs = List::new();
+        let variable = match self.root(args[0], &mut needs) {
             Root::Variable(v) => v,
             // The number of a specialization constant is known as early as an instruction needs it.
             Root::Global(s) if self.w.is_constant(s) || self.w.is_specialized(s) => {
-                return Part::Fine;
+                return Part::Needs(needs);
             }
             Root::Global(_) | Root::Shared => return Part::Wrong(Cause::Read),
-            Root::Other => return Part::Fine,
+            Root::Other => return Part::Needs(needs),
         };
         let at = self.flow.block_of(id);
         let source = self.source_at(variable, at, Some(self.flow.place(id)));
-        Part::Needs(self.brought_by(variable, source).into_iter().collect())
+        needs.extend(self.brought_by(variable, source).map(|t| (t, None)));
+        Part::Needs(needs)
     }
     fn brought_by(&self, v: ValueId, source: Option<Source>) -> Option<Thing> {
         match source? {
@@ -264,7 +274,7 @@ impl Search<'_> {
         let mut parts = List::new();
         for from in ways {
             let source = self.source_at(v, from, None);
-            parts.extend(self.brought_by(v, source));
+            parts.extend(self.brought_by(v, source).map(|t| (t, None)));
         }
         Part::Changes(l, parts)
     }
@@ -293,13 +303,16 @@ impl Search<'_> {
             }
             match self.part(t) {
                 Part::Fine => {}
-                Part::Needs(parts) | Part::Changes(_, parts) => open.extend(parts),
+                Part::Needs(parts) | Part::Changes(_, parts) => {
+                    open.extend(parts.into_iter().map(|(t, _)| t));
+                }
                 Part::Wrong(_) => return false,
             }
         }
         true
     }
-    fn root(&mut self, address: Val) -> Root {
+    /// What an address leads to. `indexes` gets the numbers of the elements that it goes through.
+    fn root(&mut self, address: Val, indexes: &mut List<Need>) -> Root {
         let mut address = address;
         // A member of a struct can be a constant while others are not, and this does not follow members.
         let mut has_all = true;
@@ -319,7 +332,10 @@ impl Search<'_> {
             match self.body.insts[id].op {
                 Op::Var if has_all && self.is_whole(v) => return Root::Variable(v),
                 op @ (Op::FieldPtr | Op::ElemPtr) => {
-                    address = self.body.args(id)[0];
+                    let args = self.body.args(id);
+                    let own = args[1..].iter().copied().filter_map(thing);
+                    indexes.extend(own.map(|t| (t, Some(id))));
+                    address = args[0];
                     has_all &= op == Op::ElemPtr && self.is_vector(address);
                 }
                 Op::ConstPtr | Op::BufPtr | Op::BytePtr => return Root::Shared,

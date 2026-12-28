@@ -55,7 +55,7 @@ const ROWS: &[Row] = &[
     row("tex<cube, float4>", "tex_sample", "s 3", "float4", ""),
     row("tex<cube, float4, array>", "tex_sample", "s 4", "float4", ""),
     row("tex<2d, float4>", "tex_sample.offset", "s 2 o2", "float4", ""),
-    row("tex<2d, float4>", "tex_sample.offset", "s 2 p2", "float4", "mwgs"),
+    row("tex<2d, float4>", "tex_sample.offset", "s 2 p2", "float4", "wgs"),
     row("tex<2d, float4>", "tex_sample.offset.min", "s 2 o2 r", "float4", "w"),
     row("tex<2d, float4>", "tex_sample.min", "s 2 r", "float4", "w"),
     row("tex<2d, float4>", "tex_sample.bias", "s 2 r", "float4", ""),

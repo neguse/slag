@@ -1,0 +1,18 @@
+error[E40012]: this decides 'offset' of 'Sample', which has to be known when the program is compiled
+  --> offsets_from_tables.slang:10:43
+   |
+10 |     return image.Sample(smooth, uv, around[which]);
+   |                                           ^ every run of the entry point gets its own 'which'
+   |
+help: write a constant
+
+error[E40012]: this decides 'offset' of 'SampleLevel', which has to be known when the program is compiled
+  --> offsets_from_tables.slang:18:55
+   |
+17 |     for (uint i = 0; i < count; i++)
+   |                        - this decides how often the loop runs, and is not known
+18 |         sum += image.SampleLevel(smooth, uv, 0, around[i]);
+   |                                                       ^
+   |
+help: let the loop run a number of times that is known, so that it can be unrolled
+

@@ -1,0 +1,94 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 54
+; Schema: 0
+               OpCapability Shader
+               OpCapability ImageGatherExtended
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %shade "shade" %uv %offset %entryPointParam_shade
+               OpExecutionMode %shade OriginUpperLeft
+               OpSource Slang 1
+               OpName %shade "shade"
+               OpName %uv "uv"
+               OpName %uv_0 "uv"
+               OpName %offset "offset"
+               OpName %offset_0 "offset"
+               OpName %image "image"
+               OpName %smooth "smooth"
+               OpName %sum "sum"
+               OpName %images "images"
+               OpName %sum_0 "sum"
+               OpName %depths "depths"
+               OpName %nearer "nearer"
+               OpName %entryPointParam_shade "entryPointParam_shade"
+               OpDecorate %uv Location 0
+               OpDecorate %offset Location 1
+               OpDecorate %offset Flat
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %smooth Binding 3
+               OpDecorate %smooth DescriptorSet 0
+               OpDecorate %images Binding 1
+               OpDecorate %images DescriptorSet 0
+               OpDecorate %depths Binding 2
+               OpDecorate %depths DescriptorSet 0
+               OpDecorate %nearer Binding 4
+               OpDecorate %nearer DescriptorSet 0
+               OpDecorate %entryPointParam_shade Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %uv = OpVariable %_ptr_Input_v2float Input
+        %int = OpTypeInt 32 1
+      %v4int = OpTypeVector %int 4
+%_ptr_Input_v4int = OpTypePointer Input %v4int
+     %offset = OpVariable %_ptr_Input_v4int Input
+      %v2int = OpTypeVector %int 2
+         %17 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_17 = OpTypePointer UniformConstant %17
+      %image = OpVariable %_ptr_UniformConstant_17 UniformConstant
+         %21 = OpTypeSampler
+%_ptr_UniformConstant_21 = OpTypePointer UniformConstant %21
+     %smooth = OpVariable %_ptr_UniformConstant_21 UniformConstant
+         %25 = OpTypeSampledImage %17
+      %int_1 = OpConstant %int 1
+    %v4float = OpTypeVector %float 4
+    %float_1 = OpConstant %float 1
+    %v3float = OpTypeVector %float 3
+         %34 = OpTypeImage %float 2D 2 1 0 1 Unknown
+%_ptr_UniformConstant_34 = OpTypePointer UniformConstant %34
+     %images = OpVariable %_ptr_UniformConstant_34 UniformConstant
+         %38 = OpTypeSampledImage %34
+      %int_0 = OpConstant %int 0
+     %depths = OpVariable %_ptr_UniformConstant_17 UniformConstant
+     %nearer = OpVariable %_ptr_UniformConstant_21 UniformConstant
+  %float_0_5 = OpConstant %float 0.5
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_shade = OpVariable %_ptr_Output_v4float Output
+      %shade = OpFunction %void None %3
+          %4 = OpLabel
+       %uv_0 = OpLoad %v2float %uv
+   %offset_0 = OpLoad %v4int %offset
+         %16 = OpVectorShuffle %v2int %offset_0 %offset_0 0 1
+         %20 = OpLoad %17 %image
+         %24 = OpLoad %21 %smooth
+         %26 = OpSampledImage %25 %20 %24
+        %sum = OpImageGather %v4float %26 %uv_0 %int_1 Offset %16
+         %32 = OpCompositeConstruct %v3float %uv_0 %float_1
+         %33 = OpVectorShuffle %v2int %offset_0 %offset_0 2 3
+         %37 = OpLoad %34 %images
+         %39 = OpSampledImage %38 %37 %24
+         %41 = OpImageGather %v4float %39 %32 %int_0 Offset %33
+      %sum_0 = OpFAdd %v4float %sum %41
+         %43 = OpVectorShuffle %v2int %offset_0 %offset_0 1 2
+         %45 = OpLoad %17 %depths
+         %47 = OpLoad %21 %nearer
+         %48 = OpSampledImage %25 %45 %47
+         %50 = OpImageDrefGather %v4float %48 %uv_0 %float_0_5 Offset %43
+         %51 = OpFAdd %v4float %sum_0 %50
+               OpStore %entryPointParam_shade %51
+               OpReturn
+               OpFunctionEnd

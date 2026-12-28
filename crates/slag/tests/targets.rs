@@ -170,6 +170,12 @@ fn views_that_are_drawn_at_once() {
 fn loops_that_are_written_out() {
     let entries = [("blur", Stage::Fragment), ("find", Stage::Fragment)];
     check("unrolled_loops", &entries);
+    check("tables_of_offsets", &[("blur", Stage::Fragment)]);
+}
+
+#[test]
+fn a_gather_takes_an_offset_from_the_host() {
+    check("late_offsets", &[("shade", Stage::Fragment)]);
 }
 
 #[test]

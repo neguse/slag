@@ -1,0 +1,134 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 96
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %blur "blur" %uv %gl_FragCoord %entryPointParam_blur
+               OpExecutionMode %blur OriginUpperLeft
+               OpSource Slang 1
+               OpName %blur "blur"
+               OpName %uv "uv"
+               OpName %uv_0 "uv"
+               OpName %at "at"
+               OpName %image "image"
+               OpName %smooth "smooth"
+               OpName %sum "sum"
+               OpName %sum_0 "sum"
+               OpName %sum_1 "sum"
+               OpName %sum_2 "sum"
+               OpName %images "images"
+               OpName %sum_3 "sum"
+               OpName %sum_4 "sum"
+               OpName %sum_5 "sum"
+               OpName %sum_6 "sum"
+               OpName %sum_7 "sum"
+               OpName %entryPointParam_blur "entryPointParam_blur"
+               OpDecorate %uv Location 0
+               OpDecorate %gl_FragCoord BuiltIn FragCoord
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %smooth Binding 2
+               OpDecorate %smooth DescriptorSet 0
+               OpDecorate %images Binding 1
+               OpDecorate %images DescriptorSet 0
+               OpDecorate %entryPointParam_blur Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %uv = OpVariable %_ptr_Input_v2float Input
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+%gl_FragCoord = OpVariable %_ptr_Input_v4float Input
+         %14 = OpTypeImage %float 2D 2 0 0 1 Unknown
+%_ptr_UniformConstant_14 = OpTypePointer UniformConstant %14
+      %image = OpVariable %_ptr_UniformConstant_14 UniformConstant
+         %18 = OpTypeSampler
+%_ptr_UniformConstant_18 = OpTypePointer UniformConstant %18
+     %smooth = OpVariable %_ptr_UniformConstant_18 UniformConstant
+         %22 = OpTypeSampledImage %14
+    %float_0 = OpConstant %float 0
+        %int = OpTypeInt 32 1
+      %v2int = OpTypeVector %int 2
+     %int_n1 = OpConstant %int -1
+      %int_0 = OpConstant %int 0
+         %29 = OpConstantComposite %v2int %int_n1 %int_0
+         %31 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+      %int_1 = OpConstant %int 1
+         %35 = OpConstantComposite %v2int %int_1 %int_0
+         %39 = OpConstantComposite %v2int %int_0 %int_n1
+         %43 = OpConstantComposite %v2int %int_0 %int_1
+    %v3float = OpTypeVector %float 3
+         %48 = OpTypeImage %float 2D 2 1 0 1 Unknown
+%_ptr_UniformConstant_48 = OpTypePointer UniformConstant %48
+     %images = OpVariable %_ptr_UniformConstant_48 UniformConstant
+         %52 = OpTypeSampledImage %48
+         %54 = OpConstantComposite %v2int %int_n1 %int_n1
+ %float_0_25 = OpConstant %float 0.25
+    %float_1 = OpConstant %float 1
+         %64 = OpConstantComposite %v2int %int_0 %int_0
+  %float_0_5 = OpConstant %float 0.5
+    %float_2 = OpConstant %float 2
+         %74 = OpConstantComposite %v2int %int_1 %int_1
+      %int_2 = OpConstant %int 2
+      %int_3 = OpConstant %int 3
+         %84 = OpConstantComposite %v2int %int_2 %int_3
+     %int_n2 = OpConstant %int -2
+     %int_n3 = OpConstant %int -3
+         %90 = OpConstantComposite %v2int %int_n2 %int_n3
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%entryPointParam_blur = OpVariable %_ptr_Output_v4float Output
+       %blur = OpFunction %void None %3
+          %4 = OpLabel
+       %uv_0 = OpLoad %v2float %uv
+         %at = OpLoad %v4float %gl_FragCoord
+         %17 = OpLoad %14 %image
+         %21 = OpLoad %18 %smooth
+         %23 = OpSampledImage %22 %17 %21
+         %30 = OpImageSampleExplicitLod %v4float %23 %uv_0 Lod|ConstOffset %float_0 %29
+        %sum = OpFAdd %v4float %31 %30
+         %33 = OpSampledImage %22 %17 %21
+         %36 = OpImageSampleExplicitLod %v4float %33 %uv_0 Lod|ConstOffset %float_0 %35
+      %sum_0 = OpFAdd %v4float %sum %36
+         %38 = OpSampledImage %22 %17 %21
+         %40 = OpImageSampleExplicitLod %v4float %38 %uv_0 Lod|ConstOffset %float_0 %39
+      %sum_1 = OpFAdd %v4float %sum_0 %40
+         %42 = OpSampledImage %22 %17 %21
+         %44 = OpImageSampleExplicitLod %v4float %42 %uv_0 Lod|ConstOffset %float_0 %43
+      %sum_2 = OpFAdd %v4float %sum_1 %44
+         %47 = OpCompositeConstruct %v3float %uv_0 %float_0
+         %51 = OpLoad %48 %images
+         %53 = OpSampledImage %52 %51 %21
+         %55 = OpImageSampleExplicitLod %v4float %53 %47 Lod|ConstOffset %float_0 %54
+         %56 = OpCompositeExtract %float %55 0
+         %58 = OpFMul %float %56 %float_0_25
+         %59 = OpCompositeConstruct %v4float %58 %58 %58 %58
+      %sum_3 = OpFAdd %v4float %sum_2 %59
+         %62 = OpCompositeConstruct %v3float %uv_0 %float_1
+         %63 = OpSampledImage %52 %51 %21
+         %65 = OpImageSampleExplicitLod %v4float %63 %62 Lod|ConstOffset %float_0 %64
+         %66 = OpCompositeExtract %float %65 0
+         %68 = OpFMul %float %66 %float_0_5
+         %69 = OpCompositeConstruct %v4float %68 %68 %68 %68
+      %sum_4 = OpFAdd %v4float %sum_3 %69
+         %72 = OpCompositeConstruct %v3float %uv_0 %float_2
+         %73 = OpSampledImage %52 %51 %21
+         %75 = OpImageSampleExplicitLod %v4float %73 %72 Lod|ConstOffset %float_0 %74
+         %76 = OpCompositeExtract %float %75 0
+         %77 = OpFMul %float %76 %float_0_25
+         %78 = OpCompositeConstruct %v4float %77 %77 %77 %77
+      %sum_5 = OpFAdd %v4float %sum_4 %78
+         %80 = OpVectorShuffle %v2float %at %at 0 1
+         %81 = OpConvertFToS %v2int %80
+         %85 = OpIAdd %v2int %81 %84
+         %86 = OpImageFetch %v4float %17 %85 Lod %int_0
+      %sum_6 = OpFAdd %v4float %sum_5 %86
+         %91 = OpIAdd %v2int %81 %90
+         %92 = OpImageFetch %v4float %17 %91 Lod %int_0
+      %sum_7 = OpFAdd %v4float %sum_6 %92
+               OpStore %entryPointParam_blur %sum_7
+               OpReturn
+               OpFunctionEnd

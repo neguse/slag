@@ -574,7 +574,7 @@ impl Emitter<'_> {
     }
     fn offsets_metal(&mut self, t: &Texture, p: &Parts, args: &mut List<Text>) {
         if let [offset] = p.offsets {
-            if !p.fixed_offsets || t.shape == TexShape::Cube || t.shape == TexShape::D1 {
+            if t.shape == TexShape::Cube || t.shape == TexShape::D1 {
                 self.unsupported("this offset of a texture coordinate in Metal");
             }
             args.push(offset.text.clone());
