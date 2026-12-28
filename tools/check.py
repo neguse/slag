@@ -266,8 +266,9 @@ def find(name, out):
 
 
 def environment(found):
-    """The variables of the parts. Their programs are on the path too, because the tools look there."""
-    env = dict(os.environ)
+    """The variables of these parts and of no others. Their programs are on the path too, because the tools look there."""
+    # What a step checks would depend on the other steps, and some tests start every program that they are told about.
+    env = {name: value for name, value in os.environ.items() if name not in PARTS or name in found}
     folders = []
     for name, value in found.items():
         part = PARTS[name]
@@ -351,12 +352,12 @@ def main():
         if is_wanted and not attempt(f"get {name}", logs / f"get-{name}.txt", [words], outside):
             failed.append(f"get {name}")
     found = {name: place for name in parts if (place := find(name, out))}
-    env = environment(found)
     for step in steps:
         if any(name not in found for name in step.needs):
             print(f"{step.name:15} cannot run here", flush=True)
             continue
         commands = [[w.format(target=target, python=sys.executable) for w in c.split()] for c in step.commands]
+        env = environment({name: found[name] for name in (*step.needs, *step.uses) if name in found})
         if not attempt(step.name, logs / f"{step.name}.txt", commands, env):
             failed.append(step.name)
 
