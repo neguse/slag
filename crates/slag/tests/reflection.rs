@@ -4,8 +4,9 @@ mod common;
 
 use common::*;
 use slag::base::List;
-use slag::ir::{BindClass, Lang, Platform, Stage};
-use slag::layout::{Class, Shift, Size};
+use slag::ir::{BindClass, GlobalId, Lang, Platform, Stage, Type};
+use slag::layout::reflect::Reflection;
+use slag::layout::{Class, LayoutId, Shape, Shift, Size, Var};
 use slag::{CodeTarget, EntryRequest, Request, Status, Target};
 use std::path::{Path, PathBuf};
 use std::{env, fs, process::Command};
@@ -204,4 +205,118 @@ RWStructuredBuffer<float4> output : register(u0);
             );
         }
     }
+}
+
+/// A class of numbers, the set, the first number, and how many there are.
+type Place = (BindClass, u32, u32, Size);
+
+/// Adds every place at which the host is told to bind something that is reached from a parameter by this path.
+///
+/// `count` is how often the arrays on the way repeat it. The copies follow each other.
+fn told(
+    r: &Reflection,
+    p: GlobalId,
+    path: &mut Vec<u32>,
+    at: LayoutId,
+    count: Size,
+    out: &mut Vec<Place>,
+) {
+    let types = &r.layouts.types;
+    let mut open = Some((at, count));
+    let mut is_told = false;
+    while let Some((at, count)) = open.take() {
+        let l = &types[at];
+        let (is_own, is_leaf) = match &l.shape {
+            // A block that has only resources needs no buffer.
+            Shape::Container { own, .. } => {
+                let own = &types[own.layout].uses;
+                (own.iter().any(|u| matches!(u.class, Class::Bind(_))), false)
+            }
+            Shape::Struct(_) | Shape::Array { .. } => (false, false),
+            _ => (true, true),
+        };
+        if is_own && !is_told {
+            is_told = true;
+            let found = r.layouts.binding(p, path);
+            for b in &found {
+                // The numbers behind an append buffer are for its counter.
+                let own = match is_leaf && found.len() == 1 {
+                    true => l.count(Class::Bind(b.class)),
+                    false => Size::ONE,
+                };
+                out.push((b.class, b.set, b.index, own * count));
+            }
+        }
+        open = match &l.shape {
+            Shape::Array { elem, .. } => match l.ty.map(|t| r.types.get(t)) {
+                Some(Type::Array { len, .. }) => Some((*elem, count * Size::from(len))),
+                _ => Some((*elem, Size::UNBOUNDED)),
+            },
+            Shape::Container { contents, .. } => Some((contents.layout, count)),
+            Shape::Struct(fields) => {
+                for f in fields {
+                    if let Var::Field(_, k) = f.var {
+                        path.push(k);
+                        told(r, p, path, f.layout, count, out);
+                        path.pop();
+                    }
+                }
+                None
+            }
+            _ => None,
+        };
+    }
+}
+
+/// Later passes split the parameters and move them around, but the host only knows what it was told.
+#[test]
+fn code_uses_only_places_that_the_host_is_told() {
+    let mut uses = 0;
+    let request = |file: &str, _: &str| {
+        let mut request = request(file);
+        let langs = [Lang::Spirv, Lang::Metal, Lang::Hlsl, Lang::Glsl, Lang::Wgsl];
+        let targets = langs.map(|l| Target::Code(CodeTarget::new(Platform::new(l))));
+        request.targets = List::from(targets);
+        request
+    };
+    let mut check = |files: &[(String, String)], request: &Request| {
+        let answer = session(files).compile(request);
+        for o in answer.outputs.iter().filter(|o| o.status == Status::Ok) {
+            let r = &o.reflection.as_ref().unwrap().reflection;
+            let l = &r.layouts;
+            let mut places: Vec<Place> = Vec::new();
+            for (p, v) in l.globals.iter() {
+                told(r, p, &mut Vec::new(), v.layout, Size::ONE, &mut places);
+            }
+            // The buffers with the loose data.
+            let scopes = l.entries.iter().map(|(_, e)| &e.scope);
+            for o in scopes.chain([&l.scope]).flat_map(|s| &s.offsets) {
+                if let (Class::Bind(c), Some(index)) = (o.class, o.index.small()) {
+                    places.push((c, o.set, index, Size::ONE));
+                }
+            }
+            for u in r.entries.iter().flat_map(|(_, e)| e.used.iter().flatten()) {
+                let Class::Bind(class) = u.class else {
+                    continue;
+                };
+                uses += 1;
+                let is_in = |&(c, set, first, count): &Place| {
+                    let end = |first: u32, count: Size| (Size::from(first) + count).finite();
+                    let ends = end(first, count).zip(end(u.index, u.count));
+                    (c, set) == (class, u.set)
+                        && first <= u.index
+                        && ends.is_none_or(|(there, here)| here <= there)
+                };
+                let lang = l.options.platform.lang;
+                assert!(
+                    places.iter().any(is_in) || l.bindless_set == Some(u.set),
+                    "{}, {lang:?}: {u:?} is not in {places:?}",
+                    files[0].0
+                );
+            }
+        }
+    };
+    for_all("programs", request, &mut check);
+    for_all("targets", request, &mut check);
+    assert!(uses > 1000, "{uses}");
 }

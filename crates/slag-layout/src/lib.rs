@@ -461,7 +461,7 @@ impl Layouts {
             c => c,
         }
     }
-    /// The binding of the resource that is reached from a global through these fields. Arrays do not count as steps.
+    /// The binding of the resource that is reached from a global through these fields. Arrays and buffers do not count as steps.
     ///
     /// Data has none, and neither does a path that leads nowhere.
     /// A texture with a sampler has two where the target separates them, the texture first.
@@ -473,19 +473,18 @@ impl Layouts {
         at.enter(var);
         let mut layout = var.layout;
         for &step in path {
-            while let Shape::Array { elem, .. } = self.types[layout].shape {
-                layout = elem;
-            }
-            if let Shape::Container { contents, .. } = &self.types[layout].shape {
-                at.enter_container(&self.types[layout].shape);
-                layout = contents.layout;
-                while let Shape::Array { elem, .. } = self.types[layout].shape {
-                    layout = elem;
+            loop {
+                match &self.types[layout].shape {
+                    Shape::Array { elem, .. } => layout = *elem,
+                    // The content of a block can be a buffer with the struct.
+                    shape @ Shape::Container { contents, .. } => {
+                        at.enter_container(shape);
+                        layout = contents.layout;
+                    }
+                    Shape::Struct(_) => break,
+                    _ => return List::new(),
                 }
             }
-            let Shape::Struct(_) = self.types[layout].shape else {
-                return List::new();
-            };
             let Some(field) = self.field(layout, step) else {
                 return List::new();
             };
@@ -494,19 +493,29 @@ impl Layouts {
         }
         let mut out = List::new();
         let mut inner = layout;
-        while let Shape::Array { elem, .. } = self.types[inner].shape {
-            inner = elem;
-        }
-        let shape = &self.types[inner].shape;
-        let uses = match shape {
-            Shape::Struct(_) => return out,
-            Shape::Container { own, .. } => {
-                at.enter_own(shape);
-                &self.types[own.layout].uses
+        let is_bound = |u: &&Use| matches!(u.class, Class::Bind(_)) && !u.count.is_zero();
+        let uses = loop {
+            while let Shape::Array { elem, .. } = self.types[inner].shape {
+                inner = elem;
             }
-            _ => &self.types[inner].uses,
+            let shape = &self.types[inner].shape;
+            match shape {
+                Shape::Struct(_) => return out,
+                // The whole content of a block can be a resource, and then the block needs no buffer.
+                Shape::Container { own, contents, .. }
+                    if !self.types[own.layout].uses.iter().any(|u| is_bound(&u)) =>
+                {
+                    at.enter_container(shape);
+                    inner = contents.layout;
+                }
+                Shape::Container { own, .. } => {
+                    at.enter_own(shape);
+                    break &self.types[own.layout].uses;
+                }
+                _ => break &self.types[inner].uses,
+            }
         };
-        for u in uses.iter().filter(|u| !u.count.is_zero()) {
+        for u in uses.iter().filter(is_bound) {
             let Class::Bind(class) = u.class else {
                 continue;
             };

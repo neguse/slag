@@ -238,7 +238,11 @@ impl Reflection {
             if let Some(class) = class {
                 note_locations(&mut used, code, class, g.ty, g.io.as_ref());
             }
-            for b in &g.bindings {
+            // The way to something in an argument buffer of Metal has a step for each block.
+            // The host binds only the first. The others are places in the buffers.
+            let is_step = |b: &&Binding| b.class == BindClass::MetalBuffer;
+            let is_inside = g.bindings.iter().filter(is_step).count() > 1;
+            for b in g.bindings.iter().filter(|b| !is_inside || b.set == 0) {
                 used.push(Used {
                     class: Class::Bind(b.class),
                     set: b.set,
@@ -246,6 +250,7 @@ impl Reflection {
                     // A descriptor is an array by itself.
                     count: match b.class {
                         BindClass::Descriptor => Size::ONE,
+                        BindClass::MetalBuffer if is_inside => Size::ONE,
                         _ => count,
                     },
                 });
