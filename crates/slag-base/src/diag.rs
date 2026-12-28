@@ -44,6 +44,13 @@ impl Code {
     pub const UNSUPPORTED: Code = Code::own(1);
     /// Two parts of slag disagree. This is never the fault of the shader.
     pub const INTERNAL: Code = Code::own(2);
+    /// One number for both kinds, for messages that are saved.
+    pub const fn to_bits(self) -> u32 {
+        self.0
+    }
+    pub const fn from_bits(bits: u32) -> Code {
+        Code(bits)
+    }
 }
 
 impl fmt::Display for Code {

@@ -3,8 +3,9 @@
 //! Rust ends the process when an allocation fails, so a host that compiles the shaders of others needs a limit that comes before that.
 //! Every table counts itself, and [`Meter`](slag_base::Meter) adds them up.
 
-use crate::checked::{self, Checks};
+use crate::checked;
 use crate::checking::Checking;
+use crate::checks::Checks;
 use crate::load::Store;
 use crate::{Code, Front, Job, Output, Session};
 use slag_base::{Diags, Holder};

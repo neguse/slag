@@ -31,6 +31,10 @@ impl Asked {
         }
         self.0[at] |= 1 << bit;
     }
+    pub fn contains(&self, n: Name) -> bool {
+        let word = self.0.get(n.index() / 64);
+        word.is_some_and(|w| w >> (n.index() % 64) & 1 != 0)
+    }
     /// The names in the order of their numbers.
     pub fn iter(&self) -> impl Iterator<Item = Name> {
         let bits = |(at, &word): (usize, &u64)| {

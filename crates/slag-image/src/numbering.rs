@@ -85,33 +85,36 @@ impl Numbering {
         let start = self.known.get(&id)?;
         Some(Loc(start + (l.0 - sources.start_of(id).0)))
     }
-    /// The position in the session for one that [`Numbering::own`] gives.
-    pub fn back(&self, sources: &Sources, l: Loc) -> Loc {
-        let after = self.starts.partition_point(|&s| s <= l.0);
-        match after.checked_sub(1).filter(|_| !l.is_none()) {
-            Some(i) => {
-                let start = sources.start_of(self.ids[i]);
-                start.offset((l.0 - self.starts[i]) as usize)
-            }
-            None => Loc::NONE,
+    /// The position in the session for one that [`Numbering::own`] gives. `None` when there is no such position.
+    pub fn back(&self, sources: &Sources, l: Loc) -> Option<Loc> {
+        if l.is_none() {
+            return Some(l);
         }
+        let i = self.starts.partition_point(|&s| s <= l.0).checked_sub(1)?;
+        let (id, offset) = (self.ids[i], l.0 - self.starts[i]);
+        let is_there = offset <= sources.get(id).size();
+        is_there.then(|| sources.start_of(id).offset(offset as usize))
     }
     /// A message with places that can be kept. `None` when it speaks about a source of somebody else.
     pub fn own_message(&self, sources: &Sources, d: &Diag) -> Option<Diag> {
-        let mut is_own = true;
-        let mut own = |l: Loc| {
-            self.own(sources, l).unwrap_or_else(|| {
-                is_own = false;
-                Loc::NONE
-            })
-        };
-        let d = d.moved(|s| Span::new(own(s.start), own(s.end)));
-        is_own.then_some(d)
+        moved(d, |l| self.own(sources, l))
     }
-    /// The message in the session for one that [`Numbering::own_message`] gives.
-    pub fn message_back(&self, sources: &Sources, d: &Diag) -> Diag {
-        d.moved(|s| Span::new(self.back(sources, s.start), self.back(sources, s.end)))
+    /// The message in the session for one that [`Numbering::own_message`] gives. `None` when one of its places does not exist.
+    pub fn message_back(&self, sources: &Sources, d: &Diag) -> Option<Diag> {
+        moved(d, |l| self.back(sources, l))
     }
+}
+
+fn moved(d: &Diag, to: impl Fn(Loc) -> Option<Loc>) -> Option<Diag> {
+    let mut has_all = true;
+    let mut to = |l: Loc| {
+        to(l).unwrap_or_else(|| {
+            has_all = false;
+            Loc::NONE
+        })
+    };
+    let d = d.moved(|s| Span::new(to(s.start), to(s.end)));
+    has_all.then_some(d)
 }
 
 #[cfg(test)]
@@ -142,7 +145,7 @@ mod tests {
         for (a, b) in all.into_iter().zip(other) {
             let own = n.own(&s, a).unwrap();
             assert_eq!(m.own(&t, b), Some(own));
-            assert_eq!((n.back(&s, own), m.back(&t, own)), (a, b));
+            assert_eq!((n.back(&s, own), m.back(&t, own)), (Some(a), Some(b)));
         }
         // The file of the module, the one with the definition, and what came out of both.
         let kinds = n
@@ -152,6 +155,7 @@ mod tests {
         assert_eq!(kinds.collect::<List<_>>()[..], [true, true, false, false]);
         assert_eq!(n.own(&s, s.start_of(SourceId(0))), None);
         assert_eq!(n.own(&s, Loc::NONE), Some(Loc::NONE));
-        assert_eq!(n.back(&s, Loc::NONE), Loc::NONE);
+        assert_eq!(n.back(&s, Loc::NONE), Some(Loc::NONE));
+        assert_eq!(n.back(&s, Loc(n.size())), None);
     }
 }

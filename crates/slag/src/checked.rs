@@ -12,51 +12,18 @@
 //! - Those whose modules make one type fit the same interface in different ways. The whole program decides which way counts, also for what is said about a module.
 
 use crate::Front;
+use crate::checks::{Checked, Checks};
 use slag_base::digest::{Digest, Hasher};
-use slag_base::{Diag, Diags, List, Map, Name, Set, Shared, Stop, Text};
+use slag_base::{Diag, Diags, List, Map, Name, Set, Stop, Text, bytes_in};
 use slag_image::Numbering;
 use slag_sema::{ModuleId, Unit};
 use slag_syntax::{Dialect, Options};
 
-/// What was found in a module without mistakes.
-pub(crate) struct Checked {
-    /// See [`Front::basis`].
-    basis: Digest,
-    /// The warnings. Their places are those of [`Front::numbering`].
-    messages: Diags,
-    /// The texts in its functions.
-    texts: List<Text>,
-}
-
-/// The newest result for each file with which a module begins.
-#[derive(Default)]
-pub(crate) struct Checks {
-    by_file: Map<Text, Shared<Checked>>,
-}
-
-/// Results of a program that has not been checked to the end, for the same files as in [`Checks`].
-pub(crate) type Found = List<(Text, Shared<Checked>)>;
-
-impl Checked {
-    fn bytes(&self) -> usize {
-        let texts = self.texts.bytes() + self.texts.iter().map(Text::bytes).sum::<usize>();
-        size_of::<Checked>() + self.messages.bytes() + texts
-    }
-}
-
-impl Checks {
-    pub(crate) fn bytes(&self) -> usize {
-        let held = self
-            .by_file
-            .iter()
-            .map(|(path, c)| path.bytes() + c.bytes());
-        self.by_file.bytes() + held.sum::<usize>()
-    }
-}
+/// The results for the modules of one program, in bytes. They get their digests when somebody else wants them.
+pub(crate) type Found = List<(ModuleId, List<u8>)>;
 
 pub(crate) fn bytes_of(found: &Found) -> usize {
-    let held = found.iter().map(|(path, c)| path.bytes() + c.bytes());
-    found.bytes() + held.sum::<usize>()
+    found.bytes() + bytes_in(found.iter().map(|(_, result)| result))
 }
 
 /// How much the check has left behind that others look at, besides its messages.
@@ -72,8 +39,8 @@ pub(crate) struct Before {
 }
 
 impl Front {
-    /// Everything that decides what the check of a module finds. The modules that it imports have to be asked about before.
-    fn basis(&self, m: ModuleId) -> Digest {
+    /// The digest of everything that decides what the check of a module finds, which is the same in every session. Those of the modules that it imports have to be known.
+    fn basis(&self, m: ModuleId, checks: &mut Checks) -> Digest {
         let w = &self.world;
         let module = &w.modules[m];
         let mut h = Hasher::new();
@@ -90,17 +57,29 @@ impl Front {
         for (f, unit) in files.iter().zip(self.units_of(m)) {
             h.update(&bits_of(&unit.options));
             let inputs = self.loaded.inputs_of(*f);
-            // Which file each line with an `#include` led to is a part of the text.
+            // What each line with an `#include` led to is a part of the text.
             let all = core::iter::once(*f).chain(inputs.includes.iter().map(|i| i.1));
             count(&mut h, 1 + inputs.includes.len());
-            for file in all {
-                let path = &w.sources.get(file).path;
-                h.field(path.as_bytes());
-                h.update(&self.loaded.change_of(path).to_le_bytes());
+            let mut first = Map::new();
+            for (i, file) in all.enumerate() {
+                let source = w.sources.get(file);
+                let change = self.loaded.change_of(&source.path);
+                h.update(&checks.digest_of(&source.path, change, &source.text).0);
+                // A file with `#pragma once` is left out the second time, and another one with the same text is not.
+                let same = self.loaded.identity_of(file);
+                count(&mut h, *first.get_or_insert_with(same, || i));
+                if inputs.knows_paths {
+                    h.field(source.path.as_bytes());
+                }
             }
-            count(&mut h, inputs.defined.len());
-            for (name, value) in &inputs.defined {
-                h.field(w.names.get(*name).as_bytes());
+            let defined = inputs.defined.iter();
+            let defined = defined.map(|(name, value)| (w.names.get(*name), value.as_str()));
+            let mut defined: List<(&str, &str)> = defined.collect();
+            // They are in the order in which the host names its macros, which means nothing.
+            defined.sort_unstable();
+            count(&mut h, defined.len());
+            for (name, value) in defined {
+                h.field(name.as_bytes());
                 h.field(value.as_bytes());
             }
         }
@@ -113,6 +92,13 @@ impl Front {
             }
         }
         h.finish()
+    }
+    /// Finds the digests of all modules. In the order of the checks, a module comes after those that it imports.
+    fn find_bases(&mut self, checks: &mut Checks) {
+        while let Some(&m) = self.loaded.order.get(self.bases.len()) {
+            let basis = self.basis(m, checks);
+            self.bases.insert(m, basis);
+        }
     }
     /// The files of a module as they were read.
     fn units_of(&self, m: ModuleId) -> impl Iterator<Item = &Unit> {
@@ -162,22 +148,27 @@ impl Front {
         }
     }
     /// Takes over the result of the check of a module, if it is known.
-    pub(crate) fn recall(&mut self, m: ModuleId, checks: &Checks) -> bool {
-        let basis = self.basis(m);
-        self.bases.insert(m, basis);
-        let known = checks.by_file.get(self.first_file(m));
-        let known = known.filter(|c| self.trusts && c.basis == basis);
+    pub(crate) fn recall(&mut self, m: ModuleId, checks: &mut Checks) -> bool {
+        // To read all texts for their digests would be in vain.
+        if !self.trusts || checks.is_empty() {
+            return false;
+        }
+        self.find_bases(checks);
         // What a function of the module needs would be looked for when all modules are known, so later ones count as well.
         let last = self.world.modules.next_id();
-        let known = known.filter(|_| !self.is_offered_others(m, last));
-        let Some(c) = known else {
+        if self.is_offered_others(m, last) {
+            return false;
+        }
+        let Some(c) = checks.find(&self.bases[&m]) else {
             return false;
         };
         if !c.messages.is_empty() {
-            let n = self.numbering(m);
-            for d in c.messages.iter() {
-                self.messages.push(n.message_back(&self.world.sources, d));
-            }
+            let (n, sources) = (self.numbering(m), &self.world.sources);
+            let back = c.messages.iter().map(|d| n.message_back(sources, d));
+            let Some(back) = back.collect::<Option<List<Diag>>>() else {
+                return false;
+            };
+            back.into_iter().for_each(|d| self.messages.push(d));
         }
         let texts = c.texts.iter().map(|t| self.world.names.add(t));
         self.texts.extend(texts);
@@ -198,10 +189,6 @@ impl Front {
         }
         out
     }
-    fn first_file(&self, m: ModuleId) -> &str {
-        let first = self.loaded.files_of(m).first();
-        first.map_or("", |f| &self.world.sources.get(*f).path)
-    }
     /// Notes what the check of a module has found, if nothing else has a part in it.
     pub(crate) fn note(&mut self, m: ModuleId, before: &Before) {
         if self.traces() != before.traces || self.is_offered_others(m, m) {
@@ -221,24 +208,27 @@ impl Front {
         }
         let texts = self.texts[before.texts..].iter();
         let texts = texts.map(|&t: &Name| Text::from(self.world.names.get(t)));
-        let c = Checked {
-            basis: self.bases[&m],
-            messages,
-            texts: texts.collect(),
-        };
-        self.found
-            .push((Text::from(self.first_file(m)), Shared::new(c)));
+        let texts = texts.collect();
+        let result = Checked { messages, texts }.write();
+        self.found.push((m, result));
     }
-    /// Keeps what was found in the modules of a program without mistakes, unless one of them can decide what another one means.
-    pub(crate) fn keep(&mut self, checks: &mut Checks) -> Result<(), Stop> {
+    /// Looks at the whole program, once all of its modules are checked.
+    pub(crate) fn look_for_rivals(&mut self) -> Result<(), Stop> {
         let has_rivals = self.world.run(|w| w.has_rivals())?;
         self.has_rivals = Some(has_rivals);
-        for (path, c) in core::mem::take(&mut self.found) {
-            if !has_rivals {
-                checks.by_file.insert(path, c);
-            }
-        }
         Ok(())
+    }
+    /// Gives away what was found in the modules of a program without mistakes, unless one of them can decide what another one means.
+    ///
+    /// The digests take time, and a session that is only used for one program never gets here.
+    pub(crate) fn hand_over(&mut self, checks: &mut Checks) {
+        if self.has_rivals != Some(false) {
+            return;
+        }
+        self.find_bases(checks);
+        for (m, result) in core::mem::take(&mut self.found) {
+            checks.insert(self.bases[&m], result);
+        }
     }
 }
 

@@ -50,6 +50,7 @@
 mod asserted;
 mod checked;
 mod checking;
+mod checks;
 #[cfg(feature = "editor")]
 pub mod editor;
 mod exports;
@@ -63,8 +64,8 @@ mod path;
 mod stand_in;
 mod told;
 
-use checked::Checks;
 use checking::Checking;
+use checks::Checks;
 use load::{Modules, Reading, Store};
 use message::messages;
 use output::Writing;
@@ -424,7 +425,7 @@ struct Front {
     bases: Map<ModuleId, Digest>,
     /// Whether known results of checks are used.
     trusts: bool,
-    /// What was found in its modules, until all of them are checked.
+    /// What was found in its modules.
     found: checked::Found,
     /// Whether one of its modules can decide what another one means that does not import it. Known when all of them are checked.
     has_rivals: Option<bool>,
@@ -554,7 +555,26 @@ impl Session {
     /// Forgets every file, so that the next request asks for them again.
     pub fn forget(&mut self) {
         self.store.forget();
-        self.checks = Checks::default();
+        self.checks.forget_files();
+    }
+
+    /// What the session has found out about modules, for another session.
+    ///
+    /// To check modules takes longer than all the rest, and a session leaves out those that it knows the result of. No answer depends on that.
+    /// A result counts for the same text with the same macros and options, wherever the files are and on every machine, but only for this version of slag.
+    /// The bytes contain warnings and strings of the modules, and never become more than about a megabyte: what was of no use for the longest time goes first.
+    /// The same results give the same bytes, so a host can see whether there is anything new.
+    pub fn checks(&mut self) -> List<u8> {
+        if let Some(f) = &mut self.front {
+            f.hand_over(&mut self.checks);
+        }
+        self.checks.save()
+    }
+    /// Takes over what [`Session::checks`] of another session has given.
+    ///
+    /// `false` when the bytes are damaged or come from another version of slag. Then the session goes on without them.
+    pub fn provide_checks(&mut self, checks: &[u8]) -> bool {
+        self.checks.add(checks)
     }
 
     pub fn compile(&mut self, request: &Request) -> Answer {
@@ -576,9 +596,15 @@ impl Session {
         };
         if status == Status::Limit {
             // It ended in the middle of something, and whatever comes next needs the memory more.
-            self.front = None;
+            self.leave();
         }
         answer
+    }
+    /// Drops the last program, and keeps what is known about its modules.
+    fn leave(&mut self) {
+        if let Some(mut f) = self.front.take() {
+            f.hand_over(&mut self.checks);
+        }
     }
     /// Goes on with a request as far as possible. Gives the messages so far, and the outputs once it is finished.
     fn attempt(&mut self, request: &Request) -> (Status, Diags, List<Output>) {
@@ -586,7 +612,7 @@ impl Session {
         if !is_doubtful {
             return r;
         }
-        self.front = None;
+        self.leave();
         self.attempt_with(request, false).0
     }
     /// `trusts` lets a new beginning use what is known about modules. Tells also whether the answer could be another one without that.
@@ -619,9 +645,11 @@ impl Session {
                 && f.modules == request.modules
                 && !f.loaded.is_outdated(&self.store)
         });
+        self.checks.begin(request.limits.bytes_per_session);
         if !usable {
             // It is about sources that have changed.
             self.job = None;
+            self.leave();
             let mut world = self.library.clone();
             world.ignores_needs = request.ignore_capabilities;
             world.evaluates_both = request.evaluate_both;
@@ -898,7 +926,7 @@ impl Front {
         self.world.checking = None;
         let is_done = !self.loaded.failed && self.checked == self.loaded.order.len();
         if is_done && self.has_rivals.is_none() {
-            self.keep(checks)?;
+            self.look_for_rivals()?;
             let mut found = self.new_messages();
             self.messages.append(&mut found);
         }

@@ -25,5 +25,8 @@ slag-passes = { path = "../slag-passes" }
 slag-emit = { path = "../slag-emit" }
 slag-interp = { path = "../slag-interp" }
 
+[build-dependencies]
+slag-base = { path = "../slag-base" }
+
 [lints]
 workspace = true

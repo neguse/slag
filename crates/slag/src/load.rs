@@ -484,6 +484,8 @@ pub(crate) struct Inputs {
     pub includes: List<(SourceId, SourceId)>,
     /// The macros of the host and of the language whose values it has seen.
     pub defined: List<(Name, Text)>,
+    /// It uses `__FILE__`, so the paths of its files are a part of it.
+    pub knows_paths: bool,
 }
 
 impl Inputs {
@@ -580,6 +582,10 @@ impl Modules {
     /// The files of a module, without those that they include.
     pub(crate) fn files_of(&self, m: ModuleId) -> &[SourceId] {
         self.files.get(&m).map_or(&[], |l| l)
+    }
+    /// Files with the same number are the same file, also when their paths are not.
+    pub(crate) fn identity_of(&self, file: SourceId) -> Option<u64> {
+        self.found.identities.get(&file).copied()
     }
     /// Tells apart what the host has given for a path at different times.
     pub(crate) fn change_of(&self, path: &str) -> u32 {
@@ -905,6 +911,7 @@ impl Loader<'_> {
         let mut inputs = Inputs {
             includes: List::new(),
             defined: List::new(),
+            knows_paths: false,
         };
         let (file, warnings, macros, read_as, is_broken) = self.w.settle(|w| {
             let mut cx = slag_syntax::Context {
@@ -918,6 +925,8 @@ impl Loader<'_> {
             let names = unit.macros.asked.iter();
             let defined = names.filter_map(|n| Some((n, Text::from(given.value(n)?))));
             inputs.defined = defined.collect();
+            let path = cx.names.lookup("__FILE__");
+            inputs.knows_paths = path.is_some_and(|n| unit.macros.asked.contains(n));
             if reading.only_tokens {
                 spelled = Some(slag_syntax::spelled(&unit.tokens, cx.names));
                 unit.tokens = slag_syntax::Tokens::default();

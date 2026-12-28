@@ -1,4 +1,4 @@
-//! A session remembers what the check of a module has found, for the next program with the same module.
+//! A session remembers what the check of a module has found, for the next program with the same module, and a host can give that to another session.
 //! No answer may show that.
 //!
 //! What a program uses is looked at again in any case, so most of these functions are there for nobody.
@@ -7,6 +7,7 @@ mod common;
 
 use common::*;
 use slag::base::List;
+use slag::base::digest::digest;
 use slag::ir::{Lang, Platform, Stage};
 use slag::{Answer, CodeTarget, EntryRequest, Request, Session, Status, Target};
 
@@ -33,15 +34,19 @@ impl Host {
         self.files.retain(|(p, _)| p != path);
         self.files.push((path.into(), text.into()));
     }
-    /// The answer of the session. A new session has to give the same one.
+    /// The answer of the session. A new session has to give the same one, with and without what this one has found out.
     fn ask(&mut self, request: &Request) -> Answer {
         let answer = self.session.compile(request);
         self.compare(request, &answer);
         answer
     }
-    fn compare(&self, request: &Request, answer: &Answer) {
-        let new = session(&self.files).compile(request);
-        assert_same(answer, &new, &request.modules[0].files[0]);
+    fn compare(&mut self, request: &Request, answer: &Answer) {
+        let what = &request.modules[0].files[0];
+        let mut new = session(&self.files);
+        assert_same(answer, &new.compile(request), what);
+        let mut new = session(&self.files);
+        assert!(new.provide_checks(&self.session.checks()));
+        assert_same(answer, &new.compile(request), what);
     }
     /// The numbers of the messages.
     fn told(&mut self, request: &Request) -> Vec<String> {
@@ -197,6 +202,207 @@ fn a_program_that_a_target_refuses_is_not_checked_again() {
     let (answer, again) = in_pieces(&mut host.session, &request, 200);
     assert_eq!(answer.status, Status::Failed);
     assert!(4 * again < new, "{again} calls instead of {new}");
+}
+
+/// A host that ships its shaders can keep the results next to them, and the folder has another name on every device.
+#[test]
+fn saved_results_are_good_wherever_the_files_are() {
+    let files = large_program();
+    let mut first = session(&files);
+    first.compile(&with(shader("one.slang"), "ELSEWHERE", "1"));
+    let saved = first.checks();
+    let files = files.map(|(path, text)| (format!("other/folder/{path}"), text));
+    let one = shader("other/folder/one.slang");
+    let (_, new) = in_pieces(&mut session(&files), &one, 200);
+    let mut next = session(&files);
+    assert!(next.provide_checks(&saved));
+    let (answer, again) = in_pieces(&mut next, &one, 200);
+    assert!(4 * again < new, "{again} calls instead of {new}");
+    assert_same(&answer, &session(&files).compile(&one), "one.slang");
+    // It has found nothing that the host does not have.
+    assert_eq!(next.checks(), saved);
+}
+
+#[test]
+fn a_host_can_name_its_macros_in_any_order() {
+    let files = [
+        (
+            "tiled.slang",
+            "module tiled;\n#if TILES > LIGHTS\npublic static const int COUNT = TILES;\n#endif\n"
+                .into(),
+        ),
+        ("main.slang", main("tiled", "COUNT")),
+    ];
+    let saved = |macros: [(&str, &str); 2]| {
+        let mut s = session(&files);
+        let request = macros
+            .iter()
+            .fold(shader("main.slang"), |r, (name, value)| {
+                with(r, name, value)
+            });
+        assert_eq!(s.compile(&request).status, Status::Ok);
+        s.checks()
+    };
+    // The library knows none of these names, so they get their numbers from the host.
+    let one = saved([("TILES", "2"), ("LIGHTS", "1")]);
+    assert_eq!(one, saved([("LIGHTS", "1"), ("TILES", "2")]));
+    assert_ne!(one, saved([("LIGHTS", "1"), ("TILES", "3")]));
+}
+
+/// `__FILE__` makes a path a part of the module.
+#[test]
+fn a_saved_result_does_not_name_another_file() {
+    let program = |folder: &str| {
+        [
+            (
+                format!("{folder}/named.slang"),
+                "module named;\npublic void say() { printf(__FILE__); }\n".into(),
+            ),
+            (format!("{folder}/main.slang"), main("named", "1")),
+        ]
+    };
+    let mut first = session(&program("one"));
+    let told = |s: &mut Session, folder: &str| {
+        let answer = s.compile(&shader(&format!("{folder}/main.slang")));
+        assert_eq!(answer.status, Status::Ok);
+        whole(&answer)
+    };
+    assert!(told(&mut first, "one").contains("one/named.slang"));
+    let mut next = session(&program("two"));
+    assert!(next.provide_checks(&first.checks()));
+    let answer = told(&mut next, "two");
+    assert_eq!(answer, told(&mut session(&program("two")), "two"));
+    assert!(answer.contains("two/named.slang"));
+}
+
+/// Two files have the same text, and a host says whether they are the same file. With `#pragma once` that makes a difference.
+#[test]
+fn a_saved_result_knows_which_files_are_the_same() {
+    let header = "#pragma once
+#ifdef SEEN
+public int idle(int x) { int unset; return unset + x; }
+#else
+#define SEEN
+#endif
+";
+    let host = |identity: &str| {
+        let mut s = session(&[
+            (
+                "twice.slang",
+                "module twice;\n#include \"a.h\"\n#include \"b.h\"\n".into(),
+            ),
+            ("main.slang", main("twice", "1")),
+        ]);
+        s.provide("a.h", "a.h", header);
+        s.provide("b.h", identity, header);
+        s
+    };
+    let request = shader("main.slang");
+    for (before, now, expected) in [("a.h", "b.h", &["E41016"][..]), ("b.h", "a.h", &[])] {
+        let mut first = host(before);
+        first.compile(&request);
+        let mut next = host(now);
+        assert!(next.provide_checks(&first.checks()));
+        assert_eq!(codes(&next.compile(&request)), expected, "{before} {now}");
+    }
+}
+
+/// The results of a program with two warnings.
+fn results() -> (Vec<(String, String)>, List<u8>) {
+    let noise = "module noise;
+public float first(float x) { float unset; return unset + x; }
+#define HALF(x) (x / 0)
+public int second(int x) { return HALF(x); }
+public void third() { printf(\"third\"); }
+";
+    let files = [
+        ("noise.slang", noise.to_string()),
+        ("main.slang", main("noise", "1")),
+    ];
+    let mut s = session(&files);
+    let answer = s.compile(&shader("main.slang"));
+    assert_eq!(answer.messages.len(), 2, "{}", pages(&answer));
+    (
+        files.map(|(path, text)| (path.into(), text)).into(),
+        s.checks(),
+    )
+}
+
+/// Puts the sum over the bytes to their end.
+fn sum_up(saved: &mut List<u8>) {
+    let end = saved.len() - 32;
+    let sum = digest(&saved[..end]);
+    saved[end..].copy_from_slice(&sum.0);
+}
+
+#[test]
+fn damaged_results_are_not_taken() {
+    let (_, saved) = results();
+    let is_taken = |bytes: &[u8]| Session::new().provide_checks(bytes);
+    assert!(is_taken(&saved));
+    assert!(is_taken(&Session::new().checks()));
+    for i in 0..saved.len() {
+        let mut damaged = saved.clone();
+        damaged[i] ^= 1;
+        assert!(!is_taken(&damaged), "{i}");
+        assert!(!is_taken(&saved[..i]), "{i}");
+    }
+    // Another version writes its own name behind these words.
+    let mut other = saved.clone();
+    other[b"slag checks\n".len()] ^= 1;
+    sum_up(&mut other);
+    assert!(!is_taken(&other));
+}
+
+/// Whoever can write the file of a host can also write the sum over it.
+#[test]
+fn forged_results_do_no_harm() {
+    let (files, saved) = results();
+    let request = shader("main.slang");
+    let head = Session::new().checks().len() - 32;
+    for i in head..saved.len() - 32 {
+        for change in [1, 0x40, 0x80, 0xff] {
+            let mut forged = saved.clone();
+            forged[i] ^= change;
+            sum_up(&mut forged);
+            let mut s = session(&files);
+            s.provide_checks(&forged);
+            assert_eq!(s.compile(&request).status, Status::Ok, "{i} {change}");
+        }
+    }
+}
+
+/// What was of no use for the longest time goes first.
+#[test]
+fn saved_results_do_not_grow_without_end() {
+    let long = "long ".repeat(10_000);
+    let module = |i| format!("public void say() {{ printf(\"{i} {long}\"); }}");
+    let files: Vec<_> = (0..60)
+        .map(|i| (format!("m{i}.slang"), module(i)))
+        .collect();
+    let mut s = session(&files);
+    for (path, _) in &files {
+        for path in [path, "m0.slang"] {
+            assert_eq!(s.compile(&request(path)).status, Status::Ok);
+        }
+    }
+    let saved = s.checks();
+    let size = saved.len();
+    assert!((500_000..1_100_000).contains(&size), "{size}");
+    for (file, is_known) in [("m0.slang", true), ("m1.slang", false), ("m59.slang", true)] {
+        let mut next = session(&files);
+        assert!(next.provide_checks(&saved));
+        next.compile(&request(file));
+        assert_eq!(next.checks() == saved, is_known, "{file}");
+    }
+    // What only saves time must not take the room that a program needs.
+    let mut small = request("m0.slang");
+    let mut new = session(&files[..1]);
+    new.compile(&small);
+    small.limits.bytes_per_session = Some(2 * new.bytes() as u64);
+    let mut next = session(&files[..1]);
+    assert!(next.provide_checks(&saved));
+    assert_eq!(next.compile(&small).status, Status::Ok);
 }
 
 #[test]
