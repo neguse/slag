@@ -1,4 +1,5 @@
 enable subgroups;
+diagnostic(off, subgroup_uniformity);
 
 @binding(0) @group(0) var<storage, read> numbers_0 : array<vec3<i32>>;
 

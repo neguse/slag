@@ -489,6 +489,8 @@ impl Emitter<'_> {
         }
         if lang == Lang::Wgsl {
             self.head("enable subgroups;");
+            // HLSL allows these where only some lanes arrive. WGSL does so on request.
+            self.head("diagnostic(off, subgroup_uniformity);");
         }
         let mut texts: List<Text> = args.iter().map(|a| a.arg(lang)).collect();
         if let (Lang::Wgsl, Some(lane), Some(&ty)) = (lang, args.get(1), types.get(1)) {
