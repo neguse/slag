@@ -136,11 +136,16 @@ impl Extras {
             "-default-downstream-compiler" => {
                 let (language, compiler) = (value()?, value()?);
                 if !LANGUAGES.iter().any(|(name, _)| *name == language) {
-                    let what = format!("there is no language '{language}' for '{option}'");
+                    let what = format!(
+                        "there is no language '{language}' for '{option}'; the languages are 'slang', 'hlsl', 'glsl', 'c', 'cpp' and 'cuda'"
+                    );
                     return Err(Bad::Wrong(19, what));
                 }
-                if !foreign::is_compiler(&compiler) {
-                    let what = format!("there is no compiler '{compiler}' for '{option}'");
+                if !foreign::compilers().contains(&compiler.as_str()) {
+                    let what = format!(
+                        "there is no compiler '{compiler}' for '{option}'; the compilers are '{}'",
+                        foreign::compilers().join("', '")
+                    );
                     return Err(Bad::Wrong(16, what));
                 }
             }
@@ -155,7 +160,7 @@ impl Extras {
                     Some(name) => (name, true),
                     None => (name, false),
                 };
-                if !foreign::is_compiler(name) {
+                if !foreign::compilers().contains(&name) {
                     return Ok(false);
                 }
                 match is_question {

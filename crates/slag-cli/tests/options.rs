@@ -61,54 +61,6 @@ fn help_has_every_option_and_can_be_about_one_group() {
 }
 
 #[test]
-fn a_wrong_command_line_has_the_numbers_of_upstream() {
-    let dir = folder("wrong", &[("a.slang", SHADER)]);
-    for (line, number) in [
-        ("-bogus", "E00017"),
-        ("-O9", "E00062"),
-        ("-gfoo", "E00062"),
-        ("-target bogus", "E00013"),
-        ("-lang bogus", "E00019"),
-        ("-lang cuda", "S0001"),
-        ("-target cuda", "S0001"),
-        ("-std 1999", "E15207"),
-        ("-file-system bogus", "E00062"),
-        ("-line-directive-mode bogus", "E00062"),
-        ("-diagnostic-format bogus", "E00062"),
-        ("-source-embed-language hlsl", "E00051"),
-        ("-default-downstream-compiler bogus dxc", "E00019"),
-        ("-default-downstream-compiler hlsl bogus", "E00016"),
-        ("-warnings-disable bogus", "E31111"),
-        ("-notes-disable 39999", "E31111"),
-        ("-stage vertex -profile cs_6_0", "E00031"),
-        ("-depfile a -depfile b", "E00082"),
-        (
-            "-skip-spirv-validation -validate-with-downstream-compiler",
-            "E00136",
-        ),
-        ("-dump-ast", "S0001"),
-        ("-r b.slang-module", "S0001"),
-        ("-o a.slang-module", "S0001"),
-        ("-o a.zip", "S0001"),
-        ("b.slang-module", "S0001"),
-        ("-separate-debug-info-output a.dbg.spv", "E00110"),
-        ("-target spirv -separate-debug-info", "E00109"),
-        ("-target spirv -debug-info-include-source", "E57007"),
-        ("-conformance Thing", "E00071"),
-    ] {
-        let done = run(&dir, &format!("a.slang -target hlsl {line}"));
-        assert!(done.err.contains(number), "{line}: {}", done.err);
-        let code = match number {
-            "S0001" => 77,
-            // `slangc` finds these only after it has compiled the program.
-            "E00071" | "E00109" | "E00110" => 2,
-            _ => 1,
-        };
-        assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
-    }
-}
-
-#[test]
 fn the_name_of_the_output_says_what_to_write() {
     let dir = folder("inferred", &[("a.slang", SHADER)]);
     for (path, number) in [
@@ -126,84 +78,6 @@ fn the_name_of_the_output_says_what_to_write() {
     let done = run(&dir, "a.slang -entry main -stage compute -o ./b.hlsl");
     assert_eq!(done.code, 0, "{}", done.err);
     assert!(std::fs::read_to_string(dir.join("b.hlsl")).is_ok());
-}
-
-#[test]
-fn options_that_do_not_agree_have_the_numbers_of_upstream() {
-    let two = "[shader(\"compute\")] [numthreads(1, 1, 1)] void a() {}
-[shader(\"compute\")] [numthreads(1, 1, 1)] void b() {}
-";
-    let files = [
-        ("a.slang", SHADER),
-        ("two.slang", two),
-        ("none.slang", "void f() {}\n"),
-    ];
-    let dir = folder("disagree", &files);
-    for (line, number) in [
-        ("a.car", "E00012"),
-        ("a", "E00012"),
-        ("a.cu", "S0001"),
-        ("a.slang -entry main -stage compute -stage vertex", "E00031"),
-        ("a.slang -target hlsl -target metal -target hlsl", "E00050"),
-        (
-            "a.slang -target hlsl -profile sm_6_0 -profile sm_5_0",
-            "E00041",
-        ),
-        ("a.slang -profile sm_6_0 -profile glsl_450", "E00042"),
-        ("a.slang -profile spirv_1_3", "E00042"),
-        (
-            "a.slang -profile sm_6_0 -target hlsl -target metal",
-            "E00043",
-        ),
-        ("a.slang -fp-mode precise", "E00044"),
-        (
-            "a.slang -fp-mode precise -target hlsl -target metal",
-            "E00045",
-        ),
-        // What is wrong with the files is said before what slag does not write.
-        (
-            "a.slang -target dxbc -target spirv -o a.dxbc -o b.xyz",
-            "E00060",
-        ),
-        ("a.slang -target dxbc -target spirv -o a.hlsl", "E00061"),
-        ("two.slang -entry a -entry b -o a.dxbc", "E00070"),
-        ("two.slang -entry a -entry b -o a.glsl", "E00070"),
-        // Only the source tells how many entry points these have.
-        ("two.slang -o a.glsl", "E00070"),
-        ("none.slang -o a.glsl", "E00070"),
-        ("two.slang -entry a -o a.spv -o a.spv", "E00080"),
-        ("two.slang -target cuda -o a.cu -o b.cu", "E00081"),
-        (
-            "two.slang -entry a -entry b -o a.spv -o b.spv -o c.spv",
-            "E00081",
-        ),
-        ("a.slang -target dxbc -o a.dxbc", "S0001"),
-    ] {
-        let done = run(&dir, line);
-        assert!(done.err.contains(number), "{line}: {}", done.err);
-        let code = if number == "S0001" { 77 } else { 1 };
-        assert_eq!((done.code, done.out.as_str()), (code, ""), "{line}");
-    }
-    for (line, number) in [
-        (
-            "a.slang -target hlsl -entry main -stage compute -stage compute",
-            "warning[E00030]",
-        ),
-        (
-            "a.slang -target hlsl -profile sm_6_0 -profile sm_6_0",
-            "warning[E00040]",
-        ),
-        ("none.slang -target metal -o a.metal", "warning[E57004]"),
-    ] {
-        let done = run(&dir, line);
-        assert!(done.err.starts_with(number), "{line}: {}", done.err);
-        assert_eq!(done.code, 0, "{line}");
-    }
-    let printed = run(&dir, "a.slang -target spirv -separate-debug-info -o -");
-    assert!(printed.err.contains("E00109"), "{}", printed.err);
-    let nothing = run(&dir, "a.slang -reflection-json a.json");
-    assert!(nothing.err.contains("E52009"), "{}", nothing.err);
-    assert_eq!(nothing.code, 2);
 }
 
 #[test]
@@ -347,21 +221,6 @@ cbuffer Data { float more; };
         let rest = all.replace(option, "");
         let done = run(&dir, &format!("a.hlsl -target hlsl {rest}"));
         assert_eq!(done.code, 2, "without {option}");
-    }
-}
-
-#[test]
-fn options_that_do_something_else_than_they_seem_to_are_warned_about() {
-    let dir = folder("surprises", &[("a.slang", SHADER)]);
-    for (line, number) in [
-        ("-msvc-style-bitfield-packing", "E00134"),
-        ("-g -obfuscate", "S0901"),
-    ] {
-        let done = run(&dir, &format!("a.slang -target hlsl {line}"));
-        assert_eq!(done.code, 0, "{}", done.err);
-        let start = format!("warning[{number}]: ");
-        assert!(done.err.starts_with(&start), "{line}: {}", done.err);
-        assert_eq!(done.err.matches(&start).count(), 1, "{line}");
     }
 }
 

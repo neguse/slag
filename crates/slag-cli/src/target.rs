@@ -1,8 +1,8 @@
 //! What the command line says about one target.
 
-use crate::args::{Bad, OURS, one_of};
+use crate::args::{Bad, TAKEN_BACK, one_of};
 use crate::outputs;
-use slag::base::Text;
+use slag::base::{Code, Text};
 use slag::emit::spirv::HeapStride;
 use slag::emit::text::Files;
 use slag::ir::{BindClass, Cap, Lang, Platform, Rules, Stage};
@@ -127,7 +127,10 @@ fn version_of(name: &str) -> Option<(Lang, (u8, u8))> {
 
 /// The mistake of a name that is no profile and no capability.
 fn unknown(name: &str) -> Bad {
-    Bad::Wrong(14, format!("there is no profile or capability '{name}'"))
+    let what = format!(
+        "there is no profile or capability '{name}'; a profile has a name such as 'sm_6_6', 'glsl_460' or 'spirv_1_5'"
+    );
+    Bad::Wrong(14, what)
 }
 
 impl TargetArgs {
@@ -140,7 +143,13 @@ impl TargetArgs {
             return Err(Bad::Wrong(13, what));
         }
         Ok(TargetArgs {
-            name: name.into(),
+            // The ending of a file and the older names stand for the same target.
+            name: match found {
+                Some((Lang::Spirv, Form::Code)) => "spirv".into(),
+                Some((Lang::Spirv, Form::Assembly)) => "spirv-asm".into(),
+                Some((Lang::Dxil, Form::Assembly)) => "dxil-asm".into(),
+                _ => name.into(),
+            },
             lang: found.map(|f| f.0),
             form: found.map_or(Form::Code, |f| f.1),
             profiles: Vec::new(),
@@ -295,12 +304,12 @@ impl TargetArgs {
     }
 
     /// Finds options about debug information that this target has no use for, and those that contradict each other.
-    pub fn check_debug(&mut self, warnings: &mut Vec<(u32, String)>) -> Result<(), Bad> {
+    pub fn check_debug(&mut self, warnings: &mut Vec<(Code, String)>) -> Result<(), Bad> {
         let options = &mut self.options;
         let is_spirv = self.lang.unwrap_or(Lang::Spirv) == Lang::Spirv;
         if options.has_sources && !is_spirv {
             let what = "'-debug-info-include-source' changes only SPIR-V";
-            warnings.push((21, what.into()));
+            warnings.push((Code::upstream(21), what.into()));
         } else if options.has_sources && options.lines == Lines::None {
             let what = "'-debug-info-include-source' needs debug information; add '-g1' or '-g2'";
             return Err(Bad::Wrong(57007, what.into()));
@@ -308,7 +317,7 @@ impl TargetArgs {
         if options.separates_debug && !(is_spirv && self.form == Form::Code) {
             let what =
                 "'-separate-debug-info' changes only binary SPIR-V, which '-target spirv' asks for";
-            warnings.push((18, what.into()));
+            warnings.push((Code::upstream(18), what.into()));
             options.separates_debug = false;
             // The other targets on the command line may have use for the path.
             self.debug_output = None;
@@ -316,7 +325,7 @@ impl TargetArgs {
         if options.hides_names && options.lines != Lines::None {
             let what =
                 "'-obfuscate' leaves out all debug information, because it would show the source";
-            warnings.push((OURS, what.into()));
+            warnings.push((TAKEN_BACK, what.into()));
         }
         match (&self.debug_output, options.separates_debug) {
             (Some(_), false) => {

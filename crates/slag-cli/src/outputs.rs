@@ -2,6 +2,7 @@
 
 use crate::args::{Args, Bad};
 use crate::target::{TargetArgs, form_of};
+use slag::base::Code;
 use slag::ir::Lang;
 use slag::{Answer, EntryRequest, Output};
 
@@ -47,7 +48,8 @@ pub fn assign(
             }
             None => {
                 let what = format!(
-                    "the output path '{path}' stands for the target '{name}', but no '-target' asks for it; add '-target {name}' or change the ending"
+                    "the output path '{path}' stands for the target '{0}', but no '-target' asks for it; add '-target {0}' or change the ending",
+                    made.name
                 );
                 return wrong(61, what);
             }
@@ -149,7 +151,7 @@ pub fn check_targets(
     targets: &[TargetArgs],
     common: &TargetArgs,
     runs: bool,
-    warnings: &mut Vec<(u32, String)>,
+    warnings: &mut Vec<(Code, String)>,
 ) -> Result<(), Bad> {
     for (i, t) in targets.iter().enumerate() {
         if targets[..i].iter().any(|o| o.is_like(t)) {
@@ -203,7 +205,7 @@ pub fn check_targets(
                 "the target '{}' gets the profile '{last}' twice; remove one of them",
                 t.name
             );
-            warnings.push((40, what));
+            warnings.push((Code::upstream(40), what));
         }
     }
     Ok(())

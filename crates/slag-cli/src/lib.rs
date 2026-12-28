@@ -79,12 +79,6 @@ pub const BROKEN: u8 = 101;
 const DEFECT: Code = Code::own(2);
 /// The compiler for a target does not take the code.
 const NOT_ACCEPTED: Code = Code::own(900);
-/// One option takes back what another one asks for, and `slangc` has no number for it.
-const TAKEN_BACK: Code = Code::own(901);
-/// Options for a program that slag does not call.
-const NOT_HEARD: Code = Code::own(902);
-/// A command line names no file.
-const NOTHING_TO_DO: Code = Code::own(903);
 
 /// How messages look.
 #[derive(Clone, Copy)]
@@ -158,7 +152,7 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
             };
         }
         Err(Bad::Refused(what, why)) => {
-            let what = format!("slag does not take '{what}': {why}");
+            let what = format!("slag does not take {what}: {why}");
             look.say(Severity::Error, Code::UNSUPPORTED, &what, system);
             return UNSUPPORTED;
         }
@@ -168,13 +162,7 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         }
     };
     for (code, what) in &args.warnings {
-        let code = match *code {
-            args::OURS => TAKEN_BACK,
-            args::UNHEARD => NOT_HEARD,
-            args::IDLE => NOTHING_TO_DO,
-            n => Code::upstream(n),
-        };
-        look.say(Severity::Warning, code, what, system);
+        look.say(Severity::Warning, *code, what, system);
     }
     for ask in &args.extras.asks {
         if let Err((code, what)) = answer(ask, &args.extras, system) {

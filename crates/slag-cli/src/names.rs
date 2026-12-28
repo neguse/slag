@@ -265,17 +265,32 @@ pub fn numbers(option: &str, list: &str, sort: Sort) -> Result<Vec<u32>, Bad> {
             Some(0) => {
                 let why =
                     format!("slag gives the note '{n}' no number, by which it could be found");
-                return Err(Bad::Refused(format!("{option} {n}"), why));
+                return Err(Bad::Refused(format!("'{option} {n}'"), why));
             }
             Some(code) => out.push(code),
             None if n.parse().is_ok_and(|n: u32| !is_taken(n)) => {}
             // A number can also be too large for any version.
             None if n.len() > 9 && n.bytes().all(|b| b.is_ascii_digit()) => {}
             None => {
-                let help =
-                    "'-dump-warning-diagnostics' prints the numbers and names of the warnings";
-                let what = format!("there is no {what} '{n}' for '{option}'; {help}");
-                return Err(Bad::Wrong(31111, what));
+                let is_in = |table: &[(&str, u32)]| table.iter().any(|(_, c)| n == c.to_string());
+                let why = match sort {
+                    _ if n.parse().is_ok_and(is_error) => {
+                        format!("'{n}' is an error, and '{option}' is only about {what}s")
+                    }
+                    Sort::Warning if is_in(NOTES) => {
+                        format!("'{n}' is a note; '-notes-disable {n}' leaves it out")
+                    }
+                    Sort::Note if is_in(WARNINGS) => {
+                        format!("'{n}' is a warning; '-warnings-disable {n}' leaves it out")
+                    }
+                    Sort::Warning => format!(
+                        "there is no warning '{n}' for '{option}'; '-dump-warning-diagnostics' prints the numbers and names of all"
+                    ),
+                    Sort::Note => format!(
+                        "there is no note '{n}' for '{option}'; '-enable-machine-readable-diagnostics' shows the numbers of notes"
+                    ),
+                };
+                return Err(Bad::Wrong(31111, why));
             }
         }
     }

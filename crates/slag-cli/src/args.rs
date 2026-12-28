@@ -6,7 +6,7 @@ use crate::names::{Sort, numbers};
 use crate::options::{self, Use};
 use crate::outputs;
 use crate::target::TargetArgs;
-use slag::base::{List, Text};
+use slag::base::{Code, List, Text};
 use slag::ir::{Denormal, Lang, Major, Stage};
 use slag::{
     CodeTarget, ConformanceRequest, EntryRequest, Language, ModuleRequest, Packing, Request, Target,
@@ -33,15 +33,15 @@ pub struct Args {
     pub targets: Vec<TargetArgs>,
     pub extras: Extras,
     /// What looks like a mistake on the command line, with the numbers of `slangc`.
-    pub warnings: Vec<(u32, String)>,
+    pub warnings: Vec<(Code, String)>,
 }
 
-/// The number of a warning that `slangc` does not have.
-pub const OURS: u32 = 0;
-/// The same for options of programs that slag does not call.
-pub const UNHEARD: u32 = u32::MAX;
-/// The same for a command line without a file.
-pub const IDLE: u32 = u32::MAX - 1;
+/// One option takes back what another one asks for, and `slangc` has no number for it.
+pub const TAKEN_BACK: Code = Code::own(901);
+/// Options for a program that slag does not call.
+const NOT_HEARD: Code = Code::own(902);
+/// A command line names no file.
+const NOTHING_TO_DO: Code = Code::own(903);
 
 /// Why the command line cannot be followed.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,7 +50,7 @@ pub enum Bad {
     Wrong(u32, String),
     /// `slangc` knows the option, and `slagc` does not follow it yet.
     Unsupported(String),
-    /// `slangc` knows the option, and `slagc` cannot do what it asks for. The reason stands behind it.
+    /// `slangc` knows the option, and `slagc` cannot do what it asks for. Behind the words that name it stands the reason.
     Refused(String, String),
 }
 
@@ -58,11 +58,13 @@ pub enum Bad {
 pub fn one_of<T: Copy>(option: &str, value: &str, table: &[(&str, T)]) -> Result<T, Bad> {
     let found = table.iter().find(|(name, _)| *name == value);
     found.map(|(_, meaning)| *meaning).ok_or_else(|| {
-        let names: Vec<&str> = table.iter().map(|(name, _)| *name).collect();
+        // Nothing at all is one of the words for options that end with their value, such as `-g`.
+        let names = table.iter().map(|(name, _)| *name);
+        let names: Vec<&str> = names.filter(|name| !name.is_empty()).collect();
         let names = names.join("', '");
         Bad::Wrong(
             62,
-            format!("'{option}' cannot be '{value}'; write one of '{names}'"),
+            format!("'{option}' cannot be '{value}'; the values are '{names}'"),
         )
     })
 }
@@ -110,13 +112,19 @@ fn language(name: &str) -> Result<Language, Bad> {
         "glsl" => Language::Glsl,
         _ if FOREIGN.contains(&name) => {
             let why = "slag reads slang, hlsl and glsl, and hands no source on to another compiler";
-            return Err(Bad::Refused(format!("-lang {name}"), why.into()));
+            return Err(Bad::Refused(format!("'-lang {name}'"), why.into()));
         }
         _ => {
             let what = format!("there is no language '{name}'; write 'slang', 'hlsl' or 'glsl'");
             return Err(Bad::Wrong(19, what));
         }
     })
+}
+
+fn no_stage(name: &str) -> String {
+    let names: Vec<&str> = Stage::ALL.iter().map(|s| s.name()).collect();
+    let names = names.join("', '");
+    format!("there is no stage '{name}'; the stages are '{names}'")
 }
 
 fn language_name(l: Language) -> &'static str {
@@ -127,30 +135,27 @@ fn language_name(l: Language) -> &'static str {
     }
 }
 
-/// Gives a stage to the last entry point, or to the one that is not named yet. Returns the number and the text of what is wrong when it has one already.
+/// Gives a stage to the last entry point, or to the one that is not named yet.
+///
+/// When it has one already, this returns whether it is the same, and what is wrong.
 fn set_stage(
     entries: &mut List<EntryRequest>,
     first: &mut Option<Stage>,
     s: Stage,
-) -> Option<(u32, String)> {
+) -> Option<(bool, String)> {
     let (name, stage) = match entries.last_mut() {
         Some(e) => (e.name.to_string(), &mut e.stage),
         None => ("main".into(), first),
     };
     let old = stage.replace(s)?;
     let (a, b) = (old.name(), s.name());
-    Some(match old == s {
-        true => (
-            30,
-            format!("the entry point '{name}' gets the stage '{a}' twice; remove one of them"),
+    let what = match old == s {
+        true => format!("the entry point '{name}' gets the stage '{a}' twice; remove one of them"),
+        false => format!(
+            "the entry point '{name}' gets the stages '{a}' and '{b}'; keep the '-stage' or the '-profile' that is right"
         ),
-        false => (
-            31,
-            format!(
-                "the entry point '{name}' gets the stages '{a}' and '{b}'; keep the '-stage' or the '-profile' that is right"
-            ),
-        ),
-    })
+    };
+    Some((old == s, what))
 }
 
 /// The language that the name of a file stands for. The ones with the names of stages are GLSL.
@@ -163,7 +168,7 @@ fn language_of(path: &str) -> Result<Language, Bad> {
         _ if stage_of_file(path).is_some() => Ok(Language::Glsl),
         "c" | "cpp" | "cu" | "wgsl" => {
             let why = "slag reads slang, hlsl and glsl, and hands no source on to another compiler";
-            Err(Bad::Refused(path.into(), why.into()))
+            Err(Bad::Refused(format!("'{path}'"), why.into()))
         }
         _ => {
             let what = format!(
@@ -258,7 +263,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     // The stage before the first `-entry`.
     let mut stage = None;
     // The functions that get two stages. What is wrong with all of the options together is said before it.
-    let mut two_stages: Vec<(u32, String)> = Vec::new();
+    let mut two_stages: Vec<(bool, String)> = Vec::new();
     let mut entries: List<EntryRequest> = List::new();
     let mut module_name = Text::new();
     // Behind `--` everything is a file.
@@ -290,7 +295,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                     }
                     continue;
                 }
-                Use::Refused(why) => return Err(Bad::Refused(a.clone(), why.into())),
+                Use::Refused(why) => {
+                    return Err(Bad::Refused(format!("'{a}'"), why.into()));
+                }
             }
         }
         // It also says something about the source, which all targets have in common.
@@ -363,8 +370,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             "-stage" => {
                 let name = value()?;
-                let s = Stage::from_name(&name)
-                    .ok_or(Bad::Wrong(15, format!("there is no stage '{name}'")))?;
+                let s = Stage::from_name(&name).ok_or_else(|| Bad::Wrong(15, no_stage(&name)))?;
                 two_stages.extend(set_stage(&mut entries, &mut stage, s));
             }
             "-profile" => {
@@ -376,9 +382,13 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             "-o" => {
                 let path = value()?;
-                if is_module(&path) || path.ends_with(".zip") || path.ends_with(".dir") {
-                    let what = format!("-o {path}");
-                    return Err(Bad::Refused(what, options::NO_MODULES.into()));
+                let why = match path.rsplit_once('.').map(|(_, ending)| ending) {
+                    _ if is_module(&path) => Some(options::NO_MODULES),
+                    Some("zip" | "dir") => Some(options::NO_ARCHIVES),
+                    _ => None,
+                };
+                if let Some(why) = why {
+                    return Err(Bad::Refused(format!("'-o {path}'"), why.into()));
                 }
                 paths.push(path);
             }
@@ -400,7 +410,9 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 let name = value()?;
                 out.request.version = version(&name).ok_or(Bad::Wrong(
                     15207,
-                    format!("there is no language version '{name}'"),
+                    format!(
+                        "there is no language version '{name}'; write '2026', '2025', or '2018' for code from before the language had versions"
+                    ),
                 ))?;
             }
             "-allow-glsl" => all_glsl = true,
@@ -453,7 +465,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             _ => {
                 let mut file = a.as_str();
                 if is_module(file) {
-                    return Err(Bad::Refused(file.into(), options::NO_MODULES.into()));
+                    return Err(Bad::Refused(
+                        format!("'{file}'"),
+                        options::NO_MODULES.into(),
+                    ));
                 }
                 if file == "-" {
                     if current.is_none() {
@@ -499,7 +514,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         // For `slangc` this is no mistake, so a script whose list of files is empty goes on.
         if out.extras.asks.is_empty() {
             let what = "there is no input file, so nothing is compiled";
-            out.warnings.push((IDLE, what.into()));
+            out.warnings.push((NOTHING_TO_DO, what.into()));
         }
         out.action = Action::Answer;
         return Ok(out);
@@ -526,10 +541,11 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         let what = "a stage is given, but no '-entry' says which function has it";
         return Err(Bad::Wrong(33, what.into()));
     } else {
-        let (same, other): (Vec<_>, _) = two_stages.into_iter().partition(|t| t.0 == 30);
-        if let Some((code, what)) = other.into_iter().next() {
-            return Err(Bad::Wrong(code, what));
+        let (same, other): (Vec<_>, _) = two_stages.into_iter().partition(|(is_same, _)| *is_same);
+        if let Some((_, what)) = other.into_iter().next() {
+            return Err(Bad::Wrong(31, what));
         }
+        let same = same.into_iter().map(|(_, what)| (Code::upstream(30), what));
         out.warnings.extend(same);
     }
     if let Some(m) = slang {
@@ -575,16 +591,16 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 a.name(),
                 b.name()
             );
-            out.warnings.push((32, what));
+            out.warnings.push((Code::upstream(32), what));
         }
     }
     if all_glsl {
         let what = "'-allow-glsl' makes every file a GLSL file and will go; write '-lang glsl' before the files that are";
-        out.warnings.push((117, what.into()));
+        out.warnings.push((Code::upstream(117), what.into()));
         for m in out.request.modules.iter_mut() {
             if let Some(l) = m.language.filter(|l| *l != Language::Glsl) {
                 let what = format!("'-allow-glsl' overrides '-lang {}'", language_name(l));
-                out.warnings.push((129, what));
+                out.warnings.push((Code::upstream(129), what));
             }
             m.language = Some(Language::Glsl);
         }
@@ -619,7 +635,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 if let Some(what) = foreign::missed(tool, t.lang)
                     && !out.warnings.iter().any(|w| w.1 == what)
                 {
-                    out.warnings.push((UNHEARD, what));
+                    out.warnings.push((NOT_HEARD, what));
                 }
             }
             let mut target = t.target(separate);
@@ -723,7 +739,10 @@ mod tests {
         let (frag, vert) = (Some(Stage::Fragment), Some(Stage::Vertex));
         assert_eq!(stages("a.frag"), (vec![(0, frag)], vec![]));
         assert_eq!(stages("a.frag -entry main"), (vec![(0, frag)], vec![]));
-        assert_eq!(stages("-stage vertex a.frag"), (vec![(0, vert)], vec![32]));
+        assert_eq!(
+            stages("-stage vertex a.frag"),
+            (vec![(0, vert)], vec![Code::upstream(32)])
+        );
         assert_eq!(stages("-lang hlsl a.frag -entry f").0, [(0, None)]);
         assert_eq!(stages("a.glsl"), (vec![], vec![]));
         assert_eq!(
@@ -746,7 +765,7 @@ mod tests {
                 .all(|m| m.language == Some(Language::Glsl))
         );
         let warnings: Vec<_> = a.warnings.iter().map(|(n, _)| *n).collect();
-        assert_eq!(warnings, [117, 129]);
+        assert_eq!(warnings, [117, 129].map(Code::upstream));
     }
 
     #[test]

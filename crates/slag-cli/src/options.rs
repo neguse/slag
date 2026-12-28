@@ -72,7 +72,9 @@ const fn refused(names: &'static [&'static str], values: &'static str, why: &'st
 }
 
 pub const NO_MODULES: &str =
-    "slag neither reads nor writes '.slang-module' files; name the source files instead";
+    "slag neither reads nor writes '.slang-module' files; use the source files instead";
+pub const NO_ARCHIVES: &str =
+    "slag writes no archives and no folders; name one file for each target instead";
 const NO_COVERAGE: &str = "slag does not count which lines run";
 const NO_REPRO: &str =
     "slag does not record compilations; keep the command line and the sources instead";

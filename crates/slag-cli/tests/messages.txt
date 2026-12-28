@@ -1,0 +1,386 @@
+$ slagc a.car
+error[E00012]: the name of 'a.car' does not say in which language it is; write '-lang slang' before it
+exit code 1
+
+$ slagc a
+error[E00012]: the name of 'a' does not say in which language it is; write '-lang slang' before it
+exit code 1
+
+$ slagc a.cu
+error[S0001]: slag does not take 'a.cu': slag reads slang, hlsl and glsl, and hands no source on to another compiler
+exit code 77
+
+$ slagc b.slang-module
+error[S0001]: slag does not take 'b.slang-module': slag neither reads nor writes '.slang-module' files; use the source files instead
+exit code 77
+
+$ slagc missing.slang
+error[E00001]: the file 'missing.slang' does not exist
+exit code 2
+
+$ slagc -- -
+error[E00012]: nothing says which language the standard input has; write '-lang slang' before it
+exit code 1
+
+$ slagc -lang slang -- - -
+error[E00108]: the standard input can only be read once; remove the second '-'
+exit code 1
+
+$ slagc -target hlsl
+warning[S0903]: there is no input file, so nothing is compiled
+exit code 0
+
+$ slagc -target hlsl -lang bogus a.slang
+error[E00019]: there is no language 'bogus'; write 'slang', 'hlsl' or 'glsl'
+exit code 1
+
+$ slagc -target hlsl -lang cuda a.slang
+error[S0001]: slag does not take '-lang cuda': slag reads slang, hlsl and glsl, and hands no source on to another compiler
+exit code 77
+
+$ slagc a.slang -target hlsl -r b.slang-module
+error[S0001]: slag does not take '-r': slag neither reads nor writes '.slang-module' files; use the source files instead
+exit code 77
+
+$ slagc a.slang -target glsl -allow-glsl
+warning[E00117]: '-allow-glsl' makes every file a GLSL file and will go; write '-lang glsl' before the files that are
+exit code 0
+
+$ slagc -target glsl -allow-glsl -lang slang a.slang
+warning[E00117]: '-allow-glsl' makes every file a GLSL file and will go; write '-lang glsl' before the files that are
+warning[E00129]: '-allow-glsl' overrides '-lang slang'
+exit code 0
+
+$ slagc a.slang -target bogus
+error[E00013]: there is no target 'bogus'; slag writes spirv, spirv-asm, metal, wgsl, glsl, hlsl, dxil and dxil-asm
+exit code 1
+
+$ slagc a.slang -target cuda
+error[S0001]: slag does not take the target 'cuda': it writes spirv, spirv-asm, metal, wgsl, glsl, hlsl, dxil and dxil-asm
+exit code 77
+
+$ slagc a.slang -target dxbc -o a.dxbc
+error[S0001]: slag does not take the target 'dxbc': it writes spirv, spirv-asm, metal, wgsl, glsl, hlsl, dxil and dxil-asm
+exit code 77
+
+$ slagc a.slang -target hlsl -target metal -target hlsl
+error[E00050]: the target 'hlsl' is given twice, and nobody can tell which options belong to it; put them behind one '-target hlsl'
+exit code 1
+
+$ slagc a.slang -target hlsl -profile nothing
+error[E00014]: there is no profile or capability 'nothing'; a profile has a name such as 'sm_6_6', 'glsl_460' or 'spirv_1_5'
+exit code 1
+
+$ slagc a.slang -target hlsl -profile sm_6_0 -profile sm_5_0
+error[E00041]: the target 'hlsl' gets the profiles 'sm_6_0' and 'sm_5_0'; keep the one that is right
+exit code 1
+
+$ slagc a.slang -target hlsl -profile sm_6_0 -profile sm_6_0
+warning[E00040]: the target 'hlsl' gets the profile 'sm_6_0' twice; remove one of them
+exit code 0
+
+$ slagc a.slang -profile sm_6_0 -profile glsl_450
+error[E00042]: the profile 'glsl_450' is lost: no '-target' says to which one it belongs; add it before the '-profile'
+exit code 1
+
+$ slagc a.slang -profile spirv_1_3
+error[E00042]: the profile 'spirv_1_3' is lost: no '-target' says to which one it belongs; add it before the '-profile'
+exit code 1
+
+$ slagc a.slang -profile sm_6_0 -target hlsl -target metal
+error[E00043]: the profile 'sm_6_0' is lost: it stands before several targets; write it behind the '-target' that it is for
+exit code 1
+
+$ slagc a.slang -target hlsl -capability atomic64 -profile sm_6_0
+error[E00046]: the capability 'atomic64' needs the profile 'sm_6_6' or a later one, and the target has 'sm_6_0'; choose the profile 'sm_6_6', or leave out 'atomic64'
+exit code 1
+
+$ slagc a.slang -fp-mode precise
+error[E00044]: '-fp-mode precise' changes code, but nothing asks for any; add a '-target'
+exit code 1
+
+$ slagc a.slang -fp-mode precise -target hlsl -target metal
+error[E00045]: '-fp-mode precise' stands before several targets; write it behind every '-target' that needs it
+exit code 1
+
+$ slagc a.slang -target hlsl -entry main -stage compute -stage vertex
+error[E00031]: the entry point 'main' gets the stages 'compute' and 'vertex'; keep the '-stage' or the '-profile' that is right
+exit code 1
+
+$ slagc a.slang -target hlsl -entry main -stage compute -stage compute
+warning[E00030]: the entry point 'main' gets the stage 'compute' twice; remove one of them
+exit code 0
+
+$ slagc a.slang -target hlsl -stage vertex -profile cs_6_0
+error[E00031]: the entry point 'main' gets the stages 'vertex' and 'compute'; keep the '-stage' or the '-profile' that is right
+exit code 1
+
+$ slagc a.slang -target hlsl -entry main -stage pixel_shader
+error[E00015]: there is no stage 'pixel_shader'; the stages are 'vertex', 'hull', 'domain', 'geometry', 'fragment', 'compute', 'raygeneration', 'intersection', 'anyhit', 'closesthit', 'miss', 'callable', 'mesh', 'amplification', 'node'
+exit code 1
+
+$ slagc -target glsl -entry main a.vert a.frag
+error[E00020]: an '-entry' stands before all of several files; write it behind the one with the function
+exit code 1
+
+$ slagc a.hlsl b.hlsl -target hlsl -stage compute
+error[E00033]: a stage is given, but no '-entry' says which function has it
+exit code 1
+
+$ slagc two.slang -target hlsl -stage compute -entry a -entry b
+error[E00034]: a stage stands before several '-entry'; write '-stage' behind each of them
+exit code 1
+
+$ slagc a.frag -target glsl -entry main -stage vertex
+warning[E00032]: 'main' gets the stage 'vertex', but the name of the file stands for 'fragment'
+exit code 0
+
+$ slagc a.slang -target hlsl -conformance Thing
+error[E00071]: 'Thing' is not of the form 'Type:Interface' or 'Type:Interface=number'
+exit code 2
+
+$ slagc shapes.slang -target hlsl -entry cs -specialize Square
+error[E38021]: the request gives 'Square' as the type of a parameter, but it does not conform to 'IScale'
+exit code 2
+
+$ slagc shapes.slang -target hlsl -entry cs -specialize By , By
+error[E38025]: the request gives 2 types for parameters whose type is an interface, but there is 1 such parameter
+exit code 2
+
+$ slagc shapes.slang -target hlsl -entry cs -conformance Round:IShape
+error[E00072]: the request says that 'Round' conforms to 'IShape', but there is no type 'Round'
+exit code 2
+
+$ slagc shapes.slang -target hlsl -entry cs -conformance By:IShape
+error[E00073]: the request says that 'By' conforms to 'IShape', which it does not
+exit code 2
+
+$ slagc shapes.slang -target hlsl -entry cs -conformance By:IScale -conformance Square:IShape=1 -conformance Box:IShape=1
+error[E50105]: the request gives the number 1 to 'Square' and to 'Box', so values of 'IShape' could not tell them apart
+exit code 2
+
+$ slagc a.slang -target dxbc -target spirv -o a.dxbc -o b.xyz
+error[E00060]: the output path 'b.xyz' does not say what to write; give it the ending of one of the targets
+exit code 1
+
+$ slagc a.slang -target dxbc -target spirv -o a.hlsl
+error[E00061]: the output path 'a.hlsl' stands for the target 'hlsl', but no '-target' asks for it; add '-target hlsl' or change the ending
+exit code 1
+
+$ slagc a.slang -target hlsl -o a.slang-module
+error[S0001]: slag does not take '-o a.slang-module': slag neither reads nor writes '.slang-module' files; use the source files instead
+exit code 77
+
+$ slagc a.slang -target hlsl -o a.zip
+error[S0001]: slag does not take '-o a.zip': slag writes no archives and no folders; name one file for each target instead
+exit code 77
+
+$ slagc a.slang -target metal -o none/a.metal
+warning[E40100]: the entry point 'main' cannot keep its name in metal, and is called 'main_0'
+ --> a.slang:2:48
+  |
+2 | [shader("compute")] [numthreads(1, 1, 1)] void main() { b[0] = 7; }
+  |                                                ^^^^
+  |
+help: choose another name, or give the pipeline 'main_0'
+error[E00004]: cannot write 'none/a.metal'
+exit code 2
+
+$ slagc two.slang -entry a -entry b -o a.dxbc
+error[E00070]: 'a.dxbc' cannot hold 'a' and 'b', because a file for the target 'dxbc' has one entry point; write one '-o' behind each '-entry'
+exit code 1
+
+$ slagc two.slang -entry a -entry b -o a.glsl
+error[E00070]: 'a.glsl' cannot hold 'a' and 'b', because a file for the target 'glsl' has one entry point; write one '-o' behind each '-entry'
+exit code 1
+
+$ slagc two.slang -o a.glsl
+error[E00070]: 'a.glsl' cannot hold 'a' and 'b', because a file for the target 'glsl' has one entry point; write one '-o' behind each '-entry'
+exit code 1
+
+$ slagc none.slang -o a.glsl
+error[E00070]: nothing can be written to 'a.glsl', because no function of this program is an entry point; mark one with its stage, such as '[shader("compute")]', or name one with '-entry'
+exit code 1
+
+$ slagc none.slang -target metal -o a.metal
+warning[E57004]: there is no code in 'a.metal', because no function of this program is an entry point; mark one with its stage, such as '[shader("compute")]', or name one with '-entry'
+exit code 0
+
+$ slagc two.slang -entry a -o a.spv -o a.spv
+error[E00080]: '-o a.spv' stands twice for the code of 'a' for the target 'spirv'; remove one of them
+exit code 1
+
+$ slagc two.slang -target cuda -o a.cu -o b.cu
+error[E00081]: 'a.cu' and 'b.cu' both get the whole code for the target 'cuda'; remove one of them, or name an '-entry' for each
+exit code 1
+
+$ slagc two.slang -entry a -entry b -o a.spv -o b.spv -o c.spv
+error[E00081]: the target 'spirv' has 3 files for 2 entry points; write one '-o' for all of them, or one for each
+exit code 1
+
+$ slagc a.slang -target hlsl -depfile a -depfile b
+error[E00082]: '-depfile' is given twice, but there is only one such file; remove one of them
+exit code 1
+
+$ slagc a.slang -reflection-json a.json
+error[E52009]: '-reflection-json' tells where a target puts the parameters, but nothing says for which; add a '-target'
+exit code 2
+
+$ slagc a.slang -target hlsl -source-embed-language hlsl
+error[E00051]: slag writes arrays only for C and C++; write '-source-embed-language c' instead of 'hlsl'
+exit code 1
+
+$ slagc a.slang -target hlsl -separate-debug-info-output a.dbg.spv
+error[E00110]: '-separate-debug-info-output' does nothing without '-separate-debug-info'; add it
+exit code 2
+
+$ slagc a.slang -target spirv -separate-debug-info
+error[E00109]: '-separate-debug-info' needs a file to write to; add '-o <path>' or '-separate-debug-info-output <path>'
+exit code 2
+
+$ slagc a.slang -target spirv -separate-debug-info -o -
+error[E00109]: '-separate-debug-info' needs a file to write to; add '-o <path>' or '-separate-debug-info-output <path>'
+exit code 2
+
+$ slagc a.slang -target spirv -debug-info-include-source
+error[E57007]: '-debug-info-include-source' needs debug information; add '-g1' or '-g2'
+exit code 1
+
+$ slagc a.slang -target hlsl -debug-info-include-source
+warning[E00021]: '-debug-info-include-source' changes only SPIR-V
+exit code 0
+
+$ slagc a.slang -target hlsl -separate-debug-info
+warning[E00018]: '-separate-debug-info' changes only binary SPIR-V, which '-target spirv' asks for
+exit code 0
+
+$ slagc a.slang -target spirv -separate-debug-info -o a.spv -separate-debug-info-output a.spv
+error[E00111]: '-separate-debug-info-output' and '-o' both write 'a.spv'; give them different paths
+exit code 2
+
+$ slagc two.slang -target spirv -separate-debug-info -entry a -entry b -o a.spv -o b.spv -separate-debug-info-output c.spv
+error[E00114]: '-separate-debug-info-output' names one file for the code of several entry points; leave it out to have one beside each '-o'
+exit code 2
+
+$ slagc a.slang -target spirv -spirv-resource-heap-stride -8
+error[E00037]: '-spirv-resource-heap-stride' needs a number that is not negative, instead of '-8'
+exit code 1
+
+$ slagc a.slang -target spirv -spirv-resource-heap-stride 8 -spirv-unified-descriptor-heap-stride
+error[E57006]: '-spirv-resource-heap-stride' and '-spirv-unified-descriptor-heap-stride' both say how far apart resources are; give only one of them
+exit code 1
+
+$ slagc a.slang -target hlsl -bogus
+error[E00017]: there is no option '-bogus'; '-h' prints all of them
+exit code 1
+
+$ slagc a.slang -target hlsl -O9
+error[E00062]: '-O' cannot be '9'; the values are '0', 'none', '1', 'default', '2', 'high', '3', 'maximal'
+exit code 1
+
+$ slagc a.slang -target hlsl -gfoo
+error[E00062]: '-g' cannot be 'foo'; the values are '0', 'none', '1', 'minimal', '2', 'standard', '3', 'maximal', 'default-format', 'c7', 'pdb', 'stabs', 'coff', 'dwarf'
+exit code 1
+
+$ slagc a.slang -target hlsl -std 1999
+error[E15207]: there is no language version '1999'; write '2026', '2025', or '2018' for code from before the language had versions
+exit code 1
+
+$ slagc a.slang -target hlsl -file-system bogus
+error[E00062]: '-file-system' cannot be 'bogus'; the values are 'default', 'load-file', 'os'
+exit code 1
+
+$ slagc a.slang -target hlsl -line-directive-mode bogus
+error[E00062]: '-line-directive-mode' cannot be 'bogus'; the values are 'none', 'source-map', 'default', 'standard', 'glsl'
+exit code 1
+
+$ slagc a.slang -target hlsl -diagnostic-format bogus
+error[E00062]: '-diagnostic-format' cannot be 'bogus'; the values are 'default', 'vs'
+exit code 1
+
+$ slagc a.slang -target hlsl -warnings-disable bogus
+error[E31111]: there is no warning 'bogus' for '-warnings-disable'; '-dump-warning-diagnostics' prints the numbers and names of all
+exit code 1
+
+$ slagc a.slang -target hlsl -notes-disable 39999
+error[E31111]: '39999' is an error, and '-notes-disable' is only about notes
+exit code 1
+
+$ slagc a.slang -target hlsl -warnings-disable 40011
+error[E31111]: '40011' is a note; '-notes-disable 40011' leaves it out
+exit code 1
+
+$ slagc a.slang -target hlsl -notes-disable 41010
+error[E31111]: '41010' is a warning; '-warnings-disable 41010' leaves it out
+exit code 1
+
+$ slagc a.slang -target hlsl -notes-disable bogus
+error[E31111]: there is no note 'bogus' for '-notes-disable'; '-enable-machine-readable-diagnostics' shows the numbers of notes
+exit code 1
+
+$ slagc a.slang -target hlsl -dump-ast
+error[S0001]: slag does not take '-dump-ast': it shows the inside of 'slangc', which slag does not have
+exit code 77
+
+$ slagc a.slang -target hlsl -msvc-style-bitfield-packing
+warning[E00134]: '-msvc-style-bitfield-packing' numbers the bits from the top, unlike MSVC; write '-bitfield-packing-rules legacy-msb-first-msvc' for that, or 'msvc' for the order of MSVC
+exit code 0
+
+$ slagc a.slang -target hlsl -msvc-style-bitfield-packing -bitfield-packing-rules msvc
+warning[E00134]: '-msvc-style-bitfield-packing' numbers the bits from the top, unlike MSVC; write '-bitfield-packing-rules legacy-msb-first-msvc' for that, or 'msvc' for the order of MSVC
+error[E00135]: '-msvc-style-bitfield-packing' and '-bitfield-packing-rules' say different things; remove the first one
+exit code 1
+
+$ slagc a.slang -target hlsl -fvk-b-shift many 0
+error[E00003]: '-fvk-b-shift' needs a number instead of 'many'
+exit code 1
+
+$ slagc a.slang -target hlsl -g -obfuscate
+warning[S0901]: '-obfuscate' leaves out all debug information, because it would show the source
+exit code 0
+
+$ slagc a.slang -target hlsl -default-downstream-compiler bogus dxc
+error[E00019]: there is no language 'bogus' for '-default-downstream-compiler'; the languages are 'slang', 'hlsl', 'glsl', 'c', 'cpp' and 'cuda'
+exit code 1
+
+$ slagc a.slang -target hlsl -default-downstream-compiler hlsl bogus
+error[E00016]: there is no compiler 'bogus' for '-default-downstream-compiler'; the compilers are 'fxc', 'dxc', 'glslang', 'spirv-dis', 'clang', 'visualstudio', 'gcc', 'genericcpp', 'nvrtc', 'llvm', 'spirv-opt', 'metal', 'tint'
+exit code 1
+
+$ slagc a.slang -target hlsl -skip-spirv-validation -validate-with-downstream-compiler
+error[E00136]: '-validate-with-downstream-compiler' cannot be combined with '-skip-spirv-validation'; remove the one that is not meant
+exit code 1
+
+$ slagc a.slang -target hlsl -profile sm_5_0 -validate-with-downstream-compiler
+error[E00100]: cannot check the code for hlsl, because there is no 'fxc'; put it on the PATH, or name its folder with '-fxc-path'
+exit code 2
+
+$ slagc a.slang -target hlsl -validate-with-downstream-compiler -dxc-path .
+error[S0900]: './dxc' does not accept the code:
+code:1:1: error: too dark
+exit code 2
+
+$ slagc a.slang -target dxil -Xdxc -Vd -Xdxc -Zi
+warning[S0902]: the options behind '-Xdxc' change nothing, because slag writes DXIL without 'dxc'; run 'dxc' yourself if they matter
+exit code 0
+
+$ slagc a.slang -target hlsl -Xslang -O0
+error[E100000]: there is no tool 'slang' for '-Xslang'; the tools are 'fxc', 'dxc', 'glslang', 'spirv-dis', 'clang', 'visualstudio', 'gcc', 'genericcpp', 'nvrtc', 'llvm', 'spirv-opt', 'metal', 'tint', 'downstream', 'linker'
+exit code 1
+
+$ slagc a.slang -target hlsl -Xdxc
+error[E100001]: '-Xdxc' needs a value
+exit code 1
+
+$ slagc a.slang -target hlsl -Xdxc... -Xfxc... -O
+error[E100002]: '-Xdxc...' has options for another tool inside that do not end; write '-X.' behind them
+exit code 1
+
+$ slagc a.slang -target hlsl -X.
+error[E100003]: '-X.' ends options for a tool, but none are open; remove it
+exit code 1
+
+$ slagc a.slang -target hlsl -X -O
+error[E100004]: '-X' does not name a tool; write '-Xdxc' for DXC, for example
+exit code 1
+
