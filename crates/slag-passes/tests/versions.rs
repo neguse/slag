@@ -7,6 +7,33 @@ use slag_base::Diags;
 use slag_ir::*;
 use slag_passes::{Wishes, legalize};
 
+/// The program with a buffer in the place of the variable `@x`.
+///
+/// What only a variable gets has no use at the end of the program, and then nobody needs what computes it.
+fn with_a_result(text: &str) -> String {
+    let mut out = String::new();
+    let mut of = "";
+    for line in text.lines() {
+        let ty = line
+            .strip_prefix("static @x: ")
+            .and_then(|l| l.strip_suffix(" in private"));
+        if let Some(ty) = ty {
+            of = ty;
+            out += &format!("param @x: structured<{of}, rw, std430> in handle\n");
+        } else if let Some(value) = line.strip_prefix("store @x, ") {
+            out += &format!(
+                "%90 = load @x : structured<{of}, rw, std430>
+%91 = buf_ptr %90, uint(0) : ptr<storage, {of}>
+store %91, {value}
+"
+            );
+        } else {
+            out += &format!("{line}\n");
+        }
+    }
+    out
+}
+
 /// What all passes say about the program when the devices of a target take only this version.
 fn said(lang: Lang, version: (u8, u8), text: &str) -> Vec<String> {
     let (mut m, mut names) = read(text);
@@ -353,6 +380,7 @@ fn before((major, minor): (u8, u8)) -> (u8, u8) {
 #[test]
 fn a_program_needs_the_version_that_has_what_it_uses() {
     for (since, langs, what, text) in rows() {
+        let text = with_a_result(&text);
         for name in langs.split(' ') {
             let lang = Lang::ALL.into_iter().find(|l| l.name() == name).unwrap();
             let kind = match lang {

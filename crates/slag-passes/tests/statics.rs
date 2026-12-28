@@ -123,6 +123,59 @@ entry fragment "other" other
     );
 }
 
+/// An exported function is called again, and then it finds what it has left in the variable.
+#[test]
+fn entry_points_without_calls_need_no_variables_of_the_program() {
+    let (mut m, names) = read(
+        r#"
+static @count: uint in private = uint(3)
+shared @sum: uint in shared
+const @table: uint[2] in private = const<uint[2]>{uint(1), uint(2)}
+fn main() -> void {
+  %0 = load @count : uint
+  %1 = elem_ptr @table, %0 : ptr<private, uint>
+  %2 = load %1 : uint
+  store @count, %2
+  store @sum, %2
+  return
+}
+fn next() -> uint export 65535 {
+  %0 = load @count : uint
+  %1 = add %0, uint(1) : uint
+  store @count, %1
+  return %1
+}
+entry compute "main" main threads 1 1 1
+"#,
+    );
+    statics::make_all_local(&mut m, None);
+    expect(
+        &print(&m, &names),
+        r#"
+        static @count: uint in private = uint(3)
+        shared @sum: uint in shared
+        const @table: uint[2] in private = const<uint[2]>{uint(1), uint(2)}
+        fn main() -> void {
+          %0 = var "count" : ptr<local, uint>
+          store %0, uint(3)
+          %1 = load %0 : uint
+          %2 = elem_ptr @table, %1 : ptr<private, uint>
+          %3 = load %2 : uint
+          store %0, %3
+          store @sum, %3
+          return
+        }
+        fn next() -> uint export 65535 {
+          %0 = load @count : uint
+          %1 = add %0, uint(1) : uint
+          store @count, %1
+          return %1
+        }
+        entry compute "main" main threads 1 1 1
+        "#,
+    );
+}
+
 /// A value between stages that GLSL has in a variable is only copied when a function that is called uses it.
 #[test]
 fn values_between_stages_stay_in_variables_only_for_other_functions() {

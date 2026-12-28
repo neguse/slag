@@ -28,70 +28,57 @@ declare void @dx.op.bufferStore.i32(i32, %dx.types.Handle, i32, i32, i32, i32, i
 declare void @dx.op.bufferStore.f32(i32, %dx.types.Handle, i32, i32, float, float, float, float, i8) #2
 
 define void @main() {
-  %1 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 1, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
-  %2 = alloca [4 x i32], align 4
-  %3 = alloca [4 x float], align 4
-  %4 = call i32 @dx.op.threadId.i32(i32 93, i32 0)  ; ThreadId(component)
-  %5 = call i32 @dx.op.threadId.i32(i32 93, i32 1)  ; ThreadId(component)
-  %6 = call %dx.types.ResRet.f32 @dx.op.bufferLoad.f32(i32 68, %dx.types.Handle %1, i32 %4, i32 16)  ; BufferLoad(srv,index,wot)
-  %7 = extractvalue %dx.types.ResRet.f32 %6, 0
-  %8 = extractvalue %dx.types.ResRet.f32 %6, 1
-  %9 = extractvalue %dx.types.ResRet.f32 %6, 2
-  %10 = extractvalue %dx.types.ResRet.f32 %6, 3
-  %11 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %1, i32 %4, i32 0)  ; BufferLoad(srv,index,wot)
-  %12 = extractvalue %dx.types.ResRet.i32 %11, 0
-  %13 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %1, i32 %4, i32 8)  ; BufferLoad(srv,index,wot)
-  %14 = extractvalue %dx.types.ResRet.i32 %13, 0
-  %15 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %1, i32 %4, i32 12)  ; BufferLoad(srv,index,wot)
-  %16 = extractvalue %dx.types.ResRet.i32 %15, 0
-  %17 = add i32 %12, 10
-  %18 = fmul fast float %8, 2.000000e+00
-  %19 = getelementptr [4 x i32], [4 x i32]* %2, i32 0, i32 0
-  store i32 %17, i32* %19, align 4
-  %20 = getelementptr [4 x i32], [4 x i32]* %2, i32 0, i32 1
-  store i32 5, i32* %20, align 4
-  %21 = getelementptr [4 x i32], [4 x i32]* %2, i32 0, i32 2
-  store i32 %14, i32* %21, align 4
-  %22 = getelementptr [4 x i32], [4 x i32]* %2, i32 0, i32 3
-  store i32 %16, i32* %22, align 4
-  %23 = getelementptr [4 x float], [4 x float]* %3, i32 0, i32 0
-  store float %7, float* %23, align 4
-  %24 = getelementptr [4 x float], [4 x float]* %3, i32 0, i32 1
-  store float %18, float* %24, align 4
-  %25 = getelementptr [4 x float], [4 x float]* %3, i32 0, i32 2
-  store float %9, float* %25, align 4
-  %26 = getelementptr [4 x float], [4 x float]* %3, i32 0, i32 3
-  store float %10, float* %26, align 4
-  %27 = load i32, i32* %21, align 4
-  %28 = add i32 %27, %17
-  store i32 %28, i32* %21, align 4
-  %29 = and i32 %4, 1
-  %30 = add i32 2, %29
-  %31 = add i32 2, %5
-  %32 = getelementptr [4 x i32], [4 x i32]* %2, i32 0, i32 %31
-  %33 = load i32, i32* %32, align 4
-  %34 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 %30
-  store i32 %33, i32 addrspace(3)* %34, align 4
-  %35 = add i32 %4, 1
-  %36 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %1, i32 %35, i32 0)  ; BufferLoad(srv,index,wot)
-  %37 = extractvalue %dx.types.ResRet.i32 %36, 0
-  %38 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 3
-  %39 = load i32, i32 addrspace(3)* %38, align 4
-  %40 = add i32 %37, %39
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %1, i32 %35, i32 0, i32 %40, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
-  %41 = load i32, i32* %19, align 4
-  %42 = load i32, i32* %20, align 4
-  %43 = load i32, i32* %21, align 4
-  %44 = load i32, i32* %22, align 4
-  %45 = load float, float* %23, align 4
-  %46 = load float, float* %24, align 4
-  %47 = load float, float* %25, align 4
-  %48 = load float, float* %26, align 4
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %1, i32 %4, i32 0, i32 %41, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %1, i32 %4, i32 4, i32 %42, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %1, i32 %4, i32 8, i32 %43, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %1, i32 %4, i32 12, i32 %44, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
-  call void @dx.op.bufferStore.f32(i32 69, %dx.types.Handle %1, i32 %4, i32 16, float %45, float %46, float %47, float %48, i8 15)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  %1 = alloca [4 x i32], align 4
+  %2 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 1, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
+  %3 = call i32 @dx.op.threadId.i32(i32 93, i32 0)  ; ThreadId(component)
+  %4 = call i32 @dx.op.threadId.i32(i32 93, i32 1)  ; ThreadId(component)
+  %5 = call %dx.types.ResRet.f32 @dx.op.bufferLoad.f32(i32 68, %dx.types.Handle %2, i32 %3, i32 16)  ; BufferLoad(srv,index,wot)
+  %6 = extractvalue %dx.types.ResRet.f32 %5, 0
+  %7 = extractvalue %dx.types.ResRet.f32 %5, 1
+  %8 = extractvalue %dx.types.ResRet.f32 %5, 2
+  %9 = extractvalue %dx.types.ResRet.f32 %5, 3
+  %10 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %2, i32 %3, i32 0)  ; BufferLoad(srv,index,wot)
+  %11 = extractvalue %dx.types.ResRet.i32 %10, 0
+  %12 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %2, i32 %3, i32 8)  ; BufferLoad(srv,index,wot)
+  %13 = extractvalue %dx.types.ResRet.i32 %12, 0
+  %14 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %2, i32 %3, i32 12)  ; BufferLoad(srv,index,wot)
+  %15 = extractvalue %dx.types.ResRet.i32 %14, 0
+  %16 = add i32 %11, 10
+  %17 = fmul fast float %7, 2.000000e+00
+  %18 = getelementptr [4 x i32], [4 x i32]* %1, i32 0, i32 0
+  store i32 %16, i32* %18, align 4
+  %19 = getelementptr [4 x i32], [4 x i32]* %1, i32 0, i32 1
+  store i32 5, i32* %19, align 4
+  %20 = getelementptr [4 x i32], [4 x i32]* %1, i32 0, i32 2
+  store i32 %13, i32* %20, align 4
+  %21 = getelementptr [4 x i32], [4 x i32]* %1, i32 0, i32 3
+  store i32 %15, i32* %21, align 4
+  %22 = load i32, i32* %20, align 4
+  %23 = add i32 %22, %16
+  store i32 %23, i32* %20, align 4
+  %24 = and i32 %3, 1
+  %25 = add i32 2, %24
+  %26 = add i32 2, %4
+  %27 = getelementptr [4 x i32], [4 x i32]* %1, i32 0, i32 %26
+  %28 = load i32, i32* %27, align 4
+  %29 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 %25
+  store i32 %28, i32 addrspace(3)* %29, align 4
+  %30 = add i32 %3, 1
+  %31 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %2, i32 %30, i32 0)  ; BufferLoad(srv,index,wot)
+  %32 = extractvalue %dx.types.ResRet.i32 %31, 0
+  %33 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 3
+  %34 = load i32, i32 addrspace(3)* %33, align 4
+  %35 = add i32 %32, %34
+  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %2, i32 %30, i32 0, i32 %35, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  %36 = load i32, i32* %18, align 4
+  %37 = load i32, i32* %19, align 4
+  %38 = load i32, i32* %20, align 4
+  %39 = load i32, i32* %21, align 4
+  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %2, i32 %3, i32 0, i32 %36, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %2, i32 %3, i32 4, i32 %37, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %2, i32 %3, i32 8, i32 %38, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %2, i32 %3, i32 12, i32 %39, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  call void @dx.op.bufferStore.f32(i32 69, %dx.types.Handle %2, i32 %3, i32 16, float %6, float %17, float %8, float %9, i8 15)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
   ret void
 }
 

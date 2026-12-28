@@ -322,18 +322,18 @@ declare i1 @dx.op.rayQuery_StateScalar.i1(i32, i32) #2
 declare void @dx.op.rawBufferStore.f32(i32, %dx.types.Handle, i32, i32, float, float, float, float, i8, i32) #1
 
 define void @several() {
-  %1 = alloca [3 x i32], align 4
-  %2 = call i32 @dx.op.allocateRayQuery(i32 178, i32 1)  ; AllocateRayQuery(constRayFlags)
-  %3 = getelementptr [3 x i32], [3 x i32]* %1, i32 0, i32 0
-  store i32 %2, i32* %3, align 4
-  %4 = call i32 @dx.op.allocateRayQuery(i32 178, i32 1)  ; AllocateRayQuery(constRayFlags)
-  %5 = getelementptr [3 x i32], [3 x i32]* %1, i32 0, i32 1
-  store i32 %4, i32* %5, align 4
-  %6 = call i32 @dx.op.allocateRayQuery(i32 178, i32 1)  ; AllocateRayQuery(constRayFlags)
-  %7 = getelementptr [3 x i32], [3 x i32]* %1, i32 0, i32 2
-  store i32 %6, i32* %7, align 4
-  %8 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 0, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
-  %9 = call i32 @dx.op.allocateRayQuery(i32 178, i32 0)  ; AllocateRayQuery(constRayFlags)
+  %1 = call i32 @dx.op.allocateRayQuery(i32 178, i32 0)  ; AllocateRayQuery(constRayFlags)
+  %2 = alloca [3 x i32], align 4
+  %3 = call i32 @dx.op.allocateRayQuery(i32 178, i32 1)  ; AllocateRayQuery(constRayFlags)
+  %4 = getelementptr [3 x i32], [3 x i32]* %2, i32 0, i32 0
+  store i32 %3, i32* %4, align 4
+  %5 = call i32 @dx.op.allocateRayQuery(i32 178, i32 1)  ; AllocateRayQuery(constRayFlags)
+  %6 = getelementptr [3 x i32], [3 x i32]* %2, i32 0, i32 1
+  store i32 %5, i32* %6, align 4
+  %7 = call i32 @dx.op.allocateRayQuery(i32 178, i32 1)  ; AllocateRayQuery(constRayFlags)
+  %8 = getelementptr [3 x i32], [3 x i32]* %2, i32 0, i32 2
+  store i32 %7, i32* %8, align 4
+  %9 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 0, i32 0, i32 0, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
   %10 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 1, i32 0, i32 1, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
   %11 = call i32 @dx.op.threadId.i32(i32 93, i32 0)  ; ThreadId(component)
   %12 = call i32 @dx.op.threadId.i32(i32 93, i32 1)  ; ThreadId(component)
@@ -354,10 +354,10 @@ define void @several() {
   %23 = fmul fast float %18, %22
   %24 = fmul fast float %19, %22
   %25 = fmul fast float %20, %22
-  call void @dx.op.rayQuery_TraceRayInline(i32 179, i32 %9, %dx.types.Handle %8, i32 0, i32 255, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %23, float %24, float %25, float 1.000000e+01)  ; RayQuery_TraceRayInline(rayQueryHandle,accelerationStructure,rayFlags,instanceInclusionMask,origin_X,origin_Y,origin_Z,tMin,direction_X,direction_Y,direction_Z,tMax)
-  %26 = call i1 @dx.op.rayQuery_Proceed.i1(i32 180, i32 %9)  ; RayQuery_Proceed(rayQueryHandle)
+  call void @dx.op.rayQuery_TraceRayInline(i32 179, i32 %1, %dx.types.Handle %9, i32 0, i32 255, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %23, float %24, float %25, float 1.000000e+01)  ; RayQuery_TraceRayInline(rayQueryHandle,accelerationStructure,rayFlags,instanceInclusionMask,origin_X,origin_Y,origin_Z,tMin,direction_X,direction_Y,direction_Z,tMax)
+  %26 = call i1 @dx.op.rayQuery_Proceed.i1(i32 180, i32 %1)  ; RayQuery_Proceed(rayQueryHandle)
   %27 = urem i32 %11, 3
-  %28 = getelementptr [3 x i32], [3 x i32]* %1, i32 0, i32 %27
+  %28 = getelementptr [3 x i32], [3 x i32]* %2, i32 0, i32 %27
   %29 = load i32, i32* %28, align 4
   %30 = call float @dx.op.rayQuery_StateScalar.f32(i32 200, i32 %29)  ; RayQuery_CommittedRayT(rayQueryHandle)
   %31 = load i32, i32* %28, align 4
@@ -464,9 +464,9 @@ define void @several() {
   %130 = fmul fast float %125, %129
   %131 = fmul fast float %126, %129
   %132 = fmul fast float %127, %129
-  %133 = getelementptr [3 x i32], [3 x i32]* %1, i32 0, i32 %15
+  %133 = getelementptr [3 x i32], [3 x i32]* %2, i32 0, i32 %15
   %134 = load i32, i32* %133, align 4
-  call void @dx.op.rayQuery_TraceRayInline(i32 179, i32 %134, %dx.types.Handle %8, i32 1, i32 255, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %130, float %131, float %132, float 1.000000e+01)  ; RayQuery_TraceRayInline(rayQueryHandle,accelerationStructure,rayFlags,instanceInclusionMask,origin_X,origin_Y,origin_Z,tMin,direction_X,direction_Y,direction_Z,tMax)
+  call void @dx.op.rayQuery_TraceRayInline(i32 179, i32 %134, %dx.types.Handle %9, i32 1, i32 255, float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 0x3F847AE140000000, float %130, float %131, float %132, float 1.000000e+01)  ; RayQuery_TraceRayInline(rayQueryHandle,accelerationStructure,rayFlags,instanceInclusionMask,origin_X,origin_Y,origin_Z,tMin,direction_X,direction_Y,direction_Z,tMax)
   %135 = load i32, i32* %133, align 4
   %136 = call i1 @dx.op.rayQuery_Proceed.i1(i32 180, i32 %135)  ; RayQuery_Proceed(rayQueryHandle)
   %137 = add i32 %15, 1
@@ -484,26 +484,26 @@ define void @several() {
   %145 = phi float [ %101, %17 ], [ %140, %138 ]
   %146 = phi float [ %102, %17 ], [ %141, %138 ]
   %147 = phi float [ %118, %17 ], [ %142, %138 ]
-  %148 = call float @dx.op.rayQuery_StateScalar.f32(i32 200, i32 %9)  ; RayQuery_CommittedRayT(rayQueryHandle)
-  %149 = call float @dx.op.rayQuery_StateVector.f32(i32 194, i32 %9, i8 0)  ; RayQuery_CommittedTriangleBarycentrics(rayQueryHandle,component)
-  %150 = call float @dx.op.rayQuery_StateVector.f32(i32 194, i32 %9, i8 1)  ; RayQuery_CommittedTriangleBarycentrics(rayQueryHandle,component)
-  %151 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 195, i32 %9)  ; RayQuery_RayFlags(rayQueryHandle)
+  %148 = call float @dx.op.rayQuery_StateScalar.f32(i32 200, i32 %1)  ; RayQuery_CommittedRayT(rayQueryHandle)
+  %149 = call float @dx.op.rayQuery_StateVector.f32(i32 194, i32 %1, i8 0)  ; RayQuery_CommittedTriangleBarycentrics(rayQueryHandle,component)
+  %150 = call float @dx.op.rayQuery_StateVector.f32(i32 194, i32 %1, i8 1)  ; RayQuery_CommittedTriangleBarycentrics(rayQueryHandle,component)
+  %151 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 195, i32 %1)  ; RayQuery_RayFlags(rayQueryHandle)
   %152 = uitofp i32 %151 to float
-  %153 = call float @dx.op.rayQuery_StateVector.f32(i32 211, i32 %9, i8 0)  ; RayQuery_CommittedObjectRayOrigin(rayQueryHandle,component)
-  %154 = call float @dx.op.rayQuery_StateVector.f32(i32 211, i32 %9, i8 1)  ; RayQuery_CommittedObjectRayOrigin(rayQueryHandle,component)
-  %155 = call float @dx.op.rayQuery_StateVector.f32(i32 211, i32 %9, i8 2)  ; RayQuery_CommittedObjectRayOrigin(rayQueryHandle,component)
-  %156 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 0, i8 0)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %157 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 1, i8 0)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %158 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 2, i8 0)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %159 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 0, i8 1)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %160 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 1, i8 1)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %161 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 2, i8 1)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %162 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 0, i8 2)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %163 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 1, i8 2)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %164 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 2, i8 2)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %165 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 0, i8 3)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %166 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 1, i8 3)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
-  %167 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %9, i32 2, i8 3)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %153 = call float @dx.op.rayQuery_StateVector.f32(i32 211, i32 %1, i8 0)  ; RayQuery_CommittedObjectRayOrigin(rayQueryHandle,component)
+  %154 = call float @dx.op.rayQuery_StateVector.f32(i32 211, i32 %1, i8 1)  ; RayQuery_CommittedObjectRayOrigin(rayQueryHandle,component)
+  %155 = call float @dx.op.rayQuery_StateVector.f32(i32 211, i32 %1, i8 2)  ; RayQuery_CommittedObjectRayOrigin(rayQueryHandle,component)
+  %156 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 0, i8 0)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %157 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 1, i8 0)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %158 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 2, i8 0)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %159 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 0, i8 1)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %160 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 1, i8 1)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %161 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 2, i8 1)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %162 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 0, i8 2)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %163 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 1, i8 2)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %164 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 2, i8 2)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %165 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 0, i8 3)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %166 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 1, i8 3)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
+  %167 = call float @dx.op.rayQuery_StateMatrix.f32(i32 188, i32 %1, i32 2, i8 3)  ; RayQuery_CommittedObjectToWorld3x4(rayQueryHandle,row,col)
   %168 = fmul fast float %153, %156
   %169 = call float @dx.op.tertiary.f32(i32 46, float %154, float %159, float %168)  ; FMad(a,b,c)
   %170 = call float @dx.op.tertiary.f32(i32 46, float %155, float %162, float %169)  ; FMad(a,b,c)
@@ -519,22 +519,22 @@ define void @several() {
   %180 = fadd fast float %148, %171
   %181 = fadd fast float %149, %175
   %182 = fadd fast float %150, %179
-  %183 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 0, i8 0)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %184 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 1, i8 0)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %185 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 2, i8 0)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %186 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 0, i8 1)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %187 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 1, i8 1)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %188 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 2, i8 1)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %189 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 0, i8 2)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %190 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 1, i8 2)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %191 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 2, i8 2)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %192 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 0, i8 3)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %193 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 1, i8 3)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %194 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %9, i32 2, i8 3)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
-  %195 = call float @dx.op.rayQuery_StateVector.f32(i32 197, i32 %9, i8 0)  ; RayQuery_WorldRayDirection(rayQueryHandle,component)
-  %196 = call float @dx.op.rayQuery_StateVector.f32(i32 197, i32 %9, i8 1)  ; RayQuery_WorldRayDirection(rayQueryHandle,component)
-  %197 = call float @dx.op.rayQuery_StateVector.f32(i32 197, i32 %9, i8 2)  ; RayQuery_WorldRayDirection(rayQueryHandle,component)
-  %198 = call float @dx.op.rayQuery_StateScalar.f32(i32 198, i32 %9)  ; RayQuery_RayTMin(rayQueryHandle)
+  %183 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 0, i8 0)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %184 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 1, i8 0)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %185 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 2, i8 0)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %186 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 0, i8 1)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %187 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 1, i8 1)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %188 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 2, i8 1)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %189 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 0, i8 2)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %190 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 1, i8 2)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %191 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 2, i8 2)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %192 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 0, i8 3)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %193 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 1, i8 3)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %194 = call float @dx.op.rayQuery_StateMatrix.f32(i32 189, i32 %1, i32 2, i8 3)  ; RayQuery_CommittedWorldToObject3x4(rayQueryHandle,row,col)
+  %195 = call float @dx.op.rayQuery_StateVector.f32(i32 197, i32 %1, i8 0)  ; RayQuery_WorldRayDirection(rayQueryHandle,component)
+  %196 = call float @dx.op.rayQuery_StateVector.f32(i32 197, i32 %1, i8 1)  ; RayQuery_WorldRayDirection(rayQueryHandle,component)
+  %197 = call float @dx.op.rayQuery_StateVector.f32(i32 197, i32 %1, i8 2)  ; RayQuery_WorldRayDirection(rayQueryHandle,component)
+  %198 = call float @dx.op.rayQuery_StateScalar.f32(i32 198, i32 %1)  ; RayQuery_RayTMin(rayQueryHandle)
   %199 = fmul fast float %183, %195
   %200 = call float @dx.op.tertiary.f32(i32 46, float %186, float %196, float %199)  ; FMad(a,b,c)
   %201 = call float @dx.op.tertiary.f32(i32 46, float %189, float %197, float %200)  ; FMad(a,b,c)
@@ -550,19 +550,19 @@ define void @several() {
   %211 = fadd fast float %180, %202
   %212 = fadd fast float %181, %206
   %213 = fadd fast float %182, %210
-  %214 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 207, i32 %9)  ; RayQuery_CommittedInstanceIndex(rayQueryHandle)
-  %215 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 208, i32 %9)  ; RayQuery_CommittedInstanceID(rayQueryHandle)
+  %214 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 207, i32 %1)  ; RayQuery_CommittedInstanceIndex(rayQueryHandle)
+  %215 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 208, i32 %1)  ; RayQuery_CommittedInstanceID(rayQueryHandle)
   %216 = mul i32 %215, 2
   %217 = add i32 %214, %216
   %218 = uitofp i32 %217 to float
   %219 = fadd fast float %152, %218
-  %220 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 210, i32 %9)  ; RayQuery_CommittedPrimitiveIndex(rayQueryHandle)
-  %221 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 209, i32 %9)  ; RayQuery_CommittedGeometryIndex(rayQueryHandle)
+  %220 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 210, i32 %1)  ; RayQuery_CommittedPrimitiveIndex(rayQueryHandle)
+  %221 = call i32 @dx.op.rayQuery_StateScalar.i32(i32 209, i32 %1)  ; RayQuery_CommittedGeometryIndex(rayQueryHandle)
   %222 = mul i32 %221, 2
   %223 = add i32 %220, %222
   %224 = uitofp i32 %223 to float
   %225 = fadd fast float %219, %224
-  %226 = call i1 @dx.op.rayQuery_StateScalar.i1(i32 192, i32 %9)  ; RayQuery_CommittedTriangleFrontFace(rayQueryHandle)
+  %226 = call i1 @dx.op.rayQuery_StateScalar.i1(i32 192, i32 %1)  ; RayQuery_CommittedTriangleFrontFace(rayQueryHandle)
   br i1 %226, label %232, label %227
 
 ; <label>:227                                     ; preds = %143

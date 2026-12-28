@@ -59,12 +59,10 @@ pub(crate) fn reaching(
 /// The code after this sees through a local variable, and then no copy of the value is left.
 /// If `shown` has the platform, a debugger goes on showing them.
 pub fn make_local(m: &mut Module<Mono>, order: &[FuncId], shown: Option<&Platform>) {
-    let mut entries: List<FuncId> = m.roots();
-    entries.sort_unstable();
-    entries.dedup();
-    let (mut t, funcs) = split(m);
+    let entries = m.roots();
+    let (t, funcs) = split(m);
     let mut elsewhere: Set<GlobalId> = Set::new();
-    for f in order.iter().filter(|f| entries.binary_search(f).is_err()) {
+    for f in order.iter().filter(|f| !entries.contains(f)) {
         let b = &funcs[*f].body;
         for a in b.order.as_slice().iter().flat_map(|&i| b.args(i)) {
             if let Some(g) = global_of(&t, *a) {
@@ -78,6 +76,33 @@ pub fn make_local(m: &mut Module<Mono>, order: &[FuncId], shown: Option<&Platfor
         let is_exchanged = is_own && own.io.is_some();
         is_kept(t, g) || is_exchanged && !elsewhere.contains(&g)
     };
+    replace(m, entries, shown, is_local);
+}
+
+/// The same for all of them, when no entry point calls another function.
+///
+/// Nobody else reads them then, so whatever has no index that the shader chooses becomes a value.
+/// Some programs that read DXIL do not know a number that lies in memory alone.
+pub fn make_all_local(m: &mut Module<Mono>, shown: Option<&Platform>) {
+    let mut entries = m.roots();
+    // What an exported function leaves in a variable is there when it is called again.
+    entries.retain(|f| !m.funcs[*f].inline.is_exported());
+    replace(m, entries, shown, |t, g| {
+        let g = &t.globals[g];
+        g.kind == GlobalKind::Static && g.space == Space::Private
+    });
+}
+
+/// Gives each of these functions its own copy of the variables that `is_local` chooses.
+fn replace(
+    m: &mut Module<Mono>,
+    mut entries: List<FuncId>,
+    shown: Option<&Platform>,
+    is_local: impl Fn(&Tables, GlobalId) -> bool,
+) {
+    entries.sort_unstable();
+    entries.dedup();
+    let (mut t, funcs) = split(m);
     for f in entries {
         let b = &funcs[f].body;
         let mut kept: List<GlobalId> = List::new();

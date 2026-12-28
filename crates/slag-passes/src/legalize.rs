@@ -277,6 +277,10 @@ pub fn legalize(
         pairs::choose_samplers(&mut m, &shrunk);
         pairs::check(&m, &shrunk, diags);
     }
+    if platform.lang == Lang::Dxil {
+        statics::make_all_local(&mut m, shown);
+        assert_valid(&m, names, "making variables local");
+    }
     memory::legalize_memory(&mut m, platform, layouts, &shrunk, room, names, diags)?;
     counters::declare(&mut m, platform, names);
     if platform.lang == Lang::Wgsl {
