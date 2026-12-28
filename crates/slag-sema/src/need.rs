@@ -885,12 +885,7 @@ impl World {
         is_shader: bool,
     ) -> Res<Option<Diag>> {
         let place = self.syms[sym].span;
-        let mut uses = List::from([Use::new(What::Decl(sym), place)]);
-        // Everything that the host chose for this entry point counts, and types with arguments of their own.
-        for t in List::from(self.terms.list(args)) {
-            uses.extend(uses_of_type(self, t, place));
-        }
-        uses.extend(self.uses_of_signature(sym, args)?);
+        let mut uses = self.uses_of_start(sym, args)?;
         // The device runs the function for a whole patch as a part of the hull shader.
         let mut patch = None;
         if e.stage == Stage::Hull
@@ -943,6 +938,62 @@ impl World {
             };
         }
         Ok(Some(d))
+    }
+    /// What a function uses that something outside of the program starts, with all that its parameters bring in.
+    fn uses_of_start(&mut self, sym: Sym, args: slag_ir::ListId) -> Res<List<Use>> {
+        let place = self.syms[sym].span;
+        let mut uses = List::from([Use::new(What::Decl(sym), place)]);
+        // Everything that the host chose for it counts, and types with arguments of their own.
+        for t in List::from(self.terms.list(args)) {
+            uses.extend(uses_of_type(self, t, place));
+        }
+        uses.extend(self.uses_of_signature(sym, args)?);
+        Ok(uses)
+    }
+    /// Says that a function which only other code of the device calls cannot run in any stage of a target.
+    pub fn report_no_stage(&mut self, func: TermId, offer: &Offer) -> Res<()> {
+        let Term::Ref { sym, args } = self.terms.get(func) else {
+            return Ok(());
+        };
+        let place = self.syms[sym].span;
+        let mut needs = List::new();
+        for u in &self.uses_of_start(sym, args)? {
+            needs.push((u.clone(), self.need_of_use(u, Place::Decl(sym))?));
+        }
+        let name = text!("{}", self.sym_name(sym));
+        let is_lacking = |s: Stage, n: &Need| offer.check_called(s, n).is_err();
+        let is_lost = |n: &Need| Stage::ALL.iter().all(|&s| is_lacking(s, n));
+        let target = offer.platform.lang.name();
+        let what = text!("'{name}' cannot run in any stage for the target '{target}'");
+        let d = Diag::error(36107, place, what);
+        // Where each thing has a stage of its own, those that compute shaders lack say why there is none for all.
+        let d = match needs.iter().any(|(_, n)| is_lost(n)) {
+            true => self.explain_uses(d, sym, &needs, &is_lost)?,
+            false => self.explain_uses(d, sym, &needs, &|n| is_lacking(Stage::Compute, n))?,
+        };
+        self.diags.push(d);
+        Ok(())
+    }
+    /// Points at the uses of a function that bring in a need.
+    fn explain_uses(
+        &mut self,
+        mut d: Diag,
+        sym: Sym,
+        needs: &[(Use, Need)],
+        has_it: &dyn Fn(&Need) -> bool,
+    ) -> Res<Diag> {
+        for (u, _) in needs.iter().filter(|(_, n)| has_it(n)) {
+            d = match u.what {
+                What::Decl(s) if s == sym => self.explain(d, s, has_it)?,
+                What::Decl(s) => {
+                    let d = d.note(u.span, text!("'{}' is used here", self.title(s)));
+                    self.note_needs(d, s)
+                }
+                What::Word(w, _) => d.note(u.span, text!("'{w}' is used here")),
+                _ => d,
+            };
+        }
+        Ok(d)
     }
     /// Reports what a shader exchanges with others that run for a ray, for a target that has nothing like it.
     fn no_ray_parameters(&mut self, stage: Stage, s: Sym, offer: &Offer) -> Res<Option<Diag>> {

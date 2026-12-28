@@ -1,0 +1,20 @@
+error[E36107]: 'slope' cannot run in any stage for the target 'metal'
+ --> exported_without_a_stage.slang:4:14
+  |
+4 | export float slope(float x) { return steep(x); }
+  |              ^^^^^
+  |
+note: 'steep' is used here
+ --> exported_without_a_stage.slang:4:38
+  |
+4 | export float slope(float x) { return steep(x); }
+  |                                      -----
+  |
+note: 'ddy_fine' is used here
+ --> exported_without_a_stage.slang:3:42
+  |
+3 | [noinline] float steep(float x) { return ddy_fine(x); }
+  |                                          --------
+  |
+note: 'ddy_fine' of the core library has '[require(glsl_hlsl_spirv_wgsl, fragmentprocessing_derivativecontrol)]'
+

@@ -178,7 +178,7 @@ fn requests_can_be_wrong() {
         t.separate = false;
         r.targets = slag::base::List::from([slag::Target::Code(t)]);
     }
-    let cases: [(&str, Change); 22] = [
+    let cases: [(&str, Change); 23] = [
         ("names_of_buffers", |r| r.dialect.named_blocks = true),
         ("names_that_stay", |r| {
             start(r, "fill", None);
@@ -249,6 +249,7 @@ fn requests_can_be_wrong() {
         ("exported_bits", |r| library(r, Lang::Dxil)),
         ("exported_ends", |r| library(r, Lang::Dxil)),
         ("exported_names", |r| library(r, Lang::Hlsl)),
+        ("exported_without_a_stage", |r| library(r, Lang::Metal)),
     ];
     for (name, change) in cases {
         let file = format!("{name}.slang");

@@ -1,11 +1,14 @@
 //! The functions with `export` that a library has besides its entry points.
 
 use crate::{CodeTarget, Front, load};
-use slag_base::{Diags, List, Stop};
+use slag_base::{Code, Diags, List, Stop};
 use slag_expand::Export;
 use slag_ir::{Lang, Offer, Stage, TermId};
 use slag_sema::EntryPoint;
 use slag_sema::world::flag;
+
+/// Says that something runs in none of the stages where it is needed.
+const NO_STAGE: Code = Code::upstream(36107);
 
 impl Front {
     /// The functions that the code for a target gives to others. Reports those that it cannot have.
@@ -44,6 +47,7 @@ impl Front {
     fn stages_of(&mut self, func: TermId, offer: &Offer) -> Result<u32, Stop> {
         let before = self.new_messages();
         let mut stages = 0;
+        // What a target lacks for every stage, such as a version, or nothing if the stages themselves are what is wrong.
         let mut missing = Diags::new();
         for &stage in Stage::ALL {
             let e = EntryPoint {
@@ -55,13 +59,14 @@ impl Front {
             let found = self.new_messages();
             if !found.has_errors() {
                 stages |= 1 << stage as u32;
-            } else if stage == Stage::Compute {
-                // Where no stage fits, one of them is enough to say why.
+            } else if missing.is_empty() && !found.iter().any(|d| d.code == NO_STAGE) {
                 missing = found;
             }
         }
         self.world.diags = before;
-        if stages == 0 {
+        if stages == 0 && missing.is_empty() {
+            self.world.run(|w| w.report_no_stage(func, offer))?;
+        } else if stages == 0 {
             self.world.diags.append(&mut missing);
         }
         Ok(stages)
