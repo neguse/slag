@@ -431,6 +431,13 @@ impl<'w> Fx<'w> {
         self.keep_nearest(&mut out);
         Ok(Err(out))
     }
+    /// Whether a name means anything outside of the body.
+    fn is_declared(&mut self, name: Name, span: Span) -> Res<bool> {
+        Ok(match self.lookup(name, span)? {
+            Ok(_) => true,
+            Err(cands) => !cands.is_empty(),
+        })
+    }
     /// Leaves out what a body declares in blocks that do not contain `inner`, a declaration of the same body.
     ///
     /// Without such a declaration the body itself asks, which has looked through its open blocks already.
@@ -1685,6 +1692,12 @@ impl<'w> Fx<'w> {
                 let mut s = self.scope;
                 while !s.is_none() && !self.w.kind(s).has_members() {
                     s = self.w.syms[s].parent;
+                }
+                // The word is not reserved: a parameter can have this name anywhere, and everything else outside of types.
+                let name = self.w.attrs.this_type;
+                let is_parameter = self.names.iter().any(|&(n, _)| n == name);
+                if is_parameter || s.is_none() && self.is_declared(name, span)? {
+                    return self.name_as(name, span, wanted);
                 }
                 if s.is_none() {
                     self.error(30015, span, "'This' only exists inside of a type");

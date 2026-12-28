@@ -1107,11 +1107,13 @@ impl Fx<'_> {
             return Ok(n);
         }
         self.warn_about_range(given, n, to, span);
-        // The result is a new value, even when the type was right before.
         let node = self.t.nodes[n];
         Ok(match node.kind {
             NodeKind::Const(v) => self.constant_from(n, v, to, span),
-            _ if node.place != Place::Value => self.node(NodeKind::Retype(n), to, span),
+            // Nothing was converted, so this still names what is stored there, or the part of it that has the inherited type.
+            _ if node.place != Place::Value => {
+                self.placed(NodeKind::Retype(n), to, span, node.place)
+            }
             _ => {
                 self.t.nodes[n].span = span;
                 // What an operator does wrong is told at the operator.
