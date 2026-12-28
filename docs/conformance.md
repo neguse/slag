@@ -474,6 +474,15 @@ SPIR-Vは、GPUのない機械でもSwiftShaderで実行する。
 HLSLとDXILの検証に使うDXCには、macOS向けの配布がない。
 macOSでは、DXCと検証器の `dxv` をソースから作って同じフォルダーに置き、`SLAG_DXC` で場所を渡す。
 
+SSHで入れる別の機械でも動かすときは、コミットを送って、そこで同じコマンドを動かす。
+作ったものはそこに残るので、2回目からは変わった部分だけを作り直す。
+
+```sh
+ssh HOST git init -q slag-check
+git push -f HOST:slag-check HEAD:refs/heads/check
+ssh -t HOST 'cd slag-check && git checkout -q --detach check && python3 tools/check.py'
+```
+
 次のことは、このコマンドでは確かめられない。
 
 - iOS実機とAndroid実機での動作。[実機での検証](#実機での検証)の方法で確かめる。
