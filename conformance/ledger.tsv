@@ -10070,7 +10070,7 @@ tests/fp-denormal-mode/denorm-mode-fp16.slang	4	d99ad4dfefb1	text	text=未判定
 tests/fp-denormal-mode/denorm-mode-fp16.slang	5	d99ad4dfefb1	text	text=未判定:tool-dxc	text=合格
 tests/fp-denormal-mode/denorm-mode-fp16.slang	6	d99ad4dfefb1	text	text=未判定:tool-dxc	text=合格
 tests/fp-denormal-mode/denorm-mode-fp16.slang	7	d99ad4dfefb1	text	text=未判定:tool-dxc	text=合格
-tests/fp-denormal-mode/denorm-mode-fp16.slang	8	d99ad4dfefb1	compute-cpu	cpu=合格	interp=合格 gpu=合格 vulkan=未判定:vulkan-feature moltenvk=合格
+tests/fp-denormal-mode/denorm-mode-fp16.slang	8	d99ad4dfefb1	compute-cpu	cpu=合格	interp=合格 gpu=合格 vulkan=未判定:vulkan-feature moltenvk=未判定:vulkan-feature
 tests/fp-denormal-mode/denorm-mode-fp32.slang	0	28be1ba8331d	text	text=合格	text=合格
 tests/fp-denormal-mode/denorm-mode-fp32.slang	1	28be1ba8331d	text	text=合格	text=合格
 tests/fp-denormal-mode/denorm-mode-fp32.slang	2	28be1ba8331d	text	text=合格	text=合格
@@ -10079,8 +10079,8 @@ tests/fp-denormal-mode/denorm-mode-fp32.slang	4	28be1ba8331d	text	text=未判定
 tests/fp-denormal-mode/denorm-mode-fp32.slang	5	28be1ba8331d	text	text=未判定:tool-dxc	text=合格
 tests/fp-denormal-mode/denorm-mode-fp32.slang	6	28be1ba8331d	text	text=未判定:tool-dxc	text=合格
 tests/fp-denormal-mode/denorm-mode-fp32.slang	7	28be1ba8331d	text	text=未判定:tool-dxc	text=合格
-tests/fp-denormal-mode/denorm-mode-fp32.slang	8	28be1ba8331d	compute-cpu	cpu=合格	interp=合格 gpu=未判定:gpu-other-api vulkan=合格 moltenvk=未判定:gpu-other-api
-tests/fp-denormal-mode/denorm-mode-fp32.slang	9	28be1ba8331d	compute-gpu	gpu=合格 vulkan=未判定:gpu-other-api moltenvk=合格	interp=合格 gpu=合格 vulkan=未判定:gpu-other-api moltenvk=合格
+tests/fp-denormal-mode/denorm-mode-fp32.slang	8	28be1ba8331d	compute-cpu	cpu=合格	interp=合格 gpu=未判定:gpu-other-api vulkan=未判定:vulkan-feature moltenvk=未判定:vulkan-feature
+tests/fp-denormal-mode/denorm-mode-fp32.slang	9	28be1ba8331d	compute-gpu	gpu=合格 vulkan=未判定:vulkan-feature moltenvk=未判定:vulkan-feature	interp=合格 gpu=合格 vulkan=未判定:vulkan-feature moltenvk=未判定:vulkan-feature
 tests/fp-denormal-mode/denorm-mode-fp64.slang	0	80c616d93979	text	text=合格	text=合格
 tests/fp-denormal-mode/denorm-mode-fp64.slang	1	80c616d93979	text	text=合格	text=合格
 tests/fp-denormal-mode/denorm-mode-fp64.slang	2	80c616d93979	text	text=合格	text=合格

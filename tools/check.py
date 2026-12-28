@@ -302,6 +302,14 @@ def check_rust():
 
 # With this, a step starts a line that a person should see even when all went well.
 ATTENTION = "attention: "
+# Programs that go on after a mistake say what it was long before their last lines.
+MISTAKE = re.compile(r"^error|panicked at|FAILED|^Traceback|: error:")
+
+
+def told(lines):
+    """The part of an output that shows what went wrong."""
+    first = next((i for i, line in enumerate(lines) if MISTAKE.search(line)), len(lines))
+    return lines[-30:] if first >= len(lines) - 30 else [*lines[first : first + 20], "...", *lines[-10:]]
 
 
 def attempt(name, log, commands, env):
@@ -314,7 +322,7 @@ def attempt(name, log, commands, env):
     lines = log.read_text(errors="replace").splitlines()
     print("".join(f"    {line}\n" for line in lines if line.startswith(ATTENTION)), end="", flush=True)
     if not is_good:
-        print("".join(f"    {line}\n" for line in lines[-30:]), f"    all of it: {log}", sep="", flush=True)
+        print("".join(f"    {line}\n" for line in told(lines)), f"    all of it: {log}", sep="", flush=True)
     return is_good
 
 

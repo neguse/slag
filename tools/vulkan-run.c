@@ -504,7 +504,7 @@ typedef struct {
 
 /// The parts of SPIR-V that say what a module asks for.
 enum {
-    OpExtension = 10, OpEntryPoint = 15, OpCapability = 17, OpTypeFloat = 22, OpTypeImage = 25, OpTypeSampler = 26, OpTypeSampledImage = 27, OpTypeArray = 28, OpTypeRuntimeArray = 29, OpTypePointer = 32,
+    OpExtension = 10, OpEntryPoint = 15, OpExecutionMode = 16, OpCapability = 17, OpTypeFloat = 22, OpTypeImage = 25, OpTypeSampler = 26, OpTypeSampledImage = 27, OpTypeArray = 28, OpTypeRuntimeArray = 29, OpTypePointer = 32,
     OpConstant = 43, OpSpecConstant = 50, OpVariable = 59, OpImageTexelPointer = 60, OpDecorate = 71, OpTypeAccelerationStructureKHR = 5341,
     ModelVertex = 0, ModelFragment = 4, ModelGLCompute = 5,
     ClassUniform = 2, ClassPushConstant = 9, ClassStorageBuffer = 12,
@@ -571,6 +571,21 @@ static bool knows(const char *extension) {
     return true;
 }
 
+/// Whether the device keeps a promise about floats of `bits` bits. The capability for it does not say for which floats.
+static bool promises(uint32_t mode, uint32_t bits) {
+    VkPhysicalDeviceVulkan12Properties *l = &limits12;
+    struct { uint32_t mode; VkBool32 f16, f32, f64; } all[] = {
+        {4459, l->shaderDenormPreserveFloat16, l->shaderDenormPreserveFloat32, l->shaderDenormPreserveFloat64},
+        {4460, l->shaderDenormFlushToZeroFloat16, l->shaderDenormFlushToZeroFloat32, l->shaderDenormFlushToZeroFloat64},
+        {4461, l->shaderSignedZeroInfNanPreserveFloat16, l->shaderSignedZeroInfNanPreserveFloat32, l->shaderSignedZeroInfNanPreserveFloat64},
+        {4462, l->shaderRoundingModeRTEFloat16, l->shaderRoundingModeRTEFloat32, l->shaderRoundingModeRTEFloat64},
+        {4463, l->shaderRoundingModeRTZFloat16, l->shaderRoundingModeRTZFloat32, l->shaderRoundingModeRTZFloat64},
+    };
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++)
+        if (all[i].mode == mode) return bits == 16 ? all[i].f16 : bits == 32 ? all[i].f32 : all[i].f64;
+    return true;
+}
+
 /// Reads which descriptors a module declares. The numbers of the plan are the same ones.
 static Program newProgram(const char *name, const char *path) {
     size_t size;
@@ -592,6 +607,8 @@ static Program newProgram(const char *name, const char *path) {
             if (missing) fail(LACKING, "%s: the device has no %s", path, missing);
         } else if (op == OpExtension) {
             if (!knows((const char *)(i + 1))) fail(LACKING, "%s: the device has no %s", path, (const char *)(i + 1));
+        } else if (op == OpExecutionMode) {
+            if (length > 3 && !promises(i[2], i[3])) fail(LACKING, "%s: the device has no execution mode %u for %u bits", path, i[2], i[3]);
         } else if (op == OpEntryPoint) {
             if (p.entry) fail(BROKEN, "%s has several entry points", path);
             p.stage = i[1];
