@@ -134,6 +134,11 @@ def judge(target, times, heaps):
         for what, part in (("heap for a shader, median", 0.5), ("heap for a shader, largest", 1)):
             theirs, ours = (at([n[i] for n in known], part) / MIB for i in (2, 3))
             line(what, ours, theirs, theirs, "MiB")
+        # The heap is the same each time, so unlike the time it can be compared for each shader.
+        for shader, n in heaps[1].items():
+            if n[3] > n[2]:
+                name = pathlib.Path(shader.split("\t")[0]).name
+                line(f"heap for {name}", n[3] / MIB, n[2] / MIB, n[2] / MIB, "MiB")
     return over
 
 
