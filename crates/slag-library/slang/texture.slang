@@ -236,8 +236,9 @@ MULTISAMPLE_LOADS(1, 3, 4, xyz, w)
 #define ORDERED_IMAGE GL_ARB_shader_image_load_store, GL_ARB_fragment_shader_interlock
 #define STORAGE_LOADS(GLSL) \
     [require(cpp_cuda_hlsl_metal_spirv_wgsl, texture_sm_4_1)] [require(glsl, GLSL)] [__op("tex_load")] T Load(TEXEL location); \
+    [require(hlsl_spirv, texture_sm_4_1)] [__op("tex_load.status")] T Load(TEXEL location, out uint status); \
     [require(cpp_hlsl_spirv, texture_sm_4_1)] [require(glsl, GLSL)] T Load(TEXEL location, TEXEL offset) { return this.Load(location + offset); } \
-    [require(cpp_hlsl)] [require(spirv, texture_sm_4_1)] [require(glsl, GLSL)] T Load(TEXEL location, TEXEL offset, out uint status);
+    [require(cpp_hlsl)] [require(spirv, texture_sm_4_1)] [require(glsl, GLSL)] T Load(TEXEL location, TEXEL offset, out uint status) { return this.Load(location + offset, status); }
 #define STORE(GLSL) \
     [require(cpp_cuda_hlsl_metal_spirv_wgsl)] [require(glsl, GLSL)] [__op("tex_store")] void Store(UNSIGNED_TEXEL location, T newValue);
 
@@ -364,7 +365,7 @@ extension<T : ITexelElement, Shape : __ITextureShape, let isArray : int, let sam
 #define TEXEL_BUFFER_LOADS(SIZE, READ) \
     [require(TEXEL_TARGETS, SIZE)] void GetDimensions(out uint dim) { dim = __textureSize<uint1>(this).x; } \
     [require(TEXEL_TARGETS, READ)] [__op("tex_load")] T Load(int location); \
-    [require(hlsl, READ)] T Load(int location, out uint status);
+    [require(hlsl_spirv, READ)] [__op("tex_load.status")] T Load(int location, out uint status);
 
 TEXEL_BUFFER(0) : IArray<T>
 {
@@ -378,7 +379,7 @@ TEXEL_BUFFER(1)
     TEXEL_BUFFER_LOADS(image_size, texture_sm_4_1_compute_fragment)
     __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_store")] [nonmutating] set; }
 }
-TEXEL_BUFFER(2)
+TEXEL_BUFFER(3)
 {
     TEXEL_BUFFER_LOADS(image_size, texture_sm_4_1_compute_fragment)
     __subscript(uint index) -> T { [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_load")] get; [require(TEXEL_TARGETS, texture_sm_4_1_compute_fragment)] [__op("tex_store")] [nonmutating] set; }

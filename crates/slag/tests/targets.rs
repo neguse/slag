@@ -490,6 +490,7 @@ fn loops_that_are_the_same_for_all_threads() {
 fn texels_that_a_sample_reads() {
     check("residency", &[("shade", Stage::Fragment)]);
     check("residency_of_buffers", &[("gather", Stage::Compute)]);
+    check("residency_of_texels", &[("shade", Stage::Fragment)]);
     check("feedback", &[("shade", Stage::Fragment)]);
     check("footprints", &[("ask", Stage::Fragment)]);
 }

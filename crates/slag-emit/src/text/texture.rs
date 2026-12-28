@@ -965,7 +965,9 @@ impl Emitter<'_> {
         let s = Sample::from_bits(body.insts[i].data);
         let between = match types[0] {
             // The status comes after the offset, which has gone into the coordinate if it is no constant.
-            Type::Texture(t) if op == Op::TexLoad && t.shape != TexShape::Buffer => {
+            Type::Texture(t)
+                if op == Op::TexLoad && t.shape != TexShape::Buffer && !t.is_storage() =>
+            {
                 let n = t.shape.coords();
                 let last = args.len() - 1;
                 let fixed = body.args(i)[last].as_const::<ConstId>().is_some();
@@ -1112,7 +1114,7 @@ impl Emitter<'_> {
                 Expr::call("textureLoad", &list)
             }
             Lang::Hlsl => {
-                if t.is_storage() {
+                if t.is_storage() && !s.status {
                     return texel_hlsl(t, args, &list[0]);
                 }
                 match level {

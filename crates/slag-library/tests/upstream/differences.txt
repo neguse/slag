@@ -295,8 +295,15 @@ value: double.m*Value
 parameters: __DynamicResource<kind>
 parameters: __IDynamicResourceCastable<kind>
 
-# Upstream gives this the access of an ordinary buffer, and its code for HLSL loses the order.
+# Upstream gives this the access of a buffer that is only written, and its code for HLSL loses the order.
 result: RasterizerOrderedBuffer<*
+missing: _Texture<T, __ShapeBuffer, 0, 0, 0, 2, *
+extra: _Texture<T, __ShapeBuffer, 0, 0, 0, 3, *
+
+# HLSL has them, also for textures that a shader writes, where upstream takes the variable for the status as an offset. SPIR-V can tell the status as well.
+extra: _Texture<T, Shape, isArray, 0, sampleCount, 1, *.Load(vector<int, *>, out uint) *
+extra: _Texture<T, Shape, isArray, 0, sampleCount, 3, *.Load(vector<int, *>, out uint) *
+needs: _Texture<T, __ShapeBuffer, 0, 0, 0, *.Load(int, out uint) *
 
 # Every vector has the same conversion from a scalar already, and this one must lose against it.
 rank: vector<*.$init(*)
