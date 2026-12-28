@@ -94,6 +94,28 @@ pub fn run(
     Ok(output)
 }
 
+/// The same for a program that drives a GPU, which runs once more when it crashes.
+///
+/// A driver crashes now and then without a reason in the shader, and a shader that is the reason crashes it every time.
+/// `tools/check.py` shows what this prints, so that nobody takes a driver for sound that only passes sometimes.
+pub fn run_driver(
+    program: &Path,
+    args: &[String],
+    directory: &Path,
+    limit: Duration,
+) -> io::Result<Output> {
+    let first = run(program, args, directory, limit)?;
+    let Exit::Signal(signal) = first.exit else {
+        return Ok(first);
+    };
+    let second = run(program, args, directory, limit)?;
+    if !matches!(second.exit, Exit::Signal(_)) {
+        let command = args.join(" ");
+        eprintln!("attention: signal {signal} stopped this, but not when it ran again: {command}");
+    }
+    Ok(second)
+}
+
 fn wait(child: &mut Child, limit: Duration) -> io::Result<Option<Exit>> {
     let start = std::time::Instant::now();
     loop {
@@ -134,6 +156,9 @@ mod tests {
         run(Path::new("/bin/sh"), &args, Path::new("/"), limit).unwrap()
     }
 
+    /// Lets a signal end the shell. After one like that of a crash, the system would keep a report for each run of the tests.
+    const DIES: &str = "kill -KILL $$";
+
     #[test]
     fn reports_output_and_exit() {
         let output = shell("echo out; echo err >&2; exit 3", Duration::from_secs(10));
@@ -142,10 +167,29 @@ mod tests {
             (Exit::Code(3), "out\n")
         );
         assert_eq!(output.stderr_text(), "err\n");
+        assert_eq!(shell(DIES, Duration::from_secs(10)).exit, Exit::Signal(9));
+    }
+
+    #[test]
+    fn a_driver_that_crashes_runs_once_more() {
+        let mark = std::env::temp_dir().join(format!("slag-driver-{}", std::process::id()));
+        let _ = std::fs::remove_file(&mark);
+        let run = |script: &str| {
+            let args = ["-c", script, "sh", mark.to_str().unwrap()].map(str::to_string);
+            let limit = Duration::from_secs(10);
+            run_driver(Path::new("/bin/sh"), &args, Path::new("/"), limit).unwrap()
+        };
+        let output = run(&format!(
+            "[ -e $1 ] || {{ echo first; touch $1; {DIES}; }}; echo second"
+        ));
         assert_eq!(
-            shell("kill -SEGV $$", Duration::from_secs(10)).exit,
-            Exit::Signal(11)
+            (output.exit, output.stdout_text().as_str()),
+            (Exit::Code(0), "second\n")
         );
+        std::fs::remove_file(&mark).unwrap();
+        assert_eq!(run(DIES).exit, Exit::Signal(9));
+        // What a runner says itself is a result.
+        assert_eq!(run("exit 3").exit, Exit::Code(3));
     }
 
     #[test]

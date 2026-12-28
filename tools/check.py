@@ -266,6 +266,10 @@ def check_rust():
         sys.exit(f"cargo is version {have}, but Rust {wanted} or newer is needed")
 
 
+# With this, a step starts a line that a person should see even when all went well.
+ATTENTION = "attention: "
+
+
 def attempt(name, log, commands, env):
     """Runs commands one after the other until one fails, and tells how it went. Gives whether all went well."""
     print(f"{name:15} ", end="", flush=True)
@@ -273,9 +277,10 @@ def attempt(name, log, commands, env):
     with log.open("w") as file:
         is_good = all(run(words, file, env) for words in commands)
     print(f"{'ok' if is_good else 'FAILED':6} {time.monotonic() - start:5.0f} s", flush=True)
+    lines = log.read_text(errors="replace").splitlines()
+    print("".join(f"    {line}\n" for line in lines if line.startswith(ATTENTION)), end="", flush=True)
     if not is_good:
-        lines = log.read_text(errors="replace").splitlines()[-30:]
-        print("".join(f"    {line}\n" for line in lines), f"    all of it: {log}", sep="", flush=True)
+        print("".join(f"    {line}\n" for line in lines[-30:]), f"    all of it: {log}", sep="", flush=True)
     return is_good
 
 

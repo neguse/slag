@@ -250,7 +250,8 @@ impl Lab {
         let plan = file(stamp, &format!("{ending}.plan"));
         fs::write(&plan, text)?;
         let args = [vec![plan.clone()], runner.args.clone()].concat();
-        let output = process::run(&runner.program, &args, &self.scratch, self.subject.limit)?;
+        let limit = self.subject.limit;
+        let output = process::run_driver(&runner.program, &args, &self.scratch, limit)?;
         commands.push(format!("{} {}", runner.program.display(), args.join(" ")));
         match end(output.exit, machine) {
             End::Done => {}

@@ -68,7 +68,7 @@ selection
 options
   --verbose         print the command, the expected text, and the actual text of every line
   --jobs N          number of commands at the same time (4)
-  --timeout SECONDS limit for one command (60)
+  --timeout SECONDS limit for one command (300)
   --ledger-only     let `check` skip the run
   --texts DIR       let `compare` also store both outputs of every line there
   --metal-run FILE  also run the compute tests on the GPU, with the program of tools/metal-run.m (METAL_RUN)
@@ -151,7 +151,8 @@ impl Options {
             is_ledger_only: false,
             texts: None,
             jobs: 4,
-            limit: Duration::from_secs(60),
+            // This only finds what hangs. A driver that computes on the processor can need a minute when the machine does other things.
+            limit: Duration::from_secs(300),
             metal_run: from_env("METAL_RUN"),
             vulkan_run: from_env("VULKAN_RUN"),
             vulkan_drivers: std::env::var_os("VULKAN_DRIVER")
