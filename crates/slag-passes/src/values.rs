@@ -870,7 +870,8 @@ fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut D
     };
     let is_missing = |s: Scalar, is_storage: bool| match s {
         Scalar::F64 => matches!(lang, Lang::Spirv | Lang::Glsl),
-        Scalar::I64 | Scalar::U64 => lang == Lang::Glsl && !is_storage,
+        Scalar::I64 | Scalar::U64 if lang == Lang::Glsl => !is_storage,
+        Scalar::I8 | Scalar::U8 | Scalar::I64 => lang == Lang::Metal,
         _ => false,
     };
     let mut seen: Set<Scalar> = Set::new();
@@ -888,6 +889,14 @@ fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut D
             Scalar::F64 => (
                 what,
                 "use a buffer, or keep the bits in texels of 'uint2' and join them with 'asdouble'",
+            ),
+            Scalar::I64 if lang == Lang::Metal => (
+                what,
+                "use 'uint64_t', and convert it where the program calculates",
+            ),
+            Scalar::I8 | Scalar::U8 => (
+                what,
+                "use a type of 32 bits, which also reads and writes formats whose numbers have 8 bits",
             ),
             _ => (
                 text!("{what} that are sampled or only read"),

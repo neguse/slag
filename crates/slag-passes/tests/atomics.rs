@@ -142,10 +142,19 @@ fn metal_changes_wide_integers_when_nobody_reads_the_old_ones() {
             "E55204 Metal has no atomic instruction '{op}' on uint64_t that gives the old value"
         );
         assert_eq!(found("storage", "uint64_t", op, true), [message]);
-        assert_eq!(found("storage", "int64_t", op, false).len(), 1);
+        assert_eq!(found("texel", "uint64_t", op, false), [""; 0]);
+        let message = format!(
+            "E55204 Metal has no atomic instruction '{op}' on a texture of uint64_t that gives the old value"
+        );
+        assert_eq!(found("texel", "uint64_t", op, true), [message]);
+        for home in ["storage", "texel"] {
+            assert_eq!(found(home, "int64_t", op, false).len(), 1);
+        }
         assert_eq!(found("shared", "uint64_t", op, false).len(), 1);
     }
-    assert_eq!(found("storage", "uint64_t", "add", false).len(), 1);
+    for home in ["storage", "texel"] {
+        assert_eq!(found(home, "uint64_t", "add", false).len(), 1);
+    }
 }
 
 #[test]
@@ -175,7 +184,38 @@ fn an_old_version_of_metal_has_fewer() {
     assert_eq!(largest((2, 4)), [""; 0]);
     assert_eq!(since("texel", "uint", (3, 0)), missing("3.1", "a texture"));
     assert_eq!(since("texel", "uint", (3, 1)), [""; 0]);
+    let largest = |version| found("texel", "uint64_t", "max", version);
+    assert_eq!(largest((3, 0)), missing("3.1", "a texture"));
+    assert_eq!(largest((3, 1)), [""; 0]);
     assert_eq!(since("storage", "uint", (2, 3)), [""; 0]);
+}
+
+/// One newer version is the way out for all of them.
+#[test]
+fn a_missing_version_is_named_once_for_each_kind() {
+    let (m, _) = read(
+        "fn f(%0: tex<2d, uint, rw>, %1: ptr<storage, float>) -> void {
+           %2 = tex_atomic.add.device %0, zero<uint2>, uint(1) : uint
+           %3 = tex_atomic.or.device %0, zero<uint2>, uint(1) : uint
+           %4 = atomic.add.device %1, float(1.0) : float
+           %5 = atomic.sub.device %1, float(1.0) : float
+           return
+         }",
+    );
+    let platform = Platform {
+        version: (2, 4),
+        ..Platform::new(Lang::Metal)
+    };
+    let mut diags = Diags::new();
+    atomics::check(&m, m.funcs.ids(), &platform, &mut diags);
+    let messages: Vec<_> = diags.iter().map(|d| d.message.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            "an atomic instruction on a texture needs Metal 3.1, but the target allows only 2.4",
+            "an atomic instruction on float needs Metal 3.0, but the target allows only 2.4",
+        ]
+    );
 }
 
 #[test]

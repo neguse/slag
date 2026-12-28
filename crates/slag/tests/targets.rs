@@ -301,6 +301,11 @@ fn a_component_of_a_number_has_its_address() {
 }
 
 #[test]
+fn textures_hold_long_integers() {
+    check("textures_of_long_integers", &[("draw", Stage::Compute)]);
+}
+
+#[test]
 fn a_vector_of_one_multiplies_a_matrix() {
     check("factors_of_one", &[("multiply", Stage::Compute)]);
 }

@@ -14,7 +14,9 @@ fn check(lang: Lang, text: &str, expected: &str) {
     }
     let (mut m, names) = read(text);
     let order = calls::callees_first(&m, &names, &mut Diags::new()).unwrap();
-    texels::settle(&mut m, &order, &Platform::new(lang));
+    let mut diags = Diags::new();
+    texels::settle(&mut m, &order, &Platform::new(lang), &mut diags);
+    assert!(diags.is_empty());
     let problems = verify(&m, &names);
     let text = print(&m, &names).to_string();
     assert!(problems.is_empty(), "{problems:#?}\n{text}");

@@ -4,14 +4,18 @@
 //! Metal keeps this promise among atomic instructions, but not between them and ordinary ones, and neither its fences nor its barriers help.
 //! So whatever runs together with an atomic instruction on a texture reads and writes this texture only with such instructions.
 //! They are slower than ordinary reads, so shaders that never change the texture atomically keep those.
+//! Integers of 64 bits have no such instructions that read or write a texel, so there is only a warning.
 //!
 //! SPIR-V promises the order itself, but on Apple's devices a converter makes Metal's language of it, instruction by instruction.
 
 use crate::facts::{Facts, Tables, split};
 use crate::reduce;
 use crate::statics::global_of;
-use slag_base::{List, Set, Table};
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Set, Severity, Span, Table};
 use slag_ir::*;
+
+/// Ordinary and atomic instructions on one texture that are in no order.
+const NO_ORDER: Code = Code::own(516);
 
 /// Textures and arrays of them. `None` stands for all that a program finds in its memory.
 type Textures = Set<Option<GlobalId>>;
@@ -36,18 +40,22 @@ fn origin(t: &Tables, b: &Body<Mono>, defs: &Definitions, texture: Val) -> Optio
 /// Makes the accesses to a texture atomic in all functions that run together with an atomic instruction on it.
 ///
 /// `order` has callees first.
-pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform) {
+pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mut Diags) {
     if !matches!(platform.lang, Lang::Metal | Lang::Spirv) {
         return;
     }
     let (mut t, funcs) = split(m);
-    let changed_in = |b: &Body<Mono>| -> Textures {
+    // Where the first instruction is that changes each of them.
+    let mut changes: Map<Option<GlobalId>, Loc> = Map::new();
+    let mut changed_in = |b: &Body<Mono>| -> Textures {
         let mut all = Textures::new();
         let mut defs = None;
         for &i in b.order.as_slice() {
             if b.insts[i].op == Op::TexAtomic {
                 let defs = defs.get_or_insert_with(|| b.definitions());
-                all.insert(origin(&t, b, defs, b.args(i)[0]));
+                let texture = origin(&t, b, defs, b.args(i)[0]);
+                all.insert(texture);
+                changes.get_or_insert_with(texture, || b.insts[i].loc);
             }
         }
         all
@@ -81,17 +89,56 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform) {
             share(f, callee);
         }
     }
+    let mut told = Textures::new();
     for &f in order {
         if changed[f].is_empty() {
             continue;
         }
         let b = &funcs[f].body;
+        if platform.lang == Lang::Metal {
+            warn(&t, b, &changed[f], &changes, &mut told, diags);
+        }
         let mut edit = Atomically {
             t: &mut t,
             changed: &changed[f],
             defs: b.definitions(),
         };
         funcs[f].body = Copier::run(b, &mut edit);
+    }
+}
+
+/// Warns once for each texture of long integers that is also read or written in the ordinary way.
+fn warn(
+    t: &Tables,
+    b: &Body<Mono>,
+    changed: &Textures,
+    changes: &Map<Option<GlobalId>, Loc>,
+    told: &mut Textures,
+    diags: &mut Diags,
+) {
+    let defs = b.definitions();
+    for &i in b.order.as_slice() {
+        if !matches!(b.insts[i].op, Op::TexLoad | Op::TexStore) {
+            continue;
+        }
+        let v = b.args(i)[0];
+        let elem = match v.as_value().map(|v| t.types.get(b.values[v])) {
+            Some(Type::Texture(t)) => t.elem,
+            _ => continue,
+        };
+        let texture = origin(t, b, &defs, v);
+        let is_long = t.types.get(elem).scalar() == Some(Scalar::U64);
+        if !is_long || !changed.contains(&texture) || !told.insert(texture) {
+            continue;
+        }
+        let at = |loc: Loc| Span::at(loc, 1);
+        let what = "Metal keeps no order between this and the atomic instructions on the same texture of 'uint64_t'";
+        let help = "read and write the texture in an entry point that the host runs before or after this one";
+        let mut diag = Diag::new(Severity::Warning, NO_ORDER, at(b.insts[i].loc), what);
+        if let Some(&change) = changes.get(&texture) {
+            diag = diag.label(at(change), "one of them is here");
+        }
+        diags.push(diag.help(help));
     }
 }
 

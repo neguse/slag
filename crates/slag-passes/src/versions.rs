@@ -43,7 +43,7 @@ pub fn of_neighbours(lang: Lang, stage: Stage) -> Option<(u8, u8)> {
 }
 
 /// What a value of a type is that not every version has, whatever the shader does with it.
-fn of_type(lang: Lang, t: Type) -> Option<((u8, u8), &'static str)> {
+fn of_type(m: &Module<Target>, lang: Lang, t: Type) -> Option<((u8, u8), &'static str)> {
     let query = "a ray query";
     Some(match (lang, t) {
         (Lang::Hlsl | Lang::Dxil, Type::RayQuery { flags }) if flags & rays::MICROMAPS != 0 => {
@@ -52,6 +52,9 @@ fn of_type(lang: Lang, t: Type) -> Option<((u8, u8), &'static str)> {
         (Lang::Hlsl | Lang::Dxil, Type::RayQuery { .. }) => ((6, 5), query),
         (Lang::Hlsl | Lang::Dxil, Type::HitObject) => ((6, 9), "a hit object"),
         (Lang::Metal, Type::RayQuery { .. }) => ((2, 4), query),
+        (Lang::Metal, Type::Texture(t)) if m.ty(t.elem).scalar() == Some(Scalar::U64) => {
+            ((3, 1), "a texture of 'uint64_t'")
+        }
         (Lang::Glsl, Type::RayQuery { .. } | Type::AccelerationStructure) => {
             ((4, 60), "ray tracing")
         }
@@ -186,7 +189,7 @@ pub fn check(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut
         }
     }
     for (id, t) in m.types.iter() {
-        if let Some((since, what)) = of_type(platform.lang, t) {
+        if let Some((since, what)) = of_type(m, platform.lang, t) {
             report(since, what, place_of(m, &|t| t == id));
         }
     }

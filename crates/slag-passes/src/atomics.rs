@@ -4,7 +4,7 @@
 //! This is the only list, so the emitters write whatever comes to them.
 
 use crate::entry::type_name;
-use slag_base::{Diag, Diags, Span, Text, text};
+use slag_base::{Diag, Diags, Set, Span, Text, text};
 use slag_ir::*;
 
 /// The kind of memory that an address leads to.
@@ -106,8 +106,12 @@ impl Asked {
                 (32, Home::Device) if is_float && !self.is_extremum() => return Since((3, 0)),
                 (32, _) => !is_float,
                 // These two give nothing.
-                (64, Home::Device) if s == Scalar::U64 && self.is_extremum() && !self.is_read => {
-                    return Since((2, 4));
+                (64, _) if s == Scalar::U64 && self.is_extremum() && !self.is_read => {
+                    match self.home {
+                        Home::Device => return Since((2, 4)),
+                        Home::Texel => return Since((3, 1)),
+                        _ => false,
+                    }
                 }
                 _ => false,
             },
@@ -129,14 +133,15 @@ impl Asked {
         let is_nowhere = Lang::ALL.iter().all(|&l| self.on(l) == Answer::No);
         let is_metal = lang == Lang::Metal && !is_nowhere;
         let is_wide = matches!(self.ty, Type::Scalar(s) if s.is_int() && s.bits() == 64);
+        // What is missing may be only the result.
+        let gives = is_metal && is_wide && self.is_extremum() && self.is_read;
         let what = match self.home {
             Home::Sample => "a sample of a texture".into(),
             Home::Texel if lang == Lang::Wgsl => "a texture".into(),
+            Home::Texel if gives => text!("a texture of {name} that gives the old value"),
             Home::Texel => text!("a texture of {name}"),
             Home::Group if is_metal => text!("{name} in 'groupshared' memory"),
-            _ if is_metal && is_wide && self.is_extremum() && self.is_read => {
-                text!("{name} that gives the old value")
-            }
+            _ if gives => text!("{name} that gives the old value"),
             _ => name,
         };
         let has = match lang {
@@ -178,6 +183,8 @@ pub fn check(
     diags: &mut Diags,
 ) -> Option<()> {
     let mut can_go_on = Some(());
+    // One other version is the cure for all uses, so the first one stands for them.
+    let mut told: Set<Text> = Set::new();
     for f in funcs {
         let b = &m.funcs[f].body;
         for &i in b.order.as_slice() {
@@ -240,7 +247,9 @@ pub fn check(
                         _ => type_name(ty),
                     };
                     let what = text!("an atomic instruction on {what}");
-                    diags.push(platform.too_old(version, &what, at));
+                    if told.insert(what.clone()) {
+                        diags.push(platform.too_old(version, &what, at));
+                    }
                     continue;
                 }
                 Answer::No => asked.refusal(lang),

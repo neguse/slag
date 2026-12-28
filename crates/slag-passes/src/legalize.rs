@@ -330,7 +330,7 @@ pub fn legalize(
         }
     }
     let order = calls::callees_first(&m, names, diags)?;
-    texels::settle(&mut m, &order, platform);
+    texels::settle(&mut m, &order, platform, diags);
     if platform.lang.is_khronos() {
         keep_one_block(&mut m, &order);
     }

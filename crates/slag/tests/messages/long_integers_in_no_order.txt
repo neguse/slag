@@ -1,0 +1,21 @@
+warning[S0516]: Metal keeps no order between this and the atomic instructions on the same texture of 'uint64_t'
+  --> long_integers_in_no_order.slang:9:41
+   |
+ 9 | uint64_t look(uint2 at) { return nearest[at]; }
+   |                                         ^
+   ...
+15 |     InterlockedMax(nearest[id.xy], id.z);
+   |                   - one of them is here
+   |
+help: read and write the texture in an entry point that the host runs before or after this one
+
+warning[S0516]: Metal keeps no order between this and the atomic instructions on the same texture of 'uint64_t'
+  --> long_integers_in_no_order.slang:17:20
+   |
+17 |     cleared[id.xy] = 0;
+   |                    ^
+18 |     InterlockedMin(cleared[id.xy], id.z);
+   |                   - one of them is here
+   |
+help: read and write the texture in an entry point that the host runs before or after this one
+

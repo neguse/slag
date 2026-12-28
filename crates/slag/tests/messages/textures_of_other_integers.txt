@@ -1,0 +1,24 @@
+error[E41400]: Metal has no textures of 'int64_t'
+ --> textures_of_other_integers.slang:4:22
+  |
+4 | RWTexture2D<int64_t> wide;
+  |                      ^^^^
+  |
+help: use 'uint64_t', and convert it where the program calculates
+
+error[E41400]: Metal has no textures of 'uint8_t'
+ --> textures_of_other_integers.slang:5:21
+  |
+5 | Texture2D<uint8_t4> bytes;
+  |                     ^^^^^
+  |
+help: use a type of 32 bits, which also reads and writes formats whose numbers have 8 bits
+
+error[E41400]: Metal has no textures of 'int8_t'
+ --> textures_of_other_integers.slang:6:21
+  |
+6 | RWTexture3D<int8_t> small;
+  |                     ^^^^^
+  |
+help: use a type of 32 bits, which also reads and writes formats whose numbers have 8 bits
+

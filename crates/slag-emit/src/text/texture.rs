@@ -74,7 +74,7 @@ impl Emitter<'_> {
                     _ => "sample",
                 };
                 let kind = if depth { "depth" } else { "texture" };
-                if matches!(s.bits(), 1 | 8 | 64) {
+                if s.bits() == 1 {
                     self.unsupported(format_args!("textures of {} in Metal", s.name()));
                 }
                 text!(
@@ -1364,6 +1364,9 @@ impl Emitter<'_> {
                     Atomic::And => "atomic_fetch_and",
                     Atomic::Or => "atomic_fetch_or",
                     Atomic::Xor => "atomic_fetch_xor",
+                    // There are only these two for 64 bits, and they give nothing.
+                    Atomic::Min if s == Scalar::U64 => "atomic_min",
+                    Atomic::Max if s == Scalar::U64 => "atomic_max",
                     Atomic::Min => "atomic_fetch_min",
                     Atomic::Max => "atomic_fetch_max",
                     Atomic::CompareExchange => "",
@@ -1376,7 +1379,7 @@ impl Emitter<'_> {
                     _ => list.extend(value),
                 }
                 let e = method(&args[0], f, &list);
-                if op == Atomic::Store {
+                if op == Atomic::Store || s == Scalar::U64 {
                     e
                 } else {
                     Expr::new(text!("{}.x", e.text), Prec::Postfix)
