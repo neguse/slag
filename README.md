@@ -141,3 +141,5 @@ Rust 1.100以降、Python 3、Git、CMake、Ninja、C++のコンパイラが要�
 ## ライセンス
 
 上流と同じ[Apache-2.0 WITH LLVM-exception](LICENSE)である。
+ほかの著作物から使った部分と、その表示は[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)にある。
+アプリケーションに組み込んで配るときは、`tools/package.py` が作るフォルダー `licenses` の中身を添える。

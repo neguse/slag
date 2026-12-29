@@ -7,6 +7,7 @@ A target is a Rust one, such as aarch64-apple-ios.
 Without any, it is the one of this machine, and `all` stands for all that the Rust here can build for.
 Each platform gets a static library to use with slag.h, and macOS, Linux and Android also a shared one.
 Those for the systems of Apple also come together as `slag.xcframework`, which Xcode takes as it is.
+The folder `licenses` has what an application with slag in it has to show.
 wasm32-unknown-unknown gets a module with its JavaScript.
 A shared library for Android needs the NDK, whose folder the variable ANDROID_NDK_HOME names.
 
@@ -34,6 +35,7 @@ HEADER = ROOT / "crates/slag-capi/include/slag.h"
 EXAMPLES = ROOT / "crates/slag-capi/examples"
 SCRIPTS = ROOT / "crates/slag-wasm/js"
 NO_FILES = ROOT / "tools/no_files.rs"
+NOTICES = (ROOT / "LICENSE", ROOT / "THIRD-PARTY-NOTICES.txt")
 WASM = "wasm32-unknown-unknown"
 
 
@@ -97,6 +99,16 @@ def this_machine():
 
 def folder_of_rust():
     return pathlib.Path(run("rustc", "--print", "sysroot").strip()) / "lib"
+
+
+def notices(out):
+    """Puts together what has to go along with the library, because it contains parts of works by others."""
+    of_rust = folder_of_rust().parent / "share/doc/rust/COPYRIGHT-library.html"
+    if not of_rust.exists():
+        sys.exit(f"the package needs the notices of the Rust Standard Library, but there is no {of_rust}")
+    out.mkdir(exist_ok=True)
+    for file in (*NOTICES, of_rust):
+        shutil.copy(file, out)
 
 
 def rust_tool(name, *arguments):
@@ -291,6 +303,8 @@ def wasm(made, out):
     """Puts the module next to its JavaScript, and tries both out."""
     for name in ("slag.js", "slag.d.ts", "interface.d.ts", "package.json"):
         shutil.copy(SCRIPTS / name, out)
+    # This folder is a whole package for JavaScript, which people take without the others.
+    notices(out / "licenses")
     module = out / "slag.wasm"
     shutil.copy(made, module)
     packed = len(gzip.compress(module.read_bytes()))
@@ -348,6 +362,7 @@ def main():
     out = arguments.out
     (out / "include").mkdir(parents=True, exist_ok=True)
     shutil.copy(HEADER, out / "include")
+    notices(out / "licenses")
     with concurrent.futures.ThreadPoolExecutor() as pool:
         libraries = list(pool.map(build, targets))
     for t, made in zip(targets, libraries):

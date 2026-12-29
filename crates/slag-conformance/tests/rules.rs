@@ -76,6 +76,29 @@ fn nothing_comes_from_outside() {
     assert!(outside.is_empty(), "{outside:?}");
 }
 
+/// The licenses of data by others ask for their text beside every copy, also beside a library without its sources.
+#[test]
+fn what_others_made_is_in_the_notices() {
+    let notices = read(&root().join("THIRD-PARTY-NOTICES.txt"));
+    let mut found = Vec::new();
+    files(&root().join("crates"), "rs", &mut found);
+    let mut count = 0;
+    for path in found.iter().filter(|p| !p.ends_with("tests/rules.rs")) {
+        let text = read(path);
+        let Some((_, rest)) = text.split_once("has this license:\n//\n") else {
+            continue;
+        };
+        let lines = rest.lines().map_while(|l| l.strip_prefix("//"));
+        let lines = lines.take_while(|l| !l.starts_with(['/', '!']));
+        let license: Vec<&str> = lines.map(|l| l.strip_prefix(' ').unwrap_or(l)).collect();
+        let license = license.join("\n");
+        assert!(license.contains("Copyright (c)"), "{}", path.display());
+        assert!(notices.contains(license.trim_end()), "{}", path.display());
+        count += 1;
+    }
+    assert!(count >= 3, "only {count} files name a license");
+}
+
 /// Without these lines the compilers would let pass what the crates must not use.
 #[test]
 fn embedded_crates_refuse_what_they_must_not_use() {
