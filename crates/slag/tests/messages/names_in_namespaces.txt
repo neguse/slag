@@ -1,0 +1,39 @@
+error[E30015]: the name 'Sun' is not declared
+  --> names_in_namespaces.slang:14:5
+   |
+14 |     Sun sun = { { 1, 2, 3 } };
+   |     ^^^
+   |
+help: the namespace 'Lights' has this name, so write 'Lights.Sun'
+
+error[E30015]: the name 'strength' is not declared
+  --> names_in_namespaces.slang:15:12
+   |
+15 |     b[0] = strength() + sun.at.x * count;
+   |            ^^^^^^^^
+   |
+help: the namespace 'Lights' has this name, so write 'Lights.strength'
+
+error[E30015]: the name 'count' is not declared
+  --> names_in_namespaces.slang:15:36
+   |
+15 |     b[0] = strength() + sun.at.x * count;
+   |                                    ^^^^^
+   |
+help: the namespace 'Lights' has this name, so write 'Lights.count'
+
+error[E30015]: the name 'glow' is not declared
+  --> names_in_namespaces.slang:17:12
+   |
+17 |     b[1] = glow(1.0);
+   |            ^^^^
+   |
+
+error[E30015]: the name 'CoopMat' is not declared
+  --> names_in_namespaces.slang:18:5
+   |
+18 |     CoopMat<float, MemoryScope.Subgroup, 8, 8, linalg.CoopMatMatrixUse.MatrixA> m;
+   |     ^^^^^^^
+   |
+help: the namespace 'linalg' has this name, so write 'linalg.CoopMat'
+

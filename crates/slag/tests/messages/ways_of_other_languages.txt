@@ -454,3 +454,354 @@ error[E30015]: the name 'gl_SubgroupInvocationID' is not declared
    |
 help: an entry point gets this in a parameter with the semantic 'SV_WaveLaneIndex'
 
+error[E30015]: the name 'EmitVertex' is not declared
+  --> ways_of_other_languages.slang:52:5
+   |
+52 |     EmitVertex();
+   |     ^^^^^^^^^^
+   |
+help: a geometry shader has a parameter such as 'inout TriangleStream<T> stream', and 'stream.Append(vertex)' gives it a vertex
+
+error[E30015]: the name 'EmitStreamVertex' is not declared
+  --> ways_of_other_languages.slang:53:5
+   |
+53 |     EmitStreamVertex(0);
+   |     ^^^^^^^^^^^^^^^^
+   |
+help: a geometry shader has a parameter such as 'inout TriangleStream<T> stream', and 'stream.Append(vertex)' gives it a vertex
+
+error[E30015]: the name 'EndPrimitive' is not declared
+  --> ways_of_other_languages.slang:54:5
+   |
+54 |     EndPrimitive();
+   |     ^^^^^^^^^^^^
+   |
+help: a geometry shader has a parameter such as 'inout TriangleStream<T> stream', and 'stream.RestartStrip()' ends a strip
+
+error[E30015]: the name 'EndStreamPrimitive' is not declared
+  --> ways_of_other_languages.slang:55:5
+   |
+55 |     EndStreamPrimitive(0);
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+help: a geometry shader has a parameter such as 'inout TriangleStream<T> stream', and 'stream.RestartStrip()' ends a strip
+
+error[E30015]: the name 'EmitMeshTasksEXT' is not declared
+  --> ways_of_other_languages.slang:56:5
+   |
+56 |     EmitMeshTasksEXT(1, 1, 1);
+   |     ^^^^^^^^^^^^^^^^
+   |
+help: 'DispatchMesh(x, y, z, payload)' starts the mesh shaders and says what they get
+
+error[E30015]: the name 'gl_in' is not declared
+  --> ways_of_other_languages.slang:57:20
+   |
+57 |     float4 first = gl_in[0];
+   |                    ^^^^^
+   |
+help: an entry point gets its vertices in a parameter, as in 'triangle T vertices[3]' or 'InputPatch<T, 3> patch'
+
+error[E30015]: the name 'gl_out' is not declared
+  --> ways_of_other_languages.slang:58:5
+   |
+58 |     gl_out[0] = first;
+   |     ^^^^^^
+   |
+help: the result of a hull shader is the point that it makes
+
+error[E30015]: the name 'gl_MeshVerticesEXT' is not declared
+  --> ways_of_other_languages.slang:59:5
+   |
+59 |     gl_MeshVerticesEXT[0] = first;
+   |     ^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out vertices T vertices[64]'
+
+error[E30015]: the name 'gl_MeshVerticesNV' is not declared
+  --> ways_of_other_languages.slang:60:5
+   |
+60 |     gl_MeshVerticesNV[0] = first;
+   |     ^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out vertices T vertices[64]'
+
+error[E30015]: the name 'gl_MeshPrimitivesEXT' is not declared
+  --> ways_of_other_languages.slang:61:5
+   |
+61 |     gl_MeshPrimitivesEXT[0] = first;
+   |     ^^^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out primitives T primitives[64]'
+
+error[E30015]: the name 'gl_MeshPrimitivesNV' is not declared
+  --> ways_of_other_languages.slang:62:5
+   |
+62 |     gl_MeshPrimitivesNV[0] = first;
+   |     ^^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out primitives T primitives[64]'
+
+error[E30015]: the name 'gl_PrimitiveTriangleIndicesEXT' is not declared
+  --> ways_of_other_languages.slang:63:5
+   |
+63 |     gl_PrimitiveTriangleIndicesEXT[0] = uint3(0, 1, 2);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out indices uint3 triangles[64]'
+
+error[E30015]: the name 'gl_PrimitiveIndicesNV' is not declared
+  --> ways_of_other_languages.slang:64:5
+   |
+64 |     gl_PrimitiveIndicesNV[0] = 0;
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out indices uint3 triangles[64]'
+
+error[E30015]: the name 'gl_PrimitiveLineIndicesEXT' is not declared
+  --> ways_of_other_languages.slang:65:5
+   |
+65 |     gl_PrimitiveLineIndicesEXT[0] = uint2(0, 1);
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out indices uint2 lines[64]'
+
+error[E30015]: the name 'gl_PrimitivePointIndicesEXT' is not declared
+  --> ways_of_other_languages.slang:66:5
+   |
+66 |     gl_PrimitivePointIndicesEXT[0] = 0;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: a mesh shader has a parameter for this, as in 'out indices uint points[64]'
+
+error[E30015]: the name 'gl_DrawID' is not declared
+  --> ways_of_other_languages.slang:69:13
+   |
+69 |     int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+   |             ^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_DrawIndex'
+
+error[E30015]: the name 'gl_DrawIDARB' is not declared
+  --> ways_of_other_languages.slang:69:25
+   |
+69 |     int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+   |                         ^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_DrawIndex'
+
+error[E30015]: the name 'gl_BaseVertex' is not declared
+  --> ways_of_other_languages.slang:69:40
+   |
+69 |     int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+   |                                        ^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_StartVertexLocation'
+
+error[E30015]: the name 'gl_BaseVertexARB' is not declared
+  --> ways_of_other_languages.slang:69:56
+   |
+69 |     int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+   |                                                        ^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_StartVertexLocation'
+
+error[E30015]: the name 'gl_BaseInstance' is not declared
+  --> ways_of_other_languages.slang:69:75
+   |
+69 |     int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+   |                                                                           ^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_StartInstanceLocation'
+
+error[E30015]: the name 'gl_BaseInstanceARB' is not declared
+  --> ways_of_other_languages.slang:69:93
+   |
+69 |     int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+   |                                                                                             ^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_StartInstanceLocation'
+
+error[E30015]: the name 'gl_PrimitiveIDIn' is not declared
+  --> ways_of_other_languages.slang:70:13
+   |
+70 |     int k = gl_PrimitiveIDIn + gl_ShadingRateEXT;
+   |             ^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_PrimitiveID'
+
+error[E30015]: the name 'gl_ShadingRateEXT' is not declared
+  --> ways_of_other_languages.slang:70:32
+   |
+70 |     int k = gl_PrimitiveIDIn + gl_ShadingRateEXT;
+   |                                ^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter with the semantic 'SV_ShadingRate'
+
+error[E30015]: the name 'gl_PrimitiveShadingRateEXT' is not declared
+  --> ways_of_other_languages.slang:71:5
+   |
+71 |     gl_PrimitiveShadingRateEXT = 0;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_ShadingRate'
+
+error[E30015]: the name 'gl_FragData' is not declared
+  --> ways_of_other_languages.slang:72:5
+   |
+72 |     gl_FragData[0] = 0;
+   |     ^^^^^^^^^^^
+   |
+help: an entry point gives this in a result with the semantic 'SV_Target'
+
+error[E30015]: the name 'gl_BaryCoordNoPerspEXT' is not declared
+  --> ways_of_other_languages.slang:73:22
+   |
+73 |     float3 corners = gl_BaryCoordNoPerspEXT;
+   |                      ^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: an entry point gets this in a parameter such as 'noperspective float3 corners : SV_Barycentrics'
+
+error[E30015]: the name 'textureClampARB' is not declared
+  --> ways_of_other_languages.slang:76:13
+   |
+76 |     texel = textureClampARB(t, uv, 1.0);
+   |             ^^^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Sample(sampler, uv, offset, clamp)'
+
+error[E30015]: the name 'sparseTextureARB' is not declared
+  --> ways_of_other_languages.slang:77:18
+   |
+77 |     int status = sparseTextureARB(t, uv, texel) + sparseTexelFetchARB(t, int2(uv), 0, texel) + sparseImageLoadARB(image, int2(uv), texel);
+   |                  ^^^^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Sample(sampler, uv, offset, clamp, status)'
+
+error[E30015]: the name 'sparseTexelFetchARB' is not declared
+  --> ways_of_other_languages.slang:77:51
+   |
+77 |     int status = sparseTextureARB(t, uv, texel) + sparseTexelFetchARB(t, int2(uv), 0, texel) + sparseImageLoadARB(image, int2(uv), texel);
+   |                                                   ^^^^^^^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 't.Load(int3(place, level), offset, status)'
+
+error[E30015]: the name 'sparseImageLoadARB' is not declared
+  --> ways_of_other_languages.slang:77:96
+   |
+77 |     int status = sparseTextureARB(t, uv, texel) + sparseTexelFetchARB(t, int2(uv), 0, texel) + sparseImageLoadARB(image, int2(uv), texel);
+   |                                                                                                ^^^^^^^^^^^^^^^^^^
+   |
+help: a texture has a method for this, as in 'image.Load(place, status)'
+
+error[E30015]: the name 'expectEXT' is not declared
+  --> ways_of_other_languages.slang:80:9
+   |
+80 |     if (expectEXT(c, true)) demote;
+   |         ^^^^^^^^^
+   |
+help: write only its first argument, because the other one only helps to optimize
+
+error[E30015]: the name 'demote' is not declared
+  --> ways_of_other_languages.slang:80:29
+   |
+80 |     if (expectEXT(c, true)) demote;
+   |                             ^^^^^^
+   |
+
+error[E30015]: the name 'assumeEXT' is not declared
+  --> ways_of_other_languages.slang:81:5
+   |
+81 |     assumeEXT(c);
+   |     ^^^^^^^^^
+   |
+help: remove it, because it only helps to optimize
+
+error[E30015]: the name 'atomicStore' is not declared
+  --> ways_of_other_languages.slang:82:5
+   |
+82 |     atomicStore(shared, atomicLoad(shared));
+   |     ^^^^^^^^^^^
+   |
+help: a variable of the type 'Atomic<T>' has methods for this, as in 'a.load()' and 'a.store(value)'
+
+error[E30015]: the name 'atomicLoad' is not declared
+  --> ways_of_other_languages.slang:82:25
+   |
+82 |     atomicStore(shared, atomicLoad(shared));
+   |                         ^^^^^^^^^^
+   |
+help: a variable of the type 'Atomic<T>' has methods for this, as in 'a.load()' and 'a.store(value)'
+
+error[E30015]: the name 'coopmat' is not declared
+  --> ways_of_other_languages.slang:84:1
+   |
+84 | coopmat<float, 1, 8, 8, 0> matrix;
+   | ^^^^^^^
+   |
+help: Slang has the type 'linalg.CoopMat<T, scope, rows, columns, use>' for this
+
+error[E30015]: the name 'fcoopmatNV' is not declared
+  --> ways_of_other_languages.slang:85:1
+   |
+85 | fcoopmatNV<32, 1, 8, 8> second;
+   | ^^^^^^^^^^
+   |
+help: Slang has the type 'linalg.CoopMat<T, scope, rows, columns, use>' for this
+
+error[E30015]: the name 'icoopmatNV' is not declared
+  --> ways_of_other_languages.slang:86:1
+   |
+86 | icoopmatNV<32, 1, 8, 8> third;
+   | ^^^^^^^^^^
+   |
+help: Slang has the type 'linalg.CoopMat<T, scope, rows, columns, use>' for this
+
+error[E30015]: the name 'ucoopmatNV' is not declared
+  --> ways_of_other_languages.slang:87:1
+   |
+87 | ucoopmatNV<32, 1, 8, 8> fourth;
+   | ^^^^^^^^^^
+   |
+help: Slang has the type 'linalg.CoopMat<T, scope, rows, columns, use>' for this
+
+error[E30015]: the name 'coopvecNV' is not declared
+  --> ways_of_other_languages.slang:88:1
+   |
+88 | coopvecNV<float, 4> five;
+   | ^^^^^^^^^
+   |
+help: Slang has the type 'CoopVec<T, length>' for this
+
+error[E30015]: the name 'coopMatLoad' is not declared
+  --> ways_of_other_languages.slang:90:5
+   |
+90 |     coopMatLoad(matrix, b, 0, 4, 0);
+   |     ^^^^^^^^^^^
+   |
+help: the type of the matrix has a function for this, as in 'M.Load<linalg.CoopMatMatrixLayout.RowMajor>(buffer, start, stride)'
+
+error[E30015]: the name 'coopMatLoadNV' is not declared
+  --> ways_of_other_languages.slang:91:5
+   |
+91 |     coopMatLoadNV(matrix, b, 0, 4, false);
+   |     ^^^^^^^^^^^^^
+   |
+help: the type of the matrix has a function for this, as in 'M.Load<linalg.CoopMatMatrixLayout.RowMajor>(buffer, start, stride)'
+
+error[E30015]: the name 'coopMatStore' is not declared
+  --> ways_of_other_languages.slang:92:5
+   |
+92 |     coopMatStore(matrix, b, 0, 4, 0);
+   |     ^^^^^^^^^^^^
+   |
+help: a matrix has a method for this, as in 'm.Store<linalg.CoopMatMatrixLayout.RowMajor>(buffer, start, stride)'
+
+error[E30015]: the name 'coopMatStoreNV' is not declared
+  --> ways_of_other_languages.slang:93:5
+   |
+93 |     coopMatStoreNV(matrix, b, 0, 4, false);
+   |     ^^^^^^^^^^^^^^
+   |
+help: a matrix has a method for this, as in 'm.Store<linalg.CoopMatMatrixLayout.RowMajor>(buffer, start, stride)'
+

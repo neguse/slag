@@ -21,6 +21,9 @@ const MOST_HOLDERS: usize = 256;
 /// How many names that are spelled almost alike are looked up to see whether they fit.
 const MOST_TRIES: usize = 16;
 
+/// The namespaces of the library.
+const OF_LIBRARY: [&str; 2] = ["linalg", "vk"];
+
 impl Fx<'_> {
     /// Reports a name that nothing declares.
     pub(crate) fn undefined(&mut self, name: Name, span: Span, wanted: Wanted) -> Res<()> {
@@ -77,6 +80,14 @@ impl Fx<'_> {
         if self.searches > MOST_SEARCHES {
             return Ok(d);
         }
+        if let Some(space) = self.namespace_with(name)? {
+            let whole = text!("{space}.{word}");
+            return Ok(d
+                .help(text!(
+                    "the namespace '{space}' has this name, so write '{whole}'"
+                ))
+                .fix(span, whole));
+        }
         let meant = match &self.holders(name, wanted)?[..] {
             [] => self.similar(name, span, wanted)?,
             [one] => Some(text!("{one}.{word}")),
@@ -89,6 +100,34 @@ impl Fx<'_> {
             Some(meant) => d.help(text!("did you mean '{meant}'?")).fix(span, meant),
             None => d,
         })
+    }
+    /// A namespace that declares the name, although nothing here has opened it.
+    fn namespace_with(&mut self, name: Name) -> Res<Option<Text>> {
+        let from = self.w.units[self.unit].module;
+        let mut spaces: List<Sym> = List::new();
+        for m in [from].into_iter().chain(self.w.imported(from)) {
+            let root = self.w.modules[m].root;
+            spaces.extend_from_slice(self.w.children_of(root));
+        }
+        for m in self.w.libraries(from) {
+            let root = self.w.modules[m].root;
+            // Nobody has read the others, and a message is no reason to do so.
+            for word in OF_LIBRARY {
+                let space = self.w.names.add(word);
+                spaces.extend_from_slice(self.w.declared(root, space));
+            }
+        }
+        for s in spaces {
+            if self.w.kind(s) != Kind::Namespace {
+                continue;
+            }
+            for c in List::from(self.w.named_in(s, name)) {
+                if self.w.is_visible(c, self.scope, self.unit)? {
+                    return Ok(Some(text!("{}", self.w.sym_name(s))));
+                }
+            }
+        }
+        Ok(None)
     }
     /// A visible `cbuffer` or `tbuffer` that has a name and no variable.
     fn open_block(&self, name: Name) -> Option<Sym> {

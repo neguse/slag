@@ -48,3 +48,47 @@ void compute() {
     uint3 n = gl_GlobalInvocationID + gl_LocalInvocationID + gl_WorkGroupID;
     uint k = gl_LocalInvocationIndex + gl_SubgroupSize + gl_SubgroupInvocationID;
 }
+void primitives() {
+    EmitVertex();
+    EmitStreamVertex(0);
+    EndPrimitive();
+    EndStreamPrimitive(0);
+    EmitMeshTasksEXT(1, 1, 1);
+    float4 first = gl_in[0];
+    gl_out[0] = first;
+    gl_MeshVerticesEXT[0] = first;
+    gl_MeshVerticesNV[0] = first;
+    gl_MeshPrimitivesEXT[0] = first;
+    gl_MeshPrimitivesNV[0] = first;
+    gl_PrimitiveTriangleIndicesEXT[0] = uint3(0, 1, 2);
+    gl_PrimitiveIndicesNV[0] = 0;
+    gl_PrimitiveLineIndicesEXT[0] = uint2(0, 1);
+    gl_PrimitivePointIndicesEXT[0] = 0;
+}
+void draws() {
+    int n = gl_DrawID + gl_DrawIDARB + gl_BaseVertex + gl_BaseVertexARB + gl_BaseInstance + gl_BaseInstanceARB;
+    int k = gl_PrimitiveIDIn + gl_ShadingRateEXT;
+    gl_PrimitiveShadingRateEXT = 0;
+    gl_FragData[0] = 0;
+    float3 corners = gl_BaryCoordNoPerspEXT;
+}
+void residency(float2 uv, float4 texel) {
+    texel = textureClampARB(t, uv, 1.0);
+    int status = sparseTextureARB(t, uv, texel) + sparseTexelFetchARB(t, int2(uv), 0, texel) + sparseImageLoadARB(image, int2(uv), texel);
+}
+void hints(bool c) {
+    if (expectEXT(c, true)) demote;
+    assumeEXT(c);
+    atomicStore(shared, atomicLoad(shared));
+}
+coopmat<float, 1, 8, 8, 0> matrix;
+fcoopmatNV<32, 1, 8, 8> second;
+icoopmatNV<32, 1, 8, 8> third;
+ucoopmatNV<32, 1, 8, 8> fourth;
+coopvecNV<float, 4> five;
+void matrices() {
+    coopMatLoad(matrix, b, 0, 4, 0);
+    coopMatLoadNV(matrix, b, 0, 4, false);
+    coopMatStore(matrix, b, 0, 4, 0);
+    coopMatStoreNV(matrix, b, 0, 4, false);
+}

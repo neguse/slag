@@ -52,6 +52,19 @@ const FUNCTIONS: &[(&str, &str)] = &[
     ("subgroupBroadcastFirst", "WaveReadLaneFirst"),
     ("subgroupExclusiveAdd", "WavePrefixSum"),
     ("subgroupExclusiveMul", "WavePrefixProduct"),
+    ("subgroupQuadAny", "QuadAny"),
+    ("subgroupQuadAll", "QuadAll"),
+    ("helperInvocationEXT", "IsHelperLane"),
+    ("SetMeshOutputsEXT", "SetMeshOutputCounts"),
+    ("beginInvocationInterlockARB", "beginInvocationInterlock"),
+    ("endInvocationInterlockARB", "endInvocationInterlock"),
+    ("sparseTexelsResidentARB", "CheckAccessFullyMapped"),
+    ("float16BitsToInt16", "asint16"),
+    ("float16BitsToUint16", "asuint16"),
+    ("int16BitsToFloat16 uint16BitsToFloat16", "asfloat16"),
+    ("doubleBitsToInt64", "bit_cast<int64_t>"),
+    ("doubleBitsToUint64", "bit_cast<uint64_t>"),
+    ("int64BitsToDouble uint64BitsToDouble", "bit_cast<double>"),
 ];
 
 /// Functions that are written in another way here.
@@ -121,6 +134,129 @@ const WAYS: &[(&str, &str)] = &[
         "arrayLength",
         "a buffer has a method for this, as in 'b.GetDimensions(count, stride)'",
     ),
+    (
+        "textureClampARB",
+        "a texture has a method for this, as in 't.Sample(sampler, uv, offset, clamp)'",
+    ),
+    (
+        "sparseTextureARB",
+        "a texture has a method for this, as in 't.Sample(sampler, uv, offset, clamp, status)'",
+    ),
+    (
+        "sparseTexelFetchARB",
+        "a texture has a method for this, as in 't.Load(int3(place, level), offset, status)'",
+    ),
+    (
+        "sparseImageLoadARB",
+        "a texture has a method for this, as in 'image.Load(place, status)'",
+    ),
+    (
+        "coopMatLoad coopMatLoadNV",
+        "the type of the matrix has a function for this, as in 'M.Load<linalg.CoopMatMatrixLayout.RowMajor>(buffer, start, stride)'",
+    ),
+    (
+        "coopMatStore coopMatStoreNV",
+        "a matrix has a method for this, as in 'm.Store<linalg.CoopMatMatrixLayout.RowMajor>(buffer, start, stride)'",
+    ),
+    (
+        "atomicLoad atomicStore",
+        "a variable of the type 'Atomic<T>' has methods for this, as in 'a.load()' and 'a.store(value)'",
+    ),
+    (
+        "EmitVertex EmitStreamVertex",
+        "a geometry shader has a parameter such as 'inout TriangleStream<T> stream', and 'stream.Append(vertex)' gives it a vertex",
+    ),
+    (
+        "EndPrimitive EndStreamPrimitive",
+        "a geometry shader has a parameter such as 'inout TriangleStream<T> stream', and 'stream.RestartStrip()' ends a strip",
+    ),
+    (
+        "EmitMeshTasksEXT",
+        "'DispatchMesh(x, y, z, payload)' starts the mesh shaders and says what they get",
+    ),
+    (
+        "demote",
+        "'discard' does the same, because the shader goes on for the derivatives of its neighbours",
+    ),
+    (
+        "expectEXT",
+        "write only its first argument, because the other one only helps to optimize",
+    ),
+    ("assumeEXT", "remove it, because it only helps to optimize"),
+];
+
+/// Types that take other arguments here.
+const KINDS: &[(&str, &str)] = &[
+    (
+        "coopmat fcoopmatNV icoopmatNV ucoopmatNV",
+        "Slang has the type 'linalg.CoopMat<T, scope, rows, columns, use>' for this",
+    ),
+    (
+        "coopvecNV",
+        "Slang has the type 'CoopVec<T, length>' for this",
+    ),
+];
+
+/// Variables of GLSL that are parameters or results here.
+const VALUES: &[(&str, &str)] = &[
+    (
+        "gl_in",
+        "an entry point gets its vertices in a parameter, as in 'triangle T vertices[3]' or 'InputPatch<T, 3> patch'",
+    ),
+    (
+        "gl_out",
+        "the result of a hull shader is the point that it makes",
+    ),
+    (
+        "gl_MeshVerticesEXT gl_MeshVerticesNV",
+        "a mesh shader has a parameter for this, as in 'out vertices T vertices[64]'",
+    ),
+    (
+        "gl_MeshPrimitivesEXT gl_MeshPrimitivesNV",
+        "a mesh shader has a parameter for this, as in 'out primitives T primitives[64]'",
+    ),
+    (
+        "gl_PrimitiveTriangleIndicesEXT gl_PrimitiveIndicesNV",
+        "a mesh shader has a parameter for this, as in 'out indices uint3 triangles[64]'",
+    ),
+    (
+        "gl_PrimitiveLineIndicesEXT",
+        "a mesh shader has a parameter for this, as in 'out indices uint2 lines[64]'",
+    ),
+    (
+        "gl_PrimitivePointIndicesEXT",
+        "a mesh shader has a parameter for this, as in 'out indices uint points[64]'",
+    ),
+    (
+        "gl_BaryCoordNoPerspEXT",
+        "an entry point gets this in a parameter such as 'noperspective float3 corners : SV_Barycentrics'",
+    ),
+];
+/// Constants of GLSL.
+const CONSTANTS: &[(&str, &str)] = &[
+    ("gl_ScopeDevice", "MemoryScope.Device"),
+    ("gl_ScopeWorkgroup", "MemoryScope.Workgroup"),
+    ("gl_ScopeSubgroup", "MemoryScope.Subgroup"),
+    ("gl_ScopeInvocation", "MemoryScope.Invocation"),
+    ("gl_ScopeQueueFamily", "MemoryScope.QueueFamily"),
+    ("gl_SemanticsRelaxed", "MemoryOrder.Relaxed"),
+    ("gl_SemanticsAcquire", "MemoryOrder.Acquire"),
+    ("gl_SemanticsRelease", "MemoryOrder.Release"),
+    ("gl_SemanticsAcquireRelease", "MemoryOrder.AcquireRelease"),
+    ("gl_MatrixUseA", "linalg.CoopMatMatrixUse.MatrixA"),
+    ("gl_MatrixUseB", "linalg.CoopMatMatrixUse.MatrixB"),
+    (
+        "gl_MatrixUseAccumulator",
+        "linalg.CoopMatMatrixUse.MatrixAccumulator",
+    ),
+    (
+        "gl_CooperativeMatrixLayoutRowMajor",
+        "linalg.CoopMatMatrixLayout.RowMajor",
+    ),
+    (
+        "gl_CooperativeMatrixLayoutColumnMajor",
+        "linalg.CoopMatMatrixLayout.ColumnMajor",
+    ),
 ];
 
 /// Variables of GLSL, with the semantic for the same value.
@@ -135,7 +271,14 @@ const INPUTS: &[(&str, &str)] = &[
     ("gl_LocalInvocationIndex", "SV_GroupIndex"),
     ("gl_WorkGroupID", "SV_GroupID"),
     ("gl_FrontFacing", "SV_IsFrontFace"),
-    ("gl_PrimitiveID", "SV_PrimitiveID"),
+    ("gl_PrimitiveID gl_PrimitiveIDIn", "SV_PrimitiveID"),
+    ("gl_DrawID gl_DrawIDARB", "SV_DrawIndex"),
+    ("gl_BaseVertex gl_BaseVertexARB", "SV_StartVertexLocation"),
+    (
+        "gl_BaseInstance gl_BaseInstanceARB",
+        "SV_StartInstanceLocation",
+    ),
+    ("gl_ShadingRateEXT", "SV_ShadingRate"),
     ("gl_SampleID", "SV_SampleIndex"),
     ("gl_SampleMaskIn", "SV_Coverage"),
     ("gl_PointCoord", "SV_PointCoord"),
@@ -147,7 +290,8 @@ const INPUTS: &[(&str, &str)] = &[
 ];
 const OUTPUTS: &[(&str, &str)] = &[
     ("gl_Position", "SV_Position"),
-    ("gl_FragColor", "SV_Target"),
+    ("gl_FragColor gl_FragData", "SV_Target"),
+    ("gl_PrimitiveShadingRateEXT", "SV_ShadingRate"),
     ("gl_FragDepth", "SV_Depth"),
     ("gl_SampleMask", "SV_Coverage"),
     ("gl_PointSize", "SV_PointSize"),
@@ -161,15 +305,47 @@ const OUTPUTS: &[(&str, &str)] = &[
 /// Variables of GLSL that are functions here.
 const CALLS: &[(&str, &str)] = &[
     ("gl_HelperInvocation", "IsHelperLane()"),
-    ("gl_LaunchIDEXT", "DispatchRaysIndex()"),
-    ("gl_LaunchSizeEXT", "DispatchRaysDimensions()"),
-    ("gl_WorldRayOriginEXT", "WorldRayOrigin()"),
-    ("gl_WorldRayDirectionEXT", "WorldRayDirection()"),
-    ("gl_ObjectRayOriginEXT", "ObjectRayOrigin()"),
-    ("gl_ObjectRayDirectionEXT", "ObjectRayDirection()"),
-    ("gl_RayTminEXT", "RayTMin()"),
-    ("gl_HitTEXT", "RayTCurrent()"),
-    ("gl_InstanceCustomIndexEXT", "InstanceID()"),
+    ("gl_LaunchIDEXT gl_LaunchIDNV", "DispatchRaysIndex()"),
+    (
+        "gl_LaunchSizeEXT gl_LaunchSizeNV",
+        "DispatchRaysDimensions()",
+    ),
+    (
+        "gl_WorldRayOriginEXT gl_WorldRayOriginNV",
+        "WorldRayOrigin()",
+    ),
+    (
+        "gl_WorldRayDirectionEXT gl_WorldRayDirectionNV",
+        "WorldRayDirection()",
+    ),
+    (
+        "gl_ObjectRayOriginEXT gl_ObjectRayOriginNV",
+        "ObjectRayOrigin()",
+    ),
+    (
+        "gl_ObjectRayDirectionEXT gl_ObjectRayDirectionNV",
+        "ObjectRayDirection()",
+    ),
+    ("gl_RayTminEXT gl_RayTminNV", "RayTMin()"),
+    (
+        "gl_HitTEXT gl_HitTNV gl_RayTmaxEXT gl_RayTmaxNV",
+        "RayTCurrent()",
+    ),
+    (
+        "gl_InstanceCustomIndexEXT gl_InstanceCustomIndexNV",
+        "InstanceID()",
+    ),
+    ("gl_HitKindEXT gl_HitKindNV", "HitKind()"),
+    ("gl_GeometryIndexEXT", "GeometryIndex()"),
+    ("gl_IncomingRayFlagsEXT gl_IncomingRayFlagsNV", "RayFlags()"),
+    (
+        "gl_ObjectToWorldEXT gl_ObjectToWorldNV",
+        "ObjectToWorld4x3()",
+    ),
+    (
+        "gl_WorldToObjectEXT gl_WorldToObjectNV",
+        "WorldToObject4x3()",
+    ),
 ];
 
 fn find(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
@@ -188,6 +364,9 @@ pub(crate) fn explain(name: &str, wanted: Wanted) -> Option<(Text, Option<Text>)
         let help = text!("Slang writes this type as '{meant}'");
         return Some((help, Some(meant)));
     }
+    if !is_value && let Some(way) = find(KINDS, name) {
+        return Some((Text::from(way), None));
+    }
     if matches!(wanted, Wanted::Called | Wanted::Any) {
         if let Some(meant) = find(FUNCTIONS, name) {
             let help = text!("Slang calls this function '{meant}'");
@@ -201,6 +380,13 @@ pub(crate) fn explain(name: &str, wanted: Wanted) -> Option<(Text, Option<Text>)
         if let Some(meant) = find(CALLS, name) {
             let help = text!("Slang has a function for this, '{meant}'");
             return Some((help, Some(Text::from(meant))));
+        }
+        if let Some(meant) = find(CONSTANTS, name) {
+            let help = text!("Slang calls this constant '{meant}'");
+            return Some((help, Some(Text::from(meant))));
+        }
+        if let Some(way) = find(VALUES, name) {
+            return Some((Text::from(way), None));
         }
         let part = |table, what| {
             let meant = find(table, name)?;
@@ -252,7 +438,7 @@ fn scalar(name: &str) -> Option<&'static str> {
         "f32" => "float",
         "f64" => "double",
         "sampler" => "SamplerState",
-        "sampler_comparison" => "SamplerComparisonState",
+        "sampler_comparison" | "samplerShadow" => "SamplerComparisonState",
         "atomic_int" => "Atomic<int>",
         "atomic_uint" => "Atomic<uint>",
         _ => return None,
@@ -268,7 +454,9 @@ fn element(prefix: &str) -> Option<&'static str> {
         "b" => Some("bool"),
         "d" => Some("double"),
         // These have a letter and the number of bits, as the types of WGSL.
-        "f16" | "f64" | "i8" | "i16" | "i64" | "u8" | "u16" | "u64" => scalar(prefix),
+        "f16" | "f32" | "f64" | "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" => {
+            scalar(prefix)
+        }
         _ => None,
     }
 }
@@ -316,7 +504,10 @@ mod tests {
             let words = |p: &'static str| p.split(move |c| !is_letter(c));
             PAGES.into_iter().flat_map(words).any(|w| w == name)
         };
-        for table in [FUNCTIONS, WAYS, INPUTS, OUTPUTS, CALLS] {
+        let tables = [
+            FUNCTIONS, WAYS, KINDS, VALUES, CONSTANTS, INPUTS, OUTPUTS, CALLS,
+        ];
+        for table in tables {
             for name in table.iter().flat_map(|r| r.0.split(' ')) {
                 assert!(is_shown(name), "{name}");
             }

@@ -910,3 +910,435 @@ error[E30015]: the name 'gl_HelperInvocation' is not declared
    |
 help: Slang has a function for this, 'IsHelperLane()'
 
+error[E30015]: the name 'i32vec2' is not declared
+  --> names_of_other_languages.slang:49:20
+   |
+49 | struct MoreTypes { i32vec2 a; u32vec3 b; f32vec4 c; f32mat3x2 d; samplerShadow e; }
+   |                    ^^^^^^^
+   |
+help: Slang writes this type as 'int2'
+
+error[E30015]: the name 'u32vec3' is not declared
+  --> names_of_other_languages.slang:49:31
+   |
+49 | struct MoreTypes { i32vec2 a; u32vec3 b; f32vec4 c; f32mat3x2 d; samplerShadow e; }
+   |                               ^^^^^^^
+   |
+help: Slang writes this type as 'uint3'
+
+error[E30015]: the name 'f32vec4' is not declared
+  --> names_of_other_languages.slang:49:42
+   |
+49 | struct MoreTypes { i32vec2 a; u32vec3 b; f32vec4 c; f32mat3x2 d; samplerShadow e; }
+   |                                          ^^^^^^^
+   |
+help: Slang writes this type as 'float4'
+
+error[E30015]: the name 'f32mat3x2' is not declared
+  --> names_of_other_languages.slang:49:53
+   |
+49 | struct MoreTypes { i32vec2 a; u32vec3 b; f32vec4 c; f32mat3x2 d; samplerShadow e; }
+   |                                                     ^^^^^^^^^
+   |
+help: Slang writes this type as 'float3x2'
+
+error[E30015]: the name 'samplerShadow' is not declared
+  --> names_of_other_languages.slang:49:66
+   |
+49 | struct MoreTypes { i32vec2 a; u32vec3 b; f32vec4 c; f32mat3x2 d; samplerShadow e; }
+   |                                                                  ^^^^^^^^^^^^^
+   |
+help: Slang writes this type as 'SamplerComparisonState'
+
+error[E30015]: the name 'float16BitsToInt16' is not declared
+  --> names_of_other_languages.slang:51:13
+   |
+51 |     b[10] = float16BitsToInt16(h) + float16BitsToUint16(h) + int16BitsToFloat16(i) + uint16BitsToFloat16(u);
+   |             ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asint16'
+
+error[E30015]: the name 'float16BitsToUint16' is not declared
+  --> names_of_other_languages.slang:51:37
+   |
+51 |     b[10] = float16BitsToInt16(h) + float16BitsToUint16(h) + int16BitsToFloat16(i) + uint16BitsToFloat16(u);
+   |                                     ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asuint16'
+
+error[E30015]: the name 'int16BitsToFloat16' is not declared
+  --> names_of_other_languages.slang:51:62
+   |
+51 |     b[10] = float16BitsToInt16(h) + float16BitsToUint16(h) + int16BitsToFloat16(i) + uint16BitsToFloat16(u);
+   |                                                              ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asfloat16'
+
+error[E30015]: the name 'uint16BitsToFloat16' is not declared
+  --> names_of_other_languages.slang:51:86
+   |
+51 |     b[10] = float16BitsToInt16(h) + float16BitsToUint16(h) + int16BitsToFloat16(i) + uint16BitsToFloat16(u);
+   |                                                                                      ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'asfloat16'
+
+error[E30015]: the name 'doubleBitsToInt64' is not declared
+  --> names_of_other_languages.slang:52:19
+   |
+52 |     b[11] = float(doubleBitsToInt64(d) + int64_t(doubleBitsToUint64(d))) + float(int64BitsToDouble(l) + uint64BitsToDouble(m));
+   |                   ^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'bit_cast<int64_t>'
+
+error[E30015]: the name 'doubleBitsToUint64' is not declared
+  --> names_of_other_languages.slang:52:50
+   |
+52 |     b[11] = float(doubleBitsToInt64(d) + int64_t(doubleBitsToUint64(d))) + float(int64BitsToDouble(l) + uint64BitsToDouble(m));
+   |                                                  ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'bit_cast<uint64_t>'
+
+error[E30015]: the name 'int64BitsToDouble' is not declared
+  --> names_of_other_languages.slang:52:82
+   |
+52 |     b[11] = float(doubleBitsToInt64(d) + int64_t(doubleBitsToUint64(d))) + float(int64BitsToDouble(l) + uint64BitsToDouble(m));
+   |                                                                                  ^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'bit_cast<double>'
+
+error[E30015]: the name 'uint64BitsToDouble' is not declared
+  --> names_of_other_languages.slang:52:105
+   |
+52 |     b[11] = float(doubleBitsToInt64(d) + int64_t(doubleBitsToUint64(d))) + float(int64BitsToDouble(l) + uint64BitsToDouble(m));
+   |                                                                                                         ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'bit_cast<double>'
+
+error[E30015]: the name 'beginInvocationInterlockARB' is not declared
+  --> names_of_other_languages.slang:55:5
+   |
+55 |     beginInvocationInterlockARB();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'beginInvocationInterlock'
+
+error[E30015]: the name 'subgroupQuadAny' is not declared
+  --> names_of_other_languages.slang:56:13
+   |
+56 |     b[12] = subgroupQuadAny(c) || subgroupQuadAll(c) || helperInvocationEXT() || sparseTexelsResidentARB(status) ? 1 : 0;
+   |             ^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'QuadAny'
+
+error[E30015]: the name 'subgroupQuadAll' is not declared
+  --> names_of_other_languages.slang:56:35
+   |
+56 |     b[12] = subgroupQuadAny(c) || subgroupQuadAll(c) || helperInvocationEXT() || sparseTexelsResidentARB(status) ? 1 : 0;
+   |                                   ^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'QuadAll'
+
+error[E30015]: the name 'helperInvocationEXT' is not declared
+  --> names_of_other_languages.slang:56:57
+   |
+56 |     b[12] = subgroupQuadAny(c) || subgroupQuadAll(c) || helperInvocationEXT() || sparseTexelsResidentARB(status) ? 1 : 0;
+   |                                                         ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'IsHelperLane'
+
+error[E30015]: the name 'sparseTexelsResidentARB' is not declared
+  --> names_of_other_languages.slang:56:82
+   |
+56 |     b[12] = subgroupQuadAny(c) || subgroupQuadAll(c) || helperInvocationEXT() || sparseTexelsResidentARB(status) ? 1 : 0;
+   |                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'CheckAccessFullyMapped'
+
+error[E30015]: the name 'endInvocationInterlockARB' is not declared
+  --> names_of_other_languages.slang:57:5
+   |
+57 |     endInvocationInterlockARB();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'endInvocationInterlock'
+
+error[E30015]: the name 'gl_LaunchIDNV' is not declared
+  --> names_of_other_languages.slang:60:19
+   |
+60 |     uint3 place = gl_LaunchIDNV + gl_LaunchSizeNV;
+   |                   ^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'DispatchRaysIndex()'
+
+error[E30015]: the name 'gl_LaunchSizeNV' is not declared
+  --> names_of_other_languages.slang:60:35
+   |
+60 |     uint3 place = gl_LaunchIDNV + gl_LaunchSizeNV;
+   |                                   ^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'DispatchRaysDimensions()'
+
+error[E30015]: the name 'gl_WorldRayOriginNV' is not declared
+  --> names_of_other_languages.slang:61:18
+   |
+61 |     float3 ray = gl_WorldRayOriginNV + gl_WorldRayDirectionNV + gl_ObjectRayOriginNV + gl_ObjectRayDirectionNV;
+   |                  ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'WorldRayOrigin()'
+
+error[E30015]: the name 'gl_WorldRayDirectionNV' is not declared
+  --> names_of_other_languages.slang:61:40
+   |
+61 |     float3 ray = gl_WorldRayOriginNV + gl_WorldRayDirectionNV + gl_ObjectRayOriginNV + gl_ObjectRayDirectionNV;
+   |                                        ^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'WorldRayDirection()'
+
+error[E30015]: the name 'gl_ObjectRayOriginNV' is not declared
+  --> names_of_other_languages.slang:61:65
+   |
+61 |     float3 ray = gl_WorldRayOriginNV + gl_WorldRayDirectionNV + gl_ObjectRayOriginNV + gl_ObjectRayDirectionNV;
+   |                                                                 ^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'ObjectRayOrigin()'
+
+error[E30015]: the name 'gl_ObjectRayDirectionNV' is not declared
+  --> names_of_other_languages.slang:61:88
+   |
+61 |     float3 ray = gl_WorldRayOriginNV + gl_WorldRayDirectionNV + gl_ObjectRayOriginNV + gl_ObjectRayDirectionNV;
+   |                                                                                        ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'ObjectRayDirection()'
+
+error[E30015]: the name 'gl_RayTminNV' is not declared
+  --> names_of_other_languages.slang:62:22
+   |
+62 |     float distance = gl_RayTminNV + gl_HitTNV + gl_RayTmaxNV + gl_RayTmaxEXT + gl_InstanceCustomIndexNV;
+   |                      ^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayTMin()'
+
+error[E30015]: the name 'gl_HitTNV' is not declared
+  --> names_of_other_languages.slang:62:37
+   |
+62 |     float distance = gl_RayTminNV + gl_HitTNV + gl_RayTmaxNV + gl_RayTmaxEXT + gl_InstanceCustomIndexNV;
+   |                                     ^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayTCurrent()'
+
+error[E30015]: the name 'gl_RayTmaxNV' is not declared
+  --> names_of_other_languages.slang:62:49
+   |
+62 |     float distance = gl_RayTminNV + gl_HitTNV + gl_RayTmaxNV + gl_RayTmaxEXT + gl_InstanceCustomIndexNV;
+   |                                                 ^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayTCurrent()'
+
+error[E30015]: the name 'gl_RayTmaxEXT' is not declared
+  --> names_of_other_languages.slang:62:64
+   |
+62 |     float distance = gl_RayTminNV + gl_HitTNV + gl_RayTmaxNV + gl_RayTmaxEXT + gl_InstanceCustomIndexNV;
+   |                                                                ^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayTCurrent()'
+
+error[E30015]: the name 'gl_InstanceCustomIndexNV' is not declared
+  --> names_of_other_languages.slang:62:80
+   |
+62 |     float distance = gl_RayTminNV + gl_HitTNV + gl_RayTmaxNV + gl_RayTmaxEXT + gl_InstanceCustomIndexNV;
+   |                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'InstanceID()'
+
+error[E30015]: the name 'gl_HitKindEXT' is not declared
+  --> names_of_other_languages.slang:65:14
+   |
+65 |     uint n = gl_HitKindEXT + gl_HitKindNV + gl_GeometryIndexEXT + gl_IncomingRayFlagsEXT + gl_IncomingRayFlagsNV;
+   |              ^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'HitKind()'
+
+error[E30015]: the name 'gl_HitKindNV' is not declared
+  --> names_of_other_languages.slang:65:30
+   |
+65 |     uint n = gl_HitKindEXT + gl_HitKindNV + gl_GeometryIndexEXT + gl_IncomingRayFlagsEXT + gl_IncomingRayFlagsNV;
+   |                              ^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'HitKind()'
+
+error[E30015]: the name 'gl_GeometryIndexEXT' is not declared
+  --> names_of_other_languages.slang:65:45
+   |
+65 |     uint n = gl_HitKindEXT + gl_HitKindNV + gl_GeometryIndexEXT + gl_IncomingRayFlagsEXT + gl_IncomingRayFlagsNV;
+   |                                             ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'GeometryIndex()'
+
+error[E30015]: the name 'gl_IncomingRayFlagsEXT' is not declared
+  --> names_of_other_languages.slang:65:67
+   |
+65 |     uint n = gl_HitKindEXT + gl_HitKindNV + gl_GeometryIndexEXT + gl_IncomingRayFlagsEXT + gl_IncomingRayFlagsNV;
+   |                                                                   ^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayFlags()'
+
+error[E30015]: the name 'gl_IncomingRayFlagsNV' is not declared
+  --> names_of_other_languages.slang:65:92
+   |
+65 |     uint n = gl_HitKindEXT + gl_HitKindNV + gl_GeometryIndexEXT + gl_IncomingRayFlagsEXT + gl_IncomingRayFlagsNV;
+   |                                                                                            ^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'RayFlags()'
+
+error[E30015]: the name 'gl_ObjectToWorldEXT' is not declared
+  --> names_of_other_languages.slang:66:18
+   |
+66 |     float4x3 m = gl_ObjectToWorldEXT + gl_ObjectToWorldNV + gl_WorldToObjectEXT + gl_WorldToObjectNV;
+   |                  ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'ObjectToWorld4x3()'
+
+error[E30015]: the name 'gl_ObjectToWorldNV' is not declared
+  --> names_of_other_languages.slang:66:40
+   |
+66 |     float4x3 m = gl_ObjectToWorldEXT + gl_ObjectToWorldNV + gl_WorldToObjectEXT + gl_WorldToObjectNV;
+   |                                        ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'ObjectToWorld4x3()'
+
+error[E30015]: the name 'gl_WorldToObjectEXT' is not declared
+  --> names_of_other_languages.slang:66:61
+   |
+66 |     float4x3 m = gl_ObjectToWorldEXT + gl_ObjectToWorldNV + gl_WorldToObjectEXT + gl_WorldToObjectNV;
+   |                                                             ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'WorldToObject4x3()'
+
+error[E30015]: the name 'gl_WorldToObjectNV' is not declared
+  --> names_of_other_languages.slang:66:83
+   |
+66 |     float4x3 m = gl_ObjectToWorldEXT + gl_ObjectToWorldNV + gl_WorldToObjectEXT + gl_WorldToObjectNV;
+   |                                                                                   ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang has a function for this, 'WorldToObject4x3()'
+
+error[E30015]: the name 'gl_ScopeDevice' is not declared
+  --> names_of_other_languages.slang:69:30
+   |
+69 |     MemoryScope scopes[] = { gl_ScopeDevice, gl_ScopeWorkgroup, gl_ScopeSubgroup, gl_ScopeInvocation, gl_ScopeQueueFamily };
+   |                              ^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryScope.Device'
+
+error[E30015]: the name 'gl_ScopeWorkgroup' is not declared
+  --> names_of_other_languages.slang:69:46
+   |
+69 |     MemoryScope scopes[] = { gl_ScopeDevice, gl_ScopeWorkgroup, gl_ScopeSubgroup, gl_ScopeInvocation, gl_ScopeQueueFamily };
+   |                                              ^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryScope.Workgroup'
+
+error[E30015]: the name 'gl_ScopeSubgroup' is not declared
+  --> names_of_other_languages.slang:69:65
+   |
+69 |     MemoryScope scopes[] = { gl_ScopeDevice, gl_ScopeWorkgroup, gl_ScopeSubgroup, gl_ScopeInvocation, gl_ScopeQueueFamily };
+   |                                                                 ^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryScope.Subgroup'
+
+error[E30015]: the name 'gl_ScopeInvocation' is not declared
+  --> names_of_other_languages.slang:69:83
+   |
+69 |     MemoryScope scopes[] = { gl_ScopeDevice, gl_ScopeWorkgroup, gl_ScopeSubgroup, gl_ScopeInvocation, gl_ScopeQueueFamily };
+   |                                                                                   ^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryScope.Invocation'
+
+error[E30015]: the name 'gl_ScopeQueueFamily' is not declared
+  --> names_of_other_languages.slang:69:103
+   |
+69 |     MemoryScope scopes[] = { gl_ScopeDevice, gl_ScopeWorkgroup, gl_ScopeSubgroup, gl_ScopeInvocation, gl_ScopeQueueFamily };
+   |                                                                                                       ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryScope.QueueFamily'
+
+error[E30015]: the name 'gl_SemanticsRelaxed' is not declared
+  --> names_of_other_languages.slang:70:30
+   |
+70 |     MemoryOrder orders[] = { gl_SemanticsRelaxed, gl_SemanticsAcquire, gl_SemanticsRelease, gl_SemanticsAcquireRelease };
+   |                              ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryOrder.Relaxed'
+
+error[E30015]: the name 'gl_SemanticsAcquire' is not declared
+  --> names_of_other_languages.slang:70:51
+   |
+70 |     MemoryOrder orders[] = { gl_SemanticsRelaxed, gl_SemanticsAcquire, gl_SemanticsRelease, gl_SemanticsAcquireRelease };
+   |                                                   ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryOrder.Acquire'
+
+error[E30015]: the name 'gl_SemanticsRelease' is not declared
+  --> names_of_other_languages.slang:70:72
+   |
+70 |     MemoryOrder orders[] = { gl_SemanticsRelaxed, gl_SemanticsAcquire, gl_SemanticsRelease, gl_SemanticsAcquireRelease };
+   |                                                                        ^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryOrder.Release'
+
+error[E30015]: the name 'gl_SemanticsAcquireRelease' is not declared
+  --> names_of_other_languages.slang:70:93
+   |
+70 |     MemoryOrder orders[] = { gl_SemanticsRelaxed, gl_SemanticsAcquire, gl_SemanticsRelease, gl_SemanticsAcquireRelease };
+   |                                                                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'MemoryOrder.AcquireRelease'
+
+error[E30015]: the name 'gl_MatrixUseA' is not declared
+  --> names_of_other_languages.slang:71:40
+   |
+71 |     linalg.CoopMatMatrixUse uses[] = { gl_MatrixUseA, gl_MatrixUseB, gl_MatrixUseAccumulator };
+   |                                        ^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'linalg.CoopMatMatrixUse.MatrixA'
+
+error[E30015]: the name 'gl_MatrixUseB' is not declared
+  --> names_of_other_languages.slang:71:55
+   |
+71 |     linalg.CoopMatMatrixUse uses[] = { gl_MatrixUseA, gl_MatrixUseB, gl_MatrixUseAccumulator };
+   |                                                       ^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'linalg.CoopMatMatrixUse.MatrixB'
+
+error[E30015]: the name 'gl_MatrixUseAccumulator' is not declared
+  --> names_of_other_languages.slang:71:70
+   |
+71 |     linalg.CoopMatMatrixUse uses[] = { gl_MatrixUseA, gl_MatrixUseB, gl_MatrixUseAccumulator };
+   |                                                                      ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'linalg.CoopMatMatrixUse.MatrixAccumulator'
+
+error[E30015]: the name 'gl_CooperativeMatrixLayoutRowMajor' is not declared
+  --> names_of_other_languages.slang:72:46
+   |
+72 |     linalg.CoopMatMatrixLayout layouts[] = { gl_CooperativeMatrixLayoutRowMajor, gl_CooperativeMatrixLayoutColumnMajor };
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'linalg.CoopMatMatrixLayout.RowMajor'
+
+error[E30015]: the name 'gl_CooperativeMatrixLayoutColumnMajor' is not declared
+  --> names_of_other_languages.slang:72:82
+   |
+72 |     linalg.CoopMatMatrixLayout layouts[] = { gl_CooperativeMatrixLayoutRowMajor, gl_CooperativeMatrixLayoutColumnMajor };
+   |                                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this constant 'linalg.CoopMatMatrixLayout.ColumnMajor'
+
+error[E30015]: the name 'SetMeshOutputsEXT' is not declared
+  --> names_of_other_languages.slang:74:19
+   |
+74 | void vertices() { SetMeshOutputsEXT(3, 1); }
+   |                   ^^^^^^^^^^^^^^^^^
+   |
+help: Slang calls this function 'SetMeshOutputCounts'
+

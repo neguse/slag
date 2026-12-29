@@ -46,3 +46,29 @@ void rays() {
     float distance = gl_RayTminEXT + gl_HitTEXT + gl_InstanceCustomIndexEXT;
 }
 void helpers() { bool isHelper = gl_HelperInvocation; }
+struct MoreTypes { i32vec2 a; u32vec3 b; f32vec4 c; f32mat3x2 d; samplerShadow e; }
+void bits(half h, int16_t i, uint16_t u, double d, int64_t l, uint64_t m) {
+    b[10] = float16BitsToInt16(h) + float16BitsToUint16(h) + int16BitsToFloat16(i) + uint16BitsToFloat16(u);
+    b[11] = float(doubleBitsToInt64(d) + int64_t(doubleBitsToUint64(d))) + float(int64BitsToDouble(l) + uint64BitsToDouble(m));
+}
+void pixels(bool c, uint status) {
+    beginInvocationInterlockARB();
+    b[12] = subgroupQuadAny(c) || subgroupQuadAll(c) || helperInvocationEXT() || sparseTexelsResidentARB(status) ? 1 : 0;
+    endInvocationInterlockARB();
+}
+void oldRays() {
+    uint3 place = gl_LaunchIDNV + gl_LaunchSizeNV;
+    float3 ray = gl_WorldRayOriginNV + gl_WorldRayDirectionNV + gl_ObjectRayOriginNV + gl_ObjectRayDirectionNV;
+    float distance = gl_RayTminNV + gl_HitTNV + gl_RayTmaxNV + gl_RayTmaxEXT + gl_InstanceCustomIndexNV;
+}
+void hits() {
+    uint n = gl_HitKindEXT + gl_HitKindNV + gl_GeometryIndexEXT + gl_IncomingRayFlagsEXT + gl_IncomingRayFlagsNV;
+    float4x3 m = gl_ObjectToWorldEXT + gl_ObjectToWorldNV + gl_WorldToObjectEXT + gl_WorldToObjectNV;
+}
+void orders() {
+    MemoryScope scopes[] = { gl_ScopeDevice, gl_ScopeWorkgroup, gl_ScopeSubgroup, gl_ScopeInvocation, gl_ScopeQueueFamily };
+    MemoryOrder orders[] = { gl_SemanticsRelaxed, gl_SemanticsAcquire, gl_SemanticsRelease, gl_SemanticsAcquireRelease };
+    linalg.CoopMatMatrixUse uses[] = { gl_MatrixUseA, gl_MatrixUseB, gl_MatrixUseAccumulator };
+    linalg.CoopMatMatrixLayout layouts[] = { gl_CooperativeMatrixLayoutRowMajor, gl_CooperativeMatrixLayoutColumnMajor };
+}
+void vertices() { SetMeshOutputsEXT(3, 1); }
