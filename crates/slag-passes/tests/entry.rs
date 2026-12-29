@@ -679,7 +679,7 @@ fn entry_points_that_cannot_be_made_are_reported() {
     let ray = "fn main() -> void {\n  return\n}\nentry closesthit \"main\" main\n";
     assert_eq!(
         legal(Lang::Metal, ray).err().unwrap_or_default(),
-        "S0001: slag does not support a closesthit shader for Metal yet\n"
+        "E36107: Metal has no stage for a closesthit shader\n"
     );
     assert_eq!(
         refused(

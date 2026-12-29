@@ -346,7 +346,8 @@ impl Emitter<'_> {
             Scalar::Bool => Scalar::U32,
             s => {
                 if s.bits() == 64 {
-                    self.unsupported("numbers of 64 bits between two stages in DXIL");
+                    let help = "pass each number as two of 32 bits";
+                    self.absent("numbers of 64 bits between two stages", help);
                 }
                 s
             }

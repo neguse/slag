@@ -1,4 +1,4 @@
-error[S0001]: slag does not support a product of cooperative matrices that keeps the sum in the range of its type on HLSL yet
+error[E55204]: Direct3D has no product of cooperative matrices that keeps the sum in the range of its type
   --> coop_matrices_hlsl.slang:14:31
    |
 14 |     coopMatMulAdd<float, true>(a, b, Sum(1)).Store<CoopMatMatrixLayout.RowMajor>(tile, 0, 4);
@@ -6,12 +6,13 @@ error[S0001]: slag does not support a product of cooperative matrices that keeps
    |
 help: leave the saturation out, or add with a wider type and limit the numbers afterwards
 
-error[S0001]: slag does not support a cooperative matrix for HLSL that belongs to one thread yet
+error[E55204]: Direct3D has no way to read or write a cooperative matrix that belongs to one thread
   --> coop_matrices_hlsl.slang:15:97
    |
 15 |     let alone = CoopMat<float, MemoryScope.Invocation, 4, 4, CoopMatMatrixUse.MatrixAccumulator>(1);
    |                                                                                                 ^
    |
+help: use 'MemoryScope.Subgroup'
 
 error[E55209]: HLSL has no cooperative matrix that belongs to more than a workgroup
   --> coop_matrices_hlsl.slang:24:91

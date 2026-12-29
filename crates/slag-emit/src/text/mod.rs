@@ -495,6 +495,11 @@ impl<'a> Emitter<'a> {
     fn unsupported(&mut self, what: impl fmt::Display) {
         self.diags.push(Diag::unsupported(self.span, what));
     }
+    /// Reports something that the language does not have, with what to write in its place.
+    fn absent(&mut self, what: impl fmt::Display, help: &str) {
+        let d = Diag::absent(self.span, self.lang.title(), what);
+        self.diags.push(d.help(help));
+    }
     /// Reports something that the language does not have, and that upstream refuses as well.
     fn lacks(&mut self, code: u32, message: Text, help: Text) {
         self.diags

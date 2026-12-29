@@ -1,24 +1,18 @@
-error[S0001]: slag does not support pointers to buffers on HLSL yet
+error[E55200]: Direct3D has no pointers to buffers
   --> lists_in_memory.slang:15:16
    |
 15 |     total[0] = first->next->weight;
    |                ^^^^^
    |
-note: only for hlsl
+help: keep an index into a 'StructuredBuffer' instead of the pointer
+note: only for hlsl, dxil
 
-error[S0001]: slag does not support pointers to buffers on DXIL yet
+error[E55200]: WebGPU has no pointers to buffers
   --> lists_in_memory.slang:15:16
    |
 15 |     total[0] = first->next->weight;
    |                ^^^^^
    |
-note: only for dxil
-
-error[S0001]: slag does not support pointers to buffers on WGSL yet
-  --> lists_in_memory.slang:15:16
-   |
-15 |     total[0] = first->next->weight;
-   |                ^^^^^
-   |
+help: keep an index into a 'StructuredBuffer' instead of the pointer
 note: only for wgsl
 

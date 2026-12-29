@@ -982,7 +982,7 @@ impl Emitter<'_> {
             // `%` on floats has a defined result in HLSL only when both operands have the same sign.
             Op::Rem if scalar.is_float() && matches!(lang, Lang::Metal | Lang::Hlsl) => {
                 if scalar == Scalar::F64 && lang == Lang::Hlsl {
-                    self.unsupported("the remainder of double in HLSL");
+                    self.absent("remainder of 'double'", crate::instead::ROUNDED);
                 }
                 Expr::call("fmod", &[args[0].arg(lang), args[1].arg(lang)])
             }
@@ -1154,7 +1154,10 @@ impl Emitter<'_> {
                     && types[1].scalar().is_some_and(|s| s.is_float());
                 if scalar == Scalar::F64 && (raises || !takes_double(lang, op)) {
                     // The compiler of HLSL would round the operand to a float and say nothing.
-                    self.unsupported(format_args!("{} on double in {}", op.name(), lang.title()));
+                    self.absent(
+                        format_args!("'{}' for 'double'", op.name()),
+                        crate::instead::ROUNDED,
+                    );
                 }
                 if lang == Lang::Glsl
                     && scalar.bits() != 32
@@ -1688,7 +1691,10 @@ impl Emitter<'_> {
         let ty = self.val_type(body, body.args(i)[0]);
         let used = |e: &Self, v| e.frame.plan.uses[v] > 0;
         if lang == Lang::Hlsl && ty.scalar() == Some(Scalar::F64) {
-            self.unsupported(format_args!("{} on double in HLSL", inst.op.name()));
+            self.absent(
+                format_args!("'{}' for 'double'", inst.op.name()),
+                crate::instead::ROUNDED,
+            );
         }
         if inst.op == Op::MulWide {
             let y = args[1].arg(lang);

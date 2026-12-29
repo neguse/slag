@@ -581,7 +581,7 @@ fn what_the_next_compiler_would_refuse() {
 [shader(\"fragment\")] float4 run() : SV_Target { (*s.h)[uint2(0)] = 1; return 1; }";
     let texel = "Sampler2DShadow t; [shader(\"fragment\")] float4 run() : SV_Target { return t.Load(int3(0)); }";
     for (source, lang, what) in [
-        (texel, Lang::Glsl, "without a comparison in GLSL"),
+        (texel, Lang::Glsl, "GLSL has no way to read a texture"),
         (
             handle,
             Lang::Spirv,
@@ -589,13 +589,18 @@ fn what_the_next_compiler_would_refuse() {
         ),
         (block, Lang::Hlsl, "coherent resources that a handle names"),
         (size, Lang::Hlsl, "the size of a feedback texture"),
-        (one_binding, Lang::Wgsl, "at one binding in WGSL"),
+        (one_binding, Lang::Wgsl, "WebGPU has no way to declare"),
     ] {
         let r = request_for("m.slang", &[("run", Stage::Fragment)], &[lang]);
         let a = session(&[("m.slang", source)]).compile(&r);
         assert_ne!(a.status, Status::Ok);
         let said = pages(&a);
-        assert!(said.contains("S0001") && said.contains(what), "{said}");
+        let code = if what.contains("has no way") {
+            "E55204"
+        } else {
+            "S0001"
+        };
+        assert!(said.contains(code) && said.contains(what), "{said}");
     }
 }
 
@@ -1482,7 +1487,7 @@ fn attributes_say_how_threads_work_together() {
     let words = [
         "DerivativeGroupLinearKHR",
         "derivative_group_linearNV",
-        "!S0001",
+        "!E55204",
     ];
     lines("DerivativeGroupLinear", compute, slope, &words);
     let both = "DerivativeGroupLinear] [DerivativeGroupQuad";

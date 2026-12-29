@@ -320,7 +320,8 @@ impl Emitter<'_> {
                     if let Type::Ptr { to, .. } = self.val_type(body, a)
                         && matches!(self.m.ty(to), Type::Vector(..))
                     {
-                        self.unsupported("atomic instructions on a component of a vector in WGSL");
+                        let help = "declare the components as an array of numbers";
+                        self.absent("atomic instructions on a component of a vector", help);
                         return;
                     }
                     v = a;
@@ -1163,7 +1164,8 @@ impl Emitter<'_> {
                 "accelerationStructureEXT".into()
             }
             (lang, t) => {
-                self.unsupported(format_args!("{} in {}", kind_name(t), lang.title()));
+                let help = text!("leave this shader out for {}", lang.title());
+                self.absent(kind_name(t), &help);
                 "int".into()
             }
         }

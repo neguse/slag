@@ -102,16 +102,16 @@ pub fn refuse(m: &Module<Mono>, order: &[FuncId], lang: Lang, diags: &mut Diags)
                     if !holds(b.values[v]) || !needs_resource(Val::value(v)) {
                         continue;
                     }
-                    "loading a resource from"
+                    "way to load a resource from"
                 }
                 Op::ByteStore if b.args(id)[2].as_value().is_some_and(|v| holds(b.values[v])) => {
-                    "writing a resource into"
+                    "way to write a resource into"
                 }
                 _ => continue,
             };
-            let what = text!("{what} a byte address buffer on {}", lang.title());
+            let what = text!("{what} a byte address buffer");
             let help = "use a handle, such as 'Texture2D.Handle', for what the buffer holds";
-            diags.push(Diag::unsupported(Span::at(i.loc, 1), what).help(help));
+            diags.push(Diag::absent(Span::at(i.loc, 1), lang.device(), what).help(help));
         }
     }
 }

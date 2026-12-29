@@ -29,6 +29,7 @@ use crate::asm::Foreign;
 use crate::called::marked;
 use crate::coherence::has_coherent_part;
 use crate::facts::{Facts, Shape, Tables, has_resource, split};
+use crate::pairs;
 use crate::reduce;
 use slag_base::{Diag, Diags, List, Loc, Map, Name, Names, Set, Span, Table, Text, text};
 use slag_ir::*;
@@ -2012,13 +2013,9 @@ impl Rewrite<'_, '_, '_> {
                     let lang = self.s.platform.lang;
                     if is_other && !has_one_sampler(lang) && !self.failed {
                         self.failed = true;
-                        let what = text!(
-                            "reading a depth texture with its own sampler without a comparison in {}",
-                            lang.title()
-                        );
-                        self.s
-                            .diags
-                            .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                        let what = "way to read a texture without a comparison when its own sampler compares";
+                        let d = Diag::absent(Span::at(i.loc, 1), lang.title(), what);
+                        self.s.diags.push(d.help(pairs::TWO_SAMPLERS));
                     }
                     parts.extend(both.into_iter().map(|p| (a, p)));
                 }
@@ -2082,16 +2079,15 @@ impl Rewrite<'_, '_, '_> {
         }
         let ty = Facts::<Mono>::ty_of(self.t, &c.out, v);
         let what = match (self.t.types.get(ty), Sample::from_bits(i.data).compare) {
-            (Type::Sampler { compare: false }, true) => "comparing with an ordinary sampler",
+            (Type::Sampler { compare: false }, true) => "way to compare with an ordinary sampler",
             (Type::Sampler { compare: true }, false) => {
-                "reading without a comparison with a sampler that compares"
+                "way to read without a comparison when the sampler compares"
             }
             _ => return,
         };
         self.failed = true;
-        let what = text!("{what} in {}", lang.title());
-        let at = Span::at(i.loc, 1);
-        self.s.diags.push(Diag::unsupported(at, what));
+        let d = Diag::absent(Span::at(i.loc, 1), lang.title(), what);
+        self.s.diags.push(d.help(pairs::TWO_SAMPLERS));
     }
     /// What an instruction needs from an operand. Of a texture with its own sampler that can be only the texture.
     fn operand(&mut self, c: C, i: &Inst, a: Val) -> List<Part> {

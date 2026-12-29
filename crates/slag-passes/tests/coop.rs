@@ -382,5 +382,5 @@ fn instructions_for_whole_matrices_that_a_target_lacks_are_reported() {
     );
     assert_eq!(reports(&Platform::new(Lang::Spirv), &text), [""; 0]);
     // The choice between two becomes a branch.
-    assert_eq!(reports(&Platform::new(Lang::Metal), &text), ["S0001"]);
+    assert_eq!(reports(&Platform::new(Lang::Metal), &text), ["E55204"]);
 }

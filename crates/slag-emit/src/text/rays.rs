@@ -371,7 +371,10 @@ impl Emitter<'_> {
         match self.lang {
             Lang::Glsl => Some(self.answer_glsl(v, glsl, committed, query.arg(self.lang), t)),
             Lang::Hlsl if hlsl[0].is_empty() => {
-                self.unsupported("what only NVAPI can answer about a ray in HLSL");
+                self.absent(
+                    text!("value '{}' of a ray query", v.name()),
+                    crate::instead::NOTHING,
+                );
                 Some(Expr::atom("0"))
             }
             Lang::Hlsl => Some(query.method(self.lang, hlsl[committed as usize], &[])),
@@ -522,7 +525,7 @@ impl Emitter<'_> {
             }
             Op::TraceRay => {
                 if texts.len() > 11 {
-                    self.unsupported("rays with a time in HLSL");
+                    self.absent("rays with a time", "leave the time out for HLSL");
                 }
                 let ray = self.namer.temp();
                 let [origin, min, direction, max] = [6, 7, 8, 9].map(|k| texts[k].clone());
@@ -557,10 +560,13 @@ impl Emitter<'_> {
     fn ray_value(&mut self, v: RayValue, glsl: bool, t: Type) -> Expr {
         let name = stage_names(v)[glsl as usize];
         if name.is_empty() {
-            self.unsupported(match glsl {
-                true => "this value outside of a query in GLSL",
-                false => "what only NVAPI can answer about a ray in HLSL",
-            });
+            match glsl {
+                true => self.unsupported("this value outside of a query in GLSL"),
+                false => self.absent(
+                    text!("value '{}' of a ray in a shader", v.name()),
+                    crate::instead::NOTHING,
+                ),
+            }
             return Expr::atom("0");
         }
         if !glsl {

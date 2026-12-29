@@ -44,11 +44,11 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
             let place = Span::at(inst.loc, 1);
             if inst.op == Op::CoopMatMulAdd && inst.data != 0 && lang != Lang::Spirv {
                 let what =
-                    "a product of cooperative matrices that keeps the sum in the range of its type";
+                    "product of cooperative matrices that keeps the sum in the range of its type";
                 let d = match lang {
                     // Upstream has a number for this only here.
-                    Lang::Metal => Diag::error(99999, place, text!("Metal does not have {what}")),
-                    _ => Diag::unsupported(place, text!("{what} on {}", lang.title())),
+                    Lang::Metal => Diag::error(99999, place, text!("Metal has no {what}")),
+                    _ => Diag::absent(place, lang.device(), what),
                 };
                 diags.push(d.help(
                     "leave the saturation out, or add with a wider type and limit the numbers afterwards",
@@ -67,12 +67,9 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
             let first = first.map(|v| m.types.get(b.values[v]));
             // A choice between two matrices becomes a branch.
             if inst.op != Op::Select && !platform.takes_coop_mat(inst.op, first) {
-                let what = text!(
-                    "'{}' of whole cooperative matrices on {}",
-                    inst.op.name(),
-                    lang.title()
-                );
-                diags.push(Diag::unsupported(place, what));
+                let what = text!("'{}' of whole cooperative matrices", inst.op.name());
+                let d = Diag::absent(place, lang.device(), what);
+                diags.push(d.help("compute it for each number of the matrix"));
             }
         }
     }
@@ -117,10 +114,8 @@ fn wrong_type(t: Type, platform: &Platform, place: Span) -> Option<Diag> {
         ),
         // Vulkan has the scopes of SPIR-V, but only two of them for matrices.
         Lang::Spirv if !matches!(scope, Scope::Subgroup | Scope::Workgroup) => {
-            Some(Diag::unsupported(
-                place,
-                "a cooperative matrix for Vulkan that belongs neither to a subgroup nor to a workgroup",
-            ))
+            let what = "cooperative matrix that belongs neither to a subgroup nor to a workgroup";
+            Some(Diag::absent(place, "Vulkan", what).help("use 'MemoryScope.Subgroup'"))
         }
         Lang::Hlsl | Lang::Dxil if scalar == Scalar::BFloat16 => Some(
             Diag::error(
@@ -133,10 +128,10 @@ fn wrong_type(t: Type, platform: &Platform, place: Span) -> Option<Diag> {
         Lang::Hlsl | Lang::Dxil => match scope {
             Scope::Subgroup | Scope::Workgroup => None,
             // HLSL has such matrices, but nothing that sets or reads their numbers.
-            Scope::Invocation => Some(Diag::unsupported(
-                place,
-                "a cooperative matrix for HLSL that belongs to one thread",
-            )),
+            Scope::Invocation => {
+                let what = "way to read or write a cooperative matrix that belongs to one thread";
+                Some(Diag::absent(place, "Direct3D", what).help("use 'MemoryScope.Subgroup'"))
+            }
             _ => Some(
                 Diag::error(
                     55209,

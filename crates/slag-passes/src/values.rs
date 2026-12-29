@@ -801,8 +801,9 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         && m.types.iter().any(|(id, _)| device(id))
     {
         let place = place_of(m, &device);
-        let what = text!("pointers to buffers on {}", platform.lang.title());
-        diags.push(Diag::unsupported(place, what));
+        let what = text!("{} has no pointers to buffers", platform.lang.device());
+        let help = "keep an index into a 'StructuredBuffer' instead of the pointer";
+        diags.push(Diag::error(55200, place, what).help(help));
     }
     if let Some(place) = unknown_text(m) {
         diags.push(Diag::unsupported(
@@ -823,11 +824,15 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         let is_too_old = platform.lang.is_d3d() && matches!(m.types.get(t), Type::CoopMat { .. });
         diags.push(match is_too_old {
             true => platform.too_old((6, 10), "a cooperative matrix", place),
-            false => Diag::unsupported(place, text!("{what} on {}", platform.lang.title())),
+            false => {
+                let device = platform.lang.device();
+                Diag::error(55200, place, text!("{device} has no {what}"))
+                    .help(text!("leave this shader out for {device}"))
+            }
         });
     }
     if platform.has_scalar(Scalar::F64) {
-        doubles::report_missing(m, diags);
+        doubles::report_missing(m, platform.lang, diags);
     }
     missing_texels(m, platform, diags);
     if platform.lang == Lang::Wgsl {

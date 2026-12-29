@@ -421,12 +421,12 @@ fn main() -> void {
 entry compute "main" main threads 1 1 1
 "#;
     for (lang, name) in [
-        (Lang::Wgsl, "WGSL"),
-        (Lang::Hlsl, "HLSL"),
-        (Lang::Dxil, "DXIL"),
+        (Lang::Wgsl, "WebGPU"),
+        (Lang::Hlsl, "Direct3D"),
+        (Lang::Dxil, "Direct3D"),
     ] {
-        let why = format!("slag does not support pointers to buffers on {name} yet");
-        assert_eq!(errors(lang, text), [("S0001".to_string(), why)]);
+        let why = format!("{name} has no pointers to buffers");
+        assert_eq!(errors(lang, text), [("E55200".to_string(), why)]);
     }
 }
 

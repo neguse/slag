@@ -348,7 +348,8 @@ impl Emitter<'_> {
             }
         };
         if t.is_storage() && t.shape == TexShape::Cube {
-            self.unsupported("cube textures that a shader writes to in DXIL");
+            let help = "write to a 'RWTexture2DArray', which has a layer for each side";
+            self.absent("cube textures that a shader writes to", help);
         }
         if t.is_storage() && t.multisample {
             self.need(7, "a multisampled texture that a shader writes to");
@@ -366,7 +367,8 @@ impl Emitter<'_> {
             return;
         };
         if s.bits() == 64 && count > 1 || s == Scalar::F64 {
-            self.unsupported("textures of numbers with 64 bits in DXIL");
+            let help = "use a texture of 'uint2' for a number, or a buffer";
+            self.absent("such textures of numbers with 64 bits", help);
         }
         let component = match (s, t.norm) {
             (Scalar::F32, Some(Norm::Snorm)) => SNORM_F32,

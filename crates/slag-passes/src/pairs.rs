@@ -18,6 +18,10 @@ const SAMPLER: u32 = 1;
 /// So the struct has both, and the one that nobody uses goes away with everything else that nobody uses.
 const COMPARISON: u32 = 2;
 
+/// What does the same in the languages where the types of samplers differ.
+pub const TWO_SAMPLERS: &str =
+    "declare a 'Texture2D' with a 'SamplerState' and a 'SamplerComparisonState'";
+
 /// The types of the three fields, and whether the texture is meant for comparing.
 type Parts = ([TypeId; 3], bool);
 
@@ -304,7 +308,7 @@ fn named(m: &Module<Mono>, b: &Body<Mono>) -> Set<GlobalId> {
 }
 
 /// Reports samplers that a function uses in both ways, because a declaration has one type.
-pub fn check(m: &Module<Mono>, shrunk: &Shrunk, diags: &mut Diags) {
+pub fn check(m: &Module<Mono>, shrunk: &Shrunk, lang: Lang, diags: &mut Diags) {
     let mut reported = Set::new();
     for f in m.roots() {
         let (_, used) = m.reached([f]);
@@ -320,10 +324,10 @@ pub fn check(m: &Module<Mono>, shrunk: &Shrunk, diags: &mut Diags) {
             });
             let is_mixed = used.contains(&g) && twin.is_some_and(|(h, _)| used.contains(h));
             if is_mixed && reported.insert(*old) {
-                diags.push(Diag::unsupported(
-                    m.globals[g].span,
-                    "a texture with its own sampler that is read both with and without a comparison",
-                ));
+                let what =
+                    "texture with its own sampler that is read both with and without a comparison";
+                let d = Diag::absent(m.globals[g].span, lang.device(), what);
+                diags.push(d.help(TWO_SAMPLERS));
             }
         }
     }

@@ -50,8 +50,12 @@ pub fn make_inputs(m: &mut Module<Mono>, platform: &Platform, names: &Names, dia
         let mut here: Map<InstId, GlobalId> = Map::new();
         for (i, g) in reads {
             let Some(g) = g else {
-                let span = m.funcs[f].span;
-                diags.push(Diag::unsupported(span, "arrays of subpass inputs on Metal"));
+                let d = Diag::absent(
+                    Span::at(b.insts[i].loc, 1),
+                    "Metal",
+                    "arrays of subpass inputs",
+                );
+                diags.push(d.help("declare a parameter for each of them"));
                 continue;
             };
             let global = m.globals[g].clone();

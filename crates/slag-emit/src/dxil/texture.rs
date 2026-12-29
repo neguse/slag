@@ -154,7 +154,8 @@ impl Emitter<'_> {
         let mut out = match given {
             Some(v) => {
                 if n == 0 {
-                    self.unsupported("an offset for a cube texture in DXIL");
+                    let help = "change the direction instead";
+                    self.absent("offset for a cube texture", help);
                 }
                 self.padded(v, 3, Scalar::I32)
             }
@@ -184,7 +185,8 @@ impl Emitter<'_> {
         let p = parts(s, args)?;
         let sampler = self.handle_of(args.get(1))?;
         if t.shape == TexShape::D3 && s.compare {
-            self.unsupported("a comparison with a 3D texture in DXIL");
+            let help = "read the texel, and compare it in the shader";
+            self.absent("comparison with a three-dimensional texture", help);
         }
         let float = Scalar::F32;
         let mut list = list![h.value, sampler.value];
@@ -270,7 +272,8 @@ impl Emitter<'_> {
         let p = parts(s, args)?;
         let sampler = self.handle_of(args.get(1))?;
         if !matches!(t.shape, TexShape::D2 | TexShape::Cube) {
-            self.unsupported("a gather from a texture of this shape in DXIL");
+            let help = "read the four texels with 'Load'";
+            self.absent("gather from a texture of this shape", help);
         }
         let coord = self.padded(p.coord, 4, Scalar::F32);
         let from = self.texel_scalar(t);

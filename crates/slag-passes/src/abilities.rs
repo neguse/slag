@@ -342,7 +342,7 @@ fn refuse_exported(
         };
         for n in all[f].iter().filter(|n| n.ability.is_of_entry(lang)) {
             let (what, help) = n.ability.said(lang);
-            let what = text!("an exported function cannot {what} in {}", device(lang));
+            let what = text!("an exported function cannot {what} in {}", lang.device());
             let d = Diag::error(55204, n.place(func.span), what);
             diags.push(
                 d.here("only the function of the shader itself can do this")
@@ -380,7 +380,7 @@ fn refusal(n: &Needed, lang: Lang, stage: Stage, shader: Span) -> Diag {
     let is_known = |&l: &Lang| n.ability.is_there(l, stage) && l != Lang::Interp;
     let where_: Text = match Lang::ALL.iter().any(is_known) {
         // Then the next target may do it.
-        true => text!(" in {}", device(lang)),
+        true => text!(" in {}", lang.device()),
         false => "".into(),
     };
     let what = text!("{} cannot {what}{where_}", stage.title());
@@ -397,17 +397,6 @@ fn refusal(n: &Needed, lang: Lang, stage: Stage, shader: Span) -> Diag {
     };
     d.label(shader, text!("this is the {} shader", stage.name()))
         .help(help)
-}
-
-/// What sets the limits for a target.
-fn device(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Spirv | Lang::Glsl => "Vulkan",
-        Lang::Hlsl | Lang::Dxil => "Direct3D",
-        Lang::Metal => "Metal",
-        Lang::Wgsl => "WebGPU",
-        Lang::Interp => "the interpreter",
-    }
 }
 
 fn needed(m: &Module<Mono>, b: &Body<Mono>, id: InstId) -> Option<Ability> {

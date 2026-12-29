@@ -131,7 +131,7 @@ fn only_inputs_have_other_places() {
     expect(
         &legal(Lang::Glsl, &of("%1", "vertex %2, uint(1)", "%2")),
         r#"
-        S0001: slag does not support reading an input that has a value for each vertex as one value for GLSL yet
+        E55204: Vulkan has no way to read an input both for each vertex and as one value
         "#,
     );
     expect(

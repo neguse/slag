@@ -186,7 +186,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %3 = cast %2 : uint
          store @sink, %3",
         "metal wgsl glsl",
-        "S0001",
+        "E55204",
     ),
     (
         "reading and writing an image of a format that no device takes for both",
@@ -242,7 +242,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %1 = wave.quad_read_lane uint(7), %0 : uint
          store @sink, %1",
         "wgsl",
-        "S0001",
+        "E55204",
     ),
     (
         "functions of double",
@@ -252,7 +252,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %2 = cast %1 : uint
          store @sink, %2",
         "metal wgsl hlsl glsl",
-        "S0001 E55200",
+        "E55204 E55200",
     ),
     (
         "leaving a fragment in a compute shader",

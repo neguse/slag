@@ -135,7 +135,7 @@ entry fragment "compared" compared
     let both = "  %3 = tex_sample %1, %0 : float\n  %4 = add %2, %3 : float\n  return %4";
     assert_eq!(
         params(Lang::Wgsl, &shader(both)).unwrap_err(),
-        "S0001: slag does not support a texture with its own sampler that is read both with and without a comparison yet\n"
+        "E55204: WebGPU has no texture with its own sampler that is read both with and without a comparison\n"
     );
 }
 
@@ -159,8 +159,8 @@ entry fragment \"main\" main
         assert!(params(lang, text).is_ok());
     }
     for lang in [Lang::Glsl, Lang::Hlsl, Lang::Wgsl, Lang::Dxil] {
-        let what = "S0001: slag does not support comparing with an ordinary sampler in";
-        let why = format!("{what} {} yet\n", lang.title());
+        let what = "has no way to compare with an ordinary sampler";
+        let why = format!("E55204: {} {what}\n", lang.title());
         assert_eq!(params(lang, text).unwrap_err(), why);
     }
 }

@@ -12,6 +12,7 @@ use super::memory::Place;
 use super::mesh::Packed;
 use super::table::{OPS, op};
 use crate::flags;
+use crate::instead;
 use slag_base::{Diag, List, Map, Name, Set, list, text};
 use slag_ir::rays::COMMITTED;
 use slag_ir::*;
@@ -279,7 +280,8 @@ impl Emitter<'_> {
                 match question_of_stage(value) {
                     Some(op) => self.answer(i, op, &[]),
                     None => {
-                        self.unsupported(text!("the value `{}` of a ray in DXIL", value.name()));
+                        let what = text!("value '{}' of a ray in a shader", value.name());
+                        self.absent(what, instead::NOTHING);
                     }
                 }
             }
@@ -309,7 +311,7 @@ impl Emitter<'_> {
             }
             _ => {
                 if args.len() > 11 {
-                    self.unsupported("rays with a time in DXIL");
+                    self.absent("rays with a time", "leave the time out for Direct3D");
                     return;
                 }
                 let mut all = self.operands(&args[..10]);
@@ -400,7 +402,8 @@ impl Emitter<'_> {
     pub fn ray_query_get(&mut self, i: &Inst, args: &[Val]) {
         let value = RayValue::from_bits(i.data);
         let Some(ops) = question(value) else {
-            self.unsupported(text!("the value `{}` of a query in DXIL", value.name()));
+            let what = text!("value '{}' of a ray query", value.name());
+            self.absent(what, instead::NOTHING);
             return;
         };
         let query = self.query(args[0]);

@@ -78,10 +78,17 @@ impl Emitter<'_> {
             (Op::HitObjectGet, Lang::Glsl) => {
                 self.hit_value_glsl(RayValue::from_bits(i.data), texts, result)
             }
-            (Op::HitObjectGet, Lang::Hlsl) => match names(RayValue::from_bits(i.data))[0] {
-                "" => self.lacks_hit("this value of a hit object in HLSL"),
-                name => args[0].method(self.lang, name, &texts[1..]),
-            },
+            (Op::HitObjectGet, Lang::Hlsl) => {
+                let value = RayValue::from_bits(i.data);
+                match names(value)[0] {
+                    "" => {
+                        let what = text!("value '{}' of a hit object", value.name());
+                        self.absent(what, crate::instead::NOTHING);
+                        Expr::atom("0")
+                    }
+                    name => args[0].method(self.lang, name, &texts[1..]),
+                }
+            }
             (Op::ReorderThread, Lang::Glsl) => {
                 let name = text!("reorderThread{}", self.need_hits().suffix());
                 Expr::call(&name, &texts)
@@ -171,7 +178,8 @@ impl Emitter<'_> {
         let step = HitStep::from_bits(i.data);
         let (name, given) = match step {
             HitStep::Trace if texts.len() > 12 => {
-                return self.lacks_hit("rays with a time in HLSL");
+                self.absent("rays with a time", "leave the time out for HLSL");
+                return Expr::atom("0");
             }
             HitStep::Trace => {
                 let ray = ray(7);
@@ -180,7 +188,8 @@ impl Emitter<'_> {
                 ("TraceRay", all)
             }
             HitStep::Miss if texts.len() > 7 => {
-                return self.lacks_hit("rays with a time in HLSL");
+                self.absent("rays with a time", "leave the time out for HLSL");
+                return Expr::atom("0");
             }
             HitStep::Miss => {
                 let ray = ray(3);
@@ -198,7 +207,11 @@ impl Emitter<'_> {
                 ("FromRayQuery", all)
             }
             HitStep::Make | HitStep::MakeAt => {
-                return self.lacks_hit("hits that a program makes from numbers in HLSL");
+                self.absent(
+                    "hits that a program makes from numbers",
+                    crate::instead::TRACED,
+                );
+                return Expr::atom("0");
             }
             HitStep::Invoke => return Expr::call("dx::HitObject::Invoke", &texts),
             HitStep::SetRecord => {

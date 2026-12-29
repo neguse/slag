@@ -412,7 +412,8 @@ impl Emitter<'_> {
                 Expr::atom(text!("{who}_barrier({flags})"))
             }
             Lang::Wgsl if b.wave => {
-                self.unsupported("a barrier for the threads of a wave in WGSL");
+                let help = "call 'GroupMemoryBarrierWithGroupSync', for which all threads of the group wait";
+                self.absent("barrier for the threads of a wave", help);
                 Expr::atom("")
             }
             Lang::Wgsl => {
@@ -547,11 +548,8 @@ impl Emitter<'_> {
         }
         if let Some(partly) = partly {
             let Some(f) = partly_name(lang, w, names[slot], partly) else {
-                self.unsupported(format_args!(
-                    "the wave operation `{}` on some of the threads in {}",
-                    w.name(),
-                    lang.title()
-                ));
+                let what = text!("wave operation '{}' on some of the threads", w.name());
+                self.absent(what, "give the other threads a value that changes nothing");
                 return Expr::atom("0");
             };
             return Expr::call(&f, &texts);
@@ -610,7 +608,8 @@ impl Emitter<'_> {
                 return Expr::call("subgroupClusteredRotate", &texts);
             }
             (Lang::Metal, Wave::Rotate) if texts.len() > 2 => {
-                self.unsupported("rotating within clusters of a wave in Metal");
+                let help = "compute the number of the lane, and read from it with 'WaveReadLaneAt'";
+                self.absent("rotation within clusters of a wave", help);
                 return args[0].clone();
             }
             (Lang::Metal, Wave::Rotate) => {
@@ -625,7 +624,11 @@ impl Emitter<'_> {
                 if known_lane {
                     return Expr::call("quadBroadcast", &texts);
                 }
-                self.unsupported("reading from a lane of a quad that is not a constant in WGSL");
+                let help = "read from all four lanes with constants, and choose one of the results";
+                self.absent(
+                    "way to read from a lane of a quad that is not a constant",
+                    help,
+                );
                 return args[0].clone();
             }
             (Lang::Glsl, Wave::QuadAny | Wave::QuadAll) => {

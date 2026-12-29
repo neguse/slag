@@ -5,7 +5,7 @@
 
 use crate::facts::{Facts, Tables, split};
 use crate::{calls, clean, shown};
-use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table, text};
+use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table};
 use slag_ir::*;
 
 /// How many values may stand for one that is made of inputs, and through how many steps.
@@ -128,13 +128,10 @@ fn check_vertices(
             told.push(v);
             continue;
         }
-        let what = text!(
-            "reading an input that has a value for each vertex as one value for {}",
-            platform.lang.title()
-        );
+        let what = "way to read an input both for each vertex and as one value";
         let at = Span::at(b.insts[i].loc, 1);
         let help = "read it with GetAttributeAtVertex everywhere";
-        diags.push(Diag::unsupported(at, what).help(help));
+        diags.push(Diag::absent(at, platform.lang.device(), what).help(help));
     }
     let (mut t, funcs) = split(m);
     let body = &funcs[f].body;
@@ -453,10 +450,10 @@ impl Name<'_, '_> {
             // It is the same everywhere in a triangle, and no target computes it anew.
             return Ok(c.val(value, self));
         } else if self.platform.lang == Lang::Glsl && found.io.system == Some(System::Position) {
-            let what = "computing `SV_Position` for another place in GLSL";
+            let what = "way to compute 'SV_Position' for another place";
             let help =
                 "pass the position a second time with a semantic of its own, and compute that";
-            let d = Diag::unsupported(Span::at(i.loc, 1), what);
+            let d = Diag::absent(Span::at(i.loc, 1), "GLSL", what);
             self.diags.push(d.help(help));
         }
         let Found { mut parts, ty, .. } = found;

@@ -501,7 +501,7 @@ const MISSING: &[Op] = &[
 ];
 
 /// Reports each of them once.
-pub fn report_missing<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
+pub fn report_missing<P: Expanded>(m: &Module<P>, lang: Lang, diags: &mut Diags) {
     let mut seen: List<Op> = List::new();
     for (_, f) in m.funcs.iter() {
         for id in f.body.walk() {
@@ -514,7 +514,8 @@ pub fn report_missing<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
             seen.push(i.op);
             let what = text!("'{}' for 'double'", i.op.name());
             let help = "convert the operands to 'float', for which every target has this function";
-            diags.push(Diag::unsupported(Span::at(i.loc, 1), what).help(help));
+            let at = Span::at(i.loc, 1);
+            diags.push(Diag::absent(at, lang.device(), what).help(help));
         }
     }
 }

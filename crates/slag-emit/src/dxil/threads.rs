@@ -3,6 +3,7 @@
 use super::emit::Emitter;
 use super::ir::{Binary, Value};
 use super::table::op;
+use crate::instead;
 use slag_base::{List, list, text};
 use slag_ir::*;
 
@@ -112,10 +113,9 @@ impl Emitter<'_> {
                     return self.partial_wave(w, s, &a, &mask);
                 }
                 Some(_) => {
-                    self.unsupported(text!(
-                        "the wave operation `{}` within clusters in DXIL",
-                        w.name()
-                    ));
+                    let what = text!("wave operation '{}' within clusters", w.name());
+                    let help = "use the function for masks, such as 'WaveMultiPrefixSum', with one mask for each cluster";
+                    self.absent(what, help);
                     return None;
                 }
             }
@@ -214,7 +214,8 @@ impl Emitter<'_> {
                 self.lacks(w, s)
             }
             Wave::Rotate => {
-                self.unsupported("the wave operation `rotate` in DXIL");
+                let help = "compute the number of the lane, and read from it with 'WaveReadLaneAt'";
+                self.absent("rotation within a wave", help);
                 None
             }
             Wave::ReadFirst => Some(self.each_number(op::WAVE_READ_LANE_FIRST, &a, &[])),
@@ -302,11 +303,8 @@ impl Emitter<'_> {
             .collect()
     }
     fn lacks(&mut self, w: Wave, s: Scalar) -> Option<List<Value>> {
-        self.unsupported(text!(
-            "the wave operation `{}` on `{}` in DXIL",
-            w.name(),
-            s.name()
-        ));
+        let what = text!("wave operation '{}' for '{}'", w.name(), s.name());
+        self.absent(what, instead::NOTHING);
         None
     }
     /// Calls an operation for each number, with constants behind it.

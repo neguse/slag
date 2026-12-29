@@ -283,7 +283,7 @@ pub fn legalize(
     assert_valid(&m, names, "splitting resources");
     if has_no_pairs {
         pairs::choose_samplers(&mut m, &shrunk);
-        pairs::check(&m, &shrunk, diags);
+        pairs::check(&m, &shrunk, platform.lang, diags);
     }
     if platform.lang == Lang::Dxil {
         statics::make_all_local(&mut m, shown);

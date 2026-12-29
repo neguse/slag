@@ -444,9 +444,13 @@ impl Context<'_> {
         let e = self.m.entries[id].clone();
         let span = self.m.funcs[e.func].span;
         if !has_stage(self.platform, e.stage) {
-            let (shader, lang) = (e.stage.title(), self.platform.lang.title());
-            let what = format_args!("{shader} for {lang}");
-            self.diags.push(Diag::unsupported(span, what));
+            let (shader, device) = (e.stage.title(), self.platform.lang.device());
+            self.diags.push(match self.platform.lang.is_khronos() {
+                // An extension of Vulkan has the nodes of work graphs.
+                true => Diag::unsupported(span, format_args!("{shader} for {device}")),
+                false => Diag::error(36107, span, text!("{device} has no stage for {shader}"))
+                    .help(text!("leave this entry point out for {device}")),
+            });
             return;
         }
         let since = versions::of_stage(self.platform.lang, e.stage);

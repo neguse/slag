@@ -1,22 +1,13 @@
-error[S0001]: slag does not support loading a resource from a byte address buffer on SPIR-V yet
+error[E55204]: Vulkan has no way to load a resource from a byte address buffer
   --> resources_in_bytes.slang:12:71
    |
 12 |     StructuredBuffer<float> one = bytes.Load<StructuredBuffer<float> >(0);
    |                                                                       ^
    |
 help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
-note: only for spirv
+note: only for spirv, glsl
 
-error[S0001]: slag does not support loading a resource from a byte address buffer on GLSL yet
-  --> resources_in_bytes.slang:12:71
-   |
-12 |     StructuredBuffer<float> one = bytes.Load<StructuredBuffer<float> >(0);
-   |                                                                       ^
-   |
-help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
-note: only for glsl
-
-error[S0001]: slag does not support loading a resource from a byte address buffer on HLSL yet
+error[E55204]: Direct3D has no way to load a resource from a byte address buffer
   --> resources_in_bytes.slang:12:71
    |
 12 |     StructuredBuffer<float> one = bytes.Load<StructuredBuffer<float> >(0);
@@ -25,25 +16,16 @@ error[S0001]: slag does not support loading a resource from a byte address buffe
 help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
 note: only for hlsl
 
-error[S0001]: slag does not support loading a resource from a byte address buffer on SPIR-V yet
+error[E55204]: Vulkan has no way to load a resource from a byte address buffer
   --> resources_in_bytes.slang:14:35
    |
 14 |     Mixed both = bytes.Load<Mixed>(16);
    |                                   ^
    |
 help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
-note: only for spirv
+note: only for spirv, glsl
 
-error[S0001]: slag does not support loading a resource from a byte address buffer on GLSL yet
-  --> resources_in_bytes.slang:14:35
-   |
-14 |     Mixed both = bytes.Load<Mixed>(16);
-   |                                   ^
-   |
-help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
-note: only for glsl
-
-error[S0001]: slag does not support loading a resource from a byte address buffer on HLSL yet
+error[E55204]: Direct3D has no way to load a resource from a byte address buffer
   --> resources_in_bytes.slang:14:35
    |
 14 |     Mixed both = bytes.Load<Mixed>(16);
@@ -52,16 +34,16 @@ error[S0001]: slag does not support loading a resource from a byte address buffe
 help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
 note: only for hlsl
 
-error[S0001]: slag does not support writing a resource into a byte address buffer on SPIR-V yet
+error[E55204]: Vulkan has no way to write a resource into a byte address buffer
   --> resources_in_bytes.slang:18:16
    |
 18 |     bytes.Store(48, given);
    |                ^
    |
 help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
-note: only for spirv
+note: only for spirv, glsl
 
-error[S0001]: slag does not support writing a resource into a byte address buffer on Metal yet
+error[E55204]: Metal has no way to write a resource into a byte address buffer
   --> resources_in_bytes.slang:18:16
    |
 18 |     bytes.Store(48, given);
@@ -70,16 +52,7 @@ error[S0001]: slag does not support writing a resource into a byte address buffe
 help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
 note: only for metal
 
-error[S0001]: slag does not support writing a resource into a byte address buffer on GLSL yet
-  --> resources_in_bytes.slang:18:16
-   |
-18 |     bytes.Store(48, given);
-   |                ^
-   |
-help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
-note: only for glsl
-
-error[S0001]: slag does not support writing a resource into a byte address buffer on HLSL yet
+error[E55204]: Direct3D has no way to write a resource into a byte address buffer
   --> resources_in_bytes.slang:18:16
    |
 18 |     bytes.Store(48, given);

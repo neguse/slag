@@ -1,32 +1,26 @@
-error[S0001]: slag does not support a node shader for SPIR-V yet
+error[S0001]: slag does not support a node shader for Vulkan yet
  --> nodes_only_on_d3d.slang:6:6
   |
 6 | void only_the_stage() { o[0] = 1; }
   |      ^^^^^^^^^^^^^^
   |
-note: only for spirv
+note: only for spirv, glsl
 
-error[S0001]: slag does not support a node shader for Metal yet
+error[E36107]: Metal has no stage for a node shader
  --> nodes_only_on_d3d.slang:6:6
   |
 6 | void only_the_stage() { o[0] = 1; }
   |      ^^^^^^^^^^^^^^
   |
+help: leave this entry point out for Metal
 note: only for metal
 
-error[S0001]: slag does not support a node shader for WGSL yet
+error[E36107]: WebGPU has no stage for a node shader
  --> nodes_only_on_d3d.slang:6:6
   |
 6 | void only_the_stage() { o[0] = 1; }
   |      ^^^^^^^^^^^^^^
   |
+help: leave this entry point out for WebGPU
 note: only for wgsl
-
-error[S0001]: slag does not support a node shader for GLSL yet
- --> nodes_only_on_d3d.slang:6:6
-  |
-6 | void only_the_stage() { o[0] = 1; }
-  |      ^^^^^^^^^^^^^^
-  |
-note: only for glsl
 

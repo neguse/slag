@@ -29,6 +29,12 @@ struct Parts<'a> {
 }
 
 const COMPONENTS: [&str; 4] = ["x", "y", "z", "w"];
+const ONLY_COMPARES: &str =
+    "way to read a texture without a comparison when its own sampler compares";
+const TWO_SAMPLERS: &str =
+    "declare a 'Texture2D' with a 'SamplerState' and a 'SamplerComparisonState'";
+/// What does the same as an offset.
+const FARTHER: &str = "add the offset to the coordinate, divided by the size of the texture";
 
 impl Emitter<'_> {
     /// The type of a texture. Whether it is compared, read or written decides between some types.
@@ -75,7 +81,8 @@ impl Emitter<'_> {
                 };
                 let kind = if depth { "depth" } else { "texture" };
                 if s.bits() == 1 {
-                    self.unsupported(format_args!("textures of {} in Metal", s.name()));
+                    let help = "use a texture of 'uint', and compare its texels with zero";
+                    self.absent(format_args!("textures of '{}'", s.name()), help);
                 }
                 text!(
                     "{kind}{shape}{ms}{array}<{}, access::{access}>",
@@ -85,7 +92,8 @@ impl Emitter<'_> {
             Lang::Wgsl => {
                 let wide = if s == Scalar::F16 { Scalar::F32 } else { s };
                 if s.bits() != 32 && s != Scalar::F16 {
-                    self.unsupported(format_args!("textures of {} in WGSL", s.name()));
+                    let help = "use a texture of 'float', 'int' or 'uint'";
+                    self.absent(format_args!("textures of '{}'", s.name()), help);
                 }
                 let shape = match t.shape {
                     TexShape::D1 => "1d",
@@ -101,7 +109,8 @@ impl Emitter<'_> {
                         "1d"
                     }
                     TexShape::Subpass => {
-                        self.unsupported("subpass inputs in WGSL");
+                        let help = "declare a 'Texture2D', and read it with 'Load' at the place of the pixel";
+                        self.absent("subpass inputs", help);
                         "2d"
                     }
                 };
@@ -278,7 +287,8 @@ impl Emitter<'_> {
             _ => {}
         }
         if name.contains("64") {
-            self.unsupported("textures of 64-bit integers in WGSL");
+            let help = "use a texture of 'uint2', whose parts hold the halves of a number";
+            self.absent("textures of integers with 64 bits", help);
         }
         if let Some(base) = name.strip_suffix("_snorm") {
             return text!("{base}snorm");
@@ -419,8 +429,8 @@ impl Emitter<'_> {
             },
             Op::TexSamplePosition => {
                 if self.lang != Lang::Hlsl {
-                    let lang = self.lang.title();
-                    self.unsupported(format_args!("the place of a sample in {lang}"));
+                    let help = "write the places of the samples into the shader, or let the host pass them";
+                    self.absent("function that gives the place of a sample", help);
                 }
                 method(&args[0], "GetSamplePosition", &[args[1].text.clone()])
             }
@@ -430,7 +440,8 @@ impl Emitter<'_> {
                 let c = &args[args.len() - 1];
                 match self.lang {
                     Lang::Metal if t.shape == TexShape::D1 => {
-                        self.unsupported("the level that a one-dimensional texture would be sampled from in Metal");
+                        let help = "use a two-dimensional texture with a height of one texel";
+                        self.absent("levels of a one-dimensional texture to choose from", help);
                         literal::float(self.lang, Scalar::F32, 0.0)
                     }
                     Lang::Metal => {
@@ -468,7 +479,8 @@ impl Emitter<'_> {
                         )
                     }
                     _ => {
-                        self.unsupported("the level that a texture would be sampled from in WGSL");
+                        let help = "compute it from 'ddx' and 'ddy' of the coordinate and from the size of the texture";
+                        self.absent("function that gives the level of a sample", help);
                         literal::float(self.lang, Scalar::F32, 0.0)
                     }
                 }
@@ -480,12 +492,11 @@ impl Emitter<'_> {
     /// Reports textures that cannot be compared, and those of GLSL that can only be compared.
     fn check_comparison(&mut self, t: &Texture, s: Sample) {
         if s.compare && t.shape == TexShape::D3 {
-            self.unsupported("comparing with the texels of a three-dimensional texture");
+            let help = "read the texel, and compare it in the shader";
+            self.absent("comparison with a three-dimensional texture", help);
         }
         if !s.compare && t.combined && t.depth && self.lang == Lang::Glsl {
-            self.unsupported(
-                "reading a depth texture with its own sampler without a comparison in GLSL",
-            );
+            self.absent(ONLY_COMPARES, TWO_SAMPLERS);
         }
     }
     /// The components that the source asked for, of the four that every texture gives.
@@ -495,10 +506,13 @@ impl Emitter<'_> {
             e
         } else if single {
             if n != 1 {
-                self.unsupported(format_args!(
-                    "a texture with {n} components that is also compared with a reference value in {}",
-                    self.lang.title()
-                ));
+                let what = text!(
+                    "texture with {n} components that can be compared with a reference value"
+                );
+                self.absent(
+                    what,
+                    "declare the texture with one component, such as 'Texture2D<float>'",
+                );
             }
             e
         } else {
@@ -572,7 +586,7 @@ impl Emitter<'_> {
     fn offsets_metal(&mut self, t: &Texture, p: &Parts, args: &mut List<Text>) {
         if let [offset] = p.offsets {
             if t.shape == TexShape::Cube || t.shape == TexShape::D1 {
-                self.unsupported("this offset of a texture coordinate in Metal");
+                self.absent("offset for a coordinate of this kind of texture", FARTHER);
             }
             args.push(offset.text.clone());
         }
@@ -592,7 +606,8 @@ impl Emitter<'_> {
             (true, Level::Implicit) => "textureSampleCompare",
             (true, Level::Zero) => "textureSampleCompareLevel",
             (true, _) => {
-                self.unsupported("comparing with a level other than zero in WGSL");
+                let help = "read the texel with 'SampleLevel', and compare it in the shader";
+                self.absent("comparison with a level other than the first one", help);
                 "textureSampleCompareLevel"
             }
             (false, Level::Implicit) => "textureSample",
@@ -621,21 +636,27 @@ impl Emitter<'_> {
             }
         };
         if traits.compare && matches!(s.level, Level::Bias | Level::Gradient) {
-            self.unsupported("a bias or a gradient for a depth texture in WGSL");
+            let help = "choose the level with 'SampleLevel'";
+            self.absent("bias or gradient for a depth texture", help);
         }
         if t.shape == TexShape::D1 && matches!(s.level, Level::Bias | Level::Gradient) {
-            self.unsupported("a bias or a gradient for a one-dimensional texture in WGSL");
+            let help = "use a two-dimensional texture with a height of one texel";
+            self.absent("bias or gradient for a one-dimensional texture", help);
         }
         if p.min_level.is_some() {
-            self.unsupported("a smallest level for a sample in WGSL");
+            let help =
+                "set the smallest level in the sampler, or choose the level with 'SampleLevel'";
+            self.absent("smallest level for a sample", help);
         }
         self.offsets_wgsl(t, p, &mut args);
         Expr::call(f, &args)
     }
     fn offsets_wgsl(&mut self, t: &Texture, p: &Parts, args: &mut List<Text>) {
         if let [offset] = p.offsets {
-            if !p.fixed_offsets || matches!(t.shape, TexShape::Cube | TexShape::D1) {
-                self.unsupported("this offset of a texture coordinate in WGSL");
+            if matches!(t.shape, TexShape::Cube | TexShape::D1) {
+                self.absent("offset for a coordinate of this kind of texture", FARTHER);
+            } else if !p.fixed_offsets {
+                self.absent("offset that only the running shader knows", FARTHER);
             }
             args.push(offset.text.clone());
         }
@@ -736,8 +757,10 @@ impl Emitter<'_> {
             self.extension("GL_EXT_texture_shadow_lod");
         }
         if let [offset] = p.offsets {
-            if !p.fixed_offsets || t.shape == TexShape::Cube {
-                self.unsupported("this offset of a texture coordinate in GLSL");
+            if t.shape == TexShape::Cube {
+                self.absent("offset for a coordinate of this kind of texture", FARTHER);
+            } else if !p.fixed_offsets {
+                self.absent("offset that only the running shader knows", FARTHER);
             }
             name.push_str("Offset");
             args.push(offset.text.clone());
@@ -798,9 +821,8 @@ impl Emitter<'_> {
         match self.lang {
             Lang::Metal | Lang::Wgsl => {
                 if c > 0 && traits.compare {
-                    self.unsupported(
-                        "the components of a texture that is compared with a reference value",
-                    );
+                    let help = "read the texels with 'Gather', and compare them in the shader";
+                    self.absent("comparison with other components than the first one", help);
                 }
                 if p.offsets.len() < 2 {
                     return one(self, p.offsets.first());
@@ -1180,9 +1202,7 @@ impl Emitter<'_> {
                     self.extension("GL_EXT_samplerless_texture_functions");
                 } else if t.depth {
                     // No function reads single texels of the types that compare.
-                    self.unsupported(
-                        "reading a depth texture with its own sampler without a comparison in GLSL",
-                    );
+                    self.absent(ONLY_COMPARES, TWO_SAMPLERS);
                 }
                 list.extend(level);
                 if let Some(o) = offset {

@@ -1,0 +1,18 @@
+error[E36107]: Metal has no stage for a hull shader
+  --> stages_elsewhere.slang:26:8
+   |
+26 | Corner hull(uint i : SV_OutputControlPointID)
+   |        ^^^^
+   |
+help: leave this entry point out for Metal
+note: only for metal
+
+error[E36107]: WebGPU has no stage for a hull shader
+  --> stages_elsewhere.slang:26:8
+   |
+26 | Corner hull(uint i : SV_OutputControlPointID)
+   |        ^^^^
+   |
+help: leave this entry point out for WebGPU
+note: only for wgsl
+

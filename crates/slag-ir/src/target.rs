@@ -126,6 +126,16 @@ impl Lang {
             Lang::Interp => "the interpreter",
         }
     }
+    /// What runs the output, and sets the limits for it.
+    pub fn device(self) -> &'static str {
+        match self {
+            Lang::Spirv | Lang::Glsl => "Vulkan",
+            Lang::Hlsl | Lang::Dxil => "Direct3D",
+            Lang::Metal => "Metal",
+            Lang::Wgsl => "WebGPU",
+            Lang::Interp => "the interpreter",
+        }
+    }
     /// Whether varyings are globals, as opposed to parameters of the entry point.
     pub fn has_global_varyings(self) -> bool {
         matches!(self, Lang::Spirv | Lang::Glsl)

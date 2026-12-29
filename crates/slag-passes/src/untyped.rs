@@ -5,7 +5,7 @@
 //! Layout has seen the resource before this pass, so all fields have the place that it gave to the whole.
 
 use crate::facts::{Facts, Tables, split};
-use slag_base::{Diag, Diags, List, Name, Span, text};
+use slag_base::{Diag, Diags, List, Name, Span};
 use slag_ir::*;
 
 /// Makes all untyped resources such structs.
@@ -79,9 +79,8 @@ impl Edit<Mono, Mono> for Choose<'_, '_> {
             return false;
         }
         if !matches!(self.lang, Lang::Spirv | Lang::Glsl) {
-            let lang = self.lang.title();
-            let what = text!("a descriptor whose type the program chooses in {lang}");
-            let d = Diag::unsupported(Span::at(i.loc, 1), what);
+            let what = "descriptors whose type the program chooses";
+            let d = Diag::absent(Span::at(i.loc, 1), self.lang.device(), what);
             self.diags
                 .push(d.help("declare a parameter with the type of the resource"));
         }

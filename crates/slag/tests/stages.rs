@@ -228,7 +228,7 @@ float4 run() : SV_Target { return one.SubpassLoad() + other.SubpassLoad(); }";
 fn glsl_has_one_position_for_a_pixel() {
     let source = "float4 run(float4 at : SV_Position) : SV_Target
 { return EvaluateAttributeAtSample(at, 0); }";
-    assert_eq!(said(Stage::Fragment, Lang::Glsl, source), ["S0001 2"]);
+    assert_eq!(said(Stage::Fragment, Lang::Glsl, source), ["E55204 2"]);
     assert!(said(Stage::Fragment, Lang::Spirv, source).is_empty());
 }
 

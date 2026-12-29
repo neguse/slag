@@ -1,7 +1,8 @@
-error[S0001]: slag does not support a cooperative matrix for Vulkan that belongs neither to a subgroup nor to a workgroup yet
+error[E55204]: Vulkan has no cooperative matrix that belongs neither to a subgroup nor to a workgroup
   --> coop_matrices_scopes.slang:15:28
    |
 15 |     Sum<MemoryScope.Device>(1).Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 4);
    |                            ^
    |
+help: use 'MemoryScope.Subgroup'
 

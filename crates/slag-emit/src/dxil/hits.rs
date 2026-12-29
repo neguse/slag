@@ -6,6 +6,7 @@ use super::emit::{Emitter, MAX_LEAVES};
 use super::ir::{self as ll, Ty, TyId, Value};
 use super::memory::{Cell, Object, Part, Place};
 use super::table::op;
+use crate::instead;
 use slag_base::{List, Name, Table, list, text};
 use slag_ir::*;
 
@@ -157,8 +158,12 @@ impl Emitter<'_> {
             Op::HitObjectGet => {
                 let value = RayValue::from_bits(i.data);
                 let Some(op) = question(value) else {
-                    let what = text!("the value `{}` of a hit object in DXIL", value.name());
-                    self.unsupported(what);
+                    let name = value.name();
+                    if matches!(value, RayValue::TrianglePositions | RayValue::ClusterId) {
+                        self.unsupported(text!("the value '{name}' of a hit object in DXIL"));
+                    } else {
+                        self.absent(text!("value '{name}' of a hit object"), instead::NOTHING);
+                    }
                     return;
                 };
                 let mut of = list![self.hit(args[0])];
@@ -197,10 +202,10 @@ impl Emitter<'_> {
         let void = self.t.void;
         let made = match step {
             HitStep::Trace if args.len() > 12 => {
-                return self.unsupported("rays with a time in DXIL");
+                return self.absent("rays with a time", "leave the time out for Direct3D");
             }
             HitStep::Miss if args.len() > 7 => {
-                return self.unsupported("rays with a time in DXIL");
+                return self.absent("rays with a time", "leave the time out for Direct3D");
             }
             HitStep::Trace => {
                 let mut all = self.operands(&args[1..11]);
@@ -227,7 +232,8 @@ impl Emitter<'_> {
                 }
             }
             HitStep::Make | HitStep::MakeAt => {
-                return self.unsupported("hits that a program makes from numbers in DXIL");
+                let what = "hits that a program makes from numbers";
+                return self.absent(what, instead::TRACED);
             }
             HitStep::SetRecord => {
                 let mut all = list![self.hit(args[0])];

@@ -513,7 +513,8 @@ impl<'a> Emitter<'a> {
         let is_open = |n: &Count| !matches!(n, Count::Known(_));
         if self.has_groups() && self.entry.is_some_and(|e| e.threads.iter().any(is_open)) {
             self.loc = self.func.span.start;
-            self.unsupported("groups of threads whose size is a specialization constant in DXIL");
+            let what = "groups of threads whose size is a specialization constant";
+            self.absent(what, "write the size as a number");
             return;
         }
         if self.setup().lanes != Lanes::Any {
@@ -585,6 +586,10 @@ impl<'a> Emitter<'a> {
     }
     pub fn unsupported(&mut self, what: impl core::fmt::Display) {
         self.report(Diag::unsupported(self.span(), what));
+    }
+    /// Reports something that Direct3D does not have, with what to write in its place.
+    pub fn absent(&mut self, what: impl core::fmt::Display, help: &str) {
+        self.report(Diag::absent(self.span(), "Direct3D", what).help(help));
     }
     /// The module breaks a promise of [`slag_ir::target`].
     pub fn internal(&mut self, what: Text) {

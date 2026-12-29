@@ -76,7 +76,12 @@ RWStructuredBuffer<float> results;
     };
     let record = "CommittedInstanceContributionToHitGroupIndex()";
     for (lang, asked, code, what) in [
-        (Lang::Hlsl, "CommittedClusterID()", "S0001", "NVAPI"),
+        (
+            Lang::Hlsl,
+            "CommittedClusterID()",
+            "E55204",
+            "of a ray query",
+        ),
         (Lang::Metal, record, "E36107", record.trim_end_matches("()")),
         (Lang::Wgsl, "CommittedRayT()", "E36107", "TraceRayInline"),
     ] {

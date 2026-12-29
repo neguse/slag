@@ -1,0 +1,42 @@
+error[E55204]: Direct3D has no texture with its own sampler that is read both with and without a comparison
+ --> not_on_every_device.slang:4:17
+  |
+4 | Sampler2DShadow shadow;
+  |                 ^^^^^^
+  |
+help: declare a 'Texture2D' with a 'SamplerState' and a 'SamplerComparisonState'
+note: only for hlsl, dxil
+
+error[E36107]: 'main' cannot run in the 'compute' stage for the target 'wgsl'
+  --> not_on_every_device.slang:12:6
+   |
+12 | void main(uint3 id : SV_DispatchThreadID)
+   |      ^^^^
+   |
+note: 'QuadReadLaneAt' is used here
+  --> not_on_every_device.slang:16:17
+   |
+16 |     result[2] = QuadReadLaneAt(id.x, numbers[0]);
+   |                 --------------
+   |
+note: 'QuadReadLaneAt' of the core library has '[require(cuda_glsl_hlsl_metal_spirv, subgroup_quad)]'
+note: only for wgsl
+
+error[E55204]: GLSL has no way to read a texture without a comparison when its own sampler compares
+  --> not_on_every_device.slang:14:35
+   |
+14 |     result[0] = shadow.SampleLevel(float2(0.5), 0) + shadow.SampleCmpLevelZero(float2(0.5), 0.25);
+   |                                   ^
+   |
+help: declare a 'Texture2D' with a 'SamplerState' and a 'SamplerComparisonState'
+note: only for glsl
+
+error[E55204]: Metal has no comparison with other components than the first one
+  --> not_on_every_device.slang:15:36
+   |
+15 |     result[1] = pair.GatherCmpGreen(compares, float2(0.5), 0.5);
+   |                                    ^
+   |
+help: read the texels with 'Gather', and compare them in the shader
+note: only for metal
+

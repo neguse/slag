@@ -1,7 +1,8 @@
-error[S0001]: slag does not support a texture with its own sampler that a number names in WGSL yet
+error[E55204]: WebGPU has no texture with its own sampler that a number names
  --> handles_in_wgsl.slang:9:20
   |
 9 |     colors[id.x] = pictures[id.x].SampleLevel(float2(0.5), 0);
   |                    ^^^^^^^^
   |
+help: use a 'Texture2D.Handle' and a 'SamplerState.Handle'
 

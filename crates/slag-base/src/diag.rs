@@ -178,6 +178,14 @@ impl Diag {
         let _ = write!(message, "slag does not support {what} yet");
         Diag::new(Severity::Error, Code::UNSUPPORTED, span, message)
     }
+    /// Reports something that a target does not have at all.
+    ///
+    /// Calling it unsupported would let people wait for a version of slag that cannot come.
+    pub fn absent(span: Span, target: &str, what: impl fmt::Display) -> Diag {
+        let mut message = Text::new();
+        let _ = write!(message, "{target} has no {what}");
+        Diag::error(55204, span, message)
+    }
     pub fn token(mut self, span: Span) -> Diag {
         self.token = Some(span);
         self

@@ -154,8 +154,11 @@ impl Declare<'_, '_> {
             return self.unsupported(i.loc, "resources that a number names", ty);
         }
         if matches!(self.t.types.get(elem), Type::Struct(_)) {
-            let what = "a texture with its own sampler that a number names";
-            return self.unsupported(i.loc, what, ty);
+            let what = "texture with its own sampler that a number names";
+            let d = Diag::absent(Span::at(i.loc, 1), lang.device(), what);
+            self.diags
+                .push(d.help("use a 'Texture2D.Handle' and a 'SamplerState.Handle'"));
+            return Facts::<Mono>::undef(self.t, ty);
         }
         let is_attachment =
             matches!(self.t.types.get(elem), Type::Texture(t) if t.shape == TexShape::Subpass);
@@ -179,9 +182,9 @@ impl Declare<'_, '_> {
         let is_taken = |&(e, b): &(TypeId, Option<u32>)| b == binding && e != elem;
         if lang == Lang::Wgsl && self.heaps.keys().any(is_taken) {
             // Other languages can declare several arrays at one binding and take from each what it holds.
-            let what = "several types of resources that numbers name at one binding in WGSL";
+            let what = "way to declare arrays of several types at one binding";
             self.diags.push(
-                Diag::unsupported(Span::at(i.loc, 1), what)
+                Diag::absent(Span::at(i.loc, 1), lang.device(), what)
                     .help("write 'export T getDescriptorFromHandle<T : IOpaqueDescriptor>(DescriptorHandle<T> h)', and give each type its own binding there with '__getDynamicResourceHeap<T>(binding)'"),
             );
             return Facts::<Mono>::undef(self.t, ty);

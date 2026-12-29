@@ -22,7 +22,7 @@ error[E99999]: Metal has no cooperative matrix that belongs to more or less than
    |
 help: use 'MemoryScope.Subgroup'
 
-error[E99999]: Metal does not have a product of cooperative matrices that keeps the sum in the range of its type
+error[E99999]: Metal has no product of cooperative matrices that keeps the sum in the range of its type
   --> coop_matrices_metal.slang:24:41
    |
 24 |     let sum = coopMatMulAdd<float, true>(a, b, Sum<float, 8>(1));
@@ -30,10 +30,11 @@ error[E99999]: Metal does not have a product of cooperative matrices that keeps 
    |
 help: leave the saturation out, or add with a wider type and limit the numbers afterwards
 
-error[S0001]: slag does not support 'add' of whole cooperative matrices on Metal yet
+error[E55204]: Metal has no 'add' of whole cooperative matrices
   --> coop_matrices_metal.slang:25:10
    |
 25 |     (sum + sum).Store<CoopMatMatrixLayout.RowMajor>(numbers, 0, 8);
    |          ^
    |
+help: compute it for each number of the matrix
 

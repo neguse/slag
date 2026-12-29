@@ -107,5 +107,5 @@ fn groups_that_cannot_be_divided_are_mistakes() {
     );
     // HLSL would take quads here, whatever the program says.
     let rows = "slopes threads 8 8 1 setup(fours rows)";
-    assert_eq!(of(rows, Lang::Hlsl), "S0001");
+    assert_eq!(of(rows, Lang::Hlsl), "E55204");
 }
