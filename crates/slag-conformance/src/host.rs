@@ -175,10 +175,68 @@ pub fn parse_dumps(output: &str) -> Option<(String, Vec<Vec<u32>>)> {
 }
 
 unsafe extern "C" {
-    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
-    fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
-    fn dlerror() -> *const c_char;
     fn fflush(stream: *mut c_void) -> c_int;
+}
+
+/// What the system has for libraries that a program loads while it runs.
+#[cfg(unix)]
+mod system {
+    use super::*;
+
+    unsafe extern "C" {
+        fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+        fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+        fn dlerror() -> *const c_char;
+    }
+
+    pub fn load(path: &CStr) -> Result<*mut c_void, String> {
+        const RTLD_NOW: c_int = 2;
+        // SAFETY: the path is a valid C string, and so is the text of an error.
+        unsafe {
+            let library = dlopen(path.as_ptr(), RTLD_NOW);
+            match library.is_null() {
+                true => Err(CStr::from_ptr(dlerror()).to_string_lossy().into_owned()),
+                false => Ok(library),
+            }
+        }
+    }
+
+    /// The address of a function, or null.
+    ///
+    /// # Safety
+    /// The library must come from [`load`].
+    pub unsafe fn function(library: *mut c_void, name: &CStr) -> *mut c_void {
+        // SAFETY: the name is a valid C string.
+        unsafe { dlsym(library, name.as_ptr()) }
+    }
+}
+
+#[cfg(windows)]
+mod system {
+    use super::*;
+
+    unsafe extern "system" {
+        fn LoadLibraryA(path: *const c_char) -> *mut c_void;
+        fn GetProcAddress(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+
+    pub fn load(path: &CStr) -> Result<*mut c_void, String> {
+        // SAFETY: the path is a valid C string.
+        let library = unsafe { LoadLibraryA(path.as_ptr()) };
+        match library.is_null() {
+            true => Err(std::io::Error::last_os_error().to_string()),
+            false => Ok(library),
+        }
+    }
+
+    /// The address of a function, or null.
+    ///
+    /// # Safety
+    /// The library must come from [`load`].
+    pub unsafe fn function(library: *mut c_void, name: &CStr) -> *mut c_void {
+        // SAFETY: the name is a valid C string.
+        unsafe { GetProcAddress(library, name.as_ptr()) }
+    }
 }
 
 /// `ComputeVaryingInput` of upstream's prelude.
@@ -242,15 +300,11 @@ pub fn run(kernel: &Kernel) -> Result<(), String> {
             .get(block)
             .map_or(std::ptr::null_mut(), |at| at.cast())
     };
-    const RTLD_NOW: c_int = 2;
-    // SAFETY: both names are valid C strings. Upstream exports every kernel with the signature `Entry`,
-    // and the blocks stay alive until the end of this function. A kernel that breaks memory only harms this process.
+    let library = system::load(&library)?;
+    // SAFETY: upstream exports every kernel with the signature `Entry`, and the blocks stay alive until the end of this function.
+    // A kernel that breaks memory only harms this process.
     unsafe {
-        let library = dlopen(library.as_ptr(), RTLD_NOW);
-        if library.is_null() {
-            return Err(CStr::from_ptr(dlerror()).to_string_lossy().into_owned());
-        }
-        let symbol = dlsym(library, entry.as_ptr());
+        let symbol = system::function(library, &entry);
         if symbol.is_null() {
             return Err(format!("the library has no kernel `{}`", kernel.entry));
         }

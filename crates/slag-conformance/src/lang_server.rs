@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -27,6 +27,11 @@ pub fn play(
     let file = file
         .canonicalize()
         .map_err(|error| format!("{}: {error}", file.display()))?;
+    // Windows puts a mark before such a path, which no editor shows.
+    let file = match file.to_string_lossy().strip_prefix(r"\\?\") {
+        Some(plain) => PathBuf::from(plain),
+        None => file.clone(),
+    };
     let mut player = Player {
         client: Client::start(server, limit)?,
         uri: uri_of(&file),
@@ -49,7 +54,7 @@ pub fn play(
 struct Player {
     client: Client,
     uri: String,
-    folder: std::path::PathBuf,
+    folder: PathBuf,
     /// What the client answers when the server asks for a setting.
     replies: BTreeMap<String, Json>,
     items: Vec<Json>,
@@ -402,9 +407,17 @@ fn redact(text: &str) -> String {
     lines.collect::<String>().trim().to_string() + "\n"
 }
 
+/// The URI of a file, as an editor writes it. On Windows, `C:\folder` becomes `file:///C%3A/folder`.
 fn uri_of(path: &Path) -> String {
+    let mut path = path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        path = path.replace('\\', "/");
+    }
     let mut uri = "file://".to_string();
-    for byte in path.to_string_lossy().bytes() {
+    if !path.starts_with('/') {
+        uri.push('/');
+    }
+    for byte in path.bytes() {
         if byte.is_ascii_alphanumeric() || b"/-_.~".contains(&byte) {
             uri.push(byte as char);
         } else {
@@ -699,6 +712,7 @@ mod tests {
             uri_of(Path::new("/a b/ü.slang")),
             "file:///a%20b/%C3%BC.slang"
         );
+        assert_eq!(uri_of(Path::new("C:/a.slang")), "file:///C%3A/a.slang");
     }
 
     #[test]
