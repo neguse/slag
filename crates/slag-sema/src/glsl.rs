@@ -45,7 +45,7 @@ pub fn ray_attribute(name: &str) -> Option<Space> {
 }
 
 // Variables outside of functions. In Slang the host provides each of them that is not `static`.
-// In GLSL only those are its own that say so, or whose type is that of a resource.
+// In GLSL only those are its own that say so, or whose type is that of a resource. What searches for hits belongs to the shader.
 
 impl World {
     /// The memory that a variable is in when the stages of ray tracing exchange it.
@@ -89,8 +89,11 @@ impl World {
     }
     /// Notes that a variable belongs to the program, once its type is known.
     pub(crate) fn own_with(&mut self, s: Sym, ty: TermId) -> Res<()> {
-        if self.is_undecided(s) && !self.holds_resources(ty)? {
-            self.syms[s].flags |= flag::STATIC;
+        if self.is_undecided(s) {
+            let held = self.storage(ty)?;
+            if !held.has_resource && !held.has_block {
+                self.syms[s].flags |= flag::STATIC;
+            }
         }
         Ok(())
     }

@@ -1,0 +1,126 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 76
+; Schema: 0
+               OpCapability Shader
+               OpCapability RayQueryKHR
+               OpExtension "SPV_KHR_ray_query"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID_0
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %never "never"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %from "from"
+               OpName %shared_search "shared_search"
+               OpName %scene "scene"
+               OpName %SLANG_ParameterGroup_Hits_std430 "SLANG_ParameterGroup_Hits_std430"
+               OpMemberName %SLANG_ParameterGroup_Hits_std430 0 "count"
+               OpMemberName %SLANG_ParameterGroup_Hits_std430 1 "nearest"
+               OpName %Hits "Hits"
+               OpName %own "own"
+               OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
+               OpDecorate %scene Binding 0
+               OpDecorate %scene DescriptorSet 0
+               OpMemberDecorate %SLANG_ParameterGroup_Hits_std430 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Hits_std430 1 Offset 4
+               OpDecorate %SLANG_ParameterGroup_Hits_std430 Block
+               OpDecorate %Hits Binding 1
+               OpDecorate %Hits DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID_0 = OpVariable %_ptr_Input_v3uint Input
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+         %22 = OpTypeRayQueryKHR
+%_ptr_Private_22 = OpTypePointer Private %22
+%shared_search = OpVariable %_ptr_Private_22 Private
+         %25 = OpTypeAccelerationStructureKHR
+%_ptr_UniformConstant_25 = OpTypePointer UniformConstant %25
+      %scene = OpVariable %_ptr_UniformConstant_25 UniformConstant
+   %uint_255 = OpConstant %uint 255
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+         %32 = OpConstantComposite %v3float %float_0 %float_0 %float_1
+  %float_100 = OpConstant %float 100
+      %false = OpConstantFalse %bool
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%SLANG_ParameterGroup_Hits_std430 = OpTypeStruct %uint %float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Hits_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Hits_std430
+       %Hits = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Hits_std430 StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+       %true = OpConstantTrue %bool
+%_ptr_Function_22 = OpTypePointer Function %22
+         %61 = OpConstantComposite %v3float %float_1 %float_1 %float_1
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+        %own = OpVariable %_ptr_Function_22 Function
+          %9 = OpLoad %v3uint %gl_GlobalInvocationID_0
+         %10 = OpCompositeExtract %uint %9 0
+         %12 = OpIAdd %uint %10 %uint_1
+         %13 = OpIMul %uint %10 %12
+         %14 = OpBitwiseAnd %uint %13 %uint_1
+      %never = OpINotEqual %bool %14 %uint_0
+%gl_GlobalInvocationID = OpLoad %v3uint %gl_GlobalInvocationID_0
+       %from = OpConvertUToF %v3float %gl_GlobalInvocationID
+         %28 = OpLoad %25 %scene
+               OpRayQueryInitializeKHR %shared_search %28 %uint_1 %uint_255 %from %float_0 %32 %float_100
+               OpBranch %34
+         %34 = OpLabel
+               OpLoopMerge %35 %36 None
+               OpBranch %37
+         %37 = OpLabel
+         %38 = OpRayQueryProceedKHR %bool %shared_search
+         %39 = OpLogicalNot %bool %38
+               OpSelectionMerge %40 None
+               OpBranchConditional %39 %40 %42
+         %42 = OpLabel
+         %49 = OpAccessChain %_ptr_StorageBuffer_uint %Hits %int_0
+         %50 = OpLoad %uint %49
+         %51 = OpIAdd %uint %50 %uint_1
+         %52 = OpAccessChain %_ptr_StorageBuffer_uint %Hits %int_0
+               OpStore %52 %51
+               OpBranch %40
+         %40 = OpLabel
+         %54 = OpPhi %bool %false %37 %true %42
+         %55 = OpLogicalNot %bool %54
+         %56 = OpLogicalOr %bool %never %55
+               OpSelectionMerge %57 None
+               OpBranchConditional %56 %35 %57
+         %57 = OpLabel
+               OpBranch %36
+         %36 = OpLabel
+               OpBranch %34
+         %35 = OpLabel
+         %60 = OpLoad %25 %scene
+               OpRayQueryInitializeKHR %own %60 %uint_1 %uint_255 %61 %float_0 %32 %float_100
+         %62 = OpRayQueryProceedKHR %bool %own
+         %63 = OpLogicalNot %bool %62
+               OpSelectionMerge %64 None
+               OpBranchConditional %63 %64 %65
+         %65 = OpLabel
+         %66 = OpAccessChain %_ptr_StorageBuffer_uint %Hits %int_0
+         %67 = OpLoad %uint %66
+         %68 = OpIAdd %uint %67 %uint_1
+         %69 = OpAccessChain %_ptr_StorageBuffer_uint %Hits %int_0
+               OpStore %69 %68
+               OpBranch %64
+         %64 = OpLabel
+         %70 = OpRayQueryGetIntersectionTKHR %float %shared_search %uint_1
+         %71 = OpRayQueryGetIntersectionTKHR %float %own %uint_1
+         %72 = OpFAdd %float %70 %71
+         %75 = OpAccessChain %_ptr_StorageBuffer_float %Hits %int_1
+               OpStore %75 %72
+               OpReturn
+               OpFunctionEnd

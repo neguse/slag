@@ -77,6 +77,13 @@ impl World {
             _ => Kept::Data,
         }
     }
+    /// Whether a value of this type is a search for hits, or an array of them.
+    pub(crate) fn is_search(&mut self, t: TermId) -> bool {
+        match self.kept(t) {
+            Kept::Array(elem, _) => self.is_search(elem),
+            kept => matches!(kept, Kept::Search),
+        }
+    }
     /// What the memory for a value of this type has to be. What depends on generic parameters counts as data.
     pub(crate) fn storage(&mut self, t: TermId) -> Res<Storage> {
         let mut found = Storage::default();

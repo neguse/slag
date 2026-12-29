@@ -1,0 +1,31 @@
+// targets: spirv glsl
+#version 460
+#extension GL_EXT_ray_query : require
+// A search belongs to the shader, also outside of functions, and a function goes on with the one of its caller.
+layout(binding = 0) uniform accelerationStructureEXT scene;
+layout(binding = 1) buffer Hits { uint count; float nearest; };
+
+rayQueryEXT shared_search;
+
+bool step(rayQueryEXT search)
+{
+    if (!rayQueryProceedEXT(search))
+        return false;
+    count++;
+    return true;
+}
+
+void start(rayQueryEXT search, vec3 from)
+{
+    rayQueryInitializeEXT(search, scene, gl_RayFlagsOpaqueEXT, 0xFF, from, 0.0, vec3(0.0, 0.0, 1.0), 100.0);
+}
+
+void main()
+{
+    start(shared_search, vec3(gl_GlobalInvocationID));
+    while (step(shared_search)) {}
+    rayQueryEXT own;
+    start(own, vec3(1.0));
+    step(own);
+    nearest = rayQueryGetIntersectionTEXT(shared_search, true) + rayQueryGetIntersectionTEXT(own, true);
+}

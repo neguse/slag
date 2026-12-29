@@ -1369,6 +1369,8 @@ impl World {
             // The place is there from the start. Only what is put there comes out.
             let pass = match pass {
                 Pass::Out | Pass::In if self.is_outlet(ty) => Pass::InOut,
+                // GLSL copies no such object, so a function works on that of its caller.
+                Pass::In if self.units[data.unit].options.glsl && self.is_search(ty) => Pass::Ref,
                 pass => self.borrow(pass, ty),
             };
             sig.params.push(Param {

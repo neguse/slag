@@ -726,6 +726,7 @@ fn rays_that_a_shader_follows_itself() {
 #[test]
 fn rays_of_glsl() {
     check("glsl_queries", &[("main", Stage::Compute)]);
+    check("glsl_passed_queries", &[("main", Stage::Compute)]);
     check("glsl_rays", &[("main", Stage::RayGeneration)]);
     check("glsl_hit", &[("main", Stage::ClosestHit)]);
     check("glsl_any_hit", &[("main", Stage::AnyHit)]);
