@@ -330,14 +330,13 @@ fn the_files_of_a_compilation_can_be_listed() {
     let done = run(&dir, "a.slang -target spirv -o a.spv -depfile a.d");
     assert_eq!(done.code, 0, "{}", done.err);
     let rule = std::fs::read_to_string(dir.join("a.d")).unwrap();
-    let whole = dir.canonicalize().unwrap();
-    let whole = whole.to_str().unwrap().replace(' ', "\\ ");
-    assert_eq!(
-        rule,
-        format!(
-            "a.spv: {whole}/a.slang {whole}/in/b\\ c.slangh {whole}/d.slangh {whole}/m.slang\n"
-        )
-    );
+    let files = ["a.slang", "in/b c.slangh", "d.slangh", "m.slang"].map(|file| {
+        let whole = dir.join(file).canonicalize().unwrap();
+        // Windows puts a mark before such a path, which means nothing to a build tool.
+        let whole = whole.to_str().unwrap().trim_start_matches(r"\\?\");
+        whole.replace(' ', "\\ ")
+    });
+    assert_eq!(rule, format!("a.spv: {}\n", files.join(" ")));
     // Without a file the code is printed, and so is the rule for it.
     let done = run(&dir, "a.slang -target hlsl -depfile -");
     assert!(done.out.contains("\n-: "));

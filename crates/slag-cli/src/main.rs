@@ -14,8 +14,14 @@ impl System for Process {
     }
     fn identity(&mut self, path: &str) -> String {
         let path = std::fs::canonicalize(path);
-        path.map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+        let path = path
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        // Windows puts a mark before such a path, and the build tools that read a list of files do not know it.
+        match path.strip_prefix(r"\\?\UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None => path.strip_prefix(r"\\?\").unwrap_or(&path).to_string(),
+        }
     }
     fn write(&mut self, path: &str, bytes: &[u8]) -> bool {
         std::fs::write(path, bytes).is_ok()
