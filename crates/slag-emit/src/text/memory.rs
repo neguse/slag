@@ -210,7 +210,6 @@ impl Emitter<'_> {
                 self.struct_name(s, how.abi);
                 let f = &self.forms[&(s, how.abi)];
                 match how.abi {
-                    Abi::Std140 => (round_up(f.size, 16), round_up(f.align, 16)),
                     Abi::HlslConstant => (f.size, 16),
                     _ => (f.size, f.align),
                 }
@@ -687,7 +686,9 @@ impl Emitter<'_> {
         let m = self.m;
         let fields = &m.structs[s].fields;
         let mut body = Text::new();
-        let (mut end, mut align) = (0, 1);
+        let mut end = 0;
+        // In this layout a struct takes whole vectors of four, whatever is in it.
+        let mut align = if abi == Abi::Std140 { 16 } else { 1 };
         let mut packed = List::new();
         let mut gaps = List::new();
         // In WGSL the distance to the next field is part of a field, so a line is written when the next one is known.
@@ -767,7 +768,7 @@ impl Emitter<'_> {
             align = align.max(own);
         }
         self.write_members(rest, 0, &mut end, &mut body);
-        let whole = abi.whole(end, if abi == Abi::Std140 { 16 } else { align });
+        let whole = abi.whole(end, align);
         // The space at the end matters only if something follows.
         let repeated = self.repeated.contains(&s);
         if self.lang == Lang::Wgsl {

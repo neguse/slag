@@ -1,0 +1,91 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 40
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID_0
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %SLANG_ParameterGroup_Alone_std140 "SLANG_ParameterGroup_Alone_std140"
+               OpMemberName %SLANG_ParameterGroup_Alone_std140 0 "total"
+               OpName %Alone "Alone"
+               OpName %Count_std140 "Count_std140"
+               OpMemberName %Count_std140 0 "n"
+               OpName %SLANG_ParameterGroup_Counts_std140 "SLANG_ParameterGroup_Counts_std140"
+               OpMemberName %SLANG_ParameterGroup_Counts_std140 0 "counts"
+               OpName %Counts "Counts"
+               OpName %Pair_std140 "Pair_std140"
+               OpMemberName %Pair_std140 0 "a"
+               OpMemberName %Pair_std140 1 "b"
+               OpName %SLANG_ParameterGroup_Pairs_std140 "SLANG_ParameterGroup_Pairs_std140"
+               OpMemberName %SLANG_ParameterGroup_Pairs_std140 0 "pair"
+               OpMemberName %SLANG_ParameterGroup_Pairs_std140 1 "pairs"
+               OpMemberName %SLANG_ParameterGroup_Pairs_std140 2 "after"
+               OpName %Pairs "Pairs"
+               OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
+               OpMemberDecorate %SLANG_ParameterGroup_Alone_std140 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Alone_std140 Block
+               OpDecorate %Alone Binding 1
+               OpDecorate %Alone DescriptorSet 0
+               OpMemberDecorate %Count_std140 0 Offset 0
+               OpDecorate %_runtimearr_Count_std140 ArrayStride 16
+               OpMemberDecorate %SLANG_ParameterGroup_Counts_std140 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Counts_std140 Block
+               OpDecorate %Counts Binding 0
+               OpDecorate %Counts DescriptorSet 0
+               OpMemberDecorate %Pair_std140 0 Offset 0
+               OpMemberDecorate %Pair_std140 1 Offset 4
+               OpDecorate %_arr_Pair_std140_int_2 ArrayStride 16
+               OpMemberDecorate %SLANG_ParameterGroup_Pairs_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Pairs_std140 1 Offset 16
+               OpMemberDecorate %SLANG_ParameterGroup_Pairs_std140 2 Offset 48
+               OpDecorate %SLANG_ParameterGroup_Pairs_std140 Block
+               OpDecorate %Pairs Binding 2
+               OpDecorate %Pairs DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID_0 = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%SLANG_ParameterGroup_Alone_std140 = OpTypeStruct %uint
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Alone_std140 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Alone_std140
+      %Alone = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Alone_std140 StorageBuffer
+%Count_std140 = OpTypeStruct %uint
+%_runtimearr_Count_std140 = OpTypeRuntimeArray %Count_std140
+%SLANG_ParameterGroup_Counts_std140 = OpTypeStruct %_runtimearr_Count_std140
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Counts_std140 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Counts_std140
+     %Counts = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Counts_std140 StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+      %float = OpTypeFloat 32
+%Pair_std140 = OpTypeStruct %float %float
+      %int_2 = OpConstant %int 2
+%_arr_Pair_std140_int_2 = OpTypeArray %Pair_std140 %int_2
+%SLANG_ParameterGroup_Pairs_std140 = OpTypeStruct %Pair_std140 %_arr_Pair_std140_int_2 %float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Pairs_std140 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Pairs_std140
+      %Pairs = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Pairs_std140 StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+      %int_1 = OpConstant %int 1
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+%gl_GlobalInvocationID = OpLoad %v3uint %gl_GlobalInvocationID_0
+         %20 = OpCompositeExtract %uint %gl_GlobalInvocationID 0
+         %22 = OpAccessChain %_ptr_StorageBuffer_uint %Counts %int_0 %20 %int_0
+         %23 = OpLoad %uint %22
+         %24 = OpAccessChain %_ptr_StorageBuffer_uint %Alone %int_0
+               OpStore %24 %23
+         %33 = OpAccessChain %_ptr_StorageBuffer_float %Pairs %int_0 %int_0
+         %34 = OpLoad %float %33
+         %35 = OpAccessChain %_ptr_StorageBuffer_float %Pairs %int_2
+         %36 = OpLoad %float %35
+         %37 = OpFAdd %float %34 %36
+         %39 = OpAccessChain %_ptr_StorageBuffer_float %Pairs %int_1 %int_1 %int_1
+               OpStore %39 %37
+               OpReturn
+               OpFunctionEnd

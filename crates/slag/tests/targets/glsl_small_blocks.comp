@@ -1,0 +1,14 @@
+// targets: spirv glsl
+#version 450
+// The size of a struct is a multiple of 16 bytes with this layout, also when only a small number is in it.
+struct Count { uint n; };
+struct Pair { float a; float b; };
+layout(std140, binding = 0) buffer Counts { Count counts[]; };
+layout(std140, binding = 1) buffer Alone { uint total; };
+layout(std140, binding = 2) buffer Pairs { Pair pair; Pair pairs[2]; float after; };
+
+void main()
+{
+    total = counts[gl_GlobalInvocationID.x].n;
+    pairs[1].b = pair.a + after;
+}
