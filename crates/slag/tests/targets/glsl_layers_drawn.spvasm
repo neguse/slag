@@ -1,0 +1,47 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 23
+; Schema: 0
+               OpCapability Shader
+               OpCapability Geometry
+               OpCapability MultiViewport
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %gl_Layer %gl_ViewportIndex %color_0
+               OpExecutionMode %main OriginUpperLeft
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %__layer "__layer"
+               OpName %__viewport "__viewport"
+               OpName %color "color"
+               OpName %color_0 "color"
+               OpDecorate %gl_Layer BuiltIn Layer
+               OpDecorate %gl_Layer Flat
+               OpDecorate %gl_ViewportIndex BuiltIn ViewportIndex
+               OpDecorate %gl_ViewportIndex Flat
+               OpDecorate %color_0 Location 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+   %gl_Layer = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
+%gl_ViewportIndex = OpVariable %_ptr_Input_uint Input
+      %float = OpTypeFloat 32
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+    %color_0 = OpVariable %_ptr_Output_v4float Output
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %8 = OpLoad %uint %gl_Layer
+    %__layer = OpBitcast %int %8
+         %12 = OpLoad %uint %gl_ViewportIndex
+ %__viewport = OpBitcast %int %12
+         %15 = OpConvertSToF %float %__layer
+         %16 = OpConvertSToF %float %__viewport
+      %color = OpCompositeConstruct %v4float %15 %16 %float_0 %float_1
+               OpStore %color_0 %color
+               OpReturn
+               OpFunctionEnd

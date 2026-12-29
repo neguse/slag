@@ -807,6 +807,7 @@ python3 tools/device.py serve cases.bundle
 | ミスシェーダーのように、ペイロードを受け取る段のエントリポイントが値を返す | 誰も読まない変数に入れる。HLSLにはそのまま書く | DXCが拒否する | 値を捨てて、警告を出す |
 | GLSLの出力に `layout(location = 0, index = 1)` と書いて、2色で混ぜる | `index` を無視して両方を0番のlocationに置き、場所が重なると警告する | GLSLの仕様。検証器も、場所の重なったコードを拒否する | 2つ目の色として書く。Metalでは `index(1)`、WGSLでは `@blend_src(1)` になり、D3Dでは次の描画先になる。出力先が混ぜられない組み合わせは拒否する |
 | GLSLの出力に `layout(location = 2)` と書き、HLSL、Metal、WGSLのどれかに出力する | `main` が書き込む順に、描画先を0から数える | GLSLの仕様と、上流のSPIR-V | 書いてある番号の描画先にし、リフレクションにも同じ番号を返す |
+| GLSLの頂点シェーダーで、`gl_Layer` か `gl_ViewportIndex` に書く | 黙って捨てる | GLSLの仕様 | 描画先の層やビューポートを選ぶ |
 | GLSLの出力の変数に `invariant` を付ける | 構文エラーにする | GLSLの仕様 | `[[vk::invariant]]` と同じに扱う |
 
 ## 基準リビジョンの上げ方

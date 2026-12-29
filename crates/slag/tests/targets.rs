@@ -158,6 +158,8 @@ fn blocks_of_glsl() {
 fn stages_of_glsl() {
     check("glsl_two_colors", &[("main", Stage::Fragment)]);
     check("glsl_targets", &[("main", Stage::Fragment)]);
+    check("glsl_layers", &[("main", Stage::Vertex)]);
+    check("glsl_layers_drawn", &[("main", Stage::Fragment)]);
 }
 
 #[test]

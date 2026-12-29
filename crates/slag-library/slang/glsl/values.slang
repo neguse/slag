@@ -12,10 +12,8 @@ in uint gl_LocalInvocationIndex : SV_GroupIndex;
 in uvec3 gl_LocalInvocationID : SV_GroupThreadID;
 in int gl_InvocationID : SV_GSInstanceID;
 in bool gl_FrontFacing : SV_IsFrontFace;
-in int gl_Layer : SV_RenderTargetArrayIndex;
 in int gl_SampleID : SV_SampleIndex;
 in int gl_ViewIndex : SV_ViewID;
-in int gl_ViewportIndex : SV_ViewportArrayIndex;
 in int gl_BaseVertex : SV_StartVertexLocation;
 in int gl_BaseInstance : SV_StartInstanceLocation;
 in int gl_DrawID : SV_DrawIndex;
@@ -23,11 +21,33 @@ in int gl_FragInvocationCountEXT : SV_FragInvocationCount;
 in int2 gl_FragSizeEXT : SV_FragSize;
 in float2 gl_SamplePosition : SV_VulkanSamplePosition;
 
+in int __layer : SV_RenderTargetArrayIndex;
+in int __viewport : SV_ViewportArrayIndex;
+out int __layerToDrawOn : SV_RenderTargetArrayIndex;
+out int __viewportToDrawIn : SV_ViewportArrayIndex;
 in int __deviceIndex : SV_DeviceIndex;
 in int __instance : SV_InstanceID;
 in int __vertex : SV_VertexID;
 in int __instanceFromBase : SV_VulkanInstanceID;
 in int __vertexFromBase : SV_VulkanVertexID;
+
+// A fragment shader gets what the stages before it choose for a primitive.
+#define CHOSEN(NAME, GIVEN, TAKEN) \
+    property int NAME \
+    { \
+        get \
+        { \
+            __stage_switch \
+            { \
+            case fragment: return GIVEN; \
+            default: return TAKEN; \
+            } \
+        } \
+        set { TAKEN = newValue; } \
+    }
+
+CHOSEN(gl_Layer, __layer, __layerToDrawOn)
+CHOSEN(gl_ViewportIndex, __viewport, __viewportToDrawIn)
 
 property int gl_DeviceIndex
 {
