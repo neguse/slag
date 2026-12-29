@@ -737,7 +737,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
         if any {
             return;
         }
-        // The register of a push constant is meant for D3D only, so nobody expects it to have an effect here.
+        // The register of a push constant is meant for Direct3D only, so nobody expects it to have an effect here.
         let marked = self
             .place(global, |at| {
                 matches!(at, At::PushConstant | At::ShaderRecord).then_some(())

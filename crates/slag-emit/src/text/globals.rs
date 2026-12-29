@@ -736,7 +736,7 @@ impl Emitter<'_> {
         }
     }
 
-    /// A heap of D3D, whose elements get their type where they are used. Nothing declares it.
+    /// A heap of Direct3D, whose elements get their type where they are used. Nothing declares it.
     fn heap_hlsl(&mut self, t: TypeId) -> Expr {
         let (one, _) = self.resource_array(t);
         let ty = self.resource_type(one, None);

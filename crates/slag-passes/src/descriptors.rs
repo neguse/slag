@@ -1,7 +1,7 @@
 //! Declares the arrays of descriptors from which shaders take resources by a number.
 //!
 //! [`Op::Descriptor`] and [`Op::DescriptorHeap`] name resources by numbers that the host gives. No target has such instructions.
-//! D3D and Vulkan have arrays of descriptors instead, and every type of resource needs an array of its own at the same place.
+//! Direct3D and Vulkan have arrays of descriptors instead, and every type of resource needs an array of its own at the same place.
 //! After this pass each such resource is an element of a global, like a resource in an array that the program declares.
 
 use crate::facts::{Facts, Tables, split};
@@ -106,7 +106,7 @@ impl Declare<'_, '_> {
         c.out.val(Op::Load, 0, &[at], ty)
     }
     fn heap(&mut self, elem: TypeId, binding: Option<u32>) -> GlobalId {
-        // D3D has one array for samplers and one for everything else, so the binding says nothing.
+        // Direct3D has one array for samplers and one for everything else, so the binding says nothing.
         let binding = binding.filter(|_| !self.platform.lang.is_d3d());
         if let Some(&g) = self.heaps.get(&(elem, binding)) {
             return g;

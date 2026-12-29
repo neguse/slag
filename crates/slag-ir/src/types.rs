@@ -318,9 +318,9 @@ pub enum Rules {
     Scalar,
     Std140,
     Std430,
-    /// The rules of a D3D constant buffer: a value does not cross a 16-byte boundary.
+    /// The rules of a Direct3D constant buffer: a value does not cross a 16-byte boundary.
     D3dConstant,
-    /// The rules of a D3D structured buffer.
+    /// The rules of a Direct3D structured buffer.
     D3dStructured,
     Metal,
     Wgsl,

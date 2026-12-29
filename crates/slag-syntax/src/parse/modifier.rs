@@ -119,7 +119,7 @@ impl Parser<'_, '_> {
                         return;
                     }
                 }
-                // Outside of GLSL the word is about effects of D3D, and a variable with it belongs to one thread.
+                // Outside of GLSL the word is about effects of Direct3D, and a variable with it belongs to one thread.
                 Key::Modifier(Word::Shared) if self.options.glsl => {
                     self.word_modifier(Word::GroupShared)
                 }

@@ -58,7 +58,7 @@ pub fn offset_mut(offsets: &mut List<Offset>, class: Class) -> &mut Offset {
     &mut offsets[at]
 }
 
-/// Registers of D3D and Metal, whose numbers in an array of structs run over the array first.
+/// Registers of Direct3D and Metal, whose numbers in an array of structs run over the array first.
 fn is_register(class: Class) -> bool {
     use BindClass::*;
     matches!(
@@ -778,7 +778,7 @@ impl<P: Expanded> Builder<'_, P> {
     }
     /// The layout of an array element whose registers run over the array.
     ///
-    /// D3D has no arrays of structs with resources, so each member becomes an array.
+    /// Direct3D has no arrays of structs with resources, so each member becomes an array.
     /// In `struct S { Texture2D a, b; } s[3]`, `a` has the registers 0 to 2 and `b` starts at 3.
     /// Also returns how many register spaces this adds. `None` when the element cannot be laid out this way.
     /// `done` keeps structs that contain others twice at every level from taking exponential time.

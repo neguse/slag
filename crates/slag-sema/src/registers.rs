@@ -1,4 +1,4 @@
-//! Registers of D3D: how they are written, where, and which types they can hold.
+//! Registers of Direct3D: how they are written, where, and which types they can hold.
 
 use crate::world::*;
 use slag_base::{Code, Diag, List, Severity, Span, Text, text};

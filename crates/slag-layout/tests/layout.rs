@@ -38,7 +38,7 @@ fn target(lang: Lang) -> Options {
     }
     Options::new(platform)
 }
-/// D3D without a shader model, which has no register spaces.
+/// Direct3D without a shader model, which has no register spaces.
 fn old_d3d() -> Options {
     let mut o = target(Lang::Hlsl);
     o.platform.version = (0, 0);

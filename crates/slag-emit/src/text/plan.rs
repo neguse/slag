@@ -345,7 +345,7 @@ impl Emitter<'_> {
             _ => false,
         }
     }
-    /// Whether an instruction takes a resource out of a heap of D3D. The result becomes a variable, which gives the resource its type.
+    /// Whether an instruction takes a resource out of a heap of Direct3D. The result becomes a variable, which gives the resource its type.
     fn is_from_heap(
         &self,
         body: &Body<Target>,

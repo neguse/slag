@@ -258,7 +258,7 @@ impl Emitter<'_> {
             }
             return self.inst(ll::Op::Binary(op), t, &[a, b], 0);
         }
-        // Without `precise`, D3D allows every algebra that is right for real numbers.
+        // Without `precise`, Direct3D allows every algebra that is right for real numbers.
         let flags = if self.build.precise { 0 } else { flag::FAST };
         self.inst(ll::Op::Binary(op), t, &[a, b], flags)
     }

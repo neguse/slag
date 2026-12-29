@@ -1,4 +1,4 @@
-//! Work graphs: what a node says about itself and its records, and the rules of D3D for both.
+//! Work graphs: what a node says about itself and its records, and the rules of Direct3D for both.
 
 use crate::Expansion;
 use crate::func::{Copying, Replace};
@@ -7,7 +7,7 @@ use slag_ir::nodes::{memory, waits};
 use slag_ir::*;
 use slag_sema::{Res, Sig, World};
 
-/// D3D has no such node.
+/// Direct3D has no such node.
 const NO_NODE: Code = Code::own(803);
 
 /// The largest number of groups in one direction, and in all three together.
@@ -20,7 +20,7 @@ const GRID: &str = "SV_DispatchGrid";
 #[derive(Clone, Copy, Default)]
 struct Content {
     has_numbers: bool,
-    /// How many fields say how many groups a record starts. D3D does not look for them in arrays.
+    /// How many fields say how many groups a record starts. Direct3D does not look for them in arrays.
     grids: u32,
 }
 
@@ -48,7 +48,7 @@ impl Expansion {
     }
     /// What a node says about itself. `ports` are what it says about its parameters.
     ///
-    /// Compilers for D3D refuse a node that breaks one of these rules, and they do not know the source.
+    /// Compilers for Direct3D refuse a node that breaks one of these rules, and they do not know the source.
     pub(crate) fn node_setup(
         &mut self,
         w: &mut World,

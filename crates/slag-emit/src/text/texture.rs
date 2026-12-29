@@ -1310,7 +1310,7 @@ impl Emitter<'_> {
         };
         let n = t.texel_coords() as usize;
         if t.access.is_feedback() {
-            // The compiler of D3D has nothing but the writing functions for these textures.
+            // The compiler of Direct3D has nothing but the writing functions for these textures.
             self.unsupported("the size of a feedback texture");
             return;
         }

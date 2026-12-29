@@ -137,7 +137,7 @@ pub enum Resource {
 /// What resources take up.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Resources {
-    /// Vulkan descriptors, or D3D registers where the host asked for shifted ones.
+    /// Vulkan descriptors, or Direct3D registers where the host asked for shifted ones.
     Khronos,
     /// The buffer around push constants.
     Push,
@@ -191,7 +191,7 @@ impl Info {
 }
 
 impl Resource {
-    /// The D3D register class. Combined textures and blocks have none of their own.
+    /// The Direct3D register class. Combined textures and blocks have none of their own.
     pub fn register(self) -> Option<BindClass> {
         use Resource::*;
         Some(match self {
@@ -460,7 +460,7 @@ impl Family {
             f => f.constant(Rules::Target, options),
         }
     }
-    /// Constants that the host sets when it creates a pipeline. D3D has none, so there they are data like any other.
+    /// Constants that the host sets when it creates a pipeline. Direct3D has none, so there they are data like any other.
     pub fn specialization(self, options: &Options) -> RuleSet {
         if self == Family::D3d {
             return self.constant(Rules::Target, options);

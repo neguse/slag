@@ -302,7 +302,7 @@ pub fn variables<P: Expanded>(b: &mut Binder<P>) {
     }
     let options = b.types.options;
     let places = place_variables(b, &all, knows_locations(options));
-    // D3D counts without the locations of the source. A stage can still find the values of another one, whose names say the locations.
+    // Direct3D counts without the locations of the source. A stage can still find the values of another one, whose names say the locations.
     let named = match options.platform.lang.is_d3d() {
         true => place_variables(b, &all, true),
         false => List::new(),
@@ -495,7 +495,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             (true, Stage::Fragment) => Way::Color { has_target },
             (true, _) => Way::Output,
         };
-        // Nothing but the location says the render target of a color without such a semantic, so it counts for D3D, too.
+        // Nothing but the location says the render target of a color without such a semantic, so it counts for Direct3D, too.
         let is_d3d = self.b.types.options.platform.lang.is_d3d();
         if self.has_locations || is_d3d && way == (Way::Color { has_target: false }) {
             self.chosen_location(&mut v, note, way);

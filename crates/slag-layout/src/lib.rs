@@ -133,7 +133,7 @@ pub enum Shape {
     Matrix { stride: u64, lines: u32 },
     /// The fields in the order in which they were placed. [`Layouts::field`] finds one by its position in the source.
     Struct(List<VarLayout>),
-    /// `stride` counts bytes. For registers of D3D and Metal the element has the places of the first element,
+    /// `stride` counts bytes. For registers of Direct3D and Metal the element has the places of the first element,
     /// and the members of the others follow member by member.
     Array { elem: LayoutId, stride: u64 },
     /// A constant buffer or parameter block: what it binds for itself, and its contents.
@@ -145,7 +145,7 @@ pub enum Shape {
         shifted: LayoutId,
     },
     /// A structured buffer.
-    /// The counter of an append or consume buffer has the number after the one of the buffer, except on D3D, which has none.
+    /// The counter of an append or consume buffer has the number after the one of the buffer, except on Direct3D, which has none.
     Buffer { elem: LayoutId },
     /// [`Layouts::pointee`] gives the layout behind it.
     Pointer(TypeId, Space),
@@ -197,7 +197,7 @@ pub struct Shift {
 /// What the host decides about layouts.
 ///
 /// Rules for whole classes of buffers are in the [`Platform`]. The order of matrices is a part of their types.
-/// A D3D platform of version 0.0 is one for which nobody chose a shader model. It has no register spaces.
+/// A Direct3D platform of version 0.0 is one for which nobody chose a shader model. It has no register spaces.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Options {
     pub platform: Platform,
@@ -295,7 +295,7 @@ pub struct Layouts {
     /// The parameters that every entry point can use.
     pub scope: Scope,
     pub entries: Table<EntryId, EntryLayout>,
-    /// For D3D, the places that variables between stages have in the source. The stages know each other's values by them.
+    /// For Direct3D, the places that variables between stages have in the source. The stages know each other's values by them.
     pub named: Map<GlobalId, VarLayout>,
     /// The descriptor set that is left for bindless descriptors.
     pub bindless_set: Option<u32>,

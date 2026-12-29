@@ -113,7 +113,7 @@ impl Stage {
         use Stage::*;
         matches!(self, Compute | Mesh | Amplification | Node)
     }
-    /// Whether D3D knows it only as a function of a library, not as a shader of its own.
+    /// Whether Direct3D knows it only as a function of a library, not as a shader of its own.
     pub fn is_of_library(self) -> bool {
         self.is_of_rays() || self == Stage::Node
     }
@@ -124,7 +124,7 @@ impl Stage {
 pub enum BindClass {
     /// Vulkan and WebGPU: `set` and `index` are the descriptor set or bind group and the binding.
     Descriptor,
-    /// D3D registers `b`, `t`, `u` and `s`; `set` is the register space.
+    /// Direct3D registers `b`, `t`, `u` and `s`; `set` is the register space.
     ConstantRegister,
     ResourceRegister,
     UnorderedRegister,
@@ -186,7 +186,7 @@ pub enum GlobalKind {
     /// Provided by the host.
     Param,
     /// An array of descriptors from which shaders take what they choose by a number, without a declaration in the source.
-    /// D3D has such arrays by itself. Elsewhere the global has bindings like a parameter.
+    /// Direct3D has such arrays by itself. Elsewhere the global has bindings like a parameter.
     Heap,
     /// A `static` variable of each thread.
     Static,

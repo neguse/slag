@@ -190,7 +190,7 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
             c.map(result, new);
             return true;
         }
-        // Metal has one type for all samplers, and D3D asks for the level with either.
+        // Metal has one type for all samplers, and Direct3D asks for the level with either.
         // So these follow what the texture is meant for, because the host binds one sampler for all uses.
         let either = |depth| if depth { COMPARISON } else { SAMPLER };
         let second: Option<fn(bool) -> u32> = match i.op {

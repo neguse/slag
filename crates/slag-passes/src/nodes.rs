@@ -1,11 +1,11 @@
-//! Work graphs: the parameters of a node that stand for records, and what D3D does not let a program do with them.
+//! Work graphs: the parameters of a node that stand for records, and what Direct3D does not let a program do with them.
 
 use crate::entry::{Arg, Context, Part, Shell};
 use slag_base::{Code, Diag, Diags, List, Map, Names, Set, Severity, Span, Table, Text, text};
 use slag_ir::nodes::{memory, waits};
 use slag_ir::*;
 
-/// D3D has no such node.
+/// Direct3D has no such node.
 const NO_NODE: Code = Code::own(803);
 /// Only while the program runs is it known which records or nodes it means.
 const CHOSEN: Code = Code::own(511);
@@ -70,7 +70,7 @@ pub(crate) fn are_there<P: Expanded>(m: &Module<P>) -> bool {
     m.types.iter().any(|(_, t)| matches!(t, Type::Node { .. }))
 }
 
-/// Whether a function takes or gives records or a node. D3D has to see in the entry point where they come from.
+/// Whether a function takes or gives records or a node. Direct3D has to see in the entry point where they come from.
 pub(crate) fn is_passed(m: &Module<Mono>, f: FuncId) -> bool {
     let f = &m.funcs[f];
     let mut params = f.body.params().iter().map(|v| f.body.values[v]);
@@ -96,7 +96,7 @@ fn holds_node<P: Expanded>(m: &Module<P>, ty: TypeId) -> bool {
     false
 }
 
-/// Reports what is left in a finished program that D3D cannot do with records, nodes and the memory of a node.
+/// Reports what is left in a finished program that Direct3D cannot do with records, nodes and the memory of a node.
 pub(crate) fn check(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut Diags) {
     let mut entries = m.entries.iter().map(|(_, e)| e);
     if let Some(e) = entries.find(|e| e.stage == Stage::Node)
@@ -124,7 +124,7 @@ pub(crate) fn check(m: &Module<Target>, platform: &Platform, names: &Names, diag
     }
 }
 
-/// D3D has to see where a value that stands for records comes from, so no variable, branch or loop can give one.
+/// Direct3D has to see where a value that stands for records comes from, so no variable, branch or loop can give one.
 fn check_chosen(m: &Module<Target>, names: &Names, diags: &mut Diags) {
     let before = diags.errors();
     for (_, g) in m.globals.iter().filter(|(_, g)| holds_node(m, g.ty)) {
@@ -276,7 +276,7 @@ fn misses(e: &EntryPoint, memory: u32, waits: u32) -> Option<(Text, &'static str
     })
 }
 
-/// Reports memory and barriers that the stage does not have. The validator of D3D refuses them, so the text for HLSL would be of no use.
+/// Reports memory and barriers that the stage does not have. The validator of Direct3D refuses them, so the text for HLSL would be of no use.
 fn check_memory(m: &Module<Target>, e: &EntryPoint, diags: &mut Diags) {
     let is_shared = |v: &Val| match v.as_const().map(|k| m.consts.get(k)) {
         Some(Const::Global(g)) => m.globals[*g].space == Space::Shared,

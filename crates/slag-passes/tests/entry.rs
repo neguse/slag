@@ -362,7 +362,7 @@ fn main(%0/at: float4 io(_ 0 loc 0), %1/uv: float2 io(_ 0 loc 2)) -> $Out {
 entry vertex "main" main
 "#;
 
-/// Metal and D3D pair the values of two stages by name, and a source for Vulkan often gives only locations.
+/// Metal and Direct3D pair the values of two stages by name, and a source for Vulkan often gives only locations.
 #[test]
 fn values_without_a_semantic_are_named_after_their_location() {
     check(

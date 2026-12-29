@@ -35,7 +35,7 @@
 //! | SPIR-V, GLSL | Globals of kind `Input` and `Output`. An entry point has no parameters and no result |
 //! | MSL, WGSL, HLSL, DXIL | Parameters and the result of the entry point. Each is a scalar or a vector with an [`crate::Io`], or a struct whose fields all are |
 //!
-//! Apart from D3D, instructions that work element by element do so only for vectors, not for matrices.
+//! Apart from Direct3D, instructions that work element by element do so only for vectors, not for matrices.
 //! [`crate::Op::takes_whole_matrix`] says which instructions remain for matrices.
 //!
 //! On SPIR-V and WGSL, `elem` and `with_elem` take a variable index only for vectors. Arrays and matrices are put into a `var` first.
@@ -51,9 +51,9 @@
 //! - A constant buffer with a binding of the class `push` is the push constants.
 //!   On WGSL there are no arrays in it. What was a matrix is one there, whose rows are its lines in memory.
 //! - `byte_load` and `byte_store` move one scalar or vector that is not a `bool`, and no struct, array or matrix.
-//! - A specialization constant is one scalar and is only loaded. D3D has none, so there they are members of a constant buffer.
+//! - A specialization constant is one scalar and is only loaded. Direct3D has none, so there they are members of a constant buffer.
 //!   A [`crate::Const::Calc`] is only found in the default value of such a constant, and only on MSL and WGSL.
-//! - Apart from D3D, all clip distances that come into an entry point are one array of floats, and all that leave it are another.
+//! - Apart from Direct3D, all clip distances that come into an entry point are one array of floats, and all that leave it are another.
 //!   It holds those that the code never uses too, because the stages before and after count on the same places.
 //!   The same holds for the cull distances.
 //! - A global with [`crate::System::VertexId`] or [`crate::System::InstanceId`] counts from zero in each draw call, on every target.
@@ -155,7 +155,7 @@ pub struct Platform {
     /// A shader that needs more is an error, because the host has said what its devices can do.
     ///
     /// Zero means that nobody chose one. Then a shader may need any version, and SPIR-V, GLSL and DXIL name the oldest one that is enough.
-    /// For D3D, resources then get their registers as before version 5.1, without spaces.
+    /// For Direct3D, resources then get their registers as before version 5.1, without spaces.
     pub version: (u8, u8),
     /// Layout rules that the host chose for constant buffers, instead of those of the target.
     pub constant_rules: Option<Rules>,

@@ -409,7 +409,7 @@ impl<'a> Emitter<'a> {
         self.attach(jump, "llvm.loop", node);
     }
 
-    /// The index of an element as the 32 bits that D3D has for it.
+    /// The index of an element as the 32 bits that Direct3D has for it.
     pub fn index(&mut self, v: Val) -> Value {
         let s = self.scalar_of(v).unwrap_or(Scalar::U32);
         let i = self.leaf(v);

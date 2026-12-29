@@ -2311,7 +2311,7 @@ fn micromaps_belong_to_the_type_of_a_query() {
     assert!(said.contains(what), "{said}");
 }
 
-/// D3D has hit objects from two sides, and the ones of the language come with its version.
+/// Direct3D has hit objects from two sides, and the ones of the language come with its version.
 #[test]
 fn hit_objects_need_a_shader_model_or_a_vendor() {
     let source = "RWStructuredBuffer<uint> results;

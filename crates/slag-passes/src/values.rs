@@ -3,7 +3,7 @@
 //! - A struct without data vanishes, with every variable, parameter and result that had its type.
 //! - A matrix that the target does not have becomes an array of its rows.
 //! - A cooperative vector that the target does not have becomes an array of its elements.
-//! - Instructions that work element by element get vectors: apart from D3D no target defines all of them for matrices.
+//! - Instructions that work element by element get vectors: apart from Direct3D no target defines all of them for matrices.
 //! - Where threads share the numbers of a cooperative vector, the target may have an instruction to move them. For the others each is moved by itself.
 //! - The texels of a texture get the type that the target has for them, and what the program sees is converted.
 //! - A choice between structs, arrays or matrices becomes an `if`.
@@ -119,7 +119,7 @@ impl Context<'_> {
                 let scalar = m.types.scalar(scalar);
                 Some(m.types.array(scalar, len))
             }
-            // The order of a matrix says something only about memory, except for the registers that D3D gives to varyings.
+            // The order of a matrix says something only about memory, except for the registers that Direct3D gives to varyings.
             Type::Matrix {
                 scalar, rows, cols, ..
             } if !self.platform.lang.is_d3d() => Some(m.types.add(Type::Matrix {

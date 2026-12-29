@@ -402,7 +402,7 @@ impl Need {
     }
     /// The same without the library of one vendor, where HLSL has the functions itself.
     ///
-    /// Hit objects are in D3D twice. A target has one set of features here, so a name that stands for either of them has both.
+    /// Hit objects are in Direct3D twice. A target has one set of features here, so a name that stands for either of them has both.
     fn without_vendor(&self) -> Need {
         let atom = |name| {
             let cap = Cap::find(name).map(|c| c.0);

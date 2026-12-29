@@ -174,7 +174,7 @@ const ROWS: &[Row] = &[
     row("unpack.int4x8", "u", "T", &[&["int"]], &["4"]),
 ];
 
-/// A matrix that is tried with everything that works element by element, which only D3D gets.
+/// A matrix that is tried with everything that works element by element, which only Direct3D gets.
 const EVERYWHERE: &str = "2x3";
 
 /// The shapes to try.
