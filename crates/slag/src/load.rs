@@ -1348,8 +1348,8 @@ pub(crate) fn written(w: &World, m: ModuleId) -> List<Sym> {
 pub(crate) fn code_of(w: &mut World, s: Sym, out: &mut List<Sym>) -> Result<(), Stop> {
     let (kind, decl) = (w.kind(s), w.decl(s));
     let has_body = decl.body.is_some();
-    if matches!(kind, Kind::Global | Kind::Field) && w.starts_early(s) {
-        out.push(w.value_function(Made::Init(s))?);
+    if matches!(kind, Kind::Global | Kind::Field) && w.starts_early(s)? {
+        out.extend(w.start_function(s)?);
     }
     // The braces of a subscript and of a property enclose accessors, which are functions of their own.
     if !kind.is_callable() || matches!(kind, Kind::Subscript | Kind::Property) {

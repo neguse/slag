@@ -1721,6 +1721,11 @@ fn sums_of_counters() {
 }
 
 #[test]
+fn statics_with_constructors() {
+    check("statics_with_constructors", &[("run", Stage::Compute)]);
+}
+
+#[test]
 fn hlsl_in_a_glsl_file() {
     check("hlsl_in_a_glsl_file", &[("main", Stage::Vertex)]);
 }

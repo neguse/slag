@@ -1391,7 +1391,10 @@ impl Expansion {
 
     /// The function that computes the initial value of a variable.
     pub(crate) fn init_function(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<FuncId> {
-        let f = w.value_function(Made::Init(s))?;
+        let f = match w.start_function(s)? {
+            Some(f) => f,
+            None => w.value_function(Made::Init(s))?,
+        };
         let func = w.terms.add(Term::Ref { sym: f, args });
         self.instance(w, Instance::new(func, List::new()))
     }

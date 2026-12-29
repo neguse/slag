@@ -1516,7 +1516,7 @@ impl Fx<'_> {
             {
                 return Ok(Some(start));
             }
-            if decl.init.is_some() {
+            if self.w.starts_early(s)? {
                 self.t.unused.push(Unused::Start { var: s, is_alone });
             }
             // The value of a constant takes the place of its name, so nothing else looks at how it is written.

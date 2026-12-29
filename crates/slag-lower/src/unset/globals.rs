@@ -40,7 +40,7 @@ impl Globals {
             }
             let ty = w.type_of(g)?;
             // An object needs a value, and that has its own check.
-            if holds_nothing(w, ty)? || w.holds_reference(ty)? || w.start_function(g)?.is_some() {
+            if holds_nothing(w, ty)? || w.holds_reference(ty)? || w.starts_early(g)? {
                 continue;
             }
             w.never_set.insert(g);

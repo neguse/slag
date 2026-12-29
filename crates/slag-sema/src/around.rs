@@ -26,9 +26,19 @@ pub(crate) struct Seen {
 }
 
 impl World {
-    /// Whether a variable gets the value that its declaration names before any function runs.
-    pub fn starts_early(&self, s: Sym) -> bool {
-        self.decl(s).init.is_some() && !self.is_first_run(s) && !self.first_runs.contains_key(&s)
+    /// Whether a variable gets a value before any function runs, from its declaration or from a constructor of its type.
+    pub fn starts_early(&mut self, s: Sym) -> Res<bool> {
+        if self.is_first_run(s) || self.first_runs.contains_key(&s) {
+            return Ok(false);
+        }
+        if self.decl(s).init.is_some() {
+            return Ok(true);
+        }
+        // Threads share the variable of a group, so none of them could set it alone, and a ray brings its own value.
+        let is_own = self.has(s, flag::STATIC)
+            && !self.has(s, flag::SHARED | flag::EXTERN)
+            && self.ray_space(s).is_none();
+        Ok(is_own && self.start_function(s)?.is_some())
     }
     /// Whether a variable says if a function has reached the declaration of a `static` variable. It starts as `false`.
     pub fn is_first_run(&self, s: Sym) -> bool {

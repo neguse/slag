@@ -1,0 +1,106 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 67
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %run "run" %gl_GlobalInvocationID
+               OpExecutionMode %run LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %next "next"
+               OpName %Counter "Counter"
+               OpMemberName %Counter 0 "next"
+               OpMemberName %Counter 1 "step"
+               OpName %counter "counter"
+               OpName %run "run"
+               OpName %id "id"
+               OpName %Range "Range"
+               OpMemberName %Range 0 "low"
+               OpMemberName %Range 1 "high"
+               OpName %range "range"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 0
+               OpDecorate %result DescriptorSet 0
+        %int = OpTypeInt 32 1
+          %4 = OpTypeFunction %int
+    %Counter = OpTypeStruct %int %int
+      %int_7 = OpConstant %int 7
+      %int_2 = OpConstant %int 2
+          %9 = OpConstantComposite %Counter %int_7 %int_2
+%_ptr_Private_Counter = OpTypePointer Private %Counter
+    %counter = OpVariable %_ptr_Private_Counter Private %9
+      %int_0 = OpConstant %int 0
+%_ptr_Private_int = OpTypePointer Private %int
+      %int_1 = OpConstant %int 1
+       %uint = OpTypeInt 32 0
+       %void = OpTypeVoid
+         %28 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_3 = OpConstant %uint 3
+       %bool = OpTypeBool
+      %float = OpTypeFloat 32
+      %Range = OpTypeStruct %float %float
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+         %46 = OpConstantComposite %Range %float_0 %float_1
+%_ptr_Private_Range = OpTypePointer Private %Range
+      %range = OpVariable %_ptr_Private_Range Private %46
+%_ptr_Private_float = OpTypePointer Private %float
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+       %next = OpFunction %int None %4
+          %5 = OpLabel
+         %14 = OpAccessChain %_ptr_Private_int %counter %int_0
+         %15 = OpLoad %int %14
+         %17 = OpAccessChain %_ptr_Private_int %counter %int_1
+         %18 = OpLoad %int %17
+         %20 = OpBitcast %uint %15
+         %21 = OpBitcast %uint %18
+         %22 = OpIAdd %uint %20 %21
+         %23 = OpBitcast %int %22
+         %24 = OpAccessChain %_ptr_Private_int %counter %int_0
+               OpStore %24 %23
+         %25 = OpAccessChain %_ptr_Private_int %counter %int_0
+         %26 = OpLoad %int %25
+               OpReturnValue %26
+               OpFunctionEnd
+        %run = OpFunction %void None %28
+         %29 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %34 = OpCompositeExtract %uint %id 0
+         %37 = OpUGreaterThan %bool %34 %uint_3
+               OpSelectionMerge %38 None
+               OpBranchConditional %37 %39 %38
+         %39 = OpLabel
+         %40 = OpFunctionCall %int %next
+         %42 = OpConvertSToF %float %40
+         %50 = OpAccessChain %_ptr_Private_float %range %int_0
+               OpStore %50 %42
+               OpBranch %38
+         %38 = OpLabel
+         %51 = OpCompositeExtract %uint %id 0
+         %56 = OpAccessChain %_ptr_Private_float %range %int_0
+         %57 = OpLoad %float %56
+         %58 = OpAccessChain %_ptr_Private_float %range %int_1
+         %59 = OpLoad %float %58
+         %60 = OpFAdd %float %57 %59
+         %61 = OpCopyObject %float %60
+         %62 = OpFunctionCall %int %next
+         %63 = OpConvertSToF %float %62
+         %64 = OpFAdd %float %61 %63
+         %66 = OpAccessChain %_ptr_StorageBuffer_float %result %int_0 %51
+               OpStore %66 %64
+               OpReturn
+               OpFunctionEnd
