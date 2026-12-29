@@ -260,6 +260,28 @@ fn parameters_that_nothing_uses_can_stay() {
     has(&code(SPARE, Lang::Metal, keep), "image_0 [[texture(0)]]");
 }
 
+/// An ordinary and a comparison sampler stand for that of a combined texture, but only one of them can have its place.
+#[test]
+fn a_combined_texture_that_stays_has_one_sampler() {
+    let source = "Sampler2D<float4> spare; Sampler2D<float4> plain; Sampler2DShadow dark;
+RWStructuredBuffer<float4> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    o[0] = plain.SampleLevel(float2(0), 0) + dark.SampleCmpLevelZero(float2(0), 0.5);
+}
+";
+    let keep = |t: &mut CodeTarget| t.keeps_params = true;
+    let hlsl = code(source, Lang::Hlsl, keep);
+    let metal = code(source, Lang::Metal, keep);
+    for n in 0..3 {
+        let count = hlsl.matches(&format!("register(s{n})")).count();
+        assert_eq!(count, 1, "{hlsl}");
+        let count = metal.matches(&format!("[[sampler({n})]]")).count();
+        assert_eq!(count, 1, "{metal}");
+    }
+    has(&hlsl, "SamplerComparisonState dark");
+}
+
 /// What only an unused parameter needs belongs to the module as well, or tools refuse it.
 #[test]
 fn unused_parameters_bring_what_they_need_in_spirv() {

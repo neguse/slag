@@ -166,6 +166,22 @@ float4 main(double3x2 turn, double3 at, uint64_t2 pair, float4 last) : SV_Positi
     }
 }
 
+/// The host has to bind what the code declares.
+#[test]
+fn parameters_that_stay_are_used() {
+    let source = r#"Texture2D spare; RWStructuredBuffer<float4> output;
+[shader("compute")] [numthreads(1, 1, 1)] void main() { output[0] = 1; }"#;
+    for (stays, used) in [(false, 0), (true, 1)] {
+        let mut target = CodeTarget::new(Platform::new(Lang::Metal));
+        target.keeps_params = stays;
+        let mut request = request("main.slang");
+        request.targets = List::from([Target::Code(target)]);
+        let json = json(&request, source);
+        let binding = format!("\"kind\": \"shaderResource\", \"index\": 0, \"used\": {used}");
+        assert!(json.contains(&binding), "{json}");
+    }
+}
+
 /// Vulkan has no registers, so a shifted one is used when the code uses the descriptor that it has become.
 #[test]
 fn shifted_registers_are_used_as_descriptors() {

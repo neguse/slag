@@ -202,13 +202,18 @@ impl Reflection {
     }
     /// Notes which bindings the final code of an entry point uses.
     ///
+    /// A parameter that stays in the code although nobody uses it counts too, because the host has to provide it.
     /// `code` may have other globals than the module that was described, but they have to keep their bindings.
     /// `entry` is the number of the entry point here, and `func` its function in `code`.
     /// A hull shader has a second one, whose uses are added to those of the first.
     pub fn record_uses<P: Expanded>(&mut self, entry: EntryId, code: &Module<P>, func: FuncId) {
         let mut used = self.entries[entry].used.take().unwrap_or_default();
-        for g in reachable_globals(code, func) {
-            let g = &code.globals[g];
+        let found = reachable_globals(code, func);
+        for (id, g) in code.globals.iter() {
+            let is_kept = g.is_kept && g.entry.is_none_or(|e| e == entry);
+            if !is_kept && !found.contains(&id) {
+                continue;
+            }
             if let GlobalKind::Specialization(index) = g.kind {
                 used.push(Used {
                     class: Class::Specialization,
@@ -324,8 +329,8 @@ fn note_locations<P: Expanded>(
     });
 }
 
-/// The globals that a function and all that it calls mention, in the order of their numbers.
-fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> List<GlobalId> {
+/// The globals that a function and all that it calls mention.
+fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> Set<GlobalId> {
     let mut funcs: Set<FuncId> = Set::new();
     let mut found: Set<GlobalId> = Set::new();
     let mut consts: Set<ConstId> = Set::new();
@@ -359,9 +364,7 @@ fn reachable_globals<P: Expanded>(code: &Module<P>, func: FuncId) -> List<Global
         }
         next += 1;
     }
-    let mut out: List<GlobalId> = found.iter().copied().collect();
-    out.sort();
-    out
+    found
 }
 
 fn default_value(consts: &Consts, id: ConstId) -> AttrArg {

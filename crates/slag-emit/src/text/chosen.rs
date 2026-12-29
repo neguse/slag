@@ -61,13 +61,28 @@ impl Emitter<'_> {
         Some(out)
     }
 
-    /// The parameters that an entry point declares although nothing may use them.
+    /// The parameters that an entry point declares although it does not use them.
+    ///
+    /// Several globals can stand for one parameter, such as those for both kinds of samplers of a texture.
+    /// Only one of them is declared, because Metal refuses two parameters with one number.
     pub fn kept_params(&self, f: FuncId, entries: &[EntryId]) -> List<GlobalId> {
+        let m = self.m;
         let mut out = List::new();
-        for &e in entries.iter().filter(|e| self.m.entries[**e].func == f) {
-            let all = self.m.globals.iter();
-            let own = all.filter(|(_, g)| g.is_kept && g.entry.is_none_or(|of| of == e));
-            out.extend(own.map(|(g, _)| g));
+        for &e in entries.iter().filter(|e| m.entries[**e].func == f) {
+            let is_kept = |g: &Global| g.is_kept && g.entry.is_none_or(|of| of == e);
+            if !m.globals.iter().any(|(_, g)| is_kept(g)) {
+                continue;
+            }
+            let (_, used) = m.reached([f]);
+            for (id, g) in m.globals.iter().filter(|(_, g)| is_kept(g)) {
+                let is_same = |o: &GlobalId| {
+                    let o = &m.globals[*o];
+                    o.name == g.name && o.bindings == g.bindings
+                };
+                if !used.iter().chain(out.iter()).any(is_same) {
+                    out.push(id);
+                }
+            }
         }
         out
     }
