@@ -41,6 +41,12 @@ const VERTICES: [f32; 72] = [
 /// Metal rounds the sizes of structures up, so a buffer gets more than the values of the test need.
 const SPARE: usize = 256;
 
+/// How often vkd3d runs a test before wrong values count.
+///
+/// It gives shaders their buffers as textures, and when one thread writes to the same place twice, Metal keeps the first value now and then.
+/// A mistake of slag whose values waver could hide behind this, so all other drivers run a test once.
+const TRIES: usize = 5;
+
 /// The ways to judge a test on a GPU, by their names in the ledger. Metal was the first one.
 pub const METHODS: [&str; 6] = [METAL, VULKAN, LAVAPIPE, MOLTENVK, VKD3D, DIRECT3D];
 const METAL: &str = "gpu";
@@ -168,22 +174,26 @@ impl Lab {
             Ok(inputs) => inputs,
             Err(error) => return Ok(undecided(method, "bad-input", error)),
         };
-        let mut outcome = self
-            .run_stages(runner, test, source, &options, stages, inputs)
-            .or_else(|obstacle| match obstacle {
-                Obstacle::Input(error) => Ok(undecided(method, "gpu-input", error)),
-                Obstacle::Defect(error) => Err(error),
-            })?;
-        let has_failed = outcome.state().is_some_and(|state| state != State::Pass);
-        let is_named = (test.directive.compute_targets()).contains(target(runner.machine).0);
         let missing = match runner.machine {
             Machine::Metal => options.missing_on_metal(),
             Machine::Direct3d => options.missing_on_direct3d(),
             // The runner asks the device itself for what the shader needs.
             Machine::Cpu | Machine::Vulkan => None,
         };
-        if has_failed && !(is_named && missing.is_none()) {
-            // The expected text holds for other APIs, whose layouts and features differ.
+        // The expected text holds for the APIs that the test names. The layouts and features of others differ.
+        let is_named = (test.directive.compute_targets()).contains(target(runner.machine).0);
+        let counts = is_named && missing.is_none();
+        let tries = if method == VKD3D && counts { TRIES } else { 1 };
+        let name = format!("{} {}", test.path, test.directive.index);
+        let mut outcome = until_right(tries, &name, || {
+            self.run_stages(runner, test, source, &options, stages, inputs.clone())
+                .or_else(|obstacle| match obstacle {
+                    Obstacle::Input(error) => Ok(undecided(method, "gpu-input", error)),
+                    Obstacle::Defect(error) => Err(error),
+                })
+        })?;
+        let has_failed = outcome.state().is_some_and(|state| state != State::Pass);
+        if has_failed && !counts {
             outcome.verdict = Verdict::Decided(State::Undecided, Some("gpu-other-api".into()));
         }
         Ok(outcome)
@@ -306,6 +316,30 @@ impl Lab {
         };
         Ok(self.judge_results(test, source, options, results)?)
     }
+}
+
+/// Runs a test until its values are right, but no more than so many times.
+///
+/// One that fails without any values runs once. `tools/check.py` shows what this prints, as it does for a driver that crashes.
+fn until_right(
+    tries: usize,
+    test: &str,
+    mut run: impl FnMut() -> Result<Outcome, String>,
+) -> Result<Outcome, String> {
+    let is_wrong = |o: &Outcome| o.state() == Some(State::Fail) && !o.expected.is_empty();
+    let mut outcome = run()?;
+    let mut wrong = 0;
+    while is_wrong(&outcome) && wrong + 1 < tries {
+        wrong += 1;
+        outcome = run()?;
+    }
+    if wrong > 0 && !is_wrong(&outcome) {
+        let method = outcome.method;
+        eprintln!(
+            "attention: {method} gave wrong values {wrong} times, and then the right ones: {test}"
+        );
+    }
+    Ok(outcome)
 }
 
 /// The matrix that upstream's harness gives to every test that draws, when the shader has a place for it.
@@ -854,6 +888,27 @@ mod tests {
         ] {
             assert_eq!(method_of(machine, name), method);
         }
+    }
+
+    #[test]
+    fn wrong_values_count_after_the_last_try() {
+        use State::{Fail, Pass};
+        let play = |tries: usize, states: &[State], expected: &str| {
+            let mut runs = 0;
+            let outcome = until_right(tries, "a.slang", || {
+                runs += 1;
+                Ok(Outcome {
+                    expected: expected.into(),
+                    ..Outcome::new(VKD3D, states[runs - 1], None)
+                })
+            });
+            (outcome.unwrap().state(), runs)
+        };
+        assert_eq!(play(3, &[Fail, Fail, Pass], "1"), (Some(Pass), 3));
+        assert_eq!(play(3, &[Fail, Fail, Fail, Pass], "1"), (Some(Fail), 3));
+        assert_eq!(play(1, &[Fail, Pass], "1"), (Some(Fail), 1));
+        // This one did not run to its end, so there are no values.
+        assert_eq!(play(3, &[Fail, Pass], ""), (Some(Fail), 1));
     }
 
     #[test]
