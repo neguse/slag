@@ -225,10 +225,12 @@ pub fn merge(old: Option<&Cell>, method: &str, verdict: &Verdict) -> Cell {
 /// Whether a result says something that nobody has written down yet.
 ///
 /// A line that passed has to pass, and a new failure needs an explanation, also where no machine has had the tool before.
+/// A difference that is gone has to leave the ledger, because nobody would notice there if it came back.
 pub fn is_news(old: Option<&Cell>, state: State) -> bool {
     match old.map_or(State::Undecided, |old| old.state) {
         State::Pass => state != State::Pass,
         State::Undecided => matches!(state, State::Fail | State::Unsupported),
+        State::KnownDifference => state == State::Pass,
         _ => false,
     }
 }
@@ -307,6 +309,7 @@ mod tests {
         assert!(news(State::Undecided, State::Fail) && is_news(None, State::Unsupported));
         assert!(!news(State::Undecided, State::Pass) && !news(State::Pass, State::Pass));
         assert!(!news(State::KnownDifference, State::Fail));
+        assert!(news(State::KnownDifference, State::Pass));
     }
 
     #[test]

@@ -351,7 +351,7 @@ docs/generated/tests/conformance/basics-memory-model-special-topics/out-paramete
 docs/generated/tests/conformance/basics-memory-model-special-topics/out-parameter-spirv-emission.slang	3	c0c300ef33af	text	text=合格	text=合格
 docs/generated/tests/conformance/basics-memory-model-special-topics/out-parameter-spirv-emission.slang	4	c0c300ef33af	text	text=合格	text=合格
 docs/generated/tests/conformance/basics-program-execution/discard-inactive-thread-emission.slang	0	93aa226823bb	text	text=合格	text=合格
-docs/generated/tests/conformance/basics-program-execution/discard-inactive-thread-emission.slang	1	93aa226823bb	text	text=合格	text=既知の差:discard-demote
+docs/generated/tests/conformance/basics-program-execution/discard-inactive-thread-emission.slang	1	93aa226823bb	text	text=合格	text=合格
 docs/generated/tests/conformance/basics-program-execution/discard-inactive-thread-emission.slang	2	93aa226823bb	text	text=合格	text=合格
 docs/generated/tests/conformance/basics-program-execution/discard-inactive-thread-emission.slang	3	93aa226823bb	text	text=合格	text=合格
 docs/generated/tests/conformance/basics-program-execution/discard-inactive-thread-emission.slang	4	93aa226823bb	text	text=合格	text=合格
@@ -698,7 +698,7 @@ docs/generated/tests/conformance/statements/continue-while-functional.slang	0	31
 docs/generated/tests/conformance/statements/decl-stmt-let-var-functional.slang	0	fdcf993e0d94	console	run=合格	interp=合格
 docs/generated/tests/conformance/statements/discard-compute-rejected.slang	0	925e66538c9d	diag	wording=合格 number=合格	number=合格
 docs/generated/tests/conformance/statements/discard-emission.slang	0	8f28d8afafee	text	text=合格	text=合格
-docs/generated/tests/conformance/statements/discard-emission.slang	1	8f28d8afafee	text	text=合格	text=既知の差:discard-demote
+docs/generated/tests/conformance/statements/discard-emission.slang	1	8f28d8afafee	text	text=合格	text=合格
 docs/generated/tests/conformance/statements/discard-emission.slang	2	8f28d8afafee	text	text=合格	text=合格
 docs/generated/tests/conformance/statements/discard-emission.slang	3	8f28d8afafee	text	text=合格	text=合格
 docs/generated/tests/conformance/statements/discard-emission.slang	4	8f28d8afafee	text	text=合格	text=合格
@@ -1212,9 +1212,9 @@ docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	0
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	1	fdd21092fe1b	text	text=合格	text=合格
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	2	fdd21092fe1b	text	text=合格	text=合格
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	3	fdd21092fe1b	text	text=合格	text=合格
-docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	4	fdd21092fe1b	text	text=合格	text=既知の差:vulkan-option
+docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	4	fdd21092fe1b	text	text=合格	text=合格
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	5	fdd21092fe1b	text	text=合格	text=合格
-docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	6	fdd21092fe1b	text	text=合格	text=既知の差:vulkan-option
+docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	6	fdd21092fe1b	text	text=合格	text=合格
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	7	fdd21092fe1b	text	text=合格	text=合格
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	8	fdd21092fe1b	text	text=合格	text=合格
 docs/generated/tests/coverage/cli-options/fvk-bind-globals-spirv-binding.slang	9	fdd21092fe1b	text	text=合格	text=合格
@@ -2573,7 +2573,7 @@ docs/generated/tests/design/cross-cutting/ir-instructions/comparison-cmpgt-ir.sl
 docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	0	364517440aa8	text	text=合格	text=対象外:out-ir
 docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	1	364517440aa8	text	text=合格	text=合格
 docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	2	364517440aa8	text	text=合格	text=合格
-docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	3	364517440aa8	text	text=合格	text=既知の差:discard-demote
+docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	3	364517440aa8	text	text=合格	text=合格
 docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	4	364517440aa8	text	text=合格	text=合格
 docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-discard-ir-and-emit.slang	5	364517440aa8	text	text=合格	text=合格
 docs/generated/tests/design/cross-cutting/ir-instructions/control-flow-ifelse-ir.slang	0	0f7939c88e2d	text	text=合格	text=対象外:out-ir
@@ -2839,7 +2839,7 @@ docs/generated/tests/design/ir-reference/control-flow/discard-non-terminator.sla
 docs/generated/tests/design/ir-reference/control-flow/discard-rejected-in-compute-stage.slang	0	f2f89c27a17b	diag	wording=合格 number=合格	number=合格
 docs/generated/tests/design/ir-reference/control-flow/discard-survives-dce.slang	0	e942bbb3afeb	text	text=合格	text=合格
 docs/generated/tests/design/ir-reference/control-flow/discard-survives-dce.slang	1	e942bbb3afeb	text	text=合格	text=合格
-docs/generated/tests/design/ir-reference/control-flow/discard-survives-dce.slang	2	e942bbb3afeb	text	text=合格	text=既知の差:discard-demote
+docs/generated/tests/design/ir-reference/control-flow/discard-survives-dce.slang	2	e942bbb3afeb	text	text=合格	text=合格
 docs/generated/tests/design/ir-reference/control-flow/discard-survives-dce.slang	3	e942bbb3afeb	text	text=合格	text=合格
 docs/generated/tests/design/ir-reference/control-flow/discard-survives-dce.slang	4	e942bbb3afeb	text	text=合格	text=合格
 docs/generated/tests/design/ir-reference/control-flow/early-return-at-depth-three.slang	0	b9ec35f386cc	text	text=合格	text=対象外:out-ir
@@ -4869,7 +4869,7 @@ docs/generated/tests/design/pipeline/06-emit/metal-printf-routes-through-os-log.
 docs/generated/tests/design/pipeline/06-emit/metal-printf-routes-through-os-log.slang	1	e85c6b747ccd	text	text=合格	text=合格
 docs/generated/tests/design/pipeline/06-emit/metal-printf-routes-through-os-log.slang	2	e85c6b747ccd	text	text=合格	text=対象外:out-cuda
 docs/generated/tests/design/pipeline/06-emit/metal-printf-routes-through-os-log.slang	3	e85c6b747ccd	text	text=合格	text=合格
-docs/generated/tests/design/pipeline/06-emit/metal-printf-routes-through-os-log.slang	4	e85c6b747ccd	text	text=合格	text=既知の差:version-limit
+docs/generated/tests/design/pipeline/06-emit/metal-printf-routes-through-os-log.slang	4	e85c6b747ccd	text	text=合格	text=合格
 docs/generated/tests/design/pipeline/06-emit/no-shipped-header-glsl-metal-wgsl.slang	0	aa5b9fa3bb79	text	text=合格	text=合格
 docs/generated/tests/design/pipeline/06-emit/no-shipped-header-glsl-metal-wgsl.slang	1	aa5b9fa3bb79	text	text=合格	text=合格
 docs/generated/tests/design/pipeline/06-emit/no-shipped-header-glsl-metal-wgsl.slang	2	aa5b9fa3bb79	text	text=合格	text=合格
@@ -5708,7 +5708,7 @@ docs/generated/tests/design/target-pipelines/spirv/debug-info-default-level-no-o
 docs/generated/tests/design/target-pipelines/spirv/debug-info-g1-opline-opstring.slang	0	22692e798fdc	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/spirv/debug-info-g2-nonsemantic-extension.slang	0	50c8bbce4114	text	text=合格	text=既知の差:generator
 docs/generated/tests/design/target-pipelines/spirv/debug-info-include-source-g1-opsource-file-form.slang	0	cc559143016e	text	text=合格	text=合格
-docs/generated/tests/design/target-pipelines/spirv/discard-fragment-opkill.slang	0	52ab98945962	text	text=合格	text=既知の差:discard-demote
+docs/generated/tests/design/target-pipelines/spirv/discard-fragment-opkill.slang	0	52ab98945962	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/spirv/discard-spirv-16-demote.slang	0	735d86ccb546	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/spirv/double-storage-buffer-float64-capability.slang	0	caa9069a5078	text	text=合格	text=合格
 docs/generated/tests/design/target-pipelines/spirv/dxr-closesthit-raytracing-object.slang	0	8d2b60c9ee86	text	text=合格	text=合格

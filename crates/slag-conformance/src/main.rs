@@ -54,7 +54,7 @@ commands
   compare   show the text lines that slag fails next to what upstream prints for them
   rules     fail if a rule in `rules.txt` checks nothing, or does not hold for upstream and slag
   check     fail if the ledger does not match the pinned revision, a line stopped passing,
-            or a line fails that the ledger calls undecided
+            a line fails that the ledger calls undecided, or a known difference is gone
   summary   count the states of the ledger by kind
   expect    translate the wording of the diagnostic tests into numbers and positions
   list      print the selected lines
@@ -799,12 +799,17 @@ impl Options {
                     let old = cells.iter().find(|cell| cell.method == outcome.method);
                     let state = outcome.state();
                     if state.is_some_and(|state| ledger::is_news(old, state)) {
-                        print!(
-                            "{}",
-                            report::outcome(test, outcome, &lab.subject.root, false)
-                        );
-                        let before = match old {
-                            Some(old) if old.state == State::Pass => "does not pass any more",
+                        if state != Some(State::Pass) {
+                            print!(
+                                "{}",
+                                report::outcome(test, outcome, &lab.subject.root, false)
+                            );
+                        }
+                        let before = match old.map(|old| old.state) {
+                            Some(State::Pass) => "does not pass any more",
+                            Some(State::KnownDifference) => {
+                                "passes, so `update` has to take the difference out of the ledger"
+                            }
                             _ => "fails, and the ledger does not say why",
                         };
                         problems.push(format!(

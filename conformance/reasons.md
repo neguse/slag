@@ -23,7 +23,6 @@
 | pointer-fields | Metalのポインターのメンバーを、slagはポインターの型で宣言する。上流は整数で宣言して、使うたびに変換する。 |
 | pointer-steps | ポインターと整数の間の変換を、slagは必要な場所でだけ書く。 |
 | pointer-conversions | slagは、同じ型のポインターへの変換を書かず、整数を通さずにポインターの型だけを変える。 |
-| handle-comparison | リソースのハンドルの大小を、slagは64ビットの整数として比べる。 |
 | conditions | slagは、分岐のない式で書ける条件を分岐にしない。分岐の数と入れ子が違う。 |
 | fall-through | 次の `case` へ続く `switch` を、slagは続く先のコードを写すか、1つの式にまとめて表す。 |
 | jump-threading | 定数で飛び先が決まる `switch` を、slagは残すことがある。結果は同じである。 |
@@ -72,7 +71,6 @@
 | compare-exchange | WGSLの比較と交換で、slagは結果の構造体を直接使う。 |
 | packed-vectors | Metalで `packed_` の付く型を、slagは置き方のために必要なときだけ使う。 |
 | packoffset | slagは、レイアウトと同じになる `packoffset` を書かない。 |
-| vulkan-option | Vulkanのための束縛のオプションを、slagはHLSLの出力に使わない。 |
 | tbuffer | Metalの `tbuffer` を、slagは定数のバッファーとして宣言する。上流が書く `texture_buffer` は、構造体を要素にできない。 |
 | storage-class | slagは、SPIR-V 1.3以上の `StorageBuffer` を使う。上流は古い書き方の `BufferBlock` を使う。 |
 | restrict | slagは、重ならないと分かっていないポインターに `Restrict` を付けない。 |
@@ -93,7 +91,6 @@
 | fences | Metalのアトミック操作は緩い順序しか受け付けないので、slagは前後に柵を置いて順序を守る。グループの同期を頼まれていない柵では、ほかのスレッドを待たない。 |
 | texture-fences | WGSLで、slagは頼まれた柵だけを書く。上流は、同期を頼まれていなくても `workgroupBarrier` を足す。 |
 | texture-order | Metalで、1つのスレッドがテクスチャを読み書きする順序の守り方が違う。slagは、読みもするテクスチャへの書き込みだけを柵で挟み、書く値の元になる読み込みは書き込みの式の中に残す。アトミック演算で変えるテクスチャには柵を置かず、読み書きもアトミック演算にする。 |
-| discard-demote | slagは、`discard` をHLSLと同じ意味の `OpDemoteToHelperInvocation` で書く。`OpKill` は計算をその場で終えるので、周りの画素の微分が決まらなくなる。 |
 | wgsl-depth | WGSLで深度の比較をするとき、slagはテクスチャの種類を使い方から決めるので、止まらない。 |
 | wgsl-half-derivatives | WGSLで16ビットの値の微分を、slagは32ビットに変換して計算するので、止まらない。 |
 | more-supported | 上流が対応していないと言って止まる書き方を、slagはコンパイルできる。 |
@@ -186,7 +183,6 @@
 |---|---|
 | not-run | まだ一度も動かしていない。 |
 | no-expectation | 上流のバイナリが注釈どおりの診断を出さないので、番号と位置に直した期待値を作れない。仕様の例では、上流の答えがないので期待値がない。 |
-| golden-wording | 期待値が上流の文言や綴りをそのまま固定している。slagの出力に合わせた期待値がまだない。 |
 | gpu-run | GPUで実行していない。`--metal-run`、`--vulkan-run`、`--direct3d-run` を付けると実行する。 |
 | gpu-input | `TEST_INPUT` の値を、GPUのバッファやテクスチャとして渡せない。 |
 | gpu-other-api | 上流はこの行をこのAPIで実行せず、結果は期待値と違う。メモリの配置や使える機能が、期待値を作ったAPIと違う。 |
@@ -199,7 +195,6 @@
 | tool-spvdb | SPIR-Vのデバッガが必要である。 |
 | tool-dxc | DXCが必要である。 |
 | tool-fxc | FXCが必要である。 |
-| tool-glslang | `glslang` コマンドが必要である。 |
 | tool-metal | Appleの `metal` コマンドが必要である。 |
 | tool-nvrtc | NVRTCが必要である。 |
 | tool-spirv-dis | `spirv-dis` が必要である。 |
