@@ -10,10 +10,12 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Code, Diag, List, Set, Severity, Span, Text, text};
 use slag_ir::{ListId, Op, Scalar, Swizzle, Sym, Term, TermId};
-use slag_syntax::{Expr, ModKind, Word};
+use slag_syntax::{Expr, ExprId, ModKind, Radix, Word};
 
 /// A number is cast to a struct or an array, which means something else in HLSL.
 const ONLY_FIRST: Code = Code::own(206);
+/// A cast of a number that upstream takes for a cast of zero.
+const READ_AS_ZERO: Code = Code::own(209);
 
 /// Conversions that cost this much only happen when the program asks for them.
 pub const EXPLICIT: u32 = 90000;
@@ -644,20 +646,11 @@ impl Fx<'_> {
         let one = self.w.terms.int(1);
         Ok(match (s, t) {
             (Shape::Scalar, Shape::Scalar) => {
-                let mut cost = elem;
-                if self.t.nodes[n].literal
-                    && let (Some(x), Some(y)) = (a.as_scalar(), b.as_scalar())
-                    && y.is_int()
-                    && let NodeKind::Const(v) = self.t.nodes[n].kind
-                    && let Some(v) = self.w.terms.as_int(v)
-                    && value_bits(v) <= y.bits()
-                {
-                    cost = match (x.is_signed(), y.is_signed()) {
-                        (true, false) => 32,
-                        (false, true) => 81,
-                        _ => 23,
-                    };
-                }
+                let written = match self.t.nodes[n].kind {
+                    NodeKind::Const(v) if self.t.nodes[n].literal => self.w.terms.as_int(v),
+                    _ => None,
+                };
+                let cost = written.and_then(|v| literal_cost(a, b, v)).unwrap_or(elem);
                 Some((cast(self, n, to), cost))
             }
             (Shape::Vector(x), Shape::Vector(y)) if x == y => Some((cast(self, n, to), elem)),
@@ -979,14 +972,17 @@ impl Fx<'_> {
         Ok(Some((c, args)))
     }
 
-    /// Whether `(ty)0` and `ty(0)` mean a value whose parts nobody writes, as for an array or a struct of the user.
-    fn is_zero_of(&mut self, to: TermId, n: NodeId) -> Res<bool> {
+    /// Whether this is a zero that the source writes as a number.
+    fn is_zero(&self, n: NodeId) -> bool {
         let node = self.t.nodes[n];
-        let is_zero = match node.kind {
+        match node.kind {
             NodeKind::Const(v) => node.literal && self.w.terms.as_int(v) == Some(0),
             _ => false,
-        };
-        let Some((sym, _)) = self.w.head(to).filter(|_| is_zero) else {
+        }
+    }
+    /// Whether `(ty)0` and `ty(0)` mean a value whose parts nobody writes, as for an array or a struct of the user.
+    fn starts_from_zero(&mut self, to: TermId) -> Res<bool> {
+        let Some((sym, _)) = self.w.head(to) else {
             return Ok(false);
         };
         if self.has_length(to) {
@@ -1053,7 +1049,7 @@ impl Fx<'_> {
     /// `ty(value)`
     pub(crate) fn cast_by_call(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
         // A constructor of the type gets the zero. Without one the first field is made from it.
-        if self.is_zero_of(to, n)? && !self.has_own_ctor(to)? {
+        if self.is_zero(n) && self.starts_from_zero(to)? && !self.has_own_ctor(to)? {
             let given = self.given(to)?.unwrap_or_default();
             let first = match given.types.first() {
                 Some(&t) if self.w.as_array(t).is_none() => self.cast_by_call(t, n, span)?,
@@ -1067,8 +1063,51 @@ impl Fx<'_> {
         self.cast_value(to, n, span)
     }
     /// `(ty)value`
-    pub(crate) fn cast(&mut self, to: TermId, n: NodeId, span: slag_base::Span) -> Res<NodeId> {
-        if self.is_zero_of(to, n)? {
+    pub(crate) fn cast(&mut self, to: TermId, n: NodeId, value: ExprId, span: Span) -> Res<NodeId> {
+        let is_zero = self.is_zero(n);
+        if !self.has_digits_of_zero(n, value) {
+            return self.cast_from(to, n, false, span);
+        }
+        if !is_zero && !self.is_error(n) {
+            self.warn_about_digits(to, self.ast.expr_spans[value], span);
+        }
+        let made = self.cast_from(to, n, is_zero, span)?;
+        // It is what the type starts with, and no number that stands in the source.
+        let node = &mut self.t.nodes[made];
+        node.literal = false;
+        node.from_one = false;
+        Ok(made)
+    }
+    /// Whether the source writes this number with zeros, whatever the signs in front of them make of it.
+    ///
+    /// Upstream looks at nothing else to know whether `(ty)value` is `(ty)0`, and in a character it finds no digits.
+    fn has_digits_of_zero(&self, n: NodeId, mut e: ExprId) -> bool {
+        if !self.t.nodes[n].literal {
+            return false;
+        }
+        loop {
+            e = match self.ast.exprs[e] {
+                Expr::Int(n, _, radix) => return n == 0 || radix == Radix::Character,
+                Expr::Unary { arg, .. } => arg,
+                // `int(0)` is still the number that stands there.
+                Expr::Call { args, .. } => match self.ast.args(args) {
+                    &[number] => number,
+                    _ => return false,
+                },
+                _ => return false,
+            };
+        }
+    }
+    fn warn_about_digits(&mut self, to: TermId, number: Span, span: Span) {
+        let t = self.show(to);
+        let what = text!("'slangc' reads this as '({t})0', because it only looks at the digits");
+        let d = Diag::new(Severity::Warning, READ_AS_ZERO, span, what);
+        let d = d.help("put the number into parentheses, so that both compilers use its value");
+        let d = d.fix(Span::new(number.start, number.start), "(");
+        self.report(d.fix(Span::new(number.end, number.end), ")"));
+    }
+    fn cast_from(&mut self, to: TermId, n: NodeId, is_zero: bool, span: Span) -> Res<NodeId> {
+        if is_zero && self.starts_from_zero(to)? {
             // Slang 202c has no special rule for the zero, so it is a value like any other.
             let version = self.w.version_of(self.scope);
             if version >= 2027 {
@@ -1118,6 +1157,35 @@ impl Fx<'_> {
         Ok(made)
     }
     fn cast_value(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
+        let from_one = self.makes_of_one(to, n)?;
+        // A cast to the type that it has already leaves a written integer as it is.
+        let literal = self.t.nodes[n].literal && self.ty(n) == to;
+        let made = self.cast_to(to, n, span)?;
+        let node = &mut self.t.nodes[made];
+        node.from_one = from_one;
+        node.literal = literal;
+        Ok(made)
+    }
+    /// Whether a cast makes a vector of one number for which it needs a constructor of the vector.
+    fn makes_of_one(&mut self, to: TermId, n: NodeId) -> Res<bool> {
+        let (from, was) = (self.ty(n), self.t.nodes[n].from_one);
+        let Some((Shape::Vector(count), elem)) = self.w.shape(to) else {
+            return Ok(false);
+        };
+        if let Some(e) = self.w.is_enum(from) {
+            return Ok(self.w.tag_type(e)? == elem);
+        }
+        Ok(match self.w.shape(from) {
+            Some((Shape::Scalar, t)) => t != elem,
+            // A vector with one component is no number, but it is repeated like one.
+            Some((Shape::Vector(n), t)) if t == elem => match n == count {
+                true => was,
+                false => n == self.w.terms.int(1),
+            },
+            _ => false,
+        })
+    }
+    fn cast_to(&mut self, to: TermId, n: NodeId, span: Span) -> Res<NodeId> {
         if to.is_error() || self.is_error(n) {
             return Ok(self.error_node(span));
         }
@@ -1210,6 +1278,20 @@ impl Fx<'_> {
 /// How many bits a number needs without its sign.
 fn value_bits(v: i64) -> u32 {
     64 - v.unsigned_abs().leading_zeros()
+}
+
+/// What it costs to give an integer that stands in the source another integer type, if that has enough bits.
+pub(crate) fn literal_cost(from: TermId, to: TermId, v: i64) -> Option<u32> {
+    let (x, y) = (from.as_scalar()?, to.as_scalar()?);
+    if !y.is_int() || value_bits(v) > y.bits() {
+        return None;
+    }
+    Some(match (x.is_signed(), y.is_signed()) {
+        _ if from == to => 0,
+        (true, false) => 32,
+        (false, true) => 81,
+        _ => 23,
+    })
 }
 
 #[cfg(test)]

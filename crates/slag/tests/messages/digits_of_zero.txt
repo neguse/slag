@@ -1,0 +1,24 @@
+warning[S0209]: 'slangc' reads this as '(int)0', because it only looks at the digits
+ --> digits_of_zero.slang:2:21
+  |
+2 | int bits() { return (int)~0; }
+  |                     ^^^^^^^
+  |
+help: put the number into parentheses, so that both compilers use its value
+
+warning[S0209]: 'slangc' reads this as '(uint)0', because it only looks at the digits
+ --> digits_of_zero.slang:3:24
+  |
+3 | uint letter() { return (uint)'a'; }
+  |                        ^^^^^^^^^
+  |
+help: put the number into parentheses, so that both compilers use its value
+
+warning[S0209]: 'slangc' reads this as '(Size)0', because it only looks at the digits
+ --> digits_of_zero.slang:4:22
+  |
+4 | Size size() { return (Size)~0; }
+  |                      ^^^^^^^^
+  |
+help: put the number into parentheses, so that both compilers use its value
+

@@ -4,7 +4,7 @@
 //! For everything else an operator is a function whose name is its characters.
 
 use crate::check::Fx;
-use crate::convert::{EXPLICIT, Shape, Site};
+use crate::convert::{EXPLICIT, Shape, Site, literal_cost};
 use crate::infer::{LOSSY, number_cost};
 use crate::tree::*;
 use crate::world::*;
@@ -233,6 +233,41 @@ impl Fx<'_> {
             false => (other, number),
         })
     }
+    /// The type in which a vector that a cast makes of one number meets an integer that stands in the source.
+    ///
+    /// Everywhere else the wider type of the two operands wins.
+    /// Here upstream asks for each type what it costs to convert both of them, and a written integer goes into every type that has enough bits for almost nothing.
+    /// So `uint16_t2(i) * 300` keeps 16 bits, while `v * 300` has 32 for a variable `v`.
+    ///
+    /// Where several types cost the same, upstream refuses the operator.
+    fn cheapest_type(&self, l: NodeId, r: NodeId) -> Option<TermId> {
+        let node = |n: NodeId| self.t.nodes[n];
+        let (vector, number) = match (node(l), node(r)) {
+            (a, b) if a.from_one && b.literal => (a, b),
+            (a, b) if a.literal && b.from_one => (b, a),
+            _ => return None,
+        };
+        let NodeKind::Const(v) = number.kind else {
+            return None;
+        };
+        let (from, v) = (self.w.element(vector.ty), self.w.terms.as_int(v)?);
+        if from.as_scalar()?.is_float() {
+            return None;
+        }
+        let numbers = Scalar::ALL.into_iter().filter(|s| s.is_int());
+        let addresses = [TermId::INT_PTR, TermId::UINT_PTR];
+        let mut best = None;
+        for to in numbers.map(TermId::scalar).chain(addresses) {
+            let written = literal_cost(number.ty, to, v).or(number_cost(number.ty, to))?;
+            let cost = number_cost(from, to)? + written;
+            match best {
+                Some((_, least)) if least < cost => {}
+                Some((_, least)) if least == cost => best = Some((None, cost)),
+                _ => best = Some((Some(to), cost)),
+            }
+        }
+        best?.0
+    }
     /// The shape of the result of an operator, if the two operands go together.
     fn common_shape(&self, a: TermId, b: TermId) -> Option<TermId> {
         let shape = |t: TermId| {
@@ -309,7 +344,7 @@ impl Fx<'_> {
         let mut elem = match common(x, y) {
             // The amount does not change the type of the result.
             _ if x == y || is_shift(op) => x,
-            Some(t) => t,
+            Some(t) => self.cheapest_type(l, r).unwrap_or(t),
             _ => return self.operator_call(op.text(), &[l, r], span, 0),
         };
         let family = self.family(elem)?;
@@ -558,6 +593,11 @@ impl Fx<'_> {
             return Ok(n);
         }
         let n = self.expr(arg)?;
+        if matches!(self.ast.exprs[arg], Expr::Int(..) | Expr::Unary { .. })
+            && let Some(n) = self.signed_literal(op, n, span)
+        {
+            return Ok(n);
+        }
         self.unary_of(op, n, span)
     }
     pub(crate) fn unary_of(&mut self, op: UnaryOp, n: NodeId, span: Span) -> Res<NodeId> {
@@ -755,15 +795,23 @@ impl Fx<'_> {
         });
         Ok(())
     }
+    /// `-1`, `+1` and `~1` are literals like `1`.
+    fn signed_literal(&mut self, op: UnaryOp, n: NodeId, span: Span) -> Option<NodeId> {
+        let node = self.t.nodes[n];
+        let v = match node.kind {
+            NodeKind::Const(v) if node.literal => self.w.terms.as_int(v)?,
+            _ => return None,
+        };
+        let v = match op {
+            UnaryOp::Neg => v.wrapping_neg(),
+            UnaryOp::Plus => v,
+            UnaryOp::BitNot => !v,
+            _ => return None,
+        };
+        Some(self.literal_node(v as u64, node.ty, span))
+    }
     fn negate(&mut self, n: NodeId, span: Span) -> NodeId {
         let node = self.t.nodes[n];
-        // `-1` is a literal like `1`.
-        if node.literal
-            && let NodeKind::Const(v) = node.kind
-            && let Some(v) = self.w.terms.as_int(v)
-        {
-            return self.literal_node(v.wrapping_neg() as u64, node.ty, span);
-        }
         if let NodeKind::Const(v) = node.kind
             && let Term::Value { bits, .. } = self.w.terms.get(v)
             && let Some(s) = node.ty.as_scalar().filter(|s| s.is_float())

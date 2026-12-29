@@ -229,7 +229,7 @@ impl Writer<'_> {
                     IntSuffix::UZ => "uz",
                 };
                 self.parts.push(Part::Text(match radix {
-                    Radix::Decimal => text!("{value}{suffix}"),
+                    Radix::Decimal | Radix::Character => text!("{value}{suffix}"),
                     Radix::Other => text!("{value:#x}{suffix}"),
                 }));
             }

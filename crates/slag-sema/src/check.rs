@@ -234,6 +234,7 @@ impl<'w> Fx<'w> {
             span,
             place,
             literal: false,
+            from_one: false,
             hidden: false,
             named: false,
         })
@@ -1754,12 +1755,14 @@ impl<'w> Fx<'w> {
             Expr::Cast { ty, value } => {
                 let t = self.value_type(ty)?;
                 let v = self.passed(value)?;
-                self.cast(t, v, span)
+                self.cast(t, v, value, span)
             }
             // Parentheses keep a place a place. Only the marked range grows.
             Expr::Paren(e) => {
                 let n = self.expr_in(e, wanted)?;
-                self.t.nodes[n].span = span;
+                let node = &mut self.t.nodes[n];
+                node.span = span;
+                node.literal = false;
                 Ok(n)
             }
             Expr::Tuple { args } => self.tuple(args, span),

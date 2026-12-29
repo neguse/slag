@@ -559,7 +559,7 @@ impl Parser<'_, '_> {
                 let value = literal::character(text, self.span(), &mut diags);
                 self.push_all(diags);
                 self.advance();
-                Expr::Int(value.into(), IntSuffix::U, Radix::Decimal)
+                Expr::Int(value.into(), IntSuffix::U, Radix::Character)
             }
             Kind::Scope => {
                 self.advance();

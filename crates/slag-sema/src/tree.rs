@@ -32,7 +32,12 @@ pub struct Node {
     pub at: Loc,
     pub place: Place,
     /// An integer that stands in the source as a number. It converts at a lower cost than other integers.
+    ///
+    /// The sign in front of it belongs to it. In parentheses it is an expression like any other.
     pub literal: bool,
+    /// A vector that a cast makes of one number with another type.
+    /// Upstream has a type of its own for it, for which operators choose their types in another way.
+    pub from_one: bool,
     /// It makes a part of a value for which the source shows neither a constructor nor braces. Upstream overlooks what it needs.
     pub hidden: bool,
     /// A constant whose value comes from one that is declared outside of functions. Such a declaration is there to be changed.

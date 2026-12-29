@@ -164,6 +164,8 @@ pub enum Radix {
     Decimal,
     /// Hexadecimal, octal or binary. A value that does not fit a signed type gets the unsigned type of the same size.
     Other,
+    /// A character stands for its number.
+    Character,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
