@@ -168,6 +168,7 @@ fn stages_of_glsl() {
 fn single_samples_of_images_are_written() {
     check("written_samples", &[("main", Stage::Compute)]);
     check("moved_samples", &[("main", Stage::Compute)]);
+    check("texels_in_memory", &[("main", Stage::Compute)]);
     check("glsl_samples", &[("main", Stage::Compute)]);
 }
 

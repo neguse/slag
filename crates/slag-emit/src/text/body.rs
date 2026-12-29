@@ -222,7 +222,7 @@ impl<'a> Emitter<'a> {
                     op,
                     Op::TexSample | Op::TexGather | Op::TexLoad | Op::BufLoadStatus
                 );
-                if inst.results.len() == 2 && is_read && self.lang == Lang::Hlsl {
+                if inst.results.len() == 2 && is_read {
                     self.with_status(i, &args);
                     return;
                 }

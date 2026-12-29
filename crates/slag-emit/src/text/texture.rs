@@ -333,9 +333,6 @@ impl Emitter<'_> {
             .take(n)
             .all(|a| a.as_const::<ConstId>().is_some());
         let min_level = args.get(at + n).filter(|_| s.min_level);
-        if s.status && self.lang != Lang::Hlsl {
-            self.unsupported("telling whether a texture is resident");
-        }
         Parts {
             texture: &args[0],
             sampler,
@@ -944,8 +941,52 @@ impl Emitter<'_> {
         }
     }
 
-    /// A load or sample in HLSL that also tells whether its texels were in memory, through a last argument.
+    /// A load or sample that also tells whether its texels were in memory.
     pub fn with_status(&mut self, i: InstId, args: &[Expr]) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        match (self.lang, self.val_type(body, body.args(i)[0])) {
+            (Lang::Hlsl, _) => self.with_status_hlsl(i, args),
+            (Lang::Glsl, Type::Texture(t)) if inst.op == Op::TexLoad && t.is_storage() => {
+                self.with_status_glsl(i, &t, args);
+            }
+            _ => {
+                self.unsupported("telling whether a texture is resident");
+                for v in inst.results.iter() {
+                    self.stand_for(v, "0");
+                }
+            }
+        }
+    }
+    /// The status is what the function gives, and the texel comes through its last argument.
+    fn with_status_glsl(&mut self, i: InstId, t: &Texture, args: &[Expr]) {
+        let body = self.body();
+        let inst = &body.insts[i];
+        let coord = self.val_type(body, body.args(i)[1]);
+        let load = self.fetch(i, t, Sample::from_bits(inst.data), args, coord);
+        let place = load.text.strip_prefix("imageLoad(");
+        let place = place.and_then(|p| p.strip_suffix(')'));
+        let place = place.expect("an image is read with `imageLoad`");
+        self.extension("GL_ARB_sparse_texture2");
+        let s = match self.m.ty(t.elem).scalar() {
+            Some(s) if s.bits() >= 32 => s,
+            Some(s) if s.is_float() => Scalar::F32,
+            Some(s) if s.is_unsigned() => Scalar::U32,
+            _ => Scalar::I32,
+        };
+        let status = self.declare_result_of(inst.results.at(1));
+        let texel = self.namer.temp();
+        let four = vector_name(self.lang, s, 4);
+        self.put(text!("{four} {texel};"));
+        self.put(text!(
+            "{status} = uint(sparseImageLoadARB({place}, {texel}));"
+        ));
+        let v = inst.results.at(0);
+        let e = self.texel(Expr::atom(texel), t, false, self.m.ty(body.values[v]));
+        self.frame.values.insert(v, e);
+    }
+    /// The status comes through a last argument.
+    fn with_status_hlsl(&mut self, i: InstId, args: &[Expr]) {
         let body = self.body();
         let inst = &body.insts[i];
         let op = inst.op;
@@ -1081,9 +1122,6 @@ impl Emitter<'_> {
     fn fetch(&mut self, i: InstId, t: &Texture, s: Sample, args: &[Expr], coord: Type) -> Expr {
         let lang = self.lang;
         let body = self.body();
-        if s.status && self.lang != Lang::Hlsl {
-            self.unsupported("telling whether a texture is resident");
-        }
         let leveled = t.multisample || !t.is_storage() && t.shape != TexShape::Buffer;
         let level = leveled.then(|| &args[2]);
         let offset = s.offset.then(|| &args[args.len() - 1]);
