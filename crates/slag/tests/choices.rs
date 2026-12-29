@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use slag::emit::text::Files;
 use slag::ir::{Denormal, Lang, Platform};
-use slag::{Code, CodeTarget, Lines, Request, Status, Target};
+use slag::{Code, CodeTarget, Language, Lines, Request, Status, Target};
 
 /// Compiles a source for one language, with what `choose` changes about the target.
 fn code(source: &str, lang: Lang, choose: impl Fn(&mut CodeTarget)) -> String {
@@ -107,6 +107,25 @@ fn hlsl_can_leave_registers_to_its_compiler() {
     has(&hlsl, "cbuffer B_0\n");
     has(&hlsl, " : register(u1);\n");
     has(&hlsl, "RWStructuredBuffer<M_1> o_0;\n");
+}
+
+/// Blocks in a GLSL file lie as the language says, whatever the host chooses for other buffers.
+#[test]
+fn a_constant_buffer_in_a_glsl_file_keeps_its_layout() {
+    let source = "cbuffer Data { float3 a; float b[2]; float c; }
+[shader(\"vertex\")] float4 main() : SV_Position { return a.x + b[1] + c; }
+";
+    let offsets = |language| {
+        let ask = |r: &mut Request| r.modules[0].language = Some(language);
+        let choose = |t: &mut CodeTarget| {
+            t.layout.platform.constant_rules = Some(slag::ir::Rules::Scalar);
+        };
+        let code = code_with(source, Lang::Spirv, ask, choose);
+        let offsets = code.lines().filter_map(|l| l.split_once(" Offset "));
+        offsets.map(|(_, n)| n.into()).collect::<Vec<String>>()
+    };
+    assert_eq!(offsets(Language::Hlsl), ["0", "12", "20"]);
+    assert_eq!(offsets(Language::Glsl), ["0", "16", "48"]);
 }
 
 #[test]

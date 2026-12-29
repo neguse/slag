@@ -449,7 +449,12 @@ impl Expansion {
             Term::Ref { sym, .. } => w.magic.get(&sym).map_or("", |&m| w.name(m)),
             _ => "",
         };
-        let name = magic.strip_prefix("rules ").unwrap_or("target");
+        let name = match magic.strip_prefix("rules ") {
+            Some("glsl") if self.program.target.platform.lang.is_khronos() => "std140",
+            Some(name) => name,
+            None => "target",
+        };
+        // `glsl` is no name of rules, so it means those of the target elsewhere.
         Rules::ALL
             .into_iter()
             .find(|r| r.name() == name)

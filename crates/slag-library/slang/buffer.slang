@@ -11,6 +11,8 @@
 [require(spirv)] [require(glsl)] [require(llvm)] [__magic("rules std430")] struct Std430DataLayout : IBufferDataLayout {}
 [__magic("rules scalar")] struct ScalarDataLayout : IBufferDataLayout {}
 [require(spirv)] [require(llvm)] [require(cpp)] [require(cuda)] [__magic("rules c")] struct CDataLayout : IBufferDataLayout {}
+// For a `cbuffer` in a GLSL file: `std140` where the target has it, whatever the host asks for, and what the target does by itself elsewhere.
+[__magic("rules glsl")] struct __GlslDataLayout : IBufferDataLayout {}
 
 // Pointers.
 

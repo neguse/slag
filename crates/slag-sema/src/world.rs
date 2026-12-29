@@ -506,6 +506,8 @@ pub struct Known {
     pub scalar_layout: Sym,
     pub std140_layout: Sym,
     pub std430_layout: Sym,
+    /// The rules of a `cbuffer` in a GLSL file.
+    pub glsl_layout: Sym,
     pub string: Sym,
     /// What `out vertices`, `out indices` and `out primitives` stand for.
     pub vertices: Sym,
@@ -1566,6 +1568,7 @@ impl World {
                     "rules scalar" => Some(&mut k.scalar_layout),
                     "rules std140" => Some(&mut k.std140_layout),
                     "rules std430" => Some(&mut k.std430_layout),
+                    "rules glsl" => Some(&mut k.glsl_layout),
                     "string" => Some(&mut k.string),
                     "outlet vertices" => Some(&mut k.vertices),
                     "outlet indices" => Some(&mut k.indices),

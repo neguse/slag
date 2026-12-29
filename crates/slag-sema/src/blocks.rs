@@ -82,8 +82,10 @@ impl World {
             }
             BlockKind::Constants => {
                 let buffer = self.library_type("cbuffer", |k| k.constant_buffer);
+                let is_glsl = self.units[self.syms[s].unit].options.glsl;
                 let default = match ast.decls[d].kind {
                     DeclKind::Block => Some("std140"),
+                    _ if is_glsl => Some("glsl"),
                     _ => None,
                 };
                 self.block_with_rules(buffer, content, s, default)?
@@ -127,6 +129,7 @@ impl World {
         let rules = match named.or(default).filter(|_| may_say) {
             Some("std140") => self.library_type("rules std140", |k| k.std140_layout),
             Some("std430") => self.library_type("rules std430", |k| k.std430_layout),
+            Some("glsl") => self.library_type("rules glsl", |k| k.glsl_layout),
             Some(_) => self.library_type("rules scalar", |k| k.scalar_layout),
             None => return self.with_defaults(buffer, content),
         };
