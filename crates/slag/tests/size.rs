@@ -200,7 +200,9 @@ fn growing() -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Programs as people write them, each with a language.
+/// Programs as people write them, each in all kinds of output.
+///
+/// If each had one language by its place in the folder, a new page would give all behind it another one.
 fn usual() -> Vec<(String, Lang, String)> {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/targets");
     let mut pages: Vec<_> = std::fs::read_dir(folder)
@@ -209,12 +211,16 @@ fn usual() -> Vec<(String, Lang, String)> {
         .filter(|p| p.extension().is_some_and(|e| e == "slang"))
         .collect();
     pages.sort();
-    let langs = [Lang::Spirv, Lang::Metal, Lang::Dxil].into_iter().cycle();
-    let with_text = |(p, lang): (std::path::PathBuf, Lang)| {
+    let langs = [Lang::Spirv, Lang::Metal, Lang::Dxil];
+    let with_text = |p: std::path::PathBuf| {
         let text = std::fs::read_to_string(&p).unwrap();
-        (p.display().to_string(), lang, text)
+        langs.map(|lang| (p.display().to_string(), lang, text.clone()))
     };
-    pages.into_iter().zip(langs).map(with_text).collect()
+    // Only DXIL copies a long array number by number.
+    let is_long =
+        |(_, lang, text): &(String, Lang, String)| *lang == Lang::Dxil && text.contains("[5000]");
+    let all = pages.into_iter().flat_map(with_text);
+    all.filter(|page| !is_long(page)).collect()
 }
 
 /// A host sets a limit by what a session says, so this has to be what the session really has.
