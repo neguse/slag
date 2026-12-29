@@ -106,6 +106,10 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-spirv-unified-descriptor-heap-stride` | 画像とバッファの記述子を、大きいほうの間隔で並べる | `has_unified_heap_stride` |
 | `-no-hlsl-binding` | ソースに `register` がないパラメータには、HLSLでも書かない | `only_named_registers` |
 
+GLSLのソースでは、行と列の呼び方が逆になる。
+Slangの行列の1行が、GLSLの行列の1列に当たるからである。
+GLSLの仕様と同じ位置に行列を置くには、`-matrix-layout-row-major` を付ける。
+
 `-preserve-params` は、DXILでは何も変えない。
 DXILには、使われないパラメータを書く場所がないからである。
 配置とリフレクションには、このオプションがなくても使われないパラメータが残る。
