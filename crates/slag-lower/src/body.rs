@@ -670,8 +670,20 @@ impl Lower<'_> {
     }
     fn assign(&mut self, place: NodeId, value: NodeId) -> Res<(Place, Val)> {
         let p = self.place(place, Wants::Whole)?;
-        let v = self.value(value)?;
-        self.store(&p, v)?;
+        let NodeKind::Assign { place, value: new } = self.t.nodes[value].kind else {
+            let v = self.value(value)?;
+            self.store(&p, v)?;
+            return Ok((p, v));
+        };
+        let loc = core::mem::replace(&mut self.b.loc, self.t.nodes[value].at);
+        let (from, mut v) = self.assign(place, new)?;
+        // Upstream reads the inner place again only when it needs the value, which is after the rest of the outer one.
+        let rest = self.rest_of(&p)?;
+        if !from.gives_back() {
+            v = self.load(&from)?;
+        }
+        self.b.loc = loc;
+        self.store_beside(&p, rest, v)?;
         Ok((p, v))
     }
     fn args(&mut self, r: Range<RefId>) -> Res<List<Val>> {
@@ -1887,6 +1899,22 @@ impl Lower<'_> {
         numbers.zip(types).map(|(n, &t)| (n as u32, t)).collect()
     }
     fn store(&mut self, p: &Place, v: Val) -> Res<()> {
+        let rest = self.rest_of(p)?;
+        self.store_beside(p, rest, v)
+    }
+    /// The whole value of a property or subscript, when a place is only a part of it.
+    fn rest_of(&mut self, p: &Place) -> Res<Option<Val>> {
+        // The same number under another type is all of the value.
+        let is_part = p.parts.iter().any(|(p, _)| !matches!(p, Part::Retype));
+        Ok(match &p.root {
+            Root::Access { member, args } if is_part => {
+                Some(self.read_access(*member, args, p.ty)?)
+            }
+            _ => None,
+        })
+    }
+    /// Writes to a place. `rest` is what [`Self::rest_of`] has given for it.
+    fn store_beside(&mut self, p: &Place, rest: Option<Val>, v: Val) -> Res<()> {
         let v = match p.precise {
             true => self.exact(v, p.parts.last().map_or(p.ty, |part| part.1)),
             false => v,
@@ -1909,15 +1937,13 @@ impl Lower<'_> {
                 }
             }
             Root::Access { member, args } => {
-                // The same number under another type is all of the value.
-                let is_part = p.parts.iter().any(|(p, _)| !matches!(p, Part::Retype));
-                let old = match is_part {
-                    true => self.read_access(*member, args, p.ty)?,
-                    false => self.zero(p.ty),
+                let old = match rest {
+                    Some(old) => old,
+                    None => self.zero(p.ty),
                 };
                 let new = self.replace(old, p.ty, &p.parts, v);
                 self.call_accessor(*member, Kind::Set, args, Some(new), TermId::VOID)?;
-                if is_part && self.is_texel(*member) {
+                if rest.is_some() && self.is_texel(*member) {
                     let store = InstId(self.b.body().insts.len() as u32 - 1);
                     self.b.set_flags(store, flags::PART);
                 }
