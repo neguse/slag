@@ -563,9 +563,10 @@ impl Gen<'_> {
                 let (k, t) = all[self.r.below(all.len())];
                 let ty = self.m.types.ptr(t, Space::Device);
                 let mut p = self.b.val(Op::FieldPtr, k as u32, &[p], ty);
-                if let Type::Array { elem, .. } = self.m.ty(t) {
+                if let Type::Array { elem, .. } = self.m.ty(t)
+                    && let Some(zero) = self.hidden_zero()
+                {
                     let ty = self.m.types.ptr(elem, Space::Device);
-                    let zero = self.m.uint(0);
                     p = self.b.val(Op::ElemPtr, 0, &[p, zero], ty);
                 }
                 let float = self.m.types.scalar(Scalar::F32);
@@ -1559,23 +1560,45 @@ impl Gen<'_> {
         self.b.val(Op::Rem, 0, &[x, n], uint)
     }
 
-    /// An index out of memory that nothing changes, if there is such a number.
-    fn given_index(&mut self, n: u32) -> Val {
+    /// A number out of memory that nothing changes, if there is one.
+    fn kept_number(&mut self) -> Option<Val> {
         let uint = self.m.types.scalar(Scalar::U32);
         for _ in 0..8 {
-            let Some(k) = self.reads.len().checked_sub(1) else {
-                break;
-            };
-            let from = self.reads[self.r.below(k + 1)];
+            let last = self.reads.len().checked_sub(1)?;
+            let from = self.reads[self.r.below(last + 1)];
             if let Some((p, t)) = self.part_of(from, 10)
                 && t == uint
             {
-                let v = self.b.val(Op::Load, 0, &[p], uint);
-                let n = self.m.uint(n);
-                return self.b.val(Op::Rem, 0, &[v, n], uint);
+                return Some(self.b.val(Op::Load, 0, &[p], uint));
             }
         }
-        self.index(n)
+        None
+    }
+
+    /// An index out of memory that nothing changes, if there is such a number.
+    fn given_index(&mut self, n: u32) -> Val {
+        let Some(v) = self.kept_number() else {
+            return self.index(n);
+        };
+        let uint = self.m.types.scalar(Scalar::U32);
+        let n = self.m.uint(n);
+        self.b.val(Op::Rem, 0, &[v, n], uint)
+    }
+
+    /// A 0 that no pass can know, because it takes a look at squares.
+    fn hidden_zero(&mut self) -> Option<Val> {
+        if self.busy {
+            return None;
+        }
+        self.busy = true;
+        let kept = self.kept_number();
+        self.busy = false;
+        let x = kept?;
+        let uint = self.m.types.scalar(Scalar::U32);
+        let (two, four) = (self.m.uint(2), self.m.uint(4));
+        let square = self.b.val(Op::Mul, 0, &[x, x], uint);
+        let rest = self.b.val(Op::Rem, 0, &[square, four], uint);
+        Some(self.b.val(Op::Div, 0, &[rest, two], uint))
     }
 
     /// A way to a part of a variable, and the type of the part.
@@ -1626,7 +1649,11 @@ impl Gen<'_> {
                     if space != Space::Device {
                         break;
                     }
-                    (Op::ElemPtr, 0, Some(self.m.uint(0)), elem)
+                    // A known index is an error, because there is no element.
+                    let Some(i) = self.hidden_zero() else {
+                        break;
+                    };
+                    (Op::ElemPtr, 0, Some(i), elem)
                 }
                 Type::Struct(s) => {
                     let n = self.m.structs[s].fields.len();

@@ -166,6 +166,8 @@ struct Builder<'a, P: Expanded> {
     style: Style,
     together: Together,
     types: Table<TypeId, Option<TypeInfo>>,
+    /// The address of something without data has this alignment. That in `types` leaves out the fields without data.
+    aligns: Table<TypeId, u64>,
     fields: Table<StructId, List<Place>>,
 }
 
@@ -294,13 +296,14 @@ impl<P: Expanded> Builder<'_, P> {
                     i.size == 0 && !matches!(m.types.get(f.ty), Type::RuntimeArray { .. });
                 p.offset = match at {
                     Some(at) => at as u64,
-                    None if is_nothing => size,
+                    None if is_nothing => round_up(size, self.aligns[f.ty]),
                     None => self.next(size, i),
                 };
+                // What has no data moves nothing that comes after it.
                 if !is_nothing {
                     align = align.max(i.align);
+                    size = size.max(p.offset.saturating_add(i.size));
                 }
-                size = size.max(p.offset.saturating_add(i.size));
             }
         }
         match def.memory {
@@ -316,6 +319,17 @@ impl<P: Expanded> Builder<'_, P> {
             step: round_up(size, align.max(self.style.array_align as u64)),
             handles: false,
         })
+    }
+    /// The alignment of a type whose parts are known, which counts those without data too.
+    fn whole_align(&self, t: Type, align: u64) -> u64 {
+        match t {
+            Type::Array { elem, .. } => align.max(self.aligns[elem]),
+            Type::Struct(s) => {
+                let fields = self.module.structs[s].fields.iter();
+                fields.fold(align, |n, f| n.max(self.aligns[f.ty]))
+            }
+            _ => align,
+        }
     }
     /// Where a field starts that follows `size` bytes.
     fn next(&self, size: u64, field: TypeInfo) -> u64 {
@@ -352,16 +366,21 @@ impl Layout {
             style: Style::of(rules),
             together,
             types: Table::new(),
+            aligns: Table::new(),
             fields: Table::new(),
         };
         b.types.resize(m.types.len(), None);
+        b.aligns.resize(m.types.len(), 1);
         b.fields.resize(m.structs.len(), List::new());
         loop {
             let mut progress = false;
             for (id, t) in m.types.iter() {
                 if b.types[id].is_none() {
                     b.types[id] = b.info(t);
-                    progress |= b.types[id].is_some();
+                    if let Some(i) = b.types[id] {
+                        b.aligns[id] = b.whole_align(t, i.align);
+                        progress = true;
+                    }
                 }
             }
             if let Some(types) = b.types.iter().map(|(_, t)| *t).collect() {

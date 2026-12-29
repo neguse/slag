@@ -712,6 +712,43 @@ entry compute \"main\" main threads 1 1 1";
     assert!(report.events.is_empty());
 }
 
+/// The compiled code puts them at the same places, and a cast can lead from there to the data that follows.
+#[test]
+fn what_has_no_data_starts_at_a_multiple_of_its_alignment() {
+    let globals = "struct Empty { }
+struct Inner { e: $Empty, wide: uint64_t[0] }
+struct Node { on: bool, tail: int[0], other: bool, end: float, e: $Empty, half: uint16_t, inner: $Inner, last: uint8_t }
+param @nodes: structured<$Node, rw, c> in handle";
+    let body = "  %1 = load @nodes : structured<$Node, rw, c>
+  %2 = buf_ptr %1, uint(0) : ptr<storage, $Node>
+  %3 = ptr_cast %2 : ptr<device, $Node>
+  %4 = ptr_to_int %3 : uint64_t
+  %5 = field_ptr.1 %3 : ptr<device, int[0]>
+  %6 = ptr_to_int %5 : uint64_t
+  %7 = sub %6, %4 : uint64_t
+  byte_store %0, uint(0), %7
+  %8 = field_ptr.2 %3 : ptr<device, bool>
+  %9 = ptr_to_int %8 : uint64_t
+  %10 = sub %9, %4 : uint64_t
+  byte_store %0, uint(8), %10
+  %11 = field_ptr.4 %3 : ptr<device, $Empty>
+  %12 = ptr_to_int %11 : uint64_t
+  %13 = sub %12, %4 : uint64_t
+  byte_store %0, uint(16), %13
+  %14 = field_ptr.6 %3 : ptr<device, $Inner>
+  %15 = ptr_to_int %14 : uint64_t
+  %16 = sub %15, %4 : uint64_t
+  byte_store %0, uint(24), %16
+  %17 = field_ptr.7 %3 : ptr<device, uint8_t>
+  %18 = ptr_to_int %17 : uint64_t
+  %19 = sub %18, %4 : uint64_t
+  byte_store %0, uint(32), %19";
+    let out = single(globals, body, 40, &[("nodes", room(16))]);
+    let places: Vec<u32> = out.words("out").into_iter().step_by(2).collect();
+    assert_eq!(places[..5], [4, 1, 8, 16, 10]);
+    assert_eq!(events(&out), []);
+}
+
 /// The rules of a target may leave out the end of a struct from its size, but the next element is aligned all the same.
 #[test]
 fn elements_that_follow_each_other_are_aligned() {
