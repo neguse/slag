@@ -18,7 +18,8 @@ void main()
 {
     int a[3] = {1, 2, 3};
     int b[2] = {1, 2};
-    int x = element(a) + element(b);
+    int c[1] = {1};
+    int x = element(a) + element(b) + element(c);
     x += component(int3(1)) + component(int2(1));
     x += row(int3x2(1)) + row(int2x2(1));
     x += inside<1>(2) + inside<3>(1);

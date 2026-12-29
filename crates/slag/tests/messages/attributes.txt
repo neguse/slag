@@ -124,7 +124,7 @@ error[E31002]: '[Color]' has no meaning here
  4 | struct ColorAttribute { int index; float weight = 1; }
    |        -------------- the attribute is declared here
    ...
-21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y, [Hint] float z) { }
    |  ^^^^^
    |
 help: its '[__AttributeUsage]' says what it can stand at
@@ -132,9 +132,20 @@ help: its '[__AttributeUsage]' says what it can stand at
 error[E30019]: a value of type 'String' is needed here, but this is 'int'
   --> attributes.slang:21:50
    |
-21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y, [Hint] float z) { }
    |                                                  ^
    |
+
+error[E31001]: the number of arguments of '[Hint]' is 0, but its struct has 1 field
+  --> attributes.slang:21:64
+   |
+ 5 | [__AttributeUsage(_AttributeTargets.Param)] struct HintAttribute { String text; }
+   |                                                    ------------- the attribute is declared here
+   ...
+21 | [Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y, [Hint] float z) { }
+   |                                                                ^^^^
+   |
+help: write a value for each field of the struct
 
 warning[E31000]: there is no attribute 'Kolor', so it is ignored
   --> attributes.slang:23:2

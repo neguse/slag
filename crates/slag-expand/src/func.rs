@@ -450,10 +450,11 @@ impl Replace<'_> {
             return;
         }
         let t = self.w.show(t);
+        let s = if len == 1 { "" } else { "s" };
         self.w.diags.push(Diag::error(
             30029,
             self.x.at,
-            text!("index {i} is outside of '{t}', which has {len} elements here"),
+            text!("index {i} is outside of '{t}', which has {len} element{s} here"),
         ));
     }
     /// A call that turns out to be a single instruction only now, because the type that has the function was a parameter.

@@ -18,7 +18,7 @@ namespace tools
     [Here] float known;
 }
 [Here] float unknown;
-[Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y) { }
+[Color(3)] void paint([Hint("x")] float x, [Hint(1)] float y, [Hint] float z) { }
 
 [Kolor(1)] struct Other { [[vk::colour(1)]] float a; }
 

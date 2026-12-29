@@ -172,8 +172,9 @@ impl Fx<'_> {
         let value_of = |w: &World, f: Sym| theirs.decls[w.syms[f].decl].init;
         let given = fields.iter().skip(args.len());
         if given.clone().any(|&f| value_of(self.w, f).is_none()) || args.len() > fields.len() {
+            let s = if fields.len() == 1 { "" } else { "s" };
             let what = text!(
-                "the number of arguments of '[{name}]' is {}, but its struct has {} fields",
+                "the number of arguments of '[{name}]' is {}, but its struct has {} field{s}",
                 args.len(),
                 fields.len()
             );

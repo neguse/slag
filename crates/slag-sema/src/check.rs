@@ -2518,10 +2518,11 @@ impl<'w> Fx<'w> {
         };
         if i < 0 || i >= len {
             let t = self.show(ty);
+            let s = if len == 1 { "" } else { "s" };
             let d = Diag::error(
                 30029,
                 self.span(index),
-                text!("index {i} is outside of '{t}', which has {len} elements"),
+                text!("index {i} is outside of '{t}', which has {len} element{s}"),
             );
             self.report(d.token(self.token_of(whole)));
         }

@@ -12,6 +12,8 @@ void main()
     bool b = "text";
     int list[3] = { 1, 2, 3, 4 };
     int past = list[3];
+    int one[1] = { 1 };
+    int behind = one[1];
     float m = p;
     let unknown;
     int zero = 1 / 0;

@@ -83,137 +83,144 @@ error[E30029]: index 3 is outside of 'int[3]', which has 3 elements
    |                     ^
    |
 
-error[E30019]: a value of type 'float' is needed here, but this is 'Point'
-  --> values.slang:15:15
+error[E30029]: index 1 is outside of 'int[1]', which has 1 element
+  --> values.slang:16:22
    |
-15 |     float m = p;
+16 |     int behind = one[1];
+   |                      ^
+   |
+
+error[E30019]: a value of type 'float' is needed here, but this is 'Point'
+  --> values.slang:17:15
+   |
+17 |     float m = p;
    |               ^
    |
 
 error[E30620]: 'unknown' needs a type or an initial value
-  --> values.slang:16:9
+  --> values.slang:18:9
    |
-16 |     let unknown;
+18 |     let unknown;
    |         ^^^^^^^
    |
 
 error[E30002]: divide by zero
-  --> values.slang:17:20
+  --> values.slang:19:20
    |
-17 |     int zero = 1 / 0;
+19 |     int zero = 1 / 0;
    |                    ^
    |
 
 error[E30011]: the left side of '=' cannot be changed
-  --> values.slang:19:5
+  --> values.slang:21:5
    |
-19 |     fixed = 2;
+21 |     fixed = 2;
    |     ^^^^^ this is a constant
    |
 
 error[E30011]: the left side of '=' cannot be changed
-  --> values.slang:20:5
+  --> values.slang:22:5
    |
-20 |     5 = i;
+22 |     5 = i;
    |     ^ this is a value, and not a variable
    |
 
 error[E30019]: a value of type 'float3' is needed here, but this is 'float4'
-  --> values.slang:24:16
+  --> values.slang:26:16
    |
-24 |     float3 a = v * s;
+26 |     float3 a = v * s;
    |                ^^^^^
    |
 help: '.xyz' takes the first 3 components
 
 error[E30019]: a value of type 'float4' is needed here, but this is 'float3'
-  --> values.slang:25:16
+  --> values.slang:27:16
    |
-25 |     float4 b = w[1];
+27 |     float4 b = w[1];
    |                ^^^^
    |
 help: add the missing component, as in 'float4(..., 0)'
 
 error[E30019]: a value of type 'float' is needed here, but this is 'float3'
-  --> values.slang:26:15
+  --> values.slang:28:15
    |
-26 |     float c = w[0];
+28 |     float c = w[0];
    |               ^^^^
    |
 help: '.x' takes the first component
 
 error[E30019]: a value of type 'float4' is needed here, but this is 'float2'
-  --> values.slang:27:9
+  --> values.slang:29:9
    |
-27 |     b = s + c > 0 ? w[0].xy : w[1].xy;
+29 |     b = s + c > 0 ? w[0].xy : w[1].xy;
    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
 help: add the 2 missing components, as in 'float4(..., 0, 0)'
 
 error[E30019]: a value of type 'float3' is needed here, but this is 'float4'
-  --> values.slang:28:12
+  --> values.slang:30:12
    |
-28 |     return (v);
+30 |     return (v);
    |            ^^^
    |
 help: '.xyz' takes the first 3 components
 
 error[E39999]: 'T' has no constructor without arguments
-  --> values.slang:31:32
+  --> values.slang:33:32
    |
-31 | T empty<T : IFloat>() { return T(); }
+33 | T empty<T : IFloat>() { return T(); }
    |                                ^^^
    |
 
 error[E39999]: 'float3' takes 3 components, but the arguments have 2
-  --> values.slang:35:16
+  --> values.slang:37:16
    |
-35 |     float3 a = float3(1, 2);
+37 |     float3 a = float3(1, 2);
    |                ^^^^^^^^^^^^
    |
 
 error[E39999]: 'float4' takes 4 components, but the arguments have 5
-  --> values.slang:36:16
+  --> values.slang:38:16
    |
-36 |     float4 b = float4(v2, v2, 1);
+38 |     float4 b = float4(v2, v2, 1);
    |                ^^^^^^^^^^^^^^^^^
    |
 
 error[E30019]: a value of type 'float' is needed here, but this is 'float2'
-  --> values.slang:37:23
+  --> values.slang:39:23
    |
-37 |     float2 c = float2(v2, 1);
+39 |     float2 c = float2(v2, 1);
    |                       ^^
    |
 help: '.x' takes the first component
 
 error[E30019]: a value of type 'float' is needed here, but this is 'String'
-  --> values.slang:38:23
+  --> values.slang:40:23
    |
-38 |     float3 d = float3("a", 1, 2);
+40 |     float3 d = float3("a", 1, 2);
    |                       ^^^
    |
 
 error[E39999]: 'float()' has no value
-  --> values.slang:39:15
+  --> values.slang:41:15
    |
-39 |     float e = float();
+41 |     float e = float();
    |               ^^^^^^^
    |
 help: write 'float(0)' for zero
 
 error[E39999]: 'float3x3' has no constructor without arguments
-  --> values.slang:40:18
+  --> values.slang:42:18
    |
-40 |     float3x3 f = float3x3();
+42 |     float3x3 f = float3x3();
    |                  ^^^^^^^^^^
    |
 help: 'float3x3(0)' is zero in all components
 
 error[E39999]: 'Sized' has no constructor without arguments
-  --> values.slang:41:15
+  --> values.slang:43:15
    |
-41 |     Sized g = Sized();
+43 |     Sized g = Sized();
    |               ^^^^^^^
    |
 
