@@ -101,6 +101,8 @@ pub struct Fx<'w> {
     itself: Option<Sym>,
     /// This code runs, so that a type alone is not enough for the names in it.
     pub(crate) needs_values: bool,
+    /// Only the type of this code is asked for. A size that it calculates may count the variable that gets the type.
+    pub(crate) wants_type: bool,
     /// A comma is usual here, as in the step of a `for`. Anywhere else it may be a mistake.
     pub(crate) wants_commas: bool,
     /// For how many wrong names the right ones have been searched.
@@ -149,6 +151,7 @@ impl<'w> Fx<'w> {
             sees_all: false,
             itself: is_beside.then_some(s),
             needs_values: false,
+            wants_type: false,
             wants_commas: false,
             searches: 0,
         })
@@ -201,6 +204,7 @@ impl<'w> Fx<'w> {
             sees_all: false,
             itself: None,
             needs_values: false,
+            wants_type: false,
             wants_commas: false,
             searches: 0,
         }
@@ -1177,7 +1181,7 @@ impl<'w> Fx<'w> {
                 Ok(self.w.as_value_type(t))
             }
             _ => match self.fold(n)? {
-                Some(v) => Ok(v),
+                Some(v) => self.w.norm(v),
                 None => {
                     self.not_constant(n)?;
                     Ok(TermId::ERROR)
@@ -1206,6 +1210,7 @@ impl<'w> Fx<'w> {
         }
         match self.fold_late(n)? {
             Some(v) => {
+                let v = self.w.norm(v)?;
                 if self.w.has_no_value(v) {
                     self.report_disputed(n)?;
                 }
@@ -1240,6 +1245,7 @@ impl<'w> Fx<'w> {
     }
     /// The type of a variable that is declared without one.
     pub fn type_of_init(&mut self, e: ExprId) -> Res<TermId> {
+        self.wants_type = true;
         let n = self.value(e)?;
         self.natural_type(n)
     }

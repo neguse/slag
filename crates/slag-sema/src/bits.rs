@@ -64,6 +64,25 @@ impl World {
         self.packed.insert(s, fields.clone());
         Ok(fields)
     }
+    /// The fields of a struct in the order in memory, and between them the static variables, where the source has them.
+    pub(crate) fn variables_of(&mut self, s: Sym) -> Res<List<Sym>> {
+        self.fields_of(s)?;
+        let mut out = List::new();
+        for m in List::from(self.children_of(s)) {
+            let v = match self.kind(m) {
+                Kind::Field | Kind::Global => m,
+                Kind::Bits => match self.bits.get(&m) {
+                    Some(b) => b.within,
+                    None => continue,
+                },
+                _ => continue,
+            };
+            if out.last() != Some(&v) {
+                out.push(v);
+            }
+        }
+        Ok(out)
+    }
     /// The bits that a field has. `None` for one that is alone in its place.
     pub fn bits_of(&mut self, field: Sym) -> Res<Option<Bits>> {
         if self.kind(field) != Kind::Bits {

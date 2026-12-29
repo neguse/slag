@@ -718,7 +718,7 @@ impl Session {
             Ok(()) => Status::Ok,
             Err(Stop::NeedSource) => Status::NeedSource,
             Err(Stop::Paused) => Status::Paused,
-            Err(Stop::Limit | Stop::Deep) => Status::Limit,
+            Err(Stop::Limit | Stop::Deep | Stop::Circle(_)) => Status::Limit,
         };
         // What a target refuses is said about the program that comes out in the end, and that is always the same.
         let is_wrong = status == Status::Failed && job.goal != Some(Goal::Outputs);

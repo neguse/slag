@@ -7,7 +7,7 @@ use crate::infer::Infer;
 use crate::knowledge::Promise;
 use crate::world::*;
 use core::cmp::Reverse;
-use slag_base::{List, Name, Shared};
+use slag_base::{List, Name, Shared, Stop};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::Expr;
 
@@ -62,6 +62,9 @@ impl World {
             Some(&Fact::Done(r)) => return Ok(r),
             // The answer depends on itself. The term stays as it is, which the question further out can still use.
             Some(Fact::Busy) => {
+                if let Some(first) = self.sizing.iter().position(|&(size, _)| size == t) {
+                    return Err(Stop::Circle(self.sizing.len() - first));
+                }
                 self.partial_reads += 1;
                 return Ok(t);
             }

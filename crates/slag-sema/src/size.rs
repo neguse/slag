@@ -8,19 +8,37 @@
 //! With a layout, a `bool` is as large as in the memory of most targets, and `sizeof(T)` of a generic parameter always has one.
 //! The size of a struct whose fields depend on generic parameters is counted like that, too.
 //! Both count without the padding after the last field, unlike the layouts of memory.
+//!
+//! The first answer also counts the static variables of a struct, although no value holds them.
+//! Programs that work with upstream may rely on that number, so it is the same here, and a warning tells the other one.
+//! When the type of such a variable depends on the size of its struct, only the second answer is left.
 
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Map, Span};
+use slag_base::{Code, Diag, List, Map, Severity, Span, Stop, text};
 use slag_ir::{Calc, Scalar, Term, TermId};
 use slag_syntax::ExprId;
+
+/// A size that counts static variables.
+const WITH_STATICS: Code = Code::own(207);
 
 /// Bytes and alignment of a type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Size {
     bytes: u64,
     align: u64,
+}
+
+/// What a size counts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Count {
+    /// Everything that the source calls a variable of a struct.
+    Written,
+    /// The same without the static variables.
+    Fields,
+    /// The fields, with a `bool` as large as in memory.
+    Stored,
 }
 
 /// How many types may lie in each other. More have no known size.
@@ -80,11 +98,11 @@ impl World {
         }
         let mut size = None;
         if !is_stored {
-            size = self.size_of(args[0], false, 0, &mut Map::new())?;
+            size = self.written_size(args[0], t)?;
         }
         // The other answer is also the one for what the first cannot measure.
         if size.is_none() {
-            size = self.size_of(args[0], true, 0, &mut Map::new())?;
+            size = self.size_of(args[0], Count::Stored, 0, &mut Map::new())?;
         }
         Ok(match size {
             Some(s) => {
@@ -94,10 +112,32 @@ impl World {
             None => t,
         })
     }
+    /// The size of a type with its static variables. `None` when nothing or only a target knows it, or when it depends on itself.
+    ///
+    /// `asked` is the term that this answers.
+    fn written_size(&mut self, t: TermId, asked: TermId) -> Res<Option<Size>> {
+        self.sizing.push((asked, self.asked.len()));
+        let size = self.size_of(t, Count::Written, 0, &mut Map::new());
+        self.sizing.pop();
+        match size {
+            Err(Stop::Circle(1)) => Ok(None),
+            Err(Stop::Circle(n)) => Err(Stop::Circle(n - 1)),
+            size => size,
+        }
+    }
+    /// Stops when a question that is still open has led to a size that now asks for it.
+    pub(crate) fn leave_circle(&self, ask: Ask) -> Res<()> {
+        let first = self.asked.iter().rposition(|&a| a == ask);
+        let is_inside = |&&(_, before): &&(_, usize)| first.is_some_and(|at| before > at);
+        match self.sizing.iter().filter(is_inside).count() {
+            0 => Ok(()),
+            n => Err(Stop::Circle(n)),
+        }
+    }
     fn size_of(
         &mut self,
         t: TermId,
-        is_stored: bool,
+        how: Count,
         depth: u32,
         known: &mut Known,
     ) -> Res<Option<Size>> {
@@ -108,17 +148,14 @@ impl World {
         if let Some(&size) = known.get(&t) {
             return Ok(size);
         }
-        let size = self.count(t, is_stored, depth + 1, known)?;
+        // A static variable can have the type of the struct that it is in.
+        known.insert(t, None);
+        let size = self.count(t, how, depth + 1, known)?;
         known.insert(t, size);
         Ok(size)
     }
-    fn count(
-        &mut self,
-        t: TermId,
-        is_stored: bool,
-        depth: u32,
-        known: &mut Known,
-    ) -> Res<Option<Size>> {
+    fn count(&mut self, t: TermId, how: Count, depth: u32, known: &mut Known) -> Res<Option<Size>> {
+        let is_stored = how == Count::Stored;
         if let Some(s) = t.as_scalar() {
             let bytes = match s {
                 Scalar::Bool if is_stored => 4,
@@ -134,7 +171,7 @@ impl World {
             return Ok(Some(EMPTY));
         }
         if let Term::Norm { ty, .. } = self.terms.get(t) {
-            return self.size_of(ty, is_stored, depth, known);
+            return self.size_of(ty, how, depth, known);
         }
         let line = self.as_vector(t).or_else(|| self.as_array(t));
         let repeated = match line.or_else(|| self.as_coop_vec(t)) {
@@ -145,16 +182,16 @@ impl World {
             }),
         };
         if let Some((elem, n)) = repeated {
-            let elem = self.size_of(elem, is_stored, depth, known)?;
+            let elem = self.size_of(elem, how, depth, known)?;
             return Ok(elem.zip(n).and_then(|(e, n)| e.times(n)));
         }
         if let Some(inner) = self.optional_content(t) {
             let inner = self.norm(inner)?;
             if self.pointee(inner).is_some() {
                 // A null pointer says that there is no value.
-                return self.size_of(inner, is_stored, depth, known);
+                return self.size_of(inner, how, depth, known);
             }
-            let inner = self.size_of(inner, is_stored, depth, known)?;
+            let inner = self.size_of(inner, how, depth, known)?;
             // The two answers differ here as well.
             return Ok(inner.and_then(|i| match is_stored {
                 true => i.then(Size { bytes: 4, align: 4 }),
@@ -163,13 +200,13 @@ impl World {
         }
         if let Some(e) = self.is_enum(t) {
             let tag = self.tag_type(e)?;
-            return self.size_of(tag, is_stored, depth, known);
+            return self.size_of(tag, how, depth, known);
         }
         let Term::Ref { sym, args } = self.terms.get(t) else {
             return Ok(None);
         };
         if let Some(n) = self.as_number(sym) {
-            return self.size_of(TermId::scalar(n), is_stored, depth, known);
+            return self.size_of(TermId::scalar(n), how, depth, known);
         }
         let mut parts = List::new();
         if sym == self.known.tuple {
@@ -182,19 +219,33 @@ impl World {
                 let ty = self.type_of(b)?;
                 parts.push(self.fill(ty, args)?);
             }
-            for f in self.fields_of(sym)? {
-                let ty = self.type_of(f)?;
+            let fields = match how {
+                Count::Written => self.variables_of(sym)?,
+                _ => self.fields_of(sym)?,
+            };
+            for f in fields {
+                let ty = match self.type_of(f) {
+                    Err(stop @ Stop::Circle(_)) => {
+                        self.circular.insert(sym);
+                        return Err(stop);
+                    }
+                    ty => ty?,
+                };
                 if !is_stored && self.terms.has_params(ty) {
                     return Ok(None);
                 }
                 parts.push(self.fill(ty, args)?);
+            }
+            // The answer must not depend on which of the questions in a circle came first.
+            if how == Count::Written && self.circular.contains(&sym) {
+                return Ok(None);
             }
         } else {
             return Ok(None);
         }
         let mut size = Some(EMPTY);
         for p in parts {
-            let next = self.size_of(p, is_stored, depth, known)?;
+            let next = self.size_of(p, how, depth, known)?;
             size = size.zip(next).and_then(|(a, b)| a.then(b));
         }
         Ok(size)
@@ -248,9 +299,44 @@ impl Fx<'_> {
         };
         let is_known = layout == scalar && !self.w.is_open(t);
         let args = [t, layout];
-        let v = self.w.terms.calc(op, int, &args[..2 - is_known as usize]);
-        let v = self.w.norm(v)?;
+        let asked = self.w.terms.calc(op, int, &args[..2 - is_known as usize]);
+        // A static variable without a written type can ask for the size of its own struct, which counts the variable.
+        if self.wants_type {
+            return Ok(self.constant_node(asked, int, span));
+        }
+        let v = self.w.norm(asked)?;
+        if is_known {
+            self.warn_about_statics(op, t, asked, span)?;
+        }
         Ok(self.constant_node(v, int, span))
+    }
+    /// Says when static variables make a number larger than what a value needs.
+    fn warn_about_statics(&mut self, op: Calc, t: TermId, asked: TermId, span: Span) -> Res<()> {
+        let all = self.w.written_size(t, asked)?;
+        let fields = self.w.size_of(t, Count::Fields, 0, &mut Map::new())?;
+        let (Some(all), Some(fields)) = (all, fields) else {
+            return Ok(());
+        };
+        let (what, all, fields) = match op {
+            Calc::SizeOf => ("size", all.bytes, fields.bytes),
+            _ => ("alignment", all.align, fields.align),
+        };
+        if all != fields {
+            let t = self.w.show(t);
+            let d = Diag::new(
+                Severity::Warning,
+                WITH_STATICS,
+                span,
+                text!(
+                    "this {what} of '{t}' counts static variables too, although no value holds them"
+                ),
+            );
+            self.report(
+                d.here(text!("this is {all}, and {fields} without them"))
+                    .help("declare them in an 'extension' of their struct to leave them out"),
+            );
+        }
+        Ok(())
     }
     /// A type that names the rules of a layout.
     fn layout(&mut self, e: ExprId) -> Res<Option<TermId>> {

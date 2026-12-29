@@ -1,0 +1,24 @@
+warning[S0207]: this size of 'Point' counts static variables too, although no value holds them
+  --> sizes_with_static_variables.slang:12:18
+   |
+12 |     int direct = sizeof(Point) + alignof(Aligned) + sizeof(Nested);
+   |                  ^^^^^^^^^^^^^ this is 12, and 8 without them
+   |
+help: declare them in an 'extension' of their struct to leave them out
+
+warning[S0207]: this alignment of 'Aligned' counts static variables too, although no value holds them
+  --> sizes_with_static_variables.slang:12:34
+   |
+12 |     int direct = sizeof(Point) + alignof(Aligned) + sizeof(Nested);
+   |                                  ^^^^^^^^^^^^^^^^ this is 8, and 1 without them
+   |
+help: declare them in an 'extension' of their struct to leave them out
+
+warning[S0207]: this size of 'Nested' counts static variables too, although no value holds them
+  --> sizes_with_static_variables.slang:12:53
+   |
+12 |     int direct = sizeof(Point) + alignof(Aligned) + sizeof(Nested);
+   |                                                     ^^^^^^^^^^^^^^ this is 24, and 16 without them
+   |
+help: declare them in an 'extension' of their struct to leave them out
+

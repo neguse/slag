@@ -611,6 +611,10 @@ pub struct World {
     /// How many facets were open when the reading of such a constraint began, for the one with the most since [`World::news`] went up.
     pub(crate) failed_inside: usize,
     pub(crate) norms: Map<TermId, Fact<TermId>>,
+    /// The sizes that are being counted with static variables, and how many questions had been asked before each.
+    pub(crate) sizing: List<(TermId, usize)>,
+    /// Structs with a static variable whose type depends on the size of the struct.
+    pub(crate) circular: Set<Sym>,
     /// What [`World::without_proofs`] has made of types.
     pub(crate) bare: Map<TermId, TermId>,
     /// What the constraints of interfaces say.
@@ -910,6 +914,8 @@ impl World {
             news: 0,
             failed_inside: 0,
             norms: Map::new(),
+            sizing: List::new(),
+            circular: Set::new(),
             bare: Map::new(),
             claims: Map::new(),
             equal_constraints: 0,

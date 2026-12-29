@@ -11,6 +11,8 @@ pub enum Stop {
     Limit,
     /// A question has to be answered before the ones that led to it can go on, because they are nested too deeply for the stack or use what the answer changes. Then they start again.
     Deep,
+    /// The size of a type depends on itself. So many of the sizes that are being counted are a part of that, and each of them takes another answer.
+    Circle(usize),
 }
 
 /// Who has tables with data of a session. Each counts its own.

@@ -61,6 +61,7 @@ impl World {
         match table(self).get(&key) {
             Some(&Fact::Done(v)) => return Ok(v),
             Some(Fact::Busy) => {
+                self.leave_circle(ask)?;
                 self.cycle_error(ask);
                 return Ok(cycle(self));
             }
