@@ -1,0 +1,78 @@
+error[E30015]: the name 'diffuse_smp' is not declared
+  --> names_to_declare.slang:15:37
+   |
+15 |     result[0] = diffuse.SampleLevel(diffuse_smp, uv, 0);
+   |                                     ^^^^^^^^^^^
+   |
+help: declare it outside of the functions, as in 'SamplerState diffuse_smp;'
+
+error[E30015]: the name 'uv' is not declared
+  --> names_to_declare.slang:15:50
+   |
+15 |     result[0] = diffuse.SampleLevel(diffuse_smp, uv, 0);
+   |                                                  ^^
+   |
+help: declare it with the type 'float2', which this call takes here
+
+error[E30015]: the name 'shadow_smp' is not declared
+  --> names_to_declare.slang:16:42
+   |
+16 |     result[1] = depth.SampleCmpLevelZero(shadow_smp, 0.5, 0.5);
+   |                                          ^^^^^^^^^^
+   |
+help: declare it outside of the functions, as in 'SamplerComparisonState shadow_smp;'
+
+error[E30015]: the name 'sun' is not declared
+  --> names_to_declare.slang:17:23
+   |
+17 |     result[2] = shade(sun, id.x) + dot(normal, float3(0, 1, 0));
+   |                       ^^^
+   |
+help: declare it with the type 'Light', which this call takes here
+
+error[E30015]: the name 'normal' is not declared
+  --> names_to_declare.slang:17:40
+   |
+17 |     result[2] = shade(sun, id.x) + dot(normal, float3(0, 1, 0));
+   |                                        ^^^^^^
+   |
+help: declare it with the type 'float3', which this call takes here
+
+error[E30015]: the name 'height' is not declared
+  --> names_to_declare.slang:20:34
+   |
+20 |     diffuse.GetDimensions(width, height);
+   |                                  ^^^^^^
+   |
+help: declare it with the type 'uint', which this call takes here
+
+error[E30015]: the name 'where' is not declared
+  --> names_to_declare.slang:22:22
+   |
+22 |     result[3] = pick(where) + saturate(level);
+   |                      ^^^^^
+   |
+
+error[E30015]: the name 'level' is not declared
+  --> names_to_declare.slang:22:40
+   |
+22 |     result[3] = pick(where) + saturate(level);
+   |                                        ^^^^^
+   |
+
+error[E30015]: the name 'scene' is not declared
+  --> names_to_declare.slang:24:22
+   |
+24 |     q.TraceRayInline(scene, 0, 0xff, ray);
+   |                      ^^^^^
+   |
+help: declare it outside of the functions, as in 'RaytracingAccelerationStructure scene;'
+
+error[E30015]: the name 'ray' is not declared
+  --> names_to_declare.slang:24:38
+   |
+24 |     q.TraceRayInline(scene, 0, 0xff, ray);
+   |                                      ^^^
+   |
+help: declare it with the type 'RayDesc', which this call takes here
+

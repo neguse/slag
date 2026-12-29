@@ -262,6 +262,14 @@ impl Diags {
         self.errors += (d.severity == Severity::Error) as usize;
         self.items.push(d);
     }
+    /// Adds a way out to a message, because what follows its place has made one clear.
+    ///
+    /// `i` says how many messages there were before it. A trial that failed may have taken it out again.
+    pub fn help_at(&mut self, i: usize, span: Span, text: Text) {
+        if let Some(d) = self.items.get_mut(i).filter(|d| d.span() == span) {
+            d.help.push(text);
+        }
+    }
     /// Changes each diagnostic, also how severe it is.
     pub fn change(&mut self, mut f: impl FnMut(&mut Diag)) {
         self.items.iter_mut().for_each(&mut f);

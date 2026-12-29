@@ -107,6 +107,8 @@ pub struct Fx<'w> {
     pub(crate) wants_commas: bool,
     /// For how many wrong names the right ones have been searched.
     pub(crate) searches: u32,
+    /// The names that nothing declares and for which no message has said yet what to do, with the numbers of the messages.
+    pub(crate) undeclared: List<(NodeId, Name, usize)>,
 }
 
 impl<'w> Fx<'w> {
@@ -154,6 +156,7 @@ impl<'w> Fx<'w> {
             wants_type: false,
             wants_commas: false,
             searches: 0,
+            undeclared: List::new(),
         })
     }
     /// For the type of a declaration, as in `struct S { Light Light; }`, where the first name does not mean the member.
@@ -207,6 +210,7 @@ impl<'w> Fx<'w> {
             wants_type: false,
             wants_commas: false,
             searches: 0,
+            undeclared: List::new(),
         }
     }
 
@@ -711,10 +715,7 @@ impl<'w> Fx<'w> {
                 Ok(self.error_node(span))
             }
             Err(cands) if !cands.is_empty() => self.entity(cands, span),
-            Err(_) => {
-                self.undefined(name, span, wanted)?;
-                Ok(self.error_node(span))
-            }
+            Err(_) => self.undefined(name, span, wanted),
         }
     }
     fn is_member_without_value(&self, cands: &[Cand]) -> bool {
@@ -1668,8 +1669,7 @@ impl<'w> Fx<'w> {
                 self.named(root, name, ListId::EMPTY, &mut out)?;
                 self.named_in_library(name, &mut out);
                 if out.is_empty() {
-                    self.undefined(name, span, wanted)?;
-                    return Ok(self.error_node(span));
+                    return self.undefined(name, span, wanted);
                 }
                 self.entity(out, span)
             }

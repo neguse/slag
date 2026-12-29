@@ -5,7 +5,7 @@
 use crate::check::{Entry, Fx};
 use crate::foreign;
 use crate::meaning::{Use, Wanted};
-use crate::tree::{Cand, NodeKind};
+use crate::tree::{Cand, NodeId, NodeKind};
 use crate::world::*;
 use slag_base::{Diag, List, Name, Span, Text, text};
 use slag_ir::{Sym, TermId};
@@ -26,16 +26,51 @@ const OF_LIBRARY: [&str; 2] = ["linalg", "vk"];
 
 impl Fx<'_> {
     /// Reports a name that nothing declares.
-    pub(crate) fn undefined(&mut self, name: Name, span: Span, wanted: Wanted) -> Res<()> {
+    pub(crate) fn undefined(&mut self, name: Name, span: Span, wanted: Wanted) -> Res<NodeId> {
+        let n = self.error_node(span);
         if self.quiet || self.needs_values && self.is_in_unknown_type()? {
-            return Ok(());
+            return Ok(n);
         }
         let what = text!("the name '{}' is not declared", self.w.name(name));
         // An argument that a macro uses twice can have the extent of the expression around it.
         let d = Diag::error(30015, span, what).token(span);
         let d = self.say_what_is_meant(name, span, wanted, d)?;
+        if d.help.is_empty() {
+            self.undeclared.push((n, name, self.w.diags.len()));
+        }
         self.report(d);
-        Ok(())
+        Ok(n)
+    }
+    /// Says how to declare an argument that nothing declares, by the types that functions take there.
+    pub(crate) fn say_how_to_declare(
+        &mut self,
+        n: NodeId,
+        mut types: impl Iterator<Item = TermId>,
+    ) {
+        let Some((name, message)) = self.undeclared_name(n) else {
+            return;
+        };
+        let Some(ty) = types.next().filter(|t| types.all(|other| other == *t)) else {
+            return;
+        };
+        if ty.is_error() || self.w.terms.has_params(ty) {
+            return;
+        }
+        let (name, shown) = (text!("{}", self.w.name(name)), self.show(ty));
+        let help = match self.w.is_resource(ty) {
+            true => text!("declare it outside of the functions, as in '{shown} {name};'"),
+            false => text!("declare it with the type '{shown}', which this call takes here"),
+        };
+        let span = self.span(n);
+        self.w.diags.help_at(message, span, help);
+        self.undeclared.retain(|u| u.0 != n);
+    }
+    /// The name if nothing declares it, and the number of the message about it, which does not say yet what to do.
+    pub(crate) fn undeclared_name(&self, n: NodeId) -> Option<(Name, usize)> {
+        // The arguments of a call are the last expressions before it.
+        let mut last = self.undeclared.iter().rev().take(MOST_TRIES);
+        last.find(|u| u.0 == n)
+            .map(|&(_, name, message)| (name, message))
     }
     /// Whether the name could be a member of a type around the code of which something could not be found, which has been reported there.
     ///

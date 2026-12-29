@@ -143,6 +143,7 @@ impl Fx<'_> {
             self.note_call(func, f, &given, span)?;
         }
         if self.is_error(f) || given.iter().any(|&n| self.is_error(n)) {
+            self.say_what_is_taken(f, &given)?;
             return Ok(self.error_node(span));
         }
         let (given, before) = self.spread_values(&given);
@@ -152,6 +153,33 @@ impl Fx<'_> {
             n = self.placed(NodeKind::Comma(b, n), node.ty, span, node.place);
         }
         Ok(n)
+    }
+    /// Adds to the messages about arguments that nothing declares what the function takes in their places.
+    fn say_what_is_taken(&mut self, f: NodeId, given: &[NodeId]) -> Res<()> {
+        let NodeKind::Overload(set) = self.t.nodes[f].kind else {
+            return Ok(());
+        };
+        let cands = List::from(self.t.cands(set));
+        let is_asked = given.iter().any(|&n| self.undeclared_name(n).is_some());
+        if self.quiet || !is_asked || self.w.kind(cands[0].sym).is_type() {
+            return Ok(());
+        }
+        let quiet = core::mem::replace(&mut self.quiet, true);
+        let tried = self.attempt_all(&cands, given);
+        self.quiet = quiet;
+        let mut tried = tried?;
+        tried.retain(|a| a.stage > Stage::Types);
+        // The other arguments may say which function is meant. If not, all have to take the same.
+        if let Some(i) = self.best(&mut tried)?
+            && tried[i].stage == Stage::Fits
+        {
+            tried = List::from([tried[i].clone()]);
+        }
+        for (i, &n) in given.iter().enumerate() {
+            let types = tried.iter().filter_map(|a| a.params.get(i));
+            self.say_how_to_declare(n, types.map(|p| p.ty));
+        }
+        Ok(())
     }
     fn call_with(&mut self, f: NodeId, given: &[NodeId], span: Span) -> Res<NodeId> {
         let node = self.t.nodes[f];
@@ -802,7 +830,7 @@ impl Fx<'_> {
                 if from != p.ty && !self.w.equal(self.cx, from, p.ty)? {
                     a.cost += 800;
                 }
-                if !self.is_place_for(n, p.ty)? {
+                if !self.is_error(n) && !self.is_place_for(n, p.ty)? {
                     place_problem.get_or_insert(Problem::NotAPlace(i));
                 }
             }

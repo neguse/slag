@@ -501,12 +501,17 @@ impl World {
     }
     /// Whether values of a type can only be used, not kept: textures, buffers and the like.
     pub fn is_opaque(&self, ty: TermId) -> bool {
-        let Some(m) = self.head_read(ty).and_then(|(s, _)| self.magic.get(&s)) else {
-            return false;
-        };
-        let word = self.name(*m).split(' ').next().unwrap_or("");
+        self.is_resource(ty) || matches!(self.magic_word(ty), "ray_query" | "hit_object")
+    }
+    /// The first word of what the library says about a type that the compiler has to know. Empty for others.
+    fn magic_word(&self, ty: TermId) -> &str {
+        let magic = self.head_read(ty).and_then(|(s, _)| self.magic.get(&s));
+        magic.map_or("", |m| self.name(*m).split(' ').next().unwrap_or(""))
+    }
+    /// Whether only the host can give a value of a type.
+    pub fn is_resource(&self, ty: TermId) -> bool {
         matches!(
-            word,
+            self.magic_word(ty),
             "cbuffer"
                 | "tbuffer"
                 | "block"
@@ -515,8 +520,6 @@ impl World {
                 | "bytes"
                 | "sampler"
                 | "accel"
-                | "ray_query"
-                | "hit_object"
                 | "texture"
         )
     }
