@@ -190,7 +190,7 @@ pub fn legalize(
         _ => Set::new(),
     };
     let sharing = match platform.lang {
-        Lang::Wgsl => calls::sharing(&m, &order),
+        Lang::Wgsl | Lang::Hlsl | Lang::Glsl => calls::sharing(&m, &order),
         _ => Set::new(),
     };
     let reading = narrow::readers(&m, &order);

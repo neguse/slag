@@ -437,6 +437,12 @@ fn arguments_in_shared_memory() {
     check("shared_parts", &[("spread", Stage::Compute)]);
 }
 
+/// A function whose parameters are the same variable stands in the place of its call where the language would copy them.
+#[test]
+fn one_variable_for_two_parameters() {
+    check("one_variable_twice", &[("main", Stage::Compute)]);
+}
+
 #[test]
 fn textures_that_atomic_instructions_change() {
     check(

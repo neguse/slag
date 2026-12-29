@@ -329,7 +329,8 @@ fn partial_arguments<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Table<Func
 
 /// The functions that some call gives one variable through two parameters, and that write to one of the two.
 ///
-/// WGSL refuses such calls. `order` has callees first.
+/// WGSL refuses such calls, and in HLSL and GLSL each parameter is a copy, which hides what is written to the other one.
+/// `order` has callees first.
 pub fn sharing<P: Expanded>(m: &Module<P>, order: &[FuncId]) -> Set<FuncId> {
     let written = written_arguments(m, order);
     let none = |(_, f): (FuncId, &Func<P>)| f.body.params().iter().map(|_| false).collect();
