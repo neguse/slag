@@ -33,13 +33,14 @@ MARKED = re.compile(r'\[\s*shader\s*\(\s*"(\w+)"\s*\)\s*\]' + BETWEEN)
 COMPUTE = re.compile(r"\[\s*numthreads\s*\([^)]*\)\s*\]" + BETWEEN, re.IGNORECASE)
 MAIN = re.compile(r"^[ \t]*(?:\[[^\]]*\]\s*)*[\w<>:]+\s+(main|[vgp]sMain\w*|[vf]s_main)\s*\(", re.MULTILINE)
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
-STAGES = {"vs": "vertex", "gs": "geometry", "ps": "fragment", "fs": "fragment"}
+# What stands for a stage in names of functions and in marks, where it is not the name that the judges know.
+STAGES = {"vs": "vertex", "gs": "geometry", "ps": "fragment", "fs": "fragment", "pixel": "fragment"}
 
 
 def entry_points(text, stage):
     """The functions of a file that a host would ask for, with their stages. `stage` is that of a function `main` without a mark."""
     code = COMMENT.sub("", text)
-    found = {name: stage for stage, name in MARKED.findall(code)}
+    found = {name: STAGES.get(stage, stage) for stage, name in MARKED.findall(code)}
     for name in COMPUTE.findall(code):
         found.setdefault(name, "compute")
     if not found and stage:
