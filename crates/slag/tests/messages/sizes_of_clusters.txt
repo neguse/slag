@@ -1,0 +1,24 @@
+warning[S0518]: a cluster of 3 threads has an undefined result
+ --> sizes_of_clusters.slang:8:36
+  |
+8 |     values[id.x] = WaveClusteredSum(x, 3) + WaveClusteredMax(uint2(x, 1), 0).y + WaveClusteredBitAnd(x, 4);
+  |                                    ^
+  |
+help: use a power of two that is no larger than a wave
+
+warning[S0518]: a cluster of 0 threads has an undefined result
+ --> sizes_of_clusters.slang:8:61
+  |
+8 |     values[id.x] = WaveClusteredSum(x, 3) + WaveClusteredMax(uint2(x, 1), 0).y + WaveClusteredBitAnd(x, 4);
+  |                                                             ^
+  |
+help: use a power of two that is no larger than a wave
+
+warning[S0518]: a cluster of 6 threads has an undefined result
+ --> sizes_of_clusters.slang:9:40
+  |
+9 |     values[id.x] += WaveClusteredRotate(x, 1, 6) + WaveClusteredRotate(x, 1, 8);
+  |                                        ^
+  |
+help: use a power of two that is no larger than a wave
+

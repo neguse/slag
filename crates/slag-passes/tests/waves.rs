@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use slag_base::Diags;
+use slag_base::{Diags, List};
 use slag_ir::*;
 use slag_passes::*;
 
@@ -141,4 +141,33 @@ fn targets_that_read_any_thread_of_a_quad_do_so() {
     for lang in [Lang::Spirv, Lang::Hlsl, Lang::Dxil, Lang::Metal] {
         check(Platform::new(lang), LANES, LANES);
     }
+}
+
+#[test]
+fn clusters_have_a_size_that_is_a_power_of_two() {
+    // The mask of a set of threads stands in the same place as the size of a cluster, and has none.
+    let (m, _) = read(
+        "
+        fn f(%0/x: uint, %1/mask: uint4, %2/late: uint) -> uint export 32 {
+          %3 = wave.sum %0, uint(3) : uint
+          %4 = wave.max %3, uint(4294967295) : uint
+          %5 = wave.rotate %4, uint(1), uint(0) : uint
+          %6 = wave.rotate %5, uint(3), uint(8) : uint
+          %7 = wave.sum %6, uint(1) : uint
+          %8 = wave.prefix_sum %7, %1 : uint
+          %9 = wave.sum %8, %2 : uint
+          %10 = wave.sum %9 : uint
+          return %10
+        }
+        ",
+    );
+    let funcs: List<FuncId> = m.funcs.ids().collect();
+    let mut diags = Diags::new();
+    waves::check(&m, &funcs, &mut diags);
+    let said: Vec<String> = diags
+        .iter()
+        .map(|d| format!("{} {}", d.code, d.message))
+        .collect();
+    let of = |n: i32| format!("S0518 a cluster of {n} threads has an undefined result");
+    assert_eq!(said, [of(3), of(-1), of(0)]);
 }

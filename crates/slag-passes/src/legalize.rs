@@ -240,6 +240,9 @@ pub fn legalize(
     orders::settle(&mut m, &order, platform, diags)?;
     atomics::check(&m, order.iter().copied(), platform, diags)?;
     sampling::check(&mut m, &order, platform, diags);
+    if platform.lang.is_khronos() {
+        waves::check(&m, &order, diags);
+    }
     let sound = diags.errors();
     matrices::check(&m, &order, platform, diags);
     if platform.lang.is_d3d() {

@@ -810,6 +810,7 @@ python3 tools/device.py serve cases.bundle
 | GLSLの頂点シェーダーで、`gl_Layer` か `gl_ViewportIndex` に書く | 黙って捨てる | GLSLの仕様 | 描画先の層やビューポートを選ぶ |
 | GLSLの出力の変数に `invariant` を付ける | 構文エラーにする | GLSLの仕様 | `[[vk::invariant]]` と同じに扱う |
 | 点の数を `[outputcontrolpoints]` で言わないハルシェーダーを、SPIR-VかGLSLに出力する | 不正なコードを黙って書く | 検証器が拒否する | 拒否する |
+| `WaveClusteredSum(x, 3)` のように、2の累乗でない数のスレッドをまとめる | そのまま書く | SPIR-Vの仕様では結果が決まらず、`glslangValidator` は拒否する | 警告を出して、そのまま書く |
 
 ## 基準リビジョンの上げ方
 

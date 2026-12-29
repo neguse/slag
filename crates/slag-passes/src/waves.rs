@@ -2,7 +2,40 @@
 
 use crate::facts::{Facts, Tables, split};
 use crate::reduce;
+use slag_base::{Code, Diag, Diags, Severity, Span, text};
 use slag_ir::*;
+
+/// A cluster of a size that there is not.
+const NO_CLUSTER: Code = Code::own(518);
+
+/// Warns about clusters of a size that Vulkan does not know. What the threads of such a cluster get is undefined, and GLSL refuses to compile it.
+pub fn check(m: &Module<Mono>, funcs: &[FuncId], diags: &mut Diags) {
+    for &f in funcs {
+        let b = &m.funcs[f].body;
+        for &i in b.order.as_slice() {
+            let inst = &b.insts[i];
+            if inst.op != Op::Wave {
+                continue;
+            }
+            let at = match Wave::from_bits(inst.data) {
+                Wave::Rotate => 2,
+                w if w.combination().is_some() => 1,
+                _ => continue,
+            };
+            // A set of threads is a vector in the same place.
+            let size = b.args(i).get(at).and_then(|v| v.as_const());
+            let Some(Const::Scalar(_, n)) = size.map(|c| m.consts.get(c)) else {
+                continue;
+            };
+            if !n.is_power_of_two() {
+                // Whoever writes -1 does not know it as a large number.
+                let what = text!("a cluster of {} threads has an undefined result", *n as i32);
+                let d = Diag::new(Severity::Warning, NO_CLUSTER, Span::at(inst.loc, 1), what);
+                diags.push(d.help("use a power of two that is no larger than a wave"));
+            }
+        }
+    }
+}
 
 /// Which numbers go between the threads when the target cannot take those of the program.
 ///
