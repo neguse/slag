@@ -31,12 +31,12 @@ impl Fx<'_> {
     /// A field that keeps anybody from making the struct without a constructor.
     ///
     /// A list and a call give values to the fields that everybody can see who sees the struct.
-    /// When there are none and a hidden field has no initial value, the struct would have to start with a value that it never asked for.
+    /// When there are none and the struct says nothing about how it starts, it would have to start with a value that it never asked for.
     pub(crate) fn field_in_the_way(&mut self, ty: TermId) -> Res<Option<Sym>> {
         let Some(given) = self.given(ty)? else {
             return Ok(None);
         };
-        if !given.types.is_empty() {
+        if !given.types.is_empty() || self.starts_by_itself(ty)? {
             return Ok(None);
         }
         let access = self.access_to(ty);

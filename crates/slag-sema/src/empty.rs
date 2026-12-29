@@ -134,6 +134,31 @@ impl Fx<'_> {
     pub(crate) fn is_skipped_base(&mut self, base: TermId) -> Res<bool> {
         Ok(!self.declares_ctor(base)? && self.given_beside(base)?.is_none())
     }
+    /// Whether some part of a struct starts with a value although nobody can give it one.
+    ///
+    /// Such a struct can be made without arguments. The warning about hidden fields names those that start with nothing.
+    pub(crate) fn starts_by_itself(&mut self, ty: TermId) -> Res<bool> {
+        let Parts::Fields(mut base, fields) = self.parts(ty)? else {
+            return Ok(false);
+        };
+        let is_said = fields.iter().any(|f| self.w.decl(f.0).init.is_some());
+        if is_said {
+            return Ok(true);
+        }
+        if let Some(b) = base
+            && !self.has_empty_value(b)?
+        {
+            return Ok(false);
+        }
+        // Bases without any field start with nothing either.
+        while let Some(b) = base {
+            match self.parts(b)? {
+                Parts::Fields(next, fields) if fields.is_empty() => base = next,
+                _ => return Ok(true),
+            }
+        }
+        Ok(false)
+    }
     /// Whether a struct can be made without arguments only because it promises that.
     pub(crate) fn is_promised(&mut self, ty: TermId) -> Res<bool> {
         if !self.promises(ty)? || self.has_empty_ctor(ty)? {
@@ -269,6 +294,7 @@ impl Fx<'_> {
             return self.no_reference(ty, span);
         }
         if !is_missing && !self.has_defaults(ty)? {
+            self.note_all_filled(ty, span)?;
             return Ok(self.node(NodeKind::Zero, ty, span));
         }
         let Parts::Fields(base, fields) = self.parts(ty)? else {
@@ -279,6 +305,7 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         if !self.is_promised(ty)? {
+            self.note_filled(ty, span);
             let access = self.access_to(ty);
             return self.with_fields(ty, access, &mut core::iter::empty(), rest, span);
         }

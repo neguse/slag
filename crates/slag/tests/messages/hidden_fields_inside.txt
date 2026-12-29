@@ -1,0 +1,30 @@
+warning[E41021]: 'count' gets no value where 'Total' is made from its fields, because it is not as visible as 'Counter'
+ --> hidden_fields_inside.slang:2:38
+  |
+2 | public struct Counter { internal int count; public int step = 1; }
+  |                                      ^^^^^
+  ...
+8 |     Total t = {};
+  |               -- made here
+  |
+help: give 'count' an initial value
+
+warning[E30816]: structs that inherit from structs will go away
+ --> hidden_fields_inside.slang:3:23
+  |
+3 | public struct Total : Counter { public int sum; }
+  |                       ^^^^^^^
+  |
+help: make a field of type 'Counter' instead
+
+warning[E41021]: 'counter' gets no value where 'Meter' is made from its fields, because it is not as visible as 'Meter'
+ --> hidden_fields_inside.slang:4:31
+  |
+4 | public struct Meter { Counter counter; int limit = 3; }
+  |                               ^^^^^^^
+  ...
+9 |     Meter m = {};
+  |               -- made here
+  |
+help: give 'counter' an initial value, or give 'Meter' a constructor that sets it
+

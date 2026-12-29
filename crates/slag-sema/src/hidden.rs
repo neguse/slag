@@ -1,10 +1,11 @@
 //! Finds what begins without a value although the source does not show that where it is used.
 //!
 //! These are variables outside of functions, and fields of a struct that is made from a list or a call without having a constructor.
-//! Such a struct only takes values for the fields that whoever sees it can see too.
+//! Such a struct only takes values for the fields that whoever sees it can see too, and so does each of its bases.
 
 use crate::access::Access;
 use crate::check::Fx;
+use crate::init::Parts;
 use crate::world::*;
 use slag_base::{Diag, List, Set, Span, text};
 use slag_ir::{ListId, Sym, TermId};
@@ -21,6 +22,24 @@ impl Fx<'_> {
         {
             self.w.filled.insert(s, span);
         }
+    }
+    /// The same for a struct whose fields all start with zeros, and for the structs inside of it.
+    pub(crate) fn note_all_filled(&mut self, ty: TermId, span: Span) -> Res<()> {
+        if self.quiet || self.has_only_numbers(ty) {
+            return Ok(());
+        }
+        // Structs that contain others twice have more parts than types.
+        let mut seen = Set::new();
+        let mut open = List::from([ty]);
+        while let Some(t) = open.pop() {
+            if seen.insert(t)
+                && let Parts::Fields(_, fields) = self.parts(t)?
+            {
+                self.note_filled(t, span);
+                open.extend(fields.iter().map(|f| f.1));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -55,21 +74,26 @@ impl World {
             if self.module_of(s) != m {
                 continue;
             }
-            let access = self.access_of(s);
             let mut open = Some(s);
             while let Some(t) = open.take() {
+                // A base is made as its own declaration says, also when the struct is more visible.
+                let access = self.access_of(t);
                 for f in self.fields_of(t)? {
                     let is_hidden = self.access_of(f) < access && !self.is_shared_by_bits(f);
-                    if !is_hidden || self.decl(f).init.is_some() || !told.insert(f) {
+                    if !is_hidden || told.contains(&f) || self.start_function(f)?.is_some() {
                         continue;
                     }
+                    told.insert(f);
                     let (name, field) = (self.sym_name(s), self.sym_name(f));
                     let what = text!(
-                        "'{field}' gets no value where '{name}' is made from its fields, because it is not as visible as '{name}'"
+                        "'{field}' gets no value where '{name}' is made from its fields, because it is not as visible as '{}'",
+                        self.sym_name(t)
                     );
-                    let help = text!(
-                        "give '{field}' an initial value, or give '{name}' a constructor that sets it"
-                    );
+                    let mut help = text!("give '{field}' an initial value");
+                    // The struct may not be able to see what is private in its base.
+                    if t == s {
+                        help.push_str(&text!(", or give '{name}' a constructor that sets it"));
+                    }
                     let d = Diag::warning(41021, self.syms[f].span, what);
                     self.diags.push(d.label(at, "made here").help(help));
                 }
