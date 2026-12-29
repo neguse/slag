@@ -3,7 +3,7 @@
 
     python3 tools/check.py [--no-fetch] [<step> ...]
 
-Nothing is checked anywhere else, so every step has to pass before a change goes to `main`.
+Nothing is checked anywhere else, so every step has to pass before a change goes to `master`.
 Without names it takes all steps:
 
 {steps}

@@ -460,7 +460,7 @@ SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 python3 tools/check.py
 ```
 
-ほかに確かめる場所はないので、`main` に入れる前に、すべての段が通ることを見る。
+ほかに確かめる場所はないので、`master` に入れる前に、すべての段が通ることを見る。
 段の名前を付けると、その段だけを動かす。
 
 | 段 | 確かめること |

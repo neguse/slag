@@ -37,7 +37,7 @@ cargo clippy --workspace --all-targets
 cargo fmt --all --check
 ```
 
-`main` に入れる前には、[すべてを確かめる](docs/conformance.md#手元ですべてを確かめる)。
+`master` に入れる前には、[すべてを確かめる](docs/conformance.md#手元ですべてを確かめる)。
 ほかに確かめる場所はない。
 
 ```sh
