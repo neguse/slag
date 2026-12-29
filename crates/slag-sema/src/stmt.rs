@@ -272,8 +272,10 @@ impl World {
                 ..Checked::default()
             }));
         }
-        let value = match fx.implicit_value(ty, span)? {
-            None if is_base => fx.empty_value(ty, span)?,
+        let is_zeroed = fx.is_given_by_struct(part)?;
+        let value = match fx.start_value(ty, is_zeroed, span)? {
+            // A base whose constructors need arguments stays as it is.
+            None if is_base && fx.starts_itself(ty)? => Some(fx.default_value(ty, span)?),
             v => v,
         };
         Ok(value.map(|n| Checked {

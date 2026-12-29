@@ -5,6 +5,7 @@
 
 use crate::check::Fx;
 use crate::infer::{Infer, LENGTH, number_cost};
+use crate::init::Rest;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Code, Diag, List, Set, Severity, Span, Text, text};
@@ -1096,9 +1097,16 @@ impl Fx<'_> {
             }
             let empty = self.refs(&[]);
             let list = self.node(NodeKind::List(empty), TermId::INIT_LIST, span);
-            let made = self.convert(list, to, Site::Explicit)?;
-            self.t.nodes[made].hidden = true;
-            return Ok(made);
+            if self.fits(list, to)? {
+                self.note_filled(to, span);
+                // Upstream fills only plain data part by part. Everything else it makes as a whole.
+                let is_filled = self.is_plain(to)? || self.w.as_array(to).is_some();
+                return match is_filled {
+                    true => self.left_out(to, None, &mut Rest::default(), span),
+                    false => self.default_value(to, span),
+                };
+            }
+            return self.convert(list, to, Site::Explicit);
         }
         let made = self.cast_value(to, n, span)?;
         if !self.is_error(made) {

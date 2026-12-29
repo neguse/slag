@@ -73,11 +73,28 @@ impl World {
                     let d = Diag::warning(41021, self.syms[f].span, what);
                     self.diags.push(d.label(at, "made here").help(help));
                 }
-                let base = self.struct_base(t)?;
-                let base = base.map(|b| self.type_of(b)).transpose()?;
-                open = base.and_then(|t| self.head(t)).map(|(b, _)| b);
+                let Some(part) = self.struct_base(t)? else {
+                    break;
+                };
+                let base = self.type_of(part)?;
+                if Fx::for_decl(self, t)?.is_skipped_base(base)? {
+                    if told.insert(part) {
+                        self.report_skipped_base(s, part, base, at);
+                    }
+                    break;
+                }
+                open = self.head(base).map(|(b, _)| b);
             }
         }
         Ok(())
+    }
+    fn report_skipped_base(&mut self, s: Sym, part: Sym, base: TermId, at: Span) {
+        let (name, base) = (self.sym_name(s), self.show(base));
+        let what = text!(
+            "nothing sets the fields of '{base}' where '{name}' is made from its fields, because only the base of '{base}' has constructors"
+        );
+        let help = text!("give '{name}' a constructor that sets them");
+        let d = Diag::warning(41021, self.syms[part].span, what);
+        self.diags.push(d.label(at, "made here").help(help));
     }
 }

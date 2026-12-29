@@ -1,0 +1,62 @@
+warning[E30816]: structs that inherit from structs will go away
+ --> bases_without_values.slang:2:18
+  |
+2 | struct Written : Needs
+  |                  ^^^^^
+  |
+help: make a field of type 'Needs' instead
+
+warning[E41020]: the constructor ends here, but nothing has set the fields of the base 'Needs'
+ --> bases_without_values.slang:5:5
+  |
+2 | struct Written : Needs
+  |                  ----- nothing makes one without arguments
+  ...
+5 |     __init() { c = 1; }
+  |     ^^^^^^
+  |
+help: set them in the constructor, or give 'Needs' a constructor that needs no arguments
+
+warning[E30816]: structs that inherit from structs will go away
+  --> bases_without_values.slang:12:19
+   |
+12 | struct Promised : Needs, IDefaultInitializable { int c = 3; }
+   |                   ^^^^^
+   |
+help: make a field of type 'Needs' instead
+
+warning[E41020]: nothing sets the fields of 'Needs' in a 'Promised' that is made without arguments
+  --> bases_without_values.slang:12:19
+   |
+12 | struct Promised : Needs, IDefaultInitializable { int c = 3; }
+   |                   ^^^^^
+   |
+help: give 'Promised' a constructor '__init()' that sets them, or give 'Needs' one
+
+warning[E30816]: structs that inherit from structs will go away
+  --> bases_without_values.slang:13:17
+   |
+13 | struct Middle : Needs { int m = 4; }
+   |                 ^^^^^
+   |
+help: make a field of type 'Needs' instead
+
+warning[E30816]: structs that inherit from structs will go away
+  --> bases_without_values.slang:14:16
+   |
+14 | struct Below : Middle { int c = 5; }
+   |                ^^^^^^
+   |
+help: make a field of type 'Middle' instead
+
+warning[E41021]: nothing sets the fields of 'Middle' where 'Below' is made from its fields, because only the base of 'Middle' has constructors
+  --> bases_without_values.slang:14:16
+   |
+14 | struct Below : Middle { int c = 5; }
+   |                ^^^^^^
+   ...
+25 |     Below below = {};
+   |                   -- made here
+   |
+help: give 'Below' a constructor that sets them
+

@@ -1,0 +1,52 @@
+warning[S0208]: 'of_group' does not start as 'Made' says, because the threads of a group share the variable
+ --> values_that_lists_leave_out.slang:6:18
+  |
+6 | groupshared Made of_group;
+  |                  ^^^^^^^^
+  |
+help: let one thread set all of 'of_group', and let the others wait for it with 'GroupMemoryBarrierWithGroupSync()'
+
+warning[S0208]: the constructor of 'Made' does not run for the values that are left out here
+  --> values_that_lists_leave_out.slang:17:20
+   |
+17 |     Made list[4] = { {}, Made() };
+   |                    ^^^^^^^^^^^^^^
+   |
+help: write '{}' for each of them, or set them one by one
+
+warning[S0208]: 'value' starts with zeros here, not with what 'Plain' says
+  --> values_that_lists_leave_out.slang:20:22
+   |
+20 |     Box<Plain> box = {};
+   |                      ^^
+   |
+note: its declaration leaves the type open, so nothing is known there about its values
+ --> values_that_lists_leave_out.slang:3:19
+  |
+3 | struct Box<T> { T value; }
+  |                   -----
+  |
+help: give 'value' a value here, where its type is known, such as '{}'
+
+warning[S0208]: the constructor of 'Made' does not run for the values that are left out here
+  --> values_that_lists_leave_out.slang:21:26
+   |
+21 |     Box<Made> boxes[2] = {};
+   |                          ^^
+   |
+help: write '{}' for each of them, or set them one by one
+
+warning[S0208]: 'value' starts with zeros here, not with what 'Plain' says
+  --> values_that_lists_leave_out.slang:22:22
+   |
+22 |     Promising<Plain> promise;
+   |                      ^^^^^^^
+   |
+note: its declaration leaves the type open, so nothing is known there about its values
+ --> values_that_lists_leave_out.slang:4:49
+  |
+4 | struct Promising<T> : IDefaultInitializable { T value; }
+  |                                                 -----
+  |
+help: give 'value' a value here, where its type is known, such as '{}'
+

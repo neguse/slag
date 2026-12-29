@@ -16,7 +16,9 @@ pub struct Globals {
 
 #[derive(Clone, Default, Debug)]
 struct Uses {
-    /// Some function can set the variable.
+    /// The fields that some function can set.
+    parts: Set<u32>,
+    /// Some function can set all of the variable.
     is_set: bool,
     /// Where the source names the variable, and what needs its value there.
     reads: List<(Loc, Loc)>,
@@ -25,7 +27,8 @@ struct Uses {
 impl Globals {
     pub fn bytes(&self) -> usize {
         let Globals { uses } = self;
-        uses.bytes() + bytes_in(uses.values().map(|u| &u.reads))
+        let parts: usize = uses.values().map(|u| u.parts.bytes()).sum();
+        uses.bytes() + bytes_in(uses.values().map(|u| &u.reads)) + parts
     }
     /// The variables that a function uses and that belong to its own module. Other modules are checked without it.
     pub(super) fn of_module(&self, w: &World, function: Sym, outline: &Outline) -> Set<Sym> {
@@ -38,6 +41,10 @@ impl Globals {
             if uses.is_set || uses.reads.is_empty() || w.module_of(g) != m {
                 continue;
             }
+            if !uses.parts.is_empty() {
+                w.check_shared_start(g, &uses.parts)?;
+                continue;
+            }
             let ty = w.type_of(g)?;
             // An object needs a value, and that has its own check.
             if holds_nothing(w, ty)? || w.holds_reference(ty)? || w.starts_early(g)? {
@@ -47,6 +54,10 @@ impl Globals {
             let name = text!("{}", w.sym_name(g));
             // Shaders in HLSL can have a name that makes them GLSL, where the host sets less by itself.
             let help = match w.place_without_host(g) {
+                // Such a variable cannot have a value where it is declared.
+                None if w.has(g, slag_sema::flag::SHARED) => text!(
+                    "let one thread set '{name}', and let the others wait for it with 'GroupMemoryBarrierWithGroupSync()'"
+                ),
                 None => {
                     text!("set '{name}' before it is used, or give it a value where it is declared")
                 }
@@ -99,6 +110,10 @@ impl Search<'_> {
             }
         }
         for (g, first) in found {
+            let part = match self.inst(first.0) {
+                i if i.op == Op::FieldPtr => Some(i.data),
+                _ => None,
+            };
             let users = match self.leads_on(first) {
                 Some(inside) => self
                     .uses_of_place(inside)
@@ -111,7 +126,12 @@ impl Search<'_> {
                 let does = self.does_with_global(u)?;
                 let uses = out.uses.get_or_insert_with(g, Uses::default);
                 match does {
-                    Does::Writes => uses.is_set = true,
+                    Does::Writes => match part {
+                        Some(f) => {
+                            uses.parts.insert(f);
+                        }
+                        None => uses.is_set = true,
+                    },
                     Does::Reads if self.matters[u.0] => {
                         // A buffer in brackets is only read where its element is.
                         let brings = |op| matches!(op, Op::Load | Op::Elem | Op::BufPtr);

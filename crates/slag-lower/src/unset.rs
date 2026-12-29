@@ -1275,6 +1275,18 @@ impl<'a> Search<'a> {
                 }
             }
         }
+        if let Some(part) = self.w.struct_base(sym)? {
+            let t = self.w.type_of(part)?;
+            if !holds_nothing(self.w, t)? && !self.w.holds_reference(t)? {
+                // The base is the first part of the struct.
+                let writes = written.get(&0);
+                let set = Writes::new(&self.flow, writes.map_or(&[], |l| l));
+                let mut ends = self.ends();
+                let name = self.w.show(t);
+                ends.need(&self.flow, &name, Some(self.w.syms[part].span), &set);
+                self.report_base(&ends);
+            }
+        }
         let mut ends = self.ends();
         for f in self.w.fields_of(sym)? {
             let t = self.w.type_of(f)?;

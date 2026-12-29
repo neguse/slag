@@ -130,6 +130,7 @@ impl World {
             Kind::Struct | Kind::Class | Kind::Enum | Kind::Extension | Kind::Interface
         ) {
             self.check_bases(s)?;
+            self.check_promise(s)?;
         }
         if self.kind(s) == Kind::Struct {
             self.check_cycle(s)?;

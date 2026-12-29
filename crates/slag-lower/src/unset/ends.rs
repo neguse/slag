@@ -92,6 +92,25 @@ impl Search<'_> {
             self.w.diags.push(Diag::warning(41018, at, what).help(help));
         }
     }
+    /// Reports the ends at which the base of the new struct has no value.
+    pub(super) fn report_base(&mut self, ends: &Ends) {
+        for (&at, missing) in ends.missing.iter() {
+            for (base, declared) in &missing.first {
+                let at = self.w.sources.token(at);
+                let what = text!(
+                    "the constructor ends here, but nothing has set the fields of the base '{base}'"
+                );
+                let help = text!(
+                    "set them in the constructor, or give '{base}' a constructor that needs no arguments"
+                );
+                let mut d = Diag::warning(41020, at, what);
+                if let &Some(declared) = declared {
+                    d = d.label(declared, "nothing makes one without arguments");
+                }
+                self.w.diags.push(d.help(help));
+            }
+        }
+    }
     /// Reports the ends at which fields of the new struct have no value.
     pub(super) fn report_fields(&mut self, ends: &Ends) {
         for (&at, missing) in ends.missing.iter() {

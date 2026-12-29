@@ -26,7 +26,7 @@ warning[E41017]: 'hits' is used here, but nothing in this module ever sets it
 15 | void hit() { hits.add(1); }
    |                      ^
    |
-help: set 'hits' before it is used, or give it a value where it is declared
+help: let one thread set 'hits', and let the others wait for it with 'GroupMemoryBarrierWithGroupSync()'
 
 warning[E41017]: 'scale' is used here, but nothing in this module ever sets it
   --> unset_globals.slang:16:46

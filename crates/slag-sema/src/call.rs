@@ -248,7 +248,10 @@ impl Fx<'_> {
         if own {
             let cands: List<Cand> = cands.into_iter().filter(|c| c.proof.is_none()).collect();
             if args.is_empty() && !self.any_without_args(&cands)? {
-                return self.report_empty(t, span);
+                return match self.is_promised(t)? {
+                    true => self.default_value(t, span),
+                    false => self.report_empty(t, span),
+                };
             }
             return self.choose(Some(t), cands, args, span, span);
         }
@@ -344,6 +347,18 @@ impl Fx<'_> {
         self.check_count(&tried, i, span)?;
         self.check_use(tried[i].cand.sym, span);
         self.finish(&tried[i].clone(), args, span).map(Some)
+    }
+    /// `Type()` with this constructor, whoever may see it.
+    pub(crate) fn construct_with(&mut self, c: Cand, span: Span) -> Res<Option<NodeId>> {
+        let tried = self.attempt_all(&[c], &[])?;
+        match tried.first() {
+            Some(t) if t.stage == Stage::Fits => {
+                let t = t.clone();
+                self.check_use(c.sym, span);
+                self.finish(&t, &[], span).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
     /// How well the best constructor fits, and whether it finds generic arguments for that.
     pub(crate) fn cost_of_ctor(&mut self, t: TermId, args: &[NodeId]) -> Res<Option<(u32, bool)>> {

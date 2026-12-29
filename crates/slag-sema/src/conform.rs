@@ -983,6 +983,12 @@ impl World {
 
     /// The function for the value that a parameter or a field gets when nobody names one.
     pub fn default_function(&mut self, owner: Sym, index: u32) -> Res<Sym> {
+        // A constructor of its type can give a field a value, too.
+        if self.kind(owner) == Kind::Field
+            && let Some(f) = self.start_function(owner)?
+        {
+            return Ok(f);
+        }
         self.value_function(match self.kind(owner) {
             Kind::Field => Made::Init(owner),
             _ => Made::Default(owner, index),

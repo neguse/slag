@@ -14,7 +14,7 @@ use slag_ir::{Scalar, Sym, Term, TermId};
 use slag_syntax::{Expr, ExprId};
 
 /// How many parts may get a value that a list does not mention. Each of them is written out.
-const MAX_FILLED: u32 = 1 << 16;
+const MAX_FILLED: i64 = 1 << 16;
 
 /// What is left of a list whose values are given to the parts of a type one after the other.
 #[derive(Default)]
@@ -22,9 +22,11 @@ pub(crate) struct Rest<'a> {
     args: &'a [NodeId],
     at: usize,
     /// How many parts have got a value that the list does not mention.
-    extra: u32,
+    pub(crate) extra: i64,
     /// Whether the list has a value for every component of a vector.
     is_complete: bool,
+    /// Whether somebody knows that a part does not start as its type says.
+    pub(crate) is_told: bool,
 }
 
 impl Rest<'_> {
@@ -153,6 +155,9 @@ impl Fx<'_> {
                 .filter(|c| c.proof.is_none())
                 .filter(|c| !is_magic || !self.w.has(c.sym, flag::LIBRARY))
                 .collect();
+            if !ctors.is_empty() && args.is_empty() && self.is_promised(to)? {
+                return self.default_value(to, span).map(Some);
+            }
             if !ctors.is_empty()
                 && let Some(given) = self.fields_before_ctors(to, &args)?
             {
@@ -161,6 +166,9 @@ impl Fx<'_> {
             if !ctors.is_empty() || is_magic && !args.is_empty() || self.needs_content(to) {
                 return self.list_to_constructor(to, &args, span);
             }
+        }
+        if args.is_empty() && self.is_promised(to)? {
+            return self.default_value(to, span).map(Some);
         }
         if self.has_base_with_ctor(to)? {
             return self.report_base_with_ctor(to, span).map(Some);
@@ -364,12 +372,15 @@ impl Fx<'_> {
         if let Some(b) = base
             && !self.add_fields::<true>(b, access, out)?
         {
-            return Ok(false);
+            // A struct further up decides only about its own children.
+            if self.declares_ctor(b)? {
+                return Ok(false);
+            }
         }
         for (f, t) in fields {
             if self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
                 out.types.push(t);
-                if self.w.decl(f).init.is_none() && !self.has_empty_value(t)? {
+                if !self.can_be_left_out(f, t)? {
                     out.least = out.types.len();
                 }
             }
@@ -389,7 +400,7 @@ impl Fx<'_> {
         Ok(true)
     }
     /// Whether a type is a number, vector or matrix. How a format holds it does not matter.
-    fn has_only_numbers(&self, ty: TermId) -> bool {
+    pub(crate) fn has_only_numbers(&self, ty: TermId) -> bool {
         match self.w.terms.get(ty) {
             Term::Norm { ty, .. } => self.has_only_numbers(ty),
             _ => self.w.shape(ty).is_some(),
@@ -398,7 +409,7 @@ impl Fx<'_> {
     /// Whether a list may give the values of a type one after the other, without regard to where its fields begin.
     ///
     /// Types that say more about themselves than what they consist of can only be made as a call would make them.
-    fn is_plain(&mut self, ty: TermId) -> Res<bool> {
+    pub(crate) fn is_plain(&mut self, ty: TermId) -> Res<bool> {
         if self.has_only_numbers(ty)
             || self.w.is_enum(ty).is_some()
             || self.w.pointee(ty).is_some()
@@ -426,7 +437,11 @@ impl Fx<'_> {
         match self.parts(ty)? {
             Parts::Items(types) => self.all(&types, Fx::is_plain),
             Parts::Fields(None, fields) => {
-                let types: List<TermId> = fields.iter().map(|f| f.1).collect();
+                // What an argument of the struct can say does not count, as in upstream.
+                let mut types = List::new();
+                for &(f, _) in &fields {
+                    types.push(self.w.type_of(f)?);
+                }
                 Ok(!self.declares_ctor(ty)?
                     && self.has_one_access(ty)
                     && self.all(&types, Fx::is_plain)?)
@@ -435,7 +450,11 @@ impl Fx<'_> {
             Parts::Same(..) | Parts::None => Ok(!self.has_own_ctor(ty)?),
         }
     }
-    fn all(&mut self, types: &[TermId], holds: fn(&mut Self, TermId) -> Res<bool>) -> Res<bool> {
+    pub(crate) fn all(
+        &mut self,
+        types: &[TermId],
+        holds: fn(&mut Self, TermId) -> Res<bool>,
+    ) -> Res<bool> {
         for &t in types {
             if !holds(self, t)? {
                 return Ok(false);
@@ -472,58 +491,8 @@ impl Fx<'_> {
         self.report(Diag::error(39999, span, what).help(help));
         self.error_node(span)
     }
-    /// Whether there is a value of the type that nobody has to give, as there is none of a texture.
-    fn has_empty_value(&mut self, ty: TermId) -> Res<bool> {
-        if self.has_only_numbers(ty) || self.w.is_enum(ty).is_some() || self.is_abstract(ty) {
-            return Ok(true);
-        }
-        if let Some(&known) = self.known_parts.get(&(Asked::Empty, ty)) {
-            return Ok(known);
-        }
-        let found = self.find_empty_value(ty)?;
-        self.known_parts.insert((Asked::Empty, ty), found);
-        Ok(found)
-    }
-    fn find_empty_value(&mut self, ty: TermId) -> Res<bool> {
-        // The elements of a tuple make it, whatever constructors the library gives it.
-        if let Parts::Items(types) = self.parts(ty)? {
-            return self.all(&types, Fx::has_empty_value);
-        }
-        if self.has_base_with_ctor(ty)? || self.field_in_the_way(ty)?.is_some() {
-            return Ok(false);
-        }
-        let ctors = self.members(ty, None, self.w.attrs.ctor)?;
-        let mut has_ctor = false;
-        for c in ctors.iter().filter(|c| c.proof.is_none()) {
-            let sig = self.w.sig(c.sym)?;
-            if self.w.sig_table[sig].params.iter().all(|p| p.has_default) {
-                return Ok(true);
-            }
-            has_ctor = true;
-        }
-        Ok(match self.parts(ty)? {
-            _ if has_ctor => false,
-            Parts::Same(e, _) => self.has_empty_value(e)?,
-            Parts::Fields(base, fields) => {
-                if let Some(b) = base
-                    && !self.has_empty_value(b)?
-                {
-                    return Ok(false);
-                }
-                for (f, t) in fields {
-                    if self.w.decl(f).init.is_none() && !self.has_empty_value(t)? {
-                        return Ok(false);
-                    }
-                }
-                true
-            }
-            Parts::None if matches!(self.w.terms.get(ty), Term::Dyn(_)) => self.ast.version < 2026,
-            Parts::Items(_) | Parts::None => {
-                self.w.pointee(ty).is_some() || self.w.optional_content(ty).is_some()
-            }
-        })
-    }
-    fn with_fields(
+    /// Makes a struct from values for its fields. The others start with what their declarations say.
+    pub(crate) fn with_fields(
         &mut self,
         ty: TermId,
         access: Access,
@@ -536,7 +505,10 @@ impl Fx<'_> {
         };
         let mut out = List::new();
         if let Some(b) = base {
-            out.push(self.with_fields(b, access, values, rest, span)?);
+            out.push(match self.is_skipped_base(b)? {
+                true => self.node(NodeKind::Zero, b, span),
+                false => self.with_fields(b, access, values, rest, span)?,
+            });
         }
         for (f, t) in fields {
             let given = match self.w.access_of(f) >= access && !self.w.is_shared_by_bits(f) {
@@ -599,13 +571,18 @@ impl Fx<'_> {
         let mut out = List::new();
         match parts {
             Parts::Same(elem, n) => {
-                for _ in 0..n {
-                    if self.is_too_much(rest, span) {
-                        return Ok(self.error_node(span));
-                    }
-                    if let Some(value) = rest.next()
-                        && self.is_vector_in_vector(value, ty)
-                    {
+                while (out.len() as i64) < n {
+                    let Some(value) = rest.next() else {
+                        // All of them are the same, and calculated once.
+                        let missing = n - out.len() as i64;
+                        if self.is_too_much(missing, rest, span) {
+                            return Ok(self.error_node(span));
+                        }
+                        let part = self.left_out(elem, None, rest, span)?;
+                        out.extend((0..missing).map(|_| part));
+                        break;
+                    };
+                    if self.is_vector_in_vector(value, ty) {
                         rest.at += 1;
                         return Ok(self.report_vector_in_vector(value, ty));
                     }
@@ -622,13 +599,13 @@ impl Fx<'_> {
                 }
                 for (f, t) in fields {
                     let is_wrong = out.last().is_some_and(|&n| self.is_error(n));
-                    if is_wrong && self.is_shifted(rest) || self.is_too_much(rest, span) {
+                    if is_wrong && self.is_shifted(rest) {
                         return Ok(self.error_node(span));
                     }
                     out.push(if rest.next().is_some() && !self.w.is_shared_by_bits(f) {
                         self.read_value(t, rest, span)?
                     } else {
-                        self.field_default(ty, f, t, rest, span)?
+                        self.left_out_field(ty, f, None, rest, span)?
                     });
                 }
             }
@@ -669,12 +646,10 @@ impl Fx<'_> {
         !rest.is_complete && last.is_some_and(|n| !is_apart(n))
     }
     /// Whether a type has too many parts that the list does not mention. Structs that contain each other several times can have more than anybody could compile.
-    fn is_too_much(&mut self, rest: &mut Rest, span: Span) -> bool {
-        if rest.next().is_some() {
-            return false;
-        }
-        rest.extra += 1;
-        if rest.extra == MAX_FILLED {
+    pub(crate) fn is_too_much(&mut self, parts: i64, rest: &mut Rest, span: Span) -> bool {
+        let before = rest.extra;
+        rest.extra = before.saturating_add(parts);
+        if before < MAX_FILLED && rest.extra >= MAX_FILLED {
             self.unsupported(span, "an initial value with so many parts");
         }
         rest.extra >= MAX_FILLED
@@ -691,7 +666,7 @@ impl Fx<'_> {
             return Ok(self.place_as(n, ty));
         }
         let Some(next) = rest.next() else {
-            return self.empty_part(ty, rest, span);
+            return self.left_out(ty, None, rest, span);
         };
         let is_single = |w: &World, t: TermId| t.as_scalar().is_some() || w.is_enum(t).is_some();
         // A scalar is an element of a vector, matrix or array here, although it could become all of them.
@@ -723,199 +698,6 @@ impl Fx<'_> {
             }
             _ => self.convert(n, ty, site),
         }
-    }
-    /// What a field gets when a list does not mention it.
-    pub(crate) fn field_default(
-        &mut self,
-        owner: TermId,
-        field: Sym,
-        ty: TermId,
-        rest: &mut Rest,
-        span: Span,
-    ) -> Res<NodeId> {
-        if self.w.decl(field).init.is_none() {
-            if !self.quiet && self.w.has_classes && self.needs_reference(ty)? {
-                return self.missing_field(owner, field, span);
-            }
-            // The declaration of the field says best why a list that does not mention it is wrong.
-            let is_missing = self.needs_object(ty)?;
-            let at = if is_missing {
-                self.w.type_place(field)
-            } else {
-                span
-            };
-            return self.empty_part(ty, rest, at);
-        }
-        let Some((_, args)) = self.w.head(owner) else {
-            return Ok(self.error_node(span));
-        };
-        let func = self.w.terms.add(Term::Ref { sym: field, args });
-        Ok(self.node(NodeKind::DefaultArg { func, index: 0 }, ty, span))
-    }
-    /// The value of `T()` and `{}`.
-    pub(crate) fn default_value(&mut self, ty: TermId, span: Span) -> Res<NodeId> {
-        self.make_empty(ty, &mut Rest::default(), span)
-    }
-    /// The same for a part of a value, behind the end of the list.
-    fn empty_part(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
-        let n = self.make_empty(ty, rest, span)?;
-        self.t.nodes[n].hidden = true;
-        Ok(n)
-    }
-    fn make_empty(&mut self, ty: TermId, rest: &mut Rest, span: Span) -> Res<NodeId> {
-        if self.w.terms.has_error(ty) {
-            return Ok(self.error_node(span));
-        }
-        if let Some(n) = self.call_empty_ctor(ty, 39999, span)? {
-            return Ok(n);
-        }
-        if !self.quiet
-            && let Some(ctor) = self.hidden_empty_ctor(ty)?
-        {
-            self.not_visible(ctor, self.token_of(span));
-            return Ok(self.error_node(span));
-        }
-        if !self.quiet && self.needs_object(ty)? && self.no_object(ty, span)? {
-            return Ok(self.error_node(span));
-        }
-        // Reading the type part by part finds the reference that is missing.
-        let is_missing = !self.quiet && self.w.has_classes && self.needs_reference(ty)?;
-        if is_missing && self.w.is_class(ty) {
-            return self.no_reference(ty, span);
-        }
-        if !is_missing && !self.has_defaults(ty)? {
-            return Ok(self.node(NodeKind::Zero, ty, span));
-        }
-        let parts = self.parts(ty)?;
-        if let (Parts::None, Some((elem, _))) = (&parts, self.w.as_array(ty)) {
-            let each = self.empty_part(elem, rest, span)?;
-            return Ok(match self.is_error(each) {
-                true => each,
-                false => self.node(NodeKind::Fill(each), ty, span),
-            });
-        }
-        self.read_parts(ty, parts, rest, span)
-    }
-    /// What `T()` gives for a struct without constructors. `None` when it has some.
-    pub(crate) fn empty_value(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
-        let ctors = self.members(ty, None, self.w.attrs.ctor)?;
-        if ctors.iter().any(|c| c.proof.is_none()) {
-            return Ok(None);
-        }
-        self.fill_from_list(Range::EMPTY, ty, span)
-    }
-    /// Whether a type declares a constructor that needs no arguments.
-    pub(crate) fn has_empty_ctor(&mut self, ty: TermId) -> Res<bool> {
-        let cands = self.members(ty, None, self.w.attrs.ctor)?;
-        self.any_without_args(&cands)
-    }
-    /// Calls the constructor without parameters that a program declares for a type.
-    fn call_empty_ctor(&mut self, ty: TermId, code: u32, span: Span) -> Res<Option<NodeId>> {
-        if self.w.shape(ty).is_some() || self.w.as_array(ty).is_some() {
-            return Ok(None);
-        }
-        let mut empty = List::new();
-        for c in self.members(ty, None, self.w.attrs.ctor)? {
-            let sig = self.w.sig(c.sym)?;
-            if self.w.sig_table[sig].params.iter().all(|p| p.has_default) {
-                empty.push(c);
-            }
-        }
-        if empty.is_empty() {
-            return Ok(None);
-        }
-        let made = self.try_construct(ty, &[], span)?;
-        if made.is_some() || self.quiet {
-            return Ok(made);
-        }
-        // Without a call the value would be undefined, although the type says twice how it starts.
-        self.report_several_empty(ty, &empty, code, span)
-    }
-    /// The constructor without parameters of a type if it may not be called here. Zero in its place would be a value that the type does not want to have.
-    fn hidden_empty_ctor(&mut self, ty: TermId) -> Res<Option<Sym>> {
-        if self.w.shape(ty).is_some() || self.w.as_array(ty).is_some() {
-            return Ok(None);
-        }
-        for c in self.members(ty, None, self.w.attrs.ctor)? {
-            if self.any_without_args(&[c])? && !self.w.is_visible(c.sym, self.scope, self.unit)? {
-                return Ok(Some(c.sym));
-            }
-        }
-        Ok(None)
-    }
-    /// Whether some part of the type has an initial value of its own.
-    pub(crate) fn has_defaults(&mut self, ty: TermId) -> Res<bool> {
-        if self.has_only_numbers(ty) {
-            return Ok(false);
-        }
-        if let Some(&known) = self.known_parts.get(&(Asked::Defaults, ty)) {
-            return Ok(known);
-        }
-        let found = self.find_defaults(ty)?;
-        self.known_parts.insert((Asked::Defaults, ty), found);
-        Ok(found)
-    }
-    fn find_defaults(&mut self, ty: TermId) -> Res<bool> {
-        let parts = match (self.parts(ty)?, self.w.as_array(ty)) {
-            // The number of the elements does not matter here.
-            (Parts::None, Some((e, n))) if n != TermId::UNSIZED => Parts::Same(e, 1),
-            (parts, _) => parts,
-        };
-        Ok(match parts {
-            Parts::Items(_) | Parts::None => false,
-            Parts::Same(e, _) => {
-                if self.w.shape(e).is_some() {
-                    return Ok(false);
-                }
-                self.has_defaults(e)?
-                    || !self
-                        .members(e, None, self.w.attrs.ctor)?
-                        .iter()
-                        .all(|c| c.proof.is_some())
-            }
-            Parts::Fields(base, fields) => {
-                for t in base.into_iter().chain(fields.iter().map(|f| f.1)) {
-                    if self.has_defaults(t)? || self.has_empty_ctor(t)? {
-                        return Ok(true);
-                    }
-                }
-                fields.iter().any(|f| self.w.decl(f.0).init.is_some())
-            }
-        })
-    }
-    /// What a variable without an initial value starts with. `None` leaves it undefined.
-    pub(crate) fn implicit_value(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
-        // An interface can ask for a constructor too, which then belongs to a type that is not known yet.
-        if self.w.terms.has_error(ty) || self.w.head(ty).is_none() && !self.is_abstract(ty) {
-            return Ok(None);
-        }
-        if let Some(n) = self.call_empty_ctor(ty, 30622, span)? {
-            return Ok(Some(n));
-        }
-        match self.starts_empty(ty)? {
-            true => self.empty_value(ty, span),
-            false => Ok(None),
-        }
-    }
-    /// Whether a struct promises that its variables start with a value. What its base struct promises is only true for the base.
-    fn starts_empty(&mut self, ty: TermId) -> Res<bool> {
-        let interface = self.w.known.default_initializable;
-        let mut starts = false;
-        // Most programs do not use the interface, and then there is nothing to look for.
-        if !interface.is_none()
-            && let Some((sym, args)) = self.w.head(ty)
-            && self.w.kind(sym) == Kind::Struct
-            && !self.w.has(sym, flag::LIBRARY)
-        {
-            let wanted = self.w.interface(interface);
-            starts = self.w.find_proof(self.cx, ty, wanted)?.is_some();
-            if starts && let Some(base) = self.w.struct_base(sym)? {
-                let base = self.w.type_of(base)?;
-                let base = self.w.fill(base, args)?;
-                starts = self.w.find_proof(self.cx, base, wanted)?.is_none();
-            }
-        }
-        Ok(starts)
     }
 
     /// Takes the length of `T a[] = { ... }` from the list.

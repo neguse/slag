@@ -20,7 +20,7 @@ InlineVector_0 InlineVector_x24init_0(float value_0)
 
 InlineVector_1 InlineVector_x24init_1()
 {
-    return InlineVector_1{ array<float, int(1)>{ 0.0f } };
+    return InlineVector_1{ array<float, int(1)>{} };
 }
 
 float BindlessAddress_operatorx5Bx5D_get_0(uint this_0, uint index_0, float device* numbers_0)
