@@ -1,13 +1,14 @@
 // Reading and writing images, which are the textures that shaders write. A texel always has four components here, whatever the format of the image.
+// The words before an image tell which images a function takes: one that does not read says `writeonly`, and one that does not write says `readonly`.
 
 #define NEEDS [require(glsl_spirv, image_loadstore)]
 
 #define SIZE(IMAGE, INTS, UNSIGNED) \
-    [ForceInline] [require(glsl_spirv, image_size)] INTS imageSize(IMAGE image) { return __cast<INTS>(__textureSize<UNSIGNED>(image)); }
+    [ForceInline] [require(glsl_spirv, image_size)] INTS imageSize(readonly writeonly IMAGE image) { return __cast<INTS>(__textureSize<UNSIGNED>(image)); }
 
 #define ACCESS(IMAGE, FOUR, T, PLACE) \
-    NEEDS [__op("tex_load")] FOUR imageLoad(IMAGE image, PLACE P); \
-    NEEDS [__op("tex_store")] void imageStore(IMAGE image, PLACE P, FOUR data); \
+    NEEDS [__op("tex_load")] FOUR imageLoad(readonly IMAGE image, PLACE P); \
+    NEEDS [__op("tex_store")] void imageStore(writeonly IMAGE image, PLACE P, FOUR data); \
     NEEDS [__op("tex_atomic.add.device")] T imageAtomicAdd(IMAGE image, PLACE P, T data); \
     NEEDS [__op("tex_atomic.exchange.device")] T imageAtomicExchange(IMAGE image, PLACE P, T data); \
     NEEDS [__op("tex_atomic.min.device")] T imageAtomicMin(IMAGE image, PLACE P, T data); \
@@ -20,9 +21,9 @@
 
 // The same for images with several samples, one of which the last number names.
 #define SAMPLES_ACCESS(IMAGE, FOUR, T, PLACE) \
-    [ForceInline] [require(glsl_spirv, image_samples)] int imageSamples(IMAGE image) { return __textureSamples(image); } \
-    NEEDS [__op("tex_load")] FOUR imageLoad(IMAGE image, PLACE P, int sample); \
-    NEEDS [__op("tex_store")] void imageStore(IMAGE image, PLACE P, int sample, FOUR data); \
+    [ForceInline] [require(glsl_spirv, image_samples)] int imageSamples(readonly writeonly IMAGE image) { return __textureSamples(image); } \
+    NEEDS [__op("tex_load")] FOUR imageLoad(readonly IMAGE image, PLACE P, int sample); \
+    NEEDS [__op("tex_store")] void imageStore(writeonly IMAGE image, PLACE P, int sample, FOUR data); \
     NEEDS [__op("tex_atomic.add.device")] T imageAtomicAdd(IMAGE image, PLACE P, int sample, T data); \
     NEEDS [__op("tex_atomic.exchange.device")] T imageAtomicExchange(IMAGE image, PLACE P, int sample, T data); \
     NEEDS [__op("tex_atomic.min.device")] T imageAtomicMin(IMAGE image, PLACE P, int sample, T data); \

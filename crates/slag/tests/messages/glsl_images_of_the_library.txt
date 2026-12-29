@@ -1,0 +1,70 @@
+error[E30048]: this image is 'writeonly', so 'imageLoad' cannot read it
+ --> glsl_images_of_the_library.glsl:6:55
+  |
+6 | void put(writeonly uimage2D image) { seen = imageLoad(image, ivec2(0)); }
+  |                                                       ^^^^^
+  |
+note: it is declared here
+ --> glsl_images_of_the_library.glsl:6:29
+  |
+6 | void put(writeonly uimage2D image) { seen = imageLoad(image, ivec2(0)); }
+  |                             -----
+  |
+help: remove 'writeonly'
+
+error[E30048]: this image is 'readonly', so 'imageStore' cannot write to it
+  --> glsl_images_of_the_library.glsl:10:16
+   |
+10 |     imageStore(source, ivec2(0), uvec4(1u));
+   |                ^^^^^^
+   |
+note: it is declared here
+ --> glsl_images_of_the_library.glsl:2:54
+  |
+2 | layout(binding = 0, r32ui) readonly uniform uimage2D source;
+  |                                                      ------
+  |
+help: remove 'readonly'
+
+error[E30048]: this image is 'writeonly', so 'imageLoad' cannot read it
+  --> glsl_images_of_the_library.glsl:11:22
+   |
+11 |     seen = imageLoad(target, ivec2(0));
+   |                      ^^^^^^
+   |
+note: it is declared here
+ --> glsl_images_of_the_library.glsl:3:55
+  |
+3 | layout(binding = 1, r32ui) writeonly uniform uimage2D target;
+  |                                                       ------
+  |
+help: remove 'writeonly'
+
+error[E30048]: this image is 'readonly', so 'imageAtomicAdd' cannot write to it
+  --> glsl_images_of_the_library.glsl:12:20
+   |
+12 |     imageAtomicAdd(source, ivec2(0), 1u);
+   |                    ^^^^^^
+   |
+note: it is declared here
+ --> glsl_images_of_the_library.glsl:2:54
+  |
+2 | layout(binding = 0, r32ui) readonly uniform uimage2D source;
+  |                                                      ------
+  |
+help: remove 'readonly'
+
+error[E30048]: this image is 'writeonly', so 'imageAtomicMax' cannot read it
+  --> glsl_images_of_the_library.glsl:13:20
+   |
+13 |     imageAtomicMax(target, ivec2(0), 1u);
+   |                    ^^^^^^
+   |
+note: it is declared here
+ --> glsl_images_of_the_library.glsl:3:55
+  |
+3 | layout(binding = 1, r32ui) writeonly uniform uimage2D target;
+  |                                                       ------
+  |
+help: remove 'writeonly'
+

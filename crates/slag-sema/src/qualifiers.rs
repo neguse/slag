@@ -118,6 +118,11 @@ impl World {
             }
         }
     }
+    fn is_image(&self, ty: TermId) -> bool {
+        self.head_read(ty)
+            .and_then(|(s, _)| self.magic.get(&s))
+            .is_some_and(|&m| self.name(m) == "texture")
+    }
     /// Reports parameters whose words are only for images.
     pub(crate) fn check_memory_of_params(&mut self, s: Sym, sig: SigId) {
         let is_glsl = self.units[self.syms[s].unit].options.glsl;
@@ -127,10 +132,7 @@ impl World {
             let (Some(d), ty, at) = (p.decl, p.ty, p.span) else {
                 continue;
             };
-            let is_image = self
-                .head_read(ty)
-                .and_then(|(s, _)| self.magic.get(&s))
-                .is_some_and(|&m| self.name(m) == "texture");
+            let is_image = self.is_image(ty);
             for m in ast.mods(d) {
                 // Outside of GLSL the others are wrong at every parameter, which is reported already.
                 let word =
@@ -195,19 +197,18 @@ impl World {
 }
 
 impl Fx<'_> {
-    /// Reports what the declaration of an image says about its memory when a function of the program does not say it, too.
-    ///
-    /// The functions of the library work with all images, although upstream reports them as well.
+    /// Reports what the declaration of an image says about its memory when the function does not say it, too.
     pub(crate) fn check_memory_of_argument(&mut self, f: Sym, p: &Param, n: NodeId) -> Res<()> {
-        let Some(wanted) = p.decl.filter(|_| self.w.units[self.unit].options.glsl) else {
+        let is_glsl = self.w.units[self.unit].options.glsl;
+        let Some(wanted) = p.decl.filter(|_| is_glsl && self.w.is_image(p.ty)) else {
             return Ok(());
         };
-        if self.w.has(f, flag::LIBRARY) {
-            return Ok(());
-        }
         let given = match self.t.nodes[n].kind {
             NodeKind::Global(t) => match self.w.terms.get(t) {
-                Term::Ref { sym, .. } => Some((self.w.ast_of(sym), self.w.syms[sym].decl)),
+                Term::Ref { sym, .. } => {
+                    let data = &self.w.syms[sym];
+                    Some((self.w.ast_of(sym), data.decl, data.span))
+                }
                 _ => None,
             },
             NodeKind::Local(l) if self.t.locals[l].pass.is_some() => {
@@ -215,23 +216,45 @@ impl Fx<'_> {
                 let at = self.t.locals[l].span;
                 let mut params = self.w.sig_table[own].params.iter();
                 let p = params.find(|p| p.span == at);
-                p.and_then(|p| Some((self.w.ast_of(self.scope), p.decl?)))
+                p.and_then(|p| Some((self.w.ast_of(self.scope), p.decl?, p.span)))
             }
             _ => None,
         };
-        let Some((ast, d)) = given else {
+        let Some((ast, d, declared)) = given else {
             return Ok(());
         };
         let theirs = self.w.ast_of(f);
+        // The functions of the library only say whether they read and write.
+        // They work with images that threads share in any way, although upstream reports those as well.
+        let of_library = self.w.has(f, flag::LIBRARY);
         for m in ast.mods(d) {
-            let Some(w) = word_of(m).filter(|&w| w != Word::Restrict) else {
+            let Some(w) = word_of(m).filter(|&w| match w {
+                Word::ReadOnly | Word::WriteOnly => true,
+                Word::Restrict => false,
+                _ => !of_library,
+            }) else {
                 continue;
             };
             let same = |o: Word| o == w || is_coherent(o) && is_coherent(w);
             if theirs.mods(wanted).iter().filter_map(word_of).any(same) {
                 continue;
             }
-            let (word, name) = (w.text(), text!("{}", self.w.name(p.name)));
+            let word = w.text();
+            if of_library {
+                let does = match w {
+                    Word::ReadOnly => "write to",
+                    _ => "read",
+                };
+                let what = text!(
+                    "this image is '{word}', so '{}' cannot {does} it",
+                    self.w.sym_name(f)
+                );
+                let d =
+                    Diag::error(30048, self.span(n), what).note(declared, "it is declared here");
+                self.report(d.help(text!("remove '{word}'")));
+                continue;
+            }
+            let name = text!("{}", self.w.name(p.name));
             let what = text!("this image is '{word}', but the parameter '{name}' is not");
             let d = Diag::error(30048, self.span(n), what)
                 .note(p.span, "the parameter is declared here")
