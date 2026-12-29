@@ -37,8 +37,8 @@ cargo clippy --workspace --all-targets
 cargo fmt --all --check
 ```
 
-`master` に入れる前には、[すべてを確かめる](docs/conformance.md#手元ですべてを確かめる)。
-ほかに確かめる場所はない。
+`master` に入れる前には、[すべてを確かめる](docs/conformance.md#すべてを確かめる)。
+手元で次のコマンドを動かし、ブランチをGitHubに送って、Linux、macOS、Windowsでも通ることを見る。
 
 ```sh
 python3 tools/check.py

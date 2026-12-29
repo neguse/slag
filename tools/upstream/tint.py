@@ -18,7 +18,7 @@ import shared
 
 DAWN = "https://github.com/google/dawn/releases/download/v{version}/{name}.tar.gz"
 # What the machines are called on which Google builds.
-SYSTEMS = {"linux-x86_64": "ubuntu-latest", "macos-aarch64": "macos-latest"}
+SYSTEMS = {"linux-x86_64": "ubuntu-latest", "macos-aarch64": "macos-latest", "windows-x86_64": "windows-latest"}
 
 
 def main():
@@ -30,8 +30,8 @@ def main():
         sys.exit(f"no Tint is pinned for {system}")
     name = f"Dawn-{pinned['tint-revision']}-{SYSTEMS[system]}-Release"
     address = DAWN.format(version=pinned["tint"], name=name)
-    program = out / "tint"
-    shared.keep(address, pinned[f"tint-{system}"], f"{name}/bin/tint", program)
+    program = out / f"tint{shared.EXE}"
+    shared.keep(address, pinned[f"tint-{system}"], f"{name}/bin/tint{shared.EXE}", program)
     program.chmod(0o755)
 
 

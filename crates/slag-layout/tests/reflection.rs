@@ -163,6 +163,8 @@ fn upstream(dir: &Path, c: &Case, name: &str) -> Option<String> {
     let said = fs::read_to_string(&out)
         .unwrap_or_else(|_| panic!("{name}: {}", String::from_utf8_lossy(&run.stderr)));
     fs::remove_file(&out).ok();
+    // On Windows its lines end as those of that system do.
+    let said = said.replace("\r\n", "\n");
     // Upstream calculates the hash of a text with the 'char' of C, which has no sign on Linux for ARM. So the one of "é" is another number there.
     Some(
         match cfg!(all(target_os = "linux", target_arch = "aarch64")) {

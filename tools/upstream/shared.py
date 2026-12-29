@@ -30,8 +30,10 @@ SUBMODULES = [
 ]
 
 
-SYSTEMS = {"Darwin": "macos", "Linux": "linux"}
-MACHINES = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}
+SYSTEMS = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}
+MACHINES = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64", "AMD64": "x86_64"}
+# What the names of programs end in.
+EXE = ".exe" if platform.system() == "Windows" else ""
 
 
 def system():

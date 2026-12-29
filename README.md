@@ -103,7 +103,7 @@ python3 tools/check.py
 Rust 1.100以降、Python 3、Git、CMake、Ninja、C++のコンパイラが要る。
 上流のソースと検証器は、最初の1回に取ってきて `target/upstream` に置く。
 道具がなくて確かめられなかったことは、最後に一覧で出る。
-それぞれの段の中身は、[docs/conformance.md](docs/conformance.md#手元ですべてを確かめる)に書いた。
+それぞれの段の中身は、[docs/conformance.md](docs/conformance.md#すべてを確かめる)に書いた。
 
 ## 文書
 

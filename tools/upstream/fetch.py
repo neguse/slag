@@ -32,6 +32,8 @@ def sources(name, revision, parts, target):
         return
     target.mkdir(parents=True, exist_ok=True)
     git(target, "init", "--quiet")
+    # The ledger names every test by a digest of its bytes, and git for Windows would change the ends of lines.
+    git(target, "config", "core.autocrlf", "false")
     git(target, "fetch", "--quiet", "--depth", "1", f"{HOST}/{name}", revision)
     git(target, "checkout", "--quiet", "--force", "FETCH_HEAD")
     if parts:
@@ -48,7 +50,7 @@ def release(version, digests, target):
     if not digest:
         print(f"no compiler of upstream is pinned for {system}", file=sys.stderr)
         return False
-    if (target / "bin" / "slangc").exists():
+    if (target / "bin" / f"slangc{shared.EXE}").exists():
         return True
     shared.fetch(f"{HOST}/slang/releases/download/v{version}/slang-{version}-{system}.tar.gz", digest, target)
     return True

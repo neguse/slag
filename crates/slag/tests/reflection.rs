@@ -56,7 +56,8 @@ fn descriptions_are_those_of_upstream() {
                 .arg(&out)
                 .output()
                 .expect("slangc starts");
-            let said = fs::read_to_string(&out).unwrap();
+            // On Windows its lines end as those of that system do.
+            let said = fs::read_to_string(&out).unwrap().replace("\r\n", "\n");
             fs::remove_file(&out).ok();
             match env::var_os("UPDATE") {
                 Some(_) => fs::write(&stored, said).unwrap(),

@@ -4,7 +4,8 @@
 
 [target.wasm32-wasip1]
 # Cargo starts each test in the folder of its crate.
-runner = ["node", "--no-warnings", "../../tools/wasi.mjs"]
+# Without the second option, Node.js 22 crashes in the calls of long tests to the system.
+runner = ["node", "--no-warnings", "--no-turbo-fast-api-calls", "../../tools/wasi.mjs"]
 
 [profile.release]
 debug = false

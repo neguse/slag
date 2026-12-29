@@ -458,16 +458,21 @@ SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 壊れたソースには、比べる相手が要らない。
 字句を無作為に壊したソースと、テスト用のプログラムから1行を抜いたソースを与え、slagが落ちず、上限の中で止まることを確かめる。
 
-## 手元ですべてを確かめる
+## すべてを確かめる
 
-次のコマンドが、手元の機械で確かめられることを、すべて確かめる。
+次のコマンドが、その機械で確かめられることを、すべて確かめる。
 
 ```sh
 python3 tools/check.py
 ```
 
-ほかに確かめる場所はないので、`master` に入れる前に、すべての段が通ることを見る。
 段の名前を付けると、その段だけを動かす。
+`master` に入れる前に、すべての段が通ることを見る。
+
+ブランチをGitHubに送ると、GitHub Actionsが、同じコマンドをLinux、macOS、Windowsで動かす。
+どの機械でどの段を動かすかは、`.github/workflows/check.yml` にある。
+時間を測る `cost` は、手元だけで動かす。
+ほかの利用者と分け合う機械では、測った時間が当てにならないからである。
 
 | 段 | 確かめること |
 |---|---|
@@ -494,26 +499,19 @@ python3 tools/check.py
 
 どこまで確かめられるかは、機械によって違う。
 MSLの検証と実行、MoltenVKでの実行には、macOSが要る。
-SPIR-Vは、GPUのない機械でもSwiftShaderで実行する。
-DXILも、macOSだけで実行する。
-台帳にあるのがMoltenVKでの結果で、ドライバーが変わると、合格する行も変わるからである。
+GitHubのMacは仮想機械なので、[そのGPUが間違えるテスト](#gpuでの判定)、レイトレーシング、メッシュシェーダーは、本物のGPUのあるMacで確かめる。
+SPIR-Vは、GPUのないLinuxとmacOSでもSwiftShaderで実行する。
+Linuxに `mesa-vulkan-drivers` パッケージを入れておくと、lavapipeでも実行する。
+DXILは、WindowsではDirect3D 12で、macOSではvkd3dで実行する。
+Windowsでは、GPUがあっても、Windowsに付いているソフトウェアの描画器WARPを使う。
+台帳にあるのがWARPでの結果で、GPUが変わると、合格する行も変わるからである。
 HLSLとDXILの検証に使うDXCには、macOS向けの配布がない。
 macOSでは、DXCと検証器の `dxv` をソースから作って同じフォルダーに置き、`SLAG_DXC` で場所を渡す。
-
-SSHで入れる別の機械でも動かすときは、コミットを送って、そこで同じコマンドを動かす。
-作ったものはそこに残るので、2回目からは変わった部分だけを作り直す。
-
-```sh
-ssh HOST git init -q slag-check
-git push -f HOST:slag-check HEAD:refs/heads/check
-ssh -t HOST 'cd slag-check && git checkout -q --detach check && python3 tools/check.py'
-```
 
 次のことは、このコマンドでは確かめられない。
 
 - iOS実機とAndroid実機での動作。[実機での検証](#実機での検証)の方法で確かめる。
-- WindowsのDirect3D 12での実行。DXILは、代わりにvkd3dで動かす。
-- GPUを作る会社のVulkanのドライバーでの実行。機械にドライバーがあれば、`VULKAN_DRIVER` で場所を渡すと使う。
+- GPUを作る会社のドライバーでの実行。Vulkanのドライバーがある機械では、`VULKAN_DRIVER` で場所を渡すと使う。
 - 公開されているシェーダー集。[差分試験](#差分試験)の道具で確かめる。
 
 ## 実機での検証

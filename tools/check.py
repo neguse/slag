@@ -3,7 +3,8 @@
 
     python3 tools/check.py [--no-fetch] [<step> ...]
 
-Nothing is checked anywhere else, so every step has to pass before a change goes to `master`.
+Every step has to pass before a change goes to `master`.
+GitHub runs all of them but `cost` for every push, on the machines of `.github/workflows/check.yml`.
 Without names it takes all steps:
 
 {steps}
@@ -32,9 +33,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 NAGA = "31.0.1"
 IS_MAC = platform.system() == "Darwin"
+IS_WINDOWS = platform.system() == "Windows"
 LIBRARY = ".dylib" if IS_MAC else ".so"
-# Microsoft publishes the compiler of DirectX for this one, but not for macOS.
-HAS_DXC = (platform.system(), platform.machine()) == ("Linux", "x86_64")
+EXE = ".exe" if IS_WINDOWS else ""
+# Microsoft publishes the compiler of DirectX for these, but not for macOS.
+HAS_DXC = (platform.system(), platform.machine()) in [("Linux", "x86_64"), ("Windows", "AMD64")]
+# The compilers of Visual Studio and of LLVM take the same options. The first one is only there in the command prompt of Visual Studio.
+CL = shutil.which("cl") or shutil.which("clang-cl")
+# The SDK of Windows does not put its programs on the path.
+FXC = max(pathlib.Path("C:/Program Files (x86)/Windows Kits/10/bin").glob("10.*/x64/fxc.exe"), default="")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,16 +79,25 @@ PARTS = {
         "whether HLSL and DXIL are valid. Where no release of `dxc` runs, it has to be built, with `dxv` beside it",
         "dxc",
     ),
+    "FXC": Part(str(FXC), "whether HLSL for versions before 6.0 is valid. It comes with the SDK of Windows", "fxc"),
     "SLAG_CHECK_METAL": Part("metal/metal-check", "whether MSL is valid. Only macOS can tell", "metal-check"),
     "METAL_RUN": Part("metal/metal-run", "what MSL computes on a GPU. Only macOS can run it", "metal-run"),
     "VULKAN_RUN": Part("drivers/vulkan-run", "what SPIR-V computes", "vulkan-run"),
     "VULKAN_DRIVER": Part(
         f"drivers/swiftshader{LIBRARY}", "what SPIR-V computes on a driver that reads it as it is. Any driver can be named"
     ),
+    "LAVAPIPE": Part(
+        f"/usr/lib/{platform.machine()}-linux-gnu/libvulkan_lvp.so",
+        "what SPIR-V computes with the features that SwiftShader lacks. Linux gets the driver with the package `mesa-vulkan-drivers`",
+    ),
     "MOLTENVK": Part(
         "drivers/moltenvk.dylib", "what SPIR-V computes on Apple's devices, which translate it. Only macOS can run it"
     ),
-    "DIRECT3D_RUN": Part("vkd3d/d3d12-run", "what DXIL computes. The ledger has the results of macOS, where vkd3d stands in for Direct3D 12", "d3d12-run"),
+    "DIRECT3D_RUN": Part(
+        "direct3d/d3d12-run" if IS_WINDOWS else "vkd3d/d3d12-run",
+        "what DXIL computes. Windows has Direct3D 12, and vkd3d stands in for it on macOS",
+        "d3d12-run",
+    ),
     "thumbv7em-none-eabi": Part("", "whether the library builds without a standard library. `rustup target add` gets it"),
     "wasm32-wasip1": Part("", "whether a machine with 32 bits gives the same. `rustup target add` gets it"),
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
@@ -89,9 +105,10 @@ PARTS = {
     "aarch64-apple-ios": Part("", "whether applications for iOS can use the library. `rustup target add` gets it, and only macOS can tell"),
     "aarch64-linux-android": Part("", "whether the library builds for Android. `rustup target add` gets it"),
     "ANDROID_NDK_HOME": Part("", "whether applications for Android can use the library. The folder of Google's NDK is needed"),
+    "x86_64-pc-windows-msvc": Part("", "whether everything builds for Windows. `rustup target add` gets it"),
 }
 # The judge takes these together as one list in the first variable.
-DRIVERS = ("VULKAN_DRIVER", "MOLTENVK")
+DRIVERS = ("VULKAN_DRIVER", "LAVAPIPE", "MOLTENVK")
 VALIDATORS = ("SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", "SLAG_CHECK_WGSL", "SLAG_DXC", "SLAG_CHECK_METAL")
 
 
@@ -163,6 +180,12 @@ STEPS = [
         needs=("thumbv7em-none-eabi",),
     ),
     Step(
+        "windows",
+        "a build of everything for Windows",
+        ["cargo clippy --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings"],
+        needs=("x86_64-pc-windows-msvc",),
+    ),
+    Step(
         "packages",
         "the libraries that applications embed, for all platforms",
         ["{python} tools/package.py --out {target}/package all"],
@@ -196,7 +219,7 @@ STEPS = [
             "{target}/release/slag-conformance check " + JUDGE,
         ],
         needs=("SLANG_SOURCE", "SLANG_SPEC"),
-        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN", "SLAG_SPIRV_VAL", "TINT"),
+        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN", "SLAG_SPIRV_VAL", "TINT", "FXC"),
     ),
     Step(
         "rules",
@@ -208,7 +231,7 @@ STEPS = [
         "validate",
         "the code for all targets, by the validators",
         ["cargo build --release -p slag-cli", "{python} tools/validate.py --slagc {target}/release/slagc"],
-        uses=(*VALIDATORS, "TINT"),
+        uses=(*VALIDATORS, "TINT", "FXC"),
     ),
     Step(
         "stages",
@@ -241,27 +264,31 @@ def ways(out):
     # What is built comes from the clone.
     clone = ["SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN", "SLAG_UPSTREAM_MODULES", *built]
     yield "upstream", clone, python("fetch.py", out)
-    yield "library", ["SLAG_UPSTREAM_LIBRARY"], build("library.py", "library")
-    yield "debugger", ["SPIRV_DEBUG"], build("debugger.py", "debugger")
     yield "validators", validators, build("validators.py", "validators")
-    yield "drivers", DRIVERS, python("drivers.py", out / "drivers")
+    if not IS_WINDOWS:
+        yield "library", ["SLAG_UPSTREAM_LIBRARY"], build("library.py", "library")
+        yield "debugger", ["SPIRV_DEBUG"], build("debugger.py", "debugger")
+        yield "drivers", DRIVERS, python("drivers.py", out / "drivers")
     yield "tint", ["TINT"], python("tint.py", out / "tint")
     if IS_MAC:
         yield "vkd3d", ["DIRECT3D_RUN"], build("vkd3d.py", "vkd3d")
     naga = out / f"naga-{NAGA}"
-    if not (naga / "bin/naga").exists():
+    if not (naga / f"bin/naga{EXE}").exists():
         words = ["cargo", "install", "naga-cli", "--version", NAGA, "--locked", "--root", str(naga)]
         yield "naga", ["SLAG_CHECK_WGSL"], words
     vulkan = ["cc", "-O2", "-I", str(out / "slang/external/vulkan/include"), *([] if IS_MAC else ["-ldl"])]
     own = [("VULKAN_RUN", "vulkan-run.c", vulkan)]
+    if IS_WINDOWS:
+        own = [("DIRECT3D_RUN", "d3d12-run.c", [CL, "/nologo", "/O2", "d3d12.lib", "dxgi.lib", "dxguid.lib"])] if CL else []
     if IS_MAC:
         metal = "clang -O2 -fobjc-arc -framework Foundation -framework Metal".split()
         own += [("SLAG_CHECK_METAL", "metal-check.m", metal), ("METAL_RUN", "metal-run.m", metal)]
     for part, file, words in own:
-        source, program = TOOLS / file, out / PARTS[part].place
+        source, program = TOOLS / file, out / f"{PARTS[part].place}{EXE}"
         if not program.exists() or program.stat().st_mtime < source.stat().st_mtime:
             program.parent.mkdir(parents=True, exist_ok=True)
-            yield source.stem, [part], [words[0], str(source), *words[1:], "-o", str(program)]
+            result = [f"/Fe:{program}", f"/Fo:{program.parent}{os.sep}"] if IS_WINDOWS else ["-o", str(program)]
+            yield source.stem, [part], [words[0], str(source), *words[1:], *result]
 
 
 def find(name, out):
@@ -269,8 +296,9 @@ def find(name, out):
     part = PARTS[name]
     if name in os.environ:
         return os.environ[name]
-    if part.place and (out / part.place).exists():
-        return str(out / part.place)
+    for place in [part.place, part.place + EXE] if part.place else []:
+        if (out / place).exists():
+            return str(out / place)
     if part.program:
         return shutil.which(part.program)
     system = subprocess.run(["rustc", "--print", "sysroot"], capture_output=True, text=True).stdout.strip()
@@ -295,8 +323,8 @@ def environment(found):
         if part.program:
             folders.append(str(pathlib.Path(value).parent))
     # Another driver would give other results than those in the ledger.
-    if "DIRECT3D_RUN" in env and "MOLTENVK" in env:
-        env["DIRECT3D_ADAPTER"] = env["MOLTENVK"]
+    if "DIRECT3D_RUN" in env and (IS_WINDOWS or "MOLTENVK" in env):
+        env["DIRECT3D_ADAPTER"] = "warp" if IS_WINDOWS else env["MOLTENVK"]
     else:
         env.pop("DIRECT3D_RUN", None)
     drivers = [env.pop(name) for name in DRIVERS if name in env]

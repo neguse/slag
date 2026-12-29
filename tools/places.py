@@ -14,6 +14,7 @@ The exit code is 1 when a place differs or a program does not compile.
 import argparse
 import concurrent.futures
 import json
+import math
 import os
 import pathlib
 import random
@@ -45,6 +46,7 @@ HAS_REGISTERS = ("spirv", "metal", "hlsl")
 ON_PURPOSE = {"hlsl": "/(from|first|second)/", "metal": "/registers/"}
 # The way to the element behind the one whose fields are shown.
 NEXT = "[next]"
+MOST_VALUES = 100
 
 
 def program(number, target):
@@ -62,17 +64,21 @@ def program(number, target):
         order = r.choice(["", "row_major ", "column_major "])
         return f"{order}{s}{r.randint(2, 4)}x{r.randint(2, 4)}"
 
-    def field(i, structs):
-        ty = r.choice(structs) if structs and r.random() < 0.3 else simple()
-        sizes = "".join(f"[{r.randint(1, 3)}]" for _ in range(r.choice([0, 0, 0, 0, 1, 1, 2])))
-        return f"    {ty} f{i}{sizes};"
+    def field(i):
+        ty = r.choice(list(structs)) if structs and r.random() < 0.3 else simple()
+        sizes = [r.randint(1, 3) for _ in range(r.choice([0, 0, 0, 0, 1, 1, 2]))]
+        # The GPU of a virtual Mac cannot take a program that copies many hundreds of values.
+        if structs.get(ty, 1) * math.prod(sizes) > MOST_VALUES:
+            sizes = []
+        return f"    {ty} f{i}{''.join(f'[{n}]' for n in sizes)};", structs.get(ty, 1) * math.prod(sizes)
 
-    structs, lines = [], []
+    # How many numbers, vectors and matrices each struct holds.
+    structs, lines = {}, []
     for _ in range(r.randint(1, 4)):
-        name = f"T{len(structs)}"
-        lines += [f"struct {name}", "{", *(field(i, structs) for i in range(r.randint(1, 5))), "};"]
-        structs.append(name)
-    whole = structs[-1]
+        whole = f"T{len(structs)}"
+        fields = [field(i) for i in range(r.randint(1, 5))]
+        lines += [f"struct {whole}", "{", *(line for line, _ in fields), "};"]
+        structs[whole] = sum(count for _, count in fields)
     lines += [f"ConstantBuffer<{whole}> block;", f"StructuredBuffer<{whole}> from;", f"RWStructuredBuffer<{whole}> first, second;"]
     registers, copies = [], []
     if target in HAS_REGISTERS:

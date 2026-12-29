@@ -6,14 +6,17 @@
 A target is a Rust one, such as aarch64-apple-ios.
 Without any, it is the one of this machine, and `all` stands for all that the Rust here can build for.
 Each platform gets a static library to use with slag.h, and macOS, Linux and Android also a shared one.
+Windows gets only a shared one, `slag.dll`, with the `slag.lib` that linkers want.
 Those for the systems of Apple also come together as `slag.xcframework`, which Xcode takes as it is.
 The folder `licenses` has what an application with slag in it has to show.
 wasm32-unknown-unknown gets a module with its JavaScript.
 A shared library for Android needs the NDK, whose folder the variable ANDROID_NDK_HOME names.
+That for Windows needs Windows with the compilers of Visual Studio.
 
 The code of slag comes with parts of the Rust standard library, whose names clash with those of another Rust library in the same application.
 So each static library holds a single object file in which only the functions of slag.h can be seen.
 Only what these functions need is taken into it, because a linker cannot take apart an object file as well as a library.
+Nothing makes such an object file for Windows, but a DLL shows no other names either.
 """
 
 import argparse
@@ -82,6 +85,12 @@ NEEDED = set(
 )
 
 
+# What `examples/run.c` prints.
+PRINTED = "0: 10.500000\n1: 20.500000\n2: 30.500000\n3: 40.500000\n10.5\n20.5\n30.5\n40.5\n"
+# The libraries that every Windows has.
+WINDOWS = re.compile(r"(kernel32|ntdll|advapi32|bcryptprimitives|ucrtbase|api-ms-win-.*)\.dll")
+
+
 def run(*command, **options):
     return subprocess.run([str(c) for c in command], check=True, text=True, stdout=subprocess.PIPE, **options).stdout
 
@@ -134,15 +143,32 @@ def triple(target):
     return f"{arch(target)}-apple-{a.triple.format(a.version)}"
 
 
+def is_windows(target):
+    return target.endswith("-windows-msvc")
+
+
 def all_targets():
     """Those that both this script and the Rust here know."""
     here = sorted(f.parent.name for f in (folder_of_rust() / "rustlib").glob("*/lib"))
-    return [t for t in here if t == WASM or "-linux-" in t or apple(t) and sys.platform == "darwin"]
+
+    def can_build(t):
+        # The tools for libraries of other systems are missing on Windows, and only Windows has those for its own.
+        if sys.platform == "win32":
+            return t in (WASM, this_machine())
+        return t == WASM or "-linux-" in t or apple(t) and sys.platform == "darwin"
+
+    return [t for t in here if can_build(t)]
 
 
 def build(target):
     """The library as Rust makes it."""
-    package, kind, name = ("slag-wasm", "cdylib", "slag_wasm.wasm") if target == WASM else ("slag-capi", "staticlib", "libslag_capi.a")
+    package, kind, name, more = "slag-capi", "staticlib", "libslag_capi.a", []
+    if target == WASM:
+        package, kind, name = "slag-wasm", "cdylib", "slag_wasm.wasm"
+    elif is_windows(target):
+        kind, name = "cdylib", "slag_capi.dll"
+        # Without the first, it would need a DLL that comes with a compiler. Without the second, the time would be in it.
+        more = ["--", "-C", "target-feature=+crt-static", "-C", "link-arg=/Brepro"]
     environment = dict(os.environ)
     # Rust takes a later version for processors that came later.
     for system, end in (("MACOSX", "apple-darwin"), ("IPHONEOS", "apple-ios")):
@@ -151,7 +177,7 @@ def build(target):
     # Only one build at a time can write to a folder, and the last part of a build takes one processor for half a minute.
     folder = pathlib.Path(metadata["target_directory"]) / "package-build" / target
     words = ["-p", package, "--lib", "--profile", "embed", "--crate-type", kind, "--target", target, "--target-dir", folder]
-    run("cargo", "rustc", *words, cwd=ROOT, env=environment)
+    run("cargo", "rustc", *words, *more, cwd=ROOT, env=environment)
     return folder / target / "embed" / name
 
 
@@ -269,7 +295,7 @@ def try_out(target, link, libraries, folder):
         sys.exit(f"{libraries[0]} adds {added / 1e6:.1f} MB to an application, and {MOST_ADDED} MB is the most")
     for library in libraries if target == this_machine() else []:
         printed = run(link(folder / "run", *words, EXAMPLES / "run.c", library, f"-Wl,-rpath,{library.parent.resolve()}"))
-        if printed != "0: 10.500000\n1: 20.500000\n2: 30.500000\n3: 40.500000\n10.5\n20.5\n30.5\n40.5\n":
+        if printed != PRINTED:
             sys.exit(f"examples/run.c printed something else with {library}:\n{printed}")
     return added
 
@@ -297,6 +323,65 @@ def library(target, made, out):
         if "-ios" not in target:
             libraries.append(shared(target, link, static, folder / "names", out))
         return f"{size}, adds {try_out(target, link, libraries, folder) / 1e6:.1f} MB to an application"
+
+
+def names_in_dll(library):
+    """What others can use in a DLL, and which ones it needs itself."""
+    data = library.read_bytes()
+
+    def number(at, size=4):
+        return int.from_bytes(data[at : at + size], "little")
+
+    head = number(0x3C) + 4
+    # The table of the parts comes after the header, whose first part says how long the second one is.
+    more = head + 20
+    parts = range(more + number(head + 16, 2), len(data), 40)[: number(head + 2, 2)]
+
+    def place(address):
+        return next(number(p + 20) + address - number(p + 12) for p in parts if 0 <= address - number(p + 12) < number(p + 8))
+
+    def text(at):
+        start = place(number(at))
+        return data[start : data.index(b"\0", start)].decode()
+
+    given, taken = place(number(more + 112)), place(number(more + 120))
+    names = place(number(given + 32))
+    seen = {text(names + 4 * i) for i in range(number(given + 24))}
+    needed = set()
+    while number(taken + 12):
+        needed.add(text(taken + 12))
+        taken += 20
+    return seen, needed
+
+
+def dll(target, made, out):
+    """Gives the library for Windows its name, makes the file that linkers want with it, and tries both out."""
+    library, for_linkers = out / "slag.dll", out / "slag.lib"
+    shutil.copy(made, library)
+    seen, needed = names_in_dll(library)
+    check_names(library, seen)
+    if new := [n for n in needed if not WINDOWS.fullmatch(n.lower())]:
+        sys.exit(f"{library} needs what not every Windows has: {sorted(new)}")
+    size = library.stat().st_size
+    if size > MOST_ADDED * 1e6:
+        sys.exit(f"{library} has {size / 1e6:.1f} MB, and {MOST_ADDED} MB is the most")
+    said = f"{size / 1e6:.1f} MB"
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        names = folder / "slag.def"
+        names.write_text("LIBRARY slag.dll\nEXPORTS\n" + "".join(f"{n}\n" for n in functions()))
+        machine = "x64" if target.startswith("x86_64") else "arm64"
+        rust_tool("rust-lld", "-flavor", "link", "/lib", f"/def:{names}", f"/machine:{machine}", f"/out:{for_linkers}")
+        # The first one is only there in the command prompt of Visual Studio. The other one finds the headers and the libraries itself.
+        cc = shutil.which("cl") or shutil.which("clang-cl")
+        if not cc or target != this_machine():
+            return f"{said}, not tried out here"
+        shutil.copy(library, folder)
+        for source in ("compile.c", "run.c"):
+            run(cc, "/nologo", "/I", HEADER.parent, EXAMPLES / source, for_linkers, cwd=folder)
+        if (printed := run(folder / "run.exe", cwd=folder)) != PRINTED:
+            sys.exit(f"examples/run.c printed something else with {library}:\n{printed}")
+    return said
 
 
 def wasm(made, out):
@@ -357,7 +442,7 @@ def main():
     arguments = parser.parse_args()
     targets = all_targets() if arguments.targets == ["all"] else arguments.targets or [this_machine()]
     for t in targets:
-        if t != WASM and "-linux-" not in t and not apple(t):
+        if t != WASM and "-linux-" not in t and not is_windows(t) and not apple(t):
             sys.exit(f"this script does not know how to put together a library for {t}")
     out = arguments.out
     (out / "include").mkdir(parents=True, exist_ok=True)
@@ -367,7 +452,8 @@ def main():
         libraries = list(pool.map(build, targets))
     for t, made in zip(targets, libraries):
         (out / t).mkdir(exist_ok=True)
-        print(f"{out / t}: {wasm(made, out / t) if t == WASM else library(t, made, out / t)}", flush=True)
+        said = wasm(made, out / t) if t == WASM else dll(t, made, out / t) if is_windows(t) else library(t, made, out / t)
+        print(f"{out / t}: {said}", flush=True)
     if of_apple := [t for t in targets if apple(t)]:
         print(f"{out / 'slag.xcframework'}: {xcframework(of_apple, out)}")
 
