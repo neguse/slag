@@ -440,6 +440,7 @@ SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 | 上流とslagの、リフレクションと、検証器の判定 | 公開されているシェーダー集 | `tools/shader_collections.py` |
 | 上流とslagの、GPUでの結果と速さ | 同じシェーダー集 | `tools/gpu_compare.py` |
 | バッファの中のフィールドの位置。リフレクションの答えを、上流の答えと、DXC、glslang、naga、Metalが決めた位置と比べる | 無作為に作った構造体 | `tools/places.py` |
+| プログラムに書かれていない値の始まり。上流が作ったHLSLと、元のソースを、どちらもslagのインタプリタで動かして比べる | 無作為に作った構造体 | `tools/values.py` |
 | 単相IRと、出力先ごとの目的IRを、インタプリタで実行した結果 | 無作為に作ったシェーダー | `crates/slag-passes/tests/whole.rs` |
 | 目的IRを実行した結果と、slagのDXILを実行した結果。slagのHLSLからDXCが作ったDXILとも比べる | 無作為に作ったシェーダー | `crates/slag-emit/tests/dxil_random.rs` |
 | 単相IRを実行した結果と、MSLとSPIR-Vを[GPUやドライバーで実行した結果](#gpuで動かす無作為なシェーダー) | 無作為に作ったシェーダー | `crates/slag-emit/tests/gpu_random.rs` |
@@ -472,6 +473,7 @@ python3 tools/check.py
 | `bare` | 標準ライブラリのない機種向けにビルドできること |
 | `packages` | [配布の形](architecture.md#配布の形)のライブラリを、すべての環境向けに作れること。例のプログラムを、この機械と、WebAssemblyと、Appleのコンパイラで動かす |
 | `places` | バッファの中のフィールドを、リフレクションが答えるのと同じ位置から、どの出力先のコンパイラも読むこと。[差分試験](#差分試験)の1つである |
+| `values` | `T v = {}` のように、プログラムが中身を書かない値が、上流と同じ値から始まること。[差分試験](#差分試験)の1つである |
 | `cost` | 起動、コンパイルの時間、ヒープが[予算](architecture.md#予算)に収まること。上流のテストの計算シェーダーを、上流のライブラリと交互にコンパイルして比べる |
 | `conformance`、`rules` | [台帳](#台帳)のすべての行と、書き直した期待値。[GPUでの判定](#gpuでの判定)もする |
 | `validate` | テスト用のシェーダーを、すべての出力先の検証器が受け付けること |

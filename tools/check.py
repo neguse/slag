@@ -175,6 +175,12 @@ STEPS = [
         uses=("SLAG_SPIRV_VAL", "SLAG_CHECK_GLSL", "SLAG_CHECK_WGSL", "SLAG_DXC", "METAL_RUN", "SLANG_BIN"),
     ),
     Step(
+        "values",
+        "what a value starts with that a program does not write, against upstream",
+        ["cargo build --release -p slag-cli", "{python} tools/values.py --slagc {target}/release/slagc"],
+        needs=("SLANG_BIN",),
+    ),
+    Step(
         "cost",
         "the time and the memory that a compilation takes, against upstream's library",
         ["{python} tools/cost.py --out {target}/cost"],
