@@ -8,7 +8,7 @@ Their notices have to go along with every copy of slag, also with one inside of 
 Slang
 https://github.com/shader-slang/slang
 
-What slag has of it: the list of capabilities, and the bodies of some functions in the modules of the library.
+What slag has of it: the list of capabilities, the bodies of some functions in the modules of the library, parts of a test program, and what its tests expect in the folder conformance.
 
 2016, Carnegie Mellon University and NVIDIA Corporation
 2024 The Khronos Group, Inc.
