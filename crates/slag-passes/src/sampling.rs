@@ -4,6 +4,7 @@
 //! Without this check, an emitter would write a call that the compiler of the target rejects.
 
 use crate::facts::{Facts, Shape, Tables, split};
+use crate::ranges;
 use core::ops::RangeInclusive;
 use slag_base::{Diag, Diags, List, Range, Set, Span, Text, text};
 use slag_ir::*;
@@ -15,6 +16,43 @@ fn reach(op: Op, lang: Lang) -> RangeInclusive<i32> {
         Op::TexGather if lang.is_d3d() => -32..=31,
         _ => Sample::OFFSETS,
     }
+}
+
+/// Whether a gather has offsets that the target cannot take.
+///
+/// Direct3D takes any from a register. Metal uses four bits of one that is no constant, and WebGPU refuses such an offset.
+fn is_far_gather(t: &mut Tables<'_>, b: &Body<Mono>, id: InstId, lang: Lang) -> bool {
+    let (i, args) = (&b.insts[id], b.args(id));
+    let is_near = |v: Val, t: &mut Tables<'_>| {
+        let parts = numbers(t, v);
+        let mut near = parts
+            .iter()
+            .map(|p| p.is_some_and(|n| Sample::OFFSETS.contains(&n)));
+        !parts.is_empty() && near.all(|is| is)
+    };
+    i.op == Op::TexGather
+        && matches!(lang, Lang::Metal | Lang::Wgsl)
+        && args[offsets(i, args)].iter().any(|&v| !is_near(v, t))
+}
+
+/// Leaves out the gathers whose offsets are always small enough for Metal, whatever the numbers in them are.
+fn without_near(b: &Body<Mono>, t: &Tables<'_>, far: &Set<InstId>) -> Set<InstId> {
+    let all = ranges::Range::new(
+        (*Sample::OFFSETS.start()).into(),
+        (*Sample::OFFSETS.end()).into(),
+    );
+    let mut out = Set::new();
+    ranges::walk(b, t, &mut |r, id| {
+        let args = b.args(id);
+        let is_near = |v: &Val| r.of(*v).is_some_and(|r| r.is_in(all));
+        if far.contains(&id)
+            && (b.insts[id].op != Op::TexGather
+                || !args[offsets(&b.insts[id], args)].iter().all(is_near))
+        {
+            out.insert(id);
+        }
+    });
+    out
 }
 
 /// Reports calls that the target cannot make, and leaves out offsets of nothing where there can be no offset.
@@ -69,6 +107,10 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             if platform.lang == Lang::Interp || i.op == Op::TexLod {
                 continue;
             }
+            if is_far_gather(&mut tables, b, id, platform.lang) {
+                far.insert(id);
+                continue;
+            }
             let Some(offset) = offset_too_far(&mut tables, b, id, platform.lang) else {
                 continue;
             };
@@ -77,6 +119,9 @@ pub fn check(m: &mut Module<Mono>, used: &[FuncId], platform: &Platform, diags: 
             } else {
                 diags.push(too_far(offset, i, platform.lang));
             }
+        }
+        if platform.lang == Lang::Metal && !far.is_empty() {
+            far = without_near(&funcs[f].body, &tables, &far);
         }
         if !far.is_empty() {
             let edit = &mut Moved {
@@ -122,7 +167,7 @@ fn numbers(t: &mut Tables<'_>, v: Val) -> List<Option<i32>> {
 }
 
 /// The place in a texture has fractions, and moving it by texels needs the size of the level that is read.
-/// So nothing can stand for an offset that the device does not have.
+/// So nothing can stand for an offset that the device does not have, except in a gather.
 fn too_far(offset: i32, i: Inst, lang: Lang) -> Diag {
     let range = reach(i.op, lang);
     let (place, is_error) = match lang {
@@ -146,10 +191,66 @@ fn too_far(offset: i32, i: Inst, lang: Lang) -> Diag {
     d.help("add the offset to the coordinate, divided by the size of the texture")
 }
 
-/// Adds the offsets of loads to the places that they read.
+/// Adds the offsets of loads and gathers to the places that they read.
 struct Moved<'a, 'b> {
     t: &'a mut Tables<'b>,
     far: Set<InstId>,
+}
+
+impl Moved<'_, '_> {
+    /// Four texels always come from the first level, so its size tells how far a texel is from the next one.
+    fn gather(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) {
+        let i = c.src.insts[id];
+        let mut args = c.vals(c.src.args(id), self);
+        let steps = args.split_off(offsets(&i, &args).start);
+        let s = Sample::from_bits(i.data);
+        let how = Sample {
+            offset: false,
+            offsets: false,
+            ..s
+        };
+        let at = args.len() - 1 - s.compare as usize;
+        let place = args[at];
+        let ty = self.t.ty_of(&c.out, place);
+        let float = self.t.types.get(ty).scalar().unwrap_or(Scalar::F32);
+        let layered = self.t.types.get(ty).width() == Some(3);
+        let [two, uints] = [float, Scalar::U32].map(|s| self.t.types.vector(s, 2));
+        let sizes = self
+            .t
+            .types
+            .vector(Scalar::U32, if layered { 3 } else { 2 });
+        let front = |c: &mut Copier<'_, Mono, Mono>, v, ty| match layered {
+            true => c.out.val(Op::Swizzle, Swizzle::new(&[0, 1]).0, &[v], ty),
+            false => v,
+        };
+        let size = c.out.val(Op::TexSize, 0, &[args[0]], sizes);
+        let size = front(c, size, uints);
+        let size = c.out.val(Op::Cast, 0, &[size], two);
+        let start = front(c, place, two);
+        let old = i.results.at(0);
+        let four = c.src.values[old];
+        let mut parts = List::new();
+        for &step in &steps {
+            let step = c.out.val(Op::Cast, 0, &[step], two);
+            let step = c.out.val(Op::Div, 0, &[step, size], two);
+            args[at] = c.out.val(Op::Add, 0, &[start, step], two);
+            if layered {
+                let one = self.t.types.add(Type::Scalar(float));
+                let layer = c.out.val(Op::Swizzle, Swizzle::new(&[2]).0, &[place], one);
+                args[at] = c.out.val(Op::Make, 0, &[args[at], layer], ty);
+            }
+            parts.push(c.out.val(i.op, how.to_bits(), &args, four));
+        }
+        // With an offset for each texel, every one is the last of its own four.
+        if let Some(elem) = self.t.types.get(four).scalar().filter(|_| parts.len() > 1) {
+            let one = self.t.types.add(Type::Scalar(elem));
+            for p in &mut parts {
+                *p = c.out.val(Op::Swizzle, Swizzle::new(&[3]).0, &[*p], one);
+            }
+            parts = List::from([c.out.val(Op::Make, 0, &parts, four)]);
+        }
+        c.map(old, parts[0]);
+    }
 }
 
 impl Edit<Mono, Mono> for Moved<'_, '_> {
@@ -167,6 +268,10 @@ impl Edit<Mono, Mono> for Moved<'_, '_> {
             return false;
         }
         let i = c.src.insts[id];
+        if i.op == Op::TexGather {
+            self.gather(c, id);
+            return true;
+        }
         let mut args = c.vals(c.src.args(id), self);
         let at = offsets(&i, &args).start;
         let offset = args.remove(at);

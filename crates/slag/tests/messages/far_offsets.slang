@@ -1,5 +1,5 @@
 // targets: spirv metal hlsl dxil wgsl
-// A constant offset that is too far for the hardware. A load adds it to the coordinate, but nothing can stand for that of a sample.
+// A constant offset that is too far for the hardware. Loads and gathers can add it to the coordinate, but nothing can stand for that of a sample.
 
 Texture2D<float4> image;
 Texture2DArray<float4> images;
