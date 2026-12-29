@@ -426,7 +426,7 @@ impl Emitter<'_> {
                 }
             };
             if at < *end || !at.is_multiple_of(HANDLE) {
-                self.bad_offset(at);
+                self.unsupported(format_args!("a member of a parameter block at offset {at}"));
             } else if at > natural {
                 self.pad(body, *end, at, Abi::Metal);
             }

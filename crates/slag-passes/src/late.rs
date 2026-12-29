@@ -105,6 +105,8 @@ fn content(t: Type) -> Option<TypeId> {
     }
 }
 
+const ONE_FOR_EACH: &str = "write the length as a number or a 'static const', and compile the shader once for each length that is needed";
+
 /// Reports such arrays where the target cannot have them. Gives `None` when there is one.
 pub fn check(
     m: &Module<Mono>,
@@ -141,7 +143,7 @@ pub fn check(
                 "{what} is or has an array whose length the host sets, but {} has no such arrays",
                 lang.title()
             ),
-            "write the length as a number or a 'static const', and compile the shader once for each length that is needed",
+            ONE_FOR_EACH,
         ),
     };
     diags.push(Diag::new(slag_base::Severity::Error, FIXED, found.span, what).help(help));
@@ -214,7 +216,7 @@ fn check_places(m: &Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()
         }
     }
     for (span, what) in &wrong {
-        diags.push(Diag::unsupported(*span, what.clone()));
+        diags.push(Diag::unsupported(*span, what.clone()).help(ONE_FOR_EACH));
     }
     wrong.is_empty().then_some(())
 }

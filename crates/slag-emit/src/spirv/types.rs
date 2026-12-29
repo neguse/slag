@@ -658,6 +658,7 @@ impl Emitter<'_> {
             Const::Scalar(s, bits) => self.number(*s, *bits),
             Const::Zero(t) => self.zero(m.ty(*t)),
             Const::Undef(t) => self.undefined(m.ty(*t)),
+            Const::Composite(_, items) if self.is_too_long(items.len() as u32) => 0,
             Const::Composite(t, items) => {
                 let ty = Some(self.type_id(*t));
                 let items: List<u32> = items.iter().map(|&i| self.constant(i)).collect();

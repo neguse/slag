@@ -7,7 +7,7 @@
 use super::blocks::{Member, Shape};
 use super::{Emitter, Kind, Renamed};
 use crate::Length;
-use slag_base::{List, Set, Text, list, text};
+use slag_base::{List, Loc, Set, Span, Text, list, text};
 use slag_ir::*;
 
 /// The rules by which a language places what it declares.
@@ -705,7 +705,10 @@ impl Emitter<'_> {
             align = 8;
         }
         for (i, f) in fields.iter().enumerate() {
-            self.span = m.structs[s].span;
+            self.span = match f.loc {
+                Loc::NONE => m.structs[s].span,
+                loc => Span::at(loc, 1),
+            };
             let at = f.offset.unwrap_or(end);
             let (before, after) = rest.split_at(rest.partition_point(|x| x.at < at));
             self.write_members(before, 0, &mut end, &mut body);
@@ -733,7 +736,7 @@ impl Emitter<'_> {
                         Text::new()
                     };
                     if at < end || !at.is_multiple_of(own) {
-                        self.bad_offset(at);
+                        self.bad_offset(at, fields, i);
                     }
                     body.push_str(&text!("    {size}{line},\n"));
                 }
@@ -757,7 +760,7 @@ impl Emitter<'_> {
                 natural = abi.place(at, size, own);
             }
             if natural != at {
-                self.bad_offset(at);
+                self.bad_offset(at, fields, i);
             }
             let words = match is_block {
                 true => super::globals::memory_words_glsl(f.coherent, f.memory_words),
@@ -794,11 +797,19 @@ impl Emitter<'_> {
         }
         body
     }
-    pub fn bad_offset(&mut self, at: u32) {
-        self.unsupported(format_args!(
-            "a field at offset {at}, which {} cannot express,",
-            self.lang.title()
-        ));
+    /// Reports that no declaration puts field `i` where the layout has it.
+    ///
+    /// The one before it takes more bytes in the language than in the layout, so it has to come last.
+    fn bad_offset(&mut self, at: u32, fields: &[Field], i: usize) {
+        let name = |f: &Field| self.names.get(f.name);
+        let own = name(&fields[i]);
+        let help = match i.checked_sub(1).map(|k| name(&fields[k])) {
+            Some(before) => {
+                text!("declare '{own}' before '{before}', or choose another layout for the buffer")
+            }
+            None => "choose another layout for the buffer".into(),
+        };
+        self.absent(text!("way to put '{own}' at offset {at}"), &help);
     }
     /// Whether the memory behind a buffer or a pointer holds pointers.
     ///

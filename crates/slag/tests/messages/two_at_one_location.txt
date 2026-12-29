@@ -1,0 +1,35 @@
+error[S0502]: 'color' and 'light' are both at location 0
+ --> two_at_one_location.slang:5:32
+  |
+4 |     [[vk::location(0)]] float4 color : COLOR;
+  |                                ----- this is 'color'
+5 |     [[vk::location(0)]] float4 light : LIGHT;
+  |                                ^^^^^
+  |
+help: choose another '[[vk::location(...)]]'
+note: only for spirv, metal
+
+warning[S0505]: 'uvs.second' and 'own' both have the semantic 'TEXCOORD1'
+  --> two_at_one_location.slang:18:30
+   |
+15 | struct Uvs { float2 first : TEXCOORD0; float2 second : TEXCOORD1; };
+   |                                               ------ this is 'uvs.second'
+   ...
+18 | float4 paint(Uvs uvs, float2 own : TEXCOORD1) : SV_Target
+   |                              ^^^ 'own' becomes 'TEXCOORD2'
+   |
+help: give each value a number of its own, as in 'TEXCOORD1' and 'TEXCOORD2'
+note: only for metal
+
+error[E55204]: 'uvs.second' and 'own' both have the semantic 'TEXCOORD1', and Direct3D knows them only by it
+  --> two_at_one_location.slang:18:30
+   |
+15 | struct Uvs { float2 first : TEXCOORD0; float2 second : TEXCOORD1; };
+   |                                               ------ this is 'uvs.second'
+   ...
+18 | float4 paint(Uvs uvs, float2 own : TEXCOORD1) : SV_Target
+   |                              ^^^
+   |
+help: give each value a number of its own, as in 'TEXCOORD1' and 'TEXCOORD2'
+note: only for hlsl
+

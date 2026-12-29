@@ -1,6 +1,5 @@
 //! Numbers: arithmetic, mathematics, conversions, and building values from parts.
 
-use super::emit::TOO_LONG;
 use super::func::Body;
 use super::names::{capability, glsl, op, storage_class};
 use super::types::{like, vector};
@@ -129,7 +128,7 @@ impl Body<'_, '_> {
                     self.op(op::CompositeConstruct, t, &[row; 4][..rows as usize])
                 }
                 Type::Array { len, .. } => {
-                    if self.is_too_long(len) {
+                    if self.e.is_too_long(len) {
                         return;
                     }
                     let one = self.as_element(t, ids[0]);
@@ -508,14 +507,6 @@ impl Body<'_, '_> {
         let words = [id, n, 0];
         let len = 2 + usize::from(self.e.has_cells(of));
         self.op(op::CompositeExtract, t, &words[..len])
-    }
-    /// Whether an instruction with an operand for each element would not fit its format. The module is refused then.
-    pub fn is_too_long(&mut self, len: u32) -> bool {
-        let too_long = len > u16::MAX as u32;
-        if too_long {
-            self.e.unsupported(TOO_LONG);
-        }
-        too_long
     }
     /// How many elements a value has.
     fn len(&self, t: Type) -> u64 {

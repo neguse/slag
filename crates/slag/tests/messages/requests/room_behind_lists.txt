@@ -1,0 +1,8 @@
+error[E55204]: GLSL has no way to put 'power' at offset 28
+ --> room_behind_lists.slang:2:42
+  |
+2 | cbuffer Lights { float3 colors[2]; float power; };
+  |                                          ^^^^^
+  |
+help: declare 'power' before 'colors', or choose another layout for the buffer
+

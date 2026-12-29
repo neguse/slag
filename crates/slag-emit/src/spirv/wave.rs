@@ -50,7 +50,7 @@ impl Body<'_, '_> {
                 let fields = &self.e.m.structs[s].fields;
                 fields.iter().map(|f| self.e.m.ty(f.ty)).collect()
             }
-            Type::Array { len, .. } if self.is_too_long(len) => return 0,
+            Type::Array { len, .. } if self.e.is_too_long(len) => return 0,
             Type::Array { elem, len, .. } => {
                 let mut l = List::new();
                 l.resize(len as usize, self.e.m.ty(elem));

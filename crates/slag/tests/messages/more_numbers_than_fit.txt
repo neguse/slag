@@ -1,0 +1,8 @@
+error[E55204]: SPIR-V has no way to make an array from more than 65532 values
+ --> more_numbers_than_fit.slang:4:19
+  |
+4 | static const uint table[70000] = { ALL(1), ALL(2), ALL(3), ALL(4), ALL(5), ALL(6), ALL(7) };
+  |                   ^^^^^
+  |
+help: read the values from a buffer, or use several arrays with fewer values
+

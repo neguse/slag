@@ -256,26 +256,25 @@ fn what_cannot_be_written_is_an_error() {
     let cases = [
         (
             compute(texture, sample),
-            "an offset that is not a constant, when sampling in SPIR-V,",
+            "S0001: slag does not support an offset that is not a constant, when sampling in SPIR-V, yet",
         ),
         (
             compute(
                 "",
                 "%2 = byte_load.0 %0, uint(0) : double %3 = sin %2 : double",
             ),
-            "`sin` of double in SPIR-V",
+            "S0001: slag does not support `sin` of double in SPIR-V yet",
         ),
         (
             compute(
                 "",
                 "%2 = splat %1 : uint[4000000000] %3 = elem %2, uint(1) : uint byte_store.0 %0, uint(0), %3",
             ),
-            "an instruction with more than 65535 words in SPIR-V",
+            "E55204: SPIR-V has no way to make an array from more than 65532 values",
         ),
     ];
     for (source, what) in cases {
-        let message = format!("S0001: slag does not support {what} yet\n");
-        assert_eq!(compile(&source, (1, 6)).unwrap_err(), message);
+        assert_eq!(compile(&source, (1, 6)).unwrap_err(), format!("{what}\n"));
     }
 }
 

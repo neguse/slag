@@ -22,7 +22,9 @@ use slag_ir::spirv::Block;
 use slag_ir::spirv::grammar::kind;
 use slag_ir::*;
 
-pub const TOO_LONG: &str = "an instruction with more than 65535 words in SPIR-V";
+const TOO_LONG: &str = "an instruction with more than 65535 words in SPIR-V";
+/// The length of an instruction has 16 bits, and three words come before the values that it puts together.
+pub const MOST_VALUES: u32 = u16::MAX as u32 - 3;
 
 /// What the host asks for besides the platform.
 #[derive(Clone, Copy, Default)]
@@ -274,6 +276,16 @@ impl<'a> Emitter<'a> {
     }
     pub fn unsupported(&mut self, what: impl core::fmt::Display) {
         self.report(Diag::unsupported(self.span(), what));
+    }
+    /// Whether one instruction would have to put more values together than it can hold. It is reported.
+    pub fn is_too_long(&mut self, len: u32) -> bool {
+        let is_so = len > MOST_VALUES;
+        if is_so {
+            let what = text!("way to make an array from more than {MOST_VALUES} values");
+            let help = "read the values from a buffer, or use several arrays with fewer values";
+            self.report(Diag::absent(self.span(), "SPIR-V", what).help(help));
+        }
+        is_so
     }
     /// The module breaks a promise of [`slag_ir::target`]. Gives an id that nobody will see.
     pub fn internal(&mut self, what: Text) -> u32 {

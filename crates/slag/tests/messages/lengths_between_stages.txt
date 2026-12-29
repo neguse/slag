@@ -1,0 +1,16 @@
+error[S0001]: slag does not support elements of 'rows' that have an array whose length the host sets yet
+ --> lengths_between_stages.slang:5:23
+  |
+5 | StructuredBuffer<Row> rows;
+  |                       ^^^^
+  |
+help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
+
+error[S0001]: slag does not support an array whose length the host sets among what 'corner' exchanges with other stages yet
+ --> lengths_between_stages.slang:8:8
+  |
+8 | Corner corner(uint i : SV_VertexID)
+  |        ^^^^^^
+  |
+help: write the length as a number or a 'static const', and compile the shader once for each length that is needed
+

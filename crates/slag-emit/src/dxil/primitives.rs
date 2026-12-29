@@ -9,7 +9,7 @@ use super::ir::{Function, InstId as LlInst, MdId, Value};
 use super::signature::{Element, STREAMS, Side, meaning};
 
 use super::table::op;
-use slag_base::{List, Map, Set, Text, list, text};
+use slag_base::{List, Loc, Map, Set, Text, list, text};
 use slag_ir::*;
 
 const FEWER_POINTS: &str = "use fewer points, and say how many with `[outputcontrolpoints]`";
@@ -100,6 +100,11 @@ impl Emitter<'_> {
             self.points = self.points.max(len);
         }
         if len > POINTS {
+            let mut params = self.b.params().iter().zip(&self.func.params);
+            self.loc = match params.find(|(p, _)| *p == v) {
+                Some((_, p)) if p.loc != Loc::NONE => p.loc,
+                _ => self.func.span.start,
+            };
             // The source chooses the length, so nothing may be done for each of them.
             if self.stage() == Some(Stage::Geometry) {
                 self.exceeds(
@@ -108,7 +113,11 @@ impl Emitter<'_> {
                 );
             } else {
                 let what = self.too_many_points("receives", len);
-                self.exceeds(what, FEWER_POINTS);
+                let help = match self.stage() {
+                    Some(Stage::Domain) => "write a smaller number in its `OutputPatch`",
+                    _ => "write a smaller number in its `InputPatch`",
+                };
+                self.exceeds(what, help);
             }
             return;
         }
@@ -412,11 +421,8 @@ impl Emitter<'_> {
                 "use `line` with the domain `isoline`, and triangles with the others",
             ));
         }
-        for (n, what) in [(self.points, "receives"), (s.vertices, "makes")] {
-            let has_to = what == "makes" && is_hull;
-            if n > POINTS || has_to && n == 0 {
-                found.push((self.too_many_points(what, n), FEWER_POINTS));
-            }
+        if s.vertices > POINTS || is_hull && s.vertices == 0 {
+            found.push((self.too_many_points("makes", s.vertices), FEWER_POINTS));
         }
         if let Some(most) = s.max_factor
             && !(1.0..=MOST_PARTS).contains(&most)

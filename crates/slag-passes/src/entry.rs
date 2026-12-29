@@ -6,7 +6,7 @@
 
 use crate::calls::expand;
 use crate::facts::{Facts, Shape, Tables, split};
-use crate::numbers::{Clash, Numbers, common};
+use crate::numbers::{Clash, Numbers, Passed, common, declared};
 use crate::payload::{Sends, struct_for};
 use crate::pieces::Pieces;
 use crate::precise;
@@ -267,7 +267,7 @@ type Key = (System, u32, bool, bool);
 
 /// The locations of a value.
 struct Taken {
-    name: Text,
+    value: Passed,
     from: u32,
     to: u32,
     second: bool,
@@ -555,12 +555,13 @@ impl Context<'_> {
             };
             for (output, is_so) in [(false, comes), (true, goes)] {
                 if is_so {
-                    let name = self.names.get(p.name).into();
-                    self.note_written(s, (output, way), name, ty, p.io);
+                    let value = Passed::new(self.names.get(p.name), declared(p.loc));
+                    self.note_written(s, (output, way), value, ty, p.io);
                 }
             }
         }
-        self.note_written(s, (true, 0), result_name.clone(), result, result_io);
+        let value = Passed::new(&result_name, Span::NONE);
+        self.note_written(s, (true, 0), value, result, result_io);
         let taken = if once { Site::Fold } else { Site::Input };
         let gives = gives_values(s.stage);
         let mut args = List::new();
@@ -568,7 +569,7 @@ impl Context<'_> {
             let name: Text = self.names.get(p.name).into();
             let how = How {
                 site: taken,
-                at: place_of(p),
+                at: declared(p.loc),
                 way: self.way_of(k, p, tys[k]),
                 param: Some(k as u32),
                 known: !once,
@@ -623,7 +624,7 @@ impl Context<'_> {
             let is_outlet = matches!(args[k], Arg::Outlet(_));
             if matches!(p.mode, Mode::Out | Mode::InOut) && !is_outlet {
                 let name: Text = self.names.get(p.name).into();
-                let (param, at) = (Some(k as u32), place_of(p));
+                let (param, at) = (Some(k as u32), declared(p.loc));
                 if !gives {
                     self.no_output(s, Some(at));
                     continue;
@@ -753,11 +754,11 @@ impl Context<'_> {
         }
         // The outputs that have their targets, with the first of these and the first behind them.
         // An array can have any length, so nothing here counts single targets.
-        let mut owners: List<(Text, u32, u32)> = List::new();
+        let mut owners: List<(Passed, u32, u32)> = List::new();
         for l in leaves.iter().filter(|l| !l.is_counted) {
             if let Some(from) = l.io.location {
                 let end = from.saturating_add(self.m.types.locations(l.ty));
-                owners.push((called(&l.name), from, end));
+                owners.push((Passed::new(&l.name, l.at), from, end));
             }
         }
         for l in leaves.into_iter().filter(|l| l.is_counted) {
@@ -772,20 +773,25 @@ impl Context<'_> {
             let others = owners.iter().filter(|o| meets(from, o.1, o.2));
             if let Some((other, first, _)) = others.min_by_key(|o| from.max(o.1)) {
                 let first = from.max(*first);
-                let what =
-                    text!("{other} has render target {first}, so {own} goes to render target {at}");
+                let what = text!(
+                    "{} has render target {first}, so {own} goes to render target {at}",
+                    called(&other.name)
+                );
                 let why = match self.names.get(l.io.semantic) {
                     "" => text!("no semantic names the render target of {own}"),
                     semantic => text!("the semantic '{semantic}' names no render target"),
                 };
-                let place = if l.at.is_none() { s.span } else { l.at };
                 let help =
                     text!("choose the render target with a semantic such as 'SV_Target{at}'");
-                let d = Diag::new(Severity::Warning, SHARED_SEMANTIC, place, what);
-                self.diags.push(d.here(why).help(help));
+                let value = Passed::new(&l.name, l.at);
+                let d = about_both(s, &value, other, Some(why), |place| {
+                    Diag::new(Severity::Warning, SHARED_SEMANTIC, place, what)
+                });
+                self.diags.push(d.help(help));
             }
             l.io.location = Some(at);
-            owners.push((own, at, at.saturating_add(size)));
+            let value = Passed::new(&l.name, l.at);
+            owners.push((value, at, at.saturating_add(size)));
         }
     }
     /// Which of the ways through a stage a parameter goes.
@@ -801,12 +807,12 @@ impl Context<'_> {
         &mut self,
         s: &mut Shell,
         way: (bool, usize),
-        name: Text,
+        value: Passed,
         ty: TypeId,
         io: Option<Io>,
     ) {
         let numbers = s.numbers.get_or_insert_with(way, Numbers::default);
-        numbers.note_written(self.m, self.names, name, ty, io);
+        numbers.note_written(self.m, self.names, value, ty, io);
     }
     /// The vertices of a patch or primitive.
     fn vertices(
@@ -894,7 +900,7 @@ impl Context<'_> {
     /// What an amplification shader has written for this mesh shader.
     fn payload(&mut self, s: &Shell, p: &Param, ty: TypeId) -> Arg {
         if !has_system(self.platform, System::MeshPayload, s.stage, Site::Input) {
-            self.no_system(s, System::MeshPayload, Site::Input, place_of(p));
+            self.no_system(s, System::MeshPayload, Site::Input, declared(p.loc));
         }
         Arg::Payload(match self.is_global() {
             true => At::Global(self.payload_global(p.name, ty)),
@@ -1082,11 +1088,7 @@ impl Context<'_> {
                 let fields = self.m.structs[d].fields.clone();
                 let part = |f: Field| {
                     let name = text!("{name}.{}", self.names.get(f.name));
-                    let at = match f.loc {
-                        Loc::NONE => Span::NONE,
-                        loc => Span::at(loc, 1),
-                    };
-                    (name, f.ty, f.io, at)
+                    (name, f.ty, f.io, declared(f.loc))
                 };
                 fields.into_iter().map(part).collect()
             }
@@ -1282,7 +1284,8 @@ impl Context<'_> {
         is_chosen &= !is_colour || chosen.is_some();
         let mut is_counted = false;
         if chosen.is_none() && self.goes_by_number(s.stage, is_output, &io) {
-            io.index = self.number(s, &how, &name, &io, size, is_written);
+            let value = Passed::new(&name, w.at);
+            io.index = self.number(s, &how, value, &io, size, is_written);
         }
         io.second = is_colour && chosen.is_some_and(|c| c.1 == 1);
         if io.system == Some(System::Target) {
@@ -1337,7 +1340,7 @@ impl Context<'_> {
                 s,
                 is_output,
                 Taken {
-                    name: name.clone(),
+                    value: Passed::new(&name, w.at),
                     from,
                     to,
                     second: io.second,
@@ -1377,7 +1380,7 @@ impl Context<'_> {
         &mut self,
         s: &mut Shell,
         how: &How,
-        name: &Text,
+        value: Passed,
         io: &Io,
         count: u32,
         is_written: bool,
@@ -1386,7 +1389,7 @@ impl Context<'_> {
         let numbers = s
             .numbers
             .get_or_insert_with((how.site.is_output(), how.way), Numbers::default);
-        let (at, clash) = numbers.take(semantic, io.index, count, is_written, name);
+        let (at, clash) = numbers.take(semantic, io.index, count, is_written, value.clone());
         // Among too many values there is no order any more.
         let clash = clash.filter(|_| s.values <= MAX_VALUES);
         let Some(Clash {
@@ -1397,12 +1400,12 @@ impl Context<'_> {
         else {
             return at;
         };
-        let own = called(name);
+        let own = called(&value.name);
         let shown = |n: u32| text!("{}{n}", self.names.get(io.semantic));
-        let both = shared_semantic(&other, name, &shown(number));
+        let both = shared_semantic(&other.name, &value.name, &shown(number));
         let (who, (from, many)) = match count > 1 {
             true => (own.clone(), (io.index, count)),
-            false => (called(&other), range),
+            false => (called(&other.name), range),
         };
         let help = if many > 1 {
             text!(
@@ -1418,58 +1421,57 @@ impl Context<'_> {
         } else {
             "a semantic at a struct, array or matrix gives a number to each part, so let the next semantic start behind them".into()
         };
-        let d = match self.platform.lang.is_d3d() {
-            true => Diag::error(
-                55204,
-                s.span,
-                text!("{both}, and Direct3D knows them only by it"),
-            )
-            .here("this entry point passes both"),
-            false => Diag::new(Severity::Warning, SHARED_SEMANTIC, s.span, both)
-                .here(text!("{own} becomes '{}'", shown(at))),
-        };
+        let is_d3d = self.platform.lang.is_d3d();
+        let why = (!is_d3d).then(|| text!("{own} becomes '{}'", shown(at)));
+        let d = about_both(s, &value, &other, why, |place| match is_d3d {
+            true => {
+                let what = text!("{both}, and Direct3D knows them only by it");
+                Diag::error(55204, place, what)
+            }
+            false => Diag::new(Severity::Warning, SHARED_SEMANTIC, place, both),
+        });
         self.diags.push(d.help(help));
         at
     }
     /// Notes the locations of a value, and reports another one that is there because the source says so.
     fn take(&mut self, s: &mut Shell, output: bool, new: Taken) {
-        let taken = &mut s.taken[output as usize];
-        let other = taken.iter().find(|t| {
+        let other = s.taken[output as usize].iter().find(|t| {
             let meets = t.from < new.to && new.from < t.to && t.second == new.second;
             meets && (t.is_chosen || new.is_chosen)
         });
         if let Some(other) = other {
             let is_target = output && s.stage == Stage::Fragment;
             let is_d3d = is_target && self.platform.lang.is_d3d();
-            let (one, two) = (called(&other.name), called(&new.name));
+            let (one, two) = (called(&other.value.name), called(&new.value.name));
             let at = new.from.max(other.from);
             let what = match is_d3d {
                 true => text!("{one} and {two} both go to render target {at}"),
                 false => text!("{one} and {two} are both at location {at}"),
             };
             // Upstream refuses every result beside such outputs, but only one at the same location is a mistake.
-            let is_result = |t: &Taken| t.name.starts_with(RESULT);
-            let mut d = match output && is_result(other) != is_result(&new) {
-                true => Diag::error(58001, s.span, what),
-                false => Diag::new(Severity::Error, SHARED_PLACE, s.span, what),
-            };
+            let is_result = |t: &Taken| t.value.name.starts_with(RESULT);
+            let is_beside = output && is_result(other) != is_result(&new);
+            let mut d = about_both(s, &new.value, &other.value, None, |place| match is_beside {
+                true => Diag::error(58001, place, what),
+                false => Diag::new(Severity::Error, SHARED_PLACE, place, what),
+            });
             for t in [other, &new].into_iter().filter(|t| t.to - t.from > 1) {
                 let why = "each has room for one vector of at most 128 bits";
-                let (name, last) = (called(&t.name), t.to - 1);
+                let (name, last) = (called(&t.value.name), t.to - 1);
                 let what = text!(
                     "{name} takes the locations {} to {last}, because {why}",
                     t.from
                 );
                 d = d.note(Span::NONE, what);
             }
-            let (place, second) = match other.is_variable && new.is_variable {
+            let (words, second) = match other.is_variable && new.is_variable {
                 true => (
                     "layout(location = ...)",
                     "layout(location = ..., index = 1)",
                 ),
                 false => ("[[vk::location(...)]]", "[[vk::index(1)]]"),
             };
-            let mut help = text!("choose another '{place}'");
+            let mut help = text!("choose another '{words}'");
             if is_d3d {
                 help.push_str(" for one of them, and leave render target 1 to the second color if the shader blends with two");
             } else if is_target {
@@ -1479,7 +1481,7 @@ impl Context<'_> {
             }
             self.diags.push(d.help(help));
         }
-        taken.push(new);
+        s.taken[output as usize].push(new);
     }
     /// Whether the target finds the value of the stage before by its name, and not by its location.
     fn pairs_by_name(&self) -> bool {
@@ -1869,14 +1871,18 @@ impl Context<'_> {
             }
             let is_same = |o: &Slot| o.is_same_system(&l.io, l.each);
             if let Some(same) = s.outputs.iter().position(is_same) {
-                let what = shared_semantic(&s.outputs[same].name, &l.name, x.name());
-                let d = Diag::new(Severity::Warning, SHARED_SEMANTIC, s.span, what)
-                    .here(text!(
-                        "only {} counts, because it is written last",
-                        called(&l.name)
-                    ))
-                    .help("remove the other one");
-                self.diags.push(d);
+                let first = &s.outputs[same];
+                let other = Passed::new(&first.name, first.span);
+                let value = Passed::new(&l.name, l.at);
+                let what = shared_semantic(&other.name, &l.name, x.name());
+                let why = text!(
+                    "only {} counts, because it is written last",
+                    called(&l.name)
+                );
+                let d = about_both(s, &value, &other, Some(why), |place| {
+                    Diag::new(Severity::Warning, SHARED_SEMANTIC, place, what)
+                });
+                self.diags.push(d.help("remove the other one"));
                 return same;
             }
         }
@@ -2081,6 +2087,7 @@ impl Context<'_> {
                 let of = params.iter().find(|p| each != 0 && p.name == name);
                 out.push(Param {
                     name,
+                    loc: of.map_or(Loc::NONE, |p| p.loc),
                     io: Some(i.io),
                     patch: of.and_then(|p| p.patch),
                     ..Param::default()
@@ -2133,6 +2140,7 @@ impl Context<'_> {
             let name = of.map_or_else(|| self.names.add("input"), |k| params[k].name);
             out.push(Param {
                 name,
+                loc: of.map_or(Loc::NONE, |k| params[k].loc),
                 patch: of.and_then(|k| params[k].patch),
                 ..Param::default()
             });
@@ -2295,6 +2303,7 @@ impl Context<'_> {
             tys.push(self.m.types.add(Type::Outlet { of, kind }));
             params.push(Param {
                 name: part.params[k].name,
+                loc: part.params[k].loc,
                 io,
                 ..Param::default()
             });
@@ -2323,6 +2332,7 @@ impl Context<'_> {
             });
             params.push(Param {
                 name: part.params[k].name,
+                loc: part.params[k].loc,
                 mode: if metal { Mode::Ref } else { Mode::In },
                 io: Some(io),
                 ..Param::default()
@@ -2488,10 +2498,26 @@ fn placed(s: &Shell, code: u32, at: Span, what: Text, help: &str) -> Diag {
 }
 
 /// Where the source declares a parameter.
-fn place_of(p: &Param) -> Span {
-    match p.loc {
-        Loc::NONE => Span::NONE,
-        loc => Span::at(loc, 1),
+/// Reports that a value is in the way of another one, and shows both. `why` is what to say at the value.
+///
+/// One declaration can be passed twice, and then only the entry point has both.
+fn about_both(
+    s: &Shell,
+    value: &Passed,
+    other: &Passed,
+    why: Option<Text>,
+    new: impl FnOnce(Span) -> Diag,
+) -> Diag {
+    let is_shown = !value.at.is_none() && value.at != other.at;
+    let d = match (why, is_shown) {
+        (Some(why), true) => new(value.at).here(why),
+        (Some(why), false) => new(s.span).here(why),
+        (None, true) => new(value.at),
+        (None, false) => new(s.span).here("this entry point passes both"),
+    };
+    match is_shown && !other.at.is_none() {
+        true => d.label(other.at, text!("this is {}", called(&other.name))),
+        false => d,
     }
 }
 

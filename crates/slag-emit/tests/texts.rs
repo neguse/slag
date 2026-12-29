@@ -165,7 +165,7 @@ const CASES: &[(&str, &str, &str, &str, &str)] = &[
          %3 = load %2 : float
          store %2, %3",
         "metal wgsl hlsl glsl",
-        "S0001",
+        "E55204",
     ),
     (
         "arrays of buffers",

@@ -3,14 +3,29 @@
 //! Where a target or its host finds a value by its semantic, no other value that goes the same way may have it.
 //! The source can still ask for that by accident, because a struct with a semantic numbers all values in it.
 
-use slag_base::{List, Map, Name, Names, Set, Text, text};
+use slag_base::{List, Loc, Map, Name, Names, Set, Span, Text, text};
 use slag_ir::*;
+
+/// A value that goes from one stage to another, as messages show it.
+#[derive(Clone)]
+pub struct Passed {
+    pub name: Text,
+    /// Where it is declared. `NONE` for a result, and for a part of what is declared.
+    pub at: Span,
+}
+
+impl Passed {
+    pub fn new(name: &str, at: Span) -> Passed {
+        let name = name.into();
+        Passed { name, at }
+    }
+}
 
 /// The semantics of the values that go the same way, such as those of one vertex.
 #[derive(Default)]
 pub struct Numbers {
     /// The numbers that the source writes, each with the first value that has it.
-    written: Map<(Name, u32), Text>,
+    written: Map<(Name, u32), Passed>,
     owners: List<Owner>,
     /// Which owner has a number.
     taken: Map<(Name, u32), usize>,
@@ -18,7 +33,7 @@ pub struct Numbers {
 }
 
 struct Owner {
-    name: Text,
+    value: Passed,
     from: u32,
     count: u32,
 }
@@ -26,9 +41,17 @@ struct Owner {
 /// Another value has the number that a value asks for.
 pub struct Clash {
     pub number: u32,
-    pub other: Text,
+    pub other: Passed,
     /// The first number of the other value and how many it has. A value that comes later is only known by its first number.
     pub range: (u32, u32),
+}
+
+/// The place of a declaration that may have none.
+pub fn declared(loc: Loc) -> Span {
+    match loc {
+        Loc::NONE => Span::NONE,
+        loc => Span::at(loc, 1),
+    }
 }
 
 /// Semantics are the same whether their letters are large or small.
@@ -52,28 +75,30 @@ impl Numbers {
         &mut self,
         m: &Module<Mono>,
         names: &mut Names,
-        name: Text,
+        value: Passed,
         ty: TypeId,
         io: Option<Io>,
     ) {
         // A struct writes the same numbers wherever it stands, and structs that contain another one twice would double the work.
         let mut seen: Set<TypeId> = Set::new();
-        let mut open: List<(Text, TypeId, Option<Io>)> = List::from([(name, ty, io)]);
-        while let Some((name, ty, io)) = open.pop() {
+        let mut open: List<(Passed, TypeId, Option<Io>)> = List::from([(value, ty, io)]);
+        while let Some((value, ty, io)) = open.pop() {
             if let Some(io) = io.filter(|io| !names.get(io.semantic).is_empty()) {
                 // The numbers of what is below follow from this one.
                 let key = (common(names, io.semantic), io.index);
-                self.written.get_or_insert_with(key, || name);
+                self.written.get_or_insert_with(key, || value);
                 continue;
             }
             match m.types.get(ty) {
                 Type::Struct(d) if seen.insert(ty) => {
                     let fields = m.structs[d].fields.iter().rev();
-                    open.extend(
-                        fields.map(|f| (text!("{name}.{}", names.get(f.name)), f.ty, f.io)),
-                    );
+                    let part = |f: &Field| {
+                        let name = text!("{}.{}", value.name, names.get(f.name));
+                        Passed::new(&name, declared(f.loc))
+                    };
+                    open.extend(fields.map(|f| (part(f), f.ty, f.io)));
                 }
-                Type::Array { elem, .. } => open.push((name, elem, None)),
+                Type::Array { elem, .. } => open.push((value, elem, None)),
                 _ => {}
             }
         }
@@ -88,7 +113,7 @@ impl Numbers {
         from: u32,
         count: u32,
         is_written: bool,
-        name: &Text,
+        value: Passed,
     ) -> (u32, Option<Clash>) {
         let mut at = from;
         let mut clash = None;
@@ -104,7 +129,7 @@ impl Numbers {
             self.taken.insert((semantic, n), self.owners.len());
         }
         self.owners.push(Owner {
-            name: name.clone(),
+            value,
             from: at,
             count,
         });
@@ -118,7 +143,7 @@ impl Numbers {
                 let o = &self.owners[k];
                 return Some(Clash {
                     number: n,
-                    other: o.name.clone(),
+                    other: o.value.clone(),
                     range: (o.from, o.count),
                 });
             }
