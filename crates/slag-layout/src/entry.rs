@@ -712,7 +712,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                     state.span,
                     text!("the target has no parameters for the {stage} stage"),
                 )
-                .help("compile this entry point for SPIR-V or D3D"),
+                .help("compile this entry point for SPIR-V or Direct3D"),
             );
             return None;
         }

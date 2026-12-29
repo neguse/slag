@@ -1,4 +1,4 @@
-warning[E39029]: 'color' has a register for D3D, but nothing that chooses its descriptor
+warning[E39029]: 'color' has a register for Direct3D, but nothing that chooses its descriptor
  --> registers_on_vulkan.slang:2:27
   |
 2 | Texture2D<float4> color : register(t0);
@@ -20,7 +20,7 @@ note: 'color' is declared here
   |
 help: give one of them another number, or none so that it gets a free one
 
-warning[E39029]: 'list' has a register for D3D, but nothing that chooses its descriptor
+warning[E39029]: 'list' has a register for Direct3D, but nothing that chooses its descriptor
  --> registers_on_vulkan.slang:3:37
   |
 3 | AppendStructuredBuffer<uint> list : register(u0);
@@ -57,7 +57,7 @@ warning[E31106]: 'mixed' is not completely in the constant buffer, because resou
    |
 help: use a 'ParameterBlock', or declare the resources outside of the buffer
 
-warning[E39029]: 'mixed' has a register for D3D, but nothing that chooses its descriptor
+warning[E39029]: 'mixed' has a register for Direct3D, but nothing that chooses its descriptor
   --> registers_on_vulkan.slang:12:31
    |
 12 | ConstantBuffer<Mixed> mixed : register(b2);

@@ -4,5 +4,5 @@ error[E39032]: the target 'metal' has no parameters for the 'miss' stage
 4 | void sky(inout Hit hit) { hit.color = 0; }
   |                    ^^^
   |
-help: compile this entry point for SPIR-V or D3D, or look for hits with a 'RayQuery'
+help: compile this entry point for SPIR-V or Direct3D, or look for hits with a 'RayQuery'
 

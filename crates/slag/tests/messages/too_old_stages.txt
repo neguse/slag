@@ -22,7 +22,7 @@ error[E39032]: the target 'metal' has no parameters for the 'miss' stage
 9 | void sky(inout Payload payload)
   |                        ^^^^^^^
   |
-help: compile this entry point for SPIR-V or D3D, or look for hits with a 'RayQuery'
+help: compile this entry point for SPIR-V or Direct3D, or look for hits with a 'RayQuery'
 note: only for metal
 
 error[E41013]: a mesh shader needs shader model 6.5, but the target allows only 6.2

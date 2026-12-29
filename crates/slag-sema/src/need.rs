@@ -1027,8 +1027,9 @@ impl World {
         };
         let stage = stage.name();
         let what = text!("the target '{target}' has no parameters for the '{stage}' stage");
-        let mut d = Diag::error(39032, first, what)
-            .help("compile this entry point for SPIR-V or D3D, or look for hits with a 'RayQuery'");
+        let mut d = Diag::error(39032, first, what).help(
+            "compile this entry point for SPIR-V or Direct3D, or look for hits with a 'RayQuery'",
+        );
         for at in places {
             d = d.label(at, text!("this cannot be passed on '{target}' either"));
         }

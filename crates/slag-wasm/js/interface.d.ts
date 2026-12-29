@@ -147,7 +147,7 @@ export type Severity =
  * What bindings and sizes count.
  * - `bytes`: Bytes of a buffer.
  * - `descriptor`: Vulkan and WebGPU: bindings of a descriptor set or bind group.
- * - `b_register`: D3D: registers `b`, `t`, `u` and `s`. The set is the register space. With `shifts` they also occur on Vulkan and WebGPU, where each one is the descriptor with the same set and number.
+ * - `b_register`: Direct3D: registers `b`, `t`, `u` and `s`. The set is the register space. With `shifts` they also occur on Vulkan and WebGPU, where each one is the descriptor with the same set and number.
  * - `metal_argument`: Members of a Metal argument buffer.
  * - `set`: Whole descriptor sets, bind groups or register spaces.
  * - `first_set`: How many sets to add to those of everything inside.

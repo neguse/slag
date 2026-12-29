@@ -1,4 +1,4 @@
-error[E56019]: metal needs to know how many resources there are in 'textures'
+error[E56019]: Metal needs to know how many resources there are in 'textures'
  --> arrays_of_resources_on_metal.slang:3:19
   |
 3 | Texture2D<float4> textures[];

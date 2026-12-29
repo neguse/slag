@@ -621,7 +621,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 continue;
             };
             let mut class = r.class.map_or(Class::Set, Class::Bind);
-            // Metal has buffers where D3D has `t` and `u`.
+            // Metal has buffers where Direct3D has `t` and `u`.
             if lang == Lang::Metal
                 && matches!(r.letter, 't' | 'u')
                 && self.uses(p.layout, class).is_zero()
@@ -849,7 +849,9 @@ impl<'a, P: Expanded> Binder<'a, P> {
             Diag::warning(
                 39029,
                 span,
-                text!("'{name}' has a register for D3D, but nothing that chooses its descriptor"),
+                text!(
+                    "'{name}' has a register for Direct3D, but nothing that chooses its descriptor"
+                ),
             )
         };
         let shift = if is_combined {

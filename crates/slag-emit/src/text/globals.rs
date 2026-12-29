@@ -633,7 +633,7 @@ impl Emitter<'_> {
     fn lacks_length(&mut self, g: GlobalId) {
         let global = &self.m.globals[g];
         let name = self.names.get(global.name);
-        let what = text!("metal needs to know how many resources there are in '{name}'");
+        let what = text!("Metal needs to know how many resources there are in '{name}'");
         let help = "write a length between the brackets, or let the program find the resources by 'DescriptorHandle'";
         self.diags
             .push(Diag::error(56019, global.span, what).help(help));
