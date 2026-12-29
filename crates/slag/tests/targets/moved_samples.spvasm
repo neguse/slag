@@ -1,0 +1,105 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 67
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageMultisample
+               OpCapability SparseResidency
+               OpCapability ImageMSArray
+               OpCapability StorageImageReadWithoutFormat
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %id "id"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %result "result"
+               OpName %image "image"
+               OpName %numbers "numbers"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %result Binding 2
+               OpDecorate %result DescriptorSet 0
+               OpDecorate %image Binding 0
+               OpDecorate %image DescriptorSet 0
+               OpDecorate %numbers Binding 1
+               OpDecorate %numbers DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %result = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+     %v2uint = OpTypeVector %uint 2
+      %v2int = OpTypeVector %int 2
+      %int_1 = OpConstant %int 1
+     %int_n1 = OpConstant %int -1
+         %24 = OpConstantComposite %v2int %int_1 %int_n1
+         %26 = OpTypeImage %float 2D 2 0 1 2 Unknown
+%_ptr_UniformConstant_26 = OpTypePointer UniformConstant %26
+      %image = OpVariable %_ptr_UniformConstant_26 UniformConstant
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+ %_struct_40 = OpTypeStruct %int %v4float
+      %int_2 = OpConstant %int 2
+       %bool = OpTypeBool
+     %uint_0 = OpConstant %uint 0
+      %v3int = OpTypeVector %int 3
+         %54 = OpConstantComposite %v3int %int_1 %int_0 %int_2
+         %56 = OpTypeImage %uint 2D 2 1 1 2 R32ui
+%_ptr_UniformConstant_56 = OpTypePointer UniformConstant %56
+    %numbers = OpVariable %_ptr_UniformConstant_56 UniformConstant
+     %v4uint = OpTypeVector %uint 4
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %19 = OpVectorShuffle %v2uint %id %id 0 1
+         %21 = OpBitcast %v2int %19
+         %25 = OpIAdd %v2int %21 %24
+         %29 = OpLoad %26 %image
+         %30 = OpImageRead %v4float %29 %25 Sample %int_1
+         %32 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_0
+               OpStore %32 %30
+         %33 = OpVectorShuffle %v2uint %id %id 0 1
+         %34 = OpBitcast %v2int %33
+         %35 = OpCompositeExtract %uint %id 2
+         %36 = OpBitcast %int %35
+         %37 = OpVectorShuffle %v2uint %id %id 1 0
+         %38 = OpBitcast %v2int %37
+         %39 = OpIAdd %v2int %34 %38
+         %41 = OpImageSparseRead %_struct_40 %29 %39 Sample %36
+         %42 = OpCompositeExtract %int %41 0
+         %43 = OpBitcast %uint %42
+         %44 = OpCompositeExtract %v4float %41 1
+         %45 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_1
+               OpStore %45 %44
+         %48 = OpImageSparseTexelsResident %bool %43
+               OpSelectionMerge %49 None
+               OpBranchConditional %48 %51 %49
+         %51 = OpLabel
+         %53 = OpBitcast %v3int %id
+         %55 = OpIAdd %v3int %53 %54
+         %59 = OpLoad %56 %numbers
+         %61 = OpImageRead %v4uint %59 %55 Sample %int_2
+         %62 = OpCompositeExtract %uint %61 0
+               OpBranch %49
+         %49 = OpLabel
+         %63 = OpPhi %uint %uint_0 %4 %62 %51
+         %64 = OpConvertUToF %float %63
+         %65 = OpCompositeConstruct %v4float %64 %64 %64 %64
+         %66 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %int_2
+               OpStore %66 %65
+               OpReturn
+               OpFunctionEnd
