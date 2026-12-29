@@ -153,6 +153,7 @@ fn blocks_of_glsl() {
     check("glsl_counters", &[("main", Stage::Compute)]);
     check("glsl_storage", &[("main", Stage::Compute)]);
     check("glsl_small_blocks", &[("main", Stage::Compute)]);
+    check("glsl_written", &[("main", Stage::Compute)]);
 }
 
 #[test]

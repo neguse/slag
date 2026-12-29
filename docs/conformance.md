@@ -812,6 +812,7 @@ python3 tools/device.py serve cases.bundle
 | 頂点シェーダーの位置に `[[vk::invariant]]` を付け、SPIR-Vでない言語に出力する | 黙って捨てる | 上流のSPIR-V | GLSL、Metal、WGSLには `invariant` と書く。Direct3Dには同じ語がないので、位置を求める計算に `precise` を付ける |
 | 点の数を `[outputcontrolpoints]` で言わないハルシェーダーを、SPIR-VかGLSLに出力する | 不正なコードを黙って書く | 検証器が拒否する | 拒否する |
 | `WaveClusteredSum(x, 3)` のように、2の累乗でない数のスレッドをまとめる | そのまま書く | SPIR-Vの仕様では結果が決まらず、`glslangValidator` は拒否する | 警告を出して、そのまま書く |
+| GLSLの `writeonly` のバッファを、関数の引数や式の中で読む | `writeonly` のまま黙って読む | SPIR-Vの仕様では、読まないという約束になる | 警告を出し、`writeonly` を外して書く |
 
 ## 基準リビジョンの上げ方
 

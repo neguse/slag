@@ -6,7 +6,8 @@ use crate::{
     integers, interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory,
     narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, payload, pieces,
     pointers, precise, printed, rays, resources, sampling, screen, searched, shown, split, statics,
-    strings, structure, subpass, tables, taken, texels, tidy, unroll, values, versions, waves,
+    strings, structure, subpass, tables, taken, texels, tidy, unread, unroll, values, versions,
+    waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -307,6 +308,7 @@ pub fn legalize(
     searched::index_memory(&mut m, platform, names);
     assert_valid(&m, names, "computing once");
     coherence::mark(&mut m, platform, diags);
+    unread::settle(&mut m, &order, names, diags);
     if platform.lang == Lang::Hlsl {
         borders::settle(&mut m, room, diags)?;
         lone::unwrap_arrays(&mut m);

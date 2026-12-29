@@ -29,15 +29,16 @@ pub(crate) fn memory_of_member(w: &World, s: Sym) -> (bool, MemoryWords) {
     memory_of(&w.ast_of(s), w.syms[s].decl)
 }
 /// What a `buffer` block of GLSL allows, where each block is a type of its own.
+///
+/// That it is only written stays with the variable, because no language has a type for it.
 pub(crate) fn access_of_block(w: &World, content: TermId) -> Access {
     let Term::Ref { sym, .. } = w.terms.get(content) else {
         return Access::ReadWrite;
     };
     let (ast, d) = (w.ast_of(sym), w.syms[sym].decl);
-    match (ast.has(d, Word::ReadOnly), ast.has(d, Word::WriteOnly)) {
-        (true, false) => Access::Read,
-        (false, true) => Access::Write,
-        _ => Access::ReadWrite,
+    match ast.has(d, Word::ReadOnly) && !ast.has(d, Word::WriteOnly) {
+        true => Access::Read,
+        false => Access::ReadWrite,
     }
 }
 fn memory_of(ast: &Ast, d: DeclId) -> (bool, MemoryWords) {

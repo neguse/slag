@@ -1,0 +1,17 @@
+// targets: spirv glsl
+#version 450
+// The word stays where it is true, and is gone where the shader reads.
+layout(std430, binding = 0) writeonly buffer Result { vec4 result[]; };
+layout(std430, binding = 1) writeonly buffer Sum { uint sum; };
+layout(std430, binding = 2) buffer Mixed { writeonly int told; writeonly int both; } mixed;
+
+int twice(int x) { return 2 * x; }
+
+void main()
+{
+    result[gl_GlobalInvocationID.x] = vec4(1.0);
+    result[0].x = 2.0;
+    atomicAdd(sum, 1u);
+    mixed.told = 1;
+    mixed.told = twice(mixed.both);
+}

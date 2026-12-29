@@ -1,0 +1,42 @@
+warning[E30119]: 'told' is 'writeonly', but this reads it, so the word has no effect
+  --> glsl_unread.glsl:12:30
+   |
+12 |     mixed.both = twice(mixed.told);
+   |                              ^^^^
+   |
+note: it is declared here
+ --> glsl_unread.glsl:4:58
+  |
+4 | layout(std430, binding = 1) buffer Mixed { writeonly int told; int both; } mixed;
+  |                                                          ----
+  |
+help: remove 'writeonly'
+
+warning[E30119]: 'result' is 'writeonly', but this reads it, so the word has no effect
+  --> glsl_unread.glsl:13:16
+   |
+13 |     if (result.count > 3)
+   |                ^^^^^
+   |
+note: it is declared here
+ --> glsl_unread.glsl:3:81
+  |
+3 | layout(std430, binding = 0) writeonly buffer Result { int count; vec4 data[]; } result;
+  |                                                                                 ------
+  |
+help: remove 'writeonly'
+
+warning[E30119]: 'Total' is 'writeonly', but this reads it, so the word has no effect
+  --> glsl_unread.glsl:16:14
+   |
+16 |     atomicAdd(total, 1u);
+   |              ^
+   |
+note: it is declared here
+ --> glsl_unread.glsl:5:46
+  |
+5 | layout(std430, binding = 2) writeonly buffer Total { uint total; };
+  |                                              -----
+  |
+help: remove 'writeonly'
+

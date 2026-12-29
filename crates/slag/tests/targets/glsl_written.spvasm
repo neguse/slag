@@ -1,0 +1,100 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 52
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID_0
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %twice "twice"
+               OpName %x "x"
+               OpName %main "main"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %SLANG_ParameterGroup_Result_std430 "SLANG_ParameterGroup_Result_std430"
+               OpMemberName %SLANG_ParameterGroup_Result_std430 0 "result"
+               OpName %Result "Result"
+               OpName %SLANG_ParameterGroup_Sum_std430 "SLANG_ParameterGroup_Sum_std430"
+               OpMemberName %SLANG_ParameterGroup_Sum_std430 0 "sum"
+               OpName %Sum "Sum"
+               OpName %SLANG_ParameterGroup_Mixed_std430 "SLANG_ParameterGroup_Mixed_std430"
+               OpMemberName %SLANG_ParameterGroup_Mixed_std430 0 "told"
+               OpMemberName %SLANG_ParameterGroup_Mixed_std430 1 "both"
+               OpName %mixed "mixed"
+               OpDecorate %gl_GlobalInvocationID_0 BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_v4float ArrayStride 16
+               OpMemberDecorate %SLANG_ParameterGroup_Result_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Result_std430 Block
+               OpDecorate %Result Binding 0
+               OpDecorate %Result DescriptorSet 0
+               OpDecorate %Result NonReadable
+               OpMemberDecorate %SLANG_ParameterGroup_Sum_std430 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Sum_std430 Block
+               OpDecorate %Sum Binding 1
+               OpDecorate %Sum DescriptorSet 0
+               OpMemberDecorate %SLANG_ParameterGroup_Mixed_std430 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Mixed_std430 0 NonReadable
+               OpMemberDecorate %SLANG_ParameterGroup_Mixed_std430 1 Offset 4
+               OpDecorate %SLANG_ParameterGroup_Mixed_std430 Block
+               OpDecorate %mixed Binding 2
+               OpDecorate %mixed DescriptorSet 0
+        %int = OpTypeInt 32 1
+          %4 = OpTypeFunction %int %int
+       %uint = OpTypeInt 32 0
+     %uint_2 = OpConstant %uint 2
+       %void = OpTypeVoid
+         %13 = OpTypeFunction %void
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID_0 = OpVariable %_ptr_Input_v3uint Input
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_runtimearr_v4float = OpTypeRuntimeArray %v4float
+%SLANG_ParameterGroup_Result_std430 = OpTypeStruct %_runtimearr_v4float
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Result_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Result_std430
+     %Result = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Result_std430 StorageBuffer
+    %float_1 = OpConstant %float 1
+         %28 = OpConstantComposite %v4float %float_1 %float_1 %float_1 %float_1
+%_ptr_StorageBuffer_v4float = OpTypePointer StorageBuffer %v4float
+    %float_2 = OpConstant %float 2
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+%SLANG_ParameterGroup_Sum_std430 = OpTypeStruct %uint
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Sum_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Sum_std430
+        %Sum = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Sum_std430 StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+%SLANG_ParameterGroup_Mixed_std430 = OpTypeStruct %int %int
+%_ptr_StorageBuffer_SLANG_ParameterGroup_Mixed_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Mixed_std430
+      %mixed = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Mixed_std430 StorageBuffer
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+      %twice = OpFunction %int None %4
+          %x = OpFunctionParameter %int
+          %6 = OpLabel
+          %8 = OpBitcast %uint %x
+         %10 = OpIMul %uint %uint_2 %8
+         %11 = OpBitcast %int %10
+               OpReturnValue %11
+               OpFunctionEnd
+       %main = OpFunction %void None %13
+         %14 = OpLabel
+%gl_GlobalInvocationID = OpLoad %v3uint %gl_GlobalInvocationID_0
+         %26 = OpCompositeExtract %uint %gl_GlobalInvocationID 0
+         %30 = OpAccessChain %_ptr_StorageBuffer_v4float %Result %int_0 %26
+               OpStore %30 %28
+         %33 = OpAccessChain %_ptr_StorageBuffer_float %Result %int_0 %int_0 %int_0
+               OpStore %33 %float_2
+         %38 = OpAccessChain %_ptr_StorageBuffer_uint %Sum %int_0
+         %41 = OpAtomicIAdd %uint %38 %uint_1 %uint_0 %uint_1
+         %47 = OpAccessChain %_ptr_StorageBuffer_int %mixed %int_0
+               OpStore %47 %int_1
+         %48 = OpAccessChain %_ptr_StorageBuffer_int %mixed %int_1
+         %49 = OpLoad %int %48
+         %50 = OpFunctionCall %int %twice %49
+         %51 = OpAccessChain %_ptr_StorageBuffer_int %mixed %int_0
+               OpStore %51 %50
+               OpReturn
+               OpFunctionEnd

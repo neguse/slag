@@ -81,6 +81,7 @@ pub mod tables;
 pub mod taken;
 pub mod texels;
 pub mod tidy;
+pub mod unread;
 pub mod unroll;
 pub mod untyped;
 pub mod values;
