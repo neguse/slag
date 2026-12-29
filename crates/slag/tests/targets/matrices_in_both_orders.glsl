@@ -60,9 +60,9 @@ void main()
     ivec3 _S18 = mix(_S16, _S11, lessThan(_S11, _S16));
     List_0 list_0 = List_0(mat2x3[2](h_2, h_0));
     uint _S19 = gl_GlobalInvocationID.z % 2U;
-    mat2x3 _S20 = list_0.data_0[_S19];
-    mat2x3 _S21 = sum_1;
-    list_0.data_0[_S19] = mat2x3(_S20[0U] - _S21[0U], _S20[1U] - _S21[1U]);
+    mat2x3 _S20 = sum_1;
+    mat2x3 _S21 = list_0.data_0[_S19];
+    list_0.data_0[_S19] = mat2x3(_S21[0U] - _S20[0U], _S21[1U] - _S20[1U]);
     mat2x3 _S22 = list_0.data_0[0];
     vec3 _S23 = _S22[1U] + vec3(_S16);
     uint _S24 = gl_GlobalInvocationID.x;

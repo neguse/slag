@@ -195,9 +195,11 @@ pub enum NodeKind {
         value: NodeId,
     },
     /// Reads a place once, computes `value` from [`NodeKind::Current`] and writes it back.
-    /// The result is the old value for `post`, otherwise the place.
+    /// The result is the old value for `post`, otherwise the new one.
     Update {
         place: NodeId,
+        /// The other operand, which is a part of `value`.
+        by: NodeId,
         value: NodeId,
         post: bool,
     },

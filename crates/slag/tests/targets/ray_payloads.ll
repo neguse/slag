@@ -180,12 +180,12 @@ target triple = "dxil-ms-dx"
 %struct.RayPayload_t_0 = type { [3 x float] }
 
 define void @numbers(%struct.RayPayload_t_0* %0) {
-  %2 = getelementptr %struct.RayPayload_t_0, %struct.RayPayload_t_0* %0, i32 0, i32 0, i32 1
+  %2 = getelementptr %struct.RayPayload_t_0, %struct.RayPayload_t_0* %0, i32 0, i32 0, i32 0
   %3 = load float, float* %2, align 4
-  %4 = getelementptr %struct.RayPayload_t_0, %struct.RayPayload_t_0* %0, i32 0, i32 0, i32 0
+  %4 = getelementptr %struct.RayPayload_t_0, %struct.RayPayload_t_0* %0, i32 0, i32 0, i32 1
   %5 = load float, float* %4, align 4
-  %6 = fadd fast float %3, %5
-  store float %6, float* %2, align 4
+  %6 = fadd fast float %5, %3
+  store float %6, float* %4, align 4
   ret void
 }
 

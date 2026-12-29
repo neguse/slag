@@ -167,13 +167,17 @@ impl Place {
         !matches!(self.root, Root::Access { .. })
             && !self.parts.iter().any(|(p, _)| matches!(p, Part::Bits(_)))
     }
-    /// It has an address, or it is one component of a vector with an address.
+    /// It has an address, or it is one component of a vector or matrix with an address.
+    ///
+    /// A function gets such a place itself, so it sees what the other arguments have done to it.
+    /// Of every other place it gets a copy, which is made when its turn among the arguments comes.
     fn is_in_memory(&self) -> bool {
         matches!(self.root, Root::Address(_))
             && self.back.is_empty()
             && self.parts.iter().all(|(part, _)| match part {
-                Part::Field(_) | Part::Elem(..) => true,
+                Part::Field(_) | Part::Elem(..) | Part::Retype => true,
                 Part::Swizzle(m) => m.len() == 1,
+                Part::Picks(p) => p.len() == 1,
                 _ => false,
             })
     }
@@ -687,6 +691,10 @@ impl Lower<'_> {
         let mut chain = List::from([n]);
         let mut first = n;
         while let Some(a) = self.first_operand(first)? {
+            // What is known already must not be calculated again.
+            if self.ready.iter().any(|&(m, _)| m == a) {
+                break;
+            }
             chain.push(a);
             first = a;
         }
@@ -853,9 +861,14 @@ impl Lower<'_> {
                     false => self.load(&p.0)?,
                 }
             }
-            NodeKind::Update { place, value, post } => {
+            NodeKind::Update {
+                place,
+                by,
+                value,
+                post,
+            } => {
                 let p = self.place(place, Wants::Whole)?;
-                let (old, new) = self.update(&p, value)?;
+                let (old, new) = self.update(&p, by, value)?;
                 if post { old } else { new }
             }
             NodeKind::Current => self
@@ -965,11 +978,19 @@ impl Lower<'_> {
         self.close();
         Ok(self.b.result(i, 0))
     }
-    fn update(&mut self, p: &Place, value: NodeId) -> Res<(Val, Val)> {
+    /// `x += f()` is a function that gets `x` and the value of `f()`, so it adds to what `f` has left in `x`.
+    fn update(&mut self, p: &Place, by: NodeId, value: NodeId) -> Res<(Val, Val)> {
+        let ready = self.ready.len();
+        if p.is_in_memory() {
+            let v = self.value(by)?;
+            self.ready.push((by, v));
+        }
         let old = self.load(p)?;
         let outer = self.current.replace(old);
         let new = self.value(value)?;
         self.current = outer;
+        // The checker can have made a constant of the operand, and then nobody has asked for it.
+        self.ready.truncate(ready);
         self.store(p, new)?;
         Ok((old, new))
     }
@@ -1021,6 +1042,7 @@ impl Lower<'_> {
         let mut op = op.filter(|(op, _)| !op.names_function());
         let mut vals = List::new();
         let mut back: List<Copied> = List::new();
+        let mut late: List<usize> = List::new();
         let mut outs: List<(Place, TermId)> = List::new();
         let mut used: List<Val> = List::new();
         // How many operands name the texel, when the source writes it as an element of its texture.
@@ -1094,14 +1116,15 @@ impl Lower<'_> {
                         }
                         None => self.variable(Name::NONE, ty),
                     };
+                    let copied = Copied { place: p, temp, ty };
                     if pass == Pass::InOut {
-                        let first = self.b.body().insts.len();
-                        let v = self.load(&p)?;
-                        self.told.keep(self.b.body(), first);
-                        self.b.emit(Op::Store, 0, &[temp, v], &[]);
+                        match copied.place.is_in_memory() {
+                            true => late.push(back.len()),
+                            false => self.copy_in(&copied)?,
+                        }
                     }
                     vals.push(temp);
-                    back.push(Copied { place: p, temp, ty });
+                    back.push(copied);
                 }
                 Pass::Ref | Pass::ConstRef => {
                     let wants = match pass {
@@ -1144,6 +1167,9 @@ impl Lower<'_> {
                     }
                 }
             }
+        }
+        for k in late {
+            self.copy_in(&back[k])?;
         }
         let returned = match tried {
             Some(t) => self.w.returned(ty, t.throws),
@@ -1227,6 +1253,16 @@ impl Lower<'_> {
             .count();
         let args = self.w.terms.list(args);
         Ok(args.iter().take(n).map(|&a| Val::constant(a)).collect())
+    }
+    /// Gives a variable what the place holds that it stands for.
+    fn copy_in(&mut self, c: &Copied) -> Res<()> {
+        let around = core::mem::replace(&mut self.b.loc, c.place.loc);
+        let first = self.b.body().insts.len();
+        let v = self.load(&c.place)?;
+        self.told.keep(self.b.body(), first);
+        self.b.emit(Op::Store, 0, &[c.temp, v], &[]);
+        self.b.loc = around;
+        Ok(())
     }
     /// Writes what variables have now to the places that they stand for.
     fn copy_back(&mut self, all: &[Copied]) -> Res<()> {
@@ -1501,15 +1537,6 @@ impl Lower<'_> {
                 at(Root::Address(self.call(func, args, t, None)?))
             }
             NodeKind::Assign { place, value } => self.assign(place, value)?.0,
-            NodeKind::Update {
-                place,
-                value,
-                post: false,
-            } => {
-                let p = self.place(place, Wants::Whole)?;
-                self.update(&p, value)?;
-                p
-            }
             _ => at(Root::Value(self.value(n)?)),
         })
     }
@@ -1882,14 +1909,15 @@ impl Lower<'_> {
                 }
             }
             Root::Access { member, args } => {
-                let new = if p.parts.is_empty() {
-                    v
-                } else {
-                    let old = self.read_access(*member, args, p.ty)?;
-                    self.replace(old, p.ty, &p.parts, v)
+                // The same number under another type is all of the value.
+                let is_part = p.parts.iter().any(|(p, _)| !matches!(p, Part::Retype));
+                let old = match is_part {
+                    true => self.read_access(*member, args, p.ty)?,
+                    false => self.zero(p.ty),
                 };
+                let new = self.replace(old, p.ty, &p.parts, v);
                 self.call_accessor(*member, Kind::Set, args, Some(new), TermId::VOID)?;
-                if !p.parts.is_empty() && self.is_texel(*member) {
+                if is_part && self.is_texel(*member) {
                     let store = InstId(self.b.body().insts.len() as u32 - 1);
                     self.b.set_flags(store, flags::PART);
                 }

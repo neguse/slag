@@ -74,7 +74,7 @@
       %int_2 = OpConstant %int 2
 %_ptr_Function_v2float = OpTypePointer Function %v2float
      %uint_5 = OpConstant %uint 5
-         %80 = OpConstantComposite %v4uint %uint_5 %uint_0 %uint_0 %uint_0
+         %79 = OpConstantComposite %v4uint %uint_5 %uint_0 %uint_0 %uint_0
       %int_1 = OpConstant %int 1
        %sets = OpFunction %void None %3
           %4 = OpLabel
@@ -101,45 +101,45 @@
                OpStore %46 %45
                OpControlBarrier %uint_3 %uint_3 %uint_2376
          %49 = OpAccessChain %_ptr_StorageBuffer_uint %bits %int_0 %i
-         %50 = OpLoad %uint %49
-         %51 = OpGroupNonUniformBitwiseXor %uint %uint_3 ExclusiveScan %i
-         %54 = OpGroupNonUniformBallot %v4uint %uint_3 %true
-         %55 = OpCompositeExtract %uint %54 0
-         %57 = OpCompositeConstruct %v4uint %55 %uint_0 %uint_0 %uint_0
-         %58 = OpGroupNonUniformIAdd %uint %uint_3 PartitionedExclusiveScanEXT %i %57
-         %59 = OpIAdd %uint %51 %58
-         %60 = OpIAdd %uint %50 %59
+         %50 = OpGroupNonUniformBitwiseXor %uint %uint_3 ExclusiveScan %i
+         %53 = OpGroupNonUniformBallot %v4uint %uint_3 %true
+         %54 = OpCompositeExtract %uint %53 0
+         %56 = OpCompositeConstruct %v4uint %54 %uint_0 %uint_0 %uint_0
+         %57 = OpGroupNonUniformIAdd %uint %uint_3 PartitionedExclusiveScanEXT %i %56
+         %58 = OpIAdd %uint %50 %57
+         %59 = OpLoad %uint %49
+         %60 = OpIAdd %uint %59 %58
                OpStore %49 %60
                OpControlBarrier %uint_3 %uint_3 %uint_264
          %63 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %i
-         %64 = OpLoad %float %63
-         %65 = OpCompositeConstruct %v2float %x %x
-         %66 = OpCompositeConstruct %mat2v2float %65 %65
-               OpStore %9 %66
-               OpBranch %68
-         %68 = OpLabel
-         %71 = OpPhi %int %int_0 %4 %84 %70
-               OpLoopMerge %69 %70 None
-               OpBranch %72
-         %72 = OpLabel
-         %74 = OpSLessThan %bool %71 %int_2
-               OpSelectionMerge %75 None
-               OpBranchConditional %74 %75 %69
-         %75 = OpLabel
-         %77 = OpAccessChain %_ptr_Function_v2float %9 %71
-         %78 = OpLoad %v2float %77
-         %81 = OpGroupNonUniformFAdd %v2float %uint_3 PartitionedReduceEXT %78 %80
-         %82 = OpAccessChain %_ptr_Function_v2float %result %71
-               OpStore %82 %81
-               OpBranch %70
-         %70 = OpLabel
-         %84 = OpIAdd %int %71 %int_1
-               OpBranch %68
+         %64 = OpCompositeConstruct %v2float %x %x
+         %65 = OpCompositeConstruct %mat2v2float %64 %64
+               OpStore %9 %65
+               OpBranch %67
+         %67 = OpLabel
+         %70 = OpPhi %int %int_0 %4 %83 %69
+               OpLoopMerge %68 %69 None
+               OpBranch %71
+         %71 = OpLabel
+         %73 = OpSLessThan %bool %70 %int_2
+               OpSelectionMerge %74 None
+               OpBranchConditional %73 %74 %68
+         %74 = OpLabel
+         %76 = OpAccessChain %_ptr_Function_v2float %9 %70
+         %77 = OpLoad %v2float %76
+         %80 = OpGroupNonUniformFAdd %v2float %uint_3 PartitionedReduceEXT %77 %79
+         %81 = OpAccessChain %_ptr_Function_v2float %result %70
+               OpStore %81 %80
+               OpBranch %69
          %69 = OpLabel
-         %85 = OpLoad %mat2v2float %result
-         %86 = OpCompositeExtract %v2float %85 1
-         %87 = OpCompositeExtract %float %86 0
-         %88 = OpFAdd %float %64 %87
+         %83 = OpIAdd %int %70 %int_1
+               OpBranch %67
+         %68 = OpLabel
+         %84 = OpLoad %mat2v2float %result
+         %85 = OpCompositeExtract %v2float %84 1
+         %86 = OpCompositeExtract %float %85 0
+         %87 = OpLoad %float %63
+         %88 = OpFAdd %float %87 %86
                OpStore %63 %88
                OpReturn
                OpFunctionEnd

@@ -119,9 +119,8 @@ void main()
     p_0.color_0.xyz = _S3.color_1 * dot(normal_1, normalize(_S3.at_0 - at_1));
     if(p_0.depth_0 < 3U)
     {
-        vec4 _S4 = p_0.color_0;
-        vec4 _S5 = follow_0(at_1, reflect(gl_WorldRayDirectionEXT, normal_1), p_0.depth_0 + 1U);
-        p_0.color_0 = _S4 + _S5;
+        vec4 _S4 = follow_0(at_1, reflect(gl_WorldRayDirectionEXT, normal_1), p_0.depth_0 + 1U);
+        p_0.color_0 = p_0.color_0 + _S4;
     }
 }
 

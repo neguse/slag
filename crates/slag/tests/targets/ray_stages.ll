@@ -292,52 +292,52 @@ define void @shade(%struct.Payload_0* %0, %struct.Hit_0* %1) {
   br i1 %74, label %75, label %112
 
 ; <label>:75                                      ; preds = %2
-  %76 = load float, float* %69, align 4
-  %77 = load float, float* %70, align 4
-  %78 = load float, float* %71, align 4
-  %79 = getelementptr %struct.Payload_0, %struct.Payload_0* %0, i32 0, i32 0, i32 3
-  %80 = load float, float* %79, align 4
-  %81 = call float @dx.op.dot3.f32(i32 55, float %37, float %40, float %43, float %10, float %11, float %12)  ; Dot3(ax,ay,az,bx,by,bz)
-  %82 = fadd fast float %81, %81
-  %83 = fmul fast float %82, %37
-  %84 = fsub fast float %10, %83
-  %85 = fmul fast float %82, %40
-  %86 = fsub fast float %11, %85
-  %87 = fmul fast float %82, %43
-  %88 = fsub fast float %12, %87
-  %89 = load i32, i32* %72, align 4
-  %90 = add i32 %89, 1
-  %91 = fsub fast float %84, %17
-  %92 = fsub fast float %86, %18
-  %93 = fsub fast float %88, %19
-  %94 = call float @dx.op.dot3.f32(i32 55, float %91, float %92, float %93, float %91, float %92, float %93)  ; Dot3(ax,ay,az,bx,by,bz)
-  %95 = call float @dx.op.unary.f32(i32 25, float %94)  ; Rsqrt(value)
-  %96 = fmul fast float %91, %95
-  %97 = fmul fast float %92, %95
-  %98 = fmul fast float %93, %95
-  %99 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 0
-  store float 0.000000e+00, float* %99, align 4
-  %100 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 1
-  store float 0.000000e+00, float* %100, align 4
-  %101 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 2
-  store float 0.000000e+00, float* %101, align 4
-  %102 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 3
-  store float 0.000000e+00, float* %102, align 4
-  %103 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 1
-  store i32 %90, i32* %103, align 4
-  call void @dx.op.traceRay.struct.Payload_0(i32 157, %dx.types.Handle %6, i32 16, i32 255, i32 0, i32 1, i32 0, float %17, float %18, float %19, float 0x3F847AE140000000, float %96, float %97, float %98, float 1.000000e+03, %struct.Payload_0* %4)  ; TraceRay(AccelerationStructure,RayFlags,InstanceInclusionMask,RayContributionToHitGroupIndex,MultiplierForGeometryContributionToShaderIndex,MissShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
-  %104 = load float, float* %99, align 4
-  %105 = load float, float* %100, align 4
-  %106 = load float, float* %101, align 4
-  %107 = load float, float* %102, align 4
-  %108 = fadd fast float %76, %104
-  %109 = fadd fast float %77, %105
-  %110 = fadd fast float %78, %106
-  %111 = fadd fast float %80, %107
+  %76 = call float @dx.op.dot3.f32(i32 55, float %37, float %40, float %43, float %10, float %11, float %12)  ; Dot3(ax,ay,az,bx,by,bz)
+  %77 = fadd fast float %76, %76
+  %78 = fmul fast float %77, %37
+  %79 = fsub fast float %10, %78
+  %80 = fmul fast float %77, %40
+  %81 = fsub fast float %11, %80
+  %82 = fmul fast float %77, %43
+  %83 = fsub fast float %12, %82
+  %84 = load i32, i32* %72, align 4
+  %85 = add i32 %84, 1
+  %86 = fsub fast float %79, %17
+  %87 = fsub fast float %81, %18
+  %88 = fsub fast float %83, %19
+  %89 = call float @dx.op.dot3.f32(i32 55, float %86, float %87, float %88, float %86, float %87, float %88)  ; Dot3(ax,ay,az,bx,by,bz)
+  %90 = call float @dx.op.unary.f32(i32 25, float %89)  ; Rsqrt(value)
+  %91 = fmul fast float %86, %90
+  %92 = fmul fast float %87, %90
+  %93 = fmul fast float %88, %90
+  %94 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 0
+  store float 0.000000e+00, float* %94, align 4
+  %95 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 1
+  store float 0.000000e+00, float* %95, align 4
+  %96 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 2
+  store float 0.000000e+00, float* %96, align 4
+  %97 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 0, i32 3
+  store float 0.000000e+00, float* %97, align 4
+  %98 = getelementptr %struct.Payload_0, %struct.Payload_0* %4, i32 0, i32 1
+  store i32 %85, i32* %98, align 4
+  call void @dx.op.traceRay.struct.Payload_0(i32 157, %dx.types.Handle %6, i32 16, i32 255, i32 0, i32 1, i32 0, float %17, float %18, float %19, float 0x3F847AE140000000, float %91, float %92, float %93, float 1.000000e+03, %struct.Payload_0* %4)  ; TraceRay(AccelerationStructure,RayFlags,InstanceInclusionMask,RayContributionToHitGroupIndex,MultiplierForGeometryContributionToShaderIndex,MissShaderIndex,Origin_X,Origin_Y,Origin_Z,TMin,Direction_X,Direction_Y,Direction_Z,TMax,payload)
+  %99 = load float, float* %94, align 4
+  %100 = load float, float* %95, align 4
+  %101 = load float, float* %96, align 4
+  %102 = load float, float* %97, align 4
+  %103 = load float, float* %69, align 4
+  %104 = load float, float* %70, align 4
+  %105 = load float, float* %71, align 4
+  %106 = getelementptr %struct.Payload_0, %struct.Payload_0* %0, i32 0, i32 0, i32 3
+  %107 = load float, float* %106, align 4
+  %108 = fadd fast float %103, %99
+  %109 = fadd fast float %104, %100
+  %110 = fadd fast float %105, %101
+  %111 = fadd fast float %107, %102
   store float %108, float* %69, align 4
   store float %109, float* %70, align 4
   store float %110, float* %71, align 4
-  store float %111, float* %79, align 4
+  store float %111, float* %106, align 4
   br label %112
 
 ; <label>:112                                     ; preds = %75, %2

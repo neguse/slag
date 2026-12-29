@@ -151,13 +151,13 @@
          %97 = OpFAdd %v3float %54 %96
          %98 = OpCompositeConstruct %mat2v3float %95 %97
                OpStore %sum_0 %98
-        %100 = OpLoad %mat2v3float %sum_0
-        %101 = OpFMul %v3float %94 %52
-        %102 = OpFMul %v3float %96 %54
-        %103 = OpCompositeExtract %v3float %100 0
-        %104 = OpFSub %v3float %103 %101
-        %105 = OpCompositeExtract %v3float %100 1
-        %106 = OpFSub %v3float %105 %102
+        %100 = OpFMul %v3float %94 %52
+        %101 = OpFMul %v3float %96 %54
+        %102 = OpLoad %mat2v3float %sum_0
+        %103 = OpCompositeExtract %v3float %102 0
+        %104 = OpFSub %v3float %103 %100
+        %105 = OpCompositeExtract %v3float %102 1
+        %106 = OpFSub %v3float %105 %101
         %107 = OpCompositeConstruct %mat2v3float %104 %106
                OpStore %sum_0 %107
         %108 = OpFunctionCall %void %add_to %sum_0 %h_0
@@ -181,14 +181,14 @@
                OpStore %list %126
         %129 = OpCompositeExtract %uint %id 2
         %130 = OpUMod %uint %129 %uint_2
-        %131 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0 %130
-        %132 = OpLoad %mat2v3float %131
-        %133 = OpLoad %mat2v3float %sum_0
-        %134 = OpCompositeExtract %v3float %132 0
-        %135 = OpCompositeExtract %v3float %133 0
+        %131 = OpLoad %mat2v3float %sum_0
+        %132 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0 %130
+        %133 = OpLoad %mat2v3float %132
+        %134 = OpCompositeExtract %v3float %133 0
+        %135 = OpCompositeExtract %v3float %131 0
         %136 = OpFSub %v3float %134 %135
-        %137 = OpCompositeExtract %v3float %132 1
-        %138 = OpCompositeExtract %v3float %133 1
+        %137 = OpCompositeExtract %v3float %133 1
+        %138 = OpCompositeExtract %v3float %131 1
         %139 = OpFSub %v3float %137 %138
         %140 = OpCompositeConstruct %mat2v3float %136 %139
         %141 = OpAccessChain %_ptr_Function_mat2v3float %list %int_0 %130

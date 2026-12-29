@@ -1,5 +1,7 @@
 #version 450
 
+const mat3x3 corner_0 = mat3x3(vec3(1.0, 2.0, 3.0), vec3(5.0, 6.0, 7.0), vec3(9.0, 10.0, 11.0));
+
 struct Light_0
 {
     vec3 color_0;
@@ -7,8 +9,6 @@ struct Light_0
 };
 
 Light_0 light_0 = Light_0(vec3(6.0, 4.0, 4.0), mat2x2(vec2(2.0, 0.0), vec2(2.0)));
-
-const mat3x3 corner_0 = mat3x3(vec3(1.0, 2.0, 3.0), vec3(5.0, 6.0, 7.0), vec3(9.0, 10.0, 11.0));
 
 const vec3 row_0 = vec3(5.0, 6.0, 7.0);
 

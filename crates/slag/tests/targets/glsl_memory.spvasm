@@ -70,8 +70,8 @@
 %SLANG_ParameterGroup_Shared_std430 = OpTypeStruct %uint %uint %uint %_runtimearr_uint
 %_ptr_StorageBuffer_SLANG_ParameterGroup_Shared_std430 = OpTypePointer StorageBuffer %SLANG_ParameterGroup_Shared_std430
       %parts = OpVariable %_ptr_StorageBuffer_SLANG_ParameterGroup_Shared_std430 StorageBuffer
-      %int_1 = OpConstant %int 1
       %int_3 = OpConstant %int 3
+      %int_1 = OpConstant %int 1
       %int_2 = OpConstant %int 2
        %main = OpFunction %void None %3
           %4 = OpLabel
@@ -90,11 +90,11 @@
          %34 = OpIAdd %uint %33 %read
          %35 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_0
                OpStore %35 %34
-         %37 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_1
-         %38 = OpLoad %uint %37
-         %40 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_3 %int_1
+         %38 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_3 %int_1
+         %39 = OpLoad %uint %38
+         %40 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_1
          %41 = OpLoad %uint %40
-         %42 = OpIAdd %uint %38 %41
+         %42 = OpIAdd %uint %41 %39
          %43 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_1
                OpStore %43 %42
          %45 = OpAccessChain %_ptr_StorageBuffer_uint %parts %int_2

@@ -71,48 +71,48 @@ define void @sets() {
   %23 = add i32 %20, %22
   call void @dx.op.rawBufferStore.i32(i32 140, %dx.types.Handle %3, i32 %5, i32 0, i32 %23, i32 undef, i32 undef, i32 undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   call void @dx.op.barrier(i32 80, i32 10)  ; Barrier(barrierMode)
-  %24 = call %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32 139, %dx.types.Handle %3, i32 %5, i32 0, i8 1, i32 4)  ; RawBufferLoad(srv,index,elementOffset,mask,alignment)
-  %25 = extractvalue %dx.types.ResRet.i32 %24, 0
-  %26 = call %dx.types.fouri32 @dx.op.waveActiveBallot(i32 116, i1 true)  ; WaveActiveBallot(cond)
-  %27 = extractvalue %dx.types.fouri32 %26, 0
-  %28 = extractvalue %dx.types.fouri32 %26, 1
-  %29 = extractvalue %dx.types.fouri32 %26, 2
-  %30 = extractvalue %dx.types.fouri32 %26, 3
-  %31 = call i32 @dx.op.waveMultiPrefixOp.i32(i32 166, i32 %5, i32 %27, i32 %28, i32 %29, i32 %30, i8 3, i8 1)  ; WaveMultiPrefixOp(value,mask0,mask1,mask2,mask3,op,sop)
-  %32 = call %dx.types.fouri32 @dx.op.waveActiveBallot(i32 116, i1 true)  ; WaveActiveBallot(cond)
-  %33 = extractvalue %dx.types.fouri32 %32, 0
-  %34 = call i32 @dx.op.waveMultiPrefixOp.i32(i32 166, i32 %5, i32 %33, i32 0, i32 0, i32 0, i8 0, i8 1)  ; WaveMultiPrefixOp(value,mask0,mask1,mask2,mask3,op,sop)
-  %35 = add i32 %31, %34
-  %36 = add i32 %25, %35
+  %24 = call %dx.types.fouri32 @dx.op.waveActiveBallot(i32 116, i1 true)  ; WaveActiveBallot(cond)
+  %25 = extractvalue %dx.types.fouri32 %24, 0
+  %26 = extractvalue %dx.types.fouri32 %24, 1
+  %27 = extractvalue %dx.types.fouri32 %24, 2
+  %28 = extractvalue %dx.types.fouri32 %24, 3
+  %29 = call i32 @dx.op.waveMultiPrefixOp.i32(i32 166, i32 %5, i32 %25, i32 %26, i32 %27, i32 %28, i8 3, i8 1)  ; WaveMultiPrefixOp(value,mask0,mask1,mask2,mask3,op,sop)
+  %30 = call %dx.types.fouri32 @dx.op.waveActiveBallot(i32 116, i1 true)  ; WaveActiveBallot(cond)
+  %31 = extractvalue %dx.types.fouri32 %30, 0
+  %32 = call i32 @dx.op.waveMultiPrefixOp.i32(i32 166, i32 %5, i32 %31, i32 0, i32 0, i32 0, i8 0, i8 1)  ; WaveMultiPrefixOp(value,mask0,mask1,mask2,mask3,op,sop)
+  %33 = add i32 %29, %32
+  %34 = call %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32 139, %dx.types.Handle %3, i32 %5, i32 0, i8 1, i32 4)  ; RawBufferLoad(srv,index,elementOffset,mask,alignment)
+  %35 = extractvalue %dx.types.ResRet.i32 %34, 0
+  %36 = add i32 %35, %33
   call void @dx.op.rawBufferStore.i32(i32 140, %dx.types.Handle %3, i32 %5, i32 0, i32 %36, i32 undef, i32 undef, i32 undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   call void @dx.op.barrier(i32 80, i32 8)  ; Barrier(barrierMode)
-  %37 = call %dx.types.ResRet.f32 @dx.op.rawBufferLoad.f32(i32 139, %dx.types.Handle %2, i32 %5, i32 0, i8 1, i32 4)  ; RawBufferLoad(srv,index,elementOffset,mask,alignment)
-  %38 = extractvalue %dx.types.ResRet.f32 %37, 0
-  br label %39
+  br label %37
 
-; <label>:39                                      ; preds = %46, %0
-  %40 = phi i32 [ 0, %0 ], [ %53, %46 ]
-  %41 = icmp slt i32 %40, 2
-  br i1 %41, label %46, label %42
+; <label>:37                                      ; preds = %46, %0
+  %38 = phi i32 [ 0, %0 ], [ %53, %46 ]
+  %39 = icmp slt i32 %38, 2
+  br i1 %39, label %46, label %40
 
-; <label>:42                                      ; preds = %39
-  %43 = getelementptr [4 x float], [4 x float]* %4, i32 0, i32 2
-  %44 = load float, float* %43, align 4
-  %45 = fadd fast float %38, %44
+; <label>:40                                      ; preds = %37
+  %41 = getelementptr [4 x float], [4 x float]* %4, i32 0, i32 2
+  %42 = load float, float* %41, align 4
+  %43 = call %dx.types.ResRet.f32 @dx.op.rawBufferLoad.f32(i32 139, %dx.types.Handle %2, i32 %5, i32 0, i8 1, i32 4)  ; RawBufferLoad(srv,index,elementOffset,mask,alignment)
+  %44 = extractvalue %dx.types.ResRet.f32 %43, 0
+  %45 = fadd fast float %44, %42
   call void @dx.op.rawBufferStore.f32(i32 140, %dx.types.Handle %2, i32 %5, i32 0, float %45, float undef, float undef, float undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   ret void
 
-; <label>:46                                      ; preds = %39
+; <label>:46                                      ; preds = %37
   %47 = call float @dx.op.waveActiveOp.f32(i32 119, float %14, i8 0, i8 0)  ; WaveActiveOp(value,op,sop)
   %48 = call float @dx.op.waveActiveOp.f32(i32 119, float %14, i8 0, i8 0)  ; WaveActiveOp(value,op,sop)
-  %49 = mul i32 %40, 2
+  %49 = mul i32 %38, 2
   %50 = getelementptr [4 x float], [4 x float]* %4, i32 0, i32 %49
   store float %47, float* %50, align 4
   %51 = add i32 %49, 1
   %52 = getelementptr [4 x float], [4 x float]* %4, i32 0, i32 %51
   store float %48, float* %52, align 4
-  %53 = add i32 %40, 1
-  br label %39
+  %53 = add i32 %38, 1
+  br label %37
 }
 
 attributes #0 = { nounwind readnone }

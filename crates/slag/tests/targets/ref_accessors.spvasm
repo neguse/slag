@@ -136,11 +136,11 @@
          %86 = OpCompositeExtract %uint %id 0
          %87 = OpIAdd %uint %86 %uint_1
          %88 = OpAccessChain %_ptr_StorageBuffer_int %grids %int_0 %87 %int_0 %int_0
-         %89 = OpLoad %int %88
-         %91 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %int_3
-         %92 = OpLoad %int %91
-         %93 = OpBitcast %uint %89
-         %94 = OpBitcast %uint %92
+         %90 = OpAccessChain %_ptr_Workgroup_int %shared %int_0 %int_3
+         %91 = OpLoad %int %90
+         %92 = OpLoad %int %88
+         %93 = OpBitcast %uint %92
+         %94 = OpBitcast %uint %91
          %95 = OpIAdd %uint %93 %94
          %96 = OpBitcast %int %95
                OpStore %88 %96

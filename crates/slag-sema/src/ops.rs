@@ -795,10 +795,10 @@ impl Fx<'_> {
         self.check_shared_write(n, None);
         let up = matches!(op, UnaryOp::PreInc | UnaryOp::PostInc);
         let current = self.node(NodeKind::Current, node.ty, span);
-        let value = if self.w.pointee(node.ty).is_some() {
+        let (by, value) = if self.w.pointee(node.ty).is_some() {
             let by = self.w.terms.int(if up { 1 } else { -1 });
             let by = self.constant_node(by, TermId::scalar(Scalar::I32), span);
-            self.op(Op::PtrOffset, &[current, by], node.ty, span)
+            (by, self.op(Op::PtrOffset, &[current, by], node.ty, span))
         } else {
             let one = self.w.terms.int(1);
             let one = self.constant_node(one, TermId::scalar(Scalar::I32), span);
@@ -810,19 +810,15 @@ impl Fx<'_> {
             };
             let one = self.shaped_like(one, node.ty);
             let code = if up { Op::Add } else { Op::Sub };
-            self.op(code, &[current, one], node.ty, span)
+            (one, self.op(code, &[current, one], node.ty, span))
         };
-        let place = if post { Place::Value } else { Place::Var };
-        Ok(self.placed(
-            NodeKind::Update {
-                place: n,
-                value,
-                post,
-            },
-            node.ty,
-            span,
-            place,
-        ))
+        let kind = NodeKind::Update {
+            place: n,
+            by,
+            value,
+            post,
+        };
+        Ok(self.node(kind, node.ty, span))
     }
     /// Says that something cannot be written to, and why if that is known.
     pub(crate) fn not_a_place(&mut self, n: NodeId, span: Span, code: u32, what: &str) {
@@ -1039,16 +1035,13 @@ impl Fx<'_> {
         if self.is_error(value) {
             return Ok(self.error_node(span));
         }
-        Ok(self.placed(
-            NodeKind::Update {
-                place: l,
-                value,
-                post: false,
-            },
-            node.ty,
-            span,
-            Place::Var,
-        ))
+        let kind = NodeKind::Update {
+            place: l,
+            by: r,
+            value,
+            post: false,
+        };
+        Ok(self.node(kind, node.ty, span))
     }
 
     pub(crate) fn select(

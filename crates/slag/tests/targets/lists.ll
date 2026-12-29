@@ -68,30 +68,30 @@ define void @main() {
   %41 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %2, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
   %42 = extractvalue %dx.types.CBufRet.f32 %41, 3
   call void @dx.op.bufferStore.f32(i32 69, %dx.types.Handle %1, i32 %3, i32 0, float %38, float %39, float %40, float %42, i8 15)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
-  %43 = call %dx.types.ResRet.f32 @dx.op.bufferLoad.f32(i32 68, %dx.types.Handle %1, i32 %3, i32 0)  ; BufferLoad(srv,index,wot)
-  %44 = extractvalue %dx.types.ResRet.f32 %43, 0
-  %45 = extractvalue %dx.types.ResRet.f32 %43, 1
-  %46 = extractvalue %dx.types.ResRet.f32 %43, 2
-  %47 = extractvalue %dx.types.ResRet.f32 %43, 3
-  %48 = add i32 %4, 5
-  %49 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 2, i32 %48, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
-  %50 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %49, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
-  %51 = extractvalue %dx.types.CBufRet.f32 %50, 0
-  %52 = extractvalue %dx.types.CBufRet.f32 %50, 1
-  %53 = extractvalue %dx.types.CBufRet.f32 %50, 2
-  %54 = extractvalue %dx.types.CBufRet.f32 %50, 3
-  %55 = add i32 %4, 3
-  %56 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 1, i32 %55, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
-  %57 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %56, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
-  %58 = extractvalue %dx.types.CBufRet.f32 %57, 0
-  %59 = fmul fast float %51, %58
-  %60 = fmul fast float %52, %58
-  %61 = fmul fast float %53, %58
-  %62 = fmul fast float %54, %58
-  %63 = fmul fast float %44, %59
-  %64 = fmul fast float %45, %60
-  %65 = fmul fast float %46, %61
-  %66 = fmul fast float %47, %62
+  %43 = add i32 %4, 5
+  %44 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 2, i32 %43, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
+  %45 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %44, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
+  %46 = extractvalue %dx.types.CBufRet.f32 %45, 0
+  %47 = extractvalue %dx.types.CBufRet.f32 %45, 1
+  %48 = extractvalue %dx.types.CBufRet.f32 %45, 2
+  %49 = extractvalue %dx.types.CBufRet.f32 %45, 3
+  %50 = add i32 %4, 3
+  %51 = call %dx.types.Handle @dx.op.createHandle(i32 57, i8 2, i32 1, i32 %50, i1 false)  ; CreateHandle(resourceClass,rangeId,index,nonUniformIndex)
+  %52 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %51, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
+  %53 = extractvalue %dx.types.CBufRet.f32 %52, 0
+  %54 = fmul fast float %46, %53
+  %55 = fmul fast float %47, %53
+  %56 = fmul fast float %48, %53
+  %57 = fmul fast float %49, %53
+  %58 = call %dx.types.ResRet.f32 @dx.op.bufferLoad.f32(i32 68, %dx.types.Handle %1, i32 %3, i32 0)  ; BufferLoad(srv,index,wot)
+  %59 = extractvalue %dx.types.ResRet.f32 %58, 0
+  %60 = extractvalue %dx.types.ResRet.f32 %58, 1
+  %61 = extractvalue %dx.types.ResRet.f32 %58, 2
+  %62 = extractvalue %dx.types.ResRet.f32 %58, 3
+  %63 = fmul fast float %59, %54
+  %64 = fmul fast float %60, %55
+  %65 = fmul fast float %61, %56
+  %66 = fmul fast float %62, %57
   call void @dx.op.bufferStore.f32(i32 69, %dx.types.Handle %1, i32 %3, i32 0, float %63, float %64, float %65, float %66, i8 15)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
   ret void
 }

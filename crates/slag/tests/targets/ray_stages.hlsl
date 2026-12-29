@@ -91,9 +91,8 @@ void shade(inout Payload_0 p_2, Hit_0 hit_0)
     p_2.color_0.xyz = light_0.color_1 * dot(normal_1, normalize(light_0.at_2 - at_1));
     if(p_2.depth_1 < 3U)
     {
-        float4 _S4 = p_2.color_0;
-        float4 _S5 = follow_0(at_1, reflect(WorldRayDirection(), normal_1), p_2.depth_1 + 1U);
-        p_2.color_0 = _S4 + _S5;
+        float4 _S4 = follow_0(at_1, reflect(WorldRayDirection(), normal_1), p_2.depth_1 + 1U);
+        p_2.color_0 = p_2.color_0 + _S4;
     }
 }
 
@@ -115,22 +114,22 @@ void filter(inout Payload_0 p_3, BuiltInTriangleIntersectionAttributes_0 at_3)
 [shader("intersection")]
 void intersect()
 {
-    uint _S6 = PrimitiveIndex();
-    float3 away_0 = ObjectRayOrigin() - spheres_0[_S6].center_0;
+    uint _S5 = PrimitiveIndex();
+    float3 away_0 = ObjectRayOrigin() - spheres_0[_S5].center_0;
     float b_0 = dot(away_0, ObjectRayDirection());
-    float root_0 = b_0 * b_0 - dot(away_0, away_0) + spheres_0[_S6].radius_0 * record_0.radius_1;
+    float root_0 = b_0 * b_0 - dot(away_0, away_0) + spheres_0[_S5].radius_0 * record_0.radius_1;
     if(root_0 < 0.0f)
     {
         return;
     }
-    float _S7 = sqrt(root_0);
-    float near_0 = -b_0 - _S7;
-    Hit_0 _S8 = { away_0 + near_0 * ObjectRayDirection() };
-    bool _S9 = ReportHit(near_0, 1U, _S8);
-    if(!_S9)
+    float _S6 = sqrt(root_0);
+    float near_0 = -b_0 - _S6;
+    Hit_0 _S7 = { away_0 + near_0 * ObjectRayDirection() };
+    bool _S8 = ReportHit(near_0, 1U, _S7);
+    if(!_S8)
     {
-        Hit_0 _S10 = { -away_0 * RayTCurrent() };
-        ReportHit(near_0 + 2.0f * _S7, 2U, _S10);
+        Hit_0 _S9 = { -away_0 * RayTCurrent() };
+        ReportHit(near_0 + 2.0f * _S6, 2U, _S9);
     }
 }
 

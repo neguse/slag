@@ -102,6 +102,11 @@ impl Fx<'_> {
                         .here("a call gives a value, and nothing keeps what is written to it")
                         .help("store the result in a variable first");
                 }
+                NodeKind::Update { .. } => {
+                    return d
+                        .here("this gives the new value, and not the variable")
+                        .help("change the variable here in a statement of its own first");
+                }
                 NodeKind::Const(_) if at == n => {
                     // A name stands for what it was given. Everything else has no name that a value could be kept under.
                     let written = self.w.sources.text(node.span);

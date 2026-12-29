@@ -64,11 +64,11 @@ define void @main() {
   %29 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 %25
   store i32 %28, i32 addrspace(3)* %29, align 4
   %30 = add i32 %3, 1
-  %31 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %2, i32 %30, i32 0)  ; BufferLoad(srv,index,wot)
-  %32 = extractvalue %dx.types.ResRet.i32 %31, 0
-  %33 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 3
-  %34 = load i32, i32 addrspace(3)* %33, align 4
-  %35 = add i32 %32, %34
+  %31 = getelementptr [4 x i32], [4 x i32] addrspace(3)* @shared.0, i32 0, i32 3
+  %32 = load i32, i32 addrspace(3)* %31, align 4
+  %33 = call %dx.types.ResRet.i32 @dx.op.bufferLoad.i32(i32 68, %dx.types.Handle %2, i32 %30, i32 0)  ; BufferLoad(srv,index,wot)
+  %34 = extractvalue %dx.types.ResRet.i32 %33, 0
+  %35 = add i32 %34, %32
   call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %2, i32 %30, i32 0, i32 %35, i32 undef, i32 undef, i32 undef, i8 1)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
   %36 = load i32, i32* %18, align 4
   %37 = load i32, i32* %19, align 4

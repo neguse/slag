@@ -1,3 +1,5 @@
+const corner_0 : mat3x3<f32> = mat3x3<f32>(vec3<f32>(1.0f, 2.0f, 3.0f), vec3<f32>(5.0f, 6.0f, 7.0f), vec3<f32>(9.0f, 10.0f, 11.0f));
+
 struct Light_0
 {
     color_0 : vec3<f32>,
@@ -5,8 +7,6 @@ struct Light_0
 };
 
 var<private> light_0 : Light_0 = Light_0(vec3<f32>(6.0f, 4.0f, 4.0f), mat2x2<f32>(vec2<f32>(2.0f, 0.0f), vec2<f32>(2.0f)));
-
-const corner_0 : mat3x3<f32> = mat3x3<f32>(vec3<f32>(1.0f, 2.0f, 3.0f), vec3<f32>(5.0f, 6.0f, 7.0f), vec3<f32>(9.0f, 10.0f, 11.0f));
 
 const row_0 : vec3<f32> = vec3<f32>(5.0f, 6.0f, 7.0f);
 

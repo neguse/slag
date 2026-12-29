@@ -8,7 +8,7 @@
                OpExtension "SPV_KHR_ray_tracing"
          %28 = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
-               OpEntryPoint ClosestHitKHR %main "main" %9 %place %22 %32 %34 %37 %43 %scene %light %path %gl_PrimitiveID %70 %74 %78 %gl_InstanceID %88 %91
+               OpEntryPoint ClosestHitKHR %main "main" %9 %place %22 %32 %34 %37 %43 %scene %light %path %gl_PrimitiveID %66 %70 %74 %gl_InstanceID %88 %91
                OpSource Slang 1
                OpName %main "main"
                OpName %left "left"
@@ -39,9 +39,9 @@
                OpDecorate %light Location 1
                OpDecorate %path Location 0
                OpDecorate %gl_PrimitiveID BuiltIn PrimitiveId
-               OpDecorate %70 BuiltIn InstanceCustomIndexKHR
-               OpDecorate %74 BuiltIn HitKindKHR
-               OpDecorate %78 BuiltIn ObjectRayOriginKHR
+               OpDecorate %66 BuiltIn InstanceCustomIndexKHR
+               OpDecorate %70 BuiltIn HitKindKHR
+               OpDecorate %74 BuiltIn ObjectRayOriginKHR
                OpDecorate %gl_InstanceID BuiltIn InstanceId
                OpDecorate %88 BuiltIn RayGeometryIndexKHR
                OpDecorate %91 BuiltIn IncomingRayFlagsKHR
@@ -77,14 +77,14 @@
        %Path = OpTypeStruct %v3float %float
 %_ptr_IncomingRayPayloadKHR_Path = OpTypePointer IncomingRayPayloadKHR %Path
        %path = OpVariable %_ptr_IncomingRayPayloadKHR_Path IncomingRayPayloadKHR
-        %int = OpTypeInt 32 1
-      %int_0 = OpConstant %int 0
-%_ptr_IncomingRayPayloadKHR_v3float = OpTypePointer IncomingRayPayloadKHR %v3float
 %_ptr_Input_uint = OpTypePointer Input %uint
 %gl_PrimitiveID = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
+         %66 = OpVariable %_ptr_Input_uint Input
          %70 = OpVariable %_ptr_Input_uint Input
-         %74 = OpVariable %_ptr_Input_uint Input
-         %78 = OpVariable %_ptr_Input_v3float Input
+         %74 = OpVariable %_ptr_Input_v3float Input
+      %int_0 = OpConstant %int 0
+%_ptr_IncomingRayPayloadKHR_v3float = OpTypePointer IncomingRayPayloadKHR %v3float
 %gl_InstanceID = OpVariable %_ptr_Input_uint Input
          %88 = OpVariable %_ptr_Input_uint Input
          %91 = OpVariable %_ptr_Input_uint Input
@@ -118,23 +118,23 @@
      %Tmin_0 = OpLoad %float %43
      %Tmax_0 = OpLoad %float %37
                OpTraceRayKHR %49 %uint_0 %uint_255 %uint_0 %uint_0 %uint_0 %from %Tmin_0 %normal %Tmax_0 %path
-         %63 = OpAccessChain %_ptr_IncomingRayPayloadKHR_v3float %path %int_0
-         %64 = OpLoad %v3float %63
-         %67 = OpLoad %uint %gl_PrimitiveID
+         %62 = OpLoad %uint %gl_PrimitiveID
+         %64 = OpBitcast %int %62
+         %65 = OpConvertSToF %float %64
+         %67 = OpLoad %uint %66
          %68 = OpBitcast %int %67
          %69 = OpConvertSToF %float %68
          %71 = OpLoad %uint %70
-         %72 = OpBitcast %int %71
-         %73 = OpConvertSToF %float %72
-         %75 = OpLoad %uint %74
-         %76 = OpConvertUToF %float %75
-         %77 = OpCompositeConstruct %v3float %69 %73 %76
-         %79 = OpLoad %v3float %78
-         %80 = OpFAdd %v3float %77 %79
-         %81 = OpLoad %float %light
-         %82 = OpCompositeConstruct %v3float %81 %81 %81
-         %83 = OpFAdd %v3float %80 %82
-         %84 = OpFMul %v3float %64 %83
+         %72 = OpConvertUToF %float %71
+         %73 = OpCompositeConstruct %v3float %65 %69 %72
+         %75 = OpLoad %v3float %74
+         %76 = OpFAdd %v3float %73 %75
+         %77 = OpLoad %float %light
+         %78 = OpCompositeConstruct %v3float %77 %77 %77
+         %79 = OpFAdd %v3float %76 %78
+         %82 = OpAccessChain %_ptr_IncomingRayPayloadKHR_v3float %path %int_0
+         %83 = OpLoad %v3float %82
+         %84 = OpFMul %v3float %83 %79
          %85 = OpAccessChain %_ptr_IncomingRayPayloadKHR_v3float %path %int_0
                OpStore %85 %84
          %87 = OpLoad %uint %gl_InstanceID

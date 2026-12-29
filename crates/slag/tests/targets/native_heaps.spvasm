@@ -76,8 +76,8 @@
                OpMemberDecorate %Light_std140 1 Offset 48
                OpMemberDecorate %Light_std140 2 Offset 60
                OpDecorate %Light_std140 Block
-               OpDecorateId %_runtimearr_83 ArrayStrideIdEXT %84
-               OpDecorateId %_runtimearr_115 ArrayStrideIdEXT %116
+               OpDecorateId %_runtimearr_82 ArrayStrideIdEXT %83
+               OpDecorateId %_runtimearr_114 ArrayStrideIdEXT %115
                OpDecorateId %_runtimearr_140 ArrayStrideIdEXT %141
                OpDecorate %158 NonUniform
                OpDecorateId %_runtimearr_159 ArrayStrideIdEXT %160
@@ -139,18 +139,18 @@
 %_arr_v4float_int_3 = OpTypeArray %v4float %int_3
     %v3float = OpTypeVector %float 3
 %Light_std140 = OpTypeStruct %_arr_v4float_int_3 %v3float %float
-         %83 = OpTypeBufferEXT Uniform
-         %84 = OpConstantSizeOfEXT %uint %83
-%_runtimearr_83 = OpTypeRuntimeArray %83
+         %82 = OpTypeBufferEXT Uniform
+         %83 = OpConstantSizeOfEXT %uint %82
+%_runtimearr_82 = OpTypeRuntimeArray %82
 %_ptr_Uniform_Light_std140 = OpTypePointer Uniform %Light_std140
 %_ptr_Uniform_float = OpTypePointer Uniform %float
 %_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
-        %115 = OpTypeImage %float 2D 1 0 0 1 Unknown
-        %116 = OpConstantSizeOfEXT %uint %115
-%_runtimearr_115 = OpTypeRuntimeArray %115
-        %122 = OpTypeSampledImage %115
+        %114 = OpTypeImage %float 2D 1 0 0 1 Unknown
+        %115 = OpConstantSizeOfEXT %uint %114
+%_runtimearr_114 = OpTypeRuntimeArray %114
+        %121 = OpTypeSampledImage %114
  %float_0_25 = OpConstant %float 0.25
-        %133 = OpConstantComposite %v2float %float_0_25 %float_0_25
+        %132 = OpConstantComposite %v2float %float_0_25 %float_0_25
         %140 = OpTypeImage %uint 2D 2 0 0 2 R32ui
         %141 = OpConstantSizeOfEXT %uint %140
 %_runtimearr_140 = OpTypeRuntimeArray %140
@@ -208,13 +208,13 @@
          %73 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_70 %slang_resourceHeap %67
          %75 = OpBufferPointerEXT %_ptr_StorageBuffer_RWStructuredBuffer %73
          %77 = OpAccessChain %_ptr_StorageBuffer_float %75 %int_0 %group
-         %78 = OpLoad %float %77
-         %79 = OpCompositeExtract %uint %value_0 0
-         %86 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_83 %slang_resourceHeap %79
-         %88 = OpBufferPointerEXT %_ptr_Uniform_Light_std140 %86
-         %90 = OpAccessChain %_ptr_Uniform_float %88 %int_2
-         %91 = OpLoad %float %90
-         %92 = OpFAdd %float %78 %91
+         %78 = OpCompositeExtract %uint %value_0 0
+         %85 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_82 %slang_resourceHeap %78
+         %87 = OpBufferPointerEXT %_ptr_Uniform_Light_std140 %85
+         %89 = OpAccessChain %_ptr_Uniform_float %87 %int_2
+         %90 = OpLoad %float %89
+         %91 = OpLoad %float %77
+         %92 = OpFAdd %float %91 %90
                OpStore %77 %92
          %93 = OpCompositeExtract %uint %value 0
          %94 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_70 %slang_resourceHeap %93
@@ -229,31 +229,31 @@
         %103 = OpSampledImage %23 %100 %102
         %104 = OpImageSampleExplicitLod %v4float %103 %27 Lod %float_0
         %105 = OpCompositeExtract %uint %value_0 0
-        %106 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_83 %slang_resourceHeap %105
+        %106 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_82 %slang_resourceHeap %105
         %107 = OpBufferPointerEXT %_ptr_Uniform_Light_std140 %106
         %109 = OpAccessChain %_ptr_Uniform_v4float %107 %int_0 %int_1
         %110 = OpLoad %v4float %109
           %c = OpFAdd %v4float %104 %110
-        %112 = OpCompositeExtract %float %c 0
-        %113 = OpCompositeExtract %uint %value_2 0
-        %114 = OpCompositeExtract %uint %value_2 1
-        %118 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_115 %slang_resourceHeap %113
-        %119 = OpLoad %115 %118
-        %120 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_17 %slang_samplerHeap %114
-        %121 = OpLoad %17 %120
-        %123 = OpSampledImage %122 %119 %121
-        %125 = OpImageSampleDrefExplicitLod %float %123 %27 %float_0_25 Lod %float_0
-        %126 = OpCompositeExtract %uint %value_2 0
-        %127 = OpCompositeExtract %uint %value_2 1
-        %128 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_115 %slang_resourceHeap %126
-        %129 = OpLoad %115 %128
-        %130 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_17 %slang_samplerHeap %127
-        %131 = OpLoad %17 %130
-        %132 = OpSampledImage %122 %129 %131
-        %134 = OpImageSampleExplicitLod %v4float %132 %133 Lod %float_0
-        %135 = OpCompositeExtract %float %134 0
-        %136 = OpFAdd %float %125 %135
-        %137 = OpFMul %float %112 %136
+        %112 = OpCompositeExtract %uint %value_2 0
+        %113 = OpCompositeExtract %uint %value_2 1
+        %117 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_114 %slang_resourceHeap %112
+        %118 = OpLoad %114 %117
+        %119 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_17 %slang_samplerHeap %113
+        %120 = OpLoad %17 %119
+        %122 = OpSampledImage %121 %118 %120
+        %124 = OpImageSampleDrefExplicitLod %float %122 %27 %float_0_25 Lod %float_0
+        %125 = OpCompositeExtract %uint %value_2 0
+        %126 = OpCompositeExtract %uint %value_2 1
+        %127 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_114 %slang_resourceHeap %125
+        %128 = OpLoad %114 %127
+        %129 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_17 %slang_samplerHeap %126
+        %130 = OpLoad %17 %129
+        %131 = OpSampledImage %121 %128 %130
+        %133 = OpImageSampleExplicitLod %v4float %131 %132 Lod %float_0
+        %134 = OpCompositeExtract %float %133 0
+        %135 = OpFAdd %float %124 %134
+        %136 = OpCompositeExtract %float %c 0
+        %137 = OpFMul %float %136 %135
         %c_0 = OpCompositeInsert %v4float %137 %c 0
         %139 = OpVectorShuffle %v2uint %id %id 0 1
         %143 = OpUntypedAccessChainKHR %_ptr_UniformConstant %_runtimearr_140 %slang_resourceHeap %index

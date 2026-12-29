@@ -57,9 +57,9 @@ void add_to_0(matrix<float,int(2),int(3)> thread* sum_0, matrix<float,int(2),int
     int3 _S19 = select(_S17, _S12, _S12 < _S17);
     List_0 list_0 = List_0{ array<matrix<float,int(2),int(3)>, int(2)>{ h_2, h_0 } };
     uint _S20 = id_0.z % 2U;
-    matrix<float,int(2),int(3)> _S21 = list_0.data_0[_S20];
-    matrix<float,int(2),int(3)> _S22 = sum_1;
-    list_0.data_0[_S20] = matrix<float,int(2),int(3)>(_S21[0U] - _S22[0U], _S21[1U] - _S22[1U]);
+    matrix<float,int(2),int(3)> _S21 = sum_1;
+    matrix<float,int(2),int(3)> _S22 = list_0.data_0[_S20];
+    list_0.data_0[_S20] = matrix<float,int(2),int(3)>(_S22[0U] - _S21[0U], _S22[1U] - _S21[1U]);
     matrix<float,int(2),int(3)> _S23 = list_0.data_0[int(0)];
     float3 _S24 = _S23[1U] + float3(_S17);
     uint _S25 = id_0.x;

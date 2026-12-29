@@ -30,18 +30,17 @@ void main()
     subgroupBarrier();
     bits_0._data[i_0] = bits_0._data[i_0] + (subgroupExclusiveXor(i_0) + subgroupPartitionedExclusiveAddNV(i_0, uvec4(subgroupBallot(true).x, 0U, 0U, 0U)));
     subgroupBarrier();
-    float _S1 = sums_0._data[i_0];
-    mat2x2 _S2 = mat2x2(vec2(x_0), vec2(x_0));
+    mat2x2 _S1 = mat2x2(vec2(x_0), vec2(x_0));
     mat2x2 result_0;
-    int _S3 = 0;
+    int _S2 = 0;
     for(;;)
     {
-        if(!(_S3 < 2))
+        if(!(_S2 < 2))
         {
             break;
         }
-        result_0[_S3] = subgroupPartitionedAddNV(_S2[_S3], uvec4(5U, 0U, 0U, 0U));
-        _S3 = _S3 + 1;
+        result_0[_S2] = subgroupPartitionedAddNV(_S1[_S2], uvec4(5U, 0U, 0U, 0U));
+        _S2 = _S2 + 1;
     }
-    sums_0._data[i_0] = _S1 + result_0[1].x;
+    sums_0._data[i_0] = sums_0._data[i_0] + result_0[1].x;
 }

@@ -83,29 +83,29 @@
          %34 = OpAccessChain %_ptr_StorageBuffer_uint %values %int_0 %i
                OpStore %34 %33
          %35 = OpAccessChain %_ptr_StorageBuffer_uint %values %int_0 %i
-         %36 = OpLoad %uint %35
-         %37 = OpGroupNonUniformRotateKHR %uint %uint_3 %x %i
-         %39 = OpGroupNonUniformRotateKHR %uint %uint_3 %x %uint_1 %uint_4
-         %40 = OpIAdd %uint %37 %39
-         %41 = OpIAdd %uint %36 %40
+         %36 = OpGroupNonUniformRotateKHR %uint %uint_3 %x %i
+         %38 = OpGroupNonUniformRotateKHR %uint %uint_3 %x %uint_1 %uint_4
+         %39 = OpIAdd %uint %36 %38
+         %40 = OpLoad %uint %35
+         %41 = OpIAdd %uint %40 %39
                OpStore %35 %41
          %42 = OpAccessChain %_ptr_StorageBuffer_uint %values %int_0 %i
-         %43 = OpLoad %uint %42
-         %44 = OpGroupNonUniformIMul %uint %uint_3 PartitionedReduceEXT %x %set
-         %45 = OpGroupNonUniformUMin %uint %uint_3 PartitionedInclusiveScanEXT %x %set
-         %46 = OpIAdd %uint %44 %45
-         %47 = OpBitcast %int %x
-         %48 = OpGroupNonUniformSMax %int %uint_3 PartitionedExclusiveScanEXT %47 %set
-         %49 = OpBitcast %uint %48
-         %50 = OpIAdd %uint %46 %49
-         %51 = OpIAdd %uint %43 %50
+         %43 = OpGroupNonUniformIMul %uint %uint_3 PartitionedReduceEXT %x %set
+         %44 = OpGroupNonUniformUMin %uint %uint_3 PartitionedInclusiveScanEXT %x %set
+         %45 = OpIAdd %uint %43 %44
+         %46 = OpBitcast %int %x
+         %47 = OpGroupNonUniformSMax %int %uint_3 PartitionedExclusiveScanEXT %46 %set
+         %48 = OpBitcast %uint %47
+         %49 = OpIAdd %uint %45 %48
+         %50 = OpLoad %uint %42
+         %51 = OpIAdd %uint %50 %49
                OpStore %42 %51
          %52 = OpAccessChain %_ptr_StorageBuffer_uint %values %int_0 %i
-         %53 = OpLoad %uint %52
-         %55 = OpUGreaterThan %bool %x %uint_2
-         %56 = OpGroupNonUniformLogicalXor %bool %uint_3 PartitionedReduceEXT %55 %set
-         %58 = OpSelect %uint %56 %uint_1 %uint_0
-         %59 = OpIAdd %uint %53 %58
+         %54 = OpUGreaterThan %bool %x %uint_2
+         %55 = OpGroupNonUniformLogicalXor %bool %uint_3 PartitionedReduceEXT %54 %set
+         %57 = OpSelect %uint %55 %uint_1 %uint_0
+         %58 = OpLoad %uint %52
+         %59 = OpIAdd %uint %58 %57
                OpStore %52 %59
          %66 = OpAccessChain %_ptr_StorageBuffer_half %halves %int_0 %i
          %67 = OpLoad %half %66

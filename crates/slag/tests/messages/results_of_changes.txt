@@ -1,0 +1,47 @@
+error[E30047]: the left side of '+=' cannot be changed
+  --> results_of_changes.slang:10:5
+   |
+10 |     (a += 1) += 2;
+   |     ^^^^^^^^ this gives the new value, and not the variable
+   |
+help: change the variable here in a statement of its own first
+
+error[E30047]: '++' needs a variable
+  --> results_of_changes.slang:11:5
+   |
+11 |     (++a)++;
+   |     ^^^^^ this gives the new value, and not the variable
+   |
+help: change the variable here in a statement of its own first
+
+error[E30047]: the left side of '-=' cannot be changed
+  --> results_of_changes.slang:12:5
+   |
+12 |     ++a -= 3;
+   |     ^^^ this gives the new value, and not the variable
+   |
+help: change the variable here in a statement of its own first
+
+error[E30011]: the left side of '=' cannot be changed
+  --> results_of_changes.slang:13:5
+   |
+13 |     (v *= 2).x = 1;
+   |     ^^^^^^^^^^ this gives the new value, and not the variable
+   |
+help: change the variable here in a statement of its own first
+
+error[E30047]: 'twice' writes to this argument, so it has to be a variable
+  --> results_of_changes.slang:14:13
+   |
+14 |     twice(a += 1);
+   |             ^^ this gives the new value, and not the variable
+   |
+note: candidate: func twice(inout int) -> void
+ --> results_of_changes.slang:2:6
+  |
+2 | void twice(inout int x) { x *= 2; }
+  |      -----
+  |
+help: change the variable here in a statement of its own first
+
+numbers of notes: E40011

@@ -166,16 +166,16 @@
                OpStore %94 %92
          %95 = OpCompositeExtract %uint %id 0
          %96 = OpAccessChain %_ptr_StorageBuffer_v4float %result %int_0 %95
-         %97 = OpLoad %v4float %96
-         %98 = OpCompositeExtract %uint %id 1
-        %104 = OpAccessChain %_ptr_Uniform_v4float %plain %98 %int_0
-        %105 = OpLoad %v4float %104
-        %106 = OpCompositeExtract %uint %id 1
-        %111 = OpAccessChain %_ptr_Uniform_float %tints %106 %int_0
-        %112 = OpLoad %float %111
-        %113 = OpCompositeConstruct %v4float %112 %112 %112 %112
-        %114 = OpFMul %v4float %105 %113
-        %115 = OpFMul %v4float %97 %114
+         %97 = OpCompositeExtract %uint %id 1
+        %103 = OpAccessChain %_ptr_Uniform_v4float %plain %97 %int_0
+        %104 = OpLoad %v4float %103
+        %105 = OpCompositeExtract %uint %id 1
+        %110 = OpAccessChain %_ptr_Uniform_float %tints %105 %int_0
+        %111 = OpLoad %float %110
+        %112 = OpCompositeConstruct %v4float %111 %111 %111 %111
+        %113 = OpFMul %v4float %104 %112
+        %114 = OpLoad %v4float %96
+        %115 = OpFMul %v4float %114 %113
                OpStore %96 %115
                OpReturn
                OpFunctionEnd

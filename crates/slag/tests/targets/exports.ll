@@ -48,9 +48,9 @@ define float @"\01?shade@@YAMUSample@@AIAM@Z"(%struct.Sample* nocapture readonly
   %9 = icmp ne i32 %8, 0
   %10 = load float, float* %1, align 4
   store float %10, float* %3, align 4
-  %11 = load float, float* %3, align 4
-  %12 = call float @dx.op.binary.f32(i32 35, float %6, float 0x3FB99999A0000000)  ; FMax(a,b)
-  %13 = fadd fast float %11, %12
+  %11 = call float @dx.op.binary.f32(i32 35, float %6, float 0x3FB99999A0000000)  ; FMax(a,b)
+  %12 = load float, float* %3, align 4
+  %13 = fadd fast float %12, %11
   store float %13, float* %3, align 4
   br i1 %9, label %14, label %16
 

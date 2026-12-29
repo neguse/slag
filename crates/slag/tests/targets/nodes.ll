@@ -481,10 +481,10 @@ declare %dx.types.Handle @dx.op.createHandleForLib.dx.types.Handle(i32, %dx.type
 declare %dx.types.Handle @dx.op.annotateHandle(i32, %dx.types.Handle, %dx.types.ResourceProperties) #0
 
 ; Function Attrs: nounwind readonly
-declare %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32, %dx.types.Handle, i32, i32, i8, i32) #1
+declare i32 @dx.op.getInputRecordCount(i32, %dx.types.NodeRecordHandle) #1
 
 ; Function Attrs: nounwind readonly
-declare i32 @dx.op.getInputRecordCount(i32, %dx.types.NodeRecordHandle) #1
+declare %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32, %dx.types.Handle, i32, i32, i8, i32) #1
 
 ; Function Attrs: nounwind
 declare void @dx.op.rawBufferStore.i32(i32, %dx.types.Handle, i32, i32, i32, i32, i32, i32, i8, i32) #2
@@ -495,10 +495,10 @@ define void @ticks() {
   %3 = call %dx.types.Handle @dx.op.annotateHandle(i32 216, %dx.types.Handle %2, %dx.types.ResourceProperties { i32 4620, i32 4 })  ; AnnotateHandle(res,props)
   %4 = call %dx.types.NodeRecordHandle @dx.op.createNodeInputRecordHandle(i32 250, i32 0)  ; CreateNodeInputRecordHandle(MetadataIdx)
   %5 = call %dx.types.NodeRecordHandle @dx.op.annotateNodeRecordHandle(i32 251, %dx.types.NodeRecordHandle %4, %dx.types.NodeRecordInfo { i32 9, i32 0 })  ; AnnotateNodeRecordHandle(noderecord,props)
-  %6 = call %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32 139, %dx.types.Handle %3, i32 1, i32 0, i8 1, i32 4)  ; RawBufferLoad(srv,index,elementOffset,mask,alignment)
-  %7 = extractvalue %dx.types.ResRet.i32 %6, 0
-  %8 = call i32 @dx.op.getInputRecordCount(i32 242, %dx.types.NodeRecordHandle %5)  ; GetInputRecordCount(input)
-  %9 = add i32 %7, %8
+  %6 = call i32 @dx.op.getInputRecordCount(i32 242, %dx.types.NodeRecordHandle %5)  ; GetInputRecordCount(input)
+  %7 = call %dx.types.ResRet.i32 @dx.op.rawBufferLoad.i32(i32 139, %dx.types.Handle %3, i32 1, i32 0, i8 1, i32 4)  ; RawBufferLoad(srv,index,elementOffset,mask,alignment)
+  %8 = extractvalue %dx.types.ResRet.i32 %7, 0
+  %9 = add i32 %8, %6
   call void @dx.op.rawBufferStore.i32(i32 140, %dx.types.Handle %3, i32 1, i32 0, i32 %9, i32 undef, i32 undef, i32 undef, i8 1, i32 4)  ; RawBufferStore(uav,index,elementOffset,value0,value1,value2,value3,mask,alignment)
   ret void
 }

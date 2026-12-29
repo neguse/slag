@@ -298,11 +298,11 @@
                OpFunctionEnd
     %numbers = OpFunction %void None %85
         %146 = OpLabel
-        %149 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_1
+        %149 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_0
         %150 = OpLoad %float %149
-        %151 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_0
+        %151 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_1
         %152 = OpLoad %float %151
-        %153 = OpFAdd %float %150 %152
+        %153 = OpFAdd %float %152 %150
         %154 = OpAccessChain %_ptr_IncomingRayPayloadKHR_float %list_0 %int_1
                OpStore %154 %153
                OpReturn
