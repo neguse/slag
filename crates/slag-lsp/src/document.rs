@@ -92,13 +92,23 @@ pub fn path_of(uri: &str) -> String {
     let Some(rest) = uri.strip_prefix("file://") else {
         return uri.to_string();
     };
-    let path = decode(rest);
-    let drive = path.as_bytes();
-    // `/c:/folder` is how a URI writes `c:/folder`.
-    match drive.first() == Some(&b'/') && drive.get(2) == Some(&b':') {
-        true => path[1..].to_string(),
-        false => path,
+    // This is another name of the own machine, which most leave out.
+    let own = rest
+        .strip_prefix("localhost")
+        .filter(|r| r.starts_with('/'));
+    let path = decode(own.unwrap_or(rest));
+    match path.strip_prefix('/') {
+        // `/c:/folder` is how a URI writes `c:/folder`.
+        Some(inner) if has_drive(inner) => inner.to_string(),
+        Some(_) => path,
+        None if has_drive(&path) => path,
+        // Another machine shares the folder, and `//machine/folder` is how a path says so.
+        None => format!("//{path}"),
     }
+}
+
+fn has_drive(path: &str) -> bool {
+    path.as_bytes().get(1) == Some(&b':')
 }
 
 fn decode(text: &str) -> String {
@@ -115,11 +125,12 @@ fn decode(text: &str) -> String {
 }
 
 pub fn uri_of(path: &str) -> String {
-    let is_drive = path.as_bytes().get(1) == Some(&b':');
-    if !path.starts_with('/') && !is_drive {
-        return path.to_string();
-    }
-    let mut out = String::from(if is_drive { "file:///" } else { "file://" });
+    let mut out = String::from(match path {
+        _ if has_drive(path) => "file:///",
+        _ if path.starts_with("//") => "file:",
+        _ if path.starts_with('/') => "file://",
+        _ => return path.to_string(),
+    });
     for b in path.bytes() {
         match b {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
@@ -170,6 +181,10 @@ mod tests {
         assert_eq!(uri_of("/a b/c.slang"), "file:///a%20b/c.slang");
         assert_eq!(path_of("file:///c%3A/x.slang"), "c:/x.slang");
         assert_eq!(uri_of("c:/x.slang"), "file:///c%3A/x.slang");
+        assert_eq!(path_of("file://c:/x.slang"), "c:/x.slang");
+        assert_eq!(path_of("file://machine/a/x.slang"), "//machine/a/x.slang");
+        assert_eq!(uri_of("//machine/a/x.slang"), "file://machine/a/x.slang");
+        assert_eq!(path_of("file://localhost/x.slang"), "/x.slang");
         assert_eq!(path_of("untitled:Untitled-1"), "untitled:Untitled-1");
         assert_eq!(
             uri_of(&path_of("untitled:Untitled-1")),

@@ -458,7 +458,8 @@ impl Server {
             ..ModuleRequest::default()
         });
         for folder in &self.settings.search {
-            if is_absolute(folder) {
+            let folder = normal(folder);
+            if is_absolute(&folder) {
                 request.search.push(folder.as_str().into());
                 continue;
             }
@@ -840,24 +841,8 @@ fn path_in(json: &Json) -> Option<String> {
     Some(normal(&path_of(json.text_at(&["uri"])?)))
 }
 
-/// A path without a step that leads back or nowhere, which is how the compiler writes it.
 fn normal(path: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for part in path.split('/') {
-        match part {
-            "." => {}
-            ".." if out.last().is_some_and(|p| !p.is_empty() && *p != "..") => {
-                out.pop();
-            }
-            // Only the first one says that the path starts at the root.
-            "" if !out.is_empty() => {}
-            _ => out.push(part),
-        }
-    }
-    match out.as_slice() {
-        [""] => "/".into(),
-        _ => out.join("/"),
-    }
+    slag::editor::normal_path(path).as_str().to_string()
 }
 
 /// The line of a place in a text, counted from 0.

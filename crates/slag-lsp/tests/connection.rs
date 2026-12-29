@@ -213,6 +213,32 @@ fn folders_to_search_come_from_the_settings_and_from_the_editor() {
 }
 
 #[test]
+fn files_are_found_by_the_paths_of_windows() {
+    let files = [
+        ("c:/work/deep/near.slang", "module near;\n"),
+        ("c:/lib/far.slang", "module far;\n"),
+        ("//machine/share/other.slang", "module other;\n"),
+    ];
+    let main = "/c:/work/main.slang";
+    for root in [
+        r#""workspaceFolders":[{"uri":"file:///c%3A/work","name":"work"}]"#,
+        r#""rootUri":"file:///c%3A/work""#,
+        r#""rootPath":"c:\\work""#,
+    ] {
+        let mut e = Editor::unstarted(&files);
+        e.ask("initialize", &format!(r#"{{"capabilities":{{}},{root}}}"#));
+        e.open(main, "import near;\nimport far;\nimport other;\n");
+        assert_eq!(e.mistakes(main), ["2:E00001", "3:E00001"], "{root}");
+        e.choose(r#"{"slang":{"additionalSearchPaths":["c:\\lib","\\\\machine\\share"]}}"#);
+        assert_eq!(e.mistakes(main), Vec::<String>::new(), "{root}");
+    }
+    // The files beside one that another machine shares are found as well.
+    let mut e = Editor::new(&files);
+    e.open("machine/share/main.slang", "import other;\nimport far;\n");
+    assert_eq!(e.mistakes("machine/share/main.slang"), ["2:E00001"]);
+}
+
+#[test]
 fn a_wrong_setting_is_reported() {
     let mut e = Editor::new(&[]);
     e.choose(r#"{"slang.predefinedLanguageVersion":"1999"}"#);

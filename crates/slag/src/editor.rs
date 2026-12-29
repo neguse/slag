@@ -100,6 +100,13 @@ pub struct View {
     names: Map<u32, Note>,
 }
 
+/// A path as the compiler writes it: with `/` between its parts, and without a step that leads back or nowhere.
+///
+/// An editor names files in the way of its machine, and has to know them again in what the compiler says.
+pub fn normal_path(path: &str) -> Text {
+    path::normal(path)
+}
+
 impl Session {
     /// The messages for the module that the first file of a request belongs to.
     pub fn reports(&mut self, request: &Request) -> Result<Reports, List<Missing>> {
