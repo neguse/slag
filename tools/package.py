@@ -189,6 +189,19 @@ def check_names(library, seen):
         sys.exit(f"{library} shows other names than slag.h: {sorted(seen ^ set(functions()))[:20]}")
 
 
+def check_pages(library):
+    """Reads the table of the parts that a system loads. Only machines with 64 bits have larger pages."""
+    data = library.read_bytes()
+    if data[4] != 2:
+        return
+    table = struct.unpack_from("<Q", data, 32)[0]
+    length, count = struct.unpack_from("<HH", data, 54)
+    for at in range(table, table + length * count, length):
+        kind, _, offset, address, _, _, _, step = struct.unpack_from("<IIQQQQQQ", data, at)
+        if kind == 1 and (step % PAGE or (address - offset) % PAGE):
+            sys.exit(f"{library} has a part that a device with pages of {PAGE} bytes cannot load")
+
+
 def linker(target):
     """Something that makes a program or a library for the target with a C compiler, if this machine has one."""
     after = ["-lm", "-ldl"]
@@ -221,6 +234,7 @@ def shared(target, link, static, kept, out):
         words = ["-shared", f"-Wl,-soname,libslag.so,-z,max-page-size={PAGE}"]
         library = link(out / "libslag.so", *words, f"-Wl,--whole-archive,{static},--no-whole-archive")
         seen, _ = names_in(target, library, "-D")
+        check_pages(library)
     check_names(library, seen)
     return library
 
