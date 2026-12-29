@@ -1,0 +1,23 @@
+{
+  "repository": "github.com/SaschaWillems/Vulkan",
+  "revision": "4415c09b08f3042d12c018944cc6641e1cca07d3",
+  "below": "shaders/hlsl",
+  "files": "\\.(vert|frag|comp|geom|tesc|tese|task|mesh|rgen|rchit|rmiss|rahit|rint|rcall)$",
+  "stages": {
+    "vert": "vertex",
+    "frag": "fragment",
+    "comp": "compute",
+    "geom": "geometry",
+    "tesc": "hull",
+    "tese": "domain",
+    "task": "amplification",
+    "mesh": "mesh",
+    "rgen": "raygeneration",
+    "rchit": "closesthit",
+    "rmiss": "miss",
+    "rahit": "anyhit",
+    "rint": "intersection",
+    "rcall": "callable"
+  },
+  "options": ["-lang", "hlsl"]
+}
