@@ -1,0 +1,133 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 86
+; Schema: 0
+               OpCapability Shader
+               OpCapability DrawParameters
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %main "main" %input_position %input_uv %gl_VertexIndex %18 %gl_Position %entryPointParam_main_uv
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %input_position "input.position"
+               OpName %input_uv "input.uv"
+               OpName %vertex_0 "vertex_0"
+               OpName %Push_std430 "Push_std430"
+               OpMemberName %Push_std430 0 "model"
+               OpMemberName %Push_std430 1 "first"
+               OpName %push "push"
+               OpName %world "world"
+               OpName %SLANG_ParameterGroup_Scene_std140 "SLANG_ParameterGroup_Scene_std140"
+               OpMemberName %SLANG_ParameterGroup_Scene_std140 0 "projection"
+               OpMemberName %SLANG_ParameterGroup_Scene_std140 1 "scales"
+               OpMemberName %SLANG_ParameterGroup_Scene_std140 2 "bias"
+               OpName %Scene "Scene"
+               OpName %output "output"
+               OpName %output_0 "output"
+               OpName %entryPointParam_main_uv "entryPointParam_main.uv"
+               OpDecorate %input_position Location 0
+               OpDecorate %input_uv Location 2
+               OpDecorate %gl_VertexIndex BuiltIn VertexIndex
+               OpDecorate %18 BuiltIn BaseVertex
+               OpDecorate %_arr_v4float_int_4 ArrayStride 16
+               OpMemberDecorate %Push_std430 0 Offset 0
+               OpMemberDecorate %Push_std430 1 Offset 64
+               OpDecorate %Push_std430 Block
+               OpDecorate %_arr_float_int_2 ArrayStride 16
+               OpMemberDecorate %SLANG_ParameterGroup_Scene_std140 0 Offset 0
+               OpMemberDecorate %SLANG_ParameterGroup_Scene_std140 1 Offset 64
+               OpMemberDecorate %SLANG_ParameterGroup_Scene_std140 2 Offset 96
+               OpDecorate %SLANG_ParameterGroup_Scene_std140 Block
+               OpDecorate %Scene Binding 1
+               OpDecorate %Scene DescriptorSet 0
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %entryPointParam_main_uv Location 1
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+%_ptr_Input_v3float = OpTypePointer Input %v3float
+%input_position = OpVariable %_ptr_Input_v3float Input
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+   %input_uv = OpVariable %_ptr_Input_v2float Input
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_VertexIndex = OpVariable %_ptr_Input_uint Input
+         %18 = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+    %v4float = OpTypeVector %float 4
+      %int_4 = OpConstant %int 4
+%_arr_v4float_int_4 = OpTypeArray %v4float %int_4
+%Push_std430 = OpTypeStruct %_arr_v4float_int_4 %uint
+%_ptr_PushConstant_Push_std430 = OpTypePointer PushConstant %Push_std430
+       %push = OpVariable %_ptr_PushConstant_Push_std430 PushConstant
+%_ptr_PushConstant__arr_v4float_int_4 = OpTypePointer PushConstant %_arr_v4float_int_4
+     %uint_0 = OpConstant %uint 0
+%_ptr_PushConstant_v4float = OpTypePointer PushConstant %v4float
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+%mat4v4float = OpTypeMatrix %v4float 4
+    %float_1 = OpConstant %float 1
+      %int_2 = OpConstant %int 2
+%_arr_float_int_2 = OpTypeArray %float %int_2
+%SLANG_ParameterGroup_Scene_std140 = OpTypeStruct %_arr_v4float_int_4 %_arr_float_int_2 %float
+%_ptr_Uniform_SLANG_ParameterGroup_Scene_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Scene_std140
+      %Scene = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Scene_std140 Uniform
+%_ptr_Uniform__arr_v4float_int_4 = OpTypePointer Uniform %_arr_v4float_int_4
+%_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
+      %int_1 = OpConstant %int 1
+%_ptr_PushConstant_uint = OpTypePointer PushConstant %uint
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output_v2float = OpTypePointer Output %v2float
+%entryPointParam_main_uv = OpVariable %_ptr_Output_v2float Output
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %9 = OpLoad %v3float %input_position
+         %13 = OpLoad %v2float %input_uv
+         %17 = OpLoad %uint %gl_VertexIndex
+         %19 = OpLoad %uint %18
+   %vertex_0 = OpISub %uint %17 %19
+         %30 = OpAccessChain %_ptr_PushConstant__arr_v4float_int_4 %push %int_0
+         %33 = OpAccessChain %_ptr_PushConstant_v4float %30 %uint_0
+         %34 = OpLoad %v4float %33
+         %36 = OpAccessChain %_ptr_PushConstant_v4float %30 %uint_1
+         %37 = OpLoad %v4float %36
+         %39 = OpAccessChain %_ptr_PushConstant_v4float %30 %uint_2
+         %40 = OpLoad %v4float %39
+         %42 = OpAccessChain %_ptr_PushConstant_v4float %30 %uint_3
+         %43 = OpLoad %v4float %42
+         %45 = OpCompositeConstruct %mat4v4float %34 %37 %40 %43
+         %47 = OpCompositeConstruct %v4float %9 %float_1
+      %world = OpVectorTimesMatrix %v4float %47 %45
+         %55 = OpAccessChain %_ptr_Uniform__arr_v4float_int_4 %Scene %int_0
+         %57 = OpAccessChain %_ptr_Uniform_v4float %55 %uint_0
+         %58 = OpLoad %v4float %57
+         %59 = OpAccessChain %_ptr_Uniform_v4float %55 %uint_1
+         %60 = OpLoad %v4float %59
+         %61 = OpAccessChain %_ptr_Uniform_v4float %55 %uint_2
+         %62 = OpLoad %v4float %61
+         %63 = OpAccessChain %_ptr_Uniform_v4float %55 %uint_3
+         %64 = OpLoad %v4float %63
+         %65 = OpCompositeConstruct %mat4v4float %58 %60 %62 %64
+         %68 = OpAccessChain %_ptr_PushConstant_uint %push %int_1
+         %69 = OpLoad %uint %68
+         %70 = OpIAdd %uint %vertex_0 %69
+         %71 = OpBitwiseAnd %uint %70 %uint_1
+         %73 = OpAccessChain %_ptr_Uniform_float %Scene %int_1 %71
+         %74 = OpLoad %float %73
+         %75 = OpCompositeConstruct %v4float %74 %74 %74 %74
+         %76 = OpFMul %v4float %world %75
+     %output = OpVectorTimesMatrix %v4float %76 %65
+         %78 = OpAccessChain %_ptr_Uniform_float %Scene %int_2
+         %79 = OpLoad %float %78
+         %80 = OpCompositeConstruct %v2float %79 %79
+   %output_0 = OpFAdd %v2float %13 %80
+               OpStore %gl_Position %output
+               OpStore %entryPointParam_main_uv %output_0
+               OpReturn
+               OpFunctionEnd

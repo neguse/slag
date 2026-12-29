@@ -28,6 +28,15 @@ impl World {
             _ => false,
         })
     }
+    /// The word at a variable that lets the host pass it as push constants.
+    pub(crate) fn pusher<'a>(&self, ast: &'a Ast, d: DeclId) -> Option<&'a Modifier> {
+        let a = &self.attrs;
+        ast.mods(d).iter().find(|m| match m.kind {
+            ModKind::Attribute => m.name == a.push_constant,
+            ModKind::Layout => m.name == a.glsl_push_constant,
+            _ => false,
+        })
+    }
     /// Whether the host can set a variable when it makes a pipeline. It is not a parameter then, and never changes.
     pub fn is_specialized(&self, s: Sym) -> bool {
         self.kind(s) == Kind::Global
@@ -92,12 +101,7 @@ impl World {
     pub(crate) fn check_specialized(&mut self, s: Sym, ty: TermId) {
         let ast = self.ast_of(s);
         let (d, span) = (self.syms[s].decl, self.syms[s].span);
-        let a = self.attrs;
-        let pushed = ast.mods(d).iter().find(|m| match m.kind {
-            ModKind::Attribute => m.name == a.push_constant,
-            ModKind::Layout => m.name == a.glsl_push_constant,
-            _ => false,
-        });
+        let pushed = self.pusher(&ast, d);
         let special = self.specializer(&ast, d);
         let name = text!("{}", self.sym_name(s));
         if let Some(m) = special

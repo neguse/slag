@@ -1721,6 +1721,11 @@ fn sums_of_counters() {
 }
 
 #[test]
+fn hlsl_in_a_glsl_file() {
+    check("hlsl_in_a_glsl_file", &[("main", Stage::Vertex)]);
+}
+
+#[test]
 fn many_distances() {
     let entries = [
         ("cuts", Stage::Vertex),

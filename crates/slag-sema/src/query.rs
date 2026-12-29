@@ -1034,12 +1034,7 @@ impl World {
     }
     /// The buffer around a variable outside of functions that the host passes as push constants, when its type is that of the content.
     pub fn pushed_buffer(&mut self, s: Sym) -> Res<Option<TermId>> {
-        let (ast, a) = (self.ast_of(s), self.attrs);
-        let is_pushed = ast.mods(self.syms[s].decl).iter().any(|m| match m.kind {
-            ModKind::Attribute => m.name == a.push_constant,
-            ModKind::Layout => m.name == a.glsl_push_constant,
-            _ => false,
-        });
+        let is_pushed = self.pusher(&self.ast_of(s), self.syms[s].decl).is_some();
         if !is_pushed || self.has(s, flag::STATIC | flag::SHARED) || self.owner(s).is_some() {
             return Ok(None);
         }

@@ -45,7 +45,12 @@ pub fn ray_attribute(name: &str) -> Option<Space> {
 }
 
 // Variables outside of functions. In Slang the host provides each of them that is not `static`.
-// In GLSL only those are its own that say so, or whose type is that of a resource. What searches for hits belongs to the shader.
+// In GLSL only those are its own that say so, that are push constants, or whose type is that of a resource. What searches for hits belongs to the shader.
+
+/// Whether a variable passes a value from one stage to the next.
+fn is_exchanged(ast: &Ast, d: DeclId) -> bool {
+    ast.has(d, Word::In) || ast.has(d, Word::Out)
+}
 
 impl World {
     /// The memory that a variable is in when the stages of ray tracing exchange it.
@@ -84,8 +89,9 @@ impl World {
             return false;
         }
         let ast = &self.units[data.unit].ast;
-        let is_exchanged = ast.has(data.decl, Word::In) || ast.has(data.decl, Word::Out);
-        !is_exchanged && self.specializer(ast, data.decl).is_none()
+        !is_exchanged(ast, data.decl)
+            && self.specializer(ast, data.decl).is_none()
+            && self.pusher(ast, data.decl).is_none()
     }
     /// Notes that a variable belongs to the program, once its type is known.
     pub(crate) fn own_with(&mut self, s: Sym, ty: TermId) -> Res<()> {
