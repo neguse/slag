@@ -51,6 +51,8 @@ const NO_POSITION: Code = Code::own(500);
 const SHARED_PLACE: Code = Code::own(502);
 /// Upstream gives one of the values another number and does not tell.
 const SHARED_SEMANTIC: Code = Code::own(505);
+/// Upstream writes a shader that Vulkan refuses, and does not tell.
+const NO_POINTS: Code = Code::own(517);
 
 /// Where values between stages go, as layout decided it.
 pub trait Locations {
@@ -474,11 +476,14 @@ impl Context<'_> {
         // Where stages have a function each, what runs once for a patch is a function beside the entry point.
         let patch = e.setup.patch.filter(|_| self.is_global());
         let patch = patch.map(|f| self.part(&mut s, f, true, asked));
-        if patch.is_some() && e.setup.vertices == 0 {
-            let what = "a hull shader without `[outputcontrolpoints]`";
-            self.diags.push(Diag::unsupported(span, what));
-        }
         if self.is_global() && s.stage == Stage::Hull {
+            if e.setup.vertices == 0 {
+                let what = "this hull shader does not say how many points a patch has after it";
+                let d = Diag::new(Severity::Error, NO_POINTS, span, what);
+                self.diags.push(d.help(
+                    "write `[outputcontrolpoints(3)]` before the function, with the number of points",
+                ));
+            }
             let point = System::OutputControlPointId;
             self.add_system(&mut s, point, Site::Input, None, None, 0);
         }
