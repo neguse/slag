@@ -211,11 +211,152 @@ impl World {
     }
 }
 
+/// What to write for a word that only GLSL has.
+const WAYS: [(&str, &str); 35] = [
+    (
+        "component",
+        "declare one variable for all values at the location, such as a 'vec4', and use its components",
+    ),
+    (
+        "row_major",
+        "write 'column_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns",
+    ),
+    (
+        "column_major",
+        "write 'row_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns",
+    ),
+    (
+        "buffer_reference",
+        "remove it, and use a pointer such as 'Block *p' where GLSL has the name of the block",
+    ),
+    (
+        "buffer_reference_align",
+        "remove it, and use a pointer such as 'Block *p' where GLSL has the name of the block",
+    ),
+    (
+        "vertices",
+        "write '[outputcontrolpoints(3)]' before the entry point, with this number",
+    ),
+    (
+        "max_vertices",
+        "write '[maxvertexcount(3)]' before a geometry shader, with this number, or give a mesh shader a parameter such as 'out vertices T vertices[3]'",
+    ),
+    (
+        "max_primitives",
+        "give the entry point a parameter such as 'out indices uint3 triangles[1]', with this number",
+    ),
+    (
+        "points",
+        "say it at a parameter, as in 'point T vertices[1]' or 'inout PointStream<T> stream', or write '[outputtopology(\"point\")]' before a mesh shader",
+    ),
+    (
+        "lines",
+        "say it at a parameter, as in 'line T vertices[2]', or write '[outputtopology(\"line\")]' before a mesh shader",
+    ),
+    (
+        "lines_adjacency",
+        "say it at a parameter, as in 'lineadj T vertices[4]'",
+    ),
+    (
+        "triangles",
+        "say it at a parameter, as in 'triangle T vertices[3]', or write '[domain(\"tri\")]' before a domain shader and '[outputtopology(\"triangle\")]' before a mesh shader",
+    ),
+    (
+        "triangles_adjacency",
+        "say it at a parameter, as in 'triangleadj T vertices[6]'",
+    ),
+    (
+        "line_strip",
+        "say it at a parameter, as in 'inout LineStream<T> stream'",
+    ),
+    (
+        "triangle_strip",
+        "say it at a parameter, as in 'inout TriangleStream<T> stream'",
+    ),
+    (
+        "invocations",
+        "write '[instance(2)]' before the entry point, with this number",
+    ),
+    ("quads", "write '[domain(\"quad\")]' before the entry point"),
+    (
+        "isolines",
+        "write '[domain(\"isoline\")]' before the entry point",
+    ),
+    (
+        "equal_spacing",
+        "write '[partitioning(\"integer\")]' before the hull shader",
+    ),
+    (
+        "fractional_even_spacing",
+        "write '[partitioning(\"fractional_even\")]' before the hull shader",
+    ),
+    (
+        "fractional_odd_spacing",
+        "write '[partitioning(\"fractional_odd\")]' before the hull shader",
+    ),
+    (
+        "cw",
+        "write '[outputtopology(\"triangle_cw\")]' before the hull shader",
+    ),
+    (
+        "ccw",
+        "write '[outputtopology(\"triangle_ccw\")]' before the hull shader",
+    ),
+    (
+        "point_mode",
+        "write '[outputtopology(\"point\")]' before the hull shader",
+    ),
+    (
+        "depth_less",
+        "write the depth to a result with the semantic 'SV_DepthLessEqual'",
+    ),
+    (
+        "depth_greater",
+        "write the depth to a result with the semantic 'SV_DepthGreaterEqual'",
+    ),
+    (
+        "depth_any",
+        "remove it, because it says what happens anyway",
+    ),
+    (
+        "origin_upper_left",
+        "remove it, because it says what happens anyway",
+    ),
+    (
+        "post_depth_coverage",
+        "write '[postdepthcoverage]' before the entry point",
+    ),
+    (
+        "full_quads",
+        "write '[RequireFullQuads]' before the entry point",
+    ),
+    (
+        "quad_derivatives",
+        "write '[QuadDerivatives]' before the entry point",
+    ),
+    (
+        "pixel_interlock_ordered",
+        "remove it, because 'beginInvocationInterlock()' keeps the order by itself",
+    ),
+    (
+        "xfb_buffer",
+        "remove it, and write the values to a storage buffer",
+    ),
+    (
+        "xfb_offset",
+        "remove it, and write the values to a storage buffer",
+    ),
+    (
+        "xfb_stride",
+        "remove it, and write the values to a storage buffer",
+    ),
+];
+
 fn unknown(code: u32, at: Span, word: &str) -> Diag {
     let d = Diag::error(code, at, text!("'layout(...)' knows no '{word}'"));
-    match word {
-        "row_major" => d.help("write 'column_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns"),
-        "column_major" => d.help("write 'row_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns"),
-        _ => d.help("remove it, or use the attribute that Slang has for it"),
-    }
+    let way = WAYS.iter().find(|w| w.0 == word);
+    d.help(way.map_or(
+        "remove it, or use the attribute that Slang has for it",
+        |w| w.1,
+    ))
 }

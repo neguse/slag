@@ -1,0 +1,288 @@
+error[E31217]: 'layout(...)' knows no 'row_major'
+ --> glsl_layout_words.glsl:3:8
+  |
+3 | layout(row_major) uniform Rows { mat4 rows; };
+  |        ^^^^^^^^^
+  |
+help: write 'column_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns
+
+error[E31217]: 'layout(...)' knows no 'column_major'
+ --> glsl_layout_words.glsl:4:8
+  |
+4 | layout(column_major) uniform Columns { mat4 columns; };
+  |        ^^^^^^^^^^^^
+  |
+help: write 'row_major' before the type of the matrix, because Slang counts the rows of a matrix where GLSL counts its columns
+
+error[E31217]: 'layout(...)' knows no 'buffer_reference'
+ --> glsl_layout_words.glsl:5:8
+  |
+5 | layout(buffer_reference, buffer_reference_align = 16) buffer Far { vec4 value; };
+  |        ^^^^^^^^^^^^^^^^
+  |
+help: remove it, and use a pointer such as 'Block *p' where GLSL has the name of the block
+
+error[E31216]: 'layout(...)' knows no 'buffer_reference_align'
+ --> glsl_layout_words.glsl:5:26
+  |
+5 | layout(buffer_reference, buffer_reference_align = 16) buffer Far { vec4 value; };
+  |                          ^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: remove it, and use a pointer such as 'Block *p' where GLSL has the name of the block
+
+error[E31216]: 'layout(...)' knows no 'vertices'
+ --> glsl_layout_words.glsl:6:8
+  |
+6 | layout(vertices = 3) out;
+  |        ^^^^^^^^
+  |
+help: write '[outputcontrolpoints(3)]' before the entry point, with this number
+
+error[E31217]: 'layout(...)' knows no 'points'
+ --> glsl_layout_words.glsl:7:8
+  |
+7 | layout(points, lines, lines_adjacency, triangles, triangles_adjacency, invocations = 2) in;
+  |        ^^^^^^
+  |
+help: say it at a parameter, as in 'point T vertices[1]' or 'inout PointStream<T> stream', or write '[outputtopology("point")]' before a mesh shader
+
+error[E31217]: 'layout(...)' knows no 'lines'
+ --> glsl_layout_words.glsl:7:16
+  |
+7 | layout(points, lines, lines_adjacency, triangles, triangles_adjacency, invocations = 2) in;
+  |                ^^^^^
+  |
+help: say it at a parameter, as in 'line T vertices[2]', or write '[outputtopology("line")]' before a mesh shader
+
+error[E31217]: 'layout(...)' knows no 'lines_adjacency'
+ --> glsl_layout_words.glsl:7:23
+  |
+7 | layout(points, lines, lines_adjacency, triangles, triangles_adjacency, invocations = 2) in;
+  |                       ^^^^^^^^^^^^^^^
+  |
+help: say it at a parameter, as in 'lineadj T vertices[4]'
+
+error[E31217]: 'layout(...)' knows no 'triangles'
+ --> glsl_layout_words.glsl:7:40
+  |
+7 | layout(points, lines, lines_adjacency, triangles, triangles_adjacency, invocations = 2) in;
+  |                                        ^^^^^^^^^
+  |
+help: say it at a parameter, as in 'triangle T vertices[3]', or write '[domain("tri")]' before a domain shader and '[outputtopology("triangle")]' before a mesh shader
+
+error[E31217]: 'layout(...)' knows no 'triangles_adjacency'
+ --> glsl_layout_words.glsl:7:51
+  |
+7 | layout(points, lines, lines_adjacency, triangles, triangles_adjacency, invocations = 2) in;
+  |                                                   ^^^^^^^^^^^^^^^^^^^
+  |
+help: say it at a parameter, as in 'triangleadj T vertices[6]'
+
+error[E31216]: 'layout(...)' knows no 'invocations'
+ --> glsl_layout_words.glsl:7:72
+  |
+7 | layout(points, lines, lines_adjacency, triangles, triangles_adjacency, invocations = 2) in;
+  |                                                                        ^^^^^^^^^^^
+  |
+help: write '[instance(2)]' before the entry point, with this number
+
+error[E31217]: 'layout(...)' knows no 'line_strip'
+ --> glsl_layout_words.glsl:8:8
+  |
+8 | layout(line_strip, triangle_strip, max_vertices = 3, max_primitives = 1) out;
+  |        ^^^^^^^^^^
+  |
+help: say it at a parameter, as in 'inout LineStream<T> stream'
+
+error[E31217]: 'layout(...)' knows no 'triangle_strip'
+ --> glsl_layout_words.glsl:8:20
+  |
+8 | layout(line_strip, triangle_strip, max_vertices = 3, max_primitives = 1) out;
+  |                    ^^^^^^^^^^^^^^
+  |
+help: say it at a parameter, as in 'inout TriangleStream<T> stream'
+
+error[E31216]: 'layout(...)' knows no 'max_vertices'
+ --> glsl_layout_words.glsl:8:36
+  |
+8 | layout(line_strip, triangle_strip, max_vertices = 3, max_primitives = 1) out;
+  |                                    ^^^^^^^^^^^^
+  |
+help: write '[maxvertexcount(3)]' before a geometry shader, with this number, or give a mesh shader a parameter such as 'out vertices T vertices[3]'
+
+error[E31216]: 'layout(...)' knows no 'max_primitives'
+ --> glsl_layout_words.glsl:8:54
+  |
+8 | layout(line_strip, triangle_strip, max_vertices = 3, max_primitives = 1) out;
+  |                                                      ^^^^^^^^^^^^^^
+  |
+help: give the entry point a parameter such as 'out indices uint3 triangles[1]', with this number
+
+error[E31217]: 'layout(...)' knows no 'quads'
+ --> glsl_layout_words.glsl:9:8
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |        ^^^^^
+  |
+help: write '[domain("quad")]' before the entry point
+
+error[E31217]: 'layout(...)' knows no 'isolines'
+ --> glsl_layout_words.glsl:9:15
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |               ^^^^^^^^
+  |
+help: write '[domain("isoline")]' before the entry point
+
+error[E31217]: 'layout(...)' knows no 'equal_spacing'
+ --> glsl_layout_words.glsl:9:25
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |                         ^^^^^^^^^^^^^
+  |
+help: write '[partitioning("integer")]' before the hull shader
+
+error[E31217]: 'layout(...)' knows no 'fractional_even_spacing'
+ --> glsl_layout_words.glsl:9:40
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |                                        ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write '[partitioning("fractional_even")]' before the hull shader
+
+error[E31217]: 'layout(...)' knows no 'fractional_odd_spacing'
+ --> glsl_layout_words.glsl:9:65
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |                                                                 ^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write '[partitioning("fractional_odd")]' before the hull shader
+
+error[E31217]: 'layout(...)' knows no 'cw'
+ --> glsl_layout_words.glsl:9:89
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |                                                                                         ^^
+  |
+help: write '[outputtopology("triangle_cw")]' before the hull shader
+
+error[E31217]: 'layout(...)' knows no 'ccw'
+ --> glsl_layout_words.glsl:9:93
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |                                                                                             ^^^
+  |
+help: write '[outputtopology("triangle_ccw")]' before the hull shader
+
+error[E31217]: 'layout(...)' knows no 'point_mode'
+ --> glsl_layout_words.glsl:9:98
+  |
+9 | layout(quads, isolines, equal_spacing, fractional_even_spacing, fractional_odd_spacing, cw, ccw, point_mode) in;
+  |                                                                                                  ^^^^^^^^^^
+  |
+help: write '[outputtopology("point")]' before the hull shader
+
+error[E31217]: 'layout(...)' knows no 'origin_upper_left'
+  --> glsl_layout_words.glsl:10:8
+   |
+10 | layout(origin_upper_left, post_depth_coverage, full_quads, quad_derivatives, pixel_interlock_ordered) in;
+   |        ^^^^^^^^^^^^^^^^^
+   |
+help: remove it, because it says what happens anyway
+
+error[E31217]: 'layout(...)' knows no 'post_depth_coverage'
+  --> glsl_layout_words.glsl:10:27
+   |
+10 | layout(origin_upper_left, post_depth_coverage, full_quads, quad_derivatives, pixel_interlock_ordered) in;
+   |                           ^^^^^^^^^^^^^^^^^^^
+   |
+help: write '[postdepthcoverage]' before the entry point
+
+error[E31217]: 'layout(...)' knows no 'full_quads'
+  --> glsl_layout_words.glsl:10:48
+   |
+10 | layout(origin_upper_left, post_depth_coverage, full_quads, quad_derivatives, pixel_interlock_ordered) in;
+   |                                                ^^^^^^^^^^
+   |
+help: write '[RequireFullQuads]' before the entry point
+
+error[E31217]: 'layout(...)' knows no 'quad_derivatives'
+  --> glsl_layout_words.glsl:10:60
+   |
+10 | layout(origin_upper_left, post_depth_coverage, full_quads, quad_derivatives, pixel_interlock_ordered) in;
+   |                                                            ^^^^^^^^^^^^^^^^
+   |
+help: write '[QuadDerivatives]' before the entry point
+
+error[E31217]: 'layout(...)' knows no 'pixel_interlock_ordered'
+  --> glsl_layout_words.glsl:10:78
+   |
+10 | layout(origin_upper_left, post_depth_coverage, full_quads, quad_derivatives, pixel_interlock_ordered) in;
+   |                                                                              ^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: remove it, because 'beginInvocationInterlock()' keeps the order by itself
+
+error[E31217]: 'layout(...)' knows no 'depth_any'
+  --> glsl_layout_words.glsl:11:8
+   |
+11 | layout(depth_any, depth_less, depth_greater) out;
+   |        ^^^^^^^^^
+   |
+help: remove it, because it says what happens anyway
+
+error[E31217]: 'layout(...)' knows no 'depth_less'
+  --> glsl_layout_words.glsl:11:19
+   |
+11 | layout(depth_any, depth_less, depth_greater) out;
+   |                   ^^^^^^^^^^
+   |
+help: write the depth to a result with the semantic 'SV_DepthLessEqual'
+
+error[E31217]: 'layout(...)' knows no 'depth_greater'
+  --> glsl_layout_words.glsl:11:31
+   |
+11 | layout(depth_any, depth_less, depth_greater) out;
+   |                               ^^^^^^^^^^^^^
+   |
+help: write the depth to a result with the semantic 'SV_DepthGreaterEqual'
+
+error[E31216]: 'layout(...)' knows no 'xfb_buffer'
+  --> glsl_layout_words.glsl:12:8
+   |
+12 | layout(xfb_buffer = 0, xfb_offset = 0, xfb_stride = 16) out;
+   |        ^^^^^^^^^^
+   |
+help: remove it, and write the values to a storage buffer
+
+error[E31216]: 'layout(...)' knows no 'xfb_offset'
+  --> glsl_layout_words.glsl:12:24
+   |
+12 | layout(xfb_buffer = 0, xfb_offset = 0, xfb_stride = 16) out;
+   |                        ^^^^^^^^^^
+   |
+help: remove it, and write the values to a storage buffer
+
+error[E31216]: 'layout(...)' knows no 'xfb_stride'
+  --> glsl_layout_words.glsl:12:40
+   |
+12 | layout(xfb_buffer = 0, xfb_offset = 0, xfb_stride = 16) out;
+   |                                        ^^^^^^^^^^
+   |
+help: remove it, and write the values to a storage buffer
+
+error[E31216]: 'layout(...)' knows no 'component'
+  --> glsl_layout_words.glsl:13:8
+   |
+13 | layout(component = 1) out;
+   |        ^^^^^^^^^
+   |
+help: declare one variable for all values at the location, such as a 'vec4', and use its components
+
+error[E31216]: 'layout(...)' knows no 'somewhere'
+  --> glsl_layout_words.glsl:14:8
+   |
+14 | layout(somewhere = 1) out;
+   |        ^^^^^^^^^
+   |
+help: remove it, or use the attribute that Slang has for it
+

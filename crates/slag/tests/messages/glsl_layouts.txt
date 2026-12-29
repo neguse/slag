@@ -21,7 +21,7 @@ error[E31217]: 'layout(...)' knows no 'triangles'
 4 | layout(triangles) in;
   |        ^^^^^^^^^
   |
-help: remove it, or use the attribute that Slang has for it
+help: say it at a parameter, as in 'triangle T vertices[3]', or write '[domain("tri")]' before a domain shader and '[outputtopology("triangle")]' before a mesh shader
 
 error[E31217]: 'layout(...)' knows no 'row_major'
  --> glsl_layouts.glsl:5:21
