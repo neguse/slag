@@ -1,0 +1,64 @@
+warning[E41020]: the constructor ends here, but nothing has set the field 'shape'
+ --> unset_interfaces.slang:8:5
+  |
+6 |     IShape shape;
+  |            ----- it is declared without a value
+  ...
+8 |     __init() { color = 1; }
+  |     ^^^^^^
+  |
+help: set 'shape' in the constructor, or give it a value where it is declared
+
+warning[E41016]: 'a' is used here, but nothing has set it before
+  --> unset_interfaces.slang:24:17
+   |
+23 |     IShape a;
+   |            - it is declared without a value
+24 |     output[0] = a is Square ? 1 : 0;
+   |                 ^
+   |
+help: set 'a' first, or give it a value where it is declared
+
+warning[E41016]: 'b' is used here, but nothing has set it before
+  --> unset_interfaces.slang:26:27
+   |
+25 |     IShape b;
+   |            - it is declared without a value
+26 |     output[1] = is_square(b);
+   |                           ^
+   |
+help: set 'b' first, or give it a value where it is declared
+
+warning[E41035]: 'c' may have no value here, because not every way that leads here sets it
+  --> unset_interfaces.slang:29:17
+   |
+27 |     IShape c;
+   |            - it is declared without a value
+   ...
+29 |     output[2] = c.area();
+   |                 ^
+   |
+help: set 'c' first, or give it a value where it is declared
+
+warning[E41017]: 'first' is used here, but nothing in this module ever sets it
+  --> unset_interfaces.slang:30:27
+   |
+13 | static IShape first;
+   |               ----- it is declared without a value
+   ...
+30 |     output[3] = is_square(first) + is_square(shared);
+   |                           ^^^^^
+   |
+help: set 'first' before it is used, or give it a value where it is declared
+
+warning[E41017]: 'shared' is used here, but nothing in this module ever sets it
+  --> unset_interfaces.slang:30:46
+   |
+14 | groupshared IShape shared;
+   |                    ------ it is declared without a value
+   ...
+30 |     output[3] = is_square(first) + is_square(shared);
+   |                                              ^^^^^^
+   |
+help: let one thread set 'shared', and let the others wait for it with 'GroupMemoryBarrierWithGroupSync()'
+

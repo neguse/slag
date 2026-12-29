@@ -218,7 +218,7 @@ fn holds_nothing(w: &mut World, ty: TermId) -> Res<bool> {
             continue;
         }
         let (sym, args) = match w.terms.get(t) {
-            Term::Void | Term::Param(_) | Term::Dyn(_) => continue,
+            Term::Void | Term::Param(_) => continue,
             Term::Ref { sym, args } => (sym, args),
             _ => return Ok(false),
         };
@@ -1197,7 +1197,8 @@ impl<'a> Search<'a> {
         };
         let set = Writes::new(&self.flow, &a.writes);
         for r in &a.reads {
-            if set.can_come_before(&self.flow, r.by) {
+            // A call through an interface without any value is an error of its own, once it is known who calls the function.
+            if self.inst(r.by).op == Op::OpenDyn || set.can_come_before(&self.flow, r.by) {
                 continue;
             }
             self.report(41016, v, r.name, self.place_of(r.by), |here| {
