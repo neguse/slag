@@ -246,14 +246,16 @@ cargo run --release -p slag-conformance -- run --slagc target/release/slagc --ki
 |---|---|
 | `gpu` | MSLを、MacのGPUで動かす |
 | `vulkan` | SPIR-Vを、Vulkanのドライバーで動かす |
+| `lavapipe` | SPIR-Vを、Mesaの、CPUで計算するドライバーのlavapipeで動かす。SwiftShaderにない機能を多く持ち、Linuxにだけある |
 | `moltenvk` | SPIR-Vを、MoltenVKで動かす。MoltenVKは、SPIR-VをMSLに翻訳してからMacのGPUに渡す |
 | `vkd3d` | DXILを、vkd3dで動かす。vkd3dは、DXILをSPIR-Vに翻訳してからMoltenVKに渡す |
+| `direct3d` | DXILを、WindowsのDirect3D 12で動かす |
 
 翻訳してから動かすものを分けるのは、[翻訳器がコードの意味を読み違えることがある](architecture.md#翻訳器に渡るspir-v)からである。
 どれか1つのドライバーで合格すればよいことにすると、この間違いが隠れる。
 
 vkd3dは、Direct3D 12と同じ関数を持つ公開ライブラリである。
-Direct3D 12はWindowsにしかないので、ほかの機種ではこれが代わりをする。
+Direct3D 12はWindowsにしかないので、macOSではこれが代わりをする。
 `tools/upstream/vkd3d.py` は、そのソースを取得し、`tools/d3d12-run.c` と合わせて1つのプログラムにする。
 値が期待と違うときは、slagが出力したHLSLからDXCでDXILを作り、同じ計画で動かすと、原因を分けられる。
 DXCのDXILも同じ値になれば、間違えたのはvkd3dかドライバーである。
@@ -279,9 +281,12 @@ DXCのDXILも同じ値になれば、間違えたのはvkd3dかドライバー�
 合わなければ未判定にする。
 期待値は別のAPIのものであり、メモリの配置や使える機能が違うからである。
 
-Vulkanとvkd3dでは、使える機能が機器によって違う。
+使える機能は、機器によって違う。
 シェーダーが求める機能を機器が持っていなければ、その行は飛ばし、台帳にある結果を残す。
 ほかの機器で分かったことを、消さないためである。
+
+仮想のMacのGPUは、本物のGPUが正しく動かすプログラムを間違えることがある。
+間違えると分かっているテストは `conformance/virtual-gpu.txt` に挙げ、仮想のMacでは飛ばす。
 
 ### GPUで動かす無作為なシェーダー
 

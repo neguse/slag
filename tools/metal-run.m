@@ -2,6 +2,7 @@
 //
 //     clang -O2 -fobjc-arc -framework Foundation -framework Metal tools/metal-run.m -o metal-run
 //     metal-run <plan>
+//     metal-run --name
 //
 // A plan is a text file. Each line is one command, and single spaces separate its words.
 //
@@ -43,7 +44,8 @@
 // - `bindings` prints what the functions of a job ask for, and where the members of structs in buffers lie. Of an array, it shows two elements.
 //
 // A job that asks for something that no line sets does not run.
-// The exit code is 1 for a mistake in the plan, 2 on a machine without a Metal device, and 3 when Metal does not take a program, when a job lacks something, and when the GPU reports an error or needs more than a few seconds.
+// `--name` prints the name of the GPU.
+// The exit code is 1 for a mistake in the plan, 2 on a machine without a Metal device, 3 when Metal does not take a program, when a job lacks something, and when the GPU reports an error or needs too much time, and 4 when the GPU has no ray tracing or no mesh shaders for a plan that needs them.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
@@ -80,9 +82,9 @@ static id<MTLDevice> device;
 static id<MTLCommandQueue> queue;
 
 /// The milliseconds that one command buffer may take, with the time that it waits for other users of the GPU.
-#ifndef LONGEST
-#define LONGEST 3000
-#endif
+/// A virtual machine gets the GPU of its host when nobody else wants it, and that can take long.
+static int longest = 3000;
+enum { LONGEST_IF_VIRTUAL = 120000 };
 
 /// A command buffer that has ended, or the end of the program.
 static id<MTLCommandBuffer> finish(id<MTLCommandBuffer> commands, NSString *what) {
@@ -90,8 +92,8 @@ static id<MTLCommandBuffer> finish(id<MTLCommandBuffer> commands, NSString *what
     [commands addCompletedHandler:^(id<MTLCommandBuffer> _) { dispatch_semaphore_signal(ended); }];
     [commands commit];
     // A loop without an end would keep the GPU from everybody else on this machine. The end of the process stops it.
-    if (dispatch_semaphore_wait(ended, dispatch_time(DISPATCH_TIME_NOW, LONGEST * (int64_t)NSEC_PER_MSEC)))
-        fail(3, @"%@: error: the GPU is not ready after %d milliseconds", what, LONGEST);
+    if (dispatch_semaphore_wait(ended, dispatch_time(DISPATCH_TIME_NOW, longest * (int64_t)NSEC_PER_MSEC)))
+        fail(3, @"%@: error: the GPU is not ready after %d milliseconds", what, longest);
     if (commands.status == MTLCommandBufferStatusError) fail(3, @"%@: %@", what, commands.error.localizedDescription);
     return commands;
 }
@@ -569,7 +571,7 @@ static id<MTLAccelerationStructure> build(MTLAccelerationStructureDescriptor *d)
 }
 
 static Resource *newScene(Words *w) {
-    if (!device.supportsRaytracing) fail(3, @"the device cannot trace rays");
+    if (!device.supportsRaytracing) fail(4, @"the device cannot trace rays");
     NSData *corners = data(w[2]);
     MTLAccelerationStructureTriangleGeometryDescriptor *g = [MTLAccelerationStructureTriangleGeometryDescriptor descriptor];
     g.vertexBuffer = [device newBufferWithBytes:corners.bytes length:corners.length options:MTLResourceStorageModeShared];
@@ -605,9 +607,14 @@ static id<MTLFunction> function(id<MTLLibrary> library, NSString *name, NSString
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        if (argc != 2) fail(1, @"usage: metal-run <plan>");
+        if (argc != 2) fail(1, @"usage: metal-run <plan>\n       metal-run --name");
         device = MTLCreateSystemDefaultDevice();
         if (!device) fail(2, @"no Metal device");
+        if ([device.name containsString:@"Paravirtual"]) longest = LONGEST_IF_VIRTUAL;
+        if (!strcmp(argv[1], "--name")) {
+            printf("%s\n", device.name.UTF8String);
+            return 0;
+        }
         queue = [device newCommandQueue];
         NSString *plan = [NSString stringWithContentsOfFile:@(argv[1]) encoding:NSUTF8StringEncoding error:nil];
         if (!plan) fail(1, @"%s cannot be read", argv[1]);
@@ -696,6 +703,7 @@ int main(int argc, char **argv) {
                 j.primitive = (MTLPrimitiveType)primitive;
                 jobs[w[1]] = j;
             } else if ([kind isEqual:@"mesh"]) {
+                if (![device supportsFamily:MTLGPUFamilyMetal3]) fail(4, @"the device has no mesh shaders");
                 Job *j = [Job new];
                 j.name = w[1];
                 j.mesh = function(program(w[2]), w[3], w[1]);

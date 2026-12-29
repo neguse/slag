@@ -1,6 +1,6 @@
 //! Runs test lines with a subject and collects the verdicts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -30,6 +30,8 @@ pub struct Lab {
     pub ledger: Ledger,
     /// The programs that run shaders on a GPU, when the reader wants the compute tests to run there too.
     pub runners: Vec<Runner>,
+    /// The tests that the GPU of a virtual Mac cannot judge.
+    pub not_on_virtual: BTreeSet<String>,
     /// The program that follows SPIR-V with a debugger, when the reader wants the tests of debug information to be judged.
     pub spirv_debug: Option<PathBuf>,
     /// Keeps the full texts of lines that pass, which takes much memory for a full run.
@@ -542,9 +544,11 @@ pub fn methods(kind: Kind, side: Side) -> &'static [&'static str] {
         (Kind::Diag, Side::Slag) => &["number"],
         (Kind::ComputeCpu, Side::Upstream) => &["cpu"],
         // Upstream makes DXIL only with a compiler that its release does not have everywhere.
-        (Kind::ComputeGpu, Side::Upstream) => &["gpu", "vulkan", "moltenvk"],
+        (Kind::ComputeGpu, Side::Upstream) => &["gpu", "vulkan", "lavapipe", "moltenvk"],
         (Kind::ComputeCpu | Kind::Console, Side::Slag) => &["interp"],
-        (Kind::ComputeGpu, Side::Slag) => &["interp", "gpu", "vulkan", "moltenvk", "vkd3d"],
+        (Kind::ComputeGpu, Side::Slag) => &[
+            "interp", "gpu", "vulkan", "lavapipe", "moltenvk", "vkd3d", "direct3d",
+        ],
         (Kind::Console, Side::Upstream) => &["run"],
         (Kind::Accept | Kind::Compile, _) => &["exit"],
         (Kind::Reflection, _) => &["json"],

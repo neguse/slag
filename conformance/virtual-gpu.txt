@@ -1,0 +1,13 @@
+# The Macs of GitHub are virtual, and these are the tests that their GPU gets wrong although a real one gets them right.
+#
+# Too large for its compiler.
+tests/autodiff/was/warped-sampling-1d.slang
+tests/bugs/stk-chk.slang
+# With what upstream makes of them, too.
+tests/autodiff/reverse-control-flow-3.slang
+tests/bugs/gh-13553.slang
+# Only with DXIL that has become SPIR-V and then MSL.
+tests/autodiff/reverse-more-loops.slang
+# When two branches call two functions with the same constant, and both give it back in a struct, a sum with it afterwards is only the constant.
+tests/language-feature/dynamic-dispatch/generic-interface-inherit.slang
+tests/language-feature/dynamic-dispatch/this-return-chained.slang

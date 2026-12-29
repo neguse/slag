@@ -23,9 +23,7 @@ use crate::work::{Test, digest};
 
 /// The exit code of a runner that does not understand its plan.
 const BAD_PLAN: i32 = 1;
-/// The exit code of a runner on a machine without a device for it.
-const NO_DEVICE: i32 = 2;
-/// The exit code of the runners for Vulkan and Direct3D when the device cannot do what the shader or a resource needs.
+/// The exit code of a runner when the device cannot do what the shader or a resource needs.
 const LACKING: i32 = 4;
 /// The size of the picture that upstream's harness draws.
 const WINDOW: [usize; 2] = [1024, 768];
@@ -44,11 +42,13 @@ const VERTICES: [f32; 72] = [
 const SPARE: usize = 256;
 
 /// The ways to judge a test on a GPU, by their names in the ledger. Metal was the first one.
-pub const METHODS: [&str; 4] = [METAL, VULKAN, MOLTENVK, VKD3D];
+pub const METHODS: [&str; 6] = [METAL, VULKAN, LAVAPIPE, MOLTENVK, VKD3D, DIRECT3D];
 const METAL: &str = "gpu";
 const VULKAN: &str = "vulkan";
+const LAVAPIPE: &str = "lavapipe";
 const MOLTENVK: &str = "moltenvk";
 const VKD3D: &str = "vkd3d";
+const DIRECT3D: &str = "direct3d";
 
 /// A program that runs plans, and what it runs them on.
 pub struct Runner {
@@ -57,18 +57,11 @@ pub struct Runner {
     program: PathBuf,
     /// What the program gets besides the plan.
     args: Vec<String>,
+    /// Whether the plans run on the GPU of a virtual Mac, which gets some programs wrong that every real one gets right.
+    is_virtual: bool,
 }
 
 impl Runner {
-    pub fn metal(program: PathBuf) -> Runner {
-        Runner {
-            method: METAL,
-            machine: Machine::Metal,
-            program,
-            args: Vec::new(),
-        }
-    }
-
     /// Asks the program for the name of what it runs plans on, which tells the method.
     ///
     /// `device` is the library of a driver, or what the program calls an adapter. Without one the system or the program chooses.
@@ -84,11 +77,13 @@ impl Runner {
         if output.exit != Exit::Code(0) {
             return Err(judge::harness_text(&output));
         }
+        let name = output.stdout_text();
         Ok(Runner {
-            method: method_of(machine, &output.stdout_text()),
+            method: method_of(machine, &name),
             machine,
             program,
             args,
+            is_virtual: name.contains("Apple Paravirtual device"),
         })
     }
 }
@@ -97,10 +92,14 @@ impl Runner {
 ///
 /// MoltenVK turns SPIR-V into MSL, and vkd3d turns DXIL into SPIR-V. Both can take valid code for something else.
 /// Many programs rely on them, so what they make of a shader is a result of its own that no other driver can hide.
+/// lavapipe can do much that the drivers without a GPU on other systems cannot, and its results must not stand for theirs.
 fn method_of(machine: Machine, name: &str) -> &'static str {
     match machine {
-        Machine::Direct3d => VKD3D,
+        Machine::Metal => METAL,
+        Machine::Direct3d if name.starts_with("vkd3d") => VKD3D,
+        Machine::Direct3d => DIRECT3D,
         _ if name.starts_with("MoltenVK") => MOLTENVK,
+        _ if name.starts_with("llvmpipe") => LAVAPIPE,
         _ => VULKAN,
     }
 }
@@ -122,7 +121,7 @@ fn end(exit: Exit, machine: Machine) -> End {
     match (exit, machine) {
         (Exit::Code(0), _) => End::Done,
         (Exit::Code(BAD_PLAN), _) => End::BadPlan,
-        (Exit::Code(NO_DEVICE), Machine::Metal) => End::Missing("tool-metal"),
+        (Exit::Code(LACKING), Machine::Metal) => End::Missing("metal-feature"),
         (Exit::Code(LACKING), Machine::Vulkan) => End::Missing("vulkan-feature"),
         (Exit::Code(LACKING), Machine::Direct3d) => End::Missing("direct3d-feature"),
         _ => End::Failed,
@@ -147,6 +146,12 @@ impl Lab {
         source: &str,
     ) -> Result<Outcome, String> {
         let method = runner.method;
+        if runner.is_virtual && self.not_on_virtual.contains(&test.path) {
+            return Ok(Outcome {
+                verdict: Verdict::Skipped("virtual-gpu".into()),
+                ..Outcome::new(method, State::Undecided, None)
+            });
+        }
         let options = job::options(&test.directive, &test.path)?;
         let stages: &[_] = match options.pipeline {
             Pipeline::Compute => &[(options.entry.as_str(), "compute")],
@@ -526,11 +531,12 @@ fn letter(class: Class) -> char {
     }
 }
 
-/// The class of the descriptor that a handle stands for. The inputs of a test do not tell which buffers are only read.
+/// The class of the descriptor that a handle stands for. With another one, what the shader reads is up to the driver.
 fn class_of(target: &Target) -> char {
     match target {
         Target::Sampler(_) => 's',
         Target::Texture(texture) if !texture.is_writable => 't',
+        Target::Elements { is_only_read, .. } if *is_only_read => 't',
         Target::Scene => 't',
         _ => 'u',
     }
@@ -561,6 +567,7 @@ impl Printer {
                 block,
                 stride,
                 counter,
+                ..
             } => {
                 let counter = counter.map_or(String::new(), |block| format!(" b{block}"));
                 let _ = writeln!(self.text, "elements {name} b{block} {stride}{counter}");
@@ -834,6 +841,16 @@ mod tests {
                 "vkd3d with MoltenVK on Apple M4",
                 "vkd3d",
             ),
+            (
+                Machine::Vulkan,
+                "llvmpipe Mesa 25.2.8 on llvmpipe",
+                "lavapipe",
+            ),
+            (
+                Machine::Direct3d,
+                "Microsoft Basic Render Driver",
+                "direct3d",
+            ),
         ] {
             assert_eq!(method_of(machine, name), method);
         }
@@ -847,17 +864,14 @@ mod tests {
             assert_eq!(end(Exit::Code(3), machine), End::Failed);
             assert_eq!(end(Exit::Signal(11), machine), End::Failed);
         }
-        assert_eq!(
-            end(Exit::Code(2), Machine::Metal),
-            End::Missing("tool-metal")
-        );
         for (machine, reason) in [
+            (Machine::Metal, "metal-feature"),
             (Machine::Vulkan, "vulkan-feature"),
             (Machine::Direct3d, "direct3d-feature"),
         ] {
             assert_eq!(end(Exit::Code(4), machine), End::Missing(reason));
         }
-        // Without a device for Vulkan there is no runner in the first place.
+        // Without a device there is no runner in the first place.
         assert_eq!(end(Exit::Code(2), Machine::Vulkan), End::Failed);
     }
 

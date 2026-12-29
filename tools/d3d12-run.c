@@ -39,7 +39,7 @@
 // - `show` prints `<name> <hexadecimal bytes>`.
 //
 // The container itself says which registers it needs. A job that asks for a register that no line sets does not run.
-// The exit code is 1 for a mistake in the plan, 2 without a device, 3 when a job lacks something, a container has no usable form, or the device reports an error or needs more than a few seconds, and 4 when the device lacks what a container or a resource needs.
+// The exit code is 1 for a mistake in the plan, 2 without a device, 3 when a job lacks something, a container has no usable form, or the device reports an error or needs too much time, and 4 when the device lacks what a container or a resource needs.
 #include <float.h>
 #include <math.h>
 #include <stdarg.h>
@@ -88,6 +88,11 @@ static ID3D12CommandQueue *queue;
 static ID3D12Fence *fence;
 static char adapter[256];
 
+/// The seconds that one run may take. A loop without an end would keep the device from everybody else.
+/// A processor in the place of a device is many times slower, and it still has time for others.
+static int longest = 10;
+enum { LONGEST_ON_PROCESSOR = 120 };
+
 static void must(HRESULT result, const char *what) {
     if (SUCCEEDED(result)) return;
     HRESULT why = device ? ID3D12Device_GetDeviceRemovedReason(device) : S_OK;
@@ -106,6 +111,7 @@ static void openDevice(const char *asked) {
     DXGI_ADAPTER_DESC1 desc;
     IDXGIAdapter1_GetDesc1(chosen, &desc);
     WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, adapter, sizeof adapter, NULL, NULL);
+    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) longest = LONGEST_ON_PROCESSOR;
     HRESULT made = D3D12CreateDevice((IUnknown *)chosen, D3D_FEATURE_LEVEL_11_0, &IID_ID3D12Device, (void **)&device);
     if (FAILED(made)) fail(NO_DEVICE, "%s has no Direct3D 12: error %08x", adapter, (unsigned)made);
 }
@@ -162,6 +168,7 @@ static void openDevice(const char *asked) {
     VkInstance parent = vkd3d_instance_get_vk_instance(vkd3d_instance_from_device(device));
     PFN_vkGetPhysicalDeviceProperties2 ask = (PFN_vkGetPhysicalDeviceProperties2)functions(parent, "vkGetPhysicalDeviceProperties2");
     if (ask) ask(vkd3d_get_vk_physical_device(device), &properties);
+    if (properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) longest = LONGEST_ON_PROCESSOR;
     snprintf(adapter, sizeof adapter, "vkd3d with %s on %s", driver.driverName, properties.properties.deviceName);
 }
 
@@ -175,7 +182,7 @@ static struct {
     D3D12_FEATURE_DATA_D3D12_OPTIONS base;
     D3D12_FEATURE_DATA_D3D12_OPTIONS1 waves;
     D3D12_FEATURE_DATA_D3D12_OPTIONS3 inputs;
-    D3D12_FEATURE_DATA_D3D12_OPTIONS4 small;
+    D3D12_FEATURE_DATA_D3D12_OPTIONS4 words;
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 rays;
     D3D12_FEATURE_DATA_D3D12_OPTIONS6 rates;
     D3D12_FEATURE_DATA_D3D12_OPTIONS7 mesh;
@@ -190,7 +197,7 @@ static void start(const char *asked) {
     ASK(D3D12_FEATURE_D3D12_OPTIONS, can.base);
     ASK(D3D12_FEATURE_D3D12_OPTIONS1, can.waves);
     ASK(D3D12_FEATURE_D3D12_OPTIONS3, can.inputs);
-    ASK(D3D12_FEATURE_D3D12_OPTIONS4, can.small);
+    ASK(D3D12_FEATURE_D3D12_OPTIONS4, can.words);
     ASK(D3D12_FEATURE_D3D12_OPTIONS5, can.rays);
     ASK(D3D12_FEATURE_D3D12_OPTIONS6, can.rates);
     ASK(D3D12_FEATURE_D3D12_OPTIONS7, can.mesh);
@@ -269,9 +276,6 @@ static ID3D12GraphicsCommandList *begin(void) {
     return list;
 }
 
-/// The seconds that one run may take. A loop without an end would keep the device from everybody else.
-enum { LONGEST = 10 };
-
 static void finish(ID3D12GraphicsCommandList *list, const char *what) {
     static uint64_t done;
     must(ID3D12GraphicsCommandList_Close(list), what);
@@ -279,7 +283,7 @@ static void finish(ID3D12GraphicsCommandList *list, const char *what) {
     ID3D12CommandQueue_ExecuteCommandLists(queue, 1, lists);
     must(ID3D12CommandQueue_Signal(queue, fence, ++done), what);
     for (time_t start = time(NULL); ID3D12Fence_GetCompletedValue(fence) < done; rest())
-        if (time(NULL) - start > LONGEST) fail(BROKEN, "%s: the device is not ready after %d seconds", what, LONGEST);
+        if (time(NULL) - start > longest) fail(BROKEN, "%s: the device is not ready after %d seconds", what, longest);
     // A lost device says that everything is done.
     must(ID3D12Device_GetDeviceRemovedReason(device), what);
 }
@@ -641,7 +645,7 @@ static const char *lacks(uint64_t features) {
         {0x1, can.base.DoublePrecisionFloatShaderOps, "doubles"}, {0x20, can.base.DoublePrecisionFloatShaderOps, "divisions of doubles"}, {0x200, can.base.PSSpecifiedStencilRefSupported, "stencil values from shaders"},
         {0x400, can.base.ConservativeRasterizationTier >= D3D12_CONSERVATIVE_RASTERIZATION_TIER_3, "inner coverage"},
         {0x800, can.base.TypedUAVLoadAdditionalFormats, "reads of writable textures"}, {0x1000, can.base.ROVsSupported, "ordered views"}, {0x4000, can.waves.WaveOps, "wave operations"}, {0x8000, can.waves.Int64ShaderOps, "integers of 64 bits"},
-        {0x10000, can.inputs.ViewInstancingTier != D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED, "several views"}, {0x20000, can.inputs.BarycentricsSupported, "barycentrics"}, {0x40000, can.small.Native16BitShaderOpsSupported, "numbers of 16 bits"},
+        {0x10000, can.inputs.ViewInstancingTier != D3D12_VIEW_INSTANCING_TIER_NOT_SUPPORTED, "several views"}, {0x20000, can.inputs.BarycentricsSupported, "barycentrics"}, {0x40000, can.words.Native16BitShaderOpsSupported, "numbers of 16 bits"},
         {0x80000, can.rates.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2, "shading rates"}, {0x100000, can.rays.RaytracingTier >= 11, "ray queries"}, {0x200000, can.mesh.SamplerFeedbackTier, "sampler feedback"},
         {0x400000, can.atomics.AtomicInt64OnTypedResourceSupported, "64-bit atomics on textures"}, {0x800000, can.atomics.AtomicInt64OnGroupSharedSupported, "64-bit atomics on shared memory"},
         {0x1000000, can.atomics.DerivativesInMeshAndAmplificationShadersSupported, "derivatives in mesh shaders"},

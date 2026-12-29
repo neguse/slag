@@ -45,6 +45,8 @@ pub struct Buffer {
     pub counter: Option<u32>,
     pub format: Option<String>,
     pub data: Data,
+    /// Whether it is behind a handle that lets the shader only read.
+    pub is_only_read: bool,
 }
 
 impl Buffer {
@@ -144,7 +146,26 @@ pub fn parse(source: &str) -> Result<Inputs, String> {
     while let Some(parent) = open.pop() {
         parent.close(&mut inputs, &mut open);
     }
+    for field in &mut inputs.fields {
+        if let (Some(name), Value::Buffer(buffer)) = (&field.name, &mut field.input.value) {
+            buffer.is_only_read = is_only_read(source, name);
+        }
+    }
     Ok(inputs)
+}
+
+/// Whether the source declares a handle with this name for something that shaders cannot write.
+///
+/// The reflection shows every handle as two numbers, so only the declaration tells which descriptor it needs.
+fn is_only_read(source: &str, name: &str) -> bool {
+    source.split(';').any(|text| {
+        let before = text.trim_end().strip_suffix(name).unwrap_or_default();
+        let line = before.lines().last().unwrap_or_default();
+        let writes = ["RW", "Append", "Consume", "RasterizerOrdered"];
+        line.ends_with(char::is_whitespace)
+            && line.contains("Handle")
+            && !writes.iter().any(|word| line.contains(word))
+    })
 }
 
 /// A `begin_array` or `begin_object` that waits for its `end`.
@@ -600,6 +621,7 @@ impl Reader {
     fn buffer(&mut self) -> Result<Buffer, String> {
         let mut buffer = Buffer {
             stride: 0,
+            is_only_read: false,
             count: 1,
             counter: None,
             format: None,
@@ -826,6 +848,29 @@ mod tests {
             [0x0403_0201, 5]
         );
         assert_eq!(words("ubuffer(data=[9], stride=4, count=3)"), [9, 0, 0]);
+    }
+
+    #[test]
+    fn knows_from_the_declaration_what_a_handle_lets_the_shader_do() {
+        let is_only_read = |declaration: &str| {
+            let source = format!("//TEST_INPUT:ubuffer(data=[1]):name=input\n{declaration}\n");
+            match parse(&source).unwrap().fields.remove(0).input.value {
+                Value::Buffer(buffer) => buffer.is_only_read,
+                _ => panic!("not a buffer"),
+            }
+        };
+        assert!(is_only_read(
+            "uniform StructuredBuffer<float>.Handle input;"
+        ));
+        assert!(is_only_read("DescriptorHandle<ByteAddressBuffer> input ;"));
+        assert!(!is_only_read(
+            "uniform RWStructuredBuffer<float>.Handle input;"
+        ));
+        // These are no handles, or have another name.
+        assert!(!is_only_read("StructuredBuffer<float> input;"));
+        assert!(!is_only_read(
+            "uniform StructuredBuffer<float>.Handle second_input;"
+        ));
     }
 
     #[test]

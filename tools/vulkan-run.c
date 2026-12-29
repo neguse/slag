@@ -35,7 +35,7 @@
 // - `show` prints `<name> <hexadecimal bytes>`.
 //
 // The module itself says which kind of descriptor each binding has. A job that asks for a binding that no line sets does not run.
-// The exit code is 1 for a mistake in the plan, 2 without a Vulkan device, 3 when a job lacks something, a module has no usable form, or the device reports an error or needs more than a few seconds, and 4 when the device lacks what a module or a resource needs.
+// The exit code is 1 for a mistake in the plan, 2 without a Vulkan device, 3 when a job lacks something, a module has no usable form, or the device reports an error or needs too much time, and 4 when the device lacks what a module or a resource needs.
 #include <dlfcn.h>
 #include <math.h>
 #include <stdarg.h>
@@ -152,6 +152,11 @@ static PFN_vkGetInstanceProcAddr load(const char *asked) {
     return NULL;
 }
 
+/// The seconds that one run may take. A loop without an end would keep the device from everybody else.
+/// A processor in the place of a device is many times slower, and it still has time for others.
+static int longest = 10;
+enum { LONGEST_ON_PROCESSOR = 120 };
+
 static void start(const char *library) {
     PFN_vkGetInstanceProcAddr find = load(library);
     PFN_vkCreateInstance create = (PFN_vkCreateInstance)find(NULL, "vkCreateInstance");
@@ -194,6 +199,7 @@ static void start(const char *library) {
         if (EXTRAS[i].features) { last->pNext = EXTRAS[i].features; last = last->pNext; }
     }
     vkGetPhysicalDeviceProperties2(physical, &properties);
+    if (properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) longest = LONGEST_ON_PROCESSOR;
     if (properties.properties.apiVersion < VK_API_VERSION_1_3) fail(NO_DEVICE, "%s has no Vulkan 1.3", properties.properties.deviceName);
     vkGetPhysicalDeviceFeatures2(physical, &features);
     vkGetPhysicalDeviceMemoryProperties(physical, &memories);
@@ -286,9 +292,6 @@ static VkCommandBuffer begin(void) {
     return c;
 }
 
-/// The seconds that one run may take. A loop without an end would keep the device from everybody else.
-enum { LONGEST = 10 };
-
 static void finish(VkCommandBuffer c, const char *what) {
     // Whatever wrote something, the host and all later commands see it.
     VkMemoryBarrier all = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT, .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_HOST_READ_BIT};
@@ -299,9 +302,9 @@ static void finish(VkCommandBuffer c, const char *what) {
     must(vkCreateFence(device, &info, NULL, &fence), "vkCreateFence");
     VkSubmitInfo submit = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &c};
     must(vkQueueSubmit(queue, 1, &submit, fence), what);
-    VkResult result = vkWaitForFences(device, 1, &fence, VK_TRUE, LONGEST * 1000000000ull);
+    VkResult result = vkWaitForFences(device, 1, &fence, VK_TRUE, longest * 1000000000ull);
     if (result == VK_TIMEOUT) {
-        fprintf(stderr, "%s: the device is not ready after %d seconds\n", what, LONGEST);
+        fprintf(stderr, "%s: the device is not ready after %d seconds\n", what, longest);
         // A driver that is still busy must not keep the program from ending.
         _Exit(BROKEN);
     }

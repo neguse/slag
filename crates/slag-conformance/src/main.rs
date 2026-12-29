@@ -29,7 +29,7 @@ mod test_input;
 mod texture;
 mod work;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -464,6 +464,7 @@ impl Options {
         };
         Ok(Lab {
             runners: self.runners()?,
+            not_on_virtual: self.not_on_virtual()?,
             spirv_debug: self.spirv_debug.as_deref().map(absolute).transpose()?,
             subject,
             scratch,
@@ -478,7 +479,7 @@ impl Options {
     fn runners(&self) -> Result<Vec<Runner>, String> {
         let mut runners = Vec::new();
         if let Some(program) = &self.metal_run {
-            runners.push(Runner::metal(absolute(program)?));
+            runners.push(Runner::on(Machine::Metal, absolute(program)?, None)?);
         }
         for (machine, program, devices) in [
             (Machine::Vulkan, &self.vulkan_run, &self.vulkan_drivers),
@@ -787,6 +788,11 @@ impl Options {
                 ));
             }
         }
+        for path in self.not_on_virtual()? {
+            if !tests.iter().any(|test| test.path == path) {
+                problems.push(format!("`virtual-gpu.txt` names {path}, which is no test"));
+            }
+        }
         if !self.is_ledger_only {
             let lab = self.lab()?;
             let side = self.side();
@@ -859,6 +865,13 @@ impl Options {
             true => Rewrites::parse(&self.read("rules.txt")?),
             false => Ok(Rewrites::default()),
         }
+    }
+
+    /// Reads the paths of the tests that the GPU of a virtual Mac gets wrong.
+    fn not_on_virtual(&self) -> Result<BTreeSet<String>, String> {
+        let text = self.read("virtual-gpu.txt")?;
+        let lines = text.lines().filter(|line| !line.starts_with('#'));
+        Ok(lines.map(str::to_string).collect())
     }
 
     fn read_expectations(&self) -> Result<BTreeMap<Key, Vec<Expectation>>, String> {

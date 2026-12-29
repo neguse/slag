@@ -32,6 +32,7 @@ pub enum Target {
         block: usize,
         stride: usize,
         counter: Option<usize>,
+        is_only_read: bool,
     },
     Texture(Texture),
     Sampler(Sampler),
@@ -754,6 +755,7 @@ impl<'a> Binder<'a> {
                     block,
                     stride: element.map_or(0, size),
                     counter: start.map(|start| self.new_block(start.to_le_bytes().to_vec())),
+                    is_only_read: buffer.is_only_read,
                 }
             }
             _ => Target::Block(block),
@@ -831,6 +833,7 @@ impl<'a> Binder<'a> {
                     block,
                     stride,
                     counter: None,
+                    is_only_read: false,
                 },
                 _ => Target::Block(block),
             };
