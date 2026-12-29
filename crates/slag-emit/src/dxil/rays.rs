@@ -395,8 +395,8 @@ impl Emitter<'_> {
             && flags & flags::MICROMAPS == 0
         {
             let what = "RAY_FLAG_FORCE_OMM_2_STATE for a query whose type does not have it in DXIL";
-            let d = Diag::unsupported(self.span(), what);
-            self.report(d.help("write 'RayQuery<RAY_FLAG_FORCE_OMM_2_STATE>'"));
+            let help = "write 'RayQuery<RAY_FLAG_FORCE_OMM_2_STATE>'";
+            self.report(Diag::unsupported(self.span(), what, help));
         }
     }
     pub fn ray_query_get(&mut self, i: &Inst, args: &[Val]) {

@@ -4,6 +4,7 @@ error[S0001]: slag does not support a cooperative matrix with 0 rows or columns 
 12 |     let none = Sum<0, 4>(1);
    |                         ^
    |
+help: write a number from 1 to 16384
 
 error[S0001]: slag does not support a cooperative matrix of this scope yet
   --> coop_matrices_sizes.slang:13:93
@@ -11,6 +12,7 @@ error[S0001]: slag does not support a cooperative matrix of this scope yet
 13 |     let everywhere = CoopMat<float, MemoryScope.CrossDevice, 4, 4, CoopMatMatrixUse.MatrixA>(1);
    |                                                                                             ^
    |
+help: write a value of 'MemoryScope', such as 'MemoryScope.Workgroup'
 
 error[S0001]: slag does not support a tensor view that does not name each of its 2 dimensions once yet
   --> coop_matrices_sizes.slang:14:32
@@ -18,4 +20,5 @@ error[S0001]: slag does not support a tensor view that does not name each of its
 14 |     TensorView<2, false, 1, 1> twice;
    |                                ^^^^^
    |
+help: name each dimension once, counted from 0
 

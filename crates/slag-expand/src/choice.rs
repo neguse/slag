@@ -202,10 +202,9 @@ impl Expansion {
         for s in self.starts.clone() {
             if s.func.is_some_and(|f| found.contains(&f)) {
                 self.at = w.syms[s.sym].span;
-                self.unsupported(
-                    w,
-                    "a variable with an initial value that depends on the stage, for entry points of several stages",
-                );
+                let what = "a variable with an initial value that depends on the stage, for entry points of several stages";
+                let help = "compile the entry points one by one";
+                self.unsupported(w, what, help);
             }
         }
         let instances = self.instances.iter().map(|(key, &f)| {

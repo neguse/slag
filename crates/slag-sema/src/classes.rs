@@ -212,10 +212,12 @@ impl World {
     }
     pub(crate) fn refuse_stand_in(&mut self, at: Span, class: TermId) {
         let name = self.show(class);
-        let d = Diag::unsupported(at, "a struct that stands for a class");
-        self.diags.push(d.help(text!(
-            "use '{name}' itself, or give it another name with 'typealias'"
-        )));
+        let help = text!("use '{name}' itself, or give it another name with 'typealias'");
+        self.diags.push(Diag::unsupported(
+            at,
+            "a struct that stands for a class",
+            help,
+        ));
     }
     /// Reports a base that is no interface. Even another class cannot be one.
     pub(crate) fn check_class_base(&mut self, base: Sym, at: u32, t: TermId) -> bool {

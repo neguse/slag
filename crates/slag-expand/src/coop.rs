@@ -67,7 +67,7 @@ impl Expansion {
             Ok(n @ 1..=MAX_COOP) => n,
             _ => {
                 let what = text!("a cooperative matrix with {n} rows or columns");
-                self.unsupported(w, what);
+                self.unsupported(w, what, text!("write a number from 1 to {MAX_COOP}"));
                 1
             }
         };
@@ -80,7 +80,11 @@ impl Expansion {
             4 => Scope::Invocation,
             5 => Scope::QueueFamily,
             _ => {
-                self.unsupported(w, "a cooperative matrix of this scope");
+                self.unsupported(
+                    w,
+                    "a cooperative matrix of this scope",
+                    "write a value of 'MemoryScope', such as 'MemoryScope.Workgroup'",
+                );
                 Scope::Subgroup
             }
         };
@@ -121,6 +125,7 @@ impl Expansion {
             self.unsupported(
                 w,
                 text!("a tensor view that does not name each of its {dims} dimensions once"),
+                "name each dimension once, counted from 0",
             );
             order = core::array::from_fn(|k| if k < dims as usize { k as u8 } else { 0 });
         }
@@ -131,7 +136,11 @@ impl Expansion {
         Ok(match n {
             1..=5 => n as u8,
             _ => {
-                self.unsupported(w, text!("a tensor of {n} dimensions"));
+                self.unsupported(
+                    w,
+                    text!("a tensor of {n} dimensions"),
+                    "write a number from 1 to 5",
+                );
                 1
             }
         })

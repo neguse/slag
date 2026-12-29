@@ -207,8 +207,11 @@ impl Replace<'_> {
             // Nobody knows which function this is, and that has been reported.
             if !func.is_error() && func != TermId::VOID {
                 let name = self.w.show(func);
-                self.x
-                    .unsupported(self.w, text!("a call of '{name}', which is not known here"));
+                self.x.unsupported(
+                    self.w,
+                    text!("a call of '{name}', which is not known here"),
+                    "call the function itself, and not a value that stands for it",
+                );
             }
             self.give_nothing(c, id);
             return;
@@ -530,8 +533,11 @@ impl Edit<Generic, Mono> for Replace<'_> {
             }
             Some(None) => {
                 let name = self.w.show(t);
-                self.x
-                    .unsupported(self.w, text!("the value '{name}', which is not known here"));
+                self.x.unsupported(
+                    self.w,
+                    text!("the value '{name}', which is not known here"),
+                    "pass the value as a parameter",
+                );
                 let v = self.x.void();
                 Val::constant(self.x.module.consts.add(Const::Undef(v)))
             }
@@ -774,7 +780,11 @@ impl Replace<'_> {
                     && !self.x.module.has_resource(elem)
                 {
                     let what = "an array with a length in the place of one without";
-                    self.x.unsupported(self.w, what);
+                    self.x.unsupported(
+                        self.w,
+                        what,
+                        "return what changes, or take the elements as parameters of their own",
+                    );
                     self.give_nothing(c, id);
                     return true;
                 }
@@ -1123,7 +1133,11 @@ impl Expansion {
         self.uses_target = true;
         // The interpreter has memory for objects, so what every class needs is no reason there.
         if class.is_some() || !has.excludes(&w.declared_need(s)?) {
-            self.unsupported(w, text!("the function '{name}', which has no body"));
+            self.unsupported(
+                w,
+                text!("the function '{name}', which has no body"),
+                "give it a body, or import the module that has it",
+            );
             return Ok(());
         }
         let target = has.only_target().map_or("target", Cap::public_name);
@@ -1180,7 +1194,11 @@ impl Expansion {
                 && !w.diags.has_errors()
             {
                 let name = w.show(i.func);
-                self.unsupported(w, text!("this derivative of '{name}'"));
+                self.unsupported(
+                    w,
+                    text!("this derivative of '{name}'"),
+                    "give the function a derivative of its own",
+                );
             }
             return Ok(None);
         };
@@ -1188,7 +1206,11 @@ impl Expansion {
         self.check_functions(w, sym, args)?;
         if !self.fits_instruction(w, i.func)? {
             let name = w.show(i.func);
-            self.unsupported(w, text!("the instruction of '{name}' for these types"));
+            self.unsupported(
+                w,
+                text!("the instruction of '{name}' for these types"),
+                "convert the arguments to types that it has, such as 'float' or 'int'",
+            );
             return Ok(None);
         }
         // A message about the library has to say where the program uses it.

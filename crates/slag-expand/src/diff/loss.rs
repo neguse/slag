@@ -528,10 +528,9 @@ impl Flow<'_> {
         }
         if around.funcs.len() > NESTED {
             let at = self.w.sources.token(self.body.insts[id].loc);
-            self.w.diags.push(Diag::unsupported(
-                at,
-                "derivatives through so many functions with '[__unsafeForceInlineEarly]' that call each other",
-            ));
+            let what = "derivatives through so many functions with '[__unsafeForceInlineEarly]' that call each other";
+            let help = "remove the attribute from some of these functions";
+            self.w.diags.push(Diag::unsupported(at, what, help));
             return Ok(List::new());
         }
         let args = match self.w.terms.get(func) {

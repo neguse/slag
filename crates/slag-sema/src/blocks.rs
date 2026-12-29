@@ -180,7 +180,11 @@ impl Fx<'_> {
         };
         let Some(block) = block else {
             let what = "the length of an array that has none and is not the last member of a 'buffer' block";
-            self.report(Diag::unsupported(self.span(array), what));
+            self.report(Diag::unsupported(
+                self.span(array),
+                what,
+                "let the host set the number of elements in a variable of its own",
+            ));
             return Ok(Some(self.error_node(span)));
         };
         let length = Cand {

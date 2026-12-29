@@ -36,6 +36,7 @@ error[S0001]: slag does not support the qualifier `perviewNV` of GLSL yet
 10 | perviewNV vec4 of_view;
    | ^^^^^^^^^
    |
+help: leave it out
 
 error[S0001]: slag does not support the qualifier `pervertexEXT` of GLSL yet
   --> glsl_qualifiers.glsl:11:22

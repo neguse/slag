@@ -239,7 +239,8 @@ impl Close<'_> {
                 // All `expand` around this one stop as well, but only the first one says why.
                 if self.copies == MAX_COPIES {
                     self.copies += 1;
-                    self.env().unsupported(too_many());
+                    self.env()
+                        .unsupported(too_many(), "use an array and a loop");
                 }
                 self.give_nothing(c, id);
                 return;

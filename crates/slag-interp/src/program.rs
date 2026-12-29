@@ -447,7 +447,12 @@ impl<'a, P: Expanded> Program<'a, P> {
                         // The address differs between threads, and only operands are filled in for each of them.
                         let span = self.module.globals[g].span;
                         let what = "the address of a 'static' variable in a constant";
-                        return Err(Diag::unsupported(span, what).into());
+                        return Err(Diag::unsupported(
+                            span,
+                            what,
+                            "take the address where it is used",
+                        )
+                        .into());
                     }
                     out.extend(self.global_address(g));
                 }

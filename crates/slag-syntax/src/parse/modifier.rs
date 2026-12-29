@@ -162,11 +162,11 @@ impl Parser<'_, '_> {
             return false;
         };
         let what = text!("the qualifier `{word}` of GLSL");
-        let d = Diag::unsupported(self.span(), what);
-        self.push(match *help {
-            "" => d,
-            help => d.help(help),
-        });
+        let help = match *help {
+            "" => "leave it out",
+            help => help,
+        };
+        self.push(Diag::unsupported(self.span(), what, help));
         self.advance();
         true
     }
@@ -209,7 +209,8 @@ impl Parser<'_, '_> {
     fn refuse_precise(&mut self, m: &Modifier) {
         if m.kind == ModKind::Word(Word::Precise) {
             let what = "`precise` for a variable that is declared elsewhere";
-            self.push(Diag::unsupported(m.span, what).help("write it where the variable is declared, or give the value to a `precise` variable first"));
+            let help = "write it where the variable is declared, or give the value to a `precise` variable first";
+            self.push(Diag::unsupported(m.span, what, help));
         }
     }
 

@@ -92,7 +92,11 @@ impl Fx<'_> {
     /// `__return_val`, the place of the result. Only a value that cannot be copied has one, because it is made where the caller wants it.
     pub(crate) fn result_place(&mut self, span: Span) -> Res<NodeId> {
         if !self.lambdas.is_empty() {
-            return Ok(self.unsupported(span, "'__return_val' inside of a lambda"));
+            return Ok(self.unsupported(
+                span,
+                "'__return_val' inside of a lambda",
+                "keep the result in a variable of the function, and use that in the lambda",
+            ));
         }
         let is_ctor = self.w.kind(self.scope) == Kind::Ctor;
         let ty = match self.w.owner(self.scope) {
@@ -118,7 +122,11 @@ impl Fx<'_> {
         }
         // `return` reads the result before what is deferred runs, so a change there would be lost.
         if self.in_defer {
-            return Ok(self.unsupported(span, "'__return_val' inside of 'defer'"));
+            return Ok(self.unsupported(
+                span,
+                "'__return_val' inside of 'defer'",
+                "change the result before the 'return'",
+            ));
         }
         let l = match self.own_result {
             Some(l) => l,

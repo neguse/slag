@@ -352,7 +352,11 @@ impl Splitter<'_> {
             let is_taken = self.taken.contains(&g);
             if is_taken && let Some(Some(what)) = self.refused.get(&g) {
                 let what = text!("{what} as a parameter of an exported function");
-                self.diags.push(Diag::unsupported(global.span, what));
+                self.diags.push(Diag::unsupported(
+                    global.span,
+                    what,
+                    "declare it outside of the function, or pass it to one that is not exported",
+                ));
             }
             for leaf in found {
                 let place = match bindings.place(g, &leaf.path) {
@@ -1381,7 +1385,7 @@ impl Rewrite<'_, '_, '_> {
                         }
                         .help(help)
                     }
-                    _ => Diag::unsupported(span, what),
+                    _ => Diag::unsupported(span, what, "declare it outside of the type"),
                 });
             }
             self.failed = true;
@@ -1863,9 +1867,11 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let is_there = parts_of(self.t, from);
                 if whole != Part::Nothing && is_there.get(k as usize).copied() != ty {
                     let what = "the ordinary sampler of a texture that compares";
-                    self.s
-                        .diags
-                        .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                    self.s.diags.push(Diag::unsupported(
+                        Span::at(i.loc, 1),
+                        what,
+                        "declare the texture and the sampler as two variables",
+                    ));
                     self.failed = true;
                 }
                 match &whole {
@@ -1876,17 +1882,21 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                     }
                     Part::Address(_) => {
                         let what = "the sampler of a texture that a number names";
-                        self.s
-                            .diags
-                            .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                        self.s.diags.push(Diag::unsupported(
+                            Span::at(i.loc, 1),
+                            what,
+                            "declare the texture and the sampler as two variables",
+                        ));
                         self.failed = true;
                         Part::Nothing
                     }
                     Part::Made(_) => {
                         let what = "a part of a texture that 'spirv_asm' has made";
-                        self.s
-                            .diags
-                            .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                        self.s.diags.push(Diag::unsupported(
+                            Span::at(i.loc, 1),
+                            what,
+                            "write the whole access in 'spirv_asm'",
+                        ));
                         self.failed = true;
                         Part::Nothing
                     }

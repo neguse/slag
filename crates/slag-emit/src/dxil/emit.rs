@@ -180,6 +180,7 @@ pub fn emit(
         diags.push(Diag::unsupported(
             Span::NONE,
             "several entry points in one program of DXIL that is not a library",
+            "compile the entry points one by one",
         ));
         return None;
     }
@@ -585,7 +586,11 @@ impl<'a> Emitter<'a> {
         }
     }
     pub fn unsupported(&mut self, what: impl core::fmt::Display) {
-        self.report(Diag::unsupported(self.span(), what));
+        self.report(Diag::unsupported(
+            self.span(),
+            what,
+            crate::instead::NOTHING,
+        ));
     }
     /// Reports something that Direct3D does not have, with what to write in its place.
     pub fn absent(&mut self, what: impl core::fmt::Display, help: &str) {

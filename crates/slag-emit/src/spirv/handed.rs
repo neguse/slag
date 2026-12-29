@@ -92,7 +92,8 @@ impl Body<'_, '_> {
             }
             Type::Ptr { .. } if !is_call && self.is_local(v) => {
                 let what = "a local variable as the payload of an instruction in 'spirv_asm'";
-                self.e.unsupported(what);
+                let help = "declare it as a 'static' variable with '[__vulkanRayPayload]'";
+                self.e.refuse(what, help);
             }
             _ => {}
         }

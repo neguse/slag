@@ -147,9 +147,9 @@ pub fn check_matrices(m: &Module<Target>, lang: Lang, names: &Names, diags: &mut
         if is_lost {
             let name = names.get(f.name);
             let what = text!("the exported function '{name}' in {}", lang.title());
-            let d = Diag::unsupported(f.span, what)
-                .here("a struct or an array that it takes or gives has a matrix of 'bool'")
-                .help("use a matrix of 'int' there, or pass the matrix by itself");
+            let help = "use a matrix of 'int' there, or pass the matrix by itself";
+            let d = Diag::unsupported(f.span, what, help)
+                .here("a struct or an array that it takes or gives has a matrix of 'bool'");
             diags.push(d);
         }
     }

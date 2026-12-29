@@ -31,6 +31,7 @@ pub fn unsupported(i: &Inst, what: &str) -> Fault {
     Diag::unsupported(
         Span::at(i.loc, 0),
         text!("{what} ('{}') on the CPU", i.op.name()),
+        crate::ELSEWHERE,
     )
     .into()
 }
@@ -495,7 +496,12 @@ impl Strand {
             Op::Abort => {
                 if self.active.len() > 0 {
                     let at = Span::at(i.loc, 1);
-                    return Err(Diag::unsupported(at, "going on after abort()").into());
+                    return Err(Diag::unsupported(
+                        at,
+                        "going on after abort()",
+                        "end the thread there",
+                    )
+                    .into());
                 }
             }
             // The clock counts the work that has been done, so that a program always gives the same.

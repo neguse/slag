@@ -28,7 +28,7 @@ pub fn settle(m: &mut Module<Mono>, names: &mut Names, diags: &mut Diags) {
         if elements(m, elem) > MOST {
             let what = text!("push constants with more than {MOST} elements in arrays for WGSL");
             let help = "put the arrays into a constant buffer";
-            diags.push(Diag::unsupported(global.span, what).help(help));
+            diags.push(Diag::unsupported(global.span, what, help));
             continue;
         }
         let new = convert(m, names, &mut types, rules, elem);
@@ -301,7 +301,11 @@ impl Edit<Mono, Mono> for Reader<'_, '_> {
                     i.op.name()
                 );
                 let span = Span::at(i.loc, 1);
-                self.diags.push(Diag::unsupported(span, what));
+                self.diags.push(Diag::unsupported(
+                    span,
+                    what,
+                    "copy the value to a variable first",
+                ));
                 let ty = c.src.values[result];
                 c.map(result, Val::constant(self.t.consts.add(Const::Undef(ty))));
             }

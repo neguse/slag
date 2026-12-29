@@ -493,7 +493,8 @@ impl<'a> Emitter<'a> {
     }
     /// Reports something that cannot be written. The text goes on, so that all problems are found at once.
     fn unsupported(&mut self, what: impl fmt::Display) {
-        self.diags.push(Diag::unsupported(self.span, what));
+        let help = crate::instead::NOTHING;
+        self.diags.push(Diag::unsupported(self.span, what, help));
     }
     /// Reports something that the language does not have, with what to write in its place.
     fn absent(&mut self, what: impl fmt::Display, help: &str) {

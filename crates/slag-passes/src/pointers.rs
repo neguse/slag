@@ -358,8 +358,9 @@ impl Follow<'_, '_> {
         let none = self.undef(c.src.values[old]);
         c.map(old, none);
     }
-    fn unsupported(&mut self, loc: Loc, what: &str) {
-        self.diags.push(Diag::unsupported(Span::at(loc, 1), what));
+    fn unsupported(&mut self, loc: Loc, what: &str, help: &str) {
+        self.diags
+            .push(Diag::unsupported(Span::at(loc, 1), what, help));
     }
     /// An index as a number of 32 bits. These wrap around, so a step back works too.
     fn unsigned(&mut self, c: C, v: Val) -> Val {
@@ -651,10 +652,9 @@ impl Follow<'_, '_> {
             ));
             return;
         }
-        self.unsupported(
-            loc,
-            "a pointer to a buffer element or a variable that is kept in memory or leads to several of them on this target",
-        );
+        let what = "a pointer to a buffer element or a variable that is kept in memory or leads to several of them on this target";
+        let help = "keep an index into the buffer instead of the pointer";
+        self.unsupported(loc, what, help);
     }
     /// Whether a value of the old body can be used after this construct.
     fn is_visible(&self, root: Val, construct: InstId) -> bool {
@@ -763,7 +763,7 @@ impl Edit<Mono, Mono> for Follow<'_, '_> {
                     }
                 };
                 let new = new.unwrap_or_else(|what| {
-                    self.unsupported(i.loc, what);
+                    self.unsupported(i.loc, what, "keep an index instead of the pointer");
                     place
                 });
                 self.set(c, v, new);
@@ -854,6 +854,7 @@ impl Edit<Mono, Mono> for Follow<'_, '_> {
                         self.unsupported(
                             i.loc,
                             "a comparison of pointers into different places on this target",
+                            "compare indices instead of pointers",
                         );
                         self.undef(src.values[v])
                     });

@@ -4,6 +4,7 @@ error[S0001]: slag does not support the function 'Memory.__init', which has no b
 14 |     let memory = new Memory<int>(4);
    |                  ^^^
    |
+help: give it a body, or import the module that has it
 
 error[S0001]: slag does not support the function 'Memory.__subscript', which has no body yet
   --> arrays_on_the_heap.slang:15:15
@@ -11,6 +12,7 @@ error[S0001]: slag does not support the function 'Memory.__subscript', which has
 15 |     memory[0] = memory.getCount();
    |               ^
    |
+help: give it a body, or import the module that has it
 
 error[S0001]: slag does not support the function 'getCount', which has no body yet
   --> arrays_on_the_heap.slang:15:32
@@ -18,4 +20,5 @@ error[S0001]: slag does not support the function 'getCount', which has no body y
 15 |     memory[0] = memory.getCount();
    |                                ^
    |
+help: give it a body, or import the module that has it
 

@@ -277,10 +277,11 @@ pub fn string(spelling: &str, span: Span, diags: &mut Diags) -> Text {
         }
     }
     if core::str::from_utf8(&out).is_err() {
-        diags.push(
-            Diag::unsupported(span, "strings with bytes that are not UTF-8")
-                .help("write the character itself, or its number as `\\u{...}`"),
-        );
+        diags.push(Diag::unsupported(
+            span,
+            "strings with bytes that are not UTF-8",
+            "write the character itself, or its number as `\\u{...}`",
+        ));
     }
     Text::from_utf8_lossy(&out)
 }

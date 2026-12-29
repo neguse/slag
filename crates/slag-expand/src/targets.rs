@@ -80,7 +80,11 @@ impl Expansion {
         }
         let Some(mut to) = slag_lower::written(w, s, by)? else {
             let what = "code of a target for a function that throws, gives a place, or takes functions or any number of arguments";
-            self.unsupported(w, what);
+            self.unsupported(
+                w,
+                what,
+                "write the code in a function without these, and call that",
+            );
             return Ok(Err(()));
         };
         if let Written::Text(code) = code

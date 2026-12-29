@@ -1076,7 +1076,7 @@ impl Front {
                 let what =
                     slag_base::text!("code for '{name}', which is a shader because of its type");
                 let help = "write a function with the attribute '[shader(...)]', the payload and the attributes of the hit";
-                w.diags.push(Diag::unsupported(at, what).help(help));
+                w.diags.push(Diag::unsupported(at, what, help));
             }
         }
         let found = self.new_messages();

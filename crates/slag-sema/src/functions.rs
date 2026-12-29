@@ -198,7 +198,10 @@ impl Fx<'_> {
             // The parameter has a function, but its type did not show that when the parameters of its function were read.
             NodeKind::Local(l) if self.t.locals[l].pass.is_some() => {
                 let what = "a call of a parameter whose function is not known here";
-                self.report(Diag::unsupported(at, what).token(token));
+                self.report(
+                    Diag::unsupported(at, what, "call it in the function that has the parameter")
+                        .token(token),
+                );
                 return Ok(self.error_node(span));
             }
             _ => {

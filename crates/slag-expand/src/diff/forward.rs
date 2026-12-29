@@ -186,7 +186,10 @@ impl Forward<'_, '_> {
         let of = self.type_of(v)?;
         if let Role::Pointer { .. } = self.m.w.role(GenericsId(0), of, false)? {
             let mut env = self.m.env();
-            env.unsupported("a pointer to derivatives that comes from a pointer without them");
+            env.unsupported(
+                "a pointer to derivatives that comes from a pointer without them",
+                "make it from a pointer that has derivatives, or write 'no_diff' before it",
+            );
         }
         self.m.zero_value(ty)
     }
@@ -366,9 +369,10 @@ impl Forward<'_, '_> {
         let Term::Ref { .. } = self.m.w.terms.get(func) else {
             if !func.is_error() {
                 let name = self.m.w.show(func);
-                self.m.env().unsupported(text!(
-                    "a derivative through a call of '{name}', which is not known here"
-                ));
+                self.m.env().unsupported(
+                    text!("a derivative through a call of '{name}', which is not known here"),
+                    "call the function itself, and not a value that stands for it",
+                );
             }
             self.old.copy(&mut self.m, id);
             return Ok(());

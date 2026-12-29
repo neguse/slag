@@ -100,13 +100,11 @@ impl World {
             }
             let span = self.syms[b].span;
             if self.interface_of(t).is_none() {
-                self.diags.push(
-                    Diag::unsupported(
-                        span,
-                        "a struct that stands for another type and inherits from a struct",
-                    )
-                    .help("name an interface that has what is needed"),
-                );
+                self.diags.push(Diag::unsupported(
+                    span,
+                    "a struct that stands for another type and inherits from a struct",
+                    "name an interface that has what is needed",
+                ));
                 continue;
             }
             if let Some(behind) = behind

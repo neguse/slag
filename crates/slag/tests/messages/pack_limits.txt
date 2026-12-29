@@ -4,4 +4,5 @@ error[S0001]: slag does not support a pack with more than 65536 elements yet
 12 |     let e = twice(d);
    |             ^^^^^^^^
    |
+help: use an array and a loop
 

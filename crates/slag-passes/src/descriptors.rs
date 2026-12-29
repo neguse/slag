@@ -79,11 +79,12 @@ impl Declare<'_, '_> {
         reduce::val(self.t, &mut c.out, Op::Elem, 0, &[v, k], uint)
     }
     /// Reports something that this target cannot express, and gives a value in its place.
-    fn unsupported(&mut self, loc: Loc, what: &str, ty: TypeId) -> Val {
+    fn unsupported(&mut self, loc: Loc, what: &str, ty: TypeId, help: &str) -> Val {
         let lang = self.platform.lang.title();
         self.diags.push(Diag::unsupported(
             Span::at(loc, 1),
             text!("{what} in {lang}"),
+            help,
         ));
         Facts::<Mono>::undef(self.t, ty)
     }
@@ -151,7 +152,12 @@ impl Declare<'_, '_> {
         };
         let lang = self.platform.lang;
         if lang == Lang::Metal {
-            return self.unsupported(i.loc, "resources that a number names", ty);
+            return self.unsupported(
+                i.loc,
+                "resources that a number names",
+                ty,
+                "bind an array of these resources, and choose from that",
+            );
         }
         if matches!(self.t.types.get(elem), Type::Struct(_)) {
             let what = "texture with its own sampler that a number names";
@@ -164,7 +170,12 @@ impl Declare<'_, '_> {
             matches!(self.t.types.get(elem), Type::Texture(t) if t.shape == TexShape::Subpass);
         if is_attachment && lang == Lang::Glsl {
             // The language wants the number of the attachment at the declaration.
-            return self.unsupported(i.loc, "a subpass input that a number names", ty);
+            return self.unsupported(
+                i.loc,
+                "a subpass input that a number names",
+                ty,
+                "bind the subpass input as a variable",
+            );
         }
         let binding = c.val(c.src.args(id)[0], self);
         let Some(binding) = Facts::<Mono>::number(self.t, binding) else {
@@ -197,7 +208,12 @@ impl Declare<'_, '_> {
         let i = c.src.insts[id];
         let ty = c.src.values[i.results.at(0)];
         if !self.platform.lang.has_heaps() {
-            return self.unsupported(i.loc, "resources that a pair of numbers names", ty);
+            return self.unsupported(
+                i.loc,
+                "resources that a pair of numbers names",
+                ty,
+                "bind an array of these resources, and choose from that",
+            );
         }
         let name = c.val(c.src.args(id)[0], self);
         let first = self.component(c, name, 0);

@@ -245,7 +245,11 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
     fn refuse(&mut self, what: &str) {
         if !core::mem::replace(&mut self.refused, true) {
             let span = self.inner.s.span;
-            self.piles.diags.push(Diag::unsupported(span, what));
+            self.piles.diags.push(Diag::unsupported(
+                span,
+                what,
+                "copy the whole value to a variable, and use that",
+            ));
         }
     }
     /// The place that a value stands for.
@@ -349,7 +353,9 @@ impl<'a, 'b, 'c, 'd> Pieces<'a, 'b, 'c, 'd> {
             Lang::Metal => self.only_whole(c.out.loc),
             Lang::Hlsl => {
                 let what = "a write to a part of a matrix in a vertex of a mesh for HLSL";
-                let d = Diag::unsupported(Span::at(c.out.loc, 1), what).help(
+                let d = Diag::unsupported(
+                    Span::at(c.out.loc, 1),
+                    what,
                     "assign the whole matrix, because the compiler of DirectX crashes otherwise",
                 );
                 self.piles.diags.push(d);

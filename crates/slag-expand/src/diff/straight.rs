@@ -102,7 +102,10 @@ pub(crate) fn straighten(env: &mut Env<'_>, f: &GenericFunc) -> Res<Option<Gener
         };
         s.m.b.emit(Op::Return, 0, &args, &[]);
         if let Some(what) = s.refused {
-            s.m.env().unsupported(what);
+            s.m.env().unsupported(
+                what,
+                "give the function a derivative of its own with '[BackwardDerivative(...)]'",
+            );
             return Ok(None);
         }
         // The variables are only made when something needs them, which is known at the end.

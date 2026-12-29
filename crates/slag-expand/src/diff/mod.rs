@@ -249,8 +249,8 @@ impl<'a> Env<'a> {
         }
         Ok(true)
     }
-    pub fn unsupported(&mut self, what: impl core::fmt::Display) {
-        self.w.diags.push(Diag::unsupported(self.at, what));
+    pub fn unsupported(&mut self, what: impl core::fmt::Display, help: &str) {
+        self.w.diags.push(Diag::unsupported(self.at, what, help));
     }
     /// The body of a function for its arguments. `None` when it has none, or when that has been reported as a mistake.
     pub fn closed(&mut self, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
@@ -263,9 +263,11 @@ impl<'a> Env<'a> {
         };
         if self.d.open.len() >= DEEPEST {
             let name = self.w.show(func);
-            self.unsupported(text!(
-                "a derivative through more than {DEEPEST} calls, the last of '{name}'"
-            ));
+            let help = "give one of these functions a derivative of its own, with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'";
+            self.unsupported(
+                text!("a derivative through more than {DEEPEST} calls, the last of '{name}'"),
+                help,
+            );
             return Ok(None);
         }
         if self.is_full(func) {
@@ -303,11 +305,13 @@ impl<'a> Env<'a> {
         self.d.size = usize::MAX;
         self.d.has_failed = true;
         let name = self.w.show(func);
+        let help = "give one of these functions a derivative of its own, with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'";
         self.w.report_once(Diag::unsupported(
             self.at,
             text!(
                 "derivatives with more than {LARGEST} instructions together, the last of '{name}'"
             ),
+            help,
         ));
         true
     }
@@ -348,9 +352,10 @@ impl<'a> Env<'a> {
         }
         if meant != func && !self.has_same_types(how, func, meant)? {
             let name = self.w.show(func);
-            self.unsupported(text!(
-                "a derivative by name of '{name}', whose body has 'no_diff' at other places"
-            ));
+            self.unsupported(
+                text!("a derivative by name of '{name}', whose body has 'no_diff' at other places"),
+                "write 'no_diff' at the same places in both modules",
+            );
             return Ok(None);
         }
         self.made(how, meant)
@@ -404,9 +409,11 @@ impl<'a> Env<'a> {
             return Ok(None);
         }
         if self.d.splitting.len() >= DEEPEST {
-            self.unsupported(text!(
-                "a derivative through more than {DEEPEST} calls, the last of '{name}'"
-            ));
+            let help = "give one of these functions a derivative of its own, with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'";
+            self.unsupported(
+                text!("a derivative through more than {DEEPEST} calls, the last of '{name}'"),
+                help,
+            );
             return Ok(None);
         }
         self.d.splitting.push(key);
@@ -443,9 +450,11 @@ impl<'a> Env<'a> {
         self.d.kept.insert(context, all);
         if all > MOST_KEPT {
             let name = self.w.show(func);
-            self.unsupported(text!(
+            let what = text!(
                 "a derivative of '{name}', which has to keep more than {MOST_KEPT} values for the way back"
-            ));
+            );
+            let help = "repeat less in its loops, or give it a derivative of its own with '[BackwardDerivative(...)]'";
+            self.unsupported(what, help);
         }
         all <= MOST_KEPT
     }
@@ -483,7 +492,10 @@ impl<'a> Env<'a> {
             (Role::Value { differential, .. } | Role::Pointer { differential, .. }, Some(pair)) => {
                 let is_pointer = matches!(role, Role::Pointer { .. });
                 if is_pointer && self.w.terms.is_pack_type(ty) {
-                    self.unsupported("a pack of pointers with derivatives");
+                    self.unsupported(
+                        "a pack of pointers with derivatives",
+                        "pass the pointers one by one",
+                    );
                 }
                 let (ty, pair) = (self.w.fill(differential, args)?, self.w.fill(pair, args)?);
                 Some(Dual {

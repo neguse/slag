@@ -4,6 +4,7 @@ error[S0001]: slag does not support atomic operations on 'bool' yet
 17 |     found[0] = uint(__atomic_exchange(flags[id.x], true));
    |                                      ^
    |
+help: use a 'uint' that is 0 or 1
 
 error[S0001]: slag does not support atomic operations on 'bool' yet
   --> atomics_of_other_types.slang:18:38
@@ -11,6 +12,7 @@ error[S0001]: slag does not support atomic operations on 'bool' yet
 18 |     found[1] = uint(__atomic_exchange(isDone, true));
    |                                      ^
    |
+help: use a 'uint' that is 0 or 1
 
 error[E55204]: no target has an atomic instruction 'exchange' on a struct
   --> atomics_of_other_types.slang:19:33

@@ -4,4 +4,5 @@ error[S0001]: slag does not support a cooperative matrix in a part of a groupsha
 12 |     Sum(1).Store<CoopMatMatrixLayout.RowMajor>(tiles[1], 0, 4);
    |                                               ^
    |
+help: leave it out for this target, for example with '__target_switch'
 

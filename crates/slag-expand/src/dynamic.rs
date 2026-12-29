@@ -363,6 +363,7 @@ impl Expansion {
             self.unsupported(
                 w,
                 text!("a value of the interface '{name}', which depends on another value"),
+                "pass the type as a generic argument",
             );
             return Ok(Some(Type::Void));
         }
@@ -607,7 +608,11 @@ impl Expansion {
             }
             all = next;
             if all.len() > MAX_CHOICES {
-                self.unsupported(w, "a choice between so many combinations of types");
+                self.unsupported(
+                    w,
+                    "a choice between so many combinations of types",
+                    "make one choice after the other, each in a function of its own",
+                );
                 return Ok(List::new());
             }
         }
@@ -732,6 +737,7 @@ impl Replace<'_> {
                     self.x.unsupported(
                         self.w,
                         text!("'createDynamicObject' for something that is no interface"),
+                        "name an interface as its first generic argument",
                     );
                     self.give_nothing(c, id);
                     return true;
@@ -923,6 +929,7 @@ impl Replace<'_> {
                 self.x.unsupported(
                     self.w,
                     "a value whose type comes from another part of the function",
+                    "use the value where it is made, or pass its type as a generic argument",
                 );
                 return None;
             };
@@ -1120,6 +1127,7 @@ impl Expansion {
                     let d = Diag::unsupported(
                         Span::NONE,
                         "the number 0 for a type of a value of 'IDifferentiable', which is the one for no derivative",
+                        "start the numbers of the types at 1",
                     );
                     w.report_once(d);
                 }
@@ -1316,10 +1324,9 @@ impl Expansion {
             any = true;
             self.report_once(w, func, |f, used| {
                 let most = crate::diff::DEEPEST;
-                Diag::unsupported(
-                    used,
-                    text!("a derivative through more than {most} calls, the last of '{f}'"),
-                )
+                let what = text!("a derivative through more than {most} calls, the last of '{f}'");
+                let help = "give one of these functions a derivative of its own, with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'";
+                Diag::unsupported(used, what, help)
             });
         }
         self.dynamic.is_lost |= any;
@@ -1458,10 +1465,9 @@ impl Expansion {
                 self.dynamic.is_lost = true;
                 let at = w.head(t).map(|(s, _)| w.syms[s].span);
                 self.report_once(w, t, |name, used| {
-                    Diag::unsupported(
-                        at.unwrap_or(used),
-                        text!("a value with so many resources, such as '{name}', inside of a value of an interface"),
-                    )
+                    let what = text!("a value with so many resources, such as '{name}', inside of a value of an interface");
+                    let help = "keep the resources outside of it, and put a 'DescriptorHandle' or an index into it";
+                    Diag::unsupported(at.unwrap_or(used), what, help)
                 });
                 continue;
             }
@@ -1527,10 +1533,11 @@ impl Expansion {
         {
             self.dynamic.is_lost = true;
             self.report_once(w, t, |name, used| {
-                Diag::unsupported(
-                    at.unwrap_or(used),
-                    text!("a value of {size} bytes, such as '{name}', inside of a value of an interface"),
-                )
+                let what = text!(
+                    "a value of {size} bytes, such as '{name}', inside of a value of an interface"
+                );
+                let help = "keep the data in a buffer, and put an index into the value";
+                Diag::unsupported(at.unwrap_or(used), what, help)
             });
             return Ok(0);
         }
@@ -1893,6 +1900,7 @@ impl Replace<'_> {
             self.x.unsupported(
                 self.w,
                 text!("an array of {len} values whose type is only known at run time"),
+                "use a shorter array, or fill it in a loop",
             );
             return Val::constant(self.x.module.consts.add(Const::Undef(to)));
         }

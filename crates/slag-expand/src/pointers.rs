@@ -47,7 +47,7 @@ impl Expansion {
     pub(crate) fn named_memory(&mut self, w: &mut World, rules: Rules) -> Space {
         Space::device(rules).unwrap_or_else(|| {
             let what = text!("a pointer to data with the layout '{}'", rules.name());
-            self.unsupported(w, what);
+            self.unsupported(w, what, "use another layout, such as 'ScalarDataLayout'");
             Space::Device
         })
     }
@@ -164,7 +164,11 @@ impl Replace<'_> {
                 self.x.uses_target = true;
                 if self.x.program.target.has.only_target() != Cap::find("spirv") {
                     let what = text!("a step from a pointer to 'void', which has no size");
-                    self.x.unsupported(self.w, what);
+                    self.x.unsupported(
+                        self.w,
+                        what,
+                        "convert it to a pointer to a type with a size first, such as 'uint8_t*'",
+                    );
                 }
                 false
             }
@@ -217,7 +221,11 @@ impl Replace<'_> {
             5 => Some(Scope::QueueFamily),
             _ => {
                 let what = text!("this scope of a load or store");
-                self.x.unsupported(self.w, what);
+                self.x.unsupported(
+                    self.w,
+                    what,
+                    "write a value of 'MemoryScope', such as 'MemoryScope.Workgroup'",
+                );
                 None
             }
         });
@@ -238,7 +246,11 @@ impl Replace<'_> {
         {
             let name = text!("{}", self.w.sym_name(sym));
             let what = text!("an object of the class '{name}', which has a '__deinit'");
-            self.x.unsupported(self.w, what);
+            self.x.unsupported(
+                self.w,
+                what,
+                "do what '__deinit' does in a method, and call that",
+            );
         }
         false
     }

@@ -101,7 +101,8 @@ impl<P: Expanded> Program<'_, P> {
                             "a varying of the type of '{}' on the CPU",
                             self.names.get(name)
                         );
-                        return Err(Diag::unsupported(Span::NONE, what).into());
+                        let help = "pass its numbers one by one";
+                        return Err(Diag::unsupported(Span::NONE, what, help).into());
                     };
                     out.push(Varying {
                         name,
@@ -366,7 +367,7 @@ fn wrong_stage(stage: Stage, wanted: &str) -> Fault {
         "{} where the host asked for a {wanted} shader",
         stage.title()
     );
-    Diag::unsupported(Span::NONE, what).into()
+    Diag::unsupported(Span::NONE, what, "start it with the function for its stage").into()
 }
 
 /// Runs a compute shader for `groups` groups of threads in each direction.
@@ -414,9 +415,12 @@ pub fn dispatch<P: Expanded>(
             } else {
                 v.io.semantic
             });
-            return Err(
-                Diag::unsupported(span, text!("the input '{name}' of a compute shader")).into(),
-            );
+            return Err(Diag::unsupported(
+                span,
+                text!("the input '{name}' of a compute shader"),
+                crate::ELSEWHERE,
+            )
+            .into());
         }
     }
 

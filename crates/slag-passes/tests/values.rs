@@ -365,7 +365,11 @@ fn errors_from_before_do_not_change_the_result() {
         let mut diags = Diags::new();
         let layouts = slag_layout::assign(&mut m, &platform, &names, &mut diags);
         if earlier {
-            diags.push(Diag::unsupported(Span::NONE, "something else"));
+            diags.push(Diag::unsupported(
+                Span::NONE,
+                "something else",
+                "leave it out",
+            ));
         }
         let m = legalize(
             m,

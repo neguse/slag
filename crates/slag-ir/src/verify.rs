@@ -65,7 +65,7 @@ pub fn check_operands<P: Expanded>(m: &Module<P>, names: &Names, diags: &mut Dia
                 "convert the arguments to types that the operation is made for",
             ),
         };
-        diags.push(Diag::unsupported(place_of(m, p), what).help(help));
+        diags.push(Diag::unsupported(place_of(m, p), what, help));
     }
 }
 

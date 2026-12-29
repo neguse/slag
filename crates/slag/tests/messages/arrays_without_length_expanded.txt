@@ -4,6 +4,7 @@ error[S0001]: slag does not support an array with a length in the place of one w
 2 | struct Numbers { float all[]; __init(float a[]) { all = a; } float at(int i) { return all[i]; } }
   |                                                         ^
   |
+help: return what changes, or take the elements as parameters of their own
 
 error[S0001]: slag does not support an array of 3 elements in the place of one of 4 yet
  --> arrays_without_length_expanded.slang:3:48
@@ -11,4 +12,5 @@ error[S0001]: slag does not support an array of 3 elements in the place of one o
 3 | void copy(out float to[], float from[]) { to = from; }
   |                                                ^^^^
   |
+help: give both arrays the same length
 

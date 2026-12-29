@@ -216,7 +216,7 @@ fn check_places(m: &Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()
         }
     }
     for (span, what) in &wrong {
-        diags.push(Diag::unsupported(*span, what.clone()).help(ONE_FOR_EACH));
+        diags.push(Diag::unsupported(*span, what.clone(), ONE_FOR_EACH));
     }
     wrong.is_empty().then_some(())
 }

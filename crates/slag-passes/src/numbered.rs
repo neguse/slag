@@ -212,8 +212,8 @@ impl Read<'_, '_> {
         Some(c.out.val(Op::Make, 0, &args, ty))
     }
     fn refuse(&mut self, loc: slag_base::Loc, what: &str, help: &str) {
-        let d = Diag::unsupported(Span::at(loc, 1), what);
-        self.diags.push(d.help(help));
+        let d = Diag::unsupported(Span::at(loc, 1), what, help);
+        self.diags.push(d);
     }
 }
 

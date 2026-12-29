@@ -227,7 +227,11 @@ pub fn check(
                 can_go_on = None;
             }
             if ty == Type::Scalar(Scalar::Bool) {
-                diags.push(Diag::unsupported(at, "atomic operations on 'bool'"));
+                diags.push(Diag::unsupported(
+                    at,
+                    "atomic operations on 'bool'",
+                    "use a 'uint' that is 0 or 1",
+                ));
                 continue;
             }
             let reads = |&j: &InstId| b.args(j).iter().any(|a| a.as_value() == Some(old));

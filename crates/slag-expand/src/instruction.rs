@@ -100,8 +100,9 @@ pub(crate) fn block(
             return None;
         };
         if REFUSED.contains(&row.name) {
-            let d = Diag::unsupported(what.number_at, text!("a function that is Op{}", row.name));
-            w.diags.push(d.help("write calls, jumps and returns in Slang, and what a module declares as options and attributes"));
+            let help = "write calls, jumps and returns in Slang, and what a module declares as options and attributes";
+            let is = text!("a function that is Op{}", row.name);
+            w.diags.push(Diag::unsupported(what.number_at, is, help));
             return None;
         }
         op = number;
@@ -144,9 +145,11 @@ pub(crate) fn block(
             if announces {
                 let what_is =
                     text!("a function that is {spelling} with operands that a number announces");
-                w.diags.push(
-                    Diag::unsupported(w.syms[s].span, what_is).help("write a 'spirv_asm' block"),
-                );
+                w.diags.push(Diag::unsupported(
+                    w.syms[s].span,
+                    what_is,
+                    "write a 'spirv_asm' block",
+                ));
                 return None;
             }
             let what_is = text!(

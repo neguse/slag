@@ -36,7 +36,11 @@ impl Expansion {
         let is_fine = sides.into_iter().all(is_known);
         if sides.contains(&0) {
             let shown = w.show(t);
-            self.unsupported(w, text!("'{shown}' and other types without components"));
+            self.unsupported(
+                w,
+                text!("'{shown}' and other types without components"),
+                "pass the numbers in it one by one",
+            );
         } else if !is_fine {
             let [rows, cols] = sides;
             let shown = w.show(t);

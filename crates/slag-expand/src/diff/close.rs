@@ -115,9 +115,11 @@ fn body_of(env: &mut Env<'_>, sym: Sym, args: ListId, has: &Need) -> Res<Option<
             let by = env.w.common_body(sym)?;
             if by.is_none() {
                 let name = text!("{}", env.w.name_in_program(sym));
-                env.unsupported(text!(
-                    "the derivative of '{name}', which is only code of the target"
-                ));
+                let help = "give it a derivative with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'";
+                env.unsupported(
+                    text!("the derivative of '{name}', which is only code of the target"),
+                    help,
+                );
                 return Ok(None);
             }
             by

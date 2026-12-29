@@ -886,10 +886,9 @@ impl Expansion {
                 return Ok(match self.module.types.get(self.module.globals[g].ty) {
                     Type::Scalar(Scalar::I32 | Scalar::U32) => Some(Count::Constant(g, at)),
                     _ => {
-                        w.diags.push(Diag::unsupported(
-                            self.at,
-                            "a number of threads from a specialization constant that does not have 32 bits",
-                        ));
+                        let what = "a number of threads from a specialization constant that does not have 32 bits";
+                        let help = "declare the constant as 'int' or 'uint'";
+                        w.diags.push(Diag::unsupported(self.at, what, help));
                         None
                     }
                 });

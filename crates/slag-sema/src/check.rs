@@ -302,8 +302,13 @@ impl<'w> Fx<'w> {
     pub(crate) fn error(&mut self, code: u32, span: Span, message: impl Into<Text>) {
         self.report(Diag::error(code, span, message));
     }
-    pub(crate) fn unsupported(&mut self, span: Span, what: impl core::fmt::Display) -> NodeId {
-        self.report(Diag::unsupported(span, what));
+    pub(crate) fn unsupported(
+        &mut self,
+        span: Span,
+        what: impl core::fmt::Display,
+        help: &str,
+    ) -> NodeId {
+        self.report(Diag::unsupported(span, what, help));
         self.error_node(span)
     }
     pub(crate) fn show(&self, t: TermId) -> Text {
@@ -986,9 +991,11 @@ impl<'w> Fx<'w> {
                 Ok(self.placed(NodeKind::Access { member, args }, ty, span, place))
             }
             // Inside of an accessor its name hides functions outside of it.
-            _ if kind.is_accessor() => {
-                Ok(self.unsupported(span, "calling an accessor by its own name"))
-            }
+            _ if kind.is_accessor() => Ok(self.unsupported(
+                span,
+                "calling an accessor by its own name",
+                "write a function for what both do, and call that",
+            )),
             _ => {
                 self.report_unbound(c.sym);
                 Ok(self.error_node(span))
@@ -1774,7 +1781,11 @@ impl<'w> Fx<'w> {
                 let (items, before) = self.spread_values(&items);
                 if let Some(&n) = before.first() {
                     let what = "a list with a call that gives a pack without elements";
-                    return Ok(self.unsupported(self.span(n), what));
+                    return Ok(self.unsupported(
+                        self.span(n),
+                        what,
+                        "make the call a statement before the list",
+                    ));
                 }
                 let items = self.refs(&items);
                 Ok(self.node(NodeKind::List(items), TermId::INIT_LIST, span))
@@ -2533,7 +2544,11 @@ impl<'w> Fx<'w> {
             return Ok(self.error_node(span));
         }
         let Some(t) = self.tuple_of(&parts) else {
-            return Ok(self.unsupported(span, "a tuple"));
+            return Ok(self.unsupported(
+                span,
+                "a tuple",
+                "declare a struct with a field for each value",
+            ));
         };
         if types {
             return Ok(self.node(NodeKind::Type(t), TermId::TYPE, span));
@@ -2577,7 +2592,11 @@ impl<'w> Fx<'w> {
             (Special::BwdDiff, [e]) => self.derivative(Derived::Backward, *e, span),
             (Special::ApplyForBwd, [e]) => self.apply_without_call(*e, span),
             (Special::FloatAsInt, [e]) => self.float_as_int(*e, span),
-            _ => Ok(self.unsupported(span, "this built-in function")),
+            _ => Ok(self.unsupported(
+                span,
+                "this built-in function",
+                "write out what it calculates",
+            )),
         }
     }
     /// `__floatAsInt(1.0)`: the bits of a number, which count as a whole number that the program knows.

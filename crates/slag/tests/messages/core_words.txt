@@ -4,6 +4,7 @@ error[S0001]: slag does not support '__intrinsic_type' outside of the core libra
 3 | __intrinsic_type(5) struct Handle {}
   | ^^^^^^^^^^^^^^^^^^^
   |
+help: use a type or a function of the core library in its place
 
 error[E31229]: only the core library can use '__magic_type'
  --> core_words.slang:4:1
@@ -67,6 +68,7 @@ error[S0001]: slag does not support '[KnownBuiltin]' with a computed number that
 25 | [KnownBuiltin(17 + 1)] struct TooLate {}
    |               ^^^^^^
    |
+help: write the number itself
 
 error[E30015]: the name 'missing' is not declared
   --> core_words.slang:26:15

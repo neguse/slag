@@ -115,7 +115,11 @@ impl World {
 impl Fx<'_> {
     pub(crate) fn call(&mut self, func: ExprId, args: Range<ArgId>, span: Span) -> Res<NodeId> {
         if self.is_apply(func) {
-            return Ok(self.unsupported(self.ast.expr_spans[func], "a call of '__apply(...)'"));
+            return Ok(self.unsupported(
+                self.ast.expr_spans[func],
+                "a call of '__apply(...)'",
+                "call the function itself",
+            ));
         }
         let is_operator = self.names_operator(func);
         let f = match is_operator {
@@ -1175,7 +1179,11 @@ impl Fx<'_> {
             let is_function = |n: &&NodeId| self.w.is_function(self.ty(**n));
             if is_pack && let Some(&n) = entries.iter().find(is_function) {
                 let what = "a function as an element of a pack";
-                return Ok(self.unsupported(self.span(n), what));
+                return Ok(self.unsupported(
+                    self.span(n),
+                    what,
+                    "call the functions one by one, or pass structs with a method",
+                ));
             }
             if is_pack && !entries.iter().any(|&n| self.is_error(n)) {
                 let ty = self.w.fill(p.ty, a.args)?;
@@ -1192,7 +1200,11 @@ impl Fx<'_> {
                     functions.push((k, f));
                 } else if let Some(&n) = entries.iter().find(|&&n| self.w.is_function(self.ty(n))) {
                     let what = "a function as the value of a generic type";
-                    return Ok(self.unsupported(self.span(n), what));
+                    return Ok(self.unsupported(
+                        self.span(n),
+                        what,
+                        "pass a struct with a method, and ask for an interface that has the method",
+                    ));
                 }
                 all.extend(entries);
             }

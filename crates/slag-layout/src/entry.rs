@@ -594,10 +594,12 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         self.count += 1;
         if self.count > MAX_VALUES || self.depth >= MAX_DEPTH {
             if self.count <= MAX_VALUES || self.count == MAX_VALUES + 1 {
-                self.b.types.diags.push(Diag::unsupported(
-                    state.span,
-                    text!("an entry point that passes more than {MAX_VALUES} values, or structs nested more than {MAX_DEPTH} deep"),
-                ));
+                let what = text!(
+                    "an entry point that passes more than {MAX_VALUES} values, or structs nested more than {MAX_DEPTH} deep"
+                );
+                let help = "pass fewer values, for example an index into a buffer";
+                let d = Diag::unsupported(state.span, what, help);
+                self.b.types.diags.push(d);
             }
             // The rest would only repeat the message.
             self.count = MAX_VALUES + 1;

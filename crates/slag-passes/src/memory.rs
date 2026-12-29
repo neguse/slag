@@ -547,6 +547,7 @@ impl Context<'_> {
             self.diags.push(Diag::unsupported(
                 def.span,
                 "a struct of more than 4 gigabytes, or of a size that only the host knows",
+                "use smaller arrays, or a buffer for each of them",
             ));
             return None;
         };
@@ -581,7 +582,11 @@ impl Context<'_> {
                 let lang = self.layouts.options.platform.lang.title();
                 let what = text!("an array without a length among other data on {lang}");
                 let span = self.place_of(m, s, k);
-                self.diags.push(Diag::unsupported(span, what));
+                self.diags.push(Diag::unsupported(
+                    span,
+                    what,
+                    "give the array a length, or a buffer of its own",
+                ));
                 continue;
             }
             if end == End::Pointed && self.hides_open() && self.is_open(inner) {
@@ -648,7 +653,11 @@ impl Context<'_> {
                 "an array without a length among other data, unless it is at the end of what a pointer points to,"
             }
         };
-        self.diags.push(Diag::unsupported(span, what));
+        self.diags.push(Diag::unsupported(
+            span,
+            what,
+            "give the array a length, or a buffer of its own",
+        ));
         None
     }
     /// Where a field is written. The struct of all loose parameters is written nowhere, but each of them is.
@@ -660,6 +669,7 @@ impl Context<'_> {
         self.diags.push(Diag::unsupported(
             span,
             "data that has no place in a buffer",
+            "keep numbers there that say what is meant",
         ));
         None
     }
@@ -1311,7 +1321,11 @@ impl Rewrite<'_, '_, '_> {
         if found {
             let what = "an array without a length as a value";
             let span = Span::at(c.out.loc, 1);
-            self.c.diags.push(Diag::unsupported(span, what));
+            self.c.diags.push(Diag::unsupported(
+                span,
+                what,
+                "read the elements one by one",
+            ));
         }
         found
     }
@@ -1767,7 +1781,11 @@ impl Rewrite<'_, '_, '_> {
             _ if matches!(self.t.types.get(ty), Type::LateArray { .. }) => {
                 let what = "an array whose length the host sets as a value of a raw buffer";
                 let span = Span::at(c.out.loc, 1);
-                self.c.diags.push(Diag::unsupported(span, what));
+                self.c.diags.push(Diag::unsupported(
+                    span,
+                    what,
+                    "read the elements one by one",
+                ));
                 return self.undef(ty);
             }
             _ if self.has_no_length(c, ty) => return self.undef(ty),
@@ -1975,7 +1993,9 @@ impl Rewrite<'_, '_, '_> {
                 let what =
                     "the address of a field without data that is not at a multiple of 4 bytes";
                 let span = Span::at(loc, 1);
-                self.c.diags.push(Diag::unsupported(span, what));
+                self.c
+                    .diags
+                    .push(Diag::unsupported(span, what, "leave the field out"));
                 return None;
             }
             let long = self.t.types.scalar(Scalar::U64);
@@ -2019,7 +2039,11 @@ impl Rewrite<'_, '_, '_> {
         if found.is_none() {
             // Layout has reported a parameter that has no place.
             let what = "the data of a parameter without a layout";
-            self.c.diags.push(Diag::unsupported(Span::at(loc, 1), what));
+            self.c.diags.push(Diag::unsupported(
+                Span::at(loc, 1),
+                what,
+                "give the parameter a type with a layout, such as 'ConstantBuffer'",
+            ));
         }
         found
     }
@@ -2245,7 +2269,11 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
             {
                 let what = "the length or the counter of a buffer without any data";
                 let span = Span::at(i.loc, 1);
-                self.c.diags.push(Diag::unsupported(span, what));
+                self.c.diags.push(Diag::unsupported(
+                    span,
+                    what,
+                    "give the elements at least one number",
+                ));
                 if let Some(v) = result {
                     let ty = self.ty(src.values[v]);
                     let none = self.undef(ty);
@@ -2258,7 +2286,9 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 if stride == Some(None) {
                     let what = "elements of more than 4 gigabytes";
                     let span = Span::at(i.loc, 1);
-                    self.c.diags.push(Diag::unsupported(span, what));
+                    self.c
+                        .diags
+                        .push(Diag::unsupported(span, what, "use smaller elements"));
                 }
                 let stride = self.uint(stride.flatten().unwrap_or(0));
                 c.map(result.expect("a stride is a result"), stride);
@@ -2344,9 +2374,11 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                 let mut places = args.iter().filter_map(|a| self.places[a.as_value()?]);
                 if places.any(|p| p.row.is_some()) {
                     let what = "the address of a row of a matrix that is stored by columns";
-                    self.c
-                        .diags
-                        .push(Diag::unsupported(Span::at(i.loc, 1), what));
+                    self.c.diags.push(Diag::unsupported(
+                        Span::at(i.loc, 1),
+                        what,
+                        "copy the row to a variable, and point to that",
+                    ));
                 }
                 return false;
             }

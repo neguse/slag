@@ -581,7 +581,11 @@ impl Lower<'_> {
     fn no_address(&mut self, n: NodeId, p: &Place) -> Val {
         let (span, at) = (self.t.nodes[n].span, self.t.nodes[n].at);
         if let Root::Value(_) = p.root {
-            return self.unsupported(span, "a 'ref' accessor for this value");
+            return self.unsupported(
+                span,
+                "a 'ref' accessor for this value",
+                "write 'get' and 'set' instead of 'ref'",
+            );
         }
         let what = match p.root {
             Root::Access { .. } => {
@@ -595,8 +599,8 @@ impl Lower<'_> {
             .push(d.help("write 'get' and 'set' instead of 'ref'"));
         Val::constant(TermId::ERROR)
     }
-    fn unsupported(&mut self, span: Span, what: &str) -> Val {
-        self.w.diags.push(Diag::unsupported(span, what));
+    fn unsupported(&mut self, span: Span, what: &str, help: &str) -> Val {
+        self.w.diags.push(Diag::unsupported(span, what, help));
         Val::constant(TermId::ERROR)
     }
 
@@ -845,7 +849,11 @@ impl Lower<'_> {
                         let data = if strict { STRICT } else { 0 };
                         self.b.val(Op::PtrCast, data, &[a], ty)
                     }
-                    None => self.unsupported(node.span, "the address of this value"),
+                    None => self.unsupported(
+                        node.span,
+                        "the address of this value",
+                        "store the value in a variable and point to that",
+                    ),
                 }
             }
             // Expansion reports this, because the values do not say which functions they are.
@@ -1022,7 +1030,7 @@ impl Lower<'_> {
         if reads_this && this.is_none() {
             let what = "a default that uses 'this' at this place";
             let help = "write the argument in the call";
-            self.w.diags.push(Diag::unsupported(span, what).help(help));
+            self.w.diags.push(Diag::unsupported(span, what, help));
             return Ok(self.zero(ty));
         }
         let this: List<Val> = this.filter(|_| reads_this).into_iter().collect();

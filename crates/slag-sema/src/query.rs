@@ -45,7 +45,11 @@ pub(crate) fn pass_of(mods: &[Modifier]) -> Pass {
 /// Says that a pack at this place has more elements than [`Terms::MAX_PACK`].
 pub fn too_long(at: Span) -> Diag {
     let most = Terms::MAX_PACK;
-    Diag::unsupported(at, text!("a pack with more than {most} elements"))
+    Diag::unsupported(
+        at,
+        text!("a pack with more than {most} elements"),
+        "use an array and a loop",
+    )
 }
 
 impl World {

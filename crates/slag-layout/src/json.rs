@@ -30,13 +30,12 @@ pub fn write(r: &Reflection, names: &Names, diags: &mut Diags) -> Option<Text> {
     if w.program().is_ok() {
         return Some(w.out);
     }
-    diags.push(
-        Diag::unsupported(
-            Span::NONE,
-            text!("reflection with more than {MAX_BYTES} bytes of JSON"),
-        )
-        .help("use fewer structs that contain the same struct several times, or read the records instead of the JSON"),
-    );
+    let help = "use fewer structs that contain the same struct several times, or read the records instead of the JSON";
+    diags.push(Diag::unsupported(
+        Span::NONE,
+        text!("reflection with more than {MAX_BYTES} bytes of JSON"),
+        help,
+    ));
     None
 }
 

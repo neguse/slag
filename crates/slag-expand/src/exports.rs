@@ -53,11 +53,8 @@ impl Expansion {
             if let Some(o) = self.obstacle(w, f, e.stages, &starts) {
                 let func = &self.module.funcs[f];
                 let name = w.name(func.name);
-                let mut d = Diag::unsupported(
-                    func.span,
-                    text!("the exported function '{name}' in the code of a library"),
-                );
-                d = d.here(o.what).help(o.help);
+                let what = text!("the exported function '{name}' in the code of a library");
+                let mut d = Diag::unsupported(func.span, what, o.help).here(o.what);
                 if !o.at.is_none() {
                     d = d.note(Span::at(o.at, 1), "this needs it");
                 }

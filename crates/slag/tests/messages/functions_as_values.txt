@@ -104,6 +104,7 @@ error[S0001]: slag does not support a function as the value of a generic type ye
 36 |     kept(next);
    |          ^^^^
    |
+help: pass a struct with a method, and ask for an interface that has the method
 
 error[S0001]: slag does not support a function as an element of a pack yet
   --> functions_as_values.slang:37:15
@@ -111,5 +112,6 @@ error[S0001]: slag does not support a function as an element of a pack yet
 37 |     makeTuple(next, 1);
    |               ^^^^
    |
+help: call the functions one by one, or pass structs with a method
 
 numbers of notes: E40011

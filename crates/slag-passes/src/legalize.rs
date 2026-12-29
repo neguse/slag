@@ -364,7 +364,11 @@ pub fn legalize(
         let has_none = g.kind == GlobalKind::Param && g.bindings.is_empty();
         if is_new && has_none && !taken.contains(&id) {
             let what = text!("the parameter '{}' without a binding", names.get(g.name));
-            diags.push(Diag::unsupported(g.span, what));
+            diags.push(Diag::unsupported(
+                g.span,
+                what,
+                "give it a place with ':register(...)' or '[[vk::binding(...)]]'",
+            ));
         }
     }
     if diags.errors() == before {
@@ -508,7 +512,11 @@ fn check_types(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
                 true => text!("types that contain each other more than {NESTED} levels deep"),
                 false => text!("a type with more than {MEMBERS} members"),
             };
-            diags.push(Diag::unsupported(span, what));
+            diags.push(Diag::unsupported(
+                span,
+                what,
+                "keep the data in a buffer, and use smaller types",
+            ));
             return None;
         }
         // Types are nearly always added after those that they contain, so this ends after a few rounds.

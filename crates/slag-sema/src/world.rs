@@ -1493,6 +1493,7 @@ impl World {
                     self.diags.push(slag_base::Diag::unsupported(
                         w.span,
                         "this kind of constraint in an interface",
+                        "write the constraint at the functions that need it",
                     ));
                     continue;
                 }

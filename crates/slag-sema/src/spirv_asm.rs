@@ -242,9 +242,8 @@ impl Fx<'_> {
         if REFUSED.contains(&opcode.name()) {
             c.failed = true;
             let what = text!("{name} in 'spirv_asm'");
-            let d = Diag::unsupported(i.opcode.span, what);
             let help = "write calls, jumps and returns in Slang, and what a module declares as options and attributes";
-            self.report(d.help(help));
+            self.report(Diag::unsupported(i.opcode.span, what, help));
             return Ok(None);
         }
         if let Some(t) = i.ty.filter(|_| outline.has_type) {

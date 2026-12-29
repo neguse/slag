@@ -4,6 +4,7 @@ error[S0001]: slag does not support the instruction of 'wide' for these types ye
 18 |     results[0] = id.wide() + uint64_t(id.isSet()) + uint64_t(id.asFloat());
    |                         ^
    |
+help: convert the arguments to types that it has, such as 'float' or 'int'
 
 error[S0001]: slag does not support the instruction of 'isSet' for these types yet
   --> numbers_with_other_sizes.slang:18:47
@@ -11,4 +12,5 @@ error[S0001]: slag does not support the instruction of 'isSet' for these types y
 18 |     results[0] = id.wide() + uint64_t(id.isSet()) + uint64_t(id.asFloat());
    |                                               ^
    |
+help: convert the arguments to types that it has, such as 'float' or 'int'
 

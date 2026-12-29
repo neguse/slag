@@ -36,4 +36,5 @@ error[S0001]: slag does not support a step from a pointer to 'void', which has n
 17 |     void* any = (void*)roots.p + 1;
    |                                ^
    |
+help: convert it to a pointer to a type with a size first, such as 'uint8_t*'
 

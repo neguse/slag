@@ -70,8 +70,11 @@ impl Replace<'_> {
             "nothing" | "undefined" => return Some(self.undefined(to)),
             "zero" => {
                 if self.x.module.has_resource(to) {
-                    self.x
-                        .unsupported(self.w, "a texture, sampler or buffer that nobody chose");
+                    self.x.unsupported(
+                        self.w,
+                        "a texture, sampler or buffer that nobody chose",
+                        "choose one on every way that leads here",
+                    );
                     return Some(self.undefined(to));
                 }
                 self.x.zero(to)
@@ -84,8 +87,11 @@ impl Replace<'_> {
                 if let Some(address) = self.first_element(c, v, to) {
                     return Some(address);
                 }
-                self.x
-                    .unsupported(self.w, "a value of one type in the place of another type");
+                self.x.unsupported(
+                    self.w,
+                    "a value of one type in the place of another type",
+                    "convert the value to the other type",
+                );
                 return Some(self.undefined(to));
             }
             // Handles are not the same bits in the same type for every target.

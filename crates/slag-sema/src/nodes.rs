@@ -214,7 +214,11 @@ impl Fx<'_> {
             return None;
         }
         let class = self.w.name(class_of(&theirs, d));
-        let d = Diag::unsupported(place, text!("an attribute of the class '{class}'"));
+        let d = Diag::unsupported(
+            place,
+            text!("an attribute of the class '{class}'"),
+            "leave the attribute out",
+        );
         Some(d.label(declared, "the attribute is declared here"))
     }
     /// The values in an attribute of work graphs. `None` for other attributes, and for one with a mistake.

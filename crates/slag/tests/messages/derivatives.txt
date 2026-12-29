@@ -136,6 +136,7 @@ error[S0001]: slag does not support a function whose forward derivative is zero,
 37 | [HasTrivialForwardDerivative] [Differentiable] float half_zero(float x) { return x * x; }
    |  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    |
+help: write '[TreatAsDifferentiable]' to make both zero, or remove this to get both from the body
 
 error[E38038]: 'by_reference' cannot be differentiated, because it receives 'x' by reference
   --> derivatives.slang:40:49

@@ -749,9 +749,8 @@ impl Body<'_, '_> {
     fn refuse_cells(&mut self, t: Type) {
         if self.e.holds_cells(t) {
             let what = "an array of pointers in 'spirv_asm'";
-            let d = Diag::unsupported(self.e.span(), what);
-            self.e
-                .report(d.help("give the pointers to the block one by one"));
+            let help = "give the pointers to the block one by one";
+            self.e.report(Diag::unsupported(self.e.span(), what, help));
         }
     }
     /// The variable of a buffer, which has no value of its own.
@@ -880,7 +879,8 @@ impl Body<'_, '_> {
         let is_bool = value.scalar() == Some(Scalar::Bool);
         if memory != value && (is_aggregate(memory) || is_aggregate(value) || is_bool) {
             let what = "a type in 'spirv_asm' that has another form in this memory than as a value";
-            self.e.unsupported(what);
+            let help = "copy the value to a variable of the function, and give the block that";
+            self.e.refuse(what, help);
         } else if memory != value {
             let what = text!(
                 "the value and the memory of Op{} have different types",

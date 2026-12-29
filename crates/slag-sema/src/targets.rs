@@ -153,7 +153,11 @@ impl World {
                 let name = text!("{}", self.names.get(name));
                 let at = ast.expr_spans[class];
                 let what = text!("the condition '{name}' before a text for a target");
-                self.diags.push(Diag::unsupported(at, what));
+                self.diags.push(Diag::unsupported(
+                    at,
+                    what,
+                    "write 'boolean', 'integral' or 'floating'",
+                ));
                 return Ok(None);
             }
         };
@@ -464,7 +468,11 @@ impl Fx<'_> {
             None
         };
         if let Some(place) = place {
-            self.unsupported(span, text!("'__intrinsic_asm' in {place}"));
+            self.unsupported(
+                span,
+                text!("'__intrinsic_asm' in {place}"),
+                "write it in a function of its own, and call that",
+            );
             return Ok(self.nothing());
         }
         let mut nodes = List::new();

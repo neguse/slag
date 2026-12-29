@@ -38,18 +38,24 @@ pub(crate) fn has_number(t: Type) -> bool {
 
 impl Expansion {
     /// Reports something about the place that is being expanded.
-    pub(crate) fn unsupported(&mut self, w: &mut World, what: impl core::fmt::Display) {
-        w.diags.push(Diag::unsupported(self.at, what));
+    pub(crate) fn unsupported(
+        &mut self,
+        w: &mut World,
+        what: impl core::fmt::Display,
+        help: impl Into<Text>,
+    ) {
+        w.diags.push(Diag::unsupported(self.at, what, help));
     }
     /// Reports a coherent resource that only a number names, because no target can say it of what the number finds.
     pub(crate) fn check_coherent(&mut self, w: &mut World, coherent: bool, ty: TermId) -> Res<()> {
         // Memory of Metal has the resource itself.
         let is_metal = || self.program.target.has.only_target() == Cap::find("metal");
         if coherent && !is_metal() && w.holds_handle(ty)? {
-            w.diags.push(
-                Diag::unsupported(self.at, "coherent resources that a handle names")
-                    .help("declare the resource itself as 'globallycoherent', without a handle"),
-            );
+            w.diags.push(Diag::unsupported(
+                self.at,
+                "coherent resources that a handle names",
+                "declare the resource itself as 'globallycoherent', without a handle",
+            ));
         }
         Ok(())
     }
@@ -96,8 +102,11 @@ impl Expansion {
                     // Everything in it is known, and still there is no value that all targets agree on.
                     Some(t) => self.report_number(w, t),
                     None if t.is_some_and(|t| t.is_error()) => {}
-                    None => self
-                        .unsupported(w, "a type that depends on a value which is not known here"),
+                    None => self.unsupported(
+                        w,
+                        "a type that depends on a value which is not known here",
+                        "write the value as a number or a 'static const'",
+                    ),
                 }
                 1
             }
@@ -162,7 +171,11 @@ impl Expansion {
             Term::Error => Type::Void,
             _ => {
                 let name = w.show(n);
-                self.unsupported(w, text!("a value of type '{name}'"));
+                self.unsupported(
+                    w,
+                    text!("a value of type '{name}'"),
+                    "keep its values in a struct",
+                );
                 Type::Void
             }
         };
@@ -428,7 +441,11 @@ impl Expansion {
                 }
                 _ => {
                     let name = w.show(t);
-                    self.unsupported(w, text!("a value of type '{name}'"));
+                    self.unsupported(
+                        w,
+                        text!("a value of type '{name}'"),
+                        "keep its values in a struct",
+                    );
                     Type::Void
                 }
             },
@@ -439,7 +456,11 @@ impl Expansion {
         match u32::try_from(len) {
             Ok(n @ 1..=MAX_COOP) => n,
             _ => {
-                self.unsupported(w, text!("a cooperative vector of {len} elements"));
+                self.unsupported(
+                    w,
+                    text!("a cooperative vector of {len} elements"),
+                    text!("write a number from 1 to {MAX_COOP}"),
+                );
                 1
             }
         }

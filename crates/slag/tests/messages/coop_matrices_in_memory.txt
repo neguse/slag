@@ -4,4 +4,5 @@ error[S0001]: slag does not support memory with a cooperative matrix or a tensor
 6 | RWStructuredBuffer<Sum<4, 4>> matrices;
   |                               ^^^^^^^^
   |
+help: keep its numbers in an array or a buffer, and use its functions 'Load' and 'Store'
 

@@ -4,6 +4,7 @@ error[S0001]: slag does not support a node shader for Vulkan yet
 6 | void only_the_stage() { o[0] = 1; }
   |      ^^^^^^^^^^^^^^
   |
+help: leave this entry point out for this target
 note: only for spirv, glsl
 
 error[E36107]: Metal has no stage for a node shader

@@ -1036,12 +1036,20 @@ impl Fx<'_> {
             Stmt::ForIn { .. } => {
                 // An older version does not have it, and that has been reported.
                 if self.w.units[self.unit].options.version >= 2027 {
-                    self.unsupported(span, "a loop over a sequence");
+                    self.unsupported(
+                        span,
+                        "a loop over a sequence",
+                        "count with an index in a 'for' loop",
+                    );
                 }
                 Ok(self.nothing())
             }
             Stmt::GpuForeach { .. } => {
-                self.unsupported(span, "'__GPU_FOREACH'");
+                self.unsupported(
+                    span,
+                    "'__GPU_FOREACH'",
+                    "write a compute shader, and start it from the host",
+                );
                 Ok(self.nothing())
             }
             Stmt::IntrinsicAsm(args) => self.native_text(args, span),
@@ -1418,12 +1426,17 @@ impl Fx<'_> {
                 self.unsupported(
                     span,
                     "'$for' with a range that depends on generic arguments or other modules",
+                    "use a 'for' loop",
                 );
             }
             return Ok(self.nothing());
         };
         if b.saturating_sub(a) > MAX_REPEATED {
-            self.unsupported(span, "'$for' with this many repetitions");
+            self.unsupported(
+                span,
+                "'$for' with this many repetitions",
+                "use a 'for' loop",
+            );
             return Ok(self.nothing());
         }
         let mut out = List::new();

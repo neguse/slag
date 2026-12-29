@@ -319,9 +319,11 @@ impl World {
                 (ModKind::Library, _) if MAGIC.contains(&self.names.get(m.name)) => {
                     let name = self.names.get(m.name);
                     match name == INTRINSIC_TYPE || name == INSTRUCTION {
-                        true => {
-                            Diag::unsupported(m.span, text!("'{name}' outside of the core library"))
-                        }
+                        true => Diag::unsupported(
+                            m.span,
+                            text!("'{name}' outside of the core library"),
+                            "use a type or a function of the core library in its place",
+                        ),
                         false => {
                             let what = text!("only the core library can use '{name}'");
                             let help =
@@ -422,8 +424,11 @@ impl World {
                     .label(ast.expr_spans[e], "this has to be a number from -1 to 9999")
                     .help(help)
             }
-            None => Diag::unsupported(ast.expr_spans[e], "a version that is no written number")
-                .help("write the number itself"),
+            None => Diag::unsupported(
+                ast.expr_spans[e],
+                "a version that is no written number",
+                "write the number itself",
+            ),
         };
         self.diags.push(d);
     }

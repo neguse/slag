@@ -99,8 +99,11 @@ impl Edit<Mono, Mono> for Blocks<'_> {
                     Opcode::Truncate => text!("'__truncate'"),
                 };
                 let what = text!("{name} with these operands on the CPU");
-                self.diags
-                    .push(Diag::unsupported(Span::at(i.loc, WIDTH), what));
+                self.diags.push(Diag::unsupported(
+                    Span::at(i.loc, WIDTH),
+                    what,
+                    crate::ELSEWHERE,
+                ));
                 break;
             };
             match &l.target {
@@ -132,8 +135,9 @@ impl Blocks<'_> {
         };
         let what = text!("the text that '{}' has for the CPU", code.name);
         let lack = code.lack_of_derivative(i.loc);
-        self.diags
-            .push(lack.unwrap_or_else(|| Diag::unsupported(Span::at(i.loc, 1), what)));
+        self.diags.push(
+            lack.unwrap_or_else(|| Diag::unsupported(Span::at(i.loc, 1), what, crate::ELSEWHERE)),
+        );
         for old in i.results.iter() {
             let undefined = self.m.consts.add(Const::Undef(copy.src.values[old]));
             copy.map(old, Val::constant(undefined));

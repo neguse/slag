@@ -255,7 +255,7 @@ impl Taker<'_, '_> {
             }
             Type::Array { .. } | Type::LateArray { .. } => {
                 let what = "such an array of resources as a parameter of an exported function";
-                return Some(Diag::unsupported(at, what).help(outside));
+                return Some(Diag::unsupported(at, what, outside));
             }
             _ => ty,
         };

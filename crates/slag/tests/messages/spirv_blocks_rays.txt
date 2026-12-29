@@ -76,6 +76,7 @@ error[S0001]: slag does not support a local variable as the payload of an instru
 20 |   spirv_asm { OpTraceRayKHR $scene $n $n $n $n $n $o $t $o $t &own };
    |   ^^^^^^^^^
    |
+help: declare it as a 'static' variable with '[__vulkanRayPayload]'
 
 error[S0202]: OpExecuteCallableKHR cannot take 'int' as its first value
   --> spirv_blocks_rays.slang:21:3

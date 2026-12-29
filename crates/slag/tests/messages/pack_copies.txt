@@ -4,4 +4,5 @@ error[S0001]: slag does not support more than 65536 copies of what 'expand' repe
 14 |     return sum(0, expand sum((int)each a, expand sum((int)each a, expand sum((int)each a, expand sum((int)each a, expand (int)each a)))));
    |                                                                                                                   ^^^^^^
    |
+help: use an array and a loop
 

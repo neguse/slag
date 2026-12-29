@@ -90,9 +90,11 @@ impl Fx<'_> {
         let name = number.and_then(|n| names_of_compiler().nth(n));
         if let Some(name) = name.filter(|n| KNOWN.iter().any(|k| k.0 == *n)) {
             let what = text!("'[KnownBuiltin]' with a computed number that stands for '{name}'");
-            self.w
-                .diags
-                .push(Diag::unsupported(ast.expr_spans[e], what));
+            self.w.diags.push(Diag::unsupported(
+                ast.expr_spans[e],
+                what,
+                "write the number itself",
+            ));
         }
         Ok(())
     }

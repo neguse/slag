@@ -447,7 +447,11 @@ impl Context<'_> {
             let (shader, device) = (e.stage.title(), self.platform.lang.device());
             self.diags.push(match self.platform.lang.is_khronos() {
                 // An extension of Vulkan has the nodes of work graphs.
-                true => Diag::unsupported(span, format_args!("{shader} for {device}")),
+                true => Diag::unsupported(
+                    span,
+                    format_args!("{shader} for {device}"),
+                    "leave this entry point out for this target",
+                ),
                 false => Diag::error(36107, span, text!("{device} has no stage for {shader}"))
                     .help(text!("leave this entry point out for {device}")),
             });
@@ -1260,7 +1264,8 @@ impl Context<'_> {
             io.system = None;
         } else if io.system.is_none() && is_of_hardware(self.names.get(io.semantic)) {
             let what = text!("the semantic '{}'", self.names.get(io.semantic));
-            self.diags.push(Diag::unsupported(s.span, what));
+            self.diags
+                .push(Diag::unsupported(s.span, what, "use another semantic"));
         }
         if io.system.is_some_and(|x| !has_number(x)) {
             // The source may number what exists once, but Direct3D refuses such a number.
@@ -1328,7 +1333,11 @@ impl Context<'_> {
             let number = self.number_of(passed);
             if number.is_none() {
                 let what = "a value without numbers that is passed from one stage to the next";
-                self.diags.push(Diag::unsupported(s.span, what));
+                self.diags.push(Diag::unsupported(
+                    s.span,
+                    what,
+                    "pass its numbers, or bind it as a resource",
+                ));
             }
             io.interp.flat |= !ends && number.is_some_and(|n| !n.is_float() || n == Scalar::F64);
         }
@@ -1493,7 +1502,11 @@ impl Context<'_> {
         s.values = before.saturating_add(n as usize);
         if before <= MAX_VALUES && s.values > MAX_VALUES {
             let what = format_args!("more than {MAX_VALUES} values between stages");
-            self.diags.push(Diag::unsupported(s.span, what));
+            self.diags.push(Diag::unsupported(
+                s.span,
+                what,
+                "pass fewer values, for example an index into a buffer",
+            ));
         }
     }
     fn number_of(&self, mut ty: TypeId) -> Option<Scalar> {
@@ -2016,7 +2029,8 @@ impl Context<'_> {
             }
             if len > MOST_DISTANCES {
                 let what = text!("more than {MOST_DISTANCES} numbers in {}", x.name());
-                self.diags.push(Diag::unsupported(s.span, what));
+                self.diags
+                    .push(Diag::unsupported(s.span, what, "use fewer planes"));
                 return;
             }
             for &(k, _) in &parts {
@@ -2263,7 +2277,11 @@ impl Context<'_> {
             let mut streams = part.args.iter().filter(|a| matches!(a, Arg::Outlet(_)));
             if streams.nth(1).is_some() {
                 let what = "a geometry shader with more than one stream";
-                self.diags.push(Diag::unsupported(s.span, what));
+                self.diags.push(Diag::unsupported(
+                    s.span,
+                    what,
+                    "write a shader for each stream",
+                ));
             }
         }
         for (k, a) in part.args.iter_mut().enumerate() {

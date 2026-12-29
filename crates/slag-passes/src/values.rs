@@ -809,6 +809,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         diags.push(Diag::unsupported(
             place,
             "a text that is known only when the shader runs",
+            "write the text as a constant",
         ));
     }
     let missing = |t: TypeId| match m.types.get(t) {

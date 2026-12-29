@@ -4,6 +4,7 @@ error[S0001]: slag does not support another record for a hit object together wit
 12 |     hit.SetShaderTableIndex(8);
    |                            ^
    |
+help: ask for the capability 'spvShaderInvocationReorderEXT' instead
 
 error[S0001]: slag does not support the value flags of a hit object together with SPV_NV_shader_invocation_reorder yet
   --> hit_vendors.slang:13:33
@@ -11,6 +12,7 @@ error[S0001]: slag does not support the value flags of a hit object together wit
 13 |     results[0] = hit.GetRayFlags();
    |                                 ^
    |
+help: ask for the capability 'spvShaderInvocationReorderEXT' instead
 
 error[S0001]: slag does not support a miss with ray flags together with SPV_NV_shader_invocation_reorder yet
   --> hit_vendors.slang:14:30
@@ -18,4 +20,5 @@ error[S0001]: slag does not support a miss with ray flags together with SPV_NV_s
 14 |     hit = HitObject::MakeMiss(RAY_FLAG_FORCE_OPAQUE, 0, ray);
    |                              ^
    |
+help: ask for the capability 'spvShaderInvocationReorderEXT' instead
 

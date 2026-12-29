@@ -244,9 +244,9 @@ impl World {
             if m.kind != ModKind::BitField {
                 continue;
             }
-            let what = Diag::unsupported(m.span, "a number of bits here");
+            let help = "only fields of a struct that are not 'static' can have one";
             self.diags
-                .push(what.help("only fields of a struct that are not 'static' can have one"));
+                .push(Diag::unsupported(m.span, "a number of bits here", help));
         }
     }
     /// Whether an integer type has negative numbers.
@@ -274,6 +274,7 @@ impl World {
             self.diags.push(Diag::unsupported(
                 ast.expr_spans[e],
                 "an initial value for a field of some bits",
+                "set the field in a constructor, or where the value is made",
             ));
         }
         self.fields_of(self.syms[s].parent)?;

@@ -344,7 +344,11 @@ impl World {
         let (at, owner) = (self.syms[owner].span, self.sym_name(owner));
         let name = self.name(name);
         let what = text!("'{name}' of '{owner}' with other fields or parameters in another module");
-        self.diags.push(Diag::unsupported(at, what));
+        self.diags.push(Diag::unsupported(
+            at,
+            what,
+            "declare it with the same fields in both modules",
+        ));
     }
     /// What the type that takes the place of a struct has for something that the compiler made for the struct, which is its derivative or a function for it.
     fn meant_answer(&mut self, s: Sym, owner: Sym) -> Res<TermId> {
@@ -412,7 +416,11 @@ impl World {
             if self.kind(s) == Kind::Func && self.any_custom_of(kind, s)?.is_some() {
                 let name = self.sym_name(s);
                 let what = text!("a derivative of '{name}' that only the 'extern' struct names");
-                self.diags.push(Diag::unsupported(self.syms[s].span, what));
+                self.diags.push(Diag::unsupported(
+                    self.syms[s].span,
+                    what,
+                    "name it at the struct that takes the place of this one as well",
+                ));
                 break;
             }
         }
@@ -489,8 +497,12 @@ impl World {
                 {
                     let what = text!("another derivative of '{name}' in another module");
                     self.diags.push(
-                        Diag::unsupported(self.syms[s].span, what)
-                            .note(self.syms[t].span, "this one names it"),
+                        Diag::unsupported(
+                            self.syms[s].span,
+                            what,
+                            "name the same derivative in both modules",
+                        )
+                        .note(self.syms[t].span, "this one names it"),
                     );
                     return Ok(());
                 }

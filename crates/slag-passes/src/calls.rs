@@ -510,7 +510,11 @@ pub fn refuse_callbacks<P: Expanded>(
             let i = &b.insts[i];
             if i.op != Op::Call && i.op.names_function() && needs_copy(m, FuncId(i.data)) {
                 let what = "a function for the numbers of a cooperative matrix that uses something which only the function around it has";
-                diags.push(Diag::unsupported(Span::at(i.loc, 1), what));
+                diags.push(Diag::unsupported(
+                    Span::at(i.loc, 1),
+                    what,
+                    "pass what it needs as a parameter",
+                ));
             }
         }
     }

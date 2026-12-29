@@ -94,7 +94,9 @@ impl Rewrite<'_, '_, '_> {
         if !self.failed {
             let what = "a variable that holds a resource as an argument of code of the target";
             let at = Span::at(src.insts[id].loc, 1);
-            self.s.diags.push(Diag::unsupported(at, what));
+            self.s
+                .diags
+                .push(Diag::unsupported(at, what, "pass the resource itself"));
         }
         self.failed = true;
         true
@@ -110,7 +112,9 @@ impl Rewrite<'_, '_, '_> {
         if !self.failed {
             let at = Span::at(loc, code.width());
             let what = text!("{what} as an operand in {}", code.name());
-            self.s.diags.push(Diag::unsupported(at, what));
+            self.s
+                .diags
+                .push(Diag::unsupported(at, what, "pass the resource itself"));
         }
         self.failed = true;
         None

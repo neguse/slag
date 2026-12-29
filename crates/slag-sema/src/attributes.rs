@@ -295,7 +295,11 @@ impl World {
                             let what = text!(
                                 "'[{name}]' at anything but a variable outside of functions and types"
                             );
-                            self.diags.push(Diag::unsupported(place, what));
+                            self.diags.push(Diag::unsupported(
+                                place,
+                                what,
+                                "declare the variable outside of functions and types",
+                            ));
                         }
                     }
                     USAGE => {
@@ -390,7 +394,8 @@ impl World {
         }
         if let Some((_, what)) = LATER.iter().find(|l| l.0 == known) {
             let what = text!("the attribute '[{name}]' ({what})");
-            self.diags.push(Diag::unsupported(place, what));
+            self.diags
+                .push(Diag::unsupported(place, what, "leave the attribute out"));
             return false;
         }
         let Some(&first) = args.first() else {

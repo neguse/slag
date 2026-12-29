@@ -57,10 +57,11 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
             }
             if matches!(inst.op, Op::ByteLoad | Op::ByteStore) {
                 let what = "memory with a cooperative matrix or a tensor in it";
-                diags.push(
-                    Diag::unsupported(place, what)
-                        .help("use 'Load' and 'Store' of the matrix, which move its numbers"),
-                );
+                diags.push(Diag::unsupported(
+                    place,
+                    what,
+                    "use 'Load' and 'Store' of the matrix, which move its numbers",
+                ));
                 continue;
             }
             let first = args.first().and_then(|a| a.as_value());

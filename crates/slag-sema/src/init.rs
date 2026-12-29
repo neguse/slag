@@ -657,7 +657,11 @@ impl Fx<'_> {
         let before = rest.extra;
         rest.extra = before.saturating_add(parts);
         if before < MAX_FILLED && rest.extra >= MAX_FILLED {
-            self.unsupported(span, "an initial value with so many parts");
+            self.unsupported(
+                span,
+                "an initial value with so many parts",
+                "fill the value in a loop, or read it from a buffer",
+            );
         }
         rest.extra >= MAX_FILLED
     }

@@ -202,7 +202,8 @@ impl Emitter<'_> {
             }
             _ => {
                 let what = text!("the exported function '{}' in DXIL", self.name);
-                let d = Diag::unsupported(self.span(), what);
+                let help = "pass the numbers in it one by one";
+                let d = Diag::unsupported(self.span(), what, help);
                 self.report(d.here("it takes or gives something that is not made of numbers"));
                 self.t.int
             }

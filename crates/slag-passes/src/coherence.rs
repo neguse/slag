@@ -22,7 +22,11 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
             Type::Struct(s) => m.structs[s].span,
             _ => Span::NONE,
         };
-        diags.push(Diag::unsupported(at, "coherent members behind a pointer"));
+        diags.push(Diag::unsupported(
+            at,
+            "coherent members behind a pointer",
+            "use a buffer that is declared as 'globallycoherent'",
+        ));
     }
     let all = m.globals.iter().filter(|(_, g)| g.coherent);
     let all: Set<GlobalId> = all.map(|(id, _)| id).collect();

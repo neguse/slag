@@ -1244,6 +1244,7 @@ impl Loader<'_> {
             self.w.diags.push(Diag::unsupported(
                 span,
                 text!("more than {MAX_IMPORTS} modules that import each other in a row"),
+                "import the modules from fewer levels",
             ));
             return Ok(None);
         }

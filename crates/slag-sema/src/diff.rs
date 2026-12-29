@@ -1293,8 +1293,8 @@ impl Fx<'_> {
         if self.w.gives_place(of)? {
             // A derivative gives values, and the place would be lost.
             let what = "the derivative of a function that returns a place";
-            let d = Diag::unsupported(at, what);
-            self.report(d.help("return the value instead of a 'Ref'"));
+            let help = "return the value instead of a 'Ref'";
+            self.report(Diag::unsupported(at, what, help));
             return Ok(false);
         }
         if self.w.has_mode(of, how != Derived::Forward)? {
@@ -1304,8 +1304,8 @@ impl Fx<'_> {
             if writes {
                 // Nothing can stand for the places of several arguments at once.
                 let what = "'bwd_diff' of a function that takes a pack";
-                let d = Diag::unsupported(at, what);
-                self.report(d.help("call it in a function without a pack, and differentiate that"));
+                let help = "call it in a function without a pack, and differentiate that";
+                self.report(Diag::unsupported(at, what, help));
             }
             return Ok(!writes);
         }

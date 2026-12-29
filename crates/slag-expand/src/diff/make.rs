@@ -377,8 +377,10 @@ impl<'a> Make<'a> {
             Some(f) => Ok(self.b.val(Op::Call, f.0, &[a, b], ty)),
             None => {
                 let name = self.w.show(ty);
-                self.env()
-                    .unsupported(text!("adding two derivatives of the type '{name}'"));
+                self.env().unsupported(
+                    text!("adding two derivatives of the type '{name}'"),
+                    "add the parts of the values one by one",
+                );
                 Ok(a)
             }
         }
@@ -467,9 +469,12 @@ impl<'a> Make<'a> {
         let wanted = self.differential(from)?;
         if wanted.map(|t| self.w.without_proofs(t)) != Some(self.w.without_proofs(to)) {
             let (name, d) = (text!("{}", self.w.sym_name(f)), self.w.show(d));
-            self.env().unsupported(text!(
-                "keeping the derivative of '{name}' in a '{d}', which has another type for it"
-            ));
+            self.env().unsupported(
+                text!(
+                    "keeping the derivative of '{name}' in a '{d}', which has another type for it"
+                ),
+                "give both fields types that belong together",
+            );
             return Ok(FieldDual::None);
         }
         Ok(FieldDual::Field(self.w.field_position(g)?))

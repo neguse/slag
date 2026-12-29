@@ -325,7 +325,8 @@ impl Emitter<'_> {
         let name = self.name_of(g.name);
         if self.has_matrices(g.ty) || self.hits_in(g.ty).is_some() {
             let what = text!("the 'static' variable '{name}' in an exported function in DXIL");
-            let d = Diag::unsupported(self.span(), what);
+            let help = "pass it to the function as a parameter";
+            let d = Diag::unsupported(self.span(), what, help);
             self.report(d.here(text!("'{name}' holds more than numbers")));
         }
         let mut leaves = List::new();

@@ -92,6 +92,7 @@ impl Replace<'_> {
         self.x.unsupported(
             self.w,
             "the address of a part of a value whose type is only known at run time",
+            "copy the value to a variable of its type, change that, and store it again",
         );
         if let Some(id) = id {
             self.give_nothing(c, id);

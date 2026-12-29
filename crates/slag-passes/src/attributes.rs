@@ -362,8 +362,8 @@ impl Name<'_, '_> {
             Diag::unsupported(
                 at,
                 "computing something that is not an input for another place",
+                "pass a parameter of the entry point, or a member of one",
             )
-            .help("pass a parameter of the entry point, or a member of one")
         });
     }
 }

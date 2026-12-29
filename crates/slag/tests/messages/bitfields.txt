@@ -36,6 +36,7 @@ error[S0001]: slag does not support an initial value for a field of some bits ye
 7 |     uint start : 2 = 1;
   |                      ^
   |
+help: set the field in a constructor, or where the value is made
 
 error[S0001]: slag does not support a number of bits here yet
   --> bitfields.slang:10:31

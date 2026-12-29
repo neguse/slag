@@ -347,7 +347,7 @@ fn lists_of(
     if size.parts.max(size.lists) > MOST {
         let what = text!("an index into a constant that holds more than {MOST} numbers in arrays");
         let help = "keep the numbers in a buffer, or give each of them 32 bits";
-        diags.push(Diag::unsupported(span, what).help(help));
+        diags.push(Diag::unsupported(span, what, help));
         return None;
     }
     let mut fields = List::new();

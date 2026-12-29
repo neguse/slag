@@ -4,6 +4,7 @@ error[S0001]: slag does not support a function as the value of a generic type ye
 16 |     first(square);
    |           ^^^^^^
    |
+help: pass a struct with a method, and ask for an interface that has the method
 
 error[S0001]: slag does not support a function as the value of a generic type yet
   --> derivable_functions.slang:17:11
@@ -11,6 +12,7 @@ error[S0001]: slag does not support a function as the value of a generic type ye
 17 |     third(square);
    |           ^^^^^^
    |
+help: pass a struct with a method, and ask for an interface that has the method
 
 error[E30440]: 'first' cannot be called with (Plain)
   --> derivable_functions.slang:18:5

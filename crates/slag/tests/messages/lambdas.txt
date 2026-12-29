@@ -4,6 +4,7 @@ error[S0001]: slag does not support 'each' in a lambda that is part of what 'exp
 16 |     expand s += ((int k) => k * each t)(1);
    |                                 ^^^^^^
    |
+help: write a function with the element as a parameter, and call that
 
 error[E30011]: the left side of '=' cannot be changed
   --> lambdas.slang:25:31

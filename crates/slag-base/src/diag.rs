@@ -173,10 +173,10 @@ impl Diag {
         Diag::new(Severity::Warning, Code::upstream(code), span, message)
     }
     /// Reports a construct that slag does not handle yet.
-    pub fn unsupported(span: Span, what: impl fmt::Display) -> Diag {
+    pub fn unsupported(span: Span, what: impl fmt::Display, help: impl Into<Text>) -> Diag {
         let mut message = Text::new();
         let _ = write!(message, "slag does not support {what} yet");
-        Diag::new(Severity::Error, Code::UNSUPPORTED, span, message)
+        Diag::new(Severity::Error, Code::UNSUPPORTED, span, message).help(help)
     }
     /// Reports something that a target does not have at all.
     ///

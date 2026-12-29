@@ -96,7 +96,7 @@ impl Expansion {
             return Ok(c);
         }
         let what = text!("the length '{}', which the host decides,", w.show(t));
-        self.unsupported(w, what);
+        self.unsupported(w, what, "write the length as a number or a 'static const'");
         Ok(self.module.consts.add(Const::Scalar(Scalar::I32, 1)))
     }
     /// Reports a number that decides about code or a type, although only the host knows it.

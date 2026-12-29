@@ -281,8 +281,8 @@ impl<P: Expanded> Builder<'_, P> {
             self.out.later.push(key);
         }
     }
-    fn unsupported(&mut self, what: &str) -> Made {
-        self.diags.push(Diag::unsupported(self.span, what));
+    fn unsupported(&mut self, what: &str, help: &str) -> Made {
+        self.diags.push(Diag::unsupported(self.span, what, help));
         let t = TypeLayout {
             ty: None,
             origin: Origin::Same,
@@ -452,10 +452,14 @@ impl<P: Expanded> Builder<'_, P> {
             Type::Array { elem, len, .. } => self.array_type(ty, elem, Some(len), origin, set),
             Type::CoopVec { scalar, len } => match self.module.types.find(&Type::Scalar(scalar)) {
                 Some(elem) => self.array_type(ty, elem, Some(len), origin, set),
-                None => self.unsupported("a cooperative vector without the type of its elements"),
+                None => self.unsupported(
+                    "a cooperative vector without the type of its elements",
+                    "use the type of the elements in the program as well",
+                ),
             },
             Type::CoopMat { .. } | Type::TensorLayout { .. } | Type::TensorView { .. } => {
-                self.unsupported("memory with a cooperative matrix or a tensor in it")
+                let help = "keep its numbers in an array or a buffer, and use its functions 'Load' and 'Store'";
+                self.unsupported("memory with a cooperative matrix or a tensor in it", help)
             }
             // The host chooses the length after the layout is made.
             Type::LateArray { elem, .. } | Type::RuntimeArray { elem, .. } => {
@@ -632,10 +636,8 @@ impl<P: Expanded> Builder<'_, P> {
                                 loc => Span::at(loc, 1),
                             };
                             let what = "a field after an array whose length the host sets";
-                            self.diags.push(
-                                Diag::unsupported(at, what)
-                                    .help("move the array behind all other fields, or give it a length that is known"),
-                            );
+                            let help = "move the array behind all other fields, or give it a length that is known";
+                            self.diags.push(Diag::unsupported(at, what, help));
                         }
                         fields.add(self.out, var, made)
                     }
@@ -647,7 +649,10 @@ impl<P: Expanded> Builder<'_, P> {
         let (mut t, info) = fields.finish(Some(ty), Origin::Same, set);
         let objects = count_of(&t.uses, Class::ObjectType);
         if objects.finite().is_none_or(|n| n > MAX_OBJECTS) {
-            return self.unsupported("a struct with so many values of interfaces");
+            return self.unsupported(
+                "a struct with so many values of interfaces",
+                "use fewer of them, or a buffer with one value in each element",
+            );
         }
         if choices.is_some() {
             t.align = 1;
@@ -723,12 +728,16 @@ impl<P: Expanded> Builder<'_, P> {
                 Type::LateArray { .. } | Type::RuntimeArray { .. }
             );
         if e.info.size == Size::UNBOUNDED || is_open {
-            return self.unsupported("an array whose elements have no length");
+            return self.unsupported(
+                "an array whose elements have no length",
+                "give the inner array a length",
+            );
         }
         // It would take every descriptor set there is, and nothing after it could be bound.
         if len.is_none() && !count_of(&self.out.types[e.id].uses, Class::Set).is_zero() {
             return self.unsupported(
                 "an array without a length whose elements need descriptor sets of their own",
+                "give the array a length, or make its elements 'DescriptorHandle's",
             );
         }
         let (info, stride) = self.array(e.info, len, set);
@@ -741,7 +750,10 @@ impl<P: Expanded> Builder<'_, P> {
         add_use(&mut uses, Class::Bytes, info.size);
         let count = len.map_or(Size::UNBOUNDED, Size::from);
         let Some((shifted, sets)) = self.spread(e.id, count, &mut Map::new()) else {
-            return self.unsupported("an array of constant buffers that contain resources");
+            return self.unsupported(
+                "an array of constant buffers that contain resources",
+                "take the resources out of the struct, and declare them on their own",
+            );
         };
         let elem_uses = self.out.types[e.id].uses.clone();
         for u in elem_uses.iter().filter(|u| u.class != Class::Bytes) {

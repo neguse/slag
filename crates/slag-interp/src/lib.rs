@@ -55,6 +55,9 @@ use slag_base::{Code, Diag, List, Loc, Severity, Span, Stop, Text};
 /// The largest value, frame or global, in numbers. It keeps every place in 32 bits.
 const MAX_SLOTS: u64 = 1 << 24;
 
+/// What to do about something that only the processor cannot run.
+const ELSEWHERE: &str =
+    "run it on a GPU, or leave it out for the CPU, for example with '__target_switch'";
 /// The input goes beyond what the interpreter or the host allows.
 const LIMIT: Code = Code::own(300);
 

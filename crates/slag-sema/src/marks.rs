@@ -68,10 +68,10 @@ impl World {
                 .help("keep only one of the two attributes"),
             );
         } else if let Some(m) = ast.attr(d, self.attrs.has_trivial_forward) {
-            self.diags.push(Diag::unsupported(
-                self.mark_span(m),
-                "a function whose forward derivative is zero, but whose reverse derivative follows the body",
-            ));
+            let what = "a function whose forward derivative is zero, but whose reverse derivative follows the body";
+            let help = "write '[TreatAsDifferentiable]' to make both zero, or remove this to get both from the body";
+            self.diags
+                .push(Diag::unsupported(self.mark_span(m), what, help));
         }
     }
     fn check_requirement_marks(&mut self, f: Sym, ast: &Ast, d: DeclId) {

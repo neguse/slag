@@ -758,9 +758,10 @@ impl Make<'_> {
         let n = self.length(n);
         if n > MOST_ELEMENTS {
             let name = self.w.show(ty);
-            self.env().unsupported(text!(
-                "the derivative of 'reinterpret' for the {n} elements of '{name}'"
-            ));
+            self.env().unsupported(
+                text!("the derivative of 'reinterpret' for the {n} elements of '{name}'"),
+                "convert the elements in a loop",
+            );
         }
         Ok(Some((elem, n.min(MOST_ELEMENTS))))
     }

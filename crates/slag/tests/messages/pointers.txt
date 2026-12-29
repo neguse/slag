@@ -173,6 +173,7 @@ error[S0001]: slag does not support a pointer to several components of a vector 
 34 |     int2* s0 = &s.v.xy;
    |                 ^^^^^^
    |
+help: point to the whole value, or copy the part to a variable and point to that
 
 error[E30011]: the left side of '=' cannot be changed
   --> pointers.slang:35:5

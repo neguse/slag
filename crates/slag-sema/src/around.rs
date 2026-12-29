@@ -203,11 +203,11 @@ impl Fx<'_> {
             let what = text!(
                 "a 'static' variable that starts with the value of the local variable '{name}'"
             );
+            let help = "declare the 'static' variable without a value, and set it when the function runs for the first time";
             self.report(
-                Diag::unsupported(span, what)
+                Diag::unsupported(span, what, help)
                     .token(span)
-                    .note(seen.at, note)
-                    .help("declare the 'static' variable without a value, and set it when the function runs for the first time"),
+                    .note(seen.at, note),
             );
             return self.error_node(span);
         }

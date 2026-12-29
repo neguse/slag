@@ -282,10 +282,11 @@ impl Emitter<'_> {
                     && flags & flags::MICROMAPS == 0
                 {
                     let what = "RAY_FLAG_FORCE_OMM_2_STATE for a query whose type does not have it in HLSL";
-                    self.diags.push(
-                        Diag::unsupported(self.span, what)
-                            .help("write 'RayQuery<RAY_FLAG_FORCE_OMM_2_STATE>'"),
-                    );
+                    self.diags.push(Diag::unsupported(
+                        self.span,
+                        what,
+                        "write 'RayQuery<RAY_FLAG_FORCE_OMM_2_STATE>'",
+                    ));
                 }
             }
             _ => {}

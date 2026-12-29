@@ -123,6 +123,7 @@ error[S0001]: slag does not support '__return_val' inside of 'defer' yet
 46 |     defer __return_val.id = 2;
    |           ^^^^^^^^^^^^
    |
+help: change the result before the 'return'
 
 error[E38104]: '__return_val' only exists in functions whose result cannot be copied
   --> results.slang:48:17

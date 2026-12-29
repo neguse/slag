@@ -275,7 +275,11 @@ impl<'a> Emitter<'a> {
         }
     }
     pub fn unsupported(&mut self, what: impl core::fmt::Display) {
-        self.report(Diag::unsupported(self.span(), what));
+        self.refuse(what, crate::instead::NOTHING);
+    }
+    /// The same for something that a program can write in another way.
+    pub fn refuse(&mut self, what: impl core::fmt::Display, help: &str) {
+        self.report(Diag::unsupported(self.span(), what, help));
     }
     /// Whether one instruction would have to put more values together than it can hold. It is reported.
     pub fn is_too_long(&mut self, len: u32) -> bool {
@@ -1117,10 +1121,11 @@ impl<'a> Emitter<'a> {
         let (t, _) = self.resource(g.ty);
         words.is_restrict &= !matches!(t, Type::ByteBuffer { .. });
         if words.is_volatile && self.has_vulkan_memory {
-            self.report(
-                Diag::unsupported(g.span, "'volatile' in the memory model of Vulkan")
-                    .help("write 'coherent' or 'globallycoherent' instead"),
-            );
+            self.report(Diag::unsupported(
+                g.span,
+                "'volatile' in the memory model of Vulkan",
+                "write 'coherent' or 'globallycoherent' instead",
+            ));
         }
         for d in self.memory_words(g.coherent, words) {
             self.w.decorate(id, d, &[]);

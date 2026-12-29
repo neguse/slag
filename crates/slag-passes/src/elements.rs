@@ -72,9 +72,12 @@ pub fn check_pointers(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) {
     for &f in order {
         if let Some(at) = first_leading(m, &m.funcs[f].body) {
             diags.push(
-                Diag::unsupported(Span::at(at, 1), "pointers to memory with resources in it")
-                    .here("this leads to such memory")
-                    .help("move the resources out of the struct that the pointer refers to, and pass them as parameters"),
+                Diag::unsupported(
+                    Span::at(at, 1),
+                    "pointers to memory with resources in it",
+                    "move the resources out of the struct that the pointer refers to, and pass them as parameters",
+                )
+                .here("this leads to such memory"),
             );
         }
     }

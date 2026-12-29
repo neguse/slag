@@ -112,12 +112,13 @@ impl Emitter<'_> {
 impl Body<'_, '_> {
     /// Says that only the extension of the other one can do it.
     fn lacks_hit(&mut self, what: &str, vendor: Vendor) {
-        let extension = match vendor {
-            Vendor::Nv => "SPV_NV_shader_invocation_reorder",
-            Vendor::Ext => "SPV_EXT_shader_invocation_reorder",
+        let (extension, other) = match vendor {
+            Vendor::Nv => ("SPV_NV_shader_invocation_reorder", "EXT"),
+            Vendor::Ext => ("SPV_EXT_shader_invocation_reorder", "NV"),
         };
         let what = text!("{what} together with {extension}");
-        self.e.unsupported(&what);
+        let help = text!("ask for the capability 'spvShaderInvocationReorder{other}' instead");
+        self.e.refuse(&what, &help);
     }
     /// Fills a hit object or uses one.
     pub fn hit_object(&mut self, i: &Inst, args: &[Val]) {

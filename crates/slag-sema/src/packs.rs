@@ -221,7 +221,11 @@ impl Fx<'_> {
         }
         if self.w.terms.has_opened(ty) {
             let what = "'expand' of values that have the type inside of an interface value";
-            return Ok(self.unsupported(span, what));
+            return Ok(self.unsupported(
+                span,
+                what,
+                "pass the value to a generic function, and expand there",
+            ));
         }
         if let Some((a, b)) = self.unequal_lengths(&packs) {
             self.error(
@@ -274,6 +278,7 @@ impl Fx<'_> {
             return Ok(self.unsupported(
                 span,
                 "'each' in a lambda that is part of what 'expand' repeats",
+                "write a function with the element as a parameter, and call that",
             ));
         }
         if self.expansions.is_empty() {
@@ -311,7 +316,11 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         };
         if self.w.terms.has_each(pack) {
-            return Ok(self.unsupported(span, "'each' of something that depends on another 'each'"));
+            return Ok(self.unsupported(
+                span,
+                "'each' of something that depends on another 'each'",
+                "write a function for the inner 'each', and call that",
+            ));
         }
         if let Some(packs) = self.expansions.last_mut() {
             packs.push(pack);
@@ -549,7 +558,11 @@ impl Fx<'_> {
             // With an unknown pack in it, the types may not belong to the numbers one by one.
             if values.len() != types.len() {
                 let what = "this tuple as an argument for a pack of values";
-                return Ok(Some(List::from([self.unsupported(span, what)])));
+                return Ok(Some(List::from([self.unsupported(
+                    span,
+                    what,
+                    "write its numbers one by one",
+                )])));
             }
             open.extend(values.into_iter().zip(types).rev());
         }

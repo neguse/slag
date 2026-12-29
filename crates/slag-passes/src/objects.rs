@@ -41,7 +41,7 @@ pub fn settle(
     let before = diags.errors();
     for (_, g) in m.globals.iter().filter(|(_, g)| is_mixed(m, g.ty)) {
         let (what, help) = IN_STRUCT;
-        diags.push(Diag::unsupported(g.span, what).help(help));
+        diags.push(Diag::unsupported(g.span, what, help));
     }
     for &f in &order {
         let b = &m.funcs[f].body;
@@ -454,7 +454,7 @@ fn check(m: &Module<Mono>, f: &Func<Mono>, diags: &mut Diags) {
             slag_base::Loc::NONE => f.span,
             loc => Span::at(loc, 1),
         };
-        diags.push(Diag::unsupported(span, what).help(help));
+        diags.push(Diag::unsupported(span, what, help));
     }
 }
 

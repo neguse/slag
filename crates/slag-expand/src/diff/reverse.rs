@@ -717,9 +717,11 @@ impl Reverse<'_, '_> {
                 };
                 if matches!(op, Op::Ddx | Op::Ddy) {
                     self.failed = true;
-                    self.m
-                        .env()
-                        .unsupported("the reverse derivative of a difference between pixels");
+                    let help = "write 'no_diff' before it, or take the difference of values that the function gets";
+                    self.m.env().unsupported(
+                        "the reverse derivative of a difference between pixels",
+                        help,
+                    );
                     return Ok(());
                 }
                 let mut types = List::new();
@@ -944,7 +946,10 @@ impl Reverse<'_, '_> {
                 // The derivative may change what the reference leads to, so it cannot get a copy.
                 if a.as_value().is_some() {
                     let what = "a derivative given for a function that takes a reference to something else than a global variable";
-                    self.m.env().unsupported(what);
+                    self.m.env().unsupported(
+                        what,
+                        "pass a global variable, or let the function take the value as 'inout'",
+                    );
                 }
                 passes.next();
                 given.push(a);
@@ -1214,7 +1219,9 @@ impl Applying<'_, '_, '_> {
         }
         if shape.gives_pointer() {
             let mut env = self.m.env();
-            env.unsupported("a pointer to derivatives that comes from a function whose derivative is given by the program");
+            let what = "a pointer to derivatives that comes from a function whose derivative is given by the program";
+            let help = "take the pointer as a parameter";
+            env.unsupported(what, help);
         }
         let types = self.old.result_types(id);
         let new = self.m.b.emit(Op::Call, info.func.0, &args, &types);

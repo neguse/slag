@@ -34,4 +34,5 @@ error[S0001]: slag does not support the length of an array that has none and is 
 12 |     int count = images.length();
    |                 ^^^^^^
    |
+help: let the host set the number of elements in a variable of its own
 

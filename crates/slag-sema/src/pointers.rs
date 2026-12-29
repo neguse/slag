@@ -152,7 +152,11 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         if let Some(what) = self.has_no_address(n) {
-            return Ok(self.unsupported(of, what));
+            return Ok(self.unsupported(
+                of,
+                what,
+                "point to the whole value, or copy the part to a variable and point to that",
+            ));
         }
         if let Term::Dyn(_) = self.w.terms.get(self.ty(n)) {
             // A name stands for the value inside, whose type is not the one of the variable.
@@ -196,7 +200,11 @@ impl Fx<'_> {
         }
         // The name of a constant stands for its value here, although upstream has a variable for it.
         if let (NodeKind::Const(_), Expr::Name(..)) = (self.t.nodes[n].kind, self.ast.exprs[of]) {
-            return Ok(self.unsupported(self.span(n), "the address of a constant"));
+            return Ok(self.unsupported(
+                self.span(n),
+                "the address of a constant",
+                "store the value in a variable and point to that",
+            ));
         }
         let Some(ty) = self.address_type(n)? else {
             let d = Diag::error(

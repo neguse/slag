@@ -128,7 +128,11 @@ impl Replace<'_> {
         if sig.throws != TermId::VOID || sig.params.iter().any(|p| p.pass != Pass::In) {
             let what =
                 "a function as a value that has a pack and also throws or changes a parameter";
-            self.x.unsupported(self.w, what);
+            self.x.unsupported(
+                self.w,
+                what,
+                "return what changes, or take the elements as parameters of their own",
+            );
             return Ok(f);
         }
         let mut types = List::new();
@@ -355,7 +359,8 @@ impl Replace<'_> {
                 // All `expand` around this one stop as well, but only the first one says why.
                 if self.copies == MAX_COPIES {
                     self.copies += 1;
-                    self.x.unsupported(self.w, too_many());
+                    self.x
+                        .unsupported(self.w, too_many(), "use an array and a loop");
                 }
                 self.give_nothing(c, id);
                 return;

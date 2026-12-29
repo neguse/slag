@@ -209,6 +209,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
                 self.types.diags.push(Diag::unsupported(
                     g.span,
                     "a value between stages that is a global variable",
+                    "make it a parameter or the result of the entry point",
                 ));
             }
         }

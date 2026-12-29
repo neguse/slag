@@ -38,6 +38,7 @@ note: this one names it
 6 | [ForwardDerivative(otherWay)] export public float given(float x) { return x; }
   |                                                   -----
   |
+help: name the same derivative in both modules
 
 error[S0001]: slag does not support a derivative of 'turn' that only the 'extern' struct names yet
   --> wanted.slang:16:39
@@ -45,6 +46,7 @@ error[S0001]: slag does not support a derivative of 'turn' that only the 'extern
 16 |     [ForwardDerivative(turned)] float turn(float x);
    |                                       ^^^^
    |
+help: name it at the struct that takes the place of this one as well
 
 error[S0001]: slag does not support a derivative by name of 'kept', whose body has 'no_diff' at other places yet
   --> wanted.slang:22:53
@@ -52,6 +54,7 @@ error[S0001]: slag does not support a derivative by name of 'kept', whose body h
 22 | public float second(float x) { return fwd_diff(kept)(x, diffPair(x, 1.0)).d; }
    |                                                     ^
    |
+help: write 'no_diff' at the same places in both modules
 
 error[S0001]: slag does not support 'Differential' of 'Turned' with other fields or parameters in another module yet
   --> wanted.slang:28:22
@@ -59,6 +62,7 @@ error[S0001]: slag does not support 'Differential' of 'Turned' with other fields
 28 | public extern struct Turned : IDifferentiable { public float x; public int n; }
    |                      ^^^^^^
    |
+help: declare it with the same fields in both modules
 
 error[S0001]: slag does not support 'Differential' of 'Even' with other fields or parameters in another module yet
   --> wanted.slang:32:22
@@ -66,4 +70,5 @@ error[S0001]: slag does not support 'Differential' of 'Even' with other fields o
 32 | public extern struct Even : IDifferentiable { public float x; }
    |                      ^^^^
    |
+help: declare it with the same fields in both modules
 

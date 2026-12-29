@@ -165,8 +165,11 @@ impl Replace<'_> {
                         .diags
                         .push(d.help("convert only the numbers, each on its own"));
                 } else {
-                    self.x
-                        .unsupported(self.w, text!("'bit_cast' between types like these"));
+                    self.x.unsupported(
+                        self.w,
+                        text!("'bit_cast' between types like these"),
+                        "convert the parts of the value one by one",
+                    );
                 }
                 Val::constant(self.x.module.consts.add(Const::Undef(to)))
             }
@@ -187,20 +190,23 @@ impl Replace<'_> {
         else {
             if matches!(types.get(to), Type::LateArray { .. }) {
                 let what = "the conversion of an array whose length the host decides";
-                self.x.unsupported(self.w, what);
+                self.x
+                    .unsupported(self.w, what, "copy the elements in a loop");
                 return Val::constant(self.x.module.consts.add(Const::Undef(to)));
             }
             return c.out.val(Op::Cast, 0, &[v], to);
         };
         if len != had {
             let what = text!("an array of {had} elements in the place of one of {len}");
-            self.x.unsupported(self.w, what);
+            self.x
+                .unsupported(self.w, what, "give both arrays the same length");
             return Val::constant(self.x.module.consts.add(Const::Undef(to)));
         }
         if len as usize > MAX_LEAVES {
             self.x.unsupported(
                 self.w,
                 text!("the conversion of an array of {len} elements"),
+                "copy the elements in a loop",
             );
             return Val::constant(self.x.module.consts.add(Const::Undef(to)));
         }

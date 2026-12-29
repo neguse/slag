@@ -97,7 +97,7 @@ impl<'a> Native<'a> {
         let help = text!(
             "give '{name}' a derivative with '[ForwardDerivative(...)]' or '[BackwardDerivative(...)]'"
         );
-        Some(Diag::unsupported(Span::at(at, 1), what).help(help))
+        Some(Diag::unsupported(Span::at(at, 1), what, help))
     }
 
     /// Whether the text only says that the target cannot do this, as upstream's own library writes it.

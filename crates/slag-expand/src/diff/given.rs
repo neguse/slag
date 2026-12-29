@@ -95,12 +95,18 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         .zip(&user.params)
         .any(|(p, q)| p.ty != q.ty)
     {
-        env.unsupported("a function for '__apply' that takes a pointer without its derivative");
+        env.unsupported(
+            "a function for '__apply' that takes a pointer without its derivative",
+            "let the function take a 'DifferentialPtrPair'",
+        );
         return Ok(None);
     }
     let parts = env.w.tuple_items(user.result.ty);
     let [result, context] = parts[..] else {
-        env.unsupported("a function for '__apply' that does not return a tuple of two values");
+        env.unsupported(
+            "a function for '__apply' that does not return a tuple of two values",
+            "return the result and what the way back needs, as a tuple",
+        );
         return Ok(None);
     };
     let Term::Ref { sym, .. } = env.w.terms.get(func) else {
