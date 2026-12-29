@@ -194,9 +194,9 @@ impl Edit<Mono, Mono> for Separate<'_, '_> {
         // So these follow what the texture is meant for, because the host binds one sampler for all uses.
         let either = |depth| if depth { COMPARISON } else { SAMPLER };
         let second: Option<fn(bool) -> u32> = match i.op {
+            Op::TexSample | Op::TexGather if self.lang == Lang::Metal => Some(either),
             Op::TexSample | Op::TexGather => match Sample::from_bits(i.data).compare {
                 true => Some(|_| COMPARISON),
-                false if self.lang == Lang::Metal => Some(either),
                 false => Some(|_| SAMPLER),
             },
             Op::TexLod => Some(either),

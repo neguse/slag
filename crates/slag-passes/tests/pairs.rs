@@ -154,8 +154,11 @@ fn main(%0/uv: float2 io(UV 0)) -> float sys(SV_Target 0) {
 }
 entry fragment \"main\" main
 ";
-    assert!(params(Lang::Spirv, text).is_ok());
-    for lang in [Lang::Glsl, Lang::Hlsl, Lang::Metal, Lang::Wgsl, Lang::Dxil] {
+    // These have one type for both kinds.
+    for lang in [Lang::Spirv, Lang::Metal] {
+        assert!(params(lang, text).is_ok());
+    }
+    for lang in [Lang::Glsl, Lang::Hlsl, Lang::Wgsl, Lang::Dxil] {
         let what = "S0001: slag does not support comparing with an ordinary sampler in";
         let why = format!("{what} {} yet\n", lang.title());
         assert_eq!(params(lang, text).unwrap_err(), why);

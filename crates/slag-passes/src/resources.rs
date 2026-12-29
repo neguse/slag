@@ -1986,6 +1986,11 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
     }
 }
 
+/// Whether one type stands for samplers that compare and for those that do not.
+fn has_one_sampler(lang: Lang) -> bool {
+    matches!(lang, Lang::Spirv | Lang::Metal)
+}
+
 impl Rewrite<'_, '_, '_> {
     fn of_static(&mut self, v: Val) -> bool {
         v.is_const() && origin_of_const(self.t, v) == Origin::Several
@@ -2004,9 +2009,8 @@ impl Rewrite<'_, '_, '_> {
                     let is_other = matches!(i.op, Op::TexSample | Op::TexGather)
                         && !Sample::from_bits(i.data).compare
                         && matches!(self.t.types.get(ty), Type::Texture(t) if t.depth);
-                    // Only SPIR-V has one type for all samplers.
                     let lang = self.s.platform.lang;
-                    if is_other && lang != Lang::Spirv && !self.failed {
+                    if is_other && !has_one_sampler(lang) && !self.failed {
                         self.failed = true;
                         let what = text!(
                             "reading a depth texture with its own sampler without a comparison in {}",
@@ -2073,8 +2077,7 @@ impl Rewrite<'_, '_, '_> {
     /// Reports a sampler that the program made a part of a texture, when an instruction then uses it for what the other kind is made for.
     fn check_sampler(&mut self, c: C, i: &Inst, v: Val) {
         let lang = self.s.platform.lang;
-        // SPIR-V has only one type for both kinds.
-        if !matches!(i.op, Op::TexSample | Op::TexGather) || lang == Lang::Spirv || self.failed {
+        if !matches!(i.op, Op::TexSample | Op::TexGather) || has_one_sampler(lang) || self.failed {
             return;
         }
         let ty = Facts::<Mono>::ty_of(self.t, &c.out, v);
