@@ -47,6 +47,8 @@ VERTICES = SIDE * SIDE
 ELEMENTS = VERTICES
 # What the shader reads again and again from the start of the elements.
 PATTERN = 256
+# The bytes that one buffer may have. A test can have elements of gigabytes, and then the system would stop this tool.
+LARGEST = 1 << 30
 # The last numbers that Metal has for buffers.
 SIZES, WRITTEN = 29, 30
 # How far results may be apart, relative to the number or to 1.
@@ -326,6 +328,8 @@ class Inputs:
         if element.get("kind") and self.has_resources(element):
             raise Unsupported("a buffer whose elements hold resources")
         stride = stride_of(element) if size_of(element) else 4
+        if stride * ELEMENTS > LARGEST:
+            raise Unsupported(f"a buffer whose elements have {stride} bytes")
         pattern = bytearray(stride * PATTERN)
         for i in range(PATTERN):
             if size_of(element):
