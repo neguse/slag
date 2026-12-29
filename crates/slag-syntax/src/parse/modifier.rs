@@ -61,6 +61,40 @@ pub fn attribute_name(written: &str) -> Text {
     }
 }
 
+/// What only GLSL says before a declaration, and what to do about it.
+///
+/// Such a word would look like the type of a variable whose name is the next word, and nobody could guess the mistake from that.
+const OF_GLSL: [(&str, &str); 19] = [
+    ("attachmentEXT", ""),
+    ("devicecoherent", COHERENT),
+    ("nonprivate", COHERENT),
+    (
+        "nonuniformEXT",
+        "remove it, and write `nonuniformEXT(...)` around the index that uses the value",
+    ),
+    (
+        "patch",
+        "put the value into the struct that the function for the whole patch returns",
+    ),
+    ("perprimitiveEXT", PRIMITIVE),
+    ("perprimitiveNV", PRIMITIVE),
+    ("pervertexEXT", CORNERS),
+    ("pervertexNV", CORNERS),
+    ("perviewNV", ""),
+    ("queuefamilycoherent", COHERENT),
+    ("shadercallcoherent", COHERENT),
+    ("subgroupcoherent", COHERENT),
+    ("subroutine", "use an interface for functions that change"),
+    ("superp", ""),
+    ("taskNV", ""),
+    ("tileImageEXT", ""),
+    ("workgroupcoherent", COHERENT),
+    ("__explicitInterpAMD", ""),
+];
+const COHERENT: &str = "write `coherent`, which promises more";
+const CORNERS: &str = "write `pervertex` without the length of an array, and read the values with `GetAttributeAtVertex(value, 0)`";
+const PRIMITIVE: &str = "in a mesh shader, put the value into the struct of its parameter `out primitives T primitives[1]`";
+
 impl Parser<'_, '_> {
     /// Reads all modifiers and attributes at the cursor to the end of `mods`.
     pub(super) fn modifiers(&mut self, owner: Owner) {
@@ -80,6 +114,11 @@ impl Parser<'_, '_> {
                 Key::Layout => self.layout(),
                 Key::Library => self.library_modifier(),
                 Key::Flat if self.options.glsl => self.word_modifier(Word::Flat),
+                Key::None if self.options.glsl => {
+                    if !self.qualifier_of_glsl() {
+                        return;
+                    }
+                }
                 // Outside of GLSL the word is about effects of D3D, and a variable with it belongs to one thread.
                 Key::Modifier(Word::Shared) if self.options.glsl => {
                     self.word_modifier(Word::GroupShared)
@@ -90,6 +129,59 @@ impl Parser<'_, '_> {
                 _ => return,
             }
         }
+    }
+
+    /// Reads a word that is a qualifier only in GLSL. Nothing else in the language knows it, so it can also be the name of a type.
+    fn qualifier_of_glsl(&mut self) -> bool {
+        let is_name = |k| k == Kind::Ident;
+        let is_before_type = is_name(self.next_kind(1)) && is_name(self.next_kind(2))
+            || matches!(
+                self.next_word(1),
+                Key::Modifier(_) | Key::Layout | Key::Flat
+            );
+        let (start, word) = (self.place.at, self.cx.names.get(self.name()));
+        if word == "invariant" && is_name(self.next_kind(1)) {
+            if !is_before_type {
+                self.invariant_again();
+                return false;
+            }
+            self.advance();
+            let name = self.cx.names.add("vk::invariant");
+            let at = self.previous().start;
+            self.add_modifier(ModKind::Attribute, name, at.0, self.args.len(), start);
+            return true;
+        }
+        if !is_before_type {
+            return false;
+        }
+        // This says what happens anyway.
+        if word == "smooth" {
+            self.word_modifier(Word::Smooth);
+            return true;
+        }
+        let Some((_, help)) = OF_GLSL.iter().find(|w| w.0 == word) else {
+            return false;
+        };
+        let what = text!("the qualifier `{word}` of GLSL");
+        let d = Diag::unsupported(self.span(), what);
+        self.push(match *help {
+            "" => d,
+            help => d.help(help),
+        });
+        self.advance();
+        true
+    }
+
+    /// Reports `invariant gl_Position;`, which says the word of a variable that is declared elsewhere.
+    fn invariant_again(&mut self) {
+        self.fail(|p| {
+            let name = p.cx.names.get(p.tokens[p.place.at + 1].text);
+            let d = Diag::unsupported(p.span(), "`invariant` without a declaration");
+            d.help(match name {
+                "gl_Position" => "give the entry point a parameter `[[vk::invariant]] out vec4 position : SV_Position`, and write to that",
+                _ => "write it where the variable is declared",
+            })
+        });
     }
 
     /// Whether the name at the cursor is that of a variable, as in `point.x = 1`, although `point` is also a modifier.
