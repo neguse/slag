@@ -145,12 +145,12 @@ impl Front {
         self.world.run(|w| w.check_needs(m))?;
         self.world.run(|w| self.bodies.check_writes(w))?;
         let mut found = self.new_messages();
-        let mut has_holes = self.has_holes || found.iter().any(slag_lower::leaves_hole);
+        let mut has_holes = self.has_holes || found.has_errors();
         if !has_holes {
             self.world.run(|w| w.check_hidden_fields(m))?;
             self.world.run(|w| self.bodies.check_globals(w, m))?;
             found.append(&mut self.new_messages());
-            has_holes = found.iter().any(slag_lower::leaves_hole);
+            has_holes = found.has_errors();
         }
         if has_holes {
             forget_ways(&mut found);

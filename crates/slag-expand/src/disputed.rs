@@ -3,7 +3,7 @@
 use crate::Expansion;
 use slag_base::{Diag, List, Loc, Set, Span, Text, text};
 use slag_ir::*;
-use slag_lower::known::{Numbers, disputed};
+use slag_lower::known::{Numbers, Parts, alike, disputed};
 use slag_sema::World;
 use slag_sema::disputed::Disputed;
 
@@ -15,9 +15,12 @@ struct Finished<'a> {
 impl Numbers<Mono> for Finished<'_> {
     fn kind(&mut self, ty: TypeId) -> Option<Scalar> {
         match self.types.get(ty) {
-            Type::Scalar(s) => Some(s),
+            Type::Scalar(s) | Type::Vector(s, _) | Type::Matrix { scalar: s, .. } => Some(s),
             _ => None,
         }
+    }
+    fn is_single(&mut self, ty: TypeId) -> bool {
+        matches!(self.types.get(ty), Type::Scalar(_))
     }
     fn kind_at(&mut self, address: TypeId) -> Option<Scalar> {
         match self.types.get(address) {
@@ -26,11 +29,22 @@ impl Numbers<Mono> for Finished<'_> {
         }
     }
     fn number(&mut self, c: ConstId) -> Option<(Scalar, u64)> {
-        match *self.consts.get(c) {
-            Const::Scalar(s, bits) => Some((s, bits)),
-            Const::Zero(ty) => Some((self.kind(ty)?, 0)),
+        match self.consts.get(c) {
+            &Const::Scalar(s, bits) => Some((s, bits)),
+            &Const::Zero(ty) => Some((self.kind(ty)?, 0)),
+            Const::Composite(ty, parts) => {
+                self.kind(*ty)?;
+                alike(parts.iter().map(|&c| self.number(c)))
+            }
             _ => None,
         }
+    }
+    fn type_of(&mut self, _: ConstId) -> Option<TypeId> {
+        None
+    }
+    /// The passes look for wrong indexes once everything that never runs is gone.
+    fn parts(&mut self, _: TypeId) -> Option<Parts<Mono>> {
+        None
     }
 }
 

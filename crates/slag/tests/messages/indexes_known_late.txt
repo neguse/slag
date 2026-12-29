@@ -1,35 +1,40 @@
-error[E30029]: index 4 is outside of this array, which has 3 elements
+error[E30029]: index 4 is outside of 'float[3]', which has 3 elements
  --> indexes_known_late.slang:8:15
   |
 8 |     return few[last];
   |               ^
   |
+help: the indexes go from 0 to 2
 
-error[E30029]: index 3 is outside of this array, which has 3 elements
+error[E30029]: index 3 is outside of 'float[3]', which has 3 elements
   --> indexes_known_late.slang:18:12
    |
 18 |         few[i] = i;
    |            ^
    |
+help: the indexes go from 0 to 2
 
-error[E30029]: index 4 is outside of this matrix, which has 3 rows
+error[E30029]: index 4 is outside of 'float3x2', which has 3 rows
   --> indexes_known_late.slang:26:32
    |
 26 |     sums[0] = third(few) + rows[row].x + color[before];
    |                                ^
    |
+help: the indexes go from 0 to 2
 
-error[E30029]: index -1 is outside of this vector, which has 3 components
+error[E30029]: index -1 is outside of 'float3', which has 3 components
   --> indexes_known_late.slang:26:47
    |
 26 |     sums[0] = third(few) + rows[row].x + color[before];
    |                                               ^
    |
+help: the indexes go from 0 to 2
 
-error[E30029]: index 1 is outside of this array, which has 1 element
+error[E30029]: index 1 is outside of 'float[1]', which has 1 element
   --> indexes_known_late.slang:41:12
    |
 41 |         one[i] = i;
    |            ^
    |
+help: the only element has the index 0
 

@@ -175,7 +175,9 @@ pub fn legalize(
     if unroll::unroll_known(&mut m, &order, room) {
         clean_all(&mut m, &order);
     }
-    outside::report(&mut m, &order, diags);
+    // Where nobody needs what a function gives, the call is gone.
+    let order = calls::callees_first(&m, names, diags)?;
+    outside::report(&mut m, &order, names, diags);
     if diags.errors() != before {
         return None;
     }
@@ -215,7 +217,7 @@ pub fn legalize(
     if unroll::unroll(&mut m, &order, room, diags)? {
         clean_all(&mut m, &order);
     }
-    let has_wrong = outside::leave_out(&mut m, &order, diags);
+    let has_wrong = outside::leave_out(&mut m, &order, names, diags);
     if outside::name_only_elements(&mut m, &order) || has_wrong {
         clean_all(&mut m, &order);
     }

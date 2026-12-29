@@ -1,8 +1,8 @@
 error[E30002]: divide by zero
- --> constants_of_targets.slang:3:30
+ --> constants_of_targets.slang:3:28
   |
 3 | static const int WRONG = 1 / 0;
-  |                              ^
+  |                            ^ the number behind this is always 0
   |
 
 error[E32003]: the value of an enum's case has to be the same on every target
@@ -23,17 +23,24 @@ help: shift by 0 to 31 bits
 error[E39999]: the value of a 'case' has to be the same on every target
  --> constants_of_targets.slang:7:23
   |
-7 |     switch (x) { case 1 << 35: break; }
+7 |     switch (x) { case 1 << 35: break; case 1 / 0: break; }
   |                       ^^^^^^^
   |
 
 warning[E30005]: `1 << 35` shifts by 35, but `int` has 32 bits
  --> constants_of_targets.slang:7:25
   |
-7 |     switch (x) { case 1 << 35: break; }
+7 |     switch (x) { case 1 << 35: break; case 1 / 0: break; }
   |                         ^^ targets give different results for this
   |
 help: shift by 0 to 31 bits
+
+error[E30002]: divide by zero
+ --> constants_of_targets.slang:7:46
+  |
+7 |     switch (x) { case 1 << 35: break; case 1 / 0: break; }
+  |                                              ^ the number behind this is always 0
+  |
 
 warning[E30005]: `1 << 36` shifts by 36, but `int` has 32 bits
  --> constants_of_targets.slang:8:13
@@ -44,9 +51,9 @@ warning[E30005]: `1 << 36` shifts by 36, but `int` has 32 bits
 help: shift by 0 to 31 bits
 
 error[E30002]: divide by zero
-  --> constants_of_targets.slang:10:19
+  --> constants_of_targets.slang:10:17
    |
 10 |     int other[2 / 0];
-   |                   ^
+   |                 ^ the number behind this is always 0
    |
 

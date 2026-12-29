@@ -1,4 +1,4 @@
-warning[E30029]: index -1 is outside of this array, which has 3 elements
+warning[E30029]: index -1 is outside of 'float[3]', which has 3 elements
  --> indexes_from_calls.slang:8:15
   |
 8 |     return few[i];
@@ -6,7 +6,7 @@ warning[E30029]: index -1 is outside of this array, which has 3 elements
   |
 help: the indexes go from 0 to 2
 
-warning[E30029]: index 1 is outside of this array, which has 1 element
+warning[E30029]: index 1 is outside of 'uint[1]', which has 1 element
   --> indexes_from_calls.slang:14:26
    |
 14 |     InterlockedAdd(counts[i], 1);

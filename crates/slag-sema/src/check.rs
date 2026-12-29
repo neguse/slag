@@ -2460,7 +2460,6 @@ impl<'w> Fx<'w> {
         if self.is_error(index) {
             return Ok(Some(self.error_node(span)));
         }
-        self.check_bounds(ty, index, span)?;
         let place = match self.w.points_to(ty) {
             Some((_, place)) => place,
             None => self.t.nodes[base].place,
@@ -2507,29 +2506,6 @@ impl<'w> Fx<'w> {
             return Ok(TermId::ERROR);
         }
         Ok(len)
-    }
-    /// Reports an index that is wrong for all generic arguments. The expansion finds the others, and vectors that cannot exist. `whole` is the expression with the brackets.
-    fn check_bounds(&mut self, ty: TermId, index: NodeId, whole: Span) -> Res<()> {
-        let len = match (self.w.as_array(ty), self.w.as_vector(ty)) {
-            (Some((_, n)), _) => self.w.terms.as_int(n),
-            (_, Some((_, n))) => self.w.terms.as_int(n).filter(|&n| n > 0),
-            _ => self.w.as_matrix(ty).and_then(|m| self.w.terms.as_int(m[1])),
-        };
-        let Some(len) = len else { return Ok(()) };
-        let Some(i) = self.fold(index)?.and_then(|t| self.w.terms.as_int(t)) else {
-            return Ok(());
-        };
-        if i < 0 || i >= len {
-            let t = self.show(ty);
-            let s = if len == 1 { "" } else { "s" };
-            let d = Diag::error(
-                30029,
-                self.span(index),
-                text!("index {i} is outside of '{t}', which has {len} element{s}"),
-            );
-            self.report(d.token(self.token_of(whole)));
-        }
-        Ok(())
     }
 
     // Others.

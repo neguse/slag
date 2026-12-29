@@ -53,16 +53,6 @@ impl Expansion {
             .push(Diag::error(38206, at, what).help("use an array for more values"));
         Ok(())
     }
-    /// Whether a type has sizes that have been reported, so that nothing else about them matters.
-    pub(crate) fn has_wrong_size(w: &World, t: TermId) -> bool {
-        let is_wrong = |n| w.terms.as_int(n).is_some_and(|n| !is_known(n));
-        match (w.as_vector(t), w.as_matrix(t)) {
-            // One without components takes no space, and the code does not mention it.
-            (Some((_, n)), _) => is_wrong(n) && w.terms.as_int(n) != Some(0),
-            (_, Some(m)) => is_wrong(m[1]) || is_wrong(m[2]),
-            _ => false,
-        }
-    }
     /// The first parameter or variable of the present function that is declared with a type.
     ///
     /// The type is looked at when the first value of it appears, which is often a part of the initial value.

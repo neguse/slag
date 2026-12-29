@@ -405,6 +405,22 @@ fn thousands_of_wrong_names_are_answered_quickly() {
     assert_eq!((codes(&answer).len(), helped.count()), (4000, 100));
 }
 
+/// Nobody follows the ways through such a function, but a mistake that stands there is one all the same.
+#[test]
+fn mistakes_in_very_large_functions_are_reported() {
+    on_a_small_stack(|| {
+        let many = repeat(600, |n| {
+            format!("int v{n} = 0; if (x > {n}) v{n} = x; y += v{n};\n")
+        });
+        let source = program(
+            "",
+            &format!("int list[2] = {{ x, 1 }};\n{many}\nx %= 0; x += list[2];"),
+        );
+        let answer = compile(&source);
+        assert_eq!(codes(&answer), ["E30002", "E30029"]);
+    });
+}
+
 /// Nobody knows which members the bases have that were not looked at, so a missing one is no second mistake.
 #[test]
 fn too_many_levels_are_one_error() {

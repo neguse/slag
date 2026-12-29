@@ -72,6 +72,100 @@ fn only_loops_that_need_no_call_are_written_out_first() {
     }
 }
 
+/// Nobody has to ask for this, because nothing of such a loop ever runs.
+#[test]
+fn loops_that_end_before_their_first_round_are_taken_out() {
+    let source = |start: &str, flags: &str, before: &str| {
+        format!(
+            "param @out: structured<int, rw> in handle
+            fn sum(%0/n: int) -> int {{
+              %1 = loop^1{flags} (%2/i: int = {start}, %3/s: int = int(7)) : int {{
+                {before}
+                %4 = add %2, int(2) : int
+                block^3 {{
+                  %5 = lt %4, int(2) : bool
+                  if^2 %5 {{ break^3 }} else {{ break^1 %3 }}
+                }}
+                %6 = load @out : structured<int, rw>
+                %7 = buf_ptr %6, %2 : ptr<storage, int>
+                store %7, %3
+                %8 = add %3, %2 : int
+                continue^1 %8
+              }} step (%9: int) {{
+                %10 = add %2, int(1) : int
+                next^1 %10, %9
+              }}
+              return %1
+            }}"
+        )
+    };
+    let store = "%11 = load @out : structured<int, rw>
+                %12 = buf_ptr %11, int(0) : ptr<storage, int>
+                store %12, int(1)";
+    // The mark of another loop, whose end only a call decides, does not keep it.
+    for (start, flags, before, is_idle) in [
+        ("int(0)", "", "", true),
+        ("int(5)", "!2", "", true),
+        ("int(-1)", "", "", false),
+        ("%0", "", "", false),
+        ("int(0)", "", store, false),
+    ] {
+        let text = source(start, flags, before);
+        let (m, names) = read(&text);
+        let mut m = cleaned(&m);
+        let order = order(&m);
+        let changed = unroll_known(&mut m, &order, &Room::unlimited());
+        assert_eq!(changed, is_idle, "{text}");
+        assert_valid(&m, &names, "taking loops out");
+        let text = print(&cleaned(&m), &names).to_string();
+        assert_eq!(text.contains("loop"), !is_idle, "{text}");
+        assert_eq!(text.contains("return int(7)"), is_idle, "{text}");
+        assert_eq!(text.contains("store"), !is_idle, "{text}");
+    }
+}
+
+/// A loop whose rounds only a call decides stays, and the others in its function go all the same.
+#[test]
+fn a_loop_that_stays_does_not_keep_the_idle_ones() {
+    let one = |id: u32, start: &str, end: &str, flags: &str| {
+        let [a, b, c, d] = [id, id + 1, id + 2, id + 3];
+        format!(
+            "loop^{id}{flags} (%{a}: int = {start}) {{
+              %{b} = lt %{a}, {end} : bool
+              if^{} %{b} {{ break^{} }} else {{ break^{id} }}
+              %{c} = load @out : structured<int, rw>
+              %{d} = buf_ptr %{c}, %{a} : ptr<storage, int>
+              store %{d}, %{a}
+              continue^{id}
+            }} step () {{
+              %{} = add %{a}, int(1) : int
+              next^{id} %{}
+            }}",
+            id + 1,
+            id + 1,
+            id + 4,
+            id + 4,
+        )
+    };
+    let text = format!(
+        "param @out: structured<int, rw> in handle
+        fn fill(%0/n: int) -> void {{
+          {}
+          {}
+          return
+        }}",
+        one(10, "int(0)", "%0", "!4"),
+        one(20, "int(3)", "int(3)", ""),
+    );
+    let (m, names) = read(&text);
+    let mut m = cleaned(&m);
+    let order = order(&m);
+    assert!(unroll_known(&mut m, &order, &Room::unlimited()));
+    assert_valid(&m, &names, "taking loops out");
+    let text = print(&cleaned(&m), &names).to_string();
+    assert_eq!(text.matches("loop").count(), 1, "{text}");
+}
+
 #[test]
 fn random_programs_compute_the_same() {
     for (is_clean, most) in [(false, 0), (true, 0), (true, 4)] {

@@ -13,8 +13,10 @@ use slag_ir::{Calc, Lang, ListId, Op, Scalar, Sym, Term, TermId, fold};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Disputed {
     pub op: Op,
-    /// The type of the result.
+    /// The type of the result, or of its parts.
     pub kind: Scalar,
+    /// Whether the result is only one number.
+    pub is_single: bool,
     /// The first operand, if it is known.
     pub left: Option<u64>,
     pub right: (Scalar, u64),
@@ -37,7 +39,7 @@ impl Disputed {
             ..*self
         } == *other
     }
-    fn divides_by_zero(&self) -> bool {
+    pub(crate) fn divides_by_zero(&self) -> bool {
         matches!(self.op, Op::Div | Op::Rem) && self.right.1 == 0
     }
     /// The message for a calculation whose result has to be a constant.
@@ -87,8 +89,14 @@ impl Disputed {
             _ => "%",
         };
         if self.divides_by_zero() {
-            return Diag::error(30002, at, "divide by zero")
-                .here("the number behind this is always 0");
+            let what = "divide by zero";
+            return match self.is_single {
+                true => Diag::error(30002, at, what).here("the number behind this is always 0"),
+                // Upstream takes this without a word.
+                false => Diag::warning(30002, at, what).here(
+                    "the number behind this is always 0, so no part of the result has a value",
+                ),
+            };
         }
         let whole = |left: u64| text!("`{} {sign} {right}`", write(self.kind, left));
         let same = "targets give different results for this";
@@ -180,6 +188,7 @@ impl World {
         (is_zero || fold::depends_on_target(op, kind, Some(left), right)).then_some(Disputed {
             op,
             kind,
+            is_single: true,
             left: Some(left),
             right: (of, right),
             at,

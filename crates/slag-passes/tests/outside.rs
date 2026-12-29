@@ -3,14 +3,14 @@
 mod common;
 
 use common::*;
-use slag_base::{Diags, List, Loc, Severity};
+use slag_base::{Diags, List, Loc, Names, Severity};
 use slag_ir::*;
 use slag_passes::*;
 
 /// What a step says about a module in which every instruction has a place of its own, and the module after it.
 fn after<R>(
     source: &str,
-    step: impl Fn(&mut Module<Mono>, &[FuncId], &mut Diags) -> R,
+    step: impl Fn(&mut Module<Mono>, &[FuncId], &Names, &mut Diags) -> R,
 ) -> (String, String) {
     let (mut m, names) = read(source);
     let mut diags = Diags::new();
@@ -21,7 +21,7 @@ fn after<R>(
         }
     }
     let order: List<FuncId> = m.funcs.ids().collect();
-    step(&mut m, &order, &mut diags);
+    step(&mut m, &order, &names, &mut diags);
     assert_valid(&m, &names, "the step");
     let said = diags.iter().map(|d| {
         let kind = match d.severity {
@@ -72,11 +72,11 @@ fn what_is_wrong_for_every_call_is_an_error() {
     assert_eq!(
         said,
         "\
-error E30029 index 3 is outside of this array, which has 3 elements
-error E30029 index -1 is outside of this vector, which has 3 components
-error E30029 index 5 is outside of this array, which has 3 elements
-error E30029 index 3 is outside of this array, which has 3 elements
-error E30029 index 2 is outside of this matrix, which has 2 rows
+error E30029 index 3 is outside of 'float[3]', which has 3 elements
+error E30029 index -1 is outside of 'float3', which has 3 components
+error E30029 index 5 is outside of 'float[3]', which has 3 elements
+error E30029 index 3 is outside of 'float[3]', which has 3 elements
+error E30029 index 2 is outside of 'float2x3', which has 2 rows
 "
     );
     let (m, names) = read(FUNCTIONS);
@@ -238,7 +238,7 @@ fn f(%0/a: int[1], %1/i: int, %2/two: int[2], %16/row: float1x3, %17/one: int1) 
   return %15
 }
 "#,
-        |m, order, _| assert!(outside::name_only_elements(m, order)),
+        |m, order, _, _| assert!(outside::name_only_elements(m, order)),
     );
     assert_eq!(said, "");
     expect(
@@ -274,9 +274,11 @@ fn f(%0/a: int[1], %1/i: int, %2/two: int[2], %16/row: float1x3, %17/one: int1) 
 /// Copies of one instruction have one place.
 #[test]
 fn each_place_is_told_once() {
-    let (mut m, _) = read(FUNCTIONS);
+    let (mut m, names) = read(FUNCTIONS);
     let order: List<FuncId> = m.funcs.ids().collect();
     let mut diags = Diags::new();
-    outside::report(&mut m, &order, &mut diags);
-    assert_eq!(diags.len(), 1);
+    outside::report(&mut m, &order, &names, &mut diags);
+    let told: Vec<String> = diags.iter().map(|d| d.message.to_string()).collect();
+    let once: std::collections::BTreeSet<&String> = told.iter().collect();
+    assert_eq!(told.len(), once.len(), "{told:?}");
 }

@@ -373,9 +373,6 @@ impl Fx<'_> {
             // `bool` has no arithmetic of its own.
             elem = TermId::scalar(Scalar::I32);
         }
-        if matches!(op, BinaryOp::Div | BinaryOp::Rem) && !family.float {
-            self.check_divisor(r, span)?;
-        }
         let mut code = instruction(op).unwrap_or(Op::Add);
         if family.bool && is_bitwise(op) {
             code = match op {
@@ -513,14 +510,6 @@ impl Fx<'_> {
             n = inside;
         }
         n
-    }
-    fn check_divisor(&mut self, r: NodeId, span: Span) -> Res<()> {
-        if self.fold(r)?.and_then(|v| self.w.terms.as_int(v)) == Some(0) {
-            let d = Diag::error(30002, self.span(r), "divide by zero");
-            let operator = self.w.sources.token(self.start_in(span));
-            self.report(d.token(operator));
-        }
-        Ok(())
     }
     fn logical(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
         let (a, b) = (self.ty(l), self.ty(r));

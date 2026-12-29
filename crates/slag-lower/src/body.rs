@@ -250,12 +250,12 @@ pub(crate) fn lower_function(
     if w.ops.contains_key(&s) {
         return instruction(w, s);
     }
-    let before = w.diags.len();
+    let before = w.diags.errors();
     let Some(checked) = w.check_body(s)? else {
         return instruction(w, s);
     };
     // The tree of a wrong body has holes.
-    if w.diags.iter().skip(before).any(crate::leaves_hole) {
+    if w.diags.errors() > before {
         return Ok(None);
     }
     // A variable that turns out to be used outside of its region is declared at the start of the function the next time.

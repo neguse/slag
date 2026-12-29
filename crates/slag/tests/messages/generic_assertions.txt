@@ -32,10 +32,11 @@ error[E41400]: this static assertion does not hold: number of arguments to CoopV
    |
 note: the assertion is in the library's 'CoopVec.__init', which this uses
 
-error[E30029]: index 4 is outside of 'CoopVec<int, 4>', which has 4 elements here
+warning[E30029]: index 4 is outside of 'CoopVec<int, 4>', which has 4 components
   --> generic_assertions.slang:14:21
    |
 14 |     numbers[2] = few[4];
-   |                     ^
+   |                     ^ what is read here is not defined, and what is written is lost
    |
+help: the indexes go from 0 to 3
 

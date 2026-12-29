@@ -7,7 +7,7 @@ use crate::places::Places;
 use crate::pointers::has_to_stay;
 use crate::targets::Use;
 use crate::{Expansion, Instance};
-use slag_base::{Diag, List, Map, Name, Set, Span, Stop, Text, text};
+use slag_base::{Diag, List, Map, Name, Set, Severity, Span, Stop, Text, text};
 use slag_ir::spirv::Block;
 use slag_ir::*;
 use slag_sema::{Kind, Made, Res, World, flag};
@@ -424,38 +424,26 @@ impl Replace<'_> {
     pub(crate) fn magic(&self, s: Sym) -> &str {
         self.w.magic.get(&s).map_or("", |&m| self.w.name(m))
     }
-    /// Reports an index that is wrong with these generic arguments, or with the numbers of this program. The checker has found those that are always wrong.
-    fn check_index(&mut self, c: &Copying<'_>, id: InstId, of: TypeId, index: Val) {
+    /// Reports a wrong index into a vector that is gone after this, because it has become its only component.
+    ///
+    /// The passes look for all others, once everything that never runs is gone.
+    fn check_index(&mut self, c: &Copying<'_>, id: InstId, index: Val) {
         let index = index.as_const().map(|c| self.x.module.consts.get(c));
-        let Some(&Const::Scalar(_, bits)) = index else {
+        let Some(&Const::Scalar(_, bits @ 1..)) = index else {
             return;
         };
-        let len = match self.x.module.types.get(of) {
-            Type::Array { len, .. } | Type::CoopVec { len, .. } => len as i64,
-            Type::Matrix { rows, .. } => rows as i64,
-            Type::Vector(_, n) => n as i64,
-            Type::Scalar(_) => 1,
-            _ => return,
-        };
-        let i = bits as i64;
-        if (0..len).contains(&i) {
-            return;
-        }
         let t = self.term_of(c, c.src.args(id)[0]);
         let t = match self.w.terms.get(t) {
             Term::Mode { ty, .. } => ty,
             _ => t,
         };
-        if Expansion::has_wrong_size(self.w, t) {
-            return;
-        }
-        let t = self.w.show(t);
-        let s = if len == 1 { "" } else { "s" };
-        self.w.diags.push(Diag::error(
-            30029,
-            self.x.at,
-            text!("index {i} is outside of '{t}', which has {len} element{s} here"),
-        ));
+        let parts = index::Parts {
+            whole: text!("'{}'", self.w.show(t)),
+            part: "component",
+            count: Some(1),
+        };
+        let d = parts.refuse(Severity::Error, self.x.at, bits as i64);
+        self.w.diags.push(d);
     }
     /// A call that turns out to be a single instruction only now, because the type that has the function was a parameter.
     fn instruction(
@@ -675,22 +663,22 @@ impl Replace<'_> {
                     return true;
                 };
                 // No index leads to an element here. A variable of its own takes what is written, and nothing else reads it.
+                // A constant index stays for the passes, which refuse it when the program comes to it.
                 if let Type::Array { elem, len: 0, .. } = self.x.module.types.get(to)
                     && i.op == Op::ElemPtr
+                    && args[1].as_value().is_some()
                     && !self.x.module.has_resource(elem)
                 {
-                    self.check_index(c, id, to, args[1]);
                     let ty = self.x.module.types.ptr(elem, Space::Local);
                     let var = c.out.val(Op::Var, 0, &[], ty);
                     self.instead(c, id, var);
                     return true;
                 }
                 // A vector of one component has become its component.
-                let is_single = i.op == Op::ElemPtr && self.is_single(src, src.args(id)[0], to);
-                if i.op == Op::ElemPtr && (!is_single || self.is_scalar(to)) {
-                    self.check_index(c, id, to, args[1]);
-                }
-                if is_single {
+                if i.op == Op::ElemPtr && self.is_single(src, src.args(id)[0], to) {
+                    if self.is_scalar(to) {
+                        self.check_index(c, id, args[1]);
+                    }
                     self.instead(c, id, args[0]);
                     return true;
                 }
@@ -904,12 +892,11 @@ impl Replace<'_> {
                 {
                     from = to;
                 }
-                let is_single = self.is_single(src, src.args(id)[0], from);
-                if matches!(i.op, Op::Elem | Op::WithElem) && (!is_single || self.is_scalar(from)) {
-                    self.check_index(c, id, from, args[1]);
-                }
-                if !is_single {
+                if !self.is_single(src, src.args(id)[0], from) {
                     return false;
+                }
+                if matches!(i.op, Op::Elem | Op::WithElem) && self.is_scalar(from) {
+                    self.check_index(c, id, args[1]);
                 }
                 match i.op {
                     Op::Elem => self.instead(c, id, args[0]),

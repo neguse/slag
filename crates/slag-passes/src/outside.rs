@@ -1,24 +1,24 @@
 //! Indexes that are known and lead outside of what they choose from.
 //!
-//! The checker and the expansion have reported those that the source gives as constants.
-//! Others are known only after variables, calls and loops are gone.
-//! No validator accepts them, and what a device does with them differs from one to the next.
+//! They only count when they are left once everything that never runs is gone.
+//! A program often takes care of a list that can be empty, as in `N > 0 ? list[N - 1] : 0`, and it is right for every `N`.
+//! No validator accepts what is left, and what a device does with it differs from one to the next.
 //! The numbers of vertices and primitives that a mesh shader gives are such a case too.
 
+use crate::entry::type_name;
 use crate::facts::{Facts, Tables, split};
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Set, Severity, Span, Text, text};
+use crate::legalize::drop_unused;
+use crate::unroll::unroll_known;
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Text, text};
+use slag_ir::index::Parts;
 use slag_ir::*;
 
-const OUTSIDE: u32 = 30029;
 const TOO_MANY: Code = Code::own(805);
 
 /// What an index chooses from.
 struct Choice {
-    /// What it is called, and what its parts are called.
-    whole: &'static str,
-    part: &'static str,
-    /// How many parts there are. Nobody knows it for a buffer.
-    len: Option<u32>,
+    /// Nobody knows how many there are in a buffer.
+    parts: Parts<'static>,
     /// Whether it is a list that a mesh shader gives.
     is_given: bool,
 }
@@ -26,35 +26,57 @@ struct Choice {
 impl Choice {
     /// Whether upstream refuses an index outside of it too. It writes everything else without a word.
     fn is_refused(&self) -> bool {
-        self.len.is_some() && !self.is_given
+        self.parts.count.is_some() && !self.is_given
     }
 }
 
 /// Reports the indexes that are wrong whatever the callers of a function give.
 ///
-/// The bodies have to be clean, so that what never runs is gone.
-pub fn report(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) {
+/// The bodies have to be clean, so that what never runs is gone, and `order` has only the functions that something still calls.
+pub fn report(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut Diags) {
     let (mut t, funcs) = split(m);
     let mut seen = Set::new();
     for &f in order {
         let b = &funcs[f].body;
         for &id in b.order.as_slice() {
-            let Some((index, choice)) = outside(&mut t, b, id) else {
+            let Some((index, choice)) = outside(&mut t, names, b, id) else {
                 continue;
             };
             // The others get a warning later.
             let at = b.insts[id].loc;
-            if choice.is_refused() && seen.insert(at) {
-                diags.push(Diag::error(OUTSIDE, Span::at(at, 1), said(index, &choice)));
+            if choice.is_refused() && seen.insert((at, choice.parts.count)) {
+                diags.push(
+                    choice
+                        .parts
+                        .refuse(Severity::Error, Span::at(at, 1), index as i64),
+                );
             }
         }
     }
 }
 
+/// Reports the same for a program that runs as it is, without the passes that simplify it.
+pub fn check(m: &Module<Mono>, names: &Names, room: &Room, diags: &mut Diags) {
+    let mut m = m.clone();
+    let (mut t, funcs) = split(&mut m);
+    let has_any = funcs.iter().any(|(_, f)| {
+        let mut all = f.body.order.as_slice().iter();
+        all.any(|&id| outside(&mut t, names, &f.body, id).is_some())
+    });
+    if !has_any {
+        return;
+    }
+    let mut order = drop_unused(&mut m, names);
+    if unroll_known(&mut m, &order, room) {
+        order = drop_unused(&mut m, names);
+    }
+    report(&mut m, &order, names, diags);
+}
+
 /// Leaves out what the other wrong indexes read and write, and warns about them. Gives whether there were any.
 ///
 /// Only some call or some device is at fault here, and the code may never run with it.
-pub fn leave_out(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) -> bool {
+pub fn leave_out(m: &mut Module<Mono>, order: &[FuncId], names: &Names, diags: &mut Diags) -> bool {
     let meshes = m.entries.iter().filter(|(_, e)| e.stage == Stage::Mesh);
     let rooms: Map<FuncId, [u32; 2]> = meshes
         .map(|(_, e)| (e.func, [e.setup.vertices, e.setup.primitives]))
@@ -69,7 +91,7 @@ pub fn leave_out(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) -> b
         for &id in b.order.as_slice() {
             let at = b.insts[id].loc;
             let mut found = List::new();
-            if let Some((index, choice)) = outside(&mut t, b, id) {
+            if let Some((index, choice)) = outside(&mut t, names, b, id) {
                 found.push(warning(at, index, &choice));
             }
             if b.insts[id].op == Op::MeshCounts {
@@ -145,22 +167,7 @@ pub fn name_only_elements(m: &mut Module<Mono>, order: &[FuncId]) -> bool {
     any
 }
 
-fn said(index: u64, c: &Choice) -> Text {
-    let Choice { whole, part, .. } = c;
-    let index = index as i64;
-    match c.len {
-        None => text!("index {index} is outside of this {whole}"),
-        Some(1) => text!("index {index} is outside of this {whole}, which has 1 {part}"),
-        Some(n) => text!("index {index} is outside of this {whole}, which has {n} {part}s"),
-    }
-}
-
 fn warning(at: Loc, index: u64, c: &Choice) -> Diag {
-    let help = match c.len {
-        None => text!("the first {} has the index 0", c.part),
-        Some(1) => text!("the only {} has the index 0", c.part),
-        Some(n) => text!("the indexes go from 0 to {}", n - 1),
-    };
     let here = match c.is_refused() {
         true => {
             "a call leads to this index. What is read here is not defined, and what is written is lost"
@@ -168,9 +175,9 @@ fn warning(at: Loc, index: u64, c: &Choice) -> Diag {
         false if c.is_given => "what is written here is lost",
         false => "what is read here is not defined, and what is written is lost",
     };
-    Diag::warning(OUTSIDE, Span::at(at, 1), said(index, c))
+    c.parts
+        .refuse(Severity::Warning, Span::at(at, 1), index as i64)
         .here(here)
-        .help(help)
 }
 
 /// Vulkan refuses such a shader when both numbers are known, and other devices do whatever they like.
@@ -182,7 +189,7 @@ fn too_many(at: Loc, what: &str, n: u64, room: u32) -> Diag {
 }
 
 /// The index of an instruction and what it chooses from, when it is known that there is no such part.
-fn outside(t: &mut Tables<'_>, b: &Body<Mono>, id: InstId) -> Option<(u64, Choice)> {
+fn outside(t: &mut Tables<'_>, names: &Names, b: &Body<Mono>, id: InstId) -> Option<(u64, Choice)> {
     let i = &b.insts[id];
     if !matches!(
         i.op,
@@ -212,19 +219,45 @@ fn outside(t: &mut Tables<'_>, b: &Body<Mono>, id: InstId) -> Option<(u64, Choic
         Type::StructuredBuffer { .. } => ("buffer", "element", None),
         _ => return None,
     };
-    let choice = Choice {
-        whole,
-        part,
-        len,
-        is_given,
-    };
     let is_outside = match len {
-        // The expansion has taken care of arrays without elements.
-        Some(len) => len > 0 && index >= len as u64,
+        Some(len) => index >= len as u64,
         // No device has a buffer for a negative index, or for one that was negative before it became a `uint`.
         None => (index as i64) < 0 || index == u32::MAX as u64,
     };
-    is_outside.then_some((index, choice))
+    if !is_outside {
+        return None;
+    }
+    let whole = match spelled(t, names, ty).filter(|_| len.is_some() && !is_given) {
+        Some(name) => text!("'{name}'"),
+        None => text!("this {whole}"),
+    };
+    let choice = Choice {
+        parts: Parts {
+            whole,
+            part,
+            count: len,
+        },
+        is_given,
+    };
+    Some((index, choice))
+}
+
+/// A type in the words of the source, as far as it has some of its own.
+fn spelled(t: &Tables<'_>, names: &Names, mut ty: TypeId) -> Option<Text> {
+    let mut lengths = Text::new();
+    while let Type::Array { elem, len, .. } = t.types.get(ty) {
+        lengths.push_str(&text!("[{len}]"));
+        ty = elem;
+    }
+    let inner = match t.types.get(ty) {
+        Type::Struct(s) => names.get(t.structs[s].name).into(),
+        Type::Matrix {
+            scalar, rows, cols, ..
+        } => text!("{}{rows}x{cols}", scalar.name()),
+        ty @ (Type::Scalar(_) | Type::Vector(..)) => type_name(ty),
+        _ => return None,
+    };
+    Some(text!("{inner}{lengths}"))
 }
 
 struct Leave<'a, 'b> {

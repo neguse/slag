@@ -12,6 +12,7 @@ mod caps_table;
 pub mod coop;
 mod denormals;
 pub mod fold;
+pub mod index;
 pub mod module;
 pub mod native;
 pub mod nodes;

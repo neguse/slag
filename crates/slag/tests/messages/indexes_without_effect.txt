@@ -1,0 +1,58 @@
+warning[E30029]: index 3 is outside of 'int3', which has 3 components
+ --> indexes_without_effect.slang:7:36
+  |
+7 | int past_the_end(int3 v) { return v[3]; }
+  |                                    ^ what is read here is not defined, and what is written is lost
+  |
+help: the indexes go from 0 to 2
+
+warning[E30029]: index 4 is outside of 'int[4]', which has 4 elements
+ --> indexes_without_effect.slang:9:37
+  |
+9 | int fifth(int list[4]) { return list[4]; }
+  |                                     ^ what is read here is not defined, and what is written is lost
+  |
+help: the indexes go from 0 to 3
+
+warning[E41016]: 'list' is used here, but nothing has set it before
+  --> indexes_without_effect.slang:15:17
+   |
+14 |     int list[3];
+   |         ---- it is declared without a value
+15 |     int first = list[0];
+   |                 ^^^^
+   |
+help: set 'list' first, or give it a value where it is declared
+
+warning[E30029]: index 3 is outside of 'int[3]', which has 3 elements
+  --> indexes_without_effect.slang:16:24
+   |
+16 |     return first + list[3];
+   |                        ^ what is read here is not defined, and what is written is lost
+   |
+help: the indexes go from 0 to 2
+
+warning[E30029]: index -1 is outside of 'int[4]', which has 4 elements
+  --> indexes_without_effect.slang:24:22
+   |
+24 |     int unused = list[-1];
+   |                      ^ what is read here is not defined, and what is written is lost
+   |
+help: the indexes go from 0 to 3
+
+warning[E30029]: index 2 is outside of 'int[1]', which has 1 element
+  --> indexes_without_effect.slang:27:12
+   |
+27 |     written[2] = 5;
+   |            ^ what is read here is not defined, and what is written is lost
+   |
+help: the only element has the index 0
+
+warning[E30514]: this loop never runs, so it is removed
+  --> indexes_without_effect.slang:32:5
+   |
+32 |     for (int i = 0; i < LIGHTS; i++)
+   |     ^^^
+   |
+help: correct the first value or the condition
+

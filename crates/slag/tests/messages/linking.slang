@@ -17,5 +17,5 @@ void main()
     x += use(p) + f.a;
     x += twice + twiceFunction(1);
     int cells[twice];
-    printf("%d %d", x, cells[2]);
+    printf("%d %d", x, cells[0]);
 }

@@ -312,11 +312,6 @@ impl Fx<'_> {
                 if swap {
                     values.reverse();
                 }
-                // Division by zero has no value. It has been reported where it stands.
-                if matches!(op, Calc::Div | Calc::Rem) && self.w.terms.as_int(values[1]) == Some(0)
-                {
-                    return Ok(None);
-                }
                 Some(self.w.terms.calc(op, ty, &values))
             }
             NodeKind::And(a, b) | NodeKind::Or(a, b) => {

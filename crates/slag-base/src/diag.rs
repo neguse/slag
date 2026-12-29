@@ -364,16 +364,17 @@ impl Diags {
             worst.insert(solution(d), severity);
         }
         // An error with the number and the place of a warning says what the warning leaves open.
-        let what = |d: &Diag| (d.code, d.span(), d.targets.clone());
-        let errors: Set<_> = keyed
-            .iter()
-            .filter(|(_, d)| d.severity == Severity::Error)
-            .map(|(_, d)| what(d))
-            .collect();
+        // That is so for every target when the warning names none.
+        let what = |d: &Diag, targets: &List<u32>| (d.code, d.span(), targets.clone());
+        let mut errors = Set::new();
+        for (_, d) in keyed.iter().filter(|(_, d)| d.severity == Severity::Error) {
+            errors.insert(what(d, &d.targets));
+            errors.insert(what(d, &List::new()));
+        }
         let mut told = Set::new();
         let mut out = Diags::new();
         for (_, d) in keyed {
-            if d.severity == Severity::Warning && errors.contains(&what(&d)) {
+            if d.severity == Severity::Warning && errors.contains(&what(&d, &d.targets)) {
                 continue;
             }
             let is_worst = worst.get(&solution(&d)).is_none_or(|&s| s == d.severity);

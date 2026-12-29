@@ -1,4 +1,4 @@
-//! Finds shifts and divisions whose numbers have no result that all targets agree on.
+//! Finds shifts and divisions whose numbers have no result that all targets agree on, and constant indexes outside of what they choose from.
 //!
 //! The numbers are often not next to the operator, but in a variable or behind a condition.
 //! So this follows the values through a function, along the ways that can run, until nothing new comes out.
@@ -6,7 +6,7 @@
 //! What a variable has in the first round of a loop is therefore no reason for a message.
 
 use crate::flow::{BlockId, Flow, Way, in_order};
-use slag_base::{Id, List, Map, Set, Table};
+use slag_base::{Id, List, Loc, Map, Set, Severity, Span, Table, text};
 use slag_ir::*;
 use slag_sema::World;
 use slag_sema::disputed::{Disputed, can_be_wrong};
@@ -18,11 +18,40 @@ const MOST_ROUNDS: usize = 16;
 
 /// What the search has to know about types and constants, which each form of the program keeps in its own way.
 pub trait Numbers<P: Phase> {
-    /// The kind of number, if the values of a type are single numbers.
+    /// The kind of number, if the values of a type are numbers, vectors or matrices.
     fn kind(&mut self, ty: P::Ty) -> Option<Scalar>;
-    /// The same for what is at an address.
+    /// Whether a value of the type is only one number.
+    fn is_single(&mut self, ty: P::Ty) -> bool;
+    /// The kind of what is at an address.
     fn kind_at(&mut self, address: P::Ty) -> Option<Scalar>;
+    /// The number that all parts of a constant have.
     fn number(&mut self, c: P::Const) -> Option<(Scalar, u64)>;
+    fn type_of(&mut self, c: P::Const) -> Option<P::Ty>;
+    /// What an index chooses from in a value of a type, or behind an address of it.
+    fn parts(&mut self, whole: P::Ty) -> Option<Parts<P>>;
+}
+
+/// The parts of a value, from which an index chooses one.
+#[derive(Clone, Copy, Debug)]
+pub struct Parts<P: Phase> {
+    whole: P::Ty,
+    /// What one of them is called.
+    name: &'static str,
+    count: u32,
+}
+
+/// An index that chooses none of the parts.
+#[derive(Clone, Copy, Debug)]
+struct Outside<P: Phase> {
+    index: i64,
+    of: Parts<P>,
+    at: Loc,
+}
+
+/// What a function does that has no result, or not the same one everywhere.
+struct Found<P: Phase> {
+    disputed: List<Disputed>,
+    outside: List<Outside<P>>,
 }
 
 /// What is known about a value.
@@ -30,6 +59,7 @@ pub trait Numbers<P: Phase> {
 enum Fact {
     /// No way that has been followed so far leads to it.
     Open,
+    /// All of its parts are this number.
     Is(Scalar, u64),
     /// Nobody can say, or it has several values.
     Any,
@@ -51,33 +81,43 @@ impl Fact {
     }
 }
 
-/// Finds them all, in the order of the source as far as the program has kept it.
+/// Finds the shifts and divisions, in the order of the source as far as the program has kept it.
 pub fn disputed<P: Phase>(body: &Body<P>, numbers: &mut impl Numbers<P>) -> List<Disputed> {
-    let mut found = List::new();
+    look(body, numbers).disputed
+}
+
+fn look<P: Phase>(body: &Body<P>, numbers: &mut impl Numbers<P>) -> Found<P> {
+    let mut found = Found {
+        disputed: List::new(),
+        outside: List::new(),
+    };
     // Most functions have none that is worth a second look.
     let is_suspect = |numbers: &mut dyn Numbers<P>, id: InstId| {
         let op = body.insts[id].op;
         if !matches!(op, Op::Shl | Op::Shr | Op::Div | Op::Rem) {
             return false;
         }
-        let kind = body.result(id).and_then(|v| numbers.kind(body.values[v]));
-        let Some(kind) = kind.filter(|k| k.is_int()) else {
+        let Some(ty) = body.result(id).map(|v| body.values[v]) else {
             return false;
         };
+        let Some(kind) = numbers.kind(ty).filter(|k| k.is_int()) else {
+            return false;
+        };
+        let is_single = numbers.is_single(ty);
         let right = body.args(id)[1].as_const();
         // A constant without a number depends on generic arguments, and has its turn once they are known.
         let is_wrong = |c| {
             let n = numbers.number(c);
-            n.is_some_and(|(_, n)| can_be_wrong(op, kind, n))
+            n.is_some_and(|(_, n)| is_wrong(op, kind, is_single, None, n))
         };
         right.is_none_or(is_wrong)
     };
-    if !body
+    let has_any = body
         .order
         .as_slice()
         .iter()
-        .any(|&id| is_suspect(numbers, id))
-    {
+        .any(|&id| is_suspect(numbers, id) || outside(body, numbers, id).is_some());
+    if !has_any {
         return found;
     }
     let mut s = Search {
@@ -101,12 +141,21 @@ pub fn disputed<P: Phase>(body: &Body<P>, numbers: &mut impl Numbers<P>) -> List
                 .is_none_or(|v| possible.contains(&v))
         })
         .collect();
-    if suspects.is_empty() {
+    let wrong: List<_> = walk
+        .iter()
+        .filter_map(|&id| Some((id, outside(body, s.numbers, id)?)))
+        .collect();
+    if suspects.is_empty() && wrong.is_empty() {
         return found;
     }
     let flow = Flow::new(body, |_, _| None);
     if !s.follow(&flow) {
-        return found;
+        s.forget();
+    }
+    for (id, o) in wrong {
+        if s.ends[flow.block_of(id)].is_some() {
+            found.outside.push(o);
+        }
     }
     for id in suspects {
         if s.ends[flow.block_of(id)].is_none() {
@@ -114,16 +163,18 @@ pub fn disputed<P: Phase>(body: &Body<P>, numbers: &mut impl Numbers<P>) -> List
         }
         let i = &body.insts[id];
         let (left, right) = (s.fact(body.args(id)[0]), s.fact(body.args(id)[1]));
-        let kind = body.result(id).and_then(|v| s.numbers.kind(body.values[v]));
-        let (Some(kind), Fact::Is(of, n)) = (kind, right) else {
+        let Some(ty) = body.result(id).map(|v| body.values[v]) else {
             continue;
         };
-        let left = left.number();
-        let is_zero = matches!(i.op, Op::Div | Op::Rem) && n == 0;
-        if is_zero || fold::depends_on_target(i.op, kind, left, n) {
-            found.push(Disputed {
+        let (Some(kind), Fact::Is(of, n)) = (s.numbers.kind(ty), right) else {
+            continue;
+        };
+        let (left, is_single) = (left.number(), s.numbers.is_single(ty));
+        if is_wrong(i.op, kind, is_single, Some(left), n) {
+            found.disputed.push(Disputed {
                 op: i.op,
                 kind,
+                is_single,
                 left,
                 right: (of, n),
                 at: i.loc,
@@ -131,6 +182,45 @@ pub fn disputed<P: Phase>(body: &Body<P>, numbers: &mut impl Numbers<P>) -> List
         }
     }
     found
+}
+
+/// Whether an operator with `right` on its right side is worth a message. `left` is `None` while nobody has looked at the left side.
+///
+/// About vectors upstream says nothing, but a zero leaves none of their parts with a value.
+fn is_wrong(op: Op, kind: Scalar, is_single: bool, left: Option<Option<u64>>, right: u64) -> bool {
+    let is_zero = matches!(op, Op::Div | Op::Rem) && right == 0;
+    is_zero
+        || is_single
+            && match left {
+                Some(left) => fold::depends_on_target(op, kind, left, right),
+                None => can_be_wrong(op, kind, right),
+            }
+}
+
+/// The index of an instruction, when it is a constant that chooses none of the parts.
+///
+/// Others are found once variables, calls and loops are gone.
+fn outside<P: Phase>(
+    body: &Body<P>,
+    numbers: &mut impl Numbers<P>,
+    id: InstId,
+) -> Option<Outside<P>> {
+    let i = &body.insts[id];
+    if !matches!(i.op, Op::Elem | Op::WithElem | Op::ElemPtr) {
+        return None;
+    }
+    let (_, index) = numbers.number(body.args(id)[1].as_const()?)?;
+    let whole = match body.args(id)[0].operand() {
+        Operand::Value(v) => body.values[v],
+        Operand::Const(c) => numbers.type_of(c)?,
+    };
+    let (index, of) = (index as i64, numbers.parts(whole)?);
+    let is_outside = index < 0 || index >= of.count as i64;
+    is_outside.then_some(Outside {
+        index,
+        of,
+        at: i.loc,
+    })
 }
 
 struct Search<'a, P: Phase, N> {
@@ -214,11 +304,11 @@ impl<P: Phase, N: Numbers<P>> Search<'_, P, N> {
     /// Follows all values. Says whether that has come to an end.
     fn follow(&mut self, flow: &Flow) -> bool {
         let blocks = flow.blocks.len();
+        self.facts.resize(self.body.values.len(), Fact::Open);
+        self.ends.resize(blocks, None);
         if self.variables.len().saturating_mul(blocks) > MOST_STATES {
             return false;
         }
-        self.facts.resize(self.body.values.len(), Fact::Open);
-        self.ends.resize(blocks, None);
         for v in self.body.params().iter() {
             self.facts[v] = Fact::Any;
         }
@@ -242,6 +332,17 @@ impl<P: Phase, N: Numbers<P>> Search<'_, P, N> {
             }
         }
         false
+    }
+    /// Lets the program come to every place, with nothing known but the numbers that stand there.
+    ///
+    /// Silence about a mistake would be worse than a message about one that a condition avoids.
+    fn forget(&mut self) {
+        for (_, fact) in self.facts.iter_mut() {
+            *fact = Fact::Any;
+        }
+        for (_, end) in self.ends.iter_mut() {
+            *end = Some(State::new());
+        }
     }
     /// What the variables have where a block starts.
     fn start(&mut self, flow: &Flow, b: BlockId) -> Option<State> {
@@ -343,6 +444,9 @@ impl<P: Phase, N: Numbers<P>> Search<'_, P, N> {
             return Fact::Any;
         };
         let facts: List<Fact> = args.iter().map(|&v| self.fact(v)).collect();
+        if matches!(op, Op::Splat | Op::Make) {
+            return facts.iter().fold(Fact::Open, |a, b| a.or(*b));
+        }
         if op == Op::Select {
             return match facts[0] {
                 Fact::Open => Fact::Open,
@@ -381,6 +485,12 @@ impl<P: Phase, N: Numbers<P>> Search<'_, P, N> {
 
 type Range = slag_base::Range<ValueId>;
 
+/// The number of the parts of a constant, if all have the same one.
+pub fn alike(mut parts: impl Iterator<Item = Option<(Scalar, u64)>>) -> Option<(Scalar, u64)> {
+    let first = parts.next()??;
+    parts.all(|n| n == Some(first)).then_some(first)
+}
+
 /// Whether the result follows from the operands alone.
 fn computes(op: Op) -> bool {
     op.effect() == Effect::Pure
@@ -392,7 +502,10 @@ impl Numbers<Generic> for World {
             // The declarations have been checked before any body, so this is an answer that is already there.
             return self.tag_type(e).ok()?.as_scalar();
         }
-        ty.as_scalar()
+        self.element(ty).as_scalar()
+    }
+    fn is_single(&mut self, ty: TermId) -> bool {
+        self.element(ty) == ty
     }
     fn kind_at(&mut self, address: TermId) -> Option<Scalar> {
         match self.terms.get(address) {
@@ -403,14 +516,59 @@ impl Numbers<Generic> for World {
     fn number(&mut self, c: TermId) -> Option<(Scalar, u64)> {
         match self.terms.get(c) {
             Term::Value { ty, bits } => Some((self.kind(ty)?, bits)),
+            Term::Composite { ty, items } => {
+                self.kind(ty)?;
+                let items = List::from(self.terms.list(items));
+                alike(items.iter().map(|&c| self.number(c)))
+            }
             _ => None,
         }
+    }
+    fn type_of(&mut self, c: TermId) -> Option<TermId> {
+        match self.terms.get(c) {
+            Term::Ref { sym, args } => {
+                let ty = World::type_of(self, sym).ok()?;
+                self.fill(ty, args).ok()
+            }
+            _ => self.terms.type_of_value(c),
+        }
+    }
+    fn parts(&mut self, whole: TermId) -> Option<Parts<Generic>> {
+        let whole = match self.terms.get(whole) {
+            Term::Mode { ty, .. } => ty,
+            _ => whole,
+        };
+        let (name, count) = if let Some((_, n)) = self.as_array(whole) {
+            ("element", n)
+        } else if let Some([_, rows, ..]) = self.as_matrix(whole) {
+            ("row", rows)
+        } else {
+            let (_, n) = self.as_vector(whole).or_else(|| self.as_coop_vec(whole))?;
+            ("component", n)
+        };
+        Some(Parts {
+            whole,
+            name,
+            count: self.terms.as_int(count)?.try_into().ok()?,
+        })
     }
 }
 
 /// Reports what is wrong in a function whatever its generic arguments are.
 pub(crate) fn check(w: &mut World, body: &Body<Generic>) {
-    for u in disputed(body, w) {
+    let found = look(body, w);
+    for u in found.disputed {
         w.report_disputed(u);
+    }
+    // Whether a wrong index is left in the output is only known at the end, and it is an error then.
+    for Outside { index, of, at } in found.outside {
+        let parts = index::Parts {
+            whole: text!("'{}'", w.show(of.whole)),
+            part: of.name,
+            count: Some(of.count),
+        };
+        let d = parts.refuse(Severity::Warning, Span::at(at, 1), index);
+        w.diags
+            .push(d.here("what is read here is not defined, and what is written is lost"));
     }
 }

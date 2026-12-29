@@ -3,7 +3,7 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Set, Text, text};
+use slag_base::{Diag, List, Loc, Set, Text, text};
 use slag_ir::{Effect, Op, Sym, Term, TermId};
 use slag_syntax::ExprId;
 
@@ -165,9 +165,13 @@ impl Fx<'_> {
     /// Reports a value that decides something before generic arguments and other modules are known. `what` needs it.
     pub(crate) fn not_known_here(&mut self, code: u32, e: ExprId, value: TermId, what: &str) {
         let at = self.ast.expr_spans[e];
-        if self.w.has_no_value(value) {
-            let what = text!("{what} has to be the same on every target");
-            return self.error(code, at, what);
+        if let Some(u) = self.w.disputed_in(value, Loc::NONE) {
+            // About a zero on the right side of a division nothing is left to say.
+            if !u.divides_by_zero() {
+                let what = text!("{what} has to be the same on every target");
+                self.error(code, at, what);
+            }
+            return;
         }
         let on = match self.w.terms.is_late(value) {
             true => "a constant of another module",

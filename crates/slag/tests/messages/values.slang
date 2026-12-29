@@ -11,12 +11,8 @@ void main()
     uint big = 5000000000;
     bool b = "text";
     int list[3] = { 1, 2, 3, 4 };
-    int past = list[3];
-    int one[1] = { 1 };
-    int behind = one[1];
     float m = p;
     let unknown;
-    int zero = 1 / 0;
     const int fixed = 1;
     fixed = 2;
     5 = i;

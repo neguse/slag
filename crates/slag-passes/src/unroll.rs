@@ -1,11 +1,12 @@
-//! Loops that the source wants written out, with `[ForceUnroll]`.
+//! Loops that the source wants written out, with `[ForceUnroll]`, and loops that never run.
 //!
 //! What a round does can depend on its number in ways that targets allow only for constants, such as the offset of a texture lookup.
 //! So the rounds are copied one after the other. In each copy the number is known, and with it the ways that this round takes.
+//! Of a loop that never runs this leaves nothing. Its body often holds what is only right for lists that are not empty.
 
 use crate::facts::{Facts, Tables, split};
 use crate::reduce;
-use slag_base::{Diag, Diags, Id, List, Loc, Range, Span, Table, text};
+use slag_base::{Diag, Diags, Id, List, Loc, Map, Range, Set, Span, Table, text};
 use slag_ir::*;
 
 /// How many rounds a loop may have when the source gives no number.
@@ -22,15 +23,24 @@ pub fn unroll_known(m: &mut Module<Mono>, order: &[FuncId], space: &Room) -> boo
     let mut room = space.insts(SIZE);
     for &f in order {
         let b = &funcs[f].body;
-        if !b.order.as_slice().iter().any(|&i| is_marked(&b.insts[i])) {
-            continue;
+        let idle = idle_loops(&mut t, b);
+        let mut all = marked_loops(b);
+        for &id in idle.iter() {
+            all.insert(id);
         }
-        let mut edit = Unroll::new(&mut t, b, room);
-        let new = Copier::run(b, &mut edit);
-        if edit.failed.is_empty() {
-            room = room.saturating_sub(new.insts.len().saturating_sub(b.insts.len()));
-            funcs[f].body = new;
-            any = true;
+        // A marked loop that only a call decides does not keep the others.
+        for loops in [&all, &idle] {
+            if loops.is_empty() {
+                continue;
+            }
+            let mut edit = Unroll::new(&mut t, b, loops, room);
+            let new = Copier::run(b, &mut edit);
+            if edit.failed.is_empty() {
+                room = room.saturating_sub(new.insts.len().saturating_sub(b.insts.len()));
+                funcs[f].body = new;
+                any = true;
+                break;
+            }
         }
     }
     any
@@ -51,11 +61,15 @@ pub fn unroll(
     let errors = diags.errors();
     for &f in order {
         let b = &funcs[f].body;
-        if !b.order.as_slice().iter().any(|&i| is_marked(&b.insts[i])) {
+        let mut loops = marked_loops(b);
+        for &id in idle_loops(&mut t, b).iter() {
+            loops.insert(id);
+        }
+        if loops.is_empty() {
             continue;
         }
         any = true;
-        let mut edit = Unroll::new(&mut t, b, room);
+        let mut edit = Unroll::new(&mut t, b, &loops, room);
         let new = Copier::run(b, &mut edit);
         for &(id, why) in &edit.failed {
             let d = refusal(&b.insts[id], why);
@@ -77,8 +91,93 @@ pub fn unroll(
     (diags.errors() == errors).then_some(any)
 }
 
-fn is_marked(i: &Inst) -> bool {
-    i.op == Op::Loop && i.flags & flags::FORCE_UNROLL != 0
+/// The loops that the source wants written out.
+fn marked_loops(b: &Body<Mono>) -> Set<InstId> {
+    let is_marked = |id: &InstId| {
+        let i = &b.insts[*id];
+        i.op == Op::Loop && i.flags & flags::FORCE_UNROLL != 0
+    };
+    b.order
+        .as_slice()
+        .iter()
+        .copied()
+        .filter(is_marked)
+        .collect()
+}
+
+/// The loops that are known to end before their first round does anything.
+fn idle_loops(t: &mut Tables<'_>, b: &Body<Mono>) -> Set<InstId> {
+    let mut found = Set::new();
+    for &id in b.order.as_slice() {
+        if b.insts[id].op != Op::Loop {
+            continue;
+        }
+        let mut first = First {
+            b,
+            t,
+            known: Map::new(),
+        };
+        let r = b.insts[id].regions.at(0);
+        first.pass(b.regions[r].params, b.args(id));
+        let jump = first.jump(r).map(|j| &b.insts[j]);
+        if jump.is_some_and(|j| (j.op, j.data) == (Op::Break, id.0)) {
+            found.insert(id);
+        }
+    }
+    found
+}
+
+/// What the start of a loop does in its first round.
+struct First<'a, 'b> {
+    b: &'a Body<Mono>,
+    t: &'a mut Tables<'b>,
+    /// The values that are known there.
+    known: Map<ValueId, Val>,
+}
+
+impl First<'_, '_> {
+    fn look_up(&self, v: Val) -> Val {
+        let known = v.as_value().and_then(|v| self.known.get(&v));
+        known.copied().unwrap_or(v)
+    }
+    fn pass(&mut self, to: Range<ValueId>, args: &[Val]) {
+        for (v, &a) in to.iter().zip(args) {
+            let a = self.look_up(a);
+            self.known.insert(v, a);
+        }
+    }
+    /// The jump with which a region ends, if it is known and nothing with an effect comes before it.
+    fn jump(&mut self, r: RegionId) -> Option<InstId> {
+        let b = self.b;
+        for &id in b.insts_of(r) {
+            let i = &b.insts[id];
+            if i.op.is_terminator() {
+                return Some(id);
+            }
+            let args: List<Val> = b.args(id).iter().map(|&a| self.look_up(a)).collect();
+            let region = match i.op {
+                Op::Block => 0,
+                Op::If => (<Tables as Facts<Mono>>::number(self.t, args[0])? == 0) as usize,
+                op if op.has_regions() || !op.is_removable() => return None,
+                op => {
+                    if i.results.len() == 1 {
+                        let v = i.results.at(0);
+                        let ty = b.values[v];
+                        if let Some(x) = Facts::<Mono>::fold(self.t, op, i.data, &args, ty) {
+                            self.known.insert(v, x);
+                        }
+                    }
+                    continue;
+                }
+            };
+            let jump = self.jump(i.regions.at(region))?;
+            if (b.insts[jump].op, b.insts[jump].data) != (Op::Break, id.0) {
+                return Some(jump);
+            }
+            self.pass(i.results, b.args(jump));
+        }
+        None
+    }
 }
 
 /// Why a loop cannot be written out.
@@ -162,6 +261,8 @@ struct Open {
 
 struct Unroll<'a, 'b> {
     t: &'a mut Tables<'b>,
+    /// The loops to write out.
+    loops: &'a Set<InstId>,
     /// For the results of constructs, and for the parameters of the regions of loops that are written out.
     given: Table<ValueId, Given>,
     /// Where `break` goes, for constructs of which only one region is left and for loops that are written out.
@@ -201,7 +302,7 @@ impl Edit<Mono, Mono> for Unroll<'_, '_> {
         match i.op {
             Op::Break | Op::Continue | Op::Next => self.jump(c, id),
             Op::Fallthrough => return self.falls,
-            _ if is_marked(&i) => self.write_out(c, id),
+            _ if self.loops.contains(&id) => self.write_out(c, id),
             op if op.has_regions() => self.construct(c, id),
             _ if i.results.len() == 1 => {
                 let old = i.results.at(0);
@@ -222,13 +323,14 @@ impl Edit<Mono, Mono> for Unroll<'_, '_> {
 }
 
 impl<'a, 'b> Unroll<'a, 'b> {
-    fn new(t: &'a mut Tables<'b>, b: &Body<Mono>, room: usize) -> Self {
+    fn new(t: &'a mut Tables<'b>, b: &Body<Mono>, loops: &'a Set<InstId>, room: usize) -> Self {
         let mut given = Table::new();
         given.resize(b.values.len(), Given::Nothing);
         let mut ends = Table::new();
         ends.resize(b.insts.len(), None);
         Unroll {
             t,
+            loops,
             given,
             parts: ends.clone(),
             ends,

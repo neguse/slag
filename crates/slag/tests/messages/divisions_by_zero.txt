@@ -1,0 +1,35 @@
+error[E30002]: divide by zero
+  --> divisions_by_zero.slang:21:20
+   |
+21 |     numbers[6] = x / SIZE;
+   |                    ^ the number behind this is always 0
+   |
+
+error[E30002]: divide by zero
+  --> divisions_by_zero.slang:22:20
+   |
+22 |     numbers[7] = x % (2 * STEP);
+   |                    ^ the number behind this is always 0
+   |
+
+error[E30002]: divide by zero
+  --> divisions_by_zero.slang:23:7
+   |
+23 |     x /= size;
+   |       ^^ the number behind this is always 0
+   |
+
+warning[E30002]: divide by zero
+  --> divisions_by_zero.slang:26:25
+   |
+26 |     int2 v = int2(x, 1) / STEP;
+   |                         ^ the number behind this is always 0, so no part of the result has a value
+   |
+
+warning[E30002]: divide by zero
+  --> divisions_by_zero.slang:27:7
+   |
+27 |     v %= int2(size);
+   |       ^^ the number behind this is always 0, so no part of the result has a value
+   |
+

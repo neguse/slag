@@ -915,7 +915,7 @@ impl Front {
             // What was found while the files were read belongs to no module.
             let mut found = self.new_messages();
             self.messages.append(&mut found);
-            self.has_holes = self.messages.iter().any(slag_lower::leaves_hole);
+            self.has_holes = self.messages.has_errors();
         }
         while !self.loaded.failed
             && !self.is_broken
@@ -1170,7 +1170,8 @@ impl Front {
             Target::Code(t) => t,
             Target::None | Target::Preprocessed => return Output::empty(Status::Ok),
             Target::Interpreter(run) => {
-                if !Room::new(self.world.meter.left()).takes(module) {
+                let mut room = Room::new(self.world.meter.left());
+                if !room.takes(module) {
                     self.world.meter.overflow();
                     return Output::empty(Status::Failed);
                 }
@@ -1179,6 +1180,7 @@ impl Front {
                 let platform = run.platform_to_run();
                 let reflection = output::describe(&mut module, &platform, &job.names, &mut found);
                 // A program that runs here has to run elsewhere too.
+                slag_passes::outside::check(&module, &job.names, &room, &mut found);
                 slag_passes::atomics::check(&module, module.funcs.ids(), &platform, &mut found);
                 slag_passes::printed::check(
                     &module,

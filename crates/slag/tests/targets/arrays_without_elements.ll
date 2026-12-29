@@ -40,51 +40,26 @@ define void @run() {
   %17 = fadd fast float %8, %13
   %18 = fadd fast float %9, %14
   %19 = fadd fast float %10, %15
-  br label %20
-
-; <label>:20                                      ; preds = %46, %0
-  %21 = phi float [ %16, %0 ], [ %52, %46 ]
-  %22 = phi float [ %17, %0 ], [ %53, %46 ]
-  %23 = phi float [ %18, %0 ], [ %54, %46 ]
-  %24 = phi float [ %19, %0 ], [ %55, %46 ]
-  %25 = phi i32 [ 0, %0 ], [ %56, %46 ]
-  %26 = icmp slt i32 %25, 0
-  br i1 %26, label %46, label %27
-
-; <label>:27                                      ; preds = %20
-  %28 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %4, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
-  %29 = extractvalue %dx.types.CBufRet.f32 %28, 0
-  %30 = extractvalue %dx.types.CBufRet.f32 %28, 1
-  %31 = extractvalue %dx.types.CBufRet.f32 %28, 2
-  %32 = extractvalue %dx.types.CBufRet.f32 %28, 3
-  %33 = fadd fast float %21, %29
-  %34 = fadd fast float %22, %30
-  %35 = fadd fast float %23, %31
-  %36 = fadd fast float %24, %32
-  %37 = call %dx.types.ResRet.f32 @dx.op.textureLoad.f32(i32 66, %dx.types.Handle %5, i32 0, i32 0, i32 0, i32 undef, i32 undef, i32 undef, i32 undef)  ; TextureLoad(srv,mipLevelOrSampleCount,coord0,coord1,coord2,offset0,offset1,offset2)
-  %38 = extractvalue %dx.types.ResRet.f32 %37, 0
-  %39 = extractvalue %dx.types.ResRet.f32 %37, 1
-  %40 = extractvalue %dx.types.ResRet.f32 %37, 2
-  %41 = extractvalue %dx.types.ResRet.f32 %37, 3
-  %42 = fadd fast float %33, %38
-  %43 = fadd fast float %34, %39
-  %44 = fadd fast float %35, %40
-  %45 = fadd fast float %36, %41
-  call void @dx.op.bufferStore.f32(i32 69, %dx.types.Handle %3, i32 0, i32 0, float %42, float %43, float %44, float %45, i8 15)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
+  %20 = call %dx.types.CBufRet.f32 @dx.op.cbufferLoadLegacy.f32(i32 59, %dx.types.Handle %4, i32 0)  ; CBufferLoadLegacy(handle,regIndex)
+  %21 = extractvalue %dx.types.CBufRet.f32 %20, 0
+  %22 = extractvalue %dx.types.CBufRet.f32 %20, 1
+  %23 = extractvalue %dx.types.CBufRet.f32 %20, 2
+  %24 = extractvalue %dx.types.CBufRet.f32 %20, 3
+  %25 = fadd fast float %16, %21
+  %26 = fadd fast float %17, %22
+  %27 = fadd fast float %18, %23
+  %28 = fadd fast float %19, %24
+  %29 = call %dx.types.ResRet.f32 @dx.op.textureLoad.f32(i32 66, %dx.types.Handle %5, i32 0, i32 0, i32 0, i32 undef, i32 undef, i32 undef, i32 undef)  ; TextureLoad(srv,mipLevelOrSampleCount,coord0,coord1,coord2,offset0,offset1,offset2)
+  %30 = extractvalue %dx.types.ResRet.f32 %29, 0
+  %31 = extractvalue %dx.types.ResRet.f32 %29, 1
+  %32 = extractvalue %dx.types.ResRet.f32 %29, 2
+  %33 = extractvalue %dx.types.ResRet.f32 %29, 3
+  %34 = fadd fast float %25, %30
+  %35 = fadd fast float %26, %31
+  %36 = fadd fast float %27, %32
+  %37 = fadd fast float %28, %33
+  call void @dx.op.bufferStore.f32(i32 69, %dx.types.Handle %3, i32 0, i32 0, float %34, float %35, float %36, float %37, i8 15)  ; BufferStore(uav,coord0,coord1,value0,value1,value2,value3,mask)
   ret void
-
-; <label>:46                                      ; preds = %20
-  %47 = fadd fast float 0.000000e+00, 0.000000e+00
-  %48 = fadd fast float %21, %47
-  %49 = fadd fast float %22, %47
-  %50 = fadd fast float %23, %47
-  %51 = fadd fast float %24, %47
-  %52 = fadd fast float %48, %47
-  %53 = fadd fast float %49, %47
-  %54 = fadd fast float %50, %47
-  %55 = fadd fast float %51, %47
-  %56 = add i32 %25, 1
-  br label %20
 }
 
 attributes #0 = { nounwind readnone }

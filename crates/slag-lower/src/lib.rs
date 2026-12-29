@@ -31,11 +31,6 @@ use slag_ir::{Op, Sym};
 use slag_sema::{ModuleId, Res, World};
 use unset::Globals;
 
-/// Whether a message is about a mistake that leaves a hole in a function. An index outside of its array leaves everything in place.
-pub fn leaves_hole(d: &slag_base::Diag) -> bool {
-    d.severity == slag_base::Severity::Error && d.code != slag_base::Code::upstream(30029)
-}
-
 /// The warnings about the ways through a function.
 ///
 /// They are worth nothing while the program has errors, because a wrong statement is missing on its way.
