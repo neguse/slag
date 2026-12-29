@@ -162,6 +162,7 @@ impl World {
                 self.check_memory_of_global(s);
                 let t = self.type_of(s)?;
                 self.check_specialized(s, t);
+                self.check_pushed(s)?;
                 self.check_outlet(s, &ast, d, t)?;
                 self.check_matrix_words(cx, &ast, d, t);
                 self.check_register(cx, s, t);

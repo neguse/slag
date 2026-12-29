@@ -1,0 +1,16 @@
+error[E30019]: 'first' is a push constant that the host sets, so it cannot have an initial value
+ --> pushed_values.slang:3:25
+  |
+3 | [vk::push_constant] int first = 3;
+  |                         ^^^^^
+  |
+help: remove the value
+
+error[E30513]: 'second' is a push constant that the host sets, so it cannot have an initial value
+ --> pushed_values.slang:4:30
+  |
+4 | [[vk::push_constant]] Params second = { 1, 2.0 };
+  |                              ^^^^^^
+  |
+help: remove the value
+

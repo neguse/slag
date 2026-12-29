@@ -5,7 +5,7 @@ use crate::glsl::ray_attribute;
 use crate::world::*;
 use slag_base::{Diag, List, text};
 use slag_ir::{Scalar, Sym, TermId};
-use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier};
+use slag_syntax::{Ast, DeclId, Expr, ExprId, ModKind, Modifier, Word};
 
 /// The words that give the host a number. An attribute has them behind `vk::`, and `layout(...)` as they are.
 const NUMBERED: [&str; 7] = [
@@ -143,5 +143,35 @@ impl World {
             );
             self.diags.push(d.help("remove 'static'"));
         }
+    }
+    /// Reports a value that a push constant has in the source, because nobody would ever see it.
+    pub(crate) fn check_pushed(&mut self, s: Sym) -> Res<()> {
+        let ast = self.ast_of(s);
+        let data = &self.syms[s];
+        let d = data.decl;
+        let Some(init) = ast.decls[d].init else {
+            return Ok(());
+        };
+        // Outside of GLSL files, these words have their own message about the value, and one about both attributes is enough, too.
+        let is_told = self.specializer(&ast, d).is_some()
+            || !self.units[data.unit].options.glsl
+                && [Word::Const, Word::ConstExpr, Word::Uniform]
+                    .into_iter()
+                    .any(|w| ast.has(d, w));
+        // A buffer is no value, so the conversion to its type has failed already.
+        if is_told || self.pushed_buffer(s)?.is_none() {
+            return Ok(());
+        }
+        let number = match ast.exprs[init] {
+            Expr::List { .. } => 30513,
+            _ => 30019,
+        };
+        let name = text!("{}", self.sym_name(s));
+        let what = text!(
+            "'{name}' is a push constant that the host sets, so it cannot have an initial value"
+        );
+        self.diags
+            .push(Diag::error(number, self.syms[s].span, what).help("remove the value"));
+        Ok(())
     }
 }
