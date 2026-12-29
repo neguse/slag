@@ -144,7 +144,8 @@ impl Bindings for Layouts {
                 // The source may ask for the last number that there is.
                 set: base.0.saturating_add(inner.0),
                 index: base.1.saturating_add(inner.1),
-                is_open: false,
+                // The source has no name for this buffer, so it cannot choose the place.
+                is_open: self.options.only_named,
             });
         }
         out

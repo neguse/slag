@@ -107,6 +107,14 @@ fn hlsl_can_leave_registers_to_its_compiler() {
     has(&hlsl, "cbuffer B_0\n");
     has(&hlsl, " : register(u1);\n");
     has(&hlsl, "RWStructuredBuffer<M_1> o_0;\n");
+    // Nobody can name the registers of the buffers for loose values.
+    let loose = "uniform float all; RWStructuredBuffer<float> o : register(u2);
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main(uniform float own) { o[0] = all + own; }
+";
+    let hlsl = code(loose, Lang::Hlsl, open);
+    has(&hlsl, "cbuffer globalParams_0\n");
+    has(&hlsl, "cbuffer entryPointParams_0\n");
+    has(&hlsl, " : register(u2);\n");
 }
 
 /// Blocks in a GLSL file lie as the language says, whatever the host chooses for other buffers.
