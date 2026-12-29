@@ -169,6 +169,9 @@ impl Expansion {
             }
             // It contains something as long as the struct itself.
             Type::Struct(id) if self.is_open(id) => return None,
+            Type::Struct(id) if let Some(bytes) = self.counted_size(id) => {
+                as_part(rules, Size { bytes, align: 4 })
+            }
             Type::Struct(id) => {
                 let fields: List<TypeId> = self.module.structs[id]
                     .fields
@@ -215,6 +218,8 @@ impl Expansion {
             | Type::Sampler { .. }
             | Type::ConstantBuffer { .. }
             | Type::AccelerationStructure => address,
+            // Upstream declares them without fields.
+            Type::RayQuery { .. } | Type::HitObject => NONE,
             _ => return None,
         })
     }

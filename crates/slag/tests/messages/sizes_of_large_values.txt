@@ -1,0 +1,8 @@
+warning[S0807]: a value of 'IShape' counts as 32 bytes here, but it has 56
+  --> sizes_of_large_values.slang:18:30
+   |
+18 |     result[0] = sizeof(Held) * id.x;
+   |                              ^
+   |
+help: write '[anyValueSize(40)]' in front of the interface, so that both numbers are the same
+

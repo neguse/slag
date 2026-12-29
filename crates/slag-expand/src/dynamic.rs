@@ -22,8 +22,12 @@ const MAX_CHOICES: usize = 1024;
 pub(crate) const MAX_ROUNDS: u32 = 128;
 /// The bytes for the value when neither the interface nor a type needs more. Hosts write buffers with this size.
 const DEFAULT_SIZE: u64 = 16;
+/// The bytes before the value.
+const HEADER_SIZE: u64 = 16;
 /// The source uses a number for a type about which the request says nothing.
 const UNSAID: Code = Code::own(806);
+/// `sizeof` gives less than a value has.
+const TOO_SMALL: Code = Code::own(807);
 
 /// Whether an instruction only hands on the values that it gets.
 fn hands_on(op: Op) -> bool {
@@ -84,6 +88,8 @@ struct Box {
     bare: Map<TermId, ()>,
     /// How many of the exported types have been looked at.
     seen: usize,
+    /// The first place where the program asks how large a value is.
+    asked: Option<Span>,
 }
 
 impl Box {
@@ -276,6 +282,7 @@ impl Expansion {
             members: List::new(),
             bare: Map::new(),
             seen: 0,
+            asked: None,
         };
         self.dynamic.boxes.insert(key, new);
         let i = self.dynamic.boxes.len() - 1;
@@ -283,6 +290,35 @@ impl Expansion {
             self.add_member(w, interface, ty, proof)?;
         }
         Ok(i)
+    }
+    /// The size that `sizeof` counts for the values of an interface. `None` when the struct is something else.
+    ///
+    /// Upstream counts before it knows the types, so larger ones do not change the number.
+    pub(crate) fn counted_size(&mut self, id: StructId) -> Option<u64> {
+        let at = self.at;
+        let b = self.dynamic.boxes.values_mut().find(|b| b.id == id)?;
+        b.asked.get_or_insert(at);
+        Some(HEADER_SIZE + b.fixed.unwrap_or(DEFAULT_SIZE).next_multiple_of(4))
+    }
+    /// Warns where a program has got a size for values that need more.
+    fn warn_about_sizes(&self, w: &mut World) {
+        for b in self.dynamic.boxes.values() {
+            let (Some(at), None, &Room::Bytes(size, _)) = (b.asked, b.fixed, &b.room) else {
+                continue;
+            };
+            let size = size.next_multiple_of(4);
+            if size > DEFAULT_SIZE {
+                let name = w.show(b.interface);
+                let (counted, own) = (HEADER_SIZE + DEFAULT_SIZE, HEADER_SIZE + size);
+                let what =
+                    text!("a value of '{name}' counts as {counted} bytes here, but it has {own}");
+                let help = text!(
+                    "write '[anyValueSize({size})]' in front of the interface, so that both numbers are the same"
+                );
+                let d = Diag::new(Severity::Warning, TOO_SMALL, at, what);
+                w.diags.push(d.help(help));
+            }
+        }
     }
     fn new_struct(&mut self, w: &mut World, name: &str) -> StructId {
         self.module.structs.push(StructDef {
@@ -1117,6 +1153,7 @@ impl Expansion {
         }
         self.dynamic.missing.clear();
         self.report_unsaid(w);
+        self.warn_about_sizes(w);
         for i in 0..self.dynamic.boxes.len() {
             let b = self.dynamic.boxes.entry_at(i).1;
             let (id, members) = (b.id, b.members.clone());

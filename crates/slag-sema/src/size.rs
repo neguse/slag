@@ -240,7 +240,8 @@ impl World {
             if how == Count::Written && self.circular.contains(&sym) {
                 return Ok(None);
             }
-        } else {
+        } else if !self.is_search(t) {
+            // A search for hits has no fields in upstream's library.
             return Ok(None);
         }
         let mut size = Some(EMPTY);
@@ -277,7 +278,8 @@ impl Fx<'_> {
             _ => false,
         };
         let t = if is_type {
-            self.as_type(n)?
+            let t = self.as_type(n)?;
+            self.w.as_value_type(t)
         } else {
             self.ty(n)
         };
