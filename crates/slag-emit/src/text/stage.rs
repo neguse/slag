@@ -7,6 +7,22 @@ impl Emitter<'_> {
     /// Instructions with a result.
     pub fn stage_value(&mut self, i: &Inst, args: &[Expr], t: Type) -> Expr {
         let mut texts: List<Text> = args.iter().map(|a| a.arg(self.lang)).collect();
+        if let (Op::Attribute, Type::Matrix { rows, cols, .. }) = (i.op, t)
+            && self.platform.is_old_hlsl()
+        {
+            // FXC breaks off without a message unless each value lies in one register.
+            let parts = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c)));
+            let parts: List<Text> = parts
+                .map(|(r, c)| {
+                    let one = Expr::atom(text!("{}._m{r}{c}", args[0].primary()));
+                    let mut all: List<Expr> = args.iter().cloned().collect();
+                    all[0] = one;
+                    let one = Type::Scalar(t.scalar().unwrap_or(Scalar::F32));
+                    self.stage_value(i, &all, one).text
+                })
+                .collect();
+            return Expr::call(&self.shape_name(t), &parts);
+        }
         let name = match (i.op, self.lang) {
             (Op::Attribute, Lang::Hlsl) => match Attribute::from_bits(i.data) {
                 // Unlike the other two, it has no `At` in the compiler, although descriptions of the language write one.

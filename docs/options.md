@@ -87,6 +87,9 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 
 `-profile` と `-fp-mode precise` は、`-target` が複数あるときは、それぞれの `-target` の後ろに書く。
 
+`-target hlsl` に `sm_5_0` か `sm_5_1` を付けると、WindowsのSDKにあるコンパイラ `fxc` のためのコードを書く。
+付けないときと、6.0以降では、`dxc` のためのコードを書く。
+
 `-E` は、ファイルごとに1行を標準出力に書き、`-o` に従わない。
 これは上流と同じである。
 

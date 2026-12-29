@@ -1,0 +1,48 @@
+error[E41013]: an array of constant buffers needs shader model 5.1, but the target allows only 5.0
+ --> too_old_shader_model.slang:8:23
+  |
+8 | ConstantBuffer<Block> blocks[2];
+  |                       ^^^^^^
+  |
+help: compile with the profile 'sm_5_1' or a later one
+
+error[E41013]: an array of resources without a length needs shader model 5.1, but the target allows only 5.0
+ --> too_old_shader_model.slang:9:19
+  |
+9 | Texture2D<float4> images[];
+  |                   ^^^^^^
+  |
+help: compile with the profile 'sm_5_1' or a later one
+
+error[E41013]: a question about the threads of a wave needs shader model 6.0, but the target allows only 5.0
+  --> too_old_shader_model.slang:16:6
+   |
+16 | void main(uint3 id : SV_DispatchThreadID, uint lanes : SV_WaveLaneCount)
+   |      ^^^^
+   |
+help: compile with the profile 'sm_6_0' or a later one
+
+error[E41013]: an integer with 64 bits needs shader model 6.0, but the target allows only 5.0
+  --> too_old_shader_model.slang:18:24
+   |
+18 |     uint64_t wide = id.x;
+   |                        ^
+   |
+help: compile with the profile 'sm_6_0' or a later one
+
+error[E41013]: a number with 64 bits in a 'ByteAddressBuffer' needs shader model 6.0, but the target allows only 5.0
+  --> too_old_shader_model.slang:20:24
+   |
+20 |     bytes.Store<double>(0, id.y);
+   |                        ^
+   |
+help: compile with the profile 'sm_6_0' or a later one
+
+error[E41013]: this atomic operation on a 'float' needs shader model 6.0, but the target allows only 5.0
+  --> too_old_shader_model.slang:23:43
+   |
+23 |     InterlockedCompareExchangeFloatBitwise(sums[0], 0, 1, old);
+   |                                           ^
+   |
+help: compile with the profile 'sm_6_0' or a later one
+

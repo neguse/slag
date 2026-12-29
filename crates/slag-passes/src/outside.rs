@@ -9,7 +9,7 @@ use crate::entry::type_name;
 use crate::facts::{Facts, Tables, split};
 use crate::legalize::drop_unused;
 use crate::unroll::unroll_known;
-use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Text, text};
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Names, Set, Severity, Span, Table, Text, text};
 use slag_ir::index::Parts;
 use slag_ir::*;
 
@@ -71,6 +71,86 @@ pub fn check(m: &Module<Mono>, names: &Names, room: &Room, diags: &mut Diags) {
         order = drop_unused(&mut m, names);
     }
     report(&mut m, &order, names, diags);
+}
+
+/// The functions for which some call has a constant that they take as an index outside of an array.
+///
+/// Such a function often stands for one of several types, and only another one has the element.
+/// The compiler for HLSL before shader model 6.0 refuses the whole shader for it, although the call may never run.
+/// `order` has callees first.
+pub fn given(m: &mut Module<Mono>, order: &[FuncId]) -> Set<FuncId> {
+    let (mut t, funcs) = split(m);
+    let every = |value: u64| -> Table<FuncId, List<u64>> {
+        let all = |f: &Func<Mono>| f.body.params().iter().map(|_| value).collect();
+        funcs.iter().map(|(_, f)| all(f)).collect()
+    };
+    // The length of the shortest array in which each parameter chooses an element.
+    let mut lengths = every(u64::MAX);
+    for &f in order {
+        let b = &funcs[f].body;
+        let defs = b.definitions();
+        for &id in b.order.as_slice() {
+            let i = &b.insts[id];
+            let mut uses: List<(Val, u64)> = List::new();
+            match i.op {
+                Op::Elem | Op::ElemPtr => {
+                    let ty = match b.args(id)[0].as_value() {
+                        Some(v) => b.values[v],
+                        None => Facts::<Mono>::const_ty(&mut t, b.args(id)[0]),
+                    };
+                    let ty = match t.types.get(ty) {
+                        Type::Ptr { to, .. } => to,
+                        _ => ty,
+                    };
+                    if let Type::Array { len, .. } = t.types.get(ty) {
+                        uses.push((b.args(id)[1], len.into()));
+                    }
+                }
+                Op::Call => {
+                    let there = lengths[FuncId(i.data)].iter().copied();
+                    uses.extend(b.args(id).iter().copied().zip(there));
+                }
+                _ => {}
+            }
+            for (v, len) in uses {
+                if let Some(k) = parameter(b, &defs, v) {
+                    lengths[f][k] = lengths[f][k].min(len);
+                }
+            }
+        }
+    }
+    // The largest constant that each parameter gets.
+    let mut most = every(0);
+    let mut found = Set::new();
+    for &f in order.iter().rev() {
+        let b = &funcs[f].body;
+        let defs = b.definitions();
+        for &id in b.order.as_slice() {
+            if b.insts[id].op != Op::Call {
+                continue;
+            }
+            let g = FuncId(b.insts[id].data);
+            for (k, &v) in b.args(id).iter().enumerate() {
+                let handed_on = parameter(b, &defs, v).map(|k| most[f][k]);
+                let n = Facts::<Mono>::number(&t, v).or(handed_on).unwrap_or(0);
+                most[g][k] = most[g][k].max(n);
+                if n >= lengths[g][k] {
+                    found.insert(g);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The number of the parameter that a value is, whatever type of integer it has become.
+fn parameter(b: &Body<Mono>, defs: &Table<ValueId, Option<InstId>>, mut v: Val) -> Option<usize> {
+    while let Some(d) = v.as_value().and_then(|v| defs[v])
+        && b.insts[d].op == Op::Cast
+    {
+        v = b.args(d)[0];
+    }
+    b.params().iter().position(|p| Val::value(p) == v)
 }
 
 /// Leaves out what the other wrong indexes read and write, and warns about them. Gives whether there were any.

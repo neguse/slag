@@ -3,11 +3,11 @@
 use crate::{
     abilities, alike, arrivals, asm, atomics, attributes, borders, calls, clean, coherence,
     compact, constants, counters, descriptors, elements, entry, exchange, immediate, inside,
-    integers, interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory,
-    narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, partial, payload,
-    pieces, pointers, precise, printed, rays, resources, sampling, screen, searched, shown, split,
-    statics, strings, structure, subpass, tables, taken, texels, tidy, unread, unroll, values,
-    versions, waves,
+    integers, interlock, kept, late, late_writes, lists, literals, lone, matrices, matrix_places,
+    memory, narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, partial,
+    payload, pieces, pointers, precise, printed, rays, resources, sampling, screen, searched,
+    shown, split, statics, strings, structure, subpass, tables, taken, texels, tidy, unread,
+    unroll, unwritten, values, versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -193,6 +193,10 @@ pub fn legalize(
         Lang::Wgsl | Lang::Hlsl | Lang::Glsl => calls::sharing(&m, &order),
         _ => Set::new(),
     };
+    let leaving = match platform.is_old_hlsl() {
+        true => outside::given(&mut m, &order),
+        false => Set::new(),
+    };
     let reading = narrow::readers(&m, &order);
     calls::inline(&mut m, &order, room, diags, |m, f| {
         // A program in DXIL is one function.
@@ -201,6 +205,7 @@ pub fn legalize(
             || is_free && reading[f]
             || receivers.contains(&f)
             || sharing.contains(&f)
+            || leaving.contains(&f)
             || platform.lang == Lang::Glsl && lists::is_changed_by(m, f)
             || needs_copy(m, f)
     })?;
@@ -321,13 +326,19 @@ pub fn legalize(
     }
     inside::settle(&mut m, platform);
     assert_valid(&m, names, "what lies inside of lists and structs");
+    if platform.is_old_hlsl() {
+        unwritten::settle(&mut m);
+        late_writes::settle(&mut m);
+        assert_valid(&m, names, "writing to places that only the shader knows");
+    }
     if platform.lang.is_d3d() || platform.lang == Lang::Metal {
         precise::mark_outputs(&mut m, platform.lang);
     }
 
+    let skips = !platform.is_old_hlsl();
     let (mut t, funcs) = split(&mut m);
     for (_, f) in funcs.iter_mut() {
-        structure::structure(&mut f.body, &mut t);
+        structure::structure(&mut f.body, &mut t, skips);
         tidy::tidy(&mut f.body, &mut t, true);
     }
     lists::wrap(&mut m, platform, names);

@@ -52,7 +52,9 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
 }
 
 /// A jump whose form a structured language cannot express.
-pub fn unstructured_jump<P: Phase>(b: &Body<P>) -> Option<InstId> {
+///
+/// `skips` says whether a `continue` may leave a `switch`, which most of them allow.
+pub fn unstructured_jump<P: Phase>(b: &Body<P>, skips: bool) -> Option<InstId> {
     /// What is around a region.
     #[derive(Clone, Copy, Default)]
     struct Around {
@@ -78,7 +80,10 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>) -> Option<InstId> {
                 Op::Break => {
                     to == around.breakable && !(step && around.breakable == around.repeated)
                 }
-                Op::Continue => to == around.repeated && !step,
+                Op::Continue => {
+                    let is_near = skips || around.breakable == around.repeated;
+                    to == around.repeated && is_near && !step
+                }
                 Op::Return => !around.within_step,
                 Op::Fallthrough => false,
                 _ => true,
@@ -462,7 +467,7 @@ impl Checker<'_> {
         });
     }
     fn body(&mut self, b: &Body<Target>) {
-        if let Some(i) = unstructured_jump(b) {
+        if let Some(i) = unstructured_jump(b, !self.platform.is_old_hlsl()) {
             self.check(false, || text!("the form of jump ^{} is not allowed", i.0));
         }
         let defs = b.definitions();

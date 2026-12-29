@@ -282,3 +282,51 @@ fn each_place_is_told_once() {
     let once: std::collections::BTreeSet<&String> = told.iter().collect();
     assert_eq!(told.len(), once.len(), "{told:?}");
 }
+
+/// The function has to stand in the place of its call then, and there the wrong index is left out.
+#[test]
+fn a_constant_of_a_call_that_leads_outside_of_an_array_is_found() {
+    let (mut m, names) = read(
+        "
+fn chosen(%0/a: float[3], %1/i: int) -> float {
+  %2 = cast %1 : uint
+  %3 = elem %0, %2 : float
+  return %3
+}
+fn passes(%0/a: float[3], %1/i: int) -> float {
+  %2 = call chosen(%0, %1) : float
+  return %2
+}
+fn place(%0/a: inout ptr<local, float[2]>, %1/i: int) -> void {
+  %2 = elem_ptr %0, %1 : ptr<local, float>
+  store %2, float(0.0)
+  return
+}
+fn component(%0/v: float3, %1/i: int) -> float {
+  %2 = elem %0, %1 : float
+  return %2
+}
+fn right(%0/a: float[3], %1/i: int) -> float {
+  %2 = elem %0, %1 : float
+  return %2
+}
+fn main(%0/a: float[3], %1/i: int) -> float {
+  %2 = call passes(%0, int(3)) : float
+  %3 = call right(%0, int(2)) : float
+  %4 = call right(%0, %1) : float
+  %5/b = var : ptr<local, float[2]>
+  call place(%5, int(-1))
+  %6 = splat %2 : float3
+  %7 = call component(%6, int(2)) : float
+  %8 = add %3, %4 : float
+  %9 = add %7, %8 : float
+  return %9
+}
+",
+    );
+    let order: List<FuncId> = m.funcs.ids().collect();
+    let found = outside::given(&mut m, &order);
+    let mut found: Vec<&str> = found.iter().map(|&f| names.get(m.funcs[f].name)).collect();
+    found.sort();
+    assert_eq!(found, ["chosen", "passes", "place"]);
+}

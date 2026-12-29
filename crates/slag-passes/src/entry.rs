@@ -949,9 +949,11 @@ impl Context<'_> {
         let (mut new_params, mut new_tys) = (List::new(), List::new());
         self.place_nodes(&mut main, &mut new_params, &mut new_tys);
         self.place_inputs(s, &main, &mut new_params, &mut new_tys);
+        // The other function of a hull shader takes the points, and FXC wants to see the same struct there.
+        let is_point = s.stage == Stage::Hull && self.platform.lang == Lang::Hlsl;
         let result_struct = match self.m.types.get(main.result) {
             Type::Struct(_) => Some(main.result),
-            _ => None,
+            _ => is_point.then_some(main.result),
         };
         let (new_result, new_io) = self.place_outputs(s, result_struct);
         self.place_piles(s, &mut main, &mut new_params, &mut new_tys);
@@ -1249,6 +1251,19 @@ impl Context<'_> {
             1
         };
         self.count(s, distances);
+        let since = (6, 0);
+        if is_distance && self.platform.lang == Lang::Hlsl && !self.platform.allows(since) {
+            // Its compiler has two registers for them, one for each number, and Slang puts one distance into each.
+            let end = io.index.saturating_add(self.m.types.locations(ty));
+            if end > 2 {
+                let (name, last) = (self.names.get(io.semantic), end - 1);
+                let what = text!("'{name}{last}'");
+                let at = if w.at.is_none() { s.span } else { w.at };
+                let d = self.platform.too_old(since, &what, at);
+                self.diags
+                    .push(d.help("or leave out all planes but two, with the numbers 0 and 1"));
+            }
+        }
         let is_written = w.is_written;
         let size = self.m.types.locations(ty);
         if let Some(next) = &mut w.inherited {
@@ -2175,20 +2190,22 @@ impl Context<'_> {
         fields: List<(Text, TypeId, Io)>,
     ) -> TypeId {
         let ty = self.struct_of(name, fields, s.span);
-        let source = source.filter(|&t| {
-            self.platform.lang.is_d3d() && matches!(self.m.types.get(t), Type::Struct(_))
-        });
-        let Some(source) = source else {
+        let Some(source) = source.filter(|_| self.platform.lang.is_d3d()) else {
             return ty;
         };
         // The functions of a hull shader and streams of the same vertices have to share one.
         // Two parameters of one function cannot, because each of their values has a number of its own.
+        // A single value has the name of its parameter, which the functions choose for themselves.
         let fields = |t: TypeId| match self.m.types.get(t) {
             Type::Struct(d) => &self.m.structs[d].fields[..],
             _ => &[],
         };
+        let is_same = |t: TypeId| {
+            let (a, b) = (fields(t), fields(ty));
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a.ty, a.io) == (b.ty, b.io))
+        };
         let all = s.structs.get_or_insert_with(source, List::new);
-        if let Some(&same) = all.iter().find(|&&t| fields(t) == fields(ty)) {
+        if let Some(&same) = all.iter().find(|&&t| is_same(t)) {
             return same;
         }
         all.push(ty);
@@ -2241,7 +2258,10 @@ impl Context<'_> {
         match &s.outputs[..] {
             [] => (void, None),
             // No function of a text can give an array.
-            [one] if !matches!(self.m.types.get(one.ty), Type::Array { .. }) => {
+            [one]
+                if !matches!(self.m.types.get(one.ty), Type::Array { .. })
+                    && !of.is_some_and(|t| !matches!(self.m.types.get(t), Type::Struct(_))) =>
+            {
                 (one.ty, Some(one.io))
             }
             all => {

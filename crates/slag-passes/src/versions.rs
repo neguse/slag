@@ -58,6 +58,18 @@ fn of_type(m: &Module<Target>, lang: Lang, t: Type) -> Option<((u8, u8), &'stati
         (Lang::Glsl, Type::RayQuery { .. } | Type::AccelerationStructure) => {
             ((4, 60), "ray tracing")
         }
+        // The register names all of them, and before this version it named one.
+        (Lang::Hlsl, Type::RuntimeArray { elem, .. }) if m.ty(elem).is_resource() => {
+            ((5, 1), "an array of resources without a length")
+        }
+        (Lang::Hlsl, Type::Array { elem, .. })
+            if matches!(
+                m.ty(elem),
+                Type::ConstantBuffer { .. } | Type::ParameterBlock { .. }
+            ) =>
+        {
+            ((5, 1), "an array of constant buffers")
+        }
         (Lang::Hlsl | Lang::Dxil, Type::Texture(t)) if t.multisample && t.is_storage() => {
             ((6, 7), "a multisampled texture that shaders write to")
         }
@@ -73,9 +85,13 @@ fn of_instruction(
     lang: Lang,
 ) -> Option<((u8, u8), &'static str)> {
     let (inst, args) = (&b.insts[i], b.args(i));
-    let ty = |k: usize| {
-        let v = args.get(k)?.as_value()?;
-        Some(m.ty(b.values[v]))
+    let ty = |k: usize| match args.get(k)?.operand::<ConstId>() {
+        Operand::Value(v) => Some(m.ty(b.values[v])),
+        Operand::Const(c) => match *m.consts.get(c) {
+            Const::Scalar(s, _) => Some(Type::Scalar(s)),
+            Const::Composite(t, _) | Const::Zero(t) | Const::Undef(t) => Some(m.ty(t)),
+            _ => None,
+        },
     };
     let from_heap = args.iter().filter_map(|a| a.as_const()).any(
         |c| matches!(*m.consts.get(c), Const::Global(g) if m.globals[g].kind == GlobalKind::Heap),
@@ -94,6 +110,7 @@ fn of_instruction(
         return Some(((6, 6), "a resource that a number names"));
     }
     let is_small = |ty: Type| ty.scalar().is_some_and(|s| s.bits() == 16);
+    let is_long = |ty: Type| ty.scalar().is_some_and(|s| s.bits() == 64);
     let result = |k| inst.results.iter().nth(k).map(|v| m.ty(b.values[v]));
     Some(match inst.op {
         Op::TexFeedback => ((6, 5), "sampler feedback"),
@@ -113,8 +130,34 @@ fn of_instruction(
             w if w.takes_sets() && args.len() == 2 => {
                 ((6, 5), "an operation over some of the threads of a wave")
             }
+            // System values ask for them too, and those have no capability that says it.
+            Wave::LaneCount | Wave::LaneIndex if lang == Lang::Hlsl => {
+                ((6, 0), "a question about the threads of a wave")
+            }
             _ => return None,
         },
+        // The functions for other types than words are templates, which are younger.
+        Op::ByteLoad if lang == Lang::Hlsl && result(0).is_some_and(is_long) => {
+            ((6, 0), "a number with 64 bits in a 'ByteAddressBuffer'")
+        }
+        Op::ByteStore if lang == Lang::Hlsl && ty(2).is_some_and(is_long) => {
+            ((6, 0), "a number with 64 bits in a 'ByteAddressBuffer'")
+        }
+        // The older ones take only integers, but for an exchange in a typed resource or in shared memory.
+        Op::Atomic | Op::TexAtomic
+            if lang == Lang::Hlsl
+                && result(0).is_some_and(|t| t.scalar().is_some_and(Scalar::is_float)) =>
+        {
+            let is_raw = b.insts.iter().any(|(_, d)| {
+                d.op == Op::BytePtr && d.results.iter().any(|v| Val::value(v) == args[0])
+            });
+            match Atomic::from_bits(inst.data) {
+                Atomic::Load | Atomic::CompareExchange => {}
+                Atomic::Exchange | Atomic::Store if is_raw => {}
+                _ => return None,
+            }
+            ((6, 0), "this atomic operation on a 'float'")
+        }
         Op::ReorderThread => ((6, 9), "putting threads into another order"),
         Op::Attribute if inst.data == Attribute::Vertex as u32 => {
             ((6, 1), "the value of an input at a vertex")
@@ -203,6 +246,10 @@ pub fn check(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut
             Lanes::Exactly(_) => report((6, 6), "a number of lanes for each wave", at),
             Lanes::Within(..) => report((6, 8), "a range for the number of lanes", at),
         }
+    }
+    let is_long = |t: TypeId| matches!(m.ty(t).scalar(), Some(Scalar::I64 | Scalar::U64));
+    if platform.lang == Lang::Hlsl && m.types.iter().any(|(t, _)| is_long(t)) {
+        report((6, 0), "an integer with 64 bits", place_of(m, &is_long));
     }
     // Before that, HLSL calculates with 32 bits when a program says `half`, which harms only what lies in memory.
     let is_small = |s: Scalar| s.bits() == 16 && (s.is_int() || platform.lang == Lang::Dxil);

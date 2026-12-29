@@ -3,6 +3,7 @@
 //! Afterwards
 //! - `break` to a `block` or an `if` ends a region of that very instruction,
 //! - `break` to a `loop` or `switch` leaves the innermost of these, and `continue` repeats the innermost `loop`,
+//!   from inside a `switch` too if the language allows it,
 //! - the second region of a loop only leads to the next round.
 //!
 //! A jump that goes further is handled in one of these ways, and the first that fits is taken:
@@ -20,8 +21,9 @@ use slag_ir::*;
 /// Each makes the nesting one deeper, and a loop that runs once does not.
 const MOVES: usize = 8;
 
-pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F) {
-    if unstructured_jump(body).is_none() {
+/// `skips` says whether a `continue` may leave a `switch`.
+pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F, skips: bool) {
+    if unstructured_jump(body, skips).is_none() {
         return;
     }
     let mut d = Draft::new(body);
@@ -44,6 +46,7 @@ pub fn structure<P: Phase, F: Facts<P>>(body: &mut Body<P>, facts: &mut F) {
         d,
         breaks,
         moved: false,
+        skips,
         facts,
     };
     s.merge_tails();
@@ -134,6 +137,8 @@ struct Structure<'a, P: Phase, F> {
     breaks: Table<InstId, List<InstId>>,
     /// A construct inside the one that is being settled has become a loop, so jumps out of it have changed.
     moved: bool,
+    /// A `continue` may leave a `switch`.
+    skips: bool,
     facts: &'a mut F,
 }
 
@@ -335,7 +340,7 @@ impl<P: Phase, F: Facts<P>> Structure<'_, P, F> {
     fn leave(&mut self, t: InstId, jumps: &[InstId]) -> List<InstId> {
         let (further, rest): (List<InstId>, List<InstId>) = match self.op(t) {
             Op::Loop => (List::from(jumps), List::new()),
-            // A `switch` does not hinder a `continue`.
+            Op::Switch if !self.skips => (List::from(jumps), List::new()),
             Op::Switch => {
                 let (mut a, mut b) = (List::new(), List::new());
                 for &j in jumps {

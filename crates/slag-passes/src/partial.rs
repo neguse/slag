@@ -104,22 +104,30 @@ impl Partly<'_, '_> {
             self.texels.insert(read, None);
         }
     }
-    /// The vector with one component replaced, if there is one with this number.
-    fn replaced(&mut self, out: &mut Builder<Mono>, old: Val, at: Val, new: Val) -> Val {
-        let (ty, index) = (self.t.ty_of(out, old), self.t.ty_of(out, at));
-        let (Some((_, n)), Some(s)) = (self.vector(ty), self.t.types.get(index).scalar()) else {
-            return old;
-        };
-        let numbers = self.t.types.vector(s, n);
-        let each = (0..n).map(|k| self.t.consts.add(Const::Scalar(s, k.into())));
-        let each = Const::Composite(numbers, each.collect());
-        let each = Val::constant(self.t.consts.add(each));
-        let at = out.val(Op::Splat, 0, &[at], numbers);
-        let bools = self.t.types.vector(Scalar::Bool, n);
-        let is_meant = out.val(Op::Eq, 0, &[at, each], bools);
-        let new = out.val(Op::Splat, 0, &[new], ty);
-        out.val(Op::Select, 0, &[is_meant, new, old], ty)
-    }
+}
+
+/// The vector with one component replaced, if there is one with this number.
+pub(crate) fn replaced(
+    t: &mut Tables<'_>,
+    out: &mut Builder<Mono>,
+    old: Val,
+    at: Val,
+    new: Val,
+) -> Val {
+    let (ty, index) = (t.ty_of(out, old), t.ty_of(out, at));
+    let (Type::Vector(_, n), Some(s)) = (t.types.get(ty), t.types.get(index).scalar()) else {
+        return old;
+    };
+    let n = u32::from(n);
+    let numbers = t.types.vector(s, n);
+    let each = (0..n).map(|k| t.consts.add(Const::Scalar(s, k.into())));
+    let each = Const::Composite(numbers, each.collect());
+    let each = Val::constant(t.consts.add(each));
+    let at = out.val(Op::Splat, 0, &[at], numbers);
+    let bools = t.types.vector(Scalar::Bool, n);
+    let is_meant = out.val(Op::Eq, 0, &[at, each], bools);
+    let new = out.val(Op::Splat, 0, &[new], ty);
+    out.val(Op::Select, 0, &[is_meant, new, old], ty)
 }
 
 /// The `data` of a swizzle that takes these components.
@@ -143,7 +151,7 @@ impl Edit<Mono, Mono> for Partly<'_, '_> {
         match i.op {
             Op::WithElem if self.late.contains(&id) => {
                 let args = c.vals(c.src.args(id), self);
-                let new = self.replaced(&mut c.out, args[0], args[1], args[2]);
+                let new = replaced(self.t, &mut c.out, args[0], args[1], args[2]);
                 c.map(i.results.at(0), new);
             }
             Op::TexLoad if self.texels.contains_key(&id) => {

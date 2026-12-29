@@ -37,6 +37,9 @@ TARGETS = {
     "hlsl": ("hlsl", [["dxc", "-T", "{profile}", "-enable-16bit-types", "-Fo", os.devnull]]),
     "dxil": ("dxil", [["dxv"]]),
 }
+# DXC knows nothing before shader model 6.0. The compiler from that time is only on Windows.
+OLD_HLSL = "hlsl-5"
+FXC = ["fxc", "/nologo", "/T", "{profile}", "/E", "{entry}", "/Fo", os.devnull]
 # A library holds all entry points of a file. Only the profile of a stage makes DXC check what goes in and out of an entry point.
 PROFILES = {"vertex": "vs", "hull": "hs", "domain": "ds", "geometry": "gs", "fragment": "ps", "compute": "cs", "mesh": "ms", "amplification": "as"}
 # Every device of today has shader model 6.6. These names are only in later ones, and the last one that fits counts.
@@ -127,7 +130,7 @@ LAYOUTS = {
 }
 
 
-def judged(commands, out, entry="", stage=""):
+def judged(commands, out, entry="", stage="", version="_6_6"):
     """Whether the commands accept a file, as an exit code and what they say. A file without an entry point is a library."""
     if out.suffix == ".wgsl":
         # naga lacks parts of the language, and does not know all of its rules. Tint knows these, and lacks what only naga has.
@@ -136,7 +139,7 @@ def judged(commands, out, entry="", stage=""):
         return next((a for a in known if a[0] != 0), (known or answers)[0])
     (command,) = commands
     if entry:
-        return judged_as(command, out, entry, stage, "_6_6")
+        return judged_as(command, out, entry, stage, version)
     if out.suffix == ".hlsl":
         # Some functions fit only into the libraries that a program links before Direct3D sees them.
         code, said = judged_as(command, out, "", "", "_6_6")
@@ -214,7 +217,7 @@ def main():
         use_compiler(args.slangc)
     known = [f for folder in ("targets", "pointers") for f in (ROOT / "crates/slag/tests" / folder).iterdir()]
     files = args.files or sorted(str(f) for f in known if f.suffix in SOURCES)
-    judges = {t: judges_of(t) for t in TARGETS}
+    judges = {t: judges_of(t) for t in TARGETS} | {OLD_HLSL: [FXC] if available(FXC) else []}
     folder = pathlib.Path(args.keep or tempfile.mkdtemp(prefix="slag-validate-"))
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -222,13 +225,17 @@ def main():
         named = pathlib.Path(file).read_text().split("\n")[0].partition("// targets: ")[2].split()
         return [t for t in TARGETS if not named or any(n.partition("-")[0] == t for n in named)]
 
+    def version(file, target):
+        """The version that a shader asks for, as the end of a profile."""
+        model = re.match(rf"// targets:.* {target}-(\d+)\.(\d+)\b", pathlib.Path(file).read_text())
+        return "_{}_{}".format(*model.groups()) if model else ""
+
     def options(file, target):
         text = pathlib.Path(file).read_text()
         named = (text.split("\n") + [""])[1].partition("// capabilities: ")[2].split()
         experimental = ["-experimental-feature"] if re.search(r"import (slang|experimental)\.", text) else []
-        model = re.match(rf"// targets:.* {target}-(\d+)\.(\d+)\b", text)
         kind = {"metal": "metallib", "spirv": "spirv"}.get(target, "sm")
-        profile = ["-profile", "{}_{}_{}".format(kind, *model.groups())] if model else []
+        profile = ["-profile", kind + version(file, target)] if version(file, target) else []
         return experimental + profile + [word for name in named for word in ("-capability", name)]
 
     def check(job):
@@ -236,12 +243,16 @@ def main():
         ending, _ = TARGETS[target]
         out = folder / f"{number}-{pathlib.Path(file).stem}.{ending}"
         code, text = run([args.slagc, file, "-target", target, *chosen, *options(file, target), "-o", str(out)])
+        # A newer version than the one that every device has is found by what the code uses.
+        model = "_6_6"
+        if target == "hlsl" and version(file, target).startswith("_5_"):
+            target, model = OLD_HLSL, version(file, target)
         if code != 0:
             return target, "not compiled", file, text
         if not judges[target]:
             return target, "not judged", file, ""
         for stage, entry in entries or [("", "")]:
-            code, text = judged(judges[target], out, entry, stage)
+            code, text = judged(judges[target], out, entry, stage, model)
             if code != 0 and unknown_extension(text):
                 return target, "not judged", f"{file} {entry}", unknown_extension(text)
             if code != 0:
@@ -257,6 +268,8 @@ def main():
             print(f"{file}: {state} for {target}\n{text}")
     for target, commands in judges.items():
         states = [r[1] for r in results if r[0] == target]
+        if not states:
+            continue
         counts = ", ".join(f"{states.count(s)} {s}" for s in sorted(set(states)))
         print(f"{target:6} {counts} ({named(commands)})")
     if not args.keep:

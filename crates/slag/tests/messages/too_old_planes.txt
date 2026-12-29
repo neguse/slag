@@ -1,0 +1,9 @@
+error[E41013]: 'SV_ClipDistance2' needs shader model 6.0, but the target allows only 5.1
+ --> too_old_planes.slang:6:11
+  |
+6 |     float planes[3] : SV_ClipDistance;
+  |           ^^^^^^
+  |
+help: compile with the profile 'sm_6_0' or a later one
+help: or leave out all planes but two, with the numbers 0 and 1
+

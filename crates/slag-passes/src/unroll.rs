@@ -46,6 +46,18 @@ pub fn unroll_known(m: &mut Module<Mono>, order: &[FuncId], space: &Room) -> boo
     any
 }
 
+/// The function with these loops written out, if their rounds are known and take no more than so many instructions.
+pub(crate) fn written_out(
+    t: &mut Tables<'_>,
+    b: &Body<Mono>,
+    loops: &Set<InstId>,
+    most: usize,
+) -> Option<Body<Mono>> {
+    let mut edit = Unroll::new(t, b, loops, most);
+    let new = Copier::run(b, &mut edit);
+    edit.failed.is_empty().then_some(new)
+}
+
 /// Writes out the loops that the source marks. Gives whether there were any, or `None` when one of them has no end that is known.
 ///
 /// Bodies have to be clean, because nobody looks up here what a variable holds.

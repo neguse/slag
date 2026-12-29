@@ -775,6 +775,18 @@ impl Emitter<'_> {
         name
     }
 
+    /// A name for the type of an array.
+    fn named_array(&mut self, ty: TypeId, how: Stored) -> Text {
+        if let Some(name) = self.contents.get(&(ty, how)) {
+            return name.clone();
+        }
+        let name = self.block_name("Elements", ty);
+        let d = self.declare(ty, &name, how);
+        self.decls.push_str(&text!("typedef {d};\n\n"));
+        self.contents.insert((ty, how), name.clone());
+        name
+    }
+
     fn param_hlsl(&mut self, g: GlobalId, t: Type, len: Option<Length>, name: &str) {
         let dims = match len {
             None => Text::new(),
@@ -1135,7 +1147,11 @@ impl Emitter<'_> {
                 },
             ) => {
                 let how = self.buffer_element(elem, rules, false);
-                let ty = self.type_as(elem, how);
+                let mut ty = self.type_as(elem, how);
+                if matches!(self.m.ty(elem), Type::Array { .. }) && self.platform.is_old_hlsl() {
+                    // Its compiler takes no array between `<` and `>`, unless it has a name.
+                    ty = self.named_array(elem, how);
+                }
                 let kind = match access {
                     Access::Read => "StructuredBuffer",
                     Access::Ordered => "RasterizerOrderedStructuredBuffer",

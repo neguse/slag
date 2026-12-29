@@ -840,6 +840,23 @@ fn cooperative_vectors() {
     check("coop_gradients", &entry);
 }
 
+/// Another compiler reads these versions of HLSL, and it takes less.
+#[test]
+fn hlsl_before_shader_model_6() {
+    check(
+        "shader_model_5",
+        &[
+            ("places", Stage::Compute),
+            ("rounds", Stage::Compute),
+            ("ways", Stage::Compute),
+            ("types", Stage::Compute),
+            ("vertices", Stage::Vertex),
+            ("colors", Stage::Fragment),
+            ("points", Stage::Hull),
+        ],
+    );
+}
+
 /// Released compilers of HLSL have the products from shader model 6.10 on. Before that a loop calculates the same.
 #[test]
 fn products_in_hlsl_depend_on_the_shader_model() {

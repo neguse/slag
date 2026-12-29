@@ -207,6 +207,10 @@ impl Platform {
     pub fn allows(&self, version: (u8, u8)) -> bool {
         self.version >= version || self.version == (0, 0)
     }
+    /// Whether the text is for the compiler of the shader models before 6.0, which knows fewer functions and takes fewer forms.
+    pub fn is_old_hlsl(&self) -> bool {
+        self.lang == Lang::Hlsl && !self.allows((6, 0))
+    }
     /// What has the versions, in words.
     pub fn family(&self) -> &'static str {
         match self.lang {

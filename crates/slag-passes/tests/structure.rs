@@ -7,7 +7,7 @@ use slag_base::Names;
 use slag_ir::*;
 use slag_passes::*;
 
-fn structured(m: &Module<Mono>, names: &Names, first: bool) -> Module<Mono> {
+fn structured(m: &Module<Mono>, names: &Names, first: bool, skips: bool) -> Module<Mono> {
     let mut new = m.clone();
     let (mut t, funcs) = split(&mut new);
     for (id, f) in funcs.iter_mut() {
@@ -16,15 +16,15 @@ fn structured(m: &Module<Mono>, names: &Names, first: bool) -> Module<Mono> {
         } else {
             cases::join_cases(&mut f.body, &mut t);
         }
-        structure::structure(&mut f.body, &mut t);
-        if let Some(i) = unstructured_jump(&f.body) {
+        structure::structure(&mut f.body, &mut t, skips);
+        if let Some(i) = unstructured_jump(&f.body, skips) {
             let mut one = m.clone();
             let i = i.0;
             one.funcs[id].body = f.body.clone();
             panic!("jump {i}\n{}", print(&one, names));
         }
         tidy::tidy(&mut f.body, &mut t, true);
-        assert_eq!(unstructured_jump(&f.body), None, "after tidying");
+        assert_eq!(unstructured_jump(&f.body, skips), None, "after tidying");
     }
     new
 }
@@ -32,20 +32,38 @@ fn structured(m: &Module<Mono>, names: &Names, first: bool) -> Module<Mono> {
 #[test]
 fn random_programs_compute_the_same() {
     check_sizes(random::Options::default(), |m, n| {
-        Some(structured(m, n, true))
+        Some(structured(m, n, true, true))
     });
+}
+
+/// The compiler for older versions of HLSL refuses a `continue` in a `switch`.
+#[test]
+fn random_programs_without_a_continue_in_a_switch_compute_the_same() {
+    let mut found = 0;
+    check_sizes(random::Options::default(), |m, n| {
+        let usual = structured(m, n, true, true);
+        let mut all = usual.funcs.iter();
+        found += usize::from(all.any(|(_, f)| unstructured_jump(&f.body, false).is_some()));
+        Some(structured(m, n, true, false))
+    });
+    assert!(found > 0, "no program has such a jump");
 }
 
 #[test]
 fn random_programs_with_variables_compute_the_same() {
     check_sizes(random::Options::default(), |m, n| {
-        Some(structured(m, n, false))
+        Some(structured(m, n, false, true))
     });
 }
 
 fn check(text: &str, expected: &str) {
+    check_with(text, true, expected);
+}
+
+/// `skips` says whether a `continue` may leave a `switch`.
+fn check_with(text: &str, skips: bool, expected: &str) {
     let (m, names) = read(text);
-    let new = structured(&m, &names, true);
+    let new = structured(&m, &names, true, skips);
     let problems = verify(&new, &names);
     assert!(problems.is_empty(), "{problems:#?}");
     expect(&print(&new, &names), expected);
@@ -188,6 +206,106 @@ fn f(%0/n: int) -> int {
             continue^0 %3
           } step (%5: int) {
             next^0 %5
+          }
+          return %1
+        }
+        "#,
+    );
+}
+
+const WAY_BACK: &str = r#"
+fn f(%0/n: int) -> int {
+  %1 = loop^0 (%2/i: int = int(0), %3/sum: int = int(0)) : int {
+    %4 = lt %2, %0 : bool
+    if^1 %4 { break^1 } else { break^0 %3 }
+    %5 = switch^2 %2 : int {
+      case int(1) { continue^0 %3 }
+      case int(2) { break^2 int(5) }
+      case default { break^2 %2 }
+    }
+    %6 = add %3, %5 : int
+    continue^0 %6
+  } step (%7: int) {
+    %8 = add %2, int(1) : int
+    next^0 %8, %7
+  }
+  return %1
+}
+"#;
+
+#[test]
+fn a_continue_stays_in_a_switch_where_the_language_allows_it() {
+    check_with(
+        WAY_BACK,
+        true,
+        r#"
+        fn f(%0/n: int) -> int {
+          %1 = loop^0 (%2/i: int = int(0), %3/sum: int = int(0)) : int {
+            %4 = lt %2, %0 : bool
+            if^2 %4 {
+              break^2
+            } else {
+              break^0 %3
+            }
+            %5 = switch^5 %2 : int {
+              case int(1) {
+                continue^0 %3
+              }
+              case int(2) {
+                break^5 int(5)
+              }
+              case default {
+                break^5 %2
+              }
+            }
+            %6 = add %3, %5 : int
+            continue^0 %6
+          } step (%7: int) {
+            %8 = add %2, int(1) : int
+            next^0 %8, %7
+          }
+          return %1
+        }
+        "#,
+    );
+}
+
+/// The `switch` says how it was left, and the way back follows it.
+#[test]
+fn a_continue_moves_behind_the_switch_for_older_versions_of_hlsl() {
+    check_with(
+        WAY_BACK,
+        false,
+        r#"
+        fn f(%0/n: int) -> int {
+          %1 = loop^0 (%2/i: int = int(0), %3/sum: int = int(0)) : int {
+            %4 = lt %2, %0 : bool
+            if^2 %4 {
+              break^2
+            } else {
+              break^0 %3
+            }
+            %5, %6 = switch^5 %2 : int, bool {
+              case int(1) {
+                break^5 undef<int>, true
+              }
+              case int(2) {
+                break^5 int(5), false
+              }
+              case default {
+                break^5 %2, false
+              }
+            }
+            if^9 %6 {
+              continue^0 %3
+            } else {
+              break^9
+            }
+            %7 = add %3, %5 : int
+            continue^0 %7
+          } step (%8: int) {
+            %9 = add %2, int(1) : int
+            next^0 %9, %8
           }
           return %1
         }

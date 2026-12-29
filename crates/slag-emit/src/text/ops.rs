@@ -910,8 +910,10 @@ impl Emitter<'_> {
                 match (lang, types[0]) {
                     _ if &*a.text == "true" => Expr::infix(lang, "||", Prec::Or, c, b),
                     _ if &*b.text == "false" => Expr::infix(lang, "&&", Prec::And, c, a),
-                    // `?:` takes only scalars in newer versions of HLSL.
-                    (Lang::Hlsl, _) if !matches!(result, Type::Scalar(_)) => {
+                    // Since version 6.0 `?:` takes only scalars, and before it there is no `select`.
+                    (Lang::Hlsl, _)
+                        if !matches!(result, Type::Scalar(_)) && self.platform.allows((6, 0)) =>
+                    {
                         Expr::call("select", &[c.text.clone(), a.text.clone(), b.text.clone()])
                     }
                     (Lang::Wgsl, _) | (Lang::Metal, Type::Vector(..)) => {
@@ -957,8 +959,12 @@ impl Emitter<'_> {
                 let e = Expr::new(text!("{sign}{}", args[0].primary()), Prec::Prefix);
                 self.narrow(e, op, types[0])
             }
-            // The operators are only for scalars there.
-            Op::And | Op::Or if lang == Lang::Hlsl && !matches!(first, Type::Scalar(_)) => {
+            // The operators are only for scalars there, and before that version there are no functions for it.
+            Op::And | Op::Or
+                if lang == Lang::Hlsl
+                    && !matches!(first, Type::Scalar(_))
+                    && !self.platform.is_old_hlsl() =>
+            {
                 let f = if op == Op::And { "and" } else { "or" };
                 Expr::call(f, &[args[0].text.clone(), args[1].text.clone()])
             }
