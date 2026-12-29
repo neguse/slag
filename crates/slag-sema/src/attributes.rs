@@ -213,7 +213,7 @@ pub(crate) fn meant_by(name: &str, written: &str, here: u16) -> Option<Text> {
 
 fn places_of(kind: DeclKind) -> u16 {
     ANY | match kind {
-        DeclKind::Func => FUNCTION | CALLABLE,
+        DeclKind::Func | DeclKind::FuncExtension => FUNCTION | CALLABLE,
         DeclKind::Ctor | DeclKind::Deinit | DeclKind::Get | DeclKind::Set | DeclKind::Ref => {
             CALLABLE
         }

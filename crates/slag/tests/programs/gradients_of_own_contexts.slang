@@ -24,7 +24,8 @@ struct Used { float a; [mutating] void operator()(out float dx, float d) { dx = 
 struct Several { float a; void operator()(float q) {} void operator()(out float dx, float d) { dx = a * d + 7; } }
 struct Of<T : IFloat> where T.Differential == T { T a; void operator()(out T dx, T d) { dx = a * d + a; } }
 
-__func_extension __apply(square)(float x) -> Tuple<float, Kept> { return makeTuple(x * x, Kept(x * 2)); }
+// The attributes of functions can stand before it.
+[ForceInline] __func_extension __apply(square)(float x) -> Tuple<float, Kept> { return makeTuple(x * x, Kept(x * 2)); }
 __func_extension __apply(cube)(float x) -> Tuple<float, Inherited> { return makeTuple(x * x * x, Inherited(x * x * 3)); }
 __func_extension __apply(added)(float x) -> Tuple<float, Static> { return makeTuple(x + x, Static(x)); }
 __func_extension __apply(half_of)(float x) -> Tuple<float, Late> { return makeTuple(x / 2, Late(0.5)); }
@@ -41,7 +42,7 @@ __func_extension __apply(times)(float x, int k) -> Tuple<float, Second> { return
 __func_extension __apply(Factor.apply)(float x) -> Tuple<float, Method> { return makeTuple(this.s * x, Method(this.s)); }
 
 // A whole derivative may give something back, and nobody gets it.
-__func_extension bwd_diff(Factor.still)(inout DifferentialPair<float> x, float d) -> int3 { x = diffPair(x.p, 7 * d); return 1; }
+[noinline] __func_extension bwd_diff(Factor.still)(inout DifferentialPair<float> x, float d) -> int3 { x = diffPair(x.p, 7 * d); return 1; }
 
 [Differentiable] float all(float x, no_diff float k)
 {
