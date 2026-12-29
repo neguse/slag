@@ -11,7 +11,7 @@ use slag_base::{
     Diag, Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id, text,
 };
 use slag_ir::{Need, Op, Scalar, Sym, TermId, Terms};
-use slag_syntax::{Ast, DeclId, DeclKind, ModKind, Options, Tokens, WhereKind, Word};
+use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Options, Tokens, WhereKind, Word};
 
 id!(
     /// A syntax tree and the tokens behind it.
@@ -555,6 +555,8 @@ pub struct World {
     pub(crate) roles: Map<Sym, crate::shader_types::Role>,
     /// What the library says about the values of the hardware, by the names of their semantics.
     pub(crate) semantics: Map<Name, (UnitId, DeclId)>,
+    /// The names in `invariant gl_Position;`, with the module in which this stands.
+    pub(crate) invariant: Set<(Sym, Name)>,
     /// Library functions that are a single instruction.
     pub ops: Map<Sym, (Op, u32)>,
     pub usings: Map<Sym, List<(UnitId, DeclId)>>,
@@ -882,6 +884,7 @@ impl World {
             magic: Map::new(),
             roles: Map::new(),
             semantics: Map::new(),
+            invariant: Set::new(),
             ops: Map::new(),
             usings: Map::new(),
             opened: Map::new(),
@@ -1425,6 +1428,14 @@ impl World {
         self.note_role(ast, d, s);
         if matches!(kind, Kind::Func) {
             self.note_offers(ast, d, s);
+        }
+        if decl.kind == DeclKind::Modifiers {
+            for &e in ast.args(decl.bases) {
+                if let Expr::Name(n) = ast.exprs[e] {
+                    self.invariant.insert((parent, n));
+                }
+            }
+            return Some(s);
         }
         for (i, &b) in crate::query::bases_in(ast, d).iter().enumerate() {
             self.add_sym(SymData {

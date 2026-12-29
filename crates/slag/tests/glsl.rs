@@ -382,3 +382,29 @@ fn the_parts_of_a_module_are_in_one_language() {
         assert!(found.contains("b.slang:1:2"), "{found}");
     }
 }
+
+/// Another place for the word is no other meaning.
+#[test]
+fn outputs_are_said_to_be_invariant_later() {
+    let position = |said: &str, light: &str| {
+        let source = format!(
+            "#version 450
+layout(location = 0) in vec4 at;
+layout(location = 0) {light} vec3 light;
+{said}
+void main() {{ gl_Position = at * 2.0; light = at.xyz; }}"
+        );
+        code("a.vert", &source, Stage::Vertex, Lang::Glsl)
+    };
+    let both = position("invariant gl_Position;", "invariant out");
+    assert!(both.contains("invariant gl_Position;"), "{both}");
+    assert!(
+        both.contains("invariant layout(location = 0)\nout"),
+        "{both}"
+    );
+    assert_eq!(position("invariant gl_Position, light;", "out"), both);
+    let block = "out gl_PerVertex { invariant vec4 gl_Position; float gl_PointSize; };";
+    assert_eq!(position(block, "invariant out"), both);
+    let none = position("out gl_PerVertex { vec4 gl_Position; };", "out");
+    assert!(!none.contains("invariant"), "{none}");
+}

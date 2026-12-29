@@ -204,8 +204,11 @@ impl World {
                 self.check_coherent(s, t);
             }
             Kind::Constraint => self.check_constraint(s)?,
-            // `layout(local_size_x = 8) in;`
-            Kind::Other => self.check_layout_threads(s, &ast, d)?,
+            // `layout(local_size_x = 8) in;` and `invariant gl_Position;`
+            Kind::Other if ast.decls[d].kind == DeclKind::Modifiers => {
+                self.check_layout_threads(s, &ast, d)?;
+                self.check_said_later(s, &ast, d)?;
+            }
             Kind::Case => {
                 self.value_of(s)?;
             }

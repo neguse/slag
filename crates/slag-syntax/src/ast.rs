@@ -616,6 +616,7 @@ pub enum DeclKind {
     /// `semantic name { get : A; set : B; }`, for the core library. The members have the types.
     Semantic,
     /// Modifiers for the whole module: `layout(local_size_x = 8) in;` in GLSL.
+    /// With `bases`, they are about the variables with these names: `invariant gl_Position;`.
     Modifiers,
     /// `__constraint` with one entry in `wheres`, and `__associatedfunc` with the type of the function in `ty`.
     Other,

@@ -401,6 +401,7 @@ impl Expansion {
         };
         let mut note = self.note_of(w, sym, inner)?;
         let mut exchange = None;
+        let mut is_invariant = false;
         let (kind, space) = if w.has(sym, flag::SHARED) {
             (GlobalKind::Shared, Space::Shared)
         } else if w.is_specialized(sym) {
@@ -409,6 +410,7 @@ impl Expansion {
         } else if let Some(mode) = exchange_of(w, sym, &ast, data.decl) {
             // The hardware has its own places for the built-in variables.
             exchange = (!w.has(sym, flag::LIBRARY)).then_some(mode);
+            is_invariant = mode == Mode::Out && self.is_said_invariant(w, data.name);
             self.exchanged.push(Exchanged {
                 global: GlobalId(self.module.globals.len() as u32),
                 mode,
@@ -432,6 +434,9 @@ impl Expansion {
         let mut io = io_of_decl(w, &ast, data.decl);
         if kind == GlobalKind::Static && space != Space::Private {
             io.get_or_insert_default().location = location_of(w, sym, &ast, data.decl)?;
+        }
+        if is_invariant {
+            io.get_or_insert_default().invariant = true;
         }
         let semantic = match kind {
             GlobalKind::Param => semantic_of(w, &ast, data.decl),
@@ -944,6 +949,14 @@ pub(crate) struct Exchanged {
 }
 
 impl Expansion {
+    /// Whether `invariant name;` stands beside one of the entry points.
+    fn is_said_invariant(&self, w: &mut World, name: Name) -> bool {
+        let mut entries = self.program.entries.iter();
+        entries.any(|e| {
+            w.head(e.func)
+                .is_some_and(|(f, _)| w.is_said_invariant(f, name))
+        })
+    }
     /// Whether a variable stands for a parameter of the entry points.
     pub(crate) fn is_exchanged(&self, g: GlobalId) -> bool {
         self.exchanged.iter().any(|x| x.global == g)

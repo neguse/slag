@@ -1,0 +1,32 @@
+error[S0210]: only a variable that a stage gives to the next one can be 'invariant'
+ --> glsl_said_later.glsl:9:11
+  |
+9 | invariant place, kept;
+  |           ^^^^^
+  |
+help: write the name of a built-in variable such as 'gl_Position', or of one with 'out'
+
+error[S0210]: only a variable that a stage gives to the next one can be 'invariant'
+ --> glsl_said_later.glsl:9:18
+  |
+9 | invariant place, kept;
+  |                  ^^^^
+  |
+help: write the name of a built-in variable such as 'gl_Position', or of one with 'out'
+
+error[E30015]: the name 'colour' is not declared
+  --> glsl_said_later.glsl:10:11
+   |
+10 | invariant colour;
+   |           ^^^^^^
+   |
+help: did you mean 'color'?
+
+error[S0210]: only a variable that a stage gives to the next one can be 'invariant'
+  --> glsl_said_later.glsl:11:11
+   |
+11 | invariant bend;
+   |           ^^^^
+   |
+help: write the name of a built-in variable such as 'gl_Position', or of one with 'out'
+

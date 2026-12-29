@@ -12,6 +12,8 @@ layout(location = 5) pervertexEXT in vec4 of_corners[3];
 subroutine vec4 other(vec4 x) { return x; }
 invariant color;
 invariant gl_Position, second;
+precise color;
+out gl_PerVertex { precise vec4 gl_Position; };
 // The name of a type is not such a word.
 struct patch { vec4 value; };
 struct smooth { vec4 value; };

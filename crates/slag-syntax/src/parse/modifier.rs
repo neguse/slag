@@ -1,11 +1,14 @@
 //! Modifiers, attributes, `layout(...)`, and what follows the `:` after a declarator.
 
+use super::decl::Head;
 use super::words::{Key, Term};
 use super::{Parser, Until};
 use crate::ast::*;
 use crate::literal;
 use crate::token::Kind;
 use slag_base::{Diag, Name, Range, Span, Text, text};
+
+const VK_INVARIANT: &str = "vk::invariant";
 
 /// Whose modifiers are read.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,12 +144,8 @@ impl Parser<'_, '_> {
             );
         let (start, word) = (self.place.at, self.cx.names.get(self.name()));
         if word == "invariant" && is_name(self.next_kind(1)) {
-            if !is_before_type {
-                self.invariant_again();
-                return false;
-            }
             self.advance();
-            let name = self.cx.names.add("vk::invariant");
+            let name = self.cx.names.add(VK_INVARIANT);
             let at = self.previous().start;
             self.add_modifier(ModKind::Attribute, name, at.0, self.args.len(), start);
             return true;
@@ -172,16 +171,70 @@ impl Parser<'_, '_> {
         true
     }
 
-    /// Reports `invariant gl_Position;`, which says the word of a variable that is declared elsewhere.
-    fn invariant_again(&mut self) {
-        self.fail(|p| {
-            let name = p.cx.names.get(p.tokens[p.place.at + 1].text);
-            let d = Diag::unsupported(p.span(), "`invariant` without a declaration");
-            d.help(match name {
-                "gl_Position" => "give the entry point a parameter `[[vk::invariant]] out vec4 position : SV_Position`, and write to that",
-                _ => "write it where the variable is declared",
-            })
-        });
+    /// Whether nothing but names stands behind words of GLSL that can be said later about a variable.
+    pub(super) fn is_said_later(&self, head: Head) -> bool {
+        self.kind == Kind::Ident
+            && matches!(self.next_kind(1), Kind::Semi | Kind::Comma)
+            && self.mods.len() > head.mods
+            && self.mods[head.mods..]
+                .iter()
+                .all(|m| self.is_invariant(m) || m.kind == ModKind::Word(Word::Precise))
+    }
+
+    fn is_invariant(&self, m: &Modifier) -> bool {
+        m.kind == ModKind::Attribute && self.cx.names.get(m.name) == VK_INVARIANT
+    }
+
+    /// Reads `invariant gl_Position, color;`, which is about variables that are declared elsewhere.
+    pub(super) fn said_later(&mut self, head: Head) {
+        for i in head.mods..self.mods.len() {
+            let m = self.mods[i];
+            self.refuse_precise(&m);
+        }
+        let id = self.begin(head, DeclKind::Modifiers, Name::NONE, self.span());
+        let from = self.args.len();
+        loop {
+            let name = self.plain_name("the name of a variable");
+            self.args.push(name);
+            if !self.eat(Kind::Comma) {
+                break;
+            }
+        }
+        self.ast.decls[id].bases = self.take_args(from);
+        self.expect(Kind::Semi);
+        self.end(head, id);
+    }
+
+    /// `precise` is about how a value is calculated, so it has to be known where that happens.
+    fn refuse_precise(&mut self, m: &Modifier) {
+        if m.kind == ModKind::Word(Word::Precise) {
+            let what = "`precise` for a variable that is declared elsewhere";
+            self.push(Diag::unsupported(m.span, what).help("write it where the variable is declared, or give the value to a `precise` variable first"));
+        }
+    }
+
+    /// Keeps what the members of a block say about built-in variables.
+    pub(super) fn said_in_block(&mut self, head: Head, block: DeclId) {
+        let from = self.args.len();
+        let mut said = None;
+        for m in self.ast.decls[block].members.iter() {
+            let d = self.ast.decls[self.ast.members[m]];
+            for m in d.mods.iter() {
+                let m = self.ast.mods[m];
+                if self.is_invariant(&m) {
+                    let name = self.add(Expr::Name(d.name), d.name_span, d.name_span);
+                    self.args.push(name);
+                    said = Some(m);
+                }
+                self.refuse_precise(&m);
+            }
+        }
+        if let Some(m) = said {
+            let id = self.begin(head, DeclKind::Modifiers, Name::NONE, m.span);
+            self.ast.decls[id].bases = self.take_args(from);
+            self.mods.push(m);
+            self.end(head, id);
+        }
     }
 
     /// Whether the name at the cursor is that of a variable, as in `point.x = 1`, although `point` is also a modifier.

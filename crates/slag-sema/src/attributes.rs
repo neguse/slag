@@ -266,7 +266,11 @@ impl World {
         m: &Modifier,
     ) -> Res<()> {
         let kind = ast.decls[d].kind;
-        let mut here = places_of(kind);
+        let mut here = match kind {
+            // `invariant gl_Position;` is about variables.
+            DeclKind::Modifiers if !ast.decls[d].bases.is_empty() => VARIABLE,
+            kind => places_of(kind),
+        };
         let around = ast.decls[d].parent.map(|p| ast.decls[p].kind);
         if here & VARIABLE != 0
             && matches!(

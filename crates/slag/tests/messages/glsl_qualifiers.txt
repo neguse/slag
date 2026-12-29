@@ -53,19 +53,19 @@ error[S0001]: slag does not support the qualifier `subroutine` of GLSL yet
    |
 help: use an interface for functions that change
 
-error[S0001]: slag does not support `invariant` without a declaration yet
-  --> glsl_qualifiers.glsl:13:1
+error[S0001]: slag does not support `precise` for a variable that is declared elsewhere yet
+  --> glsl_qualifiers.glsl:15:1
    |
-13 | invariant color;
-   | ^^^^^^^^^
+15 | precise color;
+   | ^^^^^^^
    |
-help: write it where the variable is declared
+help: write it where the variable is declared, or give the value to a `precise` variable first
 
-error[S0001]: slag does not support `invariant` without a declaration yet
-  --> glsl_qualifiers.glsl:14:1
+error[S0001]: slag does not support `precise` for a variable that is declared elsewhere yet
+  --> glsl_qualifiers.glsl:16:20
    |
-14 | invariant gl_Position, second;
-   | ^^^^^^^^^
+16 | out gl_PerVertex { precise vec4 gl_Position; };
+   |                    ^^^^^^^
    |
-help: give the entry point a parameter `[[vk::invariant]] out vec4 position : SV_Position`, and write to that
+help: write it where the variable is declared, or give the value to a `precise` variable first
 

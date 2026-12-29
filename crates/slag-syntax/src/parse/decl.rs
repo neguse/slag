@@ -156,6 +156,9 @@ impl Parser<'_, '_> {
         if self.options.glsl && self.is_glsl_block(head) {
             return self.glsl_block(head);
         }
+        if self.options.glsl && self.is_said_later(head) {
+            return self.said_later(head);
+        }
         match self.kind {
             Kind::Semi => {
                 self.advance();

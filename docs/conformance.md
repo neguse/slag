@@ -822,7 +822,7 @@ python3 tools/device.py serve cases.bundle
 | GLSLの出力に `layout(location = 0, index = 1)` と書いて、2色で混ぜる | `index` を無視して両方を0番のlocationに置き、場所が重なると警告する | GLSLの仕様。検証器も、場所の重なったコードを拒否する | 2つ目の色として書く。Metalでは `index(1)`、WGSLでは `@blend_src(1)` になり、Direct3Dでは次の描画先になる。出力先が混ぜられない組み合わせは拒否する |
 | GLSLの出力に `layout(location = 2)` と書き、HLSL、Metal、WGSLのどれかに出力する | `main` が書き込む順に、描画先を0から数える | GLSLの仕様と、上流のSPIR-V | 書いてある番号の描画先にし、リフレクションにも同じ番号を返す |
 | GLSLの頂点シェーダーで、`gl_Layer` か `gl_ViewportIndex` に書く | 黙って捨てる | GLSLの仕様 | 描画先の層やビューポートを選ぶ |
-| GLSLの出力の変数に `invariant` を付ける | 構文エラーにする | GLSLの仕様 | `[[vk::invariant]]` と同じに扱う |
+| GLSLの出力の変数に `invariant` を付ける。`invariant gl_Position;` のように、宣言のあとで言うときも同じである | 構文エラーにする | GLSLの仕様 | `[[vk::invariant]]` と同じに扱う |
 | 頂点シェーダーの位置に `[[vk::invariant]]` を付け、SPIR-Vでない言語に出力する | 黙って捨てる | 上流のSPIR-V | GLSL、Metal、WGSLには `invariant` と書く。Direct3Dには同じ語がないので、位置を求める計算に `precise` を付ける |
 | 頂点シェーダーの位置でない出力に `[[vk::invariant]]` を付け、MetalかWGSLに出力する | 黙って捨てる | 上流のSPIR-V | 2つの言語は位置にしか `invariant` を付けられないので、値が変わりうると警告を出す。Metalでは、その値を求める計算を1つにまとめることも禁じる |
 | 点の数を `[outputcontrolpoints]` で言わないハルシェーダーを、SPIR-VかGLSLに出力する | 不正なコードを黙って書く | 検証器が拒否する | 拒否する |

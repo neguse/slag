@@ -304,9 +304,10 @@ impl Parser<'_, '_> {
         let is_builtin = self.cx.names.get(self.name()).starts_with("gl_");
         let first = self.members.len();
         self.buffer(head, DeclKind::Block);
-        if is_builtin {
+        if is_builtin && let Some(&block) = self.members.get(first) {
             // `out gl_PerVertex { ... };` declares again what exists anyway.
             self.members.truncate(first);
+            self.said_in_block(head, block);
         }
     }
 

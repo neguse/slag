@@ -1,10 +1,12 @@
 //! The words in `layout(...)`, which GLSL has where Slang has attributes.
 
 use crate::blocks::BlockKind;
+use crate::check::Fx;
 use crate::glsl::ray_space;
 use crate::threads::ThreadCount;
+use crate::tree::NodeKind;
 use crate::world::*;
-use slag_base::{Code, Diag, Severity, Span, text};
+use slag_base::{Code, Diag, Name, Severity, Span, text};
 use slag_ir::{Format, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, ExprId, ModKind, Modifier, Word};
 
@@ -41,6 +43,8 @@ const ALONE: [&str; 9] = [
 const WITHOUT_EFFECT: Code = Code::own(203);
 /// A variable with the name of a built-in one that has nothing to do with it.
 const ORDINARY: Code = Code::own(204);
+/// `invariant name;` about something that no stage gives to the next one.
+const NOT_GIVEN: Code = Code::own(210);
 
 /// The direction of a word such as `local_size_x`, and whether it takes the number of a specialization constant.
 fn direction(word: &str) -> Option<(usize, bool)> {
@@ -132,6 +136,32 @@ impl World {
         );
         let found = Diag::new(Severity::Warning, ORDINARY, decl.name_span, what);
         self.diags.push(found.help(help));
+    }
+    /// Checks the names in `invariant gl_Position;`.
+    pub(crate) fn check_said_later(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {
+        for &e in ast.args(ast.decls[d].bases) {
+            let mut fx = Fx::for_decl(self, s)?;
+            let n = fx.undecided(e)?;
+            let node = fx.t.nodes[n];
+            let variable = match node.kind {
+                NodeKind::Global(t) => self.head(t).map(|(g, _)| g),
+                _ => None,
+            };
+            let is_given = |g| self.ast_of(g).has(self.syms[g].decl, Word::Out);
+            if node.ty.is_error() || variable.is_some_and(is_given) {
+                continue;
+            }
+            let what = "only a variable that a stage gives to the next one can be 'invariant'";
+            let d = Diag::new(Severity::Error, NOT_GIVEN, ast.expr_spans[e], what);
+            self.diags.push(d.help(
+                "write the name of a built-in variable such as 'gl_Position', or of one with 'out'",
+            ));
+        }
+        Ok(())
+    }
+    /// Whether the file of an entry point says `invariant name;`.
+    pub fn is_said_invariant(&self, entry: Sym, name: Name) -> bool {
+        self.invariant.contains(&(self.syms[entry].parent, name))
     }
     fn is_member(&self, ast: &Ast, d: DeclId) -> bool {
         let parent = ast.decls[d].parent.map(|p| ast.decls[p].kind);
