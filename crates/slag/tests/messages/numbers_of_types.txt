@@ -1,0 +1,16 @@
+warning[S0806]: the request does not say which type of 'IShape' has the number 1, so it is 'Square' by the order of the names
+  --> numbers_of_types.slang:12:50
+   |
+12 |     IShape one = createDynamicObject<IShape, int>(1, 5);
+   |                                                  ^
+   |
+help: name the types and their numbers in the request
+
+warning[S0806]: no type of 'IShape' has the number 7, so nobody knows the type of this value
+  --> numbers_of_types.slang:13:52
+   |
+13 |     IShape other = createDynamicObject<IShape, int>(7, 5);
+   |                                                    ^
+   |
+help: name the types and their numbers in the request
+

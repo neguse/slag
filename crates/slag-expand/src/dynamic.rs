@@ -8,9 +8,10 @@
 
 use crate::Expansion;
 use crate::bits::{MAX_LEAVES, Order};
+use crate::exports::exported;
 use crate::func::{Copying, Replace};
 use crate::places::Steps;
-use slag_base::{Diag, List, Map, Name, Set, Span, text};
+use slag_base::{Code, Diag, List, Map, Name, Set, Severity, Span, text};
 use slag_ir::*;
 use slag_sema::{GenericsId, Kind, Res, World, flag};
 
@@ -21,6 +22,29 @@ const MAX_CHOICES: usize = 1024;
 pub(crate) const MAX_ROUNDS: u32 = 128;
 /// The bytes for the value when neither the interface nor a type needs more. Hosts write buffers with this size.
 const DEFAULT_SIZE: u64 = 16;
+/// The source uses a number for a type about which the request says nothing.
+const UNSAID: Code = Code::own(806);
+
+/// Whether an instruction only hands on the values that it gets.
+fn hands_on(op: Op) -> bool {
+    op.effect() == Effect::Control
+        || matches!(
+            op,
+            Op::Var
+                | Op::Load
+                | Op::Store
+                | Op::FieldPtr
+                | Op::ElemPtr
+                | Op::Make
+                | Op::Splat
+                | Op::Field
+                | Op::Elem
+                | Op::WithField
+                | Op::WithElem
+                | Op::Select
+                | Op::Call
+        )
+}
 
 /// A type that values of an interface can have.
 #[derive(Clone, Copy, Debug)]
@@ -159,6 +183,8 @@ pub(crate) struct Dynamic {
     pub is_lost: bool,
     /// The interfaces whose values are used although no type is known for them so far, and where that happens.
     missing: Map<TermId, Span>,
+    /// The numbers that the source itself gives to values of an interface, and where.
+    written: Map<(TermId, u32), Span>,
     /// How many times in a row choosing brought up something new. More than [`MAX_ROUNDS`] once this has been reported.
     pub rounds: u32,
     /// The type that was found last, its interface, and the function that has such values.
@@ -180,6 +206,7 @@ impl Dynamic {
             reported,
             is_lost: _,
             missing,
+            written,
             rounds: _,
             newest: _,
             expected,
@@ -194,6 +221,7 @@ impl Dynamic {
             refused.bytes(),
             reported.bytes(),
             missing.bytes(),
+            written.bytes(),
             expected.bytes(),
         ];
         tables.into_iter().chain(inside).sum()
@@ -401,6 +429,125 @@ impl Expansion {
         }
         Ok(())
     }
+    /// Adds the types that the program asks for with `is` and `as` when their values can come from elsewhere.
+    ///
+    /// The request may not name them, but only a program that expects such values asks for them.
+    fn asked_members(&mut self, w: &mut World) -> Res<()> {
+        let mut asked: List<(usize, TermId)> = List::new();
+        for (work, _) in self.dynamic.works.keys() {
+            if let &(Work::Test(of, ty) | Work::Take(of, ty)) = work
+                && let Some(i) = self.dynamic.boxes.index_of(&w.without_proofs(of))
+            {
+                let key = w.without_proofs(ty);
+                let members = &self.dynamic.boxes.entry_at(i).1.members;
+                if members.iter().all(|m| m.key != key) {
+                    asked.push((i, ty));
+                }
+            }
+        }
+        if asked.is_empty() {
+            return Ok(());
+        }
+        let open = self.open_structs(w)?;
+        for (i, ty) in asked {
+            let b = self.dynamic.boxes.entry_at(i).1;
+            let (interface, id) = (b.interface, b.id);
+            // Without any type, nothing has ever set such a value.
+            let is_unset = b.members.is_empty() && !self.is_optional(id);
+            if (is_unset || open.contains(&id))
+                && let Some(proof) = w.find_proof(GenericsId(0), ty, interface)?
+            {
+                self.add_member(w, interface, ty, proof)?;
+            }
+        }
+        Ok(())
+    }
+    /// The structs that can have something inside which the program has not made itself.
+    /// It comes from the host, from another program or from the bits of something else.
+    fn open_structs(&mut self, w: &mut World) -> Res<Set<StructId>> {
+        let mut next = self.open_types(w);
+        let mut open = Set::new();
+        let mut seen = Set::new();
+        let mut boxes: List<usize> = (0..self.dynamic.boxes.len()).collect();
+        loop {
+            while let Some(t) = next.pop() {
+                if !seen.insert(t) {
+                    continue;
+                }
+                let mut ty = self.module.types.get(t);
+                if let Type::Struct(s) = ty {
+                    open.insert(s);
+                    next.extend(self.module.structs[s].fields.iter().map(|f| f.ty));
+                }
+                next.extend(ty.inner_mut().copied());
+            }
+            // What is inside of a value of an interface comes from where the value comes from.
+            let is_open = |&i: &usize| {
+                let b = self.dynamic.boxes.entry_at(i).1;
+                !b.bare.is_empty() || open.contains(&b.id)
+            };
+            let Some(at) = boxes.iter().position(is_open) else {
+                return Ok(open);
+            };
+            let b = self.dynamic.boxes.entry_at(boxes.swap_remove(at)).1;
+            open.insert(b.id);
+            for t in b.contents() {
+                if !w.terms.has_error(t) {
+                    next.push(self.ty(w, t)?);
+                }
+            }
+            self.finish_structs(w)?;
+        }
+    }
+    /// The types of what the program gets from elsewhere.
+    fn open_types(&self, w: &mut World) -> List<TypeId> {
+        let m = &self.module;
+        let is_own = |s: Space| matches!(s, Space::Local | Space::Private | Space::Shared);
+        let mut open: Set<TypeId> = Set::new();
+        for t in (0..m.types.len() as u32).map(TypeId) {
+            match m.types.get(t) {
+                Type::Ptr { to, space } if !is_own(space) => open.insert(to),
+                Type::StructuredBuffer { elem, .. }
+                | Type::ConstantBuffer { elem, .. }
+                | Type::ParameterBlock { elem, .. }
+                | Type::Node { of: elem, .. } => open.insert(elem),
+                _ => false,
+            };
+        }
+        for (_, g) in m.globals.iter().filter(|(_, g)| !is_own(g.space)) {
+            open.insert(g.ty);
+        }
+        for (work, _) in self.dynamic.works.keys() {
+            if let &Work::Cast(_, to, _) = work {
+                open.insert(to);
+            }
+        }
+        let exports = self.program.exports.iter().filter_map(|e| {
+            let func = w.without_proofs(e.func);
+            self.known_instance(&exported(func))
+        });
+        for f in m.entries.iter().map(|(_, e)| e.func).chain(exports) {
+            let b = &m.funcs[f].body;
+            for v in b.params().iter() {
+                open.insert(b.values[v]);
+            }
+        }
+        for (_, f) in m.funcs.iter() {
+            let b = &f.body;
+            for (id, i) in b.insts.iter().filter(|(_, i)| !hands_on(i.op)) {
+                let args = b.args(id).iter().filter_map(|a| a.as_value());
+                for v in args.chain(i.results.iter()) {
+                    open.insert(b.values[v]);
+                }
+            }
+        }
+        open.iter().copied().collect()
+    }
+    /// Whether a struct is inside of an optional somewhere in the program.
+    fn is_optional(&self, id: StructId) -> bool {
+        let mut optionals = self.optionals.keys();
+        optionals.any(|&t| self.holds(t, |s| s == id))
+    }
     fn members_of(&mut self, w: &mut World, interface: TermId) -> Res<List<Member>> {
         let i = self.box_of(w, interface)?;
         Ok(self.dynamic.boxes.entry_at(i).1.members.clone())
@@ -559,6 +706,13 @@ impl Replace<'_> {
                     let i = self.x.box_of(self.w, interface);
                     if let Some(i) = self.caught(i) {
                         self.x.dynamic.boxes.value_at_mut(i).bare.insert(ty, ());
+                    }
+                    if let Some(n) = c.val(args[0], self).as_const::<ConstId>()
+                        && let &Const::Scalar(_, n) = self.x.module.consts.get(n)
+                    {
+                        let at = self.x.at;
+                        let written = &mut self.x.dynamic.written;
+                        written.get_or_insert_with((interface, n as u32), || at);
                     }
                     self.work(c, id, Work::Create(interface, ty));
                 }
@@ -869,6 +1023,7 @@ impl Expansion {
         let before = self.dynamic.measure() + self.instances.len();
         self.dynamic.missing.clear();
         self.exported_members(w)?;
+        self.asked_members(w)?;
         self.number_members(w);
         self.measure_values(w)?;
         for i in 0..self.dynamic.works.len() {
@@ -948,6 +1103,7 @@ impl Expansion {
         if self.dynamic.is_lost {
             self.dynamic.missing.clear();
         }
+        self.drop_values_that_never_are(w)?;
         for (&t, &at) in self.dynamic.missing.iter() {
             let name = w.show(t);
             w.diags.push(
@@ -960,6 +1116,7 @@ impl Expansion {
             );
         }
         self.dynamic.missing.clear();
+        self.report_unsaid(w);
         for i in 0..self.dynamic.boxes.len() {
             let b = self.dynamic.boxes.entry_at(i).1;
             let (id, members) = (b.id, b.members.clone());
@@ -978,6 +1135,52 @@ impl Expansion {
             }));
         }
         Ok(())
+    }
+    /// Finds the interfaces without any type whose values can only be in optionals, which then are all `none`.
+    /// What the program does with a value behind such a test never runs.
+    fn drop_values_that_never_are(&mut self, w: &mut World) -> Res<()> {
+        if self.dynamic.missing.is_empty() {
+            return Ok(());
+        }
+        let open = self.open_structs(w)?;
+        let missing = core::mem::take(&mut self.dynamic.missing);
+        let is_possible = |&(&t, _): &(&TermId, &Span)| {
+            let b = self.dynamic.boxes.get(&w.without_proofs(t));
+            b.is_none_or(|b| open.contains(&b.id) || !self.is_optional(b.id))
+        };
+        let left = missing.iter().filter(is_possible);
+        let left = left.map(|(&t, &at)| (t, at)).collect();
+        self.dynamic.missing = left;
+        Ok(())
+    }
+    /// Warns when the source gives a value a number whose type the request does not say.
+    ///
+    /// The numbers of several such types follow from their names here, and from their first use in upstream.
+    /// So a shader that was written with those would silently get values of other types.
+    fn report_unsaid(&mut self, w: &mut World) {
+        for (&(interface, n), &at) in self.dynamic.written.iter() {
+            let key = w.without_proofs(interface);
+            let Some(b) = self.dynamic.boxes.get(&key) else {
+                continue;
+            };
+            let name = w.show(interface);
+            let open = b.members.iter().filter(|m| !m.is_requested).count();
+            let what = match b.members.iter().find(|m| m.number == n) {
+                Some(m) if m.is_requested || open == 1 => continue,
+                Some(m) => text!(
+                    "the request does not say which type of '{name}' has the number {n}, so it is '{}' by the order of the names",
+                    w.show(m.ty)
+                ),
+                None if b.members.is_empty() => continue,
+                None => text!(
+                    "no type of '{name}' has the number {n}, so nobody knows the type of this value"
+                ),
+            };
+            w.diags.push(
+                Diag::new(Severity::Warning, UNSAID, at, what)
+                    .help("name the types and their numbers in the request"),
+            );
+        }
     }
     /// Whether something in a type gets its size only when all types are known.
     fn holds_box(&self, t: TypeId) -> bool {

@@ -6,7 +6,7 @@ use common::*;
 use slag::base::Meter;
 use slag::interp::{Host, Image, Options};
 use slag::ir::{EntryId, Format, Lang, Platform, TexShape};
-use slag::{CodeTarget, Inputs, Status, Target};
+use slag::{CodeTarget, ConformanceRequest, Inputs, Request, Status, Target};
 
 /// Runs the first entry point with buffers for some parameters, and returns the words that `result` has afterwards.
 ///
@@ -16,7 +16,10 @@ fn result_of(source: &str, target: Option<Lang>, buffers: &[(&str, Vec<u8>)]) ->
     if let Some(lang) = target {
         request.targets = [Target::Interpreter(CodeTarget::new(Platform::new(lang)))].into();
     }
-    let answer = session(&[("m.slang", source)]).compile(&request);
+    result_for(source, &request, buffers)
+}
+fn result_for(source: &str, request: &Request, buffers: &[(&str, Vec<u8>)]) -> Vec<u32> {
+    let answer = session(&[("m.slang", source)]).compile(request);
     assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
     let program = answer.outputs[0].program.as_ref().unwrap();
     let program = program.prepare().unwrap();
@@ -48,6 +51,39 @@ fn result_of(source: &str, target: Option<Lang>, buffers: &[(&str, Vec<u8>)]) ->
 
 fn floats(all: &[f32]) -> Vec<u8> {
     all.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// The request names the type with the number 0. Those that the program asks for follow, in the order of their names.
+#[test]
+fn values_from_the_host_can_have_the_types_that_the_program_asks_for() {
+    let source = "interface IShape { int size(); }
+struct Square : IShape { int a; int size() { return a * a; } }
+struct Line : IShape { int a; int size() { return a; } }
+struct Box : IShape { int a; int b; int size() { return a * b; } }
+struct Other : IShape { int a; int size() { return -a; } }
+StructuredBuffer<IShape> shapes;
+RWStructuredBuffer<int> result;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    for (int i = 0; i < 3; i++)
+    {
+        IShape s = shapes[i];
+        result[i * 2] = s is Line ? 1 : s is Box ? 2 : 0;
+        result[i * 2 + 1] = s.size();
+    }
+}";
+    let mut request = request_to_run("m.slang");
+    request.conformances.push(ConformanceRequest {
+        module: 0,
+        ty: text("Square"),
+        interface: text("IShape"),
+        number: Some(0),
+    });
+    let shape = |number: u32| [0, 0, number, 0, 3, 5, 0, 0].map(|w: u32| w.to_le_bytes());
+    let shapes: Vec<u8> = (0..3).flat_map(|n| shape(n).concat()).collect();
+    let buffers = [("shapes", shapes), ("result", vec![0; 24])];
+    let result = result_for(source, &request, &buffers);
+    assert_eq!(result, [0, 9, 2, 15, 1, 3]);
 }
 
 /// A texture can have more components than its type in the source. Each target does something else with them.

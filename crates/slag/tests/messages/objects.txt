@@ -8,34 +8,42 @@ note: it has 8 bytes, but the interface says that its values have at most 4
 help: write a larger number into 'anyValueSize', or make the type smaller
 
 error[E52010]: a '__constref' parameter cannot have the type 'IKnown', because it has a value of an interface in it
-  --> objects.slang:19:31
+  --> objects.slang:25:31
    |
-19 | void shared(__constref IKnown k) { }
+25 | void shared(__constref IKnown k) { }
    |                               ^
    |
 help: pass it with 'in' or 'inout'
 
 error[E50100]: no type is known that a value of 'INobody' could have
-  --> objects.slang:25:30
+  --> objects.slang:31:30
    |
-25 |     output[0] = nobody[n].get();
+31 |     output[0] = nobody[n].get();
    |                              ^
    |
 help: name the types that the host puts into it with the request
 
 error[E52008]: this call depends on the type inside of a value of 'IKnown', which has the attribute [Specialize]
-  --> objects.slang:26:29
+  --> objects.slang:32:29
    |
-26 |     output[1] = known(n).get();
+32 |     output[1] = known(n).get();
    |                             ^
    |
 help: make the type known where the function is called, or remove [Specialize] from 'IKnown'
 
 error[E50101]: nothing has put a value into the variable of this call, so there is no function to call
-  --> objects.slang:30:26
+  --> objects.slang:36:26
    |
-30 |     output[4] = unset.get();
+36 |     output[4] = unset.get();
    |                          ^
    |
 help: give the variable a value of a type that conforms to the interface first
+
+error[E50100]: no type is known that a value of 'IPart' could have
+  --> objects.slang:39:56
+   |
+39 |         if (let part = outer.part) output[5] = part.get();
+   |                                                        ^
+   |
+help: name the types that the host puts into it with the request
 

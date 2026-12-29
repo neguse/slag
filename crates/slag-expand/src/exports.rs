@@ -152,6 +152,6 @@ struct Obstacle {
 }
 
 /// Nothing is known about the arguments.
-fn exported(func: TermId) -> Instance {
+pub(crate) fn exported(func: TermId) -> Instance {
     Instance::new(func, List::new())
 }
