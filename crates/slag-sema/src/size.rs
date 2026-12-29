@@ -219,9 +219,16 @@ impl Fx<'_> {
     ) -> Res<NodeId> {
         let int = TermId::scalar(Scalar::I32);
         let n = self.undecided(of)?;
-        let t = match self.t.nodes[n].kind {
-            NodeKind::Type(_) => self.as_type(n)?,
-            _ => self.ty(n),
+        let is_type = match self.t.nodes[n].kind {
+            NodeKind::Type(_) => true,
+            // A generic type, whose parameters may all have defaults.
+            NodeKind::Overload(set) => self.w.kind(self.t.cands(set)[0].sym).is_type(),
+            _ => false,
+        };
+        let t = if is_type {
+            self.as_type(n)?
+        } else {
+            self.ty(n)
         };
         if t.is_error() {
             return Ok(self.error_node(span));

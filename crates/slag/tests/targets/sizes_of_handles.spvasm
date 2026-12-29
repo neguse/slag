@@ -1,7 +1,7 @@
 ; SPIR-V
 ; Version: 1.3
 ; Generator: Khronos; 0
-; Bound: 26
+; Bound: 37
 ; Schema: 0
                OpCapability Shader
                OpMemoryModel Logical GLSL450
@@ -35,6 +35,14 @@
       %int_2 = OpConstant %int 2
       %int_3 = OpConstant %int 3
       %int_4 = OpConstant %int 4
+      %int_5 = OpConstant %int 5
+    %uint_12 = OpConstant %uint 12
+         %28 = OpConstantComposite %v2uint %uint_12 %uint_4
+      %int_6 = OpConstant %int 6
+    %uint_16 = OpConstant %uint 16
+         %32 = OpConstantComposite %v2uint %uint_16 %uint_4
+      %int_7 = OpConstant %int 7
+         %35 = OpConstantComposite %v2uint %uint_8 %uint_8
        %main = OpFunction %void None %3
           %4 = OpLabel
          %17 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_0
@@ -47,5 +55,11 @@
                OpStore %23 %15
          %25 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_4
                OpStore %25 %15
+         %29 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_5
+               OpStore %29 %28
+         %33 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_6
+               OpStore %33 %32
+         %36 = OpAccessChain %_ptr_StorageBuffer_v2uint %result %int_0 %int_7
+               OpStore %36 %35
                OpReturn
                OpFunctionEnd

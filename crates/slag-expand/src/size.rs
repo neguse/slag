@@ -102,9 +102,15 @@ impl Expansion {
                 TermId::NULL => Some(Size { bytes: 8, align: 8 }),
                 _ if self.waiting_structs() > MAX_WAITING => None,
                 of => {
+                    let is_handle = w.named_resource(of).is_some();
                     let of = self.ty(w, of)?;
                     self.finish_structs(w)?;
-                    self.size_of(rules, of, 0, &mut Map::new())
+                    match is_handle && self.module.types.get(of).is_resource() {
+                        // Where a handle is the resource itself, upstream still answers for the two numbers of the other targets.
+                        // In a struct or an array it counts the resource, which needs a larger alignment.
+                        true => Some(vector(rules, Scalar::U32, 2)),
+                        false => self.size_of(rules, of, 0, &mut Map::new()),
+                    }
                 }
             };
             return Ok(size.map(|s| {
