@@ -1,0 +1,18 @@
+warning[S0519]: Metal knows 'invariant' only for the position, so another shader can get a different value here
+ --> invariant_outputs.slang:5:30
+  |
+5 |     [[vk::invariant]] float3 light : LIGHT;
+  |                              ^^^^^
+  |
+help: make the library with the math mode 'safe', so that the same code gives the same value
+note: only for metal
+
+warning[S0519]: WGSL knows 'invariant' only for the position, so another shader can get a different value here
+ --> invariant_outputs.slang:5:30
+  |
+5 |     [[vk::invariant]] float3 light : LIGHT;
+  |                              ^^^^^
+  |
+help: do not rely on two shaders getting exactly the same value
+note: only for wgsl
+

@@ -4,8 +4,11 @@
 //! Targets want it at each instruction that has a part in the value, so this pass follows the values back.
 
 use crate::facts::split;
-use slag_base::{Diag, Diags, List, Loc, Map, Set, Span, Table};
+use slag_base::{Code, Diag, Diags, List, Loc, Map, Set, Severity, Span, Table, text};
 use slag_ir::*;
+
+/// Upstream drops the word `invariant` for these languages and does not tell.
+const CAN_DIFFER: Code = Code::own(519);
 
 /// Marks all arithmetic of a program with [`flags::PRECISE`].
 pub fn mark_all(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
@@ -67,12 +70,22 @@ fn set(m: &mut Module<Mono>, marks: &[(FuncId, InstId)]) {
     }
 }
 
-/// Marks the arithmetic that leads to an `invariant` output, for targets that have no word for one.
+/// Whether a language can say of an `invariant` output that every shader calculates the same value for it.
+pub(crate) fn has_word(lang: Lang, io: &Io) -> bool {
+    match lang {
+        Lang::Hlsl | Lang::Dxil => false,
+        Lang::Metal | Lang::Wgsl => io.system == Some(System::Position),
+        _ => true,
+    }
+}
+
+/// Marks the arithmetic that leads to an `invariant` output, for targets that have no word for it.
 ///
 /// All shaders calculate the same value when their compiler may change nothing on the way to it.
 /// This wants each output to have a value of its own, because the others would become slower for nothing.
-pub fn mark_outputs(m: &mut Module<Mono>) {
-    let is_same = |io: &Option<Io>| io.as_ref().is_some_and(|io| io.invariant);
+pub fn mark_outputs(m: &mut Module<Mono>, lang: Lang) {
+    let is_marked = |io: &Io| io.invariant && !has_word(lang, io);
+    let is_same = |io: &Option<Io>| io.as_ref().is_some_and(is_marked);
     let in_struct = |s: &StructDef| s.fields.iter().any(|f| is_same(&f.io));
     let alone = |f: &Func<Mono>| is_same(&f.result_io) || f.params.iter().any(|p| is_same(&p.io));
     if !m.structs.iter().any(|(_, s)| in_struct(s)) && !m.funcs.iter().any(|(_, f)| alone(f)) {
@@ -97,7 +110,7 @@ pub fn mark_outputs(m: &mut Module<Mono>) {
                         }
                     }
                 }
-                Op::Store | Op::StoreSwizzle if trail.leads_to(f, args[0], &field) => {
+                Op::Store | Op::StoreSwizzle if trail.leads_to(f, args[0], &field, &is_marked) => {
                     trail.value(f, args[1]);
                 }
                 Op::Return if is_same(&func.result_io) => trail.value(f, args[0]),
@@ -129,6 +142,24 @@ fn warn(at: Span, last: impl Fn() -> Option<Loc>, lang: Lang, diags: &mut Diags)
         d = d.label(Span::at(last, 1), "this gives the value");
     }
     diags.push(d);
+}
+
+/// Says of an `invariant` output that shaders can get different values for it, when nothing in the language forbids that.
+pub(crate) fn warn_output(at: Span, io: &Io, lang: Lang, diags: &mut Diags) {
+    let help = match lang {
+        _ if has_word(lang, io) => return,
+        Lang::Metal => {
+            "make the library with the math mode 'safe', so that the same code gives the same value"
+        }
+        Lang::Wgsl => "do not rely on two shaders getting exactly the same value",
+        // Exact arithmetic is enough.
+        _ => return,
+    };
+    let what = text!(
+        "{} knows 'invariant' only for the position, so another shader can get a different value here",
+        lang.title()
+    );
+    diags.push(Diag::new(Severity::Warning, CAN_DIFFER, at, what).help(help));
 }
 
 fn is_marked(values: &Table<ValueId, TypeId>, types: &Types, i: &Inst) -> bool {
@@ -287,8 +318,14 @@ impl<'a> Trail<'a> {
         }
     }
 
-    /// Whether an address is that of a field for which `is_it` holds, or of a part of it.
-    fn leads_to(&self, f: FuncId, mut v: Val, is_it: &impl Fn(TypeId, usize) -> bool) -> bool {
+    /// Whether an address is that of a field or a parameter for which `is_field` or `is_param` holds, or of a part of it.
+    fn leads_to(
+        &self,
+        f: FuncId,
+        mut v: Val,
+        is_field: &impl Fn(TypeId, usize) -> bool,
+        is_param: &impl Fn(&Io) -> bool,
+    ) -> bool {
         let func = &self.m.funcs[f];
         let body = &func.body;
         while let Some(&(i, _)) = v.as_value().and_then(|v| self.origins[f].results.get(&v)) {
@@ -299,7 +336,7 @@ impl<'a> Trail<'a> {
             };
             if let (Op::FieldPtr, Type::Ptr { to, .. }) =
                 (inst.op, self.m.types.get(body.values[from]))
-                && is_it(to, inst.data as usize)
+                && is_field(to, inst.data as usize)
             {
                 return true;
             }
@@ -308,7 +345,7 @@ impl<'a> Trail<'a> {
         let at = |v| body.params().iter().position(|p| p == v);
         let param = v.as_value().and_then(at);
         let io = param.and_then(|k| func.params[k].io.as_ref());
-        io.is_some_and(|io| io.invariant)
+        io.is_some_and(is_param)
     }
 
     fn add(&mut self, item: Item) {

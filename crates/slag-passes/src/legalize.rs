@@ -321,8 +321,8 @@ pub fn legalize(
     }
     inside::settle(&mut m, platform);
     assert_valid(&m, names, "what lies inside of lists and structs");
-    if platform.lang.is_d3d() {
-        precise::mark_outputs(&mut m);
+    if platform.lang.is_d3d() || platform.lang == Lang::Metal {
+        precise::mark_outputs(&mut m, platform.lang);
     }
 
     let (mut t, funcs) = split(&mut m);

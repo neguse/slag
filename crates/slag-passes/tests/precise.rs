@@ -134,8 +134,7 @@ fn main(%0: float) -> void {
 
 #[test]
 fn only_what_leads_to_an_invariant_output_is_exact() {
-    let (mut m, names) = read(
-        "
+    let source = "
 struct Out { at: float4 sys(SV_Position 0 invariant), light: float io(LIGHT 0) }
 fn bend(%0: float) -> float {
   %1 = mul %0, float(2.0) : float
@@ -170,11 +169,14 @@ fn given(%0: out ptr<local, float> io(LIGHT 0 invariant), %1: out ptr<local, flo
   %4 = add %2, float(7.0) : float
   store %1, %4
   return
-}",
-    );
-    precise::mark_outputs(&mut m);
+}";
+    let marked = |lang| {
+        let (mut m, names) = read(source);
+        precise::mark_outputs(&mut m, lang);
+        marks(&m, &names)
+    };
     assert_eq!(
-        marks(&m, &names),
+        marked(Lang::Hlsl),
         [
             "mul %0, float(2.0) : float",
             "add %1, float(1.0) : float",
@@ -183,4 +185,6 @@ fn given(%0: out ptr<local, float> io(LIGHT 0 invariant), %1: out ptr<local, flo
             "add %2, float(6.0) : float"
         ]
     );
+    // Metal has a word for the position.
+    assert_eq!(marked(Lang::Metal), ["add %2, float(6.0) : float"]);
 }

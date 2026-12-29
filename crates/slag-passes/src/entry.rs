@@ -9,6 +9,7 @@ use crate::facts::{Facts, Shape, Tables, split};
 use crate::numbers::{Clash, Numbers, common};
 use crate::payload::{Sends, struct_for};
 use crate::pieces::Pieces;
+use crate::precise;
 use crate::reduce;
 use crate::subpass::TWO_TYPES;
 use crate::systems::{
@@ -1343,6 +1344,10 @@ impl Context<'_> {
         }
         let each = how.each;
         let at = w.at;
+        if io.invariant && is_output {
+            let at = if at.is_none() { s.span } else { at };
+            precise::warn_output(at, &io, self.platform.lang, self.diags);
+        }
         Leaf {
             ty,
             name,
