@@ -211,9 +211,10 @@ class Inputs:
         """Writes the plain values of a type, and says of each 4 bytes what kind of number is there."""
         kind, size = layout["kind"], size_of(layout)
         if kind == "struct":
-            for field in layout["fields"]:
+            for k, field in enumerate(layout["fields"]):
                 if (at := index_of(field, "uniform", "offset")) is not None:
-                    self.numbers(block, offset + at, field["type"], f"{name}.{field['name']}", in_buffer)
+                    # Those of a tuple have no names.
+                    self.numbers(block, offset + at, field["type"], f"{name}.{field.get('name', k)}", in_buffer)
         elif kind == "array":
             stride = layout.get("uniformStride") or stride_of(layout["elementType"])
             for i in range(layout.get("elementCount") or 0):
@@ -227,6 +228,8 @@ class Inputs:
             if kind == "matrix":
                 # Close to the identity in both orders, so that its products and its inverse are ordinary numbers.
                 rows, step = layout["rowCount"], size // layout["rowCount"]
+                if code == "u":
+                    code = "I" if step >= 4 * layout["columnCount"] else "B"
                 width = struct.calcsize(code)
                 for i in range(size // width):
                     is_one = i * width % step == i * width // step * width
@@ -747,7 +750,12 @@ class Comparison:
                 return "upstream leaves out what the target does not have"
             if self.target != "metal" and (found := self.translate(code)):
                 return f"naga refuses the code of {side}: {found}"
-        layouts = [json.loads((self.folder / f"{side}.json").read_text()) for side in ("slag", "upstream")]
+        layouts = []
+        for side in "slag", "upstream":
+            try:
+                layouts.append(json.loads((self.folder / f"{side}.json").read_text()))
+            except json.JSONDecodeError as error:
+                return f"the reflection of {side} is not JSON: {error}"
         for layout in layouts:
             # Whether a parameter is used says nothing about its place.
             for entry in layout["entryPoints"]:
@@ -875,6 +883,8 @@ class Comparison:
                 group = [64, 1, 1]
                 if self.stage == "compute":
                     group = json.loads((self.folder / "upstream.json").read_text())["entryPoints"][0].get("threadGroupSize", [1, 1, 1])
+                    if not all(group):
+                        raise Unsupported("the host decides how many threads a group has")
                 # A kernel in one dimension covers a line.
                 size = [self.side * self.side, 1, 1] if group[1] == group[2] == 1 else [self.side, self.side, 1]
                 groups = [1 if self.is_small and self.stage == "compute" else max(1, s // g) for s, g in zip(size, group)]
@@ -1091,6 +1101,9 @@ def main():
                                 note = ", ".join(filter(None, (note, job.note)))
                     except Unsupported as error:
                         note = f"{note} {error}".strip()
+                    except Exception as error:
+                        # One shader that this tool cannot take must not cost the results of all others.
+                        state, note, has_failed = "not compared", f"this tool fails: {error!r}", True
                 rows.append([job.stage, job.name, state, speed, *(f"{n:.4g}" for n in numbers), *[""] * (4 - len(numbers)), note])
                 print("\t".join(rows[-1]), flush=True) if args.only else None
             head = "stage\tshader\tresult\tspeed\tmicroseconds\tratio\tratio of the copy\terror\tnote\n"
