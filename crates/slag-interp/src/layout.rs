@@ -76,10 +76,8 @@ impl Together {
         for (_, e) in m.entries.iter().filter(|(_, e)| e.stage == Stage::Compute) {
             let threads = e.threads.map(|t| u64::from(t.known().unwrap_or(1)));
             let group = threads.iter().fold(1, |n: u64, &t| n.saturating_mul(t));
-            let wave = match e.setup.lanes {
-                0 => wave.clamp(1, MAX_WAVE),
-                n => n,
-            };
+            let asked = e.setup.lanes.choice();
+            let wave = asked.unwrap_or_else(|| wave.clamp(1, MAX_WAVE));
             let own = Together {
                 wave: group.min(wave as u64),
                 group,

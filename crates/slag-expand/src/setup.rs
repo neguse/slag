@@ -1,7 +1,7 @@
 //! What the attributes of an entry point say about its stage.
 
 use crate::{Entry, Expansion, Instance};
-use slag_base::{Code, Diag, Name, Severity, Span, Text, text};
+use slag_base::{Code, Diag, List, Name, Severity, Span, Text, text};
 use slag_ir::*;
 use slag_sema::{Fx, Res, World, attributes};
 use slag_syntax::{Ast, DeclId, Expr, Word};
@@ -34,15 +34,19 @@ fn name_of(w: &World, s: Sym, attr: Name) -> Span {
 
 impl Expansion {
     /// The argument of an attribute that is a number. It can depend on the generic arguments and on constants of other modules.
-    fn number_of(
+    fn number_of(&mut self, w: &mut World, f: (Sym, ListId), attr: Name) -> Res<Option<u32>> {
+        self.number_at(w, f, attr, 0)
+    }
+    fn number_at(
         &mut self,
         w: &mut World,
         (s, args): (Sym, ListId),
         attr: Name,
+        at: usize,
     ) -> Res<Option<u32>> {
         let ast = w.ast_of(s);
         let m = ast.attr(w.syms[s].decl, attr);
-        let Some(&e) = m.and_then(|m| ast.args(m.args).first()) else {
+        let Some(&e) = m.and_then(|m| ast.args(m.args).get(at)) else {
             return Ok(None);
         };
         let v = w.fact(|w| Fx::for_decl(w, s)?.constant(e, TermId::scalar(Scalar::I32)))?;
@@ -350,35 +354,46 @@ impl Expansion {
             .help("write the shader so that it works with any number of lanes");
         w.diags.push(d);
     }
-    /// How many lanes each wave has to have. Zero lets the device decide.
-    fn lanes(&mut self, w: &mut World, f: (Sym, ListId)) -> Res<u32> {
+    /// How many lanes each wave has to have.
+    fn lanes(&mut self, w: &mut World, f: (Sym, ListId)) -> Res<Lanes> {
         let attr = w.attrs.lane;
         if !has(w, f.0, attr) {
-            return Ok(0);
+            return Ok(Lanes::Any);
         }
-        let lanes = self.number_of(w, f, attr)?.unwrap_or(0);
-        if !(4..=128).contains(&lanes) || !lanes.is_power_of_two() {
-            let word = name_of(w, f.0, attr);
-            let d = attributes::wrong_lanes(lanes.into(), self.at);
-            w.diags.push(d.label(word, "what this asks for"));
-            return Ok(0);
+        let mut numbers = List::new();
+        while let Some(n) = self.number_at(w, f, attr, numbers.len())? {
+            numbers.push((i64::from(n), self.at));
         }
         let at = name_of(w, f.0, attr);
+        let lanes = attributes::lanes(&numbers, at, &mut w.diags);
+        if lanes == Lanes::Any {
+            return Ok(lanes);
+        }
         if self.is_for(&["metal"]) {
             let d = Diag::warning(56113, at, "'WaveSize' has no effect on the target 'metal'")
                 .here("the device chooses the number of lanes, and WaveGetLaneCount() tells it")
                 .help("write the shader so that it works with any number of lanes");
             w.diags.push(d);
-            return Ok(0);
+            return Ok(Lanes::Any);
         }
+        if !self.is_for(&["wgsl"]) {
+            return Ok(lanes);
+        }
+        let Lanes::Exactly(n) = lanes else {
+            let what = "WGSL can ask only for one number of lanes, so 'WaveSize' has no effect";
+            let d = Diag::warning(56113, at, what)
+                .here("the device chooses the number of lanes, and WaveGetLaneCount() tells it")
+                .help("write a single number, or write the shader so that it works with any number of lanes");
+            w.diags.push(d);
+            return Ok(Lanes::Any);
+        };
         let [across, ..] = self.threads(w, f.0, f.1)?;
         // WebGPU checks a number that the host sets when it makes the pipeline.
-        if self.is_for(&["wgsl"])
-            && let Some(across) = across.known()
-            && !across.is_multiple_of(lanes)
+        if let Some(across) = across.known()
+            && !across.is_multiple_of(n)
         {
             let what = text!(
-                "a group with {across} threads in the direction of x cannot have waves of {lanes} lanes in WGSL"
+                "a group with {across} threads in the direction of x cannot have waves of {n} lanes in WGSL"
             );
             let d = Diag::error(56114, at, what)
                 .help("make the first number of 'numthreads' a multiple of 'WaveSize'");

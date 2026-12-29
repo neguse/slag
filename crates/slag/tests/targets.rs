@@ -1439,6 +1439,13 @@ fn attributes_say_how_threads_work_together() {
     lines("WaveSize(16)", compute, "", &words);
     lines("WaveSize(32)", compute, "", &["", "", "", "", "!E56114"]);
     lines("WaveSize(5)", compute, "", &["!E31103"; 5]);
+    for (range, written) in [
+        ("WaveSize(8, 64)", "[WaveSize(8, 64)]"),
+        ("WaveSize(8, 64, 32)", "[WaveSize(8, 64, 32)]"),
+        ("WaveSize(16, 16)", "[WaveSize(16)]"),
+    ] {
+        lines(range, compute, "", &["", "", written]);
+    }
     let words = ["PostDepthCoverage", "layout(post_depth_coverage) in;"];
     let paint = "return x;";
     lines("postdepthcoverage", fragment, paint, &words);

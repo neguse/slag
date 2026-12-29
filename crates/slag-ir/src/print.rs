@@ -411,11 +411,16 @@ impl<'a, P: Expanded> Printer<'a, P> {
             ("vertices", s.vertices),
             ("primitives", s.primitives),
             ("instances", s.instances),
-            ("lanes", s.lanes),
         ];
         for (what, n) in numbers.into_iter().filter(|(_, n)| *n != 0) {
             parts.push(text!("{what} {n}"));
         }
+        parts.extend(match s.lanes {
+            Lanes::Any => None,
+            Lanes::Exactly(n) => Some(text!("lanes {n}")),
+            Lanes::Within(a, b, None) => Some(text!("lanes {a} to {b}")),
+            Lanes::Within(a, b, Some(best)) => Some(text!("lanes {a} to {b} best {best}")),
+        });
         parts.extend(s.max_factor.map(|x| text!("max_factor {x:?}")));
         parts.extend(
             s.patch

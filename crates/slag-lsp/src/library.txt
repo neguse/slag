@@ -3712,7 +3712,7 @@ The largest tessellation factor that the hull shader gives.
 How often a geometry shader runs for each primitive.
 
 # [WaveSize]
-How many lanes the waves of a compute shader have to have.
+How many lanes the waves of a compute shader have to have. Two numbers are the fewest and the most, and a third one is the best for the shader.
 
 # [DerivativeGroupQuad]
 Gives a compute shader derivatives. Four invocations that lie in a square belong together.

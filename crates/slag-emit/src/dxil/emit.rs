@@ -516,9 +516,12 @@ impl<'a> Emitter<'a> {
             self.unsupported("groups of threads whose size is a specialization constant in DXIL");
             return;
         }
-        if self.setup().lanes != 0 {
+        if self.setup().lanes != Lanes::Any {
             self.loc = self.func.span.start;
-            self.need(6, "a number of lanes for each wave");
+            match self.setup().lanes {
+                Lanes::Within(..) => self.need(8, "a range for the number of lanes"),
+                _ => self.need(6, "a number of lanes for each wave"),
+            }
             if !matches!(self.stage(), Some(Stage::Compute | Stage::Node)) {
                 self.unsupported("a number of lanes outside of compute shaders in DXIL");
                 return;

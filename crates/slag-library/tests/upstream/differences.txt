@@ -14,6 +14,10 @@ extra: attribute [DllImport]*
 missing: attribute [vk::offset]*
 extra: attribute [vk::offset]*
 
+# HLSL also takes a range of numbers and the one to prefer, where upstream knows a single number.
+missing: attribute [WaveSize]*
+extra: attribute [WaveSize]*
+
 # Upstream does not say what these can stand at.
 missing: attribute [vk::aliased_pointer]*
 missing: attribute [vk::restrict_pointer]*

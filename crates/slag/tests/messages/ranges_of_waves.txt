@@ -1,0 +1,9 @@
+warning[E56113]: WGSL can ask only for one number of lanes, so 'WaveSize' has no effect
+ --> ranges_of_waves.slang:8:2
+  |
+8 | [WaveSize(8, 64, 32)]
+  |  ^^^^^^^^ the device chooses the number of lanes, and WaveGetLaneCount() tells it
+  |
+help: write a single number, or write the shader so that it works with any number of lanes
+note: only for wgsl
+

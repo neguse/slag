@@ -492,10 +492,10 @@ impl Emitter<'_> {
                             }
                         });
                         t.push_str(&text!("@compute\n@workgroup_size({x}, {y}, {z})\n"));
-                        if entry.setup.lanes != 0 {
+                        if let Lanes::Exactly(n) = entry.setup.lanes {
                             self.head("enable subgroups;");
                             self.head("enable subgroup_size_control;");
-                            t.push_str(&text!("@subgroup_size({})\n", entry.setup.lanes));
+                            t.push_str(&text!("@subgroup_size({n})\n"));
                         }
                     }
                 }

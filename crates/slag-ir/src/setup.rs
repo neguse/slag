@@ -146,6 +146,35 @@ impl Patch {
     }
 }
 
+/// How many lanes each wave of a shader has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Lanes {
+    /// The device chooses.
+    #[default]
+    Any,
+    Exactly(u32),
+    /// The device chooses from the first to the second number. The third is the best one for the shader, if it knows that.
+    Within(u32, u32, Option<u32>),
+}
+
+impl Lanes {
+    /// The fewest and the most lanes that a wave can have.
+    pub fn ends(self) -> Option<(u32, u32)> {
+        match self {
+            Lanes::Any => None,
+            Lanes::Exactly(n) => Some((n, n)),
+            Lanes::Within(fewest, most, _) => Some((fewest, most)),
+        }
+    }
+    /// The number to take where the choice is free.
+    pub fn choice(self) -> Option<u32> {
+        match self {
+            Lanes::Any => None,
+            Lanes::Exactly(n) | Lanes::Within(_, _, Some(n)) | Lanes::Within(n, _, None) => Some(n),
+        }
+    }
+}
+
 /// What an entry point says about itself in attributes. Zero and `None` stand for what is missing.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Setup {
@@ -165,8 +194,7 @@ pub struct Setup {
     pub max_factor: Option<f32>,
     /// The function of a hull shader that runs once for a patch.
     pub patch: Option<FuncId>,
-    /// The lanes that each wave has to have.
-    pub lanes: u32,
+    pub lanes: Lanes,
     /// `None` when the threads of a group do not compare values, or when the target decides.
     pub fours: Option<Fours>,
     /// The samples that a fragment shader sees as covered are those that passed the early tests.

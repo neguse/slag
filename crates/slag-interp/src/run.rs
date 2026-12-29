@@ -400,7 +400,7 @@ pub fn dispatch<P: Expanded>(
     let mut w = World::new(program, host, options, meter);
     w.threads = threads;
     w.fours = e.setup.fours;
-    w.lanes = e.setup.lanes;
+    w.lanes = e.setup.lanes.choice().unwrap_or(0);
     w.groups = groups;
     w.size = size as usize;
     for v in &interface.inputs {

@@ -215,7 +215,7 @@ pub fn describe(e: &Emitter, functions: &[Made]) -> List<u8> {
             about.kinds,
             about.kind << 16 | 6 << 4 | about.minor as u32,
             // The fewest and the most lanes of a wave.
-            about.lanes as u32 | (about.lanes as u32) << 8 | (is_program_entry as u32) << 16,
+            about.lanes.0 as u32 | (about.lanes.1 as u32) << 8 | (is_program_entry as u32) << 16,
             node,
         ];
         if e.minor >= 10 {

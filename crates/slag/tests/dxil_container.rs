@@ -522,7 +522,7 @@ RWStructuredBuffer<uint> output;
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) { output[id.x] = WaveActiveSum(id.x); }
 ";
-    let lanes = |minor| {
+    let lanes = |source: &str, minor| {
         let (text, _) = accepted(source, Stage::Compute, minor);
         let properties = text.lines().find(|l| l.contains(", i32 4, !")).unwrap();
         let mut parts = properties.trim_end_matches('}').rsplit(", ");
@@ -535,13 +535,22 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = WaveActiveSum(id.x); 
         let model = format!("!{{!\"cs\", i32 6, i32 {minor}}}");
         (model, tag.to_string(), node.to_string())
     };
-    assert_eq!(lanes(None), wanted(6, "i32 11", "!{i32 32}"));
+    assert_eq!(lanes(source, None), wanted(6, "i32 11", "!{i32 32}"));
     assert_eq!(
-        lanes(Some(8)),
+        lanes(source, Some(8)),
         wanted(8, "i32 23", "!{i32 32, i32 0, i32 0}")
     );
     let old = compile(source, Stage::Compute, Some(5));
     assert_eq!(old.messages[0].code.to_string(), "E41013");
+    for (range, node) in [
+        ("8, 64", "!{i32 8, i32 64, i32 0}"),
+        ("8, 64, 32", "!{i32 8, i32 64, i32 32}"),
+    ] {
+        let source = source.replace("32", range);
+        assert_eq!(lanes(&source, None), wanted(8, "i32 23", node));
+        let old = compile(&source, Stage::Compute, Some(7));
+        assert_eq!(old.messages[0].code.to_string(), "E41013");
+    }
 }
 
 /// The hardware adds no more than this, and Direct3D refuses a constant beyond it.

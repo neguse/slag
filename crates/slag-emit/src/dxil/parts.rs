@@ -278,10 +278,7 @@ impl Emitter<'_> {
         }
         out.extend_from_slice(&own);
         // The fewest and the most lanes that a wave may have.
-        let (fewest, most) = match setup.lanes {
-            0 => (0, u32::MAX),
-            n => (n, n),
-        };
+        let (fewest, most) = setup.lanes.ends().unwrap_or((0, u32::MAX));
         word(&mut out, fewest);
         word(&mut out, most);
         out.extend_from_slice(&[self.shader_kind() as u8, uses_view as u8]);

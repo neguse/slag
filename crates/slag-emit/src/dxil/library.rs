@@ -66,7 +66,8 @@ pub struct About {
     pub features: u64,
     /// The lowest shader model that has everything the function uses, as 6.x.
     pub minor: u8,
-    pub lanes: u8,
+    /// The fewest and the most lanes of a wave, or zeros.
+    pub lanes: (u8, u8),
     /// The bytes that a ray carries, and those that describe where it hit.
     pub passed: [u32; 2],
     pub node: Option<Described>,
@@ -147,7 +148,11 @@ impl Emitter<'_> {
                 kinds,
                 features: feature_bits(flags & !OF_MODULE) | more,
                 minor,
-                lanes: self.setup().lanes as u8,
+                lanes: self
+                    .setup()
+                    .lanes
+                    .ends()
+                    .map_or((0, 0), |(a, b)| (a as u8, b as u8)),
                 passed: self.rays.received,
                 node,
             },
@@ -185,10 +190,11 @@ impl Emitter<'_> {
         ];
         let mut more = 0;
         let mut minor = match self.setup().lanes {
-            0 if self.stage().is_some_and(Stage::is_of_rays) => 3,
+            Lanes::Any if self.stage().is_some_and(Stage::is_of_rays) => 3,
             _ if self.stage() == Some(Stage::Node) => 8,
-            0 => 0,
-            _ => 6,
+            Lanes::Any => 0,
+            Lanes::Exactly(_) => 6,
+            Lanes::Within(..) => 8,
         };
         for (n, bits) in BY_FLAGS {
             if flags & bits != 0 {

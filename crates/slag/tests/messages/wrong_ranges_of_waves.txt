@@ -1,0 +1,35 @@
+error[E31103]: a wave cannot have 64 lanes at least and 8 at most
+ --> wrong_ranges_of_waves.slang:6:15
+  |
+6 | [WaveSize(64, 8)]
+  |               ^
+  |  -------- this attribute asks for them
+  |
+help: write the smaller number first
+
+error[E31103]: a wave cannot have 24 lanes
+  --> wrong_ranges_of_waves.slang:11:14
+   |
+11 | [WaveSize(8, 24)]
+   |              ^^
+   |  -------- this attribute asks for them
+   |
+help: write 4, 8, 16, 32, 64 or 128
+
+error[E31103]: 32 lanes cannot be the best for a wave of 8 to 16
+  --> wrong_ranges_of_waves.slang:16:18
+   |
+16 | [WaveSize(8, 16, 32)]
+   |                  ^^
+   |  -------- this attribute asks for them
+   |
+help: choose a number in the range
+
+warning[E39999]: '[WaveSize]' takes 1 to 3 arguments, but 4 are given
+  --> wrong_ranges_of_waves.slang:21:2
+   |
+21 | [WaveSize(8, 16, 16, 16)]
+   |  ^^^^^^^^
+   |
+help: write as many as it takes
+

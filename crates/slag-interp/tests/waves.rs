@@ -217,7 +217,7 @@ entry compute \"main\" main threads 4 1 1";
 }
 
 #[test]
-fn the_wave_size_is_the_choice_of_the_host() {
+fn the_wave_size_is_the_choice_of_the_shader_and_then_of_the_host() {
     let ir = "param @out: structured<uint, rw, c> in handle
 fn main(%0/i: uint sys(SV_DispatchThreadID 0), %1/n: uint sys(SV_WaveLaneCount 0)) -> void {
   %2 = wave.sum uint(1) : uint
@@ -244,6 +244,11 @@ entry compute \"main\" main threads 6 1 1";
             let out = run_as::<Mono>(ir, [1; 3], &[("out", room(6))], &options).unwrap();
             assert_eq!(out.words("out"), expected);
         }
+    }
+    for (asked, lanes) in [("4", 4), ("8 to 32", 8), ("8 to 32 best 16", 16)] {
+        let ir = format!("{ir} setup(lanes {asked})");
+        let out = run(&ir, [1; 3], &[("out", room(6))]);
+        assert_eq!(out.words("out")[0] % 1000, lanes, "{asked}");
     }
 }
 

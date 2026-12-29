@@ -1417,7 +1417,17 @@ impl<P: Expanded> Parser<'_, P> {
                 "vertices" => s.vertices = self.num()?,
                 "primitives" => s.primitives = self.num()?,
                 "instances" => s.instances = self.num()?,
-                "lanes" => s.lanes = self.num()?,
+                "lanes" => {
+                    let fewest = self.num()?;
+                    s.lanes = match self.eat_word("to") {
+                        true => {
+                            let most = self.num()?;
+                            let best = self.eat_word("best").then(|| self.num()).transpose()?;
+                            Lanes::Within(fewest, most, best)
+                        }
+                        false => Lanes::Exactly(fewest),
+                    };
+                }
                 "post_depth" => s.post_depth = true,
                 "full_quads" => s.full_quads = true,
                 "quad_slopes" => s.quad_slopes = true,

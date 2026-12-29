@@ -7,7 +7,7 @@ use super::signature::{FEWER, Side};
 use super::table::op;
 use super::{container, hash, parts, tidy, write};
 use slag_base::{List, list};
-use slag_ir::Stage;
+use slag_ir::{Lanes, Stage};
 
 /// The version of the rules that the program follows, by shader model.
 ///
@@ -311,14 +311,12 @@ impl Emitter<'_> {
     pub fn lanes_property(&mut self, more: &mut List<Option<MdId>>) {
         const LANES: u32 = 11;
         const LANES_FROM_TO: u32 = 23;
-        let lanes = self.setup().lanes;
-        if lanes == 0 {
-            return;
-        }
-        // Shader model 6.8 has a range with a favourite, in which zeros stand for a single number.
-        let (tag, numbers): (u32, &[u32]) = match self.minor {
-            8.. => (LANES_FROM_TO, &[lanes, 0, 0]),
-            _ => (LANES, &[lanes]),
+        // Shader model 6.8 has a range with a favourite, in which zeros stand for what is missing.
+        let (tag, numbers): (u32, &[u32]) = match (self.setup().lanes, self.minor) {
+            (Lanes::Any, _) => return,
+            (Lanes::Exactly(n), ..8) => (LANES, &[n]),
+            (Lanes::Exactly(n), _) => (LANES_FROM_TO, &[n, 0, 0]),
+            (Lanes::Within(a, b, best), _) => (LANES_FROM_TO, &[a, b, best.unwrap_or(0)]),
         };
         more.push(Some(self.out.md_int(32, tag)));
         let numbers = numbers.iter().map(|&n| Some(self.out.md_int(32, n)));

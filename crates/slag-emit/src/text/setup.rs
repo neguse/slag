@@ -68,8 +68,13 @@ impl Emitter<'_> {
         };
         if e.stage.has_groups() && !is_alone {
             let [x, y, z] = e.threads.map(|t| t.known().unwrap_or(1));
-            if matches!(e.stage, Stage::Compute | Stage::Node) && s.lanes != 0 {
-                lines.push(text!("WaveSize({})", s.lanes));
+            if matches!(e.stage, Stage::Compute | Stage::Node) {
+                lines.extend(match s.lanes {
+                    Lanes::Any => None,
+                    Lanes::Exactly(n) => Some(text!("WaveSize({n})")),
+                    Lanes::Within(a, b, None) => Some(text!("WaveSize({a}, {b})")),
+                    Lanes::Within(a, b, Some(best)) => Some(text!("WaveSize({a}, {b}, {best})")),
+                });
             }
             lines.push(text!("numthreads({x}, {y}, {z})"));
         }

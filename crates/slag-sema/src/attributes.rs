@@ -8,8 +8,8 @@ use crate::own_attributes::USAGE;
 use crate::registers::{OVERLAP, names_overlap};
 use crate::spirv_asm::nearest;
 use crate::world::*;
-use slag_base::{Diag, List, Severity, Span, Text, text};
-use slag_ir::{Sym, TermId};
+use slag_base::{Diag, Diags, List, Severity, Span, Text, text};
+use slag_ir::{Lanes, Sym, TermId};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Modifier, Stmt, StmtId};
 
 // What an attribute can stand at. A place can be several of these.
@@ -99,7 +99,7 @@ const RULES: &[Rule] = &[
     ("TreatAsDifferentiable", 0, 0, ANY),
     ("UnscopedEnum", 0, 0, ENUM),
     ("ValueTypeOnly", 0, 0, INTERFACE),
-    ("WaveSize", 1, 1, FUNCTION),
+    ("WaveSize", 1, 3, FUNCTION),
     ("__AlwaysFoldIntoUseSiteAttribute", 0, 0, ANY),
     ("__AttributeUsage", 1, 1, STRUCT),
     ("__AutoDiffBuiltin", 0, 0, ANY),
@@ -491,29 +491,59 @@ impl World {
         let Some(m) = ast.attr(d, self.attrs.lane) else {
             return Ok(());
         };
-        for &e in ast.args(m.args) {
+        let mut known = List::new();
+        for &e in ast.args(m.args).iter().take(3) {
             let mut fx = Fx::for_decl(self, s)?;
             let v = fx.constant(e, TermId::scalar(slag_ir::Scalar::I32))?;
-            let lanes = self.terms.as_int(v);
-            if let Some(n) = lanes.filter(|n| !matches!(n, 4 | 8 | 16 | 32 | 64 | 128)) {
-                let word = self.sources.first_word(m.span);
-                let d = wrong_lanes(n, ast.expr_spans[e]);
-                self.diags
-                    .push(d.label(word, "this attribute asks for them"));
+            // A number that depends on a parameter still leaves the ones before it.
+            match self.terms.as_int(v) {
+                Some(n) => known.push((n, ast.expr_spans[e])),
+                None => break,
             }
         }
+        let word = self.sources.first_word(m.span);
+        lanes(&known, word, &mut self.diags);
         Ok(())
     }
 }
 
-/// What is wrong with the number in `[WaveSize]`.
 pub(crate) fn names_of_compiler() -> impl Iterator<Item = &'static str> {
     KNOWN_TO_COMPILER.split_ascii_whitespace()
 }
 
-pub fn wrong_lanes(n: i64, at: Span) -> Diag {
-    Diag::error(31103, at, text!("a wave cannot have {n} lanes"))
-        .help("write 4, 8, 16, 32, 64 or 128")
+/// What the numbers in `[WaveSize]` say. The second one is the most lanes, and the third is the best number for the shader.
+///
+/// After a mistake in them the shader asks for nothing.
+pub fn lanes(numbers: &[(i64, Span)], attr: Span, diags: &mut Diags) -> Lanes {
+    let mut refuse = |at, what, help| {
+        let d = Diag::error(31103, at, what).help(help);
+        diags.push(d.label(attr, "this attribute asks for them"));
+        Lanes::Any
+    };
+    if let Some(&(n, at)) = numbers
+        .iter()
+        .find(|(n, _)| !matches!(n, 4 | 8 | 16 | 32 | 64 | 128))
+    {
+        let what = text!("a wave cannot have {n} lanes");
+        return refuse(at, what, "write 4, 8, 16, 32, 64 or 128");
+    }
+    let number = |k| numbers.get(k).map(|&(n, _): &(i64, Span)| n as u32);
+    let (Some(fewest), most, best) = (number(0), number(1), number(2)) else {
+        return Lanes::Any;
+    };
+    let most = most.unwrap_or(fewest);
+    if most < fewest {
+        let what = text!("a wave cannot have {fewest} lanes at least and {most} at most");
+        return refuse(numbers[1].1, what, "write the smaller number first");
+    }
+    if let Some(best) = best.filter(|n| !(fewest..=most).contains(n)) {
+        let what = text!("{best} lanes cannot be the best for a wave of {fewest} to {most}");
+        return refuse(numbers[2].1, what, "choose a number in the range");
+    }
+    match fewest == most {
+        true => Lanes::Exactly(fewest),
+        false => Lanes::Within(fewest, most, best),
+    }
 }
 
 impl Fx<'_> {

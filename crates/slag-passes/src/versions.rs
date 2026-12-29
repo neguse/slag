@@ -197,9 +197,11 @@ pub fn check(m: &Module<Target>, platform: &Platform, names: &Names, diags: &mut
         return;
     }
     for (_, e) in m.entries.iter() {
-        if e.setup.lanes != 0 {
-            let at = m.funcs[e.func].span;
-            report((6, 6), "a number of lanes for each wave", at);
+        let at = m.funcs[e.func].span;
+        match e.setup.lanes {
+            Lanes::Any => {}
+            Lanes::Exactly(_) => report((6, 6), "a number of lanes for each wave", at),
+            Lanes::Within(..) => report((6, 8), "a range for the number of lanes", at),
         }
     }
     // Before that, HLSL calculates with 32 bits when a program says `half`, which harms only what lies in memory.

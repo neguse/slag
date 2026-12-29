@@ -217,6 +217,12 @@ store @x, %2"
             compute("", "", "setup(lanes 16)"),
         ),
         (
+            (6, 8),
+            D3D,
+            "a range for the number of lanes",
+            compute("", "", "setup(lanes 16 to 64)"),
+        ),
+        (
             (6, 7),
             D3D,
             "comparing with a level other than zero",
