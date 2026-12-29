@@ -69,6 +69,10 @@ void main()
     printf("%d %d\n", below.a, below.v.a);
     Below<Plain> belows[2] = {};
     printf("%d %d\n", belows[1].a, belows[1].v.a);
+    Box<Plain> argument = Box<Plain>({});
+    show(argument.v);
+    // The list gives a value to the first field.
+    show(Plain({}));
 
     // Many parts are filled in a loop.
     Plain many[100] = { { 1 } };

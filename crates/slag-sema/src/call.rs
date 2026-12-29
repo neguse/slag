@@ -222,13 +222,8 @@ impl Fx<'_> {
             return self.set_fields(t, &given, args, span);
         }
         if let &[n] = args {
-            // The list has the parts of the value inside, unlike one that an optional variable starts with.
-            if let NodeKind::List(items) = self.t.nodes[n].kind
-                && items.len() > 1
-                && let Some(inner) = self.w.optional_content(t)
-            {
-                let value = self.convert(n, inner, Site::Implicit)?;
-                return self.convert(value, t, Site::Explicit);
+            if let Some(made) = self.construct_from_list(t, n, span)? {
+                return Ok(made);
             }
             return self.cast_by_call(t, n, span);
         }
@@ -265,6 +260,43 @@ impl Fx<'_> {
         let items = self.refs(args);
         let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
         self.convert(list, t, Site::Explicit)
+    }
+    /// `Type({ ... })` and `(Type){ ... }`, where the list is the only argument of a constructor.
+    ///
+    /// `None` when there is no such constructor. The list then stands for the whole value, which upstream refuses.
+    pub(crate) fn construct_from_list(
+        &mut self,
+        t: TermId,
+        n: NodeId,
+        span: Span,
+    ) -> Res<Option<NodeId>> {
+        if !matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.w.shape(t).is_some() {
+            return Ok(None);
+        }
+        // The list has the parts of the value inside, unlike one that an optional variable starts with.
+        if let Some(inner) = self.w.optional_content(t) {
+            let value = self.convert(n, inner, Site::Implicit)?;
+            return self.convert(value, t, Site::Explicit).map(Some);
+        }
+        if let Some((_, len)) = self.w.as_array(t)
+            && len != TermId::UNSIZED
+        {
+            let items = self.refs(&[n]);
+            let list = self.node(NodeKind::List(items), TermId::INIT_LIST, span);
+            return match self.fits(list, t)? {
+                true => self.convert(list, t, Site::Explicit).map(Some),
+                false => Ok(None),
+            };
+        }
+        if self.has_own_ctor(t)? {
+            return self.try_construct(t, &[n], span);
+        }
+        match self.given(t)? {
+            Some(given) if self.takes(&given, &[n])? => {
+                self.set_fields(t, &given, &[n], span).map(Some)
+            }
+            _ => Ok(None),
+        }
     }
     pub(crate) fn any_without_args(&mut self, cands: &[Cand]) -> Res<bool> {
         'cands: for c in cands {

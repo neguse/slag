@@ -2,6 +2,7 @@ interface ITerm { float at(float x); }
 struct Mul : ITerm { float m; float at(float x) { return m * x; } }
 struct Pow : ITerm { int n; float at(float x) { return pow(x, n); } }
 struct P { int a; float b; }
+struct Holds { Optional<P> o; int c = 3; }
 void main()
 {
     Optional<int> a = Optional<int>(3);
@@ -14,4 +15,10 @@ void main()
     float r = 0;
     for (int k = 0; k < 3; k++) if (let x = all[k]) { var y = x; r = r * 10 + y._0.at(2) * y._1; }
     printf("%f\n", r);
+    // A list inside of a list has the parts of the value that is there.
+    Optional<P> whole = { { 1, 2.5 } };
+    Optional<P> empty = { {} };
+    Holds holds = { { {} } };
+    Optional<P> absent = {};
+    printf("%f %d %d %d %d\n", whole.value.b, int(empty.hasValue), int(holds.o.hasValue), holds.c, int(absent.hasValue));
 }

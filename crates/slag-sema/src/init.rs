@@ -138,8 +138,14 @@ impl Fx<'_> {
             return Ok((!self.quiet).then(|| self.report_from_host(to, span)));
         }
         if let &[n] = &args[..]
-            && self.w.optional_content(to).is_some()
+            && let Some(inner) = self.w.optional_content(to)
         {
+            // A list inside has the parts of the value that is there.
+            let is_list = matches!(self.t.nodes[n].kind, NodeKind::List(_));
+            let n = match is_list {
+                true => self.convert(n, inner, Site::Implicit)?,
+                false => n,
+            };
             return self.convert(n, to, Site::Implicit).map(Some);
         }
         if let Some((sym, _)) = self.w.head(to)
