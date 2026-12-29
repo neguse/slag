@@ -202,7 +202,7 @@ def compare(args, folder, number):
     source.write_text(text)
 
     def values(path, name, *options):
-        plan.write_text(f"slag-job 1\nentry test\ndispatch 1 1 1\nbuffer {name} 4 {count} - - out 0 0\n")
+        plan.write_text(f"slag-job 1\nentry test\ndispatch 1 1 1\nbuffer {name} 4 {count} - - out {' '.join(['0'] * count)}\n")
         is_fine, said = run(args.slagc, path, "-entry", "test", "-stage", "compute", *options, "-run", plan)
         found = re.search(r"(?m)^output .*", said)
         return (found[0].split()[3:], said) if is_fine and found else (None, said)
