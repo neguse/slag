@@ -149,7 +149,7 @@ impl Fx<'_> {
             (Some(_), _) => Cause {
                 note: text!("'{name}' is a parameter, and its value comes with each call"),
                 help: Some(text!(
-                    "make it a generic parameter, such as `let {name} : int`, if every call knows the value"
+                    "make it a generic parameter, such as 'let {name} : int', if every call knows the value"
                 )),
             },
             (None, None) => Cause {

@@ -988,7 +988,7 @@ impl Emitter<'_> {
         let load = self.fetch(i, t, Sample::from_bits(inst.data), args, coord);
         let place = load.text.strip_prefix("imageLoad(");
         let place = place.and_then(|p| p.strip_suffix(')'));
-        let place = place.expect("an image is read with `imageLoad`");
+        let place = place.expect("an image is read with 'imageLoad'");
         self.extension("GL_ARB_sparse_texture2");
         let s = match self.m.ty(t.elem).scalar() {
             Some(s) if s.bits() >= 32 => s,

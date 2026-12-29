@@ -94,7 +94,7 @@ impl Emitter<'_> {
         match out {
             Some(out) if !i.results.is_empty() => self.give(i, &out),
             Some(_) => {}
-            None => self.internal(text!("`{}` lacks an operand", i.op.name())),
+            None => self.internal(text!("'{}' lacks an operand", i.op.name())),
         }
     }
     /// The first components of what an instruction gives, and whether all texels were there if somebody asks.

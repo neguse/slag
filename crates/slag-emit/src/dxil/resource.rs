@@ -319,7 +319,7 @@ impl Emitter<'_> {
             _ if r.in_heap => self.need(6, "resources that a number names"),
             Some(b) => (r.space, r.first) = (b.set, b.index),
             None => self.internal(text!(
-                "the resource `{}` has no register",
+                "the resource '{}' has no register",
                 self.name_of(g.name)
             )),
         }

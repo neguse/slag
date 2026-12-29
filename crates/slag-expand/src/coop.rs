@@ -33,10 +33,10 @@ impl Expansion {
                 Diag::error(
                     51701,
                     self.first_own(w, m.func).unwrap_or(m.at),
-                    "the function that `MapElement` calls for each number cannot take a resource along",
+                    "the function that 'MapElement' calls for each number cannot take a resource along",
                 )
                 .here("something among the values of this function is or holds a resource")
-                .note(m.at, "it is given to `MapElement` here")
+                .note(m.at, "it is given to 'MapElement' here")
                 .help("read what the function needs from the resource before the call, and use that value in the function"),
             );
         }

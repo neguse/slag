@@ -535,7 +535,7 @@ impl Emitter<'_> {
             return;
         };
         let what = text!(
-            "a mesh shader never writes all of `{}`, and Direct3D does not allow that",
+            "a mesh shader never writes all of '{}', and Direct3D does not allow that",
             e.title()
         );
         self.loc = self.func.span.start;
@@ -571,7 +571,7 @@ impl Emitter<'_> {
         if self.topology() == 0 {
             self.exceeds(
                 "a mesh shader makes something that is neither lines nor triangles".into(),
-                "write `[outputtopology(\"triangle\")]` or `[outputtopology(\"line\")]`",
+                "write '[outputtopology(\"triangle\")]' or '[outputtopology(\"line\")]'",
             );
         }
         for (n, what) in [(s.vertices, "vertices"), (s.primitives, "primitives")] {

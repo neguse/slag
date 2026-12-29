@@ -60,7 +60,7 @@ impl Body<'_, '_> {
         };
         if t != of {
             self.e.unsupported(format_args!(
-                "the wave operation `{}` on a matrix or a struct in SPIR-V",
+                "the wave operation '{}' on a matrix or a struct in SPIR-V",
                 w.name()
             ));
             return 0;
@@ -233,7 +233,7 @@ impl Body<'_, '_> {
             }
             _ => self
                 .e
-                .internal(text!("the wave operation `{}` is not known", w.name())),
+                .internal(text!("the wave operation '{}' is not known", w.name())),
         }
     }
     /// The value of the thread beside, above or below, or across.

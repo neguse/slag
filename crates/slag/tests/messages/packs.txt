@@ -162,7 +162,7 @@ note: 'n' is a parameter, and its value comes with each call
 38 | int run_time(int n) { return digits<(1, n)>(); }
    |                  -
    |
-help: make it a generic parameter, such as `let n : int`, if every call knows the value
+help: make it a generic parameter, such as 'let n : int', if every call knows the value
 
 error[E30019]: a value of type 'int' is needed here, but this is 'String'
   --> packs.slang:39:41

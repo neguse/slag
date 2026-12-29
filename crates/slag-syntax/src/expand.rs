@@ -92,9 +92,9 @@ impl Macro {
                         let d = Diag::error(
                             15407,
                             t.span(),
-                            "`#` must stand before a parameter of the macro",
+                            "'#' must stand before a parameter of the macro",
                         )
-                        .help("write `##` to join two tokens");
+                        .help("write '##' to join two tokens");
                         cx.diags.push(d);
                         continue;
                     };
@@ -112,7 +112,7 @@ impl Macro {
                     let d = Diag::error(
                         code,
                         t.span(),
-                        text!("`##` joins two tokens, but there is none {place} it"),
+                        text!("'##' joins two tokens, but there is none {place} it"),
                     )
                     .here("remove this")
                     .fix(t.span(), "");
@@ -505,13 +505,13 @@ impl Preprocessor<'_, '_> {
                 15500,
                 open,
                 text!(
-                    "the call of the macro `{}` is never closed",
+                    "the call of the macro '{}' is never closed",
                     self.cx.names.get(name.text)
                 ),
             )
             .here("this parenthesis has no partner")
             .token(end)
-            .help("add `)` at the end of the arguments");
+            .help("add ')' at the end of the arguments");
             let d = match s.end {
                 Some(end) => d.label(end, "the argument with the call ends here"),
                 None => d,
@@ -547,7 +547,7 @@ impl Preprocessor<'_, '_> {
             15501,
             if same { args.open.to(end) } else { args.open },
             text!(
-                "the macro `{}` takes {least}{want} argument{plural}, but this call has {got}",
+                "the macro '{}' takes {least}{want} argument{plural}, but this call has {got}",
                 self.cx.names.get(name.text)
             ),
         )
@@ -685,11 +685,11 @@ fn join(
             15503,
             whole,
             text!(
-                "`##` has joined `{}`, which is not one token",
+                "'##' has joined '{}', which is not one token",
                 cx.sources.text(whole)
             ),
         )
-        .help("remove the `##`, because the tokens stay separate anyway");
+        .help("remove the '##', because the tokens stay separate anyway");
         cx.diags.push(d);
     }
     let rest = out.split_off(middle + 1);

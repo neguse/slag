@@ -151,7 +151,7 @@ impl Emitter<'_> {
         }
         self.loc = self.func.span.start;
         self.exceeds(
-            "the inputs take all 32 registers, and `SV_ViewID` needs one in Direct3D".into(),
+            "the inputs take all 32 registers, and 'SV_ViewID' needs one in Direct3D".into(),
             FEWER,
         );
         false

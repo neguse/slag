@@ -54,7 +54,7 @@ entry compute "main" f threads 1 1 1
     let d = diags.iter().next().unwrap();
     assert_eq!(
         format!("{}: {}", d.code, d.message),
-        "E55201: `f` calls itself, which shaders cannot do"
+        "E55201: 'f' calls itself, which shaders cannot do"
     );
 }
 

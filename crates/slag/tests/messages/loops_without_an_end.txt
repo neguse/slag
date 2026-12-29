@@ -4,7 +4,7 @@ warning[E55204]: this loop never ends, which WGSL does not allow
 10 |     for (;;)
    |     ^^^
    |
-help: give the loop a condition or a `break`
+help: give the loop a condition or a 'break'
 note: only for wgsl
 
 warning[E55204]: this loop never ends, which Direct3D does not allow
@@ -13,6 +13,6 @@ warning[E55204]: this loop never ends, which Direct3D does not allow
 10 |     for (;;)
    |     ^^^
    |
-help: give the loop a condition or a `break`
+help: give the loop a condition or a 'break'
 note: only for hlsl
 

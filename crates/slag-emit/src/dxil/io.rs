@@ -212,11 +212,11 @@ impl Emitter<'_> {
             if how == Attribute::Vertex {
                 if mode != mode::CONSTANT {
                     self.unsupported(
-                        "reading an input at a vertex that is not `nointerpolation` in DXIL",
+                        "reading an input at a vertex that is not 'nointerpolation' in DXIL",
                     );
                     return;
                 }
-                self.need(1, "`GetAttributeAtVertex`");
+                self.need(1, "'GetAttributeAtVertex'");
                 out.push(self.at_vertex(id, (row, col), place[0], s));
                 continue;
             }
@@ -243,7 +243,7 @@ impl Emitter<'_> {
     }
     pub fn refuse_other_position(&mut self) {
         self.exceeds(
-            "Direct3D has `SV_Position` only for the place where the shader runs".into(),
+            "Direct3D has 'SV_Position' only for the place where the shader runs".into(),
             "pass the position a second time with a semantic of its own, and compute that",
         );
     }
@@ -449,7 +449,7 @@ impl Emitter<'_> {
                 System::PrimitiveId if stage == Stage::Geometry => Some(Placing::None),
                 System::SampleIndex if to_pixels => Some(Placing::None),
                 System::Barycentrics if to_pixels => {
-                    self.need(1, "`SV_Barycentrics`");
+                    self.need(1, "'SV_Barycentrics'");
                     Some(Placing::None)
                 }
                 _ => None,
@@ -468,7 +468,7 @@ impl Emitter<'_> {
         known.unwrap_or_else(|| {
             let what = if is_input { "input" } else { "output" };
             self.unsupported(text!(
-                "`{}` as an {what} of {} in DXIL",
+                "'{}' as an {what} of {} in DXIL",
                 s.name(),
                 stage.title()
             ));
@@ -658,7 +658,7 @@ impl Emitter<'_> {
                 return list![self.convert(Scalar::U32, to, v)];
             }
             _ => {
-                self.unsupported(text!("`{}` in {} in DXIL", s.name(), self.title()));
+                self.unsupported(text!("'{}' in {} in DXIL", s.name(), self.title()));
                 return List::new();
             }
         };

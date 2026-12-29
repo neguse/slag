@@ -48,7 +48,7 @@ impl World {
                 ),
             );
             self.diags.push(
-                d.help("write `: read(caller) : write(closesthit, miss)` with the stages that read and write it"),
+                d.help("write ': read(caller) : write(closesthit, miss)' with the stages that read and write it"),
             );
         }
         for m in ast.mods(self.syms[s].decl) {

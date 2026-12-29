@@ -2,9 +2,9 @@ error[E41400]: this static assertion does not hold: only types of 4 bytes
  --> generic_assertions.slang:3:31
   |
 3 | int sized<T>() { static_assert(sizeof(T) == 4, "only types of 4 bytes"); return 1; }
-  |                               ^ this is so in `sized<double>`
+  |                               ^ this is so in 'sized<double>'
   |
-note: `sized<double>` is called here
+note: 'sized<double>' is called here
  --> generic_assertions.slang:9:46
   |
 9 |     numbers[0] = sized<int>() + sized<double>();
@@ -15,9 +15,9 @@ error[E41400]: this static assertion does not hold: only even numbers
  --> generic_assertions.slang:4:40
   |
 4 | int even<let N : int>() { static_assert(N % 2 == 0, "only even numbers"); return N; }
-  |                                        ^ this is so in `even<5>`
+  |                                        ^ this is so in 'even<5>'
   |
-note: `even<5>` is called here
+note: 'even<5>' is called here
   --> generic_assertions.slang:10:37
    |
 10 |     numbers[1] = even<4>() + even<5>();

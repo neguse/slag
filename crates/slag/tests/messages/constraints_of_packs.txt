@@ -1,20 +1,20 @@
-error[E30436]: the size of a pack can only be compared with `==` here
+error[E30436]: the size of a pack can only be compared with '==' here
  --> constraints_of_packs.slang:2:78
   |
 2 | int fewer<each T, each U>(expand each T t, expand each U u) where countof(T) < countof(U) { return 0; }
   |                                                                              ^
   |
-help: write `where countof(T) == countof(U)`, or `where countof(T) == 2`
+help: write 'where countof(T) == countof(U)', or 'where countof(T) == 2'
 
-error[E30437]: `countof(...)` has to stand on the left side here
+error[E30437]: 'countof(...)' has to stand on the left side here
  --> constraints_of_packs.slang:3:73
   |
 3 | int turned<each T, each U>(expand each T t, expand each U u) where 2 == countof(U) { return 0; }
   |                                                                         ^^^^^^^
   |
-help: write `where countof(T) == 2`, with the pack in front
+help: write 'where countof(T) == 2', with the pack in front
 
-error[E30315]: `optional` has no meaning for `__hasDiffTypeInfo`
+error[E30315]: 'optional' has no meaning for '__hasDiffTypeInfo'
  --> constraints_of_packs.slang:4:25
   |
 4 | int asked<T>(T t) where optional __hasDiffTypeInfo(T) { return 0; }

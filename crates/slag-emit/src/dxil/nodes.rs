@@ -170,7 +170,7 @@ impl Emitter<'_> {
             return;
         }
         let Some(&Known::Node(handle)) = self.known(args[0]) else {
-            self.internal(text!("`{}` has no records or node", i.op.name()));
+            self.internal(text!("'{}' has no records or node", i.op.name()));
             return;
         };
         let result = i.results.first();

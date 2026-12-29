@@ -38,7 +38,7 @@ note: 'n' is a parameter, and its value comes with each call
 10 | [Differentiable] float of_values(float x, int n)
    |                                               -
    |
-help: make it a generic parameter, such as `let n : int`, if every call knows the value
+help: make it a generic parameter, such as 'let n : int', if every call knows the value
 
 error[E31001]: '[MaxIters]' takes one argument, but none is given
   --> derivative_repetitions.slang:14:6

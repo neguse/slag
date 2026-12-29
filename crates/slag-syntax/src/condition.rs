@@ -136,7 +136,7 @@ impl Condition {
                         let d = Diag::error(
                             15200,
                             next.map_or(self.end, |n| n.span()),
-                            "expected `)` in the condition",
+                            "expected ')' in the condition",
                         )
                         .label(t.span(), "for this parenthesis");
                         self.fail(p, d);
@@ -150,7 +150,7 @@ impl Condition {
                     let d = Diag::error(
                         15201,
                         t.span(),
-                        text!("`{word}` cannot stand here in a condition"),
+                        text!("'{word}' cannot stand here in a condition"),
                     )
                     .here("expected a value");
                     let d = match t.kind {
@@ -187,13 +187,13 @@ impl Condition {
                 let d = Diag::warning(
                     15205,
                     t.span(),
-                    text!("`{word}` is not a macro, so it counts as 0 here"),
+                    text!("'{word}' is not a macro, so it counts as 0 here"),
                 );
                 p.cx.diags.push(match word {
-                    "true" => d.help("write `1`, because conditions only know numbers"),
-                    "false" => d.help("write `0`, because conditions only know numbers"),
+                    "true" => d.help("write '1', because conditions only know numbers"),
+                    "false" => d.help("write '0', because conditions only know numbers"),
                     _ => d.help(text!(
-                        "define it above, or write `defined({word})` to ask whether it is defined"
+                        "define it above, or write 'defined({word})' to ask whether it is defined"
                     )),
                 });
                 false
@@ -211,7 +211,7 @@ impl Condition {
         let word = p.cx.names.get(what.text);
         let Some(name) = next.filter(|t| t.kind == Kind::Ident) else {
             let place = next.map_or(self.end, |t| t.span());
-            let d = Diag::error(15203, place, text!("`{word}` needs a name"));
+            let d = Diag::error(15203, place, text!("'{word}' needs a name"));
             self.fail(p, d);
             return None;
         };
@@ -219,7 +219,7 @@ impl Condition {
             let close = p.next_raw(&mut self.stream);
             if close.is_none_or(|t| t.kind != Kind::RParen) {
                 let place = close.map_or(self.end, |t| t.span());
-                let d = Diag::error(15203, place, text!("expected `)` after the name"))
+                let d = Diag::error(15203, place, text!("expected ')' after the name"))
                     .label(open.span(), "for this parenthesis");
                 self.fail(p, d);
                 return None;

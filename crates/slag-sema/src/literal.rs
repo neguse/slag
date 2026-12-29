@@ -62,8 +62,8 @@ impl Fx<'_> {
                 IntSuffix::Z => ("uintptr_t", "uz"),
                 _ => ("uint64_t", "u"),
             };
-            let message = text!("this number is too large for a signed type, so it is a `{ty}`");
-            let help = text!("write `{written}{letter}` if an unsigned number is meant");
+            let message = text!("this number is too large for a signed type, so it is a '{ty}'");
+            let help = text!("write '{written}{letter}' if an unsigned number is meant");
             self.report(Diag::warning(40004, span, message).help(help));
         }
         self.literal_node(n, ty, span)

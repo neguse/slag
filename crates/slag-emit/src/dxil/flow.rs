@@ -158,7 +158,7 @@ impl<'a> Emitter<'a> {
                 }
             }
             Op::Fallthrough => {
-                self.internal(text!("`fallthrough` is not removed for DXIL"));
+                self.internal(text!("'fallthrough' is not removed for DXIL"));
             }
             _ => return false,
         }
@@ -173,7 +173,7 @@ impl<'a> Emitter<'a> {
                 .rposition(|f| f.inst == Some(InstId(i.data))),
         };
         let Some(at) = at else {
-            self.internal(text!("a `{}` leaves nothing", i.op.name()));
+            self.internal(text!("a '{}' leaves nothing", i.op.name()));
             return;
         };
         let mut values = List::new();
@@ -204,7 +204,7 @@ impl<'a> Emitter<'a> {
         match to {
             Some(to) => self.jump(to),
             None => {
-                self.internal(text!("`continue` outside of a loop"));
+                self.internal(text!("'continue' outside of a loop"));
             }
         }
     }

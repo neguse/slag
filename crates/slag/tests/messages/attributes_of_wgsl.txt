@@ -1,36 +1,36 @@
-error[E20001]: expected a type, found `@`
+error[E20001]: expected a type, found '@'
  --> attributes_of_wgsl.slang:3:5
   |
 3 |     @builtin(position) place: vec4f,
   |     ^
   |
-help: Slang has no `@`: it writes `[shader("vertex")]` for `@vertex`, and `uint i : SV_VertexID` for `@builtin(vertex_index) i: u32`
+help: Slang has no '@': it writes '[shader("vertex")]' for '@vertex', and 'uint i : SV_VertexID' for '@builtin(vertex_index) i: u32'
 
-error[E20001]: expected a type, found `@`
+error[E20001]: expected a type, found '@'
  --> attributes_of_wgsl.slang:7:1
   |
 7 | @group(0) @binding(0) var picture: texture_2d<f32>;
   | ^
   |
-help: Slang has no `@`: it writes `[shader("vertex")]` for `@vertex`, and `uint i : SV_VertexID` for `@builtin(vertex_index) i: u32`
+help: Slang has no '@': it writes '[shader("vertex")]' for '@vertex', and 'uint i : SV_VertexID' for '@builtin(vertex_index) i: u32'
 
-error[E20001]: expected a type, found `@`
+error[E20001]: expected a type, found '@'
  --> attributes_of_wgsl.slang:9:1
   |
 9 | @vertex
   | ^
   |
-help: Slang has no `@`: it writes `[shader("vertex")]` for `@vertex`, and `uint i : SV_VertexID` for `@builtin(vertex_index) i: u32`
+help: Slang has no '@': it writes '[shader("vertex")]' for '@vertex', and 'uint i : SV_VertexID' for '@builtin(vertex_index) i: u32'
 
-error[E20001]: expected a type, found `@`
+error[E20001]: expected a type, found '@'
   --> attributes_of_wgsl.slang:10:9
    |
 10 | fn move(@builtin(vertex_index) i: u32) -> Vertex
    |         ^
    |
-help: Slang has no `@`: it writes `[shader("vertex")]` for `@vertex`, and `uint i : SV_VertexID` for `@builtin(vertex_index) i: u32`
+help: Slang has no '@': it writes '[shader("vertex")]' for '@vertex', and 'uint i : SV_VertexID' for '@builtin(vertex_index) i: u32'
 
-error[E20001]: expected `{` with the body of the function, or `;`, found `->`
+error[E20001]: expected '{' with the body of the function, or ';', found '->'
   --> attributes_of_wgsl.slang:10:40
    |
 10 | fn move(@builtin(vertex_index) i: u32) -> Vertex

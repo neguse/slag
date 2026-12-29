@@ -1,10 +1,10 @@
-error[E20001]: `continue` does not take a label
+error[E20001]: 'continue' does not take a label
   --> labels.slang:10:48
    |
 10 |             if (list[i * 2 + j] == 0) continue outer;
    |                                                ^^^^^ it always goes on with the innermost loop
    |
-help: leave the inner loop with `break` instead, and skip the rest of the outer one with a condition
+help: leave the inner loop with 'break' instead, and skip the rest of the outer one with a condition
 
 error[E30053]: no statement around this 'break' has the label 'inner'
   --> labels.slang:12:24

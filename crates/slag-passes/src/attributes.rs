@@ -352,7 +352,7 @@ impl Name<'_, '_> {
                 "'GetAttributeAtVertex' needs an input that the hardware does not interpolate",
             )
             .help(match is_input {
-                true => "add `nointerpolation` to the declaration of the input",
+                true => "add 'nointerpolation' to the declaration of the input",
                 false => "pass a parameter of the entry point, or a member of one",
             })
         } else if is_known {

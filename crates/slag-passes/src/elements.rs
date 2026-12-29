@@ -45,14 +45,14 @@ fn check_global(m: &Module<Mono>, g: GlobalId, names: &Names, diags: &mut Diags)
                 let mut d = Diag::error(
                     38204,
                     global.span,
-                    text!("the elements of the structured buffer `{name}` contain a resource"),
+                    text!("the elements of the structured buffer '{name}' contain a resource"),
                 )
                 .here("only data can be in a buffer")
                 .help(
                     "move the resource out of the element, for example into an array of resources",
                 );
                 if !around.is_none() {
-                    d = d.label(around, text!("`{name}` is a field of this struct"));
+                    d = d.label(around, text!("'{name}' is a field of this struct"));
                 }
                 diags.push(d);
             }

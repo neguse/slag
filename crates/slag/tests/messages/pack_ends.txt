@@ -146,7 +146,7 @@ error[E30410]: '__packBranch' needs a pack or a tuple first
    |             ^^^^^^^^^^^^^^^^^
    |
 
-error[E20001]: expected a type, found `1`
+error[E20001]: expected a type, found '1'
   --> pack_ends.slang:28:31
    |
 28 |     let t = __packBranch(int, 1, 2);

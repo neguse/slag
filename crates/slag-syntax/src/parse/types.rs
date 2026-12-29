@@ -193,7 +193,7 @@ impl Parser<'_, '_> {
     fn function_type(&mut self, start: usize) -> ExprId {
         let (open, from) = (self.place.at, self.args.len());
         if self.kind != Kind::LParen {
-            self.unexpected(20001, "`(` with the types of the parameters");
+            self.unexpected(20001, "'(' with the types of the parameters");
             return self.error_expr();
         }
         self.advance();
@@ -245,7 +245,7 @@ impl Parser<'_, '_> {
         let meant = text!("{}int{size}", if is_unsigned { "u" } else { "" });
         let span = self.span_from(start);
         self.complain(|_| {
-            let message = text!("Slang writes this type as `{meant}`");
+            let message = text!("Slang writes this type as '{meant}'");
             Diag::error(20001, span, message).fix(span, meant.clone())
         });
         let name = self.cx.names.add(&meant);
@@ -267,7 +267,7 @@ impl Parser<'_, '_> {
         if !supported {
             let d = Diag::error(20022, span, "HLSL has no type of this name")
                 .token(first)
-                .help("use a type with a size in its name, such as `uint16_t` or `int64_t`");
+                .help("use a type with a size in its name, such as 'uint16_t' or 'int64_t'");
             self.push(d);
             return self.add_from(start, Expr::Error);
         }
@@ -275,10 +275,10 @@ impl Parser<'_, '_> {
             let d = Diag::error(
                 20021,
                 span,
-                "HLSL has no `signed`; integers are signed anyway",
+                "HLSL has no 'signed'; integers are signed anyway",
             )
             .token(first)
-            .here("write `int`")
+            .here("write 'int'")
             .fix(span, "int");
             self.push(d);
         }
@@ -450,7 +450,7 @@ impl Parser<'_, '_> {
                         p.span(),
                         text!("{} is not an operator that can be defined", p.found()),
                     )
-                    .help("write `operator` and one of the signs of the language, such as `operator+`")
+                    .help("write 'operator' and one of the signs of the language, such as 'operator+'")
                 });
                 return Declarator::default();
             }

@@ -18,5 +18,5 @@ note: the language was chosen here
 1 | #version 450
   |  -------
   |
-help: keep only one of `#version` and `#lang`
+help: keep only one of '#version' and '#lang'
 

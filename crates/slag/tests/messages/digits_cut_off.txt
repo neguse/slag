@@ -1,4 +1,4 @@
-warning[E40019]: `0x1.ffffffp0` has more digits than `float` can hold
+warning[E40019]: '0x1.ffffffp0' has more digits than 'float' can hold
  --> digits_cut_off.slang:2:26
   |
 2 | static const float cut = 0x1.ffffffp0;

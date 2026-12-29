@@ -490,7 +490,7 @@ impl Context<'_> {
                 let what = "this hull shader does not say how many points a patch has after it";
                 let d = Diag::new(Severity::Error, NO_POINTS, span, what);
                 self.diags.push(d.help(
-                    "write `[outputcontrolpoints(3)]` before the function, with the number of points",
+                    "write '[outputcontrolpoints(3)]' before the function, with the number of points",
                 ));
             }
             let point = System::OutputControlPointId;
@@ -682,12 +682,12 @@ impl Context<'_> {
                 let [read, written] = [read, o.ty].map(|t| type_name(self.m.types.get(t)));
                 let (name, lang) = (called(&l.name), self.platform.lang.title());
                 let what = text!(
-                    "{name} reads render target {at} as `{read}`, and the shader writes it as `{written}`, but {lang} has one type for both"
+                    "{name} reads render target {at} as '{read}', and the shader writes it as '{written}', but {lang} has one type for both"
                 );
                 let place = if l.at.is_none() { s.span } else { l.at };
                 let d = Diag::new(Severity::Error, TWO_TYPES, place, what);
                 self.diags
-                    .push(d.help(text!("read it as `{written}`, or write it as `{read}`")));
+                    .push(d.help(text!("read it as '{written}', or write it as '{read}'")));
             }
         }
     }
@@ -711,7 +711,7 @@ impl Context<'_> {
             (Some(o), _) if o.ty != second.ty => {
                 let [a, b] = [o.ty, second.ty].map(|t| type_name(self.m.types.get(t)));
                 let what = text!(
-                    "{} blends two colors of one type, but {} is `{a}` and {} is `{b}`",
+                    "{} blends two colors of one type, but {} is '{a}' and {} is '{b}'",
                     lang.title(),
                     name(o),
                     name(second)
@@ -1648,8 +1648,8 @@ impl Context<'_> {
         };
         let has = |l: &Lang| has_system(&Platform::new(*l), x, s.stage, site);
         let what = match Lang::ALL.iter().any(has) {
-            true => text!("`{name}` is not supported as {place} for {lang}"),
-            false => text!("`{name}` cannot be {place}"),
+            true => text!("'{name}' is not supported as {place} for {lang}"),
+            false => text!("'{name}' cannot be {place}"),
         };
         let help = match other_site(self.platform, x, s.stage, site) {
             Some(Site::Input) if site == Site::Fold => {
@@ -1666,7 +1666,7 @@ impl Context<'_> {
             Some(Site::Primitive) => "move it into the struct of an 'out primitives' parameter",
             Some(_) => "move it to the vertices, because each has its own",
             None if site == Site::Patch => "give it a semantic of its own, without 'SV_'",
-            None => "remove it, or select it with `__target_switch` for the targets that have it",
+            None => "remove it, or select it with '__target_switch' for the targets that have it",
         };
         let code = match site {
             Site::Fold => FOLD_INPUT,
@@ -1797,8 +1797,8 @@ impl Context<'_> {
             return;
         };
         let (name, is) = (x.name(), type_name(t));
-        let what = text!("`{name}` has the type `{is}`, and the type in the program does not fit");
-        self.misplaced(s, 55203, at, what, &text!("declare it as `{is}`"));
+        let what = text!("'{name}' has the type '{is}', and the type in the program does not fit");
+        self.misplaced(s, 55203, at, what, &text!("declare it as '{is}'"));
     }
     /// Reports numbers of 64 bits in a render target. Only Vulkan has formats with them.
     fn check_colour(&mut self, s: &Shell, l: &Leaf) {
@@ -1818,10 +1818,10 @@ impl Context<'_> {
             Some(s) => {
                 let fits = self.m.types.with_scalar(ty, s);
                 let fits = type_name(self.m.types.get(fits));
-                let way = text!("convert it to `{fits}`");
-                (text!("`{}`", type_name(t)), way)
+                let way = text!("convert it to '{fits}'");
+                (text!("'{}'", type_name(t)), way)
             }
-            None => ("a pointer".into(), "write its two halves as `uint2`".into()),
+            None => ("a pointer".into(), "write its two halves as 'uint2'".into()),
         };
         let what = text!("{is} is too wide for a render target");
         let help = text!("a render target holds numbers of at most 32 bits, so {way}");
@@ -1951,7 +1951,7 @@ impl Context<'_> {
             ),
         )
         .here("this entry point gives none")
-        .help("add an output with the semantic `SV_Position`");
+        .help("add an output with the semantic 'SV_Position'");
         self.diags.push(d);
     }
     /// Whether the distances are one member of a struct. Other targets with an array for all have it as a variable.
@@ -2928,7 +2928,7 @@ impl Inner<'_, '_> {
                 }
             };
             if p.mode == Mode::In {
-                args.push(value.expect("only an `out` parameter receives nothing"));
+                args.push(value.expect("only an 'out' parameter receives nothing"));
                 continue;
             }
             let ptr = Facts::<Mono>::local(self.t, part.tys[k]);

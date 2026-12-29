@@ -373,7 +373,7 @@ impl Parser<'_, '_> {
         }
         self.complain(|p| {
             let place = p.after_previous();
-            let d = Diag::error(20001, place, "missing `,`").here("add `,` here");
+            let d = Diag::error(20001, place, "missing ','").here("add ',' here");
             p.with_next(d.fix(place, ","))
         });
         true
@@ -484,16 +484,16 @@ impl Parser<'_, '_> {
                     Kind::Ident | Kind::LParen | Kind::LBrace | Kind::Semi
                 );
                 let d = if ends || p.starts_line() {
-                    let d = Diag::error(20009, place, "missing `>`").here("add `>` here");
+                    let d = Diag::error(20009, place, "missing '>'").here("add '>' here");
                     p.with_next(d.fix(place, ">"))
                 } else {
                     Diag::error(
                         20009,
                         p.span(),
-                        text!("expected `,` or `>`, found {}", p.found()),
+                        text!("expected ',' or '>', found {}", p.found()),
                     )
                 };
-                d.label(label, "this `<` is still open")
+                d.label(label, "this '<' is still open")
             }),
         }
     }
@@ -642,7 +642,7 @@ impl Parser<'_, '_> {
         };
         let (open, from) = (self.place.at, self.args.len());
         if self.kind != Kind::LParen {
-            self.unexpected(20001, "`(`");
+            self.unexpected(20001, "'('");
             return Expr::Error;
         }
         self.advance();
@@ -661,7 +661,7 @@ impl Parser<'_, '_> {
                 p.expect(Kind::Comma);
             }
             if p.kind == Kind::Comma {
-                p.unexpected(20001, "`)`");
+                p.unexpected(20001, "')'");
             }
         });
         self.close(open);
@@ -681,10 +681,10 @@ impl Parser<'_, '_> {
         };
         let (value, overflow) = (int.value, int.overflow);
         let problem = if suffix.is_none() {
-            let message = text!("`{}` is not a suffix of an integer", int.suffix);
+            let message = text!("'{}' is not a suffix of an integer", int.suffix);
             let d = Diag::error(39999, span, message);
             Some(d.help(
-                "use `u` for unsigned, `l` or `ll` for 64 bits, or `z` for the size of a pointer",
+                "use 'u' for unsigned, 'l' or 'll' for 64 bits, or 'z' for the size of a pointer",
             ))
         } else if overflow {
             let d = Diag::error(10012, span, "this number needs more than 64 bits");
@@ -713,28 +713,28 @@ impl Parser<'_, '_> {
         let value = float.value;
         let problem = match (float.suffix, float.problem) {
             (_, FloatProblem::Malformed) => {
-                let message = text!("`{spelling}` is not a number");
+                let message = text!("'{spelling}' is not a number");
                 let help = match spelling.as_bytes().get(1) {
-                    Some(b'x' | b'X') => "an exponent needs digits: `0x1p5`",
-                    _ => "an exponent needs digits: `1e5`",
+                    Some(b'x' | b'X') => "an exponent needs digits: '0x1p5'",
+                    _ => "an exponent needs digits: '1e5'",
                 };
                 Some(Diag::error(39999, span, message).help(help))
             }
             (None, _) => {
-                let message = text!("`{}` is not a suffix of a number", float.suffix_text);
-                let help = "use `f` for `float`, `h` for `half`, or `lf` for `double`";
+                let message = text!("'{}' is not a suffix of a number", float.suffix_text);
+                let help = "use 'f' for 'float', 'h' for 'half', or 'lf' for 'double'";
                 Some(Diag::error(39999, span, message).help(help))
             }
             (_, FloatProblem::TooLarge) => {
-                let message = text!("`{spelling}` is too large for `{ty}` and becomes infinity");
+                let message = text!("'{spelling}' is too large for '{ty}' and becomes infinity");
                 Some(Diag::warning(40009, span, message))
             }
             (_, FloatProblem::TooSmall) => {
-                let message = text!("`{spelling}` is too small for `{ty}` and becomes {value}");
+                let message = text!("'{spelling}' is too small for '{ty}' and becomes {value}");
                 Some(Diag::warning(40010, span, message))
             }
             (_, FloatProblem::Inexact) => {
-                let message = text!("`{spelling}` has more digits than `{ty}` can hold");
+                let message = text!("'{spelling}' has more digits than '{ty}' can hold");
                 Some(Diag::warning(40019, span, message).here("the last ones are cut off"))
             }
             (_, FloatProblem::None) => None,
@@ -788,7 +788,7 @@ impl Parser<'_, '_> {
             if self.options.version < 2026 {
                 self.fail(|p| {
                     let span = p.tokens[start].span().to(p.span());
-                    Diag::error(20005, span, "`()` is not a value")
+                    Diag::error(20005, span, "'()' is not a value")
                         .token(p.tokens[start].span())
                         .help("from language version 2026 on it is the empty tuple")
                 });

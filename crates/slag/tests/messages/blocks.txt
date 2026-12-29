@@ -56,11 +56,11 @@ note: this 'SIZE' is only known until the end of the block or loop around it
   |
 help: declare 'SIZE' before that block
 
-error[E20001]: missing `;`
+error[E20001]: missing ';'
   --> blocks.slang:15:39
    |
 15 |     if (b) { struct Point { float y; } Point q = { 1.5 }; return int(q.y); }
-   |                                       ^ add `;` here
+   |                                       ^ add ';' here
    |                                        ----- this follows instead
    |
 

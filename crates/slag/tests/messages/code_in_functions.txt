@@ -32,5 +32,5 @@ error[E30102]: a function cannot be declared in a function
 8 |     static int inner() { return gone; }
   |                ^^^^^
   |
-help: move it out, or write a lambda: `let f = (int x) => x + 1;`
+help: move it out, or write a lambda: 'let f = (int x) => x + 1;'
 

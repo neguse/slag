@@ -44,19 +44,19 @@ impl Emitter<'_> {
                 let name = e.title();
                 if e.name.len() > SEMANTIC {
                     found.push((
-                        text!("the semantic `{name}` has more than {SEMANTIC} characters"),
+                        text!("the semantic '{name}' has more than {SEMANTIC} characters"),
                         "choose a shorter name",
                     ));
                 }
                 if e.kind == meaning::BARYCENTRICS && e.mode == mode::CONSTANT {
                     found.push((
-                        text!("Direct3D does not take `{name}` with `nointerpolation`"),
-                        "leave out `nointerpolation`, because these numbers say where in the triangle a pixel is",
+                        text!("Direct3D does not take '{name}' with 'nointerpolation'"),
+                        "leave out 'nointerpolation', because these numbers say where in the triangle a pixel is",
                     ));
                 }
                 if e.placing == Placing::Target && e.index >= TARGETS {
                     found.push((
-                        text!("the output `{name}` needs a render target that does not exist, because Direct3D has {TARGETS}"),
+                        text!("the output '{name}' needs a render target that does not exist, because Direct3D has {TARGETS}"),
                         "count the targets from 0 to 7",
                     ));
                 }
@@ -75,7 +75,7 @@ impl Emitter<'_> {
         }
         if self.receives(System::Coverage) && self.receives(System::InnerCoverage) {
             found.push((
-                "Direct3D gives a shader either `SV_Coverage` or `SV_InnerCoverage`, but not both"
+                "Direct3D gives a shader either 'SV_Coverage' or 'SV_InnerCoverage', but not both"
                     .into(),
                 "remove one of the two inputs",
             ));
@@ -131,7 +131,7 @@ impl Emitter<'_> {
                         "the function of {} returns a value, which goes nowhere in Direct3D",
                         self.title()
                     ),
-                    "let it return `void`, and write the value to a buffer",
+                    "let it return 'void', and write the value to a buffer",
                 );
             }
         }
@@ -148,10 +148,10 @@ impl Emitter<'_> {
         if shared > 0 && !self.can_share() {
             self.exceeds(
                 text!(
-                    "{} uses `groupshared` variables, but its threads are in no group",
+                    "{} uses 'groupshared' variables, but its threads are in no group",
                     self.title()
                 ),
-                "use a `static` variable or a buffer",
+                "use a 'static' variable or a buffer",
             );
         } else if let Some(d) = limits::shared(self.stage(), shared as u64, self.span()) {
             self.report(d);
@@ -180,7 +180,7 @@ impl Emitter<'_> {
             let globals = [r, o].map(|r| &self.m.globals[r.global]);
             let [name, other] = globals.map(|g| self.names.get(g.name));
             let what = text!(
-                "the registers of `{name}` and `{other}` overlap, which Direct3D does not allow"
+                "the registers of '{name}' and '{other}' overlap, which Direct3D does not allow"
             );
             self.loc = globals[0].span.start;
             self.exceeds(what, "give one of them another register or another space");
@@ -202,7 +202,7 @@ impl Emitter<'_> {
                 self.title()
             );
             let d = Diag::error(36107, Span::at(at, 1), what).help(
-                "make the first number of `[numthreads]` a multiple of 4 and the others 1, or the first two multiples of 2",
+                "make the first number of '[numthreads]' a multiple of 4 and the others 1, or the first two multiples of 2",
             );
             self.report(d);
         }

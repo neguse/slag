@@ -1,4 +1,4 @@
-warning[E00125]: the module `glsl` changes operators of HLSL
+warning[E00125]: the module 'glsl' changes operators of HLSL
  --> glsl_module_hlsl.hlsl:1:8
   |
 1 | import glsl;

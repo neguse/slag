@@ -62,7 +62,7 @@ pub(crate) fn shared(stage: Option<Stage>, bytes: u64, at: Span) -> Option<Diag>
     (bytes > most as u64).then(|| {
         exceeds(
             at,
-            text!("the `groupshared` variables have {bytes} bytes, and Direct3D allows {most}"),
+            text!("the 'groupshared' variables have {bytes} bytes, and Direct3D allows {most}"),
             "use smaller types or a buffer",
         )
     })
@@ -73,7 +73,7 @@ pub(crate) fn element(name: &str, stride: u32, at: Span) -> Option<Diag> {
     (stride > ELEMENT).then(|| {
         exceeds(
             at,
-            text!("an element of the structured buffer `{name}` has {stride} bytes, and Direct3D allows {ELEMENT}"),
+            text!("an element of the structured buffer '{name}' has {stride} bytes, and Direct3D allows {ELEMENT}"),
             "split the element into several, or use a ByteAddressBuffer",
         )
     })
@@ -84,7 +84,7 @@ pub(crate) fn constants(name: &str, size: u32, at: Span) -> Option<Diag> {
     (size > CONSTANTS).then(|| {
         exceeds(
             at,
-            text!("the constant buffer `{name}` has {size} bytes, and Direct3D allows {CONSTANTS}"),
+            text!("the constant buffer '{name}' has {size} bytes, and Direct3D allows {CONSTANTS}"),
             "move the large arrays into a structured buffer",
         )
     })
@@ -103,10 +103,10 @@ pub(crate) fn ordered(name: &str, stage: Option<Stage>, at: Span) -> Option<Diag
     Some(exceeds(
         at,
         text!(
-            "`{name}` orders the accesses of pixels, and {} has none",
+            "'{name}' orders the accesses of pixels, and {} has none",
             other.title()
         ),
-        "use the type that starts with `RW` instead",
+        "use the type that starts with 'RW' instead",
     ))
 }
 
@@ -114,7 +114,7 @@ pub(crate) fn endless(at: Span, who: &str) -> Diag {
     exceeds(
         at,
         text!("this loop never ends, which {who} does not allow"),
-        "give the loop a condition or a `break`",
+        "give the loop a condition or a 'break'",
     )
 }
 
@@ -303,7 +303,7 @@ pub(crate) fn sided_depth(at: Span) -> Diag {
         text!(
             "a fragment shader that promises on which side of the triangle its depth is needs its position at the centroid in Direct3D"
         ),
-        "write `centroid` before the input with `SV_Position`",
+        "write 'centroid' before the input with 'SV_Position'",
     )
 }
 
@@ -338,15 +338,15 @@ pub(crate) fn counters<'a>(
         if g.coherent {
             found.push(exceeds(
                 g.span,
-                text!("`{own}` is `globallycoherent` and has a counter, and Direct3D does not allow both"),
-                "leave out `globallycoherent`, or count with `InterlockedAdd` in another buffer",
+                text!("'{own}' is 'globallycoherent' and has a counter, and Direct3D does not allow both"),
+                "leave out 'globallycoherent', or count with 'InterlockedAdd' in another buffer",
             ));
         } else if let [Some(up), Some(down)] = *places {
             let (first, second) = (up.min(down), up.max(down));
             let d = exceeds(
                 Span::at(second, 1),
                 text!(
-                    "the counter of `{own}` goes up and down in one shader, and Direct3D allows only one of them"
+                    "the counter of '{own}' goes up and down in one shader, and Direct3D allows only one of them"
                 ),
                 "use another buffer for the other direction",
             );
@@ -485,18 +485,18 @@ pub(crate) fn sizes_of_mesh(m: &Module<Target>, f: FuncId) -> Option<Diag> {
     let (at, what, help) = match (&once.places[..], once.early) {
         ([_, second, ..], _) => (
             *second,
-            "a mesh shader calls `SetMeshOutputCounts` in several places, and Direct3D allows one",
+            "a mesh shader calls 'SetMeshOutputCounts' in several places, and Direct3D allows one",
             "compute both numbers first, and call it once with them",
         ),
         ([], Some(at)) => (
             at,
             "a mesh shader gives something without saying how much",
-            "call `SetMeshOutputCounts` before the first vertex or primitive",
+            "call 'SetMeshOutputCounts' before the first vertex or primitive",
         ),
         (_, Some(at)) => (
             at,
             "a mesh shader can come to this output without having said how many there are",
-            "call `SetMeshOutputCounts` before it, where every thread passes",
+            "call 'SetMeshOutputCounts' before it, where every thread passes",
         ),
         _ => return None,
     };
@@ -509,18 +509,18 @@ pub(crate) fn dispatches(m: &Module<Target>, f: FuncId) -> Option<Diag> {
     let (at, what, help) = match once.places[..] {
         [] => (
             Loc::NONE,
-            "an amplification shader never calls `DispatchMesh`",
+            "an amplification shader never calls 'DispatchMesh'",
             "call it once at the end",
         ),
         [at] if !once.is_sure => (
             at,
-            "an amplification shader calls `DispatchMesh` only sometimes, and Direct3D wants it always",
+            "an amplification shader calls 'DispatchMesh' only sometimes, and Direct3D wants it always",
             "call it once at the end, with zeros where nothing should be drawn",
         ),
         [_] => return None,
         [_, second, ..] => (
             second,
-            "an amplification shader calls `DispatchMesh` in several places, and Direct3D allows one",
+            "an amplification shader calls 'DispatchMesh' in several places, and Direct3D allows one",
             "compute the numbers first, and call it once with them",
         ),
     };
@@ -643,8 +643,8 @@ fn look_at(
 pub(crate) fn refusal(op: Op) -> Option<(&'static str, &'static str)> {
     let write = "leave it out for Direct3D, and write what you want to know to a buffer";
     Some(match op {
-        Op::Printf => ("Direct3D 12 has no `printf`", write),
-        Op::Abort => ("Direct3D 12 has no `abort`", write),
+        Op::Printf => ("Direct3D 12 has no 'printf'", write),
+        Op::Abort => ("Direct3D 12 has no 'abort'", write),
         Op::SubpassLoad => (
             "Direct3D 12 has no attachments of a subpass",
             "read the image as a 'Texture2D', with 'Load' at the position of the pixel",

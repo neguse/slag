@@ -1,10 +1,10 @@
-error[E51701]: the function that `MapElement` calls for each number cannot take a resource along
+error[E51701]: the function that 'MapElement' calls for each number cannot take a resource along
   --> coop_matrices_functions.slang:11:19
    |
 11 |     float operator()(uint row, uint column, float x) { return x + from[row]; }
    |                   ^^ something among the values of this function is or holds a resource
    |
-note: it is given to `MapElement` here
+note: it is given to 'MapElement' here
   --> coop_matrices_functions.slang:20:41
    |
 20 |     let mapped = Sum<4, 4>(1).MapElement(f);
@@ -12,13 +12,13 @@ note: it is given to `MapElement` here
    |
 help: read what the function needs from the resource before the call, and use that value in the function
 
-error[E51701]: the function that `MapElement` calls for each number cannot take a resource along
+error[E51701]: the function that 'MapElement' calls for each number cannot take a resource along
   --> coop_matrices_functions.slang:29:75
    |
 29 |     let mapped = Sum<4, 4>(1).MapElement((uint row, uint column, float x) => x + from[column]);
    |                                                                           ^^ something among the values of this function is or holds a resource
    |
-note: it is given to `MapElement` here
+note: it is given to 'MapElement' here
   --> coop_matrices_functions.slang:29:41
    |
 29 |     let mapped = Sum<4, 4>(1).MapElement((uint row, uint column, float x) => x + from[column]);

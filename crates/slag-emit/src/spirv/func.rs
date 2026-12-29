@@ -661,12 +661,12 @@ impl<'a> Body<'_, 'a> {
             Op::Break | Op::Continue | Op::Next => self.leave(i, args),
             Op::Fallthrough => {
                 self.e
-                    .internal(text!("`fallthrough` is not removed for SPIR-V"));
+                    .internal(text!("'fallthrough' is not removed for SPIR-V"));
                 self.block = 0;
             }
             Op::Return if self.frames.iter().any(|f| f.stepping) => {
                 self.e
-                    .internal(text!("the second region of a loop has a `return`"));
+                    .internal(text!("the second region of a loop has a 'return'"));
             }
             Op::Return => {
                 match args.first() {
@@ -1036,7 +1036,7 @@ impl<'a> Body<'_, 'a> {
     fn leave(&mut self, i: &Inst, args: &[Val]) {
         let Some(at) = self.aim(i) else {
             self.e.internal(text!(
-                "the form of a `{}` is not possible in SPIR-V",
+                "the form of a '{}' is not possible in SPIR-V",
                 i.op.name()
             ));
             return;
@@ -1224,7 +1224,7 @@ impl<'a> Body<'_, 'a> {
             for &v in b.args.slice(c.values) {
                 let Some(bits) = self.const_int(v) else {
                     self.e
-                        .internal(text!("a case of a `switch` is not a constant"));
+                        .internal(text!("a case of a 'switch' is not a constant"));
                     continue;
                 };
                 words.push(bits as u32);
@@ -1303,7 +1303,7 @@ impl<'a> Body<'_, 'a> {
         let last = self.block;
         if last == 0 {
             self.e
-                .internal(text!("the second region of a loop has no `next`"));
+                .internal(text!("the second region of a loop has no 'next'"));
             return;
         }
         self.jump(header);

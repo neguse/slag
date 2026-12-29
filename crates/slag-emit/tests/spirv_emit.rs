@@ -263,7 +263,7 @@ fn what_cannot_be_written_is_an_error() {
                 "",
                 "%2 = byte_load.0 %0, uint(0) : double %3 = sin %2 : double",
             ),
-            "S0001: slag does not support `sin` of double in SPIR-V yet",
+            "S0001: slag does not support 'sin' of double in SPIR-V yet",
         ),
         (
             compute(

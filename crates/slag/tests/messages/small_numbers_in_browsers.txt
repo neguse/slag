@@ -1,4 +1,4 @@
-error[E56103]: the type `int16_t` does not exist on WGSL
+error[E56103]: the type 'int16_t' does not exist on WGSL
  --> small_numbers_in_browsers.slang:8:24
   |
 8 |     int16_t a = int16_t(result[0]);

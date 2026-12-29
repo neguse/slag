@@ -263,10 +263,10 @@ impl Preprocessor<'_, '_> {
             let d = Diag::error(
                 15000,
                 c.directive.span(),
-                text!("this `#{name}` has no `#endif`"),
+                text!("this '#{name}' has no '#endif'"),
             )
             .label(file.end().span(), "the file ends here")
-            .help("add `#endif` where the condition should end");
+            .help("add '#endif' where the condition should end");
             self.cx.diags.push(d);
         }
         match self.unit.stack.last() {
@@ -438,20 +438,20 @@ impl Preprocessor<'_, '_> {
             // Slang has the features that the extensions of GLSL add.
             "extension" => {}
             "" => {
-                let what = "`#` must be followed by the name of a directive";
+                let what = "'#' must be followed by the name of a directive";
                 let d = Diag::error(15100, name.span(), what);
                 self.report(match name.kind {
                     // The preprocessors of C mark the lines of their files this way.
                     Kind::Int => d
-                        .here("write `line` before the number")
+                        .here("write 'line' before the number")
                         .fix(Span::at(name.loc, 0), "line "),
-                    _ => d.help("the directives are `#include`, `#define`, `#undef`, `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`, `#error`, `#warning`, `#line`, `#pragma`, `#lang`, `#version` and `#extension`"),
+                    _ => d.help("the directives are '#include', '#define', '#undef', '#if', '#ifdef', '#ifndef', '#elif', '#else', '#endif', '#error', '#warning', '#line', '#pragma', '#lang', '#version' and '#extension'"),
                 });
             }
             _ => {
-                let d = Diag::error(15101, name.span(), text!("unknown directive `#{word}`"));
+                let d = Diag::error(15101, name.span(), text!("unknown directive '#{word}'"));
                 self.report(match &*word {
-                    "import" => d.help("write `import name;`, without `#`"),
+                    "import" => d.help("write 'import name;', without '#'"),
                     _ => d,
                 });
             }
@@ -465,7 +465,7 @@ impl Preprocessor<'_, '_> {
         let d = Diag::error(
             15102,
             found.map_or(line.end, Token::span),
-            text!("`#{name}` needs {what}"),
+            text!("'#{name}' needs {what}"),
         );
         self.report(d.here(text!("expected {what} here")));
     }
@@ -478,7 +478,7 @@ impl Preprocessor<'_, '_> {
         let d = Diag::error(
             15103,
             span,
-            text!("unexpected text at the end of `#{name}`"),
+            text!("unexpected text at the end of '#{name}'"),
         );
         self.report(match &*name {
             "else" | "endif" => d
@@ -519,8 +519,8 @@ impl Preprocessor<'_, '_> {
     }
     fn elif(&mut self, line: &Line) -> Result<(), Stop> {
         if line.rest.is_empty() {
-            let d = Diag::warning(15204, line.name.span(), "`#elif` needs a condition")
-                .here("this is read as `#else`")
+            let d = Diag::warning(15204, line.name.span(), "'#elif' needs a condition")
+                .here("this is read as '#else'")
                 .fix(line.name.span(), "else");
             self.report(d);
             self.otherwise(line);
@@ -557,12 +557,12 @@ impl Preprocessor<'_, '_> {
             Some(State::Taken) | None => Severity::Error,
         };
         let place = line.name.span();
-        let what = text!("unknown directive `#{word}`");
+        let what = text!("unknown directive '#{word}'");
         let d = Diag::new(severity, Code::upstream(15101), place, what);
         self.report(match word {
-            "elifdef" => d.help("write `#elif defined(NAME)`"),
-            "elifndef" => d.help("write `#elif !defined(NAME)`"),
-            _ => d.here("write `elif`").fix(place, "elif"),
+            "elifdef" => d.help("write '#elif defined(NAME)'"),
+            "elifndef" => d.help("write '#elif !defined(NAME)'"),
+            _ => d.here("write 'elif'").fix(place, "elif"),
         });
     }
     /// Starts the last branch.
@@ -589,9 +589,9 @@ impl Preprocessor<'_, '_> {
             let d = Diag::error(
                 15002,
                 line.name.span(),
-                text!("`#{name}` cannot follow `#else`"),
+                text!("'#{name}' cannot follow '#else'"),
             )
-            .note(otherwise, "the `#else` is here");
+            .note(otherwise, "the '#else' is here");
             self.report(d);
             return None;
         }
@@ -606,9 +606,9 @@ impl Preprocessor<'_, '_> {
             Diag::error(
                 15001,
                 line.name.span(),
-                text!("`#{name}` without an `#if` before it"),
+                text!("'#{name}' without an '#if' before it"),
             )
-            .help("remove the line, or add the `#if` that it belongs to"),
+            .help("remove the line, or add the '#if' that it belongs to"),
         );
     }
 
@@ -638,11 +638,11 @@ impl Preprocessor<'_, '_> {
                 (path, false, t.span().to(tokens[end].span()), end + 1)
             }
             (Some(t), None) if t.kind == Kind::Less => {
-                self.expected(line, None, "`>` after the path");
+                self.expected(line, None, "'>' after the path");
                 return Ok(());
             }
             (found, _) => {
-                self.expected(line, found, "a path in quotes or in `<` and `>`");
+                self.expected(line, found, "a path in quotes or in '<' and '>'");
                 return Ok(());
             }
         };
@@ -652,7 +652,7 @@ impl Preprocessor<'_, '_> {
         };
         let Some(source) = self.files.include(&path, quoted, from, self.cx)? else {
             let first = tokens.first().map_or(span, Token::span);
-            let d = Diag::error(15300, span, text!("cannot find the file `{path}`"))
+            let d = Diag::error(15300, span, text!("cannot find the file '{path}'"))
                 .token(first)
                 .help("check the path, and that its folder is one of those that are searched");
             self.report(d);
@@ -664,8 +664,8 @@ impl Preprocessor<'_, '_> {
             return Ok(());
         }
         if self.unit.stack.iter().any(|f| f.identity == identity) {
-            let d = Diag::error(15302, span, text!("the file `{path}` includes itself"))
-                .help("add `#pragma once` at the start of the file");
+            let d = Diag::error(15302, span, text!("the file '{path}' includes itself"))
+                .help("add '#pragma once' at the start of the file");
             self.report(d);
             return Ok(());
         }
@@ -706,13 +706,13 @@ impl Preprocessor<'_, '_> {
                 Diag::warning(
                     15404,
                     name.span(),
-                    text!("the macro `{word}` is built in, and is now replaced"),
+                    text!("the macro '{word}' is built in, and is now replaced"),
                 )
             } else {
                 Diag::warning(
                     15400,
                     name.span(),
-                    text!("the macro `{word}` is defined again"),
+                    text!("the macro '{word}' is defined again"),
                 )
             };
             let d = match old.name {
@@ -720,7 +720,7 @@ impl Preprocessor<'_, '_> {
                 old if old == name.span() => d.read_again(self.cx.sources),
                 old => d
                     .note_code(15400, old, "it was defined here")
-                    .help(text!("add `#undef {word}` before this line")),
+                    .help(text!("add '#undef {word}' before this line")),
             };
             self.report(d);
         }
@@ -748,13 +748,13 @@ impl Preprocessor<'_, '_> {
                 (Some(n), _) => n,
                 (None, Some(t)) if variadic => (self.cx.names.add("__VA_ARGS__"), t.span()),
                 _ => {
-                    self.bad_parameters(line, i, "a name or `...`");
+                    self.bad_parameters(line, i, "a name or '...'");
                     return (params, line.rest.len());
                 }
             };
             if let Some(p) = params.last_mut().filter(|p| p.variadic) {
                 p.variadic = false;
-                let d = Diag::error(15409, p.span, "`...` must be the last parameter");
+                let d = Diag::error(15409, p.span, "'...' must be the last parameter");
                 self.cx.diags.push(d);
             }
             if params.iter().any(|p| p.name == name) {
@@ -762,7 +762,7 @@ impl Preprocessor<'_, '_> {
                 let d = Diag::error(
                     15408,
                     span,
-                    text!("the macro already has a parameter `{word}`"),
+                    text!("the macro already has a parameter '{word}'"),
                 );
                 self.report(d);
             }
@@ -776,7 +776,7 @@ impl Preprocessor<'_, '_> {
                 Some(Kind::Comma) => i += 1,
                 Some(Kind::RParen) => return (params, i + 1),
                 _ => {
-                    self.bad_parameters(line, i, "`,` or `)`");
+                    self.bad_parameters(line, i, "',' or ')'");
                     return (params, line.rest.len());
                 }
             }
@@ -804,7 +804,7 @@ impl Preprocessor<'_, '_> {
         let d = Diag::warning(
             15401,
             name.span(),
-            text!("the macro `{word}` is not defined, so there is nothing to undo"),
+            text!("the macro '{word}' is not defined, so there is nothing to undo"),
         );
         self.report(d);
     }
@@ -835,8 +835,8 @@ impl Preprocessor<'_, '_> {
                 }
             }
             (Some(t), _) if self.cx.names.get(t.text) != "default" => {
-                let d = Diag::error(15104, t.span(), "`#line` needs the number of a line")
-                    .help("write `#line default` to go back to the real numbers");
+                let d = Diag::error(15104, t.span(), "'#line' needs the number of a line")
+                    .help("write '#line default' to go back to the real numbers");
                 self.report(d);
                 return Ok(());
             }
@@ -852,9 +852,9 @@ impl Preprocessor<'_, '_> {
 
     fn pragma(&mut self, line: &Line) -> Result<(), Stop> {
         let Some(name) = line.rest.first().filter(|t| t.kind == Kind::Ident).copied() else {
-            let d = Diag::error(15600, line.end, "`#pragma` needs a name")
+            let d = Diag::error(15600, line.end, "'#pragma' needs a name")
                 .token(line.name.span())
-                .help("slag knows `#pragma once` and `#pragma warning(...)`");
+                .help("slag knows '#pragma once' and '#pragma warning(...)'");
             self.report(d);
             return Ok(());
         };
@@ -870,7 +870,7 @@ impl Preprocessor<'_, '_> {
                 let d = Diag::warning(
                     15601,
                     name.span(),
-                    text!("`#pragma {word}` is unknown and has no effect"),
+                    text!("'#pragma {word}' is unknown and has no effect"),
                 );
                 self.report(d);
             }
@@ -884,7 +884,7 @@ impl Preprocessor<'_, '_> {
         let mut i = 1;
         let kind = |i: usize| all.get(i).map(|t| t.kind);
         if kind(i) != Some(Kind::LParen) {
-            self.bad_warning(line, all.get(i), "`(`");
+            self.bad_warning(line, all.get(i), "'('");
             return Ok(());
         }
         i += 1;
@@ -912,7 +912,7 @@ impl Preprocessor<'_, '_> {
                     "once" => Effect::Once(place.start.0),
                     "" => {
                         let what =
-                            "`push`, `pop`, `default`, `disable`, `error`, `once` or `suppress`";
+                            "'push', 'pop', 'default', 'disable', 'error', 'once' or 'suppress'";
                         self.bad_warning(line, all.get(i), what);
                         return Ok(());
                     }
@@ -920,9 +920,9 @@ impl Preprocessor<'_, '_> {
                         let d = Diag::warning(
                             15613,
                             place,
-                            text!("`{other}` is not a thing that `#pragma warning` can do"),
+                            text!("'{other}' is not a thing that '#pragma warning' can do"),
                         )
-                        .help("use `push`, `pop`, `default`, `disable`, `error`, `once` or `suppress`");
+                        .help("use 'push', 'pop', 'default', 'disable', 'error', 'once' or 'suppress'");
                         self.report(d);
                         return Ok(());
                     }
@@ -934,16 +934,16 @@ impl Preprocessor<'_, '_> {
                         let d = Diag::warning(
                             15614,
                             place,
-                            "`suppress` is about the next line, but the file ends here",
+                            "'suppress' is about the next line, but the file ends here",
                         )
-                        .help("write `disable` to turn the warning off for the rest of the file");
+                        .help("write 'disable' to turn the warning off for the rest of the file");
                         self.report(d);
                         return Ok(());
                     }
                 }
                 i += 1;
                 if kind(i) != Some(Kind::Colon) {
-                    self.bad_warning(line, all.get(i), "`:`");
+                    self.bad_warning(line, all.get(i), "':'");
                     return Ok(());
                 }
                 i += 1;
@@ -959,14 +959,14 @@ impl Preprocessor<'_, '_> {
                     Some(Kind::Semi) => i += 1,
                     Some(Kind::RParen) => break,
                     _ => {
-                        self.bad_warning(line, all.get(i), "a number, `;` or `)`");
+                        self.bad_warning(line, all.get(i), "a number, ';' or ')'");
                         return Ok(());
                     }
                 }
             },
         }
         if kind(i) != Some(Kind::RParen) {
-            self.bad_warning(line, all.get(i), "`)`");
+            self.bad_warning(line, all.get(i), "')'");
             return Ok(());
         }
         self.expect_end(line, &all[i + 1..]);
@@ -976,9 +976,9 @@ impl Preprocessor<'_, '_> {
         let d = Diag::error(
             20002,
             found.map_or(line.end, Token::span),
-            text!("expected {what} in `#pragma warning`"),
+            text!("expected {what} in '#pragma warning'"),
         )
-        .help("write for example `#pragma warning(disable: 30081)`");
+        .help("write for example '#pragma warning(disable: 30081)'");
         self.report(d);
     }
     fn end_of_next_line(&self, line: &Line) -> Option<Loc> {
@@ -996,8 +996,8 @@ impl Preprocessor<'_, '_> {
         let tokens = self.expand_line(line)?;
         let Some(t) = tokens.first().filter(|t| t.kind == Kind::Int) else {
             let place = tokens.first().map_or(line.end, Token::span);
-            let d = Diag::error(15206, place, "`#version` needs the number of a version")
-                .help("write for example `#version 460`");
+            let d = Diag::error(15206, place, "'#version' needs the number of a version")
+                .help("write for example '#version 460'");
             self.report(d.token(line.name.span()));
             return Ok(());
         };
@@ -1024,7 +1024,7 @@ impl Preprocessor<'_, '_> {
         let named = tokens.first().is_some_and(|t| {
             t.kind == Kind::Ident && self.cx.names.get(t.text).eq_ignore_ascii_case("slang")
         });
-        let versions = "the versions are 2018 (`legacy`), 2025 and 2026 (`latest`)";
+        let versions = "the versions are 2018 ('legacy'), 2025 and 2026 ('latest')";
         let version = tokens.get(named as usize);
         let Some(t) = version.filter(|t| matches!(t.kind, Kind::Int | Kind::Ident)) else {
             let place = version.map_or(line.end, Token::span);
@@ -1040,10 +1040,10 @@ impl Preprocessor<'_, '_> {
             "202c" | "next" => 2027,
             _ => {
                 let d = if t.kind == Kind::Ident && !named {
-                    Diag::error(15208, t.span(), text!("unknown language `{word}`"))
-                        .help("write `#lang slang 2026`")
+                    Diag::error(15208, t.span(), text!("unknown language '{word}'"))
+                        .help("write '#lang slang 2026'")
                 } else {
-                    Diag::error(15207, t.span(), text!("unknown version `{word}` of Slang"))
+                    Diag::error(15207, t.span(), text!("unknown version '{word}' of Slang"))
                         .help(versions)
                 };
                 self.report(d.token(line.name.span()));
@@ -1067,13 +1067,13 @@ impl Preprocessor<'_, '_> {
             (
                 121,
                 "one file cannot be both GLSL and Slang",
-                "keep only one of `#version` and `#lang`",
+                "keep only one of '#version' and '#lang'",
             )
         } else if !glsl && old.version != version {
             (
                 126,
                 "the file names two versions of Slang",
-                "keep only one `#lang`",
+                "keep only one '#lang'",
             )
         } else {
             return;

@@ -1,4 +1,4 @@
-warning[E55204]: Direct3D gives a shader either `SV_Coverage` or `SV_InnerCoverage`, but not both
+warning[E55204]: Direct3D gives a shader either 'SV_Coverage' or 'SV_InnerCoverage', but not both
  --> inputs_of_direct3d.slang:5:8
   |
 5 | float4 covered(uint some : SV_Coverage, uint all : SV_InnerCoverage) : SV_Target
@@ -6,15 +6,15 @@ warning[E55204]: Direct3D gives a shader either `SV_Coverage` or `SV_InnerCovera
   |
 help: remove one of the two inputs
 
-warning[E55204]: Direct3D does not take `SV_Barycentrics` with `nointerpolation`
+warning[E55204]: Direct3D does not take 'SV_Barycentrics' with 'nointerpolation'
   --> inputs_of_direct3d.slang:11:8
    |
 11 | float4 between(nointerpolation float3 weights : SV_Barycentrics) : SV_Target
    |        ^^^^^^^
    |
-help: leave out `nointerpolation`, because these numbers say where in the triangle a pixel is
+help: leave out 'nointerpolation', because these numbers say where in the triangle a pixel is
 
-warning[E55204]: the inputs take all 32 registers, and `SV_ViewID` needs one in Direct3D
+warning[E55204]: the inputs take all 32 registers, and 'SV_ViewID' needs one in Direct3D
   --> inputs_of_direct3d.slang:17:8
    |
 17 | float4 full(float4 many[32] : MANY, uint view : SV_ViewID) : SV_Target
@@ -22,7 +22,7 @@ warning[E55204]: the inputs take all 32 registers, and `SV_ViewID` needs one in 
    |
 help: pass fewer values, or put several numbers into one vector
 
-warning[E55204]: Direct3D has `SV_Position` only for the place where the shader runs
+warning[E55204]: Direct3D has 'SV_Position' only for the place where the shader runs
   --> inputs_of_direct3d.slang:25:37
    |
 25 |     return EvaluateAttributeAtSample(place, 0);
@@ -38,7 +38,7 @@ warning[E55204]: more values between two stages than 32 registers can hold
    |
 help: pass fewer values, or put several numbers into one vector
 
-warning[E55204]: the output `SV_Target8` needs a render target that does not exist, because Direct3D has 8
+warning[E55204]: the output 'SV_Target8' needs a render target that does not exist, because Direct3D has 8
   --> inputs_of_direct3d.slang:35:8
    |
 35 | float4 ninth(float2 at : AT) : SV_Target8

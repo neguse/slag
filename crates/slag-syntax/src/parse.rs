@@ -830,8 +830,8 @@ impl<'a, 'b> Parser<'a, 'b> {
     /// The token at the cursor, as a message names it.
     fn found(&self) -> Text {
         match self.next(0) {
-            Some(t) if !t.text.is_none() => text!("`{}`", self.cx.names.get(t.text)),
-            Some(t) if t.kind != Kind::End => text!("`{}`", t.kind.text()),
+            Some(t) if !t.text.is_none() => text!("'{}'", self.cx.names.get(t.text)),
+            Some(t) if t.kind != Kind::End => text!("'{}'", t.kind.text()),
             _ => Text::from("the end of the file"),
         }
     }
@@ -842,14 +842,14 @@ impl<'a, 'b> Parser<'a, 'b> {
             // What is missing at the end of a line is added there. The next line has nothing to do with it.
             let before = p.place.at.checked_sub(1).map(|at| &p.tokens[at]);
             if let Some(t) = before.filter(|t| p.starts_line() && is_unfinished(t.kind)) {
-                let message = text!("expected {expected} after `{}`", t.kind.text());
+                let message = text!("expected {expected} after '{}'", t.kind.text());
                 return p.with_next(Diag::error(code, p.after_previous(), message));
             }
             let message = text!("expected {expected}, found {}", p.found());
             let d = Diag::error(code, p.span(), message);
             match p.kind {
                 Kind::At => d.help(
-                    "Slang has no `@`: it writes `[shader(\"vertex\")]` for `@vertex`, and `uint i : SV_VertexID` for `@builtin(vertex_index) i: u32`",
+                    "Slang has no '@': it writes '[shader(\"vertex\")]' for '@vertex', and 'uint i : SV_VertexID' for '@builtin(vertex_index) i: u32'",
                 ),
                 _ => d,
             }
@@ -896,22 +896,22 @@ impl<'a, 'b> Parser<'a, 'b> {
                 _ => p.after_previous(),
             };
             let mut d = if left_out {
-                let d = Diag::error(20001, place, text!("missing `{name}`"))
-                    .here(text!("add `{name}` here"));
+                let d = Diag::error(20001, place, text!("missing '{name}'"))
+                    .here(text!("add '{name}' here"));
                 p.with_next(match p.is_cut_off() {
                     true => d,
                     false => d.fix(place, name),
                 })
             } else if extra {
-                Diag::error(20001, p.span(), "this `)` closes nothing")
+                Diag::error(20001, p.span(), "this ')' closes nothing")
                     .here("remove this")
                     .fix(p.span(), "")
             } else {
                 let what = match (kind, open) {
                     (Kind::RParen | Kind::RBracket | Kind::RBrace, Some(_)) => {
-                        text!("expected `,` or `{name}`")
+                        text!("expected ',' or '{name}'")
                     }
-                    _ => text!("expected `{name}`"),
+                    _ => text!("expected '{name}'"),
                 };
                 let message = text!("{what}, found {}", p.found());
                 match new_line {
@@ -923,7 +923,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                 let span = p.tokens[open].span();
                 d = d.label(
                     span,
-                    text!("this `{}` is still open", p.tokens[open].kind.text()),
+                    text!("this '{}' is still open", p.tokens[open].kind.text()),
                 );
             }
             d

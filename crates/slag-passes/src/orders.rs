@@ -78,7 +78,7 @@ pub fn settle(
             let Some((order, failed)) = take_orders(m, f, id) else {
                 diags.push(
                     Diag::error(40012, place, "expected a compile-time constant")
-                        .help("name the memory order here, like `MemoryOrder.Acquire`"),
+                        .help("name the memory order here, like 'MemoryOrder.Acquire'"),
                 );
                 continue;
             };

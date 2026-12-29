@@ -12,14 +12,14 @@ use slag_base::{Diag, List, Name, Range, Span, Text, text};
 const LONGEST_HEAD: usize = 1000;
 
 /// How a loop over a list is written.
-const COUNTED: &str = "count with an ordinary `for`, as in `for (int i = 0; i < n; i++)`";
+const COUNTED: &str = "count with an ordinary 'for', as in 'for (int i = 0; i < n; i++)'";
 
 impl Parser<'_, '_> {
     /// `{ ... }`, which is a scope of its own.
     pub(super) fn block(&mut self) -> StmtId {
         let (start, from, scope) = (self.place.at, self.items.len(), self.locals.len());
         if self.kind != Kind::LBrace {
-            self.unexpected(20001, "`{`");
+            self.unexpected(20001, "'{'");
             return self.add_stmt(start, Stmt::Error);
         }
         self.advance();
@@ -197,9 +197,9 @@ impl Parser<'_, '_> {
                     label = self.name();
                     if key == Key::Continue {
                         self.complain(|p| {
-                            Diag::error(20001, p.span(), "`continue` does not take a label")
+                            Diag::error(20001, p.span(), "'continue' does not take a label")
                                 .here("it always goes on with the innermost loop")
-                                .help("leave the inner loop with `break` instead, and skip the rest of the outer one with a condition")
+                                .help("leave the inner loop with 'break' instead, and skip the rest of the outer one with a condition")
                         });
                     }
                     self.advance();
@@ -274,8 +274,8 @@ impl Parser<'_, '_> {
             Key::GpuForeach => self.gpu_foreach(),
             Key::Else => {
                 self.fail(|p| {
-                    Diag::error(20002, p.span(), "this `else` belongs to no `if`").help(
-                        "only one statement or one block can stand between `if (...)` and `else`",
+                    Diag::error(20002, p.span(), "this 'else' belongs to no 'if'").help(
+                        "only one statement or one block can stand between 'if (...)' and 'else'",
                     )
                 });
                 Stmt::Error
@@ -283,7 +283,7 @@ impl Parser<'_, '_> {
             Key::Case | Key::Default => {
                 let is_case = self.word() == Key::Case;
                 self.complain(|p| {
-                    let message = text!("{} stands outside of a `switch`", p.found());
+                    let message = text!("{} stands outside of a 'switch'", p.found());
                     Diag::error(39999, p.span(), message)
                 });
                 self.advance();
@@ -319,9 +319,9 @@ impl Parser<'_, '_> {
         let open = self.place.at;
         if self.kind != Kind::LParen {
             self.fail(|p| {
-                let message = text!("expected `(`, found {}", p.found());
+                let message = text!("expected '(', found {}", p.found());
                 let word = p.cx.names.get(p.tokens[open - 1].text);
-                let help = text!("`{word}` needs parentheses around what belongs to it");
+                let help = text!("'{word}' needs parentheses around what belongs to it");
                 Diag::error(20001, p.span(), message).help(help)
             });
             return read(self);
@@ -355,8 +355,8 @@ impl Parser<'_, '_> {
     fn body(&mut self, after_if: bool) -> StmtId {
         if after_if && self.kind == Kind::Semi {
             let span = self.span();
-            let d = Diag::warning(20101, span, "this `;` is all that the `if` controls")
-                .help("write `{}` if nothing is to be done")
+            let d = Diag::warning(20101, span, "this ';' is all that the 'if' controls")
+                .help("write '{}' if nothing is to be done")
                 .fix(span, "{}");
             self.push(d);
         }
@@ -450,7 +450,7 @@ impl Parser<'_, '_> {
         let mut decl = self.variable_after_name(ty, name, &mut wraps);
         decl.mods = self.take_mods(mods);
         if decl.init.is_none() {
-            self.unexpected(20001, "`=` and a value to test");
+            self.unexpected(20001, "'=' and a value to test");
         }
         self.condition_variable(start, decl)
     }
@@ -524,7 +524,7 @@ impl Parser<'_, '_> {
                 }
                 self.end_header(open);
             } else {
-                self.unexpected(20001, "`(`");
+                self.unexpected(20001, "'('");
             }
             let body = self.body(false);
             Stmt::For {
@@ -554,17 +554,17 @@ impl Parser<'_, '_> {
         });
         self.complain(|p| {
             if let Some(at) = ins.filter(|_| count == 0).and_then(|n| p.next(n)) {
-                let what = "a `for` cannot go through a list like this";
+                let what = "a 'for' cannot go through a list like this";
                 return Diag::error(20001, at.span(), what).help(COUNTED);
             }
             let what = match count {
-                0 => "the two `;` between the parts of a `for` are missing",
-                1 => "one of the two `;` between the parts of a `for` is missing",
-                _ => "a `for` has only two `;` between its parts",
+                0 => "the two ';' between the parts of a 'for' are missing",
+                1 => "one of the two ';' between the parts of a 'for' is missing",
+                _ => "a 'for' has only two ';' between its parts",
             };
             // The number depends on whether an expression could stand here.
             Diag::error(if is_empty { 20002 } else { 20001 }, at, what).help(
-                "write `for (start; condition; step) { ... }`, where each part can be left empty",
+                "write 'for (start; condition; step) { ... }', where each part can be left empty",
             )
         });
         for _ in 0..=end {
@@ -610,7 +610,7 @@ impl Parser<'_, '_> {
                 Diag::error(
                     20001,
                     span,
-                    "a `for` starts with a declaration or an expression",
+                    "a 'for' starts with a declaration or an expression",
                 )
                 .help("declare variables of other types before the loop")
             });
@@ -644,7 +644,7 @@ impl Parser<'_, '_> {
         let (mut var, sequence) = self.header(|p| {
             if p.next_kind(1) == Kind::Ident && p.next_word(1) != Key::Modifier(Word::In) {
                 p.complain(|p| {
-                    let message = text!("the variable of `for ... in` takes no {}", p.found());
+                    let message = text!("the variable of 'for ... in' takes no {}", p.found());
                     let name = p.next(1).map_or(p.span().end, |t| t.span().start);
                     Diag::error(20028, p.span(), message)
                         .help("it cannot be changed, and its type is that of the elements")
@@ -656,7 +656,7 @@ impl Parser<'_, '_> {
             p.advance();
             if p.options.version < 2027 {
                 p.complain(|p| {
-                    Diag::error(20027, p.span(), "`for ... in` needs language version 202c")
+                    Diag::error(20027, p.span(), "'for ... in' needs language version 202c")
                         .help(COUNTED)
                 });
             }
@@ -679,37 +679,37 @@ impl Parser<'_, '_> {
         let start = self.place.at;
         self.advance();
         if self.word() != Key::For {
-            self.unexpected(20003, "`for` after `$`");
+            self.unexpected(20003, "'for' after '$'");
             return Stmt::Error;
         }
         let word = self.place.at;
         self.advance();
-        let help = "write `[ForceUnroll] for (int i = 0; i < n; i++)`";
+        let help = "write '[ForceUnroll] for (int i = 0; i < n; i++)'";
         let (span, word) = (self.span_from(start), self.span_from(word));
         if self.options.version >= 2027 {
             self.complain(|_| {
-                Diag::error(30526, span, "`$for` is no longer part of the language")
+                Diag::error(30526, span, "'$for' is no longer part of the language")
                     .token(word)
                     .help(help)
             });
         } else if self.options.version >= 2025 {
-            let d = Diag::warning(30525, span, "`$for` is deprecated");
+            let d = Diag::warning(30525, span, "'$for' is deprecated");
             self.push(d.token(word).help(help));
         }
         let (name, first, last) = self.header(|p| {
             let name = p.name();
             p.expect_name("the name of a variable");
             if p.word() != Key::Modifier(Word::In) {
-                p.unexpected(20004, "`in`");
+                p.unexpected(20004, "'in'");
             }
             p.advance();
             if p.cx.names.get(p.name()) != "Range" {
-                p.unexpected(20004, "`Range(first, end)`");
+                p.unexpected(20004, "'Range(first, end)'");
             }
             p.advance();
             let open = p.place.at;
             if p.kind != Kind::LParen {
-                p.unexpected(20001, "`(`");
+                p.unexpected(20001, "'('");
             }
             p.advance();
             let mut last = p.argument();
@@ -746,7 +746,7 @@ impl Parser<'_, '_> {
             return self.add_stmt(start, Stmt::DoWhile { body, cond });
         }
         if self.word() != Key::Catch {
-            self.unexpected(20004, "`while (...)` or `catch` after the body of `do`");
+            self.unexpected(20004, "'while (...)' or 'catch' after the body of 'do'");
         }
         while self.eat_word(Key::Catch) {
             let scope = self.locals.len();
@@ -772,7 +772,7 @@ impl Parser<'_, '_> {
     fn cases(&mut self, of_names: bool) -> Range<CaseId> {
         let open = self.place.at;
         if self.kind != Kind::LBrace {
-            self.unexpected(20001, "`{`");
+            self.unexpected(20001, "'{'");
             return Range::EMPTY;
         }
         self.advance();
@@ -802,7 +802,7 @@ impl Parser<'_, '_> {
                 self.resume(at, Until::End);
             }
             if of_names && !default && self.args.len() == values {
-                self.unexpected(20001, "`case` or `default`");
+                self.unexpected(20001, "'case' or 'default'");
             }
             let span = self.span_from(start.at);
             let inner = self.locals.len();
@@ -835,13 +835,13 @@ impl Parser<'_, '_> {
             let dims = p.argument();
             p.expect(Kind::Comma);
             if p.cx.names.get(p.name()) != "LAMBDA" {
-                p.unexpected(20004, "`LAMBDA(uint3 id) { ... }`");
+                p.unexpected(20004, "'LAMBDA(uint3 id) { ... }'");
             }
             p.advance();
             let param = p.header(|p| p.parameter(false));
             let open = p.place.at;
             if !p.eat(Kind::LBrace) {
-                p.unexpected(20001, "`{`");
+                p.unexpected(20001, "'{'");
             }
             let call = p.expression();
             p.expect(Kind::Semi);

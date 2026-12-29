@@ -211,8 +211,8 @@ pub fn is_known(why: &str) -> bool {
         "E41013: a number with 16 bits in memory that the host sees needs shader model 6.2",
         "E41013: a type with 16 bits needs shader model 6.2",
         // Direct3D has no numbers with 8 bits.
-        "E55200: the type `int8_t` does not exist on",
-        "E55200: the type `uint8_t` does not exist on",
+        "E55200: the type 'int8_t' does not exist on",
+        "E55200: the type 'uint8_t' does not exist on",
     ];
     // Random programs can have more resources than Metal has numbers for. The message begins with the name of one.
     let no_number =

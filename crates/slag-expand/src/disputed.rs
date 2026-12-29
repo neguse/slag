@@ -60,9 +60,9 @@ pub(crate) struct Copied {
 impl Copied {
     /// Says for which generic arguments a message is true, and where they come from.
     pub fn explain(&self, d: Diag) -> Diag {
-        let d = d.here(text!("this is so in `{}`", self.name));
+        let d = d.here(text!("this is so in '{}'", self.name));
         match self.by {
-            Some(at) => d.note(at, text!("`{}` is called here", self.name)),
+            Some(at) => d.note(at, text!("'{}' is called here", self.name)),
             None => d,
         }
     }

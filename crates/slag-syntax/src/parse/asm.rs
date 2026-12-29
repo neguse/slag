@@ -6,7 +6,7 @@ use crate::ast::*;
 use slag_base::List;
 
 /// What an instruction begins with, for somebody who has written something else.
-const START: &str = "a SPIR-V instruction, such as `OpIAdd`";
+const START: &str = "a SPIR-V instruction, such as 'OpIAdd'";
 
 impl Parser<'_, '_> {
     pub(super) fn spirv_asm(&mut self) -> ExprId {
@@ -18,13 +18,13 @@ impl Parser<'_, '_> {
             self.advance();
             assume_valid = self.cx.names.get(self.name()) == "__assumeValidResourceOperands";
             if !assume_valid {
-                self.unexpected(20004, "`__assumeValidResourceOperands`");
+                self.unexpected(20004, "'__assumeValidResourceOperands'");
             }
             self.advance();
             self.close(open);
         }
         if self.kind != Kind::LBrace {
-            self.unexpected(20001, "`{` with SPIR-V instructions");
+            self.unexpected(20001, "'{' with SPIR-V instructions");
             return self.error_expr();
         }
         let open = self.place;
@@ -85,9 +85,9 @@ impl Parser<'_, '_> {
             is_broken: false,
         };
         if self.eat(Kind::Colon) {
-            i.ty = Some(self.asm_operand("the type of the result, such as `$$float4`")?);
+            i.ty = Some(self.asm_operand("the type of the result, such as '$$float4'")?);
             if self.kind != Kind::Assign {
-                self.unexpected(20001, "`=`");
+                self.unexpected(20001, "'='");
                 return None;
             }
         }

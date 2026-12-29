@@ -20,7 +20,7 @@ impl Parser<'_, '_> {
             self.tokens[head.start].span(),
         ));
         if self.kind != Kind::Less {
-            return self.unexpected(20001, "`<` and generic parameters");
+            return self.unexpected(20001, "'<' and generic parameters");
         }
         self.generics(head, id);
         head.generic = Some(id);
@@ -33,7 +33,7 @@ impl Parser<'_, '_> {
                 Diag::error(
                     30102,
                     p.span_from(head.start),
-                    "`__generic` has no declaration",
+                    "'__generic' has no declaration",
                 )
                 .help("a type or a function has to follow")
             });
@@ -169,9 +169,9 @@ impl Parser<'_, '_> {
                     Diag::error(
                         20001,
                         p.span(),
-                        "`where` needs generic parameters before it",
+                        "'where' needs generic parameters before it",
                     )
-                    .help("add them after the name: `<T>`")
+                    .help("add them after the name: '<T>'")
                 });
                 break;
             }
@@ -204,7 +204,7 @@ impl Parser<'_, '_> {
             Key::HasDiffInfo => {
                 if optional {
                     self.complain(|p| {
-                        let message = "`optional` has no meaning for `__hasDiffTypeInfo`";
+                        let message = "'optional' has no meaning for '__hasDiffTypeInfo'";
                         Diag::error(30315, p.previous(), message)
                             .label(p.span(), "every type can be asked for this")
                             .fix(p.previous(), "")
@@ -216,9 +216,9 @@ impl Parser<'_, '_> {
                 let left = self.where_argument(|p| p.expression());
                 if self.kind != Kind::EqEq {
                     self.complain(|p| {
-                        let message = "the size of a pack can only be compared with `==` here";
+                        let message = "the size of a pack can only be compared with '==' here";
                         Diag::error(30436, p.span(), message).help(
-                            "write `where countof(T) == countof(U)`, or `where countof(T) == 2`",
+                            "write 'where countof(T) == countof(U)', or 'where countof(T) == 2'",
                         )
                     });
                 }
@@ -231,9 +231,9 @@ impl Parser<'_, '_> {
                 let left = self.shift_expression();
                 self.advance();
                 self.complain(|p| {
-                    let message = "`countof(...)` has to stand on the left side here";
+                    let message = "'countof(...)' has to stand on the left side here";
                     Diag::error(30437, p.span(), message)
-                        .help("write `where countof(T) == 2`, with the pack in front")
+                        .help("write 'where countof(T) == 2', with the pack in front")
                 });
                 self.shift_expression();
                 (WhereKind::SameCount, left)
@@ -268,7 +268,7 @@ impl Parser<'_, '_> {
                         }
                     }
                     _ => {
-                        self.unexpected(20001, "`:` and an interface, or `==` and a type");
+                        self.unexpected(20001, "':' and an interface, or '==' and a type");
                         WhereKind::Conforms
                     }
                 };
@@ -295,7 +295,7 @@ impl Parser<'_, '_> {
         self.advance();
         let open = self.place.at;
         if self.kind != Kind::LParen {
-            self.unexpected(20001, "`(`");
+            self.unexpected(20001, "'('");
             return self.error_expr();
         }
         self.advance();

@@ -1,35 +1,35 @@
-error[E39999]: `0x1p` is not a number
+error[E39999]: '0x1p' is not a number
  --> broken_floats.slang:4:15
   |
 4 |     float a = 0x1p;
   |               ^^^^
   |
-help: an exponent needs digits: `0x1p5`
+help: an exponent needs digits: '0x1p5'
 
-error[E39999]: `1e+` is not a number
+error[E39999]: '1e+' is not a number
  --> broken_floats.slang:5:15
   |
 5 |     float b = 1e+;
   |               ^^^
   |
-help: an exponent needs digits: `1e5`
+help: an exponent needs digits: '1e5'
 
-error[E39999]: `q` is not a suffix of a number
+error[E39999]: 'q' is not a suffix of a number
  --> broken_floats.slang:6:15
   |
 6 |     float c = 1.0q;
   |               ^^^^
   |
-help: use `f` for `float`, `h` for `half`, or `lf` for `double`
+help: use 'f' for 'float', 'h' for 'half', or 'lf' for 'double'
 
-warning[E40009]: `1e40` is too large for `float` and becomes infinity
+warning[E40009]: '1e40' is too large for 'float' and becomes infinity
  --> broken_floats.slang:7:15
   |
 7 |     float d = 1e40;
   |               ^^^^
   |
 
-warning[E40010]: `1e-60` is too small for `float` and becomes 0
+warning[E40010]: '1e-60' is too small for 'float' and becomes 0
  --> broken_floats.slang:8:15
   |
 8 |     float e = 1e-60;

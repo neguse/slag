@@ -1,4 +1,4 @@
-error[E55202]: `SV_Position` cannot be a value of each primitive of a mesh
+error[E55202]: 'SV_Position' cannot be a value of each primitive of a mesh
   --> values_out_of_place.slang:6:12
    |
  6 |     float4 place : SV_Position;
@@ -9,7 +9,7 @@ error[E55202]: `SV_Position` cannot be a value of each primitive of a mesh
    |
 help: move it to the vertices, because each has its own
 
-error[E55202]: `SV_PrimitiveID` cannot be a value of each vertex that a geometry shader takes
+error[E55202]: 'SV_PrimitiveID' cannot be a value of each vertex that a geometry shader takes
   --> values_out_of_place.slang:12:10
    |
 12 |     uint primitive : SV_PrimitiveID;
@@ -20,7 +20,7 @@ error[E55202]: `SV_PrimitiveID` cannot be a value of each vertex that a geometry
    |
 help: take it as a parameter of the entry point, because it is the same for all of them
 
-error[E55202]: `SV_InsideTessFactor` cannot be a value of each point that a hull shader gives
+error[E55202]: 'SV_InsideTessFactor' cannot be a value of each point that a hull shader gives
   --> values_out_of_place.slang:22:11
    |
 22 |     float detail : SV_InsideTessFactor;
@@ -40,7 +40,7 @@ error[E39028]: a geometry shader cannot receive 'tint', because only the vertice
    |
 help: take the vertices as an array, and read it there
 
-error[E57002]: `SV_OutputControlPointID` cannot be an input of the function that runs once for a patch
+error[E57002]: 'SV_OutputControlPointID' cannot be an input of the function that runs once for a patch
   --> values_out_of_place.slang:33:47
    |
 33 | Factors fold(InputPatch<Corner, 3> from, uint i : SV_OutputControlPointID, float4 place : SV_Position)
@@ -51,7 +51,7 @@ error[E57002]: `SV_OutputControlPointID` cannot be an input of the function that
    |
 help: take it as a parameter of the entry point, which runs once for each point
 
-error[E57002]: `SV_Position` cannot be an input of the function that runs once for a patch
+error[E57002]: 'SV_Position' cannot be an input of the function that runs once for a patch
   --> values_out_of_place.slang:33:83
    |
 33 | Factors fold(InputPatch<Corner, 3> from, uint i : SV_OutputControlPointID, float4 place : SV_Position)

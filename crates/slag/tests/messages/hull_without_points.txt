@@ -4,7 +4,7 @@ error[S0517]: this hull shader does not say how many points a patch has after it
 16 | Corner hull(InputPatch<Corner, 3> patch, uint i : SV_OutputControlPointID) { return patch[i]; }
    |        ^^^^
    |
-help: write `[outputcontrolpoints(3)]` before the function, with the number of points
+help: write '[outputcontrolpoints(3)]' before the function, with the number of points
 note: only for spirv, glsl
 
 warning[E55204]: a hull shader makes 0 points for each patch, and Direct3D allows from 1 to 32
@@ -13,6 +13,6 @@ warning[E55204]: a hull shader makes 0 points for each patch, and Direct3D allow
 16 | Corner hull(InputPatch<Corner, 3> patch, uint i : SV_OutputControlPointID) { return patch[i]; }
    |        ^^^^
    |
-help: use fewer points, and say how many with `[outputcontrolpoints]`
+help: use fewer points, and say how many with '[outputcontrolpoints]'
 note: only for hlsl
 

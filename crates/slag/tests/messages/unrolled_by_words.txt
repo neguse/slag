@@ -1,8 +1,8 @@
-warning[E30525]: `$for` is deprecated
+warning[E30525]: '$for' is deprecated
  --> unrolled_by_words.slang:6:5
   |
 6 |     $for (i in Range(0, 3)) total += i;
   |     ^^^^
   |
-help: write `[ForceUnroll] for (int i = 0; i < n; i++)`
+help: write '[ForceUnroll] for (int i = 0; i < n; i++)'
 

@@ -172,7 +172,7 @@ pub fn emit(
     if entries.is_empty() && !has_exported {
         let what = "Direct3D has no programs without an entry point";
         diags.push(Diag::error(55204, Span::NONE, what).help(
-            "mark a function with its stage, such as `[shader(\"compute\")]`, or name one with `-entry`",
+            "mark a function with its stage, such as '[shader(\"compute\")]', or name one with '-entry'",
         ));
         return None;
     }
@@ -554,7 +554,7 @@ impl<'a> Emitter<'a> {
             self.drop_resources(&f);
             self.number_handles(&mut f);
             if let Some(op) = check::check(&self.out, &f) {
-                self.internal(text!("`{op}` in DXIL has operands of other types"));
+                self.internal(text!("'{op}' in DXIL has operands of other types"));
             }
             self.build.f = f;
             self.check_limits();
@@ -860,7 +860,7 @@ impl<'a> Emitter<'a> {
         for v in i.results.iter() {
             let n = self.leaf_count(self.b.values[v]) as usize;
             let Some(l) = leaves.get(at..at + n) else {
-                self.internal(text!("`{}` gives too few numbers", i.op.name()));
+                self.internal(text!("'{}' gives too few numbers", i.op.name()));
                 return;
             };
             self.set_leaves(v, l);

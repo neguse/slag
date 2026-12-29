@@ -33,8 +33,8 @@ impl Parser<'_, '_> {
                 (Kind::End | Kind::RBrace, Some(open)) => return self.close_block(open),
                 (Kind::RBrace, None) => {
                     self.complain(|p| {
-                        Diag::error(20001, p.span(), "this `}` closes nothing")
-                            .help("remove it, or look for a `{` that is missing before it")
+                        Diag::error(20001, p.span(), "this '}' closes nothing")
+                            .help("remove it, or look for a '{' that is missing before it")
                     });
                     self.advance();
                     continue;
@@ -74,8 +74,8 @@ impl Parser<'_, '_> {
     /// Reports `case A = 1;` where neither an `enum` nor a `switch` is around it.
     fn lost_case(&mut self) {
         self.fail(|p| {
-            Diag::error(30015, p.span(), "nothing here can have a `case`").help(
-                "cases belong to a `switch` in a function, and those of an `enum` have no word before them: `enum E { A = 1 }`",
+            Diag::error(30015, p.span(), "nothing here can have a 'case'").help(
+                "cases belong to a 'switch' in a function, and those of an 'enum' have no word before them: 'enum E { A = 1 }'",
             )
         });
     }
@@ -168,7 +168,7 @@ impl Parser<'_, '_> {
                 }
             }
             Kind::LBrace | Kind::LParen => {
-                let help = "a declaration starts with a type, or with a word such as `struct`";
+                let help = "a declaration starts with a type, or with a word such as 'struct'";
                 self.fail(|p| {
                     let message = text!("{} starts no declaration", p.found());
                     Diag::error(20003, p.span(), message).help(help)
@@ -323,7 +323,7 @@ impl Parser<'_, '_> {
                 let id = self.begin(head, DeclKind::FuncExtension, Name::NONE, word);
                 self.generics(head, id);
                 if !matches!(self.keyword(), Key::Term(_)) {
-                    self.unexpected(20003, "`__fwd_diff(f)` or a similar function");
+                    self.unexpected(20003, "'__fwd_diff(f)' or a similar function");
                 }
                 let target = self.prefix_of_function_extension();
                 self.ast.decls[id].init = Some(target);
@@ -345,15 +345,15 @@ impl Parser<'_, '_> {
                 let id = self.begin(head, DeclKind::Deinit, name, word);
                 if self.kind == Kind::LParen {
                     self.complain(|p| {
-                        Diag::error(20105, p.span(), "`__deinit` has no parameters")
-                            .help("write `__deinit { ... }`, because no program can call it")
+                        Diag::error(20105, p.span(), "'__deinit' has no parameters")
+                            .help("write '__deinit { ... }', because no program can call it")
                     });
                     self.parameters_of(id, false);
                 }
                 if self.kind == Kind::LBrace {
                     self.body_of(id);
                 } else {
-                    self.unexpected(20001, "`{`");
+                    self.unexpected(20001, "'{'");
                 }
                 self.end(head, id);
             }
@@ -370,10 +370,10 @@ impl Parser<'_, '_> {
                         Diag::error(
                             30901,
                             p.after_previous(),
-                            "`__subscript` needs a result type",
+                            "'__subscript' needs a result type",
                         )
                         .label(open, "it stands behind these parameters")
-                        .help("write it after the parameters: `-> float`")
+                        .help("write it after the parameters: '-> float'")
                     });
                     self.ast.decls[id].ty = Some(self.error_expr());
                 }
@@ -499,7 +499,7 @@ impl Parser<'_, '_> {
                     self.advance();
                     self.declarations(Some(at + 1));
                 } else {
-                    self.unexpected(20001, "`{`");
+                    self.unexpected(20001, "'{'");
                 }
             }
         }
@@ -539,7 +539,7 @@ impl Parser<'_, '_> {
     fn prefix_of_function_extension(&mut self) -> ExprId {
         let start = self.place.at;
         let Key::Term(Term::Special(what)) = self.word() else {
-            self.unexpected(20003, "`__fwd_diff(f)` or a similar function");
+            self.unexpected(20003, "'__fwd_diff(f)' or a similar function");
             return self.error_expr();
         };
         self.advance();
@@ -577,15 +577,15 @@ impl Parser<'_, '_> {
             self.push(Diag::warning(
                 119,
                 span,
-                "GLSL source always imports the module `glsl`, so this `import` can go",
+                "GLSL source always imports the module 'glsl', so this 'import' can go",
             ));
         } else if self.options.hlsl {
-            let d = Diag::warning(125, span, "the module `glsl` changes operators of HLSL");
+            let d = Diag::warning(125, span, "the module 'glsl' changes operators of HLSL");
             self.push(d.help(
                 "its declarations and its rules for operators can conflict with those of HLSL",
             ));
         } else if self.options.version >= 2027 {
-            let d = Diag::error(124, span, "Slang 202c cannot import the module `glsl`");
+            let d = Diag::error(124, span, "Slang 202c cannot import the module 'glsl'");
             self.push(d.help("make the file a GLSL file instead"));
         }
     }
@@ -594,7 +594,7 @@ impl Parser<'_, '_> {
     fn attribute_declaration(&mut self, head: Head) {
         let open = self.place.at;
         if self.kind != Kind::LBracket {
-            return self.unexpected(20001, "`[` and the name of the attribute");
+            return self.unexpected(20001, "'[' and the name of the attribute");
         }
         self.advance();
         let id = self.begin_named(head, DeclKind::Attribute, "the name of the attribute");

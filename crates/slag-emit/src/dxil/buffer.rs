@@ -300,7 +300,7 @@ impl Emitter<'_> {
     /// Writes the instructions on buffers.
     pub fn buffer_op(&mut self, i: &Inst, args: &[Val]) {
         let Some(&Known::Handle(h)) = self.known(args[0]) else {
-            self.internal(text!("`{}` has no buffer", i.op.name()));
+            self.internal(text!("'{}' has no buffer", i.op.name()));
             return;
         };
         if i.flags & flags::COHERENT != 0 {

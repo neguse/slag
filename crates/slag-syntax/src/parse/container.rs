@@ -45,7 +45,7 @@ impl Parser<'_, '_> {
             self.advance();
             if self.kind == Kind::LBrace || self.kind == Kind::Colon {
                 self.complain(|p| {
-                    Diag::error(32001, p.previous(), "an `enum class` needs a name")
+                    Diag::error(32001, p.previous(), "an 'enum class' needs a name")
                         .help("its cases can only be reached through the name")
                 });
             }
@@ -115,7 +115,7 @@ impl Parser<'_, '_> {
 
     /// `struct [attribute] S`
     fn attributes_after_struct(&mut self, word: Span) {
-        let help = "write them before `struct`";
+        let help = "write them before 'struct'";
         if self.options.version >= 2026 {
             self.complain(|p| {
                 Diag::error(31205, p.span(), "attributes cannot stand here")
@@ -138,7 +138,7 @@ impl Parser<'_, '_> {
         self.resume(head.start, Until::Head);
         let open = self.place.at;
         if self.kind != Kind::LBrace {
-            return self.unexpected(20001, "`{`");
+            return self.unexpected(20001, "'{'");
         }
         let container = core::mem::replace(&mut self.container, id);
         let (from, scope) = (self.members.len(), self.locals.len());
@@ -193,17 +193,17 @@ impl Parser<'_, '_> {
         if self.kind == Kind::Ident && (is_case || self.starts_line()) {
             return self.complain(|p| {
                 let place = p.after_previous();
-                let d = Diag::error(20001, place, "missing `,`").here("add `,` here");
+                let d = Diag::error(20001, place, "missing ','").here("add ',' here");
                 p.with_next(d.fix(place, ","))
             });
         }
         if self.kind != Kind::Ident {
-            return self.unexpected(20001, "`,` or `}`");
+            return self.unexpected(20001, "',' or '}'");
         }
         self.complain(|p| {
-            let message = text!("expected `,` or `}}`, found {}", p.found());
+            let message = text!("expected ',' or '}}', found {}", p.found());
             Diag::error(20001, p.span(), message)
-                .help("an `enum` contains only cases, so declare its functions in an `extension`")
+                .help("an 'enum' contains only cases, so declare its functions in an 'extension'")
         });
         // Whatever this is, it does not consist of cases.
         self.go_to(Place {
@@ -239,7 +239,7 @@ impl Parser<'_, '_> {
             self.advance();
             self.declarations(Some(open));
         } else {
-            self.unexpected(20001, "`{`");
+            self.unexpected(20001, "'{'");
         }
         self.forget(scope);
         let body = TokenRange::new(open as u32, self.here().at as u32);
@@ -318,7 +318,7 @@ impl Parser<'_, '_> {
         let open = self.place.at;
         if self.kind != Kind::LBrace {
             if typed {
-                return self.unexpected(20003, "`{` with `get` and `set`");
+                return self.unexpected(20003, "'{' with 'get' and 'set'");
             }
             self.expect(Kind::Semi);
             return;
@@ -354,8 +354,8 @@ impl Parser<'_, '_> {
             Key::Ref if !typed => DeclKind::Ref,
             _ => {
                 let what = match typed {
-                    true => "`get` or `set`",
-                    false => "`get`, `set` or `ref`",
+                    true => "'get' or 'set'",
+                    false => "'get', 'set' or 'ref'",
                 };
                 self.unexpected(20003, what);
                 return self.mods.truncate(mods);

@@ -4,7 +4,7 @@ error[E40000]: the field 'color' of a ray payload does not say who uses it
 3 | [raypayload] struct Partial { float4 color; float reach : read(caller) : write(miss); };
   |                                      ^^^^^
   |
-help: write `: read(caller) : write(closesthit, miss)` with the stages that read and write it
+help: write ': read(caller) : write(closesthit, miss)' with the stages that read and write it
 
 error[E40001]: 'anyht' is not a stage that can use a ray payload
  --> ray_payloads.slang:4:50

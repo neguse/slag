@@ -12,7 +12,7 @@ error[E32003]: the value of an enum's case has to be the same on every target
   |                   ^^^^^^^
   |
 
-warning[E30005]: `1 << 32` shifts by 32, but `int` has 32 bits
+warning[E30005]: '1 << 32' shifts by 32, but 'int' has 32 bits
  --> constants_of_targets.slang:4:21
   |
 4 | enum Mask { Top = 1 << 32 }
@@ -27,7 +27,7 @@ error[E39999]: the value of a 'case' has to be the same on every target
   |                       ^^^^^^^
   |
 
-warning[E30005]: `1 << 35` shifts by 35, but `int` has 32 bits
+warning[E30005]: '1 << 35' shifts by 35, but 'int' has 32 bits
  --> constants_of_targets.slang:7:25
   |
 7 |     switch (x) { case 1 << 35: break; case 1 / 0: break; }
@@ -42,7 +42,7 @@ error[E30002]: divide by zero
   |                                              ^ the number behind this is always 0
   |
 
-warning[E30005]: `1 << 36` shifts by 36, but `int` has 32 bits
+warning[E30005]: '1 << 36' shifts by 36, but 'int' has 32 bits
  --> constants_of_targets.slang:8:13
   |
 8 |     List<(1 << 36)> all;

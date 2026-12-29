@@ -1,8 +1,8 @@
-error[E20021]: HLSL has no `signed`; integers are signed anyway
+error[E20021]: HLSL has no 'signed'; integers are signed anyway
  --> number_names.hlsl:2:1
   |
 2 | signed int with_a_sign;
-  | ^^^^^^^^^^ write `int`
+  | ^^^^^^^^^^ write 'int'
   |
 
 error[E20022]: HLSL has no type of this name
@@ -11,5 +11,5 @@ error[E20022]: HLSL has no type of this name
 4 | unsigned short small;
   | ^^^^^^^^^^^^^^
   |
-help: use a type with a size in its name, such as `uint16_t` or `int64_t`
+help: use a type with a size in its name, such as 'uint16_t' or 'int64_t'
 

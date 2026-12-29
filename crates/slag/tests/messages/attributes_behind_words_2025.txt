@@ -4,5 +4,5 @@ warning[E31204]: attributes in this place are deprecated
 3 | struct [raypayload] Hit
   |        ^
   |
-help: write them before `struct`
+help: write them before 'struct'
 

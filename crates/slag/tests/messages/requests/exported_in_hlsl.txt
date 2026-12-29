@@ -14,7 +14,7 @@ warning[E55204]: Direct3D 12 has no attachments of a subpass
   |
 help: read the image as a 'Texture2D', with 'Load' at the position of the pixel
 
-warning[E55204]: Direct3D 12 has no `printf`
+warning[E55204]: Direct3D 12 has no 'printf'
  --> exported_in_hlsl.slang:8:11
   |
 8 |     printf("%f", x);

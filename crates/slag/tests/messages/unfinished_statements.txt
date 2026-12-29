@@ -14,15 +14,15 @@ warning[E30081]: this conversion from 'int' to 'bool' may lose something
   |
 help: write 'bool(...)' if that is what you want
 
-warning[E20101]: this `;` is all that the `if` controls
+warning[E20101]: this ';' is all that the 'if' controls
   --> unfinished_statements.slang:10:15
    |
 10 |     if (a > 1);
    |               ^
    |
-help: write `{}` if nothing is to be done
+help: write '{}' if nothing is to be done
 
-error[E20005]: `()` is not a value
+error[E20005]: '()' is not a value
   --> unfinished_statements.slang:17:9
    |
 17 |     a = ();
@@ -30,7 +30,7 @@ error[E20005]: `()` is not a value
    |
 help: from language version 2026 on it is the empty tuple
 
-error[E20001]: this `)` closes nothing
+error[E20001]: this ')' closes nothing
   --> unfinished_statements.slang:23:19
    |
 23 |     return (a + 1));

@@ -1,10 +1,10 @@
-warning[E55204]: `coherent` is `globallycoherent` and has a counter, and Direct3D does not allow both
+warning[E55204]: 'coherent' is 'globallycoherent' and has a counter, and Direct3D does not allow both
  --> what_direct3d_lacks.slang:6:43
   |
 6 | globallycoherent RWStructuredBuffer<uint> coherent;
   |                                           ^^^^^^^^
   |
-help: leave out `globallycoherent`, or count with `InterlockedAdd` in another buffer
+help: leave out 'globallycoherent', or count with 'InterlockedAdd' in another buffer
 
 warning[E55204]: Direct3D 12 has no attachments of a subpass
   --> what_direct3d_lacks.slang:12:22
@@ -14,7 +14,7 @@ warning[E55204]: Direct3D 12 has no attachments of a subpass
    |
 help: read the image as a 'Texture2D', with 'Load' at the position of the pixel
 
-warning[E55204]: Direct3D 12 has no `printf`
+warning[E55204]: Direct3D 12 has no 'printf'
   --> what_direct3d_lacks.slang:18:11
    |
 18 |     printf("%d", i);
@@ -22,7 +22,7 @@ warning[E55204]: Direct3D 12 has no `printf`
    |
 help: leave it out for Direct3D, and write what you want to know to a buffer
 
-warning[E55204]: Direct3D 12 has no `abort`
+warning[E55204]: Direct3D 12 has no 'abort'
   --> what_direct3d_lacks.slang:27:14
    |
 27 |         abort();
@@ -30,7 +30,7 @@ warning[E55204]: Direct3D 12 has no `abort`
    |
 help: leave it out for Direct3D, and write what you want to know to a buffer
 
-warning[E55204]: the counter of `counted` goes up and down in one shader, and Direct3D allows only one of them
+warning[E55204]: the counter of 'counted' goes up and down in one shader, and Direct3D allows only one of them
   --> what_direct3d_lacks.slang:41:47
    |
 40 |     uint at = counted.IncrementCounter();

@@ -62,10 +62,10 @@ pub fn callees_first<P: Expanded>(
                     let mut d = Diag::error(
                         55201,
                         Span::at(i.loc, 1),
-                        text!("`{name}` calls itself, which shaders cannot do"),
+                        text!("'{name}' calls itself, which shaders cannot do"),
                     )
                     .here("this call leads back to the function that contains it")
-                    .label(m.funcs[g].span, text!("`{name}` is declared here"));
+                    .label(m.funcs[g].span, text!("'{name}' is declared here"));
                     let from = open.iter().position(|(f, ..)| *f == g).unwrap_or(0);
                     let on_the_way = &open[from..open.len() - 1];
                     for (f, order, at) in on_the_way.iter().take(MOST_CALLS) {
@@ -484,7 +484,7 @@ pub fn inline<P: Expanded>(
         if size >= most {
             let what =
                 "the program becomes too large when its functions are put in place of their calls";
-            let help = "call fewer functions that take resources or are marked `[ForceInline]`";
+            let help = "call fewer functions that take resources or are marked '[ForceInline]'";
             let why = Diag::error(55204, span, what).help(help);
             room.refuse(Room::MOST, diags, why);
             return None;
@@ -528,7 +528,7 @@ pub fn too_deep(span: Span) -> Diag {
         text!("more than {DEPTH} statements contain each other in this function"),
     )
     .here("counted with the functions that it calls")
-    .help("move inner statements into a function of their own, or use a `switch` for a long chain of `else if`")
+    .help("move inner statements into a function of their own, or use a 'switch' for a long chain of 'else if'")
 }
 
 /// Copies a body and replaces some calls by the bodies of their functions.

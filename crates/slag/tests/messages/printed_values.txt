@@ -34,7 +34,7 @@ error[S0513]: '%d' in the format does not fit a value of type 'float'
 help: write '%f'
 note: only for metal
 
-warning[S0513]: `printf` cannot print a value of type 'Point'
+warning[S0513]: 'printf' cannot print a value of type 'Point'
   --> printed_values.slang:38:11
    |
 38 |     printf("%d", p);
@@ -43,7 +43,7 @@ warning[S0513]: `printf` cannot print a value of type 'Point'
 help: print its parts one by one
 note: only for spirv
 
-error[S0513]: `printf` cannot print a value of type 'Point'
+error[S0513]: 'printf' cannot print a value of type 'Point'
   --> printed_values.slang:38:11
    |
 38 |     printf("%d", p);
@@ -52,7 +52,7 @@ error[S0513]: `printf` cannot print a value of type 'Point'
 help: print its parts one by one
 note: only for metal
 
-warning[S0513]: `printf` cannot print a value of type 'int[2]'
+warning[S0513]: 'printf' cannot print a value of type 'int[2]'
   --> printed_values.slang:39:11
    |
 39 |     printf("%d", list);
@@ -61,7 +61,7 @@ warning[S0513]: `printf` cannot print a value of type 'int[2]'
 help: print its parts one by one
 note: only for spirv
 
-error[S0513]: `printf` cannot print a value of type 'int[2]'
+error[S0513]: 'printf' cannot print a value of type 'int[2]'
   --> printed_values.slang:39:11
    |
 39 |     printf("%d", list);
@@ -70,7 +70,7 @@ error[S0513]: `printf` cannot print a value of type 'int[2]'
 help: print its parts one by one
 note: only for metal
 
-warning[S0513]: `printf` cannot print a value of type 'float4x4'
+warning[S0513]: 'printf' cannot print a value of type 'float4x4'
   --> printed_values.slang:40:11
    |
 40 |     printf("%f", turn);
@@ -79,7 +79,7 @@ warning[S0513]: `printf` cannot print a value of type 'float4x4'
 help: print its parts one by one
 note: only for spirv
 
-error[S0513]: `printf` cannot print a value of type 'float4x4'
+error[S0513]: 'printf' cannot print a value of type 'float4x4'
   --> printed_values.slang:40:11
    |
 40 |     printf("%f", turn);
@@ -88,7 +88,7 @@ error[S0513]: `printf` cannot print a value of type 'float4x4'
 help: print its parts one by one
 note: only for metal
 
-error[S0513]: `printf` cannot print a resource
+error[S0513]: 'printf' cannot print a resource
   --> printed_values.slang:41:11
    |
 41 |     printf("%d", numbers);

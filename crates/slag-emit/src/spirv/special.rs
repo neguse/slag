@@ -43,7 +43,7 @@ impl Emitter<'_> {
             _ => {}
         }
         self.unsupported(format_args!(
-            "`{}` of a specialization constant in SPIR-V",
+            "'{}' of a specialization constant in SPIR-V",
             op.name()
         ));
         0

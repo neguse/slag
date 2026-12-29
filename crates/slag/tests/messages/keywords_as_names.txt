@@ -1,4 +1,4 @@
-warning[E20103]: `struct` is a keyword and a confusing name
+warning[E20103]: 'struct' is a keyword and a confusing name
  --> keywords_as_names.slang:1:15
   |
 1 | int count(int struct)
@@ -6,7 +6,7 @@ warning[E20103]: `struct` is a keyword and a confusing name
   |
 help: choose another name, because this one cannot be used where a type may start
 
-warning[E20103]: `enum` is a keyword and a confusing name
+warning[E20103]: 'enum' is a keyword and a confusing name
  --> keywords_as_names.slang:3:9
   |
 3 |     int enum = 1;

@@ -1,4 +1,4 @@
-error[S0001]: slag does not support the qualifier `patch` of GLSL yet
+error[S0001]: slag does not support the qualifier 'patch' of GLSL yet
  --> glsl_qualifiers.glsl:6:22
   |
 6 | layout(location = 2) patch in vec4 of_patch;
@@ -6,31 +6,31 @@ error[S0001]: slag does not support the qualifier `patch` of GLSL yet
   |
 help: put the value into the struct that the function for the whole patch returns
 
-error[S0001]: slag does not support the qualifier `workgroupcoherent` of GLSL yet
+error[S0001]: slag does not support the qualifier 'workgroupcoherent' of GLSL yet
  --> glsl_qualifiers.glsl:7:1
   |
 7 | workgroupcoherent buffer Counts { uint count; };
   | ^^^^^^^^^^^^^^^^^
   |
-help: write `coherent`, which promises more
+help: write 'coherent', which promises more
 
-error[S0001]: slag does not support the qualifier `perprimitiveEXT` of GLSL yet
+error[S0001]: slag does not support the qualifier 'perprimitiveEXT' of GLSL yet
  --> glsl_qualifiers.glsl:8:22
   |
 8 | layout(location = 3) perprimitiveEXT in vec4 of_primitive;
   |                      ^^^^^^^^^^^^^^^
   |
-help: in a mesh shader, put the value into the struct of its parameter `out primitives T primitives[1]`
+help: in a mesh shader, put the value into the struct of its parameter 'out primitives T primitives[1]'
 
-error[S0001]: slag does not support the qualifier `nonuniformEXT` of GLSL yet
+error[S0001]: slag does not support the qualifier 'nonuniformEXT' of GLSL yet
  --> glsl_qualifiers.glsl:9:22
   |
 9 | layout(location = 4) nonuniformEXT in vec4 of_thread;
   |                      ^^^^^^^^^^^^^
   |
-help: remove it, and write `nonuniformEXT(...)` around the index that uses the value
+help: remove it, and write 'nonuniformEXT(...)' around the index that uses the value
 
-error[S0001]: slag does not support the qualifier `perviewNV` of GLSL yet
+error[S0001]: slag does not support the qualifier 'perviewNV' of GLSL yet
   --> glsl_qualifiers.glsl:10:1
    |
 10 | perviewNV vec4 of_view;
@@ -38,15 +38,15 @@ error[S0001]: slag does not support the qualifier `perviewNV` of GLSL yet
    |
 help: leave it out
 
-error[S0001]: slag does not support the qualifier `pervertexEXT` of GLSL yet
+error[S0001]: slag does not support the qualifier 'pervertexEXT' of GLSL yet
   --> glsl_qualifiers.glsl:11:22
    |
 11 | layout(location = 5) pervertexEXT in vec4 of_corners[3];
    |                      ^^^^^^^^^^^^
    |
-help: write `pervertex` without the length of an array, and read the values with `GetAttributeAtVertex(value, 0)`
+help: write 'pervertex' without the length of an array, and read the values with 'GetAttributeAtVertex(value, 0)'
 
-error[S0001]: slag does not support the qualifier `subroutine` of GLSL yet
+error[S0001]: slag does not support the qualifier 'subroutine' of GLSL yet
   --> glsl_qualifiers.glsl:12:1
    |
 12 | subroutine vec4 other(vec4 x) { return x; }
@@ -54,19 +54,19 @@ error[S0001]: slag does not support the qualifier `subroutine` of GLSL yet
    |
 help: use an interface for functions that change
 
-error[S0001]: slag does not support `precise` for a variable that is declared elsewhere yet
+error[S0001]: slag does not support 'precise' for a variable that is declared elsewhere yet
   --> glsl_qualifiers.glsl:15:1
    |
 15 | precise color;
    | ^^^^^^^
    |
-help: write it where the variable is declared, or give the value to a `precise` variable first
+help: write it where the variable is declared, or give the value to a 'precise' variable first
 
-error[S0001]: slag does not support `precise` for a variable that is declared elsewhere yet
+error[S0001]: slag does not support 'precise' for a variable that is declared elsewhere yet
   --> glsl_qualifiers.glsl:16:20
    |
 16 | out gl_PerVertex { precise vec4 gl_Position; };
    |                    ^^^^^^^
    |
-help: write it where the variable is declared, or give the value to a `precise` variable first
+help: write it where the variable is declared, or give the value to a 'precise' variable first
 

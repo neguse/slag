@@ -107,7 +107,7 @@ impl Emitter<'_> {
             | Op::TensorLoad
             | Op::TensorDecode
             | Op::TensorStore
-            | Op::TensorPlace => self.unsupported(text!("`{}` in DXIL", i.op.name())),
+            | Op::TensorPlace => self.unsupported(text!("'{}' in DXIL", i.op.name())),
             Op::EmitVertex | Op::EndStrip => self.stream_op(i, args),
             Op::Resident => {
                 // `status_of` has explained the status already.
@@ -221,7 +221,7 @@ impl Emitter<'_> {
             | Op::Ddy
             | Op::Fwidth => {
                 if !self.arithmetic(i, args) {
-                    self.unsupported(text!("`{}` of these types in DXIL", i.op.name()));
+                    self.unsupported(text!("'{}' of these types in DXIL", i.op.name()));
                 }
             }
             Op::RayQuery => self.ray_query(id, i, args),
@@ -266,7 +266,7 @@ impl Emitter<'_> {
             | Op::Native
             | Op::NativeRead
             | Op::Header
-            | Op::StringHash => self.unsupported(text!("`{}` in DXIL", i.op.name())),
+            | Op::StringHash => self.unsupported(text!("'{}' in DXIL", i.op.name())),
             // `control` has done the first ones, and expansion replaces the others.
             Op::Block
             | Op::Loop
@@ -288,7 +288,7 @@ impl Emitter<'_> {
             | Op::Each
             | Op::Take => {
                 self.internal(text!(
-                    "`{}` is in the code of a module for DXIL",
+                    "'{}' is in the code of a module for DXIL",
                     i.op.name()
                 ));
             }
@@ -300,7 +300,7 @@ impl Emitter<'_> {
         if let Some(r) = i.results.first()
             && self.known(Val::value(r)).is_none()
         {
-            self.internal(text!("`{}` gives nothing in DXIL", i.op.name()));
+            self.internal(text!("'{}' gives nothing in DXIL", i.op.name()));
         }
     }
     /// Memory that other threads look at is marked at the resource, not at the access.

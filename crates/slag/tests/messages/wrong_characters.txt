@@ -2,7 +2,7 @@ error[E10000]: illegal character U+FF1B, a sign that is not ASCII
  --> wrong_characters.slang:8:18
   |
 8 |     int count = 3；
-  |                  ^^ write `;`
+  |                  ^^ write ';'
   |
 
 error[E10000]: illegal character '`'
@@ -21,19 +21,19 @@ error[E10000]: illegal character '`'
   |
 help: remove the character
 
-warning[E10002]: a number that starts with `0` is read in base 8
+warning[E10002]: a number that starts with '0' is read in base 8
   --> wrong_characters.slang:10:17
    |
 10 |     int octal = 017;
    |                 ^^^
    |
-help: remove the leading `0` if you mean a decimal number
+help: remove the leading '0' if you mean a decimal number
 
 error[E10005]: the string literal is not closed before the end of the line
   --> wrong_characters.slang:11:21
    |
 11 |     printf("no end);
-   |                     ^ add `"` here
+   |                     ^ add '"' here
    |            - it starts here
    |
 
@@ -43,5 +43,5 @@ warning[S0101]: this comment is never closed
 15 | /* The end of this comment is missing.
    | ^^ everything after this is part of the comment
    |
-help: add `*/` where the comment should end
+help: add '*/' where the comment should end
 

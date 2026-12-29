@@ -261,7 +261,7 @@ impl Body<'_, '_> {
         let row = vector(scalar, cols as u32);
         let Some(to) = t.scalar().filter(|s| s.is_float()) else {
             return self.e.internal(text!(
-                "`{}` gives a matrix that is not made of floats",
+                "'{}' gives a matrix that is not made of floats",
                 i.op.name()
             ));
         };
@@ -336,7 +336,7 @@ impl Body<'_, '_> {
         if function != 0 {
             if s == Scalar::F64 && !has_double(function) {
                 self.e
-                    .unsupported(format_args!("`{}` of double in SPIR-V", i.op.name()));
+                    .unsupported(format_args!("'{}' of double in SPIR-V", i.op.name()));
                 return 0;
             }
             return self.glsl(function, t, v);
@@ -357,7 +357,7 @@ impl Body<'_, '_> {
             }
             Op::Exp10 | Op::Log10 if s == Scalar::F64 => {
                 self.e
-                    .unsupported(format_args!("`{}` of double in SPIR-V", i.op.name()));
+                    .unsupported(format_args!("'{}' of double in SPIR-V", i.op.name()));
                 0
             }
             Op::Exp10 => {
@@ -380,7 +380,7 @@ impl Body<'_, '_> {
                 let e = self.type_of(self.b.args.slice(i.args)[1]);
                 if e.is_float() {
                     if e.scalar() == Some(Scalar::F64) {
-                        self.e.unsupported("`ldexp` of double in SPIR-V");
+                        self.e.unsupported("'ldexp' of double in SPIR-V");
                         return 0;
                     }
                     let p = self.glsl(glsl::Exp2, like(t, e.scalar().unwrap_or(s)), &v[1..]);
@@ -400,7 +400,7 @@ impl Body<'_, '_> {
             Op::F32ToF16 | Op::F16ToF32 => self.half(i.op, a, t, v[0]),
             _ => {
                 self.e
-                    .unsupported(format_args!("`{}` in SPIR-V", i.op.name()));
+                    .unsupported(format_args!("'{}' in SPIR-V", i.op.name()));
                 0
             }
         }
@@ -610,7 +610,7 @@ impl Body<'_, '_> {
         let parts: List<u32> = types.iter().map(|&t| self.e.ty(t)).collect();
         if a.width().is_none() {
             self.e
-                .unsupported(format_args!("`{}` of a matrix in SPIR-V", i.op.name()));
+                .unsupported(format_args!("'{}' of a matrix in SPIR-V", i.op.name()));
             return;
         }
         let pair = self.e.w.declare(op::TypeStruct, None, &parts);

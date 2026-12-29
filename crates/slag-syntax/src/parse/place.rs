@@ -23,10 +23,10 @@ impl Parser<'_, '_> {
             let help = match d.kind {
                 DeclKind::Ctor => "it belongs into the type that it constructs",
                 DeclKind::AssocType => {
-                    "only an interface has them, and other types use `typealias`"
+                    "only an interface has them, and other types use 'typealias'"
                 }
                 DeclKind::Func if container == DeclKind::Scope => {
-                    "move it out, or write a lambda: `let f = (int x) => x + 1;`"
+                    "move it out, or write a lambda: 'let f = (int x) => x + 1;'"
                 }
                 _ => "move it out",
             };
@@ -67,11 +67,11 @@ fn describe(kind: DeclKind) -> &'static str {
         DeclKind::Subscript => "a subscript",
         DeclKind::Property => "a property",
         DeclKind::Var | DeclKind::Let => "a variable",
-        DeclKind::Import => "an `import`",
-        DeclKind::Include => "an `__include`",
+        DeclKind::Import => "an 'import'",
+        DeclKind::Include => "an '__include'",
         DeclKind::ModuleName => "the name of the module",
-        DeclKind::Implementing => "an `implementing`",
-        DeclKind::Using => "a `using`",
+        DeclKind::Implementing => "an 'implementing'",
+        DeclKind::Using => "a 'using'",
         DeclKind::Other => "a constraint",
         _ => "this",
     }

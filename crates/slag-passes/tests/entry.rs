@@ -449,11 +449,11 @@ entry compute \"main\" main threads 1 1 1
 fn values_that_a_target_does_not_have_are_reported() {
     assert_eq!(
         error(Lang::Wgsl, "bool sys(SV_InnerCoverage 0)", "%2").unwrap(),
-        "E55202: `SV_InnerCoverage` is not supported as an input of a fragment shader for WGSL\n"
+        "E55202: 'SV_InnerCoverage' is not supported as an input of a fragment shader for WGSL\n"
     );
     assert_eq!(
         error(Lang::Metal, "float2 sys(SV_SampleIndex 0)", "true").unwrap(),
-        "E55203: `SV_SampleIndex` has the type `uint`, and the type in the program does not fit\n"
+        "E55203: 'SV_SampleIndex' has the type 'uint', and the type in the program does not fit\n"
     );
     // Metal has no conservative rasterization, so no pixel is covered entirely.
     assert_eq!(
@@ -483,7 +483,7 @@ entry geometry "main" main setup(takes triangle, gives point, vertices 1, instan
     };
     let lacks = |value: &str, lang: Lang| {
         format!(
-            "E55202: `{value}` is not supported as a value of each vertex that a geometry shader takes for {}\n",
+            "E55202: '{value}' is not supported as a value of each vertex that a geometry shader takes for {}\n",
             lang.title()
         )
     };
@@ -503,13 +503,13 @@ entry geometry "main" main setup(takes triangle, gives point, vertices 1, instan
         // No target has it, so the message is the same for all.
         assert_eq!(
             says(lang, "uint sys(SV_SampleIndex 0)"),
-            "E55202: `SV_SampleIndex` cannot be a value of each vertex that a geometry shader takes\n"
+            "E55202: 'SV_SampleIndex' cannot be a value of each vertex that a geometry shader takes\n"
         );
         // Any number can become another one, but one position cannot fill two places.
         assert_eq!(says(lang, "int3 sys(SV_ClipDistance 0)"), "");
         assert_eq!(
             says(lang, "float4[2] sys(SV_Position 0)"),
-            "E55203: `SV_Position` has the type `float4`, and the type in the program does not fit\n"
+            "E55203: 'SV_Position' has the type 'float4', and the type in the program does not fit\n"
         );
     }
 }

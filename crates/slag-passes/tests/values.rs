@@ -278,7 +278,7 @@ fn a_scalar_that_cannot_be_replaced_is_reported() {
     let short = compute(
         "  %3 = cast %2 : uint16_t\n  %4 = mul %3, %3 : uint16_t\n  %5 = cast %4 : uint\n  byte_store %1, uint(0), %5\n",
     );
-    let says = |name: &str, lang: &str| format!("the type `{name}` does not exist on {lang}");
+    let says = |name: &str, lang: &str| format!("the type '{name}' does not exist on {lang}");
     assert_eq!(
         errors(Lang::Wgsl, &short),
         [("E56103".to_string(), says("uint16_t", "WGSL"))]

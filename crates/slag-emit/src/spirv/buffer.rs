@@ -147,7 +147,7 @@ impl Body<'_, '_> {
             }
             _ => {
                 self.e
-                    .internal(text!("`{}` has the wrong kind of buffer", i.op.name()));
+                    .internal(text!("'{}' has the wrong kind of buffer", i.op.name()));
             }
         }
     }
@@ -233,7 +233,7 @@ impl Body<'_, '_> {
     fn load_bytes(&mut self, i: &Inst, h: &Handle, offset: Val, t: Type) -> u32 {
         let (Some(s), Some(n)) = (t.scalar(), t.width()) else {
             self.e.internal(text!(
-                "`byte_load` gives something other than a scalar or a vector"
+                "'byte_load' gives something other than a scalar or a vector"
             ));
             return 0;
         };
@@ -286,7 +286,7 @@ impl Body<'_, '_> {
         let t = self.type_of(value);
         let (Some(s), Some(n)) = (t.scalar(), t.width()) else {
             self.e.internal(text!(
-                "`byte_store` takes something other than a scalar or a vector"
+                "'byte_store' takes something other than a scalar or a vector"
             ));
             return;
         };
@@ -493,7 +493,7 @@ impl Body<'_, '_> {
     fn printf(&mut self, args: &[Val]) {
         const DEBUG_PRINTF: u32 = 1;
         let Some(Const::String(format)) = self.const_of(args[0]) else {
-            self.e.internal(text!("`printf` has no format"));
+            self.e.internal(text!("'printf' has no format"));
             return;
         };
         let format = self.e.w.string(self.e.names.get(*format));

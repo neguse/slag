@@ -1,8 +1,8 @@
-warning[E40004]: this number is too large for a signed type, so it is a `uint64_t`
+warning[E40004]: this number is too large for a signed type, so it is a 'uint64_t'
  --> glsl_literals.glsl:9:20
   |
 9 |     words[2] = int(18446744073709551615);
   |                    ^^^^^^^^^^^^^^^^^^^^
   |
-help: write `18446744073709551615u` if an unsigned number is meant
+help: write '18446744073709551615u' if an unsigned number is meant
 

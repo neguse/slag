@@ -164,9 +164,9 @@ impl Lexer<'_> {
                         let d = Diag::error(
                             10011,
                             self.span(self.at, self.at + 1),
-                            "the file ends where this `\\` asks for another line",
+                            "the file ends where this '\\' asks for another line",
                         )
-                        .help("remove the `\\`, or restore the lines that are missing");
+                        .help("remove the '\\', or restore the lines that are missing");
                         self.problem(d);
                         self.at = self.text.len();
                     }
@@ -213,7 +213,7 @@ impl Lexer<'_> {
                     "this comment is never closed",
                 )
                 .here("everything after this is part of the comment")
-                .help("add `*/` where the comment should end");
+                .help("add '*/' where the comment should end");
                 return self.problem(d);
             }
             self.at = next;
@@ -355,7 +355,7 @@ impl Lexer<'_> {
                 c as u32
             ),
         )
-        .here(text!("write `{meant}`"))
+        .here(text!("write '{meant}'"))
         .fix(span, text!("{meant}"));
         self.problem(d);
         self.at = next;
@@ -411,13 +411,13 @@ impl Lexer<'_> {
                     let what = match c {
                         // Between two of its kind nobody could tell it from the quotes.
                         b'`' => text!("illegal character '`'"),
-                        _ if c.is_ascii_graphic() => text!("illegal character `{}`", c as char),
+                        _ if c.is_ascii_graphic() => text!("illegal character '{}'", c as char),
                         _ => text!("illegal character 0x{c:02X}"),
                     };
                     let d = Diag::error(10000, self.span(start, self.at), what)
                         .here("this cannot appear outside strings and comments")
                         .help(match c {
-                            b'\\' => "a line is continued only if `\\` is its last character",
+                            b'\\' => "a line is continued only if '\\' is its last character",
                             _ => "remove the character",
                         });
                     self.problem(d);
@@ -448,9 +448,9 @@ impl Lexer<'_> {
                     let d = Diag::warning(
                         10002,
                         self.span(start, self.at),
-                        "a number that starts with `0` is read in base 8",
+                        "a number that starts with '0' is read in base 8",
                     )
-                    .help("remove the leading `0` if you mean a decimal number");
+                    .help("remove the leading '0' if you mean a decimal number");
                     self.problem(d);
                 }
                 kind
@@ -511,10 +511,10 @@ impl Lexer<'_> {
             let d = Diag::error(
                 10003,
                 span,
-                text!("`{}` is not a digit in base {base}", c as char),
+                text!("'{}' is not a digit in base {base}", c as char),
             );
             self.problem(match base {
-                8 => d.help("remove the leading `0` to write a decimal number"),
+                8 => d.help("remove the leading '0' to write a decimal number"),
                 _ => d.help(text!("use only the digits 0 to {}", base - 1)),
             });
         }
@@ -591,7 +591,7 @@ impl Lexer<'_> {
             here,
             text!("the {what} literal is not closed before the end of the {place}"),
         )
-        .here(text!("add `{}` here", quote as char))
+        .here(text!("add '{}' here", quote as char))
         .label(self.span(start, start + 1), "it starts here")
         .fix(here, text!("{}", quote as char));
         self.problem(d);
@@ -603,7 +603,7 @@ impl Lexer<'_> {
                 self.span(self.at, self.at + 1),
                 "illegal character 0x00",
             )
-            .help("write `\\0` for a zero byte");
+            .help("write '\\0' for a zero byte");
             self.problem(d);
         } else if c == 0xef && self.wide().0 == '\u{fffd}' {
             self.not_utf8();
@@ -624,7 +624,7 @@ impl Lexer<'_> {
                         self.span(start, open),
                         "the raw string literal is not closed before the end of the file",
                     )
-                    .here(text!("it ends only at `{end}`"));
+                    .here(text!("it ends only at '{end}'"));
                     // Nobody knows where the text should end when nothing in it looks like an end.
                     if let Some((from, to)) = delimiter.and_then(|at| self.other_end(at)) {
                         let there = self.span(from, to);
@@ -691,11 +691,11 @@ impl Lexer<'_> {
         let d = Diag::error(
             10010,
             self.span(quote, quote + 1),
-            "a raw string literal needs `(` before its text",
+            "a raw string literal needs '(' before its text",
         )
         .here("a quote cannot be part of the delimiter")
         .token(self.span(quote, quote + next.unwrap_or(1)))
-        .help("write `R\"(text)\"`");
+        .help("write 'R\"(text)\"'");
         self.problem(d);
     }
 }

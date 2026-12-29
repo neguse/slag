@@ -4,7 +4,7 @@ warning[E55204]: a hull shader receives 40 points for each patch, and Direct3D a
 13 | Corner hull(InputPatch<Corner, 40> corners, uint i : SV_OutputControlPointID)
    |                                    ^^^^^^^
    |
-help: write a smaller number in its `InputPatch`
+help: write a smaller number in its 'InputPatch'
 
 warning[E55204]: a domain shader receives 50 points for each patch, and Direct3D allows from 1 to 32
   --> too_many_points.slang:20:88
@@ -12,5 +12,5 @@ warning[E55204]: a domain shader receives 50 points for each patch, and Direct3D
 20 | float4 domain(Parts parts, float3 weights : SV_DomainLocation, OutputPatch<Corner, 50> points) : SV_Position
    |                                                                                        ^^^^^^
    |
-help: write a smaller number in its `OutputPatch`
+help: write a smaller number in its 'OutputPatch'
 

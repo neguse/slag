@@ -1,8 +1,8 @@
-warning[E15614]: `suppress` is about the next line, but the file ends here
+warning[E15614]: 'suppress' is about the next line, but the file ends here
  --> pragma_warnings_at_the_end.slang:2:17
   |
 2 | #pragma warning(suppress: 30081)
   |                 ^^^^^^^^
   |
-help: write `disable` to turn the warning off for the rest of the file
+help: write 'disable' to turn the warning off for the rest of the file
 

@@ -161,14 +161,14 @@ fn take_inputs(
             if elems[0] != elems[1] {
                 let [one, other] = elems.map(type_name);
                 let what = text!(
-                    "the subpass inputs '{}' and '{}' read attachment {index} as `{one}` and as `{other}`, but Metal has one type for it",
+                    "the subpass inputs '{}' and '{}' read attachment {index} as '{one}' and as '{other}', but Metal has one type for it",
                     names.get(first.name),
                     names.get(g.name)
                 );
                 diags.push(
                     Diag::new(Severity::Error, TWO_TYPES, g.span, what)
                         .note(first.span, "the first input is declared here")
-                        .help(text!("declare it as `{one}`, or read another attachment")),
+                        .help(text!("declare it as '{one}', or read another attachment")),
                 );
                 continue;
             }
@@ -245,9 +245,9 @@ fn check_outputs(m: &Module<Mono>, f: FuncId, names: &Names, diags: &mut Diags) 
                     Severity::Error,
                     TWO_TYPES,
                     f.span,
-                    text!("the subpass input '{name}' reads attachment {n} as `{read}`, and the shader writes it as `{written}`, but Metal has one type for both"),
+                    text!("the subpass input '{name}' reads attachment {n} as '{read}', and the shader writes it as '{written}', but Metal has one type for both"),
                 )
-                .help(text!("declare the output as `{read}`, or read another attachment")),
+                .help(text!("declare the output as '{read}', or read another attachment")),
             );
         }
     }

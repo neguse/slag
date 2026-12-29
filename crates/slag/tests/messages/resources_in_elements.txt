@@ -1,14 +1,14 @@
-error[E38204]: the elements of the structured buffer `items` contain a resource
+error[E38204]: the elements of the structured buffer 'items' contain a resource
  --> resources_in_elements.slang:4:23
   |
 3 | struct Scene { StructuredBuffer<Item> items; Texture2D good; }
-  |        ----- `items` is a field of this struct
+  |        ----- 'items' is a field of this struct
 4 | ParameterBlock<Scene> scene;
   |                       ^^^^^ only data can be in a buffer
   |
 help: move the resource out of the element, for example into an array of resources
 
-error[E38204]: the elements of the structured buffer `all` contain a resource
+error[E38204]: the elements of the structured buffer 'all' contain a resource
  --> resources_in_elements.slang:5:24
   |
 5 | StructuredBuffer<Item> all;

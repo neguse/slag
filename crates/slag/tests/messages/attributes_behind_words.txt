@@ -5,5 +5,5 @@ error[E31205]: attributes cannot stand here
   |        ^
   | ------ they belong before this word
   |
-help: write them before `struct`
+help: write them before 'struct'
 

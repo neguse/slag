@@ -12,5 +12,5 @@ error[E39027]: 'GetAttributeAtVertex' needs an input that the hardware does not 
 5 |     return GetAttributeAtVertex(twice, 1) + GetAttributeAtVertex(uv, 0).xyxy;
   |                                                                 ^
   |
-help: add `nointerpolation` to the declaration of the input
+help: add 'nointerpolation' to the declaration of the input
 

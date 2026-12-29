@@ -98,24 +98,24 @@ impl Disputed {
                 ),
             };
         }
-        let whole = |left: u64| text!("`{} {sign} {right}`", write(self.kind, left));
+        let whole = |left: u64| text!("'{} {sign} {right}'", write(self.kind, left));
         let same = "targets give different results for this";
         let Some(left) = self.left else {
             let code = if self.op == Op::Shl { 41030 } else { 41045 };
             let what =
-                text!("a value of type `{ty}` has {bits} bits, and this shifts it by {right}");
+                text!("a value of type '{ty}' has {bits} bits, and this shifts it by {right}");
             let help = text!("shift by 0 to {} bits", bits - 1);
             return Diag::warning(code, at, what).here(same).help(help);
         };
         let whole = whole(left);
         match self.op {
             Op::Shl | Op::Shr => {
-                let what = text!("{whole} shifts by {right}, but `{ty}` has {bits} bits");
+                let what = text!("{whole} shifts by {right}, but '{ty}' has {bits} bits");
                 let help = text!("shift by 0 to {} bits", bits - 1);
                 Diag::warning(30005, at, what).here(same).help(help)
             }
             _ => {
-                let what = text!("the quotient of {whole} does not fit into `{ty}`");
+                let what = text!("the quotient of {whole} does not fit into '{ty}'");
                 Diag::warning(30005, at, what).here(same)
             }
         }

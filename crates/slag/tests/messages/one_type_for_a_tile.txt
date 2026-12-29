@@ -1,8 +1,8 @@
-error[S0501]: 'before' reads render target 0 as `float3`, and the shader writes it as `float4`, but Metal has one type for both
+error[S0501]: 'before' reads render target 0 as 'float3', and the shader writes it as 'float4', but Metal has one type for both
   --> one_type_for_a_tile.slang:11:22
    |
 11 | Painted paint(float3 before : SV_Target0, uint2 count : SV_Target1)
    |                      ^^^^^^
    |
-help: read it as `float4`, or write it as `float3`
+help: read it as 'float4', or write it as 'float3'
 

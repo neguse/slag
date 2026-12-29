@@ -1,10 +1,10 @@
-warning[E40004]: this number is too large for a signed type, so it is a `uint64_t`
+warning[E40004]: this number is too large for a signed type, so it is a 'uint64_t'
  --> large_integers.slang:8:22
   |
 8 |     int64_t c = take(9223372036854775808);
   |                      ^^^^^^^^^^^^^^^^^^^
   |
-help: write `9223372036854775808u` if an unsigned number is meant
+help: write '9223372036854775808u' if an unsigned number is meant
 
 error[E10012]: this number needs more than 64 bits
  --> large_integers.slang:9:17
@@ -22,11 +22,11 @@ warning[E40016]: 5000000000 does not fit into 'uint', which makes it 705032704
    |
 help: choose a larger type, or write the number that is meant
 
-warning[E40004]: this number is too large for a signed type, so it is a `uintptr_t`
+warning[E40004]: this number is too large for a signed type, so it is a 'uintptr_t'
   --> large_integers.slang:11:17
    |
 11 |     int64_t f = 9223372036854775808z;
    |                 ^^^^^^^^^^^^^^^^^^^^
    |
-help: write `9223372036854775808uz` if an unsigned number is meant
+help: write '9223372036854775808uz' if an unsigned number is meant
 

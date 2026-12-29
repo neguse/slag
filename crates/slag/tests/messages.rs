@@ -143,6 +143,17 @@ fn shown(messages: &[Message]) -> String {
 const NOTES: &str = "numbers of notes: ";
 
 fn compare(name: &str, pages: &str) {
+    for row in pages.lines() {
+        // Only a row of the source begins with its number.
+        let number = row.split_once('|').map(|(n, _)| n.trim().parse::<u32>());
+        let is_text = !matches!(number, Some(Ok(_)));
+        // One message is about the character itself.
+        let has_other_quotes = row.replace("'`'", "").contains('`');
+        assert!(
+            !(is_text && has_other_quotes),
+            "code stands in single quotes, but not in\n{row}"
+        );
+    }
     let expected = folder().join(format!("{name}.txt"));
     if std::env::var_os("SLAG_BLESS").is_some() {
         std::fs::write(&expected, pages).unwrap();

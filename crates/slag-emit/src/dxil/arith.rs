@@ -457,7 +457,7 @@ impl Emitter<'_> {
                 (self.extract(both, 1), self.extract(both, 0))
             }
             Op::MulWide => {
-                self.unsupported(text!("the wide product of `{}` in DXIL", s.name()));
+                self.unsupported(text!("the wide product of '{}' in DXIL", s.name()));
                 (a, b)
             }
             _ => self.take_exponent(s, a),

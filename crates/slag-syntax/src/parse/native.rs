@@ -29,7 +29,7 @@ impl Parser<'_, '_> {
                 if p.kind == Kind::Int {
                     p.word_argument();
                 } else {
-                    p.unexpected(20001, "a version such as `450`");
+                    p.unexpected(20001, "a version such as '450'");
                 }
             }),
             "__spirv_version" => self.in_parentheses(Self::version_argument),
@@ -41,7 +41,7 @@ impl Parser<'_, '_> {
     fn in_parentheses(&mut self, inner: impl FnOnce(&mut Self)) {
         let open = self.place.at;
         if self.kind != Kind::LParen {
-            self.unexpected(20001, "`(`");
+            self.unexpected(20001, "'('");
             return;
         }
         self.advance();
@@ -67,7 +67,7 @@ impl Parser<'_, '_> {
     /// What the target has instead of the function: `integral(T), "text"`, `"text"` or a name.
     fn target_text(&mut self) {
         if self.next_kind(1) == Kind::LParen {
-            self.name_argument("a condition such as `integral(T)`");
+            self.name_argument("a condition such as 'integral(T)'");
             self.advance();
             self.name_argument("the name of a type");
             if !self.expect(Kind::RParen) || !self.expect(Kind::Comma) {
@@ -93,7 +93,7 @@ impl Parser<'_, '_> {
         if !is_known {
             self.complain(|p| {
                 Diag::error(20012, p.span(), "this is no version of SPIR-V")
-                    .help("write it as `1.4`, or as \"1.4\" in quotes")
+                    .help("write it as '1.4', or as \"1.4\" in quotes")
             });
         }
         if self.kind == Kind::Str {

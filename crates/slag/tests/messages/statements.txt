@@ -73,21 +73,21 @@ error[E30110]: 'return' cannot leave a 'defer'
    |               ^^^^^^^
    |
 
-error[E20001]: missing `;`
+error[E20001]: missing ';'
   --> statements.slang:17:14
    |
 17 |     int y = x
-   |              ^ add `;` here
+   |              ^ add ';' here
 18 |     y++;
    |     - this follows instead
    |
 
-error[E20001]: missing `)`
+error[E20001]: missing ')'
   --> statements.slang:19:31
    |
 19 |     for (int i = 0; i < 3; i++ { }
-   |                               ^ add `)` here
+   |                               ^ add ')' here
    |                                - this follows instead
-   |         - this `(` is still open
+   |         - this '(' is still open
    |
 

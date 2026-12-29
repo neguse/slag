@@ -154,7 +154,7 @@ fn mistake(m: &Module<Mono>, names: &Names, format: &str, types: &[Type]) -> Opt
         let Some(&t) = rest.next() else { continue };
         if t.is_resource() {
             return Some(Mistake {
-                what: "`printf` cannot print a resource".into(),
+                what: "'printf' cannot print a resource".into(),
                 help: "print a value that is loaded from it".into(),
                 is_resource: true,
             });
@@ -164,7 +164,7 @@ fn mistake(m: &Module<Mono>, names: &Names, format: &str, types: &[Type]) -> Opt
             None => "a value of this type".into(),
         };
         let Some(own) = usual(t) else {
-            let what = text!("`printf` cannot print {name}");
+            let what = text!("'printf' cannot print {name}");
             return new(what, "print its parts one by one".into());
         };
         if !fits(&c, t) {

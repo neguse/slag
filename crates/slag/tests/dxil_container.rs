@@ -777,7 +777,7 @@ namespace b { [shader(\"compute\")] [numthreads(1, 1, 1)] void main() {} }
     request.targets = [Target::Code(target(None))].into();
     let page = common::pages(&common::session(&[("main.slang", source)]).compile(&request));
     assert!(page.contains("error[E55204]"), "{page}");
-    assert!(page.contains("have the name `main`"), "{page}");
+    assert!(page.contains("have the name 'main'"), "{page}");
 }
 
 #[test]

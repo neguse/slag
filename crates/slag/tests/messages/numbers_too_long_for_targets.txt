@@ -1,4 +1,4 @@
-error[E38051]: `int64_t2` is too wide for a render target
+error[E38051]: 'int64_t2' is too wide for a render target
   --> numbers_too_long_for_targets.slang:6:14
    |
  6 |     int64_t2 sum : SV_Target0;
@@ -7,9 +7,9 @@ error[E38051]: `int64_t2` is too wide for a render target
 12 | Painted paint(float4 at : AT)
    |         ----- this entry point uses it
    |
-help: a render target holds numbers of at most 32 bits, so convert it to `int2`
+help: a render target holds numbers of at most 32 bits, so convert it to 'int2'
 
-error[E38051]: `uint64_t` is too wide for a render target
+error[E38051]: 'uint64_t' is too wide for a render target
   --> numbers_too_long_for_targets.slang:7:14
    |
  7 |     uint64_t key : KEY;
@@ -18,5 +18,5 @@ error[E38051]: `uint64_t` is too wide for a render target
 12 | Painted paint(float4 at : AT)
    |         ----- this entry point uses it
    |
-help: a render target holds numbers of at most 32 bits, so convert it to `uint`
+help: a render target holds numbers of at most 32 bits, so convert it to 'uint'
 

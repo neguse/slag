@@ -467,7 +467,7 @@ impl<'a, P: Expanded> Program<'a, P> {
                     out.push(regions::in_texts(at));
                 }
                 Const::Calc { .. } => {
-                    let what = "a calculation with constants that `specialize` has to replace";
+                    let what = "a calculation with constants that 'specialize' has to replace";
                     return Err(internal(Span::NONE, what).into());
                 }
             }

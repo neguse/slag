@@ -1,25 +1,25 @@
-error[E20003]: expected a SPIR-V instruction, such as `OpIAdd`, found `;`
+error[E20003]: expected a SPIR-V instruction, such as 'OpIAdd', found ';'
  --> spirv_blocks_unfinished.slang:6:17
   |
 6 |         %uint = ;
   |                 ^
   |
 
-error[E20003]: expected a SPIR-V instruction, such as `OpIAdd`, found `:`
+error[E20003]: expected a SPIR-V instruction, such as 'OpIAdd', found ':'
  --> spirv_blocks_unfinished.slang:7:9
   |
 7 |         : $$uint;
   |         ^
   |
 
-error[E20003]: expected an operand of a SPIR-V instruction, found `-`
+error[E20003]: expected an operand of a SPIR-V instruction, found '-'
  --> spirv_blocks_unfinished.slang:8:28
   |
 8 |         result = OpIAdd $a -;
   |                            ^
   |
 
-error[E20001]: expected `=`, found `}`
+error[E20001]: expected '=', found '}'
   --> spirv_blocks_unfinished.slang:10:5
    |
 10 |     };

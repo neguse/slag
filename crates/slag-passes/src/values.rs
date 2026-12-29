@@ -856,7 +856,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
                 code,
                 place,
                 text!(
-                    "the type `{}` does not exist on {}",
+                    "the type '{}' does not exist on {}",
                     s.name(),
                     platform.lang.title()
                 ),

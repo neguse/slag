@@ -4,7 +4,7 @@ error[S0500]: a vertex shader for Metal has to give a position
 3 | float4 move(float4 at : AT) : COLOR
   |        ^^^^ this entry point gives none
   |
-help: add an output with the semantic `SV_Position`
+help: add an output with the semantic 'SV_Position'
 note: only for metal
 
 error[S0500]: a vertex shader for WGSL has to give a position
@@ -13,6 +13,6 @@ error[S0500]: a vertex shader for WGSL has to give a position
 3 | float4 move(float4 at : AT) : COLOR
   |        ^^^^ this entry point gives none
   |
-help: add an output with the semantic `SV_Position`
+help: add an output with the semantic 'SV_Position'
 note: only for wgsl
 

@@ -1,12 +1,12 @@
-warning[E15205]: `VERSION` is not a macro, so it counts as 0 here
+warning[E15205]: 'VERSION' is not a macro, so it counts as 0 here
  --> conditions.slang:1:6
   |
 1 | #if (VERSION > 1
   |      ^^^^^^^
   |
-help: define it above, or write `defined(VERSION)` to ask whether it is defined
+help: define it above, or write 'defined(VERSION)' to ask whether it is defined
 
-error[E15200]: expected `)` in the condition
+error[E15200]: expected ')' in the condition
  --> conditions.slang:1:17
   |
 1 | #if (VERSION > 1
@@ -21,7 +21,7 @@ error[E15201]: the condition ends too early
   |        ^ expected a value here
   |
 
-error[E15201]: `1.5` cannot stand here in a condition
+error[E15201]: '1.5' cannot stand here in a condition
  --> conditions.slang:5:5
   |
 5 | #if 1.5 > 1
@@ -43,32 +43,32 @@ error[E15103]: the condition is complete here, but the line goes on
   |       ^ expected an operator or the end of the line
   |
 
-error[E15203]: `defined` needs a name
+error[E15203]: 'defined' needs a name
   --> conditions.slang:11:13
    |
 11 | #if defined("A")
    |             ^^^
    |
 
-warning[E15204]: `#elif` needs a condition
+warning[E15204]: '#elif' needs a condition
   --> conditions.slang:14:2
    |
 14 | #elif
-   |  ^^^^ this is read as `#else`
+   |  ^^^^ this is read as '#else'
    |
 
-warning[E15101]: unknown directive `#elseif`
+warning[E15101]: unknown directive '#elseif'
   --> conditions.slang:17:2
    |
 17 | #elseif 1
-   |  ^^^^^^ write `elif`
+   |  ^^^^^^ write 'elif'
    |
 
-warning[E15205]: `true` is not a macro, so it counts as 0 here
+warning[E15205]: 'true' is not a macro, so it counts as 0 here
   --> conditions.slang:19:5
    |
 19 | #if true
    |     ^^^^
    |
-help: write `1`, because conditions only know numbers
+help: write '1', because conditions only know numbers
 

@@ -1,4 +1,4 @@
-warning[E30005]: `1 << 40` shifts by 40, but `int` has 32 bits
+warning[E30005]: '1 << 40' shifts by 40, but 'int' has 32 bits
  --> values_of_targets.slang:3:30
   |
 3 | static const int SHIFTED = 1 << 40;
@@ -6,7 +6,7 @@ warning[E30005]: `1 << 40` shifts by 40, but `int` has 32 bits
   |
 help: shift by 0 to 31 bits
 
-warning[E30005]: `1 << 34` shifts by 34, but `int` has 32 bits
+warning[E30005]: '1 << 34' shifts by 34, but 'int' has 32 bits
  --> values_of_targets.slang:4:39
   |
 4 | int shifted<let N : int>() { return 1 << N; }
@@ -21,7 +21,7 @@ error[E30002]: divide by zero
   |                                        ^ the number behind this is always 0
   |
 
-warning[E30005]: `5 << 35` shifts by 35, but `int` has 32 bits
+warning[E30005]: '5 << 35' shifts by 35, but 'int' has 32 bits
  --> values_of_targets.slang:6:60
   |
 6 | int kept<let N : int>() { static const int value = 5 << N; return value; }
@@ -29,7 +29,7 @@ warning[E30005]: `5 << 35` shifts by 35, but `int` has 32 bits
   |
 help: shift by 0 to 31 bits
 
-warning[E30005]: `7 << 39` shifts by 39, but `int` has 32 bits
+warning[E30005]: '7 << 39' shifts by 39, but 'int' has 32 bits
   --> values_of_targets.slang:12:20
    |
 12 |     numbers[0] = 7 << 39;
@@ -37,7 +37,7 @@ warning[E30005]: `7 << 39` shifts by 39, but `int` has 32 bits
    |
 help: shift by 0 to 31 bits
 
-warning[E41030]: a value of type `int` has 32 bits, and this shifts it by 33
+warning[E41030]: a value of type 'int' has 32 bits, and this shifts it by 33
   --> values_of_targets.slang:13:29
    |
 13 |     numbers[1] = numbers[0] << amount;
@@ -45,7 +45,7 @@ warning[E41030]: a value of type `int` has 32 bits, and this shifts it by 33
    |
 help: shift by 0 to 31 bits
 
-warning[E41045]: a value of type `int` has 32 bits, and this shifts it by -1
+warning[E41045]: a value of type 'int' has 32 bits, and this shifts it by -1
   --> values_of_targets.slang:14:29
    |
 14 |     numbers[2] = numbers[0] >> -1;
@@ -53,14 +53,14 @@ warning[E41045]: a value of type `int` has 32 bits, and this shifts it by -1
    |
 help: shift by 0 to 31 bits
 
-warning[E30005]: the quotient of `-128 / -1` does not fit into `int8_t`
+warning[E30005]: the quotient of '-128 / -1' does not fit into 'int8_t'
   --> values_of_targets.slang:18:31
    |
 18 |     numbers[6] = int8_t(-128) / int8_t(-1);
    |                               ^ targets give different results for this
    |
 
-warning[E30005]: `1 << 36` shifts by 36, but `int` has 32 bits
+warning[E30005]: '1 << 36' shifts by 36, but 'int' has 32 bits
   --> values_of_targets.slang:19:18
    |
 19 |     numbers[7] = operator<<(1, 36);

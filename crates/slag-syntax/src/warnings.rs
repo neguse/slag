@@ -158,9 +158,9 @@ impl Warnings {
             let d = Diag::warning(
                 15611,
                 span,
-                "`pop` without a `#pragma warning(push)` before it",
+                "'pop' without a '#pragma warning(push)' before it",
             )
-            .help("remove the `pop`, or add `#pragma warning(push)` before the changes it should undo");
+            .help("remove the 'pop', or add '#pragma warning(push)' before the changes it should undo");
             return diags.push(d);
         };
         let time = self.now(span.start);
@@ -176,9 +176,9 @@ impl Warnings {
                 Diag::warning(
                     15612,
                     span,
-                    "`push` without a `#pragma warning(pop)` after it",
+                    "'push' without a '#pragma warning(pop)' after it",
                 )
-                .help("add `#pragma warning(pop)` where the old state should come back"),
+                .help("add '#pragma warning(pop)' where the old state should come back"),
             );
         }
     }
@@ -204,10 +204,10 @@ fn add(
                 Diag::warning(
                     15615,
                     span,
-                    "this `#pragma warning` is inside the line that a `suppress` is about",
+                    "this '#pragma warning' is inside the line that a 'suppress' is about",
                 )
                 .here("this has no effect")
-                .note_code(15616, last.span, text!("the `suppress` is here")),
+                .note_code(15616, last.span, text!("the 'suppress' is here")),
             );
             return false;
         }

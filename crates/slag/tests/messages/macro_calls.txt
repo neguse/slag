@@ -1,4 +1,4 @@
-warning[E15500]: the call of the macro `TWICE` is never closed
+warning[E15500]: the call of the macro 'TWICE' is never closed
  --> macro_calls.slang:7:18
   |
 3 | #define OPEN TWICE(
@@ -8,9 +8,9 @@ warning[E15500]: the call of the macro `TWICE` is never closed
   |                  ^^^^ this parenthesis has no partner
   |                        - the argument with the call ends here
   |
-help: add `)` at the end of the arguments
+help: add ')' at the end of the arguments
 
-error[E15501]: the macro `PAIR` takes 2 arguments, but this call has 1
+error[E15501]: the macro 'PAIR' takes 2 arguments, but this call has 1
  --> macro_calls.slang:8:18
   |
 8 | int second = PAIR(1);
@@ -23,7 +23,7 @@ note: the macro is defined here
   |         ----
   |
 
-error[E15501]: the macro `PAIR` takes 2 arguments, but this call has 3
+error[E15501]: the macro 'PAIR' takes 2 arguments, but this call has 3
  --> macro_calls.slang:9:17
   |
 9 | int third = PAIR(1, 2, 3);
@@ -36,19 +36,19 @@ note: the macro is defined here
   |         ----
   |
 
-warning[E15500]: the call of the macro `TWICE` is never closed
+warning[E15500]: the call of the macro 'TWICE' is never closed
   --> macro_calls.slang:10:17
    |
 10 | int last = TWICE(3
    |                 ^ this parenthesis has no partner
    |
-help: add `)` at the end of the arguments
+help: add ')' at the end of the arguments
 
-error[E20001]: missing `;`
+error[E20001]: missing ';'
   --> macro_calls.slang:10:19
    |
 10 | int last = TWICE(3
-   |                   ^ add `;` here
+   |                   ^ add ';' here
 11 | 
    | - the file ends here
    |

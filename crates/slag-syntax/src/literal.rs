@@ -280,7 +280,7 @@ pub fn string(spelling: &str, span: Span, diags: &mut Diags) -> Text {
         diags.push(Diag::unsupported(
             span,
             "strings with bytes that are not UTF-8",
-            "write the character itself, or its number as `\\u{...}`",
+            "write the character itself, or its number as '\\u{...}'",
         ));
     }
     Text::from_utf8_lossy(&out)
@@ -318,7 +318,7 @@ pub fn character(spelling: &str, span: Span, diags: &mut Diags) -> u32 {
             diags.push(if more {
                 d.help("use double quotes for a string")
             } else {
-                d.help("write the character between the quotes, or `0` for the number zero")
+                d.help("write the character between the quotes, or '0' for the number zero")
             });
             0
         }
@@ -446,7 +446,7 @@ impl<'a, 'd> Escapes<'a, 'd> {
                         start,
                         text!("the value 0x{value:X} does not fit into one byte"),
                     )
-                    .help("write `\\u{...}` for the number of a character");
+                    .help("write '\\u{...}' for the number of a character");
                 self.diags.push(d);
                 return None;
             }
@@ -465,9 +465,9 @@ impl<'a, 'd> Escapes<'a, 'd> {
                         .wrong(
                             10008,
                             start,
-                            text!("`\\{c}` needs exactly {want} hexadecimal digits"),
+                            text!("'\\{c}' needs exactly {want} hexadecimal digits"),
                         )
-                        .help("write `\\u{...}` for any number of digits");
+                        .help("write '\\u{...}' for any number of digits");
                     self.diags.push(d);
                     return None;
                 }
@@ -494,11 +494,11 @@ impl<'a, 'd> Escapes<'a, 'd> {
     fn invalid(&mut self, start: usize) -> Option<Unit> {
         let written = &self.text[start..self.at];
         let help = match written.as_bytes() {
-            [_, _, b'{', ..] => "write hexadecimal digits between `{` and `}`, as in `\\u{20ac}`",
-            [_, b'x', ..] => "write hexadecimal digits behind it, as in `\\x41`",
-            _ => "remove the backslash, or write `\\\\` for a backslash",
+            [_, _, b'{', ..] => "write hexadecimal digits between '{' and '}', as in '\\u{20ac}'",
+            [_, b'x', ..] => "write hexadecimal digits behind it, as in '\\x41'",
+            _ => "remove the backslash, or write '\\\\' for a backslash",
         };
-        let what = text!("`{written}` is not an escape sequence");
+        let what = text!("'{written}' is not an escape sequence");
         let d = self.wrong(10007, start, what).help(help);
         self.diags.push(d);
         None

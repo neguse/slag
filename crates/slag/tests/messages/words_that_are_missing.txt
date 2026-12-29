@@ -1,4 +1,4 @@
-error[E20004]: expected `while (...)` or `catch` after the body of `do`, found `until`
+error[E20004]: expected 'while (...)' or 'catch' after the body of 'do', found 'until'
  --> words_that_are_missing.slang:3:17
   |
 3 |     do { n--; } until (n == 0);

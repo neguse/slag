@@ -1,4 +1,4 @@
-error[E55204]: Metal blends two colors of one type, but 'color' is `float4` and 'factor' is `float3`
+error[E55204]: Metal blends two colors of one type, but 'color' is 'float4' and 'factor' is 'float3'
  --> colors_that_do_not_blend.slang:6:46
   |
 6 |     [[vk::location(0), vk::index(1)]] float3 factor;
@@ -7,7 +7,7 @@ error[E55204]: Metal blends two colors of one type, but 'color' is `float4` and 
 help: give both colors the same type
 note: only for metal
 
-error[E55204]: WGSL blends two colors of one type, but 'color' is `float4` and 'factor' is `float3`
+error[E55204]: WGSL blends two colors of one type, but 'color' is 'float4' and 'factor' is 'float3'
  --> colors_that_do_not_blend.slang:6:46
   |
 6 |     [[vk::location(0), vk::index(1)]] float3 factor;

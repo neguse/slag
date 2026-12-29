@@ -110,7 +110,7 @@ fn find(m: &mut Module<Mono>, room: &mut Room, names: &Names, diags: &mut Diags)
                 ),
                 Err(Some(n)) => diags.push(
                     Diag::error(39999, at, text!("no variable at location {n} holds {}", content(space)))
-                        .help(text!("declare one outside of functions, as in `layout(location = {n}) {} vec4 name;`", word(space))),
+                        .help(text!("declare one outside of functions, as in 'layout(location = {n}) {} vec4 name;'", word(space))),
                 ),
             }
         }

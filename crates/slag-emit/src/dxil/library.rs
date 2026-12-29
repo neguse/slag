@@ -389,7 +389,7 @@ pub fn finish(mut e: Emitter, mut all: List<Made>) -> Option<Finished> {
         if all[..k].iter().any(|o| o.about.linked == *name) {
             e.loc = made.about.span.start;
             e.exceeds(
-                text!("two entry points of a library have the name `{name}`"),
+                text!("two entry points of a library have the name '{name}'"),
                 "rename one of them, or ask for a code of its own for each entry point",
             );
         }

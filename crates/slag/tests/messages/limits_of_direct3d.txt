@@ -1,4 +1,4 @@
-warning[E55204]: an element of the structured buffer `larges` has 2064 bytes, and Direct3D allows 2048
+warning[E55204]: an element of the structured buffer 'larges' has 2064 bytes, and Direct3D allows 2048
  --> limits_of_direct3d.slang:9:25
   |
 9 | StructuredBuffer<Large> larges;
@@ -6,13 +6,13 @@ warning[E55204]: an element of the structured buffer `larges` has 2064 bytes, an
   |
 help: split the element into several, or use a ByteAddressBuffer
 
-warning[E55204]: `pixels` orders the accesses of pixels, and a compute shader has none
+warning[E55204]: 'pixels' orders the accesses of pixels, and a compute shader has none
   --> limits_of_direct3d.slang:10:36
    |
 10 | RasterizerOrderedByteAddressBuffer pixels;
    |                                    ^^^^^^
    |
-help: use the type that starts with `RW` instead
+help: use the type that starts with 'RW' instead
 
 warning[E55204]: a group has 64 * 17 * 1 threads, and Direct3D allows 1024
   --> limits_of_direct3d.slang:18:6
@@ -22,7 +22,7 @@ warning[E55204]: a group has 64 * 17 * 1 threads, and Direct3D allows 1024
    |
 help: choose at most 1024, 1024 and 64 for the directions, and at most 1024 for their product
 
-warning[E55204]: the `groupshared` variables have 32784 bytes, and Direct3D allows 32768
+warning[E55204]: the 'groupshared' variables have 32784 bytes, and Direct3D allows 32768
   --> limits_of_direct3d.slang:39:6
    |
 39 | void share(uint i : SV_GroupIndex)
@@ -52,7 +52,7 @@ warning[E55204]: this loop never ends, which Direct3D does not allow
 64 |     while (true)
    |     ^^^^^
    |
-help: give the loop a condition or a `break`
+help: give the loop a condition or a 'break'
 
 warning[E55204]: a fragment shader that promises on which side of the triangle its depth is needs its position at the centroid in Direct3D
   --> limits_of_direct3d.slang:69:7
@@ -60,9 +60,9 @@ warning[E55204]: a fragment shader that promises on which side of the triangle i
 69 | float side(float4 place : SV_Position) : SV_DepthLessEqual
    |       ^^^^
    |
-help: write `centroid` before the input with `SV_Position`
+help: write 'centroid' before the input with 'SV_Position'
 
-warning[E55204]: an amplification shader never calls `DispatchMesh`
+warning[E55204]: an amplification shader never calls 'DispatchMesh'
   --> limits_of_direct3d.slang:76:6
    |
 76 | void nothing()
@@ -70,7 +70,7 @@ warning[E55204]: an amplification shader never calls `DispatchMesh`
    |
 help: call it once at the end
 
-warning[E55204]: an amplification shader calls `DispatchMesh` in several places, and Direct3D allows one
+warning[E55204]: an amplification shader calls 'DispatchMesh' in several places, and Direct3D allows one
   --> limits_of_direct3d.slang:95:21
    |
 95 |         DispatchMesh(2, 1, 1, payload);

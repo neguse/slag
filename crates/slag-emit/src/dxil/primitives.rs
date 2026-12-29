@@ -12,7 +12,7 @@ use super::table::op;
 use slag_base::{List, Loc, Map, Set, Text, list, text};
 use slag_ir::*;
 
-const FEWER_POINTS: &str = "use fewer points, and say how many with `[outputcontrolpoints]`";
+const FEWER_POINTS: &str = "use fewer points, and say how many with '[outputcontrolpoints]'";
 /// The points or vertices that a patch or a stream can have.
 const POINTS: u32 = 32;
 const VERTICES: u32 = 1024;
@@ -109,13 +109,13 @@ impl Emitter<'_> {
             if self.stage() == Some(Stage::Geometry) {
                 self.exceeds(
                     text!("a geometry shader receives {len} vertices, and no primitive has more than 6"),
-                    "write as many as the primitive has, such as 3 for `triangle`",
+                    "write as many as the primitive has, such as 3 for 'triangle'",
                 );
             } else {
                 let what = self.too_many_points("receives", len);
                 let help = match self.stage() {
-                    Some(Stage::Domain) => "write a smaller number in its `OutputPatch`",
-                    _ => "write a smaller number in its `InputPatch`",
+                    Some(Stage::Domain) => "write a smaller number in its 'OutputPatch'",
+                    _ => "write a smaller number in its 'InputPatch'",
                 };
                 self.exceeds(what, help);
             }
@@ -159,12 +159,12 @@ impl Emitter<'_> {
         let name = e.title();
         if !fits {
             self.exceeds(
-                text!("the two functions of a hull shader have different types for `{name}`"),
+                text!("the two functions of a hull shader have different types for '{name}'"),
                 "use the same struct for the points in both",
             );
         } else if found.is_none() && side == Side::Output {
             self.exceeds(
-                text!("the function for the patch reads `{name}`, which the points do not have"),
+                text!("the function for the patch reads '{name}', which the points do not have"),
                 "use the struct that the hull shader returns",
             );
         }
@@ -341,19 +341,19 @@ impl Emitter<'_> {
                 if shape.takes == 0 {
                     found.push((
                         "a geometry shader does not say what it receives".into(),
-                        "write `point`, `line`, `triangle`, `lineadj` or `triangleadj` before the array with the vertices",
+                        "write 'point', 'line', 'triangle', 'lineadj' or 'triangleadj' before the array with the vertices",
                     ));
                 }
                 if self.streams.is_empty() {
                     found.push((
                         "a geometry shader has no stream for its vertices".into(),
-                        "add a parameter such as `inout TriangleStream<T> stream`",
+                        "add a parameter such as 'inout TriangleStream<T> stream'",
                     ));
                 }
                 if s.vertices == 0 || s.vertices > VERTICES {
                     found.push((
                         text!("a geometry shader gives up to {} vertices, and Direct3D allows from 1 to {VERTICES}", s.vertices),
-                        "write how many it gives at most, as in `[maxvertexcount(3)]`",
+                        "write how many it gives at most, as in '[maxvertexcount(3)]'",
                     ));
                 } else if all > NUMBERS {
                     found.push((
@@ -364,14 +364,14 @@ impl Emitter<'_> {
                 if s.instances > RUNS {
                     found.push((
                         text!("a geometry shader runs {} times for each primitive, and Direct3D allows {RUNS}", s.instances),
-                        "choose a smaller number for `[instance]`",
+                        "choose a smaller number for '[instance]'",
                     ));
                 }
                 let is_point = |s: &Stream| s.kind == Outlet::Points;
                 if self.streams.len() > 1 && !self.streams.iter().all(is_point) {
                     found.push((
                         "a geometry shader has several streams, and some of them are not made of points".into(),
-                        "use only `PointStream` when there is more than one",
+                        "use only 'PointStream' when there is more than one",
                     ));
                 }
                 if self.streams.len() > STREAMS {
@@ -398,19 +398,19 @@ impl Emitter<'_> {
         if shape.divides == 0 {
             missing(
                 "what it divides",
-                "add an attribute such as `[domain(\"tri\")]`",
+                "add an attribute such as '[domain(\"tri\")]'",
             );
         }
         if is_hull && shape.rounds == 0 {
             missing(
                 "how it rounds the number of parts",
-                "add an attribute such as `[partitioning(\"integer\")]`",
+                "add an attribute such as '[partitioning(\"integer\")]'",
             );
         }
         if is_hull && shape.divided == 0 {
             missing(
                 "what it makes",
-                "add an attribute such as `[outputtopology(\"triangle_cw\")]`",
+                "add an attribute such as '[outputtopology(\"triangle_cw\")]'",
             );
         }
         // The output of a line is a line, and that of everything else a triangle.
@@ -418,7 +418,7 @@ impl Emitter<'_> {
         if is_hull && (is_line && shape.divided > 2 || !is_line && shape.divided == 2) {
             found.push((
                 "a hull shader makes primitives that its domain cannot have".into(),
-                "use `line` with the domain `isoline`, and triangles with the others",
+                "use 'line' with the domain 'isoline', and triangles with the others",
             ));
         }
         if s.vertices > POINTS || is_hull && s.vertices == 0 {
@@ -429,7 +429,7 @@ impl Emitter<'_> {
         {
             found.push((
                 text!("a hull shader divides edges into up to {most:?} parts, and Direct3D allows from 1 to {MOST_PARTS:?}"),
-                "choose a number for `[maxtessfactor]` in this range",
+                "choose a number for '[maxtessfactor]' in this range",
             ));
         }
         // The factors are known when both functions are done, and nobody knows how many a missing domain needs.
@@ -453,22 +453,22 @@ impl Emitter<'_> {
         let what = match (is_wrong(outer, edges), is_wrong(inner, inside)) {
             (false, false) => return,
             (true, false) => text!(
-                "{shader} has {outer} {} for `SV_TessFactor`, and its domain needs {edges}",
+                "{shader} has {outer} {} for 'SV_TessFactor', and its domain needs {edges}",
                 numbers(outer)
             ),
             (false, true) => text!(
-                "{shader} has {inner} {} for `SV_InsideTessFactor`, and its domain needs {inside}",
+                "{shader} has {inner} {} for 'SV_InsideTessFactor', and its domain needs {inside}",
                 numbers(inner)
             ),
             // Another domain would repair both.
             (true, true) => text!(
-                "{shader} has {outer} {} for `SV_TessFactor` and {inner} for `SV_InsideTessFactor`, and its domain needs {edges} and {inside}",
+                "{shader} has {outer} {} for 'SV_TessFactor' and {inner} for 'SV_InsideTessFactor', and its domain needs {edges} and {inside}",
                 numbers(outer)
             ),
         };
         found.push((
             what,
-            "use an array of `float` with this length for the factors, or another domain",
+            "use an array of 'float' with this length for the factors, or another domain",
         ));
     }
 }

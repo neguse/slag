@@ -6,7 +6,7 @@ error[E30200]: 'Light' is already declared in this scope
   |
 help: begin the file with '#pragma once', so that it is only read once
 
-warning[E15400]: the macro `DEPTH` is defined again
+warning[E15400]: the macro 'DEPTH' is defined again
  --> macros.h:1:9
   |
 1 | #define DEPTH 4

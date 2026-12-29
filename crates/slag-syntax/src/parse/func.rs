@@ -10,7 +10,7 @@ use crate::token::{Kind, TokenRange, flags};
 use slag_base::{Code, Diag, List, Range, Span, text};
 
 const HELP_BLOCK: &str =
-    "only GLSL has blocks like this, so write `cbuffer Name { ... }` or a buffer of a structure";
+    "only GLSL has blocks like this, so write 'cbuffer Name { ... }' or a buffer of a structure";
 
 impl Parser<'_, '_> {
     /// Everything between the name of a function and its body.
@@ -52,7 +52,7 @@ impl Parser<'_, '_> {
     pub(super) fn parameters(&mut self, modern: bool) {
         let open = self.place.at;
         if self.kind != Kind::LParen {
-            return self.unexpected(20001, "`(` with the parameters");
+            return self.unexpected(20001, "'(' with the parameters");
         }
         self.advance();
         let is_void = self.cx.names.get(self.name()) == "void";
@@ -90,14 +90,14 @@ impl Parser<'_, '_> {
                 || text
                     .bytes()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_');
-            let message = text!("expected `,` or `)`, found `{text}`");
+            let message = text!("expected ',' or ')', found '{text}'");
             let d = Diag::error(20001, p.span(), message);
             if !is_semantic {
                 return d;
             }
             let name = p.cx.names.get(p.ast.decls[param].name);
             let place = Span::new(p.span().start, p.span().start);
-            d.help(text!("a semantic needs a `:` before it: `{name} : {text}`"))
+            d.help(text!("a semantic needs a ':' before it: '{name} : {text}'"))
                 .fix(place, ": ")
         });
     }
@@ -193,7 +193,7 @@ impl Parser<'_, '_> {
                 Diag::error(
                     20102,
                     p.span(),
-                    "this `;` separates the function from its body",
+                    "this ';' separates the function from its body",
                 )
                 .here("remove this")
                 .fix(p.span(), "")
@@ -206,10 +206,10 @@ impl Parser<'_, '_> {
             self.complain(|p| {
                 let place = p.after_previous();
                 let d = Diag::error(20001, place, "the function has no body");
-                p.with_next(d.here("add `{ ... }`, or `;` if it is defined elsewhere"))
+                p.with_next(d.here("add '{ ... }', or ';' if it is defined elsewhere"))
             });
         } else {
-            self.unexpected(20001, "`{` with the body of the function, or `;`");
+            self.unexpected(20001, "'{' with the body of the function, or ';'");
         }
     }
 
@@ -232,7 +232,7 @@ impl Parser<'_, '_> {
     pub(super) fn braces(&mut self) -> Option<TokenRange> {
         let start = self.place.at;
         if self.kind != Kind::LBrace {
-            self.unexpected(20001, "`{`");
+            self.unexpected(20001, "'{'");
             return None;
         }
         let mut depth = 0u32;
@@ -308,8 +308,8 @@ impl Parser<'_, '_> {
             self.stop();
         } else {
             self.fail(|p| {
-                let d = Diag::error(20001, brace, "this `{` is never closed");
-                p.with_end(d).help("add the missing `}`")
+                let d = Diag::error(20001, brace, "this '{' is never closed");
+                p.with_end(d).help("add the missing '}'")
             });
         }
         if let Some(at) = next
@@ -441,7 +441,7 @@ impl Parser<'_, '_> {
         if found {
             self.fail(|p| {
                 Diag::error(20001, p.span(), "there are no templates in Slang")
-                    .help("write generic parameters after the name: `T f<T>(T x)`")
+                    .help("write generic parameters after the name: 'T f<T>(T x)'")
             });
         }
         found
@@ -458,7 +458,7 @@ impl Parser<'_, '_> {
             matches!(word, "layout" | "uniform" | "in" | "out" | "buffer")
         });
         self.complain(|p| {
-            let d = Diag::error(20001, p.span(), "expected `;`, found `{`");
+            let d = Diag::error(20001, p.span(), "expected ';', found '{'");
             match is_block {
                 true => d.help(HELP_BLOCK),
                 false => d,
@@ -510,12 +510,12 @@ impl Parser<'_, '_> {
                 return Diag::error(
                     20001,
                     span,
-                    text!("the function `{name}` has no result type"),
+                    text!("the function '{name}' has no result type"),
                 )
-                .help(text!("write one before the name: `void {name}(...)`"))
+                .help(text!("write one before the name: 'void {name}(...)'"))
                 .fix(place, "void ");
             }
-            Diag::error(20001, span, text!("there is no macro `{name}`"))
+            Diag::error(20001, span, text!("there is no macro '{name}'"))
                 .help("only a macro can be called outside of a function")
         });
         true

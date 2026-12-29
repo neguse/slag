@@ -73,7 +73,7 @@ const OF_GLSL: [(&str, &str); 19] = [
     ("nonprivate", COHERENT),
     (
         "nonuniformEXT",
-        "remove it, and write `nonuniformEXT(...)` around the index that uses the value",
+        "remove it, and write 'nonuniformEXT(...)' around the index that uses the value",
     ),
     (
         "patch",
@@ -94,9 +94,9 @@ const OF_GLSL: [(&str, &str); 19] = [
     ("workgroupcoherent", COHERENT),
     ("__explicitInterpAMD", ""),
 ];
-const COHERENT: &str = "write `coherent`, which promises more";
-const CORNERS: &str = "write `pervertex` without the length of an array, and read the values with `GetAttributeAtVertex(value, 0)`";
-const PRIMITIVE: &str = "in a mesh shader, put the value into the struct of its parameter `out primitives T primitives[1]`";
+const COHERENT: &str = "write 'coherent', which promises more";
+const CORNERS: &str = "write 'pervertex' without the length of an array, and read the values with 'GetAttributeAtVertex(value, 0)'";
+const PRIMITIVE: &str = "in a mesh shader, put the value into the struct of its parameter 'out primitives T primitives[1]'";
 
 impl Parser<'_, '_> {
     /// Reads all modifiers and attributes at the cursor to the end of `mods`.
@@ -161,7 +161,7 @@ impl Parser<'_, '_> {
         let Some((_, help)) = OF_GLSL.iter().find(|w| w.0 == word) else {
             return false;
         };
-        let what = text!("the qualifier `{word}` of GLSL");
+        let what = text!("the qualifier '{word}' of GLSL");
         let help = match *help {
             "" => "leave it out",
             help => help,
@@ -208,8 +208,8 @@ impl Parser<'_, '_> {
     /// `precise` is about how a value is calculated, so it has to be known where that happens.
     fn refuse_precise(&mut self, m: &Modifier) {
         if m.kind == ModKind::Word(Word::Precise) {
-            let what = "`precise` for a variable that is declared elsewhere";
-            let help = "write it where the variable is declared, or give the value to a `precise` variable first";
+            let what = "'precise' for a variable that is declared elsewhere";
+            let help = "write it where the variable is declared, or give the value to a 'precise' variable first";
             self.push(Diag::unsupported(m.span, what, help));
         }
     }
@@ -298,16 +298,16 @@ impl Parser<'_, '_> {
     /// Reports the word `at`, after which the cursor stands. What it is about is clear, so the parser goes on.
     fn old_volatile(&mut self, at: Span) {
         let d = match self.options.version >= 2026 {
-            true => Diag::error(31230, at, "`volatile` is no longer part of the language"),
+            true => Diag::error(31230, at, "'volatile' is no longer part of the language"),
             false => Diag::warning(
                 31231,
                 at,
-                "`volatile` is deprecated and does not exist from version 2026 on",
+                "'volatile' is deprecated and does not exist from version 2026 on",
             ),
         };
         self.push(
-            d.label(self.span(), "`volatile` is about this type")
-                .help("use `Atomic<T>` for a number that several threads change, and `globallycoherent` for a resource"),
+            d.label(self.span(), "'volatile' is about this type")
+                .help("use 'Atomic<T>' for a number that several threads change, and 'globallycoherent' for a resource"),
         );
     }
 
@@ -433,7 +433,7 @@ impl Parser<'_, '_> {
         self.advance();
         let open = self.place.at;
         if self.kind != Kind::LParen {
-            return self.unexpected(20001, "`(` after `layout`");
+            return self.unexpected(20001, "'(' after 'layout'");
         }
         self.advance();
         while !matches!(self.kind, Kind::RParen | Kind::End) {
@@ -445,7 +445,7 @@ impl Parser<'_, '_> {
                 let value = self.argument();
                 self.args.push(value);
             } else if self.kind == Kind::Int {
-                self.unexpected(20001, "`=` before the number");
+                self.unexpected(20001, "'=' before the number");
                 break;
             }
             self.add_modifier(ModKind::Layout, name, 0, args, start);
@@ -486,7 +486,7 @@ impl Parser<'_, '_> {
                     self.advance();
                 }
                 if !self.eat(Kind::Greater) {
-                    self.unexpected(20001, "`>` after the annotations");
+                    self.unexpected(20001, "'>' after the annotations");
                 }
             }
         }
@@ -562,7 +562,7 @@ impl Parser<'_, '_> {
                 let width = u32::try_from(width).unwrap_or(u32::MAX);
                 self.add_modifier(ModKind::BitField, Name::NONE, width, args, start);
             }
-            _ => self.unexpected(20001, "a semantic, such as `TEXCOORD0` or `register(t0)`"),
+            _ => self.unexpected(20001, "a semantic, such as 'TEXCOORD0' or 'register(t0)'"),
         }
     }
 
@@ -583,7 +583,7 @@ impl Parser<'_, '_> {
     /// The inside of `register(...)` and `packoffset(...)`: a name and a component mask.
     fn register_name(&mut self, what: &str) -> Option<(Name, Option<(Name, Span)>)> {
         if self.kind != Kind::LParen {
-            self.unexpected(20001, "`(`");
+            self.unexpected(20001, "'('");
             return None;
         }
         self.advance();
@@ -594,7 +594,7 @@ impl Parser<'_, '_> {
         let mut mask = None;
         if self.eat(Kind::Dot) {
             mask = Some((self.name(), self.span()));
-            if !self.expect_name("components, such as `x`") {
+            if !self.expect_name("components, such as 'x'") {
                 return None;
             }
         }
@@ -604,7 +604,7 @@ impl Parser<'_, '_> {
     fn register(&mut self, start: usize) {
         let (open, args) = (self.place.at, self.args.len());
         let at = open + 1;
-        let Some((name, mask)) = self.register_name("a register, such as `t0`") else {
+        let Some((name, mask)) = self.register_name("a register, such as 't0'") else {
             return;
         };
         let register = self.span_from(at);
@@ -612,7 +612,7 @@ impl Parser<'_, '_> {
         self.args.push(base);
         if self.eat(Kind::Comma) {
             let (at, space) = (self.place.at, self.name());
-            if !self.expect_name("a register space, such as `space1`") {
+            if !self.expect_name("a register space, such as 'space1'") {
                 return;
             }
             let space = self.add_from(at, Expr::Name(space));
@@ -639,7 +639,7 @@ impl Parser<'_, '_> {
 
     fn pack_offset(&mut self, start: usize) {
         let (word, open) = (self.previous(), self.place.at);
-        let Some((name, mask)) = self.register_name("a constant register, such as `c0`") else {
+        let Some((name, mask)) = self.register_name("a constant register, such as 'c0'") else {
             return;
         };
         let register = self.span_from(open + 1);
@@ -669,7 +669,7 @@ impl Parser<'_, '_> {
                 None => Diag::error(39007, register, "this is not a constant register").token(word),
             };
             return self.push(
-                d.help("write `c` and a number, and optionally a component: `packoffset(c1.y)`"),
+                d.help("write 'c' and a number, and optionally a component: 'packoffset(c1.y)'"),
             );
         };
         let name = self.cx.names.add("packoffset");
