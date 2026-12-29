@@ -579,20 +579,31 @@ fn draw(block: &Block, sources: &Sources, out: &mut Text) {
         }
         last = line;
         let text = sources.line_text(block.source, line);
-        let _ = writeln!(out, "{shown:>width$} | {text}");
+        let mut cut: Option<(usize, usize)> = None;
         for m in block.marks.iter().filter(|m| m.line == line) {
-            let _ = write!(out, "{:width$} | ", "");
             let at = (m.column as usize - 1).min(text.len());
             let end = m.end.map_or(text.len(), |e| e as usize - 1);
+            let (from, to) = match cut {
+                Some((from, to)) if from <= at && at < to.max(from + 1) => (from, to),
+                _ => {
+                    let (from, to) = part_around(text, at, end);
+                    let [before, behind] = [from > 0, to < text.len()].map(dots);
+                    let part = &text[from..to];
+                    let _ = writeln!(out, "{shown:>width$} | {before}{part}{behind}");
+                    (from, to)
+                }
+            };
+            cut = Some((from, to));
+            let _ = write!(out, "{:width$} | {:2$}", "", "", dots(from > 0).len());
             let mut under = 0;
-            for (i, c) in text.char_indices() {
-                if i < at {
+            for (i, c) in text[from..to].char_indices() {
+                if from + i < at {
                     // A tab has to stay a tab, or the marks do not line up with the text above.
                     let _ = match c {
                         '\t' => out.write_char('\t'),
                         c => write!(out, "{:1$}", "", width_of(c)),
                     };
-                } else if i < end {
+                } else if from + i < end {
                     under += width_of(c);
                 }
             }
@@ -607,6 +618,29 @@ fn draw(block: &Block, sources: &Sources, out: &mut Text) {
         }
     }
     let _ = writeln!(out, "{:width$} |", "");
+}
+
+/// What stands for a part of a line that is left out.
+fn dots(is_cut: bool) -> &'static str {
+    if is_cut { "..." } else { "" }
+}
+
+/// The part of a line to show for a mark on these bytes.
+///
+/// A program that a tool has written can be one line of a megabyte, which would push the message out of sight.
+fn part_around(text: &str, at: usize, end: usize) -> (usize, usize) {
+    const WIDEST: usize = 200;
+    const AROUND: usize = 60;
+    if text.chars().nth(WIDEST).is_none() {
+        return (0, text.len());
+    }
+    let first = text[..at].char_indices().rev().take(AROUND).last();
+    let end = end.clamp(at, text.len());
+    let marked = text[at..end].chars().take(WIDEST - 2 * AROUND);
+    let end = at + marked.map(char::len_utf8).sum::<usize>();
+    let behind = text[end..].chars().take(AROUND);
+    let to = end + behind.map(char::len_utf8).sum::<usize>();
+    (first.map_or(at, |f| f.0), to)
 }
 
 fn digits(mut n: u32) -> usize {
@@ -703,6 +737,37 @@ mod tests {
              \x20 |\n\
              help: declare it\n"
         );
+    }
+
+    #[test]
+    fn a_long_line_is_cut_around_the_marks() {
+        let mut s = Sources::new();
+        let filler = "漢a ".repeat(100);
+        let text = [&filler, "b = cc + d;", &filler, "e = f;", &filler].concat();
+        let f = s.add_file("main.slang", Text::from(&*text));
+        let at = |word: &str| {
+            let k = text.find(word).unwrap();
+            Span::at(s.start_of(f).offset(k), word.len())
+        };
+        let d = Diag::error(30015, at("cc"), "no 'cc'")
+            .label(at("d;"), "near")
+            .label(at("e = f"), "far");
+        let mut page = Text::new();
+        render_page(&d, &s, &mut page);
+        let lines: List<&str> = page.lines().collect();
+        assert!(lines.iter().all(|l| l.chars().count() < 200), "{page}");
+        // A mark that is too far away gets a part of its own.
+        let width = |t: &str| t.chars().map(width_of).sum::<usize>();
+        for (part, mark, word, end) in [
+            (3, 4, "cc", "^^"),
+            (3, 5, "d;", "-- near"),
+            (6, 7, "e = f", "----- far"),
+        ] {
+            assert_eq!(lines[part].matches("...").count(), 2, "{page}");
+            let before = lines[part].split(word).next().unwrap();
+            let blank = lines[mark].strip_suffix(end).unwrap();
+            assert_eq!(width(before), width(blank), "{page}");
+        }
     }
 
     #[test]
