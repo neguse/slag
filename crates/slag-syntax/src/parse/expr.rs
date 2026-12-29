@@ -881,6 +881,10 @@ impl Parser<'_, '_> {
 
     /// `(int a, int b) => a + b`
     fn lambda(&mut self) -> ExprId {
+        // It is a function in a struct, and checking one inside of another takes as much of the stack as that.
+        if !self.enter(Nesting::Declaration) {
+            return self.error_expr();
+        }
         let start = self.place.at;
         let (from, scope) = (self.members.len(), self.locals.len());
         let (first, outer) = (self.heights.len(), self.deepest);
@@ -906,7 +910,8 @@ impl Parser<'_, '_> {
         } else {
             0
         };
-        let inside = statements + tallest.map_or(0, |&h| h as u32);
+        let inside = Nesting::Declaration as u32 + statements + tallest.map_or(0, |&h| h as u32);
+        self.leave(Nesting::Declaration);
         // The height of this lambda says it all. If a lambda around it counted the depth too, the sum would grow with the square of the nesting.
         self.deepest = outer;
         let span = self.span_from(start);

@@ -83,6 +83,7 @@ pub(crate) fn whole(
 ///
 /// The user's function returns the result together with a value whose `operator()` goes the way back.
 /// That value is the context.
+#[inline(never)]
 pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     let Some(by) = env.w.custom(Custom::Apply, func)? else {
         return Ok(None);

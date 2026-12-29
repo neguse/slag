@@ -94,7 +94,7 @@ const NESTED: &[(&str, Make)] = &[
     ("lambdas", |n| {
         program(
             "",
-            &format!("x = {};", nest(n * 4 / 5, "((int a) => a + ", "x", ")(1)")),
+            &format!("x = {};", nest(n / 7, "((int a) => a + ", "x", ")(1)")),
         )
     }),
     ("blocks of lambdas", |n| {
@@ -102,9 +102,12 @@ const NESTED: &[(&str, Make)] = &[
             "",
             &format!(
                 "let f = {};",
-                nest(n * 4 / 5, "(int a) => { let g = ", "x", "; return a; }")
+                nest(n / 9, "(int a) => { let g = ", "x", "; return a; }")
             ),
         )
+    }),
+    ("lambdas that give lambdas", |n| {
+        program("", &format!("let f = {};", nest(n / 4, "() => ", "x", "")))
     }),
     ("parentheses", |n| {
         program("", &format!("x = {};", nest(n, "(", "x", ")")))
@@ -391,6 +394,25 @@ fn too_deep_nesting_is_an_error() {
             let limits = ["S0100", "E39997"];
             assert!(limits.contains(&codes[0]), "{name}: {codes:?}");
             assert!(codes.len() < 4, "{name}: {codes:?}");
+        }
+    });
+}
+
+/// What is just not too deep needs the most of the stack, and where that is differs from program to program.
+#[test]
+fn the_deepest_programs_fit_on_the_stack() {
+    on_a_small_stack(|| {
+        for (name, source) in NESTED {
+            for n in [90, 120, 150, 180, 195] {
+                let answer = compile(&source(n));
+                // Notes have no code of their own.
+                let is_a_limit = |c: &str| ["", "S0100", "E39997", "E55204"].contains(&c);
+                assert!(
+                    answer.status == Status::Ok || codes(&answer).iter().all(|c| is_a_limit(c)),
+                    "{name} {n}: {}",
+                    pages(&answer)
+                );
+            }
         }
     });
 }

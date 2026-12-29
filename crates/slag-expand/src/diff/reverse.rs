@@ -108,8 +108,34 @@ fn given_pointers(
     Ok(Some(Shared::new(f)))
 }
 
+/// What both halves of a function are made from.
+struct Source {
+    f: GenericFunc,
+    shape: Shape,
+    is_trivial: bool,
+    /// The parameters of the way back. The type of the first one, the context, is only known after it has been written.
+    params: List<GenericParam>,
+}
+
 /// Makes both halves. `None` when that is not possible, which has been reported.
+///
+/// The way back asks for the halves of each function that is called, so many of these functions wait for each other.
+/// What comes before and after has functions of its own, or all that they need would be on the stack that often.
 pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
+    let Some(from) = prepared(env, func)? else {
+        return Ok(None);
+    };
+    let mut r = Reverse::new(env.again(), &from)?;
+    r.whole(&from.shape, from.is_trivial)?;
+    if r.failed {
+        return Ok(None);
+    }
+    finished(r, &from).map(Some)
+}
+
+/// Brings a function into the form that can be split. `None` when there is none, which has been reported.
+#[inline(never)]
+fn prepared(env: &mut Env<'_>, func: TermId) -> Res<Option<Source>> {
     let Some(src) = env.source(func)? else {
         return Ok(None);
     };
@@ -146,7 +172,6 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         pass: Pass::ConstRef,
         ty: TermId::ERROR,
     }]);
-    let mut types = List::from([TermId::ERROR]);
     for (p, s) in f.params.iter().zip(&shape.params) {
         let Some(d) = s.dual else {
             continue;
@@ -157,10 +182,6 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
             pass: Pass::InOut,
             ty: d.ty,
         });
-        types.push(env.w.terms.add(Term::Mode {
-            pass: Pass::Ref,
-            ty: d.ty,
-        }));
     }
     if let Some(d) = shape.result.dual {
         params.push(GenericParam {
@@ -169,38 +190,19 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
             pass: Pass::In,
             ty: d.ty,
         });
-        types.push(d.ty);
     }
-    let mut m = Make::new(env.again(), &types).only(Kinds::Values);
-    m.b.loc = f.span.start;
-    let activity = Activity::new(&mut m, &f.body, &shape, is_trivial)?;
-    let places = Places::new(&f.body);
-    let n = f.body.values.len();
-    let context = m.b.param(0);
-    let opened = Opened::new(m.w, &f.body);
-    let mut r = Reverse {
-        m,
-        body: &f.body,
-        defs: f.body.definitions(),
-        spread: spread(&f.body, &places),
-        places,
-        activity,
-        sums: filled(n, Sum::None),
-        shadows: filled(n, None),
-        context,
-        slots: List::new(),
-        slot_of: Map::new(),
-        counters: List::new(),
-        ready: Map::new(),
-        opened,
-        open: List::new(),
-        regions: 0,
-        failed: false,
-    };
-    r.whole(&shape, is_trivial)?;
-    if r.failed {
-        return Ok(None);
-    }
+    Ok(Some(Source {
+        f,
+        shape,
+        is_trivial,
+        params,
+    }))
+}
+
+/// Writes the way forward, for which the way back has said what it needs.
+#[inline(never)]
+fn finished(r: Reverse<'_, '_>, from: &Source) -> Res<Split> {
+    let f = &from.f;
     let Reverse {
         m,
         activity,
@@ -209,7 +211,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         places,
         ..
     } = r;
-    let mut back = m.b.finish();
+    let (mut env, mut back) = m.finish();
     let whole: List<TermId> = slots.iter().map(|s| s.whole).collect();
     let context = env.w.context_type(&whole);
     let at = env.w.terms.add(Term::Mode {
@@ -218,6 +220,7 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
     });
     let first = back.params().at(0);
     back.values[first] = at;
+    let mut params = from.params.clone();
     params[0].ty = context;
     let propagate = GenericFunc {
         params,
@@ -232,12 +235,12 @@ pub(crate) fn split(env: &mut Env<'_>, func: TermId) -> Res<Option<Split>> {
         places: &places,
         context,
     }
-    .write(env, &f)?;
-    Ok(Some(Split {
+    .write(&mut env, f)?;
+    Ok(Split {
         context,
         apply: Shared::new(apply),
         propagate: Shared::new(propagate),
-    }))
+    })
 }
 fn filled<T: Clone>(n: usize, value: T) -> Table<ValueId, T> {
     let mut t = Table::new();
@@ -308,7 +311,47 @@ impl<'a> Values<'a> for At<'_, 'a, '_> {
     }
 }
 
-impl Reverse<'_, '_> {
+impl<'a, 'b> Reverse<'a, 'b> {
+    #[inline(never)]
+    fn new(env: Env<'a>, from: &'b Source) -> Res<Reverse<'a, 'b>> {
+        let body = &from.f.body;
+        let mut types: List<TermId> = List::new();
+        for p in &from.params {
+            types.push(match p.pass {
+                Pass::InOut => env.w.terms.add(Term::Mode {
+                    pass: Pass::Ref,
+                    ty: p.ty,
+                }),
+                _ => p.ty,
+            });
+        }
+        let mut m = Make::new(env, &types).only(Kinds::Values);
+        m.b.loc = from.f.span.start;
+        let activity = Activity::new(&mut m, body, &from.shape, from.is_trivial)?;
+        let places = Places::new(body);
+        let n = body.values.len();
+        let context = m.b.param(0);
+        let opened = Opened::new(m.w, body);
+        Ok(Reverse {
+            m,
+            body,
+            defs: body.definitions(),
+            spread: spread(body, &places),
+            places,
+            activity,
+            sums: filled(n, Sum::None),
+            shadows: filled(n, None),
+            context,
+            slots: List::new(),
+            slot_of: Map::new(),
+            counters: List::new(),
+            ready: Map::new(),
+            opened,
+            open: List::new(),
+            regions: 0,
+            failed: false,
+        })
+    }
     fn whole(&mut self, shape: &Shape, is_trivial: bool) -> Res<()> {
         let mut n = 1;
         for (v, p) in self.body.params().iter().zip(&shape.params) {

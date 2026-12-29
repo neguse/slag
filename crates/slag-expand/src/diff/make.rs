@@ -77,6 +77,16 @@ impl<'a> Make<'a> {
             at: self.at,
         }
     }
+    /// Ends the body, and gives back what it was made with.
+    pub fn finish(self) -> (Env<'a>, Body<Generic>) {
+        let env = Env {
+            w: self.w,
+            bodies: self.bodies,
+            d: self.d,
+            at: self.at,
+        };
+        (env, self.b.finish())
+    }
     /// Names the derivative of a variable after the variable.
     pub fn name_dual(&mut self, v: Val, d: Val) {
         let name = v.as_value().and_then(|v| self.b.body().names.get(&v));

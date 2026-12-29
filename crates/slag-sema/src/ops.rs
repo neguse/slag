@@ -982,9 +982,16 @@ impl Fx<'_> {
             return Ok(self.error_node(span));
         }
         self.check_readable(r);
-        let Some(op) = op else {
-            return self.store(l, r, span);
-        };
+        match op {
+            None => self.store(l, r, span),
+            Some(op) => self.update(op, l, r, span),
+        }
+    }
+
+    /// What `place += value` does.
+    // `x = x = x` comes through `assign` once for each `=`, and what only this part needs would lie on the stack each time.
+    #[inline(never)]
+    fn update(&mut self, op: BinaryOp, l: NodeId, r: NodeId, span: Span) -> Res<NodeId> {
         let l = self.plain(l);
         let node = self.t.nodes[l];
         let text = text!("{}=", op.text());
@@ -1091,6 +1098,13 @@ impl Fx<'_> {
         let c = self.value(cond)?;
         let y = self.value(yes)?;
         let n = self.value(no)?;
+        self.select_value(c, y, n, span)
+    }
+
+    /// What `cond ? yes : no` gives for values that are known.
+    // Choices nest like assignments do, see `update`.
+    #[inline(never)]
+    fn select_value(&mut self, c: NodeId, y: NodeId, n: NodeId, span: Span) -> Res<NodeId> {
         let (y, n) = (self.with_function_type(y)?, self.with_function_type(n)?);
         if self.is_error(c) || self.is_error(y) || self.is_error(n) {
             return Ok(self.error_node(span));
