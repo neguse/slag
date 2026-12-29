@@ -118,6 +118,61 @@ pub(crate) fn endless(at: Span, who: &str) -> Diag {
     )
 }
 
+/// Reports variables of one entry point in WGSL that have the same binding.
+///
+/// In Vulkan a texture and a sampler can share one, so sources for it do that on purpose, and layout only warns.
+/// WebGPU refuses the whole program.
+pub(crate) fn check_bindings(
+    m: &Module<Target>,
+    entries: &[EntryId],
+    names: &Names,
+    diags: &mut Diags,
+) {
+    for e in entries.iter().map(|&e| &m.entries[e]) {
+        let (_, reached) = m.reached([e.func]);
+        let mut taken: Map<(u32, u32), GlobalId> = Map::new();
+        // In the order of the source, so that the message is at the same place as the warning of layout.
+        for g in m.globals.ids().filter(|g| reached.contains(g)) {
+            let mut all = m.globals[g].bindings.iter();
+            let Some(b) = all.find(|b| b.class == BindClass::Descriptor) else {
+                continue;
+            };
+            let Some(&other) = taken.get(&(b.set, b.index)) else {
+                taken.insert((b.set, b.index), g);
+                continue;
+            };
+            let [new, old] = [g, other].map(|g| &m.globals[g]);
+            let [a, o] = [new, old].map(|g| names.get(g.name));
+            let what = text!(
+                "'{a}' and '{o}' both have the binding {} of group {}, and an entry point in WGSL can use only one of them",
+                b.index,
+                b.set
+            );
+            // Both parts come from one declaration, and only the number of the texture stands there.
+            let is_behind_texture = |s: &Global| {
+                let is_texture = |t: &Global| matches!(m.ty(t.ty), Type::Texture(_));
+                let mut beside = m
+                    .globals
+                    .iter()
+                    .map(|(_, t)| t)
+                    .filter(|t| t.span == s.span);
+                matches!(m.ty(s.ty), Type::Sampler { .. }) && beside.any(is_texture)
+            };
+            let help = match is_behind_texture(new) || is_behind_texture(old) {
+                true => {
+                    "leave the number behind the one of a combined texture free, because WGSL has no such textures, and the sampler gets that number"
+                }
+                false => "give one of them another number, or none so that it gets a free one",
+            };
+            diags.push(
+                Diag::error(39001, new.span, what)
+                    .label(old.span, text!("'{o}' is here"))
+                    .help(help),
+            );
+        }
+    }
+}
+
 /// Warns about what browsers refuse in WGSL, while hosts outside of them take it: loops that nothing leaves, and arrays of textures.
 pub(crate) fn warn_for_browsers(
     m: &Module<Target>,

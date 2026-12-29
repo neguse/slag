@@ -833,6 +833,7 @@ python3 tools/device.py serve cases.bundle
 | GLSLの拡張子のファイルに `cbuffer` を書き、`-fvk-use-c-layout` を付ける | コードはstd140の位置を読み、リフレクションはCの位置を答える | 上流自身 | どちらもstd140にする |
 | `Texture2D t : register(t0)` と `ConstantBuffer<T> c : register(b0)` を宣言し、Metalに出力する | レジスタは使われず、2つは同じ場所にあると警告する | 上流自身のコード。`[[texture(0)]]` と `[[buffer(0)]]` と書く | 警告しない。`RWTexture2D` の `u` のように、番号を選ばないレジスタにだけ警告する |
 | 1つのエントリポイントが使う2つのバッファの番号が、`register(b0)` と `register(t0)` のように、Metalで同じになる | 警告を出し、両方に `[[buffer(0)]]` と書く | Appleのコンパイラが拒否する | 拒否し、両方の場所を診断に書く |
+| 1つのエントリポイントが使う2つの変数の番号が、`register(t0)` と `register(s0)` や、番号の続く2つの `Sampler2D` のように、WGSLで同じになる | 警告を出し、両方に同じ `@binding` を書く | WGSLの仕様。検証器も拒否する | 拒否し、両方の場所と、番号の空け方を診断に書く |
 | 番号のあるテクスチャの配列の後ろに、番号のないテクスチャがあり、`-fvk-t-shift` を付けてHLSLかMetalに出力する | 配列を1つと数え、後ろのテクスチャを、配列の2つ目と同じ番号にする | 上流自身。オプションがなければ、配列の後ろの番号にする。DXCは重なりとして拒否する | 配列の後ろの番号にする |
 | `ParameterBlock` に `register(space1)` と書き、`-no-hlsl-binding` を付けてHLSLに出力する | `space1` を落とす | 上流自身のリフレクション。オプションの説明では、ソースに書いた番号は残る | 残す |
 

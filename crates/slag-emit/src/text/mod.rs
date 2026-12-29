@@ -110,7 +110,10 @@ pub fn emit(
     let before = diags.errors();
     match platform.lang {
         Lang::Glsl => crate::pushed::check(module, entries, "Vulkan", names, diags),
-        Lang::Wgsl => crate::pushed::check(module, entries, "WGSL", names, diags),
+        Lang::Wgsl => {
+            crate::pushed::check(module, entries, "WGSL", names, diags);
+            crate::limits::check_bindings(module, entries, names, diags);
+        }
         _ => {}
     }
     let mut e = Emitter::new(module, platform, options, names, diags);

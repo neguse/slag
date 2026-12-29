@@ -1,0 +1,36 @@
+warning[E39029]: 'picture' has a register for Direct3D, but nothing that chooses its descriptor
+ --> numbers_in_wgsl.slang:3:21
+  |
+3 | Texture2D picture : register(t1);
+  |                     ^^^^^^^^^^^^
+  |
+help: add '[[vk::binding(binding, set)]]', or shift the registers with -fvk-t-shift
+
+error[E39001]: 'smooth' and 'picture' both have the binding 1 of group 0, and an entry point in WGSL can use only one of them
+ --> numbers_in_wgsl.slang:4:14
+  |
+3 | Texture2D picture : register(t1);
+  |           ------- 'picture' is here
+4 | SamplerState smooth : register(s1);
+  |              ^^^^^^
+  |
+help: give one of them another number, or none so that it gets a free one
+
+warning[E39029]: 'smooth' has a register for Direct3D, but nothing that chooses its descriptor
+ --> numbers_in_wgsl.slang:4:23
+  |
+4 | SamplerState smooth : register(s1);
+  |                       ^^^^^^^^^^^^
+  |
+help: add '[[vk::binding(binding, set)]]', or shift the registers with -fvk-s-shift
+
+error[E39001]: 'above.texture' and 'below.sampler' both have the binding 4 of group 0, and an entry point in WGSL can use only one of them
+ --> numbers_in_wgsl.slang:6:30
+  |
+5 | [[vk::binding(3)]] Sampler2D below;
+  |                              ----- 'below.sampler' is here
+6 | [[vk::binding(4)]] Sampler2D above;
+  |                              ^^^^^
+  |
+help: leave the number behind the one of a combined texture free, because WGSL has no such textures, and the sampler gets that number
+
