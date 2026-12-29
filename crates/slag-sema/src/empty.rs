@@ -77,7 +77,21 @@ impl Fx<'_> {
         }
         // The declaration knows nothing about an argument of the struct, so that is no obstacle.
         let declared = self.w.type_of(field)?;
-        Ok(self.has_empty_value(declared)? || self.has_empty_value(ty)?)
+        Ok(self.has_empty_value(declared)?
+            || self.has_empty_value(ty)?
+            || self.is_made_by_call(ty)?)
+    }
+    /// Whether a call without arguments makes a struct.
+    ///
+    /// It can give only the fields that are as visible as the struct, so nobody asks for the others.
+    fn is_made_by_call(&mut self, ty: TermId) -> Res<bool> {
+        if let Some(&known) = self.known_parts.get(&(Asked::Call, ty)) {
+            return Ok(known);
+        }
+        let given = self.given(ty)?;
+        let found = given.is_some_and(|g| g.least == 0 && !g.types.is_empty());
+        self.known_parts.insert((Asked::Call, ty), found);
+        Ok(found)
     }
     /// Whether a type declares a constructor that needs no arguments.
     pub(crate) fn has_empty_ctor(&mut self, ty: TermId) -> Res<bool> {
