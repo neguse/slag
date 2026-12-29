@@ -51,16 +51,62 @@ pub fn mark(m: &mut Module<Mono>, platform: &Platform, diags: &mut Diags) {
     for &(f, i) in &found {
         trail.value(f, m.funcs[f].body.args(i)[1]);
     }
-    trail.follow();
-    let marks = trail.marks;
-    let (_, funcs) = split(m);
-    for (f, i) in marks {
-        funcs[f].body.insts[i].flags |= flags::PRECISE;
-    }
+    let marks = trail.follow();
+    set(m, &marks);
     // The bit means something else to who reads the instruction later.
+    let (_, funcs) = split(m);
     for (f, i) in found {
         funcs[f].body.insts[i].flags &= !flags::EXACT;
     }
+}
+
+fn set(m: &mut Module<Mono>, marks: &[(FuncId, InstId)]) {
+    let (_, funcs) = split(m);
+    for &(f, i) in marks {
+        funcs[f].body.insts[i].flags |= flags::PRECISE;
+    }
+}
+
+/// Marks the arithmetic that leads to an `invariant` output, for targets that have no word for one.
+///
+/// All shaders calculate the same value when their compiler may change nothing on the way to it.
+/// This wants each output to have a value of its own, because the others would become slower for nothing.
+pub fn mark_outputs(m: &mut Module<Mono>) {
+    let is_same = |io: &Option<Io>| io.as_ref().is_some_and(|io| io.invariant);
+    let in_struct = |s: &StructDef| s.fields.iter().any(|f| is_same(&f.io));
+    let alone = |f: &Func<Mono>| is_same(&f.result_io) || f.params.iter().any(|p| is_same(&p.io));
+    if !m.structs.iter().any(|(_, s)| in_struct(s)) && !m.funcs.iter().any(|(_, f)| alone(f)) {
+        return;
+    }
+    let field = |t: TypeId, k: usize| match m.types.get(t) {
+        Type::Struct(s) => is_same(&m.structs[s].fields[k].io),
+        _ => false,
+    };
+    let mut trail = Trail::new(m);
+    for (f, func) in m.funcs.iter() {
+        let body = &func.body;
+        for &i in body.order.as_slice() {
+            let inst = &body.insts[i];
+            let args = body.args(i);
+            match inst.op {
+                Op::Make => {
+                    let made = body.values[inst.results.at(0)];
+                    for (k, &a) in args.iter().enumerate() {
+                        if field(made, k) {
+                            trail.value(f, a);
+                        }
+                    }
+                }
+                Op::Store | Op::StoreSwizzle if trail.leads_to(f, args[0], &field) => {
+                    trail.value(f, args[1]);
+                }
+                Op::Return if is_same(&func.result_io) => trail.value(f, args[0]),
+                _ => {}
+            }
+        }
+    }
+    let marks = trail.follow();
+    set(m, &marks);
 }
 
 /// Says what is left to the next compiler, for languages that cannot forbid everything.
@@ -241,6 +287,30 @@ impl<'a> Trail<'a> {
         }
     }
 
+    /// Whether an address is that of a field for which `is_it` holds, or of a part of it.
+    fn leads_to(&self, f: FuncId, mut v: Val, is_it: &impl Fn(TypeId, usize) -> bool) -> bool {
+        let func = &self.m.funcs[f];
+        let body = &func.body;
+        while let Some(&(i, _)) = v.as_value().and_then(|v| self.origins[f].results.get(&v)) {
+            let inst = &body.insts[i];
+            let from = body.args(i).first().and_then(|a| a.as_value());
+            let Some(from) = from else {
+                return false;
+            };
+            if let (Op::FieldPtr, Type::Ptr { to, .. }) =
+                (inst.op, self.m.types.get(body.values[from]))
+                && is_it(to, inst.data as usize)
+            {
+                return true;
+            }
+            v = Val::value(from);
+        }
+        let at = |v| body.params().iter().position(|p| p == v);
+        let param = v.as_value().and_then(at);
+        let io = param.and_then(|k| func.params[k].io.as_ref());
+        io.is_some_and(|io| io.invariant)
+    }
+
     fn add(&mut self, item: Item) {
         if self.seen.insert(item) {
             self.open.push(item);
@@ -263,7 +333,8 @@ impl<'a> Trail<'a> {
             None => {}
         }
     }
-    fn follow(&mut self) {
+    /// The arithmetic behind everything that was added.
+    fn follow(mut self) -> List<(FuncId, InstId)> {
         while let Some(item) = self.open.pop() {
             match item {
                 Item::Value(f, v) => self.follow_value(f, v),
@@ -295,6 +366,7 @@ impl<'a> Trail<'a> {
                 }
             }
         }
+        self.marks
     }
     /// Follows what instruction `i` writes to the place in operand `k`.
     fn written(&mut self, f: FuncId, i: InstId, k: usize) {

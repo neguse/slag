@@ -2044,6 +2044,8 @@ fn the_source_can_choose_the_places_of_outputs() {
         (Lang::Glsl, "invariant layout(location = 0)\nout vec3"),
         (Lang::Metal, "[[position, invariant]]"),
         (Lang::Wgsl, "@builtin(position) @invariant"),
+        // It has no word for this, but exact arithmetic gives the same in all shaders.
+        (Lang::Hlsl, "precise float3"),
     ];
     for (lang, says) in expected {
         let code = run(vertex, main, lang);

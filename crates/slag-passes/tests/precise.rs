@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use slag_base::Diags;
+use slag_base::{Diags, Names};
 use slag_ir::*;
 use slag_passes::*;
 
@@ -13,7 +13,11 @@ fn marked(text: &str) -> Vec<String> {
     let mut diags = Diags::new();
     precise::mark(&mut m, &Platform::new(Lang::Spirv), &mut diags);
     assert!(diags.is_empty());
-    let text = print(&m, &names).to_string();
+    marks(&m, &names)
+}
+
+fn marks(m: &Module<Mono>, names: &Names) -> Vec<String> {
+    let text = print(m, names).to_string();
     let lines = text.lines().filter(|l| l.contains("!1"));
     let word = |l: &str| l.split(" = ").nth(1).map(|r| r.replace("!1", ""));
     lines.filter_map(word).collect()
@@ -124,6 +128,59 @@ fn main(%0: float) -> void {
             "add %1, %2 : float",
             "neg %0 : float",
             "div %0, float(3.0) : float"
+        ]
+    );
+}
+
+#[test]
+fn only_what_leads_to_an_invariant_output_is_exact() {
+    let (mut m, names) = read(
+        "
+struct Out { at: float4 sys(SV_Position 0 invariant), light: float io(LIGHT 0) }
+fn bend(%0: float) -> float {
+  %1 = mul %0, float(2.0) : float
+  return %1
+}
+fn made(%0: float) -> $Out {
+  %1 = call bend(%0) : float
+  %2 = add %1, float(1.0) : float
+  %3 = splat %2 : float4
+  %4 = sub %0, float(1.0) : float
+  %5 = make %3, %4 : $Out
+  return %5
+}
+fn stored(%0: out ptr<local, $Out>, %1: float) -> void {
+  %2 = add %1, float(3.0) : float
+  %3 = field_ptr.0 %0 : ptr<local, float4>
+  %4 = elem_ptr %3, int(1) : ptr<local, float>
+  store %4, %2
+  %5 = add %1, float(4.0) : float
+  %6 = field_ptr.1 %0 : ptr<local, float>
+  store %6, %5
+  return
+}
+fn alone(%0: float) -> float4 sys(SV_Position 0 invariant) {
+  %1 = add %0, float(5.0) : float
+  %2 = splat %1 : float4
+  return %2
+}
+fn given(%0: out ptr<local, float> io(LIGHT 0 invariant), %1: out ptr<local, float> io(LIGHT 1), %2: float) -> void {
+  %3 = add %2, float(6.0) : float
+  store %0, %3
+  %4 = add %2, float(7.0) : float
+  store %1, %4
+  return
+}",
+    );
+    precise::mark_outputs(&mut m);
+    assert_eq!(
+        marks(&m, &names),
+        [
+            "mul %0, float(2.0) : float",
+            "add %1, float(1.0) : float",
+            "add %1, float(3.0) : float",
+            "add %0, float(5.0) : float",
+            "add %2, float(6.0) : float"
         ]
     );
 }

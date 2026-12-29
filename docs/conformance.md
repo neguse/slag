@@ -809,6 +809,7 @@ python3 tools/device.py serve cases.bundle
 | GLSLの出力に `layout(location = 2)` と書き、HLSL、Metal、WGSLのどれかに出力する | `main` が書き込む順に、描画先を0から数える | GLSLの仕様と、上流のSPIR-V | 書いてある番号の描画先にし、リフレクションにも同じ番号を返す |
 | GLSLの頂点シェーダーで、`gl_Layer` か `gl_ViewportIndex` に書く | 黙って捨てる | GLSLの仕様 | 描画先の層やビューポートを選ぶ |
 | GLSLの出力の変数に `invariant` を付ける | 構文エラーにする | GLSLの仕様 | `[[vk::invariant]]` と同じに扱う |
+| 頂点シェーダーの位置に `[[vk::invariant]]` を付け、SPIR-Vでない言語に出力する | 黙って捨てる | 上流のSPIR-V | GLSL、Metal、WGSLには `invariant` と書く。Direct3Dには同じ語がないので、位置を求める計算に `precise` を付ける |
 | 点の数を `[outputcontrolpoints]` で言わないハルシェーダーを、SPIR-VかGLSLに出力する | 不正なコードを黙って書く | 検証器が拒否する | 拒否する |
 | `WaveClusteredSum(x, 3)` のように、2の累乗でない数のスレッドをまとめる | そのまま書く | SPIR-Vの仕様では結果が決まらず、`glslangValidator` は拒否する | 警告を出して、そのまま書く |
 
