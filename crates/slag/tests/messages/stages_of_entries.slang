@@ -9,6 +9,9 @@ float4[2] colors() : SV_Target { float4 both[2]; both[0] = 0; both[1] = 1; retur
 [shader("compute")] [numthreads(1, 1, 1)]
 void any<T>() { }
 
+[shader("compute")] [numthreads(N, 1, 1)]
+void many<let N : int, T>() { }
+
 [shader("compute")] [numthreads(1, 1, 1)]
 void failing() throws int { throw 1; }
 

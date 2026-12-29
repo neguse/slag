@@ -34,17 +34,25 @@ error[E38014]: the generic function 'any' cannot start without arguments
    |
 help: name them with the entry point, as in 'any<int>'
 
-error[E38053]: 'failing' cannot throw, because nobody could catch the error
+error[E38014]: the generic function 'many' cannot start without arguments
   --> stages_of_entries.slang:13:6
    |
-13 | void failing() throws int { throw 1; }
+13 | void many<let N : int, T>() { }
+   |      ^^^^
+   |
+help: name them with the entry point, as in 'many<4, int>'
+
+error[E38053]: 'failing' cannot throw, because nobody could catch the error
+  --> stages_of_entries.slang:16:6
+   |
+16 | void failing() throws int { throw 1; }
    |      ^^^^^^^
    |
 
 error[E38054]: the parameter 'color' of an entry point cannot be a reference
-  --> stages_of_entries.slang:16:31
+  --> stages_of_entries.slang:19:31
    |
-16 | float4 referring(__ref float4 color) : SV_Target { return color; }
+19 | float4 referring(__ref float4 color) : SV_Target { return color; }
    |                               ^^^^^
    |
 

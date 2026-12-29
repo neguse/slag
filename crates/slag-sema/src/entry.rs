@@ -1,6 +1,7 @@
 //! Functions that the host can start.
 
 use crate::check::Fx;
+use crate::generic_params::is_type;
 use crate::shader_types::Named;
 use crate::stmt::Around;
 use crate::tree::NodeKind;
@@ -552,13 +553,20 @@ impl World {
         }
         let (name, span) = (self.syms[sym].name, self.syms[sym].span);
         let name = text!("{}", self.name(name));
+        let g = self.generics(sym)?;
+        let g = &self.generics_table[g];
+        let own = g.params.iter().skip(g.outer as usize).take(g.own as usize);
+        let samples = own.map(|p| if is_type(p.kind) { "int" } else { "4" });
+        let samples = Text::joined(samples, ", ");
         self.diags.push(
             Diag::error(
                 38014,
                 span,
                 text!("the generic function '{name}' cannot start without arguments"),
             )
-            .help(text!("name them with the entry point, as in '{name}<int>'")),
+            .help(text!(
+                "name them with the entry point, as in '{name}<{samples}>'"
+            )),
         );
         Ok(false)
     }

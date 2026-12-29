@@ -4,7 +4,7 @@ use crate::world::*;
 use slag_base::{Diag, Span, text};
 use slag_ir::{Sym, Term, TermId};
 
-fn is_type(kind: ParamKind) -> bool {
+pub(crate) fn is_type(kind: ParamKind) -> bool {
     matches!(kind, ParamKind::Type | ParamKind::TypePack)
 }
 
