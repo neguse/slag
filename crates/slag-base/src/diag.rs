@@ -363,9 +363,19 @@ impl Diags {
                 .map_or(d.severity, |&s| s.max(d.severity));
             worst.insert(solution(d), severity);
         }
+        // An error with the number and the place of a warning says what the warning leaves open.
+        let what = |d: &Diag| (d.code, d.span(), d.targets.clone());
+        let errors: Set<_> = keyed
+            .iter()
+            .filter(|(_, d)| d.severity == Severity::Error)
+            .map(|(_, d)| what(d))
+            .collect();
         let mut told = Set::new();
         let mut out = Diags::new();
         for (_, d) in keyed {
+            if d.severity == Severity::Warning && errors.contains(&what(&d)) {
+                continue;
+            }
             let is_worst = worst.get(&solution(&d)).is_none_or(|&s| s == d.severity);
             if d.fixes.is_empty() || is_worst && told.insert(solution(&d)) {
                 out.push(d);

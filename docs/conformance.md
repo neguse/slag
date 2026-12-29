@@ -819,6 +819,8 @@ python3 tools/device.py serve cases.bundle
 | `alignof(Texture2D.Handle)` のように、ハンドルの揃えをMetalで尋ねる | 4と答える | 上流も、ハンドルを持つ構造体と配列の揃えは8にする | 上流と同じ数を答える |
 | GLSLの拡張子のファイルに `cbuffer` を書き、HLSL、Metal、WGSLのどれかに出力する | 段にない機能を使っていると言って拒否する | 上流自身。SPIR-VとGLSLでは受理する | 受理する |
 | GLSLの拡張子のファイルに `cbuffer` を書き、`-fvk-use-c-layout` を付ける | コードはstd140の位置を読み、リフレクションはCの位置を答える | 上流自身 | どちらもstd140にする |
+| `Texture2D t : register(t0)` と `ConstantBuffer<T> c : register(b0)` を宣言し、Metalに出力する | レジスタは使われず、2つは同じ場所にあると警告する | 上流自身のコード。`[[texture(0)]]` と `[[buffer(0)]]` と書く | 警告しない。`RWTexture2D` の `u` のように、番号を選ばないレジスタにだけ警告する |
+| 1つのエントリポイントが使う2つのバッファの番号が、`register(b0)` と `register(t0)` のように、Metalで同じになる | 警告を出し、両方に `[[buffer(0)]]` と書く | Appleのコンパイラが拒否する | 拒否し、両方の場所を診断に書く |
 
 ## 基準リビジョンの上げ方
 

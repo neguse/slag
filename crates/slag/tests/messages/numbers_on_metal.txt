@@ -1,0 +1,44 @@
+error[E39001]: 'result' and 'from_host' both have the buffer number 0, and an entry point in Metal can use only one of them
+ --> numbers_on_metal.slang:4:25
+  |
+3 | ConstantBuffer<int4> from_host : register(b0);
+  |                      --------- 'from_host' is here
+4 | RWStructuredBuffer<int> result : register(u0);
+  |                         ^^^^^^
+  |
+help: give one of them another number, because Metal counts all buffers together, whatever the letters and spaces of their registers are
+
+error[E39001]: 'other' and 'image' both have the texture number 0, and an entry point in Metal can use only one of them
+ --> numbers_on_metal.slang:7:19
+  |
+6 | Texture2D<float4> image : register(t0, space0);
+  |                   ----- 'image' is here
+7 | Texture2D<float4> other : register(t0, space1);
+  |                   ^^^^^
+  |
+help: give one of them another number, because Metal has no register spaces
+
+warning[E39029]: 'drawn' has a register for Direct3D, which does not choose its number in Metal
+ --> numbers_on_metal.slang:8:29
+  |
+8 | RWTexture2D<float4> drawn : register(u3);
+  |                             ^^^^^^^^^^^^
+  |
+help: look up its number in the reflection
+
+error[E55204]: 'near' has the sampler number 40, and the last one in Metal is 15
+ --> numbers_on_metal.slang:9:14
+  |
+9 | SamplerState near : register(s40);
+  |              ^^^^
+  |
+help: give it a smaller number, or put it into a 'ParameterBlock', whose members have numbers of their own
+
+error[E55204]: 'far' has the buffer number 31, and the last one in Metal is 30
+  --> numbers_on_metal.slang:10:22
+   |
+10 | ConstantBuffer<int4> far : register(b31);
+   |                      ^^^
+   |
+help: give it a smaller number, or put it into a 'ParameterBlock', whose members have numbers of their own
+

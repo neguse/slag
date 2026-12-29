@@ -11,6 +11,7 @@ use super::types::kind_name;
 use super::{Emitter, Kind};
 use crate::Length;
 use crate::formats::named_format;
+use crate::limits::BEYOND;
 use slag_base::{Diag, List, Set, Table, Text, text};
 use slag_ir::*;
 
@@ -609,7 +610,7 @@ impl Emitter<'_> {
                     );
                     let why = "only a declaration outside of functions can say the format, which these need";
                     let help = text!("declare '{name}' outside of the function");
-                    let d = Diag::error(55204, global.span, what).here(why).help(help);
+                    let d = Diag::error(BEYOND, global.span, what).here(why).help(help);
                     self.diags.push(d);
                 }
                 if traits.reads {
@@ -1256,9 +1257,82 @@ impl Emitter<'_> {
             }
         }
         if count > MOST {
-            self.unsupported(format_args!(
-                "a shader that reads and writes {count} textures in Metal, which allows {MOST},"
-            ));
+            let message =
+                text!("this shader reads and writes {count} textures, and Metal allows {MOST}");
+            let help = "only read or only write the others, or use buffers instead of them";
+            self.lacks(BEYOND, message, help.into());
+        }
+    }
+    /// For a parameter that the host provides in MSL: the class of its number, how many numbers it takes, and the last one that there is.
+    fn numbers_metal(&self, g: GlobalId) -> Option<(BindClass, u32, u32)> {
+        let m = self.m;
+        let (one, len) = match m.ty(m.globals[g].ty) {
+            Type::Array { elem, len, .. } => (m.ty(elem), len),
+            Type::RuntimeArray { .. } => return None,
+            t => (t, 1),
+        };
+        // The last numbers are those of the MSL specification.
+        Some(match one {
+            Type::Texture(_) => (BindClass::MetalTexture, len, 127),
+            Type::Sampler { .. } => (BindClass::MetalSampler, len, 15),
+            _ => (BindClass::MetalBuffer, len, 30),
+        })
+    }
+    /// Reports parameters of an entry point that have the same number. Metal would refuse the whole program.
+    ///
+    /// Direct3D counts the numbers of each register space alone, so a source can have the same one twice without a mistake.
+    pub fn check_numbers(&mut self, f: FuncId) {
+        let m = self.m;
+        if self.lang != Lang::Metal {
+            return;
+        }
+        let mut taken: List<(BindClass, u32, u32, GlobalId)> = List::new();
+        for h in self.hidden.get(&f).cloned().unwrap_or_default() {
+            let found = match h {
+                Hidden::Block(k) => {
+                    let first = self.blocks[k as usize].first;
+                    Some((BindClass::MetalBuffer, self.block_buffer(k), 1, first))
+                }
+                Hidden::Global(g)
+                    if !matches!(m.globals[g].kind, GlobalKind::Static | GlobalKind::Shared) =>
+                {
+                    self.numbers_metal(g).and_then(|(class, len, _)| {
+                        let mut all = m.globals[g].bindings.iter();
+                        let b = all.find(|b| b.class == class)?;
+                        Some((class, b.index, len, g))
+                    })
+                }
+                _ => None,
+            };
+            let Some(new @ (class, at, len, g)) = found else {
+                continue;
+            };
+            let meets = |o: &&(BindClass, u32, u32, GlobalId)| {
+                o.0 == class
+                    && (o.1 as u64) < at as u64 + len as u64
+                    && (at as u64) < o.1 as u64 + o.2 as u64
+            };
+            if let Some(&(_, other, _, o)) = taken.iter().find(meets) {
+                let [a, b] = [g, o].map(|g| &m.globals[g]);
+                let [name, old] = [a, b].map(|g| self.names.get(g.name));
+                let what = text!(
+                    "'{name}' and '{old}' both have the {} number {}, and an entry point in Metal can use only one of them",
+                    class.name(),
+                    at.max(other)
+                );
+                let help = match class {
+                    BindClass::MetalBuffer => {
+                        "give one of them another number, because Metal counts all buffers together, whatever the letters and spaces of their registers are"
+                    }
+                    _ => "give one of them another number, because Metal has no register spaces",
+                };
+                self.diags.push(
+                    Diag::error(39001, a.span, what)
+                        .label(b.span, text!("'{old}' is here"))
+                        .help(help),
+                );
+            }
+            taken.push(new);
         }
     }
     /// Adds what the host provides to the parameters of an entry point in MSL.
@@ -1270,25 +1344,27 @@ impl Emitter<'_> {
         params: &mut List<Text>,
     ) {
         let m = self.m;
-        let (one, len) = match m.ty(m.globals[g].ty) {
-            Type::Array { elem, len, .. } => (m.ty(elem), len),
-            Type::RuntimeArray { .. } => return,
-            t => (t, 1),
+        let Some((class, len, last)) = self.numbers_metal(g) else {
+            return;
         };
-        // The last numbers are those of the MSL specification.
-        let (class, last) = match one {
-            Type::Texture(_) => (BindClass::MetalTexture, 127),
-            Type::Sampler { .. } => (BindClass::MetalSampler, 15),
-            _ => (BindClass::MetalBuffer, 30),
+        let one = match m.ty(m.globals[g].ty) {
+            Type::Array { elem, .. } => m.ty(elem),
+            t => t,
         };
         let Some(b) = self.binding(g, class) else {
             return;
         };
         let class = class.name();
-        if b.index as u64 + len as u64 > last + 1 {
-            self.unsupported(format_args!(
-                "{class} number {} in Metal, whose last one is {last},",
-                b.index as u64 + len as u64 - 1
+        let end = b.index as u64 + len as u64;
+        if end > last as u64 + 1 {
+            let global = &m.globals[g];
+            let what = text!(
+                "'{}' has the {class} number {}, and the last one in Metal is {last}",
+                self.names.get(global.name),
+                end - 1
+            );
+            self.diags.push(Diag::error(BEYOND, global.span, what).help(
+                "give it a smaller number, or put it into a 'ParameterBlock', whose members have numbers of their own",
             ));
             return;
         }

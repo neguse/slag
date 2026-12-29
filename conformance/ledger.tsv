@@ -10010,7 +10010,7 @@ tests/diagnostics/vk-binding-entry-point-param-pointer.slang	0	081d7bd43afe	diag
 tests/diagnostics/vk-binding-entry-point-param-struct-no-resource.slang	0	c5adb457dc23	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/vk-binding-entry-point-param-unsupported-kind.slang	0	74deba28854f	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/vk-binding-entry-point-param-whole-space.slang	0	c952a1376472	diag	wording=合格 number=合格	number=合格
-tests/diagnostics/vk-binding-with-register-no-warning.slang	0	821af67a4042	text	text=合格	text=合格
+tests/diagnostics/vk-binding-with-register-no-warning.slang	0	821af67a4042	text	text=合格	text=既知の差:false-warning
 tests/diagnostics/vk-bindings.slang	0	9b8a84e268ea	diag	wording=合格 number=合格	number=合格
 tests/diagnostics/vk-location-on-cbuffer.slang	0	ab52c6787133	text	text=合格	text=合格
 tests/diagnostics/vk-offset.slang	0	e46f53f17bbc	diag	wording=合格 number=合格	number=合格

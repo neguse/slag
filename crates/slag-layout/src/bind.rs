@@ -570,7 +570,10 @@ impl<'a, P: Expanded> Binder<'a, P> {
             self.ranges(new.set, new.class)
                 .add(Some(global), new.index, new.index + new.count)
         };
+        // Metal has no descriptors, and what only the reflection lists there cannot meet.
+        let is_listed = new.class == DESCRIPTOR && !self.types.options.has_descriptors();
         if let Some(other) = other
+            && !is_listed
             && !(self.is_counter(global) && self.is_counter(other))
             && !(self.is_shared(global) && self.is_shared(other))
         {
@@ -625,9 +628,23 @@ impl<'a, P: Expanded> Binder<'a, P> {
             {
                 class = Class::Bind(BindClass::MetalBuffer);
             }
+            let count = self.uses(p.layout, class);
+            // The letter of a writable texture chooses nothing there, like the space of a parameter block.
+            if lang == Lang::Metal && count.is_zero() {
+                let name = self.name(p.global);
+                self.types.diags.push(
+                    Diag::warning(
+                        39029,
+                        place.span,
+                        text!("'{name}' has a register for Direct3D, which does not choose its number in Metal"),
+                    )
+                    .token(place.word)
+                    .help("look up its number in the reflection"),
+                );
+            }
             let new = Bound {
                 class,
-                count: self.uses(p.layout, class),
+                count,
                 index: Size::from(r.index),
                 set: r.set,
             };
@@ -636,6 +653,9 @@ impl<'a, P: Expanded> Binder<'a, P> {
     }
 
     /// Descriptor sets and bindings, and registers where they stand for them.
+    ///
+    /// The register has chosen the number on Metal already.
+    /// Upstream's reflection lists a descriptor beside it there, by the rules for Vulkan.
     fn explicit_descriptors(&mut self, p: &mut Param) {
         let options = self.types.options;
         let is_metal = options.platform.lang == Lang::Metal;
@@ -796,7 +816,7 @@ impl<'a, P: Expanded> Binder<'a, P> {
         self.explicit(global, &mut p.bound, new);
     }
 
-    /// Tells that a register does not choose a descriptor. Returns whether there was something to tell.
+    /// Tells that a register does not choose a descriptor. Returns whether that is so.
     fn warn_register(
         &mut self,
         global: GlobalId,
@@ -807,6 +827,10 @@ impl<'a, P: Expanded> Binder<'a, P> {
     ) -> bool {
         if quiet {
             return false;
+        }
+        // Metal has none, so `explicit_registers` has told all that there is to tell.
+        if !self.types.options.has_descriptors() {
+            return true;
         }
         let name = self.name(global);
         let letter = self

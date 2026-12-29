@@ -813,6 +813,7 @@ impl Emitter<'_> {
     pub fn hidden_inputs(&mut self, f: FuncId, stage: Stage, params: &mut List<Text>) {
         let m = self.m;
         self.count_textures(f);
+        self.check_numbers(f);
         for h in self.hidden.get(&f).cloned().unwrap_or_default() {
             match h {
                 Hidden::System(s) => {
