@@ -615,6 +615,8 @@ impl<F> Tidy<'_, F> {
         let mut only = match i.op {
             Op::Block => Some(0),
             Op::If => self.facts.number(args[0]).map(|n| (n == 0) as usize),
+            // It runs for every number, and the compiler for HLSL before shader model 6.0 loses what is in it.
+            Op::Switch if i.regions.len() == 1 => Some(0),
             Op::Switch => self.facts.number(args[0]).and_then(|n| {
                 let cases = src.cases_of(id);
                 let mut hit = None;

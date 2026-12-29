@@ -653,3 +653,45 @@ fn main(%0/n: uint, %1/v: int3) -> uint {
 "
     );
 }
+
+/// Compilers for HLSL before shader model 6.0 lose what is in such a `switch`.
+#[test]
+fn a_switch_with_one_region_runs_it_for_every_value() {
+    let text = clean_text(
+        r#"
+fn f(%0/x: int, %1/y: int) -> int {
+  %2 = switch^0 %0 : int {
+    case int(0), default {
+      %3 = eq %1, int(3) : bool
+      if^1 %3 { break^0 int(1) } else { break^1 }
+      %4 = mul %0, %1 : int
+      break^0 %4
+    }
+  }
+  %5 = switch^2 %0 : int {
+    case default { %6 = add %2, %1 : int break^2 %6 }
+  }
+  return %5
+}
+"#,
+    );
+    expect(
+        &text,
+        r#"
+        fn f(%0/x: int, %1/y: int) -> int {
+          %2 = block^0 : int {
+            %3 = eq %1, int(3) : bool
+            if^2 %3 {
+              break^0 int(1)
+            } else {
+              break^2
+            }
+            %4 = mul %0, %1 : int
+            break^0 %4
+          }
+          %5 = add %2, %1 : int
+          return %5
+        }
+        "#,
+    );
+}
