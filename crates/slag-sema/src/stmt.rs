@@ -272,7 +272,10 @@ impl World {
                 ..Checked::default()
             }));
         }
-        let is_zeroed = fx.is_given_by_struct(part)?;
+        let is_zeroed = match fx.w.kind(part) {
+            Kind::Global => fx.asks_for_zeros(),
+            _ => fx.is_given_by_struct(part)?,
+        };
         let value = match fx.start_value(ty, is_zeroed, span)? {
             // A base whose constructors need arguments stays as it is.
             None if is_base && fx.starts_itself(ty)? => Some(fx.default_value(ty, span)?),

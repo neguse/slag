@@ -193,6 +193,7 @@ pub unsafe fn request(p: *const slag_request) -> Result<Request> {
             annotations: flag(r.skips_annotations, "request->skips_annotations")?,
             free_dyn: flag(r.allows_any_dyn, "request->allows_any_dyn")?,
             named_blocks: flag(r.has_named_blocks, "request->has_named_blocks")?,
+            zeroed_variables: flag(r.zeroes_variables, "request->zeroes_variables")?,
         },
         ..Request::default()
     };
@@ -768,6 +769,7 @@ mod tests {
             ("allows_any_dyn", |r| r.allows_any_dyn = SLAG_TRUE, |r| r.dialect.free_dyn = true),
             ("leaves_formats_open", |r| r.leaves_formats_open = SLAG_TRUE, |r| r.leave_formats_open = true),
             ("has_named_blocks", |r| r.has_named_blocks = SLAG_TRUE, |r| r.dialect.named_blocks = true),
+            ("zeroes_variables", |r| r.zeroes_variables = SLAG_TRUE, |r| r.dialect.zeroed_variables = true),
         ];
         assert_eq!(*read(&usual).modules, [module_named("a")]);
         each_alone("slag_request", usual, read, rows);

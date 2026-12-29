@@ -616,6 +616,9 @@ struct slag_request {
 	slag_bool leaves_formats_open;
 	/* A block such as a 'cbuffer' that names no variable is a variable with its own name. Its members are still visible beside it. */
 	slag_bool has_named_blocks;
+	/* A variable without an initial value starts with zeros, or with what its type says about its fields.
+	   This holds for the variables of functions, for 'static' ones and for the fields that a constructor leaves out. */
+	slag_bool zeroes_variables;
 };
 
 /* A source that the host has to look for.

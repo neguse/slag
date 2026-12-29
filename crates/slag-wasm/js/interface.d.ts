@@ -527,6 +527,11 @@ export interface Request {
 	leavesFormatsOpen?: boolean;
 	/** A block such as a `cbuffer` that names no variable is a variable with its own name. Its members are still visible beside it. */
 	hasNamedBlocks?: boolean;
+	/**
+	 * A variable without an initial value starts with zeros, or with what its type says about its fields.
+	 * This holds for the variables of functions, for `static` ones and for the fields that a constructor leaves out.
+	 */
+	zeroesVariables?: boolean;
 }
 
 /**

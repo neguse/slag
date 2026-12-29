@@ -232,7 +232,7 @@ impl Front {
     }
 }
 
-fn bits_of(o: &Options) -> [u8; 14] {
+fn bits_of(o: &Options) -> [u8; 15] {
     let Options {
         version,
         glsl,
@@ -248,6 +248,7 @@ fn bits_of(o: &Options) -> [u8; 14] {
         annotations,
         free_dyn,
         named_blocks,
+        zeroed_variables,
     } = dialect;
     let words = [
         glsl,
@@ -260,8 +261,9 @@ fn bits_of(o: &Options) -> [u8; 14] {
         annotations,
         free_dyn,
         named_blocks,
+        zeroed_variables,
     ];
-    let mut out = [0; 14];
+    let mut out = [0; 15];
     out[..4].copy_from_slice(&version.to_le_bytes());
     for (o, w) in out[4..].iter_mut().zip(words) {
         *o = w.into();

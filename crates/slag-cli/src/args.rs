@@ -345,6 +345,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             "-fhlsl-methods-mutating-by-default" => out.request.dialect.mutating_methods = true,
             "-enable-effect-annotations" => out.request.dialect.annotations = true,
             "-enable-experimental-dynamic-dispatch" => out.request.dialect.free_dyn = true,
+            "-zero-initialize" => out.request.dialect.zeroed_variables = true,
             "-no-codegen" | "-skip-codegen" => only_layout = true,
             "-E" | "-output-preprocessor" => only_tokens = true,
             "-entry" => entries.push(EntryRequest {

@@ -1169,6 +1169,12 @@ int green() { level = 2; return int(Green); }
     assert_eq!(codes(&r), ["E30015"]);
     r.has_named_blocks = SLAG_TRUE;
     assert_eq!(codes(&r), [""; 0]);
+    session.provide("zero.slang", "int f() { int x; return x; }");
+    let asked = Asked::new("zero.slang", &[SLAG_CHECK_ONLY]);
+    let mut r = asked.request();
+    assert_eq!(codes(&r), ["E41016"]);
+    r.zeroes_variables = SLAG_TRUE;
+    assert_eq!(codes(&r), [""; 0]);
 }
 
 #[test]

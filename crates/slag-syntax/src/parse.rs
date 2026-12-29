@@ -63,6 +63,8 @@ pub struct Dialect {
     pub free_dyn: bool,
     /// A block such as a `cbuffer` that names no variable is a variable with its own name. Its members are still visible beside it.
     pub named_blocks: bool,
+    /// A variable without an initial value starts with zeros, or with what its type says about its fields.
+    pub zeroed_variables: bool,
 }
 
 impl Dialect {
@@ -73,6 +75,7 @@ impl Dialect {
         annotations: false,
         free_dyn: false,
         named_blocks: false,
+        zeroed_variables: false,
     };
 }
 

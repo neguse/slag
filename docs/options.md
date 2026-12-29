@@ -45,11 +45,15 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 | `-experimental-feature` | まだ変わりうるモジュールと書き方を許す | `allows_experimental_modules` |
 | `-unscoped-enum` | `class` のない `enum` の値を、`enum` の名前なしで使えるようにする | `has_unscoped_enums` |
 | `-disable-short-circuit` | `&&` と `\|\|` の両辺を必ず計算する | `evaluates_both_operands` |
+| `-zero-initialize` | 初期値のない変数を0から始める。型が最初の値を決めていれば、その値から始める | `zeroes_variables` |
 | `-Gec` | HLSLのソースで、グローバルなパラメータへの代入を許す | `allows_assigned_parameters` |
 | `-fhlsl-methods-mutating-by-default` | HLSLのメソッドが、自分の構造体を変えられるようにする | `has_mutating_methods` |
 | `-enable-effect-annotations` | 変数の後ろの `<string name = "x";>` を読み飛ばす | `skips_annotations` |
 | `-enable-experimental-dynamic-dispatch` | `dyn` を使えるインターフェースと型を、言語の版で制限しない | `allows_any_dyn` |
 | `--` | この後ろをすべてファイルとして読む。`-` は標準入力を表す | なし |
+
+`-zero-initialize` は、関数の中の変数、`static` 変数、コンストラクターが値を設定しないフィールドに効く。
+`groupshared` の変数、インターフェース型の変数、テクスチャのように0がない型の変数は、値のないまま始まる。
 
 `-Gec` で代入できるのは、数値、テクスチャ、サンプラー、`StructuredBuffer`、`ByteAddressBuffer` のパラメータと、定数バッファのメンバーである。
 シェーダーは自分の写しを変え、写しは実行のたびにホストが渡した値から始まる。
@@ -258,7 +262,6 @@ Cでは、`stands_for` に出力先を入れる。
 | `-emit-cpu-via-cpp`、`-emit-cpu-via-llvm` | CPU向けのコードを書かない |
 | `-llvm-target-triple <triple>`、`-llvm-cpu <name>`、`-llvm-features <list>` | CPU向けのコードを書かない |
 | `-parameter-blocks-use-register-spaces` | 出力先にレジスタ空間があれば、パラメータブロックはいつも自分の空間を持つ |
-| `-zero-initialize` | 上流も無視する。変数を0で始めるには `= {}` と書く |
 
 `-Xdxc` と `-Xspirv-opt` は、上流ではそれぞれDXILとSPIR-Vの出力を変える。
 この組み合わせのときだけ、オプションが届かないことを警告S0902で知らせる。

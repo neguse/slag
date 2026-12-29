@@ -516,6 +516,9 @@ records! {
         leaves_formats_open: slag_bool,
         /// A block such as a `cbuffer` that names no variable is a variable with its own name. Its members are still visible beside it.
         has_named_blocks: slag_bool,
+        /// A variable without an initial value starts with zeros, or with what its type says about its fields.
+        /// This holds for the variables of functions, for `static` ones and for the fields that a constructor leaves out.
+        zeroes_variables: slag_bool,
     }
     /// A source that the host has to look for.
     /// Provide the first candidate that exists, and say of those before it that they are absent.

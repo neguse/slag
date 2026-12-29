@@ -258,6 +258,68 @@ fn any_interface_can_be_used_with_dyn() {
     assert_eq!(after.status, Status::Ok, "{}", pages(&after));
 }
 
+/// Variables of many kinds that nobody gives a value.
+const UNSET: &str = "struct Plain { int a = 5; int b; };
+struct Needs { int a = 5; int b; __init(int x) { b = x; } };
+struct Partly { int c = 3; int d; __init(int x) { c = x; } };
+struct Both { Plain plain; Needs needs; int c = 3; };
+static int still;
+static Plain kept;
+T make<T>() { T x; return x; }
+int sum() { int all; for (int j = 0; j < 4; j++) { int one; one += j; all += one; } return all; }
+void main()
+{
+    int x; float3 v; int list[3];
+    printf(\"%d %f %d\\n\", x, v.z, list[2]);
+    Plain plain;
+    printf(\"%d %d\\n\", plain.a, plain.b);
+    Needs needs;
+    Both both;
+    printf(\"%d %d %d\\n\", needs.a, both.plain.a, both.c);
+    Partly partly = Partly(9);
+    printf(\"%d %d\\n\", partly.c, partly.d);
+    printf(\"%d %d\\n\", still, kept.a);
+    printf(\"%d %d\\n\", make<int>(), make<Plain>().a);
+    printf(\"%d\\n\", sum());
+}
+";
+
+fn zeroed(r: &mut Request) {
+    r.dialect.zeroed_variables = true;
+}
+
+/// What the type says still counts, but only when it says something about every part.
+#[test]
+fn variables_can_start_with_zeros() {
+    let [before, after] = both("a.slang", UNSET, zeroed);
+    for code in ["E41016", "E41017", "E41020"] {
+        assert!(before.iter().any(|c| c == code), "{code} in {before:?}");
+    }
+    assert_eq!(after, [""; 0]);
+    let mut r = request_to_run("a.slang");
+    zeroed(&mut r);
+    let printed = run(&session(&[("a.slang", UNSET)]).compile(&r));
+    assert_eq!(printed, "0 0.000000 0\n5 0\n0 0 0\n9 0\n0 5\n0 0\n6\n");
+}
+
+/// There is no texture that is zero, and all threads of a group would set the variable that they share.
+#[test]
+fn some_variables_have_no_value_to_start_with() {
+    let source = "Texture2D<float4> image;
+groupshared int counts[4];
+RWStructuredBuffer<float> o;
+[shader(\"compute\")] [numthreads(4, 1, 1)] void main(uint i : SV_GroupIndex)
+{
+    Texture2D<float4> chosen;
+    if (i == 9) chosen = image;
+    o[i] = chosen.Load(int3(0)).x + counts[i];
+}
+";
+    let [before, after] = both("a.slang", source, zeroed);
+    assert_eq!(before, ["E41035", "E41017"]);
+    assert_eq!(after, before);
+}
+
 #[test]
 fn a_dialect_does_not_leak_into_the_next_request() {
     let mut s = session(&[("a.hlsl", "float a;\nvoid f() { a = 1; }\n")]);

@@ -96,6 +96,17 @@ impl Fx<'_> {
     }
     /// Whether a struct promises that its variables start with a value.
     fn promises(&mut self, ty: TermId) -> Res<bool> {
+        // When the program asks for zeros, a struct that names a base or an interface promises this too.
+        if self.asks_for_zeros()
+            && let Some((sym, _)) = self.w.head(ty)
+            && self.w.kind(sym) == Kind::Struct
+            && !self.w.has(sym, flag::LIBRARY)
+        {
+            let mut children = self.w.children_of(sym).iter();
+            if children.any(|&c| self.w.kind(c) == Kind::Base) {
+                return Ok(true);
+            }
+        }
         self.claims_default(ty)
     }
     /// Whether a struct conforms to `IDefaultInitializable` itself. What its base struct claims is only true for the base.
@@ -142,7 +153,7 @@ impl Fx<'_> {
             return Ok(false);
         };
         let is_said = fields.iter().any(|f| self.w.decl(f.0).init.is_some());
-        if is_said {
+        if is_said || !fields.is_empty() && self.asks_for_zeros() {
             return Ok(true);
         }
         if let Some(b) = base
@@ -175,6 +186,9 @@ impl Fx<'_> {
         }
         Ok(true)
     }
+    pub(crate) fn asks_for_zeros(&self) -> bool {
+        self.w.units[self.unit].options.dialect.zeroed_variables
+    }
     /// Whether a field that has no value of its own starts with one because of its struct.
     pub(crate) fn is_given_by_struct(&mut self, field: Sym) -> Res<bool> {
         if self.w.kind(field) != Kind::Field {
@@ -182,7 +196,7 @@ impl Fx<'_> {
         }
         let owner = self.w.syms[field].parent;
         let owner = self.w.this_type(owner)?;
-        self.promises(owner)
+        Ok(self.asks_for_zeros() || self.promises(owner)?)
     }
     /// Calls the constructor without parameters that a program declares for a type.
     fn call_empty_ctor(&mut self, ty: TermId, code: u32, span: Span) -> Res<Option<NodeId>> {
@@ -570,7 +584,7 @@ impl Fx<'_> {
 
     /// What a variable without an initial value starts with. `None` leaves it undefined.
     pub(crate) fn implicit_value(&mut self, ty: TermId, span: Span) -> Res<Option<NodeId>> {
-        self.start_value(ty, false, span)
+        self.start_value(ty, self.asks_for_zeros(), span)
     }
     /// `is_zeroed` says that something else than the type asks for a value.
     pub(crate) fn start_value(

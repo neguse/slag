@@ -173,6 +173,11 @@ pub const GROUPS: &[Group] = &[
                 "The cases of an 'enum' can be used without its name. 'enum class' stays as it is.",
             ),
             followed(
+                &["-zero-initialize"],
+                "",
+                "Variables without an initial value start with zeros, or with what their type says about its fields.",
+            ),
+            followed(
                 &["-disable-short-circuit"],
                 "",
                 "'&&' and '||' compute both sides.",
@@ -732,18 +737,11 @@ pub const GROUPS: &[Group] = &[
     },
     Group {
         name: "Deprecated",
-        options: &[
-            idle(
-                &["-parameter-blocks-use-register-spaces"],
-                "",
-                "parameter blocks have spaces of their own wherever the target has them",
-            ),
-            idle(
-                &["-zero-initialize"],
-                "",
-                "'slangc' ignores it, too; write '= {}'",
-            ),
-        ],
+        options: &[idle(
+            &["-parameter-blocks-use-register-spaces"],
+            "",
+            "parameter blocks have spaces of their own wherever the target has them",
+        )],
     },
 ];
 
