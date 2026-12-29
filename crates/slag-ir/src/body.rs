@@ -97,6 +97,8 @@ pub mod flags {
     pub const COHERENT: u16 = 1;
     /// `store`, in a program before its passes: all arithmetic that leads to the value has to be [`PRECISE`].
     pub const EXACT: u16 = 2;
+    /// `tex_store`, for the interpreter and in a program before its passes: the source names only some components, and the others have to stay as they are.
+    pub const PART: u16 = 2;
     /// `unreachable`, in generic code: the source ends the function here without the value that it has to return.
     pub const NO_RETURN: u16 = 1;
     /// `var`: a debugger shows it as the variable of the source that has its name. The place of the instruction is that of the declaration.

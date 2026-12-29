@@ -1185,15 +1185,19 @@ impl Emitter<'_> {
             4 if elem.scalar() == Some(s) => data.arg(lang),
             4 => text!("{four}({})", data.text),
             n => {
-                let zero = literal::scalar(lang, s, 0).text;
                 let mut v = text!("{four}(");
                 if elem.scalar() == Some(s) {
                     v.push_str(&data.arg(lang));
                 } else {
                     v.push_str(&text!("{}({})", vector_name(lang, s, n), data.text));
                 }
-                for _ in n..4 {
-                    v.push_str(&text!(", {zero}"));
+                for k in n..4 {
+                    let bits = match lang.filler() {
+                        Filler::Opaque if k == 3 && s.is_float() => s.float_bits(1.0),
+                        Filler::Opaque if k == 3 => 1,
+                        _ => 0,
+                    };
+                    v.push_str(&text!(", {}", literal::scalar(lang, s, bits).text));
                 }
                 v.push(')');
                 v

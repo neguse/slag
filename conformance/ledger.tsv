@@ -7116,8 +7116,8 @@ tests/bugs/gh-14493.slang	0	07f747a5da92	text	text=合格	text=既知の差:temp
 tests/bugs/gh-14493.slang	1	07f747a5da92	text	text=合格	text=既知の差:temporaries
 tests/bugs/gh-14493.slang	2	07f747a5da92	text	text=合格	text=既知の差:temporaries
 tests/bugs/gh-14493.slang	3	07f747a5da92	text	text=合格	text=既知の差:temporaries
-tests/bugs/gh-14645-padding-lane.slang	0	9ce275cc135b	text	text=合格	text=既知の差:texel-writes
-tests/bugs/gh-14645-padding-lane.slang	1	9ce275cc135b	text	text=合格	text=既知の差:texel-writes
+tests/bugs/gh-14645-padding-lane.slang	0	9ce275cc135b	text	text=合格	text=合格
+tests/bugs/gh-14645-padding-lane.slang	1	9ce275cc135b	text	text=合格	text=合格
 tests/bugs/gh-14645.slang	0	b6bfe605707c	compute-gpu	gpu=合格 vulkan=未判定:vulkan-feature moltenvk=合格	interp=合格 gpu=合格 vulkan=未判定:vulkan-feature moltenvk=合格 vkd3d=合格
 tests/bugs/gh-14645.slang	1	b6bfe605707c	text	text=合格	text=合格
 tests/bugs/gh-14645.slang	2	b6bfe605707c	text	text=合格	text=合格

@@ -590,6 +590,16 @@ fn every_format_stores_and_loads() {
             ],
             "0.5 -1.5 1.0 0.25",
         ),
+        // The type lacks the last component.
+        (
+            "rgba32f",
+            "float3",
+            "const<float3>{float(0.5), float(-1.5), float(1.0)}",
+            &[
+                0, 0, 0, 0x3f, 0, 0, 0xc0, 0xbf, 0, 0, 0x80, 0x3f, 0, 0, 0, 0,
+            ],
+            "0.5 -1.5 1.0",
+        ),
         (
             "rgba16f",
             "float4",

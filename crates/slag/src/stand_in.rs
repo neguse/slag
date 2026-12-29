@@ -37,6 +37,7 @@ impl CodeTarget {
             constants: family.constant(Rules::Target, &self.layout).rules(),
             elements: family.structured(Rules::Target, &self.layout).rules(),
             pointees: family.pointee(Space::Device, &self.layout).rules(),
+            filler: platform.lang.filler(),
             ..usual
         }
     }

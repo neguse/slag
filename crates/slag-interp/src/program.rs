@@ -39,7 +39,7 @@ pub struct Program<'a, P: Expanded> {
     pub(crate) names: &'a Names,
     /// How types lie in the memory of the program itself.
     pub(crate) own: Layout,
-    memory: Memory,
+    pub(crate) memory: Memory,
     /// How they lie where other rules hold. Pointers count these from 1, and 0 stands for the memory of the program itself.
     others: List<Layout>,
     /// The number for what is behind an address.

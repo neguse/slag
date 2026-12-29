@@ -4,10 +4,10 @@ use crate::{
     abilities, alike, arrivals, asm, atomics, attributes, borders, calls, clean, coherence,
     compact, constants, counters, descriptors, elements, entry, exchange, immediate, inside,
     integers, interlock, kept, late, lists, literals, lone, matrices, matrix_places, memory,
-    narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, payload, pieces,
-    pointers, precise, printed, rays, resources, sampling, screen, searched, shown, split, statics,
-    strings, structure, subpass, tables, taken, texels, tidy, unread, unroll, values, versions,
-    waves,
+    narrow, neighbours, nodes, objects, once, ops, orders, outside, pairs, partial, payload,
+    pieces, pointers, precise, printed, rays, resources, sampling, screen, searched, shown, split,
+    statics, strings, structure, subpass, tables, taken, texels, tidy, unread, unroll, values,
+    versions, waves,
 };
 use slag_base::{Code, Diag, Diags, List, Names, Set, Severity, Sources, Span, Table, text};
 use slag_ir::*;
@@ -93,6 +93,9 @@ pub fn legalize(
     assert_valid(&m, names, "settling what a debugger is shown");
     late::check(&m, platform, names, diags)?;
     check_threads(&m, platform, diags);
+    // The steps from the texel that is read to the one that is written are still as the source has them.
+    partial::settle(&mut m, platform);
+    assert_valid(&m, names, "writing parts of texels");
     if platform.lang != Lang::Interp {
         name_bases(&mut m, names);
         taken::take(&mut m, platform, names, diags)?;

@@ -1731,6 +1731,11 @@ fn hlsl_in_a_glsl_file() {
 }
 
 #[test]
+fn parts_of_texels() {
+    check("parts_of_texels", &[("paint", Stage::Compute)]);
+}
+
+#[test]
 fn many_distances() {
     let entries = [
         ("cuts", Stage::Vertex),

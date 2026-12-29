@@ -1,0 +1,139 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 95
+; Schema: 0
+               OpCapability Shader
+               OpCapability StorageImageReadWithoutFormat
+               OpCapability StorageImageWriteWithoutFormat
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %paint "paint" %gl_GlobalInvocationID
+               OpExecutionMode %paint LocalSize 8 8 1
+               OpSource Slang 1
+               OpName %lighten "lighten"
+               OpName %x "x"
+               OpName %paint "paint"
+               OpName %id "id"
+               OpName %colors "colors"
+               OpName %SLANG_ParameterGroup_Choice_std140 "SLANG_ParameterGroup_Choice_std140"
+               OpMemberName %SLANG_ParameterGroup_Choice_std140 0 "chosen"
+               OpName %Choice "Choice"
+               OpName %all "all"
+               OpName %depths "depths"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %colors Binding 1
+               OpDecorate %colors DescriptorSet 0
+               OpMemberDecorate %SLANG_ParameterGroup_Choice_std140 0 Offset 0
+               OpDecorate %SLANG_ParameterGroup_Choice_std140 Block
+               OpDecorate %Choice Binding 0
+               OpDecorate %Choice DescriptorSet 0
+               OpDecorate %all Binding 2
+               OpDecorate %all DescriptorSet 0
+               OpDecorate %depths Binding 3
+               OpDecorate %depths DescriptorSet 0
+       %void = OpTypeVoid
+      %float = OpTypeFloat 32
+%_ptr_Function_float = OpTypePointer Function %float
+          %6 = OpTypeFunction %void %_ptr_Function_float
+    %float_1 = OpConstant %float 1
+         %12 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %v2uint = OpTypeVector %uint 2
+         %21 = OpTypeImage %float 2D 2 0 0 2 Unknown
+%_ptr_UniformConstant_21 = OpTypePointer UniformConstant %21
+     %colors = OpVariable %_ptr_UniformConstant_21 UniformConstant
+    %v4float = OpTypeVector %float 4
+  %float_0_5 = OpConstant %float 0.5
+    %v3float = OpTypeVector %float 3
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%SLANG_ParameterGroup_Choice_std140 = OpTypeStruct %uint
+%_ptr_Uniform_SLANG_ParameterGroup_Choice_std140 = OpTypePointer Uniform %SLANG_ParameterGroup_Choice_std140
+     %Choice = OpVariable %_ptr_Uniform_SLANG_ParameterGroup_Choice_std140 Uniform
+%_ptr_Uniform_uint = OpTypePointer Uniform %uint
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+         %50 = OpConstantComposite %v3uint %uint_0 %uint_1 %uint_2
+       %bool = OpTypeBool
+     %v3bool = OpTypeVector %bool 3
+ %float_0_25 = OpConstant %float 0.25
+         %55 = OpConstantComposite %v3float %float_0_25 %float_0_25 %float_0_25
+        %all = OpVariable %_ptr_UniformConstant_21 UniformConstant
+    %v2float = OpTypeVector %float 2
+         %69 = OpConstantComposite %v2uint %uint_0 %uint_1
+     %v2bool = OpTypeVector %bool 2
+ %float_0_75 = OpConstant %float 0.75
+         %73 = OpConstantComposite %v2float %float_0_75 %float_0_75
+    %float_0 = OpConstant %float 0
+     %depths = OpVariable %_ptr_UniformConstant_21 UniformConstant
+    %lighten = OpFunction %void None %6
+          %x = OpFunctionParameter %_ptr_Function_float
+          %8 = OpLabel
+          %9 = OpLoad %float %x
+         %11 = OpFAdd %float %9 %float_1
+               OpStore %x %11
+               OpReturn
+               OpFunctionEnd
+      %paint = OpFunction %void None %12
+         %13 = OpLabel
+         %78 = OpVariable %_ptr_Function_float Function
+         %id = OpLoad %v3uint %gl_GlobalInvocationID
+         %20 = OpVectorShuffle %v2uint %id %id 0 1
+         %24 = OpLoad %21 %colors
+         %26 = OpImageRead %v4float %24 %20
+         %27 = OpCompositeExtract %float %26 0
+         %28 = OpCompositeExtract %float %26 2
+         %31 = OpCompositeConstruct %v3float %27 %float_0_5 %28
+         %32 = OpCompositeExtract %float %26 3
+         %33 = OpCompositeConstruct %v4float %31 %32
+         %34 = OpImageRead %v4float %24 %20
+               OpImageWrite %24 %20 %33
+         %35 = OpVectorShuffle %v2uint %id %id 0 1
+         %42 = OpAccessChain %_ptr_Uniform_uint %Choice %int_0
+         %43 = OpLoad %uint %42
+         %44 = OpImageRead %v4float %24 %35
+         %45 = OpVectorShuffle %v3float %44 %44 0 1 2
+         %46 = OpCompositeConstruct %v3uint %43 %43 %43
+         %53 = OpIEqual %v3bool %46 %50
+         %56 = OpSelect %v3float %53 %55 %45
+         %57 = OpCompositeExtract %float %44 3
+         %58 = OpCompositeConstruct %v4float %56 %57
+         %59 = OpImageRead %v4float %24 %35
+               OpImageWrite %24 %35 %58
+         %60 = OpVectorShuffle %v2uint %id %id 0 1
+         %61 = OpAccessChain %_ptr_Uniform_uint %Choice %int_0
+         %62 = OpLoad %uint %61
+         %64 = OpLoad %21 %all
+         %65 = OpImageRead %v4float %64 %60
+         %67 = OpVectorShuffle %v2float %65 %65 2 0
+         %68 = OpCompositeConstruct %v2uint %62 %62
+         %71 = OpIEqual %v2bool %68 %69
+         %74 = OpSelect %v2float %71 %73 %67
+         %75 = OpVectorShuffle %v4float %65 %74 5 1 4 3
+         %76 = OpImageRead %v4float %64 %60
+               OpImageWrite %64 %60 %75
+         %77 = OpVectorShuffle %v2uint %id %id 0 1
+         %79 = OpImageRead %v4float %64 %77
+         %80 = OpCompositeExtract %float %79 3
+               OpStore %78 %80
+         %81 = OpFunctionCall %void %lighten %78
+         %82 = OpLoad %float %78
+         %83 = OpImageRead %v4float %64 %77
+         %84 = OpCompositeInsert %v4float %82 %83 3
+         %85 = OpImageRead %v4float %64 %77
+               OpImageWrite %64 %77 %84
+         %86 = OpVectorShuffle %v2uint %id %id 1 0
+         %87 = OpConvertUToF %v3float %id
+         %89 = OpCompositeConstruct %v4float %87 %float_0
+         %90 = OpImageRead %v4float %24 %86
+               OpImageWrite %24 %86 %89
+         %91 = OpVectorShuffle %v2uint %id %id 0 1
+         %93 = OpLoad %21 %depths
+         %94 = OpCompositeConstruct %v4float %float_1 %float_0 %float_0 %float_0
+               OpImageWrite %93 %91 %94
+               OpReturn
+               OpFunctionEnd

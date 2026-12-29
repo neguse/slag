@@ -1889,6 +1889,10 @@ impl Lower<'_> {
                     self.replace(old, p.ty, &p.parts, v)
                 };
                 self.call_accessor(*member, Kind::Set, args, Some(new), TermId::VOID)?;
+                if !p.parts.is_empty() && self.is_texel(*member) {
+                    let store = InstId(self.b.body().insts.len() as u32 - 1);
+                    self.b.set_flags(store, flags::PART);
+                }
             }
             Root::Value(_) => {}
         }

@@ -21,6 +21,8 @@ pub struct Memory {
     pub pointees: Rules,
     /// For types that are read from raw buffers and written there.
     pub raw: Rules,
+    /// What gets into a texel that has more components than its type.
+    pub filler: Filler,
 }
 
 impl Default for Memory {
@@ -31,6 +33,7 @@ impl Default for Memory {
             elements: Rules::C,
             pointees: Rules::C,
             raw: Rules::Scalar,
+            filler: Filler::Zeros,
         }
     }
 }

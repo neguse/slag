@@ -145,6 +145,27 @@ impl Lang {
     pub fn has_heaps(self) -> bool {
         self.is_d3d() || self == Lang::Spirv
     }
+    /// What the code for this language writes into the components that the type of a texture lacks.
+    ///
+    /// Slang does not say what they get, but pictures depend on it.
+    /// So these are the values of upstream, and for Direct3D those of DXC.
+    pub fn filler(self) -> Filler {
+        match self {
+            Lang::Wgsl => Filler::Opaque,
+            Lang::Hlsl | Lang::Dxil => Filler::First,
+            _ => Filler::Zeros,
+        }
+    }
+}
+
+/// What a write of a whole texel puts into the components that the type of the texture lacks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Filler {
+    Zeros,
+    /// Zeros, but a one for the fourth component, as in a color that hides what is behind it.
+    Opaque,
+    /// The first component again.
+    First,
 }
 
 /// One target of a request.

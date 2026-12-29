@@ -1,12 +1,12 @@
-//! What programs read from buffers of the host, and write there.
+//! What programs read from buffers and textures of the host, and write there.
 
 mod common;
 
 use common::*;
 use slag::base::Meter;
-use slag::interp::{Host, Options};
-use slag::ir::{EntryId, Lang, Platform};
-use slag::{CodeTarget, Status, Target};
+use slag::interp::{Host, Image, Options};
+use slag::ir::{EntryId, Format, Lang, Platform, TexShape};
+use slag::{CodeTarget, Inputs, Status, Target};
 
 /// Runs the first entry point with buffers for some parameters, and returns the words that `result` has afterwards.
 ///
@@ -48,6 +48,40 @@ fn result_of(source: &str, target: Option<Lang>, buffers: &[(&str, Vec<u8>)]) ->
 
 fn floats(all: &[f32]) -> Vec<u8> {
     all.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// A texture can have more components than its type in the source. Each target does something else with them.
+#[test]
+fn texels_get_what_the_target_writes() {
+    let source = "RWTexture2D<float2> image;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void main()
+{
+    image[uint2(0, 0)] = float2(2, 3);
+    image[uint2(1, 0)].y = 3;
+}";
+    for (target, whole, part) in [
+        (None, [0.0, 0.0], [7.0, 8.0]),
+        (Some(Lang::Spirv), [0.0, 0.0], [7.0, 8.0]),
+        (Some(Lang::Metal), [0.0, 0.0], [7.0, 8.0]),
+        (Some(Lang::Wgsl), [0.0, 1.0], [7.0, 8.0]),
+        (Some(Lang::Hlsl), [2.0, 2.0], [5.0, 5.0]),
+    ] {
+        let mut request = request_to_run("m.slang");
+        if let Some(lang) = target {
+            request.targets = [Target::Interpreter(CodeTarget::new(Platform::new(lang)))].into();
+        }
+        let answer = session(&[("m.slang", source)]).compile(&request);
+        let mut inputs = Inputs::new(&answer.outputs[0], 0).unwrap();
+        let format = Format::from_name("rgba32f").unwrap();
+        let mut image = Image::new(TexShape::D2, format, [2, 1, 1], 1, 1, 1).unwrap();
+        image.texels = floats(&[1.0, 1.0, 1.0, 1.0, 5.0, 6.0, 7.0, 8.0])[..].into();
+        let image = inputs.texture("image", image).unwrap();
+        let report = inputs.run([1; 3], &Options::default(), &mut Meter::unlimited());
+        assert_eq!(report.unwrap().events.len(), 0);
+        let expected = [[2.0, 3.0], whole, [5.0, 3.0], part].concat();
+        let texels = &inputs.host.image(image).unwrap().texels;
+        assert_eq!(texels[..], floats(&expected)[..], "{target:?}");
+    }
 }
 
 /// Hosts write the address of such a buffer into their own structs, so the struct has to lie as they expect.

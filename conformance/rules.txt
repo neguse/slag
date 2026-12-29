@@ -752,6 +752,10 @@ tests/bugs/gh-14259-hlsl-typed-literals-sm51.slang 4d349e0fbafd
   55 HLSL-DAG: {{(\(1\.0f +/ +0\.0f\) +\* +oneF_0)|(output_[0-9]+\.Store\(32U, +asuint\(1\.0f +/ +0\.0f +\* +oneF_[0-9]+\)\);)}}
   57 HLSL-DAG: {{(\(0\.0L +/ +0\.0L\) +\* +oneD_0)|(storeDouble_[0-9]+\(84U, +double\(0\.0f +/ +0\.0f\) +\* +oneD_[0-9]+\);)}}
   59 HLSL-DAG: {{(\(-1\.0h +/ +0\.0h\) +\* +oneH_0)|(output_[0-9]+\.Store\(104U, +asuint\(float\(half\(-1\.0f +/ +0\.0f\) +\* +oneH_[0-9]+\)\)\);)}}
+tests/bugs/gh-14645-padding-lane.slang 9ce275cc135b
+  22-23 SPIRV: %[[LAST:[0-9]+]] = OpCompositeExtract %float %{{[0-9]+}} 3
+  22-23 SPIRV-NEXT: = OpCompositeConstruct %v4float {{.*}} %[[LAST]]
+  24-25 GLSL: imageStore({{.*, _S[0-9]+(\[3\]|\.w)\)\);}}
 tests/bugs/gh-14822-embedded-nul-literal.slang 691bfccbda1c
   6 CHECK-SAME: tests/bugs/gh-14822-embedded-nul-literal.slang 9 14 
 tests/bugs/gh-14822-embedded-nul.slang 12b8399289c0

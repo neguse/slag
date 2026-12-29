@@ -136,6 +136,27 @@ RWStructuredBuffer<uint> result;
 }
 
 #[test]
+fn a_write_to_a_component_that_does_not_exist_changes_nothing() {
+    let source = r#"
+RWTexture2D<float4> image;
+RWStructuredBuffer<float4> result;
+[shader("compute")] [numthreads(1, 1, 1)] void cs(uniform uint last)
+{
+    image[uint2(0, 0)].yw = float2(1, 2);
+    image[uint2(1, 0)][last] = 1;
+    image[uint2(2, 0)][last + 1] = 1;
+    for (uint i = 0; i < 3; i++)
+        result[i] = image[uint2(i, 0)];
+}
+"#;
+    let job = "texture image 2d read_write - 3 1 1 RGBA32Float plain\ndata last 3\n\
+        buffer result 10 3 - - out 0 0 0 0 0 0 0 0 0 0 0 0\n";
+    let out = output("job-components", source, job, &[]);
+    let one = "0 3f800000 0 40000000 0 0 0 3f800000 0 0 0 0";
+    assert_eq!(out, format!("output result float {one}\n"));
+}
+
+#[test]
 fn threads_can_fill_an_array_together() {
     let source = r#"
 groupshared int parts[4];

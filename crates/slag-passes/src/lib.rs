@@ -56,6 +56,7 @@ pub mod ops;
 pub mod orders;
 pub mod outside;
 pub mod pairs;
+pub mod partial;
 pub mod payload;
 pub mod pieces;
 pub mod placement;

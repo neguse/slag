@@ -350,10 +350,13 @@ impl Strand {
         }
         let value = ops.next().0;
         let new = if u.i.op == Op::TexStore {
-            let one = scalar::cast(Scalar::U32, u.elem, 1);
+            let filler = w.program.memory.filler;
+            let is_part = u.i.flags & flags::PART != 0;
             Some([0, 1, 2, 3].map(|k| match k {
                 k if k < u.given => self.get(value + k, t),
-                3 => one,
+                _ if filler == Filler::First => self.get(value, t),
+                _ if is_part => result[k],
+                3 if filler == Filler::Opaque => scalar::cast(Scalar::U32, u.elem, 1),
                 _ => 0,
             }))
         } else {
