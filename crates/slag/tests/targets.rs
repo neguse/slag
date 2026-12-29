@@ -902,6 +902,11 @@ fn target_code_spirv() {
 }
 
 #[test]
+fn what_one_target_needs_is_nothing_to_the_others() {
+    check("needs_of_other_targets", &[("main", Stage::Compute)]);
+}
+
+#[test]
 fn instructions() {
     check("instructions", &[("pixel", Stage::Fragment)]);
 }

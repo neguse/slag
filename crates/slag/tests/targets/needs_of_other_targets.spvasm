@@ -1,0 +1,64 @@
+; SPIR-V
+; Version: 1.4
+; Generator: Khronos; 0
+; Bound: 33
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID %sums
+               OpExecutionMode %main LocalSize 4 1 1
+               OpSource Slang 1
+               OpName %Pair "Pair"
+               OpMemberName %Pair 0 "a"
+               OpMemberName %Pair 1 "b"
+               OpName %sum_of "sum_of"
+               OpName %p "p"
+               OpName %main "main"
+               OpName %at "at"
+               OpName %p_0 "p"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %sums "sums"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %sums Binding 0
+               OpDecorate %sums DescriptorSet 0
+      %float = OpTypeFloat 32
+       %Pair = OpTypeStruct %float %float
+          %5 = OpTypeFunction %float %Pair
+       %void = OpTypeVoid
+         %12 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+  %float_0_5 = OpConstant %float 0.5
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_float = OpTypeRuntimeArray %float
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_float
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+       %sums = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+     %sum_of = OpFunction %float None %5
+          %p = OpFunctionParameter %Pair
+          %7 = OpLabel
+          %8 = OpCompositeExtract %float %p 0
+          %9 = OpCompositeExtract %float %p 1
+         %10 = OpFAdd %float %8 %9
+               OpReturnValue %10
+               OpFunctionEnd
+       %main = OpFunction %void None %12
+         %13 = OpLabel
+         %at = OpLoad %v3uint %gl_GlobalInvocationID
+         %19 = OpCompositeExtract %uint %at 0
+         %20 = OpConvertUToF %float %19
+        %p_0 = OpCompositeConstruct %Pair %20 %float_0_5
+         %23 = OpCompositeExtract %uint %at 0
+         %30 = OpFunctionCall %float %sum_of %p_0
+         %32 = OpAccessChain %_ptr_StorageBuffer_float %sums %int_0 %23
+               OpStore %32 %30
+               OpReturn
+               OpFunctionEnd

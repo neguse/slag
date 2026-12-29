@@ -265,8 +265,9 @@ impl Emitter<'_> {
             | Op::Asm
             | Op::Native
             | Op::NativeRead
-            | Op::Header
             | Op::StringHash => self.unsupported(text!("'{}' in DXIL", i.op.name())),
+            // It names an extension or a version of another target. Text for the file has been refused before.
+            Op::Header => {}
             // `control` has done the first ones, and expansion replaces the others.
             Op::Block
             | Op::Loop
