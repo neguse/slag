@@ -249,14 +249,14 @@ impl<'a, P: Expanded> Binder<'a, P> {
             .uses(Resource::ConstantBuffer, options)
             .0;
         let mut globals = None;
-        if let Some((index, set)) = options.globals.filter(|_| options.has_descriptors()) {
+        if let Some((index, set)) = options.globals.filter(|_| options.has_numbers()) {
             let (at, one) = (Size::from(index), Size::ONE);
             self.sets
                 .add(None, Size::from(set), Size::from(set) + Size::ONE);
             self.ranges(set, buffer.class).add(None, at, at + one);
             globals = Some((at, set));
         }
-        let is_cpu = options.platform.lang == Lang::Interp;
+        let is_cpu = !options.has_numbers();
         let mut loose = false;
         for p in &params {
             if self.uses(p.layout, Class::Bytes).is_zero() {

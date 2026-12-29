@@ -368,7 +368,10 @@ export interface ConformanceDesc {
 	number?: number;
 }
 
-/** Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. A negative one makes them smaller. */
+/**
+ * Adds a number to the bindings that come from one kind of Direct3D register. A negative one makes them smaller.
+ * In Metal, buffers move with `b`, textures with `t` and samplers with `s`.
+ */
 export interface Shift {
 	/** One of the four kinds of registers. */
 	space?: Space;
@@ -398,7 +401,7 @@ export interface TargetDesc {
 	/** How the entry point is called in the code. Empty to keep its name where the language allows it. */
 	entryName?: string;
 	shifts?: Shift[];
-	/** To bind the buffer with the loose parameters at `globalsSet` and `globalsBinding`, on Vulkan and WebGPU. */
+	/** To bind the buffer with the loose parameters at `globalsSet` and `globalsBinding`. Metal has no sets, so only the binding counts there. */
 	hasGlobalsBinding?: boolean;
 	globalsSet?: number;
 	globalsBinding?: number;

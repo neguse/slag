@@ -39,12 +39,15 @@ fn with_rules(constant: Rules, storage: Rules) -> Options {
     o.platform.storage_rules = Some(storage);
     o
 }
-fn shifted() -> Options {
-    let mut o = target(Lang::Spirv);
+fn shifted(mut o: Options) -> Options {
     let mut shift = |class, by, set| o.shifts.push(Shift { class, set, by });
     shift(BindClass::ResourceRegister, 10, Some(0));
     shift(BindClass::UnorderedRegister, 20, None);
     shift(BindClass::ConstantRegister, 40, Some(0));
+    o
+}
+fn with_globals(mut o: Options) -> Options {
+    o.globals = Some((7, 5));
     o
 }
 
@@ -96,17 +99,37 @@ const CASES: &[Case] = &[
         "explicit",
         "shift",
         "-target spirv -fvk-t-shift 10 0 -fvk-u-shift 20 all -fvk-b-shift 40 0",
-        shifted,
+        || shifted(target(Lang::Spirv)),
+    ),
+    case(
+        "registers",
+        "hlsl_shift",
+        "-target hlsl -fvk-t-shift 10 0 -fvk-u-shift 20 all -fvk-b-shift 40 0",
+        || shifted(old_d3d()),
+    ),
+    case(
+        "registers",
+        "metal_shift",
+        "-target metal -fvk-t-shift 10 0 -fvk-u-shift 20 all -fvk-b-shift 40 0",
+        || shifted(target(Lang::Metal)),
     ),
     case(
         "explicit",
         "globals",
         "-target spirv -fvk-bind-globals 7 5",
-        || {
-            let mut o = target(Lang::Spirv);
-            o.globals = Some((7, 5));
-            o
-        },
+        || with_globals(target(Lang::Spirv)),
+    ),
+    case(
+        "registers",
+        "hlsl_globals",
+        "-target hlsl -fvk-bind-globals 7 5",
+        || with_globals(old_d3d()),
+    ),
+    case(
+        "registers",
+        "metal_globals",
+        "-target metal -fvk-bind-globals 7 5",
+        || with_globals(target(Lang::Metal)),
     ),
     case("blocks", "hlsl", "-target hlsl", old_d3d),
     case("blocks", "glsl", "-target glsl", || target(Lang::Glsl)),

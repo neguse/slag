@@ -362,7 +362,8 @@ records! {
         has_number: slag_bool,
         number: u32,
     }
-    /// Adds a number to the bindings that come from one kind of D3D register, on Vulkan and WebGPU. A negative one makes them smaller.
+    /// Adds a number to the bindings that come from one kind of Direct3D register. A negative one makes them smaller.
+    /// In Metal, buffers move with `b`, textures with `t` and samplers with `s`.
     slag_shift {
         /// One of the four kinds of registers.
         space: slag_space,
@@ -391,7 +392,7 @@ records! {
         entry_name: slag_str,
         shifts: *const slag_shift,
         shift_count: usize,
-        /// To bind the buffer with the loose parameters at `globals_set` and `globals_binding`, on Vulkan and WebGPU.
+        /// To bind the buffer with the loose parameters at `globals_set` and `globals_binding`. Metal has no sets, so only the binding counts there.
         has_globals_binding: slag_bool,
         globals_set: u32,
         globals_binding: u32,

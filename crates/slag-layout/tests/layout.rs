@@ -453,6 +453,29 @@ param @s: sampler in handle{MAIN}"
     assert_eq!((place.index, place.set), (Size::new(7), 3));
 }
 
+/// The next compiler refuses two resources at one place, so an array counts with all of its elements also where the host moves it.
+#[test]
+fn moved_arrays_keep_all_of_their_places() {
+    let source = format!(
+        "
+param @list: tex<2d, float4>[2] in handle note(register(\"t0\"))
+param @next: tex<2d, float4> in handle{MAIN}"
+    );
+    for (lang, expected) in [
+        (Lang::Hlsl, "list=t3 next=t5"),
+        (Lang::Metal, "list=texture3 next=texture5"),
+        (Lang::Spirv, "list=descriptor3 next=descriptor4"),
+    ] {
+        let mut o = target(lang);
+        o.shifts.push(Shift {
+            class: BindClass::ResourceRegister,
+            set: None,
+            by: 3,
+        });
+        assert_eq!(make(o, &source).bindings(), expected);
+    }
+}
+
 const STAGES: &str = "
 struct In { position: float3 io(POSITION 0), uv: float2[2] io(TEXCOORD 0) }
 struct Out { position: float4 sys(SV_Position 0), frame: float3x2c io(FRAME 0), id: uint io(ID 0 flat) }

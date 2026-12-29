@@ -184,12 +184,12 @@ impl TypeLayout {
     }
 }
 
-/// Moves the numbers of a D3D register class to make room, as `-fvk-t-shift` does.
+/// Moves the numbers of a register class of Direct3D to make room, as `-fvk-t-shift` does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Shift {
     /// One of the four register classes.
     pub class: BindClass,
-    /// The descriptor set for which it holds. `None` for all without a shift of their own.
+    /// The descriptor set or register space for which it holds. `None` for all without a shift of their own.
     pub set: Option<u32>,
     pub by: i32,
 }
@@ -201,9 +201,9 @@ pub struct Shift {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Options {
     pub platform: Platform,
-    /// Only Vulkan and WebGPU have descriptors to shift, so other targets ignore them.
+    /// These hold for every target that numbers its bindings.
     pub shifts: List<Shift>,
-    /// The index and set of the buffer with the loose uniforms, on Vulkan and WebGPU.
+    /// The index and set of the buffer with the loose uniforms. The set is the register space on Direct3D.
     pub globals: Option<(u32, u32)>,
     /// The first descriptor set in which to look for a place for bindless descriptors.
     pub bindless_set: Option<u32>,
@@ -224,19 +224,32 @@ impl Options {
     fn has_descriptors(&self) -> bool {
         self.platform.lang.is_khronos() || self.platform.lang == Lang::Wgsl
     }
-    fn has_shifts(&self) -> bool {
-        self.has_descriptors() && !self.shifts.is_empty()
+    /// Whether what a parameter takes up has a number. The interpreter finds everything by its offset in bytes.
+    fn has_numbers(&self) -> bool {
+        self.platform.lang != Lang::Interp
     }
+    fn has_shifts(&self) -> bool {
+        self.has_numbers() && !self.shifts.is_empty()
+    }
+    /// Whether the descriptors of a class are counted as registers, because the host moves them apart from the others.
     fn has_shift(&self, class: BindClass) -> bool {
         self.has_descriptors() && self.shifts.iter().any(|s| s.class == class)
     }
+    /// How far the numbers of a class move.
+    /// All buffers in Metal share one kind of number, which moves with the registers of constant buffers.
     fn shift(&self, class: BindClass, set: u32) -> Option<i32> {
+        let class = match class {
+            BindClass::MetalBuffer => BindClass::ConstantRegister,
+            BindClass::MetalTexture => BindClass::ResourceRegister,
+            BindClass::MetalSampler => BindClass::SamplerRegister,
+            c => c,
+        };
         let find = |set| {
             // The last word of the host counts.
             let mut all = self.shifts.iter().rev();
             all.find(|s| s.class == class && s.set == set).map(|s| s.by)
         };
-        match self.has_descriptors() {
+        match self.has_numbers() {
             true => find(Some(set)).or(find(None)),
             false => None,
         }

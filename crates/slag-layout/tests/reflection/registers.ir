@@ -1,0 +1,14 @@
+struct Material { color: float4, map: tex<2d, float4> }
+struct g_t note(name "") { g0: float4 }
+param @a: tex<2d, float4> in handle note(binding(3 1) register("t5" "space2"))
+param @b: tex<2d, float4> in handle note(register("t1"))
+param @c: tex<2d, float4> in handle
+param @d: sampler in handle note(binding(0 0))
+param @e: sampler in handle note(register("s2"))
+param @f: block<$Material, target> in handle
+param @g: cbuffer<$g_t, target> in handle note(register("b2"))
+param @h: structured<float, rw, target> in handle note(register("u4"))
+param @i: structured<float, rw, target> in handle
+param @j: float in uniform
+fn main() -> void { return }
+entry fragment "main" main
