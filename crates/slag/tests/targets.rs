@@ -208,6 +208,12 @@ fn accessors_that_give_a_place() {
     check("ref_accessors", &[("main", Stage::Compute)]);
 }
 
+/// What a call gives back to an object of a dynamic type.
+#[test]
+fn objects_that_a_call_changes() {
+    check("changed_objects", &[("main", Stage::Compute)]);
+}
+
 #[test]
 fn lengths_that_the_host_sets() {
     check("late_lengths", &[("main", Stage::Compute)]);

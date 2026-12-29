@@ -1805,7 +1805,15 @@ impl Replace<'_> {
         }
         for (given, to, own, inner, wanted) in back {
             let new = c.out.val(Op::Load, 0, &[own], wanted);
-            let new = self.pack(&mut c, new, inner, to);
+            // The value keeps its type, so only the bits go back.
+            let (given, new) = match self.bits_in(to) {
+                Some(bits) => {
+                    let address = self.x.module.types.ptr(bits, Space::Local);
+                    let new = self.bit_cast(&mut c, new, bits, Order::Box);
+                    (c.out.val(Op::FieldPtr, 2, &[given], address), new)
+                }
+                None => (given, self.pack(&mut c, new, inner, to)),
+            };
             c.out.emit(Op::Store, 0, &[given, new], &[]);
         }
         let last = ids.last().and_then(|&id| src.result(id));
@@ -1858,20 +1866,20 @@ impl Replace<'_> {
     fn unpack(&mut self, c: &mut Copying<'_>, v: Val, ty: TermId, to: TypeId) -> Val {
         self.repack(c, v, ty, to, |r, c, v, _, to| {
             let from = r.val_type(c, v);
-            let boxes = &r.x.dynamic.boxes;
-            let inside = match r.x.module.types.get(from) {
-                Type::Struct(s) => boxes.values().find(|b| b.id == s).map(|b| b.bits),
-                _ => None,
-            };
-            let v = match inside {
-                Some(bits) => {
-                    let bits = r.x.module.types.add(Type::Struct(bits));
-                    c.out.val(Op::Field, 2, &[v], bits)
-                }
+            let v = match r.bits_in(from) {
+                Some(bits) => c.out.val(Op::Field, 2, &[v], bits),
                 None => v,
             };
             r.bit_cast(c, v, to, Order::Box)
         })
+    }
+    /// The type of the third field of a box, which has the bits of its value.
+    fn bits_in(&mut self, t: TypeId) -> Option<TypeId> {
+        let Type::Struct(s) = self.x.module.types.get(t) else {
+            return None;
+        };
+        let bits = self.x.dynamic.boxes.values().find(|b| b.id == s)?.bits;
+        Some(self.x.module.types.add(Type::Struct(bits)))
     }
     /// Applies a function to each element of an array, or to the value when it is none.
     fn repack(
