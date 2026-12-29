@@ -1693,6 +1693,7 @@ fn chosen_in_vertices() {
 #[test]
 fn many_zeros() {
     check("many_zeros", &[("main", Stage::Compute)]);
+    check("zeros_among_values", &[("main", Stage::Compute)]);
 }
 
 #[test]

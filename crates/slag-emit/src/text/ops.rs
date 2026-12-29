@@ -420,9 +420,6 @@ impl Emitter<'_> {
             Const::Composite(t, _) if self.is_many_zeros(c) => self.zero(*t),
             Const::Composite(t, parts) => {
                 let ty = m.ty(*t);
-                if parts.iter().any(|&p| self.is_many_zeros(p)) {
-                    self.unsupported("a constant with a long list of zeros in it in GLSL");
-                }
                 if matches!(ty, Type::Vector(..) | Type::CoopVec { .. })
                     && parts.iter().all(|p| *p == parts[0])
                 {
@@ -568,6 +565,11 @@ impl Emitter<'_> {
                 },
                 _ => false,
             }
+    }
+    /// Whether some part of a constant is that many zeros. A function gives them, so GLSL takes no `const` before the constant.
+    fn has_many_zeros(&self, c: ConstId) -> bool {
+        self.is_many_zeros(c)
+            || matches!(self.m.consts.get(c), Const::Composite(_, parts) if parts.iter().any(|&p| self.has_many_zeros(p)))
     }
     /// A zero without a short form, whose every part is written.
     fn written_zero(&mut self, t: TypeId) -> Expr {
@@ -1866,17 +1868,17 @@ impl Emitter<'_> {
         let init = self.constant(c);
         let init = Expr::atom(self.as_value(&init, *t));
         let name = self.namer.temp();
-        self.declare_constant(*t, &name, &init);
+        self.declare_constant(c, *t, &name, &init);
         self.constants.insert(c, name.clone());
         name
     }
-    pub fn declare_constant(&mut self, t: TypeId, name: &str, init: &Expr) {
+    pub fn declare_constant(&mut self, c: ConstId, t: TypeId, name: &str, init: &Expr) {
         let d = self.declare(t, name, Stored::new(Abi::Value));
         let word = match self.lang {
             Lang::Metal => "constant",
             Lang::Hlsl => "static const",
             // The compilers refuse the word before a type with an address.
-            Lang::Glsl if self.extents[t].has_address => "",
+            Lang::Glsl if self.extents[t].has_address || self.has_many_zeros(c) => "",
             _ => "const",
         };
         let gap = if word.is_empty() { "" } else { " " };

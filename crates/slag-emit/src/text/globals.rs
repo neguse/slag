@@ -470,8 +470,10 @@ impl Emitter<'_> {
             ..Stored::default()
         };
         // Compilers of GLSL crash on a constant struct whose array has a length that the host sets.
-        if let (GlobalKind::Const, Some(init), false) = (global.kind, &init, is_late) {
-            self.declare_constant(global.ty, &name, init);
+        if let (GlobalKind::Const, Some(c), Some(init), false) =
+            (global.kind, global.init, &init, is_late)
+        {
+            self.declare_constant(c, global.ty, &name, init);
             return e;
         }
         let d = self.declare(global.ty, &name, how);
