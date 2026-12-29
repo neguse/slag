@@ -813,6 +813,7 @@ python3 tools/device.py serve cases.bundle
 | 点の数を `[outputcontrolpoints]` で言わないハルシェーダーを、SPIR-VかGLSLに出力する | 不正なコードを黙って書く | 検証器が拒否する | 拒否する |
 | `WaveClusteredSum(x, 3)` のように、2の累乗でない数のスレッドをまとめる | そのまま書く | SPIR-Vの仕様では結果が決まらず、`glslangValidator` は拒否する | 警告を出して、そのまま書く |
 | GLSLの `writeonly` のバッファを、関数の引数や式の中で読む | `writeonly` のまま黙って読む | SPIR-Vの仕様では、読まないという約束になる | 警告を出し、`writeonly` を外して書く |
+| 特殊化定数で長さが決まる配列の後ろに、別のメンバーを置く | SPIR-Vでは、すべてのメンバーを黙って0バイト目に置く | 検証器が、重なりを拒否する | 拒否する |
 
 ## 基準リビジョンの上げ方
 

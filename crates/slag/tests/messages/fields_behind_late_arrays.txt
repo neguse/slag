@@ -1,0 +1,8 @@
+error[S0001]: slag does not support a field after an array whose length the host sets yet
+ --> fields_behind_late_arrays.slang:5:38
+  |
+5 | struct Pair { Weights weights; float after; }
+  |                                      ^^^^^
+  |
+help: move the array behind all other fields, or give it a length that is known
+

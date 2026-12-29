@@ -87,7 +87,7 @@ fn nothing_can_be_behind_such_an_array() {
         (
             "struct S { int n; float a[COUNT]; };\nstruct T { S s; int n; };\nConstantBuffer<T> c;",
             "written[0] = c.s.n;",
-            "S0001 in line 5",
+            "S0001 in line 4",
         ),
         (
             "ByteAddressBuffer raw; struct S { int n; float a[COUNT]; };",
