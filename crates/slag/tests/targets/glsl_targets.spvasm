@@ -1,0 +1,54 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 26
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %at %glow_0 %color_0 %motion_1
+               OpExecutionMode %main OriginUpperLeft
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %glow "glow"
+               OpName %color "color"
+               OpName %motion "motion"
+               OpName %motion_0 "motion"
+               OpName %glow_0 "glow"
+               OpName %color_0 "color"
+               OpName %motion_1 "motion"
+               OpDecorate %at Location 0
+               OpDecorate %glow_0 Location 2
+               OpDecorate %color_0 Location 0
+               OpDecorate %motion_1 Location 4
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %at = OpVariable %_ptr_Input_v2float Input
+    %float_0 = OpConstant %float 0
+    %float_1 = OpConstant %float 1
+    %v4float = OpTypeVector %float 4
+  %float_0_5 = OpConstant %float 0.5
+        %int = OpTypeInt 32 1
+      %int_2 = OpConstant %int 2
+%_arr_v2float_int_2 = OpTypeArray %v2float %int_2
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+     %glow_0 = OpVariable %_ptr_Output_v4float Output
+    %color_0 = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output__arr_v2float_int_2 = OpTypePointer Output %_arr_v2float_int_2
+   %motion_1 = OpVariable %_ptr_Output__arr_v2float_int_2 Output
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+       %at_0 = OpLoad %v2float %at
+       %glow = OpCompositeConstruct %v4float %at_0 %float_0 %float_1
+      %color = OpCompositeConstruct %v4float %float_1 %at_0 %float_0_5
+     %motion = OpFNegate %v2float %at_0
+   %motion_0 = OpCompositeConstruct %_arr_v2float_int_2 %at_0 %motion
+               OpStore %glow_0 %glow
+               OpStore %color_0 %color
+               OpStore %motion_1 %motion_0
+               OpReturn
+               OpFunctionEnd

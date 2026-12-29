@@ -12,15 +12,24 @@ impl Locations for Layouts {
         find(self, entry, param, path).map(|f| f.at)
     }
     fn target(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<(u32, u32)> {
-        let found = find(self, entry, param, path)?;
+        // The source gives the numbers to a variable, and not to the parameter that stands for it.
+        let found = match variable(self, entry, param) {
+            Some(g) => walk(self, self.globals.get(g)?, path)?,
+            None => find(self, entry, param, path)?,
+        };
         Some((found.at, found.placed?))
     }
     fn paired(&self, entry: EntryId, param: Option<u32>, path: &[u32]) -> Option<u32> {
-        let mut variables = self.entries.get(entry)?.variables.iter();
-        let &(_, g) = variables.find(|(k, _)| Some(*k) == param)?;
+        let g = variable(self, entry, param)?;
         let var = self.named.get(&g).or(self.globals.get(g))?;
         walk(self, var, path).map(|f| f.at)
     }
+}
+
+/// The variable of the program for which a parameter stands.
+fn variable(all: &Layouts, entry: EntryId, param: Option<u32>) -> Option<GlobalId> {
+    let mut variables = all.entries.get(entry)?.variables.iter();
+    variables.find(|(k, _)| Some(*k) == param).map(|v| v.1)
 }
 
 struct Found {

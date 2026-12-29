@@ -940,6 +940,7 @@ impl Emitter<'_> {
             };
             let d = self.declare_text(&ty, &name);
             let attribute = self.varying_attribute(stage, false, io, t);
+            let blend = self.blend_source(io, fields.iter().map(|f| f.1));
             let how = self.interpolation(stage, false, io, t);
             body.push_str(&match (self.lang, t) {
                 (Lang::Metal, Type::Array { elem, len, .. }) => {
@@ -947,7 +948,7 @@ impl Emitter<'_> {
                     text!("    {how}{elem} {name}{attribute}[{len}];\n")
                 }
                 (Lang::Metal, _) => text!("    {how}{d}{attribute};\n"),
-                _ => text!("    {how}{attribute} {d},\n"),
+                _ => text!("    {how}{attribute}{blend} {d},\n"),
             });
         }
         let name = self.namer.fresh(word);
@@ -1101,7 +1102,9 @@ impl Emitter<'_> {
                 if self.lang == Lang::Metal {
                     (how, a)
                 } else {
-                    (text!("{how}{a} "), Text::new())
+                    let all = self.m.structs[s].fields.iter().filter_map(|f| f.io);
+                    let blend = self.blend_source(io, all);
+                    (text!("{how}{a}{blend} "), Text::new())
                 }
             }
             _ => Default::default(),
@@ -1136,6 +1139,18 @@ impl Emitter<'_> {
             ..*io
         }
     }
+    /// Which of two colors that blend an output of a fragment shader is. WGSL wants to know it for both, as soon as there is a second one.
+    fn blend_source(&mut self, io: &Io, mut all: impl Iterator<Item = Io>) -> &'static str {
+        let is_color = matches!(io.system, None | Some(System::Target));
+        if self.lang != Lang::Wgsl || !is_color || !all.any(|io| io.second) {
+            return "";
+        }
+        self.head("enable dual_source_blending;");
+        match io.second {
+            true => " @blend_src(1)",
+            false => " @blend_src(0)",
+        }
+    }
     fn check_attachment(&mut self, n: u32) {
         if n >= ATTACHMENTS {
             let what = text!(
@@ -1163,7 +1178,8 @@ impl Emitter<'_> {
             if s == System::Target {
                 if self.lang == Lang::Metal {
                     self.check_attachment(io.index);
-                    return text!(" [[color({})]]", io.index);
+                    let second = if io.second { ", index(1)" } else { "" };
+                    return text!(" [[color({}){second}]]", io.index);
                 }
                 return text!("@location({})", io.index);
             }

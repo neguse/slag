@@ -155,6 +155,12 @@ fn blocks_of_glsl() {
 }
 
 #[test]
+fn stages_of_glsl() {
+    check("glsl_two_colors", &[("main", Stage::Fragment)]);
+    check("glsl_targets", &[("main", Stage::Fragment)]);
+}
+
+#[test]
 fn single_samples_of_images_are_written() {
     check("written_samples", &[("main", Stage::Compute)]);
     check("glsl_samples", &[("main", Stage::Compute)]);
@@ -1846,6 +1852,10 @@ fn a_place_in_a_quad_has_two_numbers() {
 #[test]
 fn outputs_leave_chosen_render_targets_alone() {
     check("targets_of_outputs", &[("fragment", Stage::Fragment)]);
+    check(
+        "targets_by_location",
+        &[("paint", Stage::Fragment), ("name", Stage::Fragment)],
+    );
 }
 
 #[test]

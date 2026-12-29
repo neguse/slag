@@ -34,11 +34,25 @@ struct State {
     span: Span,
 }
 
+/// What a value with a location is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Input,
+    /// What a stage gives to the next one.
+    Output,
+    /// An output of a fragment shader, whose semantic can say the render target.
+    Color {
+        has_target: bool,
+    },
+}
+
 /// The values of one entry point.
 struct Exchange<'b, 'a, P: Expanded> {
     b: &'b mut Binder<'a, P>,
     sample_rate: bool,
     has_locations: bool,
+    /// How many of the values so far have a semantic that says their render target.
+    targets: u32,
     depth: u32,
     count: u32,
 }
@@ -92,6 +106,7 @@ pub fn collect<P: Expanded>(b: &mut Binder<P>, id: EntryId) -> EntryParams {
         b,
         sample_rate: false,
         has_locations: knows_locations(options),
+        targets: 0,
         depth: 0,
         count: 0,
     };
@@ -333,6 +348,7 @@ fn place_variables<P: Expanded>(
             b: &mut *b,
             sample_rate: false,
             has_locations,
+            targets: 0,
             depth: 0,
             count: 0,
         };
@@ -467,24 +483,27 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             semantic: None,
             is_placed: false,
         };
+        let targets = self.targets;
         let layout = self.value(ty, origin, &mut state, Some(&mut v.semantic));
         if outer.semantic.is_some() {
             outer.semantic = state.semantic;
         }
         v.layout = layout?;
-        if self.has_locations {
-            let is_color = state.output && state.stage == Stage::Fragment;
-            self.chosen_location(&mut v, note, is_color, !state.output);
+        let has_target = self.targets != targets;
+        let way = match (state.output, state.stage) {
+            (false, _) => Way::Input,
+            (true, Stage::Fragment) => Way::Color { has_target },
+            (true, _) => Way::Output,
+        };
+        // Nothing but the location says the render target of a color without such a semantic, so it counts for D3D, too.
+        let is_d3d = self.b.types.options.platform.lang.is_d3d();
+        if self.has_locations || is_d3d && way == (Way::Color { has_target: false }) {
+            self.chosen_location(&mut v, note, way);
         }
         Some(v)
     }
-    fn chosen_location(
-        &mut self,
-        v: &mut VarLayout,
-        note: Option<NoteId>,
-        is_color: bool,
-        is_input: bool,
-    ) {
+    fn chosen_location(&mut self, v: &mut VarLayout, note: Option<NoteId>, way: Way) {
+        let is_color = matches!(way, Way::Color { .. });
         let Some(note) = note.map(|n| &self.b.types.module.notes[n]) else {
             return;
         };
@@ -501,9 +520,9 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             let what =
                 "only the outputs of a fragment shader have a second color at their location";
             // Upstream forgets the number at an input, but writes it out at an output of another stage, which Vulkan refuses.
-            let severity = match is_input {
-                true => Severity::Warning,
-                false => Severity::Error,
+            let severity = match way {
+                Way::Input => Severity::Warning,
+                _ => Severity::Error,
             };
             let d = Diag::new(severity, BAD_INDEX, span, what);
             self.b.types.diags.push(d.help("remove the index"));
@@ -522,12 +541,33 @@ impl<P: Expanded> Exchange<'_, '_, P> {
         }
         match (location, index.filter(|_| is_color || location.is_none())) {
             (Some((at, _)), index) => {
+                let mut at = Size::from(at);
+                let mut second = index.map_or(0, |i| i.0);
+                let lang = self.b.types.options.platform.lang;
+                // Outside of Vulkan a semantic comes before the location.
+                let decides = way == (Way::Color { has_target: false }) && !lang.is_khronos();
+                if decides && second == 1 && !at.is_zero() {
+                    let what = text!(
+                        "{} blends with a second color only at render target 0",
+                        lang.title()
+                    );
+                    let place = index.map_or(Span::NONE, |i| i.1);
+                    let d = Diag::error(55204, place, what);
+                    self.b.types.diags.push(
+                        d.help("give both colors the location 0, or write them to two targets"),
+                    );
+                }
+                if lang.is_d3d() && is_color {
+                    // It takes the second color from the next render target.
+                    at += Size::from(second);
+                    second = 0;
+                }
                 v.is_placed = true;
                 for u in &self.b.types.out.types[v.layout].uses {
                     if matches!(u.class, Class::Input | Class::Output) {
                         let o = offset_mut(&mut v.offsets, u.class);
-                        o.index = Size::from(at);
-                        o.set = index.map_or(0, |i| i.0);
+                        o.index = at;
+                        o.set = second;
                     }
                 }
             }
@@ -709,6 +749,7 @@ impl<P: Expanded> Exchange<'_, '_, P> {
                     && (state.input && is_fragment || state.output && state.stage == Stage::Vertex);
                 if state.output && is_fragment && is("sv_target") {
                     input = false;
+                    self.targets += 1;
                     self.take_target(state, !matches!(shape, Shape::Matrix { .. }) as u32);
                 } else if !is_instance {
                     // The hardware has its own place for these.

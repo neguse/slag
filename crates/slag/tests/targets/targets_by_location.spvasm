@@ -1,0 +1,71 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 28
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %paint "paint" %at %far_color %far_glow %free_0 %near_0
+               OpEntryPoint Fragment %name "name" %at_1 %entryPointParam_name_one %entryPointParam_name_two
+               OpExecutionMode %paint OriginUpperLeft
+               OpExecutionMode %name OriginUpperLeft
+               OpSource Slang 1
+               OpName %paint "paint"
+               OpName %at "at"
+               OpName %at_0 "at"
+               OpName %free "free"
+               OpName %near "near"
+               OpName %far_color "far.color"
+               OpName %far_glow "far.glow"
+               OpName %free_0 "free"
+               OpName %near_0 "near"
+               OpName %name "name"
+               OpName %at_1 "at"
+               OpName %at_2 "at"
+               OpName %entryPointParam_name_one "entryPointParam_name.one"
+               OpName %entryPointParam_name_two "entryPointParam_name.two"
+               OpDecorate %at Location 0
+               OpDecorate %far_color Location 3
+               OpDecorate %far_glow Location 4
+               OpDecorate %free_0 Location 0
+               OpDecorate %near_0 Location 1
+               OpDecorate %at_1 Location 0
+               OpDecorate %entryPointParam_name_one Location 1
+               OpDecorate %entryPointParam_name_two Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v2float = OpTypeVector %float 2
+%_ptr_Input_v2float = OpTypePointer Input %v2float
+         %at = OpVariable %_ptr_Input_v2float Input
+    %v4float = OpTypeVector %float 4
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+  %far_color = OpVariable %_ptr_Output_v4float Output
+   %far_glow = OpVariable %_ptr_Output_v4float Output
+     %free_0 = OpVariable %_ptr_Output_v4float Output
+     %near_0 = OpVariable %_ptr_Output_v4float Output
+       %at_1 = OpVariable %_ptr_Input_v2float Input
+%entryPointParam_name_one = OpVariable %_ptr_Output_v4float Output
+%entryPointParam_name_two = OpVariable %_ptr_Output_v4float Output
+      %paint = OpFunction %void None %4
+          %5 = OpLabel
+       %at_0 = OpLoad %v2float %at
+         %12 = OpVectorShuffle %v4float %at_0 %at_0 0 1 0 1
+         %13 = OpVectorShuffle %v4float %at_0 %at_0 1 0 1 0
+       %free = OpVectorShuffle %v4float %at_0 %at_0 0 0 1 1
+       %near = OpVectorShuffle %v4float %at_0 %at_0 1 1 0 0
+               OpStore %far_color %12
+               OpStore %far_glow %13
+               OpStore %free_0 %free
+               OpStore %near_0 %near
+               OpReturn
+               OpFunctionEnd
+       %name = OpFunction %void None %4
+         %21 = OpLabel
+       %at_2 = OpLoad %v2float %at_1
+         %24 = OpVectorShuffle %v4float %at_2 %at_2 0 1 0 1
+         %25 = OpVectorShuffle %v4float %at_2 %at_2 1 0 1 0
+               OpStore %entryPointParam_name_one %24
+               OpStore %entryPointParam_name_two %25
+               OpReturn
+               OpFunctionEnd

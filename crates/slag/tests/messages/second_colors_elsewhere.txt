@@ -1,0 +1,27 @@
+error[E55204]: Metal blends with a second color only at render target 0
+ --> second_colors_elsewhere.slang:6:24
+  |
+6 |     [[vk::location(1), vk::index(1)]] float4 factor;
+  |                        ^^^^^^^^^^^^
+  |
+help: give both colors the location 0, or write them to two targets
+note: only for metal
+
+error[E55204]: WGSL blends with a second color only at render target 0
+ --> second_colors_elsewhere.slang:6:24
+  |
+6 |     [[vk::location(1), vk::index(1)]] float4 factor;
+  |                        ^^^^^^^^^^^^
+  |
+help: give both colors the location 0, or write them to two targets
+note: only for wgsl
+
+error[E55204]: HLSL blends with a second color only at render target 0
+ --> second_colors_elsewhere.slang:6:24
+  |
+6 |     [[vk::location(1), vk::index(1)]] float4 factor;
+  |                        ^^^^^^^^^^^^
+  |
+help: give both colors the location 0, or write them to two targets
+note: only for hlsl
+

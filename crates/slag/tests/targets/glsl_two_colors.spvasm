@@ -1,0 +1,38 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos; 0
+; Bound: 15
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Fragment %main "main" %tint %color %factor_0
+               OpExecutionMode %main OriginUpperLeft
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %tint "tint"
+               OpName %tint_0 "tint"
+               OpName %factor "factor"
+               OpName %color "color"
+               OpName %factor_0 "factor"
+               OpDecorate %tint Location 0
+               OpDecorate %color Location 0
+               OpDecorate %factor_0 Location 0
+               OpDecorate %factor_0 Index 1
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+%_ptr_Input_v4float = OpTypePointer Input %v4float
+       %tint = OpVariable %_ptr_Input_v4float Input
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+      %color = OpVariable %_ptr_Output_v4float Output
+   %factor_0 = OpVariable %_ptr_Output_v4float Output
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+     %tint_0 = OpLoad %v4float %tint
+         %10 = OpCompositeExtract %float %tint_0 3
+     %factor = OpCompositeConstruct %v4float %10 %10 %10 %10
+               OpStore %color %tint_0
+               OpStore %factor_0 %factor
+               OpReturn
+               OpFunctionEnd

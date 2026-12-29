@@ -269,6 +269,8 @@ struct Taken {
     to: u32,
     second: bool,
     is_chosen: bool,
+    /// A variable has it, whose location is in a layout.
+    is_variable: bool,
 }
 
 /// The entry point under construction.
@@ -636,6 +638,7 @@ impl Context<'_> {
             self.add_outputs(s, tree);
         }
         self.check_tiles(s, &args);
+        self.check_blending(s);
         Part {
             func,
             params,
@@ -672,6 +675,62 @@ impl Context<'_> {
                     .push(d.help(text!("read it as `{written}`, or write it as `{read}`")));
             }
         }
+    }
+    /// Reports a second color with which the target cannot blend.
+    fn check_blending(&mut self, s: &Shell) {
+        let lang = self.platform.lang;
+        if !matches!(lang, Lang::Metal | Lang::Wgsl) {
+            return;
+        }
+        let Some(second) = s.outputs.iter().find(|o| o.io.second) else {
+            return;
+        };
+        let is_first = |o: &&Slot| {
+            let is_color = matches!(o.io.system, None | Some(System::Target));
+            is_color && !o.io.second
+        };
+        let mut others = s.outputs.iter().filter(is_first);
+        let first = others.clone().find(|o| o.io.location == second.io.location);
+        let name = |o: &Slot| called(&o.name);
+        let (what, help) = match (first, lang) {
+            (Some(o), _) if o.ty != second.ty => {
+                let [a, b] = [o.ty, second.ty].map(|t| type_name(self.m.types.get(t)));
+                let what = text!(
+                    "{} blends two colors of one type, but {} is `{a}` and {} is `{b}`",
+                    lang.title(),
+                    name(o),
+                    name(second)
+                );
+                (what, "give both colors the same type")
+            }
+            (None, Lang::Wgsl) => {
+                let what = text!(
+                    "WGSL blends with {} only if the shader also gives the first color",
+                    name(second)
+                );
+                (
+                    what,
+                    "add an output with the same location, and without an index",
+                )
+            }
+            (Some(o), Lang::Wgsl) => {
+                let Some(other) = others.find(|x| x.io.location != o.io.location) else {
+                    return;
+                };
+                let what = text!(
+                    "WGSL blends with a second color only if there is no other output, but there is {}",
+                    name(other)
+                );
+                (what, "write it with a shader of its own")
+            }
+            _ => return,
+        };
+        let place = if second.span.is_none() {
+            s.span
+        } else {
+            second.span
+        };
+        self.diags.push(Diag::error(55204, place, what).help(help));
     }
     /// Moves outputs whose render target only follows from their order away from those that the source names.
     fn settle_targets(&mut self, s: &Shell, outputs: &mut [(Option<usize>, Tree)]) {
@@ -1207,15 +1266,16 @@ impl Context<'_> {
             .flatten();
         let is_colour = is_colour(s, how.site);
         let mut is_chosen = chosen.is_some();
-        let chosen = chosen.filter(|_| self.platform.lang.is_khronos());
-        // Elsewhere the semantic says which render target it is.
+        // Elsewhere the semantic says first which render target it is.
+        let is_khronos = self.platform.lang.is_khronos();
+        let chosen = chosen.filter(|_| is_khronos || is_colour && io.system.is_none());
         is_chosen &= !is_colour || chosen.is_some();
         let mut is_counted = false;
         if chosen.is_none() && self.goes_by_number(s.stage, is_output, &io) {
             io.index = self.number(s, &how, &name, &io, size, is_written);
         }
+        io.second = is_colour && chosen.is_some_and(|c| c.1 == 1);
         if io.system == Some(System::Target) {
-            io.second = chosen.is_some_and(|c| c.1 == 1);
             let chosen = chosen.map(|c| c.0).or(io.location);
             io.location = Some(chosen.unwrap_or(io.index));
         } else if io.system.is_none() {
@@ -1272,6 +1332,7 @@ impl Context<'_> {
                     to,
                     second: io.second,
                     is_chosen,
+                    is_variable: self.locations.paired(s.id, how.param, &[]).is_some(),
                 },
             );
         }
@@ -1364,12 +1425,14 @@ impl Context<'_> {
             meets && (t.is_chosen || new.is_chosen)
         });
         if let Some(other) = other {
-            let what = text!(
-                "{} and {} are both at location {}",
-                called(&other.name),
-                called(&new.name),
-                new.from.max(other.from)
-            );
+            let is_target = output && s.stage == Stage::Fragment;
+            let is_d3d = is_target && self.platform.lang.is_d3d();
+            let (one, two) = (called(&other.name), called(&new.name));
+            let at = new.from.max(other.from);
+            let what = match is_d3d {
+                true => text!("{one} and {two} both go to render target {at}"),
+                false => text!("{one} and {two} are both at location {at}"),
+            };
             // Upstream refuses every result beside such outputs, but only one at the same location is a mistake.
             let is_result = |t: &Taken| t.name.starts_with(RESULT);
             let mut d = match output && is_result(other) != is_result(&new) {
@@ -1385,12 +1448,21 @@ impl Context<'_> {
                 );
                 d = d.note(Span::NONE, what);
             }
-            let help = match output && s.stage == Stage::Fragment {
-                true => {
-                    "choose another '[[vk::location(...)]]', or give one of them '[[vk::index(1)]]' to blend with both"
-                }
-                false => "choose another '[[vk::location(...)]]'",
+            let (place, second) = match other.is_variable && new.is_variable {
+                true => (
+                    "layout(location = ...)",
+                    "layout(location = ..., index = 1)",
+                ),
+                false => ("[[vk::location(...)]]", "[[vk::index(1)]]"),
             };
+            let mut help = text!("choose another '{place}'");
+            if is_d3d {
+                help.push_str(" for one of them, and leave render target 1 to the second color if the shader blends with two");
+            } else if is_target {
+                help.push_str(&text!(
+                    ", or give one of them '{second}' to blend with both"
+                ));
+            }
             self.diags.push(d.help(help));
         }
         taken.push(new);

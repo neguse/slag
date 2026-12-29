@@ -3,7 +3,7 @@
 use slag_base::{Diags, Names};
 use slag_ir::*;
 use slag_layout::{
-    Class, Layouts, Options, Shape, Shift, Size, assign_with, json, reflect::Reflection,
+    Class, Layouts, Options, Shape, Shift, Size, VarLayout, assign_with, json, reflect::Reflection,
 };
 use std::fmt::Write;
 
@@ -486,6 +486,48 @@ fn values_between_stages_get_locations() {
     assert_eq!(pixel.params[1].location(), Some(3));
     assert_eq!(pixel.params[2].location(), Some(7));
     assert!(pixel.sample_rate);
+}
+
+/// Direct3D counts what passes between stages by its order, but nothing else says where a color goes.
+#[test]
+fn a_color_goes_where_its_location_says_on_every_target() {
+    let source = "
+struct Free { a: float4 io(A 0) note(location(2)), b: float4 io(B 0) note(location(0) index(0)), c: float4 io(C 0) note(location(0) index(1)) }
+struct Named { a: float4 sys(SV_Target 3) note(location(2)), b: float4 sys(SV_Target 1) note(location(0)) }
+struct Passed { a: float4 io(A 0) note(location(2)), b: float4 io(B 0) note(location(0)) }
+fn free() -> $Free { return zero<$Free> }
+fn named() -> $Named { return zero<$Named> }
+fn passed() -> $Passed { return zero<$Passed> }
+entry fragment \"free\" free
+entry fragment \"named\" named
+entry vertex \"passed\" passed";
+    let at = |lang| {
+        let m = make(target(lang), source);
+        assert_eq!(m.codes(), Vec::<String>::new());
+        let places = |k| {
+            let e = &m.layouts.entries[EntryId(k)];
+            let Shape::Struct(fields) = &m.layouts.types[e.result.as_ref().unwrap().layout].shape
+            else {
+                panic!("not a struct")
+            };
+            let place = |f: &VarLayout| {
+                let o = f.offset(Class::Output).unwrap();
+                (o.index.small().unwrap(), o.set)
+            };
+            fields.iter().map(place).collect::<Vec<_>>()
+        };
+        [places(0), places(1), places(2)]
+    };
+    for lang in [Lang::Spirv, Lang::Metal, Lang::Wgsl] {
+        let free = vec![(2, 0), (0, 0), (0, 1)];
+        assert_eq!(at(lang), [free, vec![(2, 0), (0, 0)], vec![(2, 0), (0, 0)]]);
+    }
+    // The second color goes to the next render target.
+    let free = vec![(2, 0), (0, 0), (1, 0)];
+    let counted = vec![(0, 0), (1, 0)];
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        assert_eq!(at(lang), [free.clone(), counted.clone(), counted.clone()]);
+    }
 }
 
 #[test]

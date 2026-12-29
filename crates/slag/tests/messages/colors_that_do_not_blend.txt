@@ -1,0 +1,45 @@
+error[E55204]: Metal blends two colors of one type, but 'color' is `float4` and 'factor' is `float3`
+ --> colors_that_do_not_blend.slang:6:46
+  |
+6 |     [[vk::location(0), vk::index(1)]] float3 factor;
+  |                                              ^^^^^^
+  |
+help: give both colors the same type
+note: only for metal
+
+error[E55204]: WGSL blends two colors of one type, but 'color' is `float4` and 'factor' is `float3`
+ --> colors_that_do_not_blend.slang:6:46
+  |
+6 |     [[vk::location(0), vk::index(1)]] float3 factor;
+  |                                              ^^^^^^
+  |
+help: give both colors the same type
+note: only for wgsl
+
+error[E55204]: WGSL blends with 'factor' only if the shader also gives the first color
+  --> colors_that_do_not_blend.slang:16:57
+   |
+16 | void alone([[vk::location(0), vk::index(1)]] out float4 factor)
+   |                                                         ^^^^^^
+   |
+help: add an output with the same location, and without an index
+note: only for wgsl
+
+error[E55204]: WGSL blends with a second color only if there is no other output, but there is 'other'
+  --> colors_that_do_not_blend.slang:24:46
+   |
+24 |     [[vk::location(0), vk::index(1)]] float4 factor;
+   |                                              ^^^^^^
+   |
+help: write it with a shader of its own
+note: only for wgsl
+
+error[S0502]: 'factor' and 'other' both go to render target 1
+  --> colors_that_do_not_blend.slang:29:7
+   |
+29 | Three three()
+   |       ^^^^^
+   |
+help: choose another '[[vk::location(...)]]' for one of them, and leave render target 1 to the second color if the shader blends with two
+note: only for hlsl
+
