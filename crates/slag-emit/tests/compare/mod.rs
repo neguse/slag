@@ -207,7 +207,6 @@ pub fn is_known(why: &str) -> bool {
         "E56004: a resource is used here, but there is none",
         "E56004: which resource this is",
         "S0001: slag does not support an array of constant buffers that contain resources",
-        "S0001: slag does not support buffer number",
         // The shader model of the test is an early one, which every number apart from `half` can do without.
         "E41013: a number with 16 bits in memory that the host sees needs shader model 6.2",
         "E41013: a type with 16 bits needs shader model 6.2",
@@ -215,7 +214,11 @@ pub fn is_known(why: &str) -> bool {
         "E55200: the type `int8_t` does not exist on",
         "E55200: the type `uint8_t` does not exist on",
     ];
-    !why.is_empty() && why.lines().all(|l| known.iter().any(|k| l.starts_with(k)))
+    // Random programs can have more resources than Metal has numbers for. The message begins with the name of one.
+    let no_number =
+        |l: &str| l.starts_with("E55204: ") && l.contains(", and the last one in Metal is ");
+    let is_known = |l: &str| no_number(l) || known.iter().any(|k| l.starts_with(k));
+    !why.is_empty() && why.lines().all(is_known)
 }
 
 /// One buffer of a program that came out of the passes, and its handle in the interpreter.
