@@ -20,6 +20,7 @@ mod reverse;
 mod rules;
 mod straight;
 mod walk;
+mod zeroed;
 
 pub use effects::check_repeated;
 pub use loss::check_derivatives;

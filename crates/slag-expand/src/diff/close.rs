@@ -88,12 +88,14 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
     if let Some(stop) = c.stop {
         return Err(stop);
     }
-    Ok(Some(Shared::new(GenericFunc {
+    let mut closed = GenericFunc {
         params,
         result,
         body,
         span: f.span,
-    })))
+    };
+    super::zeroed::mark(&mut closed);
+    Ok(Some(Shared::new(closed)))
 }
 
 /// The declaration whose body is differentiated. `None` when no body is for the target, which has been reported.

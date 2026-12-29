@@ -6,7 +6,7 @@ use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::walk::Old;
 use super::{Env, Part, Shape, Treatment};
-use slag_base::{Diag, List, Map, Table, text};
+use slag_base::{Diag, List, Map, Set, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
 use slag_sema::{Derived, GenericsId, Res, Role};
@@ -21,6 +21,8 @@ struct Forward<'a, 'b> {
     result: Part,
     /// All derivatives of the function are zero.
     is_trivial: bool,
+    /// The variables and results that the source may read before it has set them.
+    zeroed: Set<ValueId>,
 }
 
 /// How `fwd_diff(f)` passes a parameter of `f`.
@@ -89,10 +91,14 @@ fn follow(
         more: Map::new(),
         result: shape.result,
         is_trivial,
+        zeroed: super::zeroed::find(src),
     };
     f.m.b.loc = src.span.start;
     for (i, v) in src.body.params().iter().enumerate() {
         let new = f.m.b.param(i);
+        if f.zeroed.contains(&v) {
+            f.m.start_with_zeros(new)?;
+        }
         f.param(v, new, shape.params[i], params[i].pass)?;
         if is_trivial && let Some(d) = f.duals[v].take() {
             // What the function writes has no derivative either.
@@ -234,7 +240,13 @@ impl Forward<'_, '_> {
                 let r = i.results.at(0);
                 let ty = self.m.pointee(self.old.body.values[r]);
                 if let Some(d) = self.m.differential(ty)? {
-                    let a = self.m.var(d);
+                    let at = self.m.address_type(d);
+                    let a = self.m.b.emit(Op::Var, 0, &[], &[at]);
+                    // This holds for a variable that is only set as a whole, too.
+                    if self.zeroed.contains(&r) {
+                        self.m.b.set_flags(a, flags::ZEROED);
+                    }
+                    let a = self.m.b.result(a, 0);
                     self.duals[r] = Some(a);
                     let v = self.m.b.result(new, 0);
                     self.m.name_dual(v, a);

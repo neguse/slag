@@ -1089,8 +1089,12 @@ impl Apply<'_> {
             context,
             counters: List::new(),
         };
+        let zeroed = super::zeroed::find(f);
         for (i, v) in f.body.params().iter().enumerate() {
             let new = a.m.b.param(i);
+            if zeroed.contains(&v) {
+                a.m.start_with_zeros(new)?;
+            }
             a.old.map(&mut a.m, v, new);
             a.keep(What::Value(v), new)?;
         }

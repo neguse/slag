@@ -103,6 +103,8 @@ pub mod flags {
     pub const NO_RETURN: u16 = 1;
     /// `var`: a debugger shows it as the variable of the source that has its name. The place of the instruction is that of the declaration.
     pub const SHOWN: u16 = 1;
+    /// `var`, in generic code from which derivatives are made: it holds zeros until the program stores something.
+    pub const ZEROED: u16 = 2;
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

@@ -641,6 +641,22 @@ impl Replace<'_> {
         self.instead(c, id, v);
         true
     }
+    /// Makes a variable like an old one, for another type.
+    pub(crate) fn variable(&mut self, c: &mut Copying<'_>, old: Inst, ty: TypeId) -> Val {
+        let var = c.out.emit(Op::Var, old.data, &[], &[ty]);
+        c.out.set_flags(var, old.flags & !flags::ZEROED);
+        let v = c.out.result(var, 0);
+        // No value of a resource stands for zeros.
+        if old.flags & flags::ZEROED != 0
+            && let Type::Ptr { to, .. } = self.x.module.types.get(ty)
+            && !self.x.holds_handle(to)
+            && !self.x.module.has_resource(to)
+        {
+            let zero = Val::constant(self.x.zero(to));
+            c.out.emit(Op::Store, 0, &[v, zero], &[]);
+        }
+        v
+    }
     /// Copies an instruction that needs more than new types. `false` when it does not.
     fn special(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let src = c.src;
@@ -649,9 +665,7 @@ impl Replace<'_> {
             Op::Var => {
                 let to = self.pointee(src.values[i.results.at(0)]);
                 let ty = self.x.module.types.ptr(to, Space::Local);
-                let var = c.out.emit(Op::Var, i.data, &[], &[ty]);
-                c.out.set_flags(var, i.flags);
-                let v = c.out.result(var, 0);
+                let v = self.variable(c, i, ty);
                 c.map(i.results.at(0), v);
             }
             Op::FieldPtr | Op::ElemPtr => {

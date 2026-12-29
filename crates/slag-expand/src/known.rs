@@ -276,9 +276,7 @@ impl Replace<'_> {
         let new = match i.op {
             Op::Var => {
                 let to = self.x.module.types.ptr(ty, Space::Local);
-                let var = c.out.emit(Op::Var, i.data, &[], &[to]);
-                c.out.set_flags(var, i.flags);
-                c.out.result(var, 0)
+                self.variable(c, i, to)
             }
             Op::Load => {
                 let from = c.val(c.src.args(id)[0], self);
