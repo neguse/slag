@@ -18,5 +18,5 @@ warning[E41017]: 'variable' is used here, but nothing in this module ever sets i
 15 |     set += variable;
    |            ^^^^^^^^
    |
-help: set 'variable' before it is used, or give it a value where it is declared
+help: set 'variable' before it is used, or write 'uniform' before its type if the host sets it, because in a GLSL file other variables belong to the shader
 

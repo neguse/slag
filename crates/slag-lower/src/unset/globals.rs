@@ -45,6 +45,19 @@ impl Globals {
             }
             w.never_set.insert(g);
             let name = text!("{}", w.sym_name(g));
+            // Shaders in HLSL can have a name that makes them GLSL, where the host sets less by itself.
+            let help = match w.place_without_host(g) {
+                None => {
+                    text!("set '{name}' before it is used, or give it a value where it is declared")
+                }
+                Some(false) => text!(
+                    "set '{name}' before it is used, or write 'uniform' before its type if the host sets it, because in a GLSL file other variables belong to the shader"
+                ),
+                Some(true) => text!(
+                    "declare it as 'ConstantBuffer<{}> {name}' if the host sets it, because in a GLSL file a plain variable belongs to the shader",
+                    w.show(ty)
+                ),
+            };
             let mut told = Set::new();
             for &(at, token) in &uses.reads {
                 if !told.insert(token) {
@@ -54,9 +67,7 @@ impl Globals {
                 let what = text!("'{name}' is used here, but nothing in this module ever sets it");
                 let mut d = Diag::warning(41017, at, what)
                     .label(w.syms[g].span, "it is declared without a value")
-                    .help(text!(
-                        "set '{name}' before it is used, or give it a value where it is declared"
-                    ));
+                    .help(help.clone());
                 if at != token {
                     d = d.token(token);
                 }

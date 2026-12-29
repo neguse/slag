@@ -1,0 +1,29 @@
+warning[E38006]: 'main' is compiled for the compute stage, but its attribute says 'fragment'
+ --> unset_in_glsl.glsl:9:6
+  |
+9 | void main()
+  |      ^^^^
+  |
+
+warning[E41017]: 'loose' is used here, but nothing in this module ever sets it
+  --> unset_in_glsl.glsl:11:13
+   |
+ 3 | Params loose;
+   |        ----- it is declared without a value
+   ...
+11 |     color = loose.color + placed.color + from_host.color;
+   |             ^^^^^
+   |
+help: set 'loose' before it is used, or write 'uniform' before its type if the host sets it, because in a GLSL file other variables belong to the shader
+
+warning[E41017]: 'placed' is used here, but nothing in this module ever sets it
+  --> unset_in_glsl.glsl:11:27
+   |
+ 4 | layout(binding = 3) Params placed;
+   |                            ------ it is declared without a value
+   ...
+11 |     color = loose.color + placed.color + from_host.color;
+   |                           ^^^^^^
+   |
+help: declare it as 'ConstantBuffer<Params> placed' if the host sets it, because in a GLSL file a plain variable belongs to the shader
+

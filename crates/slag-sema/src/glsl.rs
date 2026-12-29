@@ -93,6 +93,29 @@ impl World {
             && self.specializer(ast, data.decl).is_none()
             && self.pusher(ast, data.decl).is_none()
     }
+    /// For a variable that the shader owns only because its file is GLSL: whether the source says where the host would put it.
+    pub fn place_without_host(&self, s: Sym) -> Option<bool> {
+        let data = &self.syms[s];
+        let ast = &self.units[data.unit].ast;
+        if data.kind != Kind::Global
+            || !self.has(s, flag::STATIC)
+            || !self.units[data.unit].options.glsl
+            || ast.has(data.decl, Word::Static)
+            || is_exchanged(ast, data.decl)
+            || self.ray_space_of(ast, data.decl).is_some()
+        {
+            return None;
+        }
+        Some(ast.mods(data.decl).iter().any(|m| match m.kind {
+            ModKind::Register | ModKind::PackOffset => true,
+            ModKind::Attribute => matches!(self.name(m.name), "vk::binding" | "vk::shader_record"),
+            ModKind::Layout => matches!(
+                self.name(m.name),
+                "binding" | "set" | "shaderRecordEXT" | "shaderRecordNV"
+            ),
+            _ => false,
+        }))
+    }
     /// Notes that a variable belongs to the program, once its type is known.
     pub(crate) fn own_with(&mut self, s: Sym, ty: TermId) -> Res<()> {
         if self.is_undecided(s) {
