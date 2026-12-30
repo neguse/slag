@@ -297,7 +297,7 @@ impl Preprocessor<'_, '_> {
     fn run(&mut self) -> Result<(), Stop> {
         let mut s = Stream::of_file();
         while let Some(f) = self.unit.stack.last_mut() {
-            if s.is_clear() {
+            if s.is_clear(&mut self.busy) {
                 self.busy.clear();
                 let t = f.next();
                 if t.kind == Kind::End {

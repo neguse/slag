@@ -165,27 +165,36 @@ impl Macro {
     }
 }
 
-/// The macros that are being expanded, as linked lists that share their ends. Zero is the empty list.
+/// Which macros are being expanded.
+///
+/// None of them is expanded again inside of its own expansion. That includes the arguments of the calls that come from it.
 #[derive(Default)]
-pub(crate) struct Busy(List<(MacroId, u32)>);
+pub(crate) struct Busy {
+    /// How often everything has ended.
+    over: u32,
+    /// For each macro that is being expanded, a number above `over`.
+    begun: List<u32>,
+}
 
 impl Busy {
-    fn add(&mut self, id: MacroId, rest: u32) -> u32 {
-        self.0.push((id, rest));
-        self.0.len() as u32
+    fn contains(&self, id: MacroId) -> bool {
+        self.begun
+            .get(id.0 as usize)
+            .is_some_and(|&n| n > self.over)
     }
-    fn contains(&self, mut list: u32, id: MacroId) -> bool {
-        while let Some(&(m, rest)) = list.checked_sub(1).and_then(|i| self.0.get(i as usize)) {
-            if m == id {
-                return true;
-            }
-            list = rest;
+    fn begin(&mut self, id: MacroId) {
+        let i = id.0 as usize;
+        if i >= self.begun.len() {
+            self.begun.resize(i + 1, 0);
         }
-        false
+        self.begun[i] = self.over + 1;
     }
-    /// Forgets all lists. Nothing may be in the middle of an expansion.
+    fn end(&mut self, id: MacroId) {
+        self.begun[id.0 as usize] = 0;
+    }
+    /// Ends everything. Nobody reads a condition to its end when something is wrong with it.
     pub(crate) fn clear(&mut self) {
-        self.0.clear();
+        self.over += 1;
     }
 }
 
@@ -196,10 +205,10 @@ pub(crate) struct Stream {
     /// After the last frame, reading goes on in the current file.
     file: bool,
     frames: List<Frame>,
+    /// The macros whose expansions have ended behind the last token.
+    ended: List<MacroId>,
     /// A token that has been read and that no macro will replace.
     head: Option<Token>,
-    /// The macros that were being expanded where the last token came from.
-    busy: u32,
     /// The last token was not the result of an expansion in this stream.
     plain: bool,
     /// The outermost call, which `__LINE__` is about. An argument belongs to the call that it is a part of.
@@ -212,7 +221,8 @@ pub(crate) struct Stream {
 struct Frame {
     tokens: List<Token>,
     at: usize,
-    busy: u32,
+    /// The macro that the tokens come from.
+    from: Option<MacroId>,
 }
 
 impl Stream {
@@ -220,8 +230,8 @@ impl Stream {
         Stream {
             file: true,
             frames: List::new(),
+            ended: List::new(),
             head: None,
-            busy: 0,
             plain: true,
             call: None,
             nested: false,
@@ -231,24 +241,32 @@ impl Stream {
     pub(crate) fn of_list(tokens: List<Token>) -> Stream {
         let mut s = Stream::of_file();
         s.file = false;
-        s.push(tokens, 0);
+        s.push(tokens, None);
         s
     }
-    fn push(&mut self, tokens: List<Token>, busy: u32) {
+    fn push(&mut self, tokens: List<Token>, from: Option<MacroId>) {
         self.frames.push(Frame {
             tokens,
             at: 0,
-            busy,
+            from,
         });
     }
-    fn drop_empty(&mut self) {
+    /// Puts the expansion of a macro in front of the rest.
+    fn begin(&mut self, id: MacroId, tokens: List<Token>, busy: &mut Busy) {
+        busy.begin(id);
+        self.push(tokens, Some(id));
+    }
+    fn drop_empty(&mut self, busy: &mut Busy) {
         while self.frames.last().is_some_and(|f| f.at == f.tokens.len()) {
-            self.frames.pop();
+            if let Some(id) = self.frames.pop().and_then(|f| f.from) {
+                busy.end(id);
+                self.ended.push(id);
+            }
         }
     }
     /// Says whether nothing is left in front of the file.
-    pub(crate) fn is_clear(&mut self) -> bool {
-        self.drop_empty();
+    pub(crate) fn is_clear(&mut self, busy: &mut Busy) -> bool {
+        self.drop_empty(busy);
         self.frames.is_empty() && self.head.is_none()
     }
 }
@@ -283,12 +301,12 @@ impl Arguments {
 
 impl Preprocessor<'_, '_> {
     fn read(&mut self, s: &mut Stream) -> Option<Token> {
-        s.drop_empty();
+        s.drop_empty(&mut self.busy);
         let count = s.frames.len();
         if let Some(f) = s.frames.last_mut() {
             let t = f.tokens[f.at];
             f.at += 1;
-            s.busy = f.busy;
+            s.ended.clear();
             s.plain = !s.file && count == 1;
             return Some(t);
         }
@@ -301,7 +319,7 @@ impl Preprocessor<'_, '_> {
             return None;
         }
         file.at += 1;
-        s.busy = 0;
+        s.ended.clear();
         s.plain = true;
         Some(t)
     }
@@ -313,7 +331,7 @@ impl Preprocessor<'_, '_> {
         }
     }
     pub(crate) fn peek_raw(&mut self, s: &mut Stream) -> Option<Token> {
-        if s.head.is_some() || !s.is_clear() {
+        if s.head.is_some() || !s.is_clear(&mut self.busy) {
             return s.head.or_else(|| s.frames.last().map(|f| f.tokens[f.at]));
         }
         let file = self.unit.stack.last().filter(|_| s.file)?;
@@ -359,7 +377,7 @@ impl Preprocessor<'_, '_> {
     }
 
     fn call(&mut self, s: &mut Stream, mut t: Token, id: MacroId) -> Result<(), Stop> {
-        if self.busy.contains(s.busy, id) {
+        if self.busy.contains(id) {
             t.flags |= flags::NO_EXPAND;
             s.head = Some(t);
             return Ok(());
@@ -368,7 +386,6 @@ impl Preprocessor<'_, '_> {
             s.call = Some(t.span());
         }
         let outermost = s.call.unwrap_or(t.span());
-        let mut around = s.busy;
         let mut span = t.span();
         let mut arguments = None;
         if let MacroKind::Function(_) = self.unit.macros.get(id).kind {
@@ -383,8 +400,6 @@ impl Preprocessor<'_, '_> {
                 s.head = Some(t);
                 return Ok(());
             }
-            // The rest of the call may stand outside of the expansion that the name came from, and then that expansion is over.
-            around = s.busy;
             if let Some(last) = args.close.or(args.tokens.last().copied()) {
                 let sources = &self.cx.sources;
                 if last.loc > t.loc && sources.find(last.loc) == sources.find(t.loc) {
@@ -449,16 +464,19 @@ impl Preprocessor<'_, '_> {
         if let Some(first) = tokens.first_mut() {
             first.flags |= t.flags & (flags::LINE_START | flags::SPACE);
         }
-        if let Some(last) = tokens.last_mut()
-            && arguments.is_some_and(|a| a.close.is_none())
-        {
-            last.flags |= flags::CUT_OFF;
+        if arguments.is_some_and(|a| a.close.is_none()) {
+            if let Some(last) = tokens.last_mut() {
+                last.flags |= flags::CUT_OFF;
+            }
+            // Nothing stands behind such a call, but it is still inside of the expansions with its last token.
+            for id in core::mem::take(&mut s.ended).into_iter().rev() {
+                s.begin(id, List::new(), &mut self.busy);
+            }
         }
         self.unit.made += tokens.len();
         self.cx.meter.work(tokens.len() + 1);
         self.check()?;
-        let busy = self.busy.add(id, around);
-        s.push(tokens, busy);
+        s.begin(id, tokens, &mut self.busy);
         Ok(())
     }
 
@@ -487,7 +505,7 @@ impl Preprocessor<'_, '_> {
                 Kind::Ident => {
                     // The argument is expanded later, when it is no longer known where it came from.
                     if let Some(id) = self.find(&t)
-                        && self.busy.contains(s.busy, id)
+                        && self.busy.contains(id)
                     {
                         t.flags |= flags::NO_EXPAND;
                     }
@@ -557,7 +575,7 @@ impl Preprocessor<'_, '_> {
         false
     }
 
-    /// Expands an argument by itself, as if nothing stood around it.
+    /// Expands an argument by itself, as if nothing stood behind it.
     fn argument(
         &mut self,
         tokens: &[Token],

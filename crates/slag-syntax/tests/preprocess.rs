@@ -105,6 +105,41 @@ fn a_macro_inside_itself_is_left_alone_even_as_an_argument() {
     );
     assert_eq!(expand("#define A F(A)\n#define F(x) <x>\nA"), "< A >");
     assert_eq!(expand("#define f(x) x+f\nf(1)(2)"), "1 + f ( 2 )");
+    // The argument of the macro itself is not inside of it.
+    assert_eq!(
+        expand("#define F(x) x\n#define G F(1)\nF(G) F(F(F)(2)) F(G G)"),
+        "1 F ( 2 ) 1 1"
+    );
+}
+
+#[test]
+fn a_macro_is_left_alone_in_what_an_argument_inside_of_it_becomes() {
+    assert_eq!(
+        expand("#define F(x) <x>\n#define A F(B)\n#define B b A\nA B"),
+        "< b A > b < B >"
+    );
+    assert_eq!(
+        expand("#define F(x) x\n#define A F(B)\n#define B F(A) b\nA ; B"),
+        "A b ; B b"
+    );
+    assert_eq!(
+        expand("#define F(x) x\n#define A(x) F(x B)\n#define B b A(2)\nA(1) ; B"),
+        "1 b A ( 2 ) ; b 2 B"
+    );
+}
+
+#[test]
+fn an_expansion_that_is_cut_off_does_not_last() {
+    let expand = |s: &str| {
+        let r = run_with(s, &[], &[]);
+        r.session.spell(&r.unit.tokens)
+    };
+    // Nobody reads the condition to its end, and after that `B` is a macro as before.
+    let cut = "#define A ( B\n#define B 1 1 A\n#if B\n#endif\nB";
+    assert_eq!(expand(cut), "1 1 ( B");
+    // Nothing follows the call of `B`, but its result is still inside of `A`.
+    let open = "#define A B(A\n#define B(x) A x\nA";
+    assert_eq!(expand(open), "A A");
 }
 
 #[test]
