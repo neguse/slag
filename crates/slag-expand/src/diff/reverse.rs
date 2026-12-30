@@ -869,11 +869,11 @@ impl<'a, 'b> Reverse<'a, 'b> {
         let args = List::from(self.body.args(id));
         let info = self.activity.calls[&id].clone();
         if info.is_constant || !self.activity.is_involved(self.body, id) {
-            // What the function has written over does not matter any more.
+            let is_zero = self.m.env().is_trivial(info.func)?;
             for (p, &a) in info.shape.params.iter().zip(&args) {
-                if matches!(p.pass, Pass::Out | Pass::InOut)
-                    && let Some(s) = self.shadow(a)?
-                {
+                // What the function has written over does not matter any more.
+                let is_over = p.pass == Pass::Out || p.pass == Pass::InOut && is_zero;
+                if is_over && let Some(s) = self.shadow(a)? {
                     self.clear(s)?;
                 }
             }

@@ -211,6 +211,11 @@ impl Shape {
     }
 }
 
+/// Whether no derivative goes through an instruction that is no call, whatever its rule says.
+fn is_flat(i: &Inst) -> bool {
+    i.flags & (flags::NO_DIFF | flags::FLAT) != 0
+}
+
 /// What a call does to derivatives.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Treatment {
@@ -541,7 +546,7 @@ impl<'a> Env<'a> {
         let Term::Ref { sym, .. } = self.w.terms.get(func) else {
             return Ok(false);
         };
-        if self.w.is_library(sym) || self.treatment(func)? == Treatment::Constant {
+        if self.w.is_library(sym) || self.treatment(func, 0)? == Treatment::Constant {
             return Ok(false);
         }
         // Some type may have such a function.
@@ -593,9 +598,14 @@ impl<'a> Env<'a> {
         self.d.in_place.insert(sym, is_in_place);
         Ok(is_in_place)
     }
-    /// What a call of a function does to derivatives.
-    pub fn treatment(&mut self, func: TermId) -> Res<Treatment> {
-        if self.w.takes_part(func)? || self.is_in_place(func)? {
+    /// What a call of a function does to derivatives. `flags` are those of the call.
+    pub fn treatment(&mut self, func: TermId, flags: u16) -> Res<Treatment> {
+        if flags & flags::NO_DIFF != 0 {
+            return Ok(Treatment::Constant);
+        }
+        // `no_diff` cannot take away what the function promises, but the body of one that promises nothing stays where it is.
+        let is_wanted = flags & flags::ON_PURPOSE == 0;
+        if self.w.takes_part(func)? || is_wanted && self.is_in_place(func)? {
             Ok(Treatment::Differentiable)
         } else {
             Ok(Treatment::Constant)

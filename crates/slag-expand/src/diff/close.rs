@@ -242,8 +242,11 @@ impl Close<'_> {
     /// The requirement says what callers know. Its `This` need not be differentiable although the type is.
     /// `None` when the callers see everything.
     fn hidden(&mut self, callee: TermId, func: TermId) -> Res<Option<Hidden>> {
-        let Term::Proj { req, .. } = self.w.terms.get(callee) else {
-            return Ok(None);
+        let req = match self.w.terms.get(callee) {
+            Term::Proj { req, .. } => req,
+            // The type of a parameter that takes a function promises no derivative.
+            Term::Param(_) => return Ok(Some(Hidden::All)),
+            _ => return Ok(None),
         };
         if !self.w.kind(req).is_callable() {
             return Ok(None);
@@ -412,7 +415,10 @@ impl Close<'_> {
                 return;
             }
         }
-        if own == 1 && outs.is_empty() && super::rules::has_definition(op) {
+        let from = plain.first().map(|&a| self.val_type(c, a));
+        let r = slag_lower::is_flat(self.w, sym, op, from, results.first().copied());
+        let is_flat = self.caught(r).unwrap_or(false);
+        if own == 1 && outs.is_empty() && !is_flat && super::rules::has_definition(op) {
             let ty = results[0];
             let v = self.with_make(c, |m| super::rules::define(m, op, &plain, ty));
             c.map(
@@ -422,7 +428,8 @@ impl Close<'_> {
             return;
         }
         let new = c.out.emit(op, data, &plain, &results);
-        c.out.set_flags(new, c.src.insts[id].flags);
+        let more = if is_flat { flags::FLAT } else { 0 };
+        c.out.set_flags(new, c.src.insts[id].flags | more);
         for (o, n) in old.iter().zip(c.out.results(new).iter()) {
             c.map(o, Val::value(n));
         }
@@ -540,7 +547,7 @@ impl Edit<Generic, Generic> for Close<'_> {
                 c.map(i.results.at(0), args[0]);
                 true
             }
-            op if super::rules::has_definition(op) => {
+            op if super::rules::has_definition(op) && i.flags & flags::FLAT == 0 => {
                 let args = c.vals(c.src.args(id), self);
                 let ty = self.ty(c.src.values[i.results.at(0)]);
                 let v = self.with_make(c, |m| super::rules::define(m, op, &args, ty));

@@ -783,7 +783,8 @@ struct __Result<T, E> {}
 
 /// Takes the bits of a value for those of another type.
 [__op("bitcast")] T bit_cast<T, U>(U value);
-[__op("bitcast")] T __slang_noop_cast<T, U>(U u);
+// The derivative goes through, because both types are the same wherever it is used.
+[Differentiable] [__op("bitcast")] T __slang_noop_cast<T, U>(U u);
 /// Takes the bits of a value for those of a type that can have another size.
 [__op("reinterpret")] T reinterpret<T, U>(U value);
 

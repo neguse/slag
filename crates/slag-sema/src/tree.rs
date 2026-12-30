@@ -167,7 +167,9 @@ pub enum NodeKind {
     Cast(NodeId),
     /// The same value under another type.
     Retype(NodeId),
-    /// The value of a call or subscript, which derivatives take as constant.
+    /// The value of a call or subscript whose derivative the program does not ask for.
+    ///
+    /// A function that has a derivative keeps it all the same.
     NoDiff(NodeId),
     /// One scalar for every element of a vector or matrix.
     Splat(NodeId),

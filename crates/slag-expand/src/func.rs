@@ -1284,7 +1284,7 @@ impl Expansion {
             inline = Inline::Always;
         }
         for (_, i) in body.insts.iter_mut() {
-            i.flags &= !(flags::NO_DIFF | flags::FLAT);
+            i.flags &= !(flags::NO_DIFF | flags::FLAT | flags::ON_PURPOSE);
             if i.op == Op::Unreachable && i.flags & flags::NO_RETURN != 0 {
                 i.flags &= !flags::NO_RETURN;
                 self.report_no_return(w, sym);

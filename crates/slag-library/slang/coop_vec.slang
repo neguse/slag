@@ -22,6 +22,10 @@
 
 [__op("make")] internal CoopVec<T, N> __makeCoopVec<T : NUMBER, let N : int, each U>(expand each U args);
 
+// The constructors that do the same have no derivative.
+[__op("splat")] [Differentiable] NEEDS VECTOR __filledCoopVec OF(NUMBER)(T t);
+[__op("cast")] [Differentiable] WITH_OPTIX internal VECTOR __convertedCoopVec<T : NUMBER, let N : int, U : NUMBER>(CoopVec<U, N> other);
+
 [__magic("coopvec")]
 NEEDS struct CoopVec<T : NUMBER, let N : int> : IArray<T>, IArithmetic
 {
@@ -31,8 +35,8 @@ NEEDS struct CoopVec<T : NUMBER, let N : int> : IArray<T>, IArithmetic
     [OverloadRank(-10)] NEEDS __init(int i) { this = VECTOR(__cast<T>(i)); }
     [__op("cast")] __init(This x);
 
-    [Differentiable] [mutating] WITH_OPTIX void copyFrom<U : NUMBER>(CoopVec<U, N> other) { this = VECTOR(other); }
-    [Differentiable] [mutating] NEEDS void fill(T t) { this = VECTOR(t); }
+    [Differentiable] [mutating] WITH_OPTIX void copyFrom<U : NUMBER>(CoopVec<U, N> other) { this = __convertedCoopVec<T, N>(other); }
+    [mutating] NEEDS void fill(T t) { this = VECTOR(t); }
     NEEDS static VECTOR replicate(T t) { return VECTOR(t); }
 
     [ForceInline] [__NoSideEffect] int getCount() { return N; }

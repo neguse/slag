@@ -1,0 +1,88 @@
+warning[E38032]: 'no_diff' changes nothing here, because 'marked' has a derivative
+  --> marks_without_effect.slang:13:92
+   |
+13 | [Differentiable] float by_shape<T : IShape>(T shape, float x) { return no_diff shape.marked(x) + no_diff shape.unmarked(x); }
+   |                                                                                            ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because 'square' has a derivative
+  --> marks_without_effect.slang:19:29
+   |
+19 |     float y = no_diff square(x);
+   |                             ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because this value has a derivative
+  --> marks_without_effect.slang:20:21
+   |
+20 |     y += no_diff exp(x);
+   |                     ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because 'at' has a derivative
+  --> marks_without_effect.slang:21:22
+   |
+21 |     y += no_diff p.at(x);
+   |                      ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because 'Pair.__subscript' has a derivative
+  --> marks_without_effect.slang:22:19
+   |
+22 |     y += no_diff p[1];
+   |                   ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because this value has a derivative
+  --> marks_without_effect.slang:23:23
+   |
+23 |     y += no_diff fixed[0];
+   |                       ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because this value has a derivative
+  --> marks_without_effect.slang:24:22
+   |
+24 |     y += no_diff half(x);
+   |                      ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because this value has a derivative
+  --> marks_without_effect.slang:25:25
+   |
+25 |     y += no_diff (x > 0 ? x : y);
+   |                         ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because this value has a derivative
+  --> marks_without_effect.slang:26:23
+   |
+26 |     y += (no_diff Pair(x)).a;
+   |                       ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing here, because 'twice' has a derivative
+  --> marks_without_effect.slang:27:18
+   |
+27 |     no_diff twice(y);
+   |                  ^
+   |
+help: write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'
+
+warning[E38032]: 'no_diff' changes nothing at the start of a statement that is no call
+  --> marks_without_effect.slang:28:13
+   |
+28 |     no_diff y *= x;
+   |             ^^^^^^
+   |
+help: put it directly in front of the call that it is about, or remove it
+

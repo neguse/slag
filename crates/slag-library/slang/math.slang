@@ -178,7 +178,7 @@ TERNARY(SMOOTH, lerp, "lerp", FLOAT, x, y, s)
     NEEDS [__op(OP)] matrix<T, N, M, L> NAME<T : INT, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] VECTOR NAME VECTORS(NUMBER)(VECTOR x, VECTOR y); \
     NEEDS [OverloadRank(-1)] [__op(OP)] matrix<T, N, M, L> NAME<T : NUMBER, let N : int, let M : int, let L : MatrixLayoutMode>(matrix<T, N, M, L> x, matrix<T, N, M, L> y); \
-    NEEDS [OverloadRank(-11)] [Differentiable] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
+    [ForceInline] NEEDS [OverloadRank(-11)] T NAME<T : IFloat>(T x, T y) { return x.METHOD(y); } \
     [ForceInline] NEEDS [OverloadRank(-12)] T NAME<T : IInteger>(T x, T y) { return x.METHOD(y); }
 
 EXTREMUM(max, "max", __max)
@@ -211,7 +211,7 @@ T copysign SCALARS(FLOAT)(T x, T y)
     return copysign(vector<T, 1>(x), vector<T, 1>(y)).x;
 }
 [require(ALL)]
-[Differentiable] [ForwardDerivative(__copysign_forward)] [BackwardDerivative(__copysign_backward)]
+[ForwardDerivative(__copysign_forward)] [BackwardDerivative(__copysign_backward)]
 VECTOR copysign VECTORS(FLOAT)(VECTOR x, VECTOR y)
 {
     BITS size = BITS(__cast<T.__Bits>(-1)) >> 1;

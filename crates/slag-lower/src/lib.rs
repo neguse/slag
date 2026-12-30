@@ -9,6 +9,7 @@ mod assigned;
 mod body;
 mod demand;
 mod elements;
+mod flat;
 pub mod flow;
 pub mod known;
 mod lost;
@@ -20,6 +21,7 @@ mod unset;
 
 use body::lower_function;
 pub use body::{BORROWED, GenericFunc, GenericParam, STRICT, callee_of, passes};
+pub use flat::{is_flat, is_plain};
 
 pub use uniform::check_uniformity;
 

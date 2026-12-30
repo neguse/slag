@@ -5,7 +5,7 @@
 use super::make::{FieldDual, Kinds, Make};
 use super::rules::{self, Values};
 use super::walk::Old;
-use super::{Env, Part, Shape, Treatment};
+use super::{Env, Part, Shape, Treatment, is_flat};
 use slag_base::{Diag, List, Map, Set, Table, text};
 use slag_ir::*;
 use slag_lower::{GenericFunc, GenericParam};
@@ -260,7 +260,7 @@ impl Forward<'_, '_> {
                 let r = i.results.at(0);
                 let old = self.old.body.args(id)[0];
                 if let Some(a) = self.dual(old)
-                    && i.flags & flags::NO_DIFF == 0
+                    && !is_flat(&i)
                 {
                     self.duals[r] = Some(self.m.load(a)?);
                 }
@@ -308,7 +308,7 @@ impl Forward<'_, '_> {
             Op::Call => self.call(id)?,
             op => {
                 let new = self.old.copy(&mut self.m, id);
-                if !rules::has_rule(op) || i.flags & flags::NO_DIFF != 0 {
+                if !rules::has_rule(op) || is_flat(&i) {
                     return Ok(());
                 }
                 let r = i.results.at(0);
@@ -342,9 +342,7 @@ impl Forward<'_, '_> {
         let i = self.old.body.insts[id];
         let mut more = List::new();
         for (n, ty) in self.old.result_types(id).into_iter().enumerate() {
-            if i.flags & flags::NO_DIFF == 0
-                && let Some(d) = self.m.differential(ty)?
-            {
+            if let Some(d) = self.m.differential(ty)? {
                 more.push((n, d));
             }
         }
@@ -383,21 +381,16 @@ impl Forward<'_, '_> {
         if !all {
             shape = shape.of_pointers();
         }
-        let is_constant = i.flags & flags::NO_DIFF != 0
-            || self.is_trivial
-            || self.m.env().treatment(func)? == Treatment::Constant
+        let is_constant = self.is_trivial
+            || self.m.env().treatment(func, i.flags)? == Treatment::Constant
             || all && self.m.w.only_goes_back(func)?
             || shape.params.len() != olds.len();
         if is_constant {
             self.old.copy(&mut self.m, id);
+            let is_zero = self.m.env().is_trivial(func)?;
             for (p, &a) in shape.params.iter().zip(&olds) {
-                if matches!(p.pass, Pass::Out | Pass::InOut)
-                    && let Some(d) = self.dual(a)
-                {
-                    let ty = self.m.ty(d)?;
-                    let ty = self.m.pointee(ty);
-                    let zero = self.m.zero_value(ty)?;
-                    self.m.store(d, zero);
+                if p.pass == Pass::Out || p.pass == Pass::InOut && is_zero {
+                    self.clear(a)?;
                 }
             }
             return Ok(());
@@ -499,6 +492,22 @@ impl Forward<'_, '_> {
                 self.m.store(d, v);
             }
         }
+        for (p, &a) in shape.params.iter().zip(&olds) {
+            if all && p.pass == Pass::Out && p.dual.is_none() {
+                self.clear(a)?;
+            }
+        }
+        Ok(())
+    }
+    /// Sets the derivative of a variable to zero, because its value is not the one that the derivative belongs to any more.
+    fn clear(&mut self, a: Val) -> Res<()> {
+        let Some(d) = self.dual(a) else {
+            return Ok(());
+        };
+        let ty = self.m.ty(d)?;
+        let ty = self.m.pointee(ty);
+        let zero = self.m.zero_value(ty)?;
+        self.m.store(d, zero);
         Ok(())
     }
 }

@@ -795,7 +795,10 @@ impl Reader<'_> {
                     "nonmutating" => mark("this", "nonmutating"),
                     "__ref" => mark("this", "__ref"),
                     "constref" => mark("this", "constref"),
-                    "Differentiable" | "BackwardDifferentiable" => mark("derivative", ""),
+                    "Differentiable"
+                    | "BackwardDifferentiable"
+                    | "ForwardDerivative"
+                    | "BackwardDerivative" => mark("derivative", ""),
                     "ForwardDifferentiable" => mark("derivative", "forward"),
                     "TreatAsDifferentiable" => mark("derivative", "zero"),
                     "ForceInline" => mark("in place", "in place"),

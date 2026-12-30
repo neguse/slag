@@ -11,7 +11,7 @@ use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Name, Range, Span, list, text};
 use slag_ir::{ListId, Pass, Sym, Term, TermId};
-use slag_syntax::{Ast, Expr, ExprId, ModKind, Word};
+use slag_syntax::{Ast, Expr, ExprId, ModKind, Modifier, Word};
 
 /// What is made from a function.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -1339,26 +1339,62 @@ impl Fx<'_> {
             );
         }
     }
+    /// The expression of a statement that starts with `no_diff`.
+    ///
+    /// 'slangc' reads the word there as one in front of a declaration and forgets it, so it is no mistake whatever follows.
+    pub(crate) fn marked_statement(&mut self, mods: &[Modifier], n: NodeId) -> NodeId {
+        let is_marked = mods.iter().any(|m| m.kind == ModKind::Word(Word::NoDiff));
+        if !is_marked || !self.differentiable || self.is_error(n) {
+            return n;
+        }
+        let span = self.span(n);
+        if let NodeKind::Call { .. } = self.t.nodes[n].kind {
+            return self.node(NodeKind::NoDiff(n), self.ty(n), span);
+        }
+        let what = "'no_diff' changes nothing at the start of a statement that is no call";
+        let d = Diag::warning(38032, span, what);
+        self.report(d.help("put it directly in front of the call that it is about, or remove it"));
+        n
+    }
+    /// Whether `no_diff` can stand in front of an expression, because it calls something or reads an element.
+    fn takes_mark(&mut self, mut e: ExprId, mut n: NodeId) -> bool {
+        loop {
+            let inner = match self.ast.exprs[e] {
+                Expr::Paren(inner) => {
+                    e = inner;
+                    continue;
+                }
+                Expr::Index { .. } | Expr::Select { .. } => return true,
+                Expr::Cast { value, .. } => value,
+                Expr::Call { args, .. } => match self.ast.args(args) {
+                    &[only] => only,
+                    _ => return true,
+                },
+                // On numbers these are no calls, but on other types somebody has written a function for them.
+                Expr::Unary { .. } | Expr::Binary { .. } => {
+                    return !matches!(
+                        self.t.nodes[n].kind,
+                        NodeKind::Op { .. } | NodeKind::Const(_) | NodeKind::Cast(_)
+                    );
+                }
+                _ => return false,
+            };
+            // A conversion to the type that the value has already is as if it were not there.
+            match self.t.nodes[n].kind {
+                NodeKind::Retype(of) if self.w.same_type(self.ty(of), self.ty(n)) => n = of,
+                NodeKind::Op { .. } => {}
+                _ => return true,
+            }
+            e = inner;
+        }
+    }
     /// `no_diff value`
     pub(crate) fn no_diff(&mut self, e: ExprId, span: Span) -> Res<NodeId> {
         let n = self.expr(e)?;
         if self.is_error(n) {
             return Ok(n);
         }
-        let mut inner = e;
-        while let Expr::Paren(e) = self.ast.exprs[inner] {
-            inner = e;
-        }
-        let computes = matches!(
-            self.ast.exprs[inner],
-            Expr::Call { .. }
-                | Expr::Index { .. }
-                | Expr::Unary { .. }
-                | Expr::Binary { .. }
-                | Expr::Select { .. }
-                | Expr::Cast { .. }
-        );
-        if !computes {
+        if !self.takes_mark(e, n) {
             let d = Diag::error(
                 38031,
                 span,

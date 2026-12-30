@@ -89,10 +89,13 @@ pub mod flags {
     pub const COUNTED: u16 = 8;
     /// Instructions of [`crate::Op::is_arithmetic`]: do not fuse or reorder.
     pub const PRECISE: u16 = 1;
-    /// Calls and reads: the result counts as constant when a derivative is taken.
+    /// Generic code: the result counts as constant when a derivative is taken, whatever the instruction or the function that it calls is.
     pub const NO_DIFF: u16 = 1 << 15;
-    /// Generic code: the instruction stands for a function of the library that has no derivative.
+    /// Generic code: the instruction stands for a function of the library that has no derivative, so none goes through it.
     pub const FLAT: u16 = 1 << 14;
+    /// Generic code: the source has `no_diff` in front of what the instruction or call does.
+    /// It says that the derivative of a function without one may get lost. A function that has one keeps it.
+    pub const ON_PURPOSE: u16 = 1 << 13;
     /// Memory: other threads can see the access.
     pub const COHERENT: u16 = 1;
     /// `store`, in a program before its passes: all arithmetic that leads to the value has to be [`PRECISE`].

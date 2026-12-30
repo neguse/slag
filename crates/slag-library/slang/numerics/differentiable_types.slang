@@ -138,7 +138,7 @@ public typealias IScalarDifferentiableReal = IDifferentiableReal & IScalarDiffer
 #define FROM_SCALAR \
     [Differentiable] static This fromScalar(Scalar value) { return This(value); }
 #define FROM_FLOATING_POINT \
-    [Differentiable] __init<TSource : FLOAT>(TSource value) { this = This(__realCast<Scalar>(value)); }
+    [Differentiable] __init<TSource : FLOAT>(TSource value) { this = This.fromScalar(__realCast<Scalar>(value)); }
 #define PARTS \
     UNARY(fractionalPart, frac) \
     BINARY(remainderWhenDividedBy, fmod, divisor) \
@@ -279,7 +279,8 @@ COOP_VEC(FLOAT & IScalarDifferentiableFractional) : IDifferentiableNumericShaped
 {
     typealias Scalar = T;
     typealias Mask = vector<bool, N>;
-    FROM_SCALAR
+    // The constructor has no derivative.
+    [Differentiable] static This fromScalar(Scalar value) { return __filledCoopVec<T, N>(value); }
     SELECT
 }
 COOP_VEC(FLOAT & IScalarDifferentiableFractional) : IDifferentiableFractional

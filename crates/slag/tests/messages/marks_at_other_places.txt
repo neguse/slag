@@ -1,0 +1,64 @@
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:10:15
+   |
+10 |     float y = no_diff (x * x);
+   |               ^^^^^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:11:10
+   |
+11 |     y += no_diff -x;
+   |          ^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:12:10
+   |
+12 |     y += no_diff p.a;
+   |          ^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:13:10
+   |
+13 |     y += no_diff p.b;
+   |          ^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:14:10
+   |
+14 |     y += no_diff v.x;
+   |          ^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:15:10
+   |
+15 |     y += no_diff float(y);
+   |          ^^^^^^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:16:11
+   |
+16 |     y += (no_diff (x > 0)) ? x : 1;
+   |           ^^^^^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+
+error[E38031]: 'no_diff' belongs in front of a call or subscript
+  --> marks_at_other_places.slang:17:10
+   |
+17 |     y += no_diff 2.0;
+   |          ^^^^^^^^^^^
+   |
+help: use 'detach(...)' to take any other value as constant
+

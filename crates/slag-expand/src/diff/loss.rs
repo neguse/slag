@@ -7,7 +7,7 @@
 use super::make::const_type;
 use slag_base::{Code, Diag, List, Map, Set, Severity, Table, Text, text};
 use slag_ir::*;
-use slag_lower::Bodies;
+use slag_lower::{Bodies, is_plain};
 use slag_sema::{Derived, GenericsId, Kind, Level, Res, Role, World};
 
 /// Which of the variables that are only read and written as a whole have some property at one point of the program.
@@ -409,10 +409,37 @@ impl Flow<'_> {
             }
         }
     }
+    /// Whether the value of an instruction can have a derivative.
+    fn gives_value(&mut self, i: &Inst) -> Res<bool> {
+        match i.results.first() {
+            Some(r) => self.can(self.types[r]),
+            None => Ok(false),
+        }
+    }
+    /// Warns about `no_diff` in front of something that has a derivative, because the source looks as if there were none.
+    ///
+    /// 'slangc' has a number for this, although it says nothing.
+    fn warn_of_mark(&mut self, loc: slag_base::Loc, what: &str) {
+        let d = Diag::warning(
+            38032,
+            self.w.sources.token(loc),
+            text!("'no_diff' changes nothing here, because {what} has a derivative"),
+        );
+        self.w.diags.push(d.help(text!(
+            "write 'detach(...)' around it if no derivative is wanted, or remove 'no_diff'"
+        )));
+    }
     fn find_calls(&mut self, walk: &[InstId], bodies: &mut Bodies, around: &mut Around) -> Res<()> {
         for &id in walk {
             let i = self.body.insts[id];
             if i.op != Op::Call {
+                // An element that only a variable can give, because nobody knows which one it is, is still one of a value.
+                if i.flags & (flags::ON_PURPOSE | flags::FLAT) == flags::ON_PURPOSE
+                    && self.gives_value(&i)?
+                    && (i.op == Op::Load || self.has_moving_part(id)?)
+                {
+                    self.warn_of_mark(i.loc, "this value");
+                }
                 continue;
             }
             let sym = self.callee(id);
@@ -424,7 +451,7 @@ impl Flow<'_> {
                     let ty = self.ty(a)?;
                     params.push((Pass::In, self.can(ty)? && !self.is_constant(a)));
                 }
-                let is_exempt = i.flags & flags::NO_DIFF != 0 || !params.iter().any(|p| p.1);
+                let is_exempt = i.flags & flags::ON_PURPOSE != 0 || !params.iter().any(|p| p.1);
                 self.calls.insert(
                     id,
                     Callee {
@@ -486,23 +513,35 @@ impl Flow<'_> {
             };
             let sig = self.w.sig(sym)?;
             let gives_nothing = self.w.sig_table[sig].no_diff_result;
-            // Derivatives go through a body that takes the place of the call later.
-            let replaces = is_given && level == Level::None && (is_early || !is_in_place);
+            // Whatever else has none leaves the variable the derivative that it had.
+            let replaces = is_given && level == Level::None && is_early;
             let has_source = !is_library && {
                 let (is_given, is_pure) = self.w.sources_of_derivative(sym)?;
                 !is_pure && (!is_exempt || is_given && !params.iter().any(|p| p.1))
             };
+            let detaches = self.w.is_detach(sym);
+            let is_on_purpose = i.flags & flags::ON_PURPOSE != 0;
+            if is_on_purpose
+                && !is_in_place
+                && !detaches
+                && level >= self.level
+                && (has_source || !is_exempt)
+                && (self.gives_value(&i)? && !gives_nothing
+                    || params.iter().any(|&(p, can)| can && p.writes()))
+            {
+                self.warn_of_mark(i.loc, &text!("'{}'", self.w.title(sym)));
+            }
             self.calls.insert(
                 id,
                 Callee {
                     level,
                     params,
-                    is_exempt: is_exempt || i.flags & flags::NO_DIFF != 0,
+                    is_exempt: is_exempt || is_on_purpose,
                     has_source,
                     gives_pointer,
                     is_library,
                     is_given,
-                    detaches: self.w.is_detach(sym),
+                    detaches,
                     gives_nothing,
                     replaces,
                     lost,
@@ -542,32 +581,10 @@ impl Flow<'_> {
         around.known.insert(func, lost.clone());
         Ok(lost)
     }
-    /// Whether an instruction stands for a function without a derivative whose arguments could have one.
-    fn is_flat(&mut self, id: InstId) -> Res<bool> {
-        let i = self.body.insts[id];
-        if i.flags & (flags::FLAT | flags::NO_DIFF) != flags::FLAT {
-            return Ok(false);
-        }
-        // Memory that other threads change at the same time has no derivative that somebody could expect.
-        if matches!(i.op, Op::Atomic | Op::TexAtomic) {
-            return Ok(false);
-        }
-        // The constructors of a cooperative vector from one number or from numbers of another type have no derivative.
-        let changes = match (i.op, self.body.args(id)) {
-            (Op::Splat | Op::Cast, &[a]) => {
-                let (from, to) = (self.ty(a)?, self.types[i.results.at(0)]);
-                self.w.as_coop_vec(to).is_some() && !self.w.same_type(from, to)
-            }
-            _ => false,
-        };
-        if is_plain(i.op) && i.op != Op::Div && !changes {
-            return Ok(false);
-        }
-        if let (Op::BitCast, &[a]) = (i.op, self.body.args(id)) {
-            let (from, to) = (self.ty(a)?, self.types[i.results.at(0)]);
-            if self.w.same_type(from, to) {
-                return Ok(false);
-            }
+    /// Whether some operand of an instruction can have a derivative and is no constant. What regions give counts as such.
+    fn has_moving_part(&mut self, id: InstId) -> Res<bool> {
+        if self.body.insts[id].op.has_regions() {
+            return Ok(true);
         }
         for &a in self.body.args(id) {
             let ty = self.ty(a)?;
@@ -577,15 +594,26 @@ impl Flow<'_> {
         }
         Ok(false)
     }
+    /// Whether an instruction stands for a function without a derivative whose arguments could have one.
+    fn is_flat(&mut self, id: InstId) -> Res<bool> {
+        let i = self.body.insts[id];
+        if i.flags & (flags::FLAT | flags::ON_PURPOSE) != flags::FLAT {
+            return Ok(false);
+        }
+        // Memory that other threads change at the same time has no derivative that somebody could expect.
+        if matches!(i.op, Op::Atomic | Op::TexAtomic) {
+            return Ok(false);
+        }
+        self.has_moving_part(id)
+    }
     /// Whether a value comes out of a call that wrote it for an argument without an address of its own.
     fn is_written_back(&self, v: Val) -> bool {
         let of = |v: Val| self.defs[v.as_value()?].map(|d| (self.body.insts[d], self.body.args(d)));
         let Some((load, args)) = of(v) else {
             return false;
         };
-        // Such a place is the only variable without a name that a call writes.
         load.op == Op::Load
-            && of(args[0]).is_some_and(|(var, _)| var.op == Op::Var && var.data == 0)
+            && args[0].as_value().is_some_and(|a| self.is_copy(a))
             && self.whole(args[0]).is_none()
     }
     /// Whether a value is computed from constants alone.
@@ -632,7 +660,10 @@ impl Flow<'_> {
                     Op::Load => true,
                     Op::Store => n == 0 && is_var(self, a),
                     Op::FieldPtr | Op::ElemPtr => n == 0 && !parts[i.results.at(0)],
-                    Op::Call => is_var(self, a) && (self.replaces(id, n) || self.cuts_off(id, n)),
+                    Op::Call => {
+                        is_var(self, a)
+                            && (self.replaces(id, n) || self.cuts_off(id, n) || self.leaves(id, a))
+                    }
                     _ => false,
                 };
                 parts[a] |= !keeps;
@@ -655,6 +686,17 @@ impl Flow<'_> {
     fn replaces(&self, id: InstId, n: usize) -> bool {
         let c = self.calls.get(&id);
         c.is_some_and(|c| c.replaces && c.params.get(n) == Some(&(Pass::InOut, true)))
+    }
+    /// Whether a call leaves the derivative of a copy as it was, which goes back to a place without an address of its own.
+    ///
+    /// Otherwise the copy would seem to carry one, although there may be no room for it in that place.
+    fn leaves(&self, id: InstId, copy: ValueId) -> bool {
+        self.calls.get(&id).is_some_and(|c| c.level == Level::None) && self.is_copy(copy)
+    }
+    /// Whether a variable has no name, as only those have that the compiler makes for an argument.
+    fn is_copy(&self, address: ValueId) -> bool {
+        let var = self.defs[address].map(|d| self.body.insts[d]);
+        var.is_some_and(|i| i.op == Op::Var && i.data == 0)
     }
     /// Whether a derivative gets lost in the body of a call on the way to what the caller finds in an argument.
     fn cuts_off(&self, id: InstId, n: usize) -> bool {
@@ -1014,13 +1056,13 @@ impl Flow<'_> {
                         if (self.replaces(id, k) || self.cuts_off(id, k))
                             && let Some(n) = self.whole(a)
                         {
-                            if s[n] && i.flags & flags::NO_DIFF == 0 {
+                            if s[n] && i.flags & flags::ON_PURPOSE == 0 {
                                 self.cuts.insert((id, k));
                             }
                             s[n] = false;
                         }
                     }
-                    if i.flags & flags::NO_DIFF != 0 || c.level < self.level && !is_wanted {
+                    if i.flags & flags::ON_PURPOSE != 0 || c.level < self.level && !is_wanted {
                         continue;
                     }
                     if c.level < self.level && c.is_exempt {
@@ -1033,7 +1075,7 @@ impl Flow<'_> {
                     }
                 }
                 _ => {
-                    if i.results.iter().any(|r| self.on[r]) {
+                    if !is_exempt(&i) && i.results.iter().any(|r| self.on[r]) {
                         for &a in args {
                             self.set(a)?;
                         }
@@ -1091,7 +1133,7 @@ impl Flow<'_> {
             let Some(c) = self.calls.get(&id).cloned() else {
                 continue;
             };
-            if c.level == Level::None || i.flags & flags::NO_DIFF != 0 {
+            if c.level == Level::None || i.flags & flags::ON_PURPOSE != 0 {
                 continue;
             }
             let passes =
@@ -1120,7 +1162,7 @@ impl Flow<'_> {
             return Ok(false);
         }
         if i.op.has_regions()
-            || i.flags & flags::NO_DIFF != 0
+            || i.flags & (flags::NO_DIFF | flags::ON_PURPOSE) != 0
             || !args.iter().any(|&a| self.is_on(a))
         {
             return Ok(false);
@@ -1225,7 +1267,17 @@ impl Flow<'_> {
                                     .zip(&c.params)
                                     .any(|(&a, &(p, can))| can && p != Pass::Out && self.is_on(a)));
                     }
-                    if carries && i.flags & flags::NO_DIFF == 0 {
+                    for (k, &a) in args.iter().enumerate() {
+                        let params = self.calls.get(&id).map(|c| &c.params);
+                        let is_new = params
+                            .and_then(|p| p.get(k))
+                            .is_some_and(|p| p.0 == Pass::Out);
+                        if is_new && let Some(n) = self.whole(a) {
+                            s[n] = false;
+                        }
+                    }
+                    // What `no_diff` reads from a variable and what a function without a derivative gives has none that could get lost.
+                    if carries && !is_exempt(&i) && !super::is_flat(&i) {
                         for r in i.results.iter() {
                             self.set(Val::value(r))?;
                         }
@@ -1245,30 +1297,7 @@ const SHOWN: usize = 7;
 const WRITTEN: &str = "the derivative gets lost, because there is no room for it in the variable that this call writes";
 const COPY: &str = "pass a local variable, and copy it afterwards";
 
-/// Instructions that stand for operators, conversions and access to parts, not for functions.
-fn is_plain(op: Op) -> bool {
-    matches!(
-        op,
-        Op::Make
-            | Op::Splat
-            | Op::Field
-            | Op::Elem
-            | Op::WithField
-            | Op::WithElem
-            | Op::Swizzle
-            | Op::WithSwizzle
-            | Op::Cast
-            | Op::Select
-            | Op::Each
-            | Op::Take
-            | Op::Neg
-            | Op::Add
-            | Op::Sub
-            | Op::Mul
-            | Op::Div
-            | Op::Rem
-            | Op::CreateDyn
-            | Op::Reinterpret
-            | Op::NonUniform
-    )
+/// Whether the program says at a function that the derivative of what it gives may get lost.
+fn is_exempt(i: &Inst) -> bool {
+    i.flags & flags::ON_PURPOSE != 0 && !is_plain(i.op)
 }

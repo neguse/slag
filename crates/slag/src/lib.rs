@@ -1297,13 +1297,24 @@ mod loops;
 mod tests {
     extern crate std;
     use super::*;
-    use slag_ir::Lack;
+    use slag_base::text;
+    use slag_ir::{Lack, Op, TermId, flags};
+    use slag_sema::{Level, Role};
     use std::println;
+
+    /// The library with all modules that a program can import.
+    fn whole_library() -> World {
+        let mut w = load::library();
+        for (name, _) in slag_library::MODULES {
+            w.library_module(name).unwrap();
+        }
+        w
+    }
 
     /// Checks everything in the core library, also what no test uses.
     #[test]
     fn the_core_library_has_no_mistakes() {
-        let mut w = load::library();
+        let mut w = whole_library();
         let mut bodies = Bodies::default();
         let mut stops = 0;
         for m in w.modules.ids().collect::<List<_>>() {
@@ -1326,12 +1337,61 @@ mod tests {
         assert_eq!((found.len(), stops), (0, 0));
     }
 
+    /// Nobody looks into the functions of the library, so one that calls something without a derivative would lose its own silently.
+    #[test]
+    fn the_core_library_keeps_its_derivatives() {
+        let mut w = whole_library();
+        let mut bodies = Bodies::default();
+        for m in w.modules.ids().collect::<List<_>>() {
+            w.read_all(m);
+            for s in w.run(|w| load::functions(w, m, 0)).unwrap() {
+                if w.marked_level(s) == Level::None {
+                    continue;
+                }
+                let cx = w.run(|w| w.generics(s)).unwrap();
+                let Some(f) = w.run(|w| bodies.copying(w, s)).unwrap() else {
+                    continue;
+                };
+                for id in f.body.walk() {
+                    let i = f.body.insts[id];
+                    let has_none = match i.op {
+                        Op::Call => {
+                            let callee = slag_lower::callee_of(&w, TermId(i.data));
+                            !callee.is_none() && w.run(|w| w.level(callee)).unwrap() == Level::None
+                        }
+                        _ => i.flags & flags::FLAT != 0,
+                    };
+                    let is_marked = i.flags & (flags::NO_DIFF | flags::ON_PURPOSE) != 0;
+                    // A type of the caller can have a derivative, although the function does not ask for one.
+                    let moves = f.body.args(id).iter().any(|&a| {
+                        let ty = a.as_value().map(|v| f.body.values[v]);
+                        ty.is_some_and(|t| {
+                            let role = w.run(|w| w.role(cx, t, false)).unwrap();
+                            role != Role::Plain || w.terms.has_params(t)
+                        })
+                    });
+                    if has_none && !is_marked && moves {
+                        let what = text!("'{}' loses a derivative here", w.title(s));
+                        let at = w.sources.token(i.loc);
+                        w.diags
+                            .push(Diag::warning(41022, at, what).help("write 'no_diff'"));
+                    }
+                }
+            }
+        }
+        let found = messages(&w.diags, &w.sources, &[]);
+        for m in found.iter() {
+            println!("{}", m.page);
+        }
+        assert_eq!(found.len(), 0);
+    }
+
     /// Nobody looks into the functions of the library, so a body that runs in fewer places than declared would go unnoticed.
     ///
     /// The versions are left out, because upstream has other bodies.
     #[test]
     fn the_core_library_runs_where_it_says() {
-        let mut w = load::library();
+        let mut w = whole_library();
         let mut wrong = 0;
         for m in w.modules.ids().collect::<List<_>>() {
             w.read_all(m);

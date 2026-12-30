@@ -313,6 +313,9 @@ impl World {
                     _ => {}
                 }
             }
+            // These connect the modules that come with the compiler with it, and no program has them.
+            None if [self.attrs.magic, self.attrs.op].contains(&m.name)
+                && self.modules[self.units[unit].module].image.is_some() => {}
             None => {
                 let place = self.name_of_attribute(m).1;
                 Fx::for_attributes(self, unit, scope)?.other_attribute(

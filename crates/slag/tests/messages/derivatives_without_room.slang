@@ -3,6 +3,8 @@ struct Record { float kept; int count; }
 struct Point : IDifferentiable { float x; no_diff float label; Record record; }
 float square(float x) { return x * x; }
 [Differentiable] void give(out float to, float x) { to = x; }
+void change(inout float x) { x *= 2; }
+RWStructuredBuffer<float> kept;
 
 [Differentiable]
 float lost(float x)
@@ -17,6 +19,11 @@ float lost(float x)
     give(p.x, x);
     // Without a derivative there is nothing to lose.
     r.kept = detach(x);
+    r.kept = no_diff square(x);
+    r.kept = floor(x);
+    change(p.label);
+    change(r.kept);
+    kept[0] = floor(x) + square(2);
     r.kept = 1;
     r.count = 2;
     return r.kept + p.x;

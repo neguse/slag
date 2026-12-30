@@ -7,6 +7,7 @@ mod bits;
 mod errors;
 
 use crate::demand::{self, Demand};
+use crate::flat::is_flat;
 use crate::lost::{Holder, Write};
 use crate::references::{Exit, Outline, Told, check_references};
 use crate::unset::{Globals, check_unset};
@@ -17,8 +18,8 @@ use slag_ir::{
     TermId, Val, ValueId, flags,
 };
 use slag_sema::{
-    Bits, Checked, GenericsId, JumpId, Kind, Level, LocalId, NodeId, NodeKind, ParamKind, Picks,
-    RefId, Res, Step, StepId, Take, Tree, World,
+    Bits, Checked, GenericsId, JumpId, Kind, LocalId, NodeId, NodeKind, ParamKind, Picks, RefId,
+    Res, Step, StepId, Take, Tree, World,
 };
 
 /// A function whose generic parameters are still open.
@@ -660,6 +661,60 @@ impl Lower<'_> {
 
     // Values.
 
+    /// The value of what stands after `no_diff`.
+    fn no_diff(&mut self, n: NodeId, ty: TermId) -> Res<Val> {
+        let before = self.b.body().insts.len();
+        let v = self.value(n)?;
+        // Nothing but the instruction that gives the value is meant. What the arguments do counts as usual.
+        let by = match ty {
+            TermId::VOID => self.last_call,
+            _ => self.b.def(v),
+        };
+        // A conversion that changes nothing gives an older value, which keeps its derivative everywhere else.
+        if let Some(i) = by.filter(|i| i.0 as usize >= before) {
+            let flag = match self.reads_memory(n) {
+                true => flags::NO_DIFF,
+                false => flags::ON_PURPOSE,
+            };
+            self.b.add_flags(i, flag);
+        }
+        Ok(v)
+    }
+    /// Whether an expression reads a part of a variable or of a buffer, and not of a value that has no name or cannot change.
+    ///
+    /// Only there upstream takes the derivative away, which the instruction alone does not say: a variable that nothing changes is a value here.
+    fn reads_memory(&self, mut n: NodeId) -> bool {
+        let mut is_part = false;
+        loop {
+            n = match self.t.nodes[n].kind {
+                // A conversion to the type that something has already still names the place of it.
+                NodeKind::Retype(of) => {
+                    n = of;
+                    continue;
+                }
+                NodeKind::Index { base, .. }
+                | NodeKind::Field { base, .. }
+                | NodeKind::Super(base)
+                | NodeKind::Part { base, .. } => base,
+                NodeKind::Swizzle { base, mask } if mask.len() == 1 => base,
+                NodeKind::Local(l) => {
+                    let l = &self.t.locals[l];
+                    // A constant with a value of its own is a variable upstream, and one with `let` is not.
+                    return is_part && (l.place == slag_sema::Place::Var || l.init.is_some());
+                }
+                NodeKind::This | NodeKind::Global(_) => return is_part,
+                NodeKind::Deref(_) => return true,
+                // An accessor either computes a value or says where it is.
+                NodeKind::Access { member, .. } => {
+                    let callee = callee_of(self.w, member);
+                    return self.address_accessor(callee, Wants::Value).is_some();
+                }
+                _ => return false,
+            };
+            is_part = true;
+        }
+    }
+
     /// Runs an expression whose value nobody wants.
     fn effect(&mut self, n: NodeId) -> Res<()> {
         match self.t.nodes[n].kind {
@@ -785,18 +840,7 @@ impl Lower<'_> {
                     _ => self.b.val(Op::Cast, 0, &[v], ty),
                 }
             }
-            NodeKind::NoDiff(a) => {
-                let v = self.value(a)?;
-                // Nothing but the instruction that gives the value is meant. What the arguments do counts as usual.
-                let by = match ty {
-                    TermId::VOID => self.last_call,
-                    _ => self.b.def(v),
-                };
-                if let Some(i) = by {
-                    self.b.add_flags(i, flags::NO_DIFF);
-                }
-                v
-            }
+            NodeKind::NoDiff(a) => self.no_diff(a, ty)?,
             NodeKind::Splat(a) => {
                 let v = self.value(a)?;
                 self.b.val(Op::Splat, 0, &[v], ty)
@@ -1238,8 +1282,11 @@ impl Lower<'_> {
             Some((op, data)) => self.b.emit(op, data, &vals, &results),
             None => self.b.emit(Op::Call, func.0, &vals, &results),
         };
-        if op.is_some() && self.w.level(callee)? == Level::None {
-            self.b.add_flags(i, flags::FLAT);
+        if let Some((op, _)) = op {
+            let from = nodes.first().map(|&n| self.ty(n));
+            if is_flat(self.w, callee, op, from, results.first().copied())? {
+                self.b.add_flags(i, flags::FLAT);
+            }
         }
         self.last_call = Some(i);
         for (k, (p, _)) in outs.iter().enumerate() {

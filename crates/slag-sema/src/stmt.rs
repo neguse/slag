@@ -830,6 +830,7 @@ impl Fx<'_> {
                     self.unused_comparison(e);
                 }
                 self.check_dropped(n);
+                let n = self.marked_statement(mods, n);
                 Ok(self.step(Step::Expr(n)))
             }
             Stmt::Decl(decls) => {

@@ -4,7 +4,7 @@
 
 use super::make::Make;
 use super::rules::{self, Way};
-use super::{Shape, Treatment};
+use super::{Shape, Treatment, is_flat};
 use slag_base::{List, Map, Table};
 use slag_ir::*;
 use slag_sema::Res;
@@ -37,9 +37,7 @@ pub(crate) struct Activity {
 
 /// Whether a derivative can come out of an instruction without regions and calls.
 fn has_way(kinds: &Table<ValueId, Kind>, i: &Inst) -> bool {
-    rules::has_rule(i.op)
-        && i.flags & flags::NO_DIFF == 0
-        && kinds[i.results.at(0)].way.is_open(i.op)
+    rules::has_rule(i.op) && !is_flat(i) && kinds[i.results.at(0)].way.is_open(i.op)
 }
 /// Whether the derivative of an operand can go through an instruction.
 fn is_open(kinds: &Table<ValueId, Kind>, op: Op, v: Val) -> bool {
@@ -79,8 +77,7 @@ impl Activity {
                     let shape = m.env().shape(func)?;
                     let gives_pointer = shape.gives_pointer();
                     let shape = shape.of_values();
-                    let is_constant = i.flags & flags::NO_DIFF != 0
-                        || m.env().treatment(func)? == Treatment::Constant
+                    let is_constant = m.env().treatment(func, i.flags)? == Treatment::Constant
                         || shape.params.len() != i.args.len();
                     // Only the first half of such a call says where the derivative of the pointer is.
                     let acts = !is_constant && (gives_pointer || m.env().acts_back(func)?);
@@ -148,7 +145,7 @@ impl Activity {
                 };
                 match i.op {
                     Op::Load => {
-                        if is_on(&on, args[0]) && i.flags & flags::NO_DIFF == 0 {
+                        if is_on(&on, args[0]) && !is_flat(i) {
                             set(&mut on, i.results.at(0));
                         }
                     }
@@ -162,7 +159,7 @@ impl Activity {
                     Op::Break => {
                         let by = &body.insts[InstId(i.data)];
                         for (&a, r) in args.iter().zip(by.results.iter()) {
-                            if is_on(&on, a) && by.flags & flags::NO_DIFF == 0 {
+                            if is_on(&on, a) {
                                 set(&mut on, r);
                             }
                         }

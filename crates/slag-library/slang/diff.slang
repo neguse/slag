@@ -264,7 +264,7 @@ extension Tuple<T> : IDifferentiable
 DifferentialPair<vector<T, N>> __copysign_forward<T : __BuiltinFloatingPointType, let N : int>(
     DifferentialPair<vector<T, N>> x, DifferentialPair<vector<T, N>> y)
 {
-    return diffPair(copysign(x.p, y.p), __copysign_slope(x.p, y.p) * x.d);
+    return diffPair(copysign(x.p, y.p), no_diff __copysign_slope(x.p, y.p) * x.d);
 }
 void __copysign_backward<T : __BuiltinFloatingPointType, let N : int>(
     inout DifferentialPair<vector<T, N>> x, inout DifferentialPair<vector<T, N>> y, vector<T, N> d)
