@@ -5,7 +5,7 @@
 
 use crate::checked::Before;
 use crate::{Front, Job, forget_ways, load};
-use slag_base::{List, Stop};
+use slag_base::{Code, Diag, List, Severity, Span, Stop};
 use slag_ir::Sym;
 use slag_sema::ModuleId;
 
@@ -152,10 +152,21 @@ impl Front {
             found.append(&mut self.new_messages());
             has_holes = found.has_errors();
         }
-        if has_holes {
-            forget_ways(&mut found);
+        // The next module begins without what this one leaves.
+        let given_up = self.world.given_up.take();
+        match given_up.filter(|_| !has_holes) {
+            Some(at) => found.push(unexplained(at)),
+            None if has_holes => forget_ways(&mut found),
+            None => {}
         }
         self.messages.append(&mut found);
         Ok(())
     }
+}
+
+/// Says that the checker gave up without a message, because the output would lack what the program says there.
+fn unexplained(at: Span) -> Diag {
+    let what = "slag does not understand this, although nothing seems to be wrong with it";
+    let d = Diag::new(Severity::Error, Code::INTERNAL, at, what);
+    d.help("this is a mistake of slag, so write it in another way")
 }

@@ -750,6 +750,9 @@ impl Lower<'_> {
         let ty = node.ty;
         self.w.meter.work(1);
         self.w.check(|| self.t.bytes() + self.b.body().bytes())?;
+        if ty.is_error() {
+            self.w.given_up.get_or_insert(node.span);
+        }
         let loc = core::mem::replace(&mut self.b.loc, node.at);
         let v = match node.kind {
             // `none` and `nullptr` say everything with their type.
@@ -1368,6 +1371,9 @@ impl Lower<'_> {
     fn place(&mut self, n: NodeId, wants: Wants) -> Res<Place> {
         let node = self.t.nodes[n];
         let ty = node.ty;
+        if ty.is_error() {
+            self.w.given_up.get_or_insert(node.span);
+        }
         let precise = match node.kind {
             NodeKind::Local(l) => self.t.locals[l].is_precise,
             NodeKind::Global(t) => self.is_precise(callee_of(self.w, t)),
@@ -2045,6 +2051,9 @@ impl Lower<'_> {
     }
     fn declare(&mut self, l: LocalId, init: Option<Val>) {
         let local = self.t.locals[l];
+        if local.ty.is_error() {
+            self.w.given_up.get_or_insert(local.span);
+        }
         if self.escaping.contains(&l) {
             if let (Some(Slot::Var(a)), Some(v)) = (self.locals[l], init) {
                 let v = self.kept(l, v);

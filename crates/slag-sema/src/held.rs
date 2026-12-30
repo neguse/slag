@@ -126,6 +126,7 @@ impl World {
             bits,
             // No tables.
             meter: _,
+            given_up: _,
             searched: _,
             known: _,
             depth: _,
