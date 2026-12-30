@@ -1,0 +1,40 @@
+error[E39031]: 'open' cannot be a parameter, because only a shader can make a ray query
+ --> ray_queries_from_the_host.slang:6:25
+  |
+6 | RayQuery<RAY_FLAG_NONE> open;
+  |                         ^^^^
+  |
+help: write 'static' in front of it, or declare it in the function that uses it
+
+error[E39031]: 'several' cannot be a parameter, because only a shader can make a ray query
+ --> ray_queries_from_the_host.slang:7:25
+  |
+7 | RayQuery<RAY_FLAG_NONE> several[2];
+  |                         ^^^^^^^
+  |
+help: write 'static' in front of it, or declare it in the function that uses it
+
+error[E39031]: the parameter 'search' has a ray query in its type, which only a shader can make
+ --> ray_queries_from_the_host.slang:8:24
+  |
+8 | ConstantBuffer<Search> search;
+  |                        ^^^^^^
+  |
+help: take it out of the type, and declare it in the function that uses it
+
+error[E39031]: the parameter 'first' has a ray query in its type, which only a shader can make
+  --> ray_queries_from_the_host.slang:14:27
+   |
+14 | void count(uniform Search first, uniform RayQuery<RAY_FLAG_NONE> next, uniform uint scale)
+   |                           ^^^^^
+   |
+help: take it out of the type, and declare it in the function that uses it
+
+error[E39031]: 'next' cannot be a parameter, because only a shader can make a ray query
+  --> ray_queries_from_the_host.slang:14:66
+   |
+14 | void count(uniform Search first, uniform RayQuery<RAY_FLAG_NONE> next, uniform uint scale)
+   |                                                                  ^^^^
+   |
+help: declare it in the function instead
+

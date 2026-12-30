@@ -5,8 +5,11 @@
 
 use crate::calls;
 use crate::facts::split;
-use slag_base::{Diag, Diags, List, Names, Set, Span, Table};
+use slag_base::{Diag, Diags, List, Names, Set, Span, Table, list, text};
 use slag_ir::*;
+
+/// The number of upstream for a parameter of a type that no host can set.
+const NOT_FROM_HOST: u32 = 39031;
 
 fn is_object(t: Type) -> bool {
     matches!(t, Type::RayQuery { .. } | Type::HitObject)
@@ -30,6 +33,7 @@ pub fn settle(
     if !m.types.iter().any(|(_, t)| is_object(t)) {
         return Some(());
     }
+    refuse_params(m, names, diags)?;
     let order = calls::callees_first(m, names, diags)?;
     give_by_address(m, &order);
     calls::inline(m, &order, room, diags, |m, f| {
@@ -59,6 +63,60 @@ pub fn settle(
         check(m, &m.funcs[f], diags);
     }
     (diags.errors() == before).then_some(())
+}
+
+/// Reports parameters of the module with such a value in them. Only a shader makes one, so a host has nothing to put there.
+fn refuse_params(m: &Module<Mono>, names: &Names, diags: &mut Diags) -> Option<()> {
+    let before = diags.errors();
+    for (_, g) in m.globals.iter() {
+        let Some((kind, is_inside)) = given(m, g.ty).filter(|_| g.kind == GlobalKind::Param) else {
+            continue;
+        };
+        let name = names.get(g.name);
+        let (what, help) = match is_inside {
+            true => (
+                text!(
+                    "the parameter '{name}' has a {kind} in its type, which only a shader can make"
+                ),
+                "take it out of the type, and declare it in the function that uses it",
+            ),
+            false => (
+                text!("'{name}' cannot be a parameter, because only a shader can make a {kind}"),
+                match g.entry {
+                    Some(_) => "declare it in the function instead",
+                    None => {
+                        "write 'static' in front of it, or declare it in the function that uses it"
+                    }
+                },
+            ),
+        };
+        diags.push(Diag::error(NOT_FROM_HOST, g.span, what).help(help));
+    }
+    (diags.errors() == before).then_some(())
+}
+
+/// Which of these values a parameter of the type would have, and whether it is a part of something else there.
+fn given(m: &Module<Mono>, ty: TypeId) -> Option<(&'static str, bool)> {
+    let mut open: List<(TypeId, bool)> = list![(ty, false)];
+    let mut seen: Set<TypeId> = Set::new();
+    while let Some((t, is_inside)) = open.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        match m.types.get(t) {
+            Type::RayQuery { .. } => return Some(("ray query", is_inside)),
+            Type::HitObject => return Some(("hit object", is_inside)),
+            Type::Struct(s) => open.extend(m.structs[s].fields.iter().map(|f| (f.ty, true))),
+            Type::Array { elem, .. }
+            | Type::LateArray { elem, .. }
+            | Type::RuntimeArray { elem, .. } => open.push((elem, is_inside)),
+            Type::ConstantBuffer { elem, .. }
+            | Type::ParameterBlock { elem, .. }
+            | Type::StructuredBuffer { elem, .. } => open.push((elem, true)),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Lets each function that gives such a value write it to a variable of its caller.
