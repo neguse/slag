@@ -85,6 +85,21 @@ struct Square : IShape { int v; int area() { return v; } IShape next() { Line l 
 struct Line : IShape { int w; int area() { return 0; } IShape next() { return this; } }
 IShape shape(int i) { if (i > 1) { Square s = { i }; return s; } Line l = { i }; return l; }";
 
+/// Many extensions of all types, of which a type can use the last one.
+fn general_extensions(n: usize) -> String {
+    let more = repeat(n, |i| {
+        format!(
+            "interface I{i} {{ int g{i}(); }}\ninterface J{i} {{ int h{i}(); }}
+extension<T : I{i}> T : J{i} {{ int h{i}() {{ return g{i}() + 1; }} }}\n"
+        )
+    });
+    let last = n - 1;
+    format!(
+        "{more}struct S : I{last} {{ int v; int g{last}() {{ return v; }} }}
+int f<T : J{last}>(T t) {{ return t.h{last}(); }}"
+    )
+}
+
 /// Makes a program with a construct that comes `n` times.
 type Make = fn(usize) -> String;
 
@@ -320,6 +335,13 @@ const LONG: &[(&str, Make)] = &[
             ),
             "S s; x = f(s);",
         )
+    }),
+    ("extensions of all types", |n| {
+        program(&general_extensions(n), "S s = {}; x = f(s);")
+    }),
+    ("macros that name the one before", |n| {
+        let more = repeat(n, |i| format!("#define A{} A{i} + 1\n", i + 1));
+        program(&format!("#define A0 x\n{more}"), &format!("x = A{n};"))
     }),
     ("lambdas", |n| {
         program(

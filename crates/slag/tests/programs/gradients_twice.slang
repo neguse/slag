@@ -47,6 +47,17 @@ D(a1) D(a2) D(a3) D(a4) D(a5) D(a6) D(a7) D(a8)
 [Differentiable] float h2(float x) { return fwd_diff(h)(diffPair(x, 1.0)).d; }
 float pl(float x) { var p = diffPair(x); bwd_diff(r)(p, 1.0); return p.d; }
 [Differentiable] float viaplain(float x) { return x * no_diff pl(x); }
+// The square of `cosh` is too large for the type long before `x` is.
+[Differentiable] float flat(float x) { return tanh(x); }
+[Differentiable] float2 flat2(float2 x) { return tanh(x); }
+[Differentiable] float slope(float x) { return fwd_diff(flat)(diffPair(x, 1.0)).d; }
+[Differentiable] float2 slope2(float2 x) { return fwd_diff(flat2)(diffPair(x, float2(1.0))).d; }
+void bend(float x) {
+    var p = diffPair(x);
+    bwd_diff(slope)(p, 1.0);
+    let v = fwd_diff(slope2)(diffPair(float2(x, -x), float2(1.0))).d;
+    printf("%f %f %f %f %f\n", slope(x), fwd_diff(slope)(diffPair(x, 1.0)).d, p.d, v.x, v.y);
+}
 
 void main()
 {
@@ -71,4 +82,5 @@ void main()
  bwd_diff(viaplain)(p, 1.0);
  printf("%f\n", p.d);
     }
+    bend(0.0); bend(0.5); bend(-1.25); bend(50.0); bend(-100.0); bend(1e30);
 }
