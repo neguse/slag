@@ -529,9 +529,15 @@ impl Linked {
     /// Of a claim that another module makes, the code knows only that it exists. It has to look up what follows from the claim.
     fn seen_from(&mut self, w: &mut World, m: ModuleId, t: TermId) -> Res<TermId> {
         let t = self.without_ways(w, t)?;
-        if self.knows_claims {
-            return Ok(t);
+        match self.knows_claims {
+            true => Ok(t),
+            false => self.with_strange_claims(w, m, t),
         }
+    }
+    /// The term with what the code of this module looks up in the claims of other modules.
+    ///
+    /// It follows no ways through claims: where they form a circle, a term is a part of what its own way leads to.
+    fn with_strange_claims(&mut self, w: &mut World, m: ModuleId, t: TermId) -> Res<TermId> {
         if let Some(&known) = self.seen_from.get(&(m, t)) {
             return Ok(known);
         }
@@ -544,7 +550,7 @@ impl Linked {
                         && args == ListId::EMPTY
                         && w.own_claim(t)?.is_none() =>
                 {
-                    let claim = self.seen_from(w, m, witness)?;
+                    let claim = self.with_strange_claims(w, m, witness)?;
                     looked_up(w, claim, req, &[])
                 }
                 _ => t,
@@ -553,7 +559,7 @@ impl Linked {
                 let parts: List<TermId> = w.terms.parts(term).collect();
                 let mut new = List::new();
                 for &p in &parts {
-                    new.push(self.seen_from(w, m, p)?);
+                    new.push(self.with_strange_claims(w, m, p)?);
                 }
                 match new == parts {
                     true => t,

@@ -70,9 +70,26 @@ namespace ways_in_a_circle
     void run() { S s = {}; printf("%d\n", f0(same(s))); }
 }
 
+// Of a type that has the interface already, the extension says that it has it.
+namespace way_to_itself
+{
+    interface I0 { int m0(); }
+    interface I1 : I0 { }
+    interface I2 : I1 { }
+    interface I4 : I2 { }
+    struct S { int v; }
+    extension S : I4 { int m0() { return 5; } }
+    extension S : I2 { int m0() { return 6; } }
+    struct V<T : I1> { T t; int k; }
+    extension<T : I1> T : I1 { int m0() { V<T> v = { this, 7 }; return v.k; } }
+    int f0<T : I1>(T t) { return t.m0(); }
+    void run() { S s = {}; printf("%d\n", f0(s)); }
+}
+
 void main()
 {
     parts_of_a_claim::run();
     ways_through_a_claim::run();
     ways_in_a_circle::run();
+    way_to_itself::run();
 }
