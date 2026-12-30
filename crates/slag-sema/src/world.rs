@@ -406,6 +406,10 @@ pub(crate) struct Facets {
 pub(crate) struct OpenFacets {
     pub key: (GenericsId, TermId),
     pub facets: List<Facet>,
+    /// Where the claim for each interface stands among them. Searching the list for it would take a time that grows with the square of their number.
+    pub claims: Map<TermId, usize>,
+    /// The extensions that stand among them.
+    pub extensions: Set<Sym>,
     /// What each part of the type brings that says something about interfaces.
     pub lines: List<crate::nearest::Line>,
     /// The interfaces in those lines that have been looked at.
@@ -425,6 +429,8 @@ impl OpenFacets {
         OpenFacets {
             key,
             facets: List::new(),
+            claims: Map::new(),
+            extensions: Set::new(),
             lines: List::new(),
             seen: Set::new(),
             is_twice: false,
@@ -437,6 +443,8 @@ impl OpenFacets {
         let OpenFacets {
             key: _,
             facets,
+            claims,
+            extensions,
             lines,
             seen,
             is_twice: _,
@@ -444,8 +452,9 @@ impl OpenFacets {
             sees_all: _,
             lacks_claims: _,
         } = self;
-        let claims = bytes_in(lines.iter().map(|l| &l.claims));
-        facets.bytes() + lines.bytes() + claims + seen.bytes()
+        let in_lines = bytes_in(lines.iter().map(|l| &l.claims));
+        let found_by = claims.bytes() + extensions.bytes();
+        facets.bytes() + found_by + lines.bytes() + in_lines + seen.bytes()
     }
 }
 

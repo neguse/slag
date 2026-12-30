@@ -1340,8 +1340,9 @@ impl World {
         }
     }
     fn set_claim(&mut self, at: usize, p: Promise) {
-        if let Some(i) = self.known_claim(at, p.interface) {
-            let f = &mut self.open_facets[at].facets[i];
+        let open = &mut self.open_facets[at];
+        if let Some(&i) = open.claims.get(&p.interface) {
+            let f = &mut open.facets[i];
             (f.args, f.proof) = (p.args, Some(p.proof));
         }
     }
@@ -1511,18 +1512,15 @@ impl World {
             proof: Some(p.proof),
             up,
         };
-        let old = self.known_claim(at, p.interface);
-        let facets = &mut self.open_facets[at].facets;
-        match old {
-            Some(i) if facets[i].up > up => facets[i] = new,
+        let open = &mut self.open_facets[at];
+        match open.claims.get(&p.interface) {
+            Some(&i) if open.facets[i].up > up => open.facets[i] = new,
             Some(_) => {}
-            None => facets.push(new),
+            None => {
+                open.claims.insert(p.interface, open.facets.len());
+                open.facets.push(new);
+            }
         }
-    }
-    /// Where the claim for an interface is that has been found for a type.
-    fn known_claim(&self, at: usize, interface: TermId) -> Option<usize> {
-        let mut facets = self.found(at).iter();
-        facets.position(|f| f.term == interface && f.proof.is_some())
     }
     /// The arguments for an extension if it applies to the type and is not there yet.
     fn fit_extension(
@@ -1532,7 +1530,7 @@ impl World {
         e: Sym,
         ty: TermId,
     ) -> Res<Option<ListId>> {
-        if self.found(at).iter().any(|f| f.scope == e) {
+        if self.open_facets[at].extensions.contains(&e) {
             return Ok(None);
         }
         if !self.open_facets[at].sees_all && !self.sees_extension(cx, e) {
@@ -1552,7 +1550,7 @@ impl World {
         part: Part,
     ) -> Res<()> {
         // An extension that asks for two interfaces can fit twice.
-        if self.found(at).iter().any(|f| f.scope == e) {
+        if !self.open_facets[at].extensions.insert(e) {
             return Ok(());
         }
         self.open_facets[at].facets.push(Facet {
