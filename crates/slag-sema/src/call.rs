@@ -10,7 +10,7 @@ use crate::meaning::Wanted;
 use crate::modifiers::written_number;
 use crate::tree::*;
 use crate::world::*;
-use core::cmp::Ordering;
+use core::cmp::{Ordering, Reverse};
 use slag_base::{Diag, List, Range, Span, Text, text};
 use slag_ir::{ListId, Pass, Scalar, Sym, Term, TermId};
 use slag_syntax::{ArgId, ExprId, ModKind};
@@ -170,7 +170,7 @@ impl Fx<'_> {
         let mut tried = tried?;
         tried.retain(|a| a.stage > Stage::Types);
         // The other arguments may say which function is meant. If not, all have to take the same.
-        if let Some(i) = self.best(&mut tried)?
+        if let Some(i) = self.best(&tried)?
             && tried[i].stage == Stage::Fits
         {
             tried = List::from([tried[i].clone()]);
@@ -455,8 +455,8 @@ impl Fx<'_> {
                 usable.push(c);
             }
         }
-        let mut tried = self.attempt_all(&usable, args)?;
-        let best = self.best(&mut tried)?;
+        let tried = self.attempt_all(&usable, args)?;
+        let best = self.best(&tried)?;
         let fits = best.filter(|&i| tried[i].stage == Stage::Fits);
         Ok(fits.map(|i| (tried, i)))
     }
@@ -568,8 +568,8 @@ impl Fx<'_> {
         // A generic function gets the type of what is inside, not the interface.
         let args: List<NodeId> = args.iter().map(|&n| self.open(n)).collect();
         let args = &args[..];
-        let mut tried = self.attempt_all(&cands, args)?;
-        let best = self.best(&mut tried)?;
+        let tried = self.attempt_all(&cands, args)?;
+        let best = self.best(&tried)?;
         if let Some(a) = best.map(|i| &tried[i])
             && self.notes()
         {
@@ -674,8 +674,8 @@ impl Fx<'_> {
         args: &[NodeId],
         span: Span,
     ) -> Res<Result<TermId, Misfit>> {
-        let mut tried = self.attempt_all(cands, args)?;
-        if let Some(i) = self.best(&mut tried)?
+        let tried = self.attempt_all(cands, args)?;
+        if let Some(i) = self.best(&tried)?
             && tried[i].stage == Stage::Fits
         {
             let n = self.finish(&tried[i].clone(), args, span)?;
@@ -960,51 +960,51 @@ impl Fx<'_> {
             _ => self.ty(n),
         })
     }
-    /// The index of the best candidate. `None` when two are equally good.
-    fn best(&mut self, tried: &mut List<Attempt>) -> Res<Option<usize>> {
-        let mut best: Option<usize> = None;
-        let mut tie = false;
-        for i in 0..tried.len() {
-            let Some(b) = best else {
-                best = Some(i);
-                continue;
-            };
-            match self.compare(&tried[i], &tried[b])? {
-                Ordering::Less => {
-                    best = Some(i);
-                    tie = false;
-                }
-                Ordering::Equal => tie = true,
-                Ordering::Greater => {}
-            }
+    /// The index of the best candidate. `None` when several are equally good.
+    fn best(&mut self, tried: &[Attempt]) -> Res<Option<usize>> {
+        let fit = |a: &Attempt| (Reverse(a.stage), a.cost * (a.stage >= Stage::Asked) as u32);
+        let least = tried.iter().map(fit).min();
+        let mut order: List<usize> = (0..tried.len())
+            .filter(|&i| Some(fit(&tried[i])) == least)
+            .collect();
+        let Some(&first) = order.first() else {
+            return Ok(None);
+        };
+        if order.len() == 1 || tried[first].stage < Stage::Asked {
+            return Ok(Some(first));
         }
-        // A tie only counts if the best one does not win against everything seen before it.
-        if tie && let Some(b) = best {
-            for i in 0..tried.len() {
-                if i != b && self.compare(&tried[b], &tried[i])? != Ordering::Less {
-                    if tried[b].stage < Stage::Asked {
-                        return Ok(Some(b));
+        // Upstream sees the last member of a type first, and a generic one makes it matter who comes first.
+        order.sort_by_key(|&i| Reverse(tried[i].cand.sym));
+        let mut kept: List<usize> = List::new();
+        for i in order {
+            let mut is_worse = false;
+            let mut better = List::new();
+            for &k in &kept {
+                match self.compare_fit(&tried[i], &tried[k])? {
+                    Ordering::Less => {}
+                    o => {
+                        is_worse |= o == Ordering::Greater;
+                        better.push(k);
                     }
-                    return Ok(None);
                 }
             }
-        }
-        Ok(best)
-    }
-    /// `Less` when `a` is better.
-    fn compare(&mut self, a: &Attempt, b: &Attempt) -> Res<Ordering> {
-        let o = self.compare_fit(a, b)?;
-        if o != Ordering::Equal || a.stage < Stage::Asked {
-            return Ok(o);
+            if !is_worse {
+                better.push(i);
+            }
+            kept = better;
         }
         // Without another difference the declaration that asks for fewer generic arguments wins.
-        let (x, y) = (
-            self.w.required_params(a.cand.sym)?,
-            self.w.required_params(b.cand.sym)?,
-        );
-        Ok(x.cmp(&y))
+        let mut counts = List::new();
+        for &i in &kept {
+            counts.push((self.w.required_params(tried[i].cand.sym)?, i));
+        }
+        counts.sort();
+        Ok(match counts[..] {
+            [(a, _), (b, _), ..] if a == b => None,
+            _ => counts.first().map(|&(_, i)| i),
+        })
     }
-    /// The same without the number of generic parameters, which says nothing about how well something fits.
+    /// `Less` when `a` is better. The number of generic parameters says nothing about how well something fits.
     fn compare_fit(&mut self, a: &Attempt, b: &Attempt) -> Res<Ordering> {
         if a.stage != b.stage {
             return Ok(b.stage.cmp(&a.stage));
@@ -1132,8 +1132,8 @@ impl Fx<'_> {
         }
         if pa == pb {
             let is_type = !matches!(self.w.kind(pa), Kind::Module | Kind::Namespace);
-            if is_type && self.has_own_params(a.sym)? && self.has_own_params(b.sym)? {
-                // Upstream takes each generic member for one that hides the others, and the last one is what it sees first.
+            if is_type && (self.has_own_params(a.sym)? || self.has_own_params(b.sym)?) {
+                // Upstream takes a generic member for one of another type, which the member that it sees first hides, and the other way around.
                 // Not even a rank changes that, so another order here would silently call another function.
                 return Ok(b.sym.cmp(&a.sym));
             }

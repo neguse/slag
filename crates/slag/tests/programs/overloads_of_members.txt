@@ -1,4 +1,5 @@
 one 2, other 1, ranked 2
 fits 2, plain 1
 static 2, added 2
-free 1 1
+free 1 1 1
+first 2, last 1, around 1, subscript 2
