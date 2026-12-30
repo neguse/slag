@@ -27,6 +27,13 @@ public namespace made_of_each_other
     public extension<T> T : I0 where T : I1 { public int m0() { return m1() * 1000 + 9; } }
 }
 
+public namespace waiting_for_one_answer
+{
+    public extension<T> T : I3 where T : I0 { public int m3() { return 4; } }
+    public extension<T : I1> T : I2 { public int m2() { return 1; } }
+    public int through<T : I2>(T t) { return f3(t); }
+}
+
 public namespace not_needed
 {
     public extension S0 : I5 { public int m1() { return 9; } }

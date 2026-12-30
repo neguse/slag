@@ -79,6 +79,18 @@ public namespace made_of_each_other
     public int through<T : I4>(T t) { return f1(t); }
 }
 
+// Two claims that need the same answer of a third one come in the order in which the program has asked for that answer.
+public namespace waiting_for_one_answer
+{
+    public interface I0 { }
+    public interface I1 : I0 { }
+    public interface I2 : I0 { }
+    public interface I3 { public int m3(); }
+    public struct S0 : I1 { public int v; public __init() { v = 0; } }
+    public struct S1 : I1 { public int v; public __init() { v = 0; } }
+    public int f3<T : I3>(T t) { return t.m3(); }
+}
+
 // It makes no difference to a struct how an argument was proven that its fields do not need.
 public namespace not_needed
 {

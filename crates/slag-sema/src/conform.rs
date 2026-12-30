@@ -1594,7 +1594,7 @@ impl World {
         Ok(())
     }
     /// Whether an extension is one for all types that fulfil its constraints.
-    pub(crate) fn is_general(&self, e: Sym) -> bool {
+    pub fn is_general(&self, e: Sym) -> bool {
         let general = self.extensions.get(&Sym::NONE);
         general.is_some_and(|l| {
             l.binary_search_by_key(&self.age(e), |&o| self.age(o))

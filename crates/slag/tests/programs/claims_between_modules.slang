@@ -44,6 +44,15 @@ namespace made_of_each_other
     void run() { printf("%d %d\n", g0(S1()), through(S1())); }
 }
 
+namespace waiting_for_one_answer
+{
+    extension<T : I0> T : I3 { int m3() { return 9; } }
+    int g3<T : I3>(T t) { return f3(t); }
+    int both<T : I1 & I2>(T t) { return through(t) * 100 + g3(t); }
+    int only_one<T : I1 & I2>(T t) { return through(t); }
+    void run() { printf("%d %d\n", both(S0()), only_one(S1())); }
+}
+
 namespace not_needed
 {
     int g3<T : I1>(T t) { return f3(t); }
@@ -63,5 +72,6 @@ void main()
     looked_up::run();
     replaced::run();
     made_of_each_other::run();
+    waiting_for_one_answer::run();
     not_needed::run();
 }
