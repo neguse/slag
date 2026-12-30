@@ -1,0 +1,24 @@
+error[E39028]: 'image' has a type that cannot be passed between stages
+ --> resources_that_rays_carry.slang:9:38
+  |
+9 | [shader("miss")] void sky(inout Seen seen) { seen.color = 1; }
+  |                                      ^^^^
+  |
+help: add 'uniform' if the host sets it, or pass numbers, vectors, matrices and structs of them
+
+error[E39028]: 'smooth' has a type that cannot be passed between stages
+  --> resources_that_rays_carry.slang:10:45
+   |
+10 | [shader("callable")] void shine(inout Asked asked) { asked.color = asked.light.power; }
+   |                                             ^^^^^
+   |
+help: add 'uniform' if the host sets it, or pass numbers, vectors, matrices and structs of them
+
+error[E39028]: 'counts' has a type that cannot be passed between stages
+  --> resources_that_rays_carry.slang:11:60
+   |
+11 | [shader("closesthit")] void hit(inout Plain seen, in Place place) { seen.color = place.at.xyxy; }
+   |                                                            ^^^^^
+   |
+help: add 'uniform' if the host sets it, or pass numbers, vectors, matrices and structs of them
+

@@ -706,6 +706,10 @@ impl<P: Expanded> Exchange<'_, '_, P> {
             self.b.types.diags.push(d);
             return None;
         };
+        if self.b.types.module.has_resource(ty) {
+            // The caller reports what no stage can pass on.
+            return None;
+        }
         let options = self.b.types.options;
         if matches!(options.platform.lang, Lang::Metal | Lang::Interp) {
             self.b.types.diags.push(
