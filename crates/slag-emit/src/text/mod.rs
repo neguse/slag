@@ -558,7 +558,9 @@ impl<'a> Emitter<'a> {
         let _ = fmt::Write::write_fmt(&mut self.out, format_args!("{line}\n"));
         if let Some((n, _)) = &mut self.line {
             // The compiler of the text counts on from the last directive.
-            *n += self.out[start..].bytes().filter(|&b| b == b'\n').count() as u32;
+            // A program can call a line by the largest number there is, and the lines after it keep this number.
+            let more = self.out[start..].bytes().filter(|&b| b == b'\n').count();
+            *n = n.saturating_add(more as u32);
         }
     }
     fn open(&mut self) {

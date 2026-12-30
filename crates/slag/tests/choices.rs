@@ -151,6 +151,20 @@ fn lines_can_name_files_by_text_or_number() {
     has(&glsl, "GL_GOOGLE_cpp_style_line_directive : require\n");
 }
 
+/// The compiler of the text counts on from this number, and there is none after it.
+#[test]
+fn a_line_can_have_the_largest_number() {
+    let source = "RWStructuredBuffer<int> o;
+[shader(\"compute\")] [numthreads(1, 1, 1)]
+#line 4294967295
+void main() { o[0] = 1;
+o[1] = 2; }
+";
+    let text = code(source, Lang::Hlsl, |t| t.lines = Lines::Lines);
+    has(&text, "#line 4294967295 \"a.slang\"\n");
+    has(&text, "o_0[1L] = 2L;");
+}
+
 const IMAGES: &str = "struct Any<T : ITexelElement> { RWTexture2D<T> texels; };
 [format(\"r16f\")] RWTexture2D<float> named; [format(\"unknown\")] RWTexture2D<int> open;
 RWTexture2D<uint2> pairs; RWTexture2D<half4> halves; RWTexture2D<uint3> threes; RWTexture2D<float4> reals;

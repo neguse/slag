@@ -57,6 +57,7 @@ fn hlsl_warns_about_what_dxil_refuses() {
         include_str!("messages/limits_of_direct3d.slang"),
         &[
             ("crowd", Compute, "E55204"),
+            ("masses", Compute, "E55204"),
             ("element", Compute, "E55204"),
             ("order", Compute, "E55204"),
             ("share", Compute, "E55204"),

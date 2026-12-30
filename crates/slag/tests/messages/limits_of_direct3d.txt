@@ -22,59 +22,67 @@ warning[E55204]: a group has 64 * 17 * 1 threads, and Direct3D allows 1024
    |
 help: choose at most 1024, 1024 and 64 for the directions, and at most 1024 for their product
 
-warning[E55204]: the 'groupshared' variables have 32784 bytes, and Direct3D allows 32768
-  --> limits_of_direct3d.slang:39:6
+warning[E55204]: a group has 100 * 2147483647 * 2147483647 threads, and Direct3D allows 1024
+  --> limits_of_direct3d.slang:25:6
    |
-39 | void share(uint i : SV_GroupIndex)
+25 | void masses(uint i : SV_GroupIndex)
+   |      ^^^^^^
+   |
+help: choose at most 1024, 1024 and 64 for the directions, and at most 1024 for their product
+
+warning[E55204]: the 'groupshared' variables have 32784 bytes, and Direct3D allows 32768
+  --> limits_of_direct3d.slang:46:6
+   |
+46 | void share(uint i : SV_GroupIndex)
    |      ^^^^^
    |
 help: use smaller types or a buffer
 
 warning[E31211]: a group of these threads cannot be divided into fours, which derivatives need
-  --> limits_of_direct3d.slang:50:30
-   |
-50 |     results[i] = image.Sample(smooth, float2(i)).x;
-   |                              ^
-   |
-help: make the number of threads in a group a multiple of 4
-
-warning[E31210]: a group of these threads cannot be divided into quads, which derivatives need
   --> limits_of_direct3d.slang:57:30
    |
 57 |     results[i] = image.Sample(smooth, float2(i)).x;
    |                              ^
    |
+help: make the number of threads in a group a multiple of 4
+
+warning[E31210]: a group of these threads cannot be divided into quads, which derivatives need
+  --> limits_of_direct3d.slang:64:30
+   |
+64 |     results[i] = image.Sample(smooth, float2(i)).x;
+   |                              ^
+   |
 help: make the first two numbers of 'numthreads' multiples of 2
 
 warning[E55204]: this loop never ends, which Direct3D does not allow
-  --> limits_of_direct3d.slang:64:5
+  --> limits_of_direct3d.slang:71:5
    |
-64 |     while (true)
+71 |     while (true)
    |     ^^^^^
    |
 help: give the loop a condition or a 'break'
 
 warning[E55204]: a fragment shader that promises on which side of the triangle its depth is needs its position at the centroid in Direct3D
-  --> limits_of_direct3d.slang:69:7
+  --> limits_of_direct3d.slang:76:7
    |
-69 | float side(float4 place : SV_Position) : SV_DepthLessEqual
+76 | float side(float4 place : SV_Position) : SV_DepthLessEqual
    |       ^^^^
    |
 help: write 'centroid' before the input with 'SV_Position'
 
 warning[E55204]: an amplification shader never calls 'DispatchMesh'
-  --> limits_of_direct3d.slang:76:6
+  --> limits_of_direct3d.slang:83:6
    |
-76 | void nothing()
+83 | void nothing()
    |      ^^^^^^^
    |
 help: call it once at the end
 
 warning[E55204]: an amplification shader calls 'DispatchMesh' in several places, and Direct3D allows one
-  --> limits_of_direct3d.slang:95:21
-   |
-95 |         DispatchMesh(2, 1, 1, payload);
-   |                     ^
-   |
+   --> limits_of_direct3d.slang:102:21
+    |
+102 |         DispatchMesh(2, 1, 1, payload);
+    |                     ^
+    |
 help: compute the numbers first, and call it once with them
 

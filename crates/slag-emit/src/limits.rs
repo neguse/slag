@@ -38,9 +38,10 @@ pub(crate) fn threads(stage: Option<Stage>, size: [u32; 3], at: Span) -> Option<
         Some(Stage::Mesh | Stage::Amplification) => ([THREADS_OF_MESH; 3], THREADS_OF_MESH),
         _ => (THREADS, ALL_THREADS),
     };
-    let all = size.iter().map(|&n| n as u64).product::<u64>();
+    // Three numbers of 32 bits can have a product of 96 bits.
+    let all = size.iter().map(|&n| n as u128).product::<u128>();
     let mut each = size.iter().zip(most);
-    if all <= together as u64 && each.all(|(&n, most)| (1..=most).contains(&n)) {
+    if all <= together as u128 && each.all(|(&n, most)| (1..=most).contains(&n)) {
         return None;
     }
     let ([x, y, z], [a, b, c]) = (size, most);

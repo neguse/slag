@@ -21,6 +21,13 @@ void crowd(uint i : SV_GroupIndex)
 }
 
 [shader("compute")]
+[numthreads(100, 2147483647, 2147483647)]
+void masses(uint i : SV_GroupIndex)
+{
+    results[i] = i;
+}
+
+[shader("compute")]
 [numthreads(1, 1, 1)]
 void element(uint i : SV_GroupIndex)
 {
