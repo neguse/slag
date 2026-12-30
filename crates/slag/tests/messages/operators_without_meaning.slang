@@ -43,4 +43,7 @@ void numbers(float2x3 a, float3 b, float2 c, float list[2], int *p, Texture2D t)
     let all = list * 2;
     let value = p * 2;
     let texel = t * 2;
+    let filled = c + { 1, 2, 3 };
+    let denied = !{ 1, 2 };
+    let either = { 1, 2 } || {};
 }

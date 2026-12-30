@@ -167,8 +167,16 @@ impl Fx<'_> {
         self.mismatch(n, to)?;
         Ok(self.error_node(span))
     }
-    pub(crate) fn mismatch(&mut self, n: NodeId, to: TermId) -> Res<()> {
-        // Problems inside a list have been reported where they are.
+    /// Reports a value that cannot have a type, when nobody has tried to convert it.
+    pub(crate) fn refuse(&mut self, n: NodeId, to: TermId) -> Res<()> {
+        match self.t.nodes[n].kind {
+            // What is wrong with a list only shows when its values get their places.
+            NodeKind::List(_) => self.convert(n, to, Site::Argument).map(|_| ()),
+            _ => self.mismatch(n, to),
+        }
+    }
+    fn mismatch(&mut self, n: NodeId, to: TermId) -> Res<()> {
+        // The attempt to convert a list has reported what is wrong in it.
         if matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.settled(n)? != n {
             return Ok(());
         }

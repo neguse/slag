@@ -147,161 +147,177 @@ error[E39999]: '--' is not defined for 'bool2'
    |
 help: a 'bool' is only 'true' or 'false', so count with an 'int'
 
-error[E39999]: '+=' is not defined for 'float' and 'Kind'
-  --> compound_assignments.slang:36:5
+error[E30523]: the list has 2 values, but 'int' takes only 1
+  --> compound_assignments.slang:33:14
    |
-36 |     share += kind;
+33 |     whole |= { 1, 2 };
+   |              ^^^^^^^^
+   |                   - this value is left over
+   |
+
+error[E30523]: the list has 3 values, but 'int2' takes only 2
+  --> compound_assignments.slang:34:13
+   |
+34 |     pair += { 1, 2, 3 };
+   |             ^^^^^^^^^^^
+   |                     - this value is left over
+   |
+
+error[E39999]: '+=' is not defined for 'float' and 'Kind'
+  --> compound_assignments.slang:38:5
+   |
+38 |     share += kind;
    |     ^^^^^^^^^^^^^
    |
 help: 'int(...)' is the number that stands for a 'Kind'
 
 error[E30019]: a value of type 'uint' is needed here, but this is 'Kind'
-  --> compound_assignments.slang:37:13
+  --> compound_assignments.slang:39:13
    |
-37 |     many += kind;
+39 |     many += kind;
    |             ^^^^
    |
 help: 'uint(...)' converts it
 
 error[E39999]: '<<=' is not defined for 'uint' and 'Kind'
-  --> compound_assignments.slang:38:5
+  --> compound_assignments.slang:40:5
    |
-38 |     many <<= kind;
+40 |     many <<= kind;
    |     ^^^^^^^^^^^^^
    |
 help: 'int(...)' is the number that stands for a 'Kind'
 
 error[E39999]: '<<=' is not defined for 'uint' and 'Meter'
-  --> compound_assignments.slang:39:5
+  --> compound_assignments.slang:41:5
    |
-39 |     many <<= meter;
+41 |     many <<= meter;
    |     ^^^^^^^^^^^^^^
    |
 help: declare 'uint operator<<=(inout uint a, Meter b)' to give it a meaning
 
 error[E30047]: the result of '+' is 'int', which does not fit into this 'Kind'
-  --> compound_assignments.slang:41:5
+  --> compound_assignments.slang:43:5
    |
-41 |     kind += 1;
+43 |     kind += 1;
    |     ^^^^
    |
 note: the argument would be converted from 'Kind' to 'int' first, and nothing could be written back through that
 help: 'Kind(...)' converts it
 
 error[E39999]: the result of '+' is 'int', which does not fit into this 'Kind'
-  --> compound_assignments.slang:42:5
+  --> compound_assignments.slang:44:5
    |
-42 |     kind += kind;
+44 |     kind += kind;
    |     ^^^^^^^^^^^^
    |
 note: the argument would be converted from 'Kind' to 'int' first, and nothing could be written back through that
 help: 'Kind(...)' converts it
 
 error[E30019]: '|=' works on integers, but this is 'float'
-  --> compound_assignments.slang:43:5
+  --> compound_assignments.slang:45:5
    |
-43 |     share |= 1;
+45 |     share |= 1;
    |     ^^^^^
    |
 help: convert it with 'int(...)', or take its bits with 'asint(...)'
 
 error[E39999]: '|=' works on integers, but this is 'float'
-  --> compound_assignments.slang:44:5
+  --> compound_assignments.slang:46:5
    |
-44 |     share |= share;
+46 |     share |= share;
    |     ^^^^^^^^^^^^^^
    |
 help: convert it with 'int(...)', or take its bits with 'asint(...)'
 
 error[E30019]: a value of type 'float' is needed here, but this is 'float2x2'
-  --> compound_assignments.slang:45:14
+  --> compound_assignments.slang:47:14
    |
-45 |     share += grid;
+47 |     share += grid;
    |              ^^^^
    |
 
 error[E30019]: a value of type 'float2' is needed here, but this is 'float2x2'
-  --> compound_assignments.slang:46:13
+  --> compound_assignments.slang:48:13
    |
-46 |     pair *= grid;
+48 |     pair *= grid;
    |             ^^^^
    |
 
 error[E39999]: '+=' is not defined for 'float2' and 'float3'
-  --> compound_assignments.slang:47:5
+  --> compound_assignments.slang:49:5
    |
-47 |     pair += float3(1);
+49 |     pair += float3(1);
    |     ^^^^^^^^^^^^^^^^^
    |
 help: '.xy' takes the first part of the 'float3'
 
 error[E30019]: a value of type 'float' is needed here, but this is 'Meter'
-  --> compound_assignments.slang:48:14
+  --> compound_assignments.slang:50:14
    |
-48 |     share += meter;
+50 |     share += meter;
    |              ^^^^^
    |
 
 error[E39999]: '+=' is not defined for two values of type 'Meter'
-  --> compound_assignments.slang:49:5
+  --> compound_assignments.slang:51:5
    |
-49 |     meter += meter;
+51 |     meter += meter;
    |     ^^^^^^^^^^^^^^
    |
 help: declare 'Meter operator+=(inout Meter a, Meter b)' to give it a meaning
 
 error[E39999]: '+=' computes with numbers, but this is 'bool'
-  --> compound_assignments.slang:50:5
+  --> compound_assignments.slang:52:5
    |
-50 |     set += meter;
+52 |     set += meter;
    |     ^^^^^^^^^^^^
    |
 help: '|=', '&=' and '^=' work with truth values
 
 error[E30019]: '*=' is not defined for 'Ptr<int>' and 'int'
-  --> compound_assignments.slang:51:5
+  --> compound_assignments.slang:53:5
    |
-51 |     place *= 2;
+53 |     place *= 2;
    |     ^^^^^
    |
 help: a '*' in front of a pointer gives the value that it leads to
 
 error[E39999]: '+=' is not defined for 'Ptr<int>' and 'float'
-  --> compound_assignments.slang:52:5
+  --> compound_assignments.slang:54:5
    |
-52 |     place += share;
+54 |     place += share;
    |     ^^^^^^^^^^^^^^
    |
 help: a '*' in front of a pointer gives the value that it leads to
 
 error[E39999]: '|=' is not defined for 'Ptr<int>' and 'int'
-  --> compound_assignments.slang:53:5
+  --> compound_assignments.slang:55:5
    |
-53 |     place |= 1;
+55 |     place |= 1;
    |     ^^^^^^^^^^
    |
 help: a '*' in front of a pointer gives the value that it leads to
 
 error[E39999]: '+=' is not defined for 'T' and 'int'
-  --> compound_assignments.slang:55:49
+  --> compound_assignments.slang:57:49
    |
-55 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
+57 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
    |                                                 ^^^^^^
    |
 help: both sides need the same type, as in 'T(...)'
 
 error[E39999]: '+=' is not defined for two values of type 'vector<T, 2>'
-  --> compound_assignments.slang:55:57
+  --> compound_assignments.slang:57:57
    |
-55 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
+57 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
    |                                                         ^^^^^^
    |
 help: ask for 'where T : __BuiltinArithmeticType', so that only types with this operator are allowed
 
 error[E30019]: '+=' is not defined for 'vector<T, 2>' and 'int'
-  --> compound_assignments.slang:55:65
+  --> compound_assignments.slang:57:65
    |
-55 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
+57 | T sum<T : IFloat>(T a, vector<T, 2> b, int c) { a += c; b += b; b += 1; return a; }
    |                                                                 ^
    |
 help: ask for 'where T : __BuiltinArithmeticType', so that only types with this operator are allowed

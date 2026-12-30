@@ -118,6 +118,24 @@ impl Fx<'_> {
         }
         Ok((what, help))
     }
+    /// Reports a list next to a number that cannot take the type of the number. Gives whether there was one.
+    pub(crate) fn report_list(&mut self, name: &str, args: &[NodeId]) -> Res<bool> {
+        let (&[l, r], false) = (args, matches!(name, "<<" | ">>")) else {
+            // The amount of a shift has a type of its own.
+            return Ok(false);
+        };
+        for (list, beside) in [(r, l), (l, r)] {
+            let to = self.ty(beside);
+            if self.ty(list) == TermId::INIT_LIST
+                && self.w.shape(to).is_some()
+                && !self.fits(list, to)?
+            {
+                self.convert(list, to, Site::Argument)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
     /// How to make a truth value of something that is none by itself.
     pub(crate) fn how_to_ask(&mut self, n: NodeId) -> Res<Option<Text>> {
         let t = self.ty(n);

@@ -754,7 +754,7 @@ impl Fx<'_> {
     ) -> Res<()> {
         let to = self.ty(l);
         if blame == Blame::Right {
-            return self.mismatch(r, to).map(|_| ());
+            return self.refuse(r, to);
         }
         let name = text!("{}=", op.text());
         let f = self.family(self.w.element(to))?;
@@ -1022,7 +1022,7 @@ impl Fx<'_> {
             let from = self.ty(r);
             let is_other = self.w.shape(from).is_none() && !self.is_abstract(from) && !is_shift(op);
             if self.w.shape(node.ty).is_some() && is_other {
-                self.mismatch(r, node.ty)?;
+                self.refuse(r, node.ty)?;
             } else {
                 let d = self.no_operator(&text, false, &[l, r], span)?;
                 self.report(d);

@@ -30,6 +30,8 @@ void main(const int3 id)
     set++;
     bool2 several = false;
     --several;
+    whole |= { 1, 2 };
+    pair += { 1, 2, 3 };
 }
 void between(Kind kind, float share, uint many, bool set, Meter meter, float2x2 grid, float2 pair, int *place)
 {

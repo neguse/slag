@@ -1574,7 +1574,7 @@ impl Fx<'_> {
         let mut any = false;
         for &n in args {
             if !self.fits(n, TermId::BOOL)? {
-                self.mismatch(n, TermId::BOOL)?;
+                self.refuse(n, TermId::BOOL)?;
                 any = true;
             }
         }
@@ -1597,10 +1597,11 @@ impl Fx<'_> {
         let types = self.arg_types(args);
         let is_fixed = |a: &Attempt| matches!(a.problem, Problem::GenericCount { most: 0, .. });
         let operator = first.filter(|&s| self.is_infix(s));
-        if let Some(s) = operator
-            && self.report_no_truth(s, tried, args)?
-        {
-            return Ok(());
+        if let Some(s) = operator {
+            let name = text!("{}", self.w.sym_name(s));
+            if self.report_no_truth(s, tried, args)? || self.report_list(&name, args)? {
+                return Ok(());
+            }
         }
         let mut d = if let Some(s) = operator {
             let (name, is_behind) = (
