@@ -210,6 +210,12 @@ STEPS = [
         needs=("SLANG_BIN",),
     ),
     Step(
+        "inference",
+        "which types generic parameters become, and which function a call means, against upstream",
+        ["cargo build --release -p slag-cli", "{python} tools/inference.py --slagc {target}/release/slagc"],
+        needs=("SLANG_BIN",),
+    ),
+    Step(
         "cost",
         "the time and the memory that a compilation takes, against upstream's library",
         ["{python} tools/cost.py --out {target}/cost"],
