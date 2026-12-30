@@ -1,0 +1,39 @@
+error[E30019]: a value of type '(each T).R' is needed here, but this is 'int'
+  --> members_of_elements.slang:11:31
+   |
+11 |     expand s += (each t).with(1);
+   |                               ^
+   |
+
+error[E30019]: a value of type '(each A, B).R' is needed here, but this is 'int'
+  --> members_of_elements.slang:18:31
+   |
+18 |     expand s += (each t).with(1);
+   |                               ^
+   |
+
+error[E30027]: 'v' is not a member of 'each A, B'
+  --> members_of_elements.slang:27:26
+   |
+27 |     expand s += (each t).v;
+   |                          ^
+   |
+help: only what an interface of all these types declares can be used here
+
+error[E30027]: 'with' is not a member of 'each A, C'
+  --> members_of_elements.slang:34:26
+   |
+34 |     expand s += (each t).with(1);
+   |                          ^^^^
+   |
+help: only what an interface of all these types declares can be used here
+
+error[E30027]: 'with' is not a member of 'each T'
+  --> members_of_elements.slang:42:26
+   |
+42 |     expand s += (each t).with(1);
+   |                          ^^^^
+   |
+note: 'I' has 'with', so 'where T : I' would allow this
+
+numbers of notes: E30032

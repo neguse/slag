@@ -56,6 +56,15 @@ int sum<each T : I>(expand each T a)
     return s;
 }
 
+// Where the types of the elements are known, they have the methods of the interfaces that all of them conform to.
+int sumOfKnown(A a, B b)
+{
+    let t = makeTuple(a, b);
+    int s = 0;
+    expand s = s * 100 + (each t).get();
+    return s;
+}
+
 // Packs as variables, and packs that are given on.
 void kept<each T>(expand each T a) where T == int
 {
@@ -93,6 +102,7 @@ void main()
     A a = { 1 };
     B b = { 2.0 };
     printf("%d %d\n", sum(a, b), sum(a));
+    printf("%d\n", sumOfKnown(a, b));
     kept(1, 2);
     kept();
     W<int> x = { 1 };

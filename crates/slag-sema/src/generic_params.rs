@@ -15,20 +15,79 @@ impl World {
         if skipped || self.has(s, flag::LIBRARY | flag::MADE) {
             return Ok(());
         }
-        let ast = self.ast_of(s);
         let decl = self.decl(s);
-        if decl.generics.is_empty() && decl.wheres.is_empty() {
-            return Ok(());
-        }
-        let id = self.generics(s)?;
-        self.check_hidden_params(id);
-        if self.kind(s) == Kind::Extension && !ast.members(decl.generics).is_empty() {
-            let target = self.type_of(s)?;
-            if !target.is_error() {
-                self.check_solved_params(s, target)?;
-            }
+        if !decl.generics.is_empty() || !decl.wheres.is_empty() {
+            let id = self.generics(s)?;
+            self.check_hidden_params(id);
         }
         Ok(())
+    }
+    /// What an extension is for, when `target` is what it names. It is an error when nobody could use the extension.
+    pub(crate) fn type_to_extend(&mut self, s: Sym, target: TermId, at: Span) -> Res<TermId> {
+        if target.is_error() || self.has(s, flag::LIBRARY | flag::MADE) {
+            return Ok(target);
+        }
+        if !self.ast_of(s).members(self.decl(s).generics).is_empty() {
+            self.check_solved_params(s, target)?;
+        }
+        let id = self.generics(s)?;
+        let shown = self.show_there(id, target);
+        let params = &self.generics_table[id].params;
+        // The members make sense where only a constraint is missing.
+        let (code, what, help, is_for) = match self.terms.get(target) {
+            Term::Param(i) if params[i as usize].kind == ParamKind::TypePack => (
+                30850,
+                text!(
+                    "'{shown}' stands for any number of types, and only one type can be extended"
+                ),
+                text!("make it a parameter for one type, without 'each'"),
+                TermId::ERROR,
+            ),
+            Term::Param(_) => {
+                let says_which = |p: &GenericParam| match p.kind {
+                    // A constraint that is wrong itself could have been about any of them.
+                    ParamKind::Conforms { .. } | ParamKind::Equal { .. } => {
+                        p.subject == target || p.subject.is_error() || p.ty.is_error()
+                    }
+                    _ => false,
+                };
+                if params.iter().any(says_which) {
+                    return Ok(target);
+                }
+                (
+                    30850,
+                    text!("nothing says which types this extension of '{shown}' is for"),
+                    text!(
+                        "name an interface to which they conform, as in 'where {shown} : IArithmetic'"
+                    ),
+                    target,
+                )
+            }
+            Term::Func { .. } => (
+                30850,
+                text!("the function type '{shown}' cannot have members, so it cannot be extended"),
+                text!("write a function that takes a '{shown}' instead"),
+                TermId::ERROR,
+            ),
+            _ if self.interface_of(target).is_some() => {
+                // The example has to make sense beside the parameters that the extension has already.
+                let is_used = |name: &&str| params.iter().any(|p| self.name(p.name) == *name);
+                let name = ["T", "U", "V"].into_iter().find(|n| !is_used(n));
+                let name = name.unwrap_or("W");
+                (
+                    match self.both_parts(target) {
+                        Some(_) => 30850,
+                        None => 30852,
+                    },
+                    text!("'{shown}' cannot be extended itself, only the types that conform to it"),
+                    text!("write 'extension<{name} : {shown}> {name}' to extend all of them"),
+                    TermId::ERROR,
+                )
+            }
+            _ => return Ok(target),
+        };
+        self.diags.push(Diag::error(code, at, what).help(help));
+        Ok(is_for)
     }
     /// Inside of the declaration nobody can name the outer parameter any more, and what looks like it is another type.
     fn check_hidden_params(&mut self, id: GenericsId) {

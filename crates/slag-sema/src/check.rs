@@ -1719,6 +1719,13 @@ impl<'w> Fx<'w> {
             }
             Expr::ThisType => {
                 let mut s = self.scope;
+                // There is no such type yet where a declaration says what it extends, what it inherits from and what its parameters are.
+                if !s.is_none() && self.w.kind(s) == Kind::Base {
+                    s = self.w.syms[s].parent;
+                }
+                if !s.is_none() && self.w.kind(s).has_members() {
+                    s = self.w.syms[s].parent;
+                }
                 while !s.is_none() && !self.w.kind(s).has_members() {
                     s = self.w.syms[s].parent;
                 }
@@ -2221,8 +2228,16 @@ impl<'w> Fx<'w> {
             let help = text!("did you mean '{near}'?");
             d = d.help(help).fix(self.token_of(span), near);
         }
-        let d = match self.w.terms.get(ty) {
-            Term::Param(_) => self.suggest_constraints(d, name, ty, span, is_static)?,
+        // A constraint on a pack is one for each of its elements.
+        let (param, is_element) = match self.w.terms.get(ty) {
+            Term::Each { pack, .. } => (pack, true),
+            _ => (ty, false),
+        };
+        let d = match self.w.terms.get(param) {
+            Term::Param(_) => self.suggest_constraints(d, name, param, span, is_static)?,
+            Term::Pack(_) if is_element => {
+                d.help("only what an interface of all these types declares can be used here")
+            }
             _ => d,
         };
         self.report(d);

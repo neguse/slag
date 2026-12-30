@@ -1239,8 +1239,36 @@ impl World {
                 self.add_extension(at, e, args, ty, 0, Part::Around)?;
             }
         }
+        if let Term::Each { pack, .. } = self.terms.get(ty) {
+            self.add_shared(cx, at, ty, pack)?;
+        }
         self.add_general(cx, at, ty)?;
         self.keep_nearest(at);
+        Ok(())
+    }
+    /// Adds the interfaces to which all elements of a pack conform, when it says which types they have.
+    fn add_shared(&mut self, cx: GenericsId, at: usize, ty: TermId, pack: TermId) -> Res<()> {
+        let first = match self.terms.get(pack) {
+            Term::Pack(items) => self.terms.list(items).first().copied(),
+            _ => None,
+        };
+        let Some(first) = first else {
+            return Ok(());
+        };
+        for f in self.facets(cx, first)?.iter() {
+            if f.proof.is_some()
+                && f.up == 0
+                && let Some(proof) = self.find_proof(cx, ty, f.term)?
+            {
+                let p = Promise {
+                    scope: f.scope,
+                    args: self.inside(f.term, ty, proof),
+                    interface: f.term,
+                    proof,
+                };
+                self.add_promise(at, p, 0);
+            }
+        }
         Ok(())
     }
     fn add_promised(&mut self, cx: GenericsId, at: usize, ty: TermId) -> Res<()> {

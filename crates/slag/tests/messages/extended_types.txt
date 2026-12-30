@@ -1,0 +1,77 @@
+error[E30852]: 'I' cannot be extended itself, only the types that conform to it
+ --> extended_types.slang:8:11
+  |
+8 | extension I { int more() { return m() + 1; } }
+  |           ^
+  |
+help: write 'extension<T : I> T' to extend all of them
+
+error[E30850]: 'I & J' cannot be extended itself, only the types that conform to it
+ --> extended_types.slang:9:11
+  |
+9 | extension I & J { int both() { return m() + n(); } }
+  |           ^
+  |
+help: write 'extension<T : I & J> T' to extend all of them
+
+error[E30852]: 'G<T>' cannot be extended itself, only the types that conform to it
+  --> extended_types.slang:10:14
+   |
+10 | extension<T> G<T> { T again() { return value(); } }
+   |              ^
+   |
+help: write 'extension<U : G<T>> U' to extend all of them
+
+error[E30850]: nothing says which types this extension of 'T' is for
+  --> extended_types.slang:13:14
+   |
+13 | extension<T> T { int all() { return 1; } }
+   |              ^
+   |
+help: name an interface to which they conform, as in 'where T : IArithmetic'
+
+error[E30850]: nothing says which types this extension of 'T' is for
+  --> extended_types.slang:14:14
+   |
+14 | extension<T> T : J { int n() { return 1; } }
+   |              ^
+   |
+help: name an interface to which they conform, as in 'where T : IArithmetic'
+
+error[E30850]: 'T' stands for any number of types, and only one type can be extended
+  --> extended_types.slang:15:23
+   |
+15 | extension<each T : I> T { int many() { return 1; } }
+   |                       ^
+   |
+help: make it a parameter for one type, without 'each'
+
+error[E30850]: the function type '(int) -> int' cannot have members, so it cannot be extended
+  --> extended_types.slang:18:11
+   |
+18 | extension F { int call() { return 1; } }
+   |           ^
+   |
+help: write a function that takes a '(int) -> int' instead
+
+error[E30015]: 'This' only exists inside of a type
+  --> extended_types.slang:25:11
+   |
+25 | extension This { }
+   |           ^^^^
+   |
+
+error[E30015]: 'This' only exists inside of a type
+  --> extended_types.slang:26:15
+   |
+26 | interface K : This { }
+   |               ^^^^
+   |
+
+error[E30015]: 'This' only exists inside of a type
+  --> extended_types.slang:27:28
+   |
+27 | struct Q<T> : I where T == This { typealias R = int; int m() { return 1; } }
+   |                            ^^^^
+   |
+

@@ -288,6 +288,18 @@ impl<const FULL: bool> Show<'_, FULL> {
             {
                 self.declared(w.syms[sym].parent, args, out);
             }
+            // The members of an element belong to all of `each T`, which a program writes with parentheses.
+            Term::Each { pack, .. } => {
+                out.push_str("(each ");
+                self.proven_type(pack, out);
+                out.push(')');
+            }
+            Term::Pack(items) => {
+                for (i, &t) in w.terms.list(items).iter().enumerate() {
+                    out.push_str(if i > 0 { ", " } else { "" });
+                    self.proven_type(t, out);
+                }
+            }
             _ => self.term(proof, out),
         }
     }

@@ -749,8 +749,15 @@ impl World {
                 Some(&e) => Fx::for_decl(self, s)?.type_expr(e),
                 None => Ok(TermId::ERROR),
             },
-            Kind::Alias | Kind::Extension => match decl.ty {
+            Kind::Alias => match decl.ty {
                 Some(e) => Fx::for_decl(self, s)?.type_expr(e),
+                None => Ok(TermId::ERROR),
+            },
+            Kind::Extension => match decl.ty {
+                Some(e) => {
+                    let t = Fx::for_decl(self, s)?.type_expr(e)?;
+                    self.type_to_extend(s, t, ast.expr_tokens[e])
+                }
                 None => Ok(TermId::ERROR),
             },
             Kind::Struct if let Some(e) = decl.ty => Fx::for_decl(self, s)?.beside().type_expr(e),
