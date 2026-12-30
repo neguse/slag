@@ -130,7 +130,7 @@ impl World {
         self.tuple_pack(t).is_some()
     }
     /// The pack of the elements of a tuple.
-    pub(crate) fn tuple_pack(&self, t: TermId) -> Option<TermId> {
+    pub fn tuple_pack(&self, t: TermId) -> Option<TermId> {
         match self.terms.get(t) {
             Term::Ref { sym, args } if sym == self.known.tuple && !sym.is_none() => {
                 self.terms.list(args).first().copied()

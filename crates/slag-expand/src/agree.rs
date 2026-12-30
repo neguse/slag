@@ -10,7 +10,7 @@ use crate::Expansion;
 use crate::func::MAX_DEPTH;
 use slag_base::{List, Map, Set, Shared};
 use slag_ir::*;
-use slag_sema::{Agreed, GenericsId, Kind, Links, Meaning, ModuleId, Res, World};
+use slag_sema::{Agreed, GenericsId, Kind, Links, Meaning, ModuleId, ParamKind, Res, World};
 
 /// What is left to do while a program is linked.
 enum Step {
@@ -36,6 +36,8 @@ struct Linked {
     seen: Set<TermId>,
     /// The terms that each function uses.
     code: Map<Sym, Shared<List<TermId>>>,
+    /// The terms that each element has for itself, for each `expand` in a function.
+    repeated: Map<(Sym, u32), Shared<List<TermId>>>,
     /// Declarations and complete claims in the order in which they were linked. Those with parameters stand here without arguments.
     linked: Set<TermId>,
     /// What gets arguments that are known already, in the order in which it was found.
@@ -54,6 +56,8 @@ struct Linked {
     seen_from: Map<(ModuleId, TermId), TermId>,
     /// Terms as code with parameters has them.
     with_lookups: Map<TermId, TermId>,
+    /// Terms without ways through claims.
+    without_ways: Map<TermId, TermId>,
 }
 
 struct Claim {
@@ -69,7 +73,22 @@ struct Inside {
     terms: List<TermId>,
 }
 
-/// What a declaration with parameters uses.
+/// What a function uses.
+struct Uses {
+    /// This is in the order of the code, also with what is repeated.
+    terms: List<TermId>,
+    repeats: List<Repeat>,
+}
+
+/// An `expand` in the code of a function.
+struct Repeat {
+    /// The type of its result.
+    ty: TermId,
+    /// The terms in it.
+    terms: List<TermId>,
+}
+
+/// What a declaration with parameters uses, or what an `expand` repeats.
 ///
 /// Upstream puts what depends on the parameters in front of the code, and each of it as far to the front as it can.
 /// That is directly after the last thing of which it is made.
@@ -80,8 +99,10 @@ struct Block {
     seen: Set<TermId>,
     /// The keys of what is still there when types have lost the arguments that they do not need.
     left: Set<TermId>,
-    /// What does not depend on the parameters.
+    /// What does not depend on the parameters, or only means something inside of an `expand`.
     rest: Set<TermId>,
+    /// Whether this is what an `expand` repeats, so that only what depends on the element belongs to it.
+    is_repeated: bool,
 }
 
 /// A term that depends on the parameters of what uses it.
@@ -90,6 +111,12 @@ struct Part {
     term: TermId,
     /// The keys of what it is made of.
     made_of: List<TermId>,
+    /// Whether it stands where the code has it, and not as far to the front as it can.
+    is_fixed: bool,
+    /// Whether it means something only inside of an `expand`.
+    is_repeated: bool,
+    /// Whether it stands outside of the `expand` that uses it here.
+    is_outside: bool,
 }
 
 /// A term without parameters that a program uses.
@@ -110,6 +137,20 @@ struct Item {
     is_done: bool,
     /// Another item that it has turned out to be.
     same_as: Option<usize>,
+    /// Which one of all items that have turned out to be this one has their turn.
+    turn: usize,
+}
+
+/// What stands in a term for something that is only found when its turn comes.
+///
+/// It is no [`Term`] of its own, because the checker knows all of this at once.
+enum Awaited {
+    /// What a claim has for a requirement, with the own arguments of the requirement.
+    Answer(TermId, Sym, List<TermId>),
+    /// One element of a pack, by its number. The last number is that of the item that repeats something for it, because each of them finds its elements for itself.
+    Element(TermId, u32, u32),
+    /// All that an `expand` repeats for the elements of a pack. It says which one of a function, and has the arguments of the function.
+    Repeat(TermId, (Sym, u32), List<TermId>),
 }
 
 /// Everything that gets arguments, and what of it still waits for them. What upstream comes to first stands last.
@@ -233,32 +274,95 @@ impl Expansion {
             block.add(w, ty)?;
             block.rest.clear();
         }
-        for t in self.terms_in(w, s)? {
+        let uses = self.terms_in(w, s)?;
+        for t in uses.terms {
             let t = l.seen_from(w, m, t)?;
             block.add(w, t)?;
         }
-        let mut code = block.order(&block.left);
         let mut seen = match l.knows_claims {
-            true => code.clone(),
-            false => block.order(&block.seen),
+            true => block.in_code(&block.left),
+            false => block.in_code(&block.seen),
         };
-        for all in [&mut code, &mut seen] {
-            all.extend(block.rest.iter().copied());
+        let (mut repeated, mut around) = (List::new(), Map::new());
+        for repeat in uses.repeats {
+            let ty = l.seen_from(w, m, repeat.ty)?;
+            let mut block = Block::new(cx);
+            block.is_repeated = true;
+            for t in repeat.terms {
+                let t = l.seen_from(w, m, t)?;
+                block.add(w, t)?;
+            }
+            for &t in block.rest.iter().filter(|&&t| w.terms.has_each(t)) {
+                around.get_or_insert_with(t, || repeated.len());
+            }
+            repeated.push((ty, block));
+        }
+        let mut is_there = Set::new();
+        for &t in block.rest.iter() {
+            // What is repeated has an order of its own, and all of it is there as soon as the first of it is.
+            if let Some(&k) = around.get(&t)
+                && is_there.insert(k)
+            {
+                let (_, block) = &repeated[k];
+                seen.extend(block.terms.iter().map(|p| p.term));
+            }
+            seen.push(t);
         }
         l.todo.extend(seen.into_iter().rev().map(Step::Look));
-        let code = code.into_iter().map(|t| l.with_lookups(w, t)).collect();
+        // An `expand` has its turn directly before its type. When that one has no parameters, it comes before all that has.
+        let (mut code, mut repeats) = (List::new(), Map::new());
+        for (k, (ty, block)) in repeated.into_iter().enumerate() {
+            let terms = block.order(&block.seen);
+            let terms = terms.into_iter().map(|t| l.with_lookups(w, t)).collect();
+            let key = (s, k as u32);
+            l.repeated.insert(key, Shared::new(terms));
+            let packs = block.terms.iter().filter(|p| !w.is_proof(p.term));
+            let mut packs = packs.filter_map(|p| match w.terms.get(p.term) {
+                Term::Each { pack, .. } => Some(pack),
+                _ => None,
+            });
+            let over = match w.terms.get(ty) {
+                Term::Expand { over, .. } => over,
+                _ => packs.next().unwrap_or(ty),
+            };
+            let own = w.terms.identity(w.generics_table[cx].params.len() as u32);
+            let own = List::from(w.terms.list(own));
+            let t = Awaited::Repeat(over, key, own).term(&mut w.terms);
+            match w.terms.has_params(ty) {
+                true => {
+                    let ty = w.linked_key(ty)?;
+                    repeats.get_or_insert_with(ty, List::new).push(t);
+                }
+                false => code.push(t),
+            }
+        }
+        if cx == GenericsId(0) {
+            l.known.extend(core::mem::take(&mut code));
+        }
+        for t in block.order(&block.left) {
+            let own: Option<&List<TermId>> = repeats.get(&w.linked_key(t)?);
+            code.extend(own.iter().flat_map(|own| own.iter().copied()));
+            code.push(l.with_lookups(w, t));
+        }
         l.code.insert(s, Shared::new(code));
         Ok(())
     }
     /// The functions, types and proofs that the code of a function names, each once.
-    fn terms_in(&mut self, w: &mut World, s: Sym) -> Res<List<TermId>> {
+    fn terms_in(&mut self, w: &mut World, s: Sym) -> Res<Uses> {
         let g = w.generics(s)?;
         let own = w.terms.identity(w.generics_table[g].params.len() as u32);
+        let only = |terms| Uses {
+            terms,
+            repeats: List::new(),
+        };
+        if w.kind(s) == Kind::Struct {
+            return Ok(only(field_types(w, s)?));
+        }
         if let Some((_, first)) = w.original(s, own)? {
-            return Ok(List::from([first]));
+            return Ok(only(List::from([first])));
         }
         let by = match w.kind(s) {
-            Kind::Global if w.decl(s).init.is_none() => return Ok(List::new()),
+            Kind::Global if w.decl(s).init.is_none() => return Ok(only(List::new())),
             Kind::Global => w.start_function(s)?,
             _ => match w.meaning_for(s, own, &self.program.target.has)? {
                 None => Some(s),
@@ -267,13 +371,17 @@ impl Expansion {
             },
         };
         let Some(f) = by.map(|by| self.bodies.get(w, by)).transpose()?.flatten() else {
-            return Ok(List::new());
+            return Ok(only(List::new()));
         };
         let body = &f.body;
         let calls = calls_around(body);
+        let of_elements = OfElements::new(w, g, body)?;
         let mut dead = Set::new();
         let mut seen = Set::new();
         let mut out = List::new();
+        let mut repeats: List<Repeat> = List::new();
+        // The innermost `expand` around each instruction.
+        let mut repeated: Map<InstId, usize> = Map::new();
         for id in body.walk() {
             // What can never run is gone before upstream links a program.
             if dead.contains(&id) {
@@ -282,10 +390,13 @@ impl Expansion {
             // Upstream makes the types of a call before it comes to the arguments.
             for &call in calls.get(&id).iter().flat_map(|c| c.iter().rev()) {
                 let i = &body.insts[call];
-                out.extend(i.results.iter().map(|r| body.values[r]));
+                let mut types: List<TermId> =
+                    i.results.iter().map(|r| of_elements.ty(body, r)).collect();
                 if i.op.names_function() {
-                    out.extend(type_of_function(w, g, TermId(i.data))?);
+                    types.extend(type_of_function(w, g, of_elements.function(body, call))?);
                 }
+                // What does not depend on parameters is linked when the call itself is.
+                out.extend(types.into_iter().filter(|&t| w.terms.has_params(t)));
             }
             let i = &body.insts[id];
             if i.op == Op::If
@@ -296,28 +407,44 @@ impl Expansion {
                     dead.insert(id);
                 });
             }
-            let results: List<TermId> = i.results.iter().map(|r| body.values[r]).collect();
+            let results = i.results.iter().map(|r| of_elements.ty(body, r));
+            let results: List<TermId> = results.collect();
             let named = i.op.names_function() || matches!(i.op, Op::MakeDyn | Op::IsDyn);
-            let named = named.then_some(TermId(i.data));
-            let args = body.args(id).iter();
-            let consts = args.filter_map(|a| match a.operand::<TermId>() {
-                Operand::Const(t) => Some(t),
-                Operand::Value(_) => None,
-            });
+            let named = named.then_some(of_elements.function(body, id));
+            let fields = match (i.op, results.first()) {
+                (Op::Make, Some(&ty)) => fields_of_type(w, ty)?,
+                _ => List::new(),
+            };
             // Upstream makes a value from a constant before the instruction that uses it.
-            out.extend(
-                consts
-                    .chain(results.iter().copied())
-                    .chain(named)
-                    .filter(|&t| seen.insert(t)),
-            );
-            if i.op == Op::Make {
-                for ty in results {
-                    out.push(made_value(w, ty));
+            let mut terms = List::new();
+            for (at, a) in body.args(id).iter().enumerate() {
+                if let Operand::Const(t) = a.operand::<TermId>() {
+                    let value = Value::of_field(w, fields.get(at), t);
+                    terms.extend(makers(w, value)?);
                 }
             }
+            terms.extend(results.iter().copied().chain(named));
+            if !fields.is_empty() {
+                terms.push(made_value(w, results[0]));
+            }
+            if let Some(&n) = repeated.get(&id) {
+                repeats[n].terms.extend(terms.iter().copied());
+            }
+            out.extend(terms.into_iter().filter(|&t| seen.insert(t)));
+            if i.op == Op::Expand {
+                body.walk_from(i.regions.at(0), |id| {
+                    repeated.insert(id, repeats.len());
+                });
+                repeats.push(Repeat {
+                    ty: results[0],
+                    terms: List::new(),
+                });
+            }
         }
-        Ok(out)
+        Ok(Uses {
+            terms: out,
+            repeats,
+        })
     }
 }
 
@@ -363,7 +490,7 @@ impl Linked {
             self.todo.extend(parts.into_iter().rev().map(Step::Look));
             return Ok(());
         }
-        if !w.terms.has_params(t) && !w.terms.has_opened(t) {
+        if !w.terms.has_params(t) && !w.terms.has_opened(t) && !w.terms.has_each(t) {
             self.todo.push(Step::Known(t));
         }
         let claim = w.own_claim(t)?;
@@ -392,7 +519,7 @@ impl Linked {
             return Ok(());
         }
         self.todo.push(Step::Linked(bare(w, sym)));
-        if kind.is_callable() || kind == Kind::Global {
+        if kind.is_callable() || kind == Kind::Global || is_struct(w, sym) {
             self.todo.push(Step::Code(sym));
         }
         Ok(())
@@ -401,6 +528,7 @@ impl Linked {
     ///
     /// Of a claim that another module makes, the code knows only that it exists. It has to look up what follows from the claim.
     fn seen_from(&mut self, w: &mut World, m: ModuleId, t: TermId) -> Res<TermId> {
+        let t = self.without_ways(w, t)?;
         if self.knows_claims {
             return Ok(t);
         }
@@ -439,11 +567,50 @@ impl Linked {
         self.seen_from.insert((m, t), new);
         Ok(new)
     }
+    /// The term without ways that lead through one claim to another one. Upstream's checker already finds out where they lead.
+    ///
+    /// What the claim itself says stays a part of it, which code has to look up.
+    fn without_ways(&mut self, w: &mut World, t: TermId) -> Res<TermId> {
+        if let Some(&known) = self.without_ways.get(&t) {
+            return Ok(known);
+        }
+        // Claims can lead to each other in a circle, and there the way ends.
+        self.without_ways.insert(t, t);
+        w.meter.work(1);
+        let term = w.terms.get(t);
+        let parts: List<TermId> = w.terms.parts(term).collect();
+        let mut new = List::new();
+        for &p in &parts {
+            new.push(self.without_ways(w, p)?);
+        }
+        let mut end = match new == parts {
+            true => t,
+            false => {
+                let mut new = new.into_iter();
+                w.terms.rebuild(t, &mut |_, x, _| new.next().unwrap_or(x))
+            }
+        };
+        if let Term::Proj { witness, req, .. } = w.terms.get(end)
+            && w.kind(req) == Kind::Base
+            && w.own_claim(end)?.is_none()
+            && let Some((claim, by, args)) = w.rooted(witness)?
+        {
+            let answer = w.stored_answer(claim, req)?;
+            let answer = w.norm(answer)?;
+            let is_part = w.rooted(answer)?.is_some_and(|(_, also, _)| also == by);
+            if !is_part && !w.terms.has_error(answer) {
+                let answer = w.fill(answer, args)?;
+                end = self.without_ways(w, answer)?;
+            }
+        }
+        self.without_ways.insert(t, end);
+        Ok(end)
+    }
     /// The term as code has it that gets its claims from its caller, and has to look up what follows from them.
     ///
     /// The answers come one after the other when the code gets its arguments, and until then what depends on them cannot have its turn.
     fn with_lookups(&mut self, w: &mut World, t: TermId) -> TermId {
-        if !w.terms.has_params(t) {
+        if !w.terms.has_params(t) && !w.terms.has_each(t) {
             return t;
         }
         if let Some(&known) = self.with_lookups.get(&t) {
@@ -453,10 +620,14 @@ impl Linked {
         let term = w.terms.get(t);
         let parts: List<TermId> = w.terms.parts(term).collect();
         let new: List<TermId> = parts.iter().map(|&p| self.with_lookups(w, p)).collect();
-        let is_open =
-            |w: &World, t| matches!(w.terms.get(t), Term::Param(_)) || as_lookup(w, t).is_some();
+        let is_open = |w: &World, t| match w.terms.get(t) {
+            Term::Each { .. } => true,
+            _ => is_param(w, t) || as_lookup(w, t).is_some(),
+        };
         let new = match term {
-            Term::Proj { req, .. } if is_open(w, new[0]) => looked_up(w, new[0], req, &new[1..]),
+            Term::Proj { req, .. } if is_open(w, new[0]) && !is_param(w, t) => {
+                looked_up(w, new[0], req, &new[1..])
+            }
             _ if new == parts => t,
             _ => {
                 let mut new = new.into_iter();
@@ -479,7 +650,7 @@ impl Linked {
     /// Looks at all that a claim has.
     fn look_inside(&mut self, w: &mut World, claim: TermId) -> Res<()> {
         let (block, _) = self.block_of(w, claim, true)?;
-        let mut terms = block.order(&block.seen);
+        let mut terms = block.in_code(&block.seen);
         terms.extend(block.rest.iter().copied());
         self.todo.extend(terms.into_iter().rev().map(Step::Look));
         Ok(())
@@ -639,15 +810,23 @@ impl Linked {
             if !q.is_needed(i) || !q.is_ready(w, i) {
                 continue;
             }
+            let i = q.find(i);
             let item = &mut q.items[i];
             item.is_done = true;
             let (t, depth) = (item.term, item.depth + 1);
-            let lookup = match as_lookup(w, t) {
-                Some(lookup) => Some(lookup),
-                None => as_moved(w, t)?,
+            let found = match Awaited::of(w, t) {
+                Some(Awaited::Answer(claim, req, own)) => Some(self.found(w, claim, req, &own)?),
+                Some(Awaited::Element(pack, index, _)) => Some(w.terms.entry(pack, index as usize)),
+                Some(Awaited::Repeat(over, what, args)) => {
+                    self.repeat(w, &mut q, i, over, what, &args)?;
+                    continue;
+                }
+                None => match as_moved(w, t)? {
+                    Some((claim, req, own)) => Some(self.found(w, claim, req, &own)?),
+                    None => None,
+                },
             };
-            if let Some((claim, req, own)) = lookup {
-                let found = self.found(w, claim, req, &own)?;
+            if let Some(found) = found {
                 let before = q.items.len();
                 let by = q.add(w, found, depth, &mut Set::new())?;
                 q.wake(i);
@@ -658,32 +837,74 @@ impl Linked {
                 continue;
             }
             // The first claim for a type and an interface counts.
-            let counts = match w.is_proof(t) {
+            let first = match w.is_proof(t) {
                 true => w.agreed(t)?,
                 false => t,
             };
+            // It can have had another name before one of its arguments turned out to be something else.
+            let counts = first == t || q.item(w, first)? == Some(i);
             let (code, args) = self.contents(w, t)?;
             // Too many functions with more and more arguments are reported later.
             if depth <= MAX_DEPTH {
-                let mut inside = Set::new();
+                // What turns out to be the same with these arguments stands here more than once. It has its turn where it comes last.
+                let mut inside = List::new();
                 for &c in code {
                     // What has no parameters is known, so its turn has come or will come without this.
                     if w.terms.has_params(c) {
                         let c = w.fill(c, args)?;
                         let c = w.with_linked_claims(c)?;
-                        let c = q.add(w, c, depth, &mut inside)?;
+                        let before = q.items.len();
+                        let c = q.add(w, c, depth, &mut Set::new())?;
+                        inside.extend(before..q.items.len());
+                        inside.push(c);
                         // What only a claim has that does not count is not needed.
-                        q.items[c].is_used |= counts == t;
+                        q.items[c].is_used |= counts;
                     }
                 }
                 q.start(inside.iter());
             }
             // What uses the term comes before what is in it.
             q.wake(i);
-            if counts != t {
-                let by = q.add(w, counts, depth, &mut Set::new())?;
+            if !counts {
+                let by = q.add(w, first, depth, &mut Set::new())?;
                 q.items[by].is_done = true;
                 q.replace(w, i, by)?;
+            }
+        }
+        Ok(())
+    }
+    /// Repeats what an `expand` has for the elements of a pack.
+    ///
+    /// Upstream copies the code for one element after the other, and what it has copied last has its turn first.
+    fn repeat(
+        &self,
+        w: &mut World,
+        q: &mut Queue,
+        i: usize,
+        over: TermId,
+        what: (Sym, u32),
+        args: &[TermId],
+    ) -> Res<()> {
+        let count = match w.terms.get(over) {
+            Term::Pack(items) => w.terms.list(items).len(),
+            _ => 0,
+        };
+        let terms = self.repeated.get(&what).map_or(&[][..], |t| t);
+        let depth = q.items[i].depth;
+        let args = w.terms.add_list(args);
+        for index in 0..count {
+            for &t in terms {
+                w.meter.work(1);
+                w.meter.check()?;
+                let t = w.fill(t, args)?;
+                let t = w.with_linked_claims(t)?;
+                let element = |terms: &mut Terms, pack| {
+                    Awaited::Element(pack, index as u32, i as u32).term(terms)
+                };
+                let t = w.terms.with_elements(t, &mut { element });
+                let i = q.add(w, t, depth, &mut Set::new())?;
+                q.items[i].is_used = true;
+                q.start([i].iter());
             }
         }
         Ok(())
@@ -701,8 +922,13 @@ impl Linked {
             }
             return Ok((&inside.terms, args));
         }
-        Ok(match w.terms.get(t) {
-            Term::Ref { sym, args } if w.kind(sym).is_callable() => {
+        // A constructor uses the types of the fields, like the struct itself.
+        let user = match w.terms.get(t) {
+            Term::Composite { ty, .. } if as_lookup(w, t).is_none() => ty,
+            _ => t,
+        };
+        Ok(match w.terms.get(user) {
+            Term::Ref { sym, args } if w.kind(sym).is_callable() || is_struct(w, sym) => {
                 (self.code.get(&sym).map_or(&[], |c| c), args)
             }
             _ => (&[], ListId::EMPTY),
@@ -718,13 +944,28 @@ impl Block {
             seen: Set::new(),
             left: Set::new(),
             rest: Set::new(),
+            is_repeated: false,
         }
     }
     /// Adds something that the declaration uses, and before it all of which it is made.
     fn add(&mut self, w: &mut World, t: TermId) -> Res<()> {
-        let is_free = |w: &World, t| w.terms.has_params(t) && !w.terms.has_opened(t);
-        if !is_free(w, t) {
-            self.rest.insert(t);
+        let is_repeated = self.is_repeated;
+        let is_in = |w: &World, t| match is_repeated {
+            true => w.terms.has_each(t),
+            false => w.terms.has_params(t),
+        };
+        let is_free = |w: &World, t| is_in(w, t) && !w.terms.has_opened(t);
+        let is_new = (!is_free(w, t) || w.terms.has_each(t)) && self.rest.insert(t);
+        if is_new && is_repeated && !w.terms.has_each(t) {
+            // It stands outside, and is only used here.
+            self.terms.push(Part {
+                key: w.linked_key(t)?,
+                term: t,
+                made_of: List::new(),
+                is_fixed: true,
+                is_repeated: false,
+                is_outside: true,
+            });
         }
         let mut open: List<(TermId, Option<List<TermId>>)> = List::from([(t, None)]);
         while let Some((t, made_of)) = open.pop() {
@@ -735,22 +976,26 @@ impl Block {
                 for p in parts {
                     made_of.push(w.linked_key(p)?);
                 }
+                let term = w.terms.get(t);
                 let part = Part {
                     key,
                     term: t,
                     made_of,
+                    is_fixed: matches!(term, Term::Each { .. } | Term::Expand { .. }),
+                    is_repeated: w.terms.has_each(t),
+                    is_outside: false,
                 };
-                let place = place_of(&part, self.terms.iter());
+                let place = match term {
+                    Term::Each { .. } => self.terms.len(),
+                    _ => place_of(&part, self.terms.iter()),
+                };
                 self.terms.insert(place, part);
                 continue;
             }
-            if !w.terms.has_params(t)
-                || matches!(w.terms.get(t), Term::Param(_))
-                || !self.seen.insert(key)
-            {
+            if !is_in(w, t) || is_param(w, t) || !self.seen.insert(key) {
                 continue;
             }
-            let made_of = made_of_what(w, self.cx, t)?;
+            let made_of = self.made_of(w, t)?;
             let parts = made_of.clone();
             if is_free(w, t) {
                 open.push((t, Some(made_of)));
@@ -766,23 +1011,65 @@ impl Block {
         }
         Ok(())
     }
-    /// What has one of these keys and depends on the parameters, in the order in which upstream has it.
-    fn order(&self, keys: &Set<TermId>) -> List<TermId> {
-        // Linking copies one after the other, and puts each as far to the front as it can once more.
-        let mut linked: List<&Part> = List::new();
-        for part in &self.terms {
-            linked.insert(place_of(part, linked.iter().copied()), part);
+    /// What something is made of. Upstream makes these things in this order.
+    fn made_of(&self, w: &mut World, t: TermId) -> Res<List<TermId>> {
+        if let Some((_, args)) = w.own_claim(t)? {
+            return Ok(List::from(w.terms.list(args)));
         }
-        let terms = linked.iter().filter(|p| keys.contains(&p.key));
+        if let Term::Composite { ty, .. } = w.terms.get(t)
+            && as_lookup(w, t).is_none()
+        {
+            let fields = fields_of_type(w, ty)?.into_iter().map(|(_, f)| f);
+            return Ok([ty].into_iter().chain(fields).collect());
+        }
+        let ty = type_of_function(w, self.cx, t)?;
+        let parts = w.terms.parts(w.terms.get(t));
+        Ok(match self.is_repeated {
+            true => parts.chain(ty).collect(),
+            false => ty.into_iter().chain(parts).collect(),
+        })
+    }
+    /// What has one of these keys and belongs here, in the order in which it stands in the code.
+    fn in_code(&self, keys: &Set<TermId>) -> List<TermId> {
+        self.only(self.terms.iter(), keys)
+    }
+    fn only<'a>(&self, terms: impl Iterator<Item = &'a Part>, keys: &Set<TermId>) -> List<TermId> {
+        let terms = terms.filter(|p| keys.contains(&p.key) && p.is_repeated == self.is_repeated);
         terms.map(|p| p.term).collect()
     }
+    /// What has one of these keys and belongs here, in the order in which upstream has it.
+    fn order(&self, keys: &Set<TermId>) -> List<TermId> {
+        let mut terms: List<&Part> = self.terms.iter().collect();
+        // Linking copies one after the other, and puts each as far to the front as it can once more. What is repeated is copied like that again when its function gets arguments.
+        let has_args = self.is_repeated && self.cx != GenericsId(0);
+        for _ in 0..1 + has_args as usize {
+            let mut copied: List<&Part> = List::new();
+            for part in terms {
+                let place = match part.is_fixed {
+                    true => copied.len(),
+                    false => place_of(part, copied.iter().copied()),
+                };
+                copied.insert(place, part);
+            }
+            terms = copied;
+        }
+        self.only(terms.into_iter(), keys)
+    }
+}
+
+/// Whether something is a parameter in upstream, where a claim for `A & B` is one for `A` and one for `B`.
+fn is_param(w: &World, mut t: TermId) -> bool {
+    while let Some(whole) = w.whole_of_side(t) {
+        t = whole;
+    }
+    matches!(w.terms.get(t), Term::Param(_))
 }
 
 /// How many of the terms have to stand in front of this one.
 fn place_of<'a>(part: &Part, terms: impl Iterator<Item = &'a Part>) -> usize {
     let mut place = 0;
     for (i, other) in terms.enumerate() {
-        if part.made_of.contains(&other.key) {
+        if part.made_of.contains(&other.key) && !other.is_outside {
             place = i + 1;
         }
     }
@@ -834,12 +1121,18 @@ impl Queue {
                 is_waiting: false,
                 has_shown: false,
                 same_as: None,
+                turn: i,
             });
             self.by_key.insert(key, i);
             self.by_key.insert(new_key, i);
             all.insert(i);
         }
         Ok(self.find(self.by_key[&w.linked_key(t)?]))
+    }
+    /// The item of a term, if it has one.
+    fn item(&self, w: &mut World, t: TermId) -> Res<Option<usize>> {
+        let i = self.by_key.get(&w.linked_key(t)?);
+        Ok(i.map(|&i| self.find(i)))
     }
     /// Drops everything that is not in one of these terms.
     fn keep(&mut self, terms: &Set<usize>) {
@@ -946,6 +1239,15 @@ impl Queue {
     /// Lets everything come next that an item is a part of, because it may be ready now.
     fn wake(&mut self, i: usize) {
         self.items[i].has_shown = true;
+        // When a part of them changes, upstream goes on with the last one of several items that are the same.
+        let mut seen = Set::new();
+        for k in (0..self.items[i].users.len()).rev() {
+            let user = self.items[i].users[k];
+            let now = self.find(user);
+            if seen.insert(now) {
+                self.items[now].turn = user;
+            }
+        }
         self.show(i, true);
     }
     /// Puts everything on the list that an item is a part of.
@@ -975,10 +1277,10 @@ impl Queue {
         }
         is_new
     }
-    /// Whether an item still has to get its arguments.
+    /// Whether this is the turn of an item that still has to get its arguments.
     fn is_needed(&self, i: usize) -> bool {
-        let item = &self.items[i];
-        let is_open = !item.is_done && item.same_as.is_none();
+        let item = &self.items[self.find(i)];
+        let is_open = !item.is_done && item.turn == i;
         is_open && (item.is_used || !item.users.is_empty())
     }
     /// Whether all parts of an item have their arguments.
@@ -992,15 +1294,19 @@ impl Queue {
                 continue;
             }
             // Only declarations get arguments, and not the types of the library.
-            let is_copied = match w.terms.get(item.term) {
+            let term = w.terms.get(item.term);
+            let is_copied = match term {
                 Term::Ref { sym, .. } => !w.magic.contains_key(&sym),
                 Term::Proj { .. } => true,
-                _ => as_lookup(w, item.term).is_some(),
+                _ => Awaited::of(w, item.term).is_some(),
             };
             if is_copied {
                 return false;
             }
-            open.extend(item.parts.iter().copied());
+            // Upstream does not ask what the claims for the elements of a pack wait for.
+            if !matches!(term, Term::Pack(_)) || !w.is_proof(item.term) {
+                open.extend(item.parts.iter().copied());
+            }
         }
         true
     }
@@ -1027,27 +1333,57 @@ fn requirements(w: &World, interface: Sym) -> List<Sym> {
     first.chain(of_types).chain(members).collect()
 }
 
+impl Awaited {
+    /// The term that stands for it.
+    fn term(self, terms: &mut Terms) -> TermId {
+        let (ty, kind, a, b, rest) = match self {
+            Awaited::Answer(claim, req, own) => (claim, 0, 0, req.0, own),
+            Awaited::Element(pack, index, by) => (pack, 1, index, by, List::new()),
+            Awaited::Repeat(over, (s, index), args) => (over, 2, index, s.0, args),
+        };
+        let what = kind << 62 | u64::from(a) << 32 | u64::from(b);
+        let what = terms.value(TermId::VOID, what);
+        let items: List<TermId> = [what].into_iter().chain(rest).collect();
+        let items = terms.add_list(&items);
+        terms.add(Term::Composite { ty, items })
+    }
+    fn of(w: &World, t: TermId) -> Option<Awaited> {
+        let Term::Composite { ty, items } = w.terms.get(t) else {
+            return None;
+        };
+        let (&what, rest) = w.terms.list(items).split_first()?;
+        // No constant has a part of the type `void`.
+        let what = match w.terms.get(what) {
+            Term::Value { ty, bits } if ty == TermId::VOID => bits,
+            _ => return None,
+        };
+        let (a, b) = ((what << 2 >> 34) as u32, what as u32);
+        Some(match what >> 62 {
+            0 => Awaited::Answer(ty, Sym(b), List::from(rest)),
+            1 => Awaited::Element(ty, a, b),
+            _ => Awaited::Repeat(ty, (Sym(b), a), List::from(rest)),
+        })
+    }
+    /// What has to be there before its turn can come.
+    fn parts(self) -> List<TermId> {
+        match self {
+            Awaited::Answer(first, _, rest) | Awaited::Repeat(first, _, rest) => {
+                [first].into_iter().chain(rest).collect()
+            }
+            Awaited::Element(pack, ..) => List::from([pack]),
+        }
+    }
+}
+
 /// What some code looks up in a claim that it only knows to exist, with the own arguments of the requirement.
-///
-/// This is found when the program is put together. It has a turn of its own there, so it is no [`Term::Proj`], for which the checker knows the answer at once.
 fn looked_up(w: &mut World, claim: TermId, req: Sym, own: &[TermId]) -> TermId {
-    let req = w.terms.value(TermId::VOID, u64::from(req.0));
-    let items: List<TermId> = [req].into_iter().chain(own.iter().copied()).collect();
-    let items = w.terms.add_list(&items);
-    w.terms.add(Term::Composite { ty: claim, items })
+    Awaited::Answer(claim, req, List::from(own)).term(&mut w.terms)
 }
 
 /// The claim in which something is looked up, the requirement, and its own arguments.
 fn as_lookup(w: &World, t: TermId) -> Option<(TermId, Sym, List<TermId>)> {
-    let Term::Composite { ty, items } = w.terms.get(t) else {
-        return None;
-    };
-    let (&req, own) = w.terms.list(items).split_first()?;
-    match w.terms.get(req) {
-        // No constant has a part of this type.
-        Term::Value { ty: of, bits } if of == TermId::VOID => {
-            Some((ty, Sym(bits as u32), List::from(own)))
-        }
+    match Awaited::of(w, t)? {
+        Awaited::Answer(claim, req, own) => Some((claim, req, own)),
         _ => None,
     }
 }
@@ -1060,16 +1396,6 @@ fn as_moved(w: &mut World, t: TermId) -> Res<Option<(TermId, Sym, List<TermId>)>
     let has_moved = w.is_proof(t) && w.norm(t)? != t;
     let own = List::from(w.terms.list(args));
     Ok(has_moved.then_some((witness, req, own)))
-}
-
-/// What something in a declaration is made of. Upstream makes these things in this order.
-fn made_of_what(w: &mut World, cx: GenericsId, t: TermId) -> Res<List<TermId>> {
-    if let Some((_, args)) = w.own_claim(t)? {
-        return Ok(List::from(w.terms.list(args)));
-    }
-    let ty = type_of_function(w, cx, t)?;
-    let parts = w.terms.parts(w.terms.get(t));
-    Ok(ty.into_iter().chain(parts).collect())
 }
 
 /// The type of a function, also of one that is looked up in a claim.
@@ -1095,14 +1421,11 @@ fn left_of(w: &mut World, cx: GenericsId, t: TermId) -> Res<List<TermId>> {
     let term = w.terms.get(t);
     let mut parts = match term {
         Term::Ref { sym, args } => used_args(w, sym, args)?,
-        // A value is made by a constructor, and that one gets all arguments of the type.
-        Term::Composite { ty, items } if as_lookup(w, t).is_none() => {
-            let mut all = List::from(w.terms.list(items));
-            all.push(ty);
-            // An array has none. Its elements are values of their own.
-            if w.as_array(ty).is_none() {
-                all.extend(w.terms.parts(w.terms.get(ty)));
-            }
+        // A constructor gets all arguments of the type.
+        Term::Composite { ty, .. } if as_lookup(w, t).is_none() => {
+            let mut all = List::from([ty]);
+            all.extend(w.terms.parts(w.terms.get(ty)));
+            all.extend(fields_of_type(w, ty)?.into_iter().map(|(_, f)| f));
             all
         }
         _ => w.terms.parts(term).collect(),
@@ -1135,10 +1458,234 @@ fn calls_around(body: &Body<Generic>) -> Map<InstId, List<InstId>> {
     calls
 }
 
-/// Any value of a type. It stands for the constructor.
+/// What gets its type from an element of a pack that has only one type, with [`Term::Each`] in the place of the type.
+///
+/// Such an element is used like any other value of the type. Upstream does not see that all elements have the same one, so it repeats all of this for each of them.
+#[derive(Default)]
+struct OfElements {
+    types: Map<ValueId, TermId>,
+    /// The functions that are called with them.
+    functions: Map<InstId, TermId>,
+}
+
+impl OfElements {
+    fn ty(&self, body: &Body<Generic>, v: ValueId) -> TermId {
+        self.types.get(&v).copied().unwrap_or(body.values[v])
+    }
+    fn function(&self, body: &Body<Generic>, id: InstId) -> TermId {
+        let own = self.functions.get(&id).copied();
+        own.unwrap_or(TermId(body.insts[id].data))
+    }
+    fn new(w: &mut World, cx: GenericsId, body: &Body<Generic>) -> Res<OfElements> {
+        let mut all = OfElements::default();
+        for id in body.walk() {
+            all.look_at(w, cx, body, id)?;
+        }
+        Ok(all)
+    }
+    fn look_at(
+        &mut self,
+        w: &mut World,
+        cx: GenericsId,
+        body: &Body<Generic>,
+        id: InstId,
+    ) -> Res<()> {
+        let i = &body.insts[id];
+        let args = body.args(id).iter().map(|a| match a.operand::<TermId>() {
+            Operand::Value(v) => Some(v),
+            Operand::Const(_) => None,
+        });
+        let Some(result) = i.results.first() else {
+            return Ok(());
+        };
+        if i.op == Op::Each {
+            let of = args.flatten().next().map(|v| body.values[v]);
+            let pack = of.map(|t| w.tuple_pack(t).unwrap_or(t));
+            if let Some(pack) = pack
+                && matches!(w.terms.get(pack), Term::Pack(_))
+                && !w.terms.has_each(body.values[result])
+            {
+                self.types.insert(result, w.terms.each(pack, 0));
+            }
+            return Ok(());
+        }
+        if i.op != Op::Call || self.types.is_empty() {
+            return Ok(());
+        }
+        let Term::Ref { sym, args: own } = w.terms.get(TermId(i.data)) else {
+            return Ok(());
+        };
+        let mut own = List::from(w.terms.list(own));
+        let params = w.terms.identity(own.len() as u32);
+        let ty = w.function_type(sym, params)?;
+        let Term::Func {
+            params,
+            result: gives,
+            ..
+        } = w.terms.get(ty)
+        else {
+            return Ok(());
+        };
+        let mut found: Map<u32, TermId> = Map::new();
+        for (&param, arg) in w.terms.list(params).iter().zip(args) {
+            if let Some(&ty) = arg.and_then(|v| self.types.get(&v)) {
+                fit(w, param, ty, &mut found);
+            }
+        }
+        if found.is_empty() {
+            return Ok(());
+        }
+        for (&at, &t) in found.iter() {
+            own[at as usize] = t;
+        }
+        let g = w.generics(sym)?;
+        for at in 0..own.len() {
+            let p = w.generics_table[g].params[at];
+            let all = w.terms.add_list(&own);
+            let subject = w.fill(p.subject, all)?;
+            if matches!(p.kind, ParamKind::Conforms { .. }) && w.terms.has_each(subject) {
+                let interface = w.fill(p.ty, all)?;
+                if let Some(proof) = w.find_proof(cx, subject, interface)? {
+                    own[at] = proof;
+                }
+            }
+        }
+        let own = w.terms.add_list(&own);
+        let gives = w.fill(gives, own)?;
+        if w.terms.has_each(gives) {
+            self.types.insert(result, gives);
+        }
+        self.functions
+            .insert(id, w.terms.add(Term::Ref { sym, args: own }));
+        Ok(())
+    }
+}
+
+/// Finds what stands in a term where a pattern has parameters.
+fn fit(w: &World, pattern: TermId, t: TermId, found: &mut Map<u32, TermId>) {
+    match (w.terms.get(pattern), w.terms.get(t)) {
+        (Term::Param(at), _) => _ = found.get_or_insert_with(at, || t),
+        (a, b) if core::mem::discriminant(&a) == core::mem::discriminant(&b) => {
+            for (a, b) in w.terms.parts(a).zip(w.terms.parts(b)) {
+                fit(w, a, b, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Stands for the constructor of a struct.
 fn made_value(w: &mut World, ty: TermId) -> TermId {
     let items = ListId::EMPTY;
     w.terms.add(Term::Composite { ty, items })
+}
+
+/// What upstream needs to make a value, in the order in which it comes to it. A constructor stands behind what it gets.
+fn makers(w: &mut World, first: Value) -> Res<List<TermId>> {
+    let mut out = List::new();
+    let mut seen = Set::new();
+    let mut open = List::from([first]);
+    while let Some(next) = open.pop() {
+        w.meter.work(1);
+        match next {
+            Value::Is(t) => out.push(t),
+            Value::Empty(ty) => {
+                if seen.insert(ty) {
+                    out.push(ty);
+                    let inside = match w.as_array(ty) {
+                        Some((element, _)) => List::from([element]),
+                        None => fields_of_type(w, ty)?.into_iter().map(|(_, f)| f).collect(),
+                    };
+                    open.extend(inside.into_iter().rev().map(Value::Empty));
+                }
+            }
+            Value::Whole(t) => {
+                let Term::Composite { ty, items } = w.terms.get(t) else {
+                    out.push(t);
+                    continue;
+                };
+                if !seen.insert(t) {
+                    continue;
+                }
+                let (fields, items) = (fields_of_type(w, ty)?, List::from(w.terms.list(items)));
+                if fields.is_empty() && items.is_empty() {
+                    open.push(Value::Empty(ty));
+                    continue;
+                }
+                let mut parts = List::new();
+                for i in 0..fields.len().max(items.len()) {
+                    parts.push(match items.get(i) {
+                        Some(&item) => Value::of_field(w, fields.get(i), item),
+                        None => Value::left_out(w, fields[i]),
+                    });
+                }
+                open.push(Value::Is(match fields.is_empty() {
+                    true => ty,
+                    false => made_value(w, ty),
+                }));
+                open.extend(parts.into_iter().rev());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// A value that upstream makes, or only what is needed for it.
+enum Value {
+    Whole(TermId),
+    /// A value of this type for which no constructor is called.
+    Empty(TermId),
+    Is(TermId),
+}
+
+impl Value {
+    /// What a field gets that has no value in the code. The first type is how the struct declares it.
+    fn left_out(w: &mut World, (declared, ty): (TermId, TermId)) -> Value {
+        match w.terms.get(declared) {
+            Term::Ref { sym, .. } if is_struct(w, sym) => Value::Whole(made_value(w, ty)),
+            _ if w.as_array(declared).is_some() => Value::Empty(ty),
+            // Of a parameter the constructor only knows that it is a type.
+            _ => Value::Is(ty),
+        }
+    }
+    fn of_field(w: &mut World, field: Option<&(TermId, TermId)>, item: TermId) -> Value {
+        match (field, w.terms.get(item)) {
+            (Some(&field), Term::Composite { items, .. }) if items == ListId::EMPTY => {
+                Value::left_out(w, field)
+            }
+            _ => Value::Whole(item),
+        }
+    }
+}
+
+/// Whether this is a struct with fields that the compiler knows.
+fn is_struct(w: &World, sym: Sym) -> bool {
+    w.kind(sym) == Kind::Struct && !w.magic.contains_key(&sym)
+}
+
+/// The types of the fields of a struct, after the struct that it inherits from.
+fn field_types(w: &mut World, s: Sym) -> Res<List<TermId>> {
+    let mut out = List::new();
+    let base = w.struct_base(s)?;
+    for f in base.into_iter().chain(w.fields_of(s)?) {
+        out.push(w.type_of(f)?);
+    }
+    Ok(out)
+}
+
+/// The types of the fields that a type has, as the struct declares them and with the arguments of the type.
+fn fields_of_type(w: &mut World, ty: TermId) -> Res<List<(TermId, TermId)>> {
+    let Term::Ref { sym, args } = w.terms.get(ty) else {
+        return Ok(List::new());
+    };
+    if !is_struct(w, sym) {
+        return Ok(List::new());
+    }
+    let mut out = List::new();
+    for declared in field_types(w, sym)? {
+        out.push((declared, w.fill(declared, args)?));
+    }
+    Ok(out)
 }
 
 /// The declaration itself, without arguments.
@@ -1156,8 +1703,8 @@ fn parts(w: &mut World, t: TermId) -> Res<List<TermId>> {
         let args = w.terms.list(args).iter().copied();
         return Ok([claim].into_iter().chain(args).collect());
     }
-    if let Some((claim, _, own)) = as_lookup(w, t) {
-        return Ok([claim].into_iter().chain(own).collect());
+    if let Some(awaited) = Awaited::of(w, t) {
+        return Ok(awaited.parts());
     }
     let term = w.terms.get(t);
     let Term::Ref { sym, args } = term else {

@@ -402,7 +402,8 @@ impl Terms {
                     _ => true,
                 })
     }
-    fn entry(&self, pack: TermId, i: usize) -> TermId {
+    /// Entry `i` of a pack that is known.
+    pub fn entry(&self, pack: TermId, i: usize) -> TermId {
         match self.get(pack) {
             Term::Pack(items) => self.list(items).get(i).copied().unwrap_or(TermId::ERROR),
             _ => TermId::ERROR,
@@ -410,8 +411,16 @@ impl Terms {
     }
     /// What a pattern is for element `i` of its packs, all of which have to be known.
     pub fn pick(&mut self, pattern: TermId, i: usize) -> TermId {
+        self.with_elements(pattern, &mut |s, pack| s.entry(pack, i))
+    }
+    /// What a pattern is with something else in the place of its elements. `f` gets the pack for each of them.
+    pub fn with_elements(
+        &mut self,
+        pattern: TermId,
+        f: &mut dyn FnMut(&mut Terms, TermId) -> TermId,
+    ) -> TermId {
         self.map_each(pattern, 0, &mut |s, pack, o, level| match o == level {
-            true => s.entry(pack, i),
+            true => f(s, pack),
             false => s.each(pack, o - 1),
         })
     }

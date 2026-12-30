@@ -85,6 +85,15 @@ impl World {
         let args = self.terms.add_list(&[ty, a, b, first, second]);
         Ok(Some(self.terms.add(Term::Ref { sym, args })))
     }
+    /// The proof for both sides, when this one is for one side and only follows from it.
+    pub fn whole_of_side(&self, proof: TermId) -> Option<TermId> {
+        match self.terms.get(proof) {
+            Term::Proj { witness, req, .. } if self.syms[req].parent == self.known.both => {
+                Some(witness)
+            }
+            _ => None,
+        }
+    }
     /// The proof for one side, when a proof for both is known to be made of two.
     pub(crate) fn half_of_both(&self, proof: TermId, base: Sym) -> Option<TermId> {
         let Term::Ref { sym, args } = self.terms.get(proof) else {
