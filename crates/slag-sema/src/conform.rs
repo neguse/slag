@@ -1318,10 +1318,7 @@ impl World {
                         new.push(p.scope);
                         self.set_claim(at, p);
                     }
-                    false => {
-                        open.is_twice = true;
-                        self.note_rival(at, p);
-                    }
+                    false => open.is_twice = true,
                 }
             }
         }
@@ -1335,15 +1332,6 @@ impl World {
                 self.set_claim(at, c.promise);
             }
         }
-    }
-    /// Remembers that a type has two claims for one interface, if one of them is for many types.
-    fn note_rival(&mut self, at: usize, p: Promise) {
-        let known = self.known_claim(at, p.interface);
-        let known = known.and_then(|i| self.open_facets[at].facets[i].proof);
-        self.may_disagree |= [Some(p.proof), known].into_iter().flatten().any(|proof| {
-            let by = self.claimant(proof).1;
-            !by.is_none() && self.is_general(by)
-        });
     }
     fn set_claim(&mut self, at: usize, p: Promise) {
         if let Some(i) = self.known_claim(at, p.interface) {

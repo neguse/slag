@@ -8,7 +8,8 @@ pub use crate::bits::{Bits, Packing};
 use crate::disputed::Disputed;
 use crate::storage::Storage;
 use slag_base::{
-    Diag, Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, id, text,
+    Diag, Diags, List, Map, Meter, Name, Names, Set, Shared, Sources, Span, Stop, Table, bytes_in,
+    id, text,
 };
 use slag_ir::{Need, Op, Scalar, Sym, TermId, Terms};
 use slag_syntax::{Ast, DeclId, DeclKind, Expr, ModKind, Options, Tokens, WhereKind, Word};
@@ -421,6 +422,16 @@ impl OpenFacets {
             lacks_claims: false,
         }
     }
+    pub(crate) fn bytes(&self) -> usize {
+        let OpenFacets {
+            facets,
+            lines,
+            seen,
+            ..
+        } = self;
+        let claims = bytes_in(lines.iter().map(|l| &l.claims));
+        facets.bytes() + lines.bytes() + claims + seen.bytes()
+    }
 }
 
 /// Answers that are unfinished because the constraints of a declaration are still being read, and for no other reason.
@@ -630,8 +641,6 @@ pub struct World {
     pub(crate) sizing: List<(TermId, usize)>,
     /// Structs with a static variable whose type depends on the size of the struct.
     pub(crate) circular: Set<Sym>,
-    /// See [`World::may_disagree`].
-    pub(crate) may_disagree: bool,
     /// What [`World::without_proofs`] has made of types.
     pub(crate) bare: Map<TermId, TermId>,
     /// What the constraints of interfaces say.
@@ -941,7 +950,6 @@ impl World {
             norms: Map::new(),
             sizing: List::new(),
             circular: Set::new(),
-            may_disagree: false,
             bare: Map::new(),
             claims: Map::new(),
             equal_constraints: 0,

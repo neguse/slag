@@ -68,7 +68,7 @@ impl Links {
                     .values()
                     .map(|f| f.list.bytes(List::bytes))
                     .sum::<usize>(),
-            open_facets.bytes() + bytes_in(open_facets.iter().map(|f| &f.facets)),
+            open_facets.bytes() + open_facets.iter().map(OpenFacets::bytes).sum::<usize>(),
             norms.bytes(),
             knowledge.bytes() + knowledge.values().map(Knowledge::bytes).sum::<usize>(),
         ];

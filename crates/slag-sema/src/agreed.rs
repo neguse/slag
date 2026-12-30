@@ -38,11 +38,20 @@ impl Agreed {
 }
 
 impl World {
-    /// Whether some type was seen that conforms to an interface because of an extension for many types, and also because of something else.
+    /// Whether an extension for many types claims an interface in one of these modules.
     ///
-    /// Without one, there is nothing on which a program could disagree.
-    pub fn may_disagree(&self) -> bool {
-        self.may_disagree
+    /// Without one, all code that knows a type also knows the claim that counts for it.
+    /// Whether some type really has two claims must not be asked instead, because what the session has seen before would decide what the program becomes.
+    pub fn may_disagree(&self, modules: &[ModuleId]) -> bool {
+        let general = self.extensions.get(&Sym::NONE);
+        general.is_some_and(|all| {
+            all.iter().any(|&e| {
+                let m = self.module_of(e);
+                // Of a module of the library, only what somebody has asked for is known.
+                let is_own = self.modules[m].image.is_none() && modules.contains(&m);
+                is_own && !self.decl(e).bases.is_empty()
+            })
+        })
     }
     /// Whether questions are about a program that has to agree on claims.
     pub fn is_agreeing(&self) -> bool {

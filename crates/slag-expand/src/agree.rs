@@ -65,7 +65,7 @@ struct Block {
     terms: List<TermId>,
     seen: Set<TermId>,
     /// What does not depend on the parameters.
-    rest: List<TermId>,
+    rest: Set<TermId>,
 }
 
 /// A term without parameters that a program uses.
@@ -102,7 +102,7 @@ impl Expansion {
     pub(crate) fn link_program(&mut self, w: &mut World) -> Res<Links> {
         let all = self.modules(w);
         let mut links = w.links_of(&self.program.modules, &all);
-        if w.may_disagree() {
+        if w.may_disagree(&all) {
             let linked = w.in_program(&mut links, |w| self.link(w))?;
             // Nothing that was found before the program agrees may stay.
             links = w.links_of(&self.program.modules, &all);
@@ -339,7 +339,10 @@ impl Linked {
             for req in requirements(w, interface) {
                 if is_all || asked.is_some_and(|a| a.contains(&req)) {
                     let answer = w.stored_answer(t, req)?;
-                    answers.push((answer, is_part_of(w, answer, claim)));
+                    // Another way to a part of the claim is something that upstream looks up in the claim, like anything else that it uses.
+                    let is_part = matches!(w.terms.get(answer),
+                        Term::Proj { witness, req: by, .. } if (witness, by) == (t, req));
+                    answers.push((answer, is_part));
                 }
             }
             open.extend(answers.into_iter().rev());
@@ -460,8 +463,8 @@ impl Block {
     /// Adds something that the declaration uses, and before it all of which it is made.
     fn add(&mut self, w: &mut World, t: TermId) -> Res<()> {
         let is_free = |w: &World, t| w.terms.has_params(t) && !w.terms.has_opened(t);
-        if !is_free(w, t) && !self.rest.contains(&t) {
-            self.rest.push(t);
+        if !is_free(w, t) {
+            self.rest.insert(t);
         }
         let mut open: List<(TermId, Option<List<TermId>>)> = List::from([(t, None)]);
         while let Some((t, made_of)) = open.pop() {
@@ -491,7 +494,10 @@ impl Block {
     }
     /// Everything in the order in which upstream has it.
     fn order(self) -> List<TermId> {
-        self.terms.into_iter().chain(self.rest).collect()
+        self.terms
+            .into_iter()
+            .chain(self.rest.iter().copied())
+            .collect()
     }
 }
 
@@ -699,24 +705,6 @@ fn requirements(w: &World, interface: Sym) -> List<Sym> {
     }
     let first = types.into_iter().chain(claims);
     first.chain(of_types).chain(members).collect()
-}
-
-/// Whether a claim is the part of another one, because the interface of that one inherits from its interface.
-fn is_part_of(w: &World, claim: TermId, whole: TermId) -> bool {
-    let by = |mut t: TermId| {
-        while let Term::Proj { witness, .. } = w.terms.get(t) {
-            t = witness;
-        }
-        t
-    };
-    match w.terms.get(claim) {
-        Term::Proj { req, .. } => {
-            matches!(w.kind(req), Kind::Base)
-                && matches!((w.terms.get(by(claim)), w.terms.get(by(whole))),
-                (Term::Ref { sym: a, .. }, Term::Ref { sym: b, .. }) if a == b)
-        }
-        _ => false,
-    }
 }
 
 /// What has to be there before upstream can write down a term.
