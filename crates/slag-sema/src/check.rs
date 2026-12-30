@@ -2348,6 +2348,10 @@ impl<'w> Fx<'w> {
             return Ok(None);
         };
         if mask.iter().any(|c| c >= len) {
+            // An extension can give the type a member that is called like a component of a longer vector.
+            if !self.members(ty, Some(base), name)?.is_empty() {
+                return Ok(None);
+            }
             let t = self.show(ty);
             let at = self.token_of(span);
             self.error(30027, at, text!("'{t}' has no component '{text}'"));
