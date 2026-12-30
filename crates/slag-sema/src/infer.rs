@@ -42,6 +42,8 @@ pub enum Unsolved {
     Conflict(u32, TermId, TermId),
     /// The type does not conform to the interface.
     Proof(TermId, TermId),
+    /// The same, and the second type does, but the first one does not become that one by itself.
+    NoStep(TermId, TermId, TermId),
     /// `where` asks for two equal types. The first number is that of the constraint, here and in the next two.
     NotEqual(u32, TermId, TermId),
     /// `where` asks for a conversion from the second type to the first.
@@ -92,6 +94,17 @@ pub struct Infer {
     /// The arguments of the call say what is in a pack, unless it is written. One that nothing speaks of is empty.
     pub in_call: bool,
     cost: u32,
+    /// The part of it that [`Infer::promote`] has found, and how often that has changed a type.
+    promoted: (u32, u32),
+}
+
+/// What is next in [`Infer::promote`].
+#[derive(Clone, Copy)]
+enum Step {
+    /// Whether a type conforms, by the number of the constraint.
+    Ask(usize),
+    /// Another type for a parameter.
+    Take(usize, TermId),
 }
 
 impl Infer {
@@ -106,6 +119,7 @@ impl Infer {
             writes: false,
             in_call: false,
             cost: 0,
+            promoted: (0, 0),
         }
     }
     /// Sets the argument for a parameter.
@@ -525,8 +539,11 @@ impl Infer {
                     continue;
                 }
                 if p.kind.is_proof() {
+                    let before = self.promoted.1;
                     match self.prove(w, cx, i, last)? {
-                        Ok(()) => progress |= self.found[i].is_some(),
+                        Ok(()) => {
+                            progress |= self.found[i].is_some() || self.promoted.1 != before;
+                        }
                         Err(Unsolved::Missing { param, .. }) => {
                             let (param, _) = missing.unwrap_or((param, true));
                             missing = Some((param, true));
@@ -593,6 +610,113 @@ impl Infer {
         }
         cost
     }
+    /// Moves number types that only arguments have named on to ones that can do what the function asks for: `sqrt(2)` computes with a `float`.
+    ///
+    /// Each constraint names the closest type that would do for it, and the parameter takes the higher one of that and its own.
+    /// So a type never moves back, and this ends.
+    /// The order of the steps is that of upstream, because a constraint counts each time it is asked in vain, and the costs decide between overloads.
+    ///
+    /// Tells whether a type has changed. Then nothing is proved any more.
+    fn promote(&mut self, w: &mut World, cx: GenericsId) -> Res<Result<bool, Unsolved>> {
+        if self.exact {
+            return Ok(Ok(false));
+        }
+        // What belongs to the owner of the declaration is settled.
+        let own = w.generics_table[self.generics].outer as usize..self.found.len();
+        let mut asked = List::new();
+        for i in own.clone() {
+            let p = w.generics_table[self.generics].params[i];
+            if matches!(p.kind, ParamKind::Conforms { .. })
+                && let Term::Param(k) = w.terms.get(p.subject)
+                && self.ready(w, p.subject)
+                && self.ready(w, p.ty)
+            {
+                asked.push((p, k as usize));
+            }
+        }
+        let mut steps: List<Step> = (0..asked.len()).map(Step::Ask).collect();
+        let mut holds: List<bool> = asked.iter().map(|_| false).collect();
+        let mut waits: List<bool> = asked.iter().map(|_| true).collect();
+        let (mut next, mut cost, mut moved) = (0, 0, false);
+        // What an argument itself lacks says more to its author than what a type lacks that nobody has written.
+        let (mut lack, mut stays) = (None, None);
+        while let Some(&step) = steps.get(next) {
+            next += 1;
+            let changed = match step {
+                Step::Ask(n) => {
+                    waits[n] = false;
+                    if holds[n] {
+                        continue;
+                    }
+                    let (p, k) = asked[n];
+                    let is_optional = p.kind == (ParamKind::Conforms { optional: true });
+                    let is = self.filled(w, p.subject)?;
+                    let interface = self.filled(w, p.ty)?;
+                    if w.find_proof(cx, is, interface)?.is_none() {
+                        let open = self.found[k].filter(|f| !f.fixed);
+                        let better = match open.and_then(|f| f.term.as_scalar()) {
+                            Some(s) => w.promote(cx, s, interface)?,
+                            None => None,
+                        };
+                        if let Some((to, more)) = better {
+                            cost += more;
+                            if !is_optional {
+                                lack.get_or_insert(Unsolved::Proof(is, interface));
+                            }
+                            stays.get_or_insert(Unsolved::NoStep(is, to, interface));
+                            steps.push(Step::Take(k, to));
+                            continue;
+                        }
+                        if !is_optional {
+                            return Ok(Err(lack.unwrap_or(Unsolved::Proof(is, interface))));
+                        }
+                    }
+                    holds[n] = true;
+                    None
+                }
+                Step::Take(k, to) => {
+                    let is = self.found[k].map_or(TermId::ERROR, |f| f.term);
+                    let Some(term) = w.join(is, to) else {
+                        return Ok(Err(Unsolved::Conflict(k as u32, is, to)));
+                    };
+                    if term == is {
+                        continue;
+                    }
+                    self.found[k] = Some(Found {
+                        term,
+                        fixed: false,
+                        weak: false,
+                    });
+                    moved = true;
+                    Some(k as u32)
+                }
+            };
+            for (n, (p, _)) in asked.iter().enumerate() {
+                let is_about = |t, k| w.terms.any_param(t, &mut |x| x == k);
+                if changed.is_some_and(|k| is_about(p.subject, k) || is_about(p.ty, k)) {
+                    holds[n] = false;
+                }
+                if !holds[n] && !waits[n] {
+                    waits[n] = true;
+                    steps.push(Step::Ask(n));
+                }
+            }
+        }
+        if holds.contains(&false) {
+            return Ok(stays.map_or(Ok(false), Err));
+        }
+        if moved {
+            self.promoted = (self.promoted.0 + cost, self.promoted.1 + 1);
+            // The proofs so far count again when they are found again.
+            self.cost = self.promoted.0;
+            for i in own {
+                if w.generics_table[self.generics].params[i].kind.is_proof() {
+                    self.found[i] = None;
+                }
+            }
+        }
+        Ok(Ok(moved))
+    }
     /// Finds the proof for a constraint. When `last` is not set, a constraint that cannot be decided yet is left for later.
     pub(crate) fn prove(
         &mut self,
@@ -621,7 +745,7 @@ impl Infer {
         }
         match p.kind {
             ParamKind::Conforms { optional } => {
-                let mut subject = self.filled(w, p.subject)?;
+                let subject = self.filled(w, p.subject)?;
                 if !self.ready(w, p.ty) {
                     self.unify_interface(w, cx, p.ty, subject)?;
                     if !self.ready(w, p.ty) {
@@ -632,23 +756,13 @@ impl Infer {
                     }
                 }
                 let interface = self.filled(w, p.ty)?;
-                let mut proof = w.find_proof(cx, subject, interface)?;
-                if proof.is_none()
-                    && !optional
-                    && let Term::Param(k) = w.terms.get(p.subject)
-                    && let Some(s) = subject.as_scalar()
-                    && self.found[k as usize].is_some_and(|f| !f.fixed)
-                    && !self.exact
-                    && let Some((t, cost)) = w.promote(cx, s, interface)?
-                {
-                    self.cost += cost;
-                    subject = t;
-                    self.found[k as usize] = Some(Found {
-                        term: t,
-                        fixed: false,
-                        weak: false,
-                    });
-                    proof = w.find_proof(cx, subject, interface)?;
+                let proof = w.find_proof(cx, subject, interface)?;
+                if proof.is_none() {
+                    match self.promote(w, cx)? {
+                        Ok(false) => {}
+                        Ok(true) => return Ok(Ok(())),
+                        Err(e) => return Ok(Err(e)),
+                    }
                 }
                 match proof {
                     Some(t) => {

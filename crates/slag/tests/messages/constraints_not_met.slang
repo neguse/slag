@@ -9,6 +9,10 @@ void inside<T>() where T == Box<T>.Lid { }
 void itself<T>() where T == Box<T> { }
 T converted<T, U>(U u) where T(U) { return T(u); }
 struct Sorted<T : IComparable> { T t; }
+interface ICounted { }
+extension int : ICounted { }
+void counted<T : ICounted>(T t) { }
+void counts<T : ICounted & __BuiltinFloatingPointType>(T t) { }
 void main()
 {
     Whole whole;
@@ -23,4 +27,10 @@ void main()
     converted<int>(name);
     converted<Name, int>(1);
     Sorted<Name> sorted;
+    // An 'int' could be counted, but a 'uint' does not become one by itself.
+    counted(1u);
+    // An 'int' could be counted, but no conversion makes a 'float' of a 'bool' by itself.
+    counts(true);
+    // Each of the two could be had from an 'int', but no type has both.
+    counts(1);
 }

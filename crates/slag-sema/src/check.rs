@@ -1487,6 +1487,13 @@ impl<'w> Fx<'w> {
                 text!("'{}' would have to be both '{a}' and '{b}'", name(self, i))
             }
             Proof(t, i) => text!("'{}' does not conform to '{}'", self.show(t), self.show(i)),
+            NoStep(from, to, i) => {
+                let i = self.show(i);
+                let (from, to) = self.show_two(from, to);
+                text!(
+                    "'{from}' does not conform to '{i}', and only becomes '{to}' when the program writes the conversion"
+                )
+            }
             NotEqual(_, a, b) => {
                 let (a, b) = self.show_two(a, b);
                 text!("'{a}' and '{b}' have to be equal")

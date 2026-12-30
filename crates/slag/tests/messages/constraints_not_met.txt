@@ -6,9 +6,9 @@ error[E30019]: a value of type 'T' is needed here, but this is 'U'
    |
 
 error[E38029]: 'Name' does not conform to 'INumber', which the generic parameter asks for
-  --> constraints_not_met.slang:16:5
+  --> constraints_not_met.slang:20:5
    |
-16 |     halves(name);
+20 |     halves(name);
    |     ^^^^^^
    |
 note: candidate: func halves<T>(T) -> void
@@ -19,9 +19,9 @@ note: candidate: func halves<T>(T) -> void
   |
 
 error[E30440]: 'halves' cannot be called with (Whole)
-  --> constraints_not_met.slang:17:5
+  --> constraints_not_met.slang:21:5
    |
-17 |     halves(whole);
+21 |     halves(whole);
    |     ^^^^^^ 'float' and 'int' have to be equal
    |
 note: the constraint is here
@@ -38,9 +38,9 @@ note: candidate: func halves<T>(T) -> void
   |
 
 error[E38029]: 'Name' does not conform to 'INumber', which the generic parameter asks for
-  --> constraints_not_met.slang:18:5
+  --> constraints_not_met.slang:22:5
    |
-18 |     halves<Name>(name);
+22 |     halves<Name>(name);
    |     ^^^^^^^^^^^^
    |
 note: candidate: func halves<T>(T) -> void
@@ -51,9 +51,9 @@ note: candidate: func halves<T>(T) -> void
   |
 
 error[E30440]: 'equal' cannot be called with (int, float)
-  --> constraints_not_met.slang:19:5
+  --> constraints_not_met.slang:23:5
    |
-19 |     equal(1, 2.0f);
+23 |     equal(1, 2.0f);
    |     ^^^^^ 'int' and 'float' have to be equal
    |
 note: the constraint is here
@@ -70,9 +70,9 @@ note: candidate: func equal<T, U>(T, U) -> void
   |
 
 error[E38029]: 'equal' cannot be called with (int, int)
-  --> constraints_not_met.slang:20:5
+  --> constraints_not_met.slang:24:5
    |
-20 |     equal<int, float>(1, 2);
+24 |     equal<int, float>(1, 2);
    |     ^^^^^^^^^^^^^^^^^ 'int' and 'float' have to be equal
    |
 note: candidate: func equal<T, U>(T, U) -> void
@@ -83,9 +83,9 @@ note: candidate: func equal<T, U>(T, U) -> void
   |
 
 error[E38029]: 'inside' cannot be called with ()
-  --> constraints_not_met.slang:21:5
+  --> constraints_not_met.slang:25:5
    |
-21 |     inside<int>();
+25 |     inside<int>();
    |     ^^^^^^^^^^^ 'int' and 'Lid' have to be equal
    |
 note: candidate: func inside<T>() -> void
@@ -96,9 +96,9 @@ note: candidate: func inside<T>() -> void
   |
 
 error[E38029]: 'itself' cannot be called with ()
-  --> constraints_not_met.slang:22:5
+  --> constraints_not_met.slang:26:5
    |
-22 |     itself<int>();
+26 |     itself<int>();
    |     ^^^^^^^^^^^ 'int' and 'Box<int>' have to be equal
    |
 note: candidate: func itself<T>() -> void
@@ -109,9 +109,9 @@ note: candidate: func itself<T>() -> void
   |
 
 error[E30440]: 'converted' cannot be called with (Name)
-  --> constraints_not_met.slang:23:5
+  --> constraints_not_met.slang:27:5
    |
-23 |     converted<int>(name);
+27 |     converted<int>(name);
    |     ^^^^^^^^^^^^^^ 'Name' cannot be converted to 'int'
    |
 note: the constraint is here
@@ -128,10 +128,49 @@ note: candidate: func converted<T, U>(U) -> T
    |
 
 error[E38029]: 'Sorted' cannot be used with these generic arguments
-  --> constraints_not_met.slang:25:5
+  --> constraints_not_met.slang:29:5
    |
-25 |     Sorted<Name> sorted;
+29 |     Sorted<Name> sorted;
    |     ^^^^^^^^^^^^ 'Name' does not conform to 'IComparable'
+   |
+
+error[E39999]: 'counted' cannot be called with (uint)
+  --> constraints_not_met.slang:31:5
+   |
+31 |     counted(1u);
+   |     ^^^^^^^ 'uint' does not conform to 'ICounted', and only becomes 'int' when the program writes the conversion
+   |
+note: candidate: func counted<T>(T) -> void
+  --> constraints_not_met.slang:14:6
+   |
+14 | void counted<T : ICounted>(T t) { }
+   |      -------
+   |
+
+error[E38029]: 'bool' does not conform to 'ICounted', which the generic parameter asks for
+  --> constraints_not_met.slang:33:5
+   |
+33 |     counts(true);
+   |     ^^^^^^
+   |
+note: candidate: func counts<T>(T) -> void
+  --> constraints_not_met.slang:15:6
+   |
+15 | void counts<T : ICounted & __BuiltinFloatingPointType>(T t) { }
+   |      ------
+   |
+
+error[E38029]: 'int' does not conform to '__BuiltinFloatingPointType', which the generic parameter asks for
+  --> constraints_not_met.slang:35:5
+   |
+35 |     counts(1);
+   |     ^^^^^^
+   |
+note: candidate: func counts<T>(T) -> void
+  --> constraints_not_met.slang:15:6
+   |
+15 | void counts<T : ICounted & __BuiltinFloatingPointType>(T t) { }
+   |      ------
    |
 
 numbers of notes: E40011
