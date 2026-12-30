@@ -25,19 +25,28 @@ error[E39997]: the type of 'next' contains 'Grown' with other arguments, and so 
   |
 help: types may lie in each other 128 levels deep
 
+error[E41001]: a value of 'Linked' would contain another one of the same type, and so on without an end
+ --> endless.slang:9:8
+  |
+9 | struct Linked<T : ILinked> { T.Next next; }
+  |        ^^^^^^
+  |                                     ---- this leads back to the type that contains it
+  |
+help: store the number of an element in a buffer or an array instead of the value
+
 error[E38205]: the elements of 'children' contain structured buffers of 'Node' again
- --> endless.slang:7:38
-  |
-7 | struct Node { StructuredBuffer<Node> children; int value; }
-  |                                      ^^^^^^^^
-  |
+  --> endless.slang:11:38
+   |
+11 | struct Node { StructuredBuffer<Node> children; int value; }
+   |                                      ^^^^^^^^
+   |
 help: store the number of the first element in a buffer instead of the buffer
 
 error[E38205]: the elements of 'nodes' contain structured buffers of 'Node' again
- --> endless.slang:8:24
-  |
-8 | StructuredBuffer<Node> nodes;
-  |                        ^^^^^
-  |
+  --> endless.slang:12:24
+   |
+12 | StructuredBuffer<Node> nodes;
+   |                        ^^^^^
+   |
 help: store the number of the first element in a buffer instead of the buffer
 

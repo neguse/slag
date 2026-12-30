@@ -180,6 +180,10 @@ impl Fx<'_> {
         if matches!(self.t.nodes[n].kind, NodeKind::List(_)) || self.settled(n)? != n {
             return Ok(());
         }
+        // A type that contains itself has no values, and that has been reported.
+        if self.w.is_endless(to)? {
+            return Ok(());
+        }
         let (wanted, what) = match self.ty(n) {
             TermId::NONE | TermId::NULL | TermId::OVERLOAD => (self.show(to), self.describe(n)),
             t => {

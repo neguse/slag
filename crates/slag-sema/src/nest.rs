@@ -38,7 +38,6 @@ enum Endless {
 impl World {
     /// Whether the parts of a type never end or lie in each other too deeply. Then an error has been reported.
     pub fn is_endless(&mut self, t: TermId) -> Res<bool> {
-        let t = self.without_proofs(t);
         if let Some(known) = self.nesting.get(&t) {
             return Ok(known.is_none());
         }
@@ -84,7 +83,6 @@ impl World {
             return Ok(());
         }
         let elem = self.terms.list(args)[0];
-        let elem = self.without_proofs(elem);
         if self.is_endless(elem)? || self.walk_parts(elem, true)?.is_none() {
             return Ok(());
         }
@@ -121,7 +119,6 @@ impl World {
             };
             top.next += 1;
             self.meter.work(1);
-            let part = self.without_proofs(part);
             let known = match heights.get(&part) {
                 Some(&h) => Some(Some(h)),
                 None if into_buffers => None,
