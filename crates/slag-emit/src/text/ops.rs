@@ -200,12 +200,8 @@ impl Emitter<'_> {
     ) -> bool {
         let inst = &body.insts[i];
         let ty = |k: usize| self.val_type(body, body.args(i)[k]);
-        let types: List<Type> = body
-            .args(i)
-            .iter()
-            .map(|&a| self.val_type(body, a))
-            .collect();
-        if types.first().is_some_and(|&t| is_matrix(t))
+        let first = body.args(i).first().map(|_| ty(0));
+        if first.is_some_and(is_matrix)
             && is_elementwise(inst.op)
             && !self.has_matrix_operator(inst.op)
         {
@@ -266,6 +262,10 @@ impl Emitter<'_> {
             Op::ByteLoad | Op::ByteStore | Op::BytePtr => self.bytes_repeat(body, i, k),
             Op::Atomic | Op::Wave => self.threads_repeat(body, i, k),
             op => {
+                // Everything that has a spelling is about a few operands. A new list can have very many, and this is asked for each.
+                let types: List<Type> = (body.args(i).iter().take(4))
+                    .map(|&a| self.val_type(body, a))
+                    .collect();
                 let Some(t) = self.spelling(op, &types) else {
                     return false;
                 };

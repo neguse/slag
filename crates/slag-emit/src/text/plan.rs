@@ -37,6 +37,12 @@ pub struct Logic {
 /// The most instructions in the second operand of a `||` or `&&` that was an `if`. It has no name even if its text is long.
 const LONGEST_LOGIC: usize = 8;
 
+/// The last instruction that uses a value, and which of its operands the value is.
+///
+/// Both are known as soon as the uses are counted.
+/// Looking for the operand later would take a square of the time for a list with very many parts.
+type User = (InstId, u32);
+
 /// Where the text of an instruction ends up.
 #[derive(Clone, Copy, PartialEq)]
 enum At {
@@ -66,16 +72,18 @@ impl Emitter<'_> {
         parent.resize(body.regions.len(), None);
         let mut effects: Table<InstId, u32> = Table::new();
         effects.resize(body.insts.len(), 0);
-        let mut user: Table<ValueId, Option<InstId>> = Table::new();
+        let mut user: Table<ValueId, Option<User>> = Table::new();
         user.resize(n, None);
         let mut next = 0;
         while let Some(&r) = regions.get(next) {
             next += 1;
             for (k, &i) in body.insts_of(r).iter().enumerate() {
                 home[i] = (r, k as u32);
-                for v in body.args(i).iter().filter_map(|a| a.as_value()) {
-                    p.uses[v] += 1;
-                    user[v] = Some(i);
+                for (at, a) in (0..).zip(body.args(i)) {
+                    if let Some(v) = a.as_value() {
+                        p.uses[v] += 1;
+                        user[v] = Some((i, at));
+                    }
                 }
                 for v in body.insts[i].results.iter() {
                     p.defs[v] = Some(i);
@@ -131,8 +139,8 @@ impl Emitter<'_> {
                 let (Some(v), 1) = (results.first(), results.len()) else {
                     continue;
                 };
-                let single = user[v].filter(|&u| p.uses[v] == 1 && home[u].0 == r);
-                let place = single.map_or(At::Many, |u| at[u]);
+                let single = user[v].filter(|&(u, _)| p.uses[v] == 1 && home[u].0 == r);
+                let place = single.map_or(At::Many, |(u, _)| at[u]);
                 if self.is_from_heap(body, &p.defs, i) {
                     continue;
                 }
@@ -141,16 +149,12 @@ impl Emitter<'_> {
                     at[i] = place;
                     continue;
                 }
-                let Some(u) = single else { continue };
+                let Some((u, k)) = single else { continue };
+                let k = k as usize;
                 let still = match place {
                     At::Many => false,
                     At::Once(e) => e == effects[i] || self.is_constant_load(body, i),
                 };
-                let k = body
-                    .args(u)
-                    .iter()
-                    .position(|a| a.as_value() == Some(v))
-                    .unwrap_or(0);
                 let conditional = match body.insts[u].op {
                     Op::And | Op::Or => k == 1,
                     Op::Select => k > 0,
@@ -196,7 +200,7 @@ impl Emitter<'_> {
         body: &Body<Target>,
         p: &Plan,
         home: &Table<InstId, (RegionId, u32)>,
-        user: &Table<ValueId, Option<InstId>>,
+        user: &Table<ValueId, Option<User>>,
         i: InstId,
     ) -> Option<Logic> {
         let inst = &body.insts[i];
@@ -242,14 +246,14 @@ impl Emitter<'_> {
             }
             let quiet = matches!(self.effect(body, k), Effect::Pure | Effect::Reads)
                 && body.insts[k].op != Op::Var;
-            let Some(u) = user[v].filter(|&u| p.uses[v] == 1 && home[u].0 == rest) else {
+            let is_only = |&(u, _): &User| p.uses[v] == 1 && home[u].0 == rest;
+            let Some((u, at)) = user[v].filter(is_only) else {
                 return false;
             };
-            let at = body.args(u).iter().position(|a| a.as_value() == Some(v));
             (quiet || p.logic.contains_key(&k))
                 && !self.needs_statement(body, k)
                 && !self.is_precise(&body.insts[k])
-                && !self.repeats(body, &p.defs, u, at.unwrap_or(0))
+                && !self.repeats(body, &p.defs, u, at as usize)
                 && self.can_nest(body, p, k, u)
         };
         before.iter().all(nests).then_some(Logic { or, rest })
