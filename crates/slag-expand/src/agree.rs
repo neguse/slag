@@ -267,15 +267,24 @@ impl Expansion {
             return Ok(List::new());
         };
         let body = &f.body;
+        let calls = calls_around(body);
         let mut dead = Set::new();
         let mut seen = Set::new();
         let mut out = List::new();
         for id in body.walk() {
-            let i = &body.insts[id];
             // What can never run is gone before upstream links a program.
             if dead.contains(&id) {
                 continue;
             }
+            // Upstream makes the types of a call before it comes to the arguments.
+            for &call in calls.get(&id).iter().flat_map(|c| c.iter().rev()) {
+                let i = &body.insts[call];
+                out.extend(i.results.iter().map(|r| body.values[r]));
+                if i.op.names_function() {
+                    out.extend(type_of_function(w, g, TermId(i.data))?);
+                }
+            }
+            let i = &body.insts[id];
             if i.op == Op::If
                 && let Operand::Const(c) = body.args(id)[0].operand::<TermId>()
                 && let Some(c) = w.terms.as_int(c)
@@ -1050,6 +1059,30 @@ fn left_of(w: &mut World, cx: GenericsId, t: TermId) -> Res<List<TermId>> {
     };
     parts.extend(type_of_function(w, cx, t)?);
     Ok(parts)
+}
+
+/// The calls whose arguments do something, by the first instruction that is one of the arguments. Of several calls the inner ones come first.
+fn calls_around(body: &Body<Generic>) -> Map<InstId, List<InstId>> {
+    let mut calls: Map<InstId, List<InstId>> = Map::new();
+    let mut open = List::from([body.root]);
+    while let Some(region) = open.pop() {
+        let ids = body.insts_of(region);
+        // The place of a call is its parenthesis, so what stands directly before it here and behind it in the source is in its arguments.
+        let mut firsts: List<usize> = List::new();
+        for (at, &id) in ids.iter().enumerate() {
+            let i = &body.insts[id];
+            let mut first = at;
+            while first > 0 && body.insts[ids[first - 1]].loc > i.loc {
+                first = firsts[first - 1];
+            }
+            firsts.push(first);
+            if first < at && (i.op.names_function() || i.op == Op::Make) {
+                calls.get_or_insert_with(ids[first], List::new).push(id);
+            }
+            open.extend(i.regions.iter());
+        }
+    }
+    calls
 }
 
 /// Any value of a type. It stands for the constructor.

@@ -21,6 +21,43 @@ namespace through_functions
     }
 }
 
+// The types of a call are there before the program comes to its arguments. So `through` stands in front of what a call in its arguments needs.
+namespace calls_in_arguments
+{
+    interface I0 { int m0(); }
+    interface IA { int a(); }
+    interface IB { int b(); }
+    struct S0 : IA, IB { int v; int a() { return 1; } int b() { return 2; } }
+    struct S1 : IA, IB { int v; int a() { return 1; } int b() { return 2; } }
+    struct S2 : IA, IB { int v; int a() { return 1; } int b() { return 2; } }
+    struct S3 : IA, IB { int v; int a() { return 1; } int b() { return 2; } }
+    extension<T : IA> T : I0 { int m0() { return a() * 10 + 1; } }
+    extension<T : IB> T : I0 { int m0() { return b() * 10 + 2; } }
+    struct G<T : I0> { T t; int k; T get() { return t; } }
+    int f0<T : I0>(T t) { return t.m0(); }
+    T same<T : I0>(T t) { return t; }
+    G<T> make<T : I0>(T t) { return { t, 3 }; }
+    int through<T : IB>(T t) { return f0(t); }
+    int in_an_argument<T : IA & IB>(T t, float k) { return through(same(t)); }
+    int before_the_call<T : IA & IB>(T t, float k) { T u = same(t); return through(u); }
+    int in_a_choice<T : IA & IB>(T t, float k) { return through(k > 1 ? same(t) : t); }
+    int in_a_loop<T : IA & IB>(T t, float k)
+    {
+        int r = 0;
+        for (int i = 0; i < 2; i = i + 1)
+            r = r * 100 + through(make(t).get());
+        return r;
+    }
+    void run()
+    {
+        S0 s0 = {};
+        S1 s1 = {};
+        S2 s2 = {};
+        S3 s3 = {};
+        printf("%d %d %d %d\n", in_an_argument(s0, 0.5), before_the_call(s1, 0.5), in_a_choice(s2, 0.5), in_a_loop(s3, 0.5));
+    }
+}
+
 // The fields of `G<T>` do not need the claim. So nobody comes to it for the type, but for functions that get the arguments of the type.
 namespace unused_arguments
 {
@@ -68,6 +105,7 @@ namespace looked_up_for_nothing
 void main()
 {
     through_functions::run();
+    calls_in_arguments::run();
     unused_arguments::run();
     looked_up_for_nothing::run();
 }
