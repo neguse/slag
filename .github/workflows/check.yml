@@ -30,9 +30,9 @@ jobs:
         # The step `cost` is missing, because the time that something takes says little on a machine that others use too.
         include:
           - { os: ubuntu-24.04, steps: format clippy tests stack }
-          - { os: ubuntu-24.04, steps: wasm library modules bare windows packages places values inference }
+          - { os: ubuntu-24.04, steps: wasm library modules bare windows packages places values inference gradients }
           - { os: ubuntu-24.04, steps: conformance rules validate stages }
-          - { os: macos-26, steps: tests stack places values inference }
+          - { os: macos-26, steps: tests stack places values inference gradients }
           - { os: macos-26, steps: wasm packages }
           - { os: macos-26, steps: conformance rules validate stages }
           - { os: windows-2025, steps: clippy tests stack packages }

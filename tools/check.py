@@ -216,6 +216,12 @@ STEPS = [
         needs=("SLANG_BIN",),
     ),
     Step(
+        "gradients",
+        "the derivatives of functions, against those that mathematics gives",
+        ["cargo build --release -p slag-cli", "{python} tools/gradients.py --slagc {target}/release/slagc"],
+        uses=("SLANG_BIN",),
+    ),
+    Step(
         "cost",
         "the time and the memory that a compilation takes, against upstream's library",
         ["{python} tools/cost.py --out {target}/cost"],
