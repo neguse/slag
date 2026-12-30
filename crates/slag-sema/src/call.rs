@@ -701,6 +701,12 @@ impl Fx<'_> {
         }
         Ok(out)
     }
+    /// Whether a generic parameter of a function is the type that conforms to the interface around it.
+    fn is_this(&mut self, s: Sym, param: u32) -> Res<bool> {
+        let g = self.w.generics(s)?;
+        let param = self.w.generics_table[g].params.get(param as usize);
+        Ok(param.is_some_and(|p| p.name == self.w.attrs.this_type))
+    }
     /// Finds out whether one candidate can take the arguments, and at what cost.
     fn attempt(&mut self, cand: Cand, args: &[NodeId]) -> Res<Attempt> {
         self.w.meter.work(4);
@@ -772,7 +778,12 @@ impl Fx<'_> {
                     a.cost = s.cost;
                 }
                 Err(e) => {
-                    a.problem = Problem::Unsolved(e);
+                    // The value would also say which type conforms to the interface.
+                    let of_interface = self.w.kind(self.w.syms[cand.sym].parent) == Kind::Interface;
+                    a.problem = match of_interface && this.is_some() && cand.this.is_none() {
+                        true => Problem::NoThis,
+                        false => Problem::Unsolved(e),
+                    };
                     return Ok(a);
                 }
             }
@@ -1451,6 +1462,14 @@ impl Fx<'_> {
             Problem::Unsolved(Unsolved::Proof(t, i)) => {
                 let why = self.explain_proof(t, i);
                 Diag::error(38029, name, why)
+            }
+            Problem::Unsolved(Unsolved::Missing { param, .. }) if self.is_this(s, param)? => {
+                let owner = text!("{}", self.w.sym_name(self.w.syms[s].parent));
+                let what = text!(
+                    "{who} belongs to the types that conform to '{owner}', but no type is given here"
+                );
+                let help = text!("write the name of such a type in the place of the interface");
+                Diag::error(39999, name, what).help(help)
             }
             Problem::Unsolved(e) => {
                 let g = self.w.generics(s)?;

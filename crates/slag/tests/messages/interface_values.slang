@@ -1,6 +1,8 @@
 // Mistakes with values of interfaces that the checker finds.
 interface IShape { float area(); bool same(This other); static int count(); }
 interface IEmpty { }
+interface IHasKind { associatedtype Kind; }
+interface IRound : IShape, IHasKind { }
 struct Disc : IShape { float r; float area() { return r; } bool same(Disc d) { return d.r == r; } static int count() { return 1; } }
 struct Plain { float r; }
 
@@ -13,7 +15,9 @@ float wrong(IShape a, IShape b, Plain p)
 {
     a.same(b);
     IShape c = p;
-    int n = IShape.count();
+    int n = IShape.count() + IRound.count();
+    float f = IRound.area();
+    IRound.Kind kind = 1;
     made<IShape>();
     replace(Disc(2));
     IShape empty = {};

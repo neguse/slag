@@ -539,11 +539,19 @@ impl<'w> Fx<'w> {
         name: Name,
     ) -> Res<List<Cand>> {
         let facets = self.w.facets(self.cx, ty)?;
+        let head = self.w.head(ty);
+        let is_interface = head.is_some_and(|(s, _)| self.w.kind(s) == Kind::Interface);
         let mut out: List<Cand> = List::new();
         for f in facets.iter() {
             if self.w.named_in(f.scope, name).is_empty() {
                 continue;
             }
+            // An interface has no answers for what it asks for, and neither for what it inherits.
+            // With its claim as a proof, there would seem to be some.
+            let (outer, proof) = match self.w.terms.get(f.term) {
+                Term::Ref { args, .. } if is_interface && f.proof.is_some() => (args, None),
+                _ => (f.args, f.proof),
+            };
             // A constructor of the base makes only a part of the value.
             if f.up > 0 && f.proof.is_none() && name == self.w.attrs.ctor {
                 continue;
@@ -565,8 +573,8 @@ impl<'w> Fx<'w> {
                 }
                 let cand = Cand {
                     sym: s,
-                    outer: f.args,
-                    proof: f.proof,
+                    outer,
+                    proof,
                     this,
                     given: Range::EMPTY,
                     free,

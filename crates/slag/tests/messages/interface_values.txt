@@ -1,24 +1,24 @@
 error[E30019]: a value of type 'some IShape' is needed here, but this is 'some IShape'
-  --> interface_values.slang:14:12
+  --> interface_values.slang:16:12
    |
-14 |     a.same(b);
+16 |     a.same(b);
    |            ^
    |
 note: two values of the interface 'IShape' can have different types, so nothing says that these are equal
 help: write a generic function with the constraint 'IShape', in which both values have the same type
 
 error[E30019]: a value of type 'IShape' is needed here, but this is 'Plain'
-  --> interface_values.slang:15:16
+  --> interface_values.slang:17:16
    |
-15 |     IShape c = p;
+17 |     IShape c = p;
    |                ^
    |
 
-error[E39999]: 'count' cannot be called with ()
-  --> interface_values.slang:16:13
+error[E39999]: 'count' belongs to the types that conform to 'IShape', but no type is given here
+  --> interface_values.slang:18:13
    |
-16 |     int n = IShape.count();
-   |             ^^^^^^^^^^^^ nothing says what 'This' is
+18 |     int n = IShape.count() + IRound.count();
+   |             ^^^^^^^^^^^^
    |
 note: candidate: func count() -> int
  --> interface_values.slang:2:68
@@ -26,215 +26,250 @@ note: candidate: func count() -> int
 2 | interface IShape { float area(); bool same(This other); static int count(); }
   |                                                                    -----
   |
+help: write the name of such a type in the place of the interface
+
+error[E39999]: 'count' belongs to the types that conform to 'IShape', but no type is given here
+  --> interface_values.slang:18:30
+   |
+18 |     int n = IShape.count() + IRound.count();
+   |                              ^^^^^^^^^^^^
+   |
+note: candidate: func count() -> int
+ --> interface_values.slang:2:68
+  |
+2 | interface IShape { float area(); bool same(This other); static int count(); }
+  |                                                                    -----
+  |
+help: write the name of such a type in the place of the interface
+
+error[E30100]: 'area' belongs to a value, but there is no value here
+  --> interface_values.slang:19:15
+   |
+19 |     float f = IRound.area();
+   |               ^^^^^^^^^^^
+   |
+note: candidate: func area() -> float
+ --> interface_values.slang:2:26
+  |
+2 | interface IShape { float area(); bool same(This other); static int count(); }
+  |                          ----
+  |
+
+error[E30019]: a value of type 'Kind' is needed here, but this is 'int'
+  --> interface_values.slang:20:24
+   |
+20 |     IRound.Kind kind = 1;
+   |                        ^
+   |
 
 error[E33180]: 'made' needs a type that is known while compiling, but 'IShape' depends on a value of an interface
-  --> interface_values.slang:17:5
+  --> interface_values.slang:21:5
    |
-17 |     made<IShape>();
+21 |     made<IShape>();
    |     ^^^^^^^^^^^^^^
    |
 help: give the type parameter an interface as its constraint, and let the argument say what it is
 
 error[E30077]: 'replace' writes a value of the interface 'IShape', but this variable can only have values of type 'Disc'
-  --> interface_values.slang:18:5
+  --> interface_values.slang:22:5
    |
-18 |     replace(Disc(2));
+22 |     replace(Disc(2));
    |     ^^^^^^^^^^^^^^^^
    |             ------- this variable
    |
 note: candidate: func replace(inout IShape) -> void
-  --> interface_values.slang:10:6
+  --> interface_values.slang:12:6
    |
-10 | void replace(inout IShape s) { s = Disc(1); }
+12 | void replace(inout IShape s) { s = Disc(1); }
    |      -------
    |
 help: give 'replace' a type parameter with the constraint 'IShape', or make the variable one of type 'IShape'
 
 warning[E30521]: an empty value of the interface 'IShape' has no type, so nothing can be called on it
-  --> interface_values.slang:19:20
+  --> interface_values.slang:23:20
    |
-19 |     IShape empty = {};
+23 |     IShape empty = {};
    |                    ^^
    |
 help: give it a value of a type that conforms to 'IShape', or leave out the initial value
 
 error[E38029]: 'Plain' does not conform to 'IShape', which the generic parameter asks for
-  --> interface_values.slang:20:12
+  --> interface_values.slang:24:12
    |
-20 |     return measure(p);
+24 |     return measure(p);
    |            ^^^^^^^
    |
 note: candidate: func measure<T>(T) -> float
- --> interface_values.slang:7:7
+ --> interface_values.slang:9:7
   |
-7 | float measure<T : IShape>(T t) { return t.area(); }
+9 | float measure<T : IShape>(T t) { return t.area(); }
   |       -------
   |
 
 error[E31121]: 'anyValueSize' cannot be larger than 32767
-  --> interface_values.slang:23:2
+  --> interface_values.slang:27:2
    |
-23 | [anyValueSize(40000)] interface ILarge { int get(); }
+27 | [anyValueSize(40000)] interface ILarge { int get(); }
    |  ^^^^^^^^^^^^^^^^^^^
    |
 
 error[E52012]: a 'ref' accessor cannot give a value of type 'IShape', because it has a value of an interface in it
-  --> interface_values.slang:24:60
+  --> interface_values.slang:28:60
    |
-24 | struct Slots { IShape item; __subscript(int i) -> IShape { ref { return item; } } }
+28 | struct Slots { IShape item; __subscript(int i) -> IShape { ref { return item; } } }
    |                                                            ^^^
    |
 help: write 'get' and 'set' instead
 
 error[E31201]: the modifier 'dyn' is not allowed here
-  --> interface_values.slang:25:1
+  --> interface_values.slang:29:1
    |
-25 | dyn struct Marked { int x; }
+29 | dyn struct Marked { int x; }
    | ^^^
    |
 help: write it before an interface or before the type of a variable
 
 error[E30015]: the name 'IMissing' is not declared
-  --> interface_values.slang:26:27
+  --> interface_values.slang:30:27
    |
-26 | interface IAll : IShape & IMissing { }
+30 | interface IAll : IShape & IMissing { }
    |                           ^^^^^^^^
    |
 
 warning[E30816]: structs that inherit from structs will go away
-  --> interface_values.slang:28:16
+  --> interface_values.slang:32:16
    |
-28 | struct Small : Plain { int n; }
+32 | struct Small : Plain { int n; }
    |                ^^^^^
    |
 help: make a field of type 'Plain' instead
 
 error[E30403]: 'area' is only there when 'T' conforms to 'IShape', which has not been tested here
-  --> interface_values.slang:31:7
+  --> interface_values.slang:35:7
    |
-31 |     t.area();
+35 |     t.area();
    |       ^^^^
    |
 help: use it inside of 'if (T is IShape)'
 
 error[E30403]: 'area' is only there when 'T' conforms to 'IShape', which has not been tested here
-  --> interface_values.slang:33:11
+  --> interface_values.slang:37:11
    |
-33 |         t.area();
+37 |         t.area();
    |           ^^^^
    |
 help: use it inside of 'if (T is IShape)'
 
 error[E38029]: 'T' does not conform to 'IShape', which the generic parameter asks for
-  --> interface_values.slang:34:5
+  --> interface_values.slang:38:5
    |
-34 |     measure(t);
+38 |     measure(t);
    |     ^^^^^^^
    |
 note: candidate: func measure<T>(T) -> float
- --> interface_values.slang:7:7
+ --> interface_values.slang:9:7
   |
-7 | float measure<T : IShape>(T t) { return t.area(); }
+9 | float measure<T : IShape>(T t) { return t.area(); }
   |       -------
   |
 
 error[E30301]: 'is' cannot test for the interface 'IEmpty'
-  --> interface_values.slang:35:18
+  --> interface_values.slang:39:18
    |
-35 |     bool wrong = T is IEmpty;
+39 |     bool wrong = T is IEmpty;
    |                  ^^^^^^^^^^^
    |
 help: test for a type that conforms, or give the type parameter a constraint with 'where optional'
 
 error[E30304]: a value of type 'Plain' is never a 'Disc'
-  --> interface_values.slang:36:13
+  --> interface_values.slang:40:13
    |
-36 |     wrong = p is Disc;
+40 |     wrong = p is Disc;
    |             ^^^^^^^^^
    |
 help: test a value whose type is an interface
 
 error[E30300]: a value of type 'Plain' does not know whether it was a 'Small'
-  --> interface_values.slang:37:13
+  --> interface_values.slang:41:13
    |
-37 |     wrong = p is Small;
+41 |     wrong = p is Small;
    |             ^^^^^^^^^^
    |
 help: test a value whose type is an interface
 
 error[E30301]: 'is' cannot test for the interface 'IEmpty'
-  --> interface_values.slang:38:13
+  --> interface_values.slang:42:13
    |
-38 |     wrong = s is IEmpty;
+42 |     wrong = s is IEmpty;
    |             ^^^^^^^^^^^
    |
 help: test for a type that conforms, or give the type parameter a constraint with 'where optional'
 
 error[E30302]: 'as' cannot turn a value into the interface 'IEmpty'
-  --> interface_values.slang:39:13
+  --> interface_values.slang:43:13
    |
-39 |     let c = s as IEmpty;
+43 |     let c = s as IEmpty;
    |             ^^^^^^^^^^^
    |
 help: name a type that conforms, or test 'T is ...' for a type parameter with an optional constraint
 
 error[E30304]: a value of type 'Plain' is never a 'Disc'
-  --> interface_values.slang:40:13
+  --> interface_values.slang:44:13
    |
-40 |     let d = p as Disc;
+44 |     let d = p as Disc;
    |             ^^^^^^^^^
    |
 help: test a value whose type is an interface
 
 error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
-  --> interface_values.slang:46:12
+  --> interface_values.slang:50:12
    |
-46 | static let produced = maker().make();
+50 | static let produced = maker().make();
    |            ^^^^^^^^
    |
 help: write a type that is always the same, such as the interface that the type conforms to
 
 error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
-  --> interface_values.slang:48:13
+  --> interface_values.slang:52:13
    |
-48 | source.Item take(source.Item i) { return i; }
+52 | source.Item take(source.Item i) { return i; }
    |             ^^^^
    |
 help: write a type that is always the same, such as the interface that the type conforms to
 
 error[E30626]: this type depends on which type a value of 'IMaker' has inside, which only variables of a function can
-  --> interface_values.slang:48:30
+  --> interface_values.slang:52:30
    |
-48 | source.Item take(source.Item i) { return i; }
+52 | source.Item take(source.Item i) { return i; }
    |                              ^
    |
 help: write a type that is always the same, such as the interface that the type conforms to
 
 error[E30427]: a constraint cannot be about 'This' itself
-  --> interface_values.slang:49:32
+  --> interface_values.slang:53:32
    |
-49 | interface ISelf { __constraint This : IItem; }
+53 | interface ISelf { __constraint This : IItem; }
    |                                ^^^^
    |
 help: write what every conforming type has to conform to as a base: 'interface IName : IBase'
 
 error[E38100]: 'IItem' asks for 'id', which 'Item' does not have
-  --> interface_values.slang:52:19
+  --> interface_values.slang:56:19
    |
-52 |     struct Item : IItem { int n; }
+56 |     struct Item : IItem { int n; }
    |                   ^^^^^
    |
 note: add 'func id() -> int'
-  --> interface_values.slang:43:23
+  --> interface_values.slang:47:23
    |
-43 | interface IItem { int id(); }
+47 | interface IItem { int id(); }
    |                       --
    |
 
 error[E30015]: the name 'Missing' is not declared
-  --> interface_values.slang:53:22
+  --> interface_values.slang:57:22
    |
-53 |     struct Unknown { Missing m; }
+57 |     struct Unknown { Missing m; }
    |                      ^^^^^^^
    |
 
