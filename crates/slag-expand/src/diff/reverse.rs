@@ -1079,6 +1079,7 @@ fn is_costly(op: Op) -> bool {
             | Op::Asinh
             | Op::Acosh
             | Op::Atanh
+            | Op::TanhSlope
     )
 }
 

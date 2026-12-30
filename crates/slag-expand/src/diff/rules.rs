@@ -91,6 +91,7 @@ pub(crate) fn is_elementwise(op: Op) -> bool {
             | Op::Asinh
             | Op::Acosh
             | Op::Atanh
+            | Op::TanhSlope
             | Op::Degrees
             | Op::Radians
             | Op::Saturate
@@ -233,14 +234,25 @@ pub(crate) fn factor<'a>(
             let s = m.op(Op::Sin, &[x], ty);
             Times(m.neg(s, ty))
         }
-        (Op::Tan | Op::Tanh, _) => {
+        (Op::Tan, _) => {
             let x = v.arg(0)?;
             let m = v.make();
-            let cos = if op == Op::Tan { Op::Cos } else { Op::Cosh };
-            let c = m.op(cos, &[x], ty);
+            let c = m.op(Op::Cos, &[x], ty);
             let square = m.mul(c, c, ty);
             let one = m.number(ty, 1.0);
             Times(m.div(one, square, ty))
+        }
+        (Op::Tanh, _) => {
+            let x = v.arg(0)?;
+            Times(v.make().op(Op::TanhSlope, &[x], ty))
+        }
+        (Op::TanhSlope, _) => {
+            let (x, slope) = (v.arg(0)?, v.result()?);
+            let m = v.make();
+            let y = m.op(Op::Tanh, &[x], ty);
+            let by = m.number(ty, -2.0);
+            let y = m.mul(by, y, ty);
+            Times(m.mul(y, slope, ty))
         }
         (Op::Sinh, _) => {
             let x = v.arg(0)?;

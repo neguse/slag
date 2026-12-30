@@ -235,6 +235,9 @@ ops! {
     Asinh "asinh" Pure;
     Acosh "acosh" Pure;
     Atanh "atanh" Pure;
+    /// `[x] -> 1 / cosh(x)^2`, the derivative of `tanh`, in code that has not got its arguments yet.
+    /// The derivative of that quotient has no value where the square is too large for the type, so this has a rule of its own.
+    TanhSlope "tanh_slope" Pure;
     Degrees "degrees" Pure;
     Radians "radians" Pure;
     /// Clamps to 0 and 1.

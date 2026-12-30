@@ -818,6 +818,21 @@ impl Replace<'_> {
                     _ => self.emit(c, id, &args, ty),
                 }
             }
+            // All derivatives have been made, so the quotient is enough from here on.
+            Op::TanhSlope => {
+                let x = c.vals(src.args(id), self)[0];
+                let ty = self.result_type(c, id);
+                let y = c.out.val(Op::Cosh, 0, &[x], ty);
+                let square = c.out.val(Op::Mul, 0, &[y, y], ty);
+                let s = self.x.module.types.get(ty).scalar().unwrap_or(Scalar::F32);
+                let one = Const::Scalar(s, s.float_bits(1.0));
+                let mut one = Val::constant(self.x.module.consts.add(one));
+                if !self.is_scalar(ty) {
+                    one = c.out.val(Op::Splat, 0, &[one], ty);
+                }
+                let v = c.out.val(Op::Div, 0, &[one, square], ty);
+                self.instead(c, id, v);
+            }
             // Generic code that works for integers and for `bool` has the instructions for integers.
             Op::BitAnd | Op::BitOr | Op::BitXor | Op::BitNot => {
                 let args = c.vals(src.args(id), self);

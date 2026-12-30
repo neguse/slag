@@ -280,6 +280,7 @@ impl Emitter<'_> {
             | Op::Return
             | Op::Unreachable
             | Op::MakeDyn
+            | Op::TanhSlope
             | Op::OpenDyn
             | Op::IsDyn
             | Op::AsType

@@ -741,7 +741,8 @@ impl<P: Expanded> Verifier<'_, P> {
             | Op::IsDyn
             | Op::AsType
             | Op::CreateDyn
-            | Op::Reinterpret => false,
+            | Op::Reinterpret
+            | Op::TanhSlope => false,
             Op::PtrOffset => {
                 one(2)
                     && self.is_pointer(args[0])
