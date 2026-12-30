@@ -57,13 +57,13 @@ pub(crate) fn closed(mut env: Env<'_>, sym: Sym, args: ListId) -> Res<Option<Sha
     };
     let mut params = List::new();
     for p in f.params.iter() {
-        let ty = w.fill(p.ty, args)?;
+        let ty = w.fill_agreed(p.ty, args)?;
         params.push(GenericParam {
             ty: w.as_tuple(ty),
             ..*p
         });
     }
-    let result = w.fill(f.result, args)?;
+    let result = w.fill_agreed(f.result, args)?;
     let result = w.as_tuple(result);
     let around = d.around;
     let mut c = Close {
@@ -212,9 +212,14 @@ impl Close<'_> {
         }
     }
     pub fn fill(&mut self, t: TermId) -> TermId {
-        let r = self.w.fill(t, self.args);
+        let r = self.w.fill_agreed(t, self.args);
         let t = self.caught(r).unwrap_or(TermId::ERROR);
         self.at_element(t)
+    }
+    fn fill_callee(&mut self, func: TermId) -> TermId {
+        let r = self.w.fill_callee(func, self.args);
+        let func = self.caught(r).unwrap_or(TermId::ERROR);
+        self.at_element(func)
     }
     pub fn val_type(&mut self, c: &Copying<'_>, v: Val) -> TermId {
         match v.as_value() {
@@ -471,7 +476,7 @@ impl Edit<Generic, Generic> for Close<'_> {
         Val::constant(self.fill(t))
     }
     fn callee(&mut self, f: TermId) -> TermId {
-        self.fill(f)
+        self.fill_callee(f)
     }
     fn inst(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         if self.is_over(c) {
@@ -504,7 +509,7 @@ impl Edit<Generic, Generic> for Close<'_> {
             }
             Op::Call => {
                 let callee = TermId(i.data);
-                let func = self.fill(callee);
+                let func = self.fill_callee(callee);
                 let hidden = self.hidden(callee, func);
                 if let Some(h) = self.caught(hidden).flatten() {
                     self.call_hidden(c, id, func, &h);

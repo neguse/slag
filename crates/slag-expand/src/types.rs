@@ -572,8 +572,7 @@ impl Expansion {
         matches!(self.module.types.get(t), Type::Struct(s) if Some(s) == self.absent)
     }
     fn struct_of(&mut self, w: &mut World, t: TermId) -> Res<StructId> {
-        // Two ways to prove that an argument conforms do not make two types.
-        let key = w.without_proofs(t);
+        let key = w.type_key(t)?;
         if let Some(&id) = self.structs.get(&key) {
             return Ok(id);
         }

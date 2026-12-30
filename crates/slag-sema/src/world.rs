@@ -394,6 +394,12 @@ pub(crate) struct Facets {
 pub(crate) struct OpenFacets {
     pub key: (GenericsId, TermId),
     pub facets: List<Facet>,
+    /// What each part of the type brings that says something about interfaces.
+    pub lines: List<crate::nearest::Line>,
+    /// The interfaces in those lines that have been looked at.
+    pub seen: Set<TermId>,
+    /// Whether one of them stands in two lines.
+    pub is_twice: bool,
     /// How often it was read before it was finished. Extensions for everything that fulfils a constraint always do that.
     pub reads: u32,
     /// Whether the extensions of all modules count, also of those that the one who asks has not imported.
@@ -407,6 +413,9 @@ impl OpenFacets {
         OpenFacets {
             key,
             facets: List::new(),
+            lines: List::new(),
+            seen: Set::new(),
+            is_twice: false,
             reads: 0,
             sees_all: false,
             lacks_claims: false,
@@ -621,6 +630,8 @@ pub struct World {
     pub(crate) sizing: List<(TermId, usize)>,
     /// Structs with a static variable whose type depends on the size of the struct.
     pub(crate) circular: Set<Sym>,
+    /// See [`World::may_disagree`].
+    pub(crate) may_disagree: bool,
     /// What [`World::without_proofs`] has made of types.
     pub(crate) bare: Map<TermId, TermId>,
     /// What the constraints of interfaces say.
@@ -690,6 +701,12 @@ pub struct World {
     pub(crate) extensions: Map<Sym, List<Sym>>,
     /// Extensions whose target has not been looked at.
     pub(crate) new_extensions: List<Sym>,
+    /// The extensions of anything that fulfils a constraint, by the interfaces that they ask for. [`Sym::NONE`] has those that ask for none.
+    pub(crate) general: Map<Sym, List<Sym>>,
+    /// The same extensions by the place of the parameter that they extend.
+    pub(crate) extending: Map<Span, Sym>,
+    /// Extensions of that kind whose constraints have not been looked at.
+    pub(crate) new_general: List<Sym>,
     /// Whether the program declares a class. Programs without one need no search for references to objects.
     pub has_classes: bool,
     pub(crate) kept: crate::promise::Kept,
@@ -924,6 +941,7 @@ impl World {
             norms: Map::new(),
             sizing: List::new(),
             circular: Set::new(),
+            may_disagree: false,
             bare: Map::new(),
             claims: Map::new(),
             equal_constraints: 0,
@@ -973,6 +991,9 @@ impl World {
             customs: Map::new(),
             extensions: Map::new(),
             new_extensions: List::new(),
+            general: Map::new(),
+            extending: Map::new(),
+            new_general: List::new(),
             has_classes: false,
             kept: Map::new(),
             links: crate::link::Links::default(),

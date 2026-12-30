@@ -259,7 +259,7 @@ impl<'a> Env<'a> {
     }
     /// The body of a function for its arguments. `None` when it has none, or when that has been reported as a mistake.
     pub fn closed(&mut self, func: TermId) -> Res<Option<Shared<GenericFunc>>> {
-        let key = self.w.without_proofs(func);
+        let key = self.w.instance_key(func);
         if let Some(f) = self.d.closed.get(&key) {
             return Ok(f.clone());
         }
@@ -395,7 +395,7 @@ impl<'a> Env<'a> {
     ///
     /// `at` is the place of the call.
     pub fn split(&mut self, func: TermId, at: Loc) -> Res<Option<Split>> {
-        let key = self.w.without_proofs(func);
+        let key = self.w.instance_key(func);
         if let Some(s) = self.d.splits.get(&key) {
             return Ok(s.clone());
         }
@@ -520,11 +520,11 @@ impl<'a> Env<'a> {
     }
     /// Whether the way back through a call does something that nobody may leave out.
     pub fn acts_back(&mut self, func: TermId) -> Res<bool> {
-        let first = self.w.without_proofs(func);
+        let first = self.w.instance_key(func);
         let mut seen: Set<TermId> = Set::new();
         let mut open = list![func];
         while let Some(func) = open.pop() {
-            let key = self.w.without_proofs(func);
+            let key = self.w.instance_key(func);
             let known = self.d.acts.get(&key).copied();
             if known == Some(false) || !seen.insert(key) {
                 continue;

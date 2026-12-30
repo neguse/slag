@@ -147,14 +147,14 @@ fn check_body(
     let mut types = f.body.values.clone();
     let mut callees = Map::new();
     if let Some(args) = args {
-        result = w.fill(result, args)?;
+        result = w.fill_agreed(result, args)?;
         for (_, ty) in types.iter_mut() {
-            *ty = w.fill(*ty, args)?;
+            *ty = w.fill_agreed(*ty, args)?;
         }
         for &id in &walk {
             let i = &f.body.insts[id];
             if i.op == Op::Call {
-                callees.insert(id, w.fill(TermId(i.data), args)?);
+                callees.insert(id, w.fill_callee(TermId(i.data), args)?);
             }
         }
     }

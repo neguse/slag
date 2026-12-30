@@ -15,7 +15,7 @@ use slag_sema::{Kind, Made, Res, World, flag};
 pub(crate) type Copying<'a> = Copier<'a, Generic, Mono>;
 
 /// How many generic functions may call each other with new arguments each time. Upstream has the same limit.
-const MAX_DEPTH: u32 = 512;
+pub(crate) const MAX_DEPTH: u32 = 512;
 
 /// Replaces terms by what they are for the arguments of one instance.
 pub(crate) struct Replace<'a> {
@@ -101,6 +101,12 @@ impl Replace<'_> {
         }
     }
     pub(crate) fn fill(&mut self, t: TermId) -> TermId {
+        let t = self.as_asked(t);
+        let r = self.w.agreed(t);
+        self.caught(r).unwrap_or(TermId::ERROR)
+    }
+    /// The same with the claims that this function knows, although others may count in the program.
+    fn as_asked(&mut self, t: TermId) -> TermId {
         let r = self.w.fill(t, self.args);
         let t = self.caught(r).unwrap_or(TermId::ERROR);
         let r = self.known.replace(self.w, t);
@@ -202,7 +208,9 @@ impl Replace<'_> {
 
     fn call(&mut self, c: &mut Copying<'_>, id: InstId, args: List<Val>) {
         let inst = c.src.insts[id];
-        let func = self.fill(TermId(inst.data));
+        let func = self.as_asked(TermId(inst.data));
+        let r = self.w.agreed_callee(func);
+        let func = self.caught(r).unwrap_or(TermId::ERROR);
         let Term::Ref { sym, args: given } = self.w.terms.get(func) else {
             // Nobody knows which function this is, and that has been reported.
             if !func.is_error() && func != TermId::VOID {
@@ -1039,9 +1047,12 @@ impl Expansion {
     }
     /// The number of a function for these arguments. Its body is copied later.
     pub(crate) fn instance(&mut self, w: &mut World, i: Instance) -> Res<FuncId> {
-        // How a constraint was proven makes no other function, but the proofs are needed to copy it.
+        let i = Instance {
+            func: w.agreed_callee(i.func)?,
+            ..i
+        };
         let key = Instance {
-            func: w.without_proofs(i.func),
+            func: w.instance_key(i.func),
             ..i.clone()
         };
         if let Some(f) = self.known_instance(&key) {

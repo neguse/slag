@@ -33,6 +33,12 @@ impl Expansion {
         }
         self.functions(w)
     }
+    /// The copy of an exported function, if there is one already.
+    pub(crate) fn exported_instance(&self, w: &mut World, func: TermId) -> Option<FuncId> {
+        // This was asked for the copy, so the answer is known.
+        let func = w.agreed_callee(func).ok()?;
+        self.known_instance(&exported(w.instance_key(func)))
+    }
     /// Marks the copies, so that nothing changes them for the sake of their calls here.
     pub(crate) fn mark_exports(&mut self, w: &mut World) {
         // A constant has the same value whenever somebody computes it, so such a function can do that itself.
@@ -43,11 +49,7 @@ impl Expansion {
         let starts = self.starts.iter().filter(is_set_once);
         let starts: Set<GlobalId> = starts.map(|s| s.global).collect();
         for e in self.program.exports.clone() {
-            let key = Instance {
-                func: w.without_proofs(e.func),
-                ..exported(e.func)
-            };
-            let Some(f) = self.known_instance(&key) else {
+            let Some(f) = self.exported_instance(w, e.func) else {
                 continue;
             };
             if let Some(o) = self.obstacle(w, f, e.stages, &starts) {

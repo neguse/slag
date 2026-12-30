@@ -8,6 +8,7 @@
 
 mod access;
 mod accessors;
+mod agreed;
 mod aliases;
 mod around;
 pub mod attributes;
@@ -68,6 +69,7 @@ mod missing;
 mod modifiers;
 mod named;
 mod near;
+mod nearest;
 mod need;
 mod nest;
 mod nodes;
@@ -113,6 +115,7 @@ mod way_back;
 mod words;
 pub mod world;
 
+pub use agreed::Agreed;
 pub use check::Fx;
 pub use custom::Custom;
 pub use diff::{Derived, Level, Role, View};

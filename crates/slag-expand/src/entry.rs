@@ -369,7 +369,7 @@ impl Expansion {
     }
     /// The variable for a term that names one.
     pub(crate) fn global(&mut self, w: &mut World, t: TermId) -> Res<GlobalId> {
-        let key = w.without_proofs(t);
+        let key = w.type_key(t)?;
         if let Some(&g) = self.globals.get(&key) {
             return Ok(g);
         }

@@ -218,7 +218,7 @@ impl World {
     fn members_like(&mut self, cx: GenericsId, ty: TermId, duty: Duty) -> Res<List<(Sym, ListId)>> {
         let r = self.syms[duty.requirement];
         let mut near: List<(Sym, ListId)> = List::new();
-        for f in self.places(cx, ty, duty.owner)? {
+        for f in self.places(cx, ty, duty.owner, duty.proof)? {
             // A constructor of the base makes only a part of the value.
             if r.kind == Kind::Ctor && f.up > 0 {
                 continue;

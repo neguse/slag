@@ -388,6 +388,29 @@ impl World {
         }
         Ok(false)
     }
+    /// Whether two functions with the same types also agree in what takes part in derivatives.
+    pub(crate) fn agrees_in_derivatives(&mut self, f: Sym, r: Sym) -> Res<bool> {
+        Ok(self.left_out(f)? == self.left_out(r)?)
+    }
+    /// For each value that goes into a function or comes out of it whether it takes no part in derivatives.
+    ///
+    /// A function with a derivative leaves out what has none. Any other one leaves out what its declaration says, because nobody looks at the types.
+    fn left_out(&mut self, f: Sym) -> Res<List<bool>> {
+        let (cx, sig) = (self.generics(f)?, self.sig(f)?);
+        let has_derivative = self.level(f)? != Level::None;
+        let sig = self.sig_table[sig].clone();
+        let mut values: List<(TermId, bool)> = List::from([(sig.result, sig.no_diff_result)]);
+        values.extend(sig.this.map(|_| (sig.this_type, sig.no_diff_this)));
+        values.extend(sig.params.iter().map(|p| (p.ty, p.no_diff)));
+        let mut out = List::new();
+        for (ty, no_diff) in values {
+            out.push(match has_derivative && ty != TermId::VOID {
+                true => self.role(cx, ty, no_diff)? == Role::Plain,
+                false => no_diff,
+            });
+        }
+        Ok(out)
+    }
     /// Whether a constructor without a derivative gets something with one, which the interface promises to find in the object again.
     fn loses_change(&mut self, f: Sym, r: Sym) -> Res<bool> {
         let (inside, asked) = (self.generics(r)?, self.sig(r)?);

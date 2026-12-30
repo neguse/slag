@@ -4,6 +4,7 @@
 //! The checker reads one module after the other. There such a name stays what it is: a type of which only the interfaces are known, or a number without a value.
 //! Only the finished program knows all modules. [`World::in_program`] answers questions as it sees them, and then [`World::norm`] puts what a name means in its place.
 
+use crate::agreed::Agreed;
 use crate::custom::Custom;
 use crate::knowledge::Knowledge;
 use crate::storage::Storage;
@@ -26,6 +27,8 @@ pub struct Links {
     pub(crate) meanings: Map<Sym, Fact<TermId>>,
     /// Exports that stand back behind others, and have been reported.
     unused: List<Sym>,
+    /// Which claims count. `None` where no two of them say the same.
+    pub agreed: Option<Agreed>,
 
     // The answers about types that the world has in fields with the same names. While one view is in use, the answers of the other one are here.
     nesting: Map<TermId, Option<usize>>,
@@ -43,6 +46,7 @@ impl Links {
             shared,
             meanings,
             unused,
+            agreed,
             nesting,
             storages,
             facets,
@@ -56,6 +60,7 @@ impl Links {
             shared.bytes() + names + bytes_in(shared.values()),
             meanings.bytes(),
             unused.bytes(),
+            agreed.as_ref().map_or(0, Agreed::bytes),
             nesting.bytes(),
             storages.bytes(),
             facets.bytes()
@@ -134,13 +139,13 @@ impl World {
             };
         }
     }
-    /// Runs a calculation about a whole program, like [`World::run`]. Without a name that waits for the program, there is nothing to put together.
+    /// Runs a calculation about a whole program, like [`World::run`]. Without a name that waits for the program or claims to agree on, there is nothing to put together.
     pub fn in_program<T>(
         &mut self,
         links: &mut Links,
         f: impl FnMut(&mut World) -> Res<T>,
     ) -> Res<T> {
-        if !self.terms.has_late() {
+        if !self.terms.has_late() && links.agreed.is_none() {
             return self.run(f);
         }
         core::mem::swap(&mut self.links, links);

@@ -1601,9 +1601,22 @@ impl Sig {
 }
 
 /// What a declaration conforms to or inherits from. The order gives them their numbers.
+///
+/// Of `A & B`, only `A` has the place where it was written. As upstream has it, a type claims the other sides after everything else.
 pub(crate) fn bases_in(ast: &slag_syntax::Ast, d: slag_syntax::DeclId) -> List<ExprId> {
-    let written = ast.args(ast.decls[d].bases).iter();
-    written.flat_map(|&b| conjuncts(ast, b)).collect()
+    let written = ast.args(ast.decls[d].bases);
+    if ast.decls[d].kind == DeclKind::AssocType {
+        // These are no claims but constraints, and they stay in their places.
+        return written.iter().flat_map(|&b| conjuncts(ast, b)).collect();
+    }
+    let (mut bases, mut further) = (List::new(), List::new());
+    for &b in written {
+        let mut sides = conjuncts(ast, b).into_iter();
+        bases.extend(sides.next());
+        further.extend(sides);
+    }
+    bases.extend(further);
+    bases
 }
 
 /// The parts of `A & B & C`.

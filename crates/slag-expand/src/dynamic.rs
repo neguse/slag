@@ -8,7 +8,6 @@
 
 use crate::Expansion;
 use crate::bits::{MAX_LEAVES, Order};
-use crate::exports::exported;
 use crate::func::{Copying, Replace};
 use crate::places::Steps;
 use slag_base::{Code, Diag, List, Map, Name, Set, Severity, Span, text};
@@ -255,7 +254,7 @@ impl Dynamic {
 impl Expansion {
     /// The type for values of an interface.
     fn box_of(&mut self, w: &mut World, interface: TermId) -> Res<usize> {
-        let key = w.without_proofs(interface);
+        let key = w.type_key(interface)?;
         if let Some(i) = self.dynamic.boxes.index_of(&key) {
             return Ok(i);
         }
@@ -341,7 +340,7 @@ impl Expansion {
             Term::Mode { .. } => return Ok(None),
             _ => {
                 let term = Numbers::default().replace(w, t)?;
-                let key = w.without_proofs(term);
+                let key = w.type_key(term)?;
                 if let Some(b) = self.dynamic.bits.get(&key) {
                     return Ok(Some(Type::Struct(b.id)));
                 }
@@ -379,7 +378,7 @@ impl Expansion {
         proof: TermId,
     ) -> Res<&mut Member> {
         let i = self.box_of(w, interface)?;
-        let key = w.without_proofs(ty);
+        let key = w.type_key(ty)?;
         let members = &mut self.dynamic.boxes.value_at_mut(i).members;
         let at = members.iter().position(|m| m.key == key);
         let at = at.unwrap_or_else(|| {
@@ -473,9 +472,9 @@ impl Expansion {
         let mut asked: List<(usize, TermId)> = List::new();
         for (work, _) in self.dynamic.works.keys() {
             if let &(Work::Test(of, ty) | Work::Take(of, ty)) = work
-                && let Some(i) = self.dynamic.boxes.index_of(&w.without_proofs(of))
+                && let Some(i) = self.dynamic.boxes.index_of(&w.type_key(of)?)
             {
-                let key = w.without_proofs(ty);
+                let key = w.type_key(ty)?;
                 let members = &self.dynamic.boxes.entry_at(i).1.members;
                 if members.iter().all(|m| m.key != key) {
                     asked.push((i, ty));
@@ -559,10 +558,8 @@ impl Expansion {
                 open.insert(to);
             }
         }
-        let exports = self.program.exports.iter().filter_map(|e| {
-            let func = w.without_proofs(e.func);
-            self.known_instance(&exported(func))
-        });
+        let exports = self.program.exports.iter();
+        let exports = exports.filter_map(|e| self.exported_instance(w, e.func));
         for f in m.entries.iter().map(|(_, e)| e.func).chain(exports) {
             let b = &m.funcs[f].body;
             for v in b.params().iter() {
@@ -707,7 +704,8 @@ impl Replace<'_> {
                 if self.w.terms.has_opened(from) || self.w.terms.has_opened(ty) {
                     self.choose(c, id);
                 } else if let Some(inside) = self.known.inside(args[0]) {
-                    let same = self.w.without_proofs(inside) == self.w.without_proofs(ty);
+                    let keys = (self.w.type_key(inside), self.w.type_key(ty));
+                    let same = self.caught(keys.0) == self.caught(keys.1);
                     if i.op == Op::IsDyn {
                         let b = Const::Scalar(Scalar::Bool, same.into());
                         let b = Val::constant(self.x.module.consts.add(b));
@@ -1189,13 +1187,12 @@ impl Expansion {
         }
         let open = self.open_structs(w)?;
         let missing = core::mem::take(&mut self.dynamic.missing);
-        let is_possible = |&(&t, _): &(&TermId, &Span)| {
-            let b = self.dynamic.boxes.get(&w.without_proofs(t));
-            b.is_none_or(|b| open.contains(&b.id) || !self.is_optional(b.id))
-        };
-        let left = missing.iter().filter(is_possible);
-        let left = left.map(|(&t, &at)| (t, at)).collect();
-        self.dynamic.missing = left;
+        for (&t, &at) in missing.iter() {
+            let b = self.dynamic.boxes.get(&w.type_key(t)?);
+            if b.is_none_or(|b| open.contains(&b.id) || !self.is_optional(b.id)) {
+                self.dynamic.missing.insert(t, at);
+            }
+        }
         Ok(())
     }
     /// Warns when the source gives a value a number whose type the request does not say.
@@ -1204,8 +1201,9 @@ impl Expansion {
     /// So a shader that was written with those would silently get values of other types.
     fn report_unsaid(&mut self, w: &mut World) {
         for (&(interface, n), &at) in self.dynamic.written.iter() {
-            let key = w.without_proofs(interface);
-            let Some(b) = self.dynamic.boxes.get(&key) else {
+            // This was asked for when the value was made, so the answer is known.
+            let key = w.type_key(interface).ok();
+            let Some(b) = key.and_then(|key| self.dynamic.boxes.get(&key)) else {
                 continue;
             };
             let name = w.show(interface);
@@ -1634,7 +1632,7 @@ impl Expansion {
                 Some(r.fill_box(&mut c, i, v, bits))
             }
             Work::Test(interface, ty) => {
-                let key = r.w.without_proofs(ty);
+                let key = r.w.type_key(ty)?;
                 let members = r.x.members_of(r.w, interface)?;
                 Some(match members.iter().find(|m| m.key == key) {
                     Some(m) => {
@@ -1837,10 +1835,11 @@ impl Replace<'_> {
                 return r.bit_cast(c, v, to, Order::Box);
             };
             let members = &boxes.entry_at(i).1.members;
-            let key = r.w.without_proofs(ty);
+            // This was asked for when the type became a member, so the answer is known.
+            let key = r.w.type_key(ty).ok();
             let number = members
                 .iter()
-                .find(|m| m.key == key)
+                .find(|m| Some(m.key) == key)
                 .map_or(0, |m| m.number);
             let number = r.x.number_constant(number);
             r.fill_box(c, i, number, v)

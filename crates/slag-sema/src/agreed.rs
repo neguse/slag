@@ -1,0 +1,283 @@
+//! Which claims count in one program.
+//!
+//! Several declarations can say how a type conforms to an interface, and a generic function gets the claim that its caller knows.
+//! But a program has only one function for the same types, however they were proven, so all of it has to agree on one of the claims.
+//! As upstream has it, there is one for each type and each interface: the first that the program comes to.
+//! What says in which order it comes to them is not here. [`World::agreed`] only remembers the first one.
+
+use crate::world::*;
+use slag_base::{List, Map, Shared};
+use slag_ir::{ListId, Sym, Term, TermId};
+
+/// What a program has agreed on.
+#[derive(Clone, Default, Debug)]
+pub struct Agreed {
+    /// The proof that counts, for a type and an interface that have no proofs in them.
+    ///
+    /// Some types have two, one that they claim themselves and one of the extensions for many types.
+    proofs: Map<(TermId, TermId, bool), TermId>,
+    /// Terms with the same term after everybody has agreed.
+    terms: Map<TermId, TermId>,
+    /// The same with only those claims that were complete from the start.
+    linked: Map<TermId, TermId>,
+    /// Which arguments the fields of each struct depend on.
+    used: Map<Sym, Shared<List<bool>>>,
+}
+
+impl Agreed {
+    pub(crate) fn bytes(&self) -> usize {
+        let Agreed {
+            proofs,
+            terms,
+            linked,
+            used,
+        } = self;
+        let used_by: usize = used.values().map(|u| u.bytes(List::bytes)).sum();
+        proofs.bytes() + terms.bytes() + linked.bytes() + used.bytes() + used_by
+    }
+}
+
+impl World {
+    /// Whether some type was seen that conforms to an interface because of an extension for many types, and also because of something else.
+    ///
+    /// Without one, there is nothing on which a program could disagree.
+    pub fn may_disagree(&self) -> bool {
+        self.may_disagree
+    }
+    /// Whether questions are about a program that has to agree on claims.
+    pub fn is_agreeing(&self) -> bool {
+        self.is_linked && self.links.agreed.is_some()
+    }
+    /// The term with the claims that count in the program.
+    ///
+    /// The first proof for a type and an interface that comes here counts from now on.
+    pub fn agreed(&mut self, t: TermId) -> Res<TermId> {
+        if !self.is_agreeing() || self.is_open(t) || self.terms.has_error(t) {
+            return Ok(t);
+        }
+        if let Some(&known) = self.links.agreed.as_ref().and_then(|a| a.terms.get(&t)) {
+            return Ok(known);
+        }
+        self.meter.work(2);
+        let is_pack = matches!(self.terms.get(t), Term::Pack(_));
+        let new = match self.is_proof(t) && !is_pack {
+            true => self.agreed_proof(t)?,
+            false => self.with_parts(t, World::agreed)?,
+        };
+        if let Some(a) = &mut self.links.agreed {
+            a.terms.insert(t, new);
+        }
+        Ok(new)
+    }
+    /// The term with those claims that count, as far as declarations without parameters make them.
+    pub fn with_linked_claims(&mut self, t: TermId) -> Res<TermId> {
+        if let Some(&known) = self.links.agreed.as_ref().and_then(|a| a.linked.get(&t)) {
+            return Ok(known);
+        }
+        self.meter.work(1);
+        let new = match self.is_plain_claim(t)? {
+            true => self.agreed(t)?,
+            false => match self.own_claim(t)? {
+                Some((_, args)) => {
+                    let mut new = List::new();
+                    for x in List::from(self.terms.list(args)) {
+                        new.push(self.with_linked_claims(x)?);
+                    }
+                    let args = self.terms.add_list(&new);
+                    self.claim_with(t, args)
+                }
+                None => self.with_parts(t, World::with_linked_claims)?,
+            },
+        };
+        if let Some(a) = &mut self.links.agreed {
+            a.linked.insert(t, new);
+        }
+        Ok(new)
+    }
+    /// The function that a call means in the program, with the claims that count.
+    ///
+    /// The caller knows the types that follow from its own claims. When others follow from those that count, the call has a function of its own.
+    pub fn agreed_callee(&mut self, func: TermId) -> Res<TermId> {
+        let new = self.agreed(func)?;
+        Ok(match new == func || self.has_same_types(func, new)? {
+            true => new,
+            false => func,
+        })
+    }
+    /// The term for these arguments, with the claims that count in the program.
+    pub fn fill_agreed(&mut self, t: TermId, args: ListId) -> Res<TermId> {
+        let t = self.fill(t, args)?;
+        self.agreed(t)
+    }
+    /// The function that a call means for these arguments.
+    pub fn fill_callee(&mut self, func: TermId, args: ListId) -> Res<TermId> {
+        let func = self.fill(func, args)?;
+        self.agreed_callee(func)
+    }
+    /// What is the same for all calls that share a function.
+    ///
+    /// How a constraint was proven makes no other function, except where the program has claims that stay beside each other.
+    pub fn instance_key(&mut self, func: TermId) -> TermId {
+        match self.is_agreeing() {
+            true => func,
+            false => self.without_proofs(func),
+        }
+    }
+    /// What is the same for all terms that mean one type or one variable of the program.
+    ///
+    /// Here, too, it matters only beside claims that stay beside each other how an argument was proven, and only to those structs whose fields depend on it.
+    pub fn type_key(&mut self, t: TermId) -> Res<TermId> {
+        match self.is_agreeing() && !self.is_open(t) {
+            true => {
+                let t = self.agreed(t)?;
+                self.with_used_proofs(t)
+            }
+            false => Ok(self.without_proofs(t)),
+        }
+    }
+    fn with_used_proofs(&mut self, t: TermId) -> Res<TermId> {
+        let used = match self.terms.get(t) {
+            Term::Ref { sym, .. } => self.used_args(sym)?,
+            _ => None,
+        };
+        let mut used = used.iter().flat_map(|u| u.iter().copied());
+        self.with_parts(t, |w, x| {
+            let is_used = used.next().unwrap_or(true);
+            match w.is_proof(x) {
+                true if is_used => Ok(x),
+                true => Ok(TermId::REFL),
+                false => w.with_used_proofs(x),
+            }
+        })
+    }
+    /// Which arguments the fields of a struct depend on. Everything can depend on those of other declarations.
+    pub fn used_args(&mut self, s: Sym) -> Res<Option<Shared<List<bool>>>> {
+        if self.kind(s) != Kind::Struct || self.magic.contains_key(&s) {
+            return Ok(None);
+        }
+        let known = self.links.agreed.as_ref().and_then(|a| a.used.get(&s));
+        if let Some(known) = known {
+            return Ok(Some(known.clone()));
+        }
+        let g = self.generics(s)?;
+        let count = self.generics_table[g].params.len();
+        // A struct that leads back to itself uses all that it gives to itself, as upstream has it.
+        self.remember_used(s, (0..count).map(|_| true).collect());
+        let used = self.look_at_fields(s, count);
+        if used.is_err()
+            && let Some(a) = &mut self.links.agreed
+        {
+            // This starts again later, and then what was only assumed may not count.
+            a.used = Map::new();
+        }
+        let used = self.remember_used(s, used?);
+        Ok(Some(used))
+    }
+    fn remember_used(&mut self, s: Sym, used: List<bool>) -> Shared<List<bool>> {
+        let used = Shared::new(used);
+        if let Some(a) = &mut self.links.agreed {
+            a.used.insert(s, used.clone());
+        }
+        used
+    }
+    fn look_at_fields(&mut self, s: Sym, count: usize) -> Res<List<bool>> {
+        let mut used: List<bool> = (0..count).map(|_| false).collect();
+        let fields = self.fields_of(s)?.into_iter().chain(self.struct_base(s)?);
+        for f in fields {
+            let t = self.type_of(f)?;
+            let t = self.with_used_proofs(t)?;
+            self.terms.any_param(t, &mut |i| {
+                used[i as usize] = true;
+                false
+            });
+        }
+        Ok(used)
+    }
+    /// Whether a proof begins with the claim of a declaration without parameters, so that it is complete before any function gets arguments.
+    pub fn is_plain_claim(&mut self, proof: TermId) -> Res<bool> {
+        let root = self.rooted(proof)?;
+        Ok(root.is_some_and(|(_, _, args)| args == ListId::EMPTY))
+    }
+    /// A proof as the declaration sees it that makes the claim, with the interface that it is about.
+    pub fn claim_inside(&mut self, proof: TermId) -> Res<Option<(TermId, Sym)>> {
+        let Some((inside, owner, _)) = self.rooted(proof)? else {
+            return Ok(None);
+        };
+        let cx = self.generics(owner)?;
+        let interface = self
+            .proven(cx, inside)?
+            .and_then(|(_, i)| self.interface_of(i));
+        Ok(interface.map(|i| (inside, i)))
+    }
+    /// A claim that a declaration makes itself, as the declaration sees it, and the arguments of the declaration.
+    ///
+    /// There is none for what follows from the claim. Each side of `A & B` is a claim of its own.
+    pub fn own_claim(&mut self, proof: TermId) -> Res<Option<(TermId, ListId)>> {
+        let mut first = proof;
+        while let Term::Proj { witness, req, .. } = self.terms.get(first)
+            && self.syms[req].parent == self.known.both
+        {
+            first = witness;
+        }
+        Ok(match self.terms.get(first) {
+            Term::Ref { .. } => self.rooted(proof)?.map(|(claim, _, args)| (claim, args)),
+            _ => None,
+        })
+    }
+    fn agreed_proof(&mut self, proof: TermId) -> Res<TermId> {
+        // The arguments of the claim have proofs in them, on which everybody agrees first.
+        let proof = match self.rooted(proof)? {
+            Some((_, _, args)) if args != ListId::EMPTY => {
+                let mut new = List::new();
+                for x in List::from(self.terms.list(args)) {
+                    new.push(self.agreed(x)?);
+                }
+                let args = self.terms.add_list(&new);
+                self.claim_with(proof, args)
+            }
+            _ => proof,
+        };
+        let Some((ty, interface)) = self.proven(GenericsId(0), proof)? else {
+            return Ok(proof);
+        };
+        let by = self.claimant(proof).1;
+        let is_general = !by.is_none() && self.is_general(by);
+        let is_kept = !is_general && self.keeps_claims(ty);
+        let (ty, interface) = (self.without_proofs(ty), self.without_proofs(interface));
+        let key = (ty, interface, is_kept);
+        Ok(match &mut self.links.agreed {
+            Some(a) => *a.proofs.get_or_insert_with(key, || proof),
+            None => proof,
+        })
+    }
+    /// Whether the claims that a type makes itself stay beside those of extensions for many types.
+    ///
+    /// Upstream compares the types of the claims before it has made the types of generic structs and has put integers in the place of enums.
+    fn keeps_claims(&self, ty: TermId) -> bool {
+        let Term::Ref { sym, args } = self.terms.get(ty) else {
+            return false;
+        };
+        let is_made = args != ListId::EMPTY && !self.magic.contains_key(&sym);
+        is_made || self.kind(sym) == Kind::Enum
+    }
+    /// Whether a function gives and takes the same types with other proofs.
+    fn has_same_types(&mut self, a: TermId, b: TermId) -> Res<bool> {
+        let (Term::Ref { sym, args: a }, Term::Ref { args: b, .. }) =
+            (self.terms.get(a), self.terms.get(b))
+        else {
+            return Ok(true);
+        };
+        let sig = self.sig(sym)?;
+        let (a, b) = (self.fill_sig(sig, a)?, self.fill_sig(sig, b)?);
+        let types = |s: &Sig| {
+            let own = [s.result, s.throws, s.this_type];
+            let types: List<TermId> = own
+                .into_iter()
+                .chain(s.params.iter().map(|p| p.ty))
+                .collect();
+            types
+        };
+        let pairs = types(&a).into_iter().zip(types(&b));
+        Ok(pairs.into_iter().all(|(a, b)| self.same_type(a, b)))
+    }
+}

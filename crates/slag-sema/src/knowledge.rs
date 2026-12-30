@@ -14,7 +14,6 @@
 //! Therefore nothing is read while something is taken in or searched here. What needs an unread constraint stops, and starts again when that has been read.
 //! Otherwise the text would be judged by what happens to be known halfway.
 
-use crate::conform::MAX_INHERITED;
 use crate::world::*;
 use slag_base::{List, Map, Set, Stop};
 use slag_ir::{ListId, Sym, Term, TermId};
@@ -216,6 +215,25 @@ impl World {
         about.is_read = true;
         Ok(about.promises.clone())
     }
+    /// The interfaces that constraints name for a type, each with the proof, after [`World::promised`] has looked at them.
+    pub(crate) fn constraints_on(
+        &mut self,
+        cx: GenericsId,
+        name: TermId,
+    ) -> Res<List<(TermId, TermId)>> {
+        let mut out = List::new();
+        for (bound, proof) in self.about(cx, name).taken.clone() {
+            let interface = match bound {
+                Bound::Interface(interface) => interface,
+                Bound::Base(claim, args) => match self.claim(claim)? {
+                    Some(c) => self.fill(c.bound, args)?,
+                    None => continue,
+                },
+            };
+            out.push((interface, proof));
+        }
+        Ok(out)
+    }
     /// The declared type that a name stands for, if it is not known by that name.
     pub(crate) fn form_of(&mut self, cx: GenericsId, name: TermId) -> Option<TermId> {
         let key = self.key_of(name);
@@ -242,58 +260,6 @@ impl World {
     fn has_equations(&mut self, cx: GenericsId) -> bool {
         self.equal_constraints > 0 || self.known_in(cx).has_equations
     }
-    /// An interface with all that it inherits from, each with the proof that the type conforms to it.
-    pub(crate) fn inherited(
-        &mut self,
-        interface: TermId,
-        ty: TermId,
-        proof: TermId,
-    ) -> Res<List<Promise>> {
-        let mut out: List<Promise> = List::new();
-        let mut todo = List::from([(interface, proof, 0)]);
-        while let Some((interface, proof, up)) = todo.pop() {
-            let Term::Ref { sym, .. } = self.terms.get(interface) else {
-                continue;
-            };
-            // Proofs lie in each other as interfaces do, and one that is too large has become an error.
-            if self.kind(sym) != Kind::Interface
-                || proof == TermId::ERROR
-                || out.iter().any(|p| p.interface == interface)
-            {
-                continue;
-            }
-            let args = self.inside(interface, ty, proof);
-            out.push(Promise {
-                scope: sym,
-                args,
-                interface,
-                proof,
-            });
-            let next = todo.len();
-            for b in List::from(self.children_of(sym)) {
-                if self.kind(b) == Kind::Base {
-                    if up + 1 == MAX_INHERITED {
-                        self.has_too_many_bases = true;
-                        break;
-                    }
-                    let is_read = matches!(self.types.get(&b), Some(Fact::Done(_) | Fact::Busy));
-                    if !is_read && self.in_use > 0 {
-                        return self.wait_for(Ask::Type(b));
-                    }
-                    let base = self.type_of(b)?;
-                    let base = self.fill(base, args)?;
-                    let proof = self.terms.add(Term::Proj {
-                        witness: proof,
-                        req: b,
-                        args: ListId::EMPTY,
-                    });
-                    todo.insert(next, (base, proof, up + 1));
-                }
-            }
-        }
-        Ok(out)
-    }
-
     fn known_in(&mut self, cx: GenericsId) -> &mut Knowledge {
         let at = match self.knowledge.index_of(&cx) {
             Some(at) => at,

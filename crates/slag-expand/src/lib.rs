@@ -7,6 +7,7 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
 mod again;
+mod agree;
 mod alignment;
 mod ask;
 mod assertions;
@@ -276,7 +277,7 @@ impl Expansion {
     pub fn run(&mut self, w: &mut World) -> Res<()> {
         let mut links = match self.links.take() {
             Some(links) => links,
-            None => w.links_of(&self.program.modules, &self.modules(w)),
+            None => self.link_program(w)?,
         };
         let r = w.in_program(&mut links, |w| {
             let r = self.expand(w);

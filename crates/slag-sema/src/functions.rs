@@ -10,7 +10,7 @@ use crate::query::pass_of;
 use crate::tree::*;
 use crate::world::*;
 use slag_base::{Diag, List, Range, Span, text};
-use slag_ir::{Pass, Sym, Term, TermId};
+use slag_ir::{ListId, Pass, Sym, Term, TermId};
 use slag_syntax::{Ast, DeclId, Expr, ExprId, ModId, ModKind, Stmt, StmtId, Word};
 
 impl World {
@@ -45,6 +45,34 @@ impl World {
     }
     pub fn is_function(&self, t: TermId) -> bool {
         matches!(self.terms.get(t), Term::Func { .. })
+    }
+    /// Whether a declaration is code that takes parameters and gives a result.
+    pub fn has_function_type(&self, s: Sym) -> bool {
+        matches!(self.kind(s), Kind::Func | Kind::Ctor) || self.kind(s).is_accessor()
+    }
+    /// The type of a function that has these arguments. The value to which a method belongs is its first parameter.
+    pub fn function_type(&mut self, s: Sym, args: ListId) -> Res<TermId> {
+        let sig = self.sig(s)?;
+        let sig = self.fill_sig(sig, args)?;
+        Ok(self.type_of_sig(&sig))
+    }
+    fn type_of_sig(&mut self, sig: &Sig) -> TermId {
+        let this = sig.this.map(|pass| (pass, sig.this_type));
+        let params = sig.params.iter().map(|p| (p.pass, p.ty));
+        let params: List<TermId> = this
+            .into_iter()
+            .chain(params)
+            .map(|(pass, ty)| match pass {
+                Pass::In => ty,
+                pass => self.terms.add(Term::Mode { pass, ty }),
+            })
+            .collect();
+        let params = self.terms.add_list(&params);
+        self.terms.add(Term::Func {
+            params,
+            result: sig.result,
+            throws: TermId::VOID,
+        })
     }
     /// The generic parameter for the function that a parameter takes.
     pub fn function_of_param(&self, g: GenericsId, p: &Param) -> Option<u32> {
@@ -115,20 +143,7 @@ impl Fx<'_> {
         if sig.this.is_some() || sig.throws != TermId::VOID || sig.variadic {
             return Ok(None);
         }
-        let params: List<TermId> = sig
-            .params
-            .iter()
-            .map(|p| match p.pass {
-                Pass::In => p.ty,
-                pass => self.w.terms.add(Term::Mode { pass, ty: p.ty }),
-            })
-            .collect();
-        let params = self.w.terms.add_list(&params);
-        let ty = self.w.terms.add(Term::Func {
-            params,
-            result: sig.result,
-            throws: TermId::VOID,
-        });
+        let ty = self.w.type_of_sig(&sig);
         Ok(Some((self.member_ref(c, args)?, ty)))
     }
     /// The name of a function as a value of its type, where nothing says which type is needed.
