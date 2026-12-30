@@ -92,11 +92,19 @@ fn contains_pointer(m: &Module<Mono>, t: TypeId) -> bool {
 }
 
 /// Replaces the pointers by their places in all functions.
-pub fn follow(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) {
+///
+/// `has_addresses` says that the target has addresses of `groupshared` memory.
+/// Then one can stay the address of something of another type, which is no place in the variable.
+pub fn follow(m: &mut Module<Mono>, order: &[FuncId], has_addresses: bool, diags: &mut Diags) {
     let (mut t, funcs) = split(m);
     for &f in order {
         let b = &funcs[f].body;
-        let origins = Analysis::run(&mut t, b);
+        let mut addresses = Table::new();
+        addresses.resize(b.values.len(), false);
+        if has_addresses {
+            note_addresses(&t, b, &mut addresses);
+        }
+        let origins = Analysis::run(&mut t, b, &addresses);
         let mut places = Table::new();
         places.resize(b.values.len(), None);
         let mut joins = Table::new();
@@ -127,6 +135,7 @@ pub fn follow(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diags) {
             homes,
             around,
             needed: shown::needed(b),
+            addresses,
             has_mixed: false,
         };
         let new = Copier::run(b, &mut edit);
@@ -189,15 +198,52 @@ impl Origin {
     }
 }
 
+/// Finds the pointers to something of another type than the `groupshared` variable that they lead into, and all steps from these.
+fn note_addresses(t: &Tables, b: &Body<Mono>, addresses: &mut Table<ValueId, bool>) {
+    let shared = |ty: TypeId| match t.types.get(ty) {
+        Type::Ptr {
+            to,
+            space: Space::Shared,
+        } => Some(to),
+        _ => None,
+    };
+    let target = |v: Val| match (v.as_value(), v.as_const().map(|c| t.consts.get(c))) {
+        (Some(v), _) => shared(b.values[v]),
+        (_, Some(&Const::Global(g))) => match t.globals[g].space {
+            Space::Shared => Some(t.globals[g].ty),
+            _ => None,
+        },
+        _ => None,
+    };
+    for i in b.walk() {
+        let Some(v) = b.insts[i].results.first() else {
+            continue;
+        };
+        addresses[v] = match (b.insts[i].op, b.args(i)) {
+            (Op::PtrCast, &[from]) => match (target(from), shared(b.values[v])) {
+                (Some(from), Some(to)) => from != to,
+                _ => false,
+            },
+            (Op::PtrOffset, &[from, _]) => from.as_value().is_some_and(|v| addresses[v]),
+            _ => false,
+        };
+    }
+}
+
 struct Analysis<'a, 'b, 'c> {
     t: &'a mut Tables<'b>,
     b: &'c Body<Mono>,
+    addresses: &'c Table<ValueId, bool>,
     origins: Table<ValueId, Origin>,
     changed: bool,
 }
 
 impl Analysis<'_, '_, '_> {
-    fn run(t: &mut Tables, b: &Body<Mono>) -> Table<ValueId, Origin> {
+    fn run(
+        t: &mut Tables,
+        b: &Body<Mono>,
+        addresses: &Table<ValueId, bool>,
+    ) -> Table<ValueId, Origin> {
         let mut origins = Table::new();
         for (_, &ty) in b.values.iter() {
             let ty = t.types.get(ty);
@@ -216,6 +262,7 @@ impl Analysis<'_, '_, '_> {
         let mut a = Analysis {
             t,
             b,
+            addresses,
             origins,
             changed: true,
         };
@@ -283,6 +330,8 @@ impl Analysis<'_, '_, '_> {
                 _ => Origin::Place(Val::value(v), List::new()),
             },
             _ if ty.is_resource() => Origin::Place(Val::value(v), List::new()),
+            // The steps to the variable do not lead to it.
+            _ if self.addresses[v] => Origin::Place(Val::value(v), List::new()),
             Op::PtrCast | Op::PtrOffset => self.of(args[0]),
             Op::Select => {
                 let (a, b) = (self.of(args[1]), self.of(args[2]));
@@ -329,6 +378,8 @@ struct Follow<'a, 'b> {
     around: Table<InstId, Option<(RegionId, Option<InstId>)>>,
     /// The values that the program needs. A debugger may show others, too.
     needed: Table<ValueId, bool>,
+    /// The pointers of the old body that stay addresses in `groupshared` memory.
+    addresses: Table<ValueId, bool>,
     /// The function has a pointer to several kinds of memory, which has been reported.
     has_mixed: bool,
 }
@@ -740,6 +791,14 @@ impl Edit<Mono, Mono> for Follow<'_, '_> {
             return true;
         }
         match i.op {
+            _ if result.is_some_and(|v| self.addresses[v]) => {
+                let v = result.expect("the guard has seen it");
+                let mut new = c.vals(args, self);
+                new[0] = first.unwrap_or(new[0]);
+                let new = c.out.val(i.op, i.data, &new, src.values[v]);
+                c.map(v, new);
+                true
+            }
             Op::PtrCast | Op::PtrOffset => {
                 let v = result.expect("a pointer is a result");
                 let place = first.unwrap_or_else(|| c.val(args[0], self));

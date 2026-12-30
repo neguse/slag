@@ -396,6 +396,10 @@ impl<'a> Emitter<'a> {
                     _ => Expr::deref(&e).stored(how),
                 }
             }
+            Type::Ptr {
+                space: Space::Shared,
+                ..
+            } if self.lang == Lang::Metal => Expr::deref(&e),
             _ => e,
         }
     }

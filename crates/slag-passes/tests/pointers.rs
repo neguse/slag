@@ -9,11 +9,15 @@ use slag_passes::*;
 
 /// Runs the pass on one function and gives the simplest form of the result, or the numbers of the errors.
 fn followed(text: &str) -> Result<String, Vec<String>> {
+    followed_on(false, text)
+}
+
+fn followed_on(has_addresses: bool, text: &str) -> Result<String, Vec<String>> {
     let (mut m, names) = read(text);
     assert!(pointers::are_needed(&m));
     let mut diags = Diags::new();
     let order = calls::callees_first(&m, &names, &mut diags).unwrap();
-    pointers::follow(&mut m, &order, &mut diags);
+    pointers::follow(&mut m, &order, has_addresses, &mut diags);
     if diags.errors() > 0 {
         return Err(diags.iter().map(|d| d.code.to_string()).collect());
     }
@@ -256,4 +260,44 @@ fn a_step_from_a_single_variable_is_reported() {
 ",
     );
     assert_eq!(new, Err(vec!["S0001".to_string()]));
+}
+
+/// The variable has no place for something of another type. Its address can still lead there, if the target has one.
+#[test]
+fn another_type_needs_an_address() {
+    let body = "
+  %1 = elem_ptr @shared, %0 : ptr<shared, int>
+  %2 = ptr_cast %1 : ptr<shared, uint16_t>
+  %3 = ptr_offset %2, int(1) : ptr<shared, uint16_t>
+  store %1, int(65536)
+  %4 = load %3 : uint16_t
+  %5 = ptr_cast %1 : ptr<shared, int>
+  %6 = ptr_offset %5, int(1) : ptr<shared, int>
+  %7 = cast %4 : int
+  store %6, %7
+  return
+";
+    let text = format!(
+        "{BUFFERS}fn main(%0/i: uint) -> void {{\n{body}}}\nentry compute \"main\" main threads 1 1 1\n"
+    );
+    assert_eq!(followed(&text).unwrap_err(), ["S0001"]);
+    let new = followed_on(true, &text).unwrap();
+    expect(
+        &new[new.find("fn main").unwrap()..],
+        r#"
+        fn main(%0/i: uint) -> void {
+          %1 = elem_ptr @shared, %0 : ptr<shared, int>
+          %2 = ptr_cast %1 : ptr<shared, uint16_t>
+          %3 = ptr_offset %2, int(1) : ptr<shared, uint16_t>
+          store %1, int(65536)
+          %4 = load %3 : uint16_t
+          %5 = add %0, uint(1) : uint
+          %6 = elem_ptr @shared, %5 : ptr<shared, int>
+          %7 = cast %4 : int
+          store %6, %7
+          return
+        }
+        entry compute "main" main threads 1 1 1
+        "#,
+    );
 }

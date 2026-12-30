@@ -340,6 +340,10 @@ impl Emitter<'_> {
             }
             Type::Ptr {
                 to,
+                space: Space::Shared,
+            } if self.lang == Lang::Metal => text!("{} threadgroup*", self.type_name(to)),
+            Type::Ptr {
+                to,
                 space: Space::Device,
             } if self.lang == Lang::Glsl => self.reference_name(to),
             Type::RayQuery { flags } if self.lang != Lang::Wgsl => self.query_type(flags),

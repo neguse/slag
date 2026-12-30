@@ -228,7 +228,7 @@ pub fn legalize(
     }
     attributes::name_inputs(&mut m, &order, platform, diags)?;
     if has_places {
-        pointers::follow(&mut m, &order, diags);
+        pointers::follow(&mut m, &order, platform.lang == Lang::Metal, diags);
         if diags.errors() != before {
             return None;
         }

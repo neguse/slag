@@ -1005,6 +1005,7 @@ fn pointers() {
     let entry = [("compute_main", Stage::Compute)];
     let [spirv, metal, _, glsl, ..] = LANGS;
     check_for(&[spirv, metal], "pointers/aligned", &entry);
+    check_for(&[metal], "pointers/bytes", &entry);
     check_for(&[spirv, metal], "pointers/chains", &entry);
     check_for(&[spirv], "pointers/coherent", &entry);
     check_for(&[spirv, metal, glsl], "pointers/filled", &entry);
