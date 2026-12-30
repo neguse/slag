@@ -349,3 +349,42 @@ fn what_a_loop_hands_on_is_written_in_each_round() {
         ",
     );
 }
+
+/// Nothing has set the list, so there is nothing to write into memory for it, and each of its parts is as unset as the whole.
+#[test]
+fn a_part_of_a_list_that_nothing_has_set_is_not_set() {
+    let text = r#"
+    fn main(%0/i: uint) -> float {
+      %1 = loop^0 (%2: uint = uint(0)) : float {
+        %3 = elem undef<float[3]>, %2 : float
+        %4 = lt %2, %0 : bool
+        if^1 %4 { break^1 } else { break^0 %3 }
+        continue^0
+      } step () {
+        %5 = add %2, uint(1) : uint
+        next^0 %5
+      }
+      return %1
+    }
+    "#;
+    let expected = r#"
+    fn main(%0/i: uint) -> float {
+      %1 = loop^0 (%2: uint = uint(0)) : float {
+        %3 = lt %2, %0 : bool
+        if^2 %3 {
+          break^2
+        } else {
+          break^0 undef<float>
+        }
+        continue^0
+      } step () {
+        %4 = add %2, uint(1) : uint
+        next^0 %4
+      }
+      return %1
+    }
+    "#;
+    for lang in [Lang::Spirv, Lang::Wgsl] {
+        check(lang, text, expected);
+    }
+}

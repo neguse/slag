@@ -335,6 +335,9 @@ impl Edit<Mono, Mono> for Indexer<'_, '_> {
             self.read(c, from, new[1], Space::Private, src.values[v])
         } else if let Some(&k) = (args[0].as_value()).and_then(|v| self.searched.numbers.get(&v)) {
             self.read(c, self.vars[k], new[1], Space::Local, src.values[v])
+        } else if Facts::<Mono>::is_undef(self.t, args[0]) {
+            // Nothing has set the whole, so whichever part this is, nothing has set it either.
+            Facts::<Mono>::undef(self.t, src.values[v])
         } else {
             return false;
         };
