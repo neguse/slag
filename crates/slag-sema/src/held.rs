@@ -51,7 +51,7 @@ impl World {
             facets,
             open_facets,
             around,
-            hidden,
+            sights,
             lambda_bodies,
             knowledge,
             variants,
@@ -171,7 +171,7 @@ impl World {
             facets.bytes() + sum(facets.values().map(|f| f.list.bytes(List::bytes))),
             open_facets.bytes() + sum(open_facets.iter().map(OpenFacets::bytes)),
             around.bytes() + bytes_in(around.values()),
-            hidden.bytes() + bytes_in(hidden.values()),
+            sights.bytes() + sights.values().map(Sight::bytes).sum::<usize>(),
             lambda_bodies.bytes() + sum(lambda_bodies.values().map(Checked::bytes)),
             knowledge.bytes() + sum(knowledge.values().map(Knowledge::bytes)),
             variants.bytes()
@@ -283,6 +283,13 @@ impl Unit {
     }
 }
 
+impl Sight {
+    fn bytes(&self) -> usize {
+        let Sight { hidden, order } = self;
+        hidden.bytes() + order.bytes()
+    }
+}
+
 impl Module {
     fn bytes(&self) -> usize {
         let Module {
@@ -292,6 +299,7 @@ impl Module {
             imports,
             turn: _,
             has_extensions: _,
+            has_general: _,
             exports,
             library: _,
             glsl_operators: _,

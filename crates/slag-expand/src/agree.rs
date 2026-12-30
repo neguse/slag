@@ -2,6 +2,7 @@
 //!
 //! The first claim that the program comes to counts, so it has to be followed in the order in which upstream puts it together.
 //! First everything is linked that the entry points can need. The claims of declarations without parameters are complete then.
+//! A module knows only that the claims of others exist, so what it needs of them is looked up next.
 //! After that the generic functions get their arguments, and only with them come the claims of extensions for many types.
 //! A [`Queue`] has the order of that. What needs only things that were linked early comes before the rest, and what uses a claim comes directly after it.
 
@@ -9,7 +10,7 @@ use crate::Expansion;
 use crate::func::MAX_DEPTH;
 use slag_base::{List, Map, Set, Shared};
 use slag_ir::*;
-use slag_sema::{Agreed, GenericsId, Kind, Links, Meaning, Res, World};
+use slag_sema::{Agreed, GenericsId, Kind, Links, Meaning, ModuleId, Res, World};
 
 /// What is left to do while a program is linked.
 enum Step {
@@ -26,6 +27,10 @@ enum Step {
 struct Linked {
     /// Whether all is looked at that a claim for many types has. Otherwise it is only what some code asks for.
     is_whole: bool,
+    /// Whether every module knows what is in the claims of the others, and no type has arguments that it does not need. Otherwise it still has to look that up.
+    knows_claims: bool,
+    /// Whether some type has arguments that it does not need.
+    drops_args: bool,
     /// The next step stands last.
     todo: List<Step>,
     seen: Set<TermId>,
@@ -35,18 +40,24 @@ struct Linked {
     linked: Set<TermId>,
     /// What gets arguments that are known already, in the order in which it was found.
     known: List<TermId>,
+    /// What of this is left when all has been looked up.
+    left: Option<List<TermId>>,
     /// Claims as those see them who make them.
     claims: Map<TermId, Claim>,
-    /// The requirements that some code asks for, by the interface.
-    asked: Map<Sym, List<Sym>>,
+    /// The requirements that some code asks for.
+    asked: Set<Sym>,
+    /// What claims for an interface need answers to.
+    requirements: Map<Sym, Shared<List<Sym>>>,
     /// What gets arguments together with a claim, for claims that depend on parameters.
     inside: Map<TermId, Inside>,
+    /// Terms as the code of each module has them.
+    seen_from: Map<(ModuleId, TermId), TermId>,
 }
 
 struct Claim {
     interface: Sym,
-    /// What the claim has for the requirements that some code asks for, as far as they have been looked at.
-    answers: List<TermId>,
+    /// The requirements that some code asks for, as far as what the claim has for them has been looked at.
+    answered: Set<Sym>,
 }
 
 /// The parts of a claim for many types.
@@ -60,12 +71,23 @@ struct Inside {
 ///
 /// Upstream puts what depends on the parameters in front of the code, and each of it as far to the front as it can.
 /// That is directly after the last thing of which it is made.
-#[derive(Default)]
 struct Block {
-    terms: List<TermId>,
+    /// The parameters of the declaration.
+    cx: GenericsId,
+    terms: List<Part>,
     seen: Set<TermId>,
+    /// The keys of what is still there when types have lost the arguments that they do not need.
+    left: Set<TermId>,
     /// What does not depend on the parameters.
     rest: Set<TermId>,
+}
+
+/// A term that depends on the parameters of what uses it.
+struct Part {
+    key: TermId,
+    term: TermId,
+    /// The keys of what it is made of.
+    made_of: List<TermId>,
 }
 
 /// A term without parameters that a program uses.
@@ -92,8 +114,8 @@ struct Item {
 #[derive(Default)]
 struct Queue {
     items: List<Item>,
-    /// Also under the names that the terms had before.
-    by_term: Map<TermId, usize>,
+    /// The items by the keys of their terms, also of those that they had before.
+    by_key: Map<TermId, usize>,
     todo: List<usize>,
 }
 
@@ -103,48 +125,72 @@ impl Expansion {
         let all = self.modules(w);
         let mut links = w.links_of(&self.program.modules, &all);
         if w.may_disagree(&all) {
-            let linked = w.in_program(&mut links, |w| self.link(w))?;
+            links.agreed = Some(Agreed::default());
+            let mut linked = w.in_program(&mut links, |w| self.link(w))?;
+            w.in_program(&mut links, |w| linked.agree(w))?;
+            let agreed = links.agreed.take();
             // Nothing that was found before the program agrees may stay.
             links = w.links_of(&self.program.modules, &all);
-            links.agreed = Some(Agreed::default());
-            w.in_program(&mut links, |w| linked.agree(w))?;
+            links.agreed = agreed.map(Agreed::settled);
         }
         Ok(links)
     }
     fn link(&mut self, w: &mut World) -> Res<Linked> {
-        // Upstream links whole claims for many types. What nobody asks for goes away later, but the order stays.
-        let whole = self.link_with(w, true)?.linked;
-        let mut l = self.link_with(w, false)?;
+        // Upstream links whole claims for many types. What nobody asks for goes away later, but the order stays, and so does what complete claims have for it.
+        let whole = Linked {
+            is_whole: true,
+            ..Linked::default()
+        };
+        let whole = self.link_with(w, whole)?;
+        let l = Linked {
+            asked: whole.asked,
+            ..Linked::default()
+        };
+        let (whole, mut l) = (whole.linked, self.link_with(w, l)?);
         let mut linked: List<TermId> = l.linked.iter().copied().collect();
+        if l.drops_args || l.known.iter().any(|&t| as_lookup(w, t).is_some()) {
+            // A claim goes away before any function gets arguments when only something was looked up in it, or when only a type has it that does not need it.
+            let left = Linked {
+                knows_claims: true,
+                asked: l.asked.clone(),
+                ..Linked::default()
+            };
+            let left = self.link_with(w, left)?;
+            linked.retain(|t| left.linked.contains(t));
+            l.left = Some(left.known);
+        }
         linked.sort_by_key(|t| whole.index_of(t).unwrap_or(whole.len()));
         l.linked = linked.into_iter().collect();
         Ok(l)
     }
-    fn link_with(&mut self, w: &mut World, is_whole: bool) -> Res<Linked> {
-        let mut l = Linked {
-            is_whole,
-            ..Linked::default()
-        };
+    fn link_with(&mut self, w: &mut World, mut l: Linked) -> Res<Linked> {
         for e in self.program.exports.iter().rev() {
             l.todo.push(Step::Look(e.func));
         }
         for e in self.program.entries.iter().rev() {
             l.todo.push(Step::Look(e.func));
         }
+        self.follow(w, &mut l)?;
+        // Of what a claim has, only the answers to what the code asks for get into the program.
         loop {
-            while let Some(step) = l.todo.pop() {
+            let asked = l.asked.len();
+            let mut i = 0;
+            while i < l.claims.len() {
                 w.meter.work(1);
-                w.meter.check()?;
-                match step {
-                    Step::Look(t) => l.look(w, t)?,
-                    Step::Code(s) => self.link_code(w, &mut l, s)?,
-                    Step::Linked(t) => _ = l.linked.insert(t),
-                    Step::Known(t) => l.known.push(t),
+                let (&proof, claim) = l.claims.entry_at(i);
+                for &req in l.requirements(w, claim.interface).iter() {
+                    let is_new = |l: &mut Linked| l.claims.value_at_mut(i).answered.insert(req);
+                    if l.asked.contains(&req) && is_new(&mut l) {
+                        let answer = l.answer(w, proof, req)?;
+                        l.todo.push(Step::Look(answer));
+                        self.follow(w, &mut l)?;
+                    }
                 }
+                i += 1;
             }
-            // Of what a claim has, only the answers to what the code asks for get into the program.
-            l.look_at_answers(w)?;
-            if l.todo.is_empty() {
+            w.meter.check()?;
+            // What came up on the way can also be a question to claims that were looked at before.
+            if l.asked.len() == asked {
                 break;
             }
         }
@@ -153,28 +199,51 @@ impl Expansion {
                 l.known.push(proof);
             }
         }
-        if !is_whole {
+        if !l.is_whole {
             l.look_inside_claims(w)?;
         }
         Ok(l)
+    }
+    /// Takes all steps that are left.
+    fn follow(&mut self, w: &mut World, l: &mut Linked) -> Res<()> {
+        while let Some(step) = l.todo.pop() {
+            w.meter.work(1);
+            w.meter.check()?;
+            match step {
+                Step::Look(t) => l.look(w, t)?,
+                Step::Code(s) => self.link_code(w, l, s)?,
+                Step::Linked(t) => _ = l.linked.insert(t),
+                Step::Known(t) => l.known.push(t),
+            }
+        }
+        Ok(())
     }
     fn link_code(&mut self, w: &mut World, l: &mut Linked, s: Sym) -> Res<()> {
         if l.code.contains_key(&s) {
             return Ok(());
         }
-        let mut block = Block::default();
+        let (cx, m) = (w.generics(s)?, w.module_of(s));
+        let mut block = Block::new(cx);
         if w.has_function_type(s) {
-            let own = w.generics(s)?;
-            let own = w.terms.identity(w.generics_table[own].params.len() as u32);
+            let own = w.terms.identity(w.generics_table[cx].params.len() as u32);
             let ty = w.function_type(s, own)?;
+            let ty = l.seen_from(w, m, ty)?;
             block.add(w, ty)?;
             block.rest.clear();
         }
         for t in self.terms_in(w, s)? {
+            let t = l.seen_from(w, m, t)?;
             block.add(w, t)?;
         }
-        let code = block.order();
-        l.todo.extend(code.iter().rev().map(|&t| Step::Look(t)));
+        let mut code = block.order(&block.left);
+        let mut seen = match l.knows_claims {
+            true => code.clone(),
+            false => block.order(&block.seen),
+        };
+        for all in [&mut code, &mut seen] {
+            all.extend(block.rest.iter().copied());
+        }
+        l.todo.extend(seen.into_iter().rev().map(Step::Look));
         l.code.insert(s, Shared::new(code));
         Ok(())
     }
@@ -215,7 +284,7 @@ impl Expansion {
                     dead.insert(id);
                 });
             }
-            let results = i.results.iter().map(|r| body.values[r]);
+            let results: List<TermId> = i.results.iter().map(|r| body.values[r]).collect();
             let named = i.op.names_function() || matches!(i.op, Op::MakeDyn | Op::IsDyn);
             let named = named.then_some(TermId(i.data));
             let args = body.args(id).iter();
@@ -226,10 +295,15 @@ impl Expansion {
             // Upstream makes a value from a constant before the instruction that uses it.
             out.extend(
                 consts
-                    .chain(results)
+                    .chain(results.iter().copied())
                     .chain(named)
                     .filter(|&t| seen.insert(t)),
             );
+            if i.op == Op::Make {
+                for ty in results {
+                    out.push(made_value(w, ty));
+                }
+            }
         }
         Ok(out)
     }
@@ -240,18 +314,29 @@ impl Linked {
         if w.terms.has_error(t) || !self.seen.insert(t) {
             return Ok(());
         }
+        if let Some((claim, req)) = as_lookup(w, t) {
+            self.asked.insert(req);
+            self.todo.push(Step::Known(t));
+            self.todo.push(Step::Look(claim));
+            return Ok(());
+        }
         let term = w.terms.get(t);
         let (kind, sym, args) = match term {
             Term::Ref { sym, args } => (w.kind(sym), sym, args),
             Term::Proj { req, args, .. } => (w.kind(req), req, args),
             _ => (Kind::Module, Sym::NONE, ListId::EMPTY),
         };
+        if let Term::Composite { .. } = term {
+            let parts = left_of(w, GenericsId(0), t)?.into_iter().rev();
+            self.todo.extend(parts.map(Step::Look));
+            return Ok(());
+        }
         if matches!(kind, Kind::Base | Kind::Constraint)
             && let Some((inside, interface)) = w.claim_inside(t)?
         {
             let new = || Claim {
                 interface,
-                answers: List::new(),
+                answered: Set::new(),
             };
             self.claims.get_or_insert_with(inside, new);
             // Upstream knows at once what such a proof means, also when it goes through another interface.
@@ -269,9 +354,18 @@ impl Linked {
             self.todo.push(Step::Known(t));
         }
         let claim = w.own_claim(t)?;
-        let args = claim.map_or(args, |(_, args)| args);
-        let args = w.terms.list(args).iter().rev();
-        self.todo.extend(args.map(|&t| Step::Look(t)));
+        let args = match claim {
+            Some((_, args)) => List::from(w.terms.list(args)),
+            None => {
+                let (all, used) = (List::from(w.terms.list(args)), used_args(w, sym, args)?);
+                self.drops_args |= used.len() < all.len();
+                match self.knows_claims {
+                    true => used,
+                    false => all,
+                }
+            }
+        };
+        self.todo.extend(args.into_iter().rev().map(Step::Look));
         if let Some((claim, _)) = claim {
             self.todo.push(Step::Linked(claim));
             if self.is_whole {
@@ -280,7 +374,7 @@ impl Linked {
             return Ok(());
         }
         if let Term::Proj { witness, .. } = term {
-            self.ask(w, sym);
+            self.asked.insert(sym);
             self.todo.push(Step::Look(witness));
             return Ok(());
         }
@@ -290,11 +384,64 @@ impl Linked {
         }
         Ok(())
     }
+    /// The term as the code of this module has it.
+    ///
+    /// Of a claim that another module makes, the code knows only that it exists. It has to look up what follows from the claim.
+    fn seen_from(&mut self, w: &mut World, m: ModuleId, t: TermId) -> Res<TermId> {
+        if self.knows_claims {
+            return Ok(t);
+        }
+        if let Some(&known) = self.seen_from.get(&(m, t)) {
+            return Ok(known);
+        }
+        w.meter.work(1);
+        let term = w.terms.get(t);
+        let new = match w.rooted(t)? {
+            Some((_, owner, args)) if args == ListId::EMPTY => match term {
+                Term::Proj { witness, req, args }
+                    if w.module_of(owner) != m
+                        && args == ListId::EMPTY
+                        && w.own_claim(t)?.is_none() =>
+                {
+                    let claim = self.seen_from(w, m, witness)?;
+                    looked_up(w, claim, req)
+                }
+                _ => t,
+            },
+            _ => {
+                let parts: List<TermId> = w.terms.parts(term).collect();
+                let mut new = List::new();
+                for &p in &parts {
+                    new.push(self.seen_from(w, m, p)?);
+                }
+                match new == parts {
+                    true => t,
+                    false => {
+                        let mut new = new.into_iter();
+                        w.terms.rebuild(t, &mut |_, x, _| new.next().unwrap_or(x))
+                    }
+                }
+            }
+        };
+        self.seen_from.insert((m, t), new);
+        Ok(new)
+    }
+    /// What a claim has for a requirement, as the module has it that makes the claim.
+    fn answer(&mut self, w: &mut World, claim: TermId, req: Sym) -> Res<TermId> {
+        let answer = w.stored_answer(claim, req)?;
+        // The claim can stand in its own answer, which was found before the rest of the claim was known.
+        let answer = w.norm(answer)?;
+        match w.rooted(claim)? {
+            Some((_, owner, _)) => self.seen_from(w, w.module_of(owner), answer),
+            None => Ok(answer),
+        }
+    }
     /// Looks at all that a claim has.
     fn look_inside(&mut self, w: &mut World, claim: TermId) -> Res<()> {
         let (block, _) = self.block_of(w, claim, true)?;
-        let terms = block.order().into_iter().rev();
-        self.todo.extend(terms.map(Step::Look));
+        let mut terms = block.order(&block.seen);
+        terms.extend(block.rest.iter().copied());
+        self.todo.extend(terms.into_iter().rev().map(Step::Look));
         Ok(())
     }
     /// Finds out what gets arguments together with each claim.
@@ -306,16 +453,24 @@ impl Linked {
                 // What nobody asks for goes away, but the rest stays in its order.
                 let (all, _) = self.block_of(w, claim, true)?;
                 let (asked, nested) = self.block_of(w, claim, false)?;
-                let terms = all.terms.into_iter().filter(|t| asked.seen.contains(t));
-                let terms = terms.collect();
+                let terms = all.order(&asked.left);
                 self.inside.insert(claim, Inside { nested, terms });
             }
         }
         Ok(())
     }
     /// What a claim has for all requirements or for those that some code asks for, and the claims that are parts of it.
-    fn block_of(&self, w: &mut World, claim: TermId, is_all: bool) -> Res<(Block, List<TermId>)> {
-        let mut block = Block::default();
+    fn block_of(
+        &mut self,
+        w: &mut World,
+        claim: TermId,
+        is_all: bool,
+    ) -> Res<(Block, List<TermId>)> {
+        let cx = match w.rooted(claim)? {
+            Some((_, owner, _)) => w.generics(owner)?,
+            None => GenericsId(0),
+        };
+        let mut block = Block::new(cx);
         let mut nested: List<TermId> = List::new();
         let mut seen = Set::new();
         let mut open = List::from([(claim, true)]);
@@ -334,11 +489,10 @@ impl Linked {
             let Some((_, interface)) = w.claim_inside(t)? else {
                 continue;
             };
-            let asked = self.asked.get(&interface);
             let mut answers = List::new();
-            for req in requirements(w, interface) {
-                if is_all || asked.is_some_and(|a| a.contains(&req)) {
-                    let answer = w.stored_answer(t, req)?;
+            for &req in self.requirements(w, interface).iter() {
+                if is_all || self.asked.contains(&req) {
+                    let answer = self.answer(w, t, req)?;
                     // Another way to a part of the claim is something that upstream looks up in the claim, like anything else that it uses.
                     let is_part = matches!(w.terms.get(answer),
                         Term::Proj { witness, req: by, .. } if (witness, by) == (t, req));
@@ -349,34 +503,29 @@ impl Linked {
         }
         Ok((block, nested))
     }
-    fn ask(&mut self, w: &World, req: Sym) {
-        let mut interface = w.syms[req].parent;
-        // An accessor belongs to a property.
-        if w.kind(interface).is_callable() {
-            interface = w.syms[interface].parent;
-        }
-        let asked = self.asked.get_or_insert_with(interface, List::new);
-        if !asked.contains(&req) {
-            asked.push(req);
-        }
+    fn requirements(&mut self, w: &World, interface: Sym) -> Shared<List<Sym>> {
+        let new = || Shared::new(requirements(w, interface));
+        self.requirements.get_or_insert_with(interface, new).clone()
     }
-    fn look_at_answers(&mut self, w: &mut World) -> Res<()> {
-        for i in 0..self.claims.len() {
-            let (&proof, claim) = self.claims.entry_at(i);
-            let Some(asked) = self.asked.get(&claim.interface) else {
-                continue;
-            };
-            for req in List::from(&asked[claim.answers.len()..]) {
-                w.meter.work(1);
-                let answer = w.stored_answer(proof, req)?;
-                self.claims.value_at_mut(i).answers.push(answer);
-                self.todo.push(Step::Look(answer));
+    /// What a module has found in the claim of another one.
+    fn found(&mut self, w: &mut World, claim: TermId, req: Sym) -> Res<TermId> {
+        let found = match w.is_plain_claim(claim)? {
+            true => self.answer(w, claim, req)?,
+            false => {
+                let args = ListId::EMPTY;
+                let t = w.terms.add(Term::Proj {
+                    witness: claim,
+                    req,
+                    args,
+                });
+                w.norm(t)?
             }
-        }
-        Ok(())
+        };
+        w.with_linked_claims(found)
     }
     /// Comes to the claims in the order in which upstream puts the program together.
-    fn agree(&self, w: &mut World) -> Res<()> {
+    fn agree(&mut self, w: &mut World) -> Res<()> {
+        w.start_to_agree();
         for &t in self.linked.iter() {
             if w.is_plain_claim(t)? {
                 w.agreed(t)?;
@@ -394,6 +543,39 @@ impl Linked {
             let i = q.add(w, t, 0, &mut known)?;
             q.items[i].is_used = true;
         }
+        // What modules look up in the claims of others is found before any function gets arguments. What was written down last comes first.
+        let mut lookups: List<usize> = known.iter().rev().copied().collect();
+        loop {
+            let (mut later, count) = (List::new(), lookups.len());
+            for i in lookups {
+                let Some((claim, req)) = as_lookup(w, q.items[i].term) else {
+                    continue;
+                };
+                if !w.is_plain_claim(claim)? {
+                    later.push(i);
+                    continue;
+                }
+                let found = self.found(w, claim, req)?;
+                let by = q.add(w, found, 0, &mut known)?;
+                q.replace(w, i, by)?;
+            }
+            if later.len() == count {
+                break;
+            }
+            lookups = later;
+        }
+        // Nothing waits for the arguments that a type does not need, but the lookups in them are over, too.
+        for i in 0..q.items.len() {
+            q.items[i].term = q.with_current_parts(w, q.items[i].term)?;
+        }
+        if let Some(left) = &self.left {
+            let mut all = Set::new();
+            for &t in left {
+                let t = w.with_linked_claims(t)?;
+                q.add(w, t, 0, &mut all)?;
+            }
+            q.keep(&all);
+        }
         q.start(linked.iter());
         q.start(known.iter());
         while let Some(i) = q.todo.pop() {
@@ -406,6 +588,21 @@ impl Linked {
             let item = &mut q.items[i];
             item.is_done = true;
             let (t, depth) = (item.term, item.depth + 1);
+            let lookup = match as_lookup(w, t) {
+                Some(lookup) => Some(lookup),
+                None => as_moved(w, t)?,
+            };
+            if let Some((claim, req)) = lookup {
+                let found = self.found(w, claim, req)?;
+                let before = q.items.len();
+                let by = q.add(w, found, depth, &mut Set::new())?;
+                q.wake(i);
+                q.replace(w, i, by)?;
+                // What a claim has is there together with the claim, so it comes before what uses it.
+                let new: List<usize> = (before..q.items.len()).collect();
+                q.start(new.iter());
+                continue;
+            }
             // The first claim for a type and an interface counts.
             let counts = match w.is_proof(t) {
                 true => w.agreed(t)?,
@@ -460,6 +657,15 @@ impl Linked {
 }
 
 impl Block {
+    fn new(cx: GenericsId) -> Block {
+        Block {
+            cx,
+            terms: List::new(),
+            seen: Set::new(),
+            left: Set::new(),
+            rest: Set::new(),
+        }
+    }
     /// Adds something that the declaration uses, and before it all of which it is made.
     fn add(&mut self, w: &mut World, t: TermId) -> Res<()> {
         let is_free = |w: &World, t| w.terms.has_params(t) && !w.terms.has_opened(t);
@@ -469,36 +675,64 @@ impl Block {
         let mut open: List<(TermId, Option<List<TermId>>)> = List::from([(t, None)]);
         while let Some((t, made_of)) = open.pop() {
             w.meter.work(1);
-            if let Some(made_of) = made_of {
-                let places = made_of
-                    .iter()
-                    .filter_map(|p| self.terms.iter().position(|x| x == p));
-                let place = places.max().map_or(0, |i| i + 1);
-                self.terms.insert(place, t);
+            let key = w.linked_key(t)?;
+            if let Some(parts) = made_of {
+                let mut made_of = List::new();
+                for p in parts {
+                    made_of.push(w.linked_key(p)?);
+                }
+                let part = Part {
+                    key,
+                    term: t,
+                    made_of,
+                };
+                let place = place_of(&part, self.terms.iter());
+                self.terms.insert(place, part);
                 continue;
             }
             if !w.terms.has_params(t)
                 || matches!(w.terms.get(t), Term::Param(_))
-                || !self.seen.insert(t)
+                || !self.seen.insert(key)
             {
                 continue;
             }
-            let made_of = made_of_what(w, t)?;
+            let made_of = made_of_what(w, self.cx, t)?;
             let parts = made_of.clone();
             if is_free(w, t) {
                 open.push((t, Some(made_of)));
             }
             open.extend(parts.into_iter().rev().map(|p| (p, None)));
         }
+        let mut open = List::from([t]);
+        while let Some(t) = open.pop() {
+            w.meter.work(1);
+            if w.terms.has_params(t) && self.left.insert(w.linked_key(t)?) {
+                open.extend(left_of(w, self.cx, t)?);
+            }
+        }
         Ok(())
     }
-    /// Everything in the order in which upstream has it.
-    fn order(self) -> List<TermId> {
-        self.terms
-            .into_iter()
-            .chain(self.rest.iter().copied())
-            .collect()
+    /// What has one of these keys and depends on the parameters, in the order in which upstream has it.
+    fn order(&self, keys: &Set<TermId>) -> List<TermId> {
+        // Linking copies one after the other, and puts each as far to the front as it can once more.
+        let mut linked: List<&Part> = List::new();
+        for part in &self.terms {
+            linked.insert(place_of(part, linked.iter().copied()), part);
+        }
+        let terms = linked.iter().filter(|p| keys.contains(&p.key));
+        terms.map(|p| p.term).collect()
     }
+}
+
+/// How many of the terms have to stand in front of this one.
+fn place_of<'a>(part: &Part, terms: impl Iterator<Item = &'a Part>) -> usize {
+    let mut place = 0;
+    for (i, other) in terms.enumerate() {
+        if part.made_of.contains(&other.key) {
+            place = i + 1;
+        }
+    }
+    place
 }
 
 impl Queue {
@@ -507,7 +741,8 @@ impl Queue {
         let mut open: List<(TermId, Option<List<TermId>>)> = List::from([(t, None)]);
         while let Some((t, made_of)) = open.pop() {
             w.meter.work(1);
-            if let Some(&i) = self.by_term.get(&t) {
+            let key = w.linked_key(t)?;
+            if let Some(&i) = self.by_key.get(&key) {
                 all.insert(self.find(i));
                 continue;
             }
@@ -519,16 +754,17 @@ impl Queue {
             };
             // The parts can have turned out to be something else before.
             let now = self.with_current_parts(w, t)?;
-            if now != t
-                && let Some(&i) = self.by_term.get(&now)
-            {
-                self.by_term.insert(t, i);
+            let new_key = w.linked_key(now)?;
+            if let Some(&i) = self.by_key.get(&new_key) {
+                self.by_key.insert(key, i);
                 all.insert(self.find(i));
                 continue;
             }
             let i = self.items.len();
-            let parts = made_of.iter().map(|p| self.find(self.by_term[p]));
-            let parts: List<usize> = parts.collect();
+            let mut parts = List::new();
+            for p in made_of {
+                parts.push(self.find(self.by_key[&w.linked_key(p)?]));
+            }
             for &p in &parts {
                 if self.items[p].users.last() != Some(&i) {
                     self.items[p].users.push(i);
@@ -545,11 +781,28 @@ impl Queue {
                 has_shown: false,
                 same_as: None,
             });
-            self.by_term.insert(t, i);
-            self.by_term.insert(now, i);
+            self.by_key.insert(key, i);
+            self.by_key.insert(new_key, i);
             all.insert(i);
         }
-        Ok(self.find(self.by_term[&t]))
+        Ok(self.find(self.by_key[&w.linked_key(t)?]))
+    }
+    /// Drops everything that is not in one of these terms.
+    fn keep(&mut self, terms: &Set<usize>) {
+        let mut left = Set::new();
+        let mut open: List<usize> = terms.iter().copied().collect();
+        while let Some(i) = open.pop() {
+            let i = self.find(i);
+            if left.insert(i) {
+                open.extend(self.items[i].parts.iter().copied());
+            }
+        }
+        for i in 0..self.items.len() {
+            let users = core::mem::take(&mut self.items[i].users);
+            let users = users.into_iter().filter(|&u| left.contains(&self.find(u)));
+            self.items[i].users = users.collect();
+            self.items[i].is_used &= left.contains(&i);
+        }
     }
     /// The item that this one has turned out to be.
     fn find(&self, mut i: usize) -> usize {
@@ -560,29 +813,41 @@ impl Queue {
     }
     /// The term with what its parts have turned out to be.
     fn with_current_parts(&self, w: &mut World, t: TermId) -> Res<TermId> {
-        let now = |x: TermId| match self.by_term.get(&x) {
-            Some(&i) => self.items[self.find(i)].term,
-            None => x,
+        let claim = w.own_claim(t)?;
+        let parts: List<TermId> = match claim {
+            Some((_, args)) => List::from(w.terms.list(args)),
+            None => w.terms.parts(w.terms.get(t)).collect(),
         };
-        if let Some((_, args)) = w.own_claim(t)? {
-            let new: List<TermId> = w.terms.list(args).iter().map(|&x| now(x)).collect();
-            return Ok(match new[..] == *w.terms.list(args) {
-                true => t,
-                false => {
-                    let args = w.terms.add_list(&new);
-                    w.claim_with(t, args)
-                }
-            });
+        let mut new = List::new();
+        for &x in &parts {
+            let known = self.by_key.get(&w.linked_key(x)?);
+            new.push(known.map_or(x, |&i| self.items[self.find(i)].term));
         }
-        Ok(w.terms.rebuild(t, &mut |_, x, _| now(x)))
+        if new == parts {
+            return Ok(t);
+        }
+        if claim.is_some() {
+            let args = w.terms.add_list(&new);
+            return Ok(w.claim_with(t, args));
+        }
+        let mut new = new.into_iter();
+        let next = &mut |_: &mut Terms, x, _| new.next().unwrap_or(x);
+        Ok(w.terms.rebuild(t, next))
     }
     /// Puts another item in the place of one, also in everything that it is a part of.
     ///
     /// What is the same after that becomes one item, and it keeps the turn of the item that was there before.
     fn replace(&mut self, w: &mut World, old: usize, by: usize) -> Res<()> {
+        // A claim can count under a name that it had before one of its arguments turned out to be something else.
+        if old == by {
+            return Ok(());
+        }
         self.items[old].same_as = Some(by);
         let mut changed = List::from([old]);
-        while let Some(i) = changed.pop() {
+        let mut at = 0;
+        while at < changed.len() {
+            let i = changed[at];
+            at += 1;
             let now = self.find(i);
             let users = match now == i {
                 true => self.items[i].users.clone(),
@@ -592,7 +857,7 @@ impl Queue {
                     users
                 }
             };
-            for u in users {
+            for u in users.into_iter().rev() {
                 w.meter.work(1);
                 if self.items[u].same_as.is_some() {
                     continue;
@@ -602,10 +867,11 @@ impl Queue {
                 if term == before {
                     continue;
                 }
-                match self.by_term.get(&term).map(|&v| self.find(v)) {
+                let key = w.linked_key(term)?;
+                match self.by_key.get(&key).map(|&v| self.find(v)) {
                     Some(v) if v != u => self.items[u].same_as = Some(v),
                     _ => {
-                        self.by_term.insert(term, u);
+                        self.by_key.insert(key, u);
                         self.items[u].term = term;
                     }
                 }
@@ -675,7 +941,7 @@ impl Queue {
             let is_copied = match w.terms.get(item.term) {
                 Term::Ref { sym, .. } => !w.magic.contains_key(&sym),
                 Term::Proj { .. } => true,
-                _ => false,
+                _ => as_lookup(w, item.term).is_some(),
             };
             if is_copied {
                 return false;
@@ -707,20 +973,89 @@ fn requirements(w: &World, interface: Sym) -> List<Sym> {
     first.chain(of_types).chain(members).collect()
 }
 
-/// What has to be there before upstream can write down a term.
-fn made_of_what(w: &mut World, t: TermId) -> Res<List<TermId>> {
+/// What a module looks up in a claim that it only knows to exist.
+///
+/// This is found when the program is put together. It has a turn of its own there, so it is no [`Term::Proj`], for which the checker knows the answer at once.
+fn looked_up(w: &mut World, claim: TermId, req: Sym) -> TermId {
+    let req = w.terms.value(TermId::VOID, u64::from(req.0));
+    let items = w.terms.add_list(&[req]);
+    w.terms.add(Term::Composite { ty: claim, items })
+}
+
+/// The claim in which something is looked up, and the requirement.
+fn as_lookup(w: &World, t: TermId) -> Option<(TermId, Sym)> {
+    let Term::Composite { ty, items } = w.terms.get(t) else {
+        return None;
+    };
+    match w.terms.get(*w.terms.list(items).first()?) {
+        // No constant has a part of this type.
+        Term::Value { ty: of, bits } if of == TermId::VOID => Some((ty, Sym(bits as u32))),
+        _ => None,
+    }
+}
+
+/// A part of a claim and the claim, when that one has turned out to be another claim, which has something else there.
+fn as_moved(w: &mut World, t: TermId) -> Res<Option<(TermId, Sym)>> {
+    let Term::Proj { witness, req, .. } = w.terms.get(t) else {
+        return Ok(None);
+    };
+    let has_moved = w.is_proof(t) && w.norm(t)? != t;
+    Ok(has_moved.then_some((witness, req)))
+}
+
+/// What something in a declaration is made of. Upstream makes these things in this order.
+fn made_of_what(w: &mut World, cx: GenericsId, t: TermId) -> Res<List<TermId>> {
+    if let Some((_, args)) = w.own_claim(t)? {
+        return Ok(List::from(w.terms.list(args)));
+    }
+    let ty = type_of_function(w, cx, t)?;
+    let parts = w.terms.parts(w.terms.get(t));
+    Ok(ty.into_iter().chain(parts).collect())
+}
+
+/// The type of a function, also of one that is looked up in a claim.
+fn type_of_function(w: &mut World, cx: GenericsId, t: TermId) -> Res<Option<TermId>> {
+    let (sym, args) = match w.terms.get(t) {
+        Term::Ref { sym, args } => (sym, args),
+        Term::Proj { witness, req, args } if w.has_function_type(req) => {
+            (req, w.requirement_args(cx, witness, args)?)
+        }
+        _ => return Ok(None),
+    };
+    match w.has_function_type(sym) {
+        true => w.function_type(sym, args).map(Some),
+        false => Ok(None),
+    }
+}
+
+/// What stands in a term after upstream has dropped the parameters of structs that their fields do not depend on.
+fn left_of(w: &mut World, cx: GenericsId, t: TermId) -> Res<List<TermId>> {
     if let Some((_, args)) = w.own_claim(t)? {
         return Ok(List::from(w.terms.list(args)));
     }
     let term = w.terms.get(t);
-    let Term::Ref { sym, args } = term else {
-        return Ok(w.terms.parts(term).collect());
+    let mut parts = match term {
+        Term::Ref { sym, args } => used_args(w, sym, args)?,
+        // A value is made by a constructor, and that one gets all arguments of the type.
+        Term::Composite { ty, items } if as_lookup(w, t).is_none() => {
+            let mut all = List::from(w.terms.list(items));
+            all.push(ty);
+            // An array has none. Its elements are values of their own.
+            if w.as_array(ty).is_none() {
+                all.extend(w.terms.parts(w.terms.get(ty)));
+            }
+            all
+        }
+        _ => w.terms.parts(term).collect(),
     };
-    let mut parts = List::from(w.terms.list(args));
-    if w.has_function_type(sym) {
-        parts.push(w.function_type(sym, args)?);
-    }
+    parts.extend(type_of_function(w, cx, t)?);
     Ok(parts)
+}
+
+/// Any value of a type. It stands for the constructor.
+fn made_value(w: &mut World, ty: TermId) -> TermId {
+    let items = ListId::EMPTY;
+    w.terms.add(Term::Composite { ty, items })
 }
 
 /// The declaration itself, without arguments.
@@ -738,6 +1073,9 @@ fn parts(w: &mut World, t: TermId) -> Res<List<TermId>> {
         let args = w.terms.list(args).iter().copied();
         return Ok([claim].into_iter().chain(args).collect());
     }
+    if let Some((claim, _)) = as_lookup(w, t) {
+        return Ok(List::from([claim]));
+    }
     let term = w.terms.get(t);
     let Term::Ref { sym, args } = term else {
         return Ok(w.terms.parts(term).collect());
@@ -745,10 +1083,14 @@ fn parts(w: &mut World, t: TermId) -> Res<List<TermId>> {
     if args == ListId::EMPTY {
         return Ok(List::new());
     }
-    // Upstream drops the parameters of a struct that its fields do not depend on.
+    let used = used_args(w, sym, args)?;
+    Ok([bare(w, sym)].into_iter().chain(used).collect())
+}
+
+/// The arguments that upstream leaves to a declaration. It drops the parameters of a struct that its fields do not depend on.
+fn used_args(w: &mut World, sym: Sym, args: ListId) -> Res<List<TermId>> {
     let used = w.used_args(sym)?;
-    let is_used = |i: &usize| used.as_ref().is_none_or(|u| u[*i]);
-    let args = List::from(w.terms.list(args));
-    let args = (0..args.len()).filter(is_used).map(|i| args[i]);
-    Ok([bare(w, sym)].into_iter().chain(args).collect())
+    let is_used = |i: usize| used.as_ref().is_none_or(|u| u[i]);
+    let args = w.terms.list(args).iter().enumerate();
+    Ok(args.filter(|&(i, _)| is_used(i)).map(|(_, &t)| t).collect())
 }

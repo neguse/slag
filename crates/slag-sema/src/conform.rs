@@ -80,7 +80,7 @@ impl World {
             let args = self.norm_list(args)?;
             let found = self.answer(witness, req, args)?;
             // What follows from a claim is another claim, and the program can have come to a third one before.
-            return match self.is_agreeing() && self.is_proof(found) {
+            return match self.has_agreed() && self.is_proof(found) {
                 true => self.agreed(found),
                 false => Ok(found),
             };
@@ -335,7 +335,13 @@ impl World {
             let Some((ty, base)) = self.proven(GenericsId(0), t)? else {
                 return Ok(t);
             };
-            return Ok(self.find_proof(GenericsId(0), ty, base)?.unwrap_or(t));
+            // That is the first one for the module that makes the claim. What other modules say does not change what a claim has.
+            let cx = self.root_generics(owner);
+            return match self.find_proof(cx, ty, base)? {
+                // An extension gets the first claim that fits, and that one can have something else for what follows from it.
+                Some(found) if found != t => self.norm(found),
+                _ => Ok(t),
+            };
         }
         let Some(known) = self.known_answer(inside, owner, req)? else {
             return Ok(self.terms.add(stuck));
@@ -1284,9 +1290,9 @@ impl World {
             let mut order = List::new();
             for (i, interface) in new.iter().enumerate() {
                 let asking = self.general.get(interface).into_iter().flatten();
-                order.extend(asking.map(|&e| (i, self.turn_of(e), e)));
+                order.extend(asking.map(|&e| (i, self.turn_of(cx, e), e)));
             }
-            order.extend(left.iter().map(|&e| (new.len(), self.turn_of(e), e)));
+            order.extend(left.iter().map(|&e| (new.len(), self.turn_of(cx, e), e)));
             order.sort();
             left.clear();
             let mut fitting = List::new();
@@ -1354,11 +1360,6 @@ impl World {
         };
         let n = self.generics_len(e)?;
         Ok(Some((e, self.terms.identity(n))))
-    }
-    /// Which one comes first of the extensions that ask for the same interface.
-    fn turn_of(&self, e: Sym) -> (bool, Turn) {
-        let turn = self.modules[self.module_of(e)].turn;
-        (!self.has(e, flag::LIBRARY), turn)
     }
     /// Whether a type can conform to an interface that is not among its facets, because [`World::find_proof`] asks another type.
     fn is_proven_elsewhere(&self, ty: TermId) -> bool {
@@ -1434,7 +1435,7 @@ impl World {
             proof: None,
             up,
         });
-        for e in self.extensions_of(sym)? {
+        for e in self.extensions_of(cx, sym)? {
             if let Some(args) = self.fit_extension(cx, at, e, ty)? {
                 self.add_extension(at, e, args, ty, up, Part::Extension)?;
             }
@@ -1619,11 +1620,16 @@ impl World {
         }
         infer.solve(self, cx).map(|r| r.ok().map(|s| s.args))
     }
-    /// The extensions of a declaration. [`Sym::NONE`] stands for those that extend a generic parameter.
-    fn extensions_of(&mut self, sym: Sym) -> Res<List<Sym>> {
+    /// The extensions of a type, in the order in which the module that asks looks at them.
+    fn extensions_of(&mut self, cx: GenericsId, sym: Sym) -> Res<List<Sym>> {
         self.read_extensions(sym);
         self.settle_extensions()?;
-        Ok(List::from(self.extensions.get(&sym).map_or(&[][..], |l| l)))
+        let mut all = List::from(self.extensions.get(&sym).map_or(&[][..], |l| l));
+        // Those of the library stand first and have their order.
+        if all.last().is_some_and(|&e| !self.has(e, flag::LIBRARY)) {
+            all.sort_by_key(|&e| self.turn_of(cx, e));
+        }
+        Ok(all)
     }
     /// Sorts new extensions by the declaration that they extend.
     pub(crate) fn settle_extensions(&mut self) -> Res<()> {

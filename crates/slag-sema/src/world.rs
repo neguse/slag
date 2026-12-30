@@ -206,6 +206,8 @@ pub struct Module {
     pub(crate) turn: Turn,
     /// Only what such a module says about types has to be hidden from others.
     pub(crate) has_extensions: bool,
+    /// Some of the extensions have generic parameters, so they may be for many types.
+    pub(crate) has_general: bool,
     /// Those of the imports that a module importing this one sees as well.
     pub exports: List<ModuleId>,
     pub library: bool,
@@ -215,6 +217,15 @@ pub struct Module {
     pub glsl_operators: bool,
     /// Where the declarations come from that nobody has asked for yet, with the number of the module there.
     pub image: Option<(slag_image::Image, usize)>,
+}
+
+/// How a module sees the extensions of a program.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub(crate) struct Sight {
+    /// The modules whose extensions it does not see.
+    pub hidden: List<ModuleId>,
+    /// The modules with extensions, when it looks at them in another order than the program.
+    pub order: List<ModuleId>,
 }
 
 /// A question that others can wait for.
@@ -424,10 +435,14 @@ impl OpenFacets {
     }
     pub(crate) fn bytes(&self) -> usize {
         let OpenFacets {
+            key: _,
             facets,
             lines,
             seen,
-            ..
+            is_twice: _,
+            reads: _,
+            sees_all: _,
+            lacks_claims: _,
         } = self;
         let claims = bytes_in(lines.iter().map(|l| &l.claims));
         facets.bytes() + lines.bytes() + claims + seen.bytes()
@@ -665,8 +680,8 @@ pub struct World {
     pub(crate) first_runs: Map<Sym, Sym>,
     /// The generic parameters around the declarations of each module.
     pub(crate) roots: Map<ModuleId, GenericsId>,
-    /// The modules of the program whose extensions a module does not see, for one module of those that see the same.
-    pub(crate) hidden: Map<ModuleId, List<ModuleId>>,
+    /// How a module sees the extensions of the program, for one module of those that see the same.
+    pub(crate) sights: Map<ModuleId, Sight>,
     /// The variables about which a warning says that nothing in their module sets them.
     pub never_set: Set<Sym>,
     /// The structs of lambdas. A loop that runs while the program is compiled has several copies of one, which are counted.
@@ -962,7 +977,7 @@ impl World {
             first_runs: Map::new(),
             never_set: Set::new(),
             roots: Map::new(),
-            hidden: Map::new(),
+            sights: Map::new(),
             lambdas: Map::new(),
             lambda_numbers: Map::new(),
             lambda_bodies: Map::new(),
@@ -1143,6 +1158,7 @@ impl World {
             exports,
             library,
             has_extensions: false,
+            has_general: false,
             glsl_operators: false,
             image: None,
         });
@@ -1431,6 +1447,7 @@ impl World {
                 self.new_extensions.push(s);
                 let m = self.units[unit].module;
                 self.modules[m].has_extensions = true;
+                self.modules[m].has_general |= !decl.generics.is_empty();
             }
             // The cases of an enum without a name, or of one that asks for it, are found like variables beside it.
             Kind::Case if self.is_unscoped(parent) => self.show_around(parent, s),

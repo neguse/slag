@@ -34,14 +34,24 @@ impl World {
         } else {
             self.facets(GenericsId(0), ty)?
         };
-        let own = self.open_facets[at].facets.iter_mut();
-        for f in own.filter(|f| f.proof.is_some()) {
+        for i in 0..self.open_facets[at].facets.len() {
+            let f = self.open_facets[at].facets[i];
             let mut all = all.iter().filter(|g| g.proof.is_some());
-            if let Some(g) = all.find(|g| (g.term, g.up) == (f.term, f.up)) {
-                *f = *g;
+            if let Some(&g) = all.find(|g| (g.term, g.up) == (f.term, f.up))
+                && !self.is_agreed_later(&f)
+                && !self.is_agreed_later(&g)
+            {
+                self.open_facets[at].facets[i] = g;
             }
         }
         Ok(())
+    }
+    /// Whether the claim is one of an extension for many types. Which of these count is known only when the program is put together, see [`World::agreed`].
+    fn is_agreed_later(&self, f: &Facet) -> bool {
+        f.proof.is_none_or(|proof| {
+            let by = self.claimant(proof).1;
+            !by.is_none() && self.is_general(by) && !self.has(by, flag::LIBRARY)
+        })
     }
     /// Whether a module can mean something else because of another one that it does not import.
     ///

@@ -22,18 +22,33 @@ pub struct Agreed {
     linked: Map<TermId, TermId>,
     /// Which arguments the fields of each struct depend on.
     used: Map<Sym, Shared<List<bool>>>,
+    /// Terms without the proofs that make no difference to a type in them.
+    keys: Map<TermId, TermId>,
+    /// Whether the program has come to all claims that it needs.
+    is_settled: bool,
 }
 
 impl Agreed {
+    /// The claims that count when the program has come to all of them. What else was found on the way knows only some.
+    pub fn settled(self) -> Agreed {
+        Agreed {
+            proofs: self.proofs,
+            is_settled: true,
+            ..Agreed::default()
+        }
+    }
     pub(crate) fn bytes(&self) -> usize {
         let Agreed {
             proofs,
             terms,
             linked,
             used,
+            keys,
+            is_settled: _,
         } = self;
         let used_by: usize = used.values().map(|u| u.bytes(List::bytes)).sum();
-        proofs.bytes() + terms.bytes() + linked.bytes() + used.bytes() + used_by
+        let terms_by = terms.bytes() + linked.bytes() + keys.bytes();
+        proofs.bytes() + terms_by + used.bytes() + used_by
     }
 }
 
@@ -53,9 +68,19 @@ impl World {
             })
         })
     }
+    /// Starts to agree on claims. What an attempt has found that stopped on the way does not count.
+    pub fn start_to_agree(&mut self) {
+        self.links.agreed = Some(Agreed::default());
+    }
     /// Whether questions are about a program that has to agree on claims.
     pub fn is_agreeing(&self) -> bool {
         self.is_linked && self.links.agreed.is_some()
+    }
+    /// Whether the program has agreed on all claims that it needs.
+    ///
+    /// Before that, a claim that only follows from another one has its turn still to come.
+    pub(crate) fn has_agreed(&self) -> bool {
+        self.is_linked && self.links.agreed.as_ref().is_some_and(|a| a.is_settled)
     }
     /// The term with the claims that count in the program.
     ///
@@ -85,7 +110,12 @@ impl World {
         }
         self.meter.work(1);
         let new = match self.is_plain_claim(t)? {
-            true => self.agreed(t)?,
+            true => {
+                // Being named here does not make a claim count. Something may only be looked up in it.
+                let key = self.agreed_key(t)?;
+                let known = key.and_then(|k| self.links.agreed.as_ref()?.proofs.get(&k));
+                known.copied().unwrap_or(t)
+            }
             false => match self.own_claim(t)? {
                 Some((_, args)) => {
                     let mut new = List::new();
@@ -159,6 +189,40 @@ impl World {
             }
         })
     }
+    /// What is the same for all terms that mean one thing to upstream.
+    ///
+    /// It drops the parameters of a struct that its fields do not depend on, so there it makes no difference how an argument was proven.
+    pub fn linked_key(&mut self, t: TermId) -> Res<TermId> {
+        if let Some(&known) = self.links.agreed.as_ref().and_then(|a| a.keys.get(&t)) {
+            return Ok(known);
+        }
+        self.meter.work(1);
+        let term = self.terms.get(t);
+        let mut dropped: List<bool> = List::new();
+        if let Term::Ref { sym, .. } = term
+            && let Some(used) = self.used_args(sym)?
+        {
+            let g = self.generics(sym)?;
+            let params = self.generics_table[g].params.iter().zip(used.iter());
+            dropped.extend(params.map(|(p, used)| p.kind.is_proof() && !used));
+        }
+        let mut dropped = dropped.into_iter();
+        let mut new = List::new();
+        for x in self.terms.parts(term).collect::<List<TermId>>() {
+            new.push(match dropped.next().unwrap_or(false) {
+                true => TermId::REFL,
+                false => self.linked_key(x)?,
+            });
+        }
+        let mut new = new.into_iter();
+        let key = self
+            .terms
+            .rebuild(t, &mut |_, x, _| new.next().unwrap_or(x));
+        if let Some(a) = &mut self.links.agreed {
+            a.keys.insert(t, key);
+        }
+        Ok(key)
+    }
     /// Which arguments the fields of a struct depend on. Everything can depend on those of other declarations.
     pub fn used_args(&mut self, s: Sym) -> Res<Option<Shared<List<bool>>>> {
         if self.kind(s) != Kind::Struct || self.magic.contains_key(&s) {
@@ -193,12 +257,25 @@ impl World {
         let mut used: List<bool> = (0..count).map(|_| false).collect();
         let fields = self.fields_of(s)?.into_iter().chain(self.struct_base(s)?);
         for f in fields {
-            let t = self.type_of(f)?;
-            let t = self.with_used_proofs(t)?;
-            self.terms.any_param(t, &mut |i| {
-                used[i as usize] = true;
-                false
-            });
+            let mut open = List::from([self.type_of(f)?]);
+            while let Some(t) = open.pop() {
+                self.meter.work(1);
+                let term = self.terms.get(t);
+                if let Term::Param(i) = term {
+                    used[i as usize] = true;
+                }
+                if !self.terms.has_params(t) {
+                    continue;
+                }
+                // What another struct does not need is not needed for it here either.
+                let needed = match term {
+                    Term::Ref { sym, .. } => self.used_args(sym)?,
+                    _ => None,
+                };
+                let is_needed = |i: usize| needed.as_ref().is_none_or(|n| n[i]);
+                let parts = self.terms.parts(term).enumerate();
+                open.extend(parts.filter(|&(i, _)| is_needed(i)).map(|(_, x)| x));
+            }
         }
         Ok(used)
     }
@@ -246,18 +323,22 @@ impl World {
             }
             _ => proof,
         };
+        let key = self.agreed_key(proof)?;
+        Ok(match (key, &mut self.links.agreed) {
+            (Some(key), Some(a)) => *a.proofs.get_or_insert_with(key, || proof),
+            _ => proof,
+        })
+    }
+    /// What the claims have in common of which only one counts.
+    fn agreed_key(&mut self, proof: TermId) -> Res<Option<(TermId, TermId, bool)>> {
         let Some((ty, interface)) = self.proven(GenericsId(0), proof)? else {
-            return Ok(proof);
+            return Ok(None);
         };
         let by = self.claimant(proof).1;
         let is_general = !by.is_none() && self.is_general(by);
         let is_kept = !is_general && self.keeps_claims(ty);
         let (ty, interface) = (self.without_proofs(ty), self.without_proofs(interface));
-        let key = (ty, interface, is_kept);
-        Ok(match &mut self.links.agreed {
-            Some(a) => *a.proofs.get_or_insert_with(key, || proof),
-            None => proof,
-        })
+        Ok(Some((ty, interface, is_kept)))
     }
     /// Whether the claims that a type makes itself stay beside those of extensions for many types.
     ///

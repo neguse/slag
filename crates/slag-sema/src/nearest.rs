@@ -19,7 +19,7 @@ struct Distance {
     steps: u32,
     /// An extension for all types that conform to something.
     is_general: bool,
-    /// A module makes the claim that the request does not name.
+    /// A module makes the claim that the request does not name. Extensions for many types come one after the other, whoever has them.
     is_imported: bool,
     by_extension: bool,
     /// Modules that make the same claim replace each other when they are linked, so the last one is left.
@@ -377,13 +377,13 @@ impl World {
         let by_extension = !by.is_none() && self.kind(by) == Kind::Extension;
         let is_general = by_extension && self.is_general(by);
         let by_program = !by.is_none() && !self.has(by, flag::LIBRARY);
-        let turn = by_program.then(|| self.modules[self.module_of(by)].turn);
+        let turn = (by_program && !is_general).then(|| self.modules[self.module_of(by)].turn);
         Distance {
             steps: steps + u32::from(by_extension),
             is_general,
             is_imported: turn.is_some_and(|t| t.is_imported),
             by_extension,
-            module: turn.filter(|_| !is_general).map(|t| Reverse(t.at)),
+            module: turn.map(|t| Reverse(t.at)),
         }
     }
 }
