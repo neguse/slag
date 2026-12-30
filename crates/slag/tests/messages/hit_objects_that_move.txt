@@ -1,0 +1,14 @@
+error[E36107]: 'hit' cannot run in the 'closesthit' stage for the target 'spirv'
+  --> hit_objects_that_move.glsl:12:6
+   |
+12 | void hit(inout float4 result)
+   |      ^^^
+   |
+note: 'hitObjectTraceMotionReorderExecuteEXT' is used here
+  --> hit_objects_that_move.glsl:16:5
+   |
+16 |     hitObjectTraceMotionReorderExecuteEXT(h, scene, 0, 0xff, 0, 0, 0, float3(0), 0.0, float3(0, 0, 1), 10.0, 0.5, 1, 1, 1);
+   |     -------------------------------------
+   |
+note: 'hitObjectTraceMotionReorderExecuteEXT' of the core library has '[require(glsl, ser_motion_raygen)] [require(spirv, ser_motion_raygen)]'
+

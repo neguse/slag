@@ -178,7 +178,7 @@ FOR(ser_raygen) void hitObjectReorderExecuteEXT(hitObjectEXT hitObject, int payl
 FOR(ser_raygen) void hitObjectReorderExecuteEXT(hitObjectEXT hitObject, SORT, int payload) { SORT_AND_RUN }
 FOR(ser_raygen) void hitObjectTraceReorderExecuteEXT(inout hitObjectEXT hitObject, SCENE, RAY, int payload) { hitObjectTraceRayEXT(hitObject, TRACE, payload); hitObjectReorderExecuteEXT(hitObject, payload); }
 FOR(ser_raygen) void hitObjectTraceReorderExecuteEXT(inout hitObjectEXT hitObject, SCENE, RAY, SORT, int payload) { hitObjectTraceRayEXT(hitObject, TRACE, payload); SORT_AND_RUN }
-FOR(MOTION) void hitObjectTraceMotionReorderExecuteEXT(inout hitObjectEXT hitObject, SCENE, RAY, float currentTime, SORT, int payload) { hitObjectTraceRayMotionEXT(hitObject, TRACE, currentTime, payload); SORT_AND_RUN }
+FOR(ser_motion_raygen) void hitObjectTraceMotionReorderExecuteEXT(inout hitObjectEXT hitObject, SCENE, RAY, float currentTime, SORT, int payload) { hitObjectTraceRayMotionEXT(hitObject, TRACE, currentTime, payload); SORT_AND_RUN }
 
 // Queries, with which any stage finds hits by itself.
 

@@ -24,6 +24,9 @@ derivative: shadow*(_Texture<*
 # Metal gives the number of groups to every shader with groups, and WGSL to compute shaders. Upstream's code asks a function without a body on Metal.
 needs: gl_NumWorkGroups.get()
 
+# Only a stage that starts rays can sort. Validators refuse what upstream writes for the other stages that this one is declared for.
+needs: hitObjectTraceMotionReorderExecuteEXT(*
+
 # A stage before the fragment shader chooses the layer and the viewport of a primitive. Upstream only has the values that a fragment shader gets.
 missing: gl_Layer
 missing: gl_ViewportIndex

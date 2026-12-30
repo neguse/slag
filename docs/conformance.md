@@ -744,6 +744,7 @@ python3 tools/device.py serve cases.bundle
 | `Texture2D<uint16_t4>` のように、成分が16ビットか8ビットのテクスチャを使い、GLSLに出力する | 読んだ値を、変換せずに16ビットの値として使う | GLSLのテクスチャが返す値は32ビットである | 読んだ後と書く前に変換する |
 | 成分が64ビットの整数のテクスチャを、書き込まずに使い、GLSLに出力する | GLSLにない型 `u64texture2D` を書く | GLSLで64ビットの成分を持てるのは、`RWTexture2D` に当たる型だけである | 拒否する |
 | 微分、グループを待つバリア、`groupshared` の変数、波や四角の命令を、それがない段で使う | 一部だけを拒否し、残りはそのまま書く | 外部の検証器が拒否する | 拒否する。診断は、その命令の場所に出す |
+| GLSLの `hitObjectTraceMotionReorderExecuteEXT` を、レイを始める段のほかで使う | そのまま書く | 外部の検証器が拒否する。動かない場面のための `hitObjectTraceReorderExecuteEXT` は、上流も拒否する | 拒否する |
 | グループのない段で `AllMemoryBarrier()` を呼び、HLSLに出力する | そのまま書く | DXCが拒否する | グループのメモリを除いた残りを `DeviceMemoryBarrier()` で書く |
 | ハルシェーダーの `[patchconstantfunc]` の関数で、ハルシェーダーにない機能を使う | 調べない | エントリポイントの関数で使えば、上流も拒否する | 拒否する |
 | `SV_Target8` や1,025個の頂点のように、Direct3Dが受け付けないものを、HLSLに出力する | 何も言わない | DXCが拒否する | 警告を出して、そのまま書く |
