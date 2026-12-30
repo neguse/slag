@@ -45,6 +45,8 @@ jobs:
         run: |
           version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           targets=thumbv7em-none-eabi,wasm32-unknown-unknown,wasm32-wasip1,x86_64-pc-windows-msvc,aarch64-linux-android,aarch64-apple-ios,aarch64-apple-ios-sim
+          # Linux runs a library for Android too, which has to be one for its own processor.
+          [ "$RUNNER_OS" != Linux ] || targets=$targets,x86_64-linux-android
           rustup toolchain install "$version" --profile minimal --component clippy,rustfmt --target "$targets"
           rustup default "$version"
           # The one that the machine names itself cannot make libraries for devices with pages of 16 KiB.

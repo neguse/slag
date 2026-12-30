@@ -103,7 +103,10 @@ PARTS = {
     "wasm32-unknown-unknown": Part("", "whether the library runs in WebAssembly. `rustup target add` gets it"),
     "node": Part("", "whether the library runs in WebAssembly", "node"),
     "aarch64-apple-ios": Part("", "whether applications for iOS can use the library. `rustup target add` gets it, and only macOS can tell"),
+    "aarch64-apple-ios-sim": Part("", "whether the library runs on iOS. `rustup target add` gets it, and only macOS has the simulator"),
     "aarch64-linux-android": Part("", "whether the library builds for Android. `rustup target add` gets it"),
+    "x86_64-linux-android": Part("", "whether Android loads the library. `rustup target add` gets it, and only Linux can tell"),
+    "ANDROID_RUNTIME": Part("android", "whether Android loads the library. Only Linux can run Android's own loader"),
     "ANDROID_NDK_HOME": Part("", "whether applications for Android can use the library. The folder of Google's NDK is needed"),
     "x86_64-pc-windows-msvc": Part("", "whether everything builds for Windows. `rustup target add` gets it"),
 }
@@ -189,7 +192,10 @@ STEPS = [
         "packages",
         "the libraries that applications embed, for all platforms",
         ["{python} tools/package.py --out {target}/package all"],
-        uses=("wasm32-unknown-unknown", "node", "aarch64-apple-ios", "aarch64-linux-android", "ANDROID_NDK_HOME"),
+        uses=(
+            *("wasm32-unknown-unknown", "node", "aarch64-apple-ios", "aarch64-apple-ios-sim"),
+            *("aarch64-linux-android", "x86_64-linux-android", "ANDROID_NDK_HOME", "ANDROID_RUNTIME"),
+        ),
     ),
     Step(
         "places",
@@ -272,6 +278,8 @@ def ways(out):
     yield "tint", ["TINT"], python("tint.py", out / "tint")
     if IS_MAC:
         yield "vkd3d", ["DIRECT3D_RUN"], build("vkd3d.py", "vkd3d")
+    if platform.system() == "Linux":
+        yield "android", ["ANDROID_RUNTIME"], python("android.py", out / "android")
     naga = out / f"naga-{NAGA}"
     if not (naga / f"bin/naga{EXE}").exists():
         words = ["cargo", "install", "naga-cli", "--version", NAGA, "--locked", "--root", str(naga)]

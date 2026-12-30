@@ -11,6 +11,7 @@ Those for the systems of Apple also come together as `slag.xcframework`, which X
 The folder `licenses` has what an application with slag in it has to show.
 wasm32-unknown-unknown gets a module with its JavaScript.
 A shared library for Android needs the NDK, whose folder the variable ANDROID_NDK_HOME names.
+Linux tries it out if ANDROID_RUNTIME names the folder that `tools/upstream/android.py` fills, and macOS tries out those for the simulator of iOS.
 That for Windows needs Windows with the compilers of Visual Studio.
 
 The code of slag comes with parts of the Rust standard library, whose names clash with those of another Rust library in the same application.
@@ -21,6 +22,7 @@ Nothing makes such an object file for Windows, but a DLL shows no other names ei
 
 import argparse
 import concurrent.futures
+import contextlib
 import gzip
 import json
 import os
@@ -32,6 +34,8 @@ import subprocess
 import sys
 import tempfile
 import typing
+
+import device
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADER = ROOT / "crates/slag-capi/include/slag.h"
@@ -277,7 +281,24 @@ def shared(target, link, static, kept, out):
     return library
 
 
-def try_out(target, link, libraries, folder):
+@contextlib.contextmanager
+def starters(targets):
+    """What starts a program, for each target whose programs can run on this machine."""
+    processor = this_machine().split("-")[0]
+    found = {this_machine(): []}
+    if runtime := os.environ.get("ANDROID_RUNTIME"):
+        # The C library looks for its settings in the places of a device, and does without them.
+        found[f"{processor}-linux-android"] = ["env", f"LD_LIBRARY_PATH={runtime}", f"{runtime}/linker64"]
+    phone = f"{processor}-apple-ios-sim"
+    with device.simulator() if phone in targets else contextlib.nullcontext() as start:
+        if start:
+            found[phone] = start
+        elif phone in targets:
+            print("attention: Xcode has no simulator for iOS, so nobody has run the library for it", flush=True)
+        yield found
+
+
+def try_out(target, link, libraries, folder, start):
     """Links the examples with each library, and gives the size that the static one adds to an application."""
     empty = folder / "empty.c"
     empty.write_text("int main(void) { return 0; }\n")
@@ -293,15 +314,15 @@ def try_out(target, link, libraries, folder):
     added = size(EXAMPLES / "compile.c", libraries[0]) - size(empty)
     if added > MOST_ADDED * 1e6:
         sys.exit(f"{libraries[0]} adds {added / 1e6:.1f} MB to an application, and {MOST_ADDED} MB is the most")
-    for library in libraries if target == this_machine() else []:
-        printed = run(link(folder / "run", *words, EXAMPLES / "run.c", library, f"-Wl,-rpath,{library.parent.resolve()}"))
-        if printed != PRINTED:
+    for library in [] if start is None else libraries:
+        program = link(folder / "run", *words, EXAMPLES / "run.c", library, f"-Wl,-rpath,{library.parent.resolve()}")
+        if (printed := run(*start, program)) != PRINTED:
             sys.exit(f"examples/run.c printed something else with {library}:\n{printed}")
     return added
 
 
-def library(target, made, out):
-    """Makes the libraries for one target, looks at their names and links something with them."""
+def library(target, made, out, start):
+    """Makes the libraries for one target, looks at their names and links something with them. `start` starts programs for it."""
     static = out / "libslag.a"
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
@@ -322,7 +343,8 @@ def library(target, made, out):
         # An application for iOS holds its code itself.
         if "-ios" not in target:
             libraries.append(shared(target, link, static, folder / "names", out))
-        return f"{size}, adds {try_out(target, link, libraries, folder) / 1e6:.1f} MB to an application"
+        added = try_out(target, link, libraries, folder, start)
+        return f"{size}, adds {added / 1e6:.1f} MB to an application" + (", not tried out here" if start is None else "")
 
 
 def names_in_dll(library):
@@ -450,10 +472,12 @@ def main():
     notices(out / "licenses")
     with concurrent.futures.ThreadPoolExecutor() as pool:
         libraries = list(pool.map(build, targets))
-    for t, made in zip(targets, libraries):
-        (out / t).mkdir(exist_ok=True)
-        said = wasm(made, out / t) if t == WASM else dll(t, made, out / t) if is_windows(t) else library(t, made, out / t)
-        print(f"{out / t}: {said}", flush=True)
+    with starters(targets) as starts:
+        for t, made in zip(targets, libraries):
+            to = out / t
+            to.mkdir(exist_ok=True)
+            said = wasm(made, to) if t == WASM else dll(t, made, to) if is_windows(t) else library(t, made, to, starts.get(t))
+            print(f"{to}: {said}", flush=True)
     if of_apple := [t for t in targets if apple(t)]:
         print(f"{out / 'slag.xcframework'}: {xcframework(of_apple, out)}")
 

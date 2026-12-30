@@ -10,6 +10,7 @@
 """
 
 import argparse
+import contextlib
 import functools
 import http.server
 import json
@@ -66,25 +67,35 @@ def on_node(bundles):
     return [subprocess.Popen(["node", WEB / "run.mjs", module, b]) for b in bundles]
 
 
-def on_simulator(bundles):
-    program = build("release", SIMULATOR) / "slag-device"
+@contextlib.contextmanager
+def simulator():
+    """What starts a program in the simulator of iOS, or nothing if Xcode has none."""
     devices = json.loads(output("xcrun", "simctl", "list", "devices", "available", "--json"))["devices"]
     devices = [d for runtime, ds in devices.items() if ".iOS-" in runtime for d in ds]
     if not devices:
-        sys.exit("Xcode has no simulator for iOS")
+        yield None
+        return
     running = next((d for d in devices if d["state"] == "Booted"), None)
     device = running or devices[0]
     if not running:
         subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"], "-b"], check=True, stdout=subprocess.DEVNULL)
-    print(f"on {device['name']}")
+    print(f"on {device['name']}", flush=True)
     try:
-        started = [subprocess.Popen(["xcrun", "simctl", "spawn", device["udid"], program, "run", b]) for b in bundles]
-        for s in started:
-            s.wait()
+        yield ["xcrun", "simctl", "spawn", device["udid"]]
     finally:
         # One that somebody else uses stays.
         if not running:
             subprocess.run(["xcrun", "simctl", "shutdown", device["udid"]], check=True)
+
+
+def on_simulator(bundles):
+    program = build("release", SIMULATOR) / "slag-device"
+    with simulator() as start:
+        if not start:
+            sys.exit("Xcode has no simulator for iOS")
+        started = [subprocess.Popen([*start, program, "run", b]) for b in bundles]
+        for s in started:
+            s.wait()
     return started
 
 
