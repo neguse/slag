@@ -50,6 +50,8 @@ pub struct Options {
     pub push: bool,
     /// How many of a hundred statements are about tables of constants, and variables that hold lists out of them.
     pub lists: usize,
+    /// Say of some indices of resources that they can differ between the threads that run together.
+    pub marks: bool,
     /// How often a shader calls its last function, each time with other numbers.
     pub calls: u32,
     /// Leave out what gives other results on some machines: the last digit of a quotient of floats, a product that is not rounded before something is added, and shared memory before anything is stored there.
@@ -69,6 +71,7 @@ impl Default for Options {
             pointers: false,
             push: false,
             lists: 0,
+            marks: true,
             calls: 1,
             exact: false,
         }
@@ -1066,7 +1069,8 @@ impl Gen<'_> {
             match self.m.ty(ty) {
                 Type::Array { elem, len, .. } => {
                     let mut i = self.index(len);
-                    if self.r.chance(30) {
+                    // The number is drawn in any case, so that the rest of the program stays the same without the marks.
+                    if self.r.chance(30) && self.o.marks {
                         let uint = self.m.types.scalar(Scalar::U32);
                         i = self.b.val(Op::NonUniform, 0, &[i], uint);
                     }

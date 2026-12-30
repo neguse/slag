@@ -22,8 +22,11 @@ struct Machine {
     driver: Option<PathBuf>,
     /// Begins the names of its files, so that two machines can work at the same time.
     name: String,
-    /// Whether a shader can keep addresses in its variables.
-    has_pointers: bool,
+    /// Whether this is SwiftShader, which crashes for two things that a shader may do.
+    /// One is a variable that holds an address of the device.
+    /// The other is an index of a resource that is marked as one that can differ between threads.
+    /// SwiftShader then follows the indices of all four lanes, and those of the lanes in which no thread runs lead anywhere.
+    is_swiftshader: bool,
 }
 
 impl Machine {
@@ -33,7 +36,7 @@ impl Machine {
             program,
             driver: None,
             name: "metal".into(),
-            has_pointers: true,
+            is_swiftshader: false,
         }
     }
     fn vulkan(program: PathBuf, driver: PathBuf) -> Machine {
@@ -45,8 +48,7 @@ impl Machine {
             program,
             name: driver.file_stem().unwrap().to_str().unwrap().into(),
             driver: Some(driver),
-            // SwiftShader itself crashes when a variable holds an address of the device.
-            has_pointers: !said.contains("SwiftShader"),
+            is_swiftshader: said.contains("SwiftShader"),
         }
     }
 
@@ -57,7 +59,8 @@ impl Machine {
             functions: 1 + seed as usize % 3,
             resources: seed.is_multiple_of(2),
             shader: true,
-            pointers: self.has_pointers,
+            pointers: !self.is_swiftshader,
+            marks: !self.is_swiftshader,
             push: true,
             undefined: false,
             lists: [0, 40][(seed / 3 % 2) as usize],
