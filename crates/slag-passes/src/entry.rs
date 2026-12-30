@@ -1098,8 +1098,11 @@ impl Context<'_> {
                 };
                 fields.into_iter().map(part).collect()
             }
+            // An array without elements takes no place, so what comes next would have the same one if the target passed it.
             Type::Array { elem, len, .. }
-                if !is_single && !self.is_whole_array(ty, system, is_colour) =>
+                if !is_single
+                    && (!self.is_whole_array(ty, system, is_colour)
+                        || elements(&self.m.types, ty) == 0 && !system.is_some_and(is_factor)) =>
             {
                 let part = |k| (text!("{name}.{k}"), elem, None, Span::NONE);
                 // The number of values is limited below, so more parts than that need not be listed.

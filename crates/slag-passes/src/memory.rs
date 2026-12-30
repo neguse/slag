@@ -857,6 +857,7 @@ impl Context<'_> {
             kept,
             handles,
             numbered: Map::new(),
+            gone: Set::new(),
         };
         Copier::run_within(b, &mut edit, most)
     }
@@ -1071,6 +1072,8 @@ struct Rewrite<'a, 'b, 'c> {
     handles: Table<ValueId, Option<GlobalId>>,
     /// What is in the buffers that a number names.
     numbered: Map<ValueId, Content>,
+    /// The addresses of fields without data in a buffer, and of what would be in them.
+    gone: Set<ValueId>,
 }
 
 type C<'a, 'b> = &'a mut Copier<'b, Mono, Mono>;
@@ -1969,6 +1972,22 @@ impl Rewrite<'_, '_, '_> {
         c.map(result.expect("only a store has no result"), new);
         true
     }
+    /// Rewrites an instruction on the address of a field that has no data in a buffer. Nothing is there to be read or written.
+    ///
+    /// Each step has to be left out, because an index that only the shader knows would need the array around it in memory.
+    fn without_place(&mut self, c: C, i: &Inst) -> bool {
+        let Some(v) = i.results.first() else {
+            return matches!(i.op, Op::Store | Op::StoreSwizzle);
+        };
+        match i.op {
+            Op::Load => {}
+            Op::FieldPtr | Op::ElemPtr => _ = self.gone.insert(v),
+            _ => return false,
+        }
+        let none = self.undef(c.src.values[v]);
+        c.map(v, none);
+        true
+    }
     /// A device pointer with another type. `ty` is the type in the source.
     fn converted(&mut self, c: C, v: Val, ty: TypeId) -> Val {
         let to = self.ty(ty);
@@ -2084,6 +2103,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
         if args.first().is_some_and(|p| self.is_empty(c, *p)) && self.nothing(c, &i, args) {
             return true;
         }
+        let from = args.first().and_then(|p| p.as_value());
+        if from.is_some_and(|p| self.gone.contains(&p)) && self.without_place(c, &i) {
+            return true;
+        }
         match i.op {
             Op::PtrOffset => {
                 let v = result.expect("an address is a result");
@@ -2167,8 +2190,10 @@ impl Edit<Mono, Mono> for Rewrite<'_, '_, '_> {
                         let ty = src.values[v];
                         let new = match p.space {
                             Space::Device => self.empty_field(c, p, i.data, ty, i.loc),
-                            // The field has no data, so nothing is there to be read or written.
-                            _ => None,
+                            _ => {
+                                self.gone.insert(v);
+                                None
+                            }
                         };
                         let ty = self.ty(ty);
                         let new = new.unwrap_or_else(|| self.undef(ty));

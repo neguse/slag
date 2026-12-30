@@ -1544,3 +1544,42 @@ fn main(%0/i: uint, %1/p: ptr<device, $Item>, %2/k: uint) -> uint {
         "#,
     );
 }
+
+/// A buffer has no place for it, so there is neither an address to calculate nor anything to load or to store.
+#[test]
+fn an_array_without_elements_has_no_address() {
+    check(
+        Lang::Spirv,
+        r#"
+struct Item { a: float4[8], b: float[0], c: float }
+param @list: structured<$Item, rw> in handle
+param @k: cbuffer<$Item, target> in handle
+fn main(%0/i: uint) -> float {
+  %1 = load @k : cbuffer<$Item, target>
+  %2 = const_ptr %1 : ptr<uniform, $Item>
+  %3 = field_ptr.1 %2 : ptr<uniform, float[0]>
+  %4 = elem_ptr %3, %0 : ptr<uniform, float>
+  %5 = load %4 : float
+  %6 = load @list : structured<$Item, rw>
+  %7 = buf_ptr %6, %0 : ptr<storage, $Item>
+  %8 = field_ptr.1 %7 : ptr<storage, float[0]>
+  %9 = elem_ptr %8, %0 : ptr<storage, float>
+  store %9, float(1.0)
+  %10 = field_ptr.2 %7 : ptr<storage, float>
+  store %10, %5
+  return %5
+}
+"#,
+        r#"
+        struct Item [std430 size 144 align 16] { a: float4[8 by 16] @0, c: float @128 }
+        param @list: structured<$Item, rw, std430> in handle bind(descriptor 0 0)
+        fn main(%0/i: uint) -> float {
+          %1 = load @list : structured<$Item, rw, std430>
+          %2 = buf_ptr %1, %0 : ptr<storage, $Item>
+          %3 = field_ptr.1 %2 : ptr<storage, float>
+          store %3, undef<float>
+          return undef<float>
+        }
+        "#,
+    );
+}

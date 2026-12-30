@@ -1,0 +1,113 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 56
+; Schema: 0
+               OpCapability Shader
+               OpCapability DrawParameters
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint Vertex %corner "corner" %gl_VertexIndex %10 %gl_Position %entryPointParam_corner_lights_0_far %entryPointParam_corner_lights_1_far %entryPointParam_corner_share
+               OpEntryPoint Fragment %colour "colour" %c_lights_1_far %c_share %entryPointParam_colour
+               OpExecutionMode %colour OriginUpperLeft
+               OpSource Slang 1
+               OpName %corner "corner"
+               OpName %id "id"
+               OpName %Light_std140 "Light_std140"
+               OpMemberName %Light_std140 0 "far"
+               OpName %Settings_std140 "Settings_std140"
+               OpMemberName %Settings_std140 0 "many"
+               OpMemberName %Settings_std140 1 "lights"
+               OpName %settings "settings"
+               OpName %c "c"
+               OpName %c_0 "c"
+               OpName %entryPointParam_corner_lights_0_far "entryPointParam_corner.lights.0.far"
+               OpName %entryPointParam_corner_lights_1_far "entryPointParam_corner.lights.1.far"
+               OpName %entryPointParam_corner_share "entryPointParam_corner.share"
+               OpName %colour "colour"
+               OpName %c_lights_1_far "c.lights.1.far"
+               OpName %c_share "c.share"
+               OpName %entryPointParam_colour "entryPointParam_colour"
+               OpDecorate %gl_VertexIndex BuiltIn VertexIndex
+               OpDecorate %10 BuiltIn BaseVertex
+               OpDecorate %_arr_v4float_int_8 ArrayStride 16
+               OpMemberDecorate %Light_std140 0 Offset 0
+               OpDecorate %_arr_Light_std140_int_2 ArrayStride 16
+               OpMemberDecorate %Settings_std140 0 Offset 0
+               OpMemberDecorate %Settings_std140 1 Offset 128
+               OpDecorate %Settings_std140 Block
+               OpDecorate %settings Binding 0
+               OpDecorate %settings DescriptorSet 0
+               OpDecorate %gl_Position BuiltIn Position
+               OpDecorate %entryPointParam_corner_lights_0_far Location 0
+               OpDecorate %entryPointParam_corner_lights_1_far Location 1
+               OpDecorate %entryPointParam_corner_share Location 2
+               OpDecorate %c_lights_1_far Location 1
+               OpDecorate %c_share Location 2
+               OpDecorate %entryPointParam_colour Location 0
+       %void = OpTypeVoid
+          %4 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_VertexIndex = OpVariable %_ptr_Input_uint Input
+         %10 = OpVariable %_ptr_Input_uint Input
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+      %float = OpTypeFloat 32
+    %v4float = OpTypeVector %float 4
+      %int_8 = OpConstant %int 8
+%_arr_v4float_int_8 = OpTypeArray %v4float %int_8
+%Light_std140 = OpTypeStruct %float
+      %int_2 = OpConstant %int 2
+%_arr_Light_std140_int_2 = OpTypeArray %Light_std140 %int_2
+%Settings_std140 = OpTypeStruct %_arr_v4float_int_8 %_arr_Light_std140_int_2
+%_ptr_Uniform_Settings_std140 = OpTypePointer Uniform %Settings_std140
+   %settings = OpVariable %_ptr_Uniform_Settings_std140 Uniform
+%_ptr_Uniform_v4float = OpTypePointer Uniform %v4float
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+    %float_0 = OpConstant %float 0
+         %37 = OpUndef %float
+%_ptr_Output_v4float = OpTypePointer Output %v4float
+%gl_Position = OpVariable %_ptr_Output_v4float Output
+%_ptr_Output_float = OpTypePointer Output %float
+%entryPointParam_corner_lights_0_far = OpVariable %_ptr_Output_float Output
+%entryPointParam_corner_lights_1_far = OpVariable %_ptr_Output_float Output
+%entryPointParam_corner_share = OpVariable %_ptr_Output_float Output
+%_ptr_Input_float = OpTypePointer Input %float
+%c_lights_1_far = OpVariable %_ptr_Input_float Input
+    %c_share = OpVariable %_ptr_Input_float Input
+%entryPointParam_colour = OpVariable %_ptr_Output_v4float Output
+     %corner = OpFunction %void None %4
+          %5 = OpLabel
+          %9 = OpLoad %uint %gl_VertexIndex
+         %11 = OpLoad %uint %10
+         %id = OpISub %uint %9 %11
+         %26 = OpAccessChain %_ptr_Uniform_v4float %settings %int_0 %id
+          %c = OpLoad %v4float %26
+         %28 = OpAccessChain %_ptr_Uniform_v4float %settings %int_0 %id
+         %29 = OpLoad %v4float %28
+         %30 = OpCompositeExtract %float %29 0
+         %33 = OpULessThan %bool %id %uint_0
+               OpSelectionMerge %34 None
+               OpBranchConditional %33 %36 %34
+         %36 = OpLabel
+         %38 = OpFAdd %float %37 %37
+               OpBranch %34
+         %34 = OpLabel
+         %39 = OpPhi %float %float_0 %5 %38 %36
+        %c_0 = OpFAdd %float %30 %39
+               OpStore %gl_Position %c
+               OpStore %entryPointParam_corner_lights_0_far %float_0
+               OpStore %entryPointParam_corner_lights_1_far %float_0
+               OpStore %entryPointParam_corner_share %c_0
+               OpReturn
+               OpFunctionEnd
+     %colour = OpFunction %void None %4
+         %47 = OpLabel
+         %50 = OpLoad %float %c_lights_1_far
+         %52 = OpLoad %float %c_share
+         %53 = OpFAdd %float %52 %50
+         %54 = OpCompositeConstruct %v4float %53 %53 %53 %53
+               OpStore %entryPointParam_colour %54
+               OpReturn
+               OpFunctionEnd

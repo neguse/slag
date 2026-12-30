@@ -675,6 +675,10 @@ fn resources_that_the_program_chooses() {
 #[test]
 fn arrays_of_resources_can_be_empty() {
     check("arrays_without_elements", &[("run", Stage::Compute)]);
+    check(
+        "empty_arrays_in_data",
+        &[("corner", Stage::Vertex), ("colour", Stage::Fragment)],
+    );
 }
 
 #[test]
