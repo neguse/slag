@@ -761,7 +761,8 @@ impl<'a> Emitter<'a> {
             self.extension("SPV_KHR_maximal_reconvergence");
             self.mode(func, MaximallyReconvergesKHR, &[]);
         }
-        match e.setup.fours {
+        let fours = e.setup.fours.named();
+        match fours {
             Some(Fours::Rows) => {
                 self.capability(capability::ComputeDerivativeGroupLinearKHR);
                 self.mode(func, DerivativeGroupLinearKHR, &[]);
@@ -773,8 +774,7 @@ impl<'a> Emitter<'a> {
             None => {}
         }
         let crosses = reached.iter().find_map(|&f| self.funcs[f].crosses);
-        let Some(loc) = crosses.filter(|_| e.stage != Stage::Fragment && e.setup.fours.is_none())
-        else {
+        let Some(loc) = crosses.filter(|_| e.stage != Stage::Fragment && fours.is_none()) else {
             return;
         };
         self.loc = loc;

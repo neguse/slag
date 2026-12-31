@@ -17,6 +17,7 @@ use crate::native::Native;
 use crate::nodes::NodeKind;
 use crate::op::*;
 use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
+use crate::setup::Divided;
 use crate::spirv::Block;
 use crate::types::*;
 use slag_base::{Code, Diag, Diags, Id, List, Name, Names, Set, Severity, Span, Table, Text, text};
@@ -55,7 +56,22 @@ pub fn check<P: Expanded>(m: &Module<P>, names: &Names, after: &str, diags: &mut
 ///
 /// The library accepts more types for some functions than there are instructions for, as upstream does.
 /// This is known when no type is open any more, and everything after it relies on it.
-pub fn check_operands<P: Expanded>(m: &Module<P>, names: &Names, diags: &mut Diags) {
+/// No pass has seen the program yet, so what only passes write is a mistake here, although [`verify`] takes it.
+pub fn check_operands(m: &Module<Mono>, names: &Names, diags: &mut Diags) {
+    for (_, e) in m.entries.iter() {
+        if e.setup.fours == Divided::ByModel {
+            let name = names.get(e.name);
+            let p = Problem {
+                what: text!(
+                    "entry point {name}: a source cannot leave its fours to the shader model"
+                ),
+                span: m.funcs.get(e.func).map_or(Span::NONE, |f| f.span),
+                func: None,
+                unfit: None,
+            };
+            diags.push(p.mistake("the expansion"));
+        }
+    }
     for p in problems(m, names).iter() {
         let (what, help) = match p.unfit {
             None => {

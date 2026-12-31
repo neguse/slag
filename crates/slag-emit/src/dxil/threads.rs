@@ -84,7 +84,10 @@ impl Emitter<'_> {
     }
     fn wave(&mut self, i: &Inst, args: &[Val]) -> Option<List<Value>> {
         let w = Wave::from_bits(i.data);
-        if w.is_of_quad() && self.stage() == Some(Stage::Compute) && self.setup().fours.is_some() {
+        if w.is_of_quad()
+            && self.stage() == Some(Stage::Compute)
+            && self.setup().fours.named().is_some()
+        {
             // The first shader models let any four threads form a quad, but the program names them.
             self.need(6, "choosing the threads of a quad in a compute shader");
         }

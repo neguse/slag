@@ -357,6 +357,25 @@ fn first_message(source: &str) -> String {
     format!("{} {} at {}", d.code, d.message, d.span().start.0)
 }
 
+/// The passes write it for Direct3D, so a program in front of them that has it has not come from a source.
+#[test]
+fn a_program_before_the_passes_leaves_nothing_to_the_shader_model() {
+    let of = |fours: &str| {
+        let entry = format!("entry compute \"x\" f threads 4 4 1 setup(fours {fours})");
+        format!("fn f() -> void {{\n  return\n}}\n{entry}\n")
+    };
+    for fours in ["rows", "quads", "by_model"] {
+        let mut names = Names::new();
+        let m: Module<Mono> = parse(&of(fours), &mut names).unwrap();
+        assert_eq!(print(&m, &names).as_str(), of(fours));
+        // Between two passes it is nothing wrong.
+        assert!(verify(&m, &names).is_empty());
+        let mut diags = Diags::new();
+        check_operands(&m, &names, &mut diags);
+        assert_eq!(diags.has_errors(), fours == "by_model");
+    }
+}
+
 #[test]
 fn operands_that_no_instruction_takes_are_a_mistake_of_the_program_only_in_calculations() {
     let said = first_message("fn f(%0: float) -> int { %1 = countbits %0 : int return %1 }");

@@ -138,7 +138,7 @@ impl Emitter<'_> {
         if s.full_quads {
             say("layout(full_quads) in;", QUADS);
         }
-        match s.fours {
+        match s.fours.named() {
             Some(Fours::Rows) => say("layout(derivative_group_linearNV) in;", SLOPES),
             Some(Fours::Quads) => say("layout(derivative_group_quadsNV) in;", SLOPES),
             None => {}

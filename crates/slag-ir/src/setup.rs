@@ -3,7 +3,7 @@
 use crate::module::{Count, FuncId};
 use crate::nodes::Node;
 use crate::op::names;
-use crate::target::Lang;
+use crate::target::{Lang, Platform};
 use slag_base::{Diag, Span, text};
 
 names! {
@@ -95,7 +95,7 @@ impl Fours {
             .into_iter()
             .find(|f| f.name() == s)
     }
-    /// How a target divides a group of this size for derivatives when the source does not say it.
+    /// How a target that looks at the shape of a group divides one of this size when the source does not say it.
     pub fn natural(threads: [Count; 3], lang: Lang) -> Fours {
         // What only the host knows counts as more than one, because a constant for one thread would be of no use.
         // Direct3D wants quads as soon as the threads have a second direction, whichever it is.
@@ -140,6 +140,65 @@ impl Fours {
                 .help("make the number of threads in a group a multiple of 4"),
             ),
             _ => None,
+        }
+    }
+}
+
+/// What is known about the [`Fours`] of a group.
+///
+/// Before the passes it is what the source says. After them it is what the target does with the code.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Divided {
+    /// Nothing says it. If threads are compared all the same, a quad has four in a row.
+    /// Code for Direct3D compares none then.
+    #[default]
+    Unsaid,
+    /// These, whatever version the code is for.
+    Into(Fours),
+    /// The code reads across quads, and its shader model decides which threads form one.
+    ///
+    /// Only the passes for Direct3D write this.
+    /// They do not know the shader model, because without a choice of the host it is the oldest one that is enough for all that comes into one code.
+    ByModel,
+}
+
+impl Divided {
+    pub fn name(self) -> Option<&'static str> {
+        match self {
+            Divided::Unsaid => None,
+            Divided::Into(fours) => Some(fours.name()),
+            Divided::ByModel => Some("by_model"),
+        }
+    }
+    pub fn from_name(s: &str) -> Option<Divided> {
+        [Fours::Rows, Fours::Quads]
+            .map(Divided::Into)
+            .into_iter()
+            .chain([Divided::ByModel])
+            .find(|d| d.name() == Some(s))
+    }
+    /// The fours that hold for every version.
+    pub fn named(self) -> Option<Fours> {
+        match self {
+            Divided::Into(fours) => Some(fours),
+            Divided::Unsaid | Divided::ByModel => None,
+        }
+    }
+    /// The fours of a group of this size in finished code, which has the version of `platform`.
+    ///
+    /// Before shader model 6.6 any threads can form a quad, so four in a row are right.
+    /// A version of zero counts as one from before it. HLSL has it when the host has not said which shader model the text is for.
+    pub fn in_code(self, threads: [Count; 3], platform: &Platform) -> Fours {
+        match self {
+            Divided::Into(fours) => fours,
+            Divided::ByModel if platform.version >= (6, 6) => {
+                let natural = Fours::natural(threads, platform.lang);
+                // Nothing in the code needs four whole threads, so the target also takes a group that it cannot divide.
+                // Naming its shape here would end a run at a derivative that the code no longer has.
+                let misfit = natural.misfit(threads.map(Count::known), Span::NONE);
+                misfit.map_or(natural, |_| Fours::Rows)
+            }
+            Divided::Unsaid | Divided::ByModel => Fours::Rows,
         }
     }
 }
@@ -216,11 +275,8 @@ pub struct Setup {
     /// The function of a hull shader that runs once for a patch.
     pub patch: Option<FuncId>,
     pub lanes: Lanes,
-    /// What the source says about the group. After the passes, this is what the target does with it.
-    /// `None` stands for four threads in a row then, with lanes in the order of the threads.
-    /// Direct3D divides by the shape of the group from shader model 6.6 on, whatever this says.
-    /// So a program that only reads across a quad, in code of such a shader model, leaves `None` here and a run in place of Direct3D compares other threads than a device.
-    pub fours: Option<Fours>,
+    /// Which threads of the group form quads.
+    pub fours: Divided,
     /// The samples that a fragment shader sees as covered are those that passed the early tests.
     pub post_depth: bool,
     /// A quad always has four threads, also where the primitive covers less.

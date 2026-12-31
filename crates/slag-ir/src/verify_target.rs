@@ -3,6 +3,7 @@
 use crate::body::*;
 use crate::module::*;
 use crate::op::{Op, Sample};
+use crate::setup::Divided;
 use crate::target::{Jumps, Lang, Platform};
 use crate::types::*;
 use slag_base::{List, Name, Names, Set, Table, Text, text};
@@ -31,6 +32,13 @@ pub fn verify_target(m: &Module<Target>, platform: &Platform, names: &Names) -> 
         place: Text::new(),
         problems: List::new(),
     };
+    for (_, e) in m.entries.iter() {
+        c.place = text!("entry point {}", names.get(e.name));
+        let has_models = platform.lang.is_d3d() && e.stage == Stage::Compute;
+        c.check(e.setup.fours != Divided::ByModel || has_models, || {
+            text!("no shader model decides which threads form a quad")
+        });
+    }
     let taken = m.taken();
     c.types();
     c.globals(&taken);

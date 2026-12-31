@@ -303,7 +303,7 @@ pub fn settle(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags
                     continue;
                 }
                 // Before that version any four threads can form a quad, which matters only to a program that names them.
-                let names_fours = n.ability == Ability::Quads && e.setup.fours.is_some();
+                let names_fours = n.ability == Ability::Quads && e.setup.fours.named().is_some();
                 let is_meant = n.ability.is_of_neighbours() || names_fours;
                 let version = versions::of_neighbours(lang, e.stage)
                     .filter(|v| is_meant && !platform.allows(*v));

@@ -393,7 +393,7 @@ pub fn dispatch<P: Expanded>(
     let interface = program.interface(entry)?;
     let mut w = World::new(program, host, options, meter);
     w.threads = threads;
-    let at = e.setup.fours.map_or(Span::NONE, |_| span);
+    let at = e.setup.fours.named().map_or(Span::NONE, |_| span);
     w.fours = program.division.fours(entry, threads, at);
     w.lanes = e.setup.lanes.choice().unwrap_or(0);
     w.groups = groups;

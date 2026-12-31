@@ -38,6 +38,14 @@ fn usual(lang: Lang) -> CodeTarget {
     CodeTarget::new(Platform::new(lang))
 }
 
+/// A target whose code may need this version at most.
+fn with_version(lang: Lang, version: (u8, u8)) -> CodeTarget {
+    CodeTarget::new(Platform {
+        version,
+        ..Platform::new(lang)
+    })
+}
+
 fn asked(source: &str, target: Target) -> Answer {
     let mut request = request_to_run("main.slang");
     request.targets = List::from([target]);
@@ -390,6 +398,49 @@ fn only_a_derivative_divides_a_group_by_its_shape() {
     }
 }
 
+/// Direct3D looks at the shape of a group from shader model 6.6 on, although nothing in the program asks for it.
+/// Before that, any four threads can form a quad.
+#[test]
+fn the_shader_model_of_the_code_decides_who_is_in_a_quad() {
+    // Only shader model 6.6 and later have this attribute.
+    let newer = "[WaveSize(4)]";
+    // The code has no instruction for it.
+    let idle = "float unused = ddx_fine(float(i));";
+    for (lang, version, attribute, is_by_shape) in [
+        // The oldest shader model that is enough is 6.0 for the first program, and 6.6 for the second.
+        (Lang::Dxil, (0, 0), "", false),
+        (Lang::Dxil, (0, 0), newer, true),
+        (Lang::Dxil, (6, 5), "", false),
+        (Lang::Dxil, (6, 6), "", true),
+        (Lang::Dxil, (6, 8), newer, true),
+        (Lang::Hlsl, (6, 5), "", false),
+        (Lang::Hlsl, (6, 6), "", true),
+        (Lang::Hlsl, (6, 8), newer, true),
+        // The text does not say for which shader model it is, and neither does the host.
+        (Lang::Hlsl, (0, 0), "", false),
+        (Lang::Hlsl, (0, 0), newer, false),
+    ] {
+        for (size, beside, below) in [
+            ([4, 4, 1], "", 4),
+            ([4, 4, 1], idle, 4),
+            ([8, 2, 1], "", 8),
+            ([2, 4, 2], "", 2),
+            ([16, 1, 1], "", 2),
+            // One row for each plane has no quads, and neither has one column.
+            ([4, 1, 4], "", 2),
+            ([1, 16, 1], "", 2),
+            ([1, 16, 1], idle, 2),
+        ] {
+            let source = quads(size, attribute, beside);
+            let (codes, run) = both(&source, &with_version(lang, version));
+            assert_eq!(codes, "", "{lang:?} {version:?} {source}");
+            let wanted = seen_with(if is_by_shape { below } else { 2 });
+            let seen = written(&run, |_| ());
+            assert_eq!(seen, Ok(wanted), "{lang:?} {version:?} {source}");
+        }
+    }
+}
+
 /// Nothing in such code needs a derivative, so every target takes it, and the threads that are left over make a smaller quad.
 /// Only what a thread asks of one that does not exist is up to the device.
 #[test]
@@ -410,14 +461,17 @@ fn a_group_that_cannot_be_divided_still_has_quads() {
         ),
     ] {
         let source = program("", size, &format!("all[id.y * 3 + id.x] = {inside};"));
-        for lang in Lang::ALL {
+        // The later shader models of Direct3D want to divide the group by its shape, but do not refuse it.
+        let later = [Lang::Hlsl, Lang::Dxil].map(|lang| with_version(lang, (6, 7)));
+        for target in Lang::ALL.into_iter().map(usual).chain(later) {
+            let lang = target.layout.platform.lang;
             // WGSL has only the functions that read across.
             if lang == Lang::Wgsl && !inside.contains("Across") {
                 continue;
             }
             let run = match lang {
-                Lang::Interp => asked(&source, Target::Interpreter(usual(lang))),
-                _ => both(&source, &usual(lang)).1,
+                Lang::Interp => asked(&source, Target::Interpreter(target)),
+                _ => both(&source, &target).1,
             };
             let seen = written(&run, |_| ()).unwrap();
             assert_eq!(seen[..wanted.len()], *wanted, "{lang:?} {source}");
@@ -430,29 +484,50 @@ fn a_group_that_cannot_be_divided_still_has_quads() {
     }
 }
 
-/// A request can have many entry points, and the code divides the group of each in its own way.
-#[test]
-fn each_entry_point_has_the_quads_of_its_code() {
-    let name = |k: usize| format!("main{k}");
-    let slope = "if (ddx_fine(float(i)) > 100) return;";
-    let sources = ["", "", slope].map(|beside| quads([4, 4, 1], "", beside));
+/// Checks how many threads further the thread below is in each entry point of one request.
+///
+/// Each has a group of 4 by 4 threads, and the attribute and the first statement that are given for it.
+fn below_in_each<const N: usize>(target: CodeTarget, entries: [(&str, &str); N], wanted: [u32; N]) {
+    let what = format!("{:?} {}", target.layout.platform.lang, target.library);
     let mut source = String::from("RWStructuredBuffer<float4> all;");
     let mut request = request_to_run("main.slang");
     let entry = request.entries.pop().unwrap();
-    for (k, one) in sources.iter().enumerate() {
-        source += &one.split_once(';').unwrap().1.replace("main", &name(k));
-        let name = text(&name(k));
+    for (k, (attribute, beside)) in entries.into_iter().enumerate() {
+        let name = format!("main{k}");
+        let one = quads([4, 4, 1], attribute, beside);
+        source += &one.split_once(';').unwrap().1.replace("main", &name);
+        let name = text(&name);
         request.entries.push(EntryRequest {
             name,
             ..entry.clone()
         });
     }
-    request.targets = List::from([Target::Interpreter(usual(Lang::Spirv))]);
+    request.targets = List::from([Target::Interpreter(target)]);
     let answer = session(&[("main.slang", &source)]).compile(&request);
-    let below = [2, 2, 4];
-    for (k, below) in below.into_iter().enumerate() {
+    for (k, below) in wanted.into_iter().enumerate() {
         let seen = written_by(&answer, k as u32, |_| ());
-        assert_eq!(seen, Ok(seen_with(below)), "{k}");
+        assert_eq!(seen, Ok(seen_with(below)), "{what} {k}");
+    }
+}
+
+/// A request can have many entry points, and the code divides the group of each in its own way.
+#[test]
+fn each_entry_point_has_the_quads_of_its_code() {
+    let slope = "if (ddx_fine(float(i)) > 100) return;";
+    let entries = [("", ""), ("", ""), ("", slope)];
+    below_in_each(usual(Lang::Spirv), entries, [2, 2, 4]);
+}
+
+/// A library of Direct3D is one code, so what one entry point needs decides the shader model for the others too.
+#[test]
+fn the_entry_points_of_a_library_share_its_shader_model() {
+    let entries = [("", ""), ("[WaveSize(4)]", "")];
+    for (library, wanted) in [(false, [2, 4]), (true, [4, 4])] {
+        let target = CodeTarget {
+            library,
+            ..usual(Lang::Dxil)
+        };
+        below_in_each(target, entries, wanted);
     }
 }
 

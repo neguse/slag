@@ -1624,8 +1624,9 @@ impl<P: Expanded> Parser<'_, P> {
                             s.node.is_some()
                         }
                         "fours" => {
-                            s.fours = Fours::from_name(&w);
-                            s.fours.is_some()
+                            let fours = Divided::from_name(&w);
+                            s.fours = fours.unwrap_or_default();
+                            fours.is_some()
                         }
                         "max_factor" => {
                             s.max_factor = w.parse().ok();

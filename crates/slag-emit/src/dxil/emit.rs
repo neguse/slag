@@ -44,6 +44,8 @@ pub struct Options<'a> {
 
 /// A finished shader.
 pub struct Program {
+    /// The shader model that the code names. All entry points in it have the same one.
+    pub version: (u8, u8),
     pub module: ll::Module,
     /// The container with the bitcode of the module.
     pub container: List<u8>,
@@ -261,6 +263,7 @@ pub fn emit(
     let renamed = exported.renamed.iter();
     renamed.for_each(|r| diags.push(r.warning(Lang::Dxil)));
     Some(Program {
+        version: (6, minor),
         module: program.module,
         container: container::pack(&program.parts),
     })

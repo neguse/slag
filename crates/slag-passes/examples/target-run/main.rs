@@ -26,7 +26,7 @@ mod tests;
 
 use slag_base::{Code, Diag, Diags, List, Meter, Names, Severity};
 use slag_interp::{Division, Event, Fault, Memory, Options, Program};
-use slag_ir::{GlobalKind, Lang, Module, Mono, Platform, Room, Rules, Target};
+use slag_ir::{EntryPoint, GlobalKind, Lang, Module, Mono, Platform, Room, Rules, Target};
 use slag_passes::Wishes;
 use std::fmt::Write;
 use std::process::ExitCode;
@@ -80,7 +80,9 @@ fn run(plan: &str, read: impl Fn(&str) -> Result<String, Stop>) -> Result<String
     let plan = plan::read(plan)?;
     let (platform, mut module, mut names) = prepared(&read(&plan.program)?)?;
     let lang = platform.lang;
-    let fours = module.entries.iter().map(|(_, e)| e.setup.fours).collect();
+    // Without the emitter, the version that the text was made for is all that is known, as it is for code in HLSL.
+    let of = |e: &EntryPoint| e.setup.fours.in_code(e.threads, &platform);
+    let fours = module.entries.iter().map(|(_, e)| of(e)).collect();
     let division = Division::of_code(lang, fours);
     if slag_interp::has_blocks(&module) {
         let mut diags = Diags::new();

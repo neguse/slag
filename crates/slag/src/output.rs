@@ -193,7 +193,7 @@ pub struct Output {
     pub descriptions: List<Code>,
     pub reflection: Option<Reflected>,
     /// How the target divides the groups of the entry points in the code, for a run in its place.
-    pub(crate) fours: Table<EntryId, Option<Fours>>,
+    pub(crate) fours: Table<EntryId, Fours>,
     /// The text for [`compile_mono`](crate::compile_mono), if [`CodeTarget::tells_mono`] asks for it.
     ///
     /// It is also there when only the back half has refused the program.
@@ -232,7 +232,7 @@ pub(crate) struct Written {
     pub is_blank: bool,
     pub descriptions: List<Code>,
     pub reflection: Reflection,
-    pub fours: Table<EntryId, Option<Fours>>,
+    pub fours: Table<EntryId, Fours>,
 }
 
 /// How a program is written.
@@ -313,17 +313,30 @@ pub(crate) fn write(
         found.change(|d| hidden.show(names, d));
         diags.append(&mut found);
     }
-    let (code, descriptions) = codes?;
+    let Parts {
+        code,
+        descriptions,
+        fours,
+    } = codes?;
     (diags.errors() == before).then_some(Written {
         code,
         is_blank: module.entries.is_empty() && !has_only_exports,
         descriptions,
         reflection,
-        fours: module.entries.iter().map(|(_, e)| e.setup.fours).collect(),
+        fours,
     })
 }
 
-/// The code of a program in as many parts as the host asks for, and the descriptions that were taken out of them.
+/// The code of a program in as many parts as the host asks for.
+#[derive(Default)]
+struct Parts {
+    code: List<Code>,
+    /// What was taken out of the parts.
+    descriptions: List<Code>,
+    /// How the parts divide the groups of their entry points. It can depend on the version that a part has got.
+    fours: Table<EntryId, Fours>,
+}
+
 fn codes(
     module: &Module<Fit>,
     how: Writing,
@@ -332,7 +345,7 @@ fn codes(
     room: &mut Room,
     names: &Names,
     diags: &mut Diags,
-) -> Option<(List<Code>, List<Code>)> {
+) -> Option<Parts> {
     let Writing {
         request,
         target,
@@ -345,15 +358,16 @@ fn codes(
         true => all.chunks(1).collect(),
         false => List::from([&all[..]]),
     };
-    let mut out = List::new();
-    let mut descriptions = List::new();
+    let mut out = Parts::default();
     let has = |name| Cap::find(name).is_some_and(|c| target.offers().mentions(c));
     for entries in groups {
         // The entry points can have most of their code in common, and each file has all that it needs.
-        if !room.keep(out.last().map_or(0, Code::held)) {
+        if !room.keep(out.code.last().map_or(0, Code::held)) {
             return None;
         }
-        out.push(match platform.lang {
+        // DXIL says which shader model it is for. A text in HLSL does not, so there the choice of the host is all that is known.
+        let mut written = *platform;
+        out.code.push(match platform.lang {
             Lang::Spirv => {
                 let debug = match told {
                     Lines::None => spirv::Debug::None,
@@ -376,7 +390,7 @@ fn codes(
                     spirv::emit(module, platform, entries, &options, room, names, diags)?;
                 if target.separates_debug {
                     let program = spirv::separate(&mut words);
-                    descriptions.push(Code::Spirv(words));
+                    out.descriptions.push(Code::Spirv(words));
                     words = program;
                 }
                 Code::Spirv(words)
@@ -392,6 +406,7 @@ fn codes(
                     entry_name,
                 };
                 let p = dxil::emit(module, platform, entries, &options, room, names, diags)?;
+                written.version = p.version;
                 Code::Dxil(p.container)
             }
             _ => {
@@ -409,6 +424,10 @@ fn codes(
                 )?)
             }
         });
+        out.fours.extend(entries.iter().map(|&e| {
+            let e = &module.entries[e];
+            e.setup.fours.in_code(e.threads, &written)
+        }));
     }
-    Some((out, descriptions))
+    Some(out)
 }

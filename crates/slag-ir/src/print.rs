@@ -491,7 +491,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             s.patch
                 .map(|f| text!("patch {}", self.func_names[f.index()])),
         );
-        parts.extend(s.fours.map(|f| text!("fours {}", f.name())));
+        parts.extend(s.fours.name().map(|n| text!("fours {n}")));
         let words = [
             ("post_depth", s.post_depth),
             ("full_quads", s.full_quads),

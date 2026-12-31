@@ -74,8 +74,9 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 None => Some(1),
             },
         });
+        let mut fours = e.setup.fours.named();
         // Only SPIR-V and GLSL have words for the fours, so elsewhere the program can only name those that it gets anyway.
-        let refused = match (platform.lang, e.setup.fours) {
+        let refused = match (platform.lang, fours) {
             // Direct3D means the same fours for derivatives and for its functions about quads.
             (Lang::Hlsl | Lang::Dxil, Some(fours)) if looks.at_slopes || looks.at_quads => {
                 (fours != natural).then(|| natural.imposed(place))
@@ -98,12 +99,12 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
             continue;
         }
         // Metal has no rule for the size of a group that samples textures.
-        if looks.at_slopes && e.setup.fours.is_none() && platform.lang != Lang::Metal {
-            e.setup.fours = Some(natural);
+        if looks.at_slopes && fours.is_none() && platform.lang != Lang::Metal {
+            fours = Some(natural);
             // Nobody wrote that the group is divided, so this shows what needs it.
             place = looks.slope.or(place);
         }
-        let misfit = e.setup.fours.and_then(|f| f.misfit([x, y, z], place));
+        let misfit = fours.and_then(|f| f.misfit([x, y, z], place));
         // The emitter of HLSL only warns about the numbers, because the compiler that gets the text checks them itself.
         if let Some(d) = misfit.filter(|_| platform.lang != Lang::Hlsl) {
             diags.push(d);
@@ -112,8 +113,11 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
         // On Metal that is a read from a quad, because a texture has its largest level there.
         let is_compared = looks.at_quads || looks.at_slopes && platform.lang != Lang::Metal;
         let has_words = platform.lang.is_khronos() || platform.lang == Lang::Interp;
-        if !is_compared && !has_words {
-            e.setup.fours = None;
-        }
+        e.setup.fours = match fours {
+            Some(fours) if is_compared || has_words => Divided::Into(fours),
+            // The first shader models let any threads form a quad. Fours that are named would make the emitter ask for a newer one.
+            None if is_compared && platform.lang.is_d3d() => Divided::ByModel,
+            _ => Divided::Unsaid,
+        };
     }
 }

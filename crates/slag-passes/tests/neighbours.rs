@@ -62,7 +62,7 @@ fn a_group_is_divided_when_its_threads_are_compared() {
         ("slopes threads 8 8 1", " setup(fours quads)"),
         ("slopes threads 8 1 1", " setup(fours rows)"),
         ("nothing threads 8 8 1", ""),
-        ("votes threads 8 8 1", ""),
+        ("votes threads 8 8 1", " setup(fours by_model)"),
     ];
     let given = lines(entries.map(|(line, _)| (line, "")));
     // HLSL has no word for it, but the compiler behind it does the same, and a run in its place has to know that.
@@ -72,11 +72,18 @@ fn a_group_is_divided_when_its_threads_are_compared() {
 }
 
 /// Without a derivative the first shader models leave the quads open, and asking for a newer one would refuse the program on older devices.
+/// They take groups of every size, so the second one is no mistake.
 #[test]
-fn reads_alone_do_not_make_a_target_divide_a_group() {
+fn reads_alone_leave_the_fours_to_the_shader_model() {
     for lang in Lang::ALL {
-        let given = "entry compute \"x\" reads threads 8 8 1";
-        assert_eq!(asked(given, lang), given, "{lang:?}");
+        for size in ["8 8 1", "3 1 1"] {
+            let given = format!("entry compute \"x\" reads threads {size}");
+            let wanted = match lang.is_d3d() {
+                true => format!("{given} setup(fours by_model)"),
+                false => given.clone(),
+            };
+            assert_eq!(asked(&given, lang), wanted, "{lang:?}");
+        }
     }
 }
 

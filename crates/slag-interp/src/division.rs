@@ -13,12 +13,12 @@ use slag_ir::*;
 #[derive(Clone, Debug)]
 pub struct Division {
     lang: Lang,
-    fours: Table<EntryId, Option<Fours>>,
+    fours: Table<EntryId, Fours>,
 }
 
 impl Division {
-    /// For a run in the place of the code for `lang`. `fours` is [`Setup::fours`] of each entry point in that code.
-    pub fn of_code(lang: Lang, fours: Table<EntryId, Option<Fours>>) -> Division {
+    /// For a run in the place of the code for `lang`. `fours` is what [`Divided::in_code`] says about each entry point in that code.
+    pub fn of_code(lang: Lang, fours: Table<EntryId, Fours>) -> Division {
         Division { lang, fours }
     }
     /// For a run in nobody's place. As in Vulkan, a derivative divides the group by its shape when the source does not say it.
@@ -28,7 +28,10 @@ impl Division {
             let mut bodies = funcs.iter().map(|&f| &m.funcs[f].body);
             let has_slopes = bodies.any(|b| b.insts.iter().any(|(_, i)| i.has_slopes()));
             let by_shape = || Fours::natural(e.threads, Lang::Interp);
-            e.setup.fours.or_else(|| has_slopes.then(by_shape))
+            let named = e.setup.fours.named();
+            named
+                .or_else(|| has_slopes.then(by_shape))
+                .unwrap_or(Fours::Rows)
         };
         Division::of_code(Lang::Interp, m.entries.iter().map(of).collect())
     }
@@ -53,7 +56,7 @@ impl Division {
         threads: [u32; 3],
         at: Span,
     ) -> Result<Fours, List<Diag>> {
-        let fours = self.fours[entry].unwrap_or(Fours::Rows);
+        let fours = self.fours[entry];
         match fours.misfit(threads.map(Some), at) {
             Some(d) => Err(List::from([d])),
             None => Ok(fours),

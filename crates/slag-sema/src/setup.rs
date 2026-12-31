@@ -7,7 +7,7 @@ use crate::check::Fx;
 use crate::world::*;
 use slag_base::{Code, Diag, Name, Severity, Span, Text, text};
 use slag_ir::{
-    Cap, Domain, Fours, Need, Partitioning, Primitive, Scalar, Setup, Stage, Sym, TermId,
+    Cap, Divided, Domain, Fours, Need, Partitioning, Primitive, Scalar, Setup, Stage, Sym, TermId,
 };
 use slag_syntax::Expr;
 
@@ -154,7 +154,7 @@ impl World {
         }
     }
     /// How a compute shader divides the threads of a group for derivatives.
-    fn fours_of(&mut self, s: Sym) -> Option<Fours> {
+    fn fours_of(&mut self, s: Sym) -> Divided {
         let a = self.attrs;
         // In GLSL the words stand beside the function.
         let ways = [
@@ -164,7 +164,7 @@ impl World {
         let mut ways = ways
             .iter()
             .filter(|x| self.has_attr(s, x.0) || self.stage_word(s, x.1));
-        let found = ways.next().map(|x| x.2);
+        let found = ways.next().map_or(Divided::Unsaid, |x| Divided::Into(x.2));
         if ways.next().is_some() {
             let d = Diag::error(
                 31212,

@@ -277,3 +277,20 @@ entry fragment "main" main
         assert!(found.iter().any(|f| f.contains(what)), "{found:?}");
     }
 }
+
+/// Every other target divides a group in one way for all of its versions, and an emitter would drop the word without a sound.
+#[test]
+fn only_direct3d_leaves_the_fours_to_the_shader_model() {
+    let of = |stage: &str| {
+        format!("fn main() -> void {{ return }}\nentry {stage} setup(fours by_model)")
+    };
+    let compute = of("compute \"main\" main threads 4 4 1");
+    for lang in Lang::ALL {
+        let is_wrong = !problems(lang, &compute).is_empty();
+        assert_eq!(is_wrong, !lang.is_d3d(), "{lang:?}");
+    }
+    assert_eq!(
+        problems(Lang::Dxil, &of("fragment \"main\" main")),
+        ["entry point main: no shader model decides which threads form a quad"]
+    );
+}
