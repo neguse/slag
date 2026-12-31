@@ -81,8 +81,13 @@ fn is_asked(b: &Body<Mono>, t: &Tables, id: InstId, lang: Lang) -> bool {
     if lang == Lang::Wgsl && ty.scalar().is_some_and(|s| s.bits() == 64) {
         return false;
     }
-    // Smaller integers keep their bits: C++ calculates with 32 bits and cuts the result, and Apple's compiler does so even where a product needs more than 31 of them.
-    let is_single = matches!(ty, Type::Scalar(Scalar::I32) | Type::Scalar(Scalar::I64));
+    let is_single = match ty {
+        Type::Scalar(Scalar::I32 | Scalar::I64) => true,
+        // C++ calculates with 32 bits and cuts the result, and Apple's compiler does so even where a product needs more than 31 of them.
+        // HLSL has no such step, so to DXC a small sum never gets too large either.
+        Type::Scalar(Scalar::I16) => lang == Lang::Hlsl,
+        _ => false,
+    };
     let becomes_metal = matches!(lang, Lang::Metal | Lang::Spirv | Lang::Glsl);
     match i.op {
         Op::Add | Op::Sub | Op::Mul | Op::Neg => is_single && (becomes_metal || lang == Lang::Hlsl),

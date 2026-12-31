@@ -860,7 +860,13 @@ fn is_lost(lang: Lang, op: Op, args: &[V]) -> bool {
     };
     let s = of[0][0].0;
     let is_single = op == Op::Dot || of[0].len() == 1;
-    let is_int = s == Scalar::I32 || s == Scalar::I64 && lang != Lang::Wgsl;
+    let is_int = match s {
+        Scalar::I32 => true,
+        Scalar::I64 => lang != Lang::Wgsl,
+        // C++ makes these larger first, and HLSL does not.
+        Scalar::I16 => lang == Lang::Hlsl,
+        _ => false,
+    };
     if !is_asked || !is_single || !is_int {
         return false;
     }

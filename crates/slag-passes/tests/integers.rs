@@ -304,20 +304,52 @@ fn a_condition_tells_which_sums_are_small_enough() {
     );
 }
 
-/// The compilers take only single numbers of 32 and 64 bits for ones that never get too large.
+/// The compilers take only single numbers for ones that never get too large.
 #[test]
-fn vectors_and_small_numbers_stay_as_they_are() {
+fn vectors_stay_as_they_are() {
     let source = r#"
-        fn f(%0/v: int3, %1/s: int16_t, %2/n: int) -> int {
-          %3 = add %0, %0 : int3
-          %4 = mul %1, %1 : int16_t
+        fn f(%0/v: int3, %1/s: int16_t2) -> int {
+          %2 = add %0, %0 : int3
+          %3 = mul %1, %1 : int16_t2
+          %4 = swizzle.x %3 : int16_t
           %5 = cast %4 : int
-          %6 = swizzle.x %3 : int
+          %6 = swizzle.x %2 : int
           %7 = bitxor %6, %5 : int
           return %7
         }
     "#;
     check_untouched(&Lang::ALL, source);
+}
+
+/// C++ calculates with 32 bits, where nothing gets too large. HLSL stays with 16 bits, and there `i + 1 > i` is always true for DXC.
+#[test]
+fn small_numbers_are_rewritten_only_for_direct3d() {
+    let source = r#"
+        fn f(%0/s: int16_t) -> int16_t {
+          %1 = add %0, int16_t(1) : int16_t
+          %2 = gt %1, %0 : bool
+          %3 = select %2, int16_t(1), %1 : int16_t
+          return %3
+        }
+    "#;
+    check_untouched(
+        &[Lang::Metal, Lang::Spirv, Lang::Glsl, Lang::Wgsl, Lang::Dxil],
+        source,
+    );
+    check(
+        Lang::Hlsl,
+        source,
+        r#"
+        fn f(%0/s: int16_t) -> int16_t {
+          %1 = cast %0 : uint16_t
+          %2 = add %1, uint16_t(1) : uint16_t
+          %3 = cast %2 : int16_t
+          %4 = gt %3, %0 : bool
+          %5 = select %4, int16_t(1), %3 : int16_t
+          return %5
+        }
+        "#,
+    );
 }
 
 /// Direct3D has instructions for both, and what reads WGSL keeps the signs only in `dot`.
