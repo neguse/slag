@@ -98,11 +98,3 @@ error[E30902]: 'Optional' cannot hold 'StructuredBuffer<J>', because a resource 
    |
 help: pass a 'bool' next to the resource that says whether to use it
 
-error[E30902]: 'Optional' cannot hold 'StructuredBuffer<J>', because a resource cannot be absent
-  --> names_of_generic_parameters.slang:22:63
-   |
-22 | void resource<J>(J x) { Optional<StructuredBuffer<J>> found = none; }
-   |                                                               ^^^^
-   |
-help: pass a 'bool' next to the resource that says whether to use it
-

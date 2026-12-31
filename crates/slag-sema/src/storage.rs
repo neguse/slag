@@ -358,12 +358,9 @@ impl World {
     ///
     /// Gives back whether the type can be used.
     pub(crate) fn check_optional(&mut self, t: TermId, at: Span, token: Span) -> Res<bool> {
-        let Some(inner) = self.optional_content(t) else {
+        let Some(inner) = self.wrong_optional(t)? else {
             return Ok(true);
         };
-        if !self.holds_resources(inner)? {
-            return Ok(true);
-        }
         let inner = self.show(inner);
         let what = text!("'Optional' cannot hold '{inner}', because a resource cannot be absent");
         self.diags.push(
@@ -372,6 +369,25 @@ impl World {
                 .help("pass a 'bool' next to the resource that says whether to use it"),
         );
         Ok(false)
+    }
+    /// What the `Optional` holds that [`World::check_optional`] reports, also when it is the element of an array.
+    fn wrong_optional(&mut self, mut t: TermId) -> Res<Option<TermId>> {
+        while let Some((element, _)) = self.as_array(t) {
+            t = element;
+        }
+        match self.optional_content(t) {
+            Some(inner) if self.holds_resources(inner)? => Ok(Some(inner)),
+            _ => Ok(None),
+        }
+    }
+    /// The type that the values of a declared variable, parameter or result have to get.
+    ///
+    /// Where the declaration has reported the type, each value would only say the same once more.
+    pub(crate) fn type_for_values(&mut self, t: TermId) -> Res<TermId> {
+        Ok(match self.wrong_optional(t)? {
+            Some(_) => TermId::ERROR,
+            None => t,
+        })
     }
     fn check_written(&mut self, ast: &Ast, e: ExprId, t: TermId) -> Res<bool> {
         self.check_optional(t, ast.expr_spans[e], ast.expr_tokens[e])

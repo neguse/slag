@@ -328,6 +328,7 @@ impl World {
         ty: TermId,
         this: Option<Pass>,
     ) -> Res<Checked> {
+        let ty = self.type_for_values(ty)?;
         let mut fx = Fx::for_decl(self, s)?;
         // What is wrong with the type has been said, and is the reason for all the rest.
         fx.needs_values = !ty.is_error();
@@ -746,7 +747,10 @@ impl Fx<'_> {
             };
             self.this = Some((s, place));
         }
-        self.result = if ctor { TermId::VOID } else { sig.result };
+        self.result = match ctor {
+            true => TermId::VOID,
+            false => self.w.type_for_values(sig.result)?,
+        };
         self.throws = sig.throws;
         self.differentiable = self.w.speaks_of_derivatives(s);
         self.guards_shared = self.w.is_followed(s)?;
@@ -1699,7 +1703,13 @@ impl Fx<'_> {
                 self.w.check_matrix_words(self.cx, &ast, d, t);
                 let t = self.w.with_modifiers(t, &ast, d);
                 let t = self.w.not_void(t, ast.expr_spans[e]);
-                self.w.no_pack(self.cx, t, ast.expr_spans[e])
+                let t = self.w.no_pack(self.cx, t, ast.expr_spans[e]);
+                self.w.is_endless(t)?;
+                let (at, token) = (ast.expr_spans[e], ast.expr_tokens[e]);
+                match self.w.check_optional(t, at, token)? {
+                    true => t,
+                    false => TermId::ERROR,
+                }
             }
             None => TermId::ERROR,
         };
@@ -1728,24 +1738,15 @@ impl Fx<'_> {
         }
         self.w.check_mesh_words(&ast, d, ty);
         self.w.is_endless(ty)?;
-        let is_usable = match written {
-            Some(e) => {
-                let (at, token) = (ast.expr_spans[e], ast.expr_tokens[e]);
-                self.w.check_optional(ty, at, token)?
-            }
-            None => true,
+        let v = Variable {
+            name: self.w.name(decl.name).into(),
+            at: decl.name_span,
+            ty,
+            is_given: false,
+            is_inferred: written.is_none(),
         };
-        if is_usable {
-            let v = Variable {
-                name: self.w.name(decl.name).into(),
-                at: decl.name_span,
-                ty,
-                is_given: false,
-                is_inferred: written.is_none(),
-            };
-            let is_static = ast.has(d, Word::Static);
-            self.w.check_local(&v, is_static, decl.init.is_some())?;
-        }
+        let is_static = ast.has(d, Word::Static);
+        self.w.check_local(&v, is_static, decl.init.is_some())?;
         let twice = self.conflict(d);
         self.check_open_block(d, None);
         let constant = ast.has(d, Word::Const) || ast.has(d, Word::ConstExpr);
