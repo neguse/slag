@@ -86,7 +86,7 @@ fn compare(name: &str, minor: u8) {
     let module = dxil::read(dxil::container::bitcode(container).unwrap()).unwrap();
     let model = format!("!{{!\"cs\", i32 6, i32 {minor}}}");
     assert!(dxil::print(&module).as_str().contains(&model));
-    if let Err(why) = dxil_run::run(&module, GROUPS, &mut buffers) {
+    if let Err(why) = dxil_run::run(&module, GROUPS, &mut buffers, false) {
         panic!("{why}\n{}", dxil::print(&module));
     }
     let words = |b: &[u8]| -> Vec<u32> {

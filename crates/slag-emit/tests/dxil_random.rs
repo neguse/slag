@@ -2,7 +2,7 @@
 
 use crate::compare::passes::{host::Bound, random};
 use crate::compare::{
-    self, Floats, Kind, Outcome, Shader, compare_all, differences, errors, places,
+    self, Floats, Kind, Outcome, Shader, compare_all, differences, errors, folder, places,
 };
 use crate::dxil_run;
 use slag_base::Diags;
@@ -45,6 +45,7 @@ fn evaluate(
     module: &dxil::ir::Module,
     m: &Module<Target>,
     bound: &mut Bound,
+    is_strict: bool,
 ) -> Result<(), String> {
     let places = registers(m, bound);
     let mut buffers = dxil_run::Buffers::new();
@@ -52,7 +53,7 @@ fn evaluate(
         let bytes = bound.host.buffer(h).unwrap().bytes.to_vec();
         buffers.insert(place, dxil_run::Buffer { bytes, counter: 0 });
     }
-    dxil_run::run(module, GROUPS, &mut buffers)?;
+    dxil_run::run(module, GROUPS, &mut buffers, is_strict)?;
     for (place, h) in places {
         let to = &mut bound.host.buffer_mut(h).unwrap().bytes;
         to.copy_from_slice(&buffers[&place].bytes);
@@ -114,11 +115,17 @@ enum Maker<'a> {
 }
 
 /// Lets DXC compile HLSL. It has to keep to the rules for numbers, because the interpreter does.
-fn compile(dxc: &Path, name: &str, version: (u8, u8), hlsl: &str) -> Result<Vec<u8>, String> {
-    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.hlsl"));
+fn compile(
+    dxc: &Path,
+    name: &str,
+    version: (u8, u8),
+    effort: &str,
+    hlsl: &str,
+) -> Result<Vec<u8>, String> {
+    let file = folder().join(format!("{name}.hlsl"));
     std::fs::write(&file, hlsl).unwrap();
     let profile = format!("cs_{}_{}", version.0, version.1);
-    let mut options = vec!["-T", &profile, "-E", "main", "-Gis"];
+    let mut options = vec!["-T", &profile, "-E", "main", "-Gis", effort];
     options.extend((version >= (6, 2)).then_some("-enable-16bit-types"));
     let made = call(dxc, &options, &file);
     // Undefined values are no fault in code that never runs, and at times DXC itself joins a handle with the same one.
@@ -223,6 +230,8 @@ fn run(
     let new = &shader.new;
     let entries: Vec<EntryId> = new.entries.ids().collect();
     let mut diags = Diags::new();
+    let name = format!("{}-dxc-{seed}", shader.kind.name());
+    let mut hlsl = None;
     let code = match maker {
         Maker::Slag => {
             let options = dxil::Options {
@@ -245,8 +254,7 @@ fn run(
         }
         Maker::Dxc(dxc) => {
             let options = text::Options::default();
-            let name = format!("{}-dxc-{seed}", shader.kind.name());
-            text::emit(
+            hlsl = text::emit(
                 new,
                 platform,
                 &entries,
@@ -254,9 +262,10 @@ fn run(
                 &mut Room::unlimited(),
                 &names,
                 &mut diags,
-            )
-            .map(|hlsl| compile(dxc, &name, platform.version, &hlsl))
-            .transpose()?
+            );
+            let code = hlsl.as_ref();
+            code.map(|hlsl| compile(dxc, &name, platform.version, "-O3", hlsl))
+                .transpose()?
         }
     };
     let Some(code) = code else {
@@ -275,10 +284,22 @@ fn run(
         Maker::Slag => Floats::Exact,
         Maker::Dxc(_) => Floats::AnyZero,
     };
-    let wrong = match evaluate(&module, new, &mut bound) {
+    let compare = |module: &dxil::ir::Module, bound: &mut Bound, is_strict: bool| match evaluate(
+        module, new, bound, is_strict,
+    ) {
         Ok(()) => differences(&[&shader.wanted], &bound.written(), floats),
         Err(why) => why,
     };
+    let wrong = compare(&module, &mut bound, false);
+    // DXC makes mistakes of its own when it optimizes.
+    // It is one of them if its code is right before that and leaves nothing undefined, because then the HLSL is right too.
+    if let (false, Maker::Dxc(dxc), Some(hlsl)) = (wrong.is_empty(), maker, &hlsl) {
+        let plain = compile(dxc, &name, platform.version, "-Od", hlsl)?;
+        let mut bound = shader.source.bind_target(new);
+        if dxil::read(&plain).is_ok_and(|m| compare(&m, &mut bound, true).is_empty()) {
+            return Ok(Outcome::Theirs);
+        }
+    }
     match wrong.is_empty() {
         true => Ok(Outcome::Compared),
         false => Err(format!(

@@ -11,6 +11,16 @@ use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Handle, Host, Program, Report, dispatch};
 use slag_ir::*;
 use slag_passes::{Prepared, calls::callees_first, compact::compact, flush};
+use std::path::PathBuf;
+
+/// Where a test leaves the files of a program.
+///
+/// `tools/shrink.py` runs a test many times at once with the same number, so the files then lie next to the program that it gives.
+pub fn folder() -> PathBuf {
+    let given = std::env::var_os("SLAG_PROGRAM").map(PathBuf::from);
+    let next = given.and_then(|p| Some(p.parent()?.to_path_buf()));
+    next.unwrap_or_else(|| env!("CARGO_TARGET_TMPDIR").into())
+}
 
 /// What came of a shader that has no fault.
 #[derive(Clone, Copy, PartialEq)]
@@ -22,6 +32,8 @@ pub enum Outcome {
     Refused,
     /// It needs something that the machine does not have.
     Skipped,
+    /// It is right, and what comes behind slag gets it wrong.
+    Theirs,
 }
 
 /// What the random shaders of a test are about.
@@ -345,6 +357,11 @@ pub fn compare_all(compare: impl Fn(u64) -> Result<Outcome, String> + Sync) {
     println!(
         "{compared} shaders compared, {open} without a defined result, {refused} refused, {skipped} beyond the machine"
     );
+    let theirs = all.iter().filter(|(_, r)| *r == Ok(Outcome::Theirs));
+    let theirs: Vec<u64> = theirs.map(|(s, _)| *s).collect();
+    if !theirs.is_empty() {
+        println!("The next compiler gets these wrong by itself: {theirs:?}");
+    }
     for (seed, why) in &wrong {
         let start: Vec<&str> = why.lines().take(4).collect();
         println!("seed {seed}: {}", start.join(" | "));
@@ -352,8 +369,9 @@ pub fn compare_all(compare: impl Fn(u64) -> Result<Outcome, String> + Sync) {
     if let Some((seed, why)) = wrong.first() {
         panic!("{} shaders are wrong. Seed {seed}: {why}", wrong.len());
     }
+    // One program alone can be beyond this machine and not beyond the next one.
     assert!(
-        compared as u64 > programs() / 4,
+        programs() < 4 || (compared + theirs.len()) as u64 > programs() / 4,
         "too few shaders have a result"
     );
 }

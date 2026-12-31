@@ -110,6 +110,8 @@ struct Machine<'a> {
     sent: Option<usize>,
     /// How many numbers a record has whose address the current operation gives.
     record: usize,
+    /// The run ends where a calculation breaks what its flags promise, because its result is not defined then.
+    is_strict: bool,
 }
 
 /// What memory holds before the first write.
@@ -254,8 +256,11 @@ pub fn entry_of(m: &Module) -> R<FnId> {
 }
 
 /// Runs the last entry point of a module for groups of threads.
-pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers) -> R<()> {
+///
+/// `is_strict` ends the run at a calculation that breaks what its flags promise. Such a result is not defined.
+pub fn run(m: &Module, groups: [u32; 3], buffers: &mut Buffers, is_strict: bool) -> R<()> {
     let mut machine = Machine::new(m, buffers)?;
+    machine.is_strict = is_strict;
     machine.read_metadata()?;
     for z in 0..groups[2] {
         for y in 0..groups[1] {
@@ -297,6 +302,7 @@ impl<'a> Machine<'a> {
             exchange: Default::default(),
             sent: None,
             record: 0,
+            is_strict: false,
         }
     }
     fn bits(&self, t: TyId) -> R<u32> {
@@ -770,7 +776,11 @@ impl<'a> Machine<'a> {
             Op::Binary(op) => {
                 let (a, b) = (self.num(t, args[0])?, self.num(t, args[1])?);
                 let bits = self.bits(inst.ty)?;
-                V::Bits(match self.is_float(inst.ty) {
+                let is_float = self.is_float(inst.ty);
+                if self.is_strict && !is_float && breaks_promise(op, inst.flags, bits, a, b) {
+                    return Err(format!("{op:?} of {a:#x} and {b:#x} is not defined"));
+                }
+                V::Bits(match is_float {
                     true => float_op(op, bits, number(bits, a), number(bits, b))?,
                     false => wrap(bits, int_op(op, bits, a, b)?),
                 })
@@ -1279,6 +1289,22 @@ fn float_op(op: Binary, bits: u32, x: f64, y: f64) -> R<u64> {
         op => return Err(format!("{op:?} of floats")),
     };
     Ok(bits_of(bits, out))
+}
+
+/// Whether the flags of a calculation promise something that is not true for these numbers.
+fn breaks_promise(op: Binary, flags: u8, bits: u32, a: u64, b: u64) -> bool {
+    let of = |x: i128, y: i128| match op {
+        Binary::Add => Some(x + y),
+        Binary::Sub => Some(x - y),
+        Binary::Mul => Some(x * y),
+        Binary::Shl if y < 64 => Some(x << y),
+        _ => None,
+    };
+    let signed = of(signed(bits, a) as i128, signed(bits, b) as i128);
+    let unsigned = of(a as i128, b as i128);
+    let end = 1i128 << (bits - 1);
+    flags & flag::NSW != 0 && signed.is_some_and(|n| n < -end || n >= end)
+        || flags & flag::NUW != 0 && unsigned.is_some_and(|n| n < 0 || n >= 2 * end)
 }
 
 fn int_op(op: Binary, bits: u32, a: u64, b: u64) -> R<u64> {
