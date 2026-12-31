@@ -4,8 +4,8 @@
 
 use slag::base::{List, Meter};
 use slag::interp::{self, Geometry, Image, Instance, Primitives, Sampler, Scene, Texel};
-use slag::ir::{Format, Scalar, TexShape};
-use slag::{Bound, ConformanceRequest, Inputs, Misfit, Output, Request};
+use slag::ir::{Format, Scalar, Stage, TexShape};
+use slag::{Bound, ConformanceRequest, EntryRequest, Inputs, Misfit, Output, Request};
 use std::fmt::Write;
 
 /// Why a job did not come to its end.
@@ -178,22 +178,50 @@ impl Job {
             };
             job.inputs.push((first, input));
         }
+        if job.entry.is_empty() {
+            return wrong(
+                "the job does not say which function runs; add a line 'entry <function>'",
+            );
+        }
         Ok(job)
     }
 
     /// Adds to the request what the job says about the program.
-    pub fn complete(&self, request: &mut Request) {
+    ///
+    /// Only the function of the job runs, so the request asks for no other one.
+    /// `is_named` tells that the entry points of the request come from `-entry`, which says in which file and for which stage they are.
+    pub fn complete(&self, request: &mut Request, is_named: bool) -> Result<()> {
         let texts = |types: &[String]| types.iter().map(|t| t.as_str().into()).collect();
+        let name = self.entry.as_str();
+        let mut entries = request.entries.iter();
+        let (module, stage) = match entries.find(|e| !is_named || e.name.as_str() == name) {
+            Some(e) => (e.module, e.stage),
+            None if is_named => {
+                return wrong(format!(
+                    "the job runs '{name}', but no '-entry' names it; leave out '-entry', or write the same function in both"
+                ));
+            }
+            None if request.modules.len() > 1 => {
+                return wrong(format!(
+                    "nothing says which of the files has '{name}', which the job runs; write '-entry {name}' behind that file"
+                ));
+            }
+            None => (0, None),
+        };
         request
             .conformances
             .extend(self.conformances.iter().cloned());
         if let Some(m) = request.modules.iter_mut().next() {
             m.arguments = texts(&self.global_types);
         }
-        if let Some(e) = request.entries.iter_mut().next() {
-            e.name = self.entry.as_str().into();
-            e.arguments = texts(&self.types);
-        }
+        request.entries = List::from([EntryRequest {
+            module,
+            name: name.into(),
+            // Only a compute shader has groups to dispatch.
+            stage: stage.or(Some(Stage::Compute)),
+            arguments: texts(&self.types),
+        }]);
+        Ok(())
     }
 
     /// Runs the program that the session made for the interpreter. Gives what the standard output has to hold.

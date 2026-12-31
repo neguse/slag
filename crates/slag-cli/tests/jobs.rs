@@ -193,3 +193,77 @@ RWStructuredBuffer<uint> result;
     let out = output("job-waves", source, job, &[]);
     assert_eq!(out, "output result uint32_t 110 111 111 112\n");
 }
+
+/// Two files, with three functions that can start. Only one of them says for which stage it is.
+const FILES: [(&str, &str); 2] = [
+    (
+        "a.slang",
+        "RWStructuredBuffer<uint> result;
+[shader(\"compute\")] [numthreads(1, 1, 1)] void first() { result[0] = 1; }
+[numthreads(1, 1, 1)] void second() { result[0] = 2; }
+",
+    ),
+    (
+        "b.hlsl",
+        "RWStructuredBuffer<uint> other;
+[numthreads(1, 1, 1)] void third() { other[0] = 3; }
+",
+    ),
+];
+
+/// Runs a job that has these lines about the function and its buffer.
+fn run_one(name: &str, lines: &str, args: &[&str]) -> Done {
+    let job = format!("slag-job 1\ndispatch 1 1 1\n{lines} 4 1 - - out 0\n");
+    let dir = folder(name, &[FILES[0], FILES[1], ("job.txt", &job)]);
+    slagc(&dir, &[args, &["-run", "job.txt"]].concat())
+}
+
+#[test]
+fn the_function_of_the_job_runs() {
+    let cases: [(&str, &str, &[&str]); 7] = [
+        ("first", "1", &["a.slang"]),
+        ("second", "2", &["a.slang"]),
+        ("second", "2", &["a.slang", "-stage", "compute"]),
+        ("second", "2", &["a.slang", "-target", "metal"]),
+        ("second", "2", &["a.slang", "-entry", "second"]),
+        (
+            "second",
+            "2",
+            &["a.slang", "-entry", "first", "-entry", "second"],
+        ),
+        ("third", "3", &["a.slang", "b.hlsl", "-entry", "third"]),
+    ];
+    for (function, number, args) in cases {
+        let buffer = if number == "3" { "other" } else { "result" };
+        let lines = format!("entry {function}\nbuffer {buffer}");
+        let done = run_one("job-function", &lines, args);
+        let expected = format!("output {buffer} uint32_t {number}\n");
+        assert_eq!(done.out, expected, "{function} {args:?}: {}", done.err);
+    }
+}
+
+#[test]
+fn a_job_whose_function_is_in_doubt_does_not_run() {
+    let cases: [(&str, &[&str], &str); 3] = [
+        (
+            "entry second\nbuffer result",
+            &["a.slang", "-entry", "first"],
+            "the job runs 'second', but no '-entry' names it",
+        ),
+        (
+            "entry third\nbuffer other",
+            &["a.slang", "b.hlsl"],
+            "write '-entry third' behind that file",
+        ),
+        (
+            "buffer result",
+            &["a.slang"],
+            "add a line 'entry <function>'",
+        ),
+    ];
+    for (lines, args, expected) in cases {
+        let done = run_one("job-doubt", lines, args);
+        assert_eq!((done.code, done.out.as_str()), (1, ""), "{args:?}");
+        assert!(done.err.contains(expected), "{}", done.err);
+    }
+}

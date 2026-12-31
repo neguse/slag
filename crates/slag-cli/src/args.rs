@@ -31,6 +31,8 @@ pub struct Args {
     pub action: Action,
     /// The file with a program that `-mono-ir` has written. It stands for all sources, so the request names none.
     pub mono: Option<String>,
+    /// Whether the entry points of the request come from `-entry`, and not from a stage or from the name of a file.
+    pub names_entries: bool,
     /// One for each target of the request, unless something is run.
     pub targets: Vec<TargetArgs>,
     pub extras: Extras,
@@ -305,6 +307,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         },
         action: Action::Write,
         mono: None,
+        names_entries: false,
         targets: Vec::new(),
         extras: Extras::default(),
         warnings: Vec::new(),
@@ -659,6 +662,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             _ => None,
         })
         .collect();
+    out.names_entries = !entries.is_empty();
     let first = named.first().copied().flatten();
     if stage.or(first.filter(|_| is_alone)).is_some() && entries.is_empty() {
         entries.push(EntryRequest {

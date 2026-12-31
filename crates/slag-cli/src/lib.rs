@@ -180,8 +180,10 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         },
         _ => None,
     };
-    if let Some(j) = &job {
-        j.complete(&mut args.request);
+    if let Some(j) = &job
+        && let Err(f) = j.complete(&mut args.request, args.names_entries)
+    {
+        return job_failed(&f, look, system);
     }
     let args = &args;
     let answer = match &args.mono {

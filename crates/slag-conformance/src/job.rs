@@ -24,6 +24,7 @@
 //! acceleration-structure <path> <words...>
 //! ```
 //!
+//! - `entry` names the function that runs. A line with it has to be there, and an `-entry` on the command line has to name the same one.
 //! - Types have no spaces inside, as in `Material<1,2>`.
 //! - Numbers are decimal, and `words` are 32-bit words in hexadecimal without a prefix. The words of a buffer or of data are its memory in little-endian order. The words of a buffer give all of it.
 //! - `<count>` is the number of elements in a buffer, and `<stride>` is the size of one in bytes. A stride of 0 means a buffer without a structure, which counts words.
