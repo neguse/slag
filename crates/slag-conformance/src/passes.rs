@@ -66,7 +66,7 @@ impl Target {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Found {
     Same,
-    /// The test says nothing about this target. The run in place of the target gives the same values.
+    /// The test says nothing about this target, or nothing at all. The run in place of the target gives the same values.
     Beside,
     /// Other values, or a run that failed.
     Differs(String),
@@ -186,14 +186,24 @@ impl Lab {
                 Ok(outcome) => {
                     run.found = found(&outcome)?;
                     // The layouts and features of the other targets differ, so the expected text need not hold for them.
-                    let is_open =
-                        matches!(run.found, Found::Differs(_)) && !named.contains(target.define);
+                    // Some tests have an empty file for it, and then any values would do.
+                    let is_open = match run.found {
+                        Found::Same => outcome.expected.is_empty(),
+                        Found::Differs(_) => !named.contains(target.define),
+                        _ => false,
+                    };
                     if is_open || way.is_beside && run.found != Found::Refused {
                         let define = target.define;
                         let other = self.interpret_kernel(test, &source, &options, &inputs, define);
                         let beside = beside(&outcome, other.ok().as_ref());
-                        if is_open && beside == Beside::Same {
-                            run.found = Found::Beside;
+                        match &beside {
+                            Beside::Same if is_open => run.found = Found::Beside,
+                            Beside::Differs(what) | Beside::Nothing(what)
+                                if is_open && run.found == Found::Same =>
+                            {
+                                run.found = Found::Differs(what.clone());
+                            }
+                            _ => {}
                         }
                         run.beside = way.is_beside.then_some(beside);
                     }
@@ -316,10 +326,11 @@ fn found(outcome: &Outcome) -> Result<Found, String> {
     })
 }
 
-/// Only runs that end with values have expected ones beside them.
 fn beside(passes: &Outcome, other: Option<&Outcome>) -> Beside {
+    // A run that stops early has its error in place of the values and nothing expected beside it.
+    let has_values = |o: &Outcome| !o.expected.is_empty() || o.state() == Some(State::Pass);
     match other {
-        Some(other) if !passes.expected.is_empty() && !other.expected.is_empty() => {
+        Some(other) if has_values(passes) && has_values(other) => {
             let is_same = passes.actual == other.actual && passes.state() == other.state();
             match is_same {
                 true => Beside::Same,
@@ -329,7 +340,7 @@ fn beside(passes: &Outcome, other: Option<&Outcome>) -> Beside {
                 )),
             }
         }
-        Some(other) if !passes.expected.is_empty() => Beside::Nothing(other.detail.clone()),
+        Some(other) if has_values(passes) => Beside::Nothing(other.detail.clone()),
         _ => Beside::Nothing(passes.detail.clone()),
     }
 }
@@ -430,7 +441,7 @@ pub fn report(
     for (target, [same, differ, cannot, refused, other]) in counts {
         lines.push(format!(
             "{target}: {same} give the expected values; {differ} differ and {cannot} cannot run for a known reason; \
-             {other} give what the run in place of the target gives, because the expected values are for others; \
+             {other} give what the run in place of the target gives, because no expected values are for this target; \
              {refused} are refused"
         ));
     }
@@ -492,6 +503,25 @@ mod tests {
         let reasons = [("why".to_string(), String::new())].into();
         let known = parse(ledger).unwrap();
         report(&[run(found)], &known, &reasons, true).1
+    }
+
+    #[test]
+    fn values_without_expected_ones_are_compared_all_the_same() {
+        let ended = |actual: &str| Outcome {
+            actual: actual.into(),
+            ..Outcome::new("interp", State::Pass, None)
+        };
+        assert_eq!(beside(&ended("1"), Some(&ended("1"))), Beside::Same);
+        let differs = beside(&ended("1"), Some(&ended("2")));
+        assert!(matches!(differs, Beside::Differs(_)));
+        let stopped = Outcome {
+            actual: "error".into(),
+            ..Outcome::new("interp", State::Fail, None)
+        };
+        for passes in [ended("1"), stopped.clone()] {
+            let nothing = beside(&passes, Some(&stopped));
+            assert!(matches!(nothing, Beside::Nothing(_)));
+        }
     }
 
     #[test]
