@@ -185,6 +185,46 @@ fn squares_of_four() {
     assert_eq!(all("float", "fwidth %5"), [9; 8]);
 }
 
+/// What such a thread is compared with is left over from something else, and no target says what comes out.
+#[test]
+fn a_derivative_without_its_neighbour_is_reported() {
+    let times = |condition: &str, op: &str| {
+        let ir = format!(
+            "param @out: bytes<rw> in handle
+fn main(%0/i: uint sys(SV_GroupIndex 0)) -> void {{
+  %1 = cast %0 : float
+  %2 = {condition}
+  if^1 %2 {{
+    %3 = {op} %1 : float
+    %4 = load @out : bytes<rw>
+    %5 = mul %0, uint(4) : uint
+    byte_store %4, %5, %3
+    break^1
+  }} else {{
+    break^1
+  }}
+  return
+}}
+entry compute \"main\" main threads 4 1 1"
+        );
+        let out = run(&ir, [1; 3], &[("out", room(4))]);
+        (out.floats("out"), out.report.times(Event::Undefined))
+    };
+    // Everybody comes here.
+    let all = "lt %0, uint(4) : bool";
+    assert_eq!(times(all, "ddx.fine"), (vec![1.0; 4], 0));
+    // Only the first two do, who are neighbours in one direction.
+    let half = "lt %0, uint(2) : bool";
+    assert_eq!(times(half, "ddx.fine"), (vec![1.0, 1.0, 0.0, 0.0], 0));
+    assert_eq!(times(half, "ddx.coarse"), (vec![1.0, 1.0, 0.0, 0.0], 0));
+    assert_eq!(times(half, "ddy.fine"), (vec![2.0, 2.0, 0.0, 0.0], 2));
+    assert_eq!(times(half, "fwidth.fine"), (vec![3.0, 3.0, 0.0, 0.0], 2));
+    // The other two compare themselves with these when the derivative is coarse.
+    let rest = "ge %0, uint(2) : bool";
+    assert_eq!(times(rest, "ddx.fine"), (vec![0.0, 0.0, 1.0, 1.0], 0));
+    assert_eq!(times(rest, "ddx.coarse"), (vec![0.0, 0.0, 1.0, 1.0], 2));
+}
+
 #[test]
 fn derivatives_are_coarse_or_fine() {
     let ir = "param @out: bytes<rw> in handle

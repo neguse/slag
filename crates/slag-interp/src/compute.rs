@@ -48,6 +48,7 @@ impl Strand {
         // All instructions that compare threads pass here, so none can do it in a group that has no fours.
         if w.compares(i) {
             w.need_fours(i)?;
+            self.miss_neighbours(w, i);
         }
         let args = c.body.args(id);
         let out = i.results.first().map_or(0, |v| self.value_slot(c, v));
@@ -607,9 +608,39 @@ impl Strand {
         }
     }
 
+    /// Reports each thread that is compared with one that has not come to this instruction, because it went another way.
+    ///
+    /// No target says what comes out. Here it is the difference to what that thread has in the same place, which can be left over from somewhere else.
+    fn miss_neighbours<P: Expanded>(&self, w: &mut World<P>, i: &Inst) {
+        let here = &self.lanes[self.active.start..self.active.end];
+        if here.len() == self.count {
+            return;
+        }
+        let steps: &[usize] = match i.op {
+            Op::Ddx => &[1],
+            Op::Ddy => &[2],
+            _ => &[1, 2],
+        };
+        let is_derivative = matches!(i.op, Op::Ddx | Op::Ddy | Op::Fwidth);
+        let fine = is_derivative && Precision::from_bits(i.data) == Precision::Fine;
+        for (k, &t) in here.iter().enumerate() {
+            // The list is in order, forwards or backwards, so the others of a square stand close by.
+            let near = &here[k.saturating_sub(3)..here.len().min(k + 4)];
+            let is_alone = steps.iter().any(|&step| {
+                let base = first_compared(t as usize, step, fine);
+                [base, base + step]
+                    .iter()
+                    .any(|&other| !near.contains(&(other as u32)))
+            });
+            if is_alone {
+                w.event(Event::Undefined, i.loc);
+            }
+        }
+    }
+
     /// The difference to the neighbour in x (`step` 1) or in y (`step` 2) in the square of four pixels.
     pub fn difference(&self, s: Scalar, slot: usize, t: usize, step: usize, fine: bool) -> u64 {
-        let base = if fine { t & !step } else { t & !3 };
+        let base = first_compared(t, step, fine);
         if base + step >= self.width {
             return 0;
         }
@@ -659,6 +690,11 @@ impl Strand {
         });
         Ok(())
     }
+}
+
+/// The first of the two threads whose difference a thread gets. The other one is `step` further.
+fn first_compared(t: usize, step: usize, fine: bool) -> usize {
+    if fine { t & !step } else { t & !3 }
 }
 
 fn dot(s: Scalar, n: usize, a: [u64; 4], b: [u64; 4]) -> u64 {
