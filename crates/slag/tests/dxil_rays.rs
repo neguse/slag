@@ -251,6 +251,17 @@ fn a_hit_stands_for_no_ray_until_it_gets_one() {
     assert_eq!(kept.count(), 3, "{code}");
 }
 
+/// A shader gets a variable that goes to other shaders as a parameter, so its body is copied. What nobody runs any more has to fit to the rest, too.
+#[test]
+fn hits_and_variables_that_go_to_other_shaders_do_not_disturb_each_other() {
+    let source = "
+layout(location = 0) rayPayloadEXT float4 color;
+RWStructuredBuffer<uint> results;
+[shader(\"raygeneration\")] void run() { HitObject hit; color = results[1]; results[0] = hit.IsNop(); }";
+    let code = accepted(source, Stage::RayGeneration, 0);
+    has(&code, "@dx.op.hitObject_MakeNop(i32 266)");
+}
+
 #[test]
 fn hits_that_direct3d_cannot_have_are_reported() {
     let source = |code: &str| {

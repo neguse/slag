@@ -35,7 +35,7 @@ pub fn settle(
     }
     refuse_params(m, names, diags)?;
     let order = calls::callees_first(m, names, diags)?;
-    give_by_address(m, &order);
+    give_by_address(m);
     calls::inline(m, &order, room, diags, |m, f| {
         let b = &m.funcs[f].body;
         b.params().iter().any(|v| holds_object(m, b.values[v]))
@@ -120,7 +120,9 @@ fn given(m: &Module<Mono>, ty: TypeId) -> Option<(&'static str, bool)> {
 }
 
 /// Lets each function that gives such a value write it to a variable of its caller.
-fn give_by_address(m: &mut Module<Mono>, order: &[FuncId]) {
+///
+/// This goes for functions that nobody calls any more, too, because all of them stay in the module for now and have to fit to each other.
+fn give_by_address(m: &mut Module<Mono>) {
     let ids = m.funcs.ids();
     let givers: Table<FuncId, Option<TypeId>> = ids
         .map(|f| m.funcs[f].result)
@@ -130,7 +132,7 @@ fn give_by_address(m: &mut Module<Mono>, order: &[FuncId]) {
         return;
     }
     let void = m.types.add(Type::Void);
-    for &f in order {
+    for f in m.funcs.ids() {
         let (t, funcs) = split(m);
         let b = &funcs[f].body;
         let mut params: List<TypeId> = b.params().iter().map(|v| b.values[v]).collect();
