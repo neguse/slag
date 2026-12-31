@@ -157,7 +157,14 @@ def compare(args, folder, number):
     if not theirs:
         return [("UPSTREAM HAS NO ANSWER", said.strip().split("\n")[0])]
     rows = []
-    for call, a, b in zip(calls, ours, theirs):
+    for k, (call, a, b) in enumerate(zip(calls, ours, theirs)):
+        if a != b:
+            # In upstream an earlier call can decide which function this one means, so it is asked about this one alone.
+            alone = ["" if 0 <= at - first + 1 < len(calls) and at - first + 1 != k else line for at, line in enumerate(lines)]
+            found, _ = answers(args.slangc, args.slagc, folder / f"{number}-{k}-upstream.slang", alone, first, len(calls))
+            if found and found[k] == a:
+                rows.append(("the same, if upstream knows no other call", f"{call}: slag {a}, upstream {b} behind the other calls"))
+                continue
         refusals = isinstance(a, str) + isinstance(b, str)
         same = ("the same type and function", "", "both refuse it with the same number")[refusals]
         other = ("ANOTHER TYPE OR FUNCTION", "ONLY SLAG REFUSES IT" if isinstance(a, str) else "ONLY UPSTREAM REFUSES IT", "ANOTHER NUMBER OF THE MESSAGE")[refusals]
