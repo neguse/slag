@@ -393,10 +393,10 @@ impl<'a> Binder<'a> {
             }
             Machine::Vulkan if has(cursor.layout, Class::Constants) => Some(Place::Constants),
             Machine::Vulkan => {
-                let count = slots(cursor.layout, Class::Descriptor);
                 // WGSL has no texture with its own sampler, so the sampler gets the number after that of the texture.
-                let is_apart = class == Class::Sampler && count > 1;
-                (count > 0).then_some(Place::Descriptor {
+                let is_apart =
+                    class == Class::Sampler && slots(cursor.layout, Class::Descriptor) > 1;
+                has(cursor.layout, Class::Descriptor).then_some(Place::Descriptor {
                     set: cursor.set,
                     binding: cursor.slots[Class::Descriptor as usize] + usize::from(is_apart),
                     element: cursor.element,
@@ -1191,6 +1191,22 @@ mod tests {
         let memory = on_vulkan(&[list], &[], &lines);
         assert_eq!(descriptors(&memory), [(0, 3, 6), (0, 0, 0)]);
         assert_eq!(memory.slots[0].target, Target::Block(2));
+    }
+
+    #[test]
+    fn a_sampler_apart_from_its_texture_has_the_next_number() {
+        let lines = "//TEST_INPUT: set t = TextureSampler2D(size=4)";
+        let of = |count| {
+            let t = numbered(
+                "t",
+                Class::Descriptor,
+                3,
+                &resource("texture2D", "read", count),
+            );
+            descriptors(&on_vulkan(&[t], &[], lines))
+        };
+        assert_eq!(of(1), [(0, 3, 0), (0, 3, 0), (0, 0, 0)]);
+        assert_eq!(of(2), [(0, 3, 0), (0, 4, 0), (0, 0, 0)]);
     }
 
     #[test]
