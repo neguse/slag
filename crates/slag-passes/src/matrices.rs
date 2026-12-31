@@ -4,7 +4,7 @@
 //! Which matrices and instructions a language takes is known only here, where all types are.
 
 use crate::values::first_value;
-use slag_base::{Diag, Diags, Set, Span, text};
+use slag_base::{Diag, Diags, List, Set, Span, text};
 use slag_ir::*;
 
 /// The only number of rows and columns that MSL has.
@@ -38,18 +38,39 @@ pub fn check(m: &Module<Mono>, order: &[FuncId], platform: &Platform, diags: &mu
         }
     }
     let lang = platform.lang;
+    let belongs_to_group = |t: TypeId| {
+        matches!(
+            m.types.get(t),
+            Type::CoopMat {
+                scope: Scope::Workgroup,
+                ..
+            }
+        )
+    };
+    let without_group = m.entries.iter().filter(|(_, e)| !e.stage.has_groups());
+    let (without_group, _) = m.reached(without_group.map(|(_, e)| e.func));
     for &f in order {
         let b = &m.funcs[f].body;
+        let mut is_misplaced = lang.is_khronos() && without_group.contains(&f);
         for i in b.walk() {
             let (inst, args) = (&b.insts[i], b.args(i));
             let given = args.iter().filter_map(|a| type_of(b, *a));
             let types = inst.results.iter().map(|v| b.values[v]).chain(given);
-            let mut matrices = types.filter(|&t| is_matrix(t)).peekable();
+            let matrices: List<TypeId> = types.filter(|&t| is_matrix(t)).collect();
             // What the shader does with a matrix that does not exist is no mistake of its own.
-            if matrices.peek().is_none() || matrices.any(|t| wrong.contains(&t)) {
+            if matrices.is_empty() || matrices.iter().any(|t| wrong.contains(t)) {
                 continue;
             }
             let place = Span::at(inst.loc, 1);
+            if is_misplaced && matrices.iter().any(|&t| belongs_to_group(t)) {
+                let what = "cooperative matrix of a workgroup in a shader that runs without one";
+                diags.push(
+                    Diag::absent(place, lang.device(), what)
+                        .help("use 'MemoryScope.Subgroup', or do this work in a compute shader"),
+                );
+                // The other matrices of the function have the same mistake.
+                is_misplaced = false;
+            }
             if inst.op == Op::CoopMatMulAdd && inst.data != 0 && lang != Lang::Spirv {
                 let what =
                     "product of cooperative matrices that keeps the sum in the range of its type";

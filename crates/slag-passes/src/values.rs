@@ -824,11 +824,7 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
             "write the text as a constant",
         ));
     }
-    let leads_to_variable =
-        |t: TypeId| matches!(m.types.get(t), Type::Ptr { space, .. } if !space.is_device());
-    if platform.lang != Lang::Metal
-        && let Some(place) = kept(m, &leads_to_variable)
-    {
+    if let Some(place) = kept_pointer(m, platform.lang) {
         diags.push(Diag::unsupported(place, pointers::KEPT.0, pointers::KEPT.1));
     }
     let missing = |t: TypeId| match m.types.get(t) {
@@ -855,6 +851,9 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
         doubles::report_missing(m, platform.lang, diags);
     }
     missing_texels(m, platform, diags);
+    if platform.lang.is_khronos() {
+        exchanged_cooperatives(m, diags);
+    }
     if platform.lang == Lang::Wgsl {
         long_arrays(m, diags);
     }
@@ -885,7 +884,34 @@ pub fn missing_types<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mu
     }
 }
 
-/// Reports the textures that the target does not have, and those of numbers that it has only elsewhere.
+/// Reports cooperative vectors and matrices in memory that other shaders or threads see. Vulkan has them only in variables of one thread.
+fn exchanged_cooperatives<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
+    let is = |t: Type| matches!(t, Type::CoopVec { .. } | Type::CoopMat { .. });
+    for (_, g) in m.globals.iter() {
+        let place = match g.space {
+            Space::Shared => "'groupshared' memory",
+            Space::Payload => "the payload for mesh shaders",
+            Space::RayPayload | Space::RayPayloadIn => "the payload of a ray",
+            Space::CallableData | Space::CallableDataIn => "the data of a callable shader",
+            Space::HitAttribute | Space::HitObjectAttribute => "the attributes of a hit",
+            Space::Input | Space::Output => "the inputs and outputs of a shader",
+            _ => continue,
+        };
+        if contains(&m.types, &m.structs, g.ty, is) {
+            let what = text!("cooperative vectors or matrices in {place}");
+            // slag has made the variable for a payload.
+            let at = match (g.span, m.types.get(g.ty)) {
+                (Span::NONE, Type::Struct(s)) => m.structs[s].span,
+                (at, _) => at,
+            };
+            diags.push(
+                Diag::absent(at, "Vulkan", what)
+                    .help("put an array of numbers there, and copy the elements"),
+            );
+        }
+    }
+}
+
 /// Warns about the longest array if it has too many elements for browsers.
 fn long_arrays<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
     let len = |t: TypeId| match m.types.get(t) {
@@ -902,6 +928,8 @@ fn long_arrays<P: Expanded>(m: &Module<P>, diags: &mut Diags) {
         "divide it into arrays with less than {MANY} elements, or use a buffer whose length the host chooses"
     )));
 }
+
+/// Reports the textures that the target does not have, and those of numbers that it has only elsewhere.
 fn missing_texels<P: Expanded>(m: &Module<P>, platform: &Platform, diags: &mut Diags) {
     let lang = platform.lang;
     let notes = |t: TypeId| matches!(m.types.get(t), Type::Texture(t) if t.access.is_feedback());
@@ -966,6 +994,31 @@ fn unknown_text<P: Expanded>(m: &Module<P>) -> Option<Span> {
         }
     }
     kept(m, &is)
+}
+
+/// Where something would have to keep a pointer to a variable. Metal has these in variables, but in no struct that the host or another shader gets.
+fn kept_pointer<P: Expanded>(m: &Module<P>, lang: Lang) -> Option<Span> {
+    let leads = |t: Type| matches!(t, Type::Ptr { space, .. } if !space.is_device());
+    if lang != Lang::Metal {
+        return kept(m, &|t| leads(m.types.get(t)));
+    }
+    let holds = |t: TypeId| {
+        let is_struct = matches!(m.types.get(t), Type::Struct(_));
+        is_struct && contains(&m.types, &m.structs, t, leads)
+    };
+    let is_exchanged = |t: TypeId| match m.types.get(t) {
+        Type::StructuredBuffer { elem, .. }
+        | Type::ConstantBuffer { elem, .. }
+        | Type::ParameterBlock { elem, .. } => holds(elem),
+        Type::Ptr { to, space } => match space {
+            Space::Storage | Space::Uniform | Space::Payload => holds(to),
+            _ => space.is_device() && holds(to),
+        },
+        _ => false,
+    };
+    let mut all = m.types.iter();
+    let is_there = all.any(|(t, _)| is_exchanged(t));
+    is_there.then(|| place_of(m, &|t| holds(t) || is_exchanged(t)))
 }
 
 /// Where something would have to keep a value of such a type.

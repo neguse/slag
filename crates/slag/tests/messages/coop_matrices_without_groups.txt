@@ -1,0 +1,8 @@
+error[E55204]: Vulkan has no cooperative matrix of a workgroup in a shader that runs without one
+  --> coop_matrices_without_groups.slang:10:40
+   |
+10 |     let m = Wide<MemoryScope.Workgroup>(place.x);
+   |                                        ^
+   |
+help: use 'MemoryScope.Subgroup', or do this work in a compute shader
+

@@ -1,0 +1,8 @@
+error[S0001]: slag does not support a pointer to a buffer element or a variable that is kept in memory or leads to several of them on this target yet
+  --> variables_kept_metal.slang:10:27
+   |
+10 | RWStructuredBuffer<Entry> entries;
+   |                           ^^^^^^^
+   |
+help: keep an index into the buffer instead of the pointer
+

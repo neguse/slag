@@ -1,0 +1,16 @@
+error[E55204]: Vulkan has no cooperative vectors or matrices in 'groupshared' memory
+ --> cooperative_places.slang:3:31
+  |
+3 | groupshared CoopVec<float, 4> shared_vector;
+  |                               ^^^^^^^^^^^^^
+  |
+help: put an array of numbers there, and copy the elements
+
+error[E55204]: Vulkan has no cooperative vectors or matrices in the payload of a ray
+ --> cooperative_places.slang:7:8
+  |
+7 | struct Carried
+  |        ^^^^^^^
+  |
+help: put an array of numbers there, and copy the elements
+
