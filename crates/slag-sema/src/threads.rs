@@ -17,6 +17,17 @@ pub enum ThreadCount {
     Number(u32),
 }
 
+/// What the source says about the number of threads in one direction.
+#[derive(Clone, Copy, Debug)]
+pub struct Threads {
+    pub count: ThreadCount,
+    /// The place of the number.
+    pub number: Span,
+    /// The attribute that has the number.
+    /// In GLSL that is the number itself.
+    pub by: Span,
+}
+
 /// Reports a number of threads that is not positive. The attribute is the place, and the number is shown.
 pub fn wrong_thread_count(attribute: Span, number: Span, n: i64) -> Diag {
     too_few(attribute, number, n).help(
@@ -32,7 +43,7 @@ impl World {
     /// What an argument of `[numthreads(...)]` says. `s` is the function.
     ///
     /// A specialization constant has to stand there alone, because targets take only its number and no calculation.
-    pub fn thread_count(&mut self, s: Sym, e: ExprId) -> Res<ThreadCount> {
+    pub(crate) fn thread_count(&mut self, s: Sym, e: ExprId) -> Res<ThreadCount> {
         self.fact(|w| {
             let mut fx = Fx::for_decl(w, s)?;
             let n = fx.value(e)?;
@@ -48,6 +59,28 @@ impl World {
             let v = fx.constant_of(n, TermId::scalar(Scalar::I32))?;
             Ok(ThreadCount::Value(v))
         })
+    }
+    /// How many threads a group of a function has in one direction, from `[numthreads(...)]` or the words of GLSL beside the function.
+    pub fn threads_along(&mut self, s: Sym, axis: usize) -> Res<Option<Threads>> {
+        let ast = self.ast_of(s);
+        let Some(m) = ast.attr(self.syms[s].decl, self.attrs.numthreads) else {
+            return Ok(self.local_size(s, axis)?.map(|(count, e, around)| {
+                let number = self.ast_of(around).expr_spans[e];
+                Threads {
+                    count,
+                    number,
+                    by: number,
+                }
+            }));
+        };
+        let Some(&e) = ast.args(m.args).get(axis) else {
+            return Ok(None);
+        };
+        Ok(Some(Threads {
+            count: self.thread_count(s, e)?,
+            number: ast.expr_spans[e],
+            by: self.sources.first_word(m.span),
+        }))
     }
     /// Looks at the size of the groups in which a function runs, as far as it is known without a program.
     pub(crate) fn check_threads(&mut self, s: Sym, ast: &Ast, d: DeclId) -> Res<()> {

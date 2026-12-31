@@ -168,7 +168,7 @@ impl World {
         matches!(parent, Some(DeclKind::Block | DeclKind::Struct))
     }
     /// Finds a word in the declarations `layout(...) in;` beside a function, which say something about every entry point there.
-    pub fn stage_word(&self, s: Sym, word: &str) -> bool {
+    pub(crate) fn stage_word(&self, s: Sym, word: &str) -> bool {
         self.stage_words(s, |_, m| self.name(m.name) == word)
             .is_some()
     }
@@ -197,7 +197,11 @@ impl World {
         None
     }
     /// The number of threads in one direction that `layout(local_size_x = 8) in;` gives to the entry points beside it, with its place.
-    pub fn local_size(&mut self, s: Sym, axis: usize) -> Res<Option<(ThreadCount, ExprId, Sym)>> {
+    pub(crate) fn local_size(
+        &mut self,
+        s: Sym,
+        axis: usize,
+    ) -> Res<Option<(ThreadCount, ExprId, Sym)>> {
         // As in upstream, a later number wins, but a 1 changes nothing.
         let mut found = None;
         let mut seen = slag_base::Set::new();

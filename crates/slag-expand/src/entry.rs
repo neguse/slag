@@ -4,7 +4,7 @@ use crate::func::Replace;
 use crate::{Entry, Expansion, Instance};
 use slag_base::{Code, Diag, List, Name, Severity, Span, text};
 use slag_ir::*;
-use slag_sema::{Kind, ModuleId, Res, ThreadCount, World, flag, wrong_thread_count};
+use slag_sema::{Kind, ModuleId, Res, ThreadCount, Threads, World, flag, wrong_thread_count};
 
 const WRITTEN: Code = Code::own(801);
 
@@ -612,10 +612,8 @@ impl Expansion {
             p.note = note;
             p.patch = self.patch_of(note);
         }
-        let ast = w.ast_of(sym);
-        let decl = w.syms[sym].decl;
         f.name = w.syms[sym].name;
-        f.result_io = w.io_of(sym, decl);
+        f.result_io = w.io_of(sym, w.syms[sym].decl);
         let func = self.module.funcs.push(f);
         // A function that it calls can ask for this too, so what the entry point needs decides and not its attribute.
         let need = w.need_of(sym)?;
@@ -626,9 +624,7 @@ impl Expansion {
             stage: e.stage,
             name: e.name,
             threads: open.threads,
-            early_depth: e.stage == Stage::Fragment
-                && (ast.attr(decl, w.attrs.early_depth).is_some()
-                    || w.stage_word(sym, "early_fragment_tests")),
+            early_depth: e.stage == Stage::Fragment && w.is_tested_early(sym),
             wide_indices,
             setup: open.setup,
             params: open.params,
@@ -658,22 +654,12 @@ impl Expansion {
         Ok(())
     }
     pub(crate) fn threads(&mut self, w: &mut World, s: Sym, args: ListId) -> Res<[Count; 3]> {
-        let ast = w.ast_of(s);
         let mut out = [Count::Known(1); 3];
-        let Some(m) = ast.attr(w.syms[s].decl, w.attrs.numthreads) else {
-            for (axis, o) in out.iter_mut().enumerate() {
-                if let Some((n, e, around)) = w.local_size(s, axis)? {
-                    self.at = w.ast_of(around).expr_spans[e];
-                    *o = self.thread_count(w, n, args, self.at)?.unwrap_or(*o);
-                }
+        for (axis, o) in out.iter_mut().enumerate() {
+            if let Some(Threads { count, number, by }) = w.threads_along(s, axis)? {
+                self.at = number;
+                *o = self.thread_count(w, count, args, by)?.unwrap_or(*o);
             }
-            return Ok(out);
-        };
-        for (o, &a) in out.iter_mut().zip(ast.args(m.args)) {
-            self.at = ast.expr_spans[a];
-            let n = w.thread_count(s, a)?;
-            let at = w.sources.first_word(m.span);
-            *o = self.thread_count(w, n, args, at)?.unwrap_or(*o);
         }
         Ok(out)
     }

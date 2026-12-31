@@ -57,7 +57,7 @@ impl World {
     /// The numbers that an attribute or a part of `layout(...)` gives to the host. `s` is the declaration around it.
     ///
     /// One that is not known has been reported and is 0 here.
-    pub fn numbers(&mut self, s: Sym, ast: &Ast, m: &Modifier) -> Res<List<u32>> {
+    pub(crate) fn numbers(&mut self, s: Sym, ast: &Ast, m: &Modifier) -> Res<List<u32>> {
         let mut out = List::new();
         let name = self.names.get(m.name);
         let word = match m.kind {
