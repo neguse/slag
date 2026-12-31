@@ -6,7 +6,7 @@ mod block;
 pub mod grammar;
 mod home;
 
-pub use block::{Block, Line, Location, Opcode, Part, Target};
+pub use block::{Block, Line, Location, Opcode, Operands, Part, Target};
 pub use home::Home;
 
 use grammar::{KIND_NAMES, KINDS, MANY, NEEDS, OPTIONAL, PATTERNS, SETS, kind};
@@ -17,6 +17,31 @@ pub fn name(at: u16) -> &'static str {
     let rest = &grammar::NAMES[at as usize..];
     &rest[..rest.find('\n').unwrap_or(rest.len())]
 }
+
+/// Instructions that would change the order in which code runs, or that belong to a module and not to a function.
+///
+/// A return would leave the function that the block ends up in, which is another one when its own is inlined.
+pub const REFUSED: [&str; 19] = [
+    "Label",
+    "Branch",
+    "BranchConditional",
+    "Switch",
+    "Phi",
+    "SelectionMerge",
+    "LoopMerge",
+    "Return",
+    "ReturnValue",
+    "Function",
+    "FunctionParameter",
+    "FunctionEnd",
+    "FunctionCall",
+    "EntryPoint",
+    "MemoryModel",
+    "Source",
+    "SourceContinued",
+    "SourceExtension",
+    "ModuleProcessed",
+];
 
 /// A row of a table: the name and the operands that follow.
 #[derive(Clone, Copy)]
@@ -35,6 +60,19 @@ fn find(rows: &[(u32, u16, u16)], number: u32) -> Option<Row> {
 
 pub fn op_row(number: u32) -> Option<Row> {
     find(&grammar::OPS, number)
+}
+
+/// Whether `OpSpecConstantOp` can do what an instruction does. OpenCL knows a few more.
+pub fn computes_constants(number: u32) -> bool {
+    let name = op_row(number).map_or("", |r| r.name);
+    let all = "SConvert UConvert FConvert QuantizeToF16 SNegate Not IAdd ISub IMul UDiv SDiv UMod SRem SMod \
+        ShiftRightLogical ShiftRightArithmetic ShiftLeftLogical BitwiseOr BitwiseXor BitwiseAnd \
+        VectorShuffle CompositeExtract CompositeInsert Select \
+        LogicalOr LogicalAnd LogicalNot LogicalEqual LogicalNotEqual \
+        IEqual INotEqual ULessThan SLessThan UGreaterThan SGreaterThan \
+        ULessThanEqual SLessThanEqual UGreaterThanEqual SGreaterThanEqual \
+        CooperativeMatrixLengthKHR CooperativeMatrixLengthNV";
+    all.split_whitespace().any(|n| n == name)
 }
 
 fn values_of(kind: u8) -> &'static [(u32, u16, u16)] {

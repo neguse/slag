@@ -7,7 +7,7 @@ use slag_ir::spirv::grammar::kind;
 use slag_ir::spirv::{self, Block, Home, Line, Opcode, Part, Target, Walk};
 use slag_ir::{Body, InstId, Mono, Pass, Sym, TermId, Val};
 use slag_lower::GenericParam;
-use slag_sema::{Instruction, REFUSED, World};
+use slag_sema::{Instruction, World};
 
 /// The parameters or the result of the function do not fit to the instruction.
 const MISFIT: Code = Code::own(202);
@@ -97,7 +97,7 @@ pub(crate) fn block(
                 .push(Diag::error(29100, what.number_at, what_is).help(help));
             return None;
         };
-        if REFUSED.contains(&row.name) {
+        if spirv::REFUSED.contains(&row.name) {
             let help = "write calls, jumps and returns in Slang, and what a module declares as options and attributes";
             let is = text!("a function that is Op{}", row.name);
             w.diags.push(Diag::unsupported(what.number_at, is, help));

@@ -8,10 +8,15 @@
 //! %x = OpLoad $$0 &1; result = OpExtInst $$0 glsl450 31 %x
 //! ```
 
-use super::{op_named, op_row};
+use super::grammar::kind;
+use super::{
+    REFUSED, Walk, computes_constants, is_enum, is_extended, is_value, no_instruction, op_named,
+    op_row, outline, set_of,
+};
 use crate::Space;
+use core::cmp::Ordering;
 use core::fmt::Write;
-use slag_base::{List, Text};
+use slag_base::{List, Set, Text};
 
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Block {
@@ -45,6 +50,9 @@ pub enum Opcode {
     /// `__truncate`. The operands are the type of the result, the type of the value, and the value.
     Truncate,
 }
+
+/// The number of operands of [`Opcode::Truncate`].
+const TRUNCATED: usize = 3;
 
 /// Where a result goes.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -103,6 +111,17 @@ pub enum Part {
     DebugPrintf,
 }
 
+/// The operands of an instruction with their kinds. The result is no operand here.
+pub struct Operands<'l> {
+    pub list: List<(u8, &'l Part)>,
+    /// Whether there are more or fewer than the instruction takes, as far as that is known.
+    pub misses: Ordering,
+    /// What to say about the number of an extended instruction that its set does not have.
+    pub wrong: Option<Text>,
+    /// Whether the instruction can have these operands. Behind a number that is not known and can ask for others, nobody counts them.
+    is_sound: bool,
+}
+
 impl Block {
     pub fn write(&self) -> Text {
         let mut out = Text::from(if self.assumes_valid { VALID } else { "" });
@@ -134,6 +153,40 @@ impl Block {
     pub fn takes_value(&self, arg: u32) -> bool {
         let mut all = self.lines.iter().flat_map(|l| &l.parts);
         all.any(|p| matches!(*p, Part::Value(n) | Part::Texel(n) if n == arg))
+    }
+    /// Whether the last instruction gives the value of the block.
+    pub fn gives_value(&self) -> bool {
+        self.lines
+            .last()
+            .is_some_and(|l| l.target == Some(Target::Result))
+    }
+    /// Whether each instruction can stand in a block, has the operands that it takes, and names only what is there: one of so many arguments, or the result of an earlier instruction.
+    ///
+    /// Whoever writes the block into a module relies on all of this without asking.
+    pub fn is_sound(&self, args: usize) -> bool {
+        let mut known = Set::new();
+        self.lines.iter().enumerate().all(|(k, l)| {
+            let is_there = |p: &Part| match p {
+                Part::Id(name) => known.contains(name),
+                p => p.argument().is_none_or(|n| (n as usize) < args),
+            };
+            let gives = match l.op {
+                Opcode::Op(n) => {
+                    op_row(n as u32).is_some_and(|r| outline(r.pattern).result.is_some())
+                }
+                Opcode::Truncate => true,
+            };
+            !REFUSED.contains(&l.op.name())
+                && l.parts.iter().all(is_there)
+                && l.kinds(|_| None).is_sound
+                // A block can leave out the name of a result that nothing uses.
+                && (gives || l.target.is_none())
+                && match &l.target {
+                    Some(Target::Id(name)) => known.insert(name.clone()),
+                    Some(Target::Result) => k + 1 == self.lines.len(),
+                    None => true,
+                }
+        })
     }
     /// `None` when the text does not come from [`Block::write`].
     pub fn read(text: &str) -> Option<Block> {
@@ -173,6 +226,88 @@ impl Opcode {
 }
 
 impl Line {
+    /// `known` gives the numbers that stand outside of the instruction. Some of them ask for operands of their own.
+    pub fn kinds(&self, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
+        let mut out = Operands {
+            list: List::new(),
+            misses: Ordering::Equal,
+            wrong: None,
+            is_sound: true,
+        };
+        let Opcode::Op(number) = self.op else {
+            out.is_sound = self.parts.len() == TRUNCATED;
+            return out;
+        };
+        let pattern = op_row(number as u32).map_or(0, |r| r.pattern);
+        let mut walk = Walk::new(pattern);
+        let mut set = None;
+        let mut is_known = true;
+        // Whether a number that nobody knows here can ask for whatever follows.
+        let mut is_open = false;
+        for p in &self.parts {
+            let mut k = walk.take();
+            if k == Some(kind::IdResult) {
+                k = walk.take();
+            }
+            if k.is_none() {
+                out.misses = Ordering::Greater;
+            }
+            out.is_sound &= k.map_or(is_open, |k| p.fits(k));
+            // Behind such a number, everything that follows is written as it is.
+            let k = k.unwrap_or(kind::IdRef);
+            let number = match *p {
+                Part::Number(n) => Some(n),
+                Part::Immediate(n) => {
+                    let n = known(n);
+                    is_known &= n.is_some();
+                    is_open |= n.is_none() && (is_enum(k) || k == kind::LiteralExtInstInteger);
+                    n
+                }
+                _ => None,
+            };
+            match (k, number) {
+                (kind::LiteralExtInstInteger, Some(n)) => match set {
+                    Some(s) => {
+                        if !is_extended(s, n) {
+                            is_known = false;
+                            out.wrong = Some(no_instruction(s, n));
+                        }
+                        walk.extended(s, n);
+                    }
+                    None => (is_known, is_open) = (false, true),
+                },
+                (kind::LiteralSpecConstantOpInteger, Some(n)) => {
+                    // Others have no type and no result that the walk could leave out.
+                    if computes_constants(n) {
+                        walk.computed(n);
+                    }
+                }
+                (k, Some(n)) => {
+                    // A newer SPIR-V than this one can have more numbers.
+                    is_known &= !is_enum(k) || is_value(k, n);
+                    walk.value(k, n);
+                }
+                _ => {}
+            }
+            match p {
+                Part::Glsl450 => set = set_of("GLSL.std.450"),
+                Part::DebugPrintf => set = set_of("NonSemantic.DebugPrintf"),
+                _ => {}
+            }
+            out.list.push((k, p));
+        }
+        if walk.peek() == Some(kind::IdResult) {
+            walk.take();
+        }
+        // The source can have too few or too many behind such a number, and the emitter reports it with the value.
+        out.is_sound &= is_open || walk.is_done();
+        if !is_known {
+            out.misses = Ordering::Equal;
+        } else if out.misses.is_eq() && !walk.is_done() {
+            out.misses = Ordering::Less;
+        }
+        out
+    }
     fn write(&self, out: &mut Text) {
         match &self.target {
             Some(Target::Result) => out.push_str("result = "),
@@ -193,6 +328,53 @@ impl Line {
 }
 
 impl Part {
+    /// Whether an instruction takes this for an operand of a kind.
+    fn fits(&self, k: u8) -> bool {
+        let is_literal = matches!(self, Part::Number(_) | Part::Immediate(_));
+        match (k, self) {
+            (kind::IdResultType, p) => matches!(
+                p,
+                Part::Type(_)
+                    | Part::SampledType(_)
+                    | Part::ImageType(_)
+                    | Part::SampledImageType(_)
+                    | Part::Id(_)
+            ),
+            (kind::IdRef | kind::IdScope | kind::IdMemorySemantics, p) => {
+                !is_literal && !matches!(p, Part::Str(_))
+            }
+            (kind::LiteralString, p) => matches!(p, Part::Str(_)),
+            (kind::LiteralSpecConstantOpInteger, p) => {
+                matches!(p, &Part::Number(n) if computes_constants(n))
+            }
+            (k, &Part::Number(n)) if is_enum(k) => is_value(k, n),
+            // The front half writes the address of an argument even where a number belongs, and the emitter reports it.
+            (_, Part::Address(_)) => true,
+            _ => is_literal,
+        }
+    }
+    /// The argument of the block that the operand names.
+    fn argument(&self) -> Option<u32> {
+        match *self {
+            Part::Value(n)
+            | Part::Type(n)
+            | Part::Address(n)
+            | Part::Immediate(n)
+            | Part::SampledType(n)
+            | Part::ImageType(n)
+            | Part::SampledImageType(n)
+            | Part::Texel(n)
+            | Part::BuiltIn(_, n)
+            | Part::Location(_, n) => Some(n),
+            Part::Id(_)
+            | Part::Number(_)
+            | Part::Constant(_)
+            | Part::Str(_)
+            | Part::EntryPoint
+            | Part::Glsl450
+            | Part::DebugPrintf => None,
+        }
+    }
     fn write(&self, out: &mut Text) {
         let _ = match self {
             Part::Id(name) => write!(out, "%{name}"),

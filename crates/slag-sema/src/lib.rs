@@ -127,7 +127,6 @@ pub use instruction::Instruction;
 pub use link::Links;
 pub use need::{options_for, shortage};
 pub use query::too_long;
-pub use spirv_asm::REFUSED;
 pub use targets::Meaning;
 pub use threads::{ThreadCount, Threads, wrong_thread_count};
 pub use tree::*;

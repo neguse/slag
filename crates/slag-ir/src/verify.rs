@@ -8,15 +8,18 @@
 
 mod matrix;
 mod tables;
+mod texture;
 
 use crate::body::*;
 use crate::coop::{mul, outer};
 use crate::module::*;
+use crate::native::Native;
 use crate::nodes::NodeKind;
 use crate::op::*;
 use crate::rays::{HitStep, RayStep, RayValue, trace_operands};
+use crate::spirv::Block;
 use crate::types::*;
-use slag_base::{Code, Diag, Diags, Id, List, Names, Set, Severity, Span, Table, Text, text};
+use slag_base::{Code, Diag, Diags, Id, List, Name, Names, Set, Severity, Span, Table, Text, text};
 
 /// A rule that a module breaks.
 struct Problem {
@@ -584,10 +587,11 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::Continue | Op::Next => {
                 let (t, region) = self.target(b, i.data)?;
                 let (from, to) = if i.op == Op::Continue { (0, 1) } else { (1, 0) };
+                if b.insts[t].op != Op::Loop || region != from {
+                    return Some(false);
+                }
                 let params = b.regions[b.insts[t].regions.at(to)].params;
-                b.insts[t].op == Op::Loop
-                    && region == from
-                    && self.value_types(b, params)[..] == *args
+                self.value_types(b, params)[..] == *args
             }
             Op::Fallthrough => {
                 let (t, region) = parent?;
@@ -648,6 +652,7 @@ impl<P: Expanded> Verifier<'_, P> {
                     let part = self.m.types.vector(v.scalar, s.len() as u32);
                     args.len() == 2
                         && results.is_empty()
+                        && v.is_line()
                         && s.is_distinct()
                         && s.iter().all(|c| c < v.cols as u32)
                         && args[1] == part
@@ -669,7 +674,7 @@ impl<P: Expanded> Verifier<'_, P> {
                         let mut count = 0;
                         for k in 0..args.len() {
                             let a = shape(ty(self, k)?)?;
-                            if a.scalar != s || a.rows != 0 {
+                            if a.scalar != s || !a.is_line() {
                                 return Some(false);
                             }
                             count += a.cols.max(1);
@@ -751,8 +756,9 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             // Only a CPU has an address for memory of every kind.
             Op::PtrCast => {
+                // The place of a resource is a number of the host and no memory.
                 one(1)
-                    && matches!(self.m.ty(args[0]), Type::Ptr { .. })
+                    && matches!(self.m.ty(args[0]), Type::Ptr { space, .. } if space != Space::Handle)
                     && self.is_pointer(results[0])
             }
             // Expansion leaves none of these.
@@ -817,7 +823,11 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::Ldexp => {
                 let (x, e) = (shape(ty(self, 0)?)?, shape(ty(self, 1)?)?);
-                one(2) && x.scalar.is_float() && x.size() == e.size() && results[0] == args[0]
+                one(2)
+                    && x.scalar.is_float()
+                    && e.scalar != Scalar::Bool
+                    && x.size() == e.size()
+                    && results[0] == args[0]
             }
             Op::Floor
             | Op::Ceil
@@ -857,9 +867,14 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::Fma | Op::Lerp | Op::SmoothStep => {
                 self.same(args, results, 3) && shape(ty(self, 0)?)?.scalar.is_float()
             }
-            Op::Modf => args.len() == 1 && results == [args[0], args[0]],
+            Op::Modf => {
+                args.len() == 1
+                    && shape(ty(self, 0)?)?.scalar.is_float()
+                    && results == [args[0], args[0]]
+            }
             Op::Frexp => {
                 args.len() == 1
+                    && shape(ty(self, 0)?)?.scalar.is_float()
                     && results == [args[0], self.m.types.with_scalar(args[0], Scalar::I32)]
             }
             Op::Dot => {
@@ -867,11 +882,15 @@ impl<P: Expanded> Verifier<'_, P> {
                 one(2)
                     && args[0] == args[1]
                     && a.is_line()
+                    && a.scalar != Scalar::Bool
                     && results[0] == self.m.types.scalar(a.scalar)
             }
             Op::Cross => {
                 let a = shape(ty(self, 0)?)?;
-                self.same(args, results, 2) && a.is_line() && a.cols == 3
+                self.same(args, results, 2)
+                    && a.is_line()
+                    && a.cols == 3
+                    && a.scalar != Scalar::Bool
             }
             Op::Length => {
                 let a = shape(ty(self, 0)?)?;
@@ -884,15 +903,24 @@ impl<P: Expanded> Verifier<'_, P> {
                 let a = shape(ty(self, 0)?)?;
                 one(2)
                     && a.scalar.is_float()
+                    && a.is_line()
                     && args[0] == args[1]
                     && results[0] == self.m.types.scalar(a.scalar)
             }
-            Op::Normalize => self.same(args, results, 1),
-            Op::Reflect => self.same(args, results, 2),
-            Op::FaceForward => self.same(args, results, 3),
+            Op::Normalize | Op::Reflect | Op::FaceForward => {
+                let a = shape(ty(self, 0)?)?;
+                let n = match i.op {
+                    Op::Normalize => 1,
+                    Op::Reflect => 2,
+                    _ => 3,
+                };
+                self.same(args, results, n) && a.scalar.is_float() && a.is_line()
+            }
             Op::Refract => {
                 let a = shape(ty(self, 0)?)?;
                 one(3)
+                    && a.scalar.is_float()
+                    && a.is_line()
                     && args[0] == args[1]
                     && args[2] == self.m.types.scalar(a.scalar)
                     && results[0] == args[0]
@@ -913,23 +941,32 @@ impl<P: Expanded> Verifier<'_, P> {
                     (_, 0) => single(0, a.rows),
                     _ => false,
                 } && r.cols == 0;
-                one(2) && a.scalar == c.scalar && a.scalar == r.scalar && (fits || one_component)
+                let is_whole = |s: Shape| s.coop.is_none() && s.scalar != Scalar::Bool;
+                one(2)
+                    && [a, c, r].iter().all(|&s| is_whole(s))
+                    && a.scalar == c.scalar
+                    && a.scalar == r.scalar
+                    && (fits || one_component)
             }
             Op::Transpose => {
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
-                one(1) && a.scalar == r.scalar && (a.rows, a.cols) == (r.cols, r.rows)
+                one(1) && a.rows > 0 && a.scalar == r.scalar && (a.rows, a.cols) == (r.cols, r.rows)
             }
             Op::Determinant => {
                 let a = shape(ty(self, 0)?)?;
-                one(1) && a.rows == a.cols && results[0] == self.m.types.scalar(a.scalar)
+                one(1)
+                    && a.rows == a.cols
+                    && a.rows > 0
+                    && a.scalar.is_float()
+                    && results[0] == self.m.types.scalar(a.scalar)
             }
             Op::Inverse => {
                 let a = shape(ty(self, 0)?)?;
-                self.same(args, results, 1) && a.rows == a.cols && a.rows > 0
+                self.same(args, results, 1) && a.rows == a.cols && a.rows > 0 && a.scalar.is_float()
             }
             Op::CountBits | Op::FirstBitHigh | Op::FirstBitLow => {
                 let (a, r) = (shape(ty(self, 0)?)?, shape(self.m.ty(*results.first()?))?);
-                one(1) && a.scalar.is_int() && r.scalar.is_int() && a.cols == r.cols
+                one(1) && a.scalar.is_int() && r.scalar.is_int() && a.size() == r.size()
             }
             Op::ReverseBits => self.same(args, results, 1) && shape(ty(self, 0)?)?.scalar.is_int(),
             Op::BitFieldExtract => {
@@ -956,51 +993,27 @@ impl<P: Expanded> Verifier<'_, P> {
                     && a.scalar == Scalar::U32
                     && results[0] == self.m.types.with_scalar(args[0], Scalar::F32)
             }
-            Op::MulWide => args.len() == 2 && args[0] == args[1] && results == [args[0], args[0]],
-            Op::Pack | Op::Unpack => one(1),
-            Op::TexSample | Op::TexGather => self.sample(i, args, results)?,
-            Op::TexLoad => {
-                let Type::Texture(t) = ty(self, 0)? else {
-                    return Some(false);
-                };
-                let s = Sample::from_bits(i.data);
-                let level =
-                    t.multisample || (t.access == Access::Read && t.shape != TexShape::Buffer);
-                let n = 2 + level as usize + s.offset as usize;
-                args.len() == n
-                    && results.len() == 1 + s.status as usize
-                    && self.is_texel(&t, results[0])
-                    && shape(ty(self, 1)?)?.scalar.is_int()
-                    && t.is_place(shape(ty(self, 1)?)?.cols.max(1) as u32)
+            Op::MulWide => {
+                args.len() == 2
+                    && args[0] == args[1]
+                    && shape(ty(self, 0)?)?.scalar.is_int()
+                    && results == [args[0], args[0]]
             }
-            Op::TexStore => {
-                let Type::Texture(t) = ty(self, 0)? else {
-                    return Some(false);
-                };
-                let n = t.place_operands();
-                args.len() == n + 1
-                    && results.is_empty()
-                    && t.access.writes()
-                    && self.is_texel(&t, args[n])
-                    && args[2..n].iter().all(|&s| self.is_index(s))
-                    && t.is_place(shape(ty(self, 1)?)?.cols.max(1) as u32)
-            }
-            Op::TexSize => {
-                let Type::Texture(t) = ty(self, 0)? else {
-                    return Some(false);
-                };
-                let r = self.m.types.vector(Scalar::U32, t.texel_coords());
-                matches!(args.len(), 1 | 2) && results == [r]
-            }
-            Op::TexLevels | Op::TexSamples => {
-                one(1) && matches!(ty(self, 0)?, Type::Texture(_)) && results[0] == uint
-            }
-            Op::TexSamplePosition => {
-                one(2)
-                    && matches!(ty(self, 0)?, Type::Texture(_))
-                    && self.is_index(args[1])
-                    && results[0] == self.m.types.vector(Scalar::F32, 2)
-            }
+            Op::Pack => one(1) && self.is_packed(i.data, args[0], results[0]),
+            Op::Unpack => one(1) && self.is_packed(i.data, results[0], args[0]),
+            Op::TexSample
+            | Op::TexGather
+            | Op::TexFeedback
+            | Op::TexFootprint
+            | Op::TexLoad
+            | Op::TexStore
+            | Op::TexAtomic
+            | Op::TexSize
+            | Op::TexLevels
+            | Op::TexSamples
+            | Op::TexSamplePosition
+            | Op::TexLod
+            | Op::SubpassLoad => self.texture(i, args, results)?,
             Op::Resident => one(1) && args[0] == uint && results[0] == bool_,
             Op::BufLoadStatus => {
                 let fits = match ty(self, 0)? {
@@ -1008,61 +1021,10 @@ impl<P: Expanded> Verifier<'_, P> {
                     Type::ByteBuffer { .. } => true,
                     _ => false,
                 };
-                fits && args.len() == 2 && results.len() == 2 && results[1] == uint
-            }
-            Op::TexFeedback | Op::TexFootprint => {
-                let s = Sample::from_bits(i.data);
-                let footprint = i.op == Op::TexFootprint;
-                let at = usize::from(!footprint);
-                let (Type::Texture(first), Type::Texture(t)) = (ty(self, 0)?, ty(self, at)?) else {
-                    return Some(false);
-                };
-                let level = match s.level {
-                    Level::Bias | Level::Explicit => 1,
-                    Level::Gradient => 2,
-                    _ => 0,
-                };
-                let n = 3 + at + level + s.min_level as usize;
-                if !footprint {
-                    return Some(
-                        args.len() == n && results.is_empty() && first.access.is_feedback(),
-                    );
-                }
-                let place = self.m.types.vector(Scalar::U32, t.shape.coords());
-                let mask = self.m.types.vector(Scalar::U32, 2);
-                args.len() == n + 2
-                    && args[n..] == [uint, bool_]
-                    && results == [bool_, place, place, mask, uint, uint]
-            }
-            Op::SubpassLoad => {
-                let Type::Texture(t) = ty(self, 0)? else {
-                    return Some(false);
-                };
-                one(1 + t.multisample as usize)
-                    && t.shape == TexShape::Subpass
-                    && results[0] == t.elem
-                    && matches!(self.m.ty(t.elem), Type::Scalar(_) | Type::Vector(..))
-            }
-            Op::TexLod => {
-                let Type::Texture(t) = ty(self, 0)? else {
-                    return Some(false);
-                };
-                one(3 - t.combined as usize)
-            }
-            Op::TexAtomic => {
-                let Type::Texture(t) = ty(self, 0)? else {
-                    return Some(false);
-                };
-                let what = Atomic::from_bits(i.data);
-                // What names the texel stands for the one address of other atomic instructions.
-                let first = t.place_operands();
-                let n = what.operands() + first - 1;
-                let orders = args.get(n..)?;
-                (orders.is_empty() || orders.len() == what.orders())
-                    && orders.iter().all(|&t| self.is_index(t))
-                    && args[2..first].iter().all(|&s| self.is_index(s))
-                    && args[first..n].iter().all(|&a| a == t.elem)
-                    && results == [t.elem]
+                fits && args.len() == 2
+                    && self.is_index(args[1])
+                    && results.len() == 2
+                    && results[1] == uint
             }
             Op::TexCombine => match (ty(self, 0)?, ty(self, 1)?, self.m.ty(*results.first()?)) {
                 (Type::Texture(t), Type::Sampler { .. }, Type::Texture(whole)) => {
@@ -1154,7 +1116,10 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             Op::BufAppend => match ty(self, 0)? {
                 Type::StructuredBuffer { elem, access, .. } => {
-                    args.len() == 2 && args[1] == elem && access == Access::Append
+                    args.len() == 2
+                        && results.is_empty()
+                        && args[1] == elem
+                        && access == Access::Append
                 }
                 _ => false,
             },
@@ -1165,7 +1130,10 @@ impl<P: Expanded> Verifier<'_, P> {
                 _ => false,
             },
             Op::ByteLoad => {
-                one(2) && matches!(ty(self, 0)?, Type::ByteBuffer { .. }) && self.is_index(args[1])
+                one(2)
+                    && matches!(ty(self, 0)?, Type::ByteBuffer { .. })
+                    && self.is_index(args[1])
+                    && self.is_value(results[0])
             }
             Op::ByteStore => match ty(self, 0)? {
                 Type::ByteBuffer { access } => {
@@ -1173,6 +1141,7 @@ impl<P: Expanded> Verifier<'_, P> {
                         && results.is_empty()
                         && access.writes()
                         && self.is_index(args[1])
+                        && self.is_value(args[2])
                 }
                 _ => false,
             },
@@ -1229,10 +1198,7 @@ impl<P: Expanded> Verifier<'_, P> {
                     && self.is_index(args[1])
                     && matches!(
                         self.m.ty(results[0]),
-                        Type::Ptr {
-                            space: Space::Storage,
-                            ..
-                        }
+                        Type::Ptr { to, space: Space::Storage } if self.m.ty(to).width().is_some()
                     )
             }
             Op::Atomic => {
@@ -1247,8 +1213,11 @@ impl<P: Expanded> Verifier<'_, P> {
                     && args[1..n].iter().all(|&a| a == to)
                     && results == [to]
             }
-            Op::Wave => results.len() == 1 && self.is_wave(Wave::from_bits(i.data), args),
-            Op::SystemValue => results.len() == 1,
+            Op::Wave => {
+                let w = Wave::from_bits(i.data);
+                results.len() == 1 && self.is_wave(w, args) && self.wave_gives(w, args, results[0])
+            }
+            Op::SystemValue => one(0) && self.m.ty(results[0]).width().is_some(),
             Op::Attribute => {
                 let what = Attribute::from_bits(i.data);
                 let place = match args.get(1) {
@@ -1363,7 +1332,10 @@ impl<P: Expanded> Verifier<'_, P> {
                 } else {
                     1
                 };
-                one(operands) && self.is_hit(args[0]) && self.is_alike(results[0], ty)
+                one(operands)
+                    && self.is_hit(args[0])
+                    && args[1..].iter().all(|&t| self.is_index(t))
+                    && self.is_alike(results[0], ty)
             }
             Op::ReorderThread => {
                 let uint = self.m.types.scalar(Scalar::U32);
@@ -1454,13 +1426,16 @@ impl<P: Expanded> Verifier<'_, P> {
             Op::EndHit => args.is_empty() && results.is_empty(),
             Op::Interlock | Op::DebugBreak => args.is_empty() && results.is_empty(),
             Op::UniformLoad => {
-                one(1) && matches!(ty(self, 0)?, Type::Ptr { to, .. } if to == results[0])
+                let place = ty(self, 0)?;
+                one(1)
+                    && matches!(place, Type::Ptr { to, space: Space::Shared } if to == results[0])
             }
             Op::Abort => {
                 results.is_empty()
                     && args
                         .first()
                         .is_none_or(|&a| matches!(self.m.ty(a), Type::String))
+                    && args.iter().all(|&a| self.is_value(a))
             }
             Op::Call => {
                 let g = self.funcs.get(FuncId(i.data))?;
@@ -1473,11 +1448,23 @@ impl<P: Expanded> Verifier<'_, P> {
                 };
                 params[..] == *args && result_ok
             }
-            Op::Asm | Op::Native | Op::NativeRead => results.len() <= 1,
+            Op::Asm => {
+                let block = Block::read(self.names.get(Name(i.data)))?;
+                block.is_sound(args.len()) && results.len() <= block.gives_value() as usize
+            }
+            // The operands behind those of the function are what the program wrote after the text.
+            Op::Native | Op::NativeRead => {
+                let native = Native::of(self.names, i)?;
+                results.len() <= 1 && args.len() == native.params.len() + native.extras.len()
+            }
             Op::Header => {
                 args.len() == 1 && results.is_empty() && matches!(ty(self, 0)?, Type::String)
             }
-            Op::Printf => matches!(ty(self, 0)?, Type::String) && results.is_empty(),
+            Op::Printf => {
+                matches!(ty(self, 0)?, Type::String)
+                    && results.is_empty()
+                    && args.iter().all(|&a| self.is_value(a))
+            }
             Op::NonUniform => self.same(args, results, 1),
             Op::StringHash => {
                 one(1)
@@ -1559,6 +1546,34 @@ impl<P: Expanded> Verifier<'_, P> {
             _ => args.len() == 1,
         }
     }
+    /// Whether an operation over threads has a result of this type.
+    fn wave_gives(&self, w: Wave, args: &[TypeId], result: TypeId) -> bool {
+        use Wave::*;
+        let first = args.first().map(|&t| self.m.ty(t));
+        let of_bool = first == Some(Type::Scalar(Scalar::Bool));
+        let r = self.m.ty(result);
+        match w {
+            IsFirstLane => r == Type::Scalar(Scalar::Bool),
+            LaneCount | LaneIndex => r == Type::Scalar(Scalar::U32),
+            AnyTrue | AllTrue | QuadAny | QuadAll => of_bool && Some(r) == first,
+            AllEqual => r.scalar() == Some(Scalar::Bool),
+            Ballot => of_bool && r.scalar().is_some_and(Scalar::is_int),
+            CountTrue | PrefixCountTrue => of_bool && r == Type::Scalar(Scalar::U32),
+            Match => r.scalar().is_some_and(Scalar::is_int),
+            _ => {
+                let bits = w
+                    .combination()
+                    .is_some_and(|c| matches!(c.with, Op::BitAnd | Op::BitOr | Op::BitXor));
+                let is_number = |s: Scalar| match bits {
+                    true => !s.is_float(),
+                    false => s != Scalar::Bool,
+                };
+                let fits = w.combination().is_none()
+                    || first.and_then(Type::scalar).is_some_and(is_number);
+                args.first() == Some(&result) && fits
+            }
+        }
+    }
     /// Where a target has no cooperative vectors but operations on them, arrays hold their numbers.
     fn is_coop_vec(&self, t: TypeId) -> bool {
         match self.m.ty(t) {
@@ -1578,6 +1593,19 @@ impl<P: Expanded> Verifier<'_, P> {
             }
             _ => false,
         }
+    }
+    /// Whether a value of `parts` numbers can become the word `whole`, or come out of it, in the way that `data` says.
+    fn is_packed(&self, data: u32, parts: TypeId, whole: TypeId) -> bool {
+        use Packing::*;
+        let what = Packing::from_bits(data);
+        let len = match what {
+            Unorm2x16 | Snorm2x16 | Half2x16 => 2,
+            Unorm4x8 | Snorm4x8 | Uint4x8 | Int4x8 | ClampU8 | ClampS8 => 4,
+        };
+        let is_float = matches!(what, Unorm4x8 | Snorm4x8 | Unorm2x16 | Snorm2x16 | Half2x16);
+        let is_word = matches!(self.m.ty(whole), Type::Scalar(s) if s.is_int() && s.bits() == 32);
+        let fits = |s: Scalar| s.is_float() == is_float && s != Scalar::Bool;
+        is_word && matches!(self.m.ty(parts), Type::Vector(s, n) if n == len && fits(s))
     }
     fn is_index(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Scalar(s) if s.is_int())
@@ -1606,43 +1634,5 @@ impl<P: Expanded> Verifier<'_, P> {
             Type::Struct(s) => self.m.structs[s].fields.get(field as usize).map(|f| f.ty),
             _ => None,
         }
-    }
-    /// Whether a texel can be read or written as this type: as its element, or as four components when a shader can write to the texture.
-    fn is_texel(&mut self, t: &Texture, ty: TypeId) -> bool {
-        let scalar = self.m.ty(t.elem).scalar();
-        let four = scalar.map(|s| self.m.types.vector(s, 4));
-        ty == t.elem || t.is_storage() && Some(ty) == four
-    }
-    fn sample(&mut self, i: &Inst, args: &[TypeId], results: &[TypeId]) -> Option<bool> {
-        let Type::Texture(t) = self.m.ty(*args.first()?) else {
-            return Some(false);
-        };
-        let s = Sample::from_bits(i.data);
-        let mut at = 1;
-        if !t.combined {
-            // A program can use one that compares without a comparison, and the other way round, but only some targets can say this.
-            if !matches!(self.m.ty(*args.get(at)?), Type::Sampler { .. }) {
-                return Some(false);
-            }
-            at += 1;
-        }
-        let coord = shape(self.m.ty(*args.get(at)?))?;
-        if !coord.scalar.is_float() || coord.cols.max(1) as u32 != t.coords() {
-            return Some(false);
-        }
-        at += 1 + s.compare as usize;
-        at += match s.level {
-            Level::Bias | Level::Explicit => 1,
-            Level::Gradient => 2,
-            _ => 0,
-        };
-        at += s.offset as usize + 4 * s.offsets as usize + s.min_level as usize;
-        let result = self.m.ty(*results.first()?);
-        let shape_ok = match (i.op, s.compare) {
-            (Op::TexGather, _) => result.width() == Some(4),
-            (_, true) => result.width() == Some(1),
-            _ => results[0] == t.elem,
-        };
-        Some(args.len() == at && results.len() == 1 + s.status as usize && shape_ok)
     }
 }

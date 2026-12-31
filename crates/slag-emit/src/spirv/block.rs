@@ -9,7 +9,7 @@ use super::func::{Body, Place, Value, is_joint};
 use super::handed::Handed;
 use super::names::{capability, memory_access, op, storage_class};
 use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode, OWN_MEMORY, OWN_MEMORY_HELP};
-use super::shapes::{Shapes, kinds};
+use super::shapes::Shapes;
 use super::system::{BuiltInKey, Words};
 use super::types::vector;
 use core::cmp::Ordering;
@@ -134,7 +134,7 @@ impl Emitter<'_> {
             }
         };
         ask(spirv::op_need(number as u32), text!("Op{}", l.op.name()));
-        for (k, p) in kinds(l, |_| None).list {
+        for (k, p) in l.kinds(|_| None).list {
             let n = match (k, p) {
                 // The emitter asks for what a capability needs when it declares it.
                 (kind::Capability, _) => continue,
@@ -353,7 +353,7 @@ impl Body<'_, '_> {
         let mut words = List::new();
         let mut class = None;
         let handed = Handed::of(l.op);
-        let operands = kinds(l, |n| Some(self.immediate(a, n)? as u32));
+        let operands = l.kinds(|n| Some(self.immediate(a, n)? as u32));
         if let Some(what) = operands.wrong {
             self.misfit(
                 what,

@@ -17,31 +17,6 @@ use slag_syntax::{AsmId, AsmInst, AsmLocation, AsmOperand, AsmOperandKind as K};
 /// An operand is of another kind than the instruction needs at its place.
 const WRONG_KIND: Code = Code::own(202);
 
-/// Instructions that would change the order in which code runs, or that belong to a module and not to a function.
-///
-/// A return would leave the function that the block ends up in, which is another one when its own is inlined.
-pub const REFUSED: [&str; 19] = [
-    "Label",
-    "Branch",
-    "BranchConditional",
-    "Switch",
-    "Phi",
-    "SelectionMerge",
-    "LoopMerge",
-    "Return",
-    "ReturnValue",
-    "Function",
-    "FunctionParameter",
-    "FunctionEnd",
-    "FunctionCall",
-    "EntryPoint",
-    "MemoryModel",
-    "Source",
-    "SourceContinued",
-    "SourceExtension",
-    "ModuleProcessed",
-];
-
 /// What the operands of `__truncate` are.
 const TRUNCATE: [u8; 4] = [
     kind::IdResultType,
@@ -112,19 +87,6 @@ fn takes_types(name: &str) -> bool {
             .iter()
             .any(|n| name.contains(n))
         || all.contains(&name)
-}
-
-/// Whether `OpSpecConstantOp` can do what an instruction does. OpenCL knows a few more.
-fn computes_constants(number: u32) -> bool {
-    let name = spirv::op_row(number).map_or("", |r| r.name);
-    let all = "SConvert UConvert FConvert QuantizeToF16 SNegate Not IAdd ISub IMul UDiv SDiv UMod SRem SMod \
-        ShiftRightLogical ShiftRightArithmetic ShiftLeftLogical BitwiseOr BitwiseXor BitwiseAnd \
-        VectorShuffle CompositeExtract CompositeInsert Select \
-        LogicalOr LogicalAnd LogicalNot LogicalEqual LogicalNotEqual \
-        IEqual INotEqual ULessThan SLessThan UGreaterThan SGreaterThan \
-        ULessThanEqual SLessThanEqual UGreaterThanEqual SGreaterThanEqual \
-        CooperativeMatrixLengthKHR CooperativeMatrixLengthNV";
-    all.split_whitespace().any(|n| n == name)
 }
 
 impl Fx<'_> {
@@ -239,7 +201,7 @@ impl Fx<'_> {
             self.report(d.help("remove what follows it"));
             return Ok(None);
         }
-        if REFUSED.contains(&opcode.name()) {
+        if spirv::REFUSED.contains(&opcode.name()) {
             c.failed = true;
             let what = text!("{name} in 'spirv_asm'");
             let help = "write calls, jumps and returns in Slang, and what a module declares as options and attributes";
@@ -830,7 +792,7 @@ impl Fx<'_> {
                 "a name of SPIR-V",
             ),
             kind::LiteralSpecConstantOpInteger => (
-                matches!(part, Number(n) if computes_constants(n)),
+                matches!(part, Number(n) if spirv::computes_constants(n)),
                 "an instruction that can compute a constant, such as 'OpIAdd'",
             ),
             _ => (is_literal, "a number"),

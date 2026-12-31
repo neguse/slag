@@ -679,7 +679,7 @@ fn a_block_needs_what_its_instructions_need() {
             "%c = OpImageFetch $$1 $0 #0; result = OpFAdd $$1 %c %c",
             "E56021",
         ),
-        ("%c = OpFAdd $$1 %u %u; result = OpDPdx $$1 %c", "E56020"),
+        ("%c = OpFAdd $$1 $1 $1; result = OpDPdx $$1 %c", "E56020"),
     ];
     for (block, expected) in blocks {
         let function = format!(

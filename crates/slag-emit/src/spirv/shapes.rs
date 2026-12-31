@@ -1,90 +1,10 @@
 //! The operands of an instruction, as far as the rules about types look at them.
 
 use super::fit::{Given, Kit, Shape, Wrong, shape_of, spell};
-use core::cmp::Ordering;
 use slag_base::*;
 use slag_ir::spirv::grammar::kind;
-use slag_ir::spirv::{self, Line, Opcode, Part, Walk};
+use slag_ir::spirv::{self, Line, Part};
 use slag_ir::*;
-
-/// The operands of an instruction with their kinds. The result is no operand here.
-pub struct Operands<'l> {
-    pub list: List<(u8, &'l Part)>,
-    /// Whether there are more or fewer than the instruction takes, as far as that is known.
-    pub misses: Ordering,
-    /// What to say about the number of an extended instruction that its set does not have.
-    pub wrong: Option<Text>,
-}
-
-/// `known` gives the numbers that stand outside of the instruction. Some of them ask for operands of their own.
-pub fn kinds(l: &Line, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
-    let mut out = Operands {
-        list: List::new(),
-        misses: Ordering::Equal,
-        wrong: None,
-    };
-    let Opcode::Op(number) = l.op else {
-        return out;
-    };
-    let pattern = spirv::op_row(number as u32).map_or(0, |r| r.pattern);
-    let mut walk = Walk::new(pattern);
-    let mut set = None;
-    let mut is_known = true;
-    for p in &l.parts {
-        let mut k = walk.take();
-        if k == Some(kind::IdResult) {
-            k = walk.take();
-        }
-        if k.is_none() {
-            out.misses = Ordering::Greater;
-        }
-        // Behind a number that nobody knows here, everything that follows is written as it is.
-        let k = k.unwrap_or(kind::IdRef);
-        let number = match *p {
-            Part::Number(n) => Some(n),
-            Part::Immediate(n) => {
-                let n = known(n);
-                is_known &= n.is_some();
-                n
-            }
-            _ => None,
-        };
-        match (k, number) {
-            (kind::LiteralExtInstInteger, Some(n)) => match set {
-                Some(s) => {
-                    if !spirv::is_extended(s, n) {
-                        is_known = false;
-                        out.wrong = Some(spirv::no_instruction(s, n));
-                    }
-                    walk.extended(s, n);
-                }
-                None => is_known = false,
-            },
-            (kind::LiteralSpecConstantOpInteger, Some(n)) => walk.computed(n),
-            (k, Some(n)) => {
-                // A newer SPIR-V than this one can have more numbers.
-                is_known &= !spirv::is_enum(k) || spirv::is_value(k, n);
-                walk.value(k, n);
-            }
-            _ => {}
-        }
-        match p {
-            Part::Glsl450 => set = spirv::set_of("GLSL.std.450"),
-            Part::DebugPrintf => set = spirv::set_of("NonSemantic.DebugPrintf"),
-            _ => {}
-        }
-        out.list.push((k, p));
-    }
-    if walk.peek() == Some(kind::IdResult) {
-        walk.take();
-    }
-    if !is_known {
-        out.misses = Ordering::Equal;
-    } else if out.misses.is_eq() && !walk.is_done() {
-        out.misses = Ordering::Less;
-    }
-    out
-}
 
 /// The operands of an instruction as the rules about types want them.
 pub struct Shapes {
@@ -164,7 +84,7 @@ pub fn wrong_call(
 ) -> Option<Wrong> {
     let mut shapes = Shapes::new(l);
     let mut result = Shape::Unknown;
-    for (k, p) in kinds(l, &number).list {
+    for (k, p) in l.kinds(&number).list {
         let (word, shape) = match *p {
             Part::Number(n) => (n, Shape::Unknown),
             Part::Immediate(n) => (number(n)?, Shape::Unknown),
