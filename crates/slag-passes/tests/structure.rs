@@ -25,14 +25,24 @@ fn structured(m: &Module<Mono>, names: &Names, first: bool, jumps: Jumps) -> Mod
         }
         structure::structure(&mut f.body, &mut t, jumps);
         if let Some(i) = unstructured_jump(&f.body, jumps) {
-            let mut one = m.clone();
+            // The body speaks of types and constants that only the new tables have.
+            let mut one = Module {
+                types: t.types.clone(),
+                consts: t.consts.clone(),
+                ..m.clone()
+            };
             let i = i.0;
             one.funcs[id].body = f.body.clone();
             panic!("jump {i}\n{}", print(&one, names));
         }
         tidy::tidy(&mut f.body, &mut t, true);
         if let Some(i) = unstructured_jump(&f.body, jumps) {
-            let mut one = m.clone();
+            // The body speaks of types and constants that only the new tables have.
+            let mut one = Module {
+                types: t.types.clone(),
+                consts: t.consts.clone(),
+                ..m.clone()
+            };
             let i = i.0;
             one.funcs[id].body = f.body.clone();
             panic!("jump {i} after tidying\n{}", print(&one, names));
@@ -356,6 +366,92 @@ fn f(%0/n: int) -> int {
     unreachable
   }
   return int(0)
+}
+"#,
+    );
+}
+
+/// Both ways through the condition at the end of the step leave it, so nothing comes behind it.
+/// SPIR-V wants to see a way to the next round from there all the same, and its emitter makes one.
+#[test]
+fn a_block_in_a_step_can_have_a_place_that_nothing_reaches() {
+    check(
+        r#"
+static @b: int in private = int(0)
+fn f(%0/n: int) -> int {
+  %1 = loop^0 (%2/i: int = int(0)) : int {
+    %3 = lt %2, %0 : bool
+    if^1 %3 { break^1 } else { break^0 %2 }
+    continue^0
+  } step () {
+    %4 = block^2 : int {
+      %5 = eq %2, int(3) : bool
+      if^3 %5 {
+        %6 = eq %0, int(5) : bool
+        if^4 %6 {
+          %7 = eq %0, int(6) : bool
+          if^5 %7 { break^2 int(1) } else { break^5 }
+          store @b, int(1)
+          break^4
+        } else {
+          store @b, int(2)
+          break^4
+        }
+        store @b, %2
+        break^2 %2
+      } else {
+        break^3
+      }
+      break^2 int(4)
+    }
+    %8 = add %2, %4 : int
+    next^0 %8
+  }
+  return %1
+}
+"#,
+        r#"
+static @b: int in private = int(0)
+fn f(%0/n: int) -> int {
+  %1 = loop^0 (%2/i: int = int(0)) : int {
+    %3 = lt %2, %0 : bool
+    if^2 %3 {
+      break^2
+    } else {
+      break^0 %2
+    }
+    continue^0
+  } step () {
+    %4 = eq %2, int(3) : bool
+    %5 = loop^7 () : int {
+      if^8 %4 {
+        %6 = eq %0, int(5) : bool
+        if^10 %6 {
+          %7 = eq %0, int(6) : bool
+          if^12 %7 {
+            break^7 int(1)
+          } else {
+            break^12
+          }
+          store @b, int(1)
+          break^10
+        } else {
+          store @b, int(2)
+          break^10
+        }
+        store @b, %2
+        break^7 %2
+      } else {
+        break^7 int(4)
+      }
+      unreachable
+    } step () {
+      unreachable
+    }
+    %8 = add %2, %5 : int
+    next^0 %8
+  }
+  return %1
 }
 "#,
     );

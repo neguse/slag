@@ -678,10 +678,7 @@ impl<'a> Body<'_, 'a> {
                 }
                 self.block = 0;
             }
-            Op::Unreachable => {
-                self.stmt(op::Unreachable, &[]);
-                self.block = 0;
-            }
+            Op::Unreachable => self.never(),
             Op::Discard => {
                 // Only the later instruction lets the pixel go on as a helper of its neighbours.
                 // The older one must not stand in the code that repeats a loop.
@@ -1031,12 +1028,16 @@ impl<'a> Body<'_, 'a> {
             return;
         };
         let values = args.iter().map(|&v| self.given(v)).collect();
+        self.go(at, i.op, values);
+    }
+    /// Jumps to where `op` leads from inside the construct that frame `at` is about.
+    fn go(&mut self, at: usize, op: Op, values: List<u32>) {
         let exit = Exit {
             from: self.block,
             values,
         };
         let f = &mut self.frames[at];
-        let to = match i.op {
+        let to = match op {
             Op::Break => {
                 f.exits.push(exit);
                 f.merge
@@ -1054,15 +1055,34 @@ impl<'a> Body<'_, 'a> {
             self.jump(to);
         }
     }
-    /// Starts the block where several ways meet, and gives the values that depend on the way.
-    fn meet(&mut self, label: u32, exits: &[Exit], results: Range<ValueId>) {
-        if exits.is_empty() {
-            self.stmt(op::Label, &[label]);
+    /// Ends the current block, which nothing ever reaches.
+    fn never(&mut self) {
+        if !self.is_step() {
             self.stmt(op::Unreachable, &[]);
             self.block = 0;
             return;
         }
+        // Every block of the code that repeats a loop has to lead to the next round, and no rule makes an exception for this one.
+        let at = self.frames.len() - 1;
+        let f = &self.frames[at];
+        let i = &self.b.insts[f.inst];
+        let (op, wanted) = if f.stepping {
+            (Op::Next, self.b.regions[i.regions.at(0)].params)
+        } else {
+            (Op::Break, i.results)
+        };
+        let types = wanted.iter().map(|v| self.e.m.ty(self.b.values[v]));
+        let types: List<Type> = types.collect();
+        let values = types.into_iter().map(|t| self.e.undefined(t)).collect();
+        self.go(at, op, values);
+    }
+    /// Starts the block where several ways meet, and gives the values that depend on the way.
+    fn meet(&mut self, label: u32, exits: &[Exit], results: Range<ValueId>) {
         self.label(label);
+        if exits.is_empty() {
+            self.never();
+            return;
+        }
         for (n, v) in results.iter().enumerate() {
             let first = exits[0].values[n];
             let id = if exits.iter().all(|e| e.values[n] == first) {

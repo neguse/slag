@@ -166,11 +166,12 @@ fn jumps_have_the_form_of_structured_languages() {
     };
     let found = |end| problems(Lang::Spirv, &inner(end));
     assert_eq!(found("continue^2"), Vec::<String>::new());
+    // SPIR-V has no step that can end the shader. No way leads to the other place, so its emitter can let that one lead anywhere.
     assert!(found("return")[0].contains("form of jump"));
-    // SPIR-V has no step that can end the shader, not even at a place to which no way leads.
-    assert!(found("unreachable")[0].contains("form of jump"));
-    let of_metal = problems(Lang::Metal, &inner("unreachable"));
-    assert!(!of_metal.iter().any(|p| p.contains("form of jump")));
+    for lang in [Lang::Spirv, Lang::Metal] {
+        let of_nothing = problems(lang, &inner("unreachable"));
+        assert!(!of_nothing.iter().any(|p| p.contains("form of jump")));
+    }
 }
 
 #[test]

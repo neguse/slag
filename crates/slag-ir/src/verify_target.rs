@@ -95,6 +95,8 @@ pub fn unstructured_jump<P: Phase>(b: &Body<P>, jumps: Jumps) -> Option<InstId> 
                     let is_near = jumps.skips_switch || around.breakable == around.repeated;
                     to == around.repeated && is_near && !step
                 }
+                // Nothing reaches it, so an emitter can let it lead anywhere.
+                Op::Unreachable => true,
                 op if op.is_end() => {
                     jumps.step_can_end || !around.within_step || around.is_left_out
                 }

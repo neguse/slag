@@ -1452,6 +1452,9 @@ impl Gen<'_> {
                 continue;
             }
             self.fill(depth, a, |g| {
+                if g.r.chance(40) {
+                    g.go_on();
+                }
                 if falls {
                     g.b.emit(Op::Fallthrough, 0, &[], &[]);
                 } else {
@@ -1522,6 +1525,14 @@ impl Gen<'_> {
         if depth + 1 < DEPTH && self.r.chance(15) {
             self.repeat(depth + 1);
         }
+        // What the last part of a `for` calls ends up here, with all its ways out.
+        if depth + 1 < DEPTH && self.r.chance(20) {
+            match self.r.below(3) {
+                0 => self.branch(depth + 1),
+                1 => self.choose(depth + 1),
+                _ => self.once(depth + 1),
+            }
+        }
         let one = self.m.int(1);
         let mut next = vec![self.b.val(Op::Add, 0, &[ps[0], one], int)];
         next.extend(self.values(&params[1..]));
@@ -1530,6 +1541,28 @@ impl Gen<'_> {
         self.vals.truncate(vals);
         self.vars.truncate(vars);
         self.results(id, &tys);
+    }
+
+    /// Goes on with the next round of the inner loop under a condition, if the code is in the first part of one.
+    ///
+    /// Left to chance alone, hardly any `switch` has such a jump, and some targets need another form for it.
+    fn go_on(&mut self) {
+        let inner = self.around.iter().rfind(|a| a.op == Op::Loop);
+        let Some((id, step)) = inner.and_then(|a| Some((a.inst, a.step.clone()?))) else {
+            return;
+        };
+        let bool_ = self.m.types.scalar(Scalar::Bool);
+        let c = self.value(bool_, 2);
+        let test = self.b.begin(Op::If, 0, &[c], 2, &[]);
+        self.b.open(test, 0, &[]);
+        let vals = self.vals.len();
+        let vs = self.values(&step);
+        self.b.jump(Op::Continue, id, &vs);
+        self.b.close();
+        self.vals.truncate(vals);
+        self.b.open(test, 1, &[]);
+        self.b.jump(Op::Break, test, &[]);
+        self.b.close();
     }
 
     /// Ends the current region by leaving a construct.

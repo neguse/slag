@@ -74,6 +74,7 @@ fn plain_step<P: Phase>(
             match inst.op {
                 Op::Continue if to == l => continues.push(i),
                 Op::Return if in_step => leaves = true,
+                Op::Unreachable => {}
                 op if op.is_end() => ends |= in_step,
                 Op::Break | Op::Continue if in_step => targets.push(to),
                 _ => {}

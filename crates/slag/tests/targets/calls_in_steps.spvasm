@@ -1,0 +1,118 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 70
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource Slang 1
+               OpName %main "main"
+               OpName %never "never"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %numbers "numbers"
+               OpName %i "i"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %numbers Binding 0
+               OpDecorate %numbers DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_1 = OpConstant %uint 1
+     %uint_0 = OpConstant %uint 0
+       %bool = OpTypeBool
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+     %int_10 = OpConstant %int 10
+      %int_5 = OpConstant %int 5
+%_runtimearr_int = OpTypeRuntimeArray %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_int
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+    %numbers = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+      %int_3 = OpConstant %int 3
+      %int_4 = OpConstant %int 4
+      %int_1 = OpConstant %int 1
+      %int_6 = OpConstant %int 6
+      %int_2 = OpConstant %int 2
+         %67 = OpUndef %int
+       %main = OpFunction %void None %3
+          %4 = OpLabel
+          %9 = OpLoad %v3uint %gl_GlobalInvocationID
+         %10 = OpCompositeExtract %uint %9 0
+         %12 = OpIAdd %uint %10 %uint_1
+         %13 = OpIMul %uint %10 %12
+         %14 = OpBitwiseAnd %uint %13 %uint_1
+      %never = OpINotEqual %bool %14 %uint_0
+               OpBranch %20
+         %20 = OpLabel
+         %23 = OpPhi %int %int_0 %4 %i %45
+               OpLoopMerge %21 %22 None
+               OpBranch %24
+         %24 = OpLabel
+         %26 = OpSLessThan %bool %23 %int_10
+         %27 = OpLogicalNot %bool %26
+         %28 = OpLogicalOr %bool %never %27
+               OpSelectionMerge %29 None
+               OpBranchConditional %28 %21 %29
+         %29 = OpLabel
+         %36 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_5
+         %37 = OpLoad %int %36
+         %38 = OpBitcast %uint %37
+         %39 = OpBitcast %uint %23
+         %40 = OpIAdd %uint %38 %39
+         %41 = OpBitcast %int %40
+               OpStore %36 %41
+               OpBranch %22
+         %22 = OpLabel
+         %43 = OpIEqual %bool %23 %int_3
+               OpBranch %44
+         %44 = OpLabel
+               OpLoopMerge %45 %46 None
+               OpBranch %47
+         %47 = OpLabel
+               OpSelectionMerge %48 None
+               OpBranchConditional %43 %50 %45
+         %50 = OpLabel
+         %51 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_0
+         %52 = OpLoad %int %51
+         %53 = OpIEqual %bool %52 %int_5
+               OpSelectionMerge %54 None
+               OpBranchConditional %53 %55 %56
+         %55 = OpLabel
+         %58 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_1
+         %59 = OpLoad %int %58
+         %61 = OpIEqual %bool %59 %int_6
+               OpSelectionMerge %62 None
+               OpBranchConditional %61 %45 %62
+         %62 = OpLabel
+         %64 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_2
+               OpStore %64 %int_1
+               OpBranch %54
+         %56 = OpLabel
+         %65 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_3
+               OpStore %65 %int_2
+               OpBranch %54
+         %54 = OpLabel
+         %66 = OpAccessChain %_ptr_StorageBuffer_int %numbers %int_0 %int_4
+               OpStore %66 %23
+               OpBranch %45
+         %48 = OpLabel
+               OpBranch %45
+         %46 = OpLabel
+               OpBranch %44
+         %45 = OpLabel
+         %68 = OpPhi %int %int_4 %47 %int_1 %55 %23 %54 %67 %48
+          %i = OpIAdd %int %23 %68
+               OpBranch %20
+         %21 = OpLabel
+               OpReturn
+               OpFunctionEnd
