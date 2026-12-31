@@ -16,7 +16,8 @@ pub enum Target {
     /// The tokens of each file of the request after preprocessing, as a text. With it, nothing else is done with the program.
     Preprocessed,
     /// The form that the interpreter runs: as itself, which [`CodeTarget::interpreter`] gives, or as if it were another target.
-    /// Then the program takes the way that it has for this target, and its buffers lie by the rules of the target.
+    /// Then the program is refused with the messages of the target if the target refuses it.
+    /// Otherwise it takes the way that it has for this target, and its buffers lie by the rules of the target.
     Interpreter(CodeTarget),
     /// Code in the language of a platform.
     Code(CodeTarget),

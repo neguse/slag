@@ -36,7 +36,7 @@ impl Division {
         i.has_slopes() && !takes_largest
     }
 
-    /// The fours of a group of this size, or the one diagnostic that the target has for it.
+    /// The fours of a group of this size, or the one diagnostic that says why it has none.
     ///
     /// The place in the diagnostic is `at` when the source says how the group is divided. Otherwise it is missing, and belongs to what needs the fours.
     pub(crate) fn fours(
@@ -46,11 +46,7 @@ impl Division {
         threads: [u32; 3],
         at: Span,
     ) -> Result<Fours, List<Diag>> {
-        let natural = self.natural[entry];
-        if self.lang.is_d3d() && written.is_some_and(|f| f != natural) {
-            return Err(List::from([natural.imposed(at)]));
-        }
-        let (fours, at) = written.map_or((natural, Span::NONE), |f| (f, at));
+        let (fours, at) = written.map_or((self.natural[entry], Span::NONE), |f| (f, at));
         match fours.misfit(threads.map(Some), at) {
             Some(d) => Err(List::from([d])),
             None => Ok(fours),
