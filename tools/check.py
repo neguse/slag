@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks everything that this machine can check, from the format of the code to upstream's tests on the GPU.
 
-    python3 tools/check.py [--no-fetch] [--without <part>,...] [<step> ...]
+    python3 tools/check.py [--no-fetch | --fetch-only] [--without <part>,...] [<step> ...]
 
 Every step has to pass before a change goes to `master`.
 GitHub runs all of them but `cost` for every new commit, on the machines of `.github/workflows/check.yml`.
@@ -11,6 +11,7 @@ Without names it takes all steps:
 
 Before them, `get …` fetches upstream at the pinned revision and builds the validators, which takes some minutes the first time.
 All of it stays in `target/upstream`, and later calls use it again.
+With `--fetch-only`, it stops after that.
 The variables in the table `PARTS` name parts that lie elsewhere, and what cannot be fetched is looked for on the path.
 With `--without`, it does as if the machine did not have the parts with these names.
 What the machine lacks is listed at the end with what nobody has checked because of it, and is no failure.
@@ -128,7 +129,11 @@ class Step:
     uses: tuple = ()
 
 
-JUDGE = "--slagc {target}/release/slagc --work {target}/conformance --jobs " + str(os.cpu_count())
+def judge(what, jobs=os.cpu_count()):
+    """A command that judges upstream's tests, or those of them that the words name."""
+    return f"{{target}}/release/slag-conformance {what} --slagc {{target}}/release/slagc --work {{target}}/conformance --jobs {jobs}"
+
+
 # The crates from `slag` down, whose tests need no threads and no other programs.
 CRATES = ["", *"-emit -interp -passes -layout -expand -library -lower -sema -image -ir -syntax -base".split()]
 PORTABLE = " ".join(f"-p slag{name}" for name in CRATES)
@@ -232,20 +237,32 @@ STEPS = [
     ),
     Step(
         "conformance",
-        "upstream's tests against the ledger, on a GPU too",
+        "upstream's tests against the ledger, but not on a GPU",
         [
             # Together with `slag-lsp`, `slagc` would get what only an editor needs.
             "cargo build --release -p slag-lsp -p slag-conformance",
             "cargo build --release -p slag-cli",
-            "{target}/release/slag-conformance check " + JUDGE,
+            judge("check"),
         ],
         needs=("SLANG_SOURCE", "SLANG_SPEC"),
-        uses=("SPIRV_DEBUG", "METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN", "SLAG_SPIRV_VAL", "TINT", "FXC"),
+        uses=("SPIRV_DEBUG", "SLAG_SPIRV_VAL", "TINT", "FXC"),
+    ),
+    Step(
+        "gpu",
+        "upstream's compute tests against the ledger, on a GPU or on what stands in for it",
+        [
+            "cargo build --release -p slag-cli -p slag-conformance",
+            # The tests that upstream runs on the CPU are shaders too, and more than half of all. The processors wait for the GPU most of the time.
+            judge("check --kind compute-cpu", 2 * os.cpu_count()),
+            judge("check --kind compute-gpu", 2 * os.cpu_count()),
+        ],
+        needs=("SLANG_SOURCE", "SLANG_SPEC"),
+        uses=("METAL_RUN", "VULKAN_RUN", *DRIVERS, "DIRECT3D_RUN"),
     ),
     Step(
         "rules",
         "the expectations that were written anew, against upstream too",
-        ["cargo build --release -p slag-cli -p slag-conformance", "{target}/release/slag-conformance rules " + JUDGE],
+        ["cargo build --release -p slag-cli -p slag-conformance", judge("rules")],
         needs=("SLANG_SOURCE", "SLANG_SPEC", "SLANG_BIN"),
     ),
     Step(
@@ -407,7 +424,9 @@ def attempt(name, log, commands, env):
 def main():
     about = __doc__.format(steps="\n".join(f"    {s.name:12} {s.what}" for s in STEPS))
     parser = argparse.ArgumentParser(description=about, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--no-fetch", action="store_true", help="take only the parts that are there")
+    fetch = parser.add_mutually_exclusive_group()
+    fetch.add_argument("--no-fetch", action="store_true", help="take only the parts that are there")
+    fetch.add_argument("--fetch-only", action="store_true", help="get the parts that the steps need, and stop")
     parser.add_argument("--without", default="", metavar="part,...", help="leave these parts out")
     parser.add_argument("steps", nargs="*", metavar="step", help="only these")
     options = parser.parse_args()
@@ -434,6 +453,8 @@ def main():
         is_wanted = any(part in wanted and part not in os.environ for part in got)
         if is_wanted and not attempt(f"get {name}", logs / f"get-{name}.txt", [words], outside):
             failed.append(f"get {name}")
+    if options.fetch_only:
+        sys.exit(f"\nfailed: {', '.join(failed)}" if failed else 0)
     found = {name: place for name in wanted if (place := find(name, out))}
     for step in steps:
         if any(name not in found for name in step.needs):

@@ -473,6 +473,7 @@ python3 tools/check.py
 
 段の名前を付けると、その段だけを動かす。
 `--without` に部品の名前を渡すと、その部品がない機械と同じように動く。
+`--fetch-only` を付けると、段に要るものを取ってくるだけで止まる。
 `master` に入れる前に、すべての段が通ることを見る。
 
 ブランチをGitHubに送ると、GitHub Actionsが、同じコマンドをLinux、macOS、Windowsで動かす。
@@ -498,7 +499,8 @@ python3 tools/check.py
 | `inference` | 引数の型から決まるジェネリックな引数と、同じ名前の関数から選ぶものが、上流と同じであること。[差分試験](#差分試験)の1つである |
 | `gradients` | 自動微分が、数学から求めた微分と同じ値になること。[差分試験](#差分試験)の1つである |
 | `cost` | 起動、コンパイルの時間、ヒープが[予算](architecture.md#予算)に収まること。上流のテストの計算シェーダーを、上流のライブラリと交互にコンパイルして比べる |
-| `conformance`、`rules` | [台帳](#台帳)のすべての行と、書き直した期待値。[GPUでの判定](#gpuでの判定)もする |
+| `conformance`、`rules` | [台帳](#台帳)の行のうち、GPUの要らないものと、書き直した期待値 |
+| `gpu` | 台帳の計算シェーダーの行。この機械にあるすべてのドライバーで動かして、[判定](#gpuでの判定)する |
 | `validate` | テスト用のシェーダーを、すべての出力先の検証器が受け付けること |
 | `stages` | どの段のどの呼び出しも、どの場所のどの型の値も、断るか、検証器が受け付けるコードになること |
 
@@ -512,7 +514,8 @@ python3 tools/check.py
 どこまで確かめられるかは、機械によって違う。
 MSLの検証と実行、MoltenVKでの実行には、macOSが要る。
 GitHubのMacは仮想機械なので、[そのGPUが間違えるテスト](#gpuでの判定)、レイトレーシング、メッシュシェーダーは、本物のGPUのあるMacで確かめる。
-仮想のGPUは遅いので、GitHubのMacではvkd3dを使わず、DXILはWindowsだけで実行する。
+仮想のGPUは遅いので、GitHubのMacではMSLだけを実行し、SPIR-VはLinux、DXILはWindowsで実行する。
+MoltenVKとvkd3dでの実行は、手元のMacで確かめる。
 SPIR-Vは、GPUのないLinuxとmacOSでもSwiftShaderで実行する。
 Linuxに `mesa-vulkan-drivers` パッケージを入れておくと、lavapipeでも実行する。
 DXILは、WindowsではDirect3D 12で、macOSではvkd3dで実行する。
@@ -521,6 +524,7 @@ Windowsでは、GPUがあっても、Windowsに付いているソフトウェア
 HLSLとDXILの検証に使うDXCには、macOS向けの配布がない。
 macOSでは、DXCと検証器の `dxv` をソースから作って同じフォルダーに置き、`SLAG_DXC` で場所を渡す。
 iOS向けのライブラリはmacOSで、Android向けのライブラリはLinuxで動かす。
+GitHubのMacで作るのはiOS向けだけで、macOS向けの配布の形は、手元のMacで確かめる。
 Androidのローダーは、普通のプログラムとしてLinuxで動くので、エミュレータは要らない。
 
 次のことは、このコマンドでは確かめられない。

@@ -4,7 +4,7 @@
     python3 tools/package.py --out DIR [TARGET ...]
 
 A target is a Rust one, such as aarch64-apple-ios.
-Without any, it is the one of this machine, and `all` stands for all that the Rust here can build for.
+Without any, it is the one of this machine, and `all` stands for all that the Rust here can build for, or for those in the variable SLAG_PACKAGES.
 Each platform gets a static library to use with slag.h, and macOS, Linux and Android also a shared one.
 Windows gets only a shared one, `slag.dll`, with the `slag.lib` that linkers want.
 Those for the systems of Apple also come together as `slag.xcframework`, which Xcode takes as it is.
@@ -152,7 +152,9 @@ def is_windows(target):
 
 
 def all_targets():
-    """Those that both this script and the Rust here know."""
+    """Those that the variable names, or else all that both this script and the Rust here know."""
+    if named := os.environ.get("SLAG_PACKAGES"):
+        return named.split()
     here = sorted(f.parent.name for f in (folder_of_rust() / "rustlib").glob("*/lib"))
 
     def can_build(t):
@@ -471,14 +473,14 @@ def main():
     shutil.copy(HEADER, out / "include")
     notices(out / "licenses")
     with concurrent.futures.ThreadPoolExecutor() as pool:
-        libraries = pool.map(build, targets)
-        # The simulator takes minutes to start on a small machine, so it does that beside the builds.
-        with starters(targets) as starts:
-            for t, made in zip(targets, libraries):
-                to = out / t
-                to.mkdir(exist_ok=True)
-                said = wasm(made, to) if t == WASM else dll(t, made, to) if is_windows(t) else library(t, made, to, starts.get(t))
-                print(f"{to}: {said}", flush=True)
+        libraries = list(pool.map(build, targets))
+    # The simulator needs so much memory that beside the builds, both would be slower on a small machine.
+    with starters(targets) as starts:
+        for t, made in zip(targets, libraries):
+            to = out / t
+            to.mkdir(exist_ok=True)
+            said = wasm(made, to) if t == WASM else dll(t, made, to) if is_windows(t) else library(t, made, to, starts.get(t))
+            print(f"{to}: {said}", flush=True)
     if of_apple := [t for t in targets if apple(t)]:
         print(f"{out / 'slag.xcframework'}: {xcframework(of_apple, out)}")
 

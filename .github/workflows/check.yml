@@ -18,6 +18,7 @@ env:
   CARGO_TERM_COLOR: never
   # Nobody debugs here, and a panic says its line without this.
   CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_RELEASE_DEBUG: 0
   # Python takes another encoding on Windows.
   PYTHONUTF8: 1
 
@@ -39,6 +40,51 @@ jobs:
         run: |
           passed=$(gh run list -R "$GITHUB_REPOSITORY" --workflow check.yml --commit "$GITHUB_SHA" --status success --limit 1 --json url --jq '.[].url')
           echo "passed=$passed" | tee -a "$GITHUB_OUTPUT"
+  # What the checks need from elsewhere, for the next run.
+  # A branch finds only what its own runs and those of `master` have kept, so this also runs for a commit that has passed.
+  parts:
+    name: ${{ matrix.os }}, keep the parts
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: parts
+        with:
+          path: target/upstream
+          key: &key upstream-${{ matrix.os }}-${{ hashFiles('conformance/pinned.tsv', 'tools/check.py', 'tools/upstream/**') }}
+          lookup-only: true
+      - name: Get Rust
+        if: steps.parts.outputs.cache-hit != 'true'
+        run: &prepare |
+          # The others need not judge again with what Linux has as well.
+          without=SLAG_SPIRV_VAL,SLAG_CHECK_GLSL,SLAG_CHECK_WGSL,TINT,SLANG_BIN,VULKAN_DRIVER
+          # The step `packages` makes what Rust has targets for. Each machine makes only what it can also try out.
+          case $RUNNER_OS in
+            Linux)
+              targets=thumbv7em-none-eabi,wasm32-unknown-unknown,wasm32-wasip1,x86_64-pc-windows-msvc,aarch64-linux-android,x86_64-linux-android
+              without= ;;
+            macOS)
+              targets=aarch64-apple-ios,aarch64-apple-ios-sim
+              # The library for macOS itself would take minutes more, and the tests call the same functions from C.
+              echo "SLAG_PACKAGES=${targets/,/ }" >> "$GITHUB_ENV"
+              # The graphics card is a virtual one and slow, so it only gets what Metal takes as it is. The others run SPIR-V and DXIL.
+              without=$without,MOLTENVK,DIRECT3D_RUN ;;
+            Windows) targets=x86_64-pc-windows-msvc ;;
+          esac
+          echo "WITHOUT=$without" >> "$GITHUB_ENV"
+          # The one that the machine names itself cannot make libraries for devices with pages of 16 KiB.
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal --component clippy,rustfmt --target "$targets"
+          rustup default "$version"
+      - name: Get the parts
+        if: steps.parts.outputs.cache-hit != 'true'
+        run: python3 tools/check.py --without "$WITHOUT" --fetch-only
   check:
     name: ${{ matrix.os }}, ${{ matrix.steps }}
     needs: look
@@ -48,59 +94,42 @@ jobs:
       matrix:
         # The slowest of these decides how long a push takes, so their times should be alike.
         # Linux does all that does not depend on the machine, because it is the fastest and GitHub has the most of it.
-        # macOS and Windows get what only they can tell, `without` the parts that Linux has too, and the tests, which depend on the processor and the compiler.
+        # The others get what only they can tell, and the tests, which depend on the processor and the compiler.
+        # GitHub runs only five machines with macOS at once.
         # The step `cost` is missing, because the time that something takes says little on a machine that others use too.
         include:
-          - { os: ubuntu-24.04, steps: format clippy tests }
-          - { os: ubuntu-24.04, steps: stack library modules bare windows }
+          - { os: ubuntu-24.04, steps: tests }
+          - { os: ubuntu-24.04, steps: format clippy library modules bare windows places }
           - { os: ubuntu-24.04, steps: wasm }
-          - { os: ubuntu-24.04, steps: packages places }
-          - { os: ubuntu-24.04, steps: conformance rules validate stages }
-          - { os: ubuntu-24.04, steps: values inference gradients }
-          - { os: macos-26, steps: tests stack places }
+          - { os: ubuntu-24.04, steps: packages }
+          - { os: ubuntu-24.04, steps: conformance gpu rules }
+          - { os: ubuntu-24.04, steps: validate stages values inference gradients }
+          # Phones have this processor, and how much stack a call takes depends on it.
+          - { os: ubuntu-24.04-arm, steps: stack }
+          - { os: macos-26, steps: tests }
           - { os: macos-26, steps: packages }
-          # Its graphics card is a virtual one, on which DXIL alone would take longer than all else. Windows runs that on the driver of Microsoft.
-          - { os: macos-26, steps: conformance, without: "VULKAN_DRIVER,DIRECT3D_RUN" }
-          - { os: macos-26, steps: validate stages, without: "SLAG_SPIRV_VAL,SLAG_CHECK_GLSL,SLAG_CHECK_WGSL,TINT" }
+          - { os: macos-26, steps: gpu validate stages places }
           - { os: windows-2025, steps: tests }
           - { os: windows-2025, steps: stack }
           - { os: windows-2025, steps: packages }
-          - { os: windows-2025, steps: conformance validate, without: "SLAG_SPIRV_VAL,SLAG_CHECK_GLSL,SLAG_CHECK_WGSL,TINT" }
+          - { os: windows-2025, steps: conformance gpu validate }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Get Rust
-        run: |
-          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          # The step `packages` makes what Rust has targets for. Each machine makes only what it can also try out.
-          case $RUNNER_OS in
-            Linux) targets=thumbv7em-none-eabi,wasm32-unknown-unknown,wasm32-wasip1,x86_64-pc-windows-msvc,aarch64-linux-android,x86_64-linux-android ;;
-            macOS) targets=aarch64-apple-ios,aarch64-apple-ios-sim ;;
-            Windows) targets=x86_64-pc-windows-msvc ;;
-          esac
-          rustup toolchain install "$version" --profile minimal --component clippy,rustfmt --target "$targets"
-          rustup default "$version"
-          # The one that the machine names itself cannot make libraries for devices with pages of 16 KiB.
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
-      - name: Get lavapipe
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+      # What is missing is fetched below.
       - uses: actions/cache/restore@v6
-        id: cache
         with:
           path: target/upstream
-          key: upstream-${{ matrix.os }}-${{ hashFiles('conformance/pinned.tsv', 'tools/upstream/**') }}-${{ matrix.steps }}
-          # Another set of steps has a part of what these need, and the rest is fetched.
-          restore-keys: upstream-${{ matrix.os }}-${{ hashFiles('conformance/pinned.tsv', 'tools/upstream/**') }}-
+          key: *key
+      - name: Get Rust
+        run: *prepare
+      # Its servers can take minutes, so only the steps that run something on a GPU wait for them.
+      - name: Get lavapipe
+        if: runner.os == 'Linux' && (contains(matrix.steps, 'gpu') || contains(matrix.steps, 'tests'))
+        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
       - name: Check
-        run: python3 tools/check.py --without "${{ matrix.without }}" ${{ matrix.steps }}
-      # A failure of the checks must not cost the time for upstream again.
-      - uses: actions/cache/save@v6
-        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target/upstream/**') != ''
-        with:
-          path: target/upstream
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+        run: python3 tools/check.py --without "$WITHOUT" ${{ matrix.steps }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
