@@ -14,7 +14,7 @@ struct Extra {
     min_level: Option<Typed>,
 }
 
-impl Lines<'_> {
+impl<P: Expanded> Lines<'_, P> {
     fn extra(&mut self, parts: &[Part]) -> Option<Extra> {
         let mut e = Extra::default();
         let Some((mask, mut rest)) = parts.split_first() else {

@@ -15,17 +15,22 @@ use slag_ir::*;
 const WIDTH: usize = "spirv_asm".len();
 
 /// Whether [`translate`] has something to do.
-pub fn has_blocks(m: &Module<Mono>) -> bool {
+pub fn has_blocks<P: Expanded>(m: &Module<P>) -> bool {
     m.funcs.iter().any(|(_, f)| contains_block(&f.body))
 }
 
-fn contains_block(b: &Body<Mono>) -> bool {
+fn contains_block<P: Expanded>(b: &Body<P>) -> bool {
     let is_code = |i: &Inst| i.op.is_foreign() || i.op == Op::Header;
     b.insts.iter().any(|(_, i)| is_code(i))
 }
 
 /// Replaces all code of single targets. For what the CPU cannot run in a needed function there is a message.
-pub fn translate(m: &mut Module<Mono>, needed: &[FuncId], names: &mut Names, diags: &mut Diags) {
+pub fn translate<P: Expanded>(
+    m: &mut Module<P>,
+    needed: &[FuncId],
+    names: &mut Names,
+    diags: &mut Diags,
+) {
     let mut is_needed = Table::new();
     is_needed.resize(m.funcs.len(), false);
     for &f in needed {
@@ -48,13 +53,13 @@ pub fn translate(m: &mut Module<Mono>, needed: &[FuncId], names: &mut Names, dia
     }
 }
 
-struct Blocks<'a> {
-    m: &'a mut Module<Mono>,
+struct Blocks<'a, P: Expanded> {
+    m: &'a mut Module<P>,
     names: &'a mut Names,
     diags: &'a mut Diags,
 }
 
-impl Edit<Mono, Mono> for Blocks<'_> {
+impl<P: Expanded> Edit<P, P> for Blocks<'_, P> {
     fn ty(&mut self, ty: TypeId) -> TypeId {
         ty
     }
@@ -64,7 +69,7 @@ impl Edit<Mono, Mono> for Blocks<'_> {
     fn callee(&mut self, f: FuncId) -> FuncId {
         f
     }
-    fn inst(&mut self, copy: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+    fn inst(&mut self, copy: &mut Copier<'_, P, P>, id: InstId) -> bool {
         let i = copy.src.insts[id];
         if i.op.is_native() || i.op == Op::Header {
             return self.text(copy, id);
@@ -126,9 +131,9 @@ impl Edit<Mono, Mono> for Blocks<'_> {
     }
 }
 
-impl Blocks<'_> {
+impl<P: Expanded> Blocks<'_, P> {
     /// Reports text of the target. What a file needs around such text means nothing without it, so that goes.
-    fn text(&mut self, copy: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+    fn text(&mut self, copy: &mut Copier<'_, P, P>, id: InstId) -> bool {
         let i = copy.src.insts[id];
         let Some(code) = Native::of(self.names, &i) else {
             return true;
@@ -175,15 +180,15 @@ enum Numbers {
     Bools,
 }
 
-struct Lines<'a> {
-    m: &'a mut Module<Mono>,
+struct Lines<'a, P: Expanded> {
+    m: &'a mut Module<P>,
     names: &'a mut Names,
-    out: &'a mut Builder<Mono>,
+    out: &'a mut Builder<P>,
     args: List<Typed>,
     ids: Map<Text, Known>,
 }
 
-impl Lines<'_> {
+impl<P: Expanded> Lines<'_, P> {
     fn undefined(&mut self, ty: TypeId) -> Typed {
         let v = Val::constant(self.m.consts.add(Const::Undef(ty)));
         Typed { v, ty }

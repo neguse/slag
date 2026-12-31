@@ -212,7 +212,7 @@ fn built_in(number: u32) -> Option<System> {
     })
 }
 
-impl Lines<'_> {
+impl<P: Expanded> Lines<'_, P> {
     /// All values with the numbers that an instruction wants, and in the type of the first one.
     fn alike(&mut self, vs: &[Typed], as_: Numbers) -> Option<List<Typed>> {
         let first = self.take(*vs.first()?, as_)?;
