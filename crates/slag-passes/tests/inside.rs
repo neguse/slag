@@ -335,3 +335,37 @@ fn types_that_others_see_stay() {
         ",
     );
 }
+
+/// What a type needs in the file says nothing about what is in it. But a type that the target has already declared stays, and so do the types of its fields wherever they are.
+#[test]
+fn only_types_of_the_target_stay() {
+    let text = |words: &str| {
+        format!(
+            "
+        struct Pair {words}{{ a: float3[1], b: float3[1] }}
+        fn main(%0/v: float3) -> float3 {{
+          %1 = make %0 : float3[1]
+          %2 = make %1, %1 : $Pair
+          %3 = elem.0 %1, uint(0) : float3
+          %4 = field.1 %2 : float3[1]
+          %5 = elem %4, uint(0) : float3
+          %6 = add %3, %5 : float3
+          return %6
+        }}
+        "
+        )
+    };
+    let langs = [Lang::Spirv, Lang::Glsl, Lang::Wgsl];
+    check_kept(&langs, &text("native \"Pair\" "));
+    for lang in langs {
+        let new = |words: &str| {
+            let (m, names) = read(&text(words));
+            let m = settled(&m, lang);
+            assert_valid(&m, &names, "a struct with words for its file");
+            print(&m, &names).as_ref().replace(words, "")
+        };
+        let words = "glsl_extension \"GL_EXT_shader_16bit_storage\" ";
+        assert!(new("").contains("float4[1]"), "{}", new(""));
+        assert_eq!(new(words), new(""));
+    }
+}

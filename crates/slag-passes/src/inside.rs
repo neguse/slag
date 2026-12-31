@@ -138,7 +138,7 @@ impl Forms {
                     stride: 0,
                 })
             }
-            Type::Struct(s) if m.structs[s].memory.is_none() && m.structs[s].outside.is_none() => {
+            Type::Struct(s) if m.structs[s].memory.is_none() => {
                 let mut def = m.structs[s].clone();
                 for f in &mut def.fields {
                     f.ty = self.part(m, ty, f.ty);
