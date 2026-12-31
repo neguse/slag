@@ -1,7 +1,7 @@
 //! Numbers: arithmetic, mathematics, conversions, and building values from parts.
 
 use super::func::Body;
-use super::names::{capability, glsl, op, storage_class};
+use super::names::{capability, glsl, op};
 use super::types::{like, vector};
 use slag_base::{List, text};
 use slag_ir::*;
@@ -191,14 +191,7 @@ impl Body<'_, '_> {
                 let index = self.index(args[1]);
                 self.step(t, ids[0], index)
             }
-            Op::Select => {
-                let ids = [
-                    ids[0],
-                    self.copied(args[1], ids[1]),
-                    self.copied(args[2], ids[2]),
-                ];
-                self.select(t, first, &ids)
-            }
+            Op::Select => self.select(t, first, &ids),
             Op::Any | Op::All => match first {
                 Type::Vector(..) => {
                     let op = if i.op == Op::Any { op::Any } else { op::All };
@@ -245,36 +238,13 @@ impl Body<'_, '_> {
                 }
                 self.scalar_op(i, first, t, &ids)
             }
-            _ => self.by_rows(i, args, t, &ids),
+            // SPIR-V has only a few instructions for whole matrices, which stand above.
+            _ if matches!(first, Type::Matrix { .. }) => self
+                .e
+                .internal(text!("'{}' works on the elements of a matrix", i.op.name())),
+            _ => self.scalar_op(i, first, t, &ids),
         };
         self.set(i, 0, id);
-    }
-    /// SPIR-V has few instructions for whole matrices, so the others are applied to each row.
-    fn by_rows(&mut self, i: &Inst, args: &[Val], t: Type, ids: &[u32]) -> u32 {
-        let first = self.type_of(args[0]);
-        let Type::Matrix {
-            scalar, rows, cols, ..
-        } = first
-        else {
-            return self.scalar_op(i, first, t, ids);
-        };
-        let row = vector(scalar, cols as u32);
-        let Some(to) = t.scalar().filter(|s| s.is_float()) else {
-            return self.e.internal(text!(
-                "'{}' gives a matrix that is not made of floats",
-                i.op.name()
-            ));
-        };
-        let mut out = List::new();
-        for r in 0..rows as u32 {
-            let mut parts = List::new();
-            for (&v, &a) in ids.iter().zip(args) {
-                let s = self.type_of(a).scalar().unwrap_or(scalar);
-                parts.push(self.op(op::CompositeExtract, like(row, s), &[v, r]));
-            }
-            out.push(self.scalar_op(i, row, like(row, to), &parts));
-        }
-        self.op(op::CompositeConstruct, t, &out)
     }
     /// An elementwise instruction on scalars or vectors. `a` is the type of the first operand.
     fn scalar_op(&mut self, i: &Inst, a: Type, t: Type, v: &[u32]) -> u32 {
@@ -519,56 +489,38 @@ impl Body<'_, '_> {
             _ => 0,
         }
     }
-    fn elem(&mut self, t: Type, of: Type, args: &[Val], ids: &[u32]) -> u32 {
-        if let Some(n) = self.const_int(args[1]) {
-            if n >= self.len(of) {
-                return self.e.undefined(t);
-            }
-            return self.part(t, of, ids[0], n as u32);
+    /// The number of an element that an instruction names, or a number that no element has.
+    fn chosen_element(&mut self, op: Op, index: Val) -> u64 {
+        if let Some(n) = self.const_int(index) {
+            return n;
         }
-        if let Type::Vector(..) = of {
+        // An index without a value may lead anywhere.
+        if !matches!(self.const_of(index), Some(Const::Undef(_))) {
+            // Only memory can be indexed by a value, and the passes put what is indexed so into a variable.
+            self.e
+                .internal(text!("'{}' has a variable index", op.name()));
+        }
+        u64::MAX
+    }
+    fn elem(&mut self, t: Type, of: Type, args: &[Val], ids: &[u32]) -> u32 {
+        if matches!(of, Type::Vector(..)) && self.const_int(args[1]).is_none() {
             return self.op(op::VectorExtractDynamic, t, ids);
         }
-        let ty = self.e.ty(of);
-        // A constant with addresses is made in the function, so no variable of the module can hold it from the start.
-        let has_address = match of {
-            Type::Array { elem, .. } | Type::LateArray { elem, .. } => self.e.has_address(elem),
-            _ => false,
-        };
-        let (base, class) = if args[0].is_const() && !has_address {
-            let id = self.e.constant_variable(ids[0], ty);
-            self.touch(id, storage_class::Private);
-            (id, storage_class::Private)
-        } else {
-            let (id, all) = (self.temporary(ty), self.copied(args[0], ids[0]));
-            self.stmt(op::Store, &[id, all]);
-            (id, storage_class::Function)
-        };
-        let part = self.e.ty(t);
-        let way = self.way_to(of, ids[1]);
-        let p = self.chain(base, class, part, &way, false);
-        self.op(op::Load, t, &[p])
+        match self.chosen_element(Op::Elem, args[1]) {
+            n if n >= self.len(of) => self.e.undefined(t),
+            n => self.part(t, of, ids[0], n as u32),
+        }
     }
     fn with_elem(&mut self, t: Type, args: &[Val], ids: &[u32]) -> u32 {
-        if let Some(n) = self.const_int(args[1]) {
-            if n >= self.len(t) {
-                return ids[0];
-            }
-            let new = self.as_element(t, ids[2]);
-            return self.op(op::CompositeInsert, t, &[new, ids[0], n as u32]);
-        }
-        if let Type::Vector(..) = t {
+        if matches!(t, Type::Vector(..)) && self.const_int(args[1]).is_none() {
             return self.op(op::VectorInsertDynamic, t, &[ids[0], ids[2], ids[1]]);
         }
-        let ty = self.e.ty(t);
-        let (var, all) = (self.temporary(ty), self.copied(args[0], ids[0]));
-        self.stmt(op::Store, &[var, all]);
-        let part = self.type_of(args[2]);
-        let part = self.e.ty(part);
-        let way = self.way_to(t, ids[1]);
-        let p = self.chain(var, storage_class::Function, part, &way, false);
-        self.stmt(op::Store, &[p, ids[2]]);
-        self.op(op::Load, t, &[var])
+        let n = self.chosen_element(Op::WithElem, args[1]);
+        if n >= self.len(t) {
+            return ids[0];
+        }
+        let new = self.as_element(t, ids[2]);
+        self.op(op::CompositeInsert, t, &[new, ids[0], n as u32])
     }
     pub fn select(&mut self, t: Type, condition: Type, ids: &[u32]) -> u32 {
         match t {
@@ -578,6 +530,10 @@ impl Body<'_, '_> {
                 self.op(op::Select, t, &[c, ids[1], ids[2]])
             }
             Type::Scalar(_) | Type::Vector(..) => self.op(op::Select, t, ids),
+            Type::Array { .. } | Type::LateArray { .. } | Type::Struct(_) | Type::Matrix { .. } => {
+                self.e
+                    .internal(text!("'select' chooses between large values"))
+            }
             _ => self.choose(t, ids),
         }
     }
@@ -610,7 +566,7 @@ impl Body<'_, '_> {
         let parts: List<u32> = types.iter().map(|&t| self.e.ty(t)).collect();
         if a.width().is_none() {
             self.e
-                .unsupported(format_args!("'{}' of a matrix in SPIR-V", i.op.name()));
+                .internal(text!("'{}' works on the elements of a matrix", i.op.name()));
             return;
         }
         let pair = self.e.w.declare(op::TypeStruct, None, &parts);

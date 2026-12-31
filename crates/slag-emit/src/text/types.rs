@@ -247,10 +247,8 @@ impl Emitter<'_> {
                 scalar, rows, cols, ..
             } => {
                 if !self.platform.has_matrix(scalar, rows, cols) {
-                    self.unsupported(format_args!(
-                        "matrices of {} rows and {} columns of {} in {}",
-                        rows,
-                        cols,
+                    self.internal(format_args!(
+                        "there are no matrices of {rows} rows and {cols} columns of {} in {}",
                         scalar.name(),
                         self.lang.title()
                     ));

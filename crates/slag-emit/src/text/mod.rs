@@ -240,8 +240,6 @@ struct Emitter<'a> {
     traits: Map<GlobalId, Traits>,
     /// The names under which GLSL has a raw buffer once more, with elements of another type, by its scalar and the number of them.
     views: Map<(GlobalId, Scalar, u32), Text>,
-    /// For the parameters that point into buffers, whether the buffers can be written.
-    lent: Map<(FuncId, u32), bool>,
     /// The globals that the entry points reach.
     used: Set<GlobalId>,
     atomic_fields: Set<(StructId, u32)>,
@@ -338,7 +336,6 @@ impl<'a> Emitter<'a> {
             effects: Map::new(),
             traits: Map::new(),
             views: Map::new(),
-            lent: Map::new(),
             used: Set::new(),
             atomic_fields: Set::new(),
             atomic_structs: Set::new(),
@@ -512,6 +509,12 @@ impl<'a> Emitter<'a> {
     fn unsupported(&mut self, what: impl fmt::Display) {
         let help = crate::instead::NOTHING;
         self.diags.push(Diag::unsupported(self.span, what, help));
+    }
+    /// The module breaks a promise of [`slag_ir::target`], which is not the fault of the shader.
+    fn internal(&mut self, what: impl fmt::Display) {
+        let what = text!("{what}");
+        self.diags
+            .push(Diag::new(Severity::Error, Code::INTERNAL, self.span, what));
     }
     /// Reports something that the language does not have, with what to write in its place.
     fn absent(&mut self, what: impl fmt::Display, help: &str) {

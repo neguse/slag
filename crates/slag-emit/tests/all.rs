@@ -9,6 +9,7 @@ mod dxil_bitcode;
 mod dxil_random;
 mod gpu_random;
 mod ops;
+mod promises;
 mod spirv_emit;
 mod spirv_text;
 mod texts;

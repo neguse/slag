@@ -329,8 +329,7 @@ impl Emitter<'_> {
             | Op::BufPtr
             | Op::BytePtr
             | Op::Field
-            | Op::ResourceAt
-            | Op::SystemValue => true,
+            | Op::ResourceAt => true,
             Op::Load => {
                 let result = body.result(i).map(|v| self.m.ty(body.values[v]));
                 result.is_some_and(Type::is_resource)

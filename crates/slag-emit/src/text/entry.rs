@@ -253,12 +253,7 @@ impl Emitter<'_> {
         };
         self.functions.insert(f, name.clone());
         let mut params: List<Text> = List::new();
-        for (k, (p, v)) in func
-            .params
-            .iter()
-            .zip(func.body.params().iter())
-            .enumerate()
-        {
+        for (p, v) in func.params.iter().zip(func.body.params().iter()) {
             if let Some(g) = p.holds {
                 let text = self.taken_param(g);
                 params.push(text);
@@ -266,12 +261,11 @@ impl Emitter<'_> {
             }
             let name = self.namer.fresh(self.names.get(p.name));
             let ty = func.body.values[v];
-            let writes = self.lent.get(&(f, k as u32)).copied().unwrap_or(true);
             let (text, e) = if self.is_by_reference(f, ty) {
                 let t = self.type_name(ty);
                 (text!("const {t} thread& {name}"), Expr::atom(name.clone()))
             } else {
-                self.parameter(p.mode, ty, &name, writes)
+                self.parameter(p.mode, ty, &name)
             };
             let order = match m.ty(ty) {
                 // A matrix that is passed by value has no address, so nobody sees how it lies.
@@ -327,8 +321,7 @@ impl Emitter<'_> {
         self.end(header);
     }
     /// The declaration of a parameter, and what stands for it in the function.
-    /// `writes` tells whether the buffer that it points into can be written.
-    fn parameter(&mut self, mode: Mode, ty: TypeId, name: &str, writes: bool) -> (Text, Expr) {
+    fn parameter(&mut self, mode: Mode, ty: TypeId, name: &str) -> (Text, Expr) {
         let (to, space) = match self.m.ty(ty) {
             Type::Ptr { to, space } if space != Space::Device => (to, space),
             _ => {
@@ -353,8 +346,7 @@ impl Emitter<'_> {
                 };
                 let t = self.type_as(to, how);
                 let e = Expr::deref(&place).stored(how);
-                let c = if writes { "" } else { "const " };
-                (text!("{c}{t} {space}* {name}"), e)
+                (text!("{t} {space}* {name}"), e)
             }
             Lang::Wgsl => {
                 let t = self.type_as(to, how);
@@ -369,8 +361,7 @@ impl Emitter<'_> {
                     self.head("requires unrestricted_pointer_parameters;");
                 }
                 let access = match space {
-                    "storage" if writes => ", read_write",
-                    "storage" => ", read",
+                    "storage" => ", read_write",
                     _ => "",
                 };
                 let e = Expr::deref(&place).stored(how);
@@ -581,7 +572,7 @@ impl Emitter<'_> {
         let func = &m.funcs[f];
         if self.lang == Lang::Glsl {
             if !func.params.is_empty() {
-                self.unsupported("parameters of an entry point in GLSL");
+                self.internal("an entry point has parameters in GLSL");
             }
             return;
         }
@@ -595,7 +586,7 @@ impl Emitter<'_> {
                     self.frame.values.insert(v, Expr::atom(name));
                     continue;
                 }
-                let (d, e) = self.parameter(p.mode, func.body.values[v], &name, true);
+                let (d, e) = self.parameter(p.mode, func.body.values[v], &name);
                 let (before, after) = match &p.io {
                     Some(io) => {
                         let ty = func.body.values[v];
@@ -634,7 +625,7 @@ impl Emitter<'_> {
                             self.input(stage, io, field.ty, hint, &stage_in, &mut body, params)
                         }
                         None => {
-                            self.unsupported("a field of an input without a semantic");
+                            self.internal("a field of an input has no semantic");
                             Expr::atom("0")
                         }
                     };
@@ -823,14 +814,7 @@ impl Emitter<'_> {
                         continue;
                     }
                     let name = self.system_name(s);
-                    if self.lang == Lang::Hlsl {
-                        let t = self.system_type(s);
-                        let ty = self.shape_name(t);
-                        self.check_semantic(s);
-                        params.push(text!("{ty} {name} : {}", s.name()));
-                    } else {
-                        params.push(self.system_param(s, &name));
-                    }
+                    params.push(self.system_param(s, &name));
                     self.frame.hidden.insert(h, Expr::atom(name));
                 }
                 Hidden::Block(k) => {
@@ -882,7 +866,7 @@ impl Emitter<'_> {
             return Text::new();
         }
         if self.lang == Lang::Glsl {
-            self.unsupported("a result of an entry point in GLSL");
+            self.internal("an entry point has a result in GLSL");
             return Text::new();
         }
         if self.lang == Lang::Hlsl {
@@ -1337,7 +1321,7 @@ impl Emitter<'_> {
         let t = self.m.ty(global.ty);
         let fragment = self.stage == Some(Stage::Fragment);
         let Some(io) = &global.io else {
-            self.unsupported("a global input or output without a semantic");
+            self.internal("a global input or output has no semantic");
             return Expr::atom("0");
         };
         if let Some(e) = self.vertices_glsl(global, io) {

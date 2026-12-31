@@ -5,7 +5,7 @@ use super::globals::Hidden;
 use super::memory::{Abi, Stored};
 use super::plan::{Logic, Plan};
 use super::{Emitter, entry::Output, own, references};
-use slag_base::{Diag, List, Map, Set, Text, text};
+use slag_base::{List, Map, Set, Text, text};
 use slag_ir::*;
 
 /// An expression longer than this gets a name even where it could stand in place.
@@ -171,19 +171,6 @@ impl<'a> Emitter<'a> {
             }
             Op::WithField | Op::WithElem | Op::WithSwizzle => self.with(i),
             Op::Call => self.call(i),
-            Op::Select if self.needs_statement(body, i) => {
-                let [c, a, b] = [body.args(i)[0], body.args(i)[1], body.args(i)[2]];
-                let name = self.declare_result(i);
-                let c = self.val(c);
-                self.put(text!("if({})", c.text));
-                self.open();
-                self.assign(core::slice::from_ref(&name), &[a]);
-                self.close();
-                self.put("else");
-                self.open();
-                self.assign(&[name], &[b]);
-                self.close();
-            }
             op => {
                 if op.is_removable() && self.is_unused(i) {
                     return;
@@ -429,21 +416,13 @@ impl<'a> Emitter<'a> {
         match v.operand::<ConstId>() {
             Operand::Const(c) if self.has_name(c) => Expr::atom(self.named_constant(c)),
             Operand::Const(c) => self.constant(c),
-            Operand::Value(v) => {
-                match self.frame.values.get(&v).cloned() {
-                    Some(e) => e,
-                    None => {
-                        // Broken IR, not the fault of the shader.
-                        self.diags.push(Diag::new(
-                            slag_base::Severity::Error,
-                            slag_base::Code::INTERNAL,
-                            self.span,
-                            text!("the text emitter met a value before its definition"),
-                        ));
-                        Expr::atom("0")
-                    }
+            Operand::Value(v) => match self.frame.values.get(&v).cloned() {
+                Some(e) => e,
+                None => {
+                    self.internal("the text emitter met a value before its definition");
+                    Expr::atom("0")
                 }
-            }
+            },
         }
     }
 

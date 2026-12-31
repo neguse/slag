@@ -94,8 +94,7 @@ impl Emitter<'_> {
                         State::Open => {
                             self.span = m.funcs[next].span;
                             let name = self.names.get(m.funcs[next].name);
-                            let message = text!("recursion detected in call to '{name}'");
-                            self.lacks(55201, message, "use a loop instead".into());
+                            self.internal(format_args!("the function '{name}' calls itself"));
                             return None;
                         }
                     },
@@ -117,14 +116,10 @@ impl Emitter<'_> {
         for &f in order.iter().rev() {
             let mask = self.stages.get(&f).copied().unwrap_or(0);
             let body = &m.funcs[f].body;
-            let defs = body.definitions();
             for i in all_insts(body) {
                 if body.insts[i].op == Op::Call {
                     let callee = FuncId(body.insts[i].data);
                     *self.stages.get_or_insert_with(callee, || 0) |= mask;
-                    for (k, &a) in body.args(i).iter().enumerate() {
-                        self.note_lent(f, body, &defs, a, (callee, k as u32));
-                    }
                 }
             }
         }
@@ -154,10 +149,6 @@ impl Emitter<'_> {
                     }
                 }
                 match inst.op {
-                    Op::SystemValue => {
-                        let s = System::ALL[inst.data as usize % System::ALL.len()];
-                        self.note_system(s, &mut hidden);
-                    }
                     Op::Wave => {
                         match Wave::from_bits(inst.data) {
                             Wave::LaneCount => self.note_system(System::WaveLaneCount, &mut hidden),
@@ -220,52 +211,9 @@ impl Emitter<'_> {
             }
         }
     }
-    /// Notes what kind of buffer a call gives a function to read or write.
-    fn note_lent(
-        &mut self,
-        f: FuncId,
-        body: &Body<Target>,
-        defs: &Table<ValueId, Option<InstId>>,
-        arg: Val,
-        to: (FuncId, u32),
-    ) {
-        if !matches!(
-            self.val_type(body, arg),
-            Type::Ptr {
-                space: Space::Storage,
-                ..
-            }
-        ) {
-            return;
-        }
-        let mut v = arg;
-        let writes = loop {
-            let Some(id) = v.as_value() else { return };
-            let Some(d) = defs[id] else {
-                let k = body.params().iter().position(|p| p == id).unwrap_or(0);
-                break self.lent.get(&(f, k as u32)).copied().unwrap_or(true);
-            };
-            let Some(&a) = body.args(d).first() else {
-                return;
-            };
-            match self.val_type(body, a) {
-                Type::StructuredBuffer { access, .. } | Type::ByteBuffer { access } => {
-                    break access.writes();
-                }
-                _ => v = a,
-            }
-        };
-        if self.lent.insert(to, writes).is_some_and(|w| w != writes) {
-            self.unsupported("a function that gets places in buffers of both kinds, those that can be written and those that cannot,");
-        }
-    }
     fn note_system(&self, s: System, hidden: &mut Set<Hidden>) {
-        let known = match self.lang {
-            Lang::Glsl => true,
-            Lang::Hlsl => matches!(s, System::WaveLaneCount | System::WaveLaneIndex),
-            _ => false,
-        };
-        if !known {
+        // The other languages can ask for it anywhere.
+        if matches!(self.lang, Lang::Metal | Lang::Wgsl) {
             hidden.insert(Hidden::System(s));
         }
     }
@@ -539,7 +487,7 @@ impl Emitter<'_> {
         let name = self.name_of(g);
         let (one, len) = self.resource_array(m.globals[g].ty);
         if !one.is_resource() {
-            self.unsupported("a parameter that is neither a resource nor in a buffer");
+            self.internal("a parameter is neither a resource nor in a buffer");
             return Expr::atom(name);
         }
         let e = Expr::atom(name.clone());

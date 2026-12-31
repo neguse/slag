@@ -29,15 +29,6 @@ impl Emitter<'_> {
                 let always = self.bit(true);
                 self.dx_call(op::DISCARD, self.t.void, &[always]);
             }
-            Op::SystemValue => {
-                let Some(&s) = System::ALL.get(i.data as usize) else {
-                    self.internal(text!("a system value has the unknown number {}", i.data));
-                    return;
-                };
-                let t = self.result_type(i);
-                let v = self.system_value(s, t);
-                self.give(i, &v);
-            }
             Op::IsHelper => {
                 let bit = self.t.bit;
                 let v = self.dx_call(op::IS_HELPER_LANE, bit, &[]);

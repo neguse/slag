@@ -97,17 +97,6 @@ impl Emitter<'_> {
             | Op::TexAtomic => self.texture_op(i, args),
             Op::Attribute => self.attribute(i, args),
             Op::CoopMul | Op::CoopOuter | Op::CoopSum => self.linear_algebra(i, args),
-            Op::CoopMatTranspose
-            | Op::CoopMatReduce
-            | Op::CoopMatMap
-            | Op::CoopMatElem
-            | Op::CoopMatPlace
-            | Op::TensorNew
-            | Op::TensorSet
-            | Op::TensorLoad
-            | Op::TensorDecode
-            | Op::TensorStore
-            | Op::TensorPlace => self.unsupported(text!("'{}' in DXIL", i.op.name())),
             Op::EmitVertex | Op::EndStrip => self.stream_op(i, args),
             Op::Resident => {
                 // `status_of` has explained the status already.
@@ -118,7 +107,6 @@ impl Emitter<'_> {
             }
             Op::Barrier
             | Op::Wave
-            | Op::SystemValue
             | Op::Discard
             | Op::IsHelper
             | Op::TargetSamples
@@ -247,7 +235,6 @@ impl Emitter<'_> {
             | Op::PtrCast
             | Op::PtrOffset
             | Op::Inverse
-            | Op::BufStride
             | Op::TexFeedback
             | Op::TexFootprint
             | Op::TexCombine
@@ -268,7 +255,7 @@ impl Emitter<'_> {
             | Op::StringHash => self.unsupported(text!("'{}' in DXIL", i.op.name())),
             // It names an extension or a version of another target. Text for the file has been refused before.
             Op::Header => {}
-            // `control` has done the first ones, and expansion replaces the others.
+            // `control` has done the first ones, the target has no matrices for the last ones, and expansion and the passes replace the others.
             Op::Block
             | Op::Loop
             | Op::If
@@ -288,7 +275,20 @@ impl Emitter<'_> {
             | Op::Reinterpret
             | Op::Expand
             | Op::Each
-            | Op::Take => {
+            | Op::Take
+            | Op::SystemValue
+            | Op::BufStride
+            | Op::CoopMatTranspose
+            | Op::CoopMatReduce
+            | Op::CoopMatMap
+            | Op::CoopMatElem
+            | Op::CoopMatPlace
+            | Op::TensorNew
+            | Op::TensorSet
+            | Op::TensorLoad
+            | Op::TensorDecode
+            | Op::TensorStore
+            | Op::TensorPlace => {
                 self.internal(text!(
                     "'{}' is in the code of a module for DXIL",
                     i.op.name()

@@ -22,7 +22,7 @@ pub fn swizzle_text(s: Swizzle) -> Text {
 /// Aggregates with more elements than this are not written out.
 const MAX_ELEMENTS: u32 = 4096;
 
-/// The operators, with the languages in which they work on whole matrices.
+/// The operators, and how tightly they bind.
 fn operator(op: Op) -> Option<(&'static str, Prec)> {
     Some(match op {
         Op::Add => ("+", Prec::Additive),
@@ -107,24 +107,8 @@ fn takes_double(lang: Lang, op: Op) -> bool {
         )
 }
 
-/// Whether the instruction treats every element alike, so that a matrix can be handled row by row.
-fn is_elementwise(op: Op) -> bool {
-    operator(op).is_some()
-        || matches!(op, Op::Neg | Op::Not | Op::BitNot | Op::Cast | Op::Select)
-        || matches!(op, Op::Ddx | Op::Ddy | Op::Fwidth)
-        || op as u16 >= Op::Abs as u16 && op as u16 <= Op::SmoothStep as u16
-}
-
 fn is_matrix(t: Type) -> bool {
     matches!(t, Type::Matrix { .. })
-}
-
-/// The type of a row of a matrix, or the type itself.
-fn row(t: Type) -> Type {
-    match t {
-        Type::Matrix { scalar, cols, .. } => Type::Vector(scalar, cols),
-        t => t,
-    }
 }
 
 /// A type with elements of another kind.
@@ -152,18 +136,6 @@ impl Emitter<'_> {
             Lang::Wgsl => 1,
             Lang::Hlsl => 2,
             _ => 3,
-        }
-    }
-
-    /// Whether the language has the operator for whole matrices.
-    fn has_matrix_operator(&self, op: Op) -> bool {
-        match self.lang {
-            Lang::Hlsl => true,
-            Lang::Glsl => matches!(
-                op,
-                Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Neg | Op::Cast
-            ),
-            _ => matches!(op, Op::Add | Op::Sub | Op::Neg | Op::Cast),
         }
     }
 
@@ -200,13 +172,6 @@ impl Emitter<'_> {
     ) -> bool {
         let inst = &body.insts[i];
         let ty = |k: usize| self.val_type(body, body.args(i)[k]);
-        let first = body.args(i).first().map(|_| ty(0));
-        if first.is_some_and(is_matrix)
-            && is_elementwise(inst.op)
-            && !self.has_matrix_operator(inst.op)
-        {
-            return true;
-        }
         match inst.op {
             // What a program writes there can stand anywhere in its text.
             Op::Native | Op::NativeRead => {
@@ -277,14 +242,8 @@ impl Emitter<'_> {
 
     /// Whether the result can only be made by a statement.
     pub fn needs_statement(&self, body: &Body<Target>, i: InstId) -> bool {
-        let result = body.result(i).map(|v| self.m.ty(body.values[v]));
         match body.insts[i].op {
             Op::WithField | Op::WithElem | Op::WithSwizzle => true,
-            Op::Select => {
-                let aggregate = matches!(result, Some(Type::Array { .. } | Type::Struct(_)));
-                self.lang == Lang::Wgsl && (aggregate || result.is_some_and(is_matrix))
-                    || self.lang == Lang::Hlsl && aggregate
-            }
             Op::TexSize | Op::TexLevels | Op::TexSamples | Op::BufLen => self.lang == Lang::Hlsl,
             _ => false,
         }
@@ -601,9 +560,14 @@ impl Emitter<'_> {
         let name = self.shape_name(ty);
         let mut e = match (self.lang, ty) {
             (Lang::Hlsl, _) => Expr::new(text!("({name}){}", x.at(Prec::Prefix)), Prec::Prefix),
-            (_, Type::Matrix { rows, .. }) => {
+            (
+                _,
+                Type::Matrix {
+                    scalar, rows, cols, ..
+                },
+            ) => {
                 // One argument would fill only the diagonal.
-                let r = self.fill(row(ty), x);
+                let r = self.fill(Type::Vector(scalar, cols), x);
                 let rows: List<Text> = (0..rows).map(|_| r.text.clone()).collect();
                 Expr::call(&name, &rows)
             }
@@ -813,9 +777,6 @@ impl Emitter<'_> {
             | Op::SamplePosition
             | Op::Clock
             | Op::UniformLoad => self.stage_value(inst, args, t),
-            Op::SystemValue => {
-                self.system_value(System::ALL[inst.data as usize % System::ALL.len()], t)
-            }
             Op::ConstPtr
             | Op::BufPtr
             | Op::BufLen
@@ -856,11 +817,16 @@ impl Emitter<'_> {
             | Op::NodeIncrement
             | Op::NodeComplete
             | Op::MemoryBarrier => self.node_op(i, args),
+            // The passes replace these, or leave them only to targets with instructions for them.
+            Op::SystemValue | Op::BufStride | Op::Fallthrough | Op::Shown | Op::Tell => {
+                self.internal(format_args!("'{}' is not replaced", inst.op.name()));
+                Expr::atom("0")
+            }
             op => self.compute(op, inst.data, args, &types, t),
         }
     }
 
-    /// An instruction that is a function of its operands. Matrices are taken apart where the language lacks the operation.
+    /// An instruction that is a function of its operands. Only in HLSL can these be matrices of which it computes each element.
     pub fn compute(
         &mut self,
         op: Op,
@@ -874,30 +840,18 @@ impl Emitter<'_> {
             self.unsupported(format_args!("the instruction {}", op.name()));
             return Expr::atom("0");
         };
-        if let Type::Matrix { rows, .. } = first
-            && is_elementwise(op)
-            && !self.has_matrix_operator(op)
+        if is_matrix(first)
+            && self.lang != Lang::Hlsl
+            && !matches!(
+                op,
+                Op::MatMul | Op::Transpose | Op::Determinant | Op::Inverse
+            )
         {
-            let row_types: List<Type> = types.iter().map(|&t| row(t)).collect();
-            let mut parts: List<Text> = List::new();
-            for k in 0..rows {
-                let index = self.number(Scalar::I32, k as u64);
-                let row_args: List<Expr> = args
-                    .iter()
-                    .zip(types)
-                    .map(|(a, &t)| {
-                        if is_matrix(t) {
-                            a.index(&index.text)
-                        } else {
-                            a.clone()
-                        }
-                    })
-                    .collect();
-                let r = self.compute(op, data, &row_args, &row_types, row(result));
-                parts.push(r.arg(self.lang));
-            }
-            let name = self.shape_name(result);
-            return Expr::call(&name, &parts);
+            self.internal(format_args!(
+                "'{}' works on the elements of a matrix",
+                op.name()
+            ));
+            return Expr::atom("0");
         }
         let vector = matches!(first, Type::Vector(..));
         let scalar = first.scalar().unwrap_or(Scalar::I32);
@@ -906,6 +860,16 @@ impl Emitter<'_> {
             Op::Cast => self.cast(&args[0], types[0], result),
             Op::BitCast => self.bitcast(&args[0], types[0], result),
             Op::Select => {
+                if matches!(
+                    result,
+                    Type::Array { .. }
+                        | Type::LateArray { .. }
+                        | Type::Struct(_)
+                        | Type::Matrix { .. }
+                ) {
+                    self.internal("'select' chooses between large values");
+                    return Expr::atom("0");
+                }
                 let [c, a, b] = [&args[0], &args[1], &args[2]];
                 match (lang, types[0]) {
                     _ if &*a.text == "true" => Expr::infix(lang, "||", Prec::Or, c, b),
@@ -945,10 +909,6 @@ impl Emitter<'_> {
                     zero
                 };
                 Expr::infix(lang, "-", Prec::Additive, &zero, &args[0])
-            }
-            Op::Neg if is_matrix(types[0]) && matches!(lang, Lang::Metal | Lang::Wgsl) => {
-                let minus = literal::float(lang, scalar, -1.0);
-                Expr::infix(lang, "*", Prec::Multiplicative, &args[0], &minus)
             }
             Op::Neg | Op::Not | Op::BitNot => {
                 let sign = match op {
@@ -1002,10 +962,6 @@ impl Emitter<'_> {
                 let [a, b] = [args[0].primary(), args[1].primary()];
                 Expr::new(text!("{a} - {b} * ({a} / {b})"), Prec::Additive)
             }
-            Op::Mul if is_matrix(types[0]) && lang == Lang::Glsl => Expr::call(
-                "matrixCompMult",
-                &[args[0].text.clone(), args[1].text.clone()],
-            ),
             Op::Shl | Op::Shr => {
                 let mut count = args[1].clone();
                 if lang == Lang::Wgsl && scalar.is_signed() {
@@ -1248,17 +1204,6 @@ impl Emitter<'_> {
             // The conversion looks only at half of the bits.
             let from = self.shape_name(from);
             return Expr::new(text!("{} != {from}(0)", e.at(Prec::Shift)), Prec::Equality);
-        }
-        if self.lang == Lang::Metal && is_matrix(from) {
-            // MSL converts matrices only from the same number of bits, so the rows are converted.
-            let Type::Matrix { rows, .. } = from else {
-                return e.clone();
-            };
-            let part = self.shape_name(row(to));
-            let parts: List<Text> = (0..rows)
-                .map(|k| text!("{part}({}[{k}])", e.primary()))
-                .collect();
-            return Expr::call(&name, &parts);
         }
         Expr::call(&name, &[e.arg(self.lang)])
     }

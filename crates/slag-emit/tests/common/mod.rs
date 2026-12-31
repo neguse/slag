@@ -65,6 +65,21 @@ pub fn write(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     emit(&m, &names, &platform)
 }
 
+/// What the emitter makes of a module that breaks a promise, or its messages.
+pub fn refusal(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
+    let mut names = Names::new();
+    let m: Module<Target> = parse_ok(source, &mut names);
+    let platform = newest(lang);
+    let problems = verify(&m, &names);
+    assert!(problems.is_empty(), "{problems:#?}\n{source}");
+    let broken = verify_target(&m, &platform, &names);
+    assert!(
+        !broken.is_empty(),
+        "nothing is broken for {lang:?}:\n{source}"
+    );
+    emit(&m, &names, &platform)
+}
+
 /// The file for a program as the compiler makes it when the host has no wishes, or the messages.
 pub fn compile(source: &str, lang: Lang) -> Result<Vec<u8>, String> {
     let mut names = Names::new();

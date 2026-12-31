@@ -810,10 +810,6 @@ impl<'a> Body<'_, 'a> {
     /// The id of a value that a variable gets, or that the place where several ways meet gets.
     fn given(&mut self, v: Val) -> u32 {
         let id = self.id(v);
-        self.copied(v, id)
-    }
-    /// The same for a value whose id is known.
-    pub fn copied(&mut self, v: Val, id: u32) -> u32 {
         match self.needs_copy(v) {
             true => self.op(op::CopyObject, self.type_of(v), &[id]),
             false => id,
@@ -958,16 +954,9 @@ impl<'a> Body<'_, 'a> {
                 self.e.unsupported(&what);
             }
             Op::Asm => self.asm(i, args),
-            Op::SystemValue => {
-                let Some(&s) = System::ALL.get(i.data as usize) else {
-                    return;
-                };
-                let t = i
-                    .results
-                    .first()
-                    .map_or(Type::Void, |v| self.e.m.ty(b.values[v]));
-                let r = self.built_in(s, t);
-                self.set(i, 0, r);
+            Op::SystemValue | Op::BufStride => {
+                self.e
+                    .internal(text!("'{}' is not replaced for SPIR-V", i.op.name()));
             }
             _ => self.arithmetic(i, args),
         }
@@ -1090,7 +1079,7 @@ impl<'a> Body<'_, 'a> {
             self.values[v] = Value::Id(id);
         }
     }
-    /// Chooses between two structs or arrays, for which `OpSelect` exists only in later versions. `ids` starts with the condition.
+    /// Chooses between two addresses or other values that `OpSelect` does not take. `ids` starts with the condition.
     pub fn choose(&mut self, t: Type, ids: &[u32]) -> u32 {
         self.hold(&ids[1..]);
         let before = self.block;

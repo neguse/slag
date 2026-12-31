@@ -115,6 +115,10 @@ fn main() -> void {
   %63 = select %62, %60, %59 : float3
   byte_store.0 %2, uint(100), %63
   printf "value %d is %f\n", %1, %20
+  // An index without a value may lead anywhere.
+  %64 = load %45 : float2x3
+  %65 = elem %64, undef<uint> : float3
+  byte_store.0 %2, uint(112), %65
   return
 }
 entry compute "main" main threads 4 1 1

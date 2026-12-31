@@ -279,7 +279,7 @@ impl Emitter<'_> {
         let lang = self.lang;
         let n = t.width().unwrap_or(1);
         let Some(s) = t.scalar() else {
-            self.unsupported("reading an aggregate from a raw buffer at once");
+            self.internal("'byte_load' gives something other than a scalar or a vector");
             return Expr::atom("0");
         };
         let name = self.shape_name(t);
@@ -422,7 +422,7 @@ impl Emitter<'_> {
         let (offset, value, t) = (&args[1], &args[2], types[2]);
         let n = t.width().unwrap_or(1);
         let Some(s) = t.scalar() else {
-            self.unsupported("writing an aggregate to a raw buffer at once");
+            self.internal("'byte_store' takes something other than a scalar or a vector");
             return Expr::atom("0");
         };
         let name = self.shape_name(t);

@@ -188,7 +188,7 @@ impl Emitter<'_> {
                 Expr::call(&text!("{name}::Load{align}"), &given)
             }
             op => {
-                self.unsupported(format_args!("'{}' in {}", op.name(), self.lang.title()));
+                self.internal(format_args!("{} has no '{}'", self.lang.title(), op.name()));
                 Expr::atom("0")
             }
         }
