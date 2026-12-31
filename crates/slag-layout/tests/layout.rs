@@ -20,7 +20,7 @@ entry compute \"main\" main threads 1 1 1";
 
 fn make(options: Options, source: &str) -> Made {
     let mut names = Names::new();
-    let mut module = parse(source, &mut names).unwrap_or_else(|e| panic!("{}", &*e));
+    let mut module = parse(source, &mut names).unwrap_or_else(|e| panic!("{e}"));
     let mut diags = Diags::new();
     let layouts = assign_with(&mut module, &options, &names, &mut diags);
     Made {

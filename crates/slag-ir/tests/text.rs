@@ -277,10 +277,7 @@ fn the_verifier_finds_what_the_host_cannot_decide() {
     assert!(threads.contains("a number of threads"), "{threads}");
 }
 
-/// The length of an array can be such a value too, and two lengths are the same only when they are the same calculation.
-#[test]
-fn lengths_that_the_host_decides_come_back() {
-    const LENGTHS: &str = "
+const LENGTHS: &str = "
 struct Items [std140 size 16 align 16] { n: int @0, all: float3[calc<int>{load @count} by 16] @16 }
 spec 1 @count: int in private = int(4)
 param @items: cbuffer<$Items, target> in handle
@@ -289,6 +286,10 @@ fn main(%0/a: float[calc<int>{load @count}]) -> void {
   return
 }
 ";
+
+/// The length of an array can be such a value too, and two lengths are the same only when they are the same calculation.
+#[test]
+fn lengths_that_the_host_decides_come_back() {
     let mut names = Names::new();
     let m: Module<Mono> = parse(LENGTHS, &mut names).unwrap();
     let problems = verify(&m, &names);
@@ -384,9 +385,114 @@ fn reading_reports_the_line() {
     let mut names = Names::new();
     let e = parse::<Mono>("fn f() -> void {\n  bogus\n}", &mut names).unwrap_err();
     assert_eq!(
-        &*e,
-        "line 2: expected an instruction, found Word(\"bogus\")"
+        e.to_string(),
+        "line 2: expected an instruction, found 'bogus'"
     );
+}
+
+#[test]
+fn what_no_program_can_have_is_refused() {
+    let chain = |n: usize| {
+        let fields = (1..n).map(|i| format!("struct S{i} {{ x: $S{} }}\n", i - 1));
+        fields.fold("struct S0 { x: int }\n".to_string(), |all, s| all + &s)
+    };
+    for (source, what) in [
+        (
+            "static @a: string in private = \"\\u{110000}\"".into(),
+            "the number of a character",
+        ),
+        (
+            "static @a: string in private = \"\\u日\"".into(),
+            "the number of a character",
+        ),
+        (
+            "struct A { x: $B[2] }\nstruct B { x: $A }".into(),
+            "contains itself",
+        ),
+        (chain(9000), "are inside of each other"),
+        (
+            format!("static @a: int{}", "[1]".repeat(9000)),
+            "others inside",
+        ),
+        (
+            format!("static @a: {}int", "ptr<local, ".repeat(100_000)),
+            "others",
+        ),
+        (
+            format!("fn f() -> void {{ {}", "block^1 { ".repeat(100_000)),
+            "others",
+        ),
+        (
+            "static @a: tensor_layout<256, clamp>".into(),
+            "a smaller number",
+        ),
+        (
+            "param @a: int entry 4294967296".into(),
+            "a number with 32 bits",
+        ),
+        ("param @a: int entry 0".into(), "belongs to entry point 0"),
+        ("fn f() -> void { switch^0 { } }".into(), "one value"),
+    ] {
+        let e = parse::<Mono>(&source, &mut Names::new()).unwrap_err();
+        let start = source.chars().take(60).collect::<String>();
+        assert!(e.what.contains(what), "{start}: {e}");
+    }
+    assert!(parse::<Mono>(&chain(5000), &mut Names::new()).is_ok());
+}
+
+/// A user can give such a text to `slagc`, so whatever is in it has to end in a message.
+#[test]
+fn no_damaged_text_leads_to_a_panic() {
+    let texts = [PROGRAM, NODES, NAMES, CONSTANTS, LENGTHS];
+    // Words, signs and the space between them, so that a text can be put together again.
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let split = |t: &str| -> Vec<String> {
+        let mut parts: Vec<String> = Vec::new();
+        for c in t.chars() {
+            match parts.last_mut() {
+                Some(p) if is_word(c) && p.ends_with(is_word) => p.push(c),
+                _ => parts.push(c.into()),
+            }
+        }
+        parts
+    };
+    let all: Vec<Vec<String>> = texts.iter().map(|t| split(t)).collect();
+    let mut state = 1u64;
+    let mut random = |n: usize| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((state >> 33) as usize) % n
+    };
+    let mut read = 0;
+    for round in 0..40_000 {
+        let mut parts = all[round % all.len()].clone();
+        for _ in 0..=random(3) {
+            let at = random(parts.len());
+            let from = &all[random(all.len())];
+            let other = from[random(from.len())].clone();
+            match random(5) {
+                0 => drop(parts.remove(at)),
+                1 => parts.insert(at, other),
+                2 => parts.truncate(at + 1),
+                3 => {
+                    let with = random(parts.len());
+                    parts.swap(at, with);
+                }
+                _ => parts[at] = other,
+            }
+        }
+        let mut names = Names::new();
+        let Ok(m) = parse::<Mono>(&parts.concat(), &mut names) else {
+            continue;
+        };
+        read += 1;
+        let _ = verify(&m, &names);
+        let text = print_all(&m, &names);
+        let again = parse::<Mono>(&text, &mut names).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(text, print_all(&again, &names));
+    }
+    assert!(read > 2000, "only {read} texts can still be read");
 }
 
 /// Replaces `x + 0` by `x`.
@@ -514,7 +620,7 @@ fn two_items_cannot_have_the_same_name() {
         "struct A#1 { x: int } struct A#1 { x: int }",
     ] {
         let e = parse::<Mono>(source, &mut Names::new()).unwrap_err();
-        assert!(e.contains("a name that no other"), "{source}: {e}");
+        assert!(e.what.contains("a name that no other"), "{source}: {e}");
     }
 }
 
