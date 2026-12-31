@@ -8,7 +8,7 @@ use crate::calls;
 use crate::entry::{Arg, At, Inner, Leaf, Part, Payload, Pile, Piles, Slot, Tree, convert};
 use crate::facts::{Facts, Tables, split};
 use crate::payload::send;
-use slag_base::{Diag, Diags, List, Map, Names, Set, Span};
+use slag_base::{Diag, Diags, List, Loc, Map, Names, Set, Span};
 use slag_ir::*;
 
 /// Puts functions into the entry points of these stages when only an entry point can do their work:
@@ -24,7 +24,8 @@ pub fn inline_users(
             Type::Ptr { to, .. } => to,
             _ => ty,
         };
-        matches!(m.types.get(ty), Type::Outlet { .. })
+        let is_outlet = |t| matches!(t, Type::Outlet { .. });
+        contains(&m.types, &m.structs, ty, is_outlet)
     };
     let uses = |m: &Module<Mono>, f: &Func<Mono>| {
         let b = &f.body;
@@ -34,7 +35,11 @@ pub fn inline_users(
                 i.op == Op::DispatchMesh || i.op == Op::MeshCounts
             })
     };
-    if !m.funcs.iter().any(|(_, f)| uses(m, f)) {
+    if !m
+        .funcs
+        .iter()
+        .any(|(_, f)| uses(m, f) || fills_place(&f.body))
+    {
         return Some(());
     }
     let order = calls::callees_first(m, names, diags)?;
@@ -43,12 +48,89 @@ pub fn inline_users(
     calls::inline(m, &order, room, diags, |_, f| users[f])?;
     check_reads(m, diags)?;
     // Copies of parameters disappear here, so each use names its parameter.
-    let entries: List<FuncId> = m.entries.iter().map(|(_, e)| e.func).collect();
+    let entries: Set<FuncId> = m.entries.iter().map(|(_, e)| e.func).collect();
     let (mut t, funcs) = split(m);
-    for f in entries {
-        crate::clean(&mut funcs[f].body, &mut t);
+    for (f, func) in funcs.iter_mut() {
+        let fills = fills_place(&func.body);
+        if fills || entries.contains(&f) {
+            crate::clean(&mut func.body, &mut t);
+        }
+        if fills {
+            let mut unseen = Unseen {
+                t: &mut t,
+                inside: Set::new(),
+                handed_on: None,
+            };
+            func.body = Copier::run(&func.body, &mut unseen);
+            if let Some(loc) = unseen.handed_on {
+                let what = "the address of something in 'OutputVertices' that was never set";
+                let help = "write to the parameter of the entry point that has this type";
+                diags.push(Diag::unsupported(Span::at(loc, 1), what, help));
+                return None;
+            }
+        }
     }
     Some(())
+}
+
+/// Whether a function gives something to a place for vertices.
+fn fills_place(b: &Body<Mono>) -> bool {
+    let is_giving = |op: Op| {
+        matches!(
+            op,
+            Op::OutletPtr | Op::OutletSet | Op::EmitVertex | Op::EndStrip
+        )
+    };
+    b.order.as_slice().iter().any(|&i| is_giving(b.insts[i].op))
+}
+
+/// Leaves out what goes to a place that is no parameter of the entry point, because no other stage ever gets it.
+///
+/// Such a place is a variable of the source that nothing has set. Targets have no value that could stand for it.
+struct Unseen<'a, 'b> {
+    t: &'a mut Tables<'b>,
+    /// The addresses in it.
+    inside: Set<ValueId>,
+    /// Something that needs such an address for more than to write there.
+    handed_on: Option<Loc>,
+}
+
+impl Edit<Mono, Mono> for Unseen<'_, '_> {
+    fn ty(&mut self, ty: TypeId) -> TypeId {
+        ty
+    }
+    fn constant(&mut self, c: ConstId) -> Val {
+        Val::constant(c)
+    }
+    fn callee(&mut self, f: FuncId) -> FuncId {
+        f
+    }
+    fn inst(&mut self, c: &mut Copier<'_, Mono, Mono>, id: InstId) -> bool {
+        let i = &c.src.insts[id];
+        let args = c.src.args(id);
+        let Some(&first) = args.first() else {
+            return false;
+        };
+        let is_inside = |v: &Val| v.as_value().is_some_and(|v| self.inside.contains(&v));
+        let is_unseen = match i.op {
+            Op::OutletPtr | Op::OutletSet | Op::EmitVertex | Op::EndStrip => {
+                Facts::<Mono>::is_undef(self.t, first)
+            }
+            Op::FieldPtr | Op::ElemPtr | Op::PtrCast | Op::Store | Op::StoreSwizzle => {
+                is_inside(&first)
+            }
+            _ => false,
+        };
+        if !is_unseen && args.iter().any(is_inside) {
+            self.handed_on.get_or_insert(i.loc);
+        }
+        if let Some(v) = i.results.first().filter(|_| is_unseen) {
+            self.inside.insert(v);
+            let none = Facts::<Mono>::undef(self.t, c.src.values[v]);
+            c.map(v, none);
+        }
+        is_unseen
+    }
 }
 
 /// Refuses to read what a mesh shader has given, before anything replaces the reads by the values that were written.
@@ -62,7 +144,7 @@ fn check_reads(m: &Module<Mono>, diags: &mut Diags) -> Option<()> {
             let is_given = |a: &Val| a.as_value().is_some_and(|v| given.contains(&v));
             let args = b.args(i);
             let reads = match inst.op {
-                Op::Load => args.first().is_some_and(is_given),
+                Op::Load | Op::Atomic => args.first().is_some_and(is_given),
                 // A function that may change a value gets a copy of it, except for one that only writes.
                 Op::Call => args
                     .iter()
@@ -669,6 +751,11 @@ impl Edit<Mono, Mono> for Pieces<'_, '_, '_, '_> {
             }
             Op::OutletPtr | Op::OutletSet => {
                 let Some(pile) = self.pile(c, args[0]) else {
+                    // This has been reported, but what comes after it needs an address.
+                    if let Some(v) = i.results.first() {
+                        let none = Facts::<Mono>::undef(self.inner.t, c.src.values[v]);
+                        c.map(v, none);
+                    }
                     return true;
                 };
                 let place = Place {

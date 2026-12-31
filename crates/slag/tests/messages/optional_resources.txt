@@ -46,10 +46,18 @@ error[E30902]: 'Optional' cannot hold 'Texture2D<float4>', because a resource ca
    |
 help: pass a 'bool' next to the resource that says whether to use it
 
-error[E30902]: 'Optional' cannot hold 'Texture2D<float4>', because a resource cannot be absent
-  --> optional_resources.slang:37:38
+error[E30902]: 'Optional' cannot hold 'LineStream<float4>', because a resource cannot be absent
+  --> optional_resources.slang:32:5
    |
-37 |     results[2] = is_there<Texture2D>(none) ? 1 : 0;
+32 |     Optional<LineStream<float4>> lines = none;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: pass a 'bool' next to the resource that says whether to use it
+
+error[E30902]: 'Optional' cannot hold 'Texture2D<float4>', because a resource cannot be absent
+  --> optional_resources.slang:38:38
+   |
+38 |     results[2] = is_there<Texture2D>(none) ? 1 : 0;
    |                                      ^^^^
    |
 help: pass a 'bool' next to the resource that says whether to use it

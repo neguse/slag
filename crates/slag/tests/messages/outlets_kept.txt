@@ -1,0 +1,32 @@
+error[E30089]: 'shared_by_functions' cannot be 'static', because only parameters and local variables lead to what the shader gives to the next stage
+ --> outlets_kept.slang:6:34
+  |
+6 | static OutputVertices<Corner, 3> shared_by_functions;
+  |                                  ^^^^^^^^^^^^^^^^^^^
+  |
+help: pass it to the functions that need it instead
+
+error[E30089]: 'shared_in_a_struct' cannot be 'static', because only parameters and local variables lead to what the shader gives to the next stage
+ --> outlets_kept.slang:7:13
+  |
+7 | static Both shared_in_a_struct;
+  |             ^^^^^^^^^^^^^^^^^^
+  |
+help: pass it to the functions that need it instead
+
+error[E30089]: 'shared_by_threads' cannot be 'groupshared', because only parameters and local variables lead to what the shader gives to the next stage
+ --> outlets_kept.slang:8:39
+  |
+8 | groupshared OutputVertices<Corner, 3> shared_by_threads;
+  |                                       ^^^^^^^^^^^^^^^^^
+  |
+help: pass it to the functions that need it instead
+
+error[E30089]: 'kept_by_the_function' cannot be 'static', because only parameters and local variables lead to what the shader gives to the next stage
+  --> outlets_kept.slang:15:38
+   |
+15 |     static OutputVertices<Corner, 3> kept_by_the_function;
+   |                                      ^^^^^^^^^^^^^^^^^^^^
+   |
+help: pass it to the functions that need it instead
+

@@ -1,0 +1,16 @@
+error[E54005]: the vertices and primitives of a mesh can only be written
+  --> outlets_read.slang:13:19
+   |
+13 |     InterlockedAdd(corners[0].number, 1);
+   |                   ^ this reads one
+   |
+help: keep the value in a variable of its own
+
+error[E54005]: the vertices and primitives of a mesh can only be written
+  --> outlets_read.slang:14:23
+   |
+14 |     corners[1].number += 2;
+   |                       ^^ this reads one
+   |
+help: keep the value in a variable of its own
+

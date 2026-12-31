@@ -1,0 +1,8 @@
+error[E38204]: the elements of the structured buffer 'buffer' contain a resource
+ --> outlets_in_memory.slang:5:47
+  |
+5 | RWStructuredBuffer<OutputVertices<Corner, 3>> buffer;
+  |                                               ^^^^^^ only data can be in a buffer
+  |
+help: move the resource out of the element, for example into an array of resources
+

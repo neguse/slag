@@ -56,7 +56,8 @@ impl World {
             _ => self.type_of(s)?,
         };
         let storage = self.storage(content)?;
-        let has_place = storage.has_block || storage.is_unsized || storage.has_search;
+        let has_place =
+            storage.has_block || storage.is_unsized || storage.has_search || storage.has_outlet;
         Ok(!content.is_error()
             && !has_place
             && (!storage.has_resource || self.can_be_chosen(content)))

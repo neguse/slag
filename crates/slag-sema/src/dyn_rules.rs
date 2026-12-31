@@ -359,7 +359,9 @@ impl World {
             }
             Ok(match w.kept(t) {
                 Kept::Array(_, TermId::UNSIZED) => Some(Obstacle::Unsized),
-                Kept::Resource | Kept::Constants(_) | Kept::Search => Some(Obstacle::Opaque),
+                Kept::Resource | Kept::Constants(_) | Kept::Search | Kept::Outlet => {
+                    Some(Obstacle::Opaque)
+                }
                 _ => None,
             })
         })

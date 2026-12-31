@@ -592,6 +592,8 @@ impl<'a> Search<'a> {
                 let passes = passes(self.w, callee, self.f.body.args(id).len())?;
                 match passes.get(k as usize) {
                     _ if self.is_derivative(id) => Does::Writes,
+                    // The function gives vertices to what is in the variable, and puts nothing else there.
+                    _ if self.leads_to_outlet(self.f.body.args(id)[k as usize]) => Does::Reads,
                     // A function that gets a pointer can set what is there.
                     Some(Pass::In) | None => Does::Writes,
                     Some(p) if p.writes() => Does::Writes,
@@ -601,6 +603,18 @@ impl<'a> Search<'a> {
             op if op.effect() == Effect::Reads => Does::Reads,
             _ => Does::Writes,
         })
+    }
+    /// Whether an address is that of a place where a shader puts the vertices or primitives that it makes.
+    fn leads_to_outlet(&self, address: Val) -> bool {
+        let ty = address.as_value().map(|v| self.f.body.values[v]);
+        let Some(Term::Mode { ty, .. }) = ty.map(|t| self.w.terms.get(t)) else {
+            return false;
+        };
+        let magic = match self.w.terms.get(ty) {
+            Term::Ref { sym, .. } => self.w.magic.get(&sym),
+            _ => None,
+        };
+        magic.is_some_and(|&m| self.w.name(m).starts_with("outlet "))
     }
     /// What an instruction does with a value.
     fn does_with_value(&self, (id, k): Use) -> Does {
@@ -616,6 +630,8 @@ impl<'a> Search<'a> {
             // How the derivative of a function takes its arguments is only known later.
             Op::Call if self.is_derivative(id) => Does::Writes,
             Op::BufPtr if self.is_read_only(id) => Does::Reads,
+            // Nobody gets a vertex that goes to a place without a parameter behind it.
+            Op::OutletPtr if k == 0 => Does::Reads,
             // Every step behind a pointer needs the pointer, whether it leads to a read or to a write.
             _ if k == 0 && self.is_step(id) => Does::Reads,
             // Upstream does not follow an address that the value has a part in.

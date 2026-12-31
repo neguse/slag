@@ -256,3 +256,74 @@ entry mesh "main" main threads 3 1 1 setup(gives triangle, vertices 3, primitive
 "#,
     );
 }
+
+/// No stage gets what goes to a variable that no parameter is in, and a function that is no entry point can have one, too.
+#[test]
+fn a_mesh_gives_nothing_to_a_place_that_is_not_there() {
+    let text = r#"
+struct V { place: float4 sys(SV_Position 0), uv: float2 io(UV 0) }
+fn inner(%0/i: uint) -> void {
+  %1/own = var "own" : ptr<local, outlet<vertices, $V[3]>>
+  %2 = load %1 : outlet<vertices, $V[3]>
+  %3 = outlet_ptr %2, %0 : ptr<output, $V>
+  store %3, zero<$V>
+  return
+}
+fn main(%0/v: inout ptr<local, outlet<vertices, $V[3]>> note(vertices), %1/n: inout ptr<local, outlet<indices, uint3[1]>> note(indices), %2/i: uint sys(SV_GroupIndex 0)) -> void {
+  mesh_counts uint(3), uint(1)
+  %3/own = var "own" : ptr<local, outlet<vertices, $V[3]>>
+  %4 = load %3 : outlet<vertices, $V[3]>
+  %5 = outlet_ptr %4, %2 : ptr<output, $V>
+  %6 = field_ptr.1 %5 : ptr<output, float2>
+  %7 = elem_ptr %6, %2 : ptr<output, float>
+  store %7, float(1)
+  outlet_set %4, uint(1), zero<$V>
+  call inner(%2)
+  return
+}
+entry mesh "main" main threads 3 1 1 setup(gives triangle, vertices 3, primitives 1) params(0, 1, 2)
+"#;
+    check(
+        Lang::Spirv,
+        text,
+        r#"
+input @i: uint in input sys(SV_GroupIndex 0) entry 0
+fn inner(%0/i: uint) -> void {
+  return
+}
+fn main() -> void {
+  %0/i = load @i : uint
+  mesh_counts uint(3), uint(1)
+  call inner(%0)
+  return
+}
+entry mesh "main" main threads 3 1 1 setup(gives triangle, vertices 3, primitives 1)
+"#,
+    );
+}
+
+/// Then nobody can say to which of the two the vertices go.
+#[test]
+fn a_place_that_is_chosen_is_refused() {
+    let text = r#"
+struct V { place: float4 sys(SV_Position 0) }
+struct F { id: uint io(ID 0) }
+fn main(%0/v: inout ptr<local, outlet<vertices, $V[3]>> note(vertices), %1/n: inout ptr<local, outlet<indices, uint3[1]>> note(indices), %2/a: inout ptr<local, outlet<primitives, $F[1]>>, %3/b: inout ptr<local, outlet<primitives, $F[1]>>, %4/i: uint sys(SV_GroupIndex 0)) -> void {
+  mesh_counts uint(3), uint(1)
+  %5 = load %2 : outlet<primitives, $F[1]>
+  %6 = load %3 : outlet<primitives, $F[1]>
+  %7 = eq %4, uint(0) : bool
+  %8 = select %7, %5, %6 : outlet<primitives, $F[1]>
+  %9 = outlet_ptr %8, uint(0) : ptr<output, $F>
+  %10 = field_ptr.0 %9 : ptr<output, uint>
+  store %10, uint(1)
+  return
+}
+entry mesh "main" main threads 1 1 1 setup(gives triangle, vertices 3, primitives 1) params(0, 1, 2, 3, 4)
+"#;
+    let (_, said) = legal(Lang::Spirv, text);
+    assert_eq!(
+        said,
+        "S0001 slag does not support a stream that is chosen while the shader runs yet\n"
+    );
+}

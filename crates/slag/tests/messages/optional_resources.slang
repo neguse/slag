@@ -29,6 +29,7 @@ void main()
 {
     Optional<Texture2D> local = none;
     Optional<Texture2D> several[2] = { none, none };
+    Optional<LineStream<float4>> lines = none;
     let found = find();
     Material material;
     if (local.hasValue)

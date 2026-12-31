@@ -777,6 +777,15 @@ impl Type {
                 | Type::Untyped { .. }
         )
     }
+    /// Whether the type stands for something that a shader works on, such as a search along a ray, and that has no bytes.
+    ///
+    /// Only variables of functions and parameters have such types, never memory that the host or other threads see.
+    pub fn is_only_in_shader(self) -> bool {
+        matches!(
+            self,
+            Type::HitObject | Type::RayQuery { .. } | Type::Outlet { .. } | Type::Node { .. }
+        )
+    }
     pub fn scalar(self) -> Option<Scalar> {
         match self {
             Type::Scalar(s)

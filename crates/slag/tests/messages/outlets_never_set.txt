@@ -1,0 +1,51 @@
+warning[E41016]: 'parts' is used here, but nothing has set it before
+  --> outlets_never_set.slang:19:5
+   |
+18 |     OutputVertices<Corner, 3> parts;
+   |                               ----- it is declared without a value
+19 |     parts[i].position.x = 1;
+   |     ^^^^^
+   |
+help: set 'parts' first, or give it a value where it is declared
+
+warning[E41016]: 'wholes' is used here, but nothing has set it before
+  --> outlets_never_set.slang:21:9
+   |
+20 |     OutputVertices<Corner, 3> wholes;
+   |                               ------ it is declared without a value
+21 |     fill(wholes);
+   |         ^
+   |
+help: set 'wholes' first, or give it a value where it is declared
+
+warning[E41016]: 'numbers' is used here, but nothing has set it before
+  --> outlets_never_set.slang:23:16
+   |
+22 |     OutputIndices<uint3, 1> numbers;
+   |                             ------- it is declared without a value
+23 |     numbers[0] = uint3(0, 1, 2);
+   |                ^
+   |
+help: set 'numbers' first, or give it a value where it is declared
+
+warning[E41035]: 'sometimes' may have no value here, because not every way that leads here sets it
+  --> outlets_never_set.slang:27:5
+   |
+24 |     OutputVertices<Corner, 3> sometimes;
+   |                               --------- it is declared without a value
+   ...
+27 |     sometimes[2].number = 4;
+   |     ^^^^^^^^^
+   |
+help: set 'sometimes' first, or give it a value where it is declared
+
+warning[E41016]: 'other' is used here, but nothing has set it before
+  --> outlets_never_set.slang:37:9
+   |
+36 |     PointStream<Corner> other;
+   |                         ----- it is declared without a value
+37 |     give(other, corners[0]);
+   |         ^
+   |
+help: set 'other' first, or give it a value where it is declared
+

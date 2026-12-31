@@ -21,6 +21,8 @@ pub(crate) struct Storage {
     pub has_block: bool,
     /// A search for hits or a part of a work graph is in it, which has no size in bytes either, although every variable can hold one.
     pub has_search: bool,
+    /// A place where the shader puts the vertices or primitives that it makes is in it. Only a parameter of the entry point is such a place.
+    pub has_outlet: bool,
     /// An array without a length is at its end, so only the memory around it knows its size.
     pub is_unsized: bool,
     /// Why two values cannot lie next to each other, as in an array or in a buffer.
@@ -40,6 +42,7 @@ pub(crate) enum Alone {
 pub(crate) enum Kept {
     Data,
     Search,
+    Outlet,
     Resource,
     /// A resource with this content, which the program uses like a variable.
     Constants(TermId),
@@ -74,6 +77,7 @@ impl World {
             "storage" | "structured" | "bytes" | "sampler" | "texture" | "subpass" | "accel"
             | "counter" | "dynamic" => Kept::Resource,
             "ray_query" | "hit_object" | "node" => Kept::Search,
+            "outlet" => Kept::Outlet,
             _ => Kept::Data,
         }
     }
@@ -107,6 +111,7 @@ impl World {
             match self.kept(part) {
                 Kept::Data => found.has_data |= !is_behind,
                 Kept::Search => found.has_search |= !is_behind,
+                Kept::Outlet => found.has_outlet |= !is_behind,
                 Kept::Resource => found.has_resource |= !is_behind,
                 Kept::Constants(content) => {
                     found.has_resource |= !is_behind;
@@ -376,7 +381,9 @@ impl World {
             t = element;
         }
         match self.optional_content(t) {
-            Some(inner) if self.holds_resources(inner)? => Ok(Some(inner)),
+            Some(inner) if self.holds_resources(inner)? || self.storage(inner)?.has_outlet => {
+                Ok(Some(inner))
+            }
             _ => Ok(None),
         }
     }
@@ -506,7 +513,36 @@ impl World {
         if (!is_input || is_static || !has_init) && !self.check_kept(v.ty, v.at, v.at) {
             return Ok(());
         }
+        if is_static && self.storage(v.ty)?.has_outlet {
+            self.report_shared_outlet(&v.name, v.at, "static");
+            return Ok(());
+        }
         self.check_memory(v)
+    }
+    /// Reports a variable that is there for longer than one call and holds a place for vertices or primitives.
+    ///
+    /// Whoever writes to such a place has to know the parameter behind it, and a call can only say that of its own arguments.
+    fn report_shared_outlet(&mut self, name: &str, at: Span, word: &str) {
+        let what = text!(
+            "'{name}' cannot be '{word}', because only parameters and local variables lead to what the shader gives to the next stage"
+        );
+        self.diags.push(
+            Diag::error(30089, at, what).help("pass it to the functions that need it instead"),
+        );
+    }
+    /// The same for a variable outside of functions, if it is one. Gives back whether there was something to report.
+    fn reports_shared_outlet(&mut self, s: Sym, t: TermId) -> Res<bool> {
+        let word = match (self.has(s, flag::SHARED), self.has(s, flag::STATIC)) {
+            (true, _) => "groupshared",
+            (false, true) => "static",
+            (false, false) => return Ok(false),
+        };
+        let is_wrong = self.storage(t)?.has_outlet;
+        if is_wrong {
+            let (name, at) = (Text::from(self.sym_name(s)), self.syms[s].span);
+            self.report_shared_outlet(&name, at, word);
+        }
+        Ok(is_wrong)
     }
     /// Whether all functions of a shader share a variable and can change it.
     fn is_shared_by_functions(&self, s: Sym) -> bool {
@@ -530,7 +566,11 @@ impl World {
     /// Reports a `static` variable that has no memory because of what the finished program makes of its type.
     pub fn check_static_in_program(&mut self, s: Sym, t: TermId) -> Res<()> {
         let declared = self.type_of(s)?;
-        if !self.terms.is_late(declared) || !self.is_shared_by_functions(s) {
+        let is_late = self.terms.is_late(declared);
+        if (is_late || self.terms.has_params(declared)) && self.reports_shared_outlet(s, t)? {
+            return Ok(());
+        }
+        if !is_late || !self.is_shared_by_functions(s) {
             return Ok(());
         }
         let storage = self.storage(t)?;
@@ -560,6 +600,9 @@ impl World {
     }
     /// Reports a variable that all functions of a shader share, if there is no memory for what it would hold.
     fn check_static(&mut self, s: Sym, t: TermId) -> Res<()> {
+        if self.reports_shared_outlet(s, t)? {
+            return Ok(());
+        }
         let storage = self.storage(t)?;
         let holds = storage.has_resource || storage.has_block;
         if !self.is_shared_by_functions(s) || !holds || storage.is_unsized {

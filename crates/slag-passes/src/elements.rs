@@ -1,12 +1,18 @@
 //! Finds structured buffers whose elements hold resources, and pointers to memory with resources in it.
 //!
-//! Such memory has bytes only, so there is no place for a texture in it.
+//! Such memory has bytes only, so there is no place for a texture in it, and none for a search along a ray.
 //! Only what a shader uses is looked at, because a module can declare more than each of its shaders needs.
 
 use crate::exchange::used;
-use crate::facts::has_resource;
 use slag_base::{Diag, Diags, List, Loc, Names, Set, Span, text};
 use slag_ir::*;
+
+/// Whether something in the type has no bytes.
+fn has_resource(types: &Types, structs: &Structs, t: TypeId) -> bool {
+    contains(types, structs, t, |t| {
+        t.is_resource() || t.is_only_in_shader()
+    })
+}
 
 /// Reports the parameters of the module with such buffers. Each buffer that is wrong is reported once.
 pub fn check(m: &Module<Mono>, names: &Names, diags: &mut Diags) {
