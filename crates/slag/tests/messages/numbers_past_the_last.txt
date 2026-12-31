@@ -1,0 +1,16 @@
+error[S0001]: the number of the semantic 'SV_Target' is above 4294967295
+ --> numbers_past_the_last.slang:4:22
+  |
+4 | struct Colors { Pair both : SV_Target4294967295; float4 first : SV_Target0; }
+  |                      ^^^^
+  |
+help: use a smaller number
+
+error[S0001]: the number of the semantic 'COLOR' is above 4294967295
+ --> numbers_past_the_last.slang:5:24
+  |
+5 | struct Rows { float2x2 rows : COLOR4294967295; float4 first : COLOR0; }
+  |                        ^^^^
+  |
+help: use a smaller number
+

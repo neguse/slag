@@ -750,6 +750,63 @@ fn clip_distances_in_nested_arrays_are_counted_one_by_one() {
     );
 }
 
+/// The variable of the hardware is an array of numbers, and nothing of it is a matrix or a struct.
+#[test]
+fn distances_in_matrices_and_structs_are_numbers() {
+    let text = r#"
+struct Cut { by: float, on: float2 }
+fn main(%0/a: float2x2[2] sys(SV_ClipDistance 0), %1/b: $Cut[2] sys(SV_CullDistance 0)) -> float4 sys(SV_Target 0) {
+  %2 = elem %0, int(1) : float2x2
+  %3 = elem %2, int(0) : float2
+  %4 = elem %1, int(1) : $Cut
+  %5 = field.1 %4 : float2
+  %6 = add %3, %5 : float2
+  %7 = swizzle.xyxy %6 : float4
+  return %7
+}
+entry fragment "main" main
+"#;
+    check(
+        Lang::Spirv,
+        text,
+        r#"
+input @SV_ClipDistance: float[8] in input sys(SV_ClipDistance 0) entry 0
+input @SV_CullDistance: float[6] in input sys(SV_CullDistance 0) entry 0
+output @entryPointParam_main: float4 in output sys(SV_Target 0 loc 0) entry 0
+fn main() -> void {
+  %0 = elem_ptr @SV_ClipDistance, int(4) : ptr<input, float>
+  %1 = load %0 : float
+  %2 = elem_ptr @SV_ClipDistance, int(5) : ptr<input, float>
+  %3 = load %2 : float
+  %4 = make %1, %3 : float2
+  %5 = elem_ptr @SV_CullDistance, int(4) : ptr<input, float>
+  %6 = load %5 : float
+  %7 = elem_ptr @SV_CullDistance, int(5) : ptr<input, float>
+  %8 = load %7 : float
+  %9 = make %6, %8 : float2
+  %10 = add %4, %9 : float2
+  %11 = swizzle.xyxy %10 : float4
+  store @entryPointParam_main, %11
+  return
+}
+entry fragment "main" main
+"#,
+    );
+    check(
+        Lang::Hlsl,
+        text,
+        r#"
+fn main(%0/a_0: float2x2 sys(SV_ClipDistance 0), %1/a_1: float2x2 sys(SV_ClipDistance 2), %2/b_0_by: float sys(SV_CullDistance 0), %3/b_0_on: float2 sys(SV_CullDistance 1), %4/b_1_by: float sys(SV_CullDistance 2), %5/b_1_on: float2 sys(SV_CullDistance 3)) -> float4 sys(SV_Target 0 loc 0) {
+  %6 = elem %1, int(0) : float2
+  %7 = add %6, %5 : float2
+  %8 = swizzle.xyxy %7 : float4
+  return %8
+}
+entry fragment "main" main
+"#,
+    );
+}
+
 /// The stage before has written all of them, so those that are read keep their places.
 #[test]
 fn distances_that_nobody_reads_have_their_places() {

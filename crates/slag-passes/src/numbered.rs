@@ -266,16 +266,12 @@ impl Edit<Mono, Mono> for Read<'_, '_> {
                 true
             }
             Op::Store | Op::BufAppend => {
-                let v = args[args.len() - 1];
-                let ty = match v.as_value() {
+                let mut type_of = |v: Val| match v.as_value() {
                     Some(v) => c.src.values[v],
                     None => Facts::<Mono>::const_ty(self.t, v),
                 };
-                let to = match args[0].as_value() {
-                    Some(p) => self.t.types.get(c.src.values[p]),
-                    None => return false,
-                };
-                let is_there = match to {
+                let (to, ty) = (type_of(args[0]), type_of(args[args.len() - 1]));
+                let is_there = match self.t.types.get(to) {
                     Type::Ptr { space, .. } => is_memory(space),
                     _ => i.op != Op::Store,
                 };

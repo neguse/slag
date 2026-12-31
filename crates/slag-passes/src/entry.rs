@@ -1063,6 +1063,7 @@ impl Context<'_> {
         let mut walk = Walk {
             how,
             inherited: None,
+            is_past: false,
             is_written: true,
             words: Io::default(),
             path: List::new(),
@@ -1169,7 +1170,7 @@ impl Context<'_> {
         }
         w.words = words;
         if outermost {
-            (w.inherited, w.is_written) = (None, true);
+            (w.inherited, w.is_past, w.is_written) = (None, false, true);
             let mut all = List::new();
             trees.iter().for_each(|t| t.leaves(&mut all));
             if let (Some(x), true) = (system.filter(|_| is_single), all.len() > 1) {
@@ -1214,7 +1215,10 @@ impl Context<'_> {
             Some(System::TessFactor | System::InsideTessFactor) => return true,
             // Direct3D has two registers for all distances, and each element of an array takes one. DXC crashes for more.
             Some(System::ClipDistance | System::CullDistance) => {
-                return !is_d3d || elements(&self.m.types, ty) <= 2;
+                // The variable of the hardware is an array of numbers, so everything else is taken apart into them.
+                let inner = self.m.types.get(innermost(&self.m.types, ty));
+                return matches!(inner, Type::Scalar(_) | Type::Vector(..))
+                    && (!is_d3d || elements(&self.m.types, ty) <= 2);
             }
             _ => {}
         }
@@ -1270,7 +1274,11 @@ impl Context<'_> {
             }
         }
         let is_written = w.is_written;
+        let is_past = w.is_past || io.index.checked_add(size.saturating_sub(1)).is_none();
+        // What has too many values is reported already.
+        let is_past = is_past && s.values <= MAX_VALUES;
         if let Some(next) = &mut w.inherited {
+            w.is_past = next.index.checked_add(size).is_none();
             next.index = next.index.saturating_add(size);
             next.location = next.location.map(|l| l.saturating_add(size));
             w.is_written = false;
@@ -1289,6 +1297,12 @@ impl Context<'_> {
         if io.system.is_some_and(|x| !has_number(x)) {
             // The source may number what exists once, but Direct3D refuses such a number.
             io.index = 0;
+        } else if is_past {
+            let name = self.names.get(io.semantic);
+            let what = text!("the number of the semantic '{name}' is above 4294967295");
+            let at = if w.at.is_none() { s.span } else { w.at };
+            let d = Diag::new(Severity::Error, Code::UNSUPPORTED, at, what);
+            self.diags.push(d.help("use a smaller number"));
         }
         let factor = matches!(
             io.system,
@@ -2530,6 +2544,8 @@ struct Walk {
     how: How,
     /// The semantic of something around the present place, for its next value.
     inherited: Option<Io>,
+    /// Whether the value before has the last number that there is.
+    is_past: bool,
     /// Whether the source writes the number of the next value, and it does not follow from another one.
     is_written: bool,
     /// What the declarations around the present place say about all values in them.

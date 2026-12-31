@@ -1,0 +1,33 @@
+error[S0001]: slag does not support writing a resource into a buffer on Metal yet
+ --> resources_written_to_memory.slang:9:21
+  |
+9 | void one() { *place = picture; }
+  |                     ^
+  |
+help: let the host write it
+
+error[S0001]: slag does not support writing a resource into a buffer on Metal yet
+  --> resources_written_to_memory.slang:12:29
+   |
+12 | void whole() { materials[1] = material; }
+   |                             ^
+   |
+help: let the host write it
+
+warning[E41016]: 'p' is used here, but nothing has set it before
+  --> resources_written_to_memory.slang:16:41
+   |
+16 | void nowhere() { Texture2D<float4>* p; *p = picture; }
+   |                                         ^
+   |                                     - it is declared without a value
+   |
+help: set 'p' first, or give it a value where it is declared
+
+error[S0001]: slag does not support writing a resource into a buffer on Metal yet
+  --> resources_written_to_memory.slang:16:43
+   |
+16 | void nowhere() { Texture2D<float4>* p; *p = picture; }
+   |                                           ^
+   |
+help: let the host write it
+
