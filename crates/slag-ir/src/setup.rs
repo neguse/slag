@@ -111,7 +111,7 @@ impl Fours {
             Fours::Rows => ("rows of four threads", "DerivativeGroupLinear"),
             Fours::Quads => ("quads of 2 by 2 threads", "DerivativeGroupQuad"),
         };
-        let what = text!("Direct3D takes the derivatives of a group of this shape from {order}");
+        let what = text!("Direct3D divides a group of this shape into {order}");
         let help = text!("write '[{name}]', or another size of the group");
         Diag::error(55204, place, what).help(help)
     }

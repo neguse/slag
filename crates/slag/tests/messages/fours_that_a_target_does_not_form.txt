@@ -1,0 +1,36 @@
+error[E55204]: Direct3D divides a group of this shape into quads of 2 by 2 threads
+ --> fours_that_a_target_does_not_form.slang:6:6
+  |
+6 | void rows(uint i : SV_GroupIndex)
+  |      ^^^^
+  |
+help: write '[DerivativeGroupQuad]', or another size of the group
+note: only for hlsl, dxil
+
+error[E55204]: WGSL does not say how the threads of a group form quads
+ --> fours_that_a_target_does_not_form.slang:6:6
+  |
+6 | void rows(uint i : SV_GroupIndex)
+  |      ^^^^
+  |
+help: remove the attribute, if any four threads will do
+note: only for wgsl
+
+error[E55204]: Metal divides a group into rows of four threads
+  --> fours_that_a_target_does_not_form.slang:13:6
+   |
+13 | void quads(uint i : SV_GroupIndex)
+   |      ^^^^^
+   |
+help: write '[DerivativeGroupLinear]'
+note: only for metal
+
+error[E55204]: WGSL does not say how the threads of a group form quads
+  --> fours_that_a_target_does_not_form.slang:13:6
+   |
+13 | void quads(uint i : SV_GroupIndex)
+   |      ^^^^^
+   |
+help: remove the attribute, if any four threads will do
+note: only for wgsl
+

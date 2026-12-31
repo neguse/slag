@@ -2,7 +2,7 @@
 //!
 //! The hardware compares the four threads of a quad. Fragment shaders have quads, and compute shaders have to say which threads form one.
 
-use slag_base::{Diags, Loc, Span, Table};
+use slag_base::{Diag, Diags, Loc, Span, Table};
 use slag_ir::*;
 
 /// What a function does itself or through what it calls.
@@ -14,15 +14,17 @@ struct Looks {
     slope: Loc,
     /// It asks whether a condition holds in the quad, usually to sample a texture behind it.
     at_votes: bool,
+    /// It asks the other threads of the quad for anything.
+    at_quads: bool,
 }
 
 fn looks(i: &Inst) -> Looks {
-    let at_votes =
-        i.op == Op::Wave && matches!(Wave::from_bits(i.data), Wave::QuadAny | Wave::QuadAll);
+    let wave = (i.op == Op::Wave).then(|| Wave::from_bits(i.data));
     Looks {
         at_slopes: i.has_slopes(),
         slope: i.loc,
-        at_votes,
+        at_votes: matches!(wave, Some(Wave::QuadAny | Wave::QuadAll)),
+        at_quads: wave.is_some_and(Wave::is_of_quad),
     }
 }
 
@@ -42,6 +44,7 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 (sum.at_slopes, sum.slope) = (true, one.slope);
             }
             sum.at_votes |= one.at_votes;
+            sum.at_quads |= one.at_quads;
         }
         all[f] = sum;
     }
@@ -71,12 +74,28 @@ pub fn ask(m: &mut Module<Mono>, order: &[FuncId], platform: &Platform, diags: &
                 None => Some(1),
             },
         });
-        if platform.lang.is_d3d() {
-            // Direct3D has no word for it and decides like this itself.
-            if looks.at_slopes && e.setup.fours.is_some_and(|f| f != natural) {
-                diags.push(natural.imposed(place));
-                continue;
+        // Only SPIR-V and GLSL have words for the fours, so elsewhere the program can only name those that it gets anyway.
+        let refused = match (platform.lang, e.setup.fours) {
+            // Direct3D means the same fours for derivatives and for its functions about quads.
+            (Lang::Hlsl | Lang::Dxil, Some(fours)) if looks.at_slopes || looks.at_quads => {
+                (fours != natural).then(|| natural.imposed(place))
             }
+            // Metal leaves it to the graphics card, which takes threads that follow each other in every shape of a group.
+            (Lang::Metal, Some(Fours::Quads)) if looks.at_quads => {
+                let what = "Metal divides a group into rows of four threads";
+                let help = "write '[DerivativeGroupLinear]'";
+                Some(Diag::error(55204, place, what).help(help))
+            }
+            (Lang::Wgsl, Some(_)) if looks.at_quads => {
+                let what = "WGSL does not say how the threads of a group form quads";
+                let help = "remove the attribute, if any four threads will do";
+                Some(Diag::error(55204, place, what).help(help))
+            }
+            _ => None,
+        };
+        if let Some(d) = refused {
+            diags.push(d);
+            continue;
         }
         // The emitter only warns about the numbers, because the compiler that gets the text checks them itself.
         if platform.lang == Lang::Hlsl {

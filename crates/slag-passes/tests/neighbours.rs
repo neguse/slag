@@ -28,6 +28,10 @@ fn votes() -> void {{
   %0 = call vote(true) : bool
   return
 }}
+fn reads() -> void {{
+  %0 = wave.quad_read_y float(1.0) : float
+  return
+}}
 fn nothing() -> void {{
   return
 }}
@@ -103,7 +107,48 @@ fn groups_that_cannot_be_divided_are_mistakes() {
         of("slopes threads 3 1 1", Lang::Metal),
         "entry compute \"x\" slopes threads 3 1 1"
     );
-    // HLSL would take quads here, whatever the program says.
-    let rows = "slopes threads 8 8 1 setup(fours rows)";
-    assert_eq!(of(rows, Lang::Hlsl), "E55204");
+}
+
+/// Direct3D would read from other threads than the program says.
+#[test]
+fn direct3d_divides_a_group_by_its_shape() {
+    for lang in [Lang::Hlsl, Lang::Dxil] {
+        let of = |rest: &str| asked(&format!("entry compute \"x\" {rest}"), lang);
+        for main in ["slopes", "votes", "reads"] {
+            let rows = format!("{main} threads 8 8 1 setup(fours rows)");
+            assert_eq!(of(&rows), "E55204", "{main}");
+            for fits in ["8 8 1 setup(fours quads)", "8 1 1 setup(fours rows)"] {
+                let given = format!("{main} threads {fits}");
+                assert_eq!(of(&given), format!("entry compute \"x\" {given}"));
+            }
+        }
+        // Nobody would notice.
+        let rows = "nothing threads 8 8 1 setup(fours rows)";
+        assert_eq!(of(rows), format!("entry compute \"x\" {rows}"));
+    }
+}
+
+#[test]
+fn metal_divides_a_group_into_rows() {
+    let of = |rest: &str| asked(&format!("entry compute \"x\" {rest}"), Lang::Metal);
+    assert_eq!(of("reads threads 8 8 1 setup(fours quads)"), "E55204");
+    for fits in [
+        "reads threads 8 8 1 setup(fours rows)",
+        "nothing threads 8 8 1 setup(fours quads)",
+    ] {
+        assert_eq!(of(fits), format!("entry compute \"x\" {fits}"));
+    }
+}
+
+#[test]
+fn wgsl_promises_no_division() {
+    let of = |rest: &str| asked(&format!("entry compute \"x\" {rest}"), Lang::Wgsl);
+    for fours in ["rows", "quads"] {
+        let named = format!("threads 8 8 1 setup(fours {fours})");
+        assert_eq!(of(&format!("reads {named}")), "E55204");
+        let unused = format!("nothing {named}");
+        assert_eq!(of(&unused), format!("entry compute \"x\" {unused}"));
+    }
+    let any = "reads threads 8 8 1";
+    assert_eq!(of(any), format!("entry compute \"x\" {any}"));
 }
