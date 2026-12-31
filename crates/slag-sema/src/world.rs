@@ -1393,6 +1393,7 @@ impl World {
             DeclKind::Extension => Kind::Extension,
             DeclKind::TypeAlias => Kind::Alias,
             DeclKind::AssocType => Kind::Assoc,
+            DeclKind::FuncExtension if !self.allows_extensions(unit) => Kind::Other,
             DeclKind::Func | DeclKind::FuncExtension => Kind::Func,
             DeclKind::Ctor => {
                 name = self.attrs.ctor;
@@ -1458,7 +1459,10 @@ impl World {
             }
             _ => Kind::Other,
         };
-        if self.kind(parent) == Kind::Interface && matches!(kind, Kind::Assoc | Kind::Other) {
+        if self.kind(parent) == Kind::Interface
+            && matches!(kind, Kind::Assoc | Kind::Other)
+            && decl.kind != DeclKind::FuncExtension
+        {
             self.declare_constraints(unit, ast, d, parent, flags);
             // Modifiers in front of nothing still have to be checked.
             if kind == Kind::Other && ast.decls[d].kind != DeclKind::Modifiers {

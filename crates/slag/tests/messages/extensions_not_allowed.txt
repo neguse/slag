@@ -6,3 +6,11 @@ warning[E30131]: '__func_extension' is experimental, so this one is ignored
   |
 help: compile with '-experimental-feature'
 
+warning[E30131]: '__func_extension' is experimental, so this one is ignored
+  --> extensions_not_allowed.slang:11:18
+   |
+11 | __func_extension fwd_diff(missing)(Missing x, float x = missing) -> DifferentialPair<float>
+   |                  ^^^^^^^^
+   |
+help: compile with '-experimental-feature'
+

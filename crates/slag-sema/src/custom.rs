@@ -100,7 +100,6 @@ fn extension_target(ast: &Ast, d: DeclId) -> Option<(Custom, ExprId)> {
 impl World {
     /// Notes what a new declaration says about other functions.
     pub(crate) fn note_offers(&mut self, ast: &Ast, d: DeclId, by: Sym) {
-        let allows = self.allows_extensions(by);
         let mut add = |kind, target| {
             let name = last_name(ast, target);
             self.offers
@@ -108,7 +107,7 @@ impl World {
                 .push(Offer { kind, by, target });
         };
         if ast.decls[d].kind == DeclKind::FuncExtension {
-            if allows && let Some((kind, f)) = extension_target(ast, d) {
+            if let Some((kind, f)) = extension_target(ast, d) {
                 add(kind, f);
             }
             return;
@@ -197,10 +196,19 @@ impl World {
         });
         all
     }
-    /// Whether a `__func_extension` has a meaning where this one stands.
-    fn allows_extensions(&self, by: Sym) -> bool {
-        let options = &self.units[self.syms[by].unit].options;
+    /// Whether a `__func_extension` has a meaning in this file.
+    ///
+    /// One without a meaning is not declared as a function, so nothing looks at its parameters and its body, and mistakes there do not stop the program.
+    pub(crate) fn allows_extensions(&self, unit: UnitId) -> bool {
+        let options = &self.units[unit].options;
         options.library || options.experimental
+    }
+    pub(crate) fn tell_ignored(&mut self, ast: &Ast, d: DeclId) {
+        let decl = &ast.decls[d];
+        let at = decl.init.map_or(decl.span, |e| ast.expr_tokens[e]);
+        let what = "'__func_extension' is experimental, so this one is ignored";
+        self.diags
+            .push(Diag::warning(30131, at, what).help("compile with '-experimental-feature'"));
     }
     /// Checks what a `__func_extension` says before the function is looked for. `false` when that makes no sense.
     fn check_function_extension(&mut self, by: Sym, ast: &Ast, d: DeclId) -> Res<bool> {
@@ -208,17 +216,6 @@ impl World {
             return Ok(false);
         };
         let at = ast.expr_tokens[e];
-        if !self.allows_extensions(by) {
-            self.diags.push(
-                Diag::warning(
-                    30131,
-                    at,
-                    "'__func_extension' is experimental, so this one is ignored",
-                )
-                .help("compile with '-experimental-feature'"),
-            );
-            return Ok(false);
-        }
         let help = "name the derivative as 'fwd_diff(f)', 'bwd_diff(f)' or '__apply(f)'";
         let number = match ast.exprs[e] {
             Expr::Special { what, .. } => match what {

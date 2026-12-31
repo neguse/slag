@@ -111,6 +111,10 @@ impl World {
         }
         self.own_global(s)?;
         self.check_modifiers(unit, &ast, self.syms[s].parent, d)?;
+        if self.kind(s) == Kind::Other && ast.decls[d].kind == DeclKind::FuncExtension {
+            self.tell_ignored(&ast, d);
+            return Ok(());
+        }
         self.check_target_words(s, &ast, d)?;
         self.check_numbers(s, &ast, d)?;
         self.check_parameter_modifiers(s, &ast, d)?;
