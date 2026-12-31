@@ -468,6 +468,12 @@ SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 壊れたソースには、比べる相手が要らない。
 字句を無作為に壊したソースと、テスト用のプログラムから1行を抜いたソースを与え、slagが落ちず、上限の中で止まることを確かめる。
 
+[単相IRのテキスト](architecture.md#単相irのテキスト)も、同じように壊して与える。
+テスト用のプログラムのテキストの語や行を無作為に変え、後半だけでコンパイルする `crates/slag/tests/damaged.rs` である。
+コードができたときは、`slagc -target spirv-asm` や `dxil-asm` と同じ読み手で読めることも見る。
+`tools/check.py` の `mono` の段ではなく `cargo test` に置くのは、上流のソースがなくても、変えるたびに、どのOSでも動くからである。
+開発中のビルドなので、整数のあふれと、工程が1つ終わるたびの検証器の判定も、失敗として見つかる。
+
 ## すべてを確かめる
 
 次のコマンドが、その機械で確かめられることを、すべて確かめる。

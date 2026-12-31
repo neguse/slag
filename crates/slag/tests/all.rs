@@ -6,6 +6,7 @@ mod dxil_run;
 
 mod bound_buffers;
 mod choices;
+mod damaged;
 mod debugging;
 mod derivatives;
 mod dialect;
