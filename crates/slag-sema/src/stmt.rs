@@ -264,7 +264,7 @@ impl World {
         self.value_function(made).map(Some)
     }
     /// A field without a value of its own starts with what a variable of its type starts with. A base is made without arguments, if that is possible.
-    fn check_start(&mut self, part: Sym) -> Res<Option<Checked>> {
+    pub(crate) fn check_start(&mut self, part: Sym) -> Res<Option<Checked>> {
         let ty = self.type_of(part)?;
         let span = self.syms[part].span;
         let is_base = self.kind(part) == Kind::Base;

@@ -1345,7 +1345,8 @@ pub(crate) fn written(w: &World, m: ModuleId) -> List<Sym> {
 pub(crate) fn code_of(w: &mut World, s: Sym, out: &mut List<Sym>) -> Result<(), Stop> {
     let (kind, decl) = (w.kind(s), w.decl(s));
     let has_body = decl.body.is_some();
-    if matches!(kind, Kind::Global | Kind::Field) && w.starts_early(s)? {
+    // When the value of a variable in a function comes is only known when all bodies are checked.
+    if matches!(kind, Kind::Global | Kind::Field) && (w.may_start_early(s) || w.starts_early(s)?) {
         out.extend(w.start_function(s)?);
     }
     // The braces of a subscript and of a property enclose accessors, which are functions of their own.

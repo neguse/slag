@@ -711,6 +711,8 @@ pub struct World {
     pub(crate) around: Map<Sym, List<crate::around::Seen>>,
     /// For each `static` variable that gets its first value inside of a function, the one that says whether it has it.
     pub(crate) first_runs: Map<Sym, Sym>,
+    /// Whether the value of such a variable has to wait for that. Before all bodies are checked, only those are here that wait in any case.
+    pub(crate) late_starts: Map<Sym, bool>,
     /// The generic parameters around the declarations of each module.
     pub(crate) roots: Map<ModuleId, GenericsId>,
     /// How a module sees the extensions of the program, for one module of those that see the same.
@@ -1018,6 +1020,7 @@ impl World {
             blocks_inside: Map::new(),
             around: Map::new(),
             first_runs: Map::new(),
+            late_starts: Map::new(),
             never_set: Set::new(),
             roots: Map::new(),
             sights: Map::new(),

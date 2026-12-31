@@ -3,7 +3,7 @@
 //! A `static` variable and the members of a struct are checked like declarations outside of functions, but the names of the function around them are visible there.
 //! Such a name hides those further out, although the value of the variable exists only while the function runs.
 //!
-//! A `static` variable that starts with such a value gets it when the function reaches the declaration for the first time.
+//! A `static` variable that starts with such a value gets it when the function reaches the declaration for the first time, see `late.rs`.
 
 use crate::check::{Entry, Fx};
 use crate::convert::Site;
@@ -28,8 +28,11 @@ pub(crate) struct Seen {
 impl World {
     /// Whether a variable gets a value before any function runs, from its declaration or from a constructor of its type.
     pub fn starts_early(&mut self, s: Sym) -> Res<bool> {
-        if self.is_first_run(s) || self.first_runs.contains_key(&s) {
+        if self.is_first_run(s) {
             return Ok(false);
+        }
+        if self.first_runs.contains_key(&s) {
+            return Ok(!self.starts_late(s)?);
         }
         if self.decl(s).init.is_some() {
             return Ok(true);
@@ -65,15 +68,26 @@ impl World {
 }
 
 impl Fx<'_> {
-    /// The assignment that gives a `static` variable its first value, if that needs a variable of the function.
+    /// The assignment that gives a `static` variable its first value, if that needs a variable of the function or may have to wait for it.
     pub(crate) fn start_inside(&mut self, s: Sym) -> Res<Option<StepId>> {
-        let Some(e) = self.w.decl(s).init.filter(|&e| self.needs_variable(e)) else {
+        let init = self.w.decl(s).init;
+        if init.is_some_and(|e| self.needs_variable(e)) {
+            self.w.late_starts.insert(s, true);
+        } else if !self.w.may_start_late(s)? {
+            return Ok(None);
+        }
+        let (ty, at) = (self.w.type_of(s)?, self.w.syms[s].span);
+        let value = match init {
+            Some(e) => {
+                let value = self.value_for(e, ty)?;
+                Some(self.convert(value, ty, Site::Implicit)?)
+            }
+            None => self.start_value(ty, self.asks_for_zeros(), at)?,
+        };
+        let Some(value) = value else {
             return Ok(None);
         };
-        let ty = self.w.type_of(s)?;
-        let value = self.value_for(e, ty)?;
-        let value = self.convert(value, ty, Site::Implicit)?;
-        let (run, at) = (self.w.first_run_of(s), self.w.syms[s].span);
+        let run = self.w.first_run_of(s);
         let n = self.w.generics_table[self.cx].params.len() as u32;
         let args = self.w.terms.identity(n);
         let mut global = |s, ty| {

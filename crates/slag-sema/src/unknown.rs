@@ -304,7 +304,12 @@ impl World {
         Ok(!fields.is_empty())
     }
     /// Whether what a function gives follows from its arguments. A function of the program can read anything, unless it says that it does not.
-    fn uses_arguments_only(&mut self, func: TermId, args: &[NodeId], t: &Tree) -> Res<bool> {
+    pub(crate) fn uses_arguments_only(
+        &mut self,
+        func: TermId,
+        args: &[NodeId],
+        t: &Tree,
+    ) -> Res<bool> {
         let (Term::Ref { sym, .. } | Term::Proj { req: sym, .. }) = self.terms.get(func) else {
             return Ok(true);
         };
@@ -323,7 +328,7 @@ impl World {
         Ok(!op.is_some_and(needs_threads) && !args.iter().any(writable))
     }
     /// Whether shaders can write to what a resource holds.
-    fn is_writable(&self, t: TermId) -> bool {
+    pub(crate) fn is_writable(&self, t: TermId) -> bool {
         let Some((s, args)) = self.head_read(t) else {
             return false;
         };

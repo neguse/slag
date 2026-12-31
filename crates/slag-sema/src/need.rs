@@ -52,7 +52,7 @@ impl World {
         }
     }
     /// Whether what the declaration needs depends on what other functions need.
-    fn has_body(&self, s: Sym) -> bool {
+    pub(crate) fn has_body(&self, s: Sym) -> bool {
         let is_function = matches!(
             self.kind(s),
             Kind::Func | Kind::Ctor | Kind::Get | Kind::Set | Kind::RefGet
@@ -388,7 +388,7 @@ impl World {
         Ok(out)
     }
     /// What the body of a function uses. Bodies are checked before anybody asks what they need, except for those that nobody wrote and those of the modules in [`World::left_out`].
-    fn body_uses(&mut self, s: Sym) -> Res<Shared<List<Use>>> {
+    pub(crate) fn body_uses(&mut self, s: Sym) -> Res<Shared<List<Use>>> {
         if !self.uses.contains_key(&s) {
             if self.has(s, flag::MADE) || self.is_lambda(s) {
                 self.check_body(s)?;
@@ -407,7 +407,8 @@ impl World {
     }
     /// Keeps what a body uses, because its tree is not kept.
     pub(crate) fn record_uses(&mut self, s: Sym, checked: &crate::tree::Checked) -> Res<()> {
-        if !self.has(s, flag::LIBRARY) && !self.ignores_needs {
+        // A program whose needs do not matter still asks when its variables start.
+        if !self.has(s, flag::LIBRARY) {
             let mut uses = List::new();
             if self.kind(s) == Kind::Ctor && !self.has(s, flag::MADE) {
                 let sig = self.sig(s)?;

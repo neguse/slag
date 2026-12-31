@@ -3251,3 +3251,30 @@ void main(uniform {word} D d, uniform {word} int k, {word} Texture2D t, {word} C
         assert_eq!(copied, borrowed, "{lang:?}");
     }
 }
+
+/// The question whether a variable has its first value costs time at each run, so only values that can change are worth it.
+#[test]
+fn values_that_never_change_do_not_wait_for_their_function() {
+    let asks = |value: &str| {
+        let source = format!(
+            "RWStructuredBuffer<int> o;
+cbuffer C {{ int c; }}
+static int state = 1;
+int square(int n) {{ return n * n; }}
+int next(int n) {{ return n + state; }}
+int first() {{ static const int x = {value}; return x; }}
+[shader(\"compute\")] [numthreads(1, 1, 1)]
+void main() {{ state = o[0]; o[1] = first(); }}"
+        );
+        let request = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Hlsl]);
+        let answer = session(&[("m.slang", source)]).compile(&request);
+        assert_eq!(answer.status, Status::Ok, "{}", pages(&answer));
+        code_of(&answer, 0).contains("HasStarted")
+    };
+    for value in ["square(2)", "square(c)", "max(c, 3) + square(2)"] {
+        assert!(!asks(value), "{value}");
+    }
+    for value in ["next(2)", "state", "o[1]", "square(state)"] {
+        assert!(asks(value), "{value}");
+    }
+}

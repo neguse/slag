@@ -56,6 +56,7 @@ mod init;
 mod instruction;
 mod knowledge;
 mod lambda;
+mod late;
 mod layouts;
 mod legacy;
 mod library;

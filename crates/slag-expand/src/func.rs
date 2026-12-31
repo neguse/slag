@@ -672,6 +672,14 @@ impl Replace<'_> {
         }
         v
     }
+    /// Whether this is the variable that says if a `static` variable has its value, and that one has it before any function runs.
+    fn has_started(&mut self, at: Val) -> bool {
+        let Some(Term::Ref { sym, .. }) = at.as_const().map(|t| self.w.terms.get(t)) else {
+            return false;
+        };
+        let r = self.w.has_started(sym);
+        self.caught(r).unwrap_or(false)
+    }
     /// Copies an instruction that needs more than new types. `false` when it does not.
     fn special(&mut self, c: &mut Copying<'_>, id: InstId) -> bool {
         let src = c.src;
@@ -824,6 +832,11 @@ impl Replace<'_> {
             }
             // The constant of an interface may be a variable for one type and a number for another.
             Op::Load if src.args(id)[0].as_value().is_none() => {
+                if self.has_started(src.args(id)[0]) {
+                    let yes = self.x.module.consts.add(Const::Scalar(Scalar::Bool, 1));
+                    self.instead(c, id, Val::constant(yes));
+                    return true;
+                }
                 let args = c.vals(src.args(id), self);
                 if let Type::Ptr { .. } = self.type_at(c, args[0]) {
                     let ty = self.result_type(c, id);
