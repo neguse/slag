@@ -1,10 +1,13 @@
 //! The back half alone makes the same code from the text of a program as the whole compiler from its sources.
 
 use crate::common;
-use slag::base::List;
+use slag::base::{List, Severity};
 use slag::ir::{Lang, Platform};
-use slag::{Answer, Code, CodeTarget, Output, Request, Status, Target, compile_mono};
+use slag::{Answer, Code, CodeTarget, Output, Request, Session, Status, Target, compile_mono};
 use std::collections::BTreeSet;
+
+/// The numbers of messages about variables that nothing has set, as in `told.rs`.
+const UNSET: [&str; 5] = ["E41015", "E41016", "E41017", "E41018", "E41035"];
 
 /// A target that also gives the text.
 fn telling(lang: Lang) -> CodeTarget {
@@ -30,17 +33,68 @@ fn seen(o: &Output) -> String {
     out
 }
 
-/// The numbers of the errors. Without places, several about the same thing become one.
-fn errors(a: &Answer) -> BTreeSet<String> {
-    let errors = a.messages.iter();
-    let errors = errors.filter(|m| m.severity == slag::base::Severity::Error);
-    errors.map(|m| m.code.to_string()).collect()
+/// The numbers of the messages with their severity.
+/// Several about one place are one message, and a text has no places, so how often a number comes says nothing.
+fn said(a: &Answer) -> BTreeSet<(Severity, String)> {
+    let all = a.messages.iter();
+    all.map(|m| (m.severity, m.code.to_string())).collect()
+}
+
+/// Compiles a program for a language as a whole and from its text, and compares everything that comes out.
+/// `None` when the front half has refused it.
+fn both_ways(session: &mut Session, name: &str, request: &Request, lang: Lang) -> Option<Status> {
+    let request = Request {
+        targets: List::from([Target::Code(telling(lang))]),
+        ..request.clone()
+    };
+    let first = session.compile(&request);
+    let Some(text) = &first.outputs[0].mono else {
+        assert_eq!(first.status, Status::Failed);
+        return None;
+    };
+    let second = compile_mono("a.mono-ir", text, &request);
+    let place = format!("{name} for {}", lang.name());
+    let pages = common::pages(&second);
+    let (a, b) = (seen(&first.outputs[0]), seen(&second.outputs[0]));
+    if a != b {
+        let line = a.lines().zip(b.lines()).find(|(a, b)| a != b);
+        panic!("{place}: {line:?}\n{pages}");
+    }
+    assert_eq!(first.status, second.status, "{place}: {pages}");
+    let (whole, half) = (said(&first), said(&second));
+    if !half.is_superset(&whole) {
+        // What the front half has said does not come again.
+        // It says everything before it gives a program to layout.
+        let mut only_front = telling(lang);
+        only_front.only_layout = true;
+        let front = said(&session.compile(&Request {
+            targets: List::from([Target::Code(only_front)]),
+            ..request
+        }));
+        let mut lost = whole.difference(&half);
+        let lost = lost.find(|n| !front.contains(*n));
+        assert_eq!(lost, None, "{place}: this is not said any more");
+    }
+    // An error takes the place of a warning with its number, and without places each of them stands for itself.
+    // When the front half has named a variable that nothing sets, the source leaves out what the passes say about its resources.
+    let is_named = whole.iter().any(|(_, code)| UNSET.contains(&code.as_str()));
+    let is_hidden = |(severity, code): &&(Severity, String)| {
+        let is_about_it = *severity == Severity::Warning && code == "E41016";
+        is_named && is_about_it || whole.contains(&(Severity::Error, code.clone()))
+    };
+    let new = half.difference(&whole).find(|n| !is_hidden(n));
+    assert_eq!(new, None, "{place}: only the text leads to this\n{pages}");
+    Some(first.status)
+}
+
+fn languages() -> impl Iterator<Item = Lang> {
+    Lang::ALL.into_iter().filter(|l| *l != Lang::Interp)
 }
 
 #[test]
 fn the_text_of_a_program_gives_the_same_code() {
     let (mut same, mut refused) = (0, 0);
-    for folder in ["programs", "targets", "reflection"] {
+    for folder in ["programs", "targets", "reflection", "messages"] {
         let whole = |file: &str, _: &str| Request {
             complete: true,
             experimental: true,
@@ -48,35 +102,69 @@ fn the_text_of_a_program_gives_the_same_code() {
         };
         common::for_all(folder, whole, |files, request| {
             let mut session = common::session(files);
-            for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::Interp) {
-                let request = Request {
-                    targets: List::from([Target::Code(telling(lang))]),
-                    ..request.clone()
-                };
-                let first = session.compile(&request);
-                let Some(text) = &first.outputs[0].mono else {
-                    // The front half has refused it.
-                    assert_eq!(first.status, Status::Failed);
-                    continue;
-                };
-                let second = compile_mono("a.mono-ir", text, &request);
-                let place = format!("{} for {}", files[0].0, lang.name());
-                let pages = common::pages(&second);
-                let (a, b) = (seen(&first.outputs[0]), seen(&second.outputs[0]));
-                if a != b {
-                    let line = a.lines().zip(b.lines()).find(|(a, b)| a != b);
-                    panic!("{place}: {line:?}\n{pages}");
-                }
-                assert_eq!(first.status, second.status, "{place}: {pages}");
-                assert_eq!(errors(&first), errors(&second), "{place}");
-                match first.status {
-                    Status::Ok => same += 1,
-                    _ => refused += 1,
+            for lang in languages() {
+                match both_ways(&mut session, &files[0].0, request, lang) {
+                    Some(Status::Ok) => same += 1,
+                    Some(_) => refused += 1,
+                    None => {}
                 }
             }
         });
     }
-    assert!(same > 500 && refused > 5, "{same} and {refused}");
+    assert!(same > 500 && refused > 100, "{same} and {refused}");
+}
+
+/// In the source, the place of a declaration tells these things apart, and the text has no places.
+#[test]
+fn a_text_says_what_only_the_source_could_tell() {
+    let programs = [
+        // Only the first value of a `static` variable must not come from code of the target.
+        "Texture2D<float4> one;
+Texture2D<float4> other;
+RWStructuredBuffer<float4> all;
+static Texture2D<float4> now;
+int raw(int x) { __target_switch { default: __intrinsic_asm \"($0)\"; } }
+Texture2D<float4> choose(int x) { int y = raw(x); return other; }
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main(uint3 id: SV_DispatchThreadID) {
+    now = choose(id.x);
+    all[0] = now[id.xy];
+}",
+        // Two sizes from the host are two, although no place tells them apart.
+        "[SpecializationConstant] const int wide = 4;
+RWStructuredBuffer<int> all;
+int size() { return WorkgroupSize().x; }
+[shader(\"compute\")]
+[numthreads(wide, 1, 1)]
+void first() { all[0] = size(); }
+[shader(\"compute\")]
+[numthreads(wide, 1, 1)]
+void second() { all[1] = size(); }",
+        // A struct of the program looks like the one that stands for a texture with its own sampler.
+        "struct Three { Texture2D map; SamplerState smooth; SamplerComparisonState compared; }
+RWStructuredBuffer<float4> all;
+float4 read(Three three) { return three.map.SampleLevel(three.smooth, 0.5, 0); }
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main() {
+    Three three;
+    all[0] = read(three);
+}",
+        // The front half names the variable, so that nothing else is said about its texture.
+        "static Texture2D<float4> never;
+RWStructuredBuffer<float4> all;
+[shader(\"compute\")]
+[numthreads(1, 1, 1)]
+void main() { all[0] = never.Load(int3(0)); }",
+    ];
+    for source in programs {
+        let mut session = common::session(&[("a.slang", source)]);
+        let mut request = common::request("a.slang");
+        request.complete = true;
+        let made = languages().filter(|&l| both_ways(&mut session, source, &request, l).is_some());
+        assert!(made.count() > 3, "{source}");
+    }
 }
 
 /// Each of these is true of every program that the front half gives away, and the passes count on it.
