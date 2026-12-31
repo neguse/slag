@@ -773,6 +773,8 @@ impl Lower<'_> {
         for link in chain.windows(2).rev() {
             self.ready.push((link[1], v));
             v = self.value_at(link[0])?;
+            // Whoever does not take the value from there calculates it a second time, with all of its effects.
+            debug_assert!(self.ready.iter().all(|&(m, _)| m != link[1]));
         }
         Ok(v)
     }
@@ -785,15 +787,26 @@ impl Lower<'_> {
             | NodeKind::Only(a)
             | NodeKind::Take(_, a)
             | NodeKind::And(a, _)
-            | NodeKind::Or(a, _)
-            | NodeKind::Comma(a, _) => Some(a),
+            | NodeKind::Or(a, _) => Some(a),
+            // Nobody wants the value of the left side, and an assignment runs without one.
+            NodeKind::Comma(a, _) => {
+                let is_run = matches!(self.t.nodes[a].kind, NodeKind::Assign { .. });
+                (!is_run).then_some(a)
+            }
             NodeKind::Each(a) => Some(self.untrimmed(a).0),
+            // What stands in the text of an instruction may be a type or a place, which has no value.
+            NodeKind::Op { op, .. } if op == Op::Asm || op.is_native() => None,
             NodeKind::Op { args, .. } => self.t.args(args).first().copied(),
             NodeKind::Call { func, args } => {
                 let first = self.t.args(args).first().copied();
                 let callee = callee_of(self.w, func);
                 match passes(self.w, callee, 1)?.first() {
-                    Some(Pass::In) => first.filter(|&n| !self.w.is_function(self.ty(n))),
+                    // The call makes a default argument itself, because it may need what stands in front of it.
+                    Some(Pass::In) => first.filter(|&n| {
+                        let is_default =
+                            matches!(self.t.nodes[n].kind, NodeKind::DefaultArg { .. });
+                        !is_default && !self.w.is_function(self.ty(n))
+                    }),
                     _ => None,
                 }
             }
