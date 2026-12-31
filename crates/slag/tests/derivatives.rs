@@ -3,7 +3,7 @@
 //! Every program computes one number from three. Forward and reverse derivatives have to agree with each other,
 //! and with `(f(x + h) - f(x - h)) / 2h`, which needs no derivative at all.
 //! How much this changes with twice the `h` says how exact it is.
-//! `SLAG_PROGRAMS=1000..2000` tries these numbers instead of the usual ones.
+//! `SLAG_FIRST_PROGRAM` is the first number, and `SLAG_RANDOM_PROGRAMS` says how many follow.
 
 use slag::ir::{Lang, Platform};
 use slag::{Code, CodeTarget, Target};
@@ -574,7 +574,7 @@ fn check(seed: u64) {
     let files = [("test.slang", source.as_str()), ("compare.slang", COMPARE)];
     let answer =
         crate::common::session(&files).compile(&crate::common::request_to_run("test.slang"));
-    let fail = |why: &str| -> ! { panic!("program {seed}: {why}\n{source}") };
+    let fail = |why: &str| -> ! { panic!("seed {seed}: {why}\n{source}") };
     if answer.status != slag::Status::Ok {
         let pages = crate::common::pages(&answer);
         // Loops in loops can keep more for the way back than fits into a value of an interface.
@@ -603,9 +603,9 @@ fn check(seed: u64) {
 
 #[test]
 fn derivatives_agree_with_differences() {
-    let range = std::env::var("SLAG_PROGRAMS").unwrap_or("0..60".into());
-    let (from, to) = range.split_once("..").unwrap();
-    for seed in from.parse().unwrap()..to.parse().unwrap() {
+    let number = |name, usual| std::env::var(name).map_or(usual, |n| n.parse().expect(name));
+    let first = number("SLAG_FIRST_PROGRAM", 0);
+    for seed in first..first + number("SLAG_RANDOM_PROGRAMS", 60) {
         check(seed);
     }
 }

@@ -1,0 +1,82 @@
+# Tries the tests that make programs at random with numbers that nobody has tried, on many machines at once.
+# docs/conformance.md says how to read what comes out.
+name: seeds
+
+on:
+  workflow_dispatch:
+    inputs:
+      times:
+        description: How many times the usual number of programs each machine takes
+        default: "4"
+      tests:
+        description: Only these tests of tools/seeds.py
+        default: ""
+  # A branch with such a name can try a change before it is on `master`.
+  push:
+    branches: ["seeds/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seeds-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  TIMES: ${{ inputs.times || '4' }}
+  TESTS: ${{ inputs.tests }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  run:
+    name: part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # GitHub runs twenty machines at once, and a push that is waiting to be checked needs some of them.
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: target/upstream
+          # The checks of `master` keep these parts.
+          key: upstream-ubuntu-24.04-${{ hashFiles('conformance/pinned.tsv', 'tools/check.py', 'tools/upstream/**') }}
+      - name: Get Rust
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+      - name: Get lavapipe
+        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+      - name: Get what is missing
+        run: python3 tools/check.py --fetch-only values inference gradients places gpu
+      # Every run has another number, so no program comes twice. The usual programs have small numbers.
+      - name: Try new programs
+        run: python3 tools/seeds.py --first $((GITHUB_RUN_NUMBER * 100000000)) --times "$TIMES" --part ${{ matrix.part }} --out seeds-${{ matrix.part }}.jsonl $TESTS
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: seeds-${{ matrix.part }}
+          path: seeds-${{ matrix.part }}.jsonl
+          retention-days: 30
+  table:
+    name: put together what has failed
+    needs: run
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: seeds-*
+          merge-multiple: true
+      - run: python3 tools/seeds.py --table seeds-*.jsonl | tee -a "$GITHUB_STEP_SUMMARY"

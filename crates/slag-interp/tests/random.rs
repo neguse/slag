@@ -306,7 +306,9 @@ fn function(name: &str, body: &[Stmt]) -> String {
 #[test]
 fn parted_threads_do_what_each_would_do_alone() {
     let mut returned = 0;
-    for seed in 0..300u64 {
+    let number = |name, usual| std::env::var(name).map_or(usual, |n| n.parse().expect(name));
+    let first: u64 = number("SLAG_FIRST_PROGRAM", 0);
+    for seed in first..first + number("SLAG_RANDOM_PROGRAMS", 300) {
         let mut r = Random(seed);
         let callee: Vec<Stmt> = block(&mut r, &mut Vec::new(), 2)
             .into_iter()

@@ -195,12 +195,17 @@ fn the_shaders_have_no_mistakes() {
 
 #[test]
 fn random_mistakes_are_harmless() {
-    let mut random = Random(0x9E37_79B9_7F4A_7C15);
-    for _ in 0..3000 {
+    let number = |name, usual| std::env::var(name).map_or(usual, |n| n.parse().expect(name));
+    let first: u64 = number("SLAG_FIRST_PROGRAM", 0);
+    for seed in first..first + number("SLAG_RANDOM_PROGRAMS", 3000) {
+        let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (source, options) = SHADERS[random.below(SHADERS.len())];
         let source = damage(source, &mut random);
         let result = std::panic::catch_unwind(|| read(&source, options));
-        assert!(result.is_ok(), "this source is the problem:\n{source}");
+        assert!(
+            result.is_ok(),
+            "seed {seed}: this source is the problem:\n{source}"
+        );
     }
 }
 

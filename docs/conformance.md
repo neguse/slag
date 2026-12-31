@@ -464,7 +464,24 @@ SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 | slagのDXILと、slagのHLSLからDXCが作ったDXILの、段から段へ渡る値 | 行列を渡すシェーダー | `crates/slag/tests/dxc.rs` |
 
 無作為に作るシェーダーの種は決まっているので、いつ動かしても同じ結果になる。
-別の種で試すときは、`SLAG_FIRST_PROGRAM` で始まりを、`SLAG_RANDOM_PROGRAMS` で個数を渡す。
+そのかわり、別の種でしか出ない間違いは見つからない。
+
+別の種は `tools/seeds.py` で試す。
+この道具は、無作為に作る試験を全部、渡した番号から始まるプログラムで動かす。
+1つ失敗しても次のプログラムへ進み、最後に、失敗を原因ごとに束ねた表を出す。
+開発中のビルドで動かすので、工程が1つ終わるたびの検証器の判定も失敗として数える。
+
+```sh
+python3 tools/seeds.py --first 5000000 --times 10
+```
+
+たくさん試すときは、GitHubで `seeds` という名前の仕事を起動する。
+12台で分けて動かし、起動するたびに違う番号のプログラムを使う。
+結果の表は、その仕事のページの一番下に出る。
+
+```sh
+gh workflow run seeds --field times=10
+```
 
 壊れたソースには、比べる相手が要らない。
 字句を無作為に壊したソースと、テスト用のプログラムから1行を抜いたソースを与え、slagが落ちず、上限の中で止まることを確かめる。
