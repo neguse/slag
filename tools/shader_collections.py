@@ -74,8 +74,23 @@ def programs(collection, root, folder):
     return found
 
 
+def revisions(collection):
+    return {collection["repository"]: collection["revision"], **collection.get("needs", {})}
+
+
+def fetch(collection, root):
+    """Gets the repositories that are not there yet, each at its revision and without its history."""
+    for repository, revision in revisions(collection).items():
+        folder = root / repository
+        if folder.exists():
+            continue
+        folder.mkdir(parents=True)
+        for words in ["init", "-q"], ["fetch", "-q", "--depth", "1", f"https://{repository}", revision], ["checkout", "-q", "FETCH_HEAD"]:
+            subprocess.run(["git", "-C", str(folder), *words], check=True)
+
+
 def check_revisions(collection, root):
-    for repository, revision in {collection["repository"]: collection["revision"], **collection.get("needs", {})}.items():
+    for repository, revision in revisions(collection).items():
         found = validate.run(["git", "-C", str(root / repository), "rev-parse", "HEAD"])[1].strip()
         if found != revision:
             sys.exit(f"{root / repository} has to be at {revision}, but is at {found}")

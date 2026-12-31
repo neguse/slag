@@ -136,3 +136,51 @@ jobs:
           name: logs-${{ strategy.job-index }}
           path: target/check
           retention-days: 7
+  # Which programs come out in another way than with `master`. The answer is in the summary of the run, and somebody has to look at it.
+  changes:
+    name: changes, ${{ matrix.part }}
+    needs: look
+    if: needs.look.outputs.passed == '' && github.ref != 'refs/heads/master'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Look for what the branch changes in the compiler
+        id: base
+        run: |
+          base=$(git merge-base origin/master HEAD)
+          git diff --quiet "$base" HEAD -- crates Cargo.toml ':!crates/*/tests' && base=
+          echo "commit=$base" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        if: steps.base.outputs.commit != ''
+        with:
+          path: target/collections
+          key: collections-${{ hashFiles('tools/shader-collections/*.json') }}
+      - name: Build both versions
+        if: steps.base.outputs.commit != ''
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+          git worktree add -q target/old "${{ steps.base.outputs.commit }}"
+          cargo build -q --release -p slag-cli --manifest-path target/old/Cargo.toml --target-dir target/old/target &
+          cargo build -q --release -p slag-cli
+          wait $!
+      - name: Compare
+        if: steps.base.outputs.commit != ''
+        run: |
+          python3 tools/changes.py --old target/old/target/release/slagc --new target/release/slagc --root target/collections --fetch --part ${{ matrix.part }} --out changes.txt > summary.txt || failed=1
+          { echo '```'; cat summary.txt; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit ${failed:-0}
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.base.outputs.commit != ''
+        with:
+          name: changes-${{ strategy.job-index }}
+          path: changes.txt
+          retention-days: 7
