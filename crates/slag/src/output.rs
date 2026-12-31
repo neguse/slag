@@ -11,7 +11,7 @@ use slag_passes::{Calls, Prepared, Wishes};
 /// What to make of the program.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Target {
-    /// Nothing. The program is only checked.
+    /// Nothing. The program is only checked, and an entry point may leave open what its generic parameters are.
     None,
     /// The tokens of each file of the request after preprocessing, as a text. With it, nothing else is done with the program.
     Preprocessed,

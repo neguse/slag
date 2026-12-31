@@ -193,6 +193,7 @@ pub struct Request {
     /// Without any, all functions with a `[shader]` attribute are entry points.
     pub entries: List<EntryRequest>,
     pub conformances: List<ConformanceRequest>,
+    /// Without any, the program is only checked, as for [`Target::None`].
     pub targets: List<Target>,
     /// Folders in which to look for files after the one of the file that asks.
     pub search: List<Text>,
@@ -1107,8 +1108,10 @@ impl Front {
                 }
             }
         }
-        let only_layout = |t: &Target| matches!(t, Target::Code(t) if t.only_layout);
-        let wants_code = request.targets.is_empty() || !request.targets.iter().all(only_layout);
+        let wants_code = request.targets.iter().any(|t| match t {
+            Target::Code(t) | Target::Interpreter(t) => !t.only_layout,
+            Target::None | Target::Preprocessed => false,
+        });
         let mut ready = List::new();
         for e in out {
             if self.world.run(|w| w.is_ready(e, wants_code))? {

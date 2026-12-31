@@ -558,6 +558,27 @@ help: did you mean 'shadeAll'?
     assert!(!page(&mut s, "main").contains("did you mean"));
 }
 
+/// Whoever only checks a module or reads its layout may leave open what the generic parameters of an entry point are.
+#[test]
+fn an_entry_point_with_open_parameters_is_a_mistake_only_for_code() {
+    let source = "[shader(\"compute\")] [numthreads(1, 1, 1)] void main<T>() { }";
+    let mut s = session(&[("m.slang", source)]);
+    let mut request = request("m.slang");
+    let code = CodeTarget::new(Platform::new(Lang::Spirv));
+    let mut layout = code.clone();
+    layout.only_layout = true;
+    let (code, layout) = (Target::Code(code), Target::Code(layout));
+    for (targets, wanted) in [
+        (List::new(), &[][..]),
+        (List::from([Target::None]), &[]),
+        (List::from([layout.clone()]), &[]),
+        (List::from([layout, code]), &["E38014"]),
+    ] {
+        request.targets = targets;
+        assert_eq!(codes(&s.compile(&request)), wanted, "{:?}", request.targets);
+    }
+}
+
 /// The check ends at the first module with a mistake, and the host says which warnings are mistakes.
 #[test]
 fn what_counts_as_a_mistake_can_change() {
