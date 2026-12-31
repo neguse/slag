@@ -12,6 +12,8 @@ pub struct Operands<'l> {
     pub list: List<(u8, &'l Part)>,
     /// Whether there are more or fewer than the instruction takes, as far as that is known.
     pub misses: Ordering,
+    /// What to say about the number of an extended instruction that its set does not have.
+    pub wrong: Option<Text>,
 }
 
 /// `known` gives the numbers that stand outside of the instruction. Some of them ask for operands of their own.
@@ -19,6 +21,7 @@ pub fn kinds(l: &Line, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
     let mut out = Operands {
         list: List::new(),
         misses: Ordering::Equal,
+        wrong: None,
     };
     let Opcode::Op(number) = l.op else {
         return out;
@@ -48,7 +51,13 @@ pub fn kinds(l: &Line, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
         };
         match (k, number) {
             (kind::LiteralExtInstInteger, Some(n)) => match set {
-                Some(s) => walk.extended(s, n),
+                Some(s) => {
+                    if !spirv::is_extended(s, n) {
+                        is_known = false;
+                        out.wrong = Some(spirv::no_instruction(s, n));
+                    }
+                    walk.extended(s, n);
+                }
                 None => is_known = false,
             },
             (kind::LiteralSpecConstantOpInteger, Some(n)) => walk.computed(n),

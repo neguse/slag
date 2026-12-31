@@ -341,6 +341,12 @@ impl Fx<'_> {
             if let (Some(k), Some(part), Expected::Grammar(w)) = (kind, &part, &mut expected) {
                 match (k, part) {
                     (kind::LiteralExtInstInteger, &Part::Number(n)) => match set {
+                        Some(s) if !spirv::is_extended(s, n) => {
+                            is_loose = true;
+                            let what = spirv::no_instruction(s, n);
+                            let d = Diag::new(Severity::Error, WRONG_KIND, group[0].span, what);
+                            c.late.push(d.help("write the name of the instruction, or the number from the specification of the set"));
+                        }
                         Some(s) => w.extended(s, n),
                         None => is_loose = true,
                     },

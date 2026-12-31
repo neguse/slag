@@ -58,9 +58,7 @@ pub(crate) fn block(
             w.diags.push(d.help(help));
             return None;
         };
-        let known = what
-            .number
-            .filter(|&n| spirv::is_nonsemantic(set) || spirv::ext_row(set, n).is_some());
+        let known = what.number.filter(|&n| spirv::is_extended(set, n));
         let Some(number) = known else {
             let what_is = text!("'{set_name}' has no instruction with this number");
             let d = Diag::new(Severity::Error, MISFIT, what.number_at, what_is);

@@ -1,0 +1,16 @@
+error[S0202]: 'GLSL.std.450' has no instruction with the number 9999
+  --> spirv_blocks_numbers_unknown.slang:11:17
+   |
+11 |     result[0] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: the instruction gets it from a constant, which needs another value
+
+error[S0202]: 'GLSL.std.450' has no instruction with the number 9999
+  --> spirv_blocks_numbers_unknown.slang:15:17
+   |
+15 |     result[1] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: the instruction gets it from a constant, which needs another value
+

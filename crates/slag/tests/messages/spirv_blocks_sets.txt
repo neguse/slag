@@ -1,0 +1,24 @@
+error[S0202]: 'GLSL.std.450' has no instruction with the number 3100
+  --> spirv_blocks_sets.slang:11:44
+   |
+11 |         result:$$float = OpExtInst glsl450 3100
+   |                                            ^^^^
+   |
+help: write the name of the instruction, or the number from the specification of the set
+
+error[S0202]: 'GLSL.std.450' has no instruction with the number 0
+  --> spirv_blocks_sets.slang:15:44
+   |
+15 |         result:$$float = OpExtInst glsl450 0 $x $x
+   |                                            ^
+   |
+help: write the name of the instruction, or the number from the specification of the set
+
+error[S0202]: 'OpenCL.std' has no instruction with the number 3100
+  --> spirv_blocks_sets.slang:20:41
+   |
+20 |         result:$$float = OpExtInst %set 3100 $x
+   |                                         ^^^^
+   |
+help: write the name of the instruction, or the number from the specification of the set
+

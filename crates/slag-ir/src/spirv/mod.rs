@@ -10,7 +10,7 @@ pub use block::{Block, Line, Location, Opcode, Part, Target};
 pub use home::Home;
 
 use grammar::{KIND_NAMES, KINDS, MANY, NEEDS, OPTIONAL, PATTERNS, SETS, kind};
-use slag_base::List;
+use slag_base::{List, Text, text};
 
 /// The name that starts at a place of the names table.
 pub fn name(at: u16) -> &'static str {
@@ -179,6 +179,17 @@ pub fn set_of(import: &str) -> Option<Set> {
 /// Whether instructions of the set never change what the module does. Such sets may grow, so unknown instructions are fine.
 pub fn is_nonsemantic(set: Set) -> bool {
     set.is_none_or(|s| name(SETS[s as usize].0).starts_with("NonSemantic."))
+}
+
+/// Whether a set can have an instruction with this number. Sets without an effect grow, and nobody knows it of them.
+pub fn is_extended(set: Set, number: u32) -> bool {
+    is_nonsemantic(set) || ext_row(set, number).is_some()
+}
+
+/// What to say when it cannot.
+pub fn no_instruction(set: Set, number: u32) -> Text {
+    let set = set.map_or("", |s| name(SETS[s as usize].0));
+    text!("'{set}' has no instruction with the number {number}")
 }
 
 fn ext_rows(set: Set) -> &'static [(u32, u16, u16)] {

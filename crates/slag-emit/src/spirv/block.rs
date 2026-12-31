@@ -335,6 +335,12 @@ impl Body<'_, '_> {
         let mut class = None;
         let handed = Handed::of(l.op);
         let operands = kinds(l, |n| Some(self.immediate(a, n)? as u32));
+        if let Some(what) = operands.wrong {
+            self.misfit(
+                what,
+                "the instruction gets it from a constant, which needs another value",
+            );
+        }
         self.check_count(l, operands.misses);
         let operands = operands.list;
         self.e.check_rules(l, &operands);
