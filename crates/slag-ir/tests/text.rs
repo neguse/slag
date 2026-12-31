@@ -419,6 +419,105 @@ impl Edit<Mono, Mono> for DropZero<'_> {
     }
 }
 
+/// Names that come from generic arguments, from members and from GLSL, and those that look like something else in the text.
+const NAMES: &str = r##"
+struct Pair#0 { a: float, "b c": int }
+struct Pair#1 { _: float, "_": int }
+struct "Pair<int, 2>" { "fn": $Pair#0, x: $Pair#1 }
+struct "a\"b\\" { x: $"Pair<int, 2>" }
+struct _#4 { x: uint }
+struct "struct"#5 { x: $_#4 }
+struct "struct"#6 { x: $"struct"#5 }
+struct "_" { x: $"struct"#6 }
+static @"fn": uint in private
+static @"a b": uint in private = uint(1)
+static @a.b..c: uint in private
+param @"2d": tex<2d, float4> in handle
+fn "Simple.add"#0(%0/this: int, %1/x..y: int) -> int {
+  %2/"operator+" = add %0, %1 : int
+  return %2
+}
+fn "Simple.add"#1(%0/"spec": float) -> float {
+  %1 = load @"a b" : uint
+  store @"fn", %1
+  return %0
+}
+fn "f<int>"(%0/spec_: int io("TEX COORD" 0)) -> int {
+  %1 = call "Simple.add"#0(%0, int(1)) : int
+  %2 = call "Simple.add"#1(float(1.0)) : float
+  return %1
+}
+fn "spec"(%0: $"a\"b\\", %1: $"_") -> void {
+  return
+}
+entry vertex "main shader" "f<int>"
+"##;
+
+#[test]
+fn every_name_comes_back() {
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(NAMES, &mut names).unwrap();
+    let title = |n: slag_base::Name| names.get(n).to_string();
+    let structs: Vec<_> = m.structs.iter().map(|(_, s)| title(s.name)).collect();
+    assert_eq!(
+        structs,
+        [
+            "Pair",
+            "Pair",
+            "Pair<int, 2>",
+            "a\"b\\",
+            "",
+            "struct",
+            "struct",
+            "_"
+        ]
+    );
+    let funcs: Vec<_> = m.funcs.iter().map(|(_, f)| title(f.name)).collect();
+    assert_eq!(funcs, ["Simple.add", "Simple.add", "f<int>", "spec"]);
+    let globals: Vec<_> = m.globals.iter().map(|(_, g)| title(g.name)).collect();
+    assert_eq!(globals, ["fn", "a b", "a.b..c", "2d"]);
+    let fields = m.structs[StructId(1)].fields.iter().map(|f| title(f.name));
+    assert_eq!(fields.collect::<Vec<_>>(), ["", "_"]);
+    let calls = &m.funcs[FuncId(2)].body.insts;
+    let calls: Vec<_> = calls.iter().filter(|(_, i)| i.op == Op::Call).collect();
+    assert_eq!([calls[0].1.data, calls[1].1.data], [0, 1]);
+    agrees(NAMES);
+}
+
+#[test]
+fn only_the_whole_text_has_names_that_nobody_looks_for() {
+    let source = "fn f(%0: float named x, %1/y: float named \"a b\" sys(SV_Position 0 as sv_position), %2/z: float named _ sys(SV_Target 0)) -> void {
+  return
+}
+";
+    let mut names = Names::new();
+    let m: Module<Mono> = parse(source, &mut names).unwrap();
+    let params = &m.funcs[FuncId(0)].params;
+    let shown: Vec<_> = params.iter().map(|p| names.get(p.name)).collect();
+    assert_eq!(shown, ["x", "a b", ""]);
+    assert_eq!(names.get(params[1].io.unwrap().semantic), "sv_position");
+    assert_eq!(&*print_all(&m, &names), source);
+    let short =
+        "fn f(%0: float, %1/y: float sys(SV_Position 0), %2/z: float sys(SV_Target 0)) -> void {
+  return
+}
+";
+    assert_eq!(&*print(&m, &names), short);
+}
+
+#[test]
+fn two_items_cannot_have_the_same_name() {
+    for source in [
+        "struct A { x: int } struct A { x: int }",
+        "fn f() -> void { return } fn \"f\"() -> void { return }",
+        "static @a: int static @a: int",
+        "struct A#1 { x: int } struct A#1 { x: int }",
+    ] {
+        let e = parse::<Mono>(source, &mut Names::new()).unwrap_err();
+        assert!(e.contains("a name that no other"), "{source}: {e}");
+    }
+}
+
 #[test]
 fn a_pass_can_replace_instructions_while_copying() {
     let mut names = Names::new();

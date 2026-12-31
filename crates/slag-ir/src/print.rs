@@ -13,6 +13,10 @@
 //! What follows the name of an instruction after a dot is its `data`, and what follows `!` are its flags.
 //! `^1` names an instruction with regions, so that jumps can refer to it.
 //! An instruction ends with its line or with a semicolon.
+//!
+//! A name stands as it is when it is a word, and in quotes when it is anything else, such as `$"Pair<int>"` or `%3/"a b"`.
+//! `_` is the lack of a name, so a name that is only this sign has quotes, too.
+//! Items of a kind that have the same name, or none, are told apart by their number: `read#4`.
 
 use crate::body::*;
 use crate::module::*;
@@ -24,13 +28,15 @@ use crate::types::*;
 use core::fmt::{self, Display, Write};
 use slag_base::{Id, List, Map, Name, Names, Table, Text, text};
 
-/// Stands for the semantic of a value that has only a location, because the text form needs a word there.
+/// Stands for the lack of a name, because the text form needs a word there.
 pub(crate) const NAMELESS: &str = "_";
 
 pub struct Printer<'a, P: Expanded> {
     pub module: &'a Module<P>,
     pub names: &'a Names,
     out: Text,
+    /// Also writes what nobody looks for who reads a module: names of parameters that the body does not have, and other names of system values.
+    tells_all: bool,
     /// Numbers given to values in the order in which they are printed.
     numbers: Table<ValueId, u32>,
     next: u32,
@@ -39,11 +45,38 @@ pub struct Printer<'a, P: Expanded> {
     global_names: List<Text>,
 }
 
-/// Prints a whole module.
+/// Prints a whole module for somebody who reads it.
 pub fn print<P: Expanded>(module: &Module<P>, names: &Names) -> Text {
     let mut p = Printer::new(module, names);
     p.module();
     p.out
+}
+
+/// Prints a module so that [`crate::parse`] gives back everything that decides about the output, apart from places in the source.
+pub fn print_all<P: Expanded>(module: &Module<P>, names: &Names) -> Text {
+    let mut p = Printer::new(module, names);
+    p.tells_all = true;
+    p.module();
+    p.out
+}
+
+/// The words that never stand for a name without quotes. The reader looks for the last three to find the items before it reads any.
+const RESERVED: [&str; 4] = [NAMELESS, "struct", "fn", "spec"];
+
+/// Writes a name so that [`crate::parse`] reads the same one. `also` is a character that it may contain besides letters without quotes.
+fn spelled(name: &str, also: char) -> Text {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == also;
+    match name {
+        "" => NAMELESS.into(),
+        // What starts with a digit would be read as a number, which goes on where a word ends.
+        _ if name.chars().all(is_plain)
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && !RESERVED.contains(&name) =>
+        {
+            name.into()
+        }
+        _ => text!("{name:?}"),
+    }
 }
 
 /// Gives every item a name that no other item of its kind has. `also` is a character that names may contain besides letters.
@@ -57,15 +90,10 @@ fn unique(names: &Names, also: char, items: impl Iterator<Item = Name>) -> List<
         .iter()
         .enumerate()
         .map(|(i, n)| {
-            let s = names.get(*n);
-            let plain = s
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == also);
-            let s = if s.is_empty() || !plain { "_" } else { s };
-            if count[n] > 1 || s == "_" {
-                text!("{s}#{i}")
-            } else {
-                Text::from(s)
+            let s = spelled(names.get(*n), also);
+            match count[n] > 1 || n.is_none() {
+                true => text!("{s}#{i}"),
+                false => s,
             }
         })
         .collect()
@@ -77,6 +105,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
             module,
             names,
             out: Text::new(),
+            tells_all: false,
             numbers: Table::new(),
             next: 0,
             struct_names: unique(names, '_', module.structs.iter().map(|(_, s)| s.name)),
@@ -202,6 +231,10 @@ impl<'a, P: Expanded> Printer<'a, P> {
         let t = self.type_text(t);
         self.put(t);
     }
+    fn name(&mut self, n: Name) {
+        let n = spelled(self.names.get(n), '_');
+        self.put(n);
+    }
     fn types(&mut self, ts: impl Iterator<Item = TypeId>) {
         for (i, t) in ts.enumerate() {
             self.put(if i == 0 { " : " } else { ", " });
@@ -266,9 +299,8 @@ impl<'a, P: Expanded> Printer<'a, P> {
             }
             self.put("{");
             for (i, f) in s.fields.iter().enumerate() {
-                let name = self.names.get(f.name);
                 self.put(if i == 0 { " " } else { ", " });
-                self.put(if name.is_empty() { "_" } else { name });
+                self.name(f.name);
                 self.put(": ");
                 self.ty(f.ty);
                 if let Some(o) = f.offset {
@@ -564,15 +596,21 @@ impl<'a, P: Expanded> Printer<'a, P> {
     }
     fn io(&mut self, io: Option<Io>) {
         let Some(io) = io else { return };
-        let word = if io.system.is_some() { "sys" } else { "io" };
-        let name = match io.system {
-            Some(s) => s.name(),
-            None => match self.names.get(io.semantic) {
-                "" => NAMELESS,
-                name => name,
-            },
-        };
-        self.put(format_args!(" {word}({name} {}", io.index));
+        match io.system {
+            Some(s) => self.put(format_args!(" sys({}", s.name())),
+            None => {
+                self.put(" io(");
+                self.name(io.semantic);
+            }
+        }
+        self.put(format_args!(" {}", io.index));
+        if self.tells_all
+            && let Some(s) = io.system
+            && self.names.get(io.semantic) != s.name()
+        {
+            self.put(" as ");
+            self.name(io.semantic);
+        }
         if let Some(l) = io.location {
             self.put(format_args!(" loc {l}"));
         }
@@ -613,6 +651,11 @@ impl<'a, P: Expanded> Printer<'a, P> {
                 Mode::Ref => "ref ",
             });
             self.ty(f.body.values[v]);
+            let shown = f.body.names.get(&v).copied().unwrap_or_default();
+            if self.tells_all && shown != p.name {
+                self.put(" named ");
+                self.name(p.name);
+            }
             if let Some(p) = p.patch {
                 self.put(format_args!(" patch {}", p.name()));
             }
@@ -650,7 +693,7 @@ impl<'a, P: Expanded> Printer<'a, P> {
         self.put(format_args!("%{n}"));
         self.next += 1;
         if let Some(n) = b.names.get(&v) {
-            let n = self.names.get(*n);
+            let n = spelled(self.names.get(*n), '.');
             self.put(format_args!("/{n}"));
         }
     }

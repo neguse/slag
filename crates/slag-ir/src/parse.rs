@@ -81,8 +81,8 @@ fn lex(s: &str) -> Result<List<(Tok, u32)>, Text> {
                 let start = i;
                 i += 1;
                 let number = c.is_ascii_digit() || c == b'-';
-                // The name of a global may be a path, such as `@input.color`.
-                let path = start > 0 && b[start - 1] == b'@';
+                // The name of a global or of a value may be a path, such as `@input.color`.
+                let path = start > 0 && matches!(b[start - 1], b'@' | b'/');
                 while i < b.len() {
                     let c = b[i];
                     // Numbers such as 1.5e-7 are one word, but `field.1` is three.
@@ -109,14 +109,27 @@ fn lex(s: &str) -> Result<List<(Tok, u32)>, Text> {
 
 type R<T> = Result<T, Text>;
 
+/// What refers to an item: its name, and the number behind it that tells it apart from others with the same name.
+type Label = (Text, Option<u32>);
+
+/// Reads a name without quotes, and the number behind it.
+fn label_of(word: &str) -> Label {
+    let (name, number) = match word.split_once('#') {
+        Some((name, n)) => (name, n.parse().ok()),
+        None => (word, None),
+    };
+    let name = if name == NAMELESS { "" } else { name };
+    (name.into(), number)
+}
+
 struct Parser<'a, P: Expanded> {
     toks: List<(Tok, u32)>,
     at: usize,
     names: &'a mut Names,
     m: Module<P>,
-    structs: Map<Text, StructId>,
-    funcs: Map<Text, FuncId>,
-    globals: Map<Text, GlobalId>,
+    structs: Map<Label, StructId>,
+    funcs: Map<Label, FuncId>,
+    globals: Map<Label, GlobalId>,
     results: List<TypeId>,
     values: Map<Text, Val>,
     targets: Map<Text, InstId>,
@@ -210,27 +223,43 @@ impl<P: Expanded> Parser<'_, P> {
             _ => self.fail("a string"),
         }
     }
-    /// The name without the number that made it unique.
-    fn plain(&mut self, w: &str) -> Name {
-        let w = w.split('#').next().unwrap_or("");
-        self.names.add(if w == "_" { "" } else { w })
+    /// A name in quotes or without them, and the number that made it unique.
+    fn label(&mut self) -> R<Label> {
+        match self.next() {
+            Tok::Word(w) => Ok(label_of(&w)),
+            Tok::Str(s) => {
+                let number = self.eat('#').then(|| self.num()).transpose()?;
+                Ok((s, number))
+            }
+            _ => {
+                self.at -= 1;
+                self.fail("a name")
+            }
+        }
+    }
+    /// A name that nothing refers to, so it has no number.
+    fn name(&mut self) -> R<Name> {
+        let (name, _) = self.label()?;
+        Ok(self.names.add(&name))
     }
     /// Gives ids to all items first, because they may refer to later ones.
     fn declare(&mut self) -> R<()> {
         let mut depth = 0;
         for i in 0..self.toks.len() {
-            let word = |k: usize| match self.toks.get(k) {
-                Some((Tok::Word(w), _)) => w.clone(),
-                _ => Text::new(),
-            };
-            match &self.toks[i].0 {
-                Tok::P('{') => depth += 1,
-                Tok::P('}') => depth -= 1,
+            self.at = i + 1;
+            let is_new = match &self.toks[i].0 {
+                Tok::P('{') => {
+                    depth += 1;
+                    true
+                }
+                Tok::P('}') => {
+                    depth -= 1;
+                    true
+                }
                 Tok::Word(w) if depth == 0 && &**w == "struct" => {
-                    let name = word(i + 1);
-                    let n = self.plain(&name);
+                    let label = self.label()?;
                     let id = self.m.structs.push(StructDef {
-                        name: n,
+                        name: self.names.add(&label.0),
                         fields: List::new(),
                         memory: None,
                         outside: None,
@@ -238,20 +267,27 @@ impl<P: Expanded> Parser<'_, P> {
                         note: None,
                         span: Span::NONE,
                     });
-                    self.structs.insert(name, id);
+                    self.structs.insert(label, id).is_none()
                 }
                 Tok::Word(w) if depth == 0 && &**w == "fn" => {
                     let id = FuncId::new(self.funcs.len());
-                    self.funcs.insert(word(i + 1), id);
+                    let label = self.label()?;
+                    self.funcs.insert(label, id).is_none()
                 }
                 // A type can name a constant whose value is the length of an array, and types come first.
                 Tok::P('@') if depth == 0 && self.is_item(i) => {
                     let id = GlobalId::new(self.globals.len());
-                    self.globals.insert(word(i + 1), id);
+                    let label = self.label()?;
+                    self.globals.insert(label, id).is_none()
                 }
-                _ => {}
+                _ => true,
+            };
+            if !is_new {
+                self.at = i + 1;
+                return self.fail("a name that no other item of its kind has");
             }
         }
+        self.at = 0;
         Ok(())
     }
     /// Whether the `@` at this place starts the name of a new global.
@@ -295,8 +331,10 @@ impl<P: Expanded> Parser<'_, P> {
         }
     }
     fn struct_item(&mut self) -> R<()> {
-        let name = self.word()?;
-        let id = self.structs[&name];
+        let label = self.label()?;
+        let Some(&id) = self.structs.get(&label) else {
+            return self.fail("a struct");
+        };
         let note = self.note()?;
         let keeps = self.eat_word("keeps");
         let mut memory = None;
@@ -332,8 +370,7 @@ impl<P: Expanded> Parser<'_, P> {
         self.expect('{')?;
         let mut fields = List::new();
         while !self.eat('}') {
-            let n = self.word()?;
-            let name = self.plain(&n);
+            let name = self.name()?;
             self.expect(':')?;
             let mut f = Field::new(name, self.ty()?);
             if self.eat('@') {
@@ -522,16 +559,19 @@ impl<P: Expanded> Parser<'_, P> {
         }
         self.next();
         self.expect('(')?;
-        let n = self.word()?;
+        let (name, _) = self.label()?;
         let mut io = Io {
-            semantic: self.names.add(if &*n == NAMELESS { "" } else { &n }),
+            semantic: self.names.add(&name),
             index: self.num()?,
             ..Io::default()
         };
         if system {
-            io.system = System::from_name(&n);
+            io.system = System::from_name(&name);
             if io.system.is_none() {
                 return self.fail("a system value");
+            }
+            if self.eat_word("as") {
+                io.semantic = self.name()?;
             }
         }
         while !self.eat(')') {
@@ -566,7 +606,7 @@ impl<P: Expanded> Parser<'_, P> {
     }
     fn global(&mut self, kind: GlobalKind, space: Space) -> R<()> {
         self.expect('@')?;
-        let w = self.word()?;
+        let name = self.name()?;
         self.expect(':')?;
         let ty = self.ty()?;
         let mut g = Global {
@@ -577,7 +617,7 @@ impl<P: Expanded> Parser<'_, P> {
             is_kept: false,
             called: None,
             semantic: None,
-            name: self.plain(&w),
+            name,
             ty,
             kind,
             space,
@@ -845,10 +885,16 @@ impl<P: Expanded> Parser<'_, P> {
                 self.expect('>')?;
                 self.m.types.add(Type::Texture(t))
             }
-            s if s.starts_with('$') => match self.structs.get(&s[1..]) {
-                Some(&id) => self.m.types.add(Type::Struct(id)),
-                None => return Err(text!("unknown struct {s}")),
-            },
+            s if s.starts_with('$') => {
+                let label = match &s[1..] {
+                    "" => self.label()?,
+                    word => label_of(word),
+                };
+                match self.structs.get(&label) {
+                    Some(&id) => self.m.types.add(Type::Struct(id)),
+                    None => return Err(text!("unknown struct {s}")),
+                }
+            }
             s => match numeric(s) {
                 Some(t) => self.m.types.add(t),
                 None => {
@@ -905,13 +951,7 @@ impl<P: Expanded> Parser<'_, P> {
     }
     fn constant(&mut self) -> R<ConstId> {
         let c = match self.next() {
-            Tok::P('@') => {
-                let w = self.word()?;
-                match self.globals.get(&w) {
-                    Some(&g) => Const::Global(g),
-                    None => return Err(text!("unknown global @{w}")),
-                }
-            }
+            Tok::P('@') => Const::Global(self.known_global()?),
             Tok::Str(s) => Const::String(self.names.add(&s)),
             Tok::Word(w) => match &*w {
                 "true" => Const::Scalar(Scalar::Bool, 1),
@@ -987,11 +1027,9 @@ impl<P: Expanded> Parser<'_, P> {
     fn define(&mut self) -> R<(Text, Name)> {
         self.expect('%')?;
         let w = self.word()?;
-        let name = if self.eat('/') {
-            let n = self.word()?;
-            self.names.add(&n)
-        } else {
-            Name::NONE
+        let name = match self.eat('/') {
+            true => self.name()?,
+            false => Name::NONE,
         };
         Ok((w, name))
     }
@@ -1015,15 +1053,10 @@ impl<P: Expanded> Parser<'_, P> {
             return Ok(None);
         }
         self.expect('@')?;
-        let w = self.word()?;
-        match self.globals.get(&w) {
-            Some(&g) => Ok(Some(g)),
-            None => self.fail("a global variable"),
-        }
+        self.known_global().map(Some)
     }
     fn func(&mut self) -> R<()> {
-        let w = self.word()?;
-        let name = self.plain(&w);
+        let name = self.name()?;
         self.expect('(')?;
         let (mut defs, mut tys, mut params) = (List::new(), List::new(), List::new());
         while !self.eat(')') {
@@ -1039,8 +1072,12 @@ impl<P: Expanded> Parser<'_, P> {
                 Mode::In
             };
             tys.push(self.ty()?);
+            let name = match self.eat_word("named") {
+                true => self.name()?,
+                false => d.1,
+            };
             params.push(Param {
-                name: d.1,
+                name,
                 loc: Loc::NONE,
                 mode,
                 patch: self.patch()?,
@@ -1146,13 +1183,7 @@ impl<P: Expanded> Parser<'_, P> {
                         None => return Err(text!("unknown target ^{t}")),
                     }
                 }
-                op if op.names_function() => {
-                    let f = self.word()?;
-                    match self.funcs.get(&f) {
-                        Some(f) => data = f.0,
-                        None => return Err(text!("unknown function {f}")),
-                    }
-                }
+                op if op.names_function() => data = self.known_func()?.0,
                 Op::Var | Op::Shown | Op::Asm | Op::Native | Op::NativeRead => {
                     if let Tok::Str(s) = self.peek().clone() {
                         self.next();
@@ -1308,10 +1339,7 @@ impl<P: Expanded> Parser<'_, P> {
         };
         let name = self.string()?;
         let name = self.names.add(&name);
-        let f = self.word()?;
-        let Some(&func) = self.funcs.get(&f) else {
-            return Err(text!("unknown function {f}"));
-        };
+        let func = self.known_func()?;
         let mut threads = [Count::default(); 3];
         if self.eat_word("threads") {
             for t in &mut threads {
@@ -1357,10 +1385,23 @@ impl<P: Expanded> Parser<'_, P> {
     }
     /// A global that has been declared, after the `@`.
     fn known_global(&mut self) -> R<GlobalId> {
-        let g = self.word()?;
-        match self.globals.get(&g) {
+        let label = self.label()?;
+        match self.globals.get(&label) {
             Some(&g) => Ok(g),
-            None => Err(text!("unknown global @{g}")),
+            None => {
+                self.at -= 1;
+                self.fail("a global variable")
+            }
+        }
+    }
+    fn known_func(&mut self) -> R<FuncId> {
+        let label = self.label()?;
+        match self.funcs.get(&label) {
+            Some(&f) => Ok(f),
+            None => {
+                self.at -= 1;
+                self.fail("a function")
+            }
         }
     }
     /// One thing that a node says about itself, after `node` and its launch mode.
@@ -1436,13 +1477,7 @@ impl<P: Expanded> Parser<'_, P> {
                     self.at -= 1;
                     self.node(s.node.as_mut())?;
                 }
-                "patch" => {
-                    let f = self.word()?;
-                    match self.funcs.get(&f) {
-                        Some(&f) => s.patch = Some(f),
-                        None => return Err(text!("unknown function {f}")),
-                    }
-                }
+                "patch" => s.patch = Some(self.known_func()?),
                 _ => {
                     let w = self.word()?;
                     let known = match &*what {

@@ -47,7 +47,7 @@ pub use op::{
     Precision, Sample, Scope, Swizzle, TessFactors, Wave, string_hash,
 };
 pub use parse::{parse, parse_ok};
-pub use print::print;
+pub use print::{print, print_all};
 pub use rays::{HitEnd, HitStep, PayloadAccess, RayStep, RayValue};
 pub use room::Room;
 pub use setup::*;
