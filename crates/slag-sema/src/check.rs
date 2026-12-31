@@ -1668,6 +1668,13 @@ impl<'w> Fx<'w> {
         }
         Ok(l)
     }
+    /// Keeps what a function needs out of the frame of `expr_at`, which lies on the stack once for each level of an expression.
+    ///
+    /// The optimizer would put a function with only one caller into this frame, and then a small stack does not hold the levels that are allowed.
+    #[inline(never)]
+    fn apart<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        f(self)
+    }
     fn expr_at(&mut self, e: ExprId, span: Span, wanted: Wanted) -> Res<NodeId> {
         match self.ast.exprs[e] {
             Expr::Error => Ok(self.error_node(span)),
@@ -1682,7 +1689,9 @@ impl<'w> Fx<'w> {
                 }
                 self.entity(out, span)
             }
-            Expr::Int(n, suffix, radix) => Ok(self.int_literal(n, suffix, radix, span)),
+            Expr::Int(n, suffix, radix) => {
+                Ok(self.apart(|s| s.int_literal(n, suffix, radix, span)))
+            }
             Expr::Float(bits, suffix) => {
                 let s = match suffix {
                     FloatSuffix::Half => Scalar::F16,
@@ -1739,7 +1748,7 @@ impl<'w> Fx<'w> {
                 }
                 Ok(self.node(NodeKind::Type(t), TermId::TYPE, span))
             }
-            Expr::ReturnVal => self.result_place(span),
+            Expr::ReturnVal => self.apart(|s| s.result_place(span)),
             Expr::Member {
                 base,
                 name,
@@ -1769,11 +1778,11 @@ impl<'w> Fx<'w> {
                 let b = self.expr(base)?;
                 self.index(b, args, span)
             }
-            Expr::Call { func, args } => self.call(func, args, span),
-            Expr::Generic { base, args } => self.generic(base, args, span),
+            Expr::Call { func, args } => self.apart(|s| s.call(func, args, span)),
+            Expr::Generic { base, args } => self.apart(|s| s.generic(base, args, span)),
             Expr::Unary { op, arg } => self.unary(op, arg, span),
             Expr::Binary { .. } => self.chain(e),
-            Expr::Assign { op, left, right } => self.assign(op, left, right, span),
+            Expr::Assign { op, left, right } => self.apart(|s| s.assign(op, left, right, span)),
             Expr::Select { cond, yes, no } => self.select(cond, yes, no, span),
             Expr::Cast { ty, value } => {
                 let t = self.value_type(ty)?;
@@ -1806,8 +1815,8 @@ impl<'w> Fx<'w> {
                 let items = self.refs(&items);
                 Ok(self.node(NodeKind::List(items), TermId::INIT_LIST, span))
             }
-            Expr::Lambda { body, owner } => self.lambda(owner, body, span),
-            Expr::Special { what, args } => self.special(what, args, span),
+            Expr::Lambda { body, owner } => self.apart(|s| s.lambda(owner, body, span)),
+            Expr::Special { what, args } => self.apart(|s| s.special(what, args, span)),
             Expr::Is { value, ty } => {
                 let v = self.expr(value)?;
                 let is_type = match self.t.nodes[v].kind {
@@ -1828,13 +1837,13 @@ impl<'w> Fx<'w> {
                 let t = self.type_expr(ty)?;
                 self.value_as(v, t, span)
             }
-            Expr::Try(e) => self.try_call(e, span),
-            Expr::NoDiff(e) => self.no_diff(e, span),
-            Expr::Expand(e) => self.expand(e, span),
-            Expr::Each(e) => self.each(e, span),
-            Expr::New { ty, args } => self.new_object(ty, args, span),
-            Expr::SpirvAsm { block, .. } => self.spirv_asm(block, span),
-            Expr::Let(d) => self.let_condition(d, span),
+            Expr::Try(e) => self.apart(|s| s.try_call(e, span)),
+            Expr::NoDiff(e) => self.apart(|s| s.no_diff(e, span)),
+            Expr::Expand(e) => self.apart(|s| s.expand(e, span)),
+            Expr::Each(e) => self.apart(|s| s.each(e, span)),
+            Expr::New { ty, args } => self.apart(|s| s.new_object(ty, args, span)),
+            Expr::SpirvAsm { block, .. } => self.apart(|s| s.spirv_asm(block, span)),
+            Expr::Let(d) => self.apart(|s| s.let_condition(d, span)),
             Expr::PtrType(e) => {
                 let t = self.value_type(e)?;
                 if self.w.is_class(t) {
