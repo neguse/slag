@@ -401,6 +401,15 @@ pub fn contains(
     }
 }
 
+/// Whether something of this type is or holds a pointer of the source language. The address of a variable leads to what is in the variable.
+pub fn holds_pointers(types: &Types, structs: &Structs, t: TypeId) -> bool {
+    let t = match types.get(t) {
+        ty @ Type::Ptr { to, .. } if !ty.is_source_pointer() => to,
+        _ => t,
+    };
+    contains(types, structs, t, Type::is_source_pointer)
+}
+
 impl<P: Expanded> Default for Module<P> {
     fn default() -> Self {
         Module {

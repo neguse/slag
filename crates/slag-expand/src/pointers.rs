@@ -264,10 +264,48 @@ impl Replace<'_> {
             self.instead(c, id, place);
             return;
         }
-        let to = self.pointee(c.src.values[c.src.insts[id].results.at(0)]);
-        let ty = self.x.module.types.ptr(to, Space::Local);
+        let borrowed = c.src.insts[id].results.at(0);
+        let to = self.pointee(c.src.values[borrowed]);
+        let types = &mut self.x.module.types;
+        if let Type::Ptr { space, .. } = types.get(from)
+            && matches!(space, Space::Local | Space::Private)
+        {
+            self.borrowed.insert(borrowed, place);
+        }
+        let ty = types.ptr(to, Space::Local);
         let v = c.out.val(Op::Var, Name::NONE.0, &[], ty);
         self.instead(c, id, v);
+    }
+
+    /// Passes what a call borrows itself and not a copy, if the function takes or returns a pointer.
+    ///
+    /// It can give the address of what it borrowed away in one, and the copy would hide what the program writes there after the call.
+    pub(crate) fn lend(&mut self, c: &Copying<'_>, id: InstId, args: &mut [Val]) {
+        if self.borrowed.is_empty() || !self.w.takes_addresses() {
+            return;
+        }
+        let results = c.src.insts[id].results.iter();
+        let given = results.map(|r| Edit::<Generic, Mono>::ty(self, c.src.values[r]));
+        let mut types: List<TypeId> = given.collect();
+        types.extend(args.iter().map(|&a| self.val_type(c, a)));
+        // A struct may still wait for its fields, among which the pointer is.
+        let r = self.x.finish_structs(self.w);
+        self.caught(r);
+        let m = &self.x.module;
+        if !types
+            .iter()
+            .any(|&t| holds_pointers(&m.types, &m.structs, t))
+        {
+            return;
+        }
+        for (old, new) in c.src.args(id).iter().zip(args) {
+            if let Some(v) = old.as_value()
+                && let Some(&place) = self.borrowed.get(&v)
+            {
+                self.lent.insert(v, true);
+                *new = place;
+            }
+        }
     }
 
     /// Whether a load or store only copies a place that is passed itself to or from a variable that does not exist.

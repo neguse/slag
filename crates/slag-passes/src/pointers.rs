@@ -10,13 +10,8 @@
 
 use crate::facts::{Facts, Tables, split};
 use crate::shown;
-use slag_base::{Diag, Diags, List, Loc, Range, Set, Span, Table};
+use slag_base::{Diag, Diags, List, Loc, Range, Span, Table};
 use slag_ir::*;
-
-/// Whether the source language has pointers of this type. The address of any other place is only a step in the IR.
-fn is_source(t: Type) -> bool {
-    matches!(t, Type::Ptr { space, .. } if space.is_device() || space == Space::Shared)
-}
 
 fn is_device(t: Type) -> bool {
     matches!(t, Type::Ptr { space, .. } if space.is_device())
@@ -64,31 +59,9 @@ pub fn are_needed(m: &Module<Mono>) -> bool {
 /// Whether a function takes or returns something that may be such a pointer.
 pub fn wants_inlining(m: &Module<Mono>, f: FuncId) -> bool {
     let f = &m.funcs[f];
-    let holds = |t: TypeId| contains_pointer(m, t);
+    let holds = |t: TypeId| holds_pointers(&m.types, &m.structs, t);
     let mut params = f.body.params().iter().map(|v| f.body.values[v]);
     holds(f.result) || params.any(holds)
-}
-
-fn contains_pointer(m: &Module<Mono>, t: TypeId) -> bool {
-    let mut seen: Set<TypeId> = Set::new();
-    let mut open: List<TypeId> = List::from([t]);
-    while let Some(t) = open.pop() {
-        if !seen.insert(t) {
-            continue;
-        }
-        let ty = m.types.get(t);
-        if is_source(ty) {
-            return true;
-        }
-        match ty {
-            // The address of a variable leads to what is in the variable.
-            Type::Ptr { to, .. } => open.push(to),
-            Type::Array { elem, .. } | Type::LateArray { elem, .. } => open.push(elem),
-            Type::Struct(s) => open.extend(m.structs[s].fields.iter().map(|f| f.ty)),
-            _ => {}
-        }
-    }
-    false
 }
 
 /// Replaces the pointers by their places in all functions.
@@ -444,7 +417,8 @@ impl Follow<'_, '_> {
 
     /// Whether only the indices are left of this parameter or result.
     fn is_joined(&self, b: &Body<Mono>, v: ValueId) -> bool {
-        is_source(self.t.types.get(b.values[v])) && matches!(self.origins[v], Origin::Place(..))
+        self.t.types.get(b.values[v]).is_source_pointer()
+            && matches!(self.origins[v], Origin::Place(..))
     }
     fn indices(&self, v: ValueId) -> usize {
         match &self.origins[v] {
@@ -734,7 +708,7 @@ impl Follow<'_, '_> {
         }
         for v in own {
             let is_shared = !is_device(self.t.types.get(b.values[v]));
-            if !is_source(self.t.types.get(b.values[v])) || !self.needed[v] {
+            if !self.t.types.get(b.values[v]).is_source_pointer() || !self.needed[v] {
                 continue;
             }
             match self.origins[v] {
@@ -843,7 +817,9 @@ impl Edit<Mono, Mono> for Follow<'_, '_> {
                 self.set(c, v, new);
                 true
             }
-            Op::Select if result.is_some_and(|v| is_source(self.t.types.get(src.values[v]))) => {
+            Op::Select
+                if result.is_some_and(|v| self.t.types.get(src.values[v]).is_source_pointer()) =>
+            {
                 let v = result.expect("the guard has seen it");
                 if !matches!(self.origins[v], Origin::Place(..)) {
                     let is_mixed = self.origins[v] == Origin::Mixed;

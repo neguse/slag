@@ -435,6 +435,10 @@ fn instructions_of_spirv_are_only_for_spirv() {
 fn arguments_in_shared_memory() {
     check("shared_counts", &[("tally", Stage::Compute)]);
     check("shared_parts", &[("spread", Stage::Compute)]);
+    check(
+        "shared_places_in_methods",
+        &[("compute_main", Stage::Compute)],
+    );
 }
 
 /// A function whose parameters are the same variable stands in the place of its call where the language would copy them.
@@ -1018,9 +1022,11 @@ fn pointers() {
     check_for(&[metal], "pointers/bytes", &entry);
     check_for(&[spirv, metal], "pointers/chains", &entry);
     check_for(&[spirv], "pointers/coherent", &entry);
+    check_for(&[spirv, metal, glsl], "pointers/dispatched", &entry);
     check_for(&[spirv, metal, glsl], "pointers/filled", &entry);
     check_for(&[spirv, metal], "pointers/handles", &entry);
     check_for(&[spirv, metal], "pointers/kept", &entry);
+    check_for(&[spirv], "pointers/lent", &entry);
     check_for(&[spirv, metal, glsl], "pointers/nothing", &entry);
     check_for(&[spirv, metal, glsl], "pointers/nowhere", &entry);
     check_for(&[spirv, metal, glsl], "pointers/open", &entry);

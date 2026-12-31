@@ -165,6 +165,49 @@ fn set(%0/p: ref ptr<local, uint>) -> void {
     );
 }
 
+/// `keep` could give the address of its parameter away, and the program writes there after the call. `set` cannot, so it gets a copy as the source language says.
+#[test]
+fn a_function_with_pointers_gets_the_variable_itself() {
+    let (mut m, names) = read(
+        r#"
+fn main() -> void {
+  %0/own = var : ptr<local, int[2]>
+  %1 = elem_ptr %0, int(1) : ptr<local, int>
+  %2 = call keep(%1) : ptr<device, int>
+  store %2, int(9)
+  call set(%1)
+  return
+}
+fn keep(%0/v: inout ptr<local, int>) -> ptr<device, int> {
+  %1 = ptr_cast %0 : ptr<device, int>
+  return %1
+}
+fn set(%0/v: out ptr<local, int>) -> void {
+  store %0, int(7)
+  return
+}
+"#,
+    );
+    calls::copy_arguments(&mut m);
+    let text = print(&m, &names);
+    expect(
+        &text[..text.find("fn keep").unwrap()],
+        r#"
+        fn main() -> void {
+          %0/own = var : ptr<local, int[2]>
+          %1 = elem_ptr %0, int(1) : ptr<local, int>
+          %2 = call keep(%1) : ptr<device, int>
+          store %2, int(9)
+          %3 = var : ptr<local, int>
+          call set(%3)
+          %4 = load %3 : int
+          store %1, %4
+          return
+        }
+        "#,
+    );
+}
+
 /// The copy keeps what the function does to it, so an `out` parameter gives no first number to it, and two references to one variable stay two to one.
 #[test]
 fn a_loop_counter_goes_to_a_function_as_a_copy() {

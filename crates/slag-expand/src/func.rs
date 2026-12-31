@@ -46,6 +46,8 @@ pub(crate) struct Replace<'a> {
     pub copies: u32,
     /// Whether a borrowed place is passed itself, and what is read from such a place to be copied back.
     pub lent: Map<ValueId, bool>,
+    /// The places in the memory of this function of which a call gets a copy.
+    pub borrowed: Map<ValueId, Val>,
     /// The blocks of the new function that only give constants.
     pub idle: Set<InstId>,
     /// How many instructions of the new function have been counted as work.
@@ -70,6 +72,7 @@ impl<'a> Replace<'a> {
             elements: List::new(),
             copies: 0,
             lent: Map::new(),
+            borrowed: Map::new(),
             idle: Set::new(),
             counted: 0,
         }
@@ -750,7 +753,8 @@ impl Replace<'_> {
             Op::CoopMatLoad if i.args.len() > 4 => self.access(c, id),
             Op::CoopMatStore if i.args.len() > 5 => self.access(c, id),
             Op::Call => {
-                let args = c.vals(src.args(id), self);
+                let mut args = c.vals(src.args(id), self);
+                self.lend(c, id, &mut args);
                 self.call(c, id, args);
             }
             Op::If => {

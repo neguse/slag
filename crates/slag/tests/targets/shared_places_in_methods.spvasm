@@ -1,0 +1,189 @@
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos; 0
+; Bound: 114
+; Schema: 0
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %compute_main "compute_main" %gl_LocalInvocationIndex
+               OpExecutionMode %compute_main LocalSize 8 1 1
+               OpSource Slang 1
+               OpName %ICounter_bits "ICounter_bits"
+               OpMemberName %ICounter_bits 0 "word0"
+               OpMemberName %ICounter_bits 1 "word1"
+               OpMemberName %ICounter_bits 2 "word2"
+               OpMemberName %ICounter_bits 3 "word3"
+               OpName %ICounter "ICounter"
+               OpMemberName %ICounter 0 "rtti"
+               OpMemberName %ICounter 1 "type"
+               OpMemberName %ICounter 2 "bits"
+               OpName %Up "Up"
+               OpMemberName %Up 0 "step"
+               OpName %make_ICounter "make_ICounter"
+               OpName %Down "Down"
+               OpMemberName %Down 0 "step"
+               OpName %make_ICounter_0 "make_ICounter_0"
+               OpName %counter "counter"
+               OpName %kind "kind"
+               OpName %compute_main "compute_main"
+               OpName %index "index"
+               OpName %own "own"
+               OpName %GlobalParams_std140 "GlobalParams_std140"
+               OpMemberName %GlobalParams_std140 0 "kind"
+               OpName %globalParams "globalParams"
+               OpName %chosen "chosen"
+               OpName %RWStructuredBuffer "RWStructuredBuffer"
+               OpMemberName %RWStructuredBuffer 0 "__member0"
+               OpName %totals "totals"
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpMemberDecorate %GlobalParams_std140 0 Offset 0
+               OpDecorate %GlobalParams_std140 Block
+               OpDecorate %globalParams Binding 0
+               OpDecorate %globalParams DescriptorSet 0
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpMemberDecorate %RWStructuredBuffer 0 Offset 0
+               OpDecorate %RWStructuredBuffer Block
+               OpDecorate %totals Binding 1
+               OpDecorate %totals DescriptorSet 0
+       %uint = OpTypeInt 32 0
+     %v2uint = OpTypeVector %uint 2
+%ICounter_bits = OpTypeStruct %uint %uint %uint %uint
+   %ICounter = OpTypeStruct %v2uint %v2uint %ICounter_bits
+        %int = OpTypeInt 32 1
+         %Up = OpTypeStruct %int
+         %11 = OpTypeFunction %ICounter %Up
+     %uint_0 = OpConstant %uint 0
+         %18 = OpConstantNull %v2uint
+     %uint_1 = OpConstant %uint 1
+         %20 = OpConstantComposite %v2uint %uint_1 %uint_0
+       %Down = OpTypeStruct %int
+         %23 = OpTypeFunction %ICounter %Down
+         %29 = OpConstantComposite %v2uint %uint_0 %uint_0
+         %31 = OpTypeFunction %ICounter %int
+      %int_0 = OpConstant %int 0
+       %bool = OpTypeBool
+      %int_3 = OpConstant %int 3
+         %40 = OpConstantComposite %Up %int_3
+      %int_2 = OpConstant %int 2
+         %43 = OpConstantComposite %Down %int_2
+       %void = OpTypeVoid
+         %46 = OpTypeFunction %void
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+      %int_1 = OpConstant %int 1
+%_arr_int_int_2 = OpTypeArray %int %int_2
+%_ptr_Workgroup__arr_int_int_2 = OpTypePointer Workgroup %_arr_int_int_2
+        %own = OpVariable %_ptr_Workgroup__arr_int_int_2 Workgroup
+      %int_6 = OpConstant %int 6
+%_ptr_Workgroup_int = OpTypePointer Workgroup %int
+     %uint_2 = OpConstant %uint 2
+   %uint_264 = OpConstant %uint 264
+%GlobalParams_std140 = OpTypeStruct %int
+%_ptr_Uniform_GlobalParams_std140 = OpTypePointer Uniform %GlobalParams_std140
+%globalParams = OpVariable %_ptr_Uniform_GlobalParams_std140 Uniform
+%_ptr_Uniform_int = OpTypePointer Uniform %int
+%_runtimearr_int = OpTypeRuntimeArray %int
+%RWStructuredBuffer = OpTypeStruct %_runtimearr_int
+%_ptr_StorageBuffer_RWStructuredBuffer = OpTypePointer StorageBuffer %RWStructuredBuffer
+     %totals = OpVariable %_ptr_StorageBuffer_RWStructuredBuffer StorageBuffer
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+%make_ICounter = OpFunction %ICounter None %11
+         %12 = OpFunctionParameter %Up
+         %13 = OpLabel
+         %14 = OpCompositeExtract %int %12 0
+         %15 = OpBitcast %uint %14
+         %17 = OpCompositeConstruct %ICounter_bits %15 %uint_0 %uint_0 %uint_0
+         %21 = OpCompositeConstruct %ICounter %18 %20 %17
+               OpReturnValue %21
+               OpFunctionEnd
+%make_ICounter_0 = OpFunction %ICounter None %23
+         %24 = OpFunctionParameter %Down
+         %25 = OpLabel
+         %26 = OpCompositeExtract %int %24 0
+         %27 = OpBitcast %uint %26
+         %28 = OpCompositeConstruct %ICounter_bits %27 %uint_0 %uint_0 %uint_0
+         %30 = OpCompositeConstruct %ICounter %18 %29 %28
+               OpReturnValue %30
+               OpFunctionEnd
+    %counter = OpFunction %ICounter None %31
+       %kind = OpFunctionParameter %int
+         %33 = OpLabel
+         %36 = OpIEqual %bool %kind %int_0
+               OpSelectionMerge %37 None
+               OpBranchConditional %36 %38 %37
+         %38 = OpLabel
+         %41 = OpFunctionCall %ICounter %make_ICounter %40
+               OpReturnValue %41
+         %37 = OpLabel
+         %44 = OpFunctionCall %ICounter %make_ICounter_0 %43
+               OpReturnValue %44
+               OpFunctionEnd
+%compute_main = OpFunction %void None %46
+         %47 = OpLabel
+      %index = OpLoad %uint %gl_LocalInvocationIndex
+         %51 = OpIEqual %bool %index %uint_0
+               OpSelectionMerge %52 None
+               OpBranchConditional %51 %53 %52
+         %53 = OpLabel
+         %60 = OpAccessChain %_ptr_Workgroup_int %own %int_1
+               OpStore %60 %int_6
+               OpBranch %52
+         %52 = OpLabel
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+         %67 = OpAccessChain %_ptr_Uniform_int %globalParams %int_0
+         %68 = OpLoad %int %67
+     %chosen = OpFunctionCall %ICounter %counter %68
+         %70 = OpAccessChain %_ptr_Workgroup_int %own %int_1
+         %71 = OpCompositeExtract %v2uint %chosen 1
+         %72 = OpCompositeExtract %uint %71 0
+               OpSelectionMerge %73 None
+               OpSwitch %72 %73 0 %74 1 %75
+         %74 = OpLabel
+         %76 = OpCompositeExtract %ICounter_bits %chosen 2
+         %77 = OpCompositeExtract %uint %76 0
+         %78 = OpBitcast %int %77
+         %79 = OpBitcast %uint %78
+         %80 = OpSNegate %uint %79
+         %81 = OpBitcast %int %80
+         %82 = OpAtomicIAdd %int %70 %uint_1 %uint_0 %81
+               OpBranch %73
+         %75 = OpLabel
+         %83 = OpCompositeExtract %ICounter_bits %chosen 2
+         %84 = OpCompositeExtract %uint %83 0
+         %85 = OpBitcast %int %84
+         %86 = OpAtomicIAdd %int %70 %uint_1 %uint_0 %85
+               OpBranch %73
+         %73 = OpLabel
+         %92 = OpAccessChain %_ptr_StorageBuffer_int %totals %int_0 %int_2
+         %93 = OpCompositeExtract %v2uint %chosen 1
+         %94 = OpCompositeExtract %uint %93 0
+               OpSelectionMerge %95 None
+               OpSwitch %94 %95 0 %96 1 %97
+         %96 = OpLabel
+         %98 = OpCompositeExtract %ICounter_bits %chosen 2
+         %99 = OpCompositeExtract %uint %98 0
+        %100 = OpBitcast %int %99
+        %101 = OpBitcast %uint %100
+        %102 = OpSNegate %uint %101
+        %103 = OpBitcast %int %102
+        %104 = OpAtomicIAdd %int %92 %uint_1 %uint_0 %103
+               OpBranch %95
+         %97 = OpLabel
+        %105 = OpCompositeExtract %ICounter_bits %chosen 2
+        %106 = OpCompositeExtract %uint %105 0
+        %107 = OpBitcast %int %106
+        %108 = OpAtomicIAdd %int %92 %uint_1 %uint_0 %107
+               OpBranch %95
+         %95 = OpLabel
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+               OpSelectionMerge %109 None
+               OpBranchConditional %51 %110 %109
+        %110 = OpLabel
+        %111 = OpAccessChain %_ptr_Workgroup_int %own %int_1
+        %112 = OpLoad %int %111
+        %113 = OpAccessChain %_ptr_StorageBuffer_int %totals %int_0 %int_0
+               OpStore %113 %112
+               OpBranch %109
+        %109 = OpLabel
+               OpReturn
+               OpFunctionEnd

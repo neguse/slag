@@ -19,9 +19,9 @@ using namespace metal;
     }
     bool _S2 = n_0 == int(0);
     int p_0 = int(0);
+    int i_1 = int(4);
     uint _S3 = _S2 ? 3U : uint(n_0) + 1U;
     int p_1 = _S2 ? int(1) : int(0);
-    int i_1 = int(4);
     for(;;)
     {
         if(!(i_1 < int(7)))
@@ -31,8 +31,8 @@ using namespace metal;
         int p_2 = int(uint(p_1) + 1U);
         p_0 = int(uint(p_0) + (uint(slots_0[i_1]) + uint(p_2)));
         _S3 = uint(i_1);
-        p_1 = p_2;
         i_1 = i_1 + int(1);
+        p_1 = p_2;
     }
     result_0[int(0)] = p_0;
     result_0[int(1)] = int(uint(slots_0[_S3]) + uint(p_1) + uint(p_1) * 100U);

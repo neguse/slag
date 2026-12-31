@@ -10,6 +10,7 @@ use crate::Expansion;
 use crate::bits::{MAX_LEAVES, Order};
 use crate::func::{Copying, Replace};
 use crate::places::Steps;
+use crate::pointers::has_to_stay;
 use slag_base::{Code, Diag, List, Map, Name, Set, Severity, Span, text};
 use slag_ir::*;
 use slag_sema::{GenericsId, Kind, Res, World, flag};
@@ -1030,12 +1031,14 @@ impl Expansion {
         if let Some(m) = known.or_else(|| self.dynamic.works.get(&own)) {
             return m.func;
         }
-        let params = types.iter().map(|&t| {
-            let is_address = matches!(self.module.types.get(t), Type::Ptr { .. });
-            Param {
-                mode: if is_address { Mode::InOut } else { Mode::In },
-                ..Param::default()
-            }
+        let params = types.iter().map(|&t| Param {
+            mode: match self.module.types.get(t) {
+                // A pointer is a value, and other threads see the memory behind an address like that.
+                ty if has_to_stay(ty) => Mode::Ref,
+                Type::Ptr { .. } => Mode::InOut,
+                _ => Mode::In,
+            },
+            ..Param::default()
         });
         let params = params.collect();
         let result = result.unwrap_or(TypeId(0));

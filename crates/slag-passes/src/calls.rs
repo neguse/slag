@@ -1,6 +1,7 @@
 //! Which functions call which, and putting functions in the place of their calls.
 
 use crate::facts::{Facts, Tables, split};
+use crate::pointers;
 use slag_base::{Diag, Diags, List, Loc, Names, Set, Span, Table, text};
 use slag_ir::*;
 
@@ -122,13 +123,33 @@ fn is_whole<P: Phase>(b: &Body<P>, defs: &Table<ValueId, Option<InstId>>, v: Val
 ///
 /// This is what the source language says: the value is copied in and copied back.
 /// Afterwards a pointer argument is the address of a whole variable, or belongs to a parameter that is a reference.
-pub fn copy_arguments<P: Expanded>(m: &mut Module<P>) {
+///
+/// A function that takes the place of its calls because of pointers gets the variable itself.
+/// It can give the address of a parameter away, and the copy would hide what the program writes there after the call.
+pub fn copy_arguments(m: &mut Module<Mono>) {
     let modes = modes_of(m);
+    let follows = |f| pointers::wants_inlining(m, f);
+    let mut following: Table<FuncId, bool> = m.funcs.ids().map(follows).collect();
+    if following.iter().any(|(_, f)| *f) && !pointers::are_needed(m) {
+        following = m.funcs.ids().map(|_| false).collect();
+    }
     let (mut t, funcs) = split(m);
     for (_, f) in funcs.iter_mut() {
         let defs = f.body.definitions();
-        let is_copied = |b: &Body<P>, mode: Mode, v: Val| {
-            matches!(mode, Mode::Out | Mode::InOut) && !is_whole(b, &defs, v)
+        let is_own = |t: &Tables, b: &Body<Mono>, v: Val| {
+            let ty = v.as_value().map(|v| t.types.get(b.values[v]));
+            matches!(
+                ty,
+                Some(Type::Ptr {
+                    space: Space::Local,
+                    ..
+                })
+            )
+        };
+        let is_copied = |t: &Tables, b: &Body<Mono>, (g, mode): (FuncId, Mode), v: Val| {
+            matches!(mode, Mode::Out | Mode::InOut)
+                && !is_whole(b, &defs, v)
+                && !(following[g] && is_own(t, b, v))
         };
         copy_arguments_in(&mut f.body, &modes, &mut t, is_copied);
     }
@@ -163,7 +184,7 @@ pub fn copy_counters(m: &mut Module<Mono>, platform: &Platform) {
                 });
             }
         }
-        copy_arguments_in(&mut f.body, &modes, &mut t, |_, mode, v| {
+        copy_arguments_in(&mut f.body, &modes, &mut t, |_, _, (_, mode), v| {
             mode != Mode::In && counters.contains(&v)
         });
     }
@@ -179,15 +200,16 @@ fn copy_arguments_in<P: Expanded>(
     body: &mut Body<P>,
     modes: &Table<FuncId, List<Mode>>,
     t: &mut Tables,
-    is_copied: impl Fn(&Body<P>, Mode, Val) -> bool,
+    is_copied: impl Fn(&Tables, &Body<P>, (FuncId, Mode), Val) -> bool,
 ) {
     let b = &*body;
     let any = b.order.as_slice().iter().any(|&i| {
+        let g = FuncId(b.insts[i].data);
         b.insts[i].op == Op::Call
-            && modes[FuncId(b.insts[i].data)]
+            && modes[g]
                 .iter()
                 .zip(b.args(i))
-                .any(|(mode, a)| is_copied(b, *mode, *a))
+                .any(|(mode, a)| is_copied(t, b, (g, *mode), *a))
     });
     if !any {
         return;
@@ -197,7 +219,9 @@ fn copy_arguments_in<P: Expanded>(
         modes: &'a Table<FuncId, List<Mode>>,
         is_copied: C,
     }
-    impl<P: Expanded, C: Fn(&Body<P>, Mode, Val) -> bool> Edit<P, P> for Copy<'_, '_, C> {
+    impl<P: Expanded, C: Fn(&Tables, &Body<P>, (FuncId, Mode), Val) -> bool> Edit<P, P>
+        for Copy<'_, '_, C>
+    {
         fn ty(&mut self, ty: TypeId) -> TypeId {
             ty
         }
@@ -216,8 +240,9 @@ fn copy_arguments_in<P: Expanded>(
             let mut args = c.vals(old, self);
             // The address, the variable and the type of what is in it.
             let mut back: List<(Val, Val, TypeId)> = List::new();
-            for (k, mode) in self.modes[FuncId(i.data)].iter().enumerate() {
-                if !(self.is_copied)(c.src, *mode, old[k]) {
+            let g = FuncId(i.data);
+            for (k, mode) in self.modes[g].iter().enumerate() {
+                if !(self.is_copied)(self.t, c.src, (g, *mode), old[k]) {
                     continue;
                 }
                 // Two references to one variable stay two to the same one.

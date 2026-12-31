@@ -90,20 +90,20 @@
                OpBranch %40
          %40 = OpLabel
          %43 = OpPhi %int %int_0 %15 %p_1 %42
-         %44 = OpPhi %uint %37 %15 %62 %42
-         %45 = OpPhi %int %p %15 %p_0 %42
-         %46 = OpPhi %int %int_4 %15 %i_0 %42
+         %44 = OpPhi %int %int_4 %15 %i_0 %42
+         %45 = OpPhi %uint %37 %15 %62 %42
+         %46 = OpPhi %int %p %15 %p_0 %42
                OpLoopMerge %41 %42 None
                OpBranch %47
          %47 = OpLabel
-         %49 = OpSLessThan %bool %46 %int_7
+         %49 = OpSLessThan %bool %44 %int_7
                OpSelectionMerge %50 None
                OpBranchConditional %49 %50 %41
          %50 = OpLabel
-         %51 = OpBitcast %uint %45
+         %51 = OpBitcast %uint %46
          %52 = OpIAdd %uint %51 %uint_1
         %p_0 = OpBitcast %int %52
-         %54 = OpAccessChain %_ptr_Workgroup_int %slots %46
+         %54 = OpAccessChain %_ptr_Workgroup_int %slots %44
          %55 = OpLoad %int %54
          %56 = OpBitcast %uint %55
          %57 = OpBitcast %uint %p_0
@@ -111,20 +111,20 @@
          %59 = OpBitcast %uint %43
          %60 = OpIAdd %uint %59 %58
         %p_1 = OpBitcast %int %60
-         %62 = OpBitcast %uint %46
+         %62 = OpBitcast %uint %44
                OpBranch %42
          %42 = OpLabel
-        %i_0 = OpIAdd %int %46 %int_1
+        %i_0 = OpIAdd %int %44 %int_1
                OpBranch %40
          %41 = OpLabel
          %69 = OpAccessChain %_ptr_StorageBuffer_int %result %int_0 %int_0
                OpStore %69 %43
-         %70 = OpAccessChain %_ptr_Workgroup_int %slots %44
+         %70 = OpAccessChain %_ptr_Workgroup_int %slots %45
          %71 = OpLoad %int %70
          %72 = OpBitcast %uint %71
-         %73 = OpBitcast %uint %45
+         %73 = OpBitcast %uint %46
          %74 = OpIAdd %uint %72 %73
-         %75 = OpBitcast %uint %45
+         %75 = OpBitcast %uint %46
          %77 = OpIMul %uint %75 %uint_100
          %78 = OpIAdd %uint %74 %77
          %79 = OpBitcast %int %78

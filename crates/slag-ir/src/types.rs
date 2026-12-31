@@ -759,6 +759,10 @@ impl Type {
             _ => None,
         }
     }
+    /// Whether the source language has pointers of this type. The address of any other place is only a step in the IR.
+    pub fn is_source_pointer(self) -> bool {
+        matches!(self, Type::Ptr { space, .. } if space.is_device() || space == Space::Shared)
+    }
     /// Whether the type is something the host binds, not data.
     pub fn is_resource(self) -> bool {
         matches!(
