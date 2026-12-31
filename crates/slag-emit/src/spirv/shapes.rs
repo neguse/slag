@@ -54,8 +54,7 @@ pub fn kinds(l: &Line, known: impl Fn(u32) -> Option<u32>) -> Operands<'_> {
             (kind::LiteralSpecConstantOpInteger, Some(n)) => walk.computed(n),
             (k, Some(n)) => {
                 // A newer SPIR-V than this one can have more numbers.
-                is_known &=
-                    !spirv::is_enum(k) || spirv::is_mask(k) || spirv::enum_row(k, n).is_some();
+                is_known &= !spirv::is_enum(k) || spirv::is_value(k, n);
                 walk.value(k, n);
             }
             _ => {}

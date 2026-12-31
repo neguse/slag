@@ -403,6 +403,33 @@ fn instructions_look_again_at_what_changes() {
     assert_eq!(with(Some("vk_mem_model")), [false, true, true, false]);
 }
 
+#[test]
+fn numbers_of_a_newer_spirv_can_ask_for_anything() {
+    // The grammar has no decoration with this number, and no way to read memory with this bit.
+    let source = "RWStructuredBuffer<uint> b;
+        [shader(\"compute\")] [numthreads(1, 1, 1)] void run()
+        {
+            static const uint NEWER = 65000;
+            static const uint NEWER_BIT = 0x40000000;
+            uint x = b[1];
+            b[0] = spirv_asm
+            {
+                %y:$$uint = OpCopyObject $x;
+                OpDecorate %y !NEWER 1 2 3;
+                result:$$uint = OpLoad &b[0] !NEWER_BIT 4 5
+            };
+        }";
+    let mut r = request("main.slang");
+    r.targets = List::from([Target::Code(CodeTarget::new(Platform::new(Lang::Spirv)))]);
+    let a = session(&[("main.slang", source)]).compile(&r);
+    assert_eq!(pages(&a), "");
+    let Code::Spirv(words) = &a.outputs[0].code[0] else {
+        panic!("this is no SPIR-V");
+    };
+    assert!(words.windows(4).any(|w| w == [65000, 1, 2, 3]));
+    assert!(words.windows(3).any(|w| w == [0x4000_0000, 4, 5]));
+}
+
 /// A branch that a target leaves out may contain them.
 #[test]
 fn instructions_of_spirv_are_only_for_spirv() {
