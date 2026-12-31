@@ -46,11 +46,11 @@ error[E39026]: 'row_major' says how a matrix lies in memory, but 'float' is no m
    |
 help: remove it
 
-error[E31201]: 'row_major' is about variables, so it is not allowed at a struct
+warning[E31201]: 'row_major' is about variables, so it does nothing at a struct
   --> matrix_words.slang:17:1
    |
 17 | row_major struct Rows { float4x4 a; }
    | ^^^^^^^^^
    |
-help: remove it
+help: write it before the matrices that it is about
 

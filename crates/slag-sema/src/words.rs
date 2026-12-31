@@ -86,6 +86,12 @@ impl Place {
     fn is_in_type(self) -> bool {
         self.around.has_members()
     }
+    /// Whether a word that has no meaning here is let through, because programs that upstream compiles have it.
+    fn ignores(self, w: Word) -> bool {
+        use DeclKind::*;
+        matches!(w, Word::RowMajor | Word::ColumnMajor)
+            && matches!(self.kind, Struct | Class | Enum)
+    }
     fn allows(self, about: About) -> bool {
         let is_param = self.kind == DeclKind::Param;
         let is_global = self.is_variable() && self.is_global();
@@ -216,8 +222,12 @@ impl World {
                 && let Some(about) = about(w)
                 && !place.allows(about)
             {
-                if !is_for_variables(ast, d, m) {
-                    self.refuse_word(w, m.span, about, what, place.help(w, about));
+                if is_for_variables(ast, d, m) {
+                    continue;
+                }
+                match place.ignores(w) {
+                    true => self.ignore_word(w, m.span, about, what),
+                    false => self.refuse_word(w, m.span, about, what, place.help(w, about)),
                 }
                 continue;
             }
@@ -346,6 +356,18 @@ impl World {
         );
         self.diags
             .push(Diag::error(39026, m.span, what).help(help).fix(m.span, ""));
+    }
+    fn ignore_word(&mut self, w: Word, at: Span, about: About, what: &str) {
+        let what = text!(
+            "'{}' {}, so it does nothing at {what}",
+            w.text(),
+            about.text()
+        );
+        let d = Diag::warning(31201, at, what);
+        self.diags.push(
+            d.help("write it before the matrices that it is about")
+                .fix(at, ""),
+        );
     }
     fn refuse_word(&mut self, w: Word, at: Span, about: About, what: &str, help: &str) {
         let what = text!(
