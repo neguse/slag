@@ -231,7 +231,7 @@ impl World {
             _ => s,
         };
         match (self.kind(s), self.types.get(&s)) {
-            (Kind::Extension, Some(&Fact::Done(t))) => text!("'{}'", self.show(t)),
+            (Kind::Extension, Some(&Fact::Done(t))) => text!("'{}'", self.show_for(s, t)),
             (Kind::Extension, _) => text!("this extension"),
             _ => text!("'{}'", self.sym_name(s)),
         }

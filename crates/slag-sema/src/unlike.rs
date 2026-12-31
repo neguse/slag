@@ -175,8 +175,8 @@ impl World {
                 )
             }
             Some((s, _)) if let Some(base) = self.struct_base(s)? => {
-                let base = self.type_of(base)?;
-                let base = self.show(base);
+                let t = self.type_of(base)?;
+                let base = self.show_for(base, t);
                 let what = text!(
                     "the derivative of '{name}' has no room for what it inherits from '{base}'"
                 );

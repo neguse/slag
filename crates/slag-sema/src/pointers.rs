@@ -162,7 +162,7 @@ impl Fx<'_> {
             // A name stands for the value inside, whose type is not the one of the variable.
             let what = text!(
                 "'&' gives no pointer to a value of the interface type '{}'",
-                self.w.show(self.ty(n))
+                self.show(self.ty(n))
             );
             let d = Diag::error(30019, of, what).token(self.token_of(of));
             self.report(

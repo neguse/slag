@@ -656,6 +656,8 @@ pub struct World {
     pub(crate) lost: u32,
     /// The extension whose constraints are being looked at.
     pub(crate) trying: Sym,
+    /// The declaration that is being checked.
+    pub(crate) checked: Sym,
     /// How many constraints of interfaces are being read.
     pub(crate) open_claims: u32,
     /// How many requirements of interfaces are being answered.
@@ -979,6 +981,7 @@ impl World {
             again: 0,
             lost: 0,
             trying: Sym::NONE,
+            checked: Sym::NONE,
             open_claims: 0,
             open_answers: 0,
             unread_claims: List::new(),

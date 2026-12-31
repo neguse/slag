@@ -168,6 +168,12 @@ impl World {
     }
     /// Checks the body of a function. `None` when it has none.
     pub fn check_body(&mut self, s: Sym) -> Res<Option<Checked>> {
+        let outer = core::mem::replace(&mut self.checked, s);
+        let r = self.check_body_of(s);
+        self.checked = outer;
+        r
+    }
+    fn check_body_of(&mut self, s: Sym) -> Res<Option<Checked>> {
         if let Some(checked) = self.read_ahead.get_mut(&s).and_then(Option::take) {
             return Ok(Some(checked));
         }

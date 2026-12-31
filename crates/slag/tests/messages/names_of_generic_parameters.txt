@@ -1,0 +1,108 @@
+error[E38029]: 'A' does not conform to 'IValue', as 'IPart' asks for
+ --> names_of_generic_parameters.slang:7:19
+  |
+7 | struct First<A> : IPart { typealias Part = A; }
+  |                   ^^^^^
+  |
+note: it is asked for here
+ --> names_of_generic_parameters.slang:3:41
+  |
+3 | interface IPart { associatedtype Part : IValue; }
+  |                                         ------
+  |
+
+error[E38029]: 'First<B>' does not conform to 'IValue', as 'IPart' asks for
+ --> names_of_generic_parameters.slang:8:23
+  |
+8 | struct Second<A, B> : IPart { typealias Part = First<B>; }
+  |                       ^^^^^
+  |
+note: it is asked for here
+ --> names_of_generic_parameters.slang:3:41
+  |
+3 | interface IPart { associatedtype Part : IValue; }
+  |                                         ------
+  |
+
+error[E38029]: 'First<C>' does not conform to 'IValue', as 'IPart' asks for
+ --> names_of_generic_parameters.slang:9:27
+  |
+9 | extension<C : IValue> C : IPart { typealias Part = First<C>; }
+  |                           ^^^^^
+  |
+note: it is asked for here
+ --> names_of_generic_parameters.slang:3:41
+  |
+3 | interface IPart { associatedtype Part : IValue; }
+  |                                         ------
+  |
+
+error[E31301]: only integers can have a number of bits, but this is 'D'
+  --> names_of_generic_parameters.slang:12:20
+   |
+12 | struct Bits<D> { D few : 3; }
+   |                    ^^^
+   |
+help: use 'int' or 'uint'
+
+warning[E30816]: structs that inherit from structs will go away
+  --> names_of_generic_parameters.slang:14:21
+   |
+14 | struct Derived<F> : Base<F> { F f; }
+   |                     ^^^^^^^
+   |
+help: make a field of type 'Base<F>' instead
+
+error[E30202]: 'twice' returns 'F[2]' here, but it was declared with 'F'
+  --> names_of_generic_parameters.slang:16:6
+   |
+16 | F[2] twice<F>(F x) { return { x, x }; }
+   |      ^^^^^
+   |
+note: 'twice' was declared here
+  --> names_of_generic_parameters.slang:15:3
+   |
+15 | F twice<F>(F x) { return x; }
+   |   -----
+   |
+
+warning[E30816]: structs that inherit from structs will go away
+  --> names_of_generic_parameters.slang:18:20
+   |
+18 | struct Closed<G> : Open<G> { int n; }
+   |                    ^^^^^^^
+   |
+help: make a field of type 'Open<G>' instead
+
+error[E30070]: 'Closed' cannot have variables of its own, because the size of its base 'Open<G>' is not known
+  --> names_of_generic_parameters.slang:18:20
+   |
+18 | struct Closed<G> : Open<G> { int n; }
+   |                    ^^^^^^^
+   |
+help: make 'Open<G>' the type of the last variable of 'Closed' instead
+
+error[E38205]: the elements of 'inside' contain structured buffers of 'Many<H>' again
+  --> names_of_generic_parameters.slang:19:44
+   |
+19 | struct Many<H> { StructuredBuffer<Many<H>> inside; }
+   |                                            ^^^^^^
+   |
+help: store the number of the first element in a buffer instead of the buffer
+
+error[E30902]: 'Optional' cannot hold 'StructuredBuffer<J>', because a resource cannot be absent
+  --> names_of_generic_parameters.slang:22:25
+   |
+22 | void resource<J>(J x) { Optional<StructuredBuffer<J>> found = none; }
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: pass a 'bool' next to the resource that says whether to use it
+
+error[E30902]: 'Optional' cannot hold 'StructuredBuffer<J>', because a resource cannot be absent
+  --> names_of_generic_parameters.slang:22:63
+   |
+22 | void resource<J>(J x) { Optional<StructuredBuffer<J>> found = none; }
+   |                                                               ^^^^
+   |
+help: pass a 'bool' next to the resource that says whether to use it
+

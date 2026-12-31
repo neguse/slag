@@ -142,6 +142,7 @@ impl World {
             again: _,
             lost: _,
             trying: _,
+            checked: _,
             open_claims: _,
             open_answers: _,
             news: _,

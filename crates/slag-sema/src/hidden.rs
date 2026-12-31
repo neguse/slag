@@ -113,7 +113,7 @@ impl World {
         Ok(())
     }
     fn report_skipped_base(&mut self, s: Sym, part: Sym, base: TermId, at: Span) {
-        let (name, base) = (self.sym_name(s), self.show(base));
+        let (name, base) = (self.sym_name(s), self.show_for(part, base));
         let what = text!(
             "nothing sets the fields of '{base}' where '{name}' is made from its fields, because only the base of '{base}' has constructors"
         );

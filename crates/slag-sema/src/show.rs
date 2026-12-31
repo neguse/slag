@@ -68,8 +68,20 @@ impl World {
         }
         Ok(t)
     }
+    /// Writes a type the way the declaration would write it that is being read or checked.
     pub fn show(&self, t: TermId) -> Text {
-        self.show_in(t, None)
+        self.show_for(self.asked.last().map_or(self.checked, |a| a.about()), t)
+    }
+    /// Writes a type with the names that the generic parameters have for a declaration.
+    pub(crate) fn show_for(&self, mut s: Sym, t: TermId) -> Text {
+        let names = loop {
+            match self.generics.get(&s) {
+                Some(&Some(g)) => break Some(&self.generics_table[g]),
+                _ if s.is_none() => break None,
+                _ => s = self.syms[s].parent,
+            }
+        };
+        self.show_in(t, names)
     }
     /// The name of a declaration with those of the namespaces and types around it.
     pub(crate) fn path_of(&self, s: Sym) -> Text {
@@ -287,6 +299,12 @@ impl<const FULL: bool> Show<'_, FULL> {
                 if w.kind(sym) == Kind::Base && w.kind(w.syms[sym].parent) != Kind::Extension =>
             {
                 self.declared(w.syms[sym].parent, args, out);
+            }
+            Term::Ref { sym, .. }
+                if w.kind(sym) == Kind::Base
+                    && let Some(&Fact::Done(t)) = w.types.get(&w.syms[sym].parent) =>
+            {
+                out.push_str(&w.show_for(w.syms[sym].parent, t));
             }
             // The members of an element belong to all of `each T`, which a program writes with parentheses.
             Term::Each { pack, .. } => {

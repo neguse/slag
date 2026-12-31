@@ -320,7 +320,7 @@ impl World {
         let (a, b) = (self.sig(old)?, self.sig(new)?);
         let (a, b) = (self.sig_table[a].result, self.sig_table[b].result);
         if !self.same_type(a, b) {
-            let (a, b) = (self.show(a), self.show(b));
+            let (a, b) = (self.show_for(old, a), self.show_for(new, b));
             let d = Diag::error(
                 30202,
                 span,

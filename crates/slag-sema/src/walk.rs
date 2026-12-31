@@ -92,6 +92,12 @@ impl World {
     }
     /// Checks one declaration. Bodies of functions are left out, and who needs one asks for it.
     pub fn check_declaration(&mut self, s: Sym) -> Res<()> {
+        let outer = core::mem::replace(&mut self.checked, s);
+        let r = self.check_all_of(s);
+        self.checked = outer;
+        r
+    }
+    fn check_all_of(&mut self, s: Sym) -> Res<()> {
         let (unit, d) = (self.syms[s].unit, self.syms[s].decl);
         let ast = self.units[unit].ast.clone();
         if self.is_shared_by_bits(s) || self.is_first_run(s) {

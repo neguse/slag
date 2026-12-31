@@ -47,10 +47,10 @@ impl World {
         let (missing, wished) = self.methods_to_declare(duty)?;
         let declare = text!("declare {wished} in '{name}'");
         if let Some(base) = self.struct_base(s)? {
-            let base = self.type_of(base)?;
+            let t = self.type_of(base)?;
             let what = text!(
                 "'{name}' gets {missing} from its fields, because it also has those of '{}'",
-                self.show(base)
+                self.show_for(base, t)
             );
             self.diags
                 .push(Diag::error(30825, self.syms[s].span, what).help(declare));
