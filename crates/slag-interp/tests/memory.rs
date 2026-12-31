@@ -370,7 +370,7 @@ fn raw_buffers_follow_the_rules_that_the_host_chooses() {
 param @out: bytes<rw> in handle
 fn main() -> void {
   %0 = load @out : bytes<rw>
-  byte_store %0, uint(0), const<$Item>{bool(1), const<float3>{float(1.0), float(2.0), float(3.0)}, const<float3x2>{float(1.0), float(2.0), float(3.0), float(4.0), float(5.0), float(6.0)}, const<bool2>{bool(0), bool(1)}}
+  byte_store %0, uint(0), const<$Item>{bool(1), const<float3>{float(1.0), float(2.0), float(3.0)}, const<float3x2>{const<float2>{float(1.0), float(2.0)}, const<float2>{float(3.0), float(4.0)}, const<float2>{float(5.0), float(6.0)}}, const<bool2>{bool(0), bool(1)}}
   %1 = byte_load %0, uint(0) : $Item
   %2 = field.3 %1 : bool2
   %3 = cast %2 : uint2

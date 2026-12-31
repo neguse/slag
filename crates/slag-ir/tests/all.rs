@@ -2,5 +2,6 @@
 
 mod caps;
 mod coop;
+mod rules;
 mod target;
 mod text;

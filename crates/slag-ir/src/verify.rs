@@ -1,10 +1,13 @@
 //! Checks that a module keeps the rules of the IR.
 //!
-//! Every pass may rely on these rules, so a broken module is an error of slag and never of the user.
+//! Passes and emitters rely on these rules without looking again, so a module that breaks one would end in a panic or in wrong code.
+//! Only a text that somebody has changed breaks one through no fault of slag.
+//! Each rule has to be true of what the passes make as well: what is true only until they start is checked where a text is read.
 //! Debug builds and tests check after every pass.
 //! Release builds check twice, so that such an error never becomes wrong output: when all types are known, and when all passes are done.
 
 mod matrix;
+mod tables;
 
 use crate::body::*;
 use crate::coop::{mul, outer};
@@ -134,12 +137,27 @@ fn problems<P: Expanded>(m: &Module<P>, names: &Names) -> List<Problem> {
     v.span = Span::NONE;
     for (_, t) in m.types.iter() {
         v.tensor_type(t);
+        v.type_parts(t);
     }
-    v.place = text!("a calculation with constants");
+    for (_, d) in m.structs.iter() {
+        v.place = text!("struct {}", names.get(d.name));
+        v.span = d.span;
+        v.struct_def(d);
+    }
+    v.span = Span::NONE;
     for &c in used_constants(m).iter() {
-        if let Const::Calc { op, ty, args } = m.consts.get(c) {
-            let ok = v.calc(*op, *ty, args);
-            v.check(ok, || text!("wrong operands: {}", op.name()));
+        match m.consts.get(c) {
+            Const::Calc { op, ty, args } => {
+                v.place = text!("a calculation with constants");
+                let ok = v.calc(*op, *ty, args);
+                v.check(ok, || text!("wrong operands: {}", op.name()));
+            }
+            Const::Composite(ty, parts) => {
+                v.place = text!("a constant");
+                let ok = v.composite(*ty, parts);
+                v.check(ok, || text!("it has other parts than its type"));
+            }
+            _ => {}
         }
     }
     v.place = text!("an array with a calculated length");
@@ -183,6 +201,7 @@ fn problems<P: Expanded>(m: &Module<P>, names: &Names) -> List<Problem> {
             e.setup.patch.is_none_or(|f| f.index() < m.funcs.len()),
             || text!("the function for patches does not exist"),
         );
+        v.exchanged(e);
     }
     v.problems
 }
@@ -391,9 +410,9 @@ impl<P: Expanded> Verifier<'_, P> {
             self.check(p.mode == Mode::In || is_ptr, || {
                 text!("a parameter that is written to is not a pointer")
             });
-            let is_array = matches!(self.m.ty(b.values[v]), Type::Array { .. });
-            self.check(p.patch.is_none() || is_array, || {
-                text!("a parameter for a patch is not an array")
+            let has_points = matches!(self.m.ty(b.values[v]), Type::Array { len: 1.., .. });
+            self.check(p.patch.is_none() || has_points, || {
+                text!("a parameter for a patch is not an array of points")
             });
             let is_node = matches!(self.m.ty(b.values[v]), Type::Node { .. });
             self.check(p.port.is_none() || is_node, || {
@@ -1471,6 +1490,10 @@ impl<P: Expanded> Verifier<'_, P> {
     fn is_alike(&self, a: TypeId, b: TypeId) -> bool {
         let shapes = [a, b].map(|t| shape(self.m.ty(t)));
         a == b || shapes[0].is_some() && shapes[0] == shapes[1]
+    }
+    /// Whether it is more than the address of something that only this function sees, which no value can hold.
+    fn is_value(&self, t: TypeId) -> bool {
+        !self.is_address(t) || self.is_pointer(t)
     }
     fn is_address(&self, t: TypeId) -> bool {
         matches!(self.m.ty(t), Type::Ptr { .. })
