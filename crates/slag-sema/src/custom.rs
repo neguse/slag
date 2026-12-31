@@ -7,7 +7,7 @@ use crate::access::Access;
 use crate::call::Misfit;
 use crate::check::Fx;
 use crate::diff::{Derived, Role};
-use crate::infer::Infer;
+use crate::infer::{Infer, Unsolved};
 use crate::meaning::Wanted;
 use crate::tree::*;
 use crate::world::*;
@@ -443,10 +443,24 @@ impl World {
     }
     /// The arguments for `by` with which its idea of the arguments of `f` becomes the real ones.
     fn match_args(&mut self, by: Sym, f: Sym, known: ListId, args: ListId) -> Res<Option<ListId>> {
+        let found = self.find_args(GenericsId(0), by, f, known, args)?;
+        Ok(found.and_then(|r| r.ok()))
+    }
+    /// The same for arguments with the parameters of `cx`. An error says that they are others, or do not say everything.
+    fn find_args(
+        &mut self,
+        cx: GenericsId,
+        by: Sym,
+        f: Sym,
+        known: ListId,
+        args: ListId,
+    ) -> Res<Option<Result<ListId, Unsolved>>> {
         let g = self.generics(by)?;
         let of = self.generics(f)?;
         let mut infer = Infer::new(self, g);
         infer.exact = true;
+        // As in a call, a pack that nothing speaks of is empty.
+        infer.in_call = true;
         let (known, args) = (
             List::from(self.terms.list(known)),
             List::from(self.terms.list(args)),
@@ -457,17 +471,18 @@ impl World {
             if self.generics_table[of].params[i].kind.is_proof() {
                 continue;
             }
-            if !infer.unify(self, GenericsId(0), k, a)? {
+            if !infer.unify(self, cx, k, a)? {
                 return Ok(None);
             }
             pairs.push((k, a));
         }
-        let Ok(solved) = infer.solve(self, GenericsId(0))? else {
-            return Ok(None);
-        };
-        Ok(self
-            .keeps_values(GenericsId(0), g, &pairs, solved.args)?
-            .then_some(solved.args))
+        Ok(match infer.solve(self, cx)? {
+            Ok(solved) => {
+                let is_same = self.keeps_values(cx, g, &pairs, solved.args)?;
+                is_same.then_some(Ok(solved.args))
+            }
+            Err(e) => Some(Err(e)),
+        })
     }
     /// How `__func_extension __apply(f)` receives `this`, which it does not declare.
     pub(crate) fn this_of_extension(&mut self, by: Sym) -> Res<Option<(Pass, TermId)>> {
@@ -874,6 +889,12 @@ impl Fx<'_> {
         if is_extension {
             return self.extended(o, (original, args), wanted.result, at);
         }
+        if let Some(Err(Unsolved::Missing { param, .. })) =
+            self.w.find_args(self.cx, o.by, original, args, args)?
+        {
+            self.report_unknown_param(o, original, param, at)?;
+            return Ok(TermId::ERROR);
+        }
         let own = self.w.plain_sig(o.by)?;
         let place = self.w.syms[o.by].span;
         self.check_result(o.kind, place, wanted.result, own.result)?;
@@ -1071,6 +1092,21 @@ impl Fx<'_> {
             ),
         };
         self.report(d.help("use the parameters of the derivative that the compiler would make"));
+    }
+    /// Says that nobody who uses a derivative of `f` can say what a generic parameter of the derivative is.
+    ///
+    /// The derivative would never be used, and the one that the compiler makes would silently take its place.
+    fn report_unknown_param(&mut self, o: Offer, f: Sym, param: u32, at: Span) -> Res<()> {
+        let g = self.w.generics(o.by)?;
+        let param = self.w.generics_table[g].params[param as usize];
+        let name_of = |s: Sym| self.w.name(self.w.syms[s].name);
+        let (by, f) = (name_of(o.by), name_of(f));
+        let name = self.w.name(param.name);
+        let what = text!("nothing in the parameters of '{f}' says what '{name}' of '{by}' is");
+        let attr = self.w.name(o.kind.attribute(&self.w.attrs));
+        let help = text!("write '[{attr}({by}<...>)]' on '{f}' instead, with the arguments");
+        self.report(Diag::error(31151, at, what).help(help));
+        Ok(())
     }
     /// Says why a function does not have the parameters of a derivative.
     fn report_misfit(&mut self, m: Misfit, args: &[NodeId], by: Option<Sym>, at: Span) -> Res<()> {

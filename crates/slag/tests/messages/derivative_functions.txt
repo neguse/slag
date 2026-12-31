@@ -97,3 +97,11 @@ error[E31158]: 'square_plain' has fewer derivatives than the function that it st
    |
 help: write '[Differentiable]' in front of 'square_plain', or '[TreatAsDifferentiable]' if the derivative is zero
 
+error[E31151]: nothing in the parameters of 'unsaid' says what 'T' of 'unsaid_back' is
+  --> derivative_functions.slang:57:2
+   |
+57 | [BackwardDerivativeOf(unsaid)]
+   |  ^^^^^^^^^^^^^^^^^^^^
+   |
+help: write '[BackwardDerivative(unsaid_back<...>)]' on 'unsaid' instead, with the arguments
+

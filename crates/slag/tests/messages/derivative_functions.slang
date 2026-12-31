@@ -52,3 +52,7 @@ DifferentialPair<float> smooth_fwd(__ref DifferentialPair<float> x) { return x; 
 
 [PrimalSubstituteOf(square)]
 float square_plain(float x) { return x * x; }
+
+float unsaid(float x) { return x; }
+[BackwardDerivativeOf(unsaid)]
+void unsaid_back<T>(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, d); }

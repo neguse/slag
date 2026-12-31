@@ -219,6 +219,15 @@ extension<each T : IPart> Tuple<expand each T> : IPart
         printf("%f %f\n", fwd_diff(f)(diffPair(x, 0.0), diffPair(y, 1.0)).d, b.d); \
     }
 
+// Nothing says what the packs of these two are, so they are empty.
+float cubed(float x) { return x * x * x; }
+[BackwardDerivativeOf(cubed)]
+void cubed_back<each T>(inout DifferentialPair<float> x, float d) { x = diffPair(x.p, 100.0 * d); }
+
+float halved(float x) { return x / 2; }
+[PrimalSubstituteOf(halved)] [Differentiable]
+float halved_substitute<each T>(float x) { return 200.0 * x; }
+
 void main()
 {
     SHOW(of_parts, 1.0)
@@ -248,4 +257,9 @@ void main()
     x = diffPair(3.0);
     bwd_diff(passed_on)(plain, x, 1.0);
     printf("%f\n", x.d);
+
+    x = diffPair(3.0);
+    bwd_diff(cubed)(x, 1.0);
+    printf("%f\n", x.d);
+    SHOW(halved, 3.0)
 }
