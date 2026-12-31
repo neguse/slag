@@ -6,7 +6,6 @@
 `<program>` is what `cargo test --no-run` has built, and `<function>` the test in it that fails with the program of this number.
 Only tests with programs in the IR can be asked: those of `slag-passes` and `slag-emit` that make programs at random.
 A test counts only what is defined, so what is left has a defined result too.
-`tools/seeds.py` does this by itself with what has failed.
 """
 
 import argparse

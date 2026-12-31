@@ -475,6 +475,19 @@ SLAG_UPSTREAM_MODULES=$PWD/target/upstream/slang/source/standard-modules \
 python3 tools/seeds.py --first 5000000 --times 10
 ```
 
+ドライバーやほかのコンパイラの間違いと分かっている原因は、表の中で分けて書き、終了コードには入れない。
+その原因は、`tools/seeds.py` の `KNOWN` に書いてある。
+足す前に、プログラムを小さくし、コードが検証器を通ること、決まっていない値を読まないこと、別のドライバーでは値が正しいことを確かめる。
+
+`tools/shrink.py` は、失敗したプログラムを、同じ失敗が残る限り小さくする。
+試験の実行ファイル、試験の名前、番号を渡す。
+実行ファイルの場所は、`cargo test --no-run` が表示する。
+
+```sh
+cargo test --no-run -p slag-emit
+python3 tools/shrink.py --test <実行ファイル> gpu_random::random_shaders_compute_the_same_on_vulkan --number 5000123 --out small.ir
+```
+
 たくさん試すときは、GitHubで `seeds` という名前の仕事を起動する。
 12台で分けて動かし、起動するたびに違う番号のプログラムを使う。
 結果の表は、その仕事のページの一番下に出る。

@@ -15,7 +15,7 @@ Machines that share the work get the same two and a `--part` each, from 0 on. No
 Most tests stop at the first program that fails, so they go on behind it until all programs have had their turn.
 `--out` keeps what has failed, one line for each program, and `--table` puts such files together.
 What comes from outside is what `tools/check.py --fetch-only` has got. A test that lacks something is left out.
-The exit code is 1 when a program fails.
+The exit code is 1 when a program fails, unless that is a known mistake of another tool.
 """
 
 import argparse
@@ -70,6 +70,12 @@ TESTS = {
         uses=("METAL_RUN", "VULKAN_RUN", "SLAG_SPIRV_VAL", *check.DRIVERS),
     ),
 }
+# Causes that are mistakes of other tools. They come back with other numbers, so they stand apart in the table.
+# Only what a test cannot tell by itself belongs here, because nobody looks at these programs any more.
+KNOWN = {
+    r"edges-libvulkan_lvp-": "lavapipe leaves a loop with two ways out by the wrong one, or ends",
+    r"Internal compiler error": "Apple's compiler ends with a mistake of its own",
+}
 # No program of these tests keeps the machine busy for so long.
 LONGEST = 1200
 SEED = re.compile(r"\b[Ss]eed (\d+)")
@@ -98,6 +104,11 @@ def cause(said):
     rest = said[start.end() :] if start else said
     words = [line.strip(' :,|[]"') for line in re.split(r"\n| \| ", rest)]
     return plain(next((w for w in words if len(w) > 9), "it says nothing"))
+
+
+def known(cause):
+    """Which mistake of another tool this is."""
+    return next((why for pattern, why in KNOWN.items() if re.search(pattern, cause)), None)
 
 
 def plain(text):
@@ -237,20 +248,23 @@ def table(rows):
     """What has run and what has failed, in Markdown."""
     counts, times = collections.Counter(), collections.Counter()
     causes = collections.defaultdict(list)
+    others = collections.defaultdict(list)
     for row in rows:
         counts[row["test"]] += row["programs"]
         times[row["test"]] += row["seconds"]
         for f in row["failures"]:
-            causes[f["test"], f["cause"]].append((f["number"], row["function"]))
+            why = known(f["cause"])
+            (others if why else causes)[f["test"], why or f["cause"]].append((f["number"], row["function"]))
     lines = ["| Test | Programs | Failures | Causes | Seconds |", "|---|---|---|---|---|"]
     for name in [n for n in TESTS if n in counts]:
         of_test = [found for (test, _), found in causes.items() if test == name]
         lines.append(f"| {name} | {counts[name]} | {sum(map(len, of_test))} | {len(of_test)} | {times[name]:.0f} |")
-    if causes:
-        lines += ["", "| Test | Failures | Cause | The first programs |", "|---|---|---|---|"]
-    for (name, why), found in sorted(causes.items(), key=lambda c: -len(c[1])):
-        first = ", ".join(f"{f} {n}".strip() for n, f in sorted(found)[:3])
-        lines.append(f"| {name} | {len(found)} | {why.replace('|', '/')} | {first} |")
+    for some, head in (causes, "Cause"), (others, "Known mistake of another tool"):
+        if some:
+            lines += ["", f"| Test | Failures | {head} | The first programs |", "|---|---|---|---|"]
+        for (name, why), found in sorted(some.items(), key=lambda c: -len(c[1])):
+            first = ", ".join(f"{f} {n}".strip() for n, f in sorted(found)[:3])
+            lines.append(f"| {name} | {len(found)} | {why.replace('|', '/')} | {first} |")
     return "\n".join(lines)
 
 
@@ -279,7 +293,7 @@ def main():
     print(table(rows))
     for name in left_out:
         print(f"\nNobody has run {name}, because this machine lacks {', '.join(TESTS[name].needs)}.")
-    sys.exit(any(row["failures"] for row in rows))
+    sys.exit(any(not known(f["cause"]) for row in rows for f in row["failures"]))
 
 
 if __name__ == "__main__":
