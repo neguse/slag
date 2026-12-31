@@ -1743,6 +1743,32 @@ fn matrices_in_both_orders() {
     check("matrices_in_both_orders", &[("calculate", Stage::Compute)]);
 }
 
+/// An address of one type would be no address of the other, although both are the same struct of the source.
+#[test]
+fn a_struct_behind_several_pointers_is_one_type_of_metal() {
+    let scene = "uniform Scene* scene;";
+    let holders = "StructuredBuffer<Holder> holders;";
+    for [first, second] in [[scene, holders], [holders, scene]] {
+        let source = format!(
+            r#"
+struct Scene {{ Texture2D<float> picture; uint count; }}
+struct Node {{ Node* next; Scene scene; }}
+struct Holder {{ Node* first; uint count; }}
+{first}
+{second}
+RWStructuredBuffer<uint> result;
+[shader("compute")] [numthreads(1, 1, 1)]
+void main() {{ result[0] = scene->count + holders[0].count; }}
+"#
+        );
+        let request = request_for("m.slang", &[("main", Stage::Compute)], &[Lang::Metal]);
+        let done = session(&[("m.slang", &source)]).compile(&request);
+        assert_eq!(done.status, Status::Ok, "{}", pages(&done));
+        let code = code_of(&done, 0);
+        assert_eq!(code.matches("struct Scene_").count(), 1, "{code}");
+    }
+}
+
 /// Another thread can write the rest of a value at the same time, so nothing may write back what it has read of it.
 #[test]
 fn parts_of_shared_matrices() {

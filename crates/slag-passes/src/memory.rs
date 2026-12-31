@@ -143,23 +143,12 @@ impl Context<'_> {
                 pointees.push((to, space));
             }
         }
-        let platform = self.layouts.options.platform;
-        let of_pointers = match platform.lang {
-            // A pointer of Metal points to a struct of the language, whose `bool` is one byte.
-            Lang::Metal => Rules::C,
-            _ => Rules::Scalar,
-        };
         for (t, space) in pointees {
-            let rules = match space.rules() {
-                Rules::Target => of_pointers,
-                named => named,
-            };
-            let id = match self.layouts.pointee(t, space, Origin::Same) {
-                Some(id) => id,
-                None => self.layouts.of(m, t, rules, self.diags),
-            };
+            // Two layouts of one struct would become two types, and an address of one is none of the other.
+            let id = self.layouts.of_pointee(m, t, space, self.diags);
             self.pointees.insert((t, space), id);
         }
+        let platform = self.layouts.options.platform;
         // The other rules are only for Khronos, but the one option for raw buffers holds everywhere.
         let of_raw = match platform.storage_rules {
             Some(r) if platform.lang.is_khronos() || r == Rules::Std430 => r,

@@ -1581,3 +1581,38 @@ fn main(%0/i: uint) -> float {
         "#,
     );
 }
+
+/// A function can make one out of a number, so that no parameter of the module has its type.
+#[test]
+fn the_rules_of_the_host_hold_for_every_pointer() {
+    let text = r#"
+struct Inner { a: bool, b: uint64_t, c: float3 }
+struct Item { inner: $Inner, on: bool }
+param @at: uint64_t in uniform
+fn main() -> bool {
+  %0 = load @at : uint64_t
+  %1 = int_to_ptr %0 : ptr<device, $Item>
+  %2 = field_ptr.1 %1 : ptr<device, bool>
+  %3 = load %2 : bool
+  return %3
+}
+entry compute "main" main threads 1 1 1
+"#;
+    let given = |storage_rules| {
+        let platform = Platform {
+            storage_rules,
+            ..Platform::new(Lang::Spirv)
+        };
+        let new = stored(platform, text);
+        let item = new.lines().find(|l| l.starts_with("struct Item"));
+        item.unwrap_or_default().to_string()
+    };
+    assert_eq!(
+        given(None),
+        "struct Item [scalar size 32 align 8 differs] { inner: $Inner @0, on: uint @28 }"
+    );
+    assert_eq!(
+        given(Some(Rules::C)),
+        "struct Item [c size 40 align 8 differs] { inner: $Inner @0, on: uint8_t @32 }"
+    );
+}

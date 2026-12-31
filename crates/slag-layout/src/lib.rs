@@ -415,12 +415,33 @@ impl Layouts {
         rules: Rules,
         diags: &mut Diags,
     ) -> LayoutId {
-        let options = self.options.clone();
-        let family = Family::of(options.platform.lang);
-        let mut set = family.constant(Rules::Target, &options);
+        let mut set = Family::of(self.options.platform.lang).constant(Rules::Target, &self.options);
         if rules != Rules::Target {
             set.values = rules::Values::Bytes(rules);
         }
+        self.with_rules(module, ty, set, diags)
+    }
+    /// The layout of what a pointer points to, which is the same wherever the pointer is.
+    ///
+    /// The module may have gained this pointer since the layouts were made.
+    pub fn of_pointee<P: Expanded>(
+        &mut self,
+        module: &Module<P>,
+        to: TypeId,
+        space: Space,
+        diags: &mut Diags,
+    ) -> LayoutId {
+        let set = Family::of(self.options.platform.lang).pointee(space, &self.options);
+        self.with_rules(module, to, set, diags)
+    }
+    fn with_rules<P: Expanded>(
+        &mut self,
+        module: &Module<P>,
+        ty: TypeId,
+        set: RuleSet,
+        diags: &mut Diags,
+    ) -> LayoutId {
+        let options = self.options.clone();
         let mut builder = Builder {
             module,
             options: &options,
@@ -432,7 +453,7 @@ impl Layouts {
         };
         builder.layout(ty, Origin::Same, set).id
     }
-    /// The layout of what a pointer points to, which is the same wherever the pointer is.
+    /// The same, if something has asked for it before.
     pub fn pointee(&self, to: TypeId, space: Space, origin: Origin) -> Option<LayoutId> {
         let set = Family::of(self.options.platform.lang).pointee(space, &self.options);
         self.cache.get(&(to, origin.in_memory(), set)).map(|m| m.id)
