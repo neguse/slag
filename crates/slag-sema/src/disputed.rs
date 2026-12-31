@@ -6,7 +6,7 @@
 use crate::check::Fx;
 use crate::tree::*;
 use crate::world::*;
-use slag_base::{Diag, List, Loc, Set, text};
+use slag_base::{Diag, List, Loc, Set, Sources, text};
 use slag_ir::{Calc, Lang, ListId, Op, Scalar, Sym, Term, TermId, fold};
 
 /// A shift or a division that is wrong for the numbers that it gets.
@@ -43,16 +43,16 @@ impl Disputed {
         matches!(self.op, Op::Div | Op::Rem) && self.right.1 == 0
     }
     /// The message for a calculation whose result has to be a constant.
-    pub fn needed(&self, w: &World) -> Diag {
+    pub fn needed(&self, sources: &Sources) -> Diag {
         if self.divides_by_zero() {
-            return self.message(w);
+            return self.message(sources);
         }
         let what =
             "targets disagree about a number that has to be known when the program is compiled";
-        self.refused(w, 40012, what)
+        self.refused(sources, 40012, what)
     }
     /// The message for a target whose language does not allow the calculation between constants.
-    pub fn refused_by(&self, w: &World, lang: Lang) -> Option<Diag> {
+    pub fn refused_by(&self, sources: &Sources, lang: Lang) -> Option<Diag> {
         let is_shift = matches!(self.op, Op::Shl | Op::Shr);
         let refuses = match lang {
             Lang::Wgsl => true,
@@ -64,18 +64,18 @@ impl Disputed {
             return None;
         }
         let what = text!("{} has no value for this", lang.title());
-        Some(self.refused(w, 56116, &what))
+        Some(self.refused(sources, 56116, &what))
     }
-    fn refused(&self, w: &World, code: u32, what: &str) -> Diag {
-        let d = self.message(w);
+    fn refused(&self, sources: &Sources, code: u32, what: &str) -> Diag {
+        let d = self.message(sources);
         let help = match self.op {
             Op::Shl | Op::Shr => text!("shift by 0 to {} bits", self.kind.bits() - 1),
             _ => text!("divide by another number, or use a type with more bits"),
         };
         Diag::error(code, d.span(), text!("{what}: {}", d.message)).help(help)
     }
-    pub fn message(&self, w: &World) -> Diag {
-        let at = w.sources.token(self.at);
+    pub fn message(&self, sources: &Sources) -> Diag {
+        let at = sources.token(self.at);
         let write = |kind: Scalar, n: u64| match kind.is_signed() {
             true => text!("{}", n as i64),
             false => text!("{n}"),
@@ -218,7 +218,7 @@ impl World {
     /// Reports it, unless the same has been said about this place before.
     pub fn report_disputed(&mut self, u: Disputed) {
         if self.disputed.insert(u) {
-            let d = u.message(self);
+            let d = u.message(&self.sources);
             self.report_once(d);
         }
     }

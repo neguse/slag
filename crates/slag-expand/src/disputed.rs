@@ -77,7 +77,7 @@ impl Expansion {
             let what = text!("the value of '{what}' has to be known when the program is compiled");
             return w.diags.push(Diag::error(40012, at, what));
         };
-        let d = u.needed(w);
+        let d = u.needed(&w.sources);
         w.diags.push(match self.copy_here(w) {
             Some(copy) => copy.explain(d),
             None => d,
@@ -132,7 +132,7 @@ impl Expansion {
         found.retain(|(_, u)| told.insert(*u));
         for (_, u) in &found {
             if !w.is_disputed_for_all(u) {
-                let mut d = u.message(w);
+                let mut d = u.message(&w.sources);
                 if !is_written(w, u.at) {
                     d = d.here("this uses a constant that is calculated so");
                 }

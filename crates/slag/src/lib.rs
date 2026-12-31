@@ -1226,7 +1226,7 @@ impl Front {
         let has_handles = target.layout.platform.lang == Lang::Metal;
         let lang = target.layout.platform.lang;
         for u in job.programs[program].disputed.iter() {
-            if let Some(d) = u.refused_by(&self.world, lang) {
+            if let Some(d) = u.refused_by(&job.sources, lang) {
                 found.push(d);
             }
         }
