@@ -1,0 +1,68 @@
+error[S0513]: 'printf' cannot print a place for vertices
+ --> printed_places.slang:6:27
+  |
+6 | void show<T>(T x) { printf("%d", x); }
+  |                           ^
+  |
+help: print a number or a text instead
+
+error[S0513]: 'printf' cannot print a place for vertices
+ --> printed_places.slang:7:43
+  |
+7 | void all<each T>(expand each T x) { printf("%d", expand each x); }
+  |                                           ^
+  |
+help: print a number or a text instead
+
+error[S0513]: 'printf' cannot print a place for vertices
+  --> printed_places.slang:13:11
+   |
+13 |     printf("%d", to);
+   |           ^
+   |
+help: print a number or a text instead
+
+error[S0513]: 'printf' cannot print a place for vertices
+  --> printed_places.slang:24:11
+   |
+24 |     printf("%d", triangles);
+   |           ^
+   |
+help: print a number or a text instead
+
+warning[E41016]: 'query' is used here, but nothing has set it before
+  --> printed_places.slang:37:11
+   |
+36 |     RayQuery<0> query;
+   |                 ----- it is declared without a value
+37 |     printf("%d", query);
+   |           ^
+   |
+help: set 'query' first, or give it a value where it is declared
+
+error[S0513]: 'printf' cannot print a ray query
+  --> printed_places.slang:37:11
+   |
+37 |     printf("%d", query);
+   |           ^
+   |
+help: print a number or a text instead
+
+error[S0513]: 'printf' cannot print a text that nothing has set
+  --> printed_places.slang:39:11
+   |
+39 |     printf("%s", named.name);
+   |           ^
+   |
+help: give the text a value first
+
+warning[E41016]: 'named' is used here, but nothing has set it before
+  --> printed_places.slang:39:18
+   |
+38 |     Named named;
+   |           ----- it is declared without a value
+39 |     printf("%s", named.name);
+   |                  ^^^^^
+   |
+help: set 'named' first, or give it a value where it is declared
+

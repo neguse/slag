@@ -1,0 +1,8 @@
+error[E55204]: Vulkan has no way to write the address of a variable into a byte address buffer
+  --> addresses_without_bytes.slang:10:16
+   |
+10 |     bytes.Store(0, __getAddress(sum));
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+

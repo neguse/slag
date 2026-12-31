@@ -158,7 +158,7 @@ fn jumps_have_the_form_of_structured_languages() {
     finds("form of jump", "    next^0 %13", "    return");
     // A loop that ends inside the step is no way out of it, but a return from there is one.
     let inner = |end: &str| {
-        let body = format!("if^3 true {{ {end} }} else {{ break^2 }} unreachable");
+        let body = format!("if^3 true {{ {end} }} else {{ break^3 }} break^2");
         GOOD.replace(
             "    next^0 %13",
             &format!("    loop^2 () {{ {body} }} step () {{ next^2 }}\n    next^0 %13"),
@@ -167,6 +167,10 @@ fn jumps_have_the_form_of_structured_languages() {
     let found = |end| problems(Lang::Spirv, &inner(end));
     assert_eq!(found("continue^2"), Vec::<String>::new());
     assert!(found("return")[0].contains("form of jump"));
+    // SPIR-V has no step that can end the shader, not even at a place to which no way leads.
+    assert!(found("unreachable")[0].contains("form of jump"));
+    let of_metal = problems(Lang::Metal, &inner("unreachable"));
+    assert!(!of_metal.iter().any(|p| p.contains("form of jump")));
 }
 
 #[test]

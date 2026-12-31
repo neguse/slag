@@ -1,0 +1,90 @@
+error[S0001]: the pointer that is used here leads to no variable
+  --> pointers_to_no_variable.slang:13:9
+   |
+13 |     to->list[i] = 7;
+   |         ^^^^
+   |
+help: give it the address of a variable first
+note: only for spirv, glsl, hlsl, dxil
+
+error[S0001]: the pointer that is used here leads to no variable
+  --> pointers_to_no_variable.slang:22:17
+   |
+22 |     result[0] = *at;
+   |                 ^
+   |
+help: give it the address of a variable first
+note: only for spirv, glsl, hlsl, dxil
+
+warning[E41016]: 'at' is used here, but nothing has set it before
+  --> pointers_to_no_variable.slang:22:18
+   |
+21 |     Shared<uint> at;
+   |                  -- it is declared without a value
+22 |     result[0] = *at;
+   |                  ^^
+   |
+help: set 'at' first, or give it a value where it is declared
+
+error[E36107]: 'add' cannot run in the 'compute' stage for the target 'wgsl'
+  --> pointers_to_no_variable.slang:27:6
+   |
+27 | void add()
+   |      ^^^
+   |
+note: 'InterlockedAdd' is used here
+  --> pointers_to_no_variable.slang:30:5
+   |
+30 |     InterlockedAdd(*at, 3);
+   |     --------------
+   |
+note: 'InterlockedAdd' of the core library has '[require(cuda_glsl_hlsl_metal_spirv, atomic_glsl_hlsl_cuda_metal)]'
+note: only for wgsl
+
+error[S0001]: the pointer that is used here leads to no variable
+  --> pointers_to_no_variable.slang:30:19
+   |
+30 |     InterlockedAdd(*at, 3);
+   |                   ^
+   |
+help: give it the address of a variable first
+note: only for spirv, glsl, hlsl, dxil
+
+warning[E41016]: 'at' is used here, but nothing has set it before
+  --> pointers_to_no_variable.slang:30:21
+   |
+29 |     Shared<uint> at;
+   |                  -- it is declared without a value
+30 |     InterlockedAdd(*at, 3);
+   |                     ^^
+   |
+help: set 'at' first, or give it a value where it is declared
+
+warning[E41016]: 'at' is used here, but nothing has set it before
+  --> pointers_to_no_variable.slang:38:22
+   |
+37 |     Shared<Bag> at;
+   |                 -- it is declared without a value
+38 |     result[0] = fill(at, i);
+   |                      ^^
+   |
+help: set 'at' first, or give it a value where it is declared
+
+error[S0001]: the pointer that is used here leads to no variable
+  --> pointers_to_no_variable.slang:47:17
+   |
+47 |     result[0] = *h.at + h.n;
+   |                 ^
+   |
+help: give it the address of a variable first
+note: only for spirv, glsl, hlsl, dxil
+
+error[S0001]: the pointer that is used here leads to no variable
+  --> pointers_to_no_variable.slang:55:17
+   |
+55 |     result[0] = *at;
+   |                 ^
+   |
+help: give it the address of a variable first
+note: only for spirv, glsl, hlsl, dxil
+

@@ -293,6 +293,12 @@ pub(crate) fn legalize(
     let order: List<FuncId> = m.funcs.ids().collect();
     clean_all(&mut m, &order);
     assert_valid(&m, names, "splitting resources");
+    if platform.lang != Lang::Metal {
+        pointers::check_unset(&m, &order, diags);
+        if diags.errors() != sound {
+            return None;
+        }
+    }
     if has_no_pairs {
         pairs::choose_samplers(&mut m, &shrunk);
         pairs::check(&m, &shrunk, platform.lang, diags);

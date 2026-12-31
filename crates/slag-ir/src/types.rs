@@ -786,6 +786,19 @@ impl Type {
             Type::HitObject | Type::RayQuery { .. } | Type::Outlet { .. } | Type::Node { .. }
         )
     }
+    /// What a value of the type is in words, if it has no bytes that memory could hold.
+    pub fn without_bytes(self) -> Option<&'static str> {
+        Some(match self {
+            Type::String => "a text",
+            Type::RayQuery { .. } => "a ray query",
+            Type::HitObject => "a hit object",
+            Type::Outlet { .. } => "a place for vertices",
+            Type::Node { .. } => "a part of a work graph",
+            Type::Ptr { space, .. } if !space.is_device() => "the address of a variable",
+            t if t.is_resource() => "a resource",
+            _ => return None,
+        })
+    }
     pub fn scalar(self) -> Option<Scalar> {
         match self {
             Type::Scalar(s)

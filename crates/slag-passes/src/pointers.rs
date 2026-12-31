@@ -10,7 +10,7 @@
 
 use crate::facts::{Facts, Tables, split};
 use crate::shown;
-use slag_base::{Diag, Diags, List, Loc, Range, Span, Table};
+use slag_base::{Code, Diag, Diags, List, Loc, Range, Severity, Span, Table};
 use slag_ir::*;
 
 fn is_device(t: Type) -> bool {
@@ -62,6 +62,35 @@ pub fn wants_inlining(m: &Module<Mono>, f: FuncId) -> bool {
     let holds = |t: TypeId| holds_pointers(&m.types, &m.structs, t);
     let mut params = f.body.params().iter().map(|v| f.body.values[v]);
     holds(f.result) || params.any(holds)
+}
+
+/// Reports what is done with a pointer to a variable that nothing has set, or that is null. Each function gets one report.
+///
+/// Only Metal has a number for such a pointer. Everywhere else a pointer is its place, and here there is none.
+pub fn check_unset(m: &Module<Mono>, order: &[FuncId], diags: &mut Diags) {
+    let leads_nowhere = |v: &Val| match v.as_const().map(|c| m.consts.get(c)) {
+        Some(Const::Zero(t) | Const::Undef(t)) => {
+            matches!(m.types.get(*t), Type::Ptr { space, .. } if !space.is_device())
+        }
+        _ => false,
+    };
+    for &f in order {
+        let b = &m.funcs[f].body;
+        let mut all = b.order.as_slice().iter();
+        if !all.any(|&i| b.args(i).iter().any(leads_nowhere)) {
+            continue;
+        }
+        let first = b
+            .walk()
+            .into_iter()
+            .find(|&i| b.args(i).iter().any(leads_nowhere));
+        if let Some(i) = first {
+            let what = "the pointer that is used here leads to no variable";
+            let at = Span::at(b.insts[i].loc, 1);
+            let d = Diag::new(Severity::Error, Code::UNSUPPORTED, at, what);
+            diags.push(d.help("give it the address of a variable first"));
+        }
+    }
 }
 
 /// Replaces the pointers by their places in all functions.

@@ -371,16 +371,26 @@ pub struct Module<P: Expanded> {
 pub fn contains(
     types: &Types,
     structs: &Structs,
-    mut t: TypeId,
+    t: TypeId,
     wanted: impl Fn(Type) -> bool,
 ) -> bool {
+    find_in(types, structs, t, |t| wanted(t).then_some(())).is_some()
+}
+
+/// What `wanted` gives for a type, or for the first type in its arrays and structs for which it gives something.
+pub fn find_in<R>(
+    types: &Types,
+    structs: &Structs,
+    mut t: TypeId,
+    wanted: impl Fn(Type) -> Option<R>,
+) -> Option<R> {
     let mut open: List<TypeId> = List::new();
     // A struct can hold the same struct many times, and looking into each of them would double the work at every level.
     let mut seen: Set<StructId> = Set::new();
     loop {
         let ty = types.get(t);
-        if wanted(ty) {
-            return true;
+        if let Some(found) = wanted(ty) {
+            return Some(found);
         }
         match ty {
             Type::Array { elem, .. }
@@ -394,10 +404,7 @@ pub fn contains(
             }
             _ => {}
         }
-        let Some(next) = open.pop() else {
-            return false;
-        };
-        t = next;
+        t = open.pop()?;
     }
 }
 

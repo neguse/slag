@@ -1,0 +1,101 @@
+warning[E41016]: 'query' is used here, but nothing has set it before
+  --> values_without_bytes.slang:10:16
+   |
+ 9 |     RayQuery<0> query;
+   |                 ----- it is declared without a value
+10 |     bytes.Store(0, query);
+   |                ^
+   |
+help: set 'query' first, or give it a value where it is declared
+
+error[E55204]: Vulkan has no way to write a ray query into a byte address buffer
+  --> values_without_bytes.slang:10:16
+   |
+10 |     bytes.Store(0, query);
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+note: only for spirv, glsl
+
+error[E55204]: Direct3D has no way to write a ray query into a byte address buffer
+  --> values_without_bytes.slang:10:16
+   |
+10 |     bytes.Store(0, query);
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+note: only for hlsl, dxil
+
+error[E55204]: WebGPU has no way to write a ray query into a byte address buffer
+  --> values_without_bytes.slang:10:16
+   |
+10 |     bytes.Store(0, query);
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+note: only for wgsl
+
+error[E55204]: Vulkan has no way to write a text into a byte address buffer
+  --> values_without_bytes.slang:17:16
+   |
+17 |     bytes.Store(0, "text");
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+note: only for spirv, glsl
+
+error[E55204]: Direct3D has no way to write a text into a byte address buffer
+  --> values_without_bytes.slang:17:16
+   |
+17 |     bytes.Store(0, "text");
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+note: only for hlsl, dxil
+
+error[E55204]: WebGPU has no way to write a text into a byte address buffer
+  --> values_without_bytes.slang:17:16
+   |
+17 |     bytes.Store(0, "text");
+   |                ^
+   |
+help: write numbers from which the reader can make it again
+note: only for wgsl
+
+error[E55204]: Vulkan has no way to write a resource into a byte address buffer
+  --> values_without_bytes.slang:25:16
+   |
+25 |     bytes.Store(0, image);
+   |                ^
+   |
+help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
+note: only for spirv, glsl
+
+error[E55204]: Direct3D has no way to write a resource into a byte address buffer
+  --> values_without_bytes.slang:25:16
+   |
+25 |     bytes.Store(0, image);
+   |                ^
+   |
+help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
+note: only for hlsl, dxil
+
+error[E55204]: WebGPU has no way to write a resource into a byte address buffer
+  --> values_without_bytes.slang:25:16
+   |
+25 |     bytes.Store(0, image);
+   |                ^
+   |
+help: use a handle, such as 'Texture2D.Handle', for what the buffer holds
+note: only for wgsl
+
+warning[E41016]: 'image' is used here, but nothing has set it before
+  --> values_without_bytes.slang:25:20
+   |
+24 |     Texture2D<float4> image;
+   |                       ----- it is declared without a value
+25 |     bytes.Store(0, image);
+   |                    ^^^^^
+   |
+help: set 'image' first, or give it a value where it is declared
+

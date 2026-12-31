@@ -56,15 +56,16 @@ pub fn check(
             let Some(format) = format_of(m, body, id, names) else {
                 continue;
             };
-            let types: List<Type> = (body.args(id)[1..].iter())
-                .map(|&v| type_of(m, body, v))
-                .collect();
-            let Some(found) = mistake(m, names, format, &types) else {
+            let args = &body.args(id)[1..];
+            let types: List<Type> = args.iter().map(|&v| type_of(m, body, v)).collect();
+            let mut lost = args.iter().zip(&types);
+            let lost = lost.find_map(|(&v, &t)| without_bits(m, v, t));
+            let is_lost = lost.is_some();
+            let Some(found) = lost.or_else(|| mistake(m, names, format, &types)) else {
                 continue;
             };
             if seen.insert(at) {
-                // No target has bits of a resource that could be printed.
-                let severity = match lang == Lang::Metal || found.is_resource {
+                let severity = match lang == Lang::Metal || is_lost {
                     true => Severity::Error,
                     false => Severity::Warning,
                 };
@@ -103,7 +104,10 @@ fn type_of(m: &Module<Mono>, body: &Body<Mono>, v: Val) -> Type {
             | Const::Composite(t, _)
             | Const::Calc { ty: t, .. } => m.ty(t),
             Const::String(_) => Type::String,
-            Const::Global(g) => m.ty(m.globals[g].ty),
+            Const::Global(g) => Type::Ptr {
+                to: m.globals[g].ty,
+                space: m.globals[g].space,
+            },
         },
     };
     match ty {
@@ -115,18 +119,28 @@ fn type_of(m: &Module<Mono>, body: &Body<Mono>, v: Val) -> Type {
 struct Mistake {
     what: Text,
     help: Text,
-    is_resource: bool,
+}
+
+/// What is wrong with a value that has no bits, wherever the format has a place for it. No target can print one or leave it out.
+fn without_bits(m: &Module<Mono>, v: Val, t: Type) -> Option<Mistake> {
+    let known = v.as_const().map(|c| m.consts.get(c));
+    let (what, help) = match (t.without_bytes()?, known) {
+        ("a text", Some(Const::Undef(_) | Const::Zero(_))) => {
+            ("a text that nothing has set", "give the text a value first")
+        }
+        ("a text", _) => return None,
+        ("a resource", _) => ("a resource", "print a value that is loaded from it"),
+        (what, _) => (what, "print a number or a text instead"),
+    };
+    Some(Mistake {
+        what: text!("'printf' cannot print {what}"),
+        help: help.into(),
+    })
 }
 
 /// The first thing that is wrong, and what helps.
 fn mistake(m: &Module<Mono>, names: &Names, format: &str, types: &[Type]) -> Option<Mistake> {
-    let new = |what: Text, help: Text| {
-        Some(Mistake {
-            what,
-            help,
-            is_resource: false,
-        })
-    };
+    let new = |what: Text, help: Text| Some(Mistake { what, help });
     let mut rest = types.iter();
     let mut wanted = 0;
     for p in pieces(format) {
@@ -152,13 +166,6 @@ fn mistake(m: &Module<Mono>, names: &Names, format: &str, types: &[Type]) -> Opt
         }
         // A value that is missing is counted below.
         let Some(&t) = rest.next() else { continue };
-        if t.is_resource() {
-            return Some(Mistake {
-                what: "'printf' cannot print a resource".into(),
-                help: "print a value that is loaded from it".into(),
-                is_resource: true,
-            });
-        }
         let name = match shown(m, names, t) {
             Some(name) => text!("a value of type '{name}'"),
             None => "a value of this type".into(),

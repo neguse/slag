@@ -77,7 +77,10 @@ pub fn read_from_memory(m: &mut Module<Mono>, order: &[FuncId], diags: &mut Diag
     }
 }
 
-/// Refuses resources that the shader would find by a number, where the target has nothing that does it.
+/// What helps when a raw buffer should hold a resource.
+const HANDLE: &str = "use a handle, such as 'Texture2D.Handle', for what the buffer holds";
+
+/// Refuses resources that the shader would find by a number, where the target has nothing that does it, and all else without bytes in raw buffers.
 ///
 /// Raw buffers can hold such a number only on Metal, where the host has written it.
 /// Every other buffer that holds a resource has been refused with its layout, but what the bytes of a raw buffer mean is known only at the instruction.
@@ -97,33 +100,62 @@ pub fn refuse(m: &Module<Mono>, order: &[FuncId], lang: Lang, diags: &mut Diags)
         };
         for &id in b.order.as_slice() {
             let i = b.insts[id];
-            let what = match i.op {
+            let absent = |what: &str| Diag::absent(Span::at(i.loc, 1), lang.device(), what);
+            diags.push(match i.op {
                 Op::ResourceAt => {
                     if lang.has_resource_at(m.types.get(b.values[i.results.at(0)])) {
                         continue;
                     }
-                    let what = "way to find a resource by its address or by a number of the device";
-                    let help = "bind it as a parameter of the shader";
-                    diags.push(Diag::absent(Span::at(i.loc, 1), lang.device(), what).help(help));
-                    continue;
+                    absent("way to find a resource by its address or by a number of the device")
+                        .help("bind it as a parameter of the shader")
                 }
                 Op::ByteLoad if lang != Lang::Metal => {
                     let v = i.results.at(0);
                     if !holds(b.values[v]) || !needs_resource(Val::value(v)) {
                         continue;
                     }
-                    "way to load a resource from"
+                    absent("way to load a resource from a byte address buffer").help(HANDLE)
                 }
-                Op::ByteStore if b.args(id)[2].as_value().is_some_and(|v| holds(b.values[v])) => {
-                    "way to write a resource into"
+                Op::ByteStore => {
+                    let Some(what) = without_bytes(m, b, b.args(id)[2], lang) else {
+                        continue;
+                    };
+                    let help = match what {
+                        "a resource" => HANDLE,
+                        _ => "write numbers from which the reader can make it again",
+                    };
+                    absent(&text!("way to write {what} into a byte address buffer")).help(help)
                 }
                 _ => continue,
-            };
-            let what = text!("{what} a byte address buffer");
-            let help = "use a handle, such as 'Texture2D.Handle', for what the buffer holds";
-            diags.push(Diag::absent(Span::at(i.loc, 1), lang.device(), what).help(help));
+            });
         }
     }
+}
+
+/// What a value is, or what it holds, that has no bytes.
+fn without_bytes(m: &Module<Mono>, b: &Body<Mono>, v: Val, lang: Lang) -> Option<&'static str> {
+    // The address of a variable is a number on Metal.
+    let of = |t: Type| match t {
+        Type::Ptr { .. } if lang == Lang::Metal => None,
+        t => t.without_bytes(),
+    };
+    let ty = match v.operand::<ConstId>() {
+        Operand::Value(v) => b.values[v],
+        Operand::Const(c) => match *m.consts.get(c) {
+            Const::Scalar(..) => return None,
+            Const::String(_) => return of(Type::String),
+            Const::Global(g) => {
+                let g = &m.globals[g];
+                return of(Type::Ptr {
+                    to: g.ty,
+                    space: g.space,
+                });
+            }
+            Const::Zero(t) | Const::Undef(t) | Const::Composite(t, _) => t,
+            Const::Calc { ty, .. } => ty,
+        },
+    };
+    find_in(&m.types, &m.structs, ty, of)
 }
 
 /// Whether the host writes numbers there.
