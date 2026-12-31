@@ -28,6 +28,20 @@ impl World {
         self.late_starts.insert(s, is_late);
         Ok(is_late)
     }
+    /// Whether the constant of a type is computed again wherever its name stands, because what it follows from can change.
+    ///
+    /// The constant of a function keeps the value of the first time, and one outside of both can follow from nothing that changes.
+    /// One with `let` is a variable that nobody changes, so it has its value from the start.
+    pub fn is_read_anew(&mut self, s: Sym) -> Res<bool> {
+        Ok(self.is_constant_of_type(s) && self.starts_late(s)?)
+    }
+    fn is_constant_of_type(&self, s: Sym) -> bool {
+        self.has(s, flag::STATIC)
+            && self.has(s, flag::CONST)
+            && self.owner(s).is_some()
+            && !self.has(s, flag::LIBRARY)
+            && self.decl(s).init.is_some()
+    }
     /// Whether the code for a target has the value of a `static` variable from the start, although a function has a step that could give it.
     ///
     /// Code that nobody runs is right, too, so that value is checked even if it has to wait.
@@ -52,7 +66,21 @@ impl World {
         if self.first_runs.contains_key(&s) {
             return Ok(true);
         }
-        if !self.starts_early(s)? || self.written_value(s)?.is_some() {
+        if !self.starts_early(s)? {
+            return Ok(false);
+        }
+        let mut seen = Set::new();
+        let mut open = list![s];
+        while let Some(s) = open.pop() {
+            if seen.insert(s) && self.may_see_changes(s, &mut open)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// The same for the value of one variable. The constants of types that it follows from still have to be asked.
+    fn may_see_changes(&mut self, s: Sym, follows_from: &mut List<Sym>) -> Res<bool> {
+        if self.written_value(s)?.is_some() {
             return Ok(false);
         }
         // The function that gives the value early reports what is wrong with it.
@@ -70,6 +98,10 @@ impl World {
         while let Some(n) = open.pop() {
             let may = match t.nodes[n].kind {
                 NodeKind::Global(g) => match self.terms.get(g) {
+                    Term::Ref { sym, .. } if self.is_constant_of_type(sym) => {
+                        follows_from.push(sym);
+                        false
+                    }
                     Term::Ref { sym, .. } => {
                         self.first_runs.contains_key(&sym) || self.can_change(sym)?
                     }
@@ -180,6 +212,10 @@ impl World {
                     Some(false) => Some(List::new()),
                     None => Some(self.start_function(s)?.into_iter().collect()),
                 });
+            }
+            // The constant of a type follows from all that its value follows from, each time that it is read.
+            if self.is_constant_of_type(s) {
+                return Ok(Some(self.start_function(s)?.into_iter().collect()));
             }
             return Ok((!self.can_change(s)?).then(List::new));
         }

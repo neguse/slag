@@ -7,9 +7,10 @@ use crate::func::{Copying, Replace};
 use slag_base::{Diag, List, Set, text};
 use slag_ir::fold::{self, split};
 use slag_ir::{
-    Calc, Const, ConstId, Edit, Generic, InstId, Mono, Op, Operand, Scalar, Term, TermId, Val,
+    Calc, Const, ConstId, Edit, Generic, InstId, ListId, Mono, Op, Operand, Scalar, Space, Sym,
+    Term, TermId, Val,
 };
-use slag_sema::{Res, World};
+use slag_sema::{Kind, Res, World};
 
 /// The instruction for a calculation, or `None` for one that asks about types or about the target.
 fn instruction(op: Calc) -> Option<Op> {
@@ -155,23 +156,43 @@ impl Replace<'_> {
                 continue;
             };
             let terms = &self.w.terms;
-            if !terms.is_open(t) && !terms.has_proj(t) && !terms.is_read(t) {
+            if !terms.is_open(t)
+                && !terms.has_proj(t)
+                && !terms.is_read(t)
+                && self.variable_named(t).is_none()
+            {
                 continue;
             }
             let t = self.fill(t);
             // The operand of a block of code can also be a type.
-            let is_value = matches!(
-                self.w.terms.get(t),
-                Term::Calc { .. } | Term::Composite { .. }
-            );
-            if is_value && self.w.terms.is_read(t) {
+            let is_value = match self.w.terms.get(t) {
+                Term::Calc { .. } | Term::Composite { .. } => self.w.terms.is_read(t),
+                _ => self.variable_named(t).is_some(),
+            };
+            if is_value {
                 self.read(c, t);
             }
         }
     }
+    fn variable_named(&self, t: TermId) -> Option<(Sym, ListId)> {
+        match self.w.terms.get(t) {
+            Term::Ref { sym, args } if self.w.kind(sym) == Kind::Global => Some((sym, args)),
+            _ => None,
+        }
+    }
     /// The value of a constant. One that has to be computed is in [`Replace::chosen`] afterwards.
     fn read(&mut self, c: &mut Copying<'_>, t: TermId) -> Val {
-        if !self.w.terms.is_read(t) || self.chosen.contains_key(&t) {
+        if self.chosen.contains_key(&t) {
+            return self.constant(t);
+        }
+        if let Some((s, args)) = self.variable_named(t) {
+            let r = self.w.is_read_anew(s);
+            return match self.caught(r) {
+                Some(true) => self.read_anew(c, t, s, args),
+                _ => self.constant(t),
+            };
+        }
+        if !self.w.terms.is_read(t) {
             return self.constant(t);
         }
         let (op, ty, parts) = match self.w.terms.get(t) {
@@ -193,5 +214,23 @@ impl Replace<'_> {
         };
         self.chosen.insert(t, v);
         v
+    }
+    /// Computes the constant of a type for one place that names it.
+    ///
+    /// The code around it asks for an address, so the value gets a variable of its own.
+    fn read_anew(&mut self, c: &mut Copying<'_>, t: TermId, s: Sym, args: ListId) -> Val {
+        let r = self.x.init_function(self.w, s, args);
+        let init = self.caught(r);
+        let r = self.w.type_of(s).and_then(|ty| self.w.fill(ty, args));
+        let (Some(init), Some(ty)) = (init, self.caught(r)) else {
+            return self.constant(t);
+        };
+        let ty = Edit::<Generic, Mono>::ty(self, ty);
+        let v = c.out.val(Op::Call, init.0, &[], ty);
+        let place = self.x.module.types.ptr(ty, Space::Local);
+        let var = c.out.val(Op::Var, 0, &[], place);
+        c.out.emit(Op::Store, 0, &[var, v], &[]);
+        self.chosen.insert(t, var);
+        var
     }
 }
