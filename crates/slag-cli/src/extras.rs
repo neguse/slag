@@ -87,6 +87,8 @@ pub struct Extras {
     pub asks: Vec<Ask>,
     /// Where to write what the host can ask about the program.
     pub reflection: Option<String>,
+    /// Where to write the program as the back half of the compiler gets it.
+    pub mono: Option<String>,
     /// Where to write the rule for `make`.
     pub dependencies: Option<String>,
     pub shows_includes: bool,
@@ -109,6 +111,7 @@ impl Extras {
             "-v" | "-version" => self.asks.push(Ask::Version),
             "-dump-warning-diagnostics" => self.asks.push(Ask::Warnings),
             "-reflection-json" => self.reflection = Some(value()?),
+            "-mono-ir" => self.mono = Some(value()?),
             "-depfile" => {
                 if self.dependencies.replace(value()?).is_some() {
                     let what = "'-depfile' is given twice, but there is only one such file; remove one of them";

@@ -184,17 +184,18 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
         j.complete(&mut args.request);
     }
     let args = &args;
-    let mut session = Session::new();
-    let answer = loop {
-        let a = session.compile(&args.request);
-        match a.status {
-            Status::NeedSource => {
-                for m in a.missing.iter() {
-                    fetch(&mut session, m, system);
-                }
-            }
-            Status::Paused => {}
-            _ => break a,
+    let answer = match &args.mono {
+        None => compile(args, system),
+        Some(path) => {
+            let read = match path == args::INPUT {
+                true => system.read_input(),
+                false => system.read(path),
+            };
+            let Some(bytes) = read else {
+                look.error(1, &format!("the file '{path}' does not exist"), system);
+                return REJECTED;
+            };
+            slag::compile_mono(path, &String::from_utf8_lossy(&bytes), &args.request)
         }
     };
     if args.extras.shows_includes {
@@ -262,6 +263,23 @@ pub fn run(words: &[String], system: &mut dyn System) -> u8 {
                 (Err(job::Failure::Fault(f)), Some(p)) => stopped(p, &f, system),
                 (Err(f), _) => job_failed(&f, look, system),
             }
+        }
+    }
+}
+
+/// Compiles the sources, and gives the session the files that it asks for.
+fn compile(args: &Args, system: &mut dyn System) -> Answer {
+    let mut session = Session::new();
+    loop {
+        let a = session.compile(&args.request);
+        match a.status {
+            Status::NeedSource => {
+                for m in a.missing.iter() {
+                    fetch(&mut session, m, system);
+                }
+            }
+            Status::Paused => {}
+            _ => return a,
         }
     }
 }
@@ -420,6 +438,10 @@ fn write(args: &Args, answer: &Answer, system: &mut dyn System) -> Result<(), Lo
     if let (Some(path), Some(r)) = (&args.extras.reflection, found) {
         let json = r.json().ok_or_else(|| Loss::File(path.clone()))?;
         add(path, json.as_bytes().to_vec());
+    }
+    let mono = answer.outputs.iter().find_map(|o| o.mono.as_ref());
+    if let (Some(path), Some(text)) = (&args.extras.mono, mono) {
+        add(path, text.as_bytes().to_vec());
     }
     if let Some(path) = &args.extras.dependencies {
         let mut paths = Vec::new();

@@ -113,19 +113,25 @@ fn version_in(need: &Need, lang: Lang) -> Option<(usize, Cap)> {
     all.find(|&(_, v)| need.mentions(v))
 }
 
+impl CodeTarget {
+    pub(crate) fn offer(&self, request: &Request) -> Offer {
+        Offer {
+            has: self.offers(),
+            rule: match self.is_limited(request.restrict_capabilities) {
+                _ if request.ignore_capabilities => Rule::Any,
+                true => Rule::Limit,
+                false => Rule::Open,
+            },
+            platform: self.layout.platform,
+            stands_for: None,
+        }
+    }
+}
+
 impl Target {
     pub(crate) fn offer(&self, request: &Request) -> Offer {
         match self {
-            Target::Code(t) => Offer {
-                has: t.offers(),
-                rule: match t.is_limited(request.restrict_capabilities) {
-                    _ if request.ignore_capabilities => Rule::Any,
-                    true => Rule::Limit,
-                    false => Rule::Open,
-                },
-                platform: t.layout.platform,
-                stands_for: None,
-            },
+            Target::Code(t) => t.offer(request),
             // The interpreter runs what is written for any target, except where the program itself chooses.
             _ => Offer {
                 has: Need::of_lang(Lang::Interp),

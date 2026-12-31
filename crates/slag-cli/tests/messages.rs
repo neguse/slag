@@ -26,6 +26,17 @@ void cs(uint3 id : SV_DispatchThreadID, uniform IScale by) { result[id.x] = by.o
 /// Stands for the compiler of a target, and finds something wrong with all code.
 const JUDGE: &str = "#!/bin/sh\necho 'code:1:1: error: too dark'\nexit 1\n";
 
+/// A program as `-mono-ir` writes it, after the line with its target.
+const MONO: &str = "param @b: structured<int, rw, target> in handle
+fn main() -> void {
+  %0 = load @b : structured<int, rw, target>
+  %1 = buf_ptr %0, int(0) : ptr<storage, int>
+  store %1, int(7)
+  return
+}
+";
+const START: &str = "entry compute \"main\" main threads 1 1 1\n";
+
 const LINES: &[&str] = &[
     // The files.
     "a.car",
@@ -99,6 +110,24 @@ const LINES: &[&str] = &[
     "two.slang -target spirv -separate-debug-info -entry a -entry b -o a.spv -o b.spv -separate-debug-info-output c.spv",
     "a.slang -target spirv -spirv-resource-heap-stride -8",
     "a.slang -target spirv -spirv-resource-heap-stride 8 -spirv-unified-descriptor-heap-stride",
+    // The program between the two halves of the compiler.
+    "a.slang -mono-ir a.mono-ir",
+    "a.slang -target hlsl -target metal -mono-ir a.mono-ir",
+    "missing.mono-ir -target metal",
+    "metal.mono-ir -target hlsl",
+    "metal.mono-ir -target metal -profile metallib_3_0",
+    "no_target.mono-ir -target metal",
+    "bad_word.mono-ir -target metal",
+    "bad_type.mono-ir -target metal",
+    "no_entry.mono-ir -target metal",
+    "metal.mono-ir -target metal -entry other",
+    "metal.mono-ir -target metal -entry main -stage vertex",
+    "metal.mono-ir -target metal -profile cs_6_0",
+    "metal.mono-ir -target metal -DX=1",
+    "metal.mono-ir -run-main",
+    "metal.mono-ir a.slang -target metal",
+    "metal.mono-ir no_entry.mono-ir -target metal",
+    "metal.mono-ir -target metal -o a.metal -o b.metal",
     // The other options.
     "a.slang -target hlsl -bogus",
     "a.slang -target hlsl -O9",
@@ -134,7 +163,19 @@ const LINES: &[&str] = &[
 /// The exit code is 1 when the command line is wrong, 2 when the program is, and 77 when slag lacks something.
 #[test]
 fn wrong_command_lines_are_explained() {
+    let mono = |code: &str| format!("expanded for metal with {{metal}}\n{code}");
     let files = [
+        ("metal.mono-ir", &*mono(&(MONO.to_string() + START))),
+        ("no_target.mono-ir", &*(MONO.to_string() + START)),
+        (
+            "bad_word.mono-ir",
+            &*mono(&MONO.replace("%1, int", "%2, int")),
+        ),
+        (
+            "bad_type.mono-ir",
+            &*mono(&(MONO.replace("int(7)", "true") + START)),
+        ),
+        ("no_entry.mono-ir", &*mono(MONO)),
         ("a.slang", SHADER),
         ("two.slang", TWO),
         ("none.slang", "void f() {}\n"),

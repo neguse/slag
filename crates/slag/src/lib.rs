@@ -58,6 +58,7 @@ mod held;
 mod inputs;
 mod load;
 mod message;
+mod mono;
 mod offer;
 mod output;
 mod path;
@@ -68,7 +69,6 @@ use checking::Checking;
 use checks::Checks;
 use load::{Modules, Reading, Store};
 use message::messages;
-use output::Writing;
 use slag_base::digest::Digest;
 use slag_base::{
     Diag, Diags, List, Loc, Map, Meter, Name, Names, Severity, Shared, Sources, Span, Stop, Table,
@@ -85,6 +85,7 @@ pub use slag_syntax::Dialect;
 
 pub use inputs::{Bound, Inputs, Misfit};
 pub use message::{Fix, Label, Message, Place};
+pub use mono::compile_mono;
 pub use offer::Profile;
 pub use output::{Code, CodeTarget, Lines, Output, Reflected, Target};
 pub use slag_base as base;
@@ -1270,10 +1271,7 @@ impl Front {
                 return out;
             }
         };
-        let size = module.insts();
-        self.world.meter.work(size);
-        let left = self.world.meter.left();
-        let mut names = Names::clone(&job.names);
+        self.world.meter.work(module.insts());
         let mut found = Diags::new();
         let has_handles = target.layout.platform.lang == Lang::Metal;
         let lang = target.layout.platform.lang;
@@ -1287,53 +1285,17 @@ impl Front {
             return Output::empty(Status::Failed);
         }
         let refused = &job.programs[program].refused;
-        let written = match has_handles || !refused.has_errors() {
+        let out = match has_handles || !refused.has_errors() {
             true => {
-                let write = |shows_variables, names: &mut Names, found: &mut Diags| {
-                    let how = Writing {
-                        request: &job.request,
-                        target,
-                        sources: &job.sources,
-                        shows_variables,
-                    };
-                    let mut room = Room::new(left);
-                    let written = output::write(module, how, &mut room, names, found);
-                    (written, room.is_over())
-                };
-                let shows_variables = target.shows_variables();
-                let before = found.len();
-                let (mut written, mut is_over) = write(shows_variables, &mut names, &mut found);
-                if written.is_none() && shows_variables {
-                    // What a debugger would show is no reason to refuse a program.
-                    self.world.meter.work(size);
-                    names = Names::clone(&job.names);
-                    found.truncate(before);
-                    (written, is_over) = write(false, &mut names, &mut found);
-                }
-                if is_over {
-                    self.world.meter.overflow();
-                }
-                written
+                let how = (&job.request, target);
+                let meter = &mut self.world.meter;
+                mono::finish(module, &job.names, &job.sources, how, meter, &mut found)
             }
             false => {
                 found = refused.clone();
-                None
+                Output::empty(Status::Failed)
             }
         };
-        let mut out = Output::empty(match written {
-            Some(_) => Status::Ok,
-            None => Status::Failed,
-        });
-        if let Some(written) = written {
-            out.code = written.code;
-            out.is_blank = written.is_blank;
-            out.descriptions = written.descriptions;
-            out.fours = written.fours;
-            out.reflection = Some(Reflected {
-                reflection: written.reflection,
-                names: Shared::new(names),
-            });
-        }
         let made = &job.programs[program];
         if let Some(m) = &made.module {
             let told = self.messages.iter().chain(made.messages.iter());

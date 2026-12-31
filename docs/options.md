@@ -38,7 +38,7 @@ Rustでは、`Request` と `CodeTarget` に対応する項目がある。
 |---|---|---|
 | `-D<name>[=<value>]` | マクロを定義する | `defines` |
 | `-I<path>` | `#include` と `import` のファイルを探す場所を足す | `search_paths` |
-| `-lang <language>` | この後のファイルの言語を決める。`slang`、`hlsl`、`glsl` のどれかである | `slag_module_desc.language` |
+| `-lang <language>` | この後のファイルの言語を決める。`slang`、`hlsl`、`glsl` のどれかである。`mono-ir` は、`-mono-ir` が書いたテキストを表す | `slag_module_desc.language` |
 | `-std <version>` | 版を書いていないソースの、言語の版を決める | `language_version` |
 | `-module-name <name>` | Slangのファイルをまとめたモジュールの名前を決める | `slag_module_desc.name` |
 | `-allow-glsl` | すべてのファイルをGLSLとして読む。`-lang glsl` の古い書き方である | `slag_module_desc.language` |
@@ -225,6 +225,7 @@ SPIR-VとDXILのデバッグ情報には、それぞれ決まった形式があ�
 |---|---|---|
 | `-run-main` | エントリポイントをインタプリタで1回実行する | `slag_run` |
 | `-run <path>` | ファイルに書いた仕事をインタプリタで実行する | `slag_run` |
+| `-mono-ir <path>` | 1つだけ指定した出力先のために展開したプログラムを、[単相IRのテキスト](architecture.md#単相irのテキスト)でファイルに書く。`-` は標準出力を表す | なし |
 
 `-target` を一緒に指定すると、インタプリタはその出力先の[代わりに実行する](architecture.md#インタプリタ)。
 まずその出力先のコードを作り、断られたら、同じ診断を出して実行しない。
@@ -237,6 +238,12 @@ Direct3Dのコードがシェーダーモデル6.6以降のものになり、プ
 DXILとWGSLには `printf` がないので、`-target dxil` と `-target wgsl` では、`printf` を呼ぶプログラムは断られる。
 見たい値はバッファに書くか、`-target` を付けずに実行する。
 Cでは、`stands_for` に出力先を入れる。
+
+`-mono-ir` が書いたファイルを `.mono-ir` で終わる名前にして入力にすると、`slagc` はそこから続きのコンパイルをする。
+出力先、プロファイル、機能、配置の規則は、書いたときと同じものを指定する。
+`-entry` と `-stage` は、書かないか、書いたときと同じものを指定する。
+ソースの読み方を変えるオプションと、インタプリタのオプションは、一緒に使うと断る。
+テキストにはソースの位置がないので、`-g` を付けても行の情報は出ない。
 
 ### コマンドラインにだけあるもの
 
@@ -289,7 +296,7 @@ Cでは、`stands_for` に出力先を入れる。
 | `-r <path>`、`-get-module-info <path>`、`-get-supported-module-versions` | `.slang-module` を読み書きしない。代わりにソースのファイルを並べる |
 | `-load-core-module <path>`、`-save-core-module <path>`、`-save-core-module-bin-source <path>`、`-save-glsl-module-bin-source <path>`、`-compile-core-module`、`-doc` | コアライブラリは処理系に付属していて、取り替えられない |
 | `-pass-through <compiler>` | 入力をそのまま別のコンパイラに渡すものである。そのコンパイラを直接呼び出す |
-| `-dump-ast`、`-dump-ir`、`-dump-ir-ids`、`-dump-ir-before <passes>`、`-dump-ir-after <passes>`、`-dump-intermediates`、`-dump-intermediate-prefix <prefix>`、`-dump-module <path>` | 上流の内部の形を表示するもので、slagには同じ形がない |
+| `-dump-ast`、`-dump-ir`、`-dump-ir-ids`、`-dump-ir-before <passes>`、`-dump-ir-after <passes>`、`-dump-intermediates`、`-dump-intermediate-prefix <prefix>`、`-dump-module <path>` | 上流の内部の形を表示するもので、slagには同じ形がない。slagの形は `-mono-ir` で書ける |
 | `-trace-coverage`、`-trace-function-coverage`、`-trace-branch-coverage`、`-trace-coverage-boolean`、`-trace-coverage-binding <index> <space>`、`-trace-coverage-bindless-index <index>`、`-trace-coverage-reserved-space <space>`、`-trace-coverage-counter-width <bits>`、`-coverage-manifest-output <path>` | カバレッジを計測しない |
 | `-heterogeneous` | CPUとGPUにまたがるプログラムを書かない。上流でもヘルプにあるだけで、使うとE00017になる |
 | `-track-liveness` | 変数が使われる範囲を、出力に書かない |

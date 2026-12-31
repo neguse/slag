@@ -29,6 +29,8 @@ pub enum Action {
 pub struct Args {
     pub request: Request,
     pub action: Action,
+    /// The file with a program that `-mono-ir` has written. It stands for all sources, so the request names none.
+    pub mono: Option<String>,
     /// One for each target of the request, unless something is run.
     pub targets: Vec<TargetArgs>,
     pub extras: Extras,
@@ -105,6 +107,64 @@ pub const INPUT: &str = "<stdin>";
 /// Languages that `slangc` hands on to other compilers.
 const FOREIGN: [&str; 8] = ["c", "C", "cpp", "c++", "C++", "cxx", "cu", "cuda"];
 
+/// What `-lang` and the ending of a file call the text that `-mono-ir` writes.
+const MONO: &str = "mono-ir";
+
+/// Options about sources. A program in the form of `-mono-ir` has all of that behind it.
+///
+/// To say nothing would let people believe that such an option has changed something.
+/// `-entry` is not one of them, because it also says that each entry point gets a code of its own.
+const ABOUT_SOURCES: [&str; 24] = [
+    "-D...",
+    "-I...",
+    "-E",
+    "-output-preprocessor",
+    "-specialize",
+    "-conformance",
+    "-module-name",
+    "-std",
+    "-allow-glsl",
+    "-Gec",
+    "-unscoped-enum",
+    "-fhlsl-methods-mutating-by-default",
+    "-enable-effect-annotations",
+    "-enable-experimental-dynamic-dispatch",
+    "-experimental-feature",
+    "-zero-initialize",
+    "-disable-short-circuit",
+    "-default-image-format-unknown",
+    "-matrix-layout-row-major",
+    "-matrix-layout-column-major",
+    "-bitfield-packing-rules",
+    OLD_PACKING,
+    "-report-dynamic-dispatch-sites",
+    "-validate-uniformity",
+];
+
+/// Makes the file with a program the only input, when nothing on the command line contradicts that.
+fn only_mono(out: &mut Args, file: String, about_sources: &[String]) -> Result<(), Bad> {
+    let refused = |what: String, why: &str| Err(Bad::Refused(what, why.into()));
+    if let Some(m) = out.request.modules.first() {
+        let why = "the file with the mono IR is a whole program, so nothing can be added to it";
+        return refused(format!("'{}' together with '{file}'", m.files[0]), why);
+    }
+    let runs = match out.action {
+        Action::RunMain => Some("-run-main"),
+        Action::RunJob(_) => Some("-run"),
+        Action::Write | Action::Answer => None,
+    };
+    if let Some(option) = runs {
+        let why = "the interpreter takes only sources";
+        return refused(format!("'{option}' together with '{file}'"), why);
+    }
+    if let Some(option) = about_sources.first() {
+        let why = "what the sources mean was settled when the file with the mono IR was written; give the option there";
+        return refused(format!("'{option}' together with '{file}'"), why);
+    }
+    out.mono = Some(file);
+    Ok(())
+}
+
 fn language(name: &str) -> Result<Language, Bad> {
     Ok(match name {
         "slang" => Language::Slang,
@@ -115,7 +175,8 @@ fn language(name: &str) -> Result<Language, Bad> {
             return Err(Bad::Refused(format!("'-lang {name}'"), why.into()));
         }
         _ => {
-            let what = format!("there is no language '{name}'; write 'slang', 'hlsl' or 'glsl'");
+            let what =
+                format!("there is no language '{name}'; write 'slang', 'hlsl', 'glsl' or '{MONO}'");
             return Err(Bad::Wrong(19, what));
         }
     })
@@ -243,6 +304,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             ..Request::default()
         },
         action: Action::Write,
+        mono: None,
         targets: Vec::new(),
         extras: Extras::default(),
         warnings: Vec::new(),
@@ -257,6 +319,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     // Every file that is not Slang is a module of its own. All Slang files together are one.
     let mut slang: Option<usize> = None;
     let mut current: Option<Language> = None;
+    let mut is_mono = false;
+    let mut mono: Option<String> = None;
+    // The options that make no sense for a program without sources.
+    let mut about_sources: Vec<String> = Vec::new();
     let mut all_glsl = false;
     // The module of the file before an `-entry`.
     let mut unit: Option<usize> = None;
@@ -285,7 +351,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 return Err(Bad::Wrong(17, what));
             };
             match option.usage {
-                Use::Followed => {}
+                Use::Followed => {
+                    let about = option.names.iter().any(|n| ABOUT_SOURCES.contains(n));
+                    about_sources.extend(about.then(|| a.clone()));
+                }
                 Use::Idle(_) => {
                     if let Some(level) = a.strip_prefix("-O") {
                         one_of("-O", level, &LEVELS)?;
@@ -406,7 +475,14 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                 out.request.conformances.push(found);
             }
             "-report-dynamic-dispatch-sites" => out.request.report_sites = true,
-            "-lang" => current = Some(language(&value()?)?),
+            "-lang" => {
+                let name = value()?;
+                is_mono = name == MONO;
+                current = match is_mono {
+                    true => None,
+                    false => Some(language(&name)?),
+                };
+            }
             "-std" => {
                 let name = value()?;
                 out.request.version = version(&name).ok_or(Bad::Wrong(
@@ -472,7 +548,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                     ));
                 }
                 if file == "-" {
-                    if current.is_none() {
+                    if current.is_none() && !is_mono {
                         let what = "nothing says which language the standard input has; write '-lang slang' before it";
                         return Err(Bad::Wrong(12, what.into()));
                     }
@@ -482,6 +558,15 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
                         return Err(Bad::Wrong(108, what.into()));
                     }
                     file = INPUT;
+                }
+                let ending = file.rsplit_once('.').map(|(_, ending)| ending);
+                if is_mono || current.is_none() && ending == Some(MONO) {
+                    if let Some(first) = mono.replace(file.into()) {
+                        let why = "each file with the mono IR is a whole program";
+                        let what = format!("'{file}' together with '{first}'");
+                        return Err(Bad::Refused(what, why.into()));
+                    }
+                    continue;
                 }
                 let is_slang = match current {
                     Some(l) => l == Language::Slang,
@@ -511,7 +596,10 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     if let Some(bad) = out.extras.conflict() {
         return Err(bad);
     }
-    if out.request.modules.is_empty() {
+    if let Some(file) = mono {
+        only_mono(&mut out, file, &about_sources)?;
+    }
+    if out.request.modules.is_empty() && out.mono.is_none() {
         // For `slangc` this is no mistake, so a script whose list of files is empty goes on.
         if out.extras.asks.is_empty() {
             let what = "there is no input file, so nothing is compiled";
@@ -552,7 +640,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
     if let Some(m) = slang {
         out.request.modules[m].name = module_name;
     }
-    let is_alone = out.request.modules.len() == 1;
+    let is_alone = out.request.modules.len() <= 1;
     for e in entries.iter_mut() {
         if is_alone {
             e.module = 0;
@@ -571,7 +659,8 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             _ => None,
         })
         .collect();
-    if stage.or(named[0].filter(|_| is_alone)).is_some() && entries.is_empty() {
+    let first = named.first().copied().flatten();
+    if stage.or(first.filter(|_| is_alone)).is_some() && entries.is_empty() {
         entries.push(EntryRequest {
             module: 0,
             name: word("main"),
@@ -580,7 +669,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
         });
     }
     for e in entries.iter_mut() {
-        let named = named[e.module as usize];
+        let named = named.get(e.module as usize).copied().flatten();
         e.stage = e.stage.or(stage).or(named);
         if let (Some(a), Some(b)) = (e.stage, named)
             && a != b
@@ -645,6 +734,7 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             }
             let mut target = t.target(separate);
             target.only_layout = only_layout;
+            target.tells_mono = out.extras.mono.is_some();
             if let Some(d) = target.conflict() {
                 return Err(Bad::Wrong(46, format!("{}; {}", d.message, d.help[0])));
             }
@@ -664,8 +754,20 @@ pub fn parse(args: &[String]) -> Result<Args, Bad> {
             None => CodeTarget::interpreter(common.raw_rules()),
         })]);
     }
+    if out.extras.mono.is_some() && !out.request.targets.iter().any(is_code) {
+        let what = "'-mono-ir' writes the program as one target gets it, but nothing says which; add a '-target'";
+        return Err(Bad::Wrong(52009, what.into()));
+    }
+    if out.extras.mono.is_some() && out.request.targets.len() > 1 {
+        let what = "'-mono-ir' writes the program as one target gets it, but there are several; keep one '-target'";
+        return Err(Bad::Wrong(52009, what.into()));
+    }
     out.request.entries = entries;
     Ok(out)
+}
+
+fn is_code(target: &Target) -> bool {
+    matches!(target, Target::Code(_))
 }
 
 /// Whether the name of a file stands for a module that `slangc` has already read.
@@ -692,6 +794,24 @@ mod tests {
         let a = parse("a.slang b.hlsl c.slang").unwrap();
         let files: Vec<usize> = a.request.modules.iter().map(|m| m.files.len()).collect();
         assert_eq!(files, [2, 1]);
+    }
+
+    #[test]
+    fn options_about_sources_do_not_go_with_a_program_from_a_file() {
+        for name in ABOUT_SOURCES {
+            let all = options::GROUPS.iter().flat_map(|g| g.options);
+            let all: Vec<_> = all.filter(|o| o.names.contains(&name)).collect();
+            assert_eq!(all.len(), 1, "{name}");
+            let values = vec!["compute"; all[0].count()].join(" ");
+            let name = name.trim_end_matches("...");
+            let line = format!("a.mono-ir -target metal {name} {values}");
+            let r = parse(&line);
+            // Some look at their value before.
+            let is_refused = matches!(r, Err(Bad::Refused(..) | Bad::Wrong(..)));
+            assert!(is_refused, "{line}: {r:?}");
+        }
+        let a = parse("a.mono-ir -target metal -entry main -stage compute").unwrap();
+        assert_eq!((a.request.entries.len(), a.request.modules.len()), (1, 0));
     }
 
     #[test]

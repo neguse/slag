@@ -5,4 +5,5 @@ mod common;
 mod command_line;
 mod jobs;
 mod messages;
+mod mono;
 mod options;

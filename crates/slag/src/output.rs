@@ -82,6 +82,8 @@ pub struct CodeTarget {
     /// With any of these, a program that needs more is refused.
     pub profile: Option<Profile>,
     pub capabilities: List<Cap>,
+    /// [`Output::mono`] has the program as the back half of the compiler gets it.
+    pub tells_mono: bool,
 }
 
 impl CodeTarget {
@@ -107,6 +109,7 @@ impl CodeTarget {
             entry_name: None,
             profile: None,
             capabilities: List::new(),
+            tells_mono: false,
         }
     }
     /// What the code tells about its source, which is nothing when the names of the source are hidden.
@@ -191,6 +194,10 @@ pub struct Output {
     pub reflection: Option<Reflected>,
     /// How the target divides the groups of the entry points in the code, for a run in its place.
     pub(crate) fours: Table<EntryId, Option<Fours>>,
+    /// The text for [`compile_mono`](crate::compile_mono), if [`CodeTarget::tells_mono`] asks for it.
+    ///
+    /// It is also there when only the back half has refused the program.
+    pub mono: Option<Text>,
 }
 
 impl Output {
@@ -203,6 +210,7 @@ impl Output {
             descriptions: List::new(),
             reflection: None,
             fours: Table::new(),
+            mono: None,
         }
     }
 }

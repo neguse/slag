@@ -1,4 +1,4 @@
-//! Every option that `slangc` has and what `slagc` does with it, and the two that only `slagc` has.
+//! Every option that `slangc` has and what `slagc` does with it, and the few that only `slagc` has.
 //!
 //! This one list is what the parser looks into for options that it does not follow, and what `-h` prints.
 //! `docs/options.md` says the same in the language of the documents, and a test keeps the two together.
@@ -78,7 +78,7 @@ pub const NO_ARCHIVES: &str =
 const NO_COVERAGE: &str = "slag does not count which lines run";
 const NO_REPRO: &str =
     "slag does not record compilations; keep the command line and the sources instead";
-const NO_DUMPS: &str = "it shows the inside of 'slangc', which slag does not have";
+const NO_DUMPS: &str = "it shows the inside of 'slangc', which slag does not have; '-mono-ir <path>' writes the program in the form that slag has";
 const NO_LLVM: &str = "it is about code for CPUs, which slag does not write";
 const NOTHING_TO_CHECK: &str =
     "it checks the inside of 'slangc'; slag always checks what it is going to write";
@@ -130,7 +130,7 @@ pub const GROUPS: &[Group] = &[
             followed(
                 &["-lang"],
                 "<language>",
-                "The language of the files after it: slang, hlsl or glsl.",
+                "The language of the files after it: slang, hlsl or glsl, or mono-ir for what '-mono-ir' has written.",
             ),
             followed(
                 &["-std"],
@@ -529,6 +529,11 @@ pub const GROUPS: &[Group] = &[
                 &["-no-codegen", "-skip-codegen"],
                 "",
                 "Check the program and lay out its parameters, but write no code.",
+            ),
+            followed(
+                &["-mono-ir"],
+                "<path>",
+                "Write the program as the back half of the compiler gets it for the only target. '-' prints it. An input file with the ending '.mono-ir' goes on from there. 'slangc' does not have this option.",
             ),
             followed(
                 &["-output-includes"],

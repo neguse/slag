@@ -31,7 +31,7 @@ warning[S0903]: there is no input file, so nothing is compiled
 exit code 0
 
 $ slagc -target hlsl -lang bogus a.slang
-error[E00019]: there is no language 'bogus'; write 'slang', 'hlsl' or 'glsl'
+error[E00019]: there is no language 'bogus'; write 'slang', 'hlsl', 'glsl' or 'mono-ir'
 exit code 1
 
 $ slagc -target hlsl -lang cuda a.slang
@@ -270,6 +270,127 @@ $ slagc a.slang -target spirv -spirv-resource-heap-stride 8 -spirv-unified-descr
 error[E57006]: '-spirv-resource-heap-stride' and '-spirv-unified-descriptor-heap-stride' both say how far apart resources are; give only one of them
 exit code 1
 
+$ slagc a.slang -mono-ir a.mono-ir
+error[E52009]: '-mono-ir' writes the program as one target gets it, but nothing says which; add a '-target'
+exit code 1
+
+$ slagc a.slang -target hlsl -target metal -mono-ir a.mono-ir
+error[E52009]: '-mono-ir' writes the program as one target gets it, but there are several; keep one '-target'
+exit code 1
+
+$ slagc missing.mono-ir -target metal
+error[E00001]: the file 'missing.mono-ir' does not exist
+exit code 2
+
+$ slagc metal.mono-ir -target hlsl
+error[S0402]: this program was made for another target
+ --> metal.mono-ir:1:1
+  |
+1 | expanded for metal with {metal}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the command asks for hlsl with {hlsl}
+help: ask for the target, the profile, the capabilities and the layout rules in this line, or make the text again from the sources
+exit code 2
+
+$ slagc metal.mono-ir -target metal -profile metallib_3_0
+error[S0402]: this program was made for another target
+ --> metal.mono-ir:1:1
+  |
+1 | expanded for metal with {metal}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the command asks for metal 3.0 with only {metallib_3_0}
+help: ask for the target, the profile, the capabilities and the layout rules in this line, or make the text again from the sources
+exit code 2
+
+$ slagc no_target.mono-ir -target metal
+error[S0400]: the first line does not say for which target the program is
+ --> no_target.mono-ir:1:1
+  |
+1 | param @b: structured<int, rw, target> in handle
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write a program with '-mono-ir'; its first line starts with 'expanded for '
+exit code 2
+
+$ slagc bad_word.mono-ir -target metal
+error[S0400]: expected a value from before, found '2'
+ --> bad_word.mono-ir:6:3
+  |
+6 |   store %2, int(7)
+  |   ^^^^^^^^^^^^^^^^
+  |
+help: write the text again with '-mono-ir', or change this line
+exit code 2
+
+$ slagc bad_type.mono-ir -target metal
+error[S0401]: this program breaks a rule of the IR: function main: wrong operands: store (ptr<storage, int>, bool) -> (), data 0
+ --> bad_type.mono-ir:1:1
+  |
+1 | expanded for metal with {metal}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write the text again with '-mono-ir', or change what the message names
+exit code 2
+
+$ slagc no_entry.mono-ir -target metal
+error[S0401]: this program breaks a rule of the IR: there are functions, but no 'entry' starts one
+ --> no_entry.mono-ir:1:1
+  |
+1 | expanded for metal with {metal}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+help: write the text again with '-mono-ir', or change what the message names
+exit code 2
+
+$ slagc metal.mono-ir -target metal -entry other
+error[S0403]: the request names other entry points than this program has
+ --> metal.mono-ir:1:1
+  |
+1 | expanded for metal with {metal}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the program has 'main' for the stage 'compute'
+help: name all of them in the same order, or none
+exit code 2
+
+$ slagc metal.mono-ir -target metal -entry main -stage vertex
+error[S0403]: the request names other entry points than this program has
+ --> metal.mono-ir:1:1
+  |
+1 | expanded for metal with {metal}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+note: the program has 'main' for the stage 'compute'
+help: name all of them in the same order, or none
+exit code 2
+
+$ slagc metal.mono-ir -target metal -profile cs_6_0
+warning[E40100]: the entry point 'main' cannot keep its name in Metal, and is called 'main_0'
+help: choose another name, or give the pipeline 'main_0'
+exit code 0
+
+$ slagc metal.mono-ir -target metal -DX=1
+error[S0001]: slag does not take '-DX=1' together with 'metal.mono-ir': what the sources mean was settled when the file with the mono IR was written; give the option there
+exit code 77
+
+$ slagc metal.mono-ir -run-main
+error[S0001]: slag does not take '-run-main' together with 'metal.mono-ir': the interpreter takes only sources
+exit code 77
+
+$ slagc metal.mono-ir a.slang -target metal
+error[S0001]: slag does not take 'a.slang' together with 'metal.mono-ir': the file with the mono IR is a whole program, so nothing can be added to it
+exit code 77
+
+$ slagc metal.mono-ir no_entry.mono-ir -target metal
+error[S0001]: slag does not take 'no_entry.mono-ir' together with 'metal.mono-ir': each file with the mono IR is a whole program
+exit code 77
+
+$ slagc metal.mono-ir -target metal -o a.metal -o b.metal
+error[E00081]: 'a.metal' and 'b.metal' both get the whole code for the target 'metal'; remove one of them, or name an '-entry' for each
+exit code 1
+
 $ slagc a.slang -target hlsl -bogus
 error[E00017]: there is no option '-bogus'; '-h' prints all of them
 exit code 1
@@ -319,7 +440,7 @@ error[E31111]: there is no note 'bogus' for '-notes-disable'; '-enable-machine-r
 exit code 1
 
 $ slagc a.slang -target hlsl -dump-ast
-error[S0001]: slag does not take '-dump-ast': it shows the inside of 'slangc', which slag does not have
+error[S0001]: slag does not take '-dump-ast': it shows the inside of 'slangc', which slag does not have; '-mono-ir <path>' writes the program in the form that slag has
 exit code 77
 
 $ slagc a.slang -target hlsl -msvc-style-bitfield-packing
