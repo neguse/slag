@@ -1,0 +1,8 @@
+error[S0202]: OpDecorate has too many operands for its numbers
+  --> spirv_blocks_numbers_left.slang:11:17
+   |
+11 |     result[0] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: remove those that belong to none of these numbers
+

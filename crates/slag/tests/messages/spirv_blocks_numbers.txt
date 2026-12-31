@@ -1,0 +1,16 @@
+error[S0202]: OpDecorate has too few operands for its numbers
+  --> spirv_blocks_numbers.slang:26:17
+   |
+26 |     result[0] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: add the operands that belong to these numbers
+
+error[S0202]: OpTypeImage has too few operands for its numbers
+  --> spirv_blocks_numbers.slang:32:17
+   |
+32 |     result[1] = spirv_asm
+   |                 ^^^^^^^^^
+   |
+help: add the operands that belong to these numbers
+

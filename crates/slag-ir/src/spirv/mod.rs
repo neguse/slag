@@ -50,6 +50,11 @@ pub fn is_enum(kind: u8) -> bool {
     !values_of(kind).is_empty()
 }
 
+/// Whether the instruction itself holds such an operand, and not the id of something else.
+pub fn is_literal(kind: u8) -> bool {
+    is_mask(kind) || is_enum(kind) || kind_name(kind).starts_with("Literal")
+}
+
 /// The row of an enumerant. For a mask, `value` has at most one bit.
 pub fn enum_row(kind: u8, value: u32) -> Option<Row> {
     find(values_of(kind), value)

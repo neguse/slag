@@ -1,0 +1,8 @@
+error[S0202]: OpLoad holds MemoryAccess as a number, and here it gets a value of the program
+ --> spirv_instruction_numbers.slang:5:36
+  |
+5 | [[vk::spirv_instruction(61)]] uint take(inout uint from, inout uint flags);
+  |                                    ^^^^
+  |
+help: write '[[vk::ext_literal]]' in front of the parameter, and pass a constant
+

@@ -11,6 +11,7 @@ use super::rules::{AGAINST_VULKAN, ELSEWHERE, MISFIT, Mode, OWN_MEMORY, OWN_MEMO
 use super::shapes::{Shapes, kinds};
 use super::system::{BuiltInKey, Words};
 use super::types::vector;
+use core::cmp::Ordering;
 use slag_base::*;
 use slag_ir::spirv::grammar::kind;
 use slag_ir::spirv::{self, Block, Home, Line, Location, Need, Opcode, Part, Target};
@@ -132,7 +133,7 @@ impl Emitter<'_> {
             }
         };
         ask(spirv::op_need(number as u32), text!("Op{}", l.op.name()));
-        for (k, p) in kinds(l) {
+        for (k, p) in kinds(l, |_| None).list {
             let n = match (k, p) {
                 // The emitter asks for what a capability needs when it declares it.
                 (kind::Capability, _) => continue,
@@ -333,12 +334,15 @@ impl Body<'_, '_> {
         let mut words = List::new();
         let mut class = None;
         let handed = Handed::of(l.op);
-        let operands = kinds(l);
+        let operands = kinds(l, |n| Some(self.immediate(a, n)? as u32));
+        self.check_count(l, operands.misses);
+        let operands = operands.list;
         self.e.check_rules(l, &operands);
         let mut shapes = Shapes::new(l);
         let outline = spirv::outline(spirv::op_row(number as u32)?.pattern);
         for (at, (k, p)) in operands.into_iter().enumerate() {
             a.payload = handed.filter(|_| at > 0);
+            self.check_literal(a, l, k, p);
             // An operand can be missing only when the code that gives it cannot be reached.
             let word = self.asm_operand(a, &mut words, k, p)?;
             if matches!(home, Home::Declaration | Home::Own) && !self.is_fixed(a, p, word) {
@@ -574,6 +578,48 @@ impl Body<'_, '_> {
             self.e.extension("SPV_KHR_non_semantic_info");
         }
     }
+    /// Reports an instruction with more or fewer operands than its numbers ask for. A decoration, for example, can have some of its own.
+    fn check_count(&mut self, l: &Line, misses: Ordering) {
+        let (word, help) = match misses {
+            Ordering::Equal => return,
+            Ordering::Less => ("few", "add the operands that belong to these numbers"),
+            Ordering::Greater => ("many", "remove those that belong to none of these numbers"),
+        };
+        let name = l.op.name();
+        self.misfit(
+            text!("Op{name} has too {word} operands for its numbers"),
+            help,
+        );
+    }
+    /// Reports a value of the program where the instruction itself holds a number. The id of the value would be taken for it.
+    fn check_literal(&mut self, a: &Around, l: &Line, k: u8, p: &Part) {
+        let is_id = !matches!(p, Part::Number(_) | Part::Immediate(_) | Part::Str(_));
+        if !is_id || !spirv::is_literal(k) {
+            return;
+        }
+        let what = text!(
+            "Op{} holds {} as a number, and here it gets a value of the program",
+            l.op.name(),
+            spirv::kind_name(k)
+        );
+        let help = match a.call {
+            Some(_) => "write '[[vk::ext_literal]]' in front of the parameter, and pass a constant",
+            None => "write the number, or '!' and a constant",
+        };
+        self.misfit(what, help);
+    }
+    /// The bits of a number that stands inside of the instruction, if the program knows it.
+    fn immediate(&self, a: &Around, n: u32) -> Option<u64> {
+        match *self.const_of(a.args[n as usize])? {
+            Const::Scalar(s, bits) => {
+                // The bits above those of the type say nothing.
+                let shift = 64 - s.bits().clamp(1, 64);
+                Some(bits << shift >> shift)
+            }
+            Const::Zero(_) => Some(0),
+            _ => None,
+        }
+    }
     /// Appends the words of an operand, and gives the first of them. `None` when it has no value.
     fn asm_operand(&mut self, a: &Around, words: &mut List<u32>, k: u8, p: &Part) -> Option<u32> {
         let word = match *p {
@@ -633,14 +679,9 @@ impl Body<'_, '_> {
     fn asm_number(&mut self, a: &Around, words: &mut List<u32>, k: u8, p: &Part) -> Option<u32> {
         let bits = match *p {
             Part::Number(n) => n as u64,
-            Part::Immediate(n) => match self.const_of(a.args[n as usize]) {
-                Some(Const::Scalar(s, bits)) => {
-                    // The bits above those of the type say nothing.
-                    let shift = 64 - s.bits().clamp(1, 64);
-                    bits << shift >> shift
-                }
-                Some(Const::Zero(_)) => 0,
-                _ => {
+            Part::Immediate(n) => match self.immediate(a, n) {
+                Some(bits) => bits,
+                None => {
                     let known = "a number that is known when the program is compiled";
                     match &a.call {
                         Some(name) => self.misfit(
