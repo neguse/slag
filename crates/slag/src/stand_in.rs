@@ -1,9 +1,10 @@
 //! From an expanded program to what the interpreter runs, as itself or in the place of another target.
 //!
-//! A run in the place of a target promises two things.
+//! What a run in the place of a target promises is written in `docs/architecture.md`.
 //! The target takes the program: its code is made first, and what refuses the code refuses the run, with the same words.
 //! The program meets the target where it can tell: it takes the cases of the target, its shared memory lies by the rules of the target, and its groups are divided as the code of the target divides them.
 //! The functions of the library are those for the interpreter, so nothing promises that they compute the same bits.
+//! After that, only what the interpreter itself cannot do ends a run.
 //!
 //! Nothing here may decide that a target refuses something.
 //! Only the passes and the emitter of the target know that, and a second list would soon say something else.
