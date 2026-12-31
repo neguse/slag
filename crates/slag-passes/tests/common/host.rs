@@ -55,7 +55,7 @@ fn hash(name: &str, index: u64) -> u64 {
 /// A number that the shader could write.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Number {
-    /// What the source takes the bits for. For a raw buffer it does not say that.
+    /// What the source takes the bits for. For a raw buffer it does not say that, and `trace` holds the bits of numbers of any type.
     pub scalar: Option<Scalar>,
     pub bits: u64,
 }
@@ -129,7 +129,7 @@ impl Bound {
                 if l.scalar == Scalar::Bool {
                     bits = (bits != 0) as u64;
                 }
-                let scalar = Some(l.scalar);
+                let scalar = (l.name != "trace").then_some(l.scalar);
                 out.insert((l.name.clone(), l.index), Number { scalar, bits });
             }
         }
