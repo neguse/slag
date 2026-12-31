@@ -166,9 +166,14 @@ impl Fx<'_> {
         let Parts::Fields(mut base, fields) = self.parts(ty)? else {
             return Ok(false);
         };
-        let is_said = fields.iter().any(|f| self.w.decl(f.0).init.is_some());
-        if is_said || !fields.is_empty() && self.asks_for_zeros() {
+        if !fields.is_empty() && self.asks_for_zeros() {
             return Ok(true);
+        }
+        for &(f, _) in fields.iter() {
+            // The type of a field can say how it starts, too.
+            if self.w.start_function(f)?.is_some() {
+                return Ok(true);
+            }
         }
         if let Some(b) = base
             && !self.has_empty_value(b)?
