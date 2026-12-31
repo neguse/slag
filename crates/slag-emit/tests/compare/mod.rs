@@ -11,7 +11,10 @@ use slag_base::{Diags, Meter, Names, Severity};
 use slag_interp::{Event, Handle, Host, Program, Report, dispatch};
 use slag_ir::*;
 use slag_passes::{Prepared, calls::callees_first, compact::compact, flush};
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 /// Where a test leaves the files of a program.
 ///
@@ -20,6 +23,37 @@ pub fn folder() -> PathBuf {
     let given = std::env::var_os("SLAG_PROGRAM").map(PathBuf::from);
     let next = given.and_then(|p| Some(p.parent()?.to_path_buf()));
     next.unwrap_or_else(|| env!("CARGO_TARGET_TMPDIR").into())
+}
+
+/// Runs a program that gets this file. Gives nothing if it does not come to an end within a minute.
+///
+/// Some code keeps a compiler or a driver busy for ever, and a test that waits for it says nothing.
+pub fn finish(command: &mut Command, file: &Path) -> Option<Output> {
+    let files = ["out", "err"].map(|e| file.with_extension(e));
+    let [out, err] = files.each_ref().map(|f| File::create(f).unwrap());
+    let mut running = command.stdout(out).stderr(err).spawn().unwrap();
+    let start = Instant::now();
+    let status = loop {
+        match running.try_wait().unwrap() {
+            Some(status) => break Some(status),
+            None if start.elapsed() > Duration::from_secs(60) => {
+                running.kill().unwrap();
+                running.wait().unwrap();
+                break None;
+            }
+            None => std::thread::sleep(Duration::from_millis(2)),
+        }
+    };
+    let [stdout, stderr] = files.map(|f| {
+        let said = std::fs::read(&f).unwrap();
+        std::fs::remove_file(f).unwrap();
+        said
+    });
+    Some(Output {
+        status: status?,
+        stdout,
+        stderr,
+    })
 }
 
 /// What came of a shader that has no fault.

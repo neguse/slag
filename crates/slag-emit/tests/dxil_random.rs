@@ -2,7 +2,7 @@
 
 use crate::compare::passes::{host::Bound, random};
 use crate::compare::{
-    self, Floats, Kind, Outcome, Shader, compare_all, differences, errors, folder, places,
+    self, Floats, Kind, Outcome, Shader, compare_all, differences, errors, finish, folder, places,
 };
 use crate::dxil_run;
 use slag_base::Diags;
@@ -10,10 +10,8 @@ use slag_base::float::from_f16_bits;
 use slag_emit::{dxil, text};
 use slag_interp::Handle;
 use slag_ir::*;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 const GROUPS: [u32; 3] = [3, 1, 1];
 
@@ -155,25 +153,17 @@ fn bitcode(bytes: &[u8]) -> &[u8] {
 
 /// Gives the bitcode, or what DXC says.
 fn call(dxc: &Path, options: &[&str], file: &Path) -> Result<Vec<u8>, String> {
-    let [made, said] = ["dxil", "txt"].map(|e| file.with_extension(e));
-    let errors = File::create(&said).unwrap();
+    let made = file.with_extension("dxil");
     let mut command = Command::new(dxc);
     command.args(options).arg("-Fo").arg(&made).arg(file);
-    let mut dxc = command.stderr(errors).spawn().unwrap();
-    // Some code keeps DXC busy for ever, and a test that waits for it says nothing.
-    let start = Instant::now();
-    let status = loop {
-        match dxc.try_wait().unwrap() {
-            Some(status) => break status,
-            None if start.elapsed() > Duration::from_secs(60) => dxc.kill().unwrap(),
-            None => std::thread::sleep(Duration::from_millis(2)),
-        }
+    let Some(ran) = finish(&mut command, file) else {
+        return Err(format!("{}: DXC does not come to an end", file.display()));
     };
-    match status.success() {
+    match ran.status.success() {
         true => Ok(bitcode(&std::fs::read(made).unwrap()).to_vec()),
         false => {
-            let said = std::fs::read_to_string(said).unwrap();
-            Err(format!("{}: {status}\n{said}", file.display()))
+            let said = String::from_utf8_lossy(&ran.stderr);
+            Err(format!("{}: {}\n{said}", file.display(), ran.status))
         }
     }
 }

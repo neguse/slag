@@ -4,7 +4,8 @@
 
 use crate::compare::passes::{host::Bound, random};
 use crate::compare::{
-    Kind, Outcome, Place, Shader, compare_all, differences, errors, folder, is_known, places,
+    Kind, Outcome, Place, Shader, compare_all, differences, errors, finish, folder, is_known,
+    places,
 };
 use slag_base::Diags;
 use slag_emit::{spirv, text};
@@ -117,7 +118,9 @@ impl Machine {
         }
         std::fs::write(&plan, lines.finish()).unwrap();
         let mut command = Command::new(&self.program);
-        let ran = command.arg(&plan).args(&self.driver).output().unwrap();
+        let Some(ran) = finish(command.arg(&plan).args(&self.driver), file) else {
+            return Err("the shader does not come to an end".into());
+        };
         let outcome = match ran.status.code() {
             Some(0) => {
                 let written = String::from_utf8(ran.stdout).unwrap();
